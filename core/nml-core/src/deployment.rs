@@ -6336,7 +6336,7 @@ pub struct FieldUnit {
     pub embarked: bool,
     pub repel_m: f64,
     pub beacon_m: f64,
-    pub models: Vec<((f64, f64), f64)>,
+    pub models: Vec<((f64, f64), f64, bool)>, // centre and pad in metres, projects the beacon
 }
 
 /// D7 (M4) — what one side's units project onto an Ambush arrival.
@@ -6346,7 +6346,7 @@ pub struct ArrivalProjection {
     pub enemies: Vec<ArrivalEnemy>,
     /// The units that cast those rings (indices into the units handed in), for the human arrival warning.
     pub enemy_units: Vec<usize>,
-    /// The waiver circles a FRIENDLY arrival may use, one per model, with its unit's index.
+    /// The waiver circles a friendly arrival may use, one per beacon bearer, with its unit index.
     pub beacons: Vec<(ArrivalBeacon, usize)>,
 }
 
@@ -6355,8 +6355,7 @@ pub struct ArrivalProjection {
 /// inside a transport cast nothing (an embarked unit is in its transport, not on the table: its transport's own
 /// models ring for it; its models park on the owner's tray; ruling 10.12.). Every other alive unit rings each of
 /// its models: pad = the model's base radius (closest point to closest point), min distance = its unit's Repel
-/// Ambushers ("Enemy units using Ambush must be set up over 12" away from this model's unit"; 0 = none). An Ambush
-/// Beacon carrier ("within 6" of this model") on the table projects its circle from each model.
+/// Ambushers distance (0 if absent). Only beacon bearers project a friendly arrival circle.
 pub fn arrival_projection(units: &[FieldUnit]) -> ArrivalProjection {
     let mut out = ArrivalProjection::default();
     for (i, u) in units.iter().enumerate() {
@@ -6364,9 +6363,9 @@ pub fn arrival_projection(units: &[FieldUnit]) -> ArrivalProjection {
             continue;
         }
         out.enemy_units.push(i);
-        out.enemies.extend(u.models.iter().map(|&(pos, pad_m)| ArrivalEnemy { pos, min_dist_m: u.repel_m, pad_m }));
+        out.enemies.extend(u.models.iter().map(|&(pos, pad_m, _)| ArrivalEnemy { pos, min_dist_m: u.repel_m, pad_m }));
         if u.beacon_m > 0.0 {
-            out.beacons.extend(u.models.iter().map(|&(pos, _)| (ArrivalBeacon { pos, radius_m: u.beacon_m }, i)));
+            out.beacons.extend(u.models.iter().filter(|m| m.2).map(|&(pos, _, _)| (ArrivalBeacon { pos, radius_m: u.beacon_m }, i)));
         }
     }
     out

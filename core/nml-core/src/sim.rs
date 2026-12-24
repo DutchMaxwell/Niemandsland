@@ -1545,9 +1545,10 @@ fn mend_reach_in(state: &State, bearers: &[usize], bearer_pos: &[[f64; 3]], (pu,
     }
     let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
     let radius: Vec<f64> = state.radii[pu].get(pm).copied().into_iter().collect();
-    bearers.iter().map(|&b| geom::edge_gap_shaped_in(
-        &state.positions[b], &state.radii[b], shape(b), &at, &radius, shape(pu), DEFAULT_BASE_RADIUS_M,
-    )).fold(f64::INFINITY, f64::min)
+    bearers.iter().map(|&b| {
+        let source = rule_origin(state, b, "Mend", rules_epoch);
+        geom::edge_gap_shaped_in(&source.positions[b], &source.radii[b], shape(b), &at, &radius, shape(pu), DEFAULT_BASE_RADIUS_M)
+    }).fold(f64::INFINITY, f64::min)
 }
 
 /// The breath primitive's shape, uniform across all 17 AoF carriers
@@ -3426,6 +3427,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             for ti in picks {
                 // Past the printed range only the relay makes a pick legal; from 199 the log names it.
                 let relayed = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && {
+                    let next = &*rule_origin(next, bearer, &b.name, seams.rules_epoch);
                     let at = pick_measured(next, bearer, ti, b, seams, board_of(cover));
                     utility_reach_in(next, bearer, at, seams.rules_epoch) > b.range_in
                 };
@@ -3653,6 +3655,7 @@ fn utility_targets(
     seams: Seams,
     board: Option<&Terrain>,
 ) -> Vec<usize> {
+    let origin = &*rule_origin(state, bearer, &b.name, seams.rules_epoch);
     let own = state.player[bearer];
     let enemy = b.target == "enemy";
     // The relay unit is the BUFFING hero's OWN unit (:16467, a joined hero
@@ -3689,8 +3692,8 @@ fn utility_targets(
         {
             continue;
         }
-        let at = pick_measured(state, bearer, u, b, seams, board);
-        if utility_reach_in(state, bearer, at, seams.rules_epoch) > b.range_in {
+        let at = pick_measured(origin, bearer, u, b, seams, board);
+        if utility_reach_in(origin, bearer, at, seams.rules_epoch) > b.range_in {
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
             // extended target.
@@ -3698,7 +3701,7 @@ fn utility_targets(
                 continue;
             }
         }
-        if b.needs_los && !rule_sight(state, board, bearer, at, seams) {
+        if b.needs_los && !rule_sight(origin, board, bearer, at, seams) {
             continue;
         }
         let mut v = state.alive[u] as f64 + uc.tough as f64;
@@ -4224,6 +4227,8 @@ fn tray_vs_marks(
 }
 
 mod before_attacking;
+mod carrier_origin;
+use carrier_origin::{rule_origin, spell_origin};
 pub use before_attacking::{open_pick_ids, option_note, pick_card, PickCard};
 
 /// The table's consumption line for a Mark (`_solo_spend_records`): the exchange spent the record `tray_vs_marks` placed, said once, naming the
@@ -5502,6 +5507,7 @@ fn precision_candidates(
     seams: Seams,
     board: Option<&Terrain>,
 ) -> Vec<(f64, usize)> {
+    let next = &*rule_origin(next, bearer, &b.name, seams.rules_epoch);
     let own = next.player[bearer];
     let mut out = Vec::new();
     for u in 0..next.units() {
@@ -8491,12 +8497,13 @@ fn battery_reaches(statics: &[UnitStatic], state: &State, b: usize, ci: usize, d
     if !rule_on(epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS) {
         return d <= SPELL_ACCUMULATOR_REACH_IN;
     }
+    let battery = &*rule_origin(state, b, "Spell Accumulator", epoch);
     let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
     (0..state.units()).any(|c| {
         statics[state.roster.profile[c]].is_caster && state.player[c] == state.player[b] && state.alive[c] > 0
             && !state.dormant.get(c).copied().unwrap_or(false) && root(c) != root(b)
             && (c == ci || assist && spell_reach_in(state, ci, c, epoch) <= CASTER_BOOST_AURA_IN)
-            && spell_reach_in(state, c, b, epoch) <= SPELL_ACCUMULATOR_REACH_IN
+            && spell_reach_in(battery, c, b, epoch) <= SPELL_ACCUMULATOR_REACH_IN
     })
 }
 
@@ -8542,7 +8549,7 @@ fn battery_pool(
         if state.player[u] != pid || state.alive[u] <= 0 || (state.shaken[u] && (s.is_caster || shaken_battery_blocked(s, true))) || held <= 0 {
             continue;
         }
-        let d = spell_reach_in(state, ci, u, seams.rules_epoch);
+        let d = spell_reach_in(&rule_origin(state, u, "Spell Accumulator", seams.rules_epoch), ci, u, seams.rules_epoch);
         if battery_reaches(statics, state, u, ci, d, false, seams.rules_epoch) {
             found.push((u, d, held));
         }
@@ -8603,7 +8610,8 @@ fn caster_boost_pool(
         // only the BATTERY's lending — a Shaken real caster still lends.
         if !s.is_caster && !s.spell_accumulator { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
-        let d = spell_reach_in(state, ci, u, seams.rules_epoch);
+        let source = if s.is_caster { std::borrow::Cow::Borrowed(state) } else { rule_origin(state, u, "Spell Accumulator", seams.rules_epoch) };
+        let d = spell_reach_in(&source, ci, u, seams.rules_epoch);
         if if s.is_caster { d > CASTER_BOOST_AURA_IN } else { !battery_reaches(statics, state, u, ci, d, true, seams.rules_epoch) } {
             continue;
         }
@@ -8984,7 +8992,8 @@ fn interference_pool(
         // its own tokens, the walk mirrors the table exactly there.
         if !s.is_caster && !s.spell_accumulator { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
-        let d = spell_reach_in(state, ci, u, seams.rules_epoch);
+        let source = if s.is_caster { std::borrow::Cow::Borrowed(state) } else { rule_origin(state, u, "Spell Accumulator", seams.rules_epoch) };
+        let d = spell_reach_in(&source, ci, u, seams.rules_epoch);
         if if s.is_caster { d > CASTER_BOOST_AURA_IN } else { !battery_reaches(statics, state, u, ci, d, true, seams.rules_epoch) } {
             continue;
         }
@@ -12903,8 +12912,9 @@ fn best_spell_target(
     entry: &Spell,
     los: &[bool],
     origins: &[(usize, i64)],
-    rules_epoch: u32,
+    (seams, board): (Seams, Option<&Terrain>),
 ) -> Option<(usize, usize)> {
+    let rules_epoch = seams.rules_epoch;
     let player = state.player[si];
     let sight_required = !rule_on(rules_epoch, EPOCH_73_V36) || entry.needs_los;
     let drain = crate::spell::token_drain_of(&entry.name, &entry.effect_kind, rules_epoch);
@@ -12924,17 +12934,20 @@ fn best_spell_target(
         // origin for it — walk and break, no EV-shopping over origins.
         let mut reach: Option<(usize, f64)> = None;
         for &(ou, _) in origins {
+            let source = spell_origin(state, si, ou, rules_epoch);
             let seen = if !sight_required {
                 true
             } else if ou == si {
                 state.sees_idx(si, ti) && los[ti]
+            } else if matches!(source, std::borrow::Cow::Owned(_)) {
+                rule_sight(&source, board, ou, ti, seams)
             } else {
                 state.sees_idx(ou, ti) && state.los_clear(ou, ti)
             };
             if !seen {
                 continue;
             }
-            let d = spell_reach_in(state, ou, ti, rules_epoch);
+            let d = spell_reach_in(&source, ou, ti, rules_epoch);
             if d > entry.range_in + CONTROL_EPS {
                 continue;
             }
@@ -12970,8 +12983,9 @@ fn pick_cast(
     caster_x: i64,
     los: &[bool],
     origins: &[(usize, i64)],
-    rules_epoch: u32,
+    (seams, board): (Seams, Option<&Terrain>),
 ) -> Option<(usize, usize, usize)> {
+    let rules_epoch = seams.rules_epoch;
     for idx in official_pick_order(spells.len(), d3, caster_x) {
         let entry = &spells[idx];
         if entry.status == "unmodeled" || entry.threshold > tokens {
@@ -12993,7 +13007,7 @@ fn pick_cast(
             if a.friendly() {
                 return Some((idx, si, origins[0].0)); // a friendly utility takes the caster's unit
             }
-            if let Some((ti, ou)) = best_spell_target(statics, state, si, entry, los, origins, rules_epoch) {
+            if let Some((ti, ou)) = best_spell_target(statics, state, si, entry, los, origins, (seams, board)) {
                 return Some((idx, ti, ou)); // EV 0 -> the nearest enemy, like a debuff
             }
             continue;
@@ -13001,7 +13015,7 @@ fn pick_cast(
         if entry.effect_kind != "damage" && entry.effect_kind != "debuff" {
             continue; // an effect kind the sim has no arithmetic for
         }
-        if let Some((ti, ou)) = best_spell_target(statics, state, si, entry, los, origins, rules_epoch) {
+        if let Some((ti, ou)) = best_spell_target(statics, state, si, entry, los, origins, (seams, board)) {
             return Some((idx, ti, ou));
         }
     }
@@ -13307,7 +13321,7 @@ fn cast_origins(
         if s.spell_conduit_needs_steady && state.shaken[u] {
             continue;
         }
-        if spell_reach_in(state, si, u, seams.rules_epoch) > s.spell_conduit_reach_in + CONTROL_EPS {
+        if spell_reach_in(&spell_origin(state, si, u, seams.rules_epoch), si, u, seams.rules_epoch) > s.spell_conduit_reach_in + CONTROL_EPS {
             continue;
         }
         found.push((u, s.spell_conduit_casting_mod));
@@ -13323,6 +13337,7 @@ pub struct SpellUnit {
     pub reserve: bool,
     pub attached: bool,
     pub conduit_in: Option<f64>,
+    pub origin: Option<Vec<crate::combat::ContactBase>>,
     pub bases: Vec<crate::combat::ContactBase>,
     /// The unit this row belongs to (a joined hero carries its host's id), Shaken, and whether its conduit needs a
     /// steady bearer.
@@ -13350,13 +13365,13 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: imp
     use crate::combat::{contact_gap_in, melee_reach_in};
     let Some(caster) = units.get(cast.caster) else { return Vec::new() };
     let vertical = Some(melee_reach_in(cast.epoch).1);
-    let gap = |a: &SpellUnit, b: &SpellUnit| contact_gap_in(&a.bases, &b.bases, vertical).0;
+    let gap = |a: &SpellUnit, b: &SpellUnit| contact_gap_in(a.origin.as_ref().unwrap_or(&a.bases), &b.bases, vertical).0;
     let other_units = rule_on(cast.epoch, crate::acts::EPOCH_165_SPELL_LENDER_UNITS);
     let mut origins = vec![cast.caster];
     for (i, u) in units.iter().enumerate() {
         if other_units && (u.unit == caster.unit || (u.shaken && u.conduit_needs_steady)) { continue; }
         if i != cast.caster && u.side == cast.own && u.alive && !u.reserve
-            && u.conduit_in.is_some_and(|reach| gap(caster, u) <= reach) {
+            && u.conduit_in.is_some_and(|reach| gap(u, caster) <= reach) {
             origins.push(i);
         }
     }
@@ -13464,7 +13479,7 @@ pub(crate) fn cast_phase_on(
     for d3 in 1..=3i64 {
         mark_near_terrain(statics, state, cover, seams); // the losses of what came before this cast
         let Some((idx, ti, ou)) =
-            pick_cast(statics, state, si, &spells, tokens, d3, caster_x, los, &origins, seams.rules_epoch)
+            pick_cast(statics, state, si, &spells, tokens, d3, caster_x, los, &origins, (seams, board_of(cover)))
         else { continue; };
         // The +1 rides the origin (design #824 §3): the conduit's
         // casting_mod folds in only when THIS cast is made through it.
@@ -13529,7 +13544,7 @@ pub(crate) fn cast_phase_on(
             if ou != si {
                 ev["origin"] = serde_json::json!({
                     "unit": state.roster.keys[ou],
-                    "position": geom::centre(&state.positions[ou]),
+                    "position": geom::centre(&spell_origin(state, si, ou, seams.rules_epoch).positions[ou]),
                 });
             }
             state.cast_events.push(Rc::new(ev));
@@ -13754,7 +13769,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         let s = &statics[state.roster.profile[cu]];
         conduit_mod = if s.spell_conduit { s.spell_conduit_casting_mod } else { 0 };
         origin = cu;
-        cast_say(tray, side, format!("Spell Conduit: {caster} casts as if standing at {} ({})", name(cu), geom::godot_vec3(geom::centre(&state.positions[cu]))));
+        cast_say(tray, side, format!("Spell Conduit: {caster} casts as if standing at {} ({})", name(cu), geom::godot_vec3(geom::centre(&spell_origin(state, ci, cu, seams.rules_epoch).positions[cu]))));
     }
     let net = casting_net_of(statics, state, ci, seams) + conduit_mod;
     let base = crate::spell::cast_base_target(c.base, net);
@@ -14205,7 +14220,7 @@ fn tray_spell_damage(
         stealth_alias_terrain_gate(statics, state, pu, cover, &mut def);
     }
     let over_half = (pierce || smash) && spell.range_in > 0.0 && {
-        let d = volley_distance_in(state, origin, ti, seams);
+        let d = volley_distance_in(&spell_origin(state, ci, origin, seams.rules_epoch), origin, ti, seams);
         d.is_finite() && d > spell.range_in / 2.0
     };
     let sd = spell_defense_of(statics, state, pu, &mut def, pierce, seams.rules_epoch);

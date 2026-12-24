@@ -3537,7 +3537,7 @@ impl NmlCore {
             let models = d.get("models").and_then(|m| m.try_to::<VarArray>().ok()).map(|ms| ms.iter_shared().filter_map(|m| {
                 let m = m.try_to::<VarArray>().ok()?;
                 let p = m.get(0)?.try_to::<Vector2>().ok()?;
-                Some(((f64::from(p.x), f64::from(p.y)), num(m.get(1))?))
+                Some(((f64::from(p.x), f64::from(p.y)), num(m.get(1))?, m.get(2).is_none_or(|v| plain::flag(&v))))
             }).collect()).unwrap_or_default();
             nml_core::deployment::FieldUnit {
                 alive: flag(&d, "alive"),
@@ -4011,6 +4011,8 @@ impl NmlCore {
                 attached: plain::flag(&d.get("attached").unwrap_or_default()),
                 conduit_in: d.get("conduit_in").map(|v| plain::num(&v)),
                 bases: contact_bases(&bases, plain::int(&request.get("epoch").unwrap_or_default())),
+                origin: d.get("origin").and_then(|v| v.try_to::<PackedFloat64Array>().ok())
+                    .map(|b| contact_bases(&b, plain::int(&request.get("epoch").unwrap_or_default()))),
                 unit: plain::int(&d.get("of").unwrap_or_default()),
                 shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
                 conduit_needs_steady: d.get("steady").map(|v| plain::flag(&v)).unwrap_or(true),
