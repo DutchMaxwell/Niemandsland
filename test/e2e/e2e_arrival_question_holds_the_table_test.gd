@@ -183,7 +183,8 @@ func test_a_lost_prompt_releases_the_table() -> void:
 	assert_bool(await _t.start(_mine)).is_true()
 
 
-func test_save_during_placement_restores_without_the_old_question() -> void:
+## The old question goes with the old table and leaves no lock. The file was saved during the arrivals, so the loaded table asks again.
+func test_save_during_placement_asks_again_after_the_load() -> void:
 	await _table("H", 2)
 	_prepare_save()
 	var ready := _mine.unit_id
@@ -198,11 +199,15 @@ func test_save_during_placement_restores_without_the_old_question() -> void:
 	await SoloHarness.load_file(_t.main, SAVE)
 	assert_array(locked_at_replacement).is_equal([false])
 	await E2EBoot.settle(get_tree())
-	assert_bool(Reserve.prompt_open(_t.main)).is_false()
-	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+	assert_bool(Reserve.prompt_open(_t.main)).is_true()
 	var restored: GameUnit = _t.main.opr_army_manager.get_game_unit_by_id(ready)
 	assert_object(restored).is_not_null()
 	if restored != null:
+		await _refused(restored, 2)
+		Reserve.keep_waiting(_t.main)
+		await _t.runner.simulate_frames(6)
+		assert_bool(Reserve.prompt_open(_t.main)).is_false()
+		assert_bool(CoreActivation.result_pending(_t.main)).is_false()
 		assert_bool(await _t.start(restored)).is_true()
 
 
