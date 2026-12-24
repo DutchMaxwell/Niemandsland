@@ -668,7 +668,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 			main_node.call("table_warn_at_end", game_unit)   # warn and allow (29.11.): End names a rule the unit broke
 		# The manual toggle is the catch-all activation door (free dragging has none) — the
 		# activation-triggered rules get their shot before the unit counts as spent.
-		await _solo_activation_rules(game_unit)
+		if not CoreActivation.session_open(game_unit.unit_id):   # an open activation had them at its Start
+			await _solo_activation_rules(game_unit)
 		game_unit.activate(1)
 		ended = true
 		activation_committed.emit(game_unit)

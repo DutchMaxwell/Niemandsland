@@ -1,0 +1,502 @@
+extends GdUnitTestSuite
+## The step some rules give after a shot (Hit & Run, Hit & Run Shooter, Harassing, Guerrilla, their Enhanced forms; GF / AoF army
+## books 3.6.1) and Dash are the last move of a player's activation: the shot leaves the activation open, the player drags within
+## the move's own inches and presses End, and only then the other side acts. Default settings, so Enforce Movement Limit is on.
+## Real: the main scene, the card's Activate and End, the shot, the drag with the mouse, Ctrl+Z, the Load dialog's file.
+
+const HandWoundsFacade := preload("res://test/support/hand_wounds_facade.gd")
+const INCH := 0.0254
+const SAVE := "user://step_after_a_shot.nml"
+const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 4, "count": 1, "rules": []}
+const SHOOTER := "Hit & Run Shooter"
+
+var _t: SkirmishTable
+var _runner: GameUnit
+var _guard: GameUnit
+var _enforced: bool
+
+
+func before_test() -> void:
+	_enforced = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = true
+
+
+func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _enforced
+	if _t != null:
+		_t.teardown()
+	_t = null
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+## `seat`: "H" two players at one table, "S" against the computer, "O" online as the host, "G" online as the guest.
+## The Runner at the origin, the Guard 12" away, and a second unit of the Runner's side that keeps the round going.
+func _table(seat: String, sys: String, rules: Array, faction := "custodian_brothers", spare := true, on_gun: Array = [], tough := 9) -> void:
+	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
+	if seat == "G":
+		_t.net.is_host = false
+	_runner = _t.unit(sys, 1, "Runner", 1, tough, 0.0, 0.0, RIFLE.merged({"rules": on_gun}, true), rules)
+	_runner.unit_properties["faction_folder"] = faction
+	_runner.unit_properties["quality"] = 2
+	if not on_gun.is_empty():   # as an import leaves it: the wounds of the weapon's own rule land on the model that carries it
+		(_runner.models[0] as ModelInstance).properties["weapons"] = [{"name": "Rifle"}]
+	_guard = _t.unit(sys, 2, "Guard", 1, 18, 12.0, 0.0, RIFLE)
+	if spare:
+		_t.unit(sys, 1, "Spare", 1, 3, -16.0, 10.0)
+
+
+func _start_and_shoot() -> void:
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _shoot()
+
+
+func _shoot() -> void:
+	_t.main.seed_tray_rng(1)
+	await _t.shoot(_runner, _guard)
+	assert_int(int(_runner.unit_properties.get("shot_round", -1))).override_failure_message("no shot:\n" + _said()).is_equal(1)
+
+
+func _said() -> String:
+	return "\n".join(_t.lines)
+
+
+func _at(gu: GameUnit) -> Vector2:
+	var p: Vector3 = (gu.models[0] as ModelInstance).node.global_position
+	return Vector2(p.x, p.z) / INCH
+
+
+## A drag with the mouse, `dz` inches along z; the inches the first model really went.
+func _drag(dz: float, gu: GameUnit = null, only: Array = []) -> float:
+	var who := _runner if gu == null else gu
+	var from := _at(who)
+	await _t.walk(who, 0.0, dz, int(_t.main.object_manager._movement_cap), only)
+	return from.distance_to(_at(who))
+
+
+func _wounds() -> int:
+	return (_guard.models[0] as ModelInstance).wounds_current
+
+
+func _end() -> void:
+	assert_bool(await _t.press(_runner, "End activation")).override_failure_message("no End button:\n" + _said()).is_true()
+	await _t.runner.simulate_frames(5)
+
+
+func _undo() -> void:
+	_t.main._undo()
+	await _t.runner.simulate_frames(3)
+
+
+func _spent() -> bool:
+	return int(_runner.unit_properties.get("hit_and_run_round", -1)) == 1
+
+
+func _stepped() -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.contains("Runner steps up to")).size()
+
+
+func _offers(rule: String, inches: int) -> int:
+	return _t.count("%s: Runner may step after its shot — drag up to %d\", then press End" % [rule, inches])
+
+
+## The other side has not had its turn: no reply of the computer, the hot-seat turn still here, the unit not activated.
+func _still_ours(seat: String) -> void:
+	await _t.runner.simulate_frames(40)
+	assert_bool(_runner.is_activated).override_failure_message("the activation is over:\n" + _said()).is_false()
+	assert_int(_sent("sync_unit_activation")).override_failure_message("the other table is told that the unit is done").is_equal(0)
+	assert_bool(_guard.is_activated).override_failure_message("the other side acts before the step:\n" + _said()).is_false()
+	if seat == "H":
+		assert_int(RoundHarness.hotseat_side_on_turn(_t.main)).override_failure_message(_said()).is_equal(1)
+
+
+## The frames of remote call `m` about the Runner that left this machine (online seats).
+func _sent(m: String, key := "") -> int:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == m \
+		and f["p"]["a"][0] == _runner.unit_id and (key.is_empty() or f["p"]["a"][1] == key)).size() if _t.net != null else 0
+
+
+## The round of the step as the other table has it.
+func _mark_sent() -> int:
+	var marks: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_unit_property" \
+		and f["p"]["a"][0] == _runner.unit_id and f["p"]["a"][1] == "hit_and_run_round")
+	return -1 if marks.is_empty() else int(marks.back()["p"]["a"][2])
+
+
+func _handed_over(seat: String) -> void:
+	assert_bool(_runner.is_activated).override_failure_message("End does not close it:\n" + _said()).is_true()
+	assert_bool(CoreActivation.session_open(_runner.unit_id)).is_false()
+	if seat == "H":
+		assert_int(RoundHarness.hotseat_side_on_turn(_t.main)).override_failure_message(_said()).is_equal(2)
+	if seat == "S":
+		var until := Time.get_ticks_msec() + 12000
+		while not _guard.is_activated and Time.get_ticks_msec() < until:
+			await get_tree().process_frame
+		assert_bool(_guard.is_activated).override_failure_message("no reply after End:\n" + _said()).is_true()
+
+
+func test_the_step_is_dragged_after_the_shot(seat: String, sys: String, rules: Array, faction: String, inches: int, test_parameters := [
+		["H", "gf", [SHOOTER], "custodian_brothers", 3], ["S", "gff", [SHOOTER], "custodian_brothers", 3], ["O", "gf", [SHOOTER], "custodian_brothers", 3],
+		["G", "gff", [SHOOTER], "custodian_brothers", 3], ["S", "gf", ["Guerrilla"], "rebel_guerrillas", 3], ["H", "aof", ["Hit & Run"], "wood_elves", 3], ["S", "aofs", ["Harassing"], "dark_elves", 3],
+		["H", "gf", ["Guerrilla", "Enhanced Guerrilla"], "rebel_guerrillas", 6], ["S", "aof", ["Harassing", "Enhanced Harassing"], "dark_elves", 6]]) -> void:
+	await _table(seat, sys, rules, faction)
+	await _start_and_shoot()
+	assert_int(_offers(rules.back(), inches)).override_failure_message("the step is offered once:\n" + _said()).is_equal(1)
+	assert_bool(_t.toast_shows("drag up to %d\", then press End" % inches)).override_failure_message(_t.toast_text()).is_true()
+	await _still_ours(seat)
+	assert_float(await _drag(inches - 0.5)).override_failure_message("the drag was refused:\n" + _said()).is_equal_approx(inches - 0.5, 0.2)
+	assert_int(_stepped()).override_failure_message("booked before End:\n" + _said()).is_equal(0)
+	if seat in ["O", "G"]:
+		assert_int(_mark_sent()).override_failure_message("the other table does not know that the step has begun").is_equal(1)
+	await _still_ours(seat)
+	await _end()
+	assert_bool(_spent()).override_failure_message("the step is not booked:\n" + _said()).is_true()
+	assert_int(_stepped()).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("%s: Runner steps up to %.1f" % [rules.back(), inches - 0.5])).override_failure_message(_said()).is_equal(1)
+	await _handed_over(seat)
+	assert_int(_t.count("Runner has already shot this round: press End")).override_failure_message("End is refused and runs all the same:\n" + _said()).is_equal(0)
+	if seat in ["O", "G"]:
+		assert_int(_mark_sent()).override_failure_message("the other table hears of the step").is_equal(1)
+		assert_int(_sent("sync_unit_property", "hit_and_run_round")).override_failure_message("one frame, from the first drop on").is_equal(1)
+		assert_int(_sent("sync_unit_activation")).override_failure_message("the other table hears of the End").is_equal(1)
+
+
+## The drags of one step share its inches.
+func test_the_step_goes_no_farther_than_the_rule(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "gf", [SHOOTER])
+	await _start_and_shoot()
+	await _drag(2.0)
+	await _drag(2.0)
+	assert_float(_at(_runner).length()).override_failure_message("two drags of 2\":\n" + _said()).is_between(1.8, 3.1)
+	await _end()
+	assert_bool(_spent()).is_true()
+	assert_int(_stepped()).is_equal(1)
+
+
+func test_an_end_without_a_step_leaves_the_use(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "gf", [SHOOTER])
+	await _start_and_shoot()
+	await _still_ours(seat)
+	await _end()
+	assert_bool(_spent()).override_failure_message("no model moved:\n" + _said()).is_false()
+	assert_int(_stepped()).is_equal(0)
+	await _handed_over(seat)
+
+
+## Ctrl+Z before End gives the step back, all of it; the move before the shot stands.
+func test_ctrl_z_gives_the_step_back(seat: String, again: bool, test_parameters := [["H", true], ["S", false], ["O", true], ["O", false]]) -> void:
+	await _table(seat, "gf", [SHOOTER])
+	assert_bool(await _t.start(_runner)).is_true()
+	assert_float(await _drag(-4.0)).override_failure_message(_said()).is_equal_approx(4.0, 0.2)
+	await _shoot()
+	var shot_from := _at(_runner)
+	await _undo()
+	assert_vector(_at(_runner)).override_failure_message("the move before the shot is taken back:\n" + _said()).is_equal_approx(shot_from, Vector2(0.1, 0.1))
+	assert_float(await _drag(2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _undo()
+	assert_vector(_at(_runner)).override_failure_message("the step is not taken back:\n" + _said()).is_equal_approx(shot_from, Vector2(0.1, 0.1))
+	if again:
+		assert_float(await _drag(2.5)).override_failure_message("the step is not whole again:\n" + _said()).is_equal_approx(2.5, 0.2)
+	await _end()
+	assert_bool(_spent()).override_failure_message(_said()).is_equal(again)
+	if seat == "O":
+		assert_int(_mark_sent()).is_equal(1 if again else -1)
+	assert_int(_stepped()).is_equal(1 if again else 0)
+
+
+## GF and AoF only: no Hero joins a unit in the skirmish games. The step belongs to the whole unit, whichever of its models the
+## player takes; a Hero without the rule holds the unit back, and the log says so.
+func test_a_joined_hero_shares_the_step(seat: String, sys: String, faction: String, carries: bool, test_parameters := [
+		["H", "gf", "custodian_brothers", true], ["S", "aof", "wood_elves", true], ["O", "gf", "custodian_brothers", true],
+		["H", "aof", "wood_elves", false], ["S", "gf", "custodian_brothers", false]]) -> void:
+	await _table(seat, sys, ["Hit & Run"], faction)
+	var hero := _t.unit(sys, 1, "Captain", 1, 3, 0.0, 1.5, RIFLE, ["Hit & Run"] if carries else [])
+	hero.unit_properties["faction_folder"] = faction
+	EquipmentDistributor.attach_hero_to_unit(hero, _runner)
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	assert_float(await _drag(-4.0, _runner, _runner.get_alive_models_with_attached())).override_failure_message(_said()).is_equal_approx(4.0, 0.2)
+	await _shoot()
+	var shot_from := _at(hero)
+	if not carries:
+		assert_int(_t.count("Hit & Run: Runner stays put - not every model in the unit has the rule")).override_failure_message(_said()).is_equal(1)
+		assert_int(_offers("Hit & Run", 3)).is_equal(0)
+		await _handed_over(seat)
+		return
+	assert_int(_offers("Hit & Run", 3)).override_failure_message(_said()).is_equal(1)
+	assert_float(await _drag(2.0, hero)).override_failure_message("the Hero's drag was refused:\n" + _said()).is_equal_approx(2.0, 0.2)
+	await _drag(2.0, hero)
+	assert_float(_at(hero).distance_to(shot_from)).override_failure_message("the Hero goes past 3\":\n" + _said()).is_between(1.8, 3.1)
+	await _still_ours(seat)
+	await _t.main.radial_menu_controller.card_toggle_activation(hero)   # End is the unit's: on the Hero it ends nothing
+	await _still_ours(seat)
+	assert_bool(hero.is_activated).override_failure_message("the Hero alone is done:\n" + _said()).is_false()
+	await _end()
+	assert_bool(_spent()).override_failure_message("the Hero's step counts for its unit:\n" + _said()).is_true()
+	assert_bool(hero.is_activated).is_true()
+
+
+## Only models that stand as spawned ones do are saved.
+func _stand_as_spawned() -> void:
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:
+			model.node.reparent(_t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+
+
+func _save_and_load() -> void:
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(10)
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		if unit.get_name() == "Runner":
+			_runner = unit
+		elif unit.get_name() == "Guard":
+			_guard = unit
+
+
+## A file saved while the step is open holds the start of the activation: the loaded unit stands there and may act again.
+func test_a_load_while_the_step_is_open(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "gf", [SHOOTER])
+	_stand_as_spawned()
+	assert_bool(await _t.start(_runner)).is_true()
+	assert_float(await _drag(-4.0)).is_equal_approx(4.0, 0.2)
+	await _shoot()
+	assert_int(_wounds()).override_failure_message("the shot hurt nobody, the case proves nothing:\n" + _said()).is_less(18)
+	assert_float(await _drag(2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _save_and_load()
+	assert_bool(CoreActivation.session_open(_runner.unit_id)).is_false()
+	assert_bool(_runner.is_activated or _spent()).override_failure_message(_said()).is_false()
+	assert_vector(_at(_runner)).override_failure_message("where the activation began").is_equal_approx(Vector2.ZERO, Vector2(0.2, 0.2))
+	assert_int(_wounds()).override_failure_message("the shot is taken back with its wounds").is_equal(18)
+	assert_int(int(_runner.unit_properties.get("shot_round", -1))).is_equal(-1)
+	assert_bool(await _t.start(_runner)).override_failure_message("the loaded unit cannot start:\n" + _said()).is_true()
+
+
+## The host's table has the shot of a guest's unit but neither its open step nor an End. The guest who loses the connection and
+## comes back starts from that, and so does everyone when the host saves a file then and loads it. The unit does not shoot again.
+## Its End offers the step as long as no model has moved for it; the inches of a step already begun are not given a second time.
+func test_the_hosts_state_gives_no_second_shot_and_no_second_step(by_file: bool, begun: bool, rules: Array, test_parameters := [
+		[false, false, [SHOOTER]], [true, false, [SHOOTER, "Dash"]], [false, true, [SHOOTER]], [true, true, [SHOOTER]]]) -> void:
+	await _table("G", "gf", rules)
+	_stand_as_spawned()
+	await _start_and_shoot()
+	var wounds := _wounds()
+	assert_int(wounds).override_failure_message("the shot hurt nobody, the case proves nothing:\n" + _said()).is_less(18)
+	var shot_from := _at(_runner)
+	if begun:
+		assert_float(await _drag(2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _back_from_the_hosts_state(by_file)
+	assert_int(_wounds()).override_failure_message("the host has the shot").is_equal(wounds)
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.aim(_runner, _guard)
+	await _t.shoot(_runner, _guard)
+	assert_int(_wounds()).override_failure_message("a second shot:\n" + _said()).is_equal(wounds)
+	assert_int(_t.count("Runner has already shot this round: press End")).override_failure_message(_said()).is_greater(0)
+	assert_float(await _drag(2.0)).override_failure_message("a plain move after the shot:\n" + _said()).is_less(0.1)
+	await _end()
+	assert_int(_offers(SHOOTER, 3)).override_failure_message(_said()).is_equal((0 if by_file else 1) + (0 if begun else 1))   # the load cleared the first line
+	assert_float(await _drag(2.0)).override_failure_message(_said()).is_equal_approx(0.0 if begun else 2.0, 0.2)
+	assert_float(_at(_runner).distance_to(shot_from)).override_failure_message("farther than the rule goes:\n" + _said()).is_less(3.1)
+	if not begun:
+		await _end()
+	assert_bool(_spent()).is_true()
+	if rules.has("Dash"):
+		await _end()
+	await _handed_over("G")
+
+
+## What the guest or a loaded file starts from: the host's table, on which no activation of the guest's unit is open.
+func _back_from_the_hosts_state(by_file: bool) -> void:
+	CoreActivation.reset_all(_t.main)
+	if by_file:
+		_t.net.is_host = true
+		await _save_and_load()
+		_t.net.is_host = false
+		_t.lines.clear()
+
+
+func test_a_begun_step_of_a_hero_is_not_given_again(timeout := 120000) -> void:
+	await _table("G", "gf", ["Hit & Run"])
+	var hero := _t.unit("gf", 1, "Captain", 1, 3, 0.0, 1.5, RIFLE, ["Hit & Run"])
+	hero.unit_properties["faction_folder"] = "custodian_brothers"
+	EquipmentDistributor.attach_hero_to_unit(hero, _runner)
+	await _start_and_shoot()
+	var shot_from := _at(hero)
+	assert_float(await _drag(2.0, hero)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	assert_int(_mark_sent()).is_equal(1)
+	await _back_from_the_hosts_state(false)
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _end()
+	await _drag(2.0, hero)
+	assert_float(_at(hero).distance_to(shot_from)).override_failure_message("farther than the rule goes:\n" + _said()).is_less(3.1)
+	await _handed_over("G")
+
+
+## End without a step declines it. Taking the unit's mark off by hand and ending it again brings no late step.
+func test_a_declined_step_does_not_come_back(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	await _table(seat, "gf", [SHOOTER])
+	await _start_and_shoot()
+	await _end()
+	assert_bool(_runner.is_activated).is_true()
+	await _t.main.radial_menu_controller.card_toggle_activation(_runner)   # the mark comes off
+	assert_bool(_runner.is_activated).is_false()
+	SoloHarness.fresh_hotseat_turn(_t.main)
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _end()
+	assert_int(_offers(SHOOTER, 3)).override_failure_message("offered again:\n" + _said()).is_equal(1)
+	assert_bool(_runner.is_activated).override_failure_message(_said()).is_true()
+	assert_bool(_spent()).is_false()
+
+
+## A unit that its own weapon destroys has no step: its activation ends with the shot.
+func test_a_unit_that_its_own_shot_destroys_has_no_step(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "gf", [SHOOTER], "custodian_brothers", true, ["Hazardous"], 1)
+	assert_bool(await _t.start(_runner)).is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 1, 1])).is_true()
+	await _t.shoot(_runner, _guard)
+	assert_bool(_runner.is_destroyed()).override_failure_message("it lives:\n" + _said()).is_true()
+	assert_int(_offers(SHOOTER, 3)).override_failure_message(_said()).is_equal(0)
+	assert_bool(CoreActivation.session_open(_runner.unit_id)).override_failure_message(_said()).is_false()
+
+
+## GF / AoF Core Rules v3.6.1 p.1, Morale Tests: a unit tests for its wounds at the end of the activation. The step comes before
+## that, so wounds from its own weapon do not take it away, even when the table has rolled the test already.
+func test_a_unit_shaken_by_its_own_shot_keeps_the_step(seat: String, sys: String, test_parameters := [["H", "gf"], ["S", "aof"]]) -> void:
+	await _table(seat, sys, ["Hit & Run"], "custodian_brothers" if sys == "gf" else "wood_elves", true, ["Hazardous"], 4)
+	assert_bool(await _t.start(_runner)).is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 2, 2])).is_true()
+	await _t.shoot(_runner, _guard)
+	assert_int((_runner.models[0] as ModelInstance).wounds_current).override_failure_message(_said()).is_equal(2)
+	assert_int(_offers("Hit & Run", 3)).override_failure_message(_said()).is_equal(1)
+	assert_float(await _drag(2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _end()
+	assert_bool(_spent()).is_true()
+	await _handed_over(seat)
+
+
+## The last enemy falls: the match goes on to its last round and counts the markers, so the step is still worth having.
+func test_a_shot_at_the_last_enemy_leaves_the_step(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	await _table(seat, "gf", [SHOOTER])
+	(_guard.models[0] as ModelInstance).wounds_current = 1
+	await _start_and_shoot()
+	assert_bool(_guard.is_destroyed()).override_failure_message("it lives:\n" + _said()).is_true()
+	assert_int(_offers(SHOOTER, 3)).override_failure_message(_said()).is_equal(1)
+	assert_float(await _drag(2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _end()
+	assert_bool(_spent()).is_true()
+	assert_bool(_runner.is_activated).is_true()
+
+
+## The last activation of the match: the result waits for the End.
+func test_the_match_ends_after_the_step(seat: String, test_parameters := [["H"], ["S"]]) -> void:
+	await _table(seat, "gf", [SHOOTER], "custodian_brothers", false)
+	_guard.is_activated = true
+	_t.main.opr_army_manager.current_round = 4
+	assert_bool(await _t.start(_runner)).is_true()
+	_t.main.seed_tray_rng(1)
+	await _t.shoot(_runner, _guard)
+	await _t.runner.simulate_frames(40)
+	assert_int(_offers(SHOOTER, 3)).override_failure_message(_said()).is_equal(1)
+	assert_float(await _drag(2.0)).override_failure_message("the match is over before the step:\n" + _said()).is_equal_approx(2.0, 0.2)
+	await _end()
+	assert_int(_stepped()).is_equal(1)
+	var until := Time.get_ticks_msec() + 8000
+	while CoreActivation.applies(_t.main) and not HandWoundsFacade.game_over(_t.main) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(HandWoundsFacade.game_over(_t.main)).override_failure_message("no result after End:\n" + _said()).is_true()
+
+
+## Dash is the other last move, and it comes after the step.
+func test_dash_stays_open_after_a_shot(seat: String, sys: String, rules: Array, test_parameters := [
+		["H", "gf", ["Dash"]], ["S", "gff", ["Dash"]], ["O", "gf", ["Dash"]], ["H", "gff", [SHOOTER, "Dash"]]]) -> void:
+	await _table(seat, sys, rules)
+	await _start_and_shoot()
+	if rules.has(SHOOTER):
+		assert_int(_t.count("Dash: Runner rolled")).override_failure_message("both at once:\n" + _said()).is_equal(0)
+		assert_float(await _drag(2.5)).override_failure_message(_said()).is_equal_approx(2.5, 0.2)
+		await _end()
+		assert_bool(_spent()).is_true()
+	assert_int(_t.count("Dash: Runner rolled")).override_failure_message(_said()).is_equal(1)
+	await _still_ours(seat)
+	assert_float(await _drag(1.8)).override_failure_message("the Dash was refused:\n" + _said()).is_equal_approx(1.8, 0.2)
+	await _end()
+	await _handed_over(seat)
+	assert_int(_t.count("Dash: Runner rolled")).is_equal(1)
+	assert_int(_stepped()).is_equal(1 if rules.has(SHOOTER) else 0)
+
+
+## A Dash without a shot opens at End, after the plain move: Ctrl+Z takes back the Dash, not the move before it.
+func test_ctrl_z_takes_back_the_dash_and_not_the_move_before(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "gf", ["Dash"])
+	assert_bool(await _t.start(_runner)).is_true()
+	assert_float(await _drag(-4.0)).override_failure_message(_said()).is_equal_approx(4.0, 0.2)
+	await _end()
+	assert_int(_t.count("Dash: Runner rolled")).override_failure_message(_said()).is_equal(1)
+	await _undo()
+	assert_float(_at(_runner).y).override_failure_message("the move before the Dash is taken back:\n" + _said()).is_equal_approx(-4.0, 0.2)
+	assert_float(await _drag(-1.8)).override_failure_message(_said()).is_equal_approx(1.8, 0.2)
+	await _undo()
+	assert_float(_at(_runner).y).override_failure_message("the Dash is not taken back:\n" + _said()).is_equal_approx(-4.0, 0.2)
+	await _end()
+	await _handed_over(seat)
+
+
+## The last move is all that is left: no second shot, no other movement mode, no Cancel.
+func test_nothing_else_starts_while_the_step_is_open(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "gf", [SHOOTER])
+	await _start_and_shoot()
+	var shots := _t.lines.filter(func(l: String) -> bool: return l.contains("Runner fires")).size()
+	assert_float(await _drag(2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _t.aim(_runner, _guard)
+	await _t.runner.simulate_frames(20)
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("Runner fires")).size()).override_failure_message("it shoots again:\n" + _said()).is_equal(shots)
+	assert_int(_t.count("Runner has only its Hit & Run Shooter move left: drag it, or press End")).override_failure_message(_said()).is_equal(1)
+	assert_bool(CoreActivation.can_cancel(_runner.unit_id)).is_false()
+	_t.main.object_manager._add_to_selection((_runner.models[0] as ModelInstance).node)
+	await SoloHarness.movement_cap(_t.main, ObjectManager.MovementCap.RUSH)
+	assert_vector(_at(_runner)).override_failure_message("the mode button puts it back:\n" + _said()).is_equal_approx(Vector2(0, 2), Vector2(0.2, 0.2))
+	await _end()
+	assert_bool(_spent()).override_failure_message(_said()).is_true()
+	assert_int(_stepped()).is_equal(1)
+
+
+## The last unit of the round: the round waits for the End too.
+func test_the_round_waits_for_the_step(seat: String, test_parameters := [["H"], ["S"]]) -> void:
+	await _table(seat, "gf", [SHOOTER], "custodian_brothers", false)
+	_guard.is_activated = true
+	await _start_and_shoot()
+	await _t.runner.simulate_frames(40)
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("the round ended before the step:\n" + _said()).is_equal(1)
+	assert_float(await _drag(2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+	await _end()
+	var until := Time.get_ticks_msec() + 8000
+	while _t.main.opr_army_manager.current_round == 1 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("the round goes on:\n" + _said()).is_equal(2)
+	assert_int(_stepped()).is_equal(1)
+
+
+## A second activation in the round (Second Wind) finds the use as the first one left it.
+func test_a_second_activation_has_the_step_the_first_one_left(first_steps: bool, test_parameters := [[true], [false]]) -> void:
+	await _table("H", "gf", [SHOOTER])
+	await _start_and_shoot()
+	if first_steps:
+		await _drag(2.0)
+	await _end()
+	assert_bool(_spent()).is_equal(first_steps)
+	CoreActivation.forget_activation(_t.main, _runner)
+	_runner.deactivate()
+	_guard.is_activated = true
+	SoloHarness.fresh_hotseat_turn(_t.main)
+	await _start_and_shoot()
+	assert_int(_offers(SHOOTER, 3)).override_failure_message(_said()).is_equal(1 if first_steps else 2)
+
+
+## Control: a rule that gives no step after a shot changes nothing, the shot ends the activation.
+func test_a_unit_without_a_last_move_ends_with_its_shot(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "gf", ["Hit & Run Fighter"], "orc_marauders")
+	await _start_and_shoot()
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("then press End")).size()).override_failure_message(_said()).is_equal(0)
+	await _handed_over(seat)
+	assert_int(_t.count("Runner has already shot this round: press End")).override_failure_message("End is refused and runs all the same:\n" + _said()).is_equal(0)

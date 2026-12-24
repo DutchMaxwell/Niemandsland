@@ -3868,7 +3868,7 @@ func hotseat_off_turn_drag(unit: GameUnit) -> bool:
 ## Rules 3.6 (Fable A6/F6): a human unit that has already ATTACKED this activation is spent — a later
 ## free drag would let one activation both keep Hold's shot bonus and advance. Lock the move (the
 ## caller filters plain clicks) and name the refusal once.
-func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
+func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0) -> bool:
 	if unit == null or opr_army_manager == null \
 			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or CoreActivation.replacing(unit):
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in
@@ -3876,35 +3876,24 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 		return true
 	# One-core P3 step 34 (N2 b): a move-path unit's drop inside its open activation is re-checked by the core at the
 	# declared mode. A unit that already shot this round keeps the shot lock below.
-	if (int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
-			or CoreActivation.dash_open(unit.unit_id)) \
-			and CoreActivation.session_open(unit.unit_id) and CoreActivation.on_move_path(self, unit):
+	if CoreActivation.last_move_open(unit) or (int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
+			and CoreActivation.session_open(unit.unit_id) and CoreActivation.on_move_path(self, unit)):
 		return CoreActivation.drop_refused(self, unit)
 	# Lead 09:16: narrow to a unit that SHOT this activation and did not fight — a melee
 	# survivor's containment/back-step drag must stay legal (`shot_round` is stamped by the
 	# shooting leg only, so a melee-only activation never has it).
 	if int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round:
 		return false
-	# Lead 11:17: the Hit & Run family lets a HUMAN make its one 3" post-shot step by dragging. The core rules the drop
-	# (the carrier, every living joined hero from 3.6, the band and the round's one use); the table spends and logs it.
-	var answer := _hit_and_run_proposal(unit, distance_in)
-	if not str(answer.get("note", "")).is_empty():
-		solo_controller.last_hit_and_run_note = str(answer["note"])   # UX-19: only some models carry the rule
-	if bool(answer.get("ok", false)) and not bool(answer["refused"]):
-		_sync_unit_property(unit, "hit_and_run_round", int(answer["hit_and_run_round"]))   # the one use, shared with the AI step
-		_log_rule_event(BattleLog.Category.MOVEMENT,
-			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
-		_solo_spend_once_kind(unit, ["offered"])
-		return false
+	# The step some rules give after a shot is a move of its own while the activation is open (CoreActivation.last_move_open).
 	var text := "%s has already shot this round — it cannot move now" % unit.get_name()
 	_log_rule_event(BattleLog.Category.MOVEMENT, text)
 	_show_toast(text)
 	return true
 
 
-## The core's ruling on a human drag of `unit` after its shot this round (`NmlCore.hit_and_run_proposal`, GF 3.6.1
+## The core's ruling on a human step of `unit` after its shot this round (`NmlCore.hit_and_run_proposal`, GF 3.6.1
 ## p.1 Shooting with the army-book Hit & Run family): `distance_in` in inches; {} with an error when no board is there.
-func _hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
+func hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
 	var core: Object = solo_controller._core_node_ready() if solo_controller != null else null
 	var h := CoreActivation.capture(self) if core != null else 0
 	if h == 0:
@@ -4081,6 +4070,8 @@ var _drag_refusal_logged := {}
 ## 30's toast and log line, for a lifecycle unit whose activation is not open: the O5 sentence while another unit's is
 ## open, else "Activate <Unit> first." (O15 (1)). True = refused; false (go on) for every other unit and with the flag off.
 func core_door_refused(gu: GameUnit) -> bool:
+	if CoreActivation.last_move_only(self, gu):
+		return true
 	if not core_drag_blocked(gu):
 		return false
 	core_drag_refused(gu)
@@ -10332,7 +10323,8 @@ func _solo_split_commit() -> void:
 		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	human_attack_resolved.emit(attacker, false)
 	await _solo_complete_human_attack(attacker)
-	CoreActivation.close_session(self, attacker.unit_id)
+	if not CoreActivation.last_move_open(attacker):
+		CoreActivation.close_session(self, attacker.unit_id)
 
 
 ## A player's shot the rules core cannot resolve becomes a free dice roll: one battle-log line names the reason, the dice
@@ -11126,7 +11118,8 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 		# where the table already knows this attack was a volley.
 		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	await _solo_complete_human_attack(attacker)
-	CoreActivation.close_session(self, attacker.unit_id)
+	if not CoreActivation.last_move_open(attacker):
+		CoreActivation.close_session(self, attacker.unit_id)
 	human_attack_resolved.emit(attacker, melee)
 
 
@@ -11212,6 +11205,8 @@ func _solo_complete_human_attack(attacker: GameUnit, cancelled_pick: Dictionary 
 			await _on_solo_human_activated(attacker)
 			return
 		await radial_menu_controller.card_toggle_activation(attacker)   # state + heroes + marker + MP + reply
+		if CoreActivation.last_move_open(attacker):
+			return   # the player still has the step after the shot or the Dash: its End hands over
 	if completion.pump:
 		await _solo_pump()
 
@@ -13751,7 +13746,7 @@ func _core_mode_switch_unit(mode: int) -> GameUnit:
 		return null
 	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
 	if units.size() != 1 or not CoreActivation.session_open(units[0].unit_id) \
-			or not CoreActivation.on_move_path(self, units[0]):
+			or not CoreActivation.on_move_path(self, units[0]) or CoreActivation.last_move_open(units[0]):
 		return null
 	return units[0]
 
