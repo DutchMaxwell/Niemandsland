@@ -12,10 +12,15 @@ pub(crate) fn standing_member(state: &State, si: usize, seams: Seams) -> Option<
     lone_hero_of(state, si, seams).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
 }
 
-/// Did the unit `at` stands for take its Hit & Run step this round? From 199 a joined Hero alone shares that one step with its unit.
-pub(crate) fn step_taken(state: &State, at: usize, epoch: u32) -> bool {
-    let used = |u: usize| state.hit_and_run_round[u] == state.round;
+/// Does the round stamp `rows` of the unit `at` stands for name this round? From 199 a joined Hero alone shares its unit's stamp.
+pub(crate) fn this_round(state: &State, rows: &[i64], at: usize, epoch: u32) -> bool {
+    let used = |u: usize| rows[u] == state.round;
     used(at) || (rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && state.attached_to[at].is_some_and(used))
+}
+
+/// Did the unit `at` stands for take its Hit & Run step this round?
+pub(crate) fn step_taken(state: &State, at: usize, epoch: u32) -> bool {
+    this_round(state, &state.hit_and_run_round, at, epoch)
 }
 
 /// `unit` took that step, moved by the member `at`.

@@ -13,7 +13,7 @@ mod hero_alone;
 mod split_ask;
 
 pub(crate) use hero_alone::standing_member;
-use hero_alone::{note_step, step_taken};
+use hero_alone::{note_step, step_taken, this_round};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -4365,7 +4365,7 @@ fn mind_control_on(
     let side = next.player[bearer];
     // MOR-18, rules 3.6: the same unit is MOVED by Mind Control only
     // once per round — the test above still ran and its Shaken stands.
-    if rule_on(seams.rules_epoch, EPOCH_73_V36) && next.mind_control_moved_round[ti] == next.round {
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) && this_round(next, &next.mind_control_moved_round, ti, seams.rules_epoch) {
         tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
             text: format!("{rule}: {tname} was already moved by {moved_by} this round — it stays put") });
         shot.log.push(format!(
@@ -6323,7 +6323,7 @@ fn tray_dash(
     let us = &statics[next.roster.profile[at]];
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE)
         || next.dash_round[si] == next.round
-        || unit_shaken(next, si, seams) || us.unmovable
+        || unit_shaken(next, at, seams) || us.unmovable
     { return None; }
     let spec = us.dash_place.as_ref()?;
     let from = geom::centre(&next.positions[at]);
@@ -6360,7 +6360,7 @@ fn tray_dash(
     }
     if next.positions[at] == before { return None; }
     next.dash_round[si] = next.round;
-    next.moved_round[si] = next.round;
+    for u in [si, at] { next.moved_round[u] = next.round; }
     let line = format!("{}: {} rolled {reach_in:.0}\" and moves at the end of its activation", spec.name, statics[next.roster.profile[at]].name);
     if let Some((tray, shot)) = dice {
         for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
@@ -15220,7 +15220,7 @@ fn spend_move_rows(statics: &[UnitStatic], next: &mut State, si: usize, kind: i6
     let unit = &statics[next.roster.profile[si]].name;
     let applies = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(kind, ADVANCE | RUSH | CHARGE);
     // The table logs its pre-folded rows when it removes the record, including moves it pays before the core call.
-    if applies && next.buffs[si].iter().any(|r| r.move_mod != 0 && r.speed_debuff()) {
+    if applies && [Some(si), next.attached_to[si]].into_iter().flatten().any(|u| next.buffs[u].iter().any(|r| r.move_mod != 0 && r.speed_debuff())) {
         let inches = if kind == ADVANCE { mods::SPEED_DEBUFF_ADVANCE_IN } else { mods::SPEED_DEBUFF_RUSH_IN };
         if let Some(t) = tray {
             say_rule(t, "speed_debuff", next.player[si], || format!("Speed Debuff: {unit} moves {inches}\" (spent)"));
@@ -17124,8 +17124,9 @@ fn resolve_with(
     // E1 (`EPOCH_76_MOVE_FIXES`): the move that ran spends the Great Musician +1" (the band above already rode it).
     // Below 76 the row stays and rides every later move, the frozen replay reading.
     if moved && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
-        spend_move_rows(statics, &mut next, si, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
-        lent::moved(statics, &mut next, si, kind);
+        let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
+        spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
+        lent::moved(statics, &mut next, at, kind);
         if let Some((_, shot)) = dice.as_mut() {
             shot.speed_move = speed_feat_moves(kind).then_some(kind);
         }
@@ -17205,7 +17206,8 @@ fn resolve_with(
     // Difficult one by an executed move.
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_184_TRAY_TERRAIN_MARK) {
         let dangerous_ran = ((moved && !flew) || activated_in_it) && !seams.no_dangerous;
-        spend_terrain_marks(statics, &mut next, si, dangerous_ran, moved, dice.as_mut().map(|(t, _)| &mut **t));
+        let at = standing_member(&next, si, seams).unwrap_or(si);
+        spend_terrain_marks(statics, &mut next, at, dangerous_ran, moved, dice.as_mut().map(|(t, _)| &mut **t));
     }
     // F-DANG-TAIL (`EPOCH_73_V36`, replay gates only): the gate cut the table's Dangerous test (`no_dangerous`) and patched its
     // wounds into `state`; the header knob hands back the unit's act-start (alive, wounds). Their difference to the patched state

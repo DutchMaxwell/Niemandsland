@@ -190,7 +190,7 @@ fn a_hero_alone_moves_its_own_distance() {
 /// Mind Control finds a unit that is only its joined Hero: the Hero tests on its own Quality and is moved.
 #[test]
 fn a_hero_alone_is_mind_controlled() {
-    let run = |epoch: u32, own: bool| {
+    let moved_before = |epoch: u32, own: bool, moved: bool| {
         let (mut st, mut statics) = buff_line();
         statics[0] = hero("gf", "jackals", &["Mind Control"], epoch);
         st.attached = Rc::new(vec![vec![1], vec![], vec![3], vec![]]); // "ah" stands in the line of sight: it belongs to the bearer
@@ -204,13 +204,16 @@ fn a_hero_alone_is_mind_controlled() {
             (st.alive[2], st.wounds[2], st.positions[2]) = (0, vec![], vec![]);
             Rc::make_mut(&mut st.radii)[2] = vec![];
         }
+        if moved { st.mind_control_moved_round[2] = st.round; }
         let from = st.positions[3][0];
         let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Seams::default() };
         let (mut tray, mut shot) = (Tray::supplied(vec![vec![5]]), ShootResult::default());
         tray_mind_control(&statics, &mut st, 0, seams, &mut tray, &mut shot, Cover::Board(&crate::terrain::Terrain::default()));
         (shot.rolls.iter().map(|r| r.target).collect::<Vec<_>>(), st.shaken[3], st.positions[3][0] != from)
     };
+    let run = |epoch: u32, own: bool| moved_before(epoch, own, false);
     assert_eq!(run(EPOCH_199_MARK_GRANTS, false), (vec![6], true, true));
+    assert_eq!(moved_before(EPOCH_199_MARK_GRANTS, false, true), (vec![6], true, false), "its unit was moved earlier this round: a test, no move");
     assert_eq!(run(EPOCH_198_GRANT_SCOPE, false), (vec![], false, false));
     assert_eq!(run(EPOCH_199_MARK_GRANTS, true).0.len(), 1, "with its host it is one unit and one test");
 }
@@ -383,4 +386,68 @@ fn a_charged_hero_alone_steps_and_strikes() {
     let chosen = (-1.0, Some("a".to_string()), vec!["b".to_string(), "bh".to_string()]);
     assert_eq!(asked("post_melee:a:step", &|st, tray, shot| defender_step(&statics, st, (2, 0), seams(EPOCH_199_MARK_GRANTS), Cover::Board(&board), tray, shot)), chosen);
     assert_eq!(asked("post_melee:a", &|st, tray, shot| consolidate_after_melee(st, &statics, Cover::Board(&board), seams(EPOCH_199_MARK_GRANTS), 0, 2, Some((tray, shot)))), chosen);
+}
+
+/// One Rush of the unit "a", far from everybody: the inches it made, the rows left on "a" and on its Hero, and what was said.
+/// `own` keeps a model of the unit beside the Hero; `on` carries `row`.
+fn rush(epoch: u32, own: bool, on: usize, row: &crate::mods::LiveMod) -> (f64, usize, Vec<String>) {
+    let (mut st, mut statics) = alone_and_slow();
+    st.command_epoch = epoch;
+    st.round = 1;
+    (statics[1].wounds_max, statics[1].ctx.tough) = (vec![9], 9);
+    statics[1].lent_uses = hero("gf", "battle_brothers", &[], epoch).lent_uses;
+    (st.wounds[1], st.positions[1]) = (vec![9], vec![[0.0, 0.0, 2.2 * IN2M]]);
+    st.positions[2] = (0..3).map(|i| [20.0 * IN2M, 0.0, (10.0 + 2.2 * f64::from(i)) * IN2M]).collect();
+    if own {
+        (statics[0].wounds_max, statics[0].ctx.tough) = (vec![9], 9);
+        (st.alive[0], st.wounds[0], st.positions[0]) = (1, vec![9], vec![[0.0; 3]]);
+        Rc::make_mut(&mut st.radii)[0] = vec![IN2M];
+        st.bands[0] = st.bands[1];
+    }
+    st.buffs[on] = vec![row.clone()];
+    let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, movement: true, ..Seams::default() };
+    let action = Action { kind: RUSH, dest: Some([-22.0 * IN2M, 0.0, 2.2 * IN2M]), ..buff_action(None) };
+    let mut tray = Tray::supplied(vec![vec![6; if own { 18 } else { 9 }]]); // no wound from a Dangerous Terrain test
+    let (after, _) = resolve_stochastic_tray_on_board(&statics, &st, &action, &bare_board(), seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+    let who = usize::from(!own);
+    (((st.positions[who][0][0] - after.positions[who][0][0]) / IN2M).round(), after.buffs[0].len() + after.buffs[1].len(),
+        tray.all_lines().iter().map(|l| l.text.clone()).collect())
+}
+
+/// An effect that counts once is used up by the move of a Hero alone, whether the Hero carries it or its unit did.
+#[test]
+fn a_hero_alone_uses_up_what_counts_once() {
+    use crate::mods::{LiveMod, DANGEROUS_TERRAIN_GRANT, DIFFICULT_TERRAIN_GRANT};
+    let row = |name: &str, move_mod: i64, grants: &str| LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
+        move_mod, range_in: 0, grants_rule: grants.into(), scope: "".into(), attackers: false, model: false, once: true, game: false, name: name.into() };
+    let (slow, hard, danger) = (row("Speed Debuff", -2, ""), row("Hex", 0, DIFFICULT_TERRAIN_GRANT), row("Curse", 0, DANGEROUS_TERRAIN_GRANT));
+    assert!(slow.speed_debuff());
+    for (own, on, who) in [(true, 0, "a"), (false, 0, "ah"), (false, 1, "ah")] {
+        for (what, inches, says) in [(&slow, 8.0, "Speed Debuff: "), (&hard, 6.0, "Hex: "), (&danger, 12.0, "Curse: ")] {
+            let (went, left, said) = rush(EPOCH_199_MARK_GRANTS, own, on, what);
+            assert_eq!((went, left), (inches, 0), "{} on {on}, own {own}: {said:?}", what.name);
+            assert_eq!(said.iter().filter(|l| l.starts_with(&format!("{says}{who} "))).count(), 1, "{} on {on}, own {own}: {said:?}", what.name);
+        }
+    }
+    assert_eq!(rush(EPOCH_199_MARK_GRANTS, false, 1, &row("Boost", 0, "Fast")).1, 0, "a lent rule, by the Hero's own book");
+    assert_eq!(rush(EPOCH_198_GRANT_SCOPE, false, 1, &hard).1, 1, "an older record keeps it");
+}
+
+/// Dash moves a Hero alone and notes it on the Hero; the Hero's own Shaken flag stops it.
+#[test]
+fn a_hero_alone_dashes() {
+    let (mut st, mut statics) = alone_and_slow();
+    st.round = 1;
+    st.objectives = vec![crate::state::Objective { pos: [-10.0 * IN2M, 0.0, 0.0], owner: 0 }];
+    statics[1].dash_place = Some(crate::unit::PlaceSpec { name: "Dash".into(), dice: 1, plus: 1.0 });
+    let dash = |st: &State, epoch: u32| {
+        let mut st = st.clone();
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+        let gone = tray_dash(&statics, &mut st, 0, seams, Cover::Board(&bare_board()), Some(&mut crate::rng::GodotRng::new(0)), None);
+        (gone.is_some(), st.moved_round[1] == st.round)
+    };
+    assert_eq!(dash(&st, EPOCH_199_MARK_GRANTS), (true, true));
+    assert_eq!(dash(&st, EPOCH_198_GRANT_SCOPE), (false, false));
+    st.shaken[1] = true;
+    assert_eq!(dash(&st, EPOCH_199_MARK_GRANTS), (false, false), "Shaken");
 }
