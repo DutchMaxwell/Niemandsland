@@ -3336,9 +3336,14 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 
 ## GF 3.6.1 p. 1, Shaken. Only the acting unit must idle. A defender may still strike back.
 static func shaken_refusal(unit: GameUnit) -> String:
-	if not unit.is_shaken:
-		return ""
-	return "Shaken units must stay idle for one activation to recover (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+	var hero_shaken := unit.get_attached_heroes().any(func(h: Variant) -> bool: return h is GameUnit and h.is_shaken and not h.is_destroyed())
+	var why: String = str(rules_core().shaken_idle_refusal(unit.is_shaken, hero_shaken, AiActRecorder.rules_epoch))
+	return "" if why.is_empty() else "%s (%s)" % [why, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
+
+
+## Whether the unit began its open activation Shaken (the session snapshot, else its current whole-unit answer).
+static func started_shaken(unit: GameUnit) -> bool:
+	return bool((_sessions.get(unit.unit_id, {}) as Dictionary).get("started_shaken", not shaken_refusal(unit).is_empty()))
 
 
 ## Wheel and targeting entry. Only Shoot needs the additional Rush check.
@@ -4295,7 +4300,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 		start_t.append({"t": "exited"})   # it left its transport before the Start
 	var s := {"handle": h, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
-		"started_shaken": gu.is_shaken or (host != null and host.is_shaken),
+		"started_shaken": gu.is_shaken or (host != null and not shaken_refusal(host).is_empty()),
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
 		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0,
 		"resolved_before": _resolved.get(host.unit_id) if host != null
