@@ -4,7 +4,7 @@ use crate::acts::EPOCH_199_MARK_GRANTS;
 use crate::rules::Spell;
 use crate::state::{Profiles, Roster};
 
-fn two_unit_state() -> (State, Vec<UnitStatic>) {
+pub(super) fn two_unit_state() -> (State, Vec<UnitStatic>) {
     let mut st = four_unit_line();
     let mut p = st.profiles.list[0].clone();
     p.game_system = "gf".into();

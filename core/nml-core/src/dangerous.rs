@@ -7,7 +7,7 @@ use crate::{
     sim::{
         self, chain_snapshot, dangerous_dice, dangerous_wounds, hero_morale_available, land_chain_report,
         land_pool_picked, land_pool_wounds, morale_alive, morale_wounds_left, open_alloc_id,
-        shooting_morale_line, shooting_morale_trigger, tray_morale_step, Cover, MoraleRun, CITE, DANGEROUS_TARGET,
+        shooting_morale_line, shooting_morale_trigger, tray_morale_step, unit_shaken, Cover, MoraleRun, CITE, DANGEROUS_TARGET,
     },
     state::State, step::{step_with, Step}, terrain::Terrain, unit::UnitStatic,
 };
@@ -233,7 +233,7 @@ pub fn step_dangerous(
                 spent_regen_grant = wounds_landed > 0 && had_grant;
                 if args.check_morale && next.alive[i] > 0 && shooting_morale_trigger(&next, statics, seams, us, i, alive_before, wounds_before) {
                     if let Some(t) = shooting_morale_line(&next, statics, seams, us, i, alive_before, wounds_before) { tray.say(|| combat_line("morale", side, t)); }
-                    if args.ask_hero_morale && hero_morale_available(statics, &next, i, seams) { hero_ask = Some((tray.all_lines(), tray.all_landings())); }
+                    if args.ask_hero_morale && !unit_shaken(&next, i, seams) && hero_morale_available(statics, &next, i, seams) { hero_ask = Some((tray.all_lines(), tray.all_landings())); }
                     else {
                         let margs = MoraleArgs { cause: Some("Dangerous terrain".into()), use_hero: !args.skip_hero, land: args.land,
                             human_owner: args.human_owner, alloc: args.morale_alloc.clone(), ..MoraleArgs::default() };
@@ -529,6 +529,14 @@ mod tests {
             }
             other => panic!("expected hero_morale NeedChoice, got {other:?}"),
         }
+        let mut tired = st.clone();   // Shaken: it fails without a die, there is nothing to choose
+        tired.shaken[0] = true;
+        let step = step_wound_morale(&statics, &tired, "a", &hm, step_seams(EPOCH_73_V36), &[]);
+        assert!(matches!(step, Some(MoraleStep::Done { already_shaken: true, .. })), "{step:?}");
+        (tired.alive[0], tired.wounds[0]) = (2, vec![1, 1]);
+        let args = DangerousArgs { dice: 2, check_morale: true, ask_hero_morale: true, ..Default::default() };
+        let step = step_dangerous(&statics, &tired, "a", &t, &args, step_seams(EPOCH_73_V36), &[vec![1, 5]], "");
+        assert!(matches!(&step, DangerousStep::Done { morale: Some(m), .. } if m.already_shaken), "{step:?}");
         let hm_no = WoundMoraleArgs { alive_before: 5, wounds_before: 7, skip_hero: true, ..Default::default() };
         assert!(matches!(step_wound_morale(&statics, &st, "a", &hm_no, step_seams(EPOCH_73_V36), &[]), Some(MoraleStep::NeedRoll { target: 5, .. })));
         let hm_yes = WoundMoraleArgs { alive_before: 5, wounds_before: 7, ..Default::default() };

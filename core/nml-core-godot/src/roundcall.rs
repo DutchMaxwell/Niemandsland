@@ -311,8 +311,9 @@ pub fn surprise_step_of(state: &State, statics: &[nml_core::unit::UnitStatic], r
             d.set("count", count); d.set("target", target); d.set("owner", owner.as_str()); d.set("owner_key", owner_key.as_str());
             d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
         }
-        SurpriseStep::NeedChoice { id, options, owner, lines, landings } => {
+        SurpriseStep::NeedChoice { id, options, owner, wounds, lines, landings } => {
             d.set("step", "need_choice"); d.set("id", id.as_str()); d.set("options", &options_of(&options)); d.set("owner", owner.as_str());
+            d.set("wounds", wounds);
             d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
         }
         SurpriseStep::Done { state: next, landings, lines, latched } => {

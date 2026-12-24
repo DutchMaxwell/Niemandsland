@@ -386,7 +386,7 @@ pub fn solo_activation_start(shaken: bool, aircraft: bool, aboard: bool, placed:
 ///
 /// From `EPOCH_94_PARITY_BATCH` only the unit's OWN flag counts (lead rule call 20.11.): a dead host's flag is stale once the hero
 /// recovered alone, so the lone hero rolls its die; `unit_shaken` reads the same.
-fn unit_shaken(state: &State, i: usize, seams: Seams) -> bool {
+pub(crate) fn unit_shaken(state: &State, i: usize, seams: Seams) -> bool {
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         return state.shaken[i];
     }
@@ -1805,9 +1805,11 @@ fn land_blast_spill(
     neighbours: &[usize], (d, mod_d): (f64, f64), melee: bool, wiper: usize, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
 ) -> Vec<(usize, i64, i64)> {
     let mut hit: Vec<(usize, i64, i64)> = Vec::new();
-    let protection = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let grants = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     for (j, &nj) in neighbours.iter().enumerate() {
         let mut covered = false;
+        let mut received = false;
+        let mut wounded = false;
         for s in spill {
             let h = s.hits.get(j).copied().unwrap_or(0);
             let Some((mi, _, att)) = parts.get(s.shooter) else { continue };
@@ -1816,7 +1818,8 @@ fn land_blast_spill(
             }
             shot.attacked.push(nj);
             let us = &statics[next.roster.profile[*mi]];
-            let mut p = if melee { us.melee[s.profile].clone() } else { us.shoot[s.profile].clone() };
+            let profiles = if melee { &us.melee } else if att.strafe_volley { &us.strafe_shoot } else { &us.shoot };
+            let mut p = profiles[s.profile].clone();
             // A melee weapon's copy reaches the neighbour it spilled onto (range 0 would read as out of reach).
             if melee {
                 p.range = p.range.max(1);
@@ -1825,7 +1828,7 @@ fn land_blast_spill(
             // Blast ignores cover, and so does every hit it spills; the skip says itself once, naming Blast.
             (p.ignores_cover, p.cover_rule) = (true, "Blast".into());
             let un = &statics[next.roster.profile[nj]];
-            let defense = if protection {
+            let defense = if grants {
                 let attack = if melee { "melee" } else { "shoot" };
                 protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered)
             } else {
@@ -1846,7 +1849,9 @@ fn land_blast_spill(
                 seams.tray_exact,
                 &|_| (false, false, "trooper".into(), 0, None), &|_, _| None, None, None, &[], tray,
             );
-            if protection && r.protection_rolled && !covered {
+            received = true;
+            wounded |= r.caused > 0;
+            if grants && r.protection_rolled && !covered {
                 finish_protection(statics, next, nj, true, seams.rules_epoch, &def, tray);
                 covered = true;
             }
@@ -1865,7 +1870,14 @@ fn land_blast_spill(
             {
                 let k = shot.blast_alloc_n.iter().filter(|&&pair| pair == (attacker, nj)).count();
                 shot.blast_alloc_n.push((attacker, nj));
-                let id = format!("wound_alloc:{}:{}:blast:{k}", next.key(attacker), next.key(nj));
+                // Keep the move's pick separate from probes for the shot on the same Advance.
+                let id = if att.strafe_volley {
+                    let id = format!("wound_alloc:{}:{}:blast:{k}:crossing_strike", next.key(attacker), next.key(nj));
+                    offer_strike_alloc(next, nj, &id, seams, tray);
+                    id
+                } else {
+                    format!("wound_alloc:{}:{}:blast:{k}", next.key(attacker), next.key(nj))
+                };
                 open_alloc_id(next, nj, &id, (r.wounds, deadly), tray)
             } else {
                 None
@@ -1895,6 +1907,11 @@ fn land_blast_spill(
             if took && !hit.iter().any(|h| h.0 == nj) {
                 hit.push((nj, before.0, before.1));
             }
+        }
+        // All weapons that spill onto this unit share one use of its defence for this attack.
+        if grants && received {
+            let blow = Blow { melee, from_in: mod_d, wounded, ..Default::default() };
+            spend_def_wounded(statics, next, nj, blow, seams.rules_epoch);
         }
     }
     hit
@@ -2898,6 +2915,15 @@ pub(crate) fn tray_crossing_attack(
         tray.say(|| LogLine { rule: "crossing_attack", category: Category::Combat, side: next.player[b], detail: None,
             text: format!("Crossing Attack: {crossing_models} model{} of {owner} cross {tname} — {wounds} of {n} dice wound (no save)",
                 if crossing_models == 1 { "" } else { "s" }) });
+        // No Defense save. Ignore wounds before asking who takes the remainder.
+        let wounds = if wounds > 0 && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            let def = effect_hit_defense(statics, next, target, "crossing_attack", seams, tray);
+            let (left, rolled) = crate::dice::ignore_tracking(
+                (wounds, 0, 0), &def, &tname, tray, &mut shot.rolls, spend_lent_ignore(statics, next, target, false, seams.rules_epoch),
+            );
+            if rolled { finish_protection(statics, next, target, true, seams.rules_epoch, &def, tray); }
+            left
+        } else { wounds };
         if wounds > 0 {
             let before = chain_snapshot(next, target, tray);   // the landing the step API hands the table
             let target_alive_before = combined_alive(next, target, seams);
@@ -2907,6 +2933,13 @@ pub(crate) fn tray_crossing_attack(
             land_chain_report(statics, next, tray, target, before);
             credit_wipe(statics, next, si, target, target_alive_before, seams, shot, tray);
         }
+    }
+}
+
+/// The move decides the target inside the step. Supply the owner's probe here, retaining any answer on replay.
+fn offer_strike_alloc(state: &State, ti: usize, id: &str, seams: Seams, tray: &mut Tray) {
+    if seams.human_seat(state.player[ti]) && tray.feed().is_some_and(|f| !f.wound_choices.iter().any(|c| c.id == id)) {
+        tray.offer_wound_alloc(id.into(), None);
     }
 }
 
@@ -2977,7 +3010,7 @@ pub(crate) fn tray_strafing(
     let d = volley_distance_in(next, si, target, seams);
     mark_near_terrain(statics, next, cover, seams);
     let ut = &statics[next.roster.profile[target]];
-    let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut, next, target), statics, next, target, false, seams.rules_epoch), statics, next, target, seams), seams.rules_epoch);
+    let mut def = with_modifier_sum(with_cond_ap_state(protection_defense(statics, next, target, "crossing_strike", seams.rules_epoch, tray), statics, next, target, seams), seams.rules_epoch);
     stamp_blast_models(&mut def, next, target, seams);
     def.side = next.player[target]; // One-core P3 step 25: the save line's seat
     // D-STEALTH — the strafe volley reads the defender's live context the
@@ -2989,7 +3022,7 @@ pub(crate) fn tray_strafing(
     // Per member (host first, then each alive attached hero): the Strafing
     // profiles in range, survivor-scaled — `profiles_of`'s shape over
     // `strafe_shoot`.
-    let parts: Vec<(usize, Vec<usize>, Vec<i64>, Ctx)> = bearers.iter().filter_map(|&b| {
+    let parts: Vec<(usize, Scratch, Ctx)> = bearers.iter().filter_map(|&b| {
         if next.alive[b] <= 0 { return None; }
         let um = &statics[next.roster.profile[b]];
         // Per member (host first, then each alive attached hero): the Strafing
@@ -3008,16 +3041,30 @@ pub(crate) fn tray_strafing(
         att.moved_this_round = true;
         att.strafe_volley = !reach_gate;
         att.side = next.player[b];
-        Some((b, keep, attacks, att))
+        Some((b, Scratch { keep, attacks, ..Default::default() }, att))
     }).collect();
     let shooters: Vec<crate::dice::Shooter> = parts.iter()
-        .map(|(b, keep, attacks, att)| crate::dice::Shooter {
+        .map(|(b, Scratch { keep, attacks, .. }, att)| crate::dice::Shooter {
             profiles: &statics[next.roster.profile[*b]].strafe_shoot, keep, attacks, att,
             owner: &statics[next.roster.profile[*b]].name,
         }).collect();
+    // 3.6.1 Firefight and Skirmish, Blast. Crossing Strike fires its own weapon as a shot.
+    let strike_choices = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let spread = if strike_choices { blast_spread_units(next, target, seams) } else { Vec::new() };
+    let neighbours: Vec<_> = spread.iter().map(|n| n.0).collect();
+    if strike_choices && seams.tray_exact && seams.human_seat(next.player[target]) {
+        if def.picks_defense() { tray.offer_crossing_defense(target, next.key(target)); }
+        if !spread.is_empty() {
+            let id = format!("blast_split:{}:{}:crossing_strike", next.key(si), next.key(target));
+            if tray.feed().is_some_and(|f| !f.blast_choices.iter().any(|c| c.id == id)) {
+                tray.offer_blast_split(id.clone(), None);
+            }
+            tray.blast_units(id, std::iter::once(target).chain(neighbours.iter().copied()).map(|u| next.key(u).to_string()).collect());
+        }
+    }
     // The SAME gate pack the normal volley's `resolve_volley_leg` call passes
     // (sim.rs's shoot branch) — the strafe is "as if shooting".
-    let r = crate::dice::resolve_volley_with_pick_label(
+    let mut r = crate::dice::resolve_volley_with_pick_label(
         &shooters, &def, &ut.name, d, d,
         seams.cond_ap_dice || rule_on(seams.rules_epoch, 1),
         rule_on(seams.rules_epoch, EPOCH_3_TABLE_RULES),
@@ -3029,25 +3076,27 @@ pub(crate) fn tray_strafing(
         &|_, _| None,
         None,
         rule_on(seams.rules_epoch, crate::acts::EPOCH_95_PARITY_BATCH).then_some(&|r: &ShootResult| deadly_wiped(next, target, r, seams)),
-        // Deny (skirmish Blast spread): the 3.6 Firefight and AoF: Skirmish books have no Aircraft and no Strafing, so no
-        // skirmish game ever strafes; the strafe's Blast stays on the unit it crossed in every book.
-        &[],
+        &spread.iter().map(|n| n.1).collect::<Vec<_>>(),
         tray,
     );
+    if r.protection_rolled && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        finish_protection(statics, next, target, true, seams.rules_epoch, &def, tray);
+    }
     // The volley tail, the shoot branch's own shape: spent Limited marks,
     // absorb, land, Deadly's per-model leg, the post-volley morale die — so
     // the tray stream stays the table's own order.
-    for (b, keep, _, _) in &parts {
+    for (b, Scratch { keep, .. }, _) in &parts {
         mark_spent_limited(&statics[next.roster.profile[*b]].strafe_shoot, keep, &mut next.limited_used, *b);
     }
     // EPOCH_96_PARITY_BATCH: the strafe has no exchange spend, so the Bane Mark it read is spent here (once, never twice).
-    if parts.iter().any(|(_, _, _, att)| att.bane_mark_grant) {
+    if parts.iter().any(|(_, _, att)| att.bane_mark_grant) {
         mods::spend_mark_vs(next, target, "Bane Mark");
     }
+    let spill = std::mem::take(&mut r.blast_spill);
     let phantom = r.scourge_wounds;
     let def_incoming = r.caused > 0;
     let w = shot.absorb(r);
-    let members: Vec<usize> = parts.iter().map(|(b, _, _, _)| *b).collect();
+    let members: Vec<usize> = parts.iter().map(|(b, _, _)| *b).collect();
     let att_incoming = land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
     let before = chain_snapshot(next, target, tray);   // the landing the step API hands the table
     if !seams.tray_exact {
@@ -3056,14 +3105,24 @@ pub(crate) fn tray_strafing(
     let side = next.player[si];
     let td_dealt = land_takedown_groups(next, target, shot, (seams.takedown_pick, takedown_answer(seams).1), Some((tray, &ut.name, side)), None);
     shot.deadly_lines.clear(); // the volley's per-weapon lines are said at the AI volley's own landing only
+    let mut alloc = if strike_choices && seams.tray_exact {
+        let id = format!("wound_alloc:{}:{}:crossing_strike", next.key(si), next.key(target));
+        offer_strike_alloc(next, target, &id, seams, tray);
+        let deadly = shot.deadly_groups.iter().map(|g| g.0).sum();
+        open_alloc_id(next, target, &id, (w, deadly), tray)
+    } else { None };
     for &(post, dx) in std::mem::take(&mut shot.deadly_groups).iter() {
-        let dl = land_deadly_wounds(next, target, post, dx, seams);
-        shot.log.push(format!("Deadly({dx}): {post} unsaved ×{dx}, no carry-over → {dl} wounds dealt"));
+        let dl = land_deadly_group(next, target, post, dx, seams, &mut alloc, &mut 0);
+        let line = format!("Deadly({dx}): {post} unsaved ×{dx}, no carry-over → {dl} wounds dealt");
+        if strike_choices { say_rule(tray, "deadly", side, || line.clone()); }
+        shot.log.push(line);
     }
     if seams.tray_exact {
+        let w = alloc.as_mut().map_or(w, |a| land_pool_picked(next, target, w, a, tray, seams.rules_epoch));
         land_pool_wounds(next, target, w, true, seams, &mut shot.log); // the table's order: Takedown, Deadly, then the pool
     }
     land_chain_report_inline(statics, next, tray, target, before, td_dealt);
+    let spilled = land_blast_spill(statics, next, si, &parts, &spill, &neighbours, (d, d), false, si, seams, tray, shot);
     let log_from = shot.log.len();
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
     say_scourge(tray, next.player[target], &shot.log[log_from..]);
@@ -3079,6 +3138,7 @@ pub(crate) fn tray_strafing(
     if trigger {
         land_morale_for(next, statics, target, false, true, None, seams, tray, shot, Some(d), None);
     }
+    blast_spill_morale(statics, next, &spilled, Some(d), seams, tray, shot);
 }
 
 pub(crate) fn tray_storm_attack(
@@ -3704,7 +3764,8 @@ pub(crate) fn offer_protection(state: &State, ti: usize, attack: &str, epoch: u3
 fn protection_defense(
     statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
 ) -> Ctx {
-    protection_defense_for(statics, state, ti, attack, matches!(attack, "melee" | "self_destruct"), epoch, tray, false)
+    protection_defense_for(statics, state, ti, attack,
+        matches!(attack, "melee" | "self_destruct" | "retaliate" | "deathstrike" | "retreating_strike"), epoch, tray, false)
 }
 
 /// Roll Protection Feat after Regeneration and before Self-Repair. Its owner can decline it.
@@ -3790,6 +3851,25 @@ fn finish_protection(
                 && !state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT) {
                 Rc::make_mut(&mut state.feats_used)[i].push(PROTECTION_FEAT.into());
             }
+        }
+    }
+}
+
+/// Spend the matching spell before the next bearer or reaction reads the unit again.
+fn spend_lent_ignore<'a>(
+    statics: &'a [UnitStatic], state: &'a mut State, ti: usize, melee: bool, epoch: u32,
+) -> impl FnMut(&str) + 'a {
+    move |name| {
+        if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) || name == PROTECTION_FEAT { return; }
+        let blow = Blow { melee, wounded: true, no_roll: true, ..Default::default() };
+        // Read the same joined chain as mods::granted. Spending on a Hero includes its host.
+        for i in std::iter::once(ti).chain(state.attached[ti].clone()) {
+            let kept = lent::kept(statics, state, i, Part::Wounded, blow);
+            mods::spend_once_except(state, i, &[mods::Role::Grant], melee, |r| {
+                if mods::is_regen_grant(r) { return name != "regeneration"; }
+                kept(r) || crate::unit::ignore_group_key(crate::rules::movement_rule_base_name(&r.grants_rule), "")
+                    != crate::unit::ignore_group_key(name, "")
+            });
         }
     }
 }
@@ -4024,6 +4104,9 @@ fn tray_vs_marks(
         }
     }
 }
+
+mod before_attacking;
+pub use before_attacking::{open_pick_ids, pick_card, PickCard};
 
 /// The table's consumption line for a Mark (`_solo_spend_records`): the exchange spent the record `tray_vs_marks` placed, said once, naming the
 /// MARKED unit. A record still on its holder (an exchange its role does not match) stays open for the next exchange of the activation.
@@ -5897,7 +5980,10 @@ pub(crate) fn tray_retreating_strike(
 fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams,
                            tray: &mut Tray, shot: &mut ShootResult, owner_roll: bool) {
     let def_owner = statics[next.roster.profile[ti]].name.clone();
-    let def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(&statics[next.roster.profile[ti]], next, ti), statics, next, ti, true, seams.rules_epoch), statics, next, ti, seams), seams.rules_epoch);
+    let mut def = with_modifier_sum(with_cond_ap_state(
+        protection_defense(statics, next, ti, "retreating_strike", seams.rules_epoch, tray),
+        statics, next, ti, seams), seams.rules_epoch);
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { def.side = next.player[ti]; }
     let target_alive_before = combined_alive(next, ti, seams);
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
@@ -5916,10 +6002,23 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
             kind: "ravage", count: dice, target: RAVAGE_WOUND_TARGET,
             faces: faces.clone(), owner: statics[next.roster.profile[bearer]].name.clone(),
         });
-        let landed = crate::dice::regen_batch(w, 0, &def, &def_owner, tray, &mut shot.rolls);
+        if bearer != si && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            def = effect_hit_defense(statics, next, ti, "retreating_strike", seams, tray);
+        }
+        let (landed, rolled) = crate::dice::ignore_tracking(
+            (w, 0, 0), &def, &def_owner, tray, &mut shot.rolls, spend_lent_ignore(statics, next, ti, true, seams.rules_epoch),
+        );
+        if rolled && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            finish_protection(statics, next, ti, true, seams.rules_epoch, &def, tray);
+        }
         // LANDING-INVARIANT find: the strike's wounds reach the table as landings of their own (the table lands only landings).
         let before = chain_snapshot(next, ti, tray);
-        land_wounds_with(next, ti, landed, seams.tray_exact, seams.rules_epoch);
+        let left = if seams.tray_exact && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            let id = format!("wound_alloc:{}:{}:retreating_strike", next.key(bearer), next.key(ti));
+            offer_strike_alloc(next, ti, &id, seams, tray);
+            land_beat_alloc(next, ti, &id, landed, seams, tray)
+        } else { landed };
+        land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
         for (u, at, wounds) in before.into_iter().flatten() {
             if let Some(l) = landing_of(next, u, &at, &wounds, &tray.dead_slots(u)) {
                 tray.land(|| l);
@@ -10934,14 +11033,17 @@ fn strike_phase_closest(
         // The lash-back wounds the holder: read its LIVE ctx so a granted
         // Regeneration is asked about them (the defender side already does).
         let mut sctx = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
-            ctx_live(ctx_of(su, next, si), statics, next, si, true, seams.rules_epoch)
+            protection_defense(statics, next, si, "retaliate", seams.rules_epoch, tray)
         } else {
             ctx_of(su, next, si)
         };
         sctx.side = next.player[si];
-        let (unsaved, landed) = crate::dice::retaliate_saves_with_tray(
-            hits, &sctx, &su.name, tray, &mut shot.rolls,
+        let (unsaved, landed, rolled) = crate::dice::retaliate_tracking(
+            hits, &sctx, &su.name, tray, &mut shot.rolls, spend_lent_ignore(statics, next, si, true, seams.rules_epoch),
         );
+        if rolled && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            finish_protection(statics, next, si, true, seams.rules_epoch, &sctx, tray);
+        }
         if unsaved > 0 {
             let before = chain_snapshot(next, si, tray);
             let ret_id = format!("wound_alloc:{}:{}:melee:retaliate", next.key(ti), next.key(si));
@@ -10952,6 +11054,7 @@ fn strike_phase_closest(
     }
     // DAT-17a: the striker's grant is spent on wounds COMING IN (pre-Regeneration),
     // the same rule as the defender side — an all-ignored lash-back still spends it.
+    // From 199 each reaction pays for its own ignore rolls. The exchange must leave unrolled groups alone.
     let mut att_incoming = retaliated;
     // Block C4 — Deathstrike / Self-Destruct death-half (`death_hits_per_kill`
     // in `strike_phase_closest`, applied immediately after the Retaliate
@@ -10977,14 +11080,17 @@ fn strike_phase_closest(
             ut.name, su.name, if hits == 1 { "" } else { "s" },
         ));
         let mut sctx = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
-            ctx_live(ctx_of(su, next, si), statics, next, si, true, seams.rules_epoch)
+            protection_defense(statics, next, si, "deathstrike", seams.rules_epoch, tray)
         } else {
             ctx_of(su, next, si)
         };
         sctx.side = next.player[si];
-        let (_, landed) = crate::dice::retaliate_saves_with_tray(
-            hits, &sctx, &su.name, tray, &mut shot.rolls,
+        let (_, landed, rolled) = crate::dice::retaliate_tracking(
+            hits, &sctx, &su.name, tray, &mut shot.rolls, spend_lent_ignore(statics, next, si, true, seams.rules_epoch),
         );
+        if rolled && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            finish_protection(statics, next, si, true, seams.rules_epoch, &sctx, tray);
+        }
         att_incoming += landed;
         let before = chain_snapshot(next, si, tray);
         let ds_id = format!("wound_alloc:{}:{}:melee:deathstrike", next.key(ti), next.key(si));
@@ -10999,7 +11105,11 @@ fn strike_phase_closest(
             shot.melee_spilled.push(hit);
         }
     }
-    let blow = Blow { melee: true, charging, from_in: if charging { charge_from_in } else { 0.0 }, tough: def.tough.max(1), wounded: att_incoming > 0, no_roll: false };
+    let wounded = att_incoming > 0 && !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let blow = Blow {
+        melee: true, charging, from_in: if charging { charge_from_in } else { 0.0 },
+        tough: def.tough.max(1), wounded, no_roll: false,
+    };
     spend_exchange_wounded(statics, next, (si, ti), blow, def_incoming, seams.rules_epoch); // main.gd:6152, per strike phase
     say_marks_consumed(statics, next, tray, shot);
     finish_protection(statics, next, ti, def_incoming, seams.rules_epoch, &def, tray);
@@ -11273,7 +11383,7 @@ fn self_destruct_post_melee(
         let eu = &statics[next.roster.profile[enemy]];
         let mut ectx = effect_hit_defense(statics, next, enemy, "self_destruct", seams, tray);
         ectx.side = next.player[enemy];
-        let (unsaved, landed) = crate::dice::retaliate_saves_with_tray(
+        let (unsaved, landed, _) = crate::dice::retaliate_saves_with_tray(
             hits, &ectx, &eu.name, tray, &mut shot.rolls,
         );
         finish_effect_hit_defense(statics, next, enemy, unsaved, true, seams, &ectx, tray);
@@ -11704,6 +11814,12 @@ pub(crate) fn hero_morale_available(statics: &[UnitStatic], state: &State, i: us
         || hero_aura_quality(statics, state, root, statics[state.roster.profile[root]].quality, seams).is_some())
 }
 
+/// Whether the core asks the owner of unit `i` about its morale test by itself: a person plays the seat (`Seams::human_seats`).
+/// Below 199 only a transcript that names the question asks it.
+fn owner_asked(state: &State, i: usize, seams: Seams) -> bool {
+    rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && seams.human_seat(state.player[i])
+}
+
 /// `tray_morale_for` plus its landing report (`chain_snapshot` + `land_chain_report`):
 /// every activation-side morale test must land any No Retreat self-wounds or Rout
 /// removals onto the tray so the table applies them (`LANDING-INVARIANT`).
@@ -11727,8 +11843,9 @@ pub(crate) fn tray_morale_for(
     over_in: Option<f64>, charge_from_in: Option<f64>,
 ) {
     let root = morale_root(state, i, seams);
-    let use_hero = !hero_morale_available(statics, state, i, seams)
-        || tray.strike_back(&format!("hero_morale:{}", state.key(root)), state.key(root)).unwrap_or(true);
+    let id = format!("hero_morale:{}", state.key(root));
+    if owner_asked(state, i, seams) && !unit_shaken(state, i, seams) { tray.ask_two_way(&id); }   // Shaken: it fails without a die
+    let use_hero = !hero_morale_available(statics, state, i, seams) || tray.strike_back(&id, state.key(root)).unwrap_or(true);
     let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero, ..Default::default() };
     tray_morale_step(state, statics, i, &args, false, seams, tray, shot);
 }
@@ -11826,7 +11943,13 @@ pub(crate) fn tray_morale_step(
         };
         if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
     } else if unit_wounds && !standalone {
-        land_pool_wounds(state, i, self_wounds, seams.tray_exact, seams, &mut shot.log);
+        // The owner places No Retreat's self-wounds. A regiment loses its models from the back row (AoF: Regiments p.9): no pick.
+        let picked = if self_wounds > 0 && owner_asked(state, i, seams) && crate::regiment::block(state, i).is_none() {
+            let id = tray.ask_next_wound_alloc(&format!("wound_alloc:morale:{}:", state.key(i)), self_wounds);
+            open_alloc_id(state, i, &id, (self_wounds, 0), tray)
+        } else { None };
+        let left = picked.map_or(self_wounds, |mut a| land_pool_picked(state, i, self_wounds, &mut a, tray, seams.rules_epoch));
+        if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
     } else {
         land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);
     }
@@ -16362,7 +16485,13 @@ fn resolve_with(
     }
     let pi_s = state.roster.profile[si];
     let mut next = state.clone();
-    let was_shaken = next.shaken[si];
+    let mut was_shaken = next.shaken[si];
+    if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let root = next.attached_to[si].unwrap_or(si);
+        was_shaken = std::iter::once(root)
+            .chain(next.attached[root].iter().copied())
+            .any(|m| next.alive[m] > 0 && next.shaken[m]);
+    }
     let mut sc = Scratch::default();
     // #816 PR 2 — the activation-start latch clear (main.gd:17456's erase).
     next.teleport_used[si] = false;
@@ -16985,7 +17114,8 @@ fn resolve_with(
     // the move-through attacks), so none of it runs again here.
     // Falling (3.6 skirmish p.15): a unit whose model fell ends its activation - no cast, pre-attack beat or attack follows.
     let fell = dice.as_ref().is_some_and(|(_, shot)| shot.falls.iter().any(|f| f.0 == si));
-    let beats = !dice.as_ref().is_some_and(|(tray, _)| tray.paid_beats()) && !fell;
+    let beats = !dice.as_ref().is_some_and(|(tray, _)| tray.paid_beats()) && !fell
+        && !(was_shaken && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS));
     let cast_wounds_before_su = wounds_left(&next, si);
     let cast_wounds_before_tu = ci.map_or(0, |t| wounds_left(&next, t));
     // `Input::Casts`: the activation's casts alone stop right after this slot, the table runs the rest (no `finish_activation`).

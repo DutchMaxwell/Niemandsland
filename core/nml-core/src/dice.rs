@@ -359,8 +359,28 @@ impl Tray {
     /// target group. A supplied tray keeps it; a seeded tray ignores the call, so every seeded path lands automatically as before.
     pub fn offer_wound_alloc(&mut self, id: String, answer: Option<Vec<usize>>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.wound_choices.push(WoundChoice { id, answer, reached: None, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.wound_choices.push(WoundChoice { id, answer, reached: None, wounds: 0, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
         }
+    }
+
+    /// The core opens the two-way question `id` itself: asked as if the transcript had probed it, unless the transcript names it.
+    pub fn ask_two_way(&mut self, id: &str) {
+        if self.feed.as_ref().is_some_and(|f| !f.strike_back_choices.iter().any(|c| c.id == id)) {
+            self.offer_strike_back(id.to_string(), None);
+        }
+    }
+
+    /// `ask_two_way` for the allocation of `wounds`. One activation can open several under one `prefix`: the id ends in the next number.
+    pub fn ask_next_wound_alloc(&mut self, prefix: &str, wounds: i64) -> String {
+        let choices = self.feed.as_ref().map_or(&[][..], |f| &f.wound_choices);
+        let id = format!("{prefix}{}", choices.iter().filter(|c| c.reached.is_some() && c.id.starts_with(prefix)).count());
+        if !choices.iter().any(|c| c.id == id) {
+            self.offer_wound_alloc(id.clone(), None);
+        }
+        if let Some(c) = self.feed.as_mut().and_then(|f| f.wound_choices.iter_mut().find(|c| c.id == id)) {
+            c.wounds = wounds;
+        }
+        id
     }
 
     /// A group's pool landing reaches choice `id` with the target's living capture slots `options`.
@@ -782,6 +802,7 @@ pub struct WoundChoice {
     pub id: String,
     pub answer: Option<Vec<usize>>,
     pub reached: Option<(usize, Vec<usize>, String)>,
+    pub wounds: i64,   // how many to place, where the core opened the question itself; else 0
     pub bad: Option<String>,
     pub lines: Vec<LogLine>,
     pub landings: Vec<Landing>,
@@ -1777,10 +1798,17 @@ fn save_batch(
         }
         // EPOCH_124_SHRED_STACKS (R-1): the paid rule above is the unit's (Warbound, ...); the weapon's own Shred is a
         // second, differently named rule and pays its own +1 on every unmodified 1 beside it.
-        let own = if p.shred_stacks && p.shred_alias && shred_alias_dice { shred_faces(&faces, &reroll, 1, target) } else { 0 };
+        let lent_shred = rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && shred_grant && p.shred_alias && shred_alias_dice && !p.shred_stacks
+            && !p.shred_name.is_empty() && !p.shred_name.contains("Shred");
+        let own = if (p.shred_stacks && p.shred_alias && shred_alias_dice) || lent_shred {
+            shred_faces(&faces, &reroll, 1, target)
+        } else { 0 };
         if own > 0 {
             let s = if own == 1 { "" } else { "s" };
-            let line = if aura {
+            let line = if lent_shred {
+                format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the lent Shred, beside {})", p.shred_name)
+            } else if aura {
                 format!("{kind}: {own} Defense roll{s} of 1 → +{own} wound{s}")
             } else {
                 format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name)
@@ -3471,6 +3499,20 @@ pub(crate) fn ignore_batch(
 pub(crate) fn ignore_with_protection(
     pool: i64, bypass: i64, joined: i64, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>,
 ) -> (i64, bool) {
+    ignore_tracking((pool, bypass, joined), def, def_owner, tray, rolls, |_| {})
+}
+
+/// Observe only groups that actually rolled. An earlier save can empty the pool.
+pub(crate) fn ignore_tracking(
+    (pool, bypass, joined): (i64, i64, i64), def: &Ctx, def_owner: &str, tray: &mut Tray,
+    rolls: &mut Vec<Roll>, mut on_roll: impl FnMut(&str),
+) -> (i64, bool) {
+    let mut roll = |w, target, name: &str, tray: &mut Tray| {
+        let before = rolls.len();
+        let left = roll_ignore_group(w, target, name, def, def_owner, tray, rolls);
+        if rolls.len() > before { on_roll(name); }
+        left
+    };
     let bypass = bypass.max(0);
     if pool.max(0) + bypass > 0 && !def.regen_note.is_empty() {
         say_rule(tray, "ignore", def.side, || format!("{def_owner} — {}", def.regen_note));
@@ -3499,7 +3541,7 @@ pub(crate) fn ignore_with_protection(
             // a bypass weapon at a group not named Regeneration: its wounds join the pool and the group still rolls them
             say_rule(tray, "ignore", def.side, || format!("{def_owner}: {joined} wound{} ignore only Regeneration — {} still rolls", if joined == 1 { "" } else { "s" }, display_ignore_name(name)));
         }
-        let left = bypass + roll_ignore_group(pool, def.regen_target, name, def, def_owner, tray, rolls);
+        let left = bypass + roll(pool, def.regen_target, name, tray);
         return (left, pool > 0 && def.regeneration && name == Feat::Protection.name());
     }
     let mut rolled = false;
@@ -3541,7 +3583,7 @@ pub(crate) fn ignore_with_protection(
             }
         }
         rolled |= pool > 0 && name == Feat::Protection.name();
-        pool = roll_ignore_group(pool, target, name, def, def_owner, tray, rolls);
+        pool = roll(pool, target, name, tray);
     }
     (if joined { pool } else { pool + bypass }, rolled)
 }
@@ -3555,7 +3597,7 @@ pub(crate) fn ignore_with_protection(
 /// them with `rw` wounds on the striker (`ignore_batch(unsaved, 0, …)`) — its `0` is the REGEN_PROOF
 /// bucket, so every failed save stays regenerable and the STRIKER's own
 /// Regeneration draws here, AFTER the save batch, exactly the table's draw
-/// order (`retaliate_saves_with_tray`). Returns `(unsaved, landed)`: the tally credit is the
+/// order (`retaliate_saves_with_tray`). Returns `(unsaved, landed, protection_rolled)`: the tally credit is the
 /// PRE-Regeneration unsaved count (`_solo_retaliate_credit += rw`,
 /// `unsaved` here), the landing is the post-Regeneration one.
 pub fn retaliate_saves_with_tray(
@@ -3564,17 +3606,23 @@ pub fn retaliate_saves_with_tray(
     def_owner: &str,
     tray: &mut Tray,
     rolls: &mut Vec<Roll>,
-) -> (i64, i64) {
+) -> (i64, i64, bool) {
+    retaliate_tracking(hits, def, def_owner, tray, rolls, |_| {})
+}
+
+pub(crate) fn retaliate_tracking(
+    hits: i64, def: &Ctx, def_owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>, on_roll: impl FnMut(&str),
+) -> (i64, i64, bool) {
     if hits <= 0 {
-        return (0, 0);
+        return (0, 0, false);
     }
     let save_def = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
     let mut sub = ShootResult::default();
     let unsaved =
         save_batch(&ShootProfile::default(), def, def_owner, hits, save_def, 0, false, false, 1, false, tray, &mut sub);
     rolls.extend(sub.rolls);
-    let landed = regen_batch(unsaved, 0, def, def_owner, tray, rolls);
-    (unsaved, landed)
+    let (landed, rolled) = ignore_tracking((unsaved, 0, 0), def, def_owner, tray, rolls, on_roll);
+    (unsaved, landed, rolled)
 }
 
 // ------------------------------- D1-B5a: MELEE and IMPACT on the same tray ---

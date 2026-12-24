@@ -9,8 +9,8 @@ extends GdUnitTestSuite
 ## Checked, with the switch cache empty and every `NML_ONE_CORE_CHOICE_*` variable unset (the shipped default):
 ## (1) every id shape the core builds is a row of SHAPES, KNOWN_GAPS or NOT_CHOICE, and every row still exists in the core;
 ## (2) every kind is ON by default and has its own sentence (`choice_purpose`);
-## (3) `CoreActivation.pending_choices` (the game seam every core activation goes through, `drive`) probes the exact id for a
-##     human owner in solo (beside an AI seat), hotseat and an online room;
+## (3) `CoreActivation.pending_choices` probes the exact id or the core opens it during the step for a human owner
+##     in solo (beside an AI seat), hotseat and an online room.
 ## (4) every pinned gap is still a gap (fixing one without removing the pin is red).
 ## Real: the main scene, the door's probe code. Constructed: the units (ParityTable), the online peer (a recording NetworkManager).
 
@@ -24,6 +24,11 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 2, "rule
 ## Every choice id shape the core builds, and the scenario that must probe it for a human owner. `seats`: where the owner is human
 ## (a push is the human attacker's choice; the pushed unit's placement belongs to a human defender, so it needs two human sides).
 const SHAPES := {
+	"blast_split:*:*:crossing_strike": {"scenario": "strike_split", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:blast:*:crossing_strike": {"scenario": "strike_spill", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:crossing_strike": {"scenario": "strike_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:retreating_strike": {"scenario": "retreat_alloc", "seats": ["solo", "hotseat", "online"]},
+	"versatile_defense:*:crossing_strike": {"scenario": "strike_defense", "seats": ["solo", "hotseat", "online"]},
 	"feat:*:*:*": {"scenario": "feat", "seats": ["solo", "hotseat", "online"]},
 	"feat:*:melee:unit:1": {"scenario": "feat_key", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:*": {"scenario": "volley_alloc", "seats": ["solo", "hotseat", "online"]},
@@ -237,10 +242,62 @@ static func _shoot(target: GameUnit) -> Array:
 	return [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": target.unit_id}]
 
 
+## Only the step knows which enemy the move reaches. Exercise its choice with no table probes.
+func _strike_probe(scenario: String) -> Dictionary:
+	var retreat := scenario == "retreat_alloc"
+	var side := {"game_system": "aofs", "faction_folder": "dark_elves"}
+	var weapon := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+	if not retreat:
+		weapon.rules = ["Crossing Strike", "Blast(3)"]
+	var striker := _unit(2, "Striker", 0.0, side.merged({"models": 1,
+		"rules": ["Harassing", "Retreating Strike(1)"] if retreat else ["Flying"]}), weapon)
+	var target := _unit(1, "Guard", 5.0, side.merged({"tough": 3, "rules": [] if retreat else ["Versatile Defense"]}))
+	var owner := target.unit_id
+	var t := [{"t": "begin"}]
+	if retreat:
+		t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id})
+	else:
+		var neighbour := _unit(1, "Neighbour", 7.5, side.merged({"tough": 3}))
+		if scenario == "strike_spill":
+			owner = neighbour.unit_id
+		for model in neighbour.models:
+			(model as ModelInstance).node.global_position.z += 2.0 * 0.0254
+		t.append({"t": "placed", "positions": [Vector3(10.0 * 0.0254, 0.0, 0.0)]})
+		t.append({"t": "intent", "kind": AiDecision.Action.RUSH})
+	var core := DangerousHarness.core_node(_main)
+	var h := CoreActivation.capture(_main)
+	var ids := []
+	var step := ""
+	for i in 32:
+		var r: Dictionary = core.step_activation(h, striker.unit_id, t, false)
+		step = r.step
+		match step:
+			"need_roll":
+				var face := 6 if retreat or r.kind == "attack" else 1
+				t.append({"t": "faces", "faces": range(int(r.faces)).map(func(_j: int) -> int: return face)})
+			"need_choice":
+				if r.owner == owner:
+					ids.append(r.id)
+				t.append({"t": "choice", "id": r.id, "option": "auto"})
+			_:
+				break
+	core.release(h)
+	assert_str(step).override_failure_message("Strike did not finish, last step %s, choices %s" % [step, ids]).is_equal("done")
+	_main.opr_army_manager.game_units.clear()
+	var pair := "%s:%s" % [striker.unit_id, owner]
+	var want := {"strike_defense": "versatile_defense:%s:crossing_strike" % target.unit_id,
+		"strike_split": "blast_split:%s:crossing_strike" % pair, "strike_alloc": "wound_alloc:%s:crossing_strike" % pair,
+		"strike_spill": "wound_alloc:%s:blast:0:crossing_strike" % pair,
+		"retreat_alloc": "wound_alloc:%s:retreating_strike" % pair}
+	return {"ids": ids, "want": want[scenario]}
+
+
 ## {"ids": what the seam probes, "want": the exact id the core would ask}. Seat 1 is always the human owner of the choice.
 func _probe(scenario: String) -> Dictionary:
 	var gff := {"game_system": "gff", "faction_folder": "robot_legions"}
 	match scenario:
+		"strike_split", "strike_alloc", "strike_spill", "retreat_alloc", "strike_defense":
+			return _strike_probe(scenario)
 		"feat":
 			var guard := _unit(1, "Guard", 0.0)
 			var foe := _unit(2, "Foe", 12.0)
@@ -309,8 +366,8 @@ func _probe(scenario: String) -> Dictionary:
 			var hero := _unit(1, "Hero", 1.0, {"models": 1, "quality": 3, "rules": ["Hero"]})
 			squad.unit_properties["attached_heroes"] = [hero]
 			hero.unit_properties["attached_to"] = squad
-			return {"ids": CoreActivation.pending_choices(_main, squad, [{"t": "begin"}]),
-				"want": "hero_morale:%s" % squad.unit_id}
+			# The standalone morale doors ask it; inside an activation the core asks by itself (e2e_owner_decides_morale_test).
+			return {"ids": CoreActivation.hero_morale_probes(_main, squad), "want": "hero_morale:%s" % squad.unit_id}
 		"interference":
 			var seer := _unit(2, "Seer", 0.0, {"rules": ["Caster(2)"]})
 			var warden := _unit(1, "Warden", 12.0, {"rules": ["Caster(2)"]})
@@ -348,8 +405,10 @@ func _probe(scenario: String) -> Dictionary:
 		"tag_target":
 			var tagger := _unit(1, "Tagger", 0.0, {"faction_folder": "jackals", "rules": ["Precision Tag"]})
 			var prey := _unit(2, "Prey", 12.0)
-			return {"ids": CoreActivation.pending_choices(_main, tagger, _shoot(prey)),
-				"want": "tag_target:%s" % tagger.unit_id}
+			var h := CoreActivation.capture(_main, true)
+			var ids := CoreActivation.pending_choices(_main, tagger, _shoot(prey), h)
+			(_main.solo_controller as SoloController)._core_node_ready().release(h)
+			return {"ids": ids, "want": "tag_target:%s" % tagger.unit_id}
 		"strike_back":
 			var charger := _unit(2, "Charger", 0.0)
 			var holder := _unit(1, "Holder", 6.0)
@@ -541,7 +600,9 @@ func test_tag_target_probes_every_tag_name_at_every_seat() -> void:
 				{"faction_folder": pair[1], "rules": [pair[0]]})
 			var prey := _unit(2, "Prey %s %s" % [str(pair[0]).replace(" ", ""), seat], 12.0)
 			var want := "tag_target:%s" % bearer.unit_id
-			var ids := CoreActivation.pending_choices(_main, bearer, _shoot(prey))
+			var h := CoreActivation.capture(_main, true)
+			var ids := CoreActivation.pending_choices(_main, bearer, _shoot(prey), h)
+			(_main.solo_controller as SoloController)._core_node_ready().release(h)
 			if not ids.has(want):
 				missed.append("%s @ %s: %s not probed (probed %s)" % [pair[0], seat, want, ids])
 	assert_array(missed).override_failure_message("tag names a human owner is never asked:\n%s" % "\n".join(missed)).is_empty()
@@ -806,6 +867,11 @@ func test_protection_reaches_the_neighbour_and_the_walker() -> void:
 			"melee": {"t": "intent", "charge": target.unit_id},
 			"cast0": {"t": "cast", "seq": 0, "targets": [target.unit_id]},
 			"dangerous": {"t": "intent"},
+			"retaliate": {"t": "intent"},
+			"deathstrike": {"t": "intent"},
+			"crossing_attack": {"t": "intent"},
+			"crossing_strike": {"t": "intent"},
+			"retreating_strike": {"t": "intent"},
 		}
 		for attack in actions:
 			var e: Dictionary = actions[attack]

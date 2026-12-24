@@ -23,6 +23,7 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	SoloHarness.start(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	SoloHarness.instant(_main)   # physical dice ignore the seed
 	_main.seed_tray_rng(7)
 	_main.combat_stage.force_for_tests = true
 	GraphicsSettings.combat_stage_hold_s = 0.0
