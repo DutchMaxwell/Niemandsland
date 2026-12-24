@@ -178,8 +178,8 @@ func resend(peer_id: int) -> void:
 		return
 	for req in waiters:
 		var waiter: Dictionary = waiters[req]
-		if int(waiter.get("slot", 0)) != slot:
-			continue
+		if int(waiter.get("slot", 0)) != slot or bool(waiter.get("done", false)) or bool(waiter.get("aborted", false)):
+			continue   # answered or released, only not yet noticed by its own wait: nothing is asked again
 		waiter["peer"] = peer_id
 		net.send_command("request_roll", waiter.get("payload", {}), peer_id)
 		if _callable_alive(_log_line, _log_owner_id):
