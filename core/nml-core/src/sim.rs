@@ -9,8 +9,10 @@
 //! on. With `cast` off the LEGACY spell rider inside the shoot
 //! branch runs instead, which is what the shipped rollouts still do.
 
+mod hero_alone;
 mod split_ask;
 
+use hero_alone::standing_member;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -1428,9 +1430,8 @@ pub(crate) fn tray_mend(
     shot: &mut ShootResult,
 ) {
     // main.gd:1054 — an actor killed by its own dangerous-terrain test skips
-    // the whole pre-attack block, Mend included (host-alive only,
-    // game_unit.gd:112-113, NOT the combined count).
-    if next.alive[si] <= 0 {
+    // the whole pre-attack block, Mend included (host-alive only below 199, `standing_member`).
+    if standing_member(next, si, seams).is_none() {
         return;
     }
     // The bearers: the acting unit plus its attached heroes, each needing at
@@ -2022,9 +2023,7 @@ pub(crate) fn tray_breath_attack(
     shot: &mut ShootResult,
     board: Option<&Terrain>,
 ) {
-    if next.alive[si] <= 0 {
-        return;
-    }
+    let Some(at) = standing_member(next, si, seams) else { return };
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach {
         bearers.extend(next.attached[si].iter().copied());
@@ -2046,10 +2045,10 @@ pub(crate) fn tray_breath_attack(
             continue;
         }
         let gap = geom::edge_gap_in(
-            &next.positions[si], &next.radii[si], &next.positions[ti], &next.radii[ti],
+            &next.positions[at], &next.radii[at], &next.positions[ti], &next.radii[ti],
             DEFAULT_BASE_RADIUS_M,
         );
-        if gap > BREATH_RANGE_IN || !rule_sight(next, board, si, ti, seams) {
+        if gap > BREATH_RANGE_IN || !rule_sight(next, board, at, ti, seams) {
             continue;
         }
         let ut = &statics[next.roster.profile[ti]];
@@ -2074,10 +2073,10 @@ pub(crate) fn tray_breath_attack(
         count: 1,
         target: BREATH_TRIGGER,
         faces,
-        owner: statics[next.roster.profile[si]].name.clone(),
+        owner: statics[next.roster.profile[at]].name.clone(),
     });
     // H-6 (Plan H): the table's own lines (`tray_breath_attack`) and the landing the step API hands the table.
-    let name = statics[next.roster.profile[si]].name.clone();
+    let name = statics[next.roster.profile[at]].name.clone();
     if crate::dice::faces_to_hits(&[f0], BREATH_TRIGGER as u8) == 0 {
         tray.say(|| LogLine { rule: "breath_attack", category: Category::Combat, side: pid, detail: None,
             text: format!("Breath Attack: {name} rolls {f0} — fizzles (needs {BREATH_TRIGGER}+)") });
@@ -2596,7 +2595,7 @@ pub(crate) fn tray_surprise_attack(
     tray: &mut Tray, shot: &mut ShootResult, board: Option<&Terrain>,
 ) {
     if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) { return; }
-    if next.alive[si] <= 0 { return; }
+    if standing_member(next, si, seams).is_none() { return; }
     let epoch67 = rule_on(seams.rules_epoch, EPOCH_67_MARKERS_BURSTS);
     if !epoch67 && next.round != 1 { return; }
     let pid = next.player[si];
@@ -3035,7 +3034,8 @@ pub(crate) fn tray_strafing(
     statics: &[UnitStatic], state: &State, next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, cover: Cover,
 ) {
-    if !rule_on(seams.rules_epoch, EPOCH_32_STRAFING) || next.alive[si] <= 0 { return; }
+    if !rule_on(seams.rules_epoch, EPOCH_32_STRAFING) { return; }
+    let Some(at) = standing_member(next, si, seams) else { return; };
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(state.attached[si].iter().copied()); }
     // The chain's carriers (main.gd:2967-2985): the unit + its joined heroes,
@@ -3046,14 +3046,14 @@ pub(crate) fn tray_strafing(
     // The crossing test and the table's pick — the shared `crossed_enemy_of`
     // read (the table's `trails_cross_unit_bases` test, main.gd:3000-3004).
     // Strafing is untouched by D20 (a): always the ACTIVATING unit's own legs.
-    let Some((target, tname)) = crossed_enemy_of(statics, state, next, si, si, seams) else { return; };
+    let Some((target, tname)) = crossed_enemy_of(statics, state, next, at, at, seams) else { return; };
     // Rules-must-log — ONE line per strafe, the table's own log line
     // (main.gd:3005-3006).
     // The line names the rule the weapon carries: Crossing Strike (3.6) or Strafing (3.5).
     let rule = crate::unit::strafing_rule_name(bearers.iter().filter(|&&b| next.alive[b] > 0)
         .flat_map(|&b| statics[next.roster.profile[b]].strafe_shoot.iter()));
     let said = format!("{rule}: {} passes over {tname} — attacks it as if shooting (once per activation)",
-        statics[next.roster.profile[si]].name);
+        statics[next.roster.profile[at]].name);
     shot.log.push(said.clone());
     tray.say(|| LogLine { rule: "strafing", category: Category::Combat, side: next.player[si], text: said, detail: None });   // the step API shows it
     // ONE shooting exchange, ONLY the Strafing profiles, through the shared
@@ -3193,7 +3193,7 @@ pub(crate) fn tray_storm_attack(
     tray: &mut Tray, shot: &mut ShootResult, cover: Cover,
 ) {
     if !rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) { return; }
-    if next.alive[si] <= 0 { return; }
+    let Some(at) = standing_member(next, si, seams) else { return; };
     let pid = next.player[si];
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
@@ -3207,7 +3207,7 @@ pub(crate) fn tray_storm_attack(
             // enemy within the rule's own range of the ACTING unit's models.
             let mut targets: Vec<usize> = (0..next.units())
                 .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.attached_to[ti].is_some()))
-                .filter(|&ti| geom::edge_gap_in(&next.positions[si], &next.radii[si], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
+                .filter(|&ti| geom::edge_gap_in(&next.positions[at], &next.radii[at], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
                 .collect();
             // no enemy in reach — the once-per-game is NOT spent
             if targets.is_empty() { continue; }
@@ -3320,7 +3320,7 @@ const SHOOTING_AURA: &str = "Unstoppable when Shooting Aura";
 /// `tray`: the step path's tray; it says the table's own lines (`tray_utility_buff`: the pick, the 3.6 Speed Debuff
 /// verdict, the no-target line and the Precision Debuff line), so the door needs no table beat to name the rule.
 pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, mut tray: Option<&mut Tray>) {
-    if next.alive[si] <= 0 {
+    if standing_member(next, si, seams).is_none() {
         return;
     }
     let terrain = match cover {
@@ -4261,7 +4261,7 @@ pub(crate) fn tray_fatigue_debuff(
     tray: &mut Tray, shot: &mut ShootResult, board: Option<&Terrain>,
 ) {
     if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) { return; }
-    if next.alive[si] <= 0 { return; }
+    if standing_member(next, si, seams).is_none() { return; }
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
     for bearer in bearers {
@@ -4321,7 +4321,7 @@ pub(crate) fn tray_mind_control(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, cover: Cover,
 ) {
-    if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) || next.alive[si] <= 0 { return; }
+    if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) || standing_member(next, si, seams).is_none() { return; }
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
     for bearer in bearers {
@@ -6019,13 +6019,13 @@ pub(crate) fn tray_retreating_strike(
     tray: &mut Tray, shot: &mut ShootResult,
 ) {
     if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) { return; }
-    if next.alive[si] <= 0 { return; }
+    let Some(at) = standing_member(next, si, seams) else { return; };
     // The pick is the FORMATION's (main.gd:5863-5865 measure `unit` to the
     // target), the dice are per MEMBER -- so the target is found once here.
     // From `EPOCH_159_CLOSEST_BASE_MEASURING` (GF/AoF Advanced Rulebook v3.6.0 p.5) the nearest enemy is the one
     // nearest by base gap, picked before the reach test; older records pick by centre and test the round-base gap.
     let (ti, gap) = if rule_on(seams.rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
-        let Some(pick) = nearest_enemy_by_gap(next, si) else { return; };
+        let Some(pick) = nearest_enemy_by_gap(next, at) else { return; };
         pick
     } else {
         let Some(ti) = nearest_enemy_of(next, si) else { return; };
@@ -13208,7 +13208,8 @@ pub struct TableCast {
 /// GF 3.6.1 p.2 Caster, High Elf Fleets Spell Conduit. Preserve the table's
 /// target walk: all origins, even Shaken or attached bearers. The separate
 /// casting bonus checks steadiness. Sight is sampled only for reachable pairs. From
-/// `EPOCH_165_SPELL_LENDER_UNITS` a conduit in the caster's own unit or a Shaken steady one is no origin.
+/// `EPOCH_165_SPELL_LENDER_UNITS` a conduit in the caster's own unit or a Shaken steady one is no origin. From
+/// `EPOCH_199_MARK_GRANTS` a unit without own models is a target while a joined Hero stands: `bases` holds it.
 pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: impl FnMut(usize, usize) -> bool) -> Vec<usize> {
     use crate::combat::{contact_gap_in, melee_reach_in};
     let Some(caster) = units.get(cast.caster) else { return Vec::new() };
@@ -13227,7 +13228,8 @@ pub fn table_spell_targets(units: &[SpellUnit], cast: &TableCast, mut sight: imp
     let needs_sight = cast.needs_los || !rule_on(cast.epoch, EPOCH_73_V36);
     let mut out = Vec::new();
     for (i, u) in units.iter().enumerate() {
-        if u.side != pool || !u.alive || u.reserve || u.attached { continue; }
+        let stands = u.alive || (rule_on(cast.epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !u.bases.is_empty());
+        if u.side != pool || !stands || u.reserve || u.attached { continue; }
         if origins.iter().any(|&o| o == i || (gap(&units[o], u) <= cast.range_in && (!needs_sight || sight(o, i)))) {
             out.push(i);
         }
@@ -13264,9 +13266,9 @@ pub(crate) fn cast_phase_on(
     if state.shaken[si] || (rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(state, si, seams)) {
         return;
     }
-    if state.alive[si] <= 0 {
+    let Some(at) = standing_member(state, si, seams) else {
         return;
-    }
+    };
     // NML-1157: WHICH member of the chain casts. With `cast_fold` off this is
     // `si` under exactly the old four conditions, so nothing moves.
     // Wave 4 follow-up (port-spell-accumulator) — the EMPTY-POOL fallback:
@@ -13296,6 +13298,12 @@ pub(crate) fn cast_phase_on(
     // the both-AI auto-plan; empty below the frozen
     // `EPOCH_51_CASTER_INTERFERENCE`).
     let enemies = interference_pool(statics, state, si, ci, los, seams);
+    // A unit without own models is its living caster: the spell starts, sees and lands there.
+    let own_row: Vec<bool>;
+    let (si, los) = if at == si { (si, los) } else {
+        own_row = (0..state.units()).map(|j| los_clear(state, ci, j)).collect();
+        (ci, own_row.as_slice())
+    };
     let mut lend_log: Vec<String> = Vec::new();
     let pi = state.roster.profile[ci];
     let spells = statics[pi].spells.clone();
@@ -13491,12 +13499,12 @@ pub(crate) enum CastEnd {
 }
 
 /// CC-5b: `Some(end)` when `c` ends before any die in `state`; `None` = it goes on to the cast die.
-pub(crate) fn cast_ends(state: &State, c: &CastInput) -> Option<CastEnd> {
+pub(crate) fn cast_ends(state: &State, c: &CastInput, seams: Seams) -> Option<CastEnd> {
     let at = |k: &String| state.roster.index.get(k.as_str()).copied();
     if at(&c.caster).is_none_or(|i| state.alive[i] <= 0) {
         return Some(CastEnd::Skipped);
     }
-    c.targets.iter().filter_map(at).all(|t| state.alive[t] <= 0).then_some(CastEnd::Fizzled)
+    c.targets.iter().filter_map(at).all(|t| standing_member(state, t, seams).is_none()).then_some(CastEnd::Fizzled)
 }
 
 fn cast_say(tray: &mut Tray, side: i64, text: String) {
@@ -13569,7 +13577,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     pay_cast(state, debits);
     let ci = state.roster.index.get(c.caster.as_str()).copied().unwrap_or(si);
     let (side, caster) = (state.player[ci], statics[state.roster.profile[ci]].name.clone());
-    let end = cast_ends(state, c);
+    let end = cast_ends(state, c, seams);
     if end != Some(CastEnd::Skipped) && rule_on(seams.rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
         let tried = &mut Rc::make_mut(&mut state.spells_tried)[ci];
         if !tried.iter().any(|s| s == &c.spell) {
@@ -13596,7 +13604,8 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         return end;
     }
     let name = |u: usize| statics[state.roster.profile[u]].name.as_str();
-    let standing_idx: Vec<usize> = c.targets.iter().filter_map(|k| state.roster.index.get(k.as_str()).copied()).filter(|&t| state.alive[t] > 0).collect();
+    let standing_idx: Vec<usize> = c.targets.iter().filter_map(|k| state.roster.index.get(k.as_str()).copied())
+        .filter_map(|t| standing_member(state, t, seams)).collect(); // a Hero alone is the target itself
     say_shaken_batteries(statics, state, side, tray);
     for k in &c.conduit_shaken {
         if let Some(&sh) = state.roster.index.get(k.as_str()) {
