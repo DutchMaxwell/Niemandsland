@@ -2523,6 +2523,7 @@ pub(crate) mod tests {
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
+            aura_bearers: Vec::new(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); n],
             mods_base: (0..n).map(|_| Rc::new(Mods::default())).collect(),

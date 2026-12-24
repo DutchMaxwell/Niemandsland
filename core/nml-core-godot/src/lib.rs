@@ -2869,6 +2869,20 @@ impl NmlCore {
             .iter().map(|b| GString::from(b.as_str())).collect()
     }
 
+    /// The auras in `carried` (a model's items) that lend its unit a rule (`unit::lent_auras`): `granted` = the names the unit has
+    /// from an aura, `heroes` = the rules of its living joined Heroes. Any array type, as the import has them.
+    #[func]
+    fn lent_auras(
+        &mut self, system: GString, faction: GString, carried: Variant, granted: Variant, heroes: Variant, rules_epoch: i64,
+    ) -> VarArray {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let lent = nml_core::unit::lent_auras(reg, &system.to_string(), &faction.to_string(), &names(&carried), &names(&granted),
+            &names(&heroes), u32::try_from(rules_epoch).unwrap_or(0));
+        lent.iter().map(|a| a.to_variant()).collect()
+    }
+
     /// The name the core reads a picked skirmish aura grant `rule` ("<X> (aura)") under, for `system` / `faction` at
     /// `rules_epoch` (`unit::picked_aura_read`), "" when the grant is read as it stands: the table's solo "not automated"
     /// note stays silent for a grant the core plays this way. The rule is the core's; this only converts.
@@ -6937,6 +6951,7 @@ fn casualty_models_of(rows: &VarArray) -> Vec<nml_core::casualty::CasualtyModel>
             index: int_of("index").and_then(|x| usize::try_from(x).ok()).unwrap_or(i),
             weapons: d.get("weapons").map(|x| plain::any_array(&x).iter_shared().map(|w| w.to_string()).collect()).unwrap_or_default(),
             equipment: int_of("equipment").map_or(0, |x| x.clamp(0, u16::MAX as i64) as u16),
+            auras: d.get("auras").map(|x| plain::any_array(&x).iter_shared().map(|a| a.to_string()).collect()).unwrap_or_default(),
             wounds_max,
             wounds_current: int_of("wounds").unwrap_or(wounds_max),
             pos: d.get("pos").and_then(|x| x.try_to::<Vector3>().ok()).map(|p| [p.x as f64, p.y as f64, p.z as f64]),

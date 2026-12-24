@@ -796,12 +796,13 @@ def derive_attachment(
 _KITS_MISSING: set[str] = set()
 
 
-def kits_sidecar(list_path, player: int) -> dict[str, list[dict[str, Any]]] | None:
+def kits_sidecar(list_path, player: int, rules_epoch: int = nml_core.CURRENT_RULES_EPOCH) -> dict[str, list[dict[str, Any]]] | None:
     """The table's per-model kits for one list — `BattleSim._model_kit` over the table's own
     import (`tools/export_model_kits.gd`), keyed by THIS seat's unit ids (`p<player>_<index>_<id>`,
     the import's deterministic id). The AI-list dirs are read-only reference corpora, so the
     sidecar `<stem>.kits.json` lives in NML_KITS_DIR, else next to the list. None — logged once —
-    when there is none: that army plays without kits (the core's slot-order casualties)."""
+    when there is none: that army plays without kits (the core's slot-order casualties). A game
+    below the epoch of the aura carriers has no `auras` in a kit: its casualty order did not know them."""
     p = Path(list_path)
     side = Path(os.environ.get("NML_KITS_DIR") or p.parent) / (p.stem + ".kits.json")
     if not side.is_file():
@@ -810,6 +811,8 @@ def kits_sidecar(list_path, player: int) -> dict[str, list[dict[str, Any]]] | No
             print("kits: no sidecar %s - %s plays without kits" % (side, p.name), file=sys.stderr)
         return None
     units = json.loads(side.read_text(encoding="utf-8")).get("units", {})
+    if rules_epoch < nml_core.EPOCH_199_MARK_GRANTS:
+        units = {k: [{n: v for n, v in kit.items() if n != "auras"} for kit in kits] for k, kits in units.items()}
     return {"p%d_%s" % (player, k): v for k, v in units.items()}
 
 
@@ -3202,7 +3205,7 @@ def _play_game(
     units1 = load_army(list_p1, 1, rules_epoch)
     units2 = load_army(list_p2, 2, rules_epoch)
     # Tray-exact S3: the table's per-model kits, when the lists have sidecars ({} = none).
-    kits = {**(kits_sidecar(list_p1, 1) or {}), **(kits_sidecar(list_p2, 2) or {})}
+    kits = {**(kits_sidecar(list_p1, 1, rules_epoch) or {}), **(kits_sidecar(list_p2, 2, rules_epoch) or {})}
     bearers = named_bearers(list_p1, list_p2, rules_epoch)
     if not units1 or not units2:
         raise ValueError("empty army (%s / %s)" % (list_p1, list_p2))

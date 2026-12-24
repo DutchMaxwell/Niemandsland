@@ -6051,13 +6051,9 @@ fn table_aura_granted_pairs(reg: &mut Registries, p: &Profile, rules_epoch: u32,
         let Some(stripped) = s.strip_suffix(" Aura") else { continue };
         let mut base = stripped.trim().to_string();
         if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) {
+            base = aura_gives(map, &p.faction_folder, s).unwrap_or(base);
             if let Some(e) = map.lookup(&p.faction_folder, s) {
-                if e.primitive.as_deref() == Some("Aura Channel") {
-                    let carried = e.param_s("grants").trim();
-                    if !carried.is_empty() {
-                        base = carried.to_string();
-                    }
-                } else if skip_self_reading && aura_entry_reads_itself(s, e) {
+                if e.primitive.as_deref() != Some("Aura Channel") && skip_self_reading && aura_entry_reads_itself(s, e) {
                     // The entry already carries its effect and is read directly, so
                     // stripping " Aura" on top would grant a SECOND reading (Rapid
                     // Charge +4 -> +8, Royal Legion charge 2 -> 4, a Utility Buff's
@@ -6073,6 +6069,14 @@ fn table_aura_granted_pairs(reg: &mut Registries, p: &Profile, rules_epoch: u32,
     out
 }
 
+/// The rule a carried "<X> Aura" gives: what an `Aura Channel` entry `grants`, else X. `None` for any other name.
+fn aura_gives(map: &crate::rules::RulesMap, faction: &str, aura: &str) -> Option<String> {
+    let bare = aura.strip_suffix(" Aura")?.trim();
+    let channel = map.lookup(faction, aura).filter(|e| e.primitive.as_deref() == Some("Aura Channel"));
+    let carried = channel.map_or("", |e| e.param_s("grants").trim());
+    Some(if carried.is_empty() { bare } else { carried }.to_string())
+}
+
 /// The generic "<X> Aura" read (the table's `AiEv.aura_granted_rule` / `aura_granted_rules`): every carried
 /// aura across the unit and its attached heroes — the base of "<X> Aura" ("X", any qualifier kept: "Bane in
 /// Melee"), an `Aura Channel` entry handing its `grants` verbatim ("Ravage Aura" -> "Ravage(+1)"). Below
@@ -6086,6 +6090,25 @@ pub fn table_aura_granted_bases(reg: &mut Registries, p: &Profile, rules_epoch: 
         .into_iter()
         .map(|(_, base)| base)
         .collect()
+}
+
+/// The auras in `carried` (what one model's items give) that lend the living rest of the unit a rule, from
+/// `EPOCH_199_MARK_GRANTS` on (GF / AoF army books 3.6.1): the unit has the rule from an aura (`granted`) and does not print it,
+/// no living Hero of the unit bears the same aura (`heroes`, their rules), and it does more than place the unit.
+pub fn lent_auras(
+    reg: &mut Registries, system: &str, faction: &str, carried: &[String], granted: &[String], heroes: &[String], rules_epoch: u32,
+) -> Vec<String> {
+    let joins = crate::rules::book(system).hero_aura_at(rules_epoch).joins && system != crate::regiment::REGIMENTS;
+    if !joins || !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return Vec::new();
+    }
+    reg.set_rules_epoch(rules_epoch);
+    let map = reg.rules_for(system);
+    let places = |rule: &str| {
+        map.lookup(faction, rule).is_some_and(|e| matches!(e.primitive.as_deref(), Some("Scout" | "Ambush" | "Infiltrate")))
+    };
+    let lends = |aura: &&String| aura_gives(map, faction, aura).is_some_and(|rule| granted.contains(&rule) && !places(&rule));
+    carried.iter().filter(|aura| !heroes.contains(aura)).filter(lends).cloned().collect()
 }
 
 /// The generic aura expansion (`EPOCH_138_GENERIC_AURA`): every base the generic read hands joins

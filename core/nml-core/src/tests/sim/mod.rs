@@ -86,6 +86,7 @@
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
+            aura_bearers: Vec::new(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); 4],
             mods_base: (0..4).map(|_| Rc::new(Mods::default())).collect(),
@@ -1770,6 +1771,7 @@ mod breath_score;
 mod buff_consumption_bridge;
 mod caster_boost;
 mod casualty_chain;
+mod aura_carrier_last_199;
 mod caster_interference;
     mod cast_debuff;
     mod cast_ev;
