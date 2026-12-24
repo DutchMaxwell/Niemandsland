@@ -73,7 +73,7 @@ const SHAPES := {
 	"mind_control:*:*": {"scenario": "mind_control", "seats": ["solo", "hotseat", "online"]},
 	"versatile_defense:*": {"scenario": "versatile_defense", "seats": ["solo", "hotseat", "online"]},
 	"versatile_mode:*": {"scenario": "versatile", "seats": ["solo", "hotseat", "online"]},
-	"reanimation:*": {"scenario": "reanimation", "seats": ["solo", "hotseat"]},
+	"reanimation:*": {"scenario": "reanimation", "seats": ["solo", "hotseat", "online"]},
 }
 
 ## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why

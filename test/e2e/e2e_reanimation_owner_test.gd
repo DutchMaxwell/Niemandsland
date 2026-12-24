@@ -1,0 +1,208 @@
+extends GdUnitTestSuite
+## One success can return any of three casualties. A click on the second must
+## travel back to the resolver as that model, including on the guest's turn.
+
+var _t: SkirmishTable
+
+
+func after_test() -> void:
+	_t.teardown()
+
+
+func _setup(seat: String, owner: int) -> GameUnit:
+	_t = await SkirmishTable.boot(self, seat)
+	var unit := _t.unit("gf", owner, "Specialists", 4, 1, 0, 0, {}, ["Reanimation"])
+	for i in [1, 2, 3]:
+		var mi: ModelInstance = unit.models[i]
+		mi.node.reparent(_t.main.object_manager)
+		mi.wounds_current = 0
+		mi.is_alive = false
+		mi.node.hide()
+	if seat == "O":
+		_t.seat_guest(3.0)
+	_t.main._apply_turn_token(owner)
+	return unit
+
+
+func _seed_roll(successes: int, interactive := true) -> void:
+	var rng := RandomNumberGenerator.new()
+	for seed_value in 500:
+		rng.seed = seed_value
+		if rng.randi_range(1, 6) == 6 and (rng.randi_range(1, 6) >= 5) == (successes == 2) and rng.randi_range(1, 6) < 5:
+			_t.main.seed_tray_rng(seed_value)
+			break
+	if not interactive:
+		return
+	_t.main.dice_roller_control.roll_finnished.connect(func(_total: int) -> void:
+		SoloHarness.instant(_t.main, false), CONNECT_ONE_SHOT)
+
+
+func _click(index: int) -> void:
+	var event := InputEventMouseButton.new()
+	event.pressed = true
+	event.button_index = MOUSE_BUTTON_RIGHT
+	for spot in _t.main._solo_model_pick.get("spots", []):
+		if spot.index == index:
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.position = _t.main.get_viewport().get_camera_3d().unproject_position(spot.p)
+	assert_bool(event.button_index == MOUSE_BUTTON_LEFT).is_equal(index >= 0)
+	_t.main.get_viewport().push_input(event, true)
+	await _t.runner.simulate_frames(3)
+
+
+func _expect_return(unit: GameUnit, index: int) -> void:
+	for i in [1, 2, 3]:
+		assert_bool(unit.models[i].is_alive).is_equal(i == index)
+	assert_bool(_t.main._solo_model_pick.is_empty()).is_true()
+	var mi: ModelInstance = unit.models[index]
+	var at := mi.node.global_position
+	# Rewind the unit to its peer's state, then deliver only the network updates.
+	mi.node.global_position = Vector3(1, 0, 0)
+	mi.is_alive = false
+	mi.wounds_current = 0
+	var peer: Node = _t.main.get_node("%NetworkManager")
+	for frame in _t.net.wire:
+		if frame.t == "rpc" and frame.p.m in ["sync_model_wounds", "move_object_networked"]:
+			peer.callv(frame.p.m, frame.p.a)
+	for i in [1, 2, 3]:
+		assert_bool(unit.models[i].is_alive).is_equal(i == index)
+	assert_vector(mi.node.global_position).is_equal(at)
+
+
+func test_batch_spends_the_success_without_a_prompt() -> void:
+	var unit := await _setup("O", 1)
+	_seed_roll(1, false)
+	_t.main.begin_activation(unit)
+	await _t.runner.simulate_frames(6)
+	_expect_return(unit, 1)
+
+
+func test_host_interrupted(load_game: bool, test_parameters := [[true], [false]]) -> void:
+	var unit := await _setup("O", 1)
+	_seed_roll(1)
+	_t.main.begin_activation(unit)
+	await _t.runner.simulate_frames(6)
+	assert_bool(_t.main._solo_model_pick.is_empty()).is_false()
+	if load_game:
+		_t.main._on_load_completed(0)
+	else:
+		_t.net.active = false
+		_t.main._on_network_disconnected()
+	await _t.runner.simulate_frames(4)
+	assert_bool(_t.main._solo_model_pick.is_empty()).is_true()
+	for i in [1, 2, 3]:
+		assert_bool(unit.models[i].is_alive).is_equal(not load_game and i == 1)
+
+
+func test_local_owner_clicks(seat: String, owner: int, test_parameters := [["O", 1], ["H", 2]]) -> void:
+	var unit := await _setup(seat, owner)
+	_seed_roll(2 if seat == "H" else 1)
+	_t.main.unit_dock.present_unit(unit)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.press_button("Activate")).is_true()
+	await _t.runner.simulate_frames(6)
+	assert_int(_t.main._solo_model_pick.get("spots", []).size()).is_equal(3)
+	if not _t.main._solo_model_pick.is_empty():
+		var miss := InputEventMouseButton.new()
+		miss.button_index = MOUSE_BUTTON_LEFT
+		miss.pressed = true
+		miss.position = Vector2(5, 5)
+		_t.main.get_viewport().push_input(miss, true)
+		await _t.runner.simulate_frames(2)
+		assert_int(unit.get_alive_count()).is_equal(1)
+		await _click(3 if seat == "H" else 2)
+	if seat == "H":
+		await _click(-1)
+		assert_bool(unit.models[1].is_alive and unit.models[3].is_alive).is_true()
+		assert_bool(unit.models[2].is_alive).is_false()
+	else:
+		assert_bool(_t.net.wire.any(func(f: Dictionary) -> bool: return f.t == "request_roll")).is_false()
+		_expect_return(unit, 2)
+
+
+func _frame(kind: String, request_kind := "") -> Dictionary:
+	for frame in _t.net.wire:
+		if frame.t == kind and str(frame.p.get("kind", "")) == request_kind:
+			return frame
+	return {}
+
+
+func _wait_for_frame(kind: String, request_kind := "") -> Dictionary:
+	for _i in 100:
+		var frame := _frame(kind, request_kind)
+		if not frame.is_empty():
+			return frame
+		await get_tree().create_timer(0.02).timeout
+	return {}
+
+
+func _deliver_to_guest(frame: Dictionary) -> void:
+	var packet := MPCommand.decode(MPCommand.encode(frame.t, 1, frame.p))
+	_t.net.command_received.emit(packet.t, packet.p, 1)
+	await _t.runner.simulate_frames(3)
+
+
+func _guest_response(question: Dictionary, answer: String) -> void:
+	_t.net.local_slot = 2
+	await _deliver_to_guest(question)
+	assert_int(_t.main._solo_model_pick.get("spots", []).size()).is_equal(3)
+	if answer in ["pick", "right"]:
+		await _click(2 if answer == "pick" else -1)
+		_t.net.local_slot = 1
+		var reply := _frame("roll_result")
+		assert_dict(reply).is_not_empty()
+		if not reply.is_empty():
+			_t.answer_owner(reply.p.req, reply.p.faces)
+		return
+	if answer == "timeout":
+		_t.main._owner_requests_instance().timeout_s = 0.1
+		var cancel := await _wait_for_frame("request_cancelled")
+		assert_dict(cancel).is_not_empty()
+		if not cancel.is_empty():
+			await _deliver_to_guest(cancel)
+	elif answer == "disconnect":
+		_t.net.active = false
+		_t.main._on_network_disconnected()
+	else:
+		_t.main._on_load_completed(0)
+	await _t.runner.simulate_frames(4)
+	assert_bool(_t.main._solo_model_pick.is_empty()).is_true()
+	assert_dict(_frame("roll_result")).is_empty()
+	_t.net.local_slot = 1
+	if answer == "disconnect":
+		_t.net.active = true
+		_t.guest_leaves()
+
+
+func test_guest_choice(answer: String, test_parameters := [
+		["pick"], ["right"], ["empty"], ["left"], ["timeout"], ["disconnect"], ["load"]]) -> void:
+	var unit := await _setup("O", 2)
+	_t.main.begin_activation(unit)
+	await _t.runner.simulate_frames(3)
+	var roll := _frame("request_roll", "attack")
+	assert_dict(roll).is_not_empty()
+	if roll.is_empty():
+		return
+	SoloHarness.instant(_t.main, false)
+	_t.answer_owner(roll.p.req, [6, 2, 2])
+	var question := await _wait_for_frame("request_roll", "choice")
+	assert_bool(_t.main._solo_model_pick.is_empty()).is_true()
+	assert_dict(question).is_not_empty()
+	if question.is_empty():
+		return
+	assert_int(question.to).is_equal(2)
+	if answer == "left":
+		_t.guest_leaves()
+	elif answer == "empty":
+		_t.answer_owner(question.p.req, [])
+	else:
+		await _guest_response(question, answer)
+		if answer == "load":
+			await get_tree().create_timer(0.2).timeout
+			assert_bool(unit.models[1].is_alive).is_false()
+			return
+	for _i in 100:
+		if unit.models[1].is_alive or unit.models[2].is_alive:
+			break
+		await get_tree().create_timer(0.02).timeout
+	_expect_return(unit, 2 if answer == "pick" else 1)
