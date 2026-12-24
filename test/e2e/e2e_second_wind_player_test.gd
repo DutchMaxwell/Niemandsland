@@ -56,6 +56,7 @@ func _carrier(pid: int, unit_name: String, at: Vector3) -> GameUnit:
 
 func _table(ai_slots: Array[int]) -> void:
 	SoloHarness.start(_main, ai_slots, 1)
+	SoloHarness.no_autosave(_main)   # a round's end writes into the player's own save slots
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	if ai_slots.is_empty():
@@ -524,3 +525,100 @@ func test_second_wind_reopens_start_even_after_a_reanimation_roll() -> void:
 	u.models[0].wounds_max = 3
 	u.models[0].wounds_current = 2
 	assert_bool(await _main.begin_activation(u)).is_true()
+
+
+## The Hero of the empty unit "Henchmen", both spent this round. Only the Hero carries the rule. `standing` = the unit still lives.
+func _hero_alone(pid: int, at: Vector3, standing := false) -> GameUnit:
+	var host := _unit(pid, "Henchmen", at + Vector3(0.0, 0.0, 0.05))
+	var hero := _carrier(pid, "Inquisitor", at)
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	host.is_activated = true
+	hero.is_fatigued = true
+	for m: ModelInstance in host.models:
+		m.is_alive = standing
+	return hero
+
+
+## GF Human Inquisition v3.6.1, Inquisitorial Agent; GF Core Rules v3.6.1 p. 2, Hero: the Hero that is all that is left of its unit
+## is the unit. Its player is asked by its name, and it starts again.
+func test_a_hero_alone_is_asked_at_the_round_close(timeout := 120000) -> void:
+	_table([2])
+	var hero := _hero_alone(1, P1_LINE)
+	var host := hero.get_attached_to() as GameUnit
+	host.unit_properties["activation_started_round"] = 1
+	_unit(2, "Grenzer", P2_LINE).is_activated = true
+	RoundHarness.after_activation(_main)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("no Second Wind prompt for the Hero alone:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	_press_unit(card, "Inquisitor")
+	await _runner.simulate_frames(10)
+	assert_bool(_used(hero)).is_true()
+	assert_bool(hero.is_activated or hero.is_fatigued).is_false()
+	assert_str(_log_text()).contains("Inquisitor activates a SECOND time this round")
+	assert_int(_main.opr_army_manager.current_round).is_equal(1)
+	assert_bool(host.is_activated or host.unit_properties.has("activation_started_round")).is_false()
+
+
+## On its player's own turn the ring offers it too. While its unit lives, the unit without the rule decides: no entry.
+@warning_ignore("unused_parameter")
+func test_the_ring_of_a_hero_alone_offers_it(standing: bool, test_parameters := [[false], [true]]) -> void:
+	_table([2])
+	var hero := _hero_alone(1, P1_LINE, standing)
+	_unit(2, "Grenzer", P2_LINE)
+	assert_bool("solo_second_wind" in await _ring(hero)).is_equal(not standing)
+	if standing:
+		return
+	_main.solo_begin_second_wind(hero)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("no confirmation:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	card.ok_button.pressed.emit()
+	await _runner.simulate_frames(10)
+	assert_bool(_used(hero) and not hero.is_activated).override_failure_message(_log_text()).is_true()
+
+
+## Once per game is per unit: used before the unit's last model fell, it is gone for its Hero.
+func test_a_hero_alone_does_not_use_it_after_its_unit() -> void:
+	_table([2])
+	var hero := _hero_alone(1, P1_LINE)
+	hero.get_attached_to().unit_properties["second_wind_used"] = true
+	assert_array(SoloHarness.controller(_main).second_wind_eligible(1)).is_empty()
+	hero.get_attached_to().unit_properties.erase("second_wind_used")
+	assert_array(SoloHarness.controller(_main).second_wind_eligible(1)).is_equal([hero])
+
+
+## The computer's Hero alone takes it at the round's close and plays its second activation.
+func test_the_computers_hero_alone_activates_again(timeout := 120000) -> void:
+	_table([2])
+	SoloHarness.fast(_main)
+	var hero := _hero_alone(2, P2_LINE)
+	_unit(1, "Grenzer", P1_LINE).is_activated = true
+	await RoundHarness.after_activation(_main)
+	assert_bool(_used(hero)).override_failure_message(_log_text()).is_true()
+	assert_str(_log_text()).contains("Inquisitor activates a SECOND time this round")
+	assert_object(SoloHarness.controller(_main).last_report.get("unit")).is_same(hero)
+
+
+## Online the guest asks for its Hero alone, the host books it, and the guest's table opens the Hero and its empty unit.
+func test_online_the_guests_hero_alone_is_booked_on_both_tables(timeout := 120000) -> void:
+	_session(true)
+	SoloHarness.controller(_main)
+	var hero := _hero_alone(2, P2_LINE)
+	_unit(1, "Grenzer", P1_LINE)
+	_unit(2, "Second", P2_LINE + Vector3(0.0, 0.0, -0.2))   # P2 is on turn because it has a unit left
+	_main.hotseat_record_activation(1)
+	await _command("second_wind_ask", {"unit_id": hero.unit_id}, GUEST_PEER)
+	assert_bool(_used(hero) and not hero.is_activated).override_failure_message(_log_text()).is_true()
+	var booked: Array = _sent("second_wind_spent")
+	assert_array(booked).has_size(1)
+	if booked.is_empty():
+		return
+	_net.is_host = false
+	_net.my_slot = 2
+	for u: GameUnit in [hero, hero.get_attached_to()]:
+		u.is_activated = true
+	await _command("second_wind_spent", booked[0].p, 1)
+	assert_bool(hero.is_activated or (hero.get_attached_to() as GameUnit).is_activated).is_false()
