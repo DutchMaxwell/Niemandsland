@@ -6429,7 +6429,7 @@ func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = 
 		if uu != null:
 			_solo_spend_once_mods(uu, roles, false, keep_spell)
 	for hero in member.get_attached_heroes():   # a rule on a joined hero's record is the whole unit's
-		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered"), false)
+		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered" or r.begins_with("rule:")), false)
 
 
 ## Ask the rules core (`NmlCore.round_begin`) which live spell records expire at the round change.
@@ -11739,6 +11739,7 @@ func _solo_battleborn_recovery() -> void:
 			# The owner rolls locally or online, with the visible fallback for an empty seat.
 			faces = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
 		if CoreActivation.left_behind(self, gu): return   # loaded over or cleared while its owner was asked
+		_solo_spend_once_kind(gu, ["rule:" + rule])   # lent once: its die uses it up
 		var recovered: bool = CoreActivation.rules_core().battleborn_recovered(PackedInt64Array(faces), target)
 		if recovered and radial_menu_controller != null:
 			radial_menu_controller.card_toggle_shaken(gu)

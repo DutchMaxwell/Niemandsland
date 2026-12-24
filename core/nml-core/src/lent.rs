@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::{acts::rule_on, combat::CHARGE_LONG_RANGE_IN, mods::{self, LiveMod, Role}, rules::{movement_rule_base_name, RulesMap}};
-use crate::{state::{Profile, State}, unit::UnitStatic};
+use crate::{sim::{ADVANCE, CHARGE, RUSH}, state::{Profile, State}, unit::UnitStatic};
 
 /// The step of the game a lent rule changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +19,14 @@ pub enum Part {
     Charged,
     /// The move after an attack.
     Step,
+    /// A move of the unit's own activation, the free inches at its start included.
+    Move,
+    /// The placement of the unit during its activation.
+    Place,
+    /// The unit's morale test (`LentUse::die`).
+    Morale,
+    /// The die at the start of a round that ends Shaken.
+    Recovery,
 }
 
 /// What uses up one rule, read from its data. The conditions are the rule's own: an attack that does not meet them had no
@@ -40,8 +48,19 @@ pub struct LentUse {
     pub terrain: bool,
     /// Only against this Tough or more.
     pub tough: i64,
-    /// It changes the roll to hit, so hits that come without one leave it with the unit.
+    /// It changes the roll to hit or how far a shot or charge reaches, so hits that come without one leave it with the unit.
     pub to_hit: bool,
+    /// The moves it changes: Advance, Rush, Charge.
+    pub moves: [bool; 3],
+    /// The inches it adds to them.
+    pub inches: [f64; 3],
+    /// It counts at the start of the activation (the free inches).
+    pub start: bool,
+    /// Only while the unit is Slow (Swift ignores that rule and does nothing else).
+    pub slow: bool,
+    /// The dice of a morale test it changes or brings, by the core's name for them: "morale" = the test itself, "fearless" and
+    /// "no_retreat" = the rule's own after a failed one.
+    pub die: &'static str,
 }
 
 /// One attack as it uses up lent rules: `from_in` = the shooting distance or where the charge began, in inches.
@@ -56,18 +75,22 @@ pub struct Blow {
     pub no_roll: bool,
 }
 
-/// `None` = a rule of another step (moves, morale); an attack uses it up as before.
+/// `None` = a rule that is not lent by any book: an attack uses it up as before 199.
 fn use_of(book: &RulesMap, faction: &str, name: &str) -> Option<LentUse> {
     let e = book.lookup(faction, name)?;
     let prim = e.primitive.as_deref()?;
     let part = match prim {
         "Aura Channel" if e.param_s("grants") != name => return use_of(book, faction, e.param_s("grants")),
-        "Bane" | "Furious" | "Melee Slayer" | "Piercing Assault" | "Piercing Hunter" | "Relentless" | "Rending" | "Shot Modifier" | "Shred"
+        "Bane" | "Furious" | "Melee Slayer" | "Piercing Assault" | "Piercing Hunter" | "Relentless" | "Rending" | "Royal Legion" | "Shot Modifier" | "Shred"
         | "Surge" | "Thrust" | "Unpredictable Fighter" | "Unpredictable Shooter" | "Unstoppable" | "Versatile Attack" => Part::Attack,
         "Evasive" | "Fortified" | "Guarded" | "Melee Evasion" | "Ranged Shrouding" | "Shielded" | "Stealth" => Part::Attacked,
         "Regeneration" | "Resistance" => Part::Wounded,
         "Counter" => Part::Charged,
         "Hit & Run" | "Hit & Run Fighter" | "Hit & Run Shooter" => Part::Step,
+        "Bounding" | "Fast" | "Flying" | "Quick" | "Rapid Advance" | "Rapid Rush" | "Swift" => Part::Move,
+        "Teleport" => Part::Place,
+        "Banner" | "Fearless" | "No Retreat" => Part::Morale,
+        "Battleborn" | "Steadfast" => Part::Recovery,
         _ => return None,
     };
     let when = e.param_s("condition");
@@ -76,17 +99,24 @@ fn use_of(book: &RulesMap, faction: &str, name: &str) -> Option<LentUse> {
     let shoots = base_shoots || prim == "Relentless" || (prim == "Stealth" && !e.param_b("applies_charged")) || e.param_b("shooting_only") || when == "ranged_over" || e.param_s("after") == "shoot" || name.ends_with("Shooting") || name.ends_with("Shooter");
     let fights = on_charge || e.param_b("melee_only") || when == "in_melee" || e.param_s("after") == "melee" || name.ends_with("in Melee") || name.ends_with("Fighter");
     let over_in = if prim == "Guarded" { 0.0 } else { e.param_f("over_in", 0.0) }; // 3.6.1: from any distance, `Ctx::guarded_gap_open`
+    let bands = |e: &crate::rules::Entry| { let (a, r) = e.move_band_mods(); [a, if on_charge { 0.0 } else { r }, e.param_f("charge_mod", r)] };
+    let inches = if prim == "Swift" { book.lookup(faction, "Slow").map_or([0.0; 3], |s| bands(s).map(|v| -v)) } else { bands(e) };
     let always = name.starts_with("Enhanced "); // as `unit::stamp_hit_rules` applies it: struck back and countered too
     Some(LentUse {
         part,
         melee: if shoots { Some(false) } else { fights.then_some(true) },
-        charge: on_charge || prim == "Ranged Shrouding" || (prim == "Stealth" && !always) || (prim == "Versatile Attack" && over_in > 0.0),
+        charge: on_charge || prim == "Ranged Shrouding" || prim == "Royal Legion" || (prim == "Stealth" && !always) || (prim == "Versatile Attack" && over_in > 0.0),
         over_in,
         unmoved: prim == "Guarded",
         still: e.param_b("requires_stationary"),
         terrain: e.param_f("terrain_within_in", 0.0) > 0.0,
         tough: if when == "vs_tough_ge" { e.param_i("threshold", 0) } else { 0 },
-        to_hit: matches!(prim, "Evasive" | "Melee Evasion" | "Ranged Shrouding" | "Stealth"),
+        to_hit: matches!(prim, "Evasive" | "Melee Evasion" | "Ranged Shrouding" | "Royal Legion" | "Stealth"),
+        moves: if matches!(prim, "Bounding" | "Flying" | "Swift") { [true; 3] } else { inches.map(|v| v != 0.0) },
+        inches,
+        start: prim == "Bounding",
+        slow: prim == "Swift",
+        die: match prim { "Fearless" => "fearless", "No Retreat" => "no_retreat", _ => "morale" },
     })
 }
 
@@ -153,8 +183,63 @@ pub fn step_profile(state: &State, i: usize, epoch: u32) -> Profile {
     p
 }
 
+/// `i` made a move of its activation (`kind` = `sim::ADVANCE`, `RUSH` or `CHARGE`): the lent rules that changed it are used up.
+pub fn moved(statics: &[UnitStatic], state: &mut State, i: usize, kind: i64) {
+    let us = &statics[state.roster.profile[i]];
+    let slow = mods::granted(state, i, "Slow") || us.solo_move_grant_mods.as_ref().is_some_and(|m| m.slow_printed);
+    let Some(k) = [ADVANCE, RUSH, CHARGE].iter().position(|k| *k == kind) else { return };
+    let late = state.lent_late.clone();
+    mods::spend_once_owned(state, i, &[Role::Grant], false, |u, r| {
+        late.iter().any(|l| l.0 == u && l.1 == *r) || !use_in(us, r).is_some_and(|u| u.part == Part::Move && u.moves[k] && (slow || !u.slow))
+    });
+}
+
+/// The records a player's cast put on the unit `i` before its move (`cast_buffs` from `landed` on): this move has their inches, which
+/// a table adds to the bands only when it captures the board. The same rule twice is one rule. Returns the spells whose rule is for
+/// the start of the activation: that is over, so they wait for the next one.
+pub fn cast_before_move(statics: &[UnitStatic], state: &mut State, i: usize, landed: usize) -> Vec<LiveMod> {
+    let us = &statics[state.roster.profile[i]];
+    let slow = crate::rules::has_special_rule(&state.profile(i).special_rules, "Slow") || mods::granted(state, i, "Slow");
+    let mut wait = Vec::new();
+    for r in state.cast_buffs[landed..].iter().filter(|b| b.0 == i).map(|b| b.1.clone()).collect::<Vec<_>>() {
+        let Some(u) = use_in(us, &r).filter(|u| u.part == Part::Move) else { continue };
+        let name = movement_rule_base_name(&r.grants_rule);
+        let had = crate::rules::has_special_rule(&state.profile(i).special_rules, name)
+            || mods::chain(state, i).into_iter().flat_map(|u| &state.buffs[u]).filter(|b| !b.attackers && movement_rule_base_name(&b.grants_rule) == name).count() > 1;
+        if u.start {
+            wait.push(r);
+        } else if !had && (slow || !u.slow) {
+            let b = &mut state.bands[i];
+            (b.advance, b.rush, b.charge) = (b.advance + u.inches[0], b.rush + u.inches[1], Some(b.charge.unwrap_or(b.rush) + u.inches[2]));
+        }
+    }
+    state.lent_late.extend(wait.iter().map(|r| (i, r.clone())));
+    wait
+}
+
+/// Whether `rule`, lent to a unit of this profile, waits for a move.
+pub fn for_a_move(us: &UnitStatic, rule: &str) -> bool {
+    us.lent_uses.as_ref().is_some_and(|l| l.get(movement_rule_base_name(rule)).is_some_and(|u| u.part == Part::Move))
+}
+
+/// The dice `die` (`LentUse::die`) of `i`'s morale test are rolled: the lent rules they are for are used up.
+pub fn rolled(statics: &[UnitStatic], state: &mut State, i: usize, die: &str) {
+    let us = &statics[state.roster.profile[i]];
+    mods::spend_once_except(state, i, &[Role::Grant], false, |r| !use_in(us, r).is_some_and(|u| u.part == Part::Morale && u.die == die));
+}
+
+/// What `rolled` uses up, as roles for `mods::spend_once_ids` (the table's records).
+pub fn morale_roles(statics: &[UnitStatic], state: &State, i: usize, die: &str) -> Vec<String> {
+    let us = &statics[state.roster.profile[i]];
+    let lent = mods::chain(state, i).into_iter().flat_map(|u| &state.buffs[u]);
+    lent.filter(|r| use_in(us, r).is_some_and(|u| u.part == Part::Morale && u.die == die)).map(|r| format!("{RULE_ROLE}{}", r.grants_rule)).collect()
+}
+
+/// A role that names one lent rule, for a record list that carries no army book.
+pub const RULE_ROLE: &str = "rule:";
+
 /// Uses up the lent rules of `i` whose step has come: `Part::Step` once the move after its attack is taken or offered to its
-/// player, `Part::Charged` when the melee it was charged into is over.
+/// player, `Part::Charged` when the melee it was charged into is over, `Part::Place` and `Part::Recovery` with the placement and the die.
 pub fn spend(statics: &[UnitStatic], state: &mut State, i: usize, part: Part, melee: bool) {
     let us = &statics[state.roster.profile[i]];
     mods::spend_once_except(state, i, &[Role::Grant], melee, |r| !use_in(us, r).is_some_and(|u| u.part == part && u.melee.is_none_or(|m| m == melee)));
