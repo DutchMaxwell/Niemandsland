@@ -56,15 +56,17 @@ func _unit(pid: int, unit_name: String, x_in: float, z_in: float, attacks: int, 
 
 ## The charge's battle log. `other` = a second enemy 4" off the charger's start.
 func _charge(rules: Array, faction: String, other: bool) -> String:
-	var charger := _unit(1, "Charger", 8.5, 0.0, 20, rules, faction)
+	var charger := _unit(1, "Charger", 0.0, 0.0, 20, rules, faction)
 	var target := _unit(2, "Target", 10.0, 0.0, 0, [], faction)
 	if other:
 		_unit(2, "Other", 3.0, 3.0, 0, [], faction)
-	(charger.models[0] as ModelInstance).node.set_meta("network_id", 7)
+	var node: Node3D = (charger.models[0] as ModelInstance).node
+	node.set_meta("network_id", 7)
+	_main.seed_tray_rng(7)
+	await E2EBoot.start_activation(_main, charger)   # a player's drag needs an open activation
+	node.global_position.x = 8.5 * INCH
 	_main.move_trails.ledger.record(1, charger.unit_id, "Charger", 7,
 		PackedVector2Array([Vector2.ZERO, Vector2(8.5 * INCH, 0.0)]), _main.opr_army_manager.current_round)
-	_main.seed_tray_rng(7)
-	await E2EBoot.start_activation(_main, charger)
 	await TableMelee.human_charge(_main, charger, target)
 	var text := ""
 	for e in _main.battle_log.entries():

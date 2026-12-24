@@ -1635,7 +1635,10 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
 	if _solo_engine_automatic() and gu != null and not _solo_is_ai_unit(gu):
 		_ensure_solo_controller()   # a table that never attacked has no controller yet
-		await _solo_try_ambush_redeploy(gu)
+		if await _solo_try_ambush_redeploy(gu):
+			# Off the table no activation is open. The next round may ask for the return before this End is through, and the
+			# drag from the tray is no move of the old activation. (Against the computer the End closes it before the question.)
+			CoreActivation.close_session(self, gu.unit_id)
 
 
 ## The withdrawal itself (decision already taken): the unit leaves the table into Ambush reserve with
@@ -14540,10 +14543,11 @@ func _log_move_summaries(summaries: Array) -> void:
 ## small additive polyline messages (the host-authoritative move path is untouched).
 ## ONE drop_id groups everything in this drop — locally AND in the MP messages — so a
 ## multi-unit drop never fades its own trails on either side.
+## What a player sets up in deployment is no move of round 1, so it goes into the ledger of both tables without a round.
 func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 	if move_trails == null:
 		return
-	var round_num: int = opr_army_manager.current_round if opr_army_manager != null else 0
+	var round_num: int = 0 if opr_army_manager == null else MoveLedger.NO_ROUND if opr_army_manager.is_deployment_phase() else opr_army_manager.current_round
 	# #162: the drop identity is minted at the DRAG seam and rides the moves entries, so
 	# the take-back finds trail + ledger + MP mirror by one key. The AI's direct call
 	# (choreography) passes no drop_id — it mints one here and is never undoable.
