@@ -179,6 +179,42 @@ fn strider_names_itself_when_it_carried_a_move_past_the_difficult_cap() {
     assert_eq!(loose(&strider, &forest, now - 1, 9.0), none);
 }
 
+/// Enforce off: a move whose allowance is 6" anyway was spared nothing, so Strider stays silent. And a Strider joined Hero
+/// does not speak for a block whose unit lacks the rule.
+#[test]
+fn strider_is_silent_where_the_allowance_was_never_above_the_cap() {
+    let now = crate::acts::CURRENT_RULES_EPOCH;
+    let mut st = table(0.0, -9.0);
+    let mut list = st.profiles.list.clone();
+    list[0].special_rules = vec!["Strider".into()];
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    let rules = |c: Check| match c {
+        Check::Ok { lines } => lines.into_iter().map(|l| l.rule).collect::<Vec<_>>(),
+        refused => panic!("enforce off accepts, got {refused:?}"),
+    };
+    // loose models: a 7" walk on a 6" Advance
+    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
+    let drop = Drop { mode: ADVANCE, placed: shifted(&st, 0.0, 7.0), ..Default::default() };
+    let seams = Seams { rules_epoch: now, ..Seams::default() };
+    assert_eq!(rules(check_move(&statics, &st, 0, seams, &board(&[[11.0, 10.0], [12.0, 10.0]]), &drop, false)), ["move_overrun"]);
+    // a block sideways: half of its 6" Advance
+    let beside = board(&[[13.0, 9.0], [14.0, 9.0]]);
+    assert_eq!(rules(enforced(&st, &beside, NEW, ADVANCE, vec![], pose(7.0, -9.0, 0.0), false)), ["move_overrun"]);
+    // the unit lacks Strider, its joined Hero has it: the cap holds and nothing claims otherwise
+    let mut mixed = table(0.0, -9.0);
+    let mut list = mixed.profiles.list.clone();
+    let mut hero = list[0].clone();
+    hero.special_rules = vec!["Hero".into(), "Strider".into()];
+    list.push(hero);
+    mixed.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    mixed.roster = std::rc::Rc::new(crate::state::Roster { index: mixed.roster.index.clone(), keys: mixed.roster.keys.clone(), profile: vec![0, 1, 0, 0] });
+    (mixed.attached, mixed.attached_to) = (std::rc::Rc::new(vec![vec![1], vec![], vec![], vec![]]), std::rc::Rc::new(vec![None, Some(0), None, None]));
+    mixed.positions[1] = vec![mixed.positions[0][0]];
+    std::rc::Rc::make_mut(&mut mixed.radii)[1] = vec![BASE / 2.0];
+    let ahead = board(&[[11.0, 10.0], [12.0, 10.0]]);
+    assert_eq!(rules(enforced(&mixed, &ahead, NEW, RUSH, vec![], pose(0.0, 0.0, 0.0), false)), ["move_overrun"]);
+}
+
 /// No part of a model ever leaves the table on a leg or at the end; a pivot whose corners swing past the edge but end
 /// inside is no movement and passes (lead reading L18).
 #[test]
