@@ -2422,6 +2422,11 @@ func test_coordinate_refusal_names_the_reason() -> void:
 	assert_str(SoloController.coordinate_refusal(true, false, 0)).is_equal("none")
 	# A dead bearer outranks everything else — nothing hands off from a wiped unit.
 	assert_str(SoloController.coordinate_refusal(false, true, 0)).is_equal("dead")
+	# From 199 a Shaken bearer is not offered Coordinate; dead and chain still outrank it.
+	assert_str(SoloController.coordinate_refusal(true, false, 2, true)).is_equal("shaken")
+	assert_str(SoloController.coordinate_refusal(true, false, 0, true)).is_equal("shaken")
+	assert_str(SoloController.coordinate_refusal(true, true, 2, true)).is_equal("chain")
+	assert_str(SoloController.coordinate_refusal(false, false, 2, true)).is_equal("dead")
 
 
 ## The live candidate filter: same side, not yet activated, not attached, not in reserve, and the

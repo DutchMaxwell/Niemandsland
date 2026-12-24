@@ -1277,15 +1277,22 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# GF Core Rules v3.6.1 pp. 1–2. A Shaken unit recovers after a full idle activation.
 	# Show an Aircraft's mandatory flight before recovery. The radial updates markers and peers.
 	if bool(report.get("idle_shaken", false)):
+		var takes: bool = not bool(report.get("aircraft", false)) and CoreActivation.takes_ai_activation(self, unit, report)
+		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and CoreActivation.surprise_due(self, unit):
+			if takes: report["core_surprise"] = true
+			else: await CoreActivation.run_surprise(self, unit)   # the core did not take the unit: its chance is gone all the same
 		if int(report.get("dangerous_dice", 0)) > 0:
 			# P4.D-36: a plain unit's idle Dangerous test is the core's - one call, a Hold that tests and recovers
-			if CoreActivation.takes_ai_activation(self, unit, report) and not bool(report.get("aircraft", false)):
+			if takes:
 				report["core_dangerous"] = int(report["dangerous_dice"])
 				await _solo_ai_core_call(unit, report, null, [])
 			else:
 				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if unit.is_destroyed():
 				return unit
+		elif takes and report.has("core_surprise"):
+			# The core's one idle call spends the Shaken Surprise Attack chance and recovers (GF p.1, 199).
+			await _solo_ai_core_call(unit, report, null, [])
 		elif not CoreActivation.rules_core().idle_shaken_recovery(unit.is_shaken, int(report.get("action", -1)),
 				bool(report.get("shoot", false)), bool(report.get("aircraft", false))):
 			# Clear ground and a mandatory flight need only the verdict. A second activation could repeat start effects.
@@ -1691,7 +1698,7 @@ func _solo_coordinate_release_if_bypassed(activating: GameUnit) -> void:
 					recv.get_name(), activating.get_name() if activating != null else "another unit"])
 
 
-## One battle-log line per refused hand-off — the three reasons SoloController.coordinate_refusal
+## One battle-log line per refused hand-off — the reasons SoloController.coordinate_refusal
 ## names. A rule that quietly does nothing reads exactly like a broken one.
 func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 	if battle_log == null or bearer == null:
@@ -1704,6 +1711,9 @@ func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 		"chain":
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Coordinate: %s was itself activated via Coordinate — the chain stops here" % bearer.get_name(), ai_side)
+		"shaken":
+			_log_rule_event(BattleLog.Category.GENERAL,
+				"Coordinate: %s started its activation Shaken — no hand-off" % bearer.get_name(), ai_side)
 		"none":
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Coordinate: %s finds no un-activated friendly unit within %.0f\" — the hand-off lapses" % [
@@ -1714,8 +1724,7 @@ func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 func _solo_coordinate_gate(bearer: GameUnit) -> String:
 	if solo_controller == null or bearer == null or not SoloController.carries_coordinate(bearer):
 		return "no-rule"
-	var refusal := SoloController.coordinate_refusal(not bearer.is_destroyed(),
-		bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size())
+	var refusal := SoloController.coordinate_refusal(not bearer.is_destroyed(), bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size(), not CoreActivation.shaken_refusal(bearer).is_empty() or CoreActivation.started_shaken(bearer))
 	if refusal != "":
 		_solo_log_coordinate_refusal(bearer, refusal)
 	return refusal
@@ -9689,6 +9698,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 		return
 	_ensure_solo_controller()
 	if _hotseat_verb_refused(unit):
+		return
+	if _shaken_attack_refused(unit):
 		return
 	# No activation door here (D23): the spell picker commits nothing — _run_human_cast begins it.
 	var member := RadialMenu._caster_member_of(unit)
