@@ -241,6 +241,7 @@ func test_an_old_turn_that_wakes_late_leaves_the_new_turns_banner() -> void:
 	await _t.runner.simulate_frames(5)   # the old turn now waits between its two activations
 	ReplacedTable.replace_table(_t.main)
 	assert_bool(ReplacedTable.turn_view_shows(_t.main)).override_failure_message("the old turn's view stays").is_false()
+	_unit("Mine").is_activated = true   # the end of play took the marks: again only the computer has units left
 	ReplacedTable.on_activation_done(_t.main, func(_u: Variant) -> void: await get_tree().create_timer(5.0).timeout)
 	ReplacedTable.computer_turns(_t.main)
 	await _t.runner.simulate_frames(5)
