@@ -72,7 +72,8 @@ func test_a_dead_units_own_quick_shot_opens_nothing_for_its_hero() -> void:
 	scholar = t.unit("aof", 1, "Scholar", 1, 3, -12.0, 1.0, {}, ["Hero"])
 	for u: GameUnit in [guard, scholar]:
 		u.unit_properties["faction_folder"] = "high_elves"
-	SkirmishTable.join(guard, scholar)
+	guard.unit_properties["attached_heroes"] = [scholar]
+	scholar.unit_properties["attached_to"] = guard
 	assert_bool(CoreActivation.quick_shot(guard, null)).is_true()
 	(guard.models[0] as ModelInstance).is_alive = false
 	assert_bool(CoreActivation.quick_shot(guard, null)).is_false()
