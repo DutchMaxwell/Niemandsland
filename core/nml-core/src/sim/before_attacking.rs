@@ -175,6 +175,9 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
                 ids.push(id);
             }
         }
+        if !statics[state.roster.profile[bearer]].mind_control.is_empty() {
+            ids.push(format!("tag_target:{key}:Mind Control"));
+        }
     }
     ids
 }
@@ -193,6 +196,16 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         return None;
     }
     let bearer = *state.roster.index.get(key)?;
+    if let Some(rule @ "Mind Control") = third {
+        let us = &statics[state.roster.profile[bearer]];
+        let distance = us.mind_control.first()?.move_in;
+        let text = if max == 1 {
+            format!(r#"{{unit}}'s {rule}: check 1 enemy unit. It takes a Morale test. If it fails, you may move it up to {distance}" in a straight line."#)
+        } else {
+            format!(r#"{{unit}}'s {rule}: check up to {max} enemy units. Each takes a Morale test. If one fails, you may move it up to {distance}" in a straight line."#)
+        };
+        return card(rule, text, "Pick", "Automatic");
+    }
     let Some(rule) = third else {
         let rule = open_tag(statics, state, bearer, true).unwrap_or("Precision Tag");
         let text = match (rule, max > 1) {
