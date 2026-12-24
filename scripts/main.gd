@@ -1697,7 +1697,7 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 	var present := is_instance_valid(recv)
 	var result: Dictionary = CoreActivation.rules_core().coordinate_hold(_solo_coordinate_hold_id,
 		present and not recv.is_destroyed(), present and recv.is_activated,
-		present and SoloController.unit_in_reserve(recv), actor)
+		present and SoloController.off_field(recv), actor)
 	_solo_coordinate_hold_id = result.hold
 	if result.hold == 0:
 		_table_coordinate_bearer_id = 0
@@ -1794,7 +1794,7 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 		return false
 	_ensure_solo_controller()
 	_solo_update_coordinate_hold()
-	if SoloController.unit_in_reserve(bearer) or not _solo_try_coordinate_human(bearer):
+	if SoloController.off_field(bearer) or not _solo_try_coordinate_human(bearer):
 		return false
 	_table_coordinate_bearer_id = bearer.get_instance_id()
 	return true
@@ -3938,7 +3938,7 @@ func hotseat_off_turn_drag(unit: GameUnit) -> bool:
 ## Rules 3.6 (Fable A6/F6): a human unit that has already ATTACKED this activation is spent — a later
 ## free drag would let one activation both keep Hold's shot bonus and advance. Lock the move (the
 ## caller filters plain clicks) and name the refusal once.
-func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
+func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0) -> bool:
 	if unit == null or opr_army_manager == null \
 			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or CoreActivation.replacing(unit):
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in
@@ -3946,35 +3946,24 @@ func attacked_unit_drag_refused(unit: GameUnit, distance_in := 0.0) -> bool:
 		return true
 	# One-core P3 step 34 (N2 b): a move-path unit's drop inside its open activation is re-checked by the core at the
 	# declared mode. A unit that already shot this round keeps the shot lock below.
-	if (int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
-			or CoreActivation.dash_open(unit.unit_id)) \
-			and CoreActivation.session_open(unit.unit_id) and CoreActivation.on_move_path(self, unit):
+	if CoreActivation.last_move_open(unit) or (int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
+			and CoreActivation.session_open(unit.unit_id) and CoreActivation.on_move_path(self, unit)):
 		return CoreActivation.drop_refused(self, unit)
 	# Lead 09:16: narrow to a unit that SHOT this activation and did not fight — a melee
 	# survivor's containment/back-step drag must stay legal (`shot_round` is stamped by the
 	# shooting leg only, so a melee-only activation never has it).
 	if int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round:
 		return false
-	# Lead 11:17: the Hit & Run family lets a HUMAN make its one 3" post-shot step by dragging. The core rules the drop
-	# (the carrier, every living joined hero from 3.6, the band and the round's one use); the table spends and logs it.
-	var answer := _hit_and_run_proposal(unit, distance_in)
-	if not str(answer.get("note", "")).is_empty():
-		solo_controller.last_hit_and_run_note = str(answer["note"])   # UX-19: only some models carry the rule
-	if bool(answer.get("ok", false)) and not bool(answer["refused"]):
-		_sync_unit_property(unit, "hit_and_run_round", int(answer["hit_and_run_round"]))   # the one use, shared with the AI step
-		_log_rule_event(BattleLog.Category.MOVEMENT,
-			"%s: %s steps up to %.1f\" after shooting" % [str(answer["rule"]), unit.get_name(), distance_in])
-		_solo_spend_once_kind(unit, ["offered"])
-		return false
+	# The step some rules give after a shot is a move of its own while the activation is open (CoreActivation.last_move_open).
 	var text := "%s has already shot this round — it cannot move now" % unit.get_name()
 	_log_rule_event(BattleLog.Category.MOVEMENT, text)
 	_show_toast(text)
 	return true
 
 
-## The core's ruling on a human drag of `unit` after its shot this round (`NmlCore.hit_and_run_proposal`, GF 3.6.1
+## The core's ruling on a human step of `unit` after its shot this round (`NmlCore.hit_and_run_proposal`, GF 3.6.1
 ## p.1 Shooting with the army-book Hit & Run family): `distance_in` in inches; {} with an error when no board is there.
-func _hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
+func hit_and_run_proposal(unit: GameUnit, distance_in: float) -> Dictionary:
 	var core: Object = solo_controller._core_node_ready() if solo_controller != null else null
 	var h := CoreActivation.capture(self) if core != null else 0
 	if h == 0:
@@ -4032,10 +4021,11 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true
 	var host := _solo_combat_unit(gu)
 	var rean_before: Variant = host.unit_properties.get("reanimated_round") if host != null else null
+	var again: bool = host != null and host.unit_properties.get("activation_started_round") == opr_army_manager.current_round
 	var start_acted: bool = await begin_activation(gu)
 	if opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return true   # a load took the table away: nothing begins on the new one
 	if await TeleportLanding.offer(self, gu): start_acted = true
-	if not CoreActivation.open_session(self, gu, rean_before):
+	if not CoreActivation.open_session(self, gu, rean_before, again):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
 	await CoreActivation.ask_reckless(self, gu)
@@ -4151,6 +4141,8 @@ var _drag_refusal_logged := {}
 ## 30's toast and log line, for a lifecycle unit whose activation is not open: the O5 sentence while another unit's is
 ## open, else "Activate <Unit> first." (O15 (1)). True = refused; false (go on) for every other unit and with the flag off.
 func core_door_refused(gu: GameUnit) -> bool:
+	if CoreActivation.last_move_only(self, gu):
+		return true
 	if not core_drag_blocked(gu):
 		return false
 	core_drag_refused(gu)
@@ -6601,6 +6593,8 @@ func _solo_side_has_caster_tokens(slot: int, priced := {}) -> bool:
 		return false
 	for u in opr_army_manager.get_game_units_for_player(slot):
 		var unit := u as GameUnit
+		if SoloController.is_passenger(unit):
+			continue
 		if unit and unit.is_caster() and int(priced.get(unit.get_instance_id(), unit.casts_current)) > 0 and unit.get_alive_count() > 0:
 			return true
 		if unit:
@@ -6673,7 +6667,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 	var dists: Array = []
 	for h in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
 		var hu := h as GameUnit
-		if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.unit_in_reserve(hu):
+		if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.off_field(hu):
 			continue   # skip empty units and any still off-table in Ambush reserve (findings 3/4)
 		if hu.has_method("is_attached") and hu.is_attached():
 			continue   # a joined hero is targeted through its host unit, never alone
@@ -6830,7 +6824,7 @@ func _solo_los_answer(exclude_a: GameUnit, exclude_b: GameUnit) -> Dictionary:
 		var host: Variant = gu.get_attached_to() if gu.has_method("get_attached_to") else null
 		keys.append(gu.get_instance_id())
 		hosts.append(host.get_instance_id() if host is GameUnit else -1)
-		reserve.append(SoloController.unit_in_reserve(gu))
+		reserve.append(SoloController.off_field(gu))
 		if gu.has_method("get_attached_heroes"):
 			for h in gu.get_attached_heroes():
 				if h != null:
@@ -9337,7 +9331,7 @@ func _engine_enemy(attacker: GameUnit, target: GameUnit) -> bool:
 			opr_army_manager.rules_automation, not solo_ai_slots.is_empty()) == RulesAutomation.Level.AUTOMATIC
 	return CoreActivation.rules_core().targeting_enemy(unit_owner_slot(attacker.unit_properties),
 			unit_owner_slot(target.unit_properties), ai, automatic,
-			0 if ai else _solo_combined_alive(target), SoloController.unit_in_reserve(target))
+			0 if ai else _solo_combined_alive(target), SoloController.off_field(target))
 
 
 ## #196, DISPLAY only: whether the hovered unit lights the live LOS line. It is a superset of
@@ -9541,7 +9535,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		first_reason = str(solo_controller.player_intent(unit, verb, null, here).get("refused", ""))
 	for g in ([] if to_point else opr_army_manager.get_all_game_units()):
 		var cand := g as GameUnit
-		if cand == null or cand.is_destroyed() or SoloController.unit_in_reserve(cand) \
+		if cand == null or cand.is_destroyed() or SoloController.off_field(cand) \
 				or (cand.has_method("is_attached") and cand.is_attached()) or not _engine_enemy(unit, cand):
 			continue
 		var verdict: Dictionary = solo_controller.player_intent(unit, verb, cand)
@@ -10432,11 +10426,12 @@ func _solo_split_commit() -> void:
 	if outcome.free_roll:
 		CoreActivation.note_legacy(self, "human_split", attacker, [a, b])
 		_solo_human_free_roll(attacker, a, _solo_free_roll_why(attacker, [a, b]))
-	if outcome.shot:
+	if outcome.shot and (outcome.free_roll or CoreActivation.last_volley_fired):
 		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	human_attack_resolved.emit(attacker, false)
 	await _solo_complete_human_attack(attacker)
-	CoreActivation.close_session(self, attacker.unit_id)
+	if not CoreActivation.last_move_open(attacker):
+		CoreActivation.close_session(self, attacker.unit_id)
 
 
 ## A player's shot the rules core cannot resolve becomes a free dice roll: one battle-log line names the reason, the dice
@@ -11054,7 +11049,7 @@ func _solo_offer_split_fire(attacker: GameUnit, target_a: GameUnit) -> Dictionar
 	var second_exists := false
 	for e0 in opr_army_manager.get_all_game_units():
 		var eu0 := e0 as GameUnit
-		if eu0 == null or eu0 == target_a or eu0.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu0):
+		if eu0 == null or eu0 == target_a or eu0.get_alive_count() <= 0 or SoloController.off_field(eu0):
 			continue
 		if int(eu0.unit_properties.get("player_id", 0)) == int(attacker.unit_properties.get("player_id", 0)):
 			continue
@@ -11225,12 +11220,13 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	# toggle path does the full job (GameUnit.activate marks host + heroes, marker, MP broadcast, log,
 	# alternation reply via unit_activated). A pre-toggled unit falls through to the normal pump so a
 	# mis-click fix never queues a second AI answer.
-	if outcome.shot and attacker != null:
+	if outcome.shot and (outcome.free_roll or CoreActivation.last_volley_fired) and attacker != null:
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
 		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	await _solo_complete_human_attack(attacker)
-	CoreActivation.close_session(self, attacker.unit_id)
+	if not CoreActivation.last_move_open(attacker):
+		CoreActivation.close_session(self, attacker.unit_id)
 	human_attack_resolved.emit(attacker, melee)
 
 
@@ -11316,6 +11312,8 @@ func _solo_complete_human_attack(attacker: GameUnit, cancelled_pick: Dictionary 
 			await _on_solo_human_activated(attacker)
 			return
 		await radial_menu_controller.card_toggle_activation(attacker)   # state + heroes + marker + MP + reply
+		if CoreActivation.last_move_open(attacker):
+			return   # the player still has the step after the shot or the Dash: its End hands over
 	if completion.pump:
 		await _solo_pump()
 
@@ -11361,7 +11359,7 @@ func drag_line_targets(unit: GameUnit) -> Array:
 	if opr_army_manager == null or AiArchetype.max_range_inches(_solo_all_weapons(unit)) <= 0:
 		return []
 	return opr_army_manager.get_all_game_units().filter(func(e: GameUnit) -> bool:
-		return e != null and not e.is_destroyed() and not SoloController.unit_in_reserve(e) \
+		return e != null and not e.is_destroyed() and not SoloController.off_field(e) \
 			and not e.is_attached() and _engine_enemy(unit, e))
 
 
@@ -11738,7 +11736,7 @@ func _reinforcement_blockers(original: GameUnit) -> Array:
 		if gu == null or gu == original:
 			continue
 		var pid := int(gu.unit_properties.get("player_id", 0))
-		var reserve := SoloController.unit_in_reserve(gu)
+		var reserve := SoloController.off_field(gu)
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
 			if mi.node != null and is_instance_valid(mi.node):
@@ -13862,7 +13860,7 @@ func _core_mode_switch_unit(mode: int) -> GameUnit:
 		return null
 	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
 	if units.size() != 1 or not CoreActivation.session_open(units[0].unit_id) \
-			or not CoreActivation.on_move_path(self, units[0]):
+			or not CoreActivation.on_move_path(self, units[0]) or CoreActivation.last_move_open(units[0]):
 		return null
 	return units[0]
 
@@ -14561,7 +14559,8 @@ func _log_move_summaries(summaries: Array) -> void:
 ## small additive polyline messages (the host-authoritative move path is untouched).
 ## ONE drop_id groups everything in this drop — locally AND in the MP messages — so a
 ## multi-unit drop never fades its own trails on either side.
-## What a player sets up in deployment is no move of round 1, so it goes into the ledger of both tables without a round.
+## What a player sets up in deployment is no move of round 1, so it goes into the ledger of both tables without a round. The same
+## holds for a unit placed outside its own activation (after a push).
 func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 	if move_trails == null:
 		return
@@ -14585,8 +14584,10 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 			continue   # an Ambush arrival placement is deployment, not a move (no trail, no ledger, no take-back)
 		var owner: int = int(gu.unit_properties.get("player_id", 0))
 		var model_id: int = int(node.get_meta("network_id")) if node.has_meta("network_id") else 0
+		var placed: bool = CoreActivation.replacing(gu) and not CoreActivation.session_open(_solo_combat_unit(gu).unit_id)
+		var booked: int = MoveLedger.NO_ROUND if placed else round_num
 		move_trails.commit_trail(owner, gu.unit_id, gu.get_name(), model_id, path,
-				radius, round_num, drop_id, float(mv.get("climb_in", 0.0)))
+				radius, booked, drop_id, float(mv.get("climb_in", 0.0)))
 		if undoable and mv.has("from_raw"):
 			var tb: Dictionary = takeback.get(gu.unit_id, {})
 			if tb.is_empty():
@@ -14599,7 +14600,7 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 		if network_manager != null and network_manager.is_multiplayer_active():
 			var entry: Dictionary = per_unit.get(gu.unit_id, {})
 			if entry.is_empty():
-				entry = {"owner": owner, "name": gu.get_name(), "batch": []}
+				entry = {"owner": owner, "name": gu.get_name(), "round": booked, "batch": []}
 				per_unit[gu.unit_id] = entry
 			var batch: Array = entry["batch"]
 			batch.append(model_id)
@@ -14613,7 +14614,7 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 	for unit_id in per_unit:
 		var e: Dictionary = per_unit[unit_id]
 		network_manager.broadcast_move_trails(int(e["owner"]), str(unit_id),
-				str(e["name"]), round_num, drop_id, e["batch"])
+				str(e["name"]), int(e["round"]), drop_id, e["batch"])
 	# #162: a new drop expires every earlier take-back (one-step undo — the previous
 	# unit's activation moved on, per the grilled commit boundary), then arms this one.
 	if undoable and undo_manager != null and not takeback.is_empty():
@@ -18807,7 +18808,7 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 func deploy_foes(gu: GameUnit, spared: Callable) -> Dictionary:
 	var out := {"bases": [], "facts": [], "units": []}
 	for eu: GameUnit in opr_army_manager.get_game_units_for_player(3 - int(gu.unit_properties.get("player_id", 1))):
-		var row := [spared.call(eu), SoloController.unit_in_reserve(eu), _unit_is_off_table(eu, _table_rect())]
+		var row := [spared.call(eu), SoloController.off_field(eu), _unit_is_off_table(eu, _table_rect())]
 		for base in eu.get_alive_models().map(_judged_base).filter(func(b: Array) -> bool: return not b.is_empty()):
 			out["bases"].append(base)
 			out["facts"].append(row)
@@ -18819,7 +18820,7 @@ func deploy_foes(gu: GameUnit, spared: Callable) -> Dictionary:
 func deploy_others(gu: GameUnit) -> Array:
 	var others: Array = []
 	for u: GameUnit in opr_army_manager.get_all_game_units() if opr_army_manager.regiments.has(gu.unit_id) else []:
-		if u != gu and not gu.get_attached_heroes().has(u) and not SoloController.unit_in_reserve(u) and not _unit_is_off_table(u, _table_rect()):
+		if u != gu and not gu.get_attached_heroes().has(u) and not SoloController.off_field(u) and not _unit_is_off_table(u, _table_rect()):
 			others.append_array(u.get_alive_models().map(func(m: ModelInstance) -> Array: return [_judged_base(m), u]))
 	return others
 
