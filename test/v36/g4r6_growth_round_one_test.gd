@@ -193,6 +193,9 @@ class AwardProbe extends RefCounted:
 	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
 		return real.rules_primitive_rows(printed, grants, primitive, lookup)
 
+	func joined_aura_rules(system, faction, own, at, members, epoch) -> Dictionary:
+		return real.joined_aura_rules(system, faction, own, at, members, epoch)
+
 	func growth_round_award(epoch, opening, flags, params, before) -> Dictionary:
 		calls.append([epoch, opening, flags, params.per_round, before])
 		if opening:

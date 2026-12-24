@@ -129,12 +129,19 @@ func test_a_banner_ends_in_a_unit_without_a_hero() -> void:
 	assert_int(units.size()).is_equal(2)
 
 
-## The whole squad has fallen, the model with the banner too, and the Hero acts for the unit: no Dash at the End. A Hero that bears
-## the aura as well keeps it.
-func test_a_lone_hero_has_no_dash_of_the_banner(seat: String, hero_bears: bool, test_parameters := [["H", false], ["S", false], ["O", false], ["H", true]]) -> void:
+## The whole squad has fallen, the model with the banner first or with the others, and the Hero acts for the unit: no Dash at the
+## End, and one line for the loss. A Hero that bears the aura as well keeps it.
+func test_a_lone_hero_has_no_dash_of_the_banner(seat: String, hero_bears: bool, banner_first: bool, test_parameters := [
+		["H", false, false], ["H", false, true], ["S", false, true], ["O", false, false], ["H", true, true]]) -> void:
 	var units := await _table(seat, "gf", "custodian_brothers")
-	_banner(units[0], "Dash Aura")
+	var bearer := _banner(units[0], "Dash Aura")
 	_lend(units, ["Dash Aura"], ["Dash Aura"] if hero_bears else [])
+	for u in units:   # both have it while the banner stands (a loss said in the case before is forgotten with this)
+		assert_array(AuraPicks.kept_rules(u)).contains(["Dash"])
+	if banner_first:
+		_stand(bearer, false)
+		for u in units:
+			AuraPicks.kept_rules(u)
 	for m: ModelInstance in units[0].models:
 		_stand(m, false)
 	assert_bool(await _t.start(units[0])).override_failure_message(_log()).is_true()
