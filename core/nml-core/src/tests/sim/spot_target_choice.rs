@@ -178,7 +178,10 @@ fn owner_card(rule: &str) {
             (&state.spot_markers, state.spot_round[0], 2)
         };
         assert_eq!((markers[2], markers[3]), (0, if face == 4 { hits } else { 0 }));
-        assert!(lines.iter().any(|l| l.text.contains(rule) && l.text.contains("bh") && l.text.contains("picked by the owner")));
+        let marks = lines.iter().filter(|l| l.text.starts_with(rule)).map(|l| &l.text).collect::<Vec<_>>();
+        let result = if face == 3 { "misses the mark on bh" } else if rule == PIERCE { "places 1 marker on bh" } else { "marks bh" };
+        assert_eq!(marks.len(), if face == 3 { 1 } else { hits as usize }, "{marks:?}");
+        assert!(marks.iter().all(|l| l.contains(result) && l.ends_with("(picked by the owner)")), "{marks:?}");
         assert_eq!(round, st.round);
         assert!(!open_pick_ids(&statics, &state, 0, seams).contains(&id));
     }
@@ -194,9 +197,10 @@ fn precision_spotter_owner_card_before_the_dice() { owner_card(PRECISION); }
 fn the_precision_button_already_answers_the_card() {
     let (st, statics) = card_line(PRECISION);
     let step = card_step(&st, &statics, 199, PRECISION, Some(""), Some("bh"), Some(4));
-    let ActStep::Done { state, .. } = step
+    let ActStep::Done { state, lines, .. } = step
         else { panic!("no second prompt after Spot, got {step:?}") };
     assert_eq!((state.spot_markers[2], state.spot_markers[3]), (0, 2));
+    assert_eq!(lines.iter().filter(|l| l.text.contains("marks bh") && l.text.ends_with("(picked by the owner)")).count(), 2);
 }
 
 #[test]
@@ -215,7 +219,11 @@ fn spotters_keep_their_own_defaults_and_skip_a_forced_pick() {
                 let markers = if epoch == 198 { state.piercing_tag_markers } else { state.piercing_spot_markers };
                 assert_eq!((markers[2], markers[3]), (0, 1));
             }
-            assert_eq!(lines.iter().any(|l| l.text.contains("(automatic)")), answer == Some("auto"));
+            let marks = lines.iter().filter(|l| l.text.starts_with(rule)).collect::<Vec<_>>();
+            assert_eq!(marks.len(), if rule == PIERCE { 1 } else { 2 });
+            for line in marks {
+                assert_eq!(line.text.ends_with("(automatic)"), epoch == 199, "{}", line.text);
+            }
         }
         st.dormant[3] = true;
         assert!(matches!(card_step(&st, &statics, 199, rule, Some(""), None, None), ActStep::NeedRoll { .. }));

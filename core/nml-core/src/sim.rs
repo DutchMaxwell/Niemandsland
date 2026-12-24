@@ -4863,11 +4863,11 @@ fn tray_piercing_tag(
             };
             let auto = utility_targets(statics, next, bearer, &probe, seams, board);
             let target = if spotter {
-                spotter_target(statics, next, bearer, &probe, auto, seams, board, tray, shot)
+                spotter_target(statics, next, bearer, &probe, auto, seams, board, tray)
             } else {
-                auto.into_iter().next()
+                auto.into_iter().next().map(|ti| (ti, ""))
             };
-            let Some(ti) = target else { continue; };
+            let Some((ti, how)) = target else { continue; };
             if spotter {
                 next.piercing_spot_round[bearer] = next.round;
                 let record = rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
@@ -4881,7 +4881,7 @@ fn tray_piercing_tag(
                 let face = faces.first().copied().unwrap_or(1) as i64;
                 if face < t.place_roll {
                     let line = format!(
-                        "{}: {} misses the mark on {} (needed {}+)",
+                        "{}: {} misses the mark on {} (needed {}+){how}",
                         t.name,
                         statics[pb].name,
                         statics[next.roster.profile[ti]].name,
@@ -4948,7 +4948,7 @@ fn tray_piercing_tag(
             }
             // Rules-must-log — the table's own line, main.gd:17025-17027.
             let line = format!(
-                "{}: {} places {} marker{} on {} — friendly attackers may spend them for +AP",
+                "{}: {} places {} marker{} on {} — friendly attackers may spend them for +AP{how}",
                 t.name,
                 statics[pb].name,
                 t.markers,
@@ -5177,7 +5177,7 @@ fn tray_precision_markers(
             if b.place_roll > 0 {
                 // SPOTTER — the owner's pick (`spot_target:<bearer>`), else the
                 // NEAREST enemy within the entry's range in sight.
-                let Some(ti) = spotter_pick(statics, next, bearer, b, seams, board, tray, shot) else { continue; };
+                let Some((ti, how)) = spotter_pick(statics, next, bearer, b, seams, board, tray) else { continue; };
                 next.spot_round[bearer] = next.round;
                 // NML-980, EPOCH_67_MARKERS_BURSTS: "roll one die" is per MODEL
                 // (GF p.4) — this bearer's own alive model count, one laser
@@ -5198,24 +5198,24 @@ fn tray_precision_markers(
                 let tn = statics[next.roster.profile[ti]].name.clone();
                 if hits <= 0 {
                     shot.log.push(format!(
-                        "Precision Spotter: {} misses the mark on {} (needed {}+, {} di{})",
+                        "Precision Spotter: {} misses the mark on {} (needed {}+, {} di{}){how}",
                         owner, tn, b.place_roll, dice, if dice == 1 { "e" } else { "ce" }));
                     // The table's wording (`tray_precision_markers`): "die" / "dies".
                     say_rule(tray, "marker_place", next.player[bearer], || format!(
-                        "Precision Spotter: {owner} misses the mark on {tn} (needed {}+, {dice} die{})", b.place_roll, if dice == 1 { "" } else { "s" }));
+                        "Precision Spotter: {owner} misses the mark on {tn} (needed {}+, {dice} die{}){how}", b.place_roll, if dice == 1 { "" } else { "s" }));
                     continue;
                 }
                 let before = next.spot_markers[ti];
                 let placed = b.markers * hits;
                 next.spot_markers[ti] += placed;
                 shot.log.push(format!(
-                    "Precision Spotter: {} marks {} ({} marker{} — attackers may remove markers for +1 to hit each)",
+                    "Precision Spotter: {} marks {} ({} marker{} — attackers may remove markers for +1 to hit each){how}",
                     owner, tn, placed, if placed == 1 { "" } else { "s" }));
                 // GF DAO Union v3.6.1, Precision Spotter. Add one marker per hit in one update above, then report each running count.
                 for k in 1..=hits {
                     let n = before + b.markers * k;
                     say_rule(tray, "marker_place", next.player[bearer], || format!(
-                        "Precision Spotter: {owner} marks {tn} ({n} marker{} — attackers may remove markers for +1 to hit each)", if n == 1 { "" } else { "s" }));
+                        "Precision Spotter: {owner} marks {tn} ({n} marker{} — attackers may remove markers for +1 to hit each){how}", if n == 1 { "" } else { "s" }));
                 }
             } else {
                 // TAG / TARGET — the piercing twins' TOUGHEST-enemy pick.
@@ -5335,17 +5335,20 @@ fn tag_target_pick(
 #[allow(clippy::too_many_arguments)]
 fn spotter_target(
     statics: &[UnitStatic], next: &State, bearer: usize, b: &UtilityBuff, auto: Vec<usize>,
-    seams: Seams, board: Option<&Terrain>, tray: &mut Tray, shot: &mut ShootResult,
-) -> Option<usize> {
+    seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
+) -> Option<(usize, &'static str)> {
     let (targets, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board, Some(tray));
-    let ti = *targets.first()?;
-    if !how.is_empty() {
-        let name = |u: usize| &statics[next.roster.profile[u]].name;
-        let line = format!("{}: {} picks {}{how}", b.name, name(bearer), name(ti));
-        say_rule(tray, "marker_place", next.player[bearer], || line.clone());
-        shot.log.push(line);
+    Some((*targets.first()?, spotter_source(seams, how)))
+}
+
+fn spotter_source(seams: Seams, how: &'static str) -> &'static str {
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        ""
+    } else if how.is_empty() {
+        " (automatic)"
+    } else {
+        how
     }
-    Some(ti)
 }
 
 /// Precision Spotter honours a radial Spot answer first. Without one, offer the card.
@@ -5358,27 +5361,28 @@ fn spotter_pick(
     seams: Seams,
     board: Option<&Terrain>,
     tray: &mut Tray,
-    shot: &mut ShootResult,
-) -> Option<usize> {
+) -> Option<(usize, &'static str)> {
     let key = next.roster.keys[bearer].clone();
     let id = format!("spot_target:{key}");
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
         let auto = nearest_precision_target(next, bearer, b, seams, board).into_iter().collect();
-        return spotter_target(statics, next, bearer, b, auto, seams, board, tray, shot);
+        return spotter_target(statics, next, bearer, b, auto, seams, board, tray);
     }
     let options: Vec<usize> = precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
     if options.is_empty() {
         return None;
     }
     let pick = tray.reach_free_hinted(&id, &key, options.iter().map(|&u| next.roster.keys[u].clone()).collect());
-    let Some(pick) = pick else { return nearest_precision_target(next, bearer, b, seams, board) };
+    let Some(pick) = pick else {
+        return nearest_precision_target(next, bearer, b, seams, board).map(|ti| (ti, spotter_source(seams, "")));
+    };
     let found = options.iter().copied().find(|&u| next.roster.keys[u] == pick);
     if found.is_none() {
         let name = |u: usize| statics[next.roster.profile[u]].name.clone();
         let shown = next.roster.index.get(&pick).map_or(pick.clone(), |&u| name(u));
         tray.refuse_free(&id, format!("Precision Spotter: {} cannot spot {shown} - not an enemy within {}\" in line of sight", name(bearer), b.range_in));
     }
-    found
+    found.map(|ti| (ti, spotter_source(seams, " (picked by the owner)")))
 }
 
 /// The Precision Spotter's once-per-ACTIVATION gate (book 3.6: "Once per activation, pick one enemy unit ...
