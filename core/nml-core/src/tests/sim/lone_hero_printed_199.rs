@@ -184,3 +184,15 @@ fn morale_a_fallen_squad_lends_its_hero_no_fearless_and_no_no_retreat() {
     assert_eq!(read(true), (true, true), "control, the squad lives");
     assert_eq!(read(false), (false, false), "the Hero alone");
 }
+
+/// The rules follow the member that stands, the name does not: every line of the log names the unit, as the table does.
+#[test]
+fn log_a_lone_hero_shoots_under_the_name_of_its_unit() {
+    let (st, statics) = table("gf", "battle_brothers", &[], &["Hero"], 0, 10.0);
+    let seams = Seams { rules_epoch: E, tray_exact: true, hero_attach: true, movement: true, hero_counts_in_size: true, ..Seams::default() };
+    let mut tray = Tray::supplied(vec![vec![1; 3]]);
+    resolve_stochastic_tray_on_board(&statics, &st, &Action { kind: HOLD, ..buff_action(Some("b")) }, &crate::terrain::Terrain::default(), seams,
+        &mut crate::rng::GodotRng::new(3), &mut tray).unwrap();
+    let said: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).filter(|t| t.ends_with("fires at b")).collect();
+    assert_eq!(said, ["a fires at b"]);
+}

@@ -16817,6 +16817,7 @@ fn resolve_with(
     if kind == CHARGE && crate::activation::aircraft_passage(state.aircraft[si] || ci.is_some_and(|i| state.aircraft[i]), seams.rules_epoch) {
         return Err(Unsupported::IllegalLanding);
     }
+    let pi_s = state.roster.profile[si];
     let mut next = state.clone();
     let was_shaken = whole_unit_shaken_in(&next, si, seams);
     let mut sc = Scratch::default();
@@ -16844,8 +16845,10 @@ fn resolve_with(
         tray_surprise_attack(statics, state, &mut next, si, seams, tray, shot, board_of(cover));
     }
 
-    // Read after the start of the activation: a squad that stands up again acts by its own rules.
-    let pi_s = next.roster.profile[rules_member(&next, si, seams.rules_epoch)];
+    // The member whose rules the unit acts by; every log line keeps the unit's name (`pi_s`). Read after the start of the
+    // activation: a squad that stands up again acts by its own rules.
+    let acting = |s: &State| s.roster.profile[if seams.hero_attach { rules_member(s, si, seams.rules_epoch) } else { si }];
+    let pi_r = acting(&next);
     // --- EPOCH_26_PLACE_D3 — the D3" activation placement, BEFORE the move
     // (the table rolls it at the activation's head, solo_controller.gd:1688-
     // 1710). A RECORDED act replays the table's band-bonus model byte-exact
@@ -16857,7 +16860,7 @@ fn resolve_with(
         && bounding_bonus_in(action) == 0.0
         && matches!(kind, ADVANCE | RUSH | CHARGE)
     {
-        statics[pi_s].bounding_place.as_ref().and_then(|spec| {
+        statics[pi_r].bounding_place.as_ref().and_then(|spec| {
             if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
                 bounding_move_in(spec, rng.as_deref_mut()).map(|(inches, line)| {
                     move_d3_in = inches;
@@ -17507,7 +17510,8 @@ fn resolve_with(
         return Ok(next);
     }
     // The unit with the rules its spells lent it.
-    let pi_s = next.roster.profile[rules_member(&next, si, seams.rules_epoch)];
+    let pi_s = next.roster.profile[si];
+    let pi_r = acting(&next);
     mark_near_terrain(statics, &mut next, cover, seams); // where the unit stands after its move, and the rules its spells gave
     // `Input::Paid { pre_melee }`: what the table's own pre-attack part (Dangerous, casts, beats) dealt before its capture counts too.
     let paid_pre = dice.as_ref().map_or([0, 0], |(tray, _)| tray.paid_pre_melee());
@@ -17651,7 +17655,7 @@ fn resolve_with(
         String::new()
     } else if !shoot_key.is_empty()
         && moved
-        && statics[pi_s].cumbersome
+        && statics[pi_r].cumbersome
         && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
     {
         if let Some((tray, shot)) = dice.as_mut() {
@@ -17721,7 +17725,7 @@ fn resolve_with(
                 && mods::granted_vs(&next, ti, "Indirect")
                 && !rule_on(sc.rules_epoch, crate::acts::EPOCH_173_INDIRECT_MARK_HOLD);
             // Ancestral Guidance (and from 173 an Indirect mark): the volley's weapons are Indirect weapons, held as a native one.
-            let stamp = statics[pi_s].indirect_stamp;
+            let stamp = statics[pi_r].indirect_stamp;
             let guided = !indirect_weapons_source(&next, ti, sc.rules_epoch).is_empty()
                 && !stamp.los_waiver_off
                 && !(stamp.los_needs_hold && kind != HOLD);
@@ -17784,7 +17788,7 @@ fn resolve_with(
                     let why = if crate::regiment::front_arc_open(&next, si, ti, seams.rules_epoch) { "no line of sight" } else { "outside the front arc" };
                     tray.note_shot(|exact| {
                         let (reach, cut) = cut_reach_record(statics, &next, si, ti, seams);
-                        let hold_lost = !indirect_held && statics[pi_s].shoot.iter().any(|p| p.indirect && p.indirect_los_needs_hold);
+                        let hold_lost = !indirect_held && statics[pi_r].shoot.iter().any(|p| p.indirect && p.indirect_los_needs_hold);
                         crate::dice::VolleyShot { target: shoot_key.clone(), member: next.roster.keys[si].clone(), weapon: String::new(),
                             index: usize::MAX, attacks: 0, models: 0, why, exact, reach, cut, hold_lost }
                     });
@@ -17817,7 +17821,7 @@ fn resolve_with(
                 // where it already returned `(0.0, 0)`.
                 let caster = caster_of(statics, &next, si, seams);
                 let (volley, sp_cost, phantom) = {
-                    let us = &statics[pi_s];
+                    let us = &statics[pi_r];
                     let ut = &statics[next.roster.profile[ti]];
                     member_profiles_reach(statics, &next, si, ti, d_ev, seams, &mut sc);
                     silence_members(statics, &next, si, rush_silent, &mut sc);
@@ -18736,7 +18740,7 @@ fn resolve_with(
                         } else {
                             let (ev_back, phantom) = {
                                 let ut = &statics[next.roster.profile[ti]];
-                                let us = &statics[pi_s];
+                                let us = &statics[pi_r];
                                 let att = ctx_of_melee(ut, &next, ti, seams.rules_epoch);
                                 let def = with_cond_ap_state(ctx_of(us, &next, si), statics, &next, si, seams);
                                 // The strike-back folds too (`member_profiles_of` builds groups
