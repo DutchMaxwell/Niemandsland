@@ -1293,7 +1293,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		elif takes and report.has("core_surprise"):
 			# The core's one idle call spends the Shaken Surprise Attack chance and recovers (GF p.1, 199).
 			await _solo_ai_core_call(unit, report, null, [])
-		elif not CoreActivation.rules_core().idle_shaken_recovery(unit.is_shaken, int(report.get("action", -1)),
+		elif not CoreActivation.rules_core().idle_shaken_recovery(CoreActivation.whole_unit_shaken(unit), int(report.get("action", -1)),
 				bool(report.get("shoot", false)), bool(report.get("aircraft", false))):
 			# Clear ground and a mandatory flight need only the verdict. A second activation could repeat start effects.
 			return unit
@@ -1302,8 +1302,9 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 				battle_log.log_event(BattleLog.Category.MOVEMENT,
 					"%s makes its mandatory %d\" flight (Aircraft)" % [unit.get_name(), int(solo_controller.last_move_budget_in)], true)
 			await _solo_animate_move(solo_controller.last_move_paths)
-		if unit.is_shaken and radial_menu_controller != null:
-			radial_menu_controller.card_toggle_shaken(unit)
+		if radial_menu_controller != null:
+			if unit.is_shaken:
+				radial_menu_controller.card_toggle_shaken(unit)
 			_solo_mirror_shaken(unit)
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL, "%s spends its activation idle — recovers from Shaken" % unit.get_name(), true)
@@ -10129,7 +10130,7 @@ func _solo_on_own_base(unit: GameUnit, point: Vector3) -> bool:
 ## Pure gate for OD 7 shooting lines during a hovered point move: Advance shoots (unless Shaken
 ## or Cumbersome under rules 3.6); Rush shoots only with Quick Shot.
 func _solo_auto_point_can_shoot(unit: GameUnit, verb: int) -> bool:
-	if unit == null or unit.is_shaken or cumbersome_active(unit):
+	if unit == null or CoreActivation.whole_unit_shaken(unit) or cumbersome_active(unit):
 		return false
 	return verb == AiDecision.Action.ADVANCE \
 		or (verb == AiDecision.Action.RUSH and (CoreActivation.quick_shot(unit, null) \
