@@ -3728,7 +3728,7 @@ func _hotseat_start_round(opener: int, open := {}) -> void:
 	for beat in (beats if open.is_empty() else beats.slice(beats.find("ambush"))):
 		match str(beat):
 			"growth":
-				_solo_growth_round_start()
+				_solo_growth_round_start(round_no == 1)
 			"mobile_marker":
 				pass   # no two-human prompt for the defender's walk yet: the players move the VIP marker by hand
 			"recovery":
@@ -16423,11 +16423,7 @@ func _hotseat_resume_round_start(pending_round: int, open: Dictionary, opener: i
 	elif int(open.get("round", 0)) != round_number:
 		return
 	_ensure_solo_controller()
-	_solo_growth_one_owed = bool(open.get("growth", false))
-	var table := _table_generation
-	await _hotseat_start_round(opener, open)
-	if table == _table_generation:
-		_solo_growth_round_one_owed()
+	await _hotseat_start_round(opener, open)   # in round 1 too: its Growth is a beat after the arrivals
 
 
 ## An older file, without `open_arrivals`: nobody has acted in this round and the players have only reserves, so it was saved while their
@@ -19015,10 +19011,10 @@ func _on_game_phase_changed(phase: int) -> void:
 		return
 	_ensure_solo_controller()
 	# Both armies share the opening beat. The host alone awards markers in the core's order.
-	var table := _table_generation
-	_solo_growth_one_owed = SoloController.opening_growth_after_arrivals()
-	if not _solo_growth_one_owed:
+	var after := SoloController.opening_growth_after_arrivals()
+	if not after:
 		_solo_growth_round_one()
+	var table := _table_generation
 	if _online_turn_room():
 		await _online_rapid_ambush_round_one()
 	else:
@@ -19027,8 +19023,8 @@ func _on_game_phase_changed(phase: int) -> void:
 		return   # another table replaced this one: its opening is its own
 	if not _online_turn_room():
 		_solo_rapid_round_one_done = true   # also close an opening with no reserves
-	if opr_army_manager.current_round == 1 and _solo_rapid_round_one_done:
-		_solo_growth_round_one_owed()
+	if after and opr_army_manager.current_round == 1 and _solo_rapid_round_one_done:
+		_solo_growth_round_one()
 
 ## AIG-G2: one battle-log line per granted aura effect, in deployment order. Several units of the same name with the same
 ## grant (a list with four identical Heroes) share ONE line with their count, so the log never repeats a line word for word.
