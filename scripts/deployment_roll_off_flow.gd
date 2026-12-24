@@ -24,6 +24,7 @@ var _next_side: int = 1
 var _next_pair: int = 0
 var _pair_dice: Array = [0, 0]
 var _ties: Array = []
+var _late: Variant = null   # what the host sent while this guest builds the table ([type, payload] each), null = not building
 
 
 func _init(send: Callable, is_host: Callable, apply: Callable, reveal: Callable = Callable(),
@@ -60,6 +61,9 @@ func press() -> void:
 
 ## A command from the wire: a guest's request reaches the host, each die and the final result reach every guest.
 func on_command(type: String, payload: Variant, from_peer: int) -> void:
+	if _late is Array and from_peer == 1 and not _is_host.call():
+		(_late as Array).append([type, payload])
+		return
 	if type == DeploymentRollOff.CMD_REQUEST:
 		if _is_host.call() and result.is_empty():
 			_on_request(payload)
@@ -92,7 +96,8 @@ func reset() -> void:
 
 ## A loaded file brings the finished roll-off back (a file knows no whole numbers); nothing is thrown or logged again.
 func restore(saved: Dictionary) -> bool:
-	if not DeploymentRollOff._valid(saved) or not (saved.get("ties") is Array):
+	if not DeploymentRollOff._valid(saved) or not (saved.get("ties") is Array) \
+			or not (saved["ties"] as Array).all(func(t: Variant) -> bool: return t is Array and t.size() == 2):
 		return false
 	result = {"p1": int(saved["p1"]), "p2": int(saved["p2"]), "winner": int(saved["winner"]),
 		"ties": (saved["ties"] as Array).map(func(t: Array) -> Array: return [int(t[0]), int(t[1])])}
@@ -100,8 +105,23 @@ func restore(saved: Dictionary) -> bool:
 	return true
 
 
+## A guest begins to build the host's table: a die thrown meanwhile waits for the dice before it.
+func hold() -> void:
+	_late = []
+
+
+## The table stands: its finished roll-off or the dice so far first, then what came in since `hold`.
+func take(res: Variant, dice: Array) -> void:
+	var late: Array = _late if _late is Array else []
+	_late = null
+	on_command(DeploymentRollOff.CMD_RESULT, res, 1)
+	_take_dice(dice)
+	for frame: Array in late:
+		on_command(frame[0], frame[1], 1)
+
+
 ## A guest takes the dice the host has thrown so far, so a roll-off half done goes on with the right side.
-func take_dice(dice: Array) -> void:
+func _take_dice(dice: Array) -> void:
 	if not result.is_empty() or shown.size() >= dice.size():
 		return
 	reset()

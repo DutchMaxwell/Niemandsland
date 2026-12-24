@@ -1174,7 +1174,7 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 	core_restart = str(state_data.get("core_activation_restart", ""))
 	core_restart_id = str(state_data.get("core_activation_restart_id", ""))
 	table_turn = state_data.get("table_turn", [])
-	roll_off = state_data.get("roll_off", {})
+	roll_off = state_data["roll_off"] if state_data.get("roll_off") is Dictionary else {}
 	if army_manager:
 		army_manager.set_current_round(int(state_data.get("current_round", 1)))
 		# Restore the game phase. Older saves without the key predate the phase gate; a loaded battle

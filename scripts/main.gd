@@ -3585,6 +3585,12 @@ func _turn_is_host() -> bool:
 		or network_manager.is_host
 
 
+## The host of a live room without a computer seat, at any level: the end of a hold reaches the guest also when the room went
+## Manual meanwhile, or Next Round and every unit stay blocked there.
+func _hosts_two_people() -> bool:
+	return network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host and solo_ai_slots.is_empty()
+
+
 ## Plan 3.3a: adopt a token value into the local mirror (no advance, no broadcast) — the received
 ## `turn_state`, or the full-state push for a late joiner / reconnect.
 func _apply_turn_token(slot: int) -> void:
@@ -3610,8 +3616,8 @@ func _on_turn_state_received(slot: int) -> void:
 				if took != null:
 					_solo_ai_took_last_activation = bool(took)
 		return
-	if not _online_turn_room():
-		return
+	if not _online_turn_room() and _hotseat_side_on_turn() != 0:
+		return   # by hand nobody keeps the turn, but a hold from before the switch still ends
 	if _turn_is_host():
 		return   # the host owns the token and never mirrors one from the wire (lead review, 3.3c owns full authority)
 	_apply_turn_token(slot)
@@ -3695,7 +3701,7 @@ func _hotseat_open_round(opener: int, rolled := false) -> void:
 			why = ", %s has no unit on the table" % _solo_player_label(opener)
 		if first: _log_rule_event(BattleLog.Category.GENERAL, "Round 1: %s goes first%s (%s)" % [
 			_solo_player_label(_hotseat_side_on_turn()), why, OPRApiClient.rules_cite(_solo_rules_system())])
-	if _online_turn_room(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())
+	if _hosts_two_people(): network_manager.broadcast_turn_state(_hotseat_side_on_turn())
 	_update_round_button()
 
 
@@ -3759,7 +3765,7 @@ func _set_ambush_placing(slot: int) -> void:
 		return
 	_ambush_placing = slot
 	_ambush_hosting = slot != 0 and _turn_is_host()
-	if _online_turn_room() and _turn_is_host():
+	if _hosts_two_people() and (slot == 0 or _solo_engine_automatic()):
 		network_manager.send_command("ambush_placing", {"slot": slot}, 0)
 
 
@@ -4137,7 +4143,11 @@ var _arrival_pool_ids := {}
 ## so the drag from the tray is no move: it writes no move-ledger entry, no take-back and no moved stamp. Booked as a move,
 ## the activation started at the tray (Cancel sent the unit back there) and a Charge press asked to reset the "move".
 func _is_arrival_placement(node: Node3D) -> bool:
-	var gu := _trail_unit_of(node)
+	return is_arriving(_trail_unit_of(node))
+
+
+## Whether the standing arrival prompt offers `gu` and it still waits in reserve: nobody is on turn then, but it may be placed.
+func is_arriving(gu: GameUnit) -> bool:
 	var host := _solo_combat_unit(gu) if gu != null else null
 	return host != null and _arrival_pool_ids.has(host.unit_id) and SoloController.unit_in_reserve(host)
 
@@ -16945,6 +16955,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if roll_off_result() != state.get("roll_off", {}) or (_roll_off != null and _roll_off.result.is_empty()
 			and _roll_off.shown != state.get("roll_off_dice", [])):
 		_forget_roll_off()   # dice of an older game or an own table do not count here
+	_roll_off_wire().hold()
 	if state.has("turn_state"):
 		_apply_turn_token(int(state["turn_state"]))
 	print("[StateSync] Received game state from host: %d objects, %d game_units" % [obj_count, unit_count])
@@ -17067,9 +17078,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 
 	# The deployment roll-off rides the push (after the phase above, whose change resets it): the same checked door
 	# as the host's live result frame, so the guest shows the host's dice and its button names the winner.
-	if state.get("roll_off") is Dictionary:
-		_roll_off_wire().on_command(DeploymentRollOff.CMD_RESULT, state["roll_off"], 1)
-	_roll_off_wire().take_dice(state.get("roll_off_dice", []))
+	_roll_off_wire().take(state.get("roll_off"), state.get("roll_off_dice", []))
 	_redeploy_setup.restore(state.get("redeploy", []))   # after the phase above, whose change resets it
 	# plan 1.4: a plain join clamps to Manual locally (the host clamped the newcomer already). A rejoin
 	# is the exception: the host re-sends the agreed level right after this push, and that restore may

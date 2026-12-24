@@ -556,6 +556,22 @@ func test_a_loaded_deployment_keeps_the_roll_off(winner: int, started: bool, tes
 		assert_bool(button.disabled).is_true()
 
 
+## A damaged roll-off in the file is left out and the battle loads: the players roll off again.
+func test_a_damaged_roll_off_is_left_out(kind: String, test_parameters := [["text"], ["pair"]]) -> void:
+	await _two_players(TwoHumanTurn.NONE, 1)
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	var units: int = _t.main.opr_army_manager.get_all_game_units().size()
+	var broken: Variant = "none" if kind == "text" else {"p1": 2, "p2": 5, "winner": 2, "ties": [[]]}
+	_t.main.save_manager.roll_off_getter = func() -> Variant: return broken
+	await _save_and_load(true)
+	assert_int(_t.main.opr_army_manager.get_all_game_units().size()).is_equal(units)
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_true()
+	var after := RollOffFacade.new(_t.main)
+	assert_dict(after.online_result()).is_empty()
+	assert_array(after.roll_off_shown()).is_empty()
+	assert_bool((_t.main.find_child("RollOffButton", true, false) as Button).disabled).is_false()
+
+
 ## How often the log says that `side` opens round 1.
 func _opened(side: int) -> int:
 	return _t.lines.filter(func(l: String) -> bool: return l.begins_with("Round 1: P%d" % side) and l.contains(" goes first")).size()

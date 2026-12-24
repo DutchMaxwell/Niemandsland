@@ -244,6 +244,51 @@ func test_a_guest_joins_in_the_middle_of_the_roll_off(host_threw: bool, own_die:
 	assert_int(_frames(DeploymentRollOff.CMD_REQUEST).size()).is_equal(int(host_threw))
 
 
+## A guest comes back after a tie. The host throws again while the guest still builds the table: that die waits for the two before
+## it, and so does the end of the roll-off.
+@warning_ignore("unused_parameter")
+func test_a_die_thrown_while_the_guest_loads_counts(decided: bool, test_parameters := [[false], [true]]) -> void:
+	_reg(1, "Rifles", true)
+	_reg(2, "Raiders", true)
+	_room(1)
+	for seed_value in 5000:
+		if (DeploymentRollOff.from_seed(seed_value)["pairs"] as Array).size() == 2:
+			assert_bool(_f.seed_roll_off(seed_value)).is_true()
+			break
+	_main.press_roll_off()
+	_f.deliver(DeploymentRollOff.CMD_REQUEST, {"side": 2}, 42)
+	await _runner.simulate_frames(2)
+	assert_int(_f.roll_off_shown().size()).is_equal(2)
+	_f.sync_state_to_peer(42)
+	var state: Dictionary = _frames("sync_game_state")[0]["state"].duplicate(true)
+	var before: int = _net.sent.size()
+	_main.press_roll_off()
+	if decided:
+		_f.deliver(DeploymentRollOff.CMD_REQUEST, {"side": 2}, 42)
+	await _runner.simulate_frames(2)
+	var live: Array = _net.sent.slice(before).filter(func(f: Array) -> bool: return f[0] in [DeploymentRollOff.CMD_DIE, DeploymentRollOff.CMD_RESULT])
+	assert_int(live.size()).is_equal(3 if decided else 1)
+	var hosts: Array = _f.roll_off_shown().duplicate(true)
+	var winner := int(_f.online_result().get("winner", 0))
+	_f.forget_roll_off()
+	_room(2)
+	var lock: int = await _main.save_manager.begin_restore()   # an army is still being built on the guest's table
+	_f.adopt_state(state)   # waits for it
+	await _runner.simulate_frames(2)
+	for f: Array in live:
+		_f.deliver(f[0], f[1], 1)
+	_main.save_manager.end_restore(lock)
+	for i in 200:
+		await _runner.simulate_frames(2)
+		if _f.roll_off_shown().size() >= hosts.size():
+			break
+	await E2EBoot.settle(get_tree())
+	assert_array(_f.roll_off_shown()).is_equal(hosts)
+	assert_int(int(_f.online_result().get("winner", 0))).is_equal(winner)
+	var button := _main.find_child("RollOffButton", true, false) as Button
+	assert_bool(button.disabled).override_failure_message(button.text).is_equal(decided)
+
+
 ## The host's dice count, not older ones this guest threw at its own table or kept from the game before.
 func test_a_guest_with_old_dice_takes_the_hosts() -> void:
 	_reg(1, "Rifles", true)
@@ -460,4 +505,40 @@ func test_next_round_waits_for_the_first_arrivals(online: bool, test_parameters 
 		Reserve.keep_waiting(_main)
 	await _runner.simulate_frames(20)
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).override_failure_message(_log_text()).is_equal(1)
+	await E2EBoot.settle(get_tree())
+
+
+## The room goes Manual while the first arrivals are asked. The question ends on both tables: with nobody on turn, or a side that is
+## still placing, the guest could neither act nor go on. Any other turn of the host means nothing to a guest who plays by hand.
+func test_the_arrivals_end_in_a_room_that_went_manual() -> void:
+	for pid in [1, 2]:
+		var unit := _reg(pid, "Unit %d" % pid, false)
+		unit.unit_properties["special_rules"] = ["Ambush", "Rapid Ambush"]
+	_room(1)
+	_f.refresh_phase_ui()
+	await _roll_off_won_by(1)
+	_f.host_starts_the_game()
+	for i in 200:
+		await _runner.simulate_frames(2)
+		if Reserve.prompt_open(_main):
+			break
+	assert_bool(Reserve.prompt_open(_main)).override_failure_message(_log_text()).is_true()
+	RoundHarness.network_command(_main, "sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 42)
+	var before: int = _net.sent.size()
+	Reserve.keep_waiting(_main)
+	await _runner.simulate_frames(20)
+	var ends: Array = _net.sent.slice(before).filter(func(f: Array) -> bool: return f[0] in ["ambush_placing", "sync_turn_state"])
+	assert_array(ends).is_equal([["ambush_placing", {"slot": 0}], ["sync_turn_state", [1]]])
+	_room(2)   # the guest's table, as it stood during the question
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	RoundHarness.turn_token(_main, 0)
+	RoundHarness.network_command(_main, "ambush_placing", {"slot": 1}, 1)
+	RoundHarness.network_command(_main, "sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 1)
+	assert_str(_main.hotseat_turn_refusal(2)).is_equal("P1 is still placing from Ambush.")
+	RoundHarness.network_command(_main, "ambush_placing", {"slot": 0}, 1)
+	assert_str(_main.hotseat_turn_refusal(2)).is_equal("Wait for the round to start.")
+	RoundHarness.turn_token(_main, 1)
+	assert_str(_main.hotseat_turn_refusal(2)).is_empty()
+	RoundHarness.turn_token(_main, 2)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(1)
 	await E2EBoot.settle(get_tree())

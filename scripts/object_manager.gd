@@ -1902,7 +1902,7 @@ func _show_landing_ghosts() -> void:
 	var main := get_node_or_null("/root/Main")
 	var gu := _drag_unit_of(_drag_anchor_object)
 	if gu != null and main != null and main.has_method("hotseat_turn_refusal") \
-			and main.hotseat_turn_refusal(main.unit_owner_slot(gu.unit_properties)) != "":
+			and main.hotseat_turn_refusal(main.unit_owner_slot(gu.unit_properties)) != "" and not main.is_arriving(gu):
 		clear_landing_preview()
 		return
 	_landing_turn = not _landing_turn or _landing_head == Vector3.INF
