@@ -4,7 +4,7 @@ extends RefCounted
 
 ## The HUD menu's Clear Table, confirmed.
 static func clear_table(main: Node) -> void:
-	main._do_clear_all()
+	await main._do_clear_all()
 
 
 ## The board this table proposed and the other one has not answered yet.
@@ -130,3 +130,12 @@ static func camera_follows(main: Node) -> bool:
 static func open_round(main: Node, ended: Array = []) -> void:
 	await main._solo_start_round_and_open()
 	ended.append(true)
+
+
+## The end of the round, as after its last activation.
+static func end_round(main: Node) -> void:
+	await main._solo_end_round()
+
+
+static func arrival_prompt_open(main: Node) -> bool:
+	return main._solo_deploy_ui != null and is_instance_valid(main._solo_deploy_ui) and main._solo_deploy_ui.visible
