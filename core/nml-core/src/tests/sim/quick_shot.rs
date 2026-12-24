@@ -34,3 +34,40 @@ use super::*;
         let (_, with_rule) = run_buff(&st, &statics, &advance_shoot("b"), 11);
         assert!(!with_rule.rolls.is_empty());
     }
+
+    /// Army books 3.6.1, Quick Shot: "This model may shoot after using Rush actions." From 199 in GF and AoF only the
+    /// models that have it fire after a Rush; an Aura in the unit covers all. Below 199 the unit's own rule decides.
+    #[test]
+    fn after_a_rush_only_the_models_with_quick_shot_fire() {
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        // "a" and its joined Hero "ah" carry a rifle each; `on` = who has the rule, `raw` = the Hero's printed rules.
+        let fired = |system: &str, rules_epoch: u32, on: [bool; 2], raw: &str, action: Action| {
+            let (mut st, mut statics) = buff_line();
+            let mut list = st.profiles.list.clone();
+            list.iter_mut().for_each(|p| p.game_system = system.into());
+            list[1].special_rules = vec![raw.to_string()];
+            st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+            st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+            st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+            statics[1].shoot = statics[0].shoot.clone();
+            statics[1].ctx.quality = 4;
+            (statics[0].quick_shot_active, statics[1].quick_shot_active) = (on[0], on[1]);
+            let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+            let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(),
+                seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11)).unwrap();
+            let owners: Vec<String> = shot.rolls.iter().filter(|r| r.kind == "attack").map(|r| r.owner.clone()).collect();
+            (owners, shot.log.into_iter().filter(|l| l.starts_with("Quick Shot:")).collect::<Vec<_>>())
+        };
+        for system in ["gf", "aof"] {
+            let (owners, lines) = fired(system, now, [false, true], "", rush_shoot("b"));
+            assert_eq!((owners, lines), (vec!["ah".to_string()],
+                vec!["Quick Shot: ah shoots after its Rush action, a does not have it".to_string()]), "{system}: the Hero's rule");
+            let (owners, _) = fired(system, now, [true, false], "", rush_shoot("b"));
+            assert_eq!(owners, ["a"], "{system}: the unit's rule does not cover the Hero");
+            assert_eq!(fired(system, now, [true, true], "", rush_shoot("b")).0, ["a", "ah"], "{system}: both have it");
+            assert_eq!(fired(system, now, [true, false], "Quick Shot Aura", rush_shoot("b")).0, ["a", "ah"], "{system}: an Aura");
+            assert_eq!(fired(system, now, [false, true], "", advance_shoot("b")).0, ["a", "ah"], "{system}: no Rush, no limit");
+            assert_eq!(fired(system, now - 1, [true, false], "", rush_shoot("b")).0, ["a", "ah"], "{system}: recorded below 199");
+            assert!(fired(system, now - 1, [false, true], "", rush_shoot("b")).0.is_empty(), "{system}: recorded below 199");
+        }
+    }

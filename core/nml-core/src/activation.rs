@@ -395,8 +395,7 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
     let kind = effective_kind(declared, &state.positions[si], placed);
     let profile = &statics[state.roster.profile[si]];
     if !rush_blocks_shooting(kind)
-        || profile.quick_shot_active
-        || crate::mods::granted(state, si, "Quick Shot")
+        || !crate::sim::rush_shooters(statics, state, si, rules_epoch).0.is_empty()
         || crate::sim::any_enemy_quick_shot_marked(state, si, rules_epoch)
     {
         return None;
@@ -1582,7 +1581,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     if rush_blocks_shooting(kind) && shoot.is_some() {
         let own_qs = rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT)
-            && at.is_some_and(|si| crate::sim::has_quick_shot(&statics[state.roster.profile[si]], state, si));
+            && at.is_some_and(|si| !crate::sim::rush_shooters(statics, state, si, seams.rules_epoch).0.is_empty());
         let mark_qs = !own_qs && at.is_some_and(|si| {
             let marked = |key: &str| {
                 state.roster.index.get(key).copied()
