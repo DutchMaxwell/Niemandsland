@@ -51,7 +51,7 @@ func _drop(how: String) -> void:
 	elif how == "host load" or how == "rejoin":
 		await ReplacedTable.receive_table(_t.main, how == "host load")
 	else:
-		ReplacedTable.clear_table(_t.main)
+		await ReplacedTable.clear_table(_t.main)
 	await E2EBoot.settle(get_tree())
 
 
@@ -149,15 +149,14 @@ func test_clear_table_ends_a_computer_action_that_waits(action: String, test_par
 	while not open.call() and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
 	assert_bool(open.call()).override_failure_message("the player is asked: %s" % [_t.lines]).is_true()
+	await _drop("clear")   # the computer's action is over on its own table before it goes
 	var said := _t.lines.size()
-	await _drop("clear")
 	until = Time.get_ticks_msec() + 2000
 	while Time.get_ticks_msec() < until:
 		await get_tree().process_frame
 	assert_bool(open.call()).override_failure_message("the old question stands on the cleared table").is_false()
 	var after: Array = _t.lines.slice(said)
-	assert_array(after).override_failure_message("after Clear Table: %s" % [after]) \
-		.contains_exactly(["Foe's action is cut short and has no effect: the table was replaced"])
+	assert_array(after).override_failure_message("after Clear Table: %s" % [after]).is_empty()
 
 
 func _card(title: String) -> PromptCard:
@@ -253,6 +252,31 @@ func test_the_host_says_whether_its_table_is_a_new_one(after_load: bool, test_pa
 	assert_bool(bool(((frames[0]["p"] as Dictionary)["state"] as Dictionary).get("table_replaced", false))).is_equal(after_load)
 
 
+## The other table's Clear Table cannot be waited for. The shot that wakes after it takes no further step, and the core
+## is not asked about a unit that is gone.
+func test_an_attack_that_wakes_after_the_table_is_gone_takes_no_step() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 14.0, 0.0, {"name": "Weapon", "range_in": 24, "attacks": 8, "count": 1, "rules": []})
+	foe.unit_properties["quality"] = 2
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0)
+	mine.unit_properties["defense"] = 6
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.fast(_t.main)
+	SoloHarness.auto_saves(_t.main)
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	var until := Time.get_ticks_msec() + 30000
+	while not SoloHarness.model_pick_open(_t.main) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(SoloHarness.model_pick_open(_t.main)).override_failure_message("the player is asked: %s" % [_t.lines]).is_true()
+	await assert_error(func() -> void: await _clear_from_the_other_table()).is_success()
+
+
+func _clear_from_the_other_table() -> void:
+	ReplacedTable.remote_clear(_t)
+	await get_tree().create_timer(3.0).timeout
+
+
 func _asked() -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")
 
@@ -292,7 +316,7 @@ func test_what_happens_just_before_a_clear_starts_nothing(asks: String, before: 
 			ReplacedTable.lose_the_link(_t.main, "rejoin fails")
 		"answers":
 			_t.answer_owner(int((_asked()[0]["p"] as Dictionary)["req"]), [6, 6, 6] if asks == "roll" else ["y"])
-	ReplacedTable.clear_table(_t.main)
+	await ReplacedTable.clear_table(_t.main)
 	for _i in 90:
 		await get_tree().process_frame
 	_assert_silent(result, said)
@@ -311,7 +335,7 @@ func test_a_request_that_waits_for_a_seat_ends_with_its_table(asks: String, seat
 	await get_tree().process_frame
 	assert_int(_asked().size()).override_failure_message("nobody is seated to ask").is_equal(0)
 	var said := _t.lines.size()
-	ReplacedTable.clear_table(_t.main)
+	await ReplacedTable.clear_table(_t.main)
 	if seated_again:
 		_t.net.peer_to_slot[2] = 2
 	await get_tree().create_timer(5.0).timeout   # past the bounded wait for a seat

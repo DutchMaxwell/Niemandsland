@@ -75,9 +75,6 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"Regroup: {} starts out of coherency - its action"#, "other"),
     ("sim.rs", r#"Routed: {} is destroyed with {}"#, "silent"),
     ("sim.rs", r#"Speed Feat: {} — +{feat_in:.0}\" {} band this ac"#, "other"),
-    ("sim.rs", r#"Spell Drain: {} has no spell tokens to lose"#, "other"),
-    ("sim.rs", r#"Spell Drain: {} loses {} spell tokens"#, "other"),
-    ("sim.rs", r#"Spell Drain: {} passes the Morale test, no token"#, "other"),
     ("sim.rs", r#"Surge: {} against {} — granted by {}, once"#, "other"),
     ("sim.rs", r#"Terrain: {} climbs onto terrain (+{:.1}\" of its"#, "other"),
     ("sim.rs", r#"Terrain: {} climbs onto terrain (+{:.1}\" of its"#, "other"),
@@ -95,4 +92,6 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"{}: {} fails the morale test — Shaken"#, "other"),
     ("sim.rs", r#"{}: {} fails the morale test — Shaken, moved {:."#, "other"),
     ("sim.rs", r#"{}: {} is moved {:.0}\" in a straight line (away"#, "other"),
+    ("sim/before_attacking.rs", r#"Spell Drain: {} has no spell tokens to lose"#, "other"),
+    ("sim/before_attacking.rs", r#"Spell Drain: {} passes the Morale test, no token"#, "other"),
 ];

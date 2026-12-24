@@ -227,6 +227,11 @@ func _refresh() -> void:
 			disc.position = Vector3(p.x, GHOST_Y, p.z)
 
 
+## The same way out as Esc.
+func cancel() -> void:
+	_finish(false)
+
+
 func _finish(committed: bool) -> void:
 	set_process_unhandled_input(false)
 	if committed and _commit.is_valid():

@@ -45,12 +45,13 @@ func _tap(e: Dictionary) -> void:
 
 
 func _unit(player: int, name: String, x_in: float, z_in: float, tough: int,
-		rules: Array = [], faction := "battle_brothers") -> GameUnit:
+		rules: Array = [], faction := "battle_brothers", melee := false) -> GameUnit:
 	var u := ParityTable._make_unit(_main, {
 		"player": player, "name": name, "models": 1, "x_in": x_in, "z_step_in": 0.0,
 		"quality": 4, "defense": 4, "tough": tough, "game_system": "gf",
 		"faction_folder": faction, "rules": rules,
-	}, {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
+	}, {"name": "Blade" if melee else "Rifle", "range_in": 0 if melee else 24,
+		"attacks": 1, "count": 1, "rules": []})
 	(u.models[0] as ModelInstance).node.global_position.z = z_in * INCH
 	return u
 
@@ -63,11 +64,17 @@ func _run_human_tag(check_names: Array, check_over_limit := false,
 	var big := _unit(2, "Big", 12.0, -5.0, 3)
 	var mid := _unit(2, "Mid", 12.0, 0.0, 2)
 	var small := _unit(2, "Small", 12.0, 5.0, 1)
+	var t := [{"t": "begin"}, {"t": "intent", "kind": 0, "shoot": ""}]
+	var result := await _drive_pick(tagger, t, rule, check_names, check_over_limit)
+	return result.merged({"tagger": tagger, "big": big, "mid": mid, "small": small})
+
+
+func _drive_pick(tagger: GameUnit, transcript: Array, rule: String, check_names: Array,
+		check_over_limit := false) -> Dictionary:
 	var h := CoreActivation.capture(_main, true)
 	var done := [null]
 	var go := func() -> void:
-		done[0] = await CoreActivation.drive(_main, h, tagger,
-			[{"t": "begin"}, {"t": "intent", "kind": 0, "shoot": ""}], false)
+		done[0] = await CoreActivation.drive(_main, h, tagger, transcript, false)
 	go.call()
 	var asked := false
 	var checks_found := 0
@@ -102,8 +109,123 @@ func _run_human_tag(check_names: Array, check_over_limit := false,
 	return {
 		"asked": asked, "checks": checks_found,
 		"disabled_empty": disabled_empty, "disabled_over": disabled_over,
-		"tagger": tagger, "big": big, "mid": mid, "small": small,
+		"step": done[0].get("step", "") if done[0] != null else "timeout",
 	}
+
+
+## Only the Mark on the other enemy survives. The attack spends its own even on a miss.
+func _mark_enemy(rule: String, faction: String, melee: bool, spent := false) -> void:
+	var bearer := _unit(1, "Bearer", 0.0, 0.0, 1, [rule], faction, melee)
+	var attacked := _unit(2, "Attacked", 8.0, 0.0, 3)
+	var picked := _unit(2, "Picked", 0.0, -10.0, 1)
+	var intent := {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": attacked.unit_id}
+	if melee:
+		intent = {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": attacked.unit_id}
+	var transcript := [{"t": "begin"}, intent, {"t": "faces", "faces": [1]}]
+	var saved_choices := CoreActivation._choice_on.duplicate()
+	if melee:
+		CoreActivation._choice_on["post_melee"] = false  # Use an automatic pull-back after the strike.
+	var chosen := "Attacked" if spent else "Picked"
+	var result := await _drive_pick(bearer, transcript, rule, [chosen])
+	CoreActivation._choice_on = saved_choices
+	assert_str(result.step).override_failure_message(str([result, _lines])).is_equal("done")
+	var attack := "Bearer strikes with Blade at Attacked" if melee else "Bearer fires Rifle at Attacked"
+	assert_bool(_lines.any(func(l: String) -> bool: return l.contains(attack))).is_true()
+	assert_bool(result.asked).override_failure_message("%s owner not asked: %s" % [rule, _lines]).is_true()
+	if not result.asked:
+		return
+	assert_int(result.checks).is_equal(2)
+	var records := SoloHarness.spell_mods_of(_main, picked)
+	assert_int(records.size()).is_equal(0 if spent else 1)
+	if records.size() == 1:
+		assert_str(records[0].beneficiary).is_equal("attackers")
+		var grant := "AP(+1) when shooting" if rule == "Piercing Shooting Mark" else rule.trim_suffix(" Mark")
+		assert_str(records[0].grants_rule).is_equal(grant)
+	assert_array(SoloHarness.spell_mods_of(_main, attacked)).is_empty()
+	var placed := _lines.find_custom(func(l: String) -> bool: return l.contains(rule) and l.contains("marks " + chosen))
+	assert_int(placed).is_greater_equal(0)
+	assert_int(placed).is_less(_lines.find_custom(func(l: String) -> bool: return l.contains(attack)))
+	assert_int(_lines.filter(func(l: String) -> bool: return l.contains(rule) and l.contains(" marks ")).size()).is_equal(1)
+
+
+@warning_ignore("unused_parameter")
+func test_piercing_mark_keeps_an_enemy_outside_the_volley(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Piercing Shooting Mark", "dao_union", false)
+
+
+@warning_ignore("unused_parameter")
+func test_fighter_mark_keeps_an_enemy_outside_the_melee(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Unpredictable Fighter Mark", "alien_hives", true)
+
+
+@warning_ignore("unused_parameter")
+func test_volley_does_not_restore_its_spent_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Piercing Shooting Mark", "dao_union", false, true)
+
+
+## The Drain question waits: no die is rolled and no token moves while it is open, and the next question comes once. A token
+## loss with no cast in the activation is the Drain, not a mismatch.
+@warning_ignore("unused_parameter")
+func test_drain_question_waits_before_any_die_and_the_next_one_comes_once(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var bearer := _unit(1, "Bearer", 0.0, 0.0, 1, ["Spell Drain", "Piercing Tag(2)"], "human_inquisition")
+	var near := _unit(2, "Near", 8.0, 0.0, 3, ["Caster(2)"])
+	var far := _unit(2, "Far", 12.0, 5.0, 1, ["Caster(2)"])
+	near.set_caster_points(2)
+	far.set_caster_points(2)
+	_main.seed_tray_rng(3)   # the first die is a 1: the Morale test fails
+	var dice := func(e: Dictionary) -> void:   # the cards need the batch off, the seeded die needs it on
+		var text := str(e["text"])
+		if text.begins_with("Spell Drain: Bearer picks"):
+			SoloHarness.instant(_main, true)
+		elif " → " in text:
+			SoloHarness.instant(_main, false)
+	_main.battle_log.entry_added.connect(dice)
+	var rng := SoloHarness.tray_rng_state(_main)
+	var asked: Array = []
+	var at_first: Array = []
+	var run := func() -> void:
+		var h := CoreActivation.capture(_main, true)
+		var done := [null]
+		var go := func() -> void:
+			done[0] = await CoreActivation.drive(_main, h, bearer,
+				[{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": ""}], false)
+		go.call()
+		var seen := {}
+		var until := Time.get_ticks_msec() + 20000
+		while done[0] == null and Time.get_ticks_msec() < until:
+			for c in _main.find_children("*", "PromptCard", false, false):
+				var card := c as PromptCard
+				if seen.has(card.get_instance_id()) or not card.visible:
+					continue
+				seen[card.get_instance_id()] = true
+				asked.append(str(card.title))
+				if asked.size() == 1:
+					at_first.assign([SoloHarness.tray_rng_state(_main), near.casts_current, far.casts_current])
+				if str(card.title) != "Spell Drain":
+					card.resolve("")
+					continue
+				for b in card.rows.find_children("*", "CheckBox", true, false):
+					if (b as CheckBox).text == "Far":
+						(b as CheckBox).button_pressed = true
+				card.resolve(true)
+			await get_tree().process_frame
+		assert_object(done[0]).is_not_null()
+	await assert_error(run).is_success()
+	_main.battle_log.entry_added.disconnect(dice)
+	assert_array(asked).is_equal(["Spell Drain", "Piercing Tag"])
+	assert_int(_lines.filter(func(l: String) -> bool: return l == "Spell Drain: Far loses 2 spell tokens").size()).is_equal(1)
+	assert_array(at_first).is_equal([rng, 2, 2])
+	assert_int(_lines.filter(func(l: String) -> bool: return l.contains("Spell Drain: Bearer picks Far")).size()).is_equal(1)
+	assert_int(near.casts_current).is_equal(2)
+	assert_int(far.casts_current).override_failure_message("the seed fails the Morale test: %s" % [_lines]).is_equal(0)
 
 
 @warning_ignore("unused_parameter")

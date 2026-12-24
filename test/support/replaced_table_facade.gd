@@ -4,7 +4,7 @@ extends RefCounted
 
 ## The HUD menu's Clear Table, confirmed.
 static func clear_table(main: Node) -> void:
-	main._do_clear_all()
+	await main._do_clear_all()
 
 
 ## The board this table proposed and the other one has not answered yet.
@@ -133,5 +133,53 @@ static func camera_follows(main: Node) -> bool:
 
 ## The round's opener, as after the round start; an online room sends the turn when it is done.
 static func open_round(main: Node, ended: Array = []) -> void:
-	await main._solo_start_round_and_open()
+	await TableLeaving.counted(main, main._solo_start_round_and_open)
 	ended.append(true)
+
+
+## The end of the round, as after its last activation.
+static func end_round(main: Node) -> void:
+	await TableLeaving.counted(main, main._solo_end_round)
+
+
+static func arrival_prompt_open(main: Node) -> bool:
+	return main._solo_deploy_ui != null and is_instance_valid(main._solo_deploy_ui) and main._solo_deploy_ui.visible
+
+
+## Whether the standing table still holds its note of open Ambush arrivals, which a save carries.
+static func arrivals_noted(main: Node) -> bool:
+	return main._rule_state().has("open_arrivals")
+
+
+## The table's own pacing switches, which a waiting replacement borrows: [batch, auto saves].
+static func pacing(main: Node) -> Array:
+	return [main._solo_batch, main._solo_auto_saves]
+
+
+static func round_flow(main: Node) -> int:
+	return main._solo_round_flow
+
+
+## The combat stage's card, if one was built.
+static func stage_card(main: Node) -> Control:
+	var found: Array = main.combat_stage.find_children("CombatStageCard", "PanelContainer", true, false)
+	return null if found.is_empty() else found[0]
+
+
+## A new unit's ghost, as Split opens it, while a computer turn runs (the turn itself is stood in for by its flag).
+static func split_ghost_under_a_turn(main: Node, chosen: Array) -> void:
+	main._solo_ai_busy = true
+	var shape := SoloController.reinforcement_shape([0.016], OPRArmyManager.BASE_EDGE_GAP_M)
+	chosen.append(await main._solo_rule_unit_ghost(shape, PlacementGhost.edge_strip_zone(0.3), [], Rect2(-1.0, -1.0, 2.0, 2.0)))
+	main._solo_ai_busy = false
+
+
+## The Interference choice as it would open while the table is leaving.
+static func interference_while_leaving(main: Node, unit: GameUnit, answers: Array) -> void:
+	main._solo_leaving = true
+	answers.append(await main._solo_choice_local(unit, "interference:1", ["0", "1"], 0, {"caster": "Foe", "spell": "Bolt"}))
+	main._solo_leaving = false
+
+
+static func busy(main: Node) -> bool:
+	return main._solo_ai_busy

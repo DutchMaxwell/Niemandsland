@@ -40,6 +40,9 @@ func _cast(seat: String, across := false, counter := false) -> void:
 	assert_bool(await _t.start(_seer)).is_true()
 	if across:
 		await _t.walk(_seer, 6.0, 0.0, CoreActivation.CAP_ADVANCE)
+		# The Dangerous die is physical: fix its faces so three 1s cannot kill the Tough(3) caster.
+		_t.main.dice_roller_control.roll_started.connect(
+			func() -> void: _t.main.dice_roller_control.show_faces.call_deferred([6, 6, 6]), CONNECT_ONE_SHOT)
 	SoloHarness.instant(_t.main, false)
 	_t.main.dice_roller_control.roll_started.connect(func() -> void: _rolling = true)
 	_rolling = false
