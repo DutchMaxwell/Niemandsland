@@ -6402,8 +6402,10 @@ func _solo_joined_chain(tu: GameUnit) -> Array:
 const SOLO_SPELL_GRANT_SUFFIX := " (spell)"
 func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 	var members := {}
-	for u in _solo_joined_chain(tu):
-		members[u.get_instance_id()] = AuraPicks.kept_rules(u)
+	for u: GameUnit in _solo_joined_chain(tu):
+		# What an aura lent ends with its bearer: the spell writes its own mark beside it.
+		var lent: Array = u.unit_properties.get("aura_granted", []) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else []
+		members[u.get_instance_id()] = AuraPicks.kept_rules(u).filter(func(r: Variant) -> bool: return not lent.has(r))
 	var grant: Dictionary = CoreActivation.rules_core().spell_live_grant(rec, members)
 	if grant.is_empty():
 		return
