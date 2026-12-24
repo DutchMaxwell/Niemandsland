@@ -4046,7 +4046,7 @@ fn tray_vs_marks(
             }) {
                 next.vs_mark_round[bearer] = next.round;
                 let owner = statics[pb].name.clone();
-                before_attacking::drain_tokens(statics, next, &owner, ti, b.spell_token_drain, seams, tray, shot);
+                before_attacking::drain_tokens(statics, next, &owner, ti, b.spell_token_drain, None, seams, tray, shot);
             }
         }
         for b in &statics[pb].utility_buffs {

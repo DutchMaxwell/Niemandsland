@@ -218,3 +218,36 @@ fn an_automatic_mark_takes_the_first_legal_group_of_a_split_volley() {
     let line = shot.log.iter().find(|l| l.starts_with("Piercing Shooting Mark: a marks")).cloned().unwrap_or_default();
     assert!(line.contains("marks bh "), "{line}");
 }
+
+/// One line says the whole drain, where the table reads it: the rule, the target, who chose, and what happened.
+#[test]
+fn one_line_names_the_drain_its_target_and_who_chose() {
+    use crate::activation::{step_activation, ActStep, Input};
+    let (mut st, mut statics) = buff_line();
+    statics[0].utility_buffs = bearer_of("aof", "beastmen", "Spell Drain").utility_buffs;
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    st.positions[3] = vec![[14.0 * IN2M, 0.0, 6.0 * IN2M]];
+    Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+    (st.wounds[3], st.alive[3]) = (vec![1], 1);
+    (statics[3].is_caster, st.casts[3]) = (true, 3);
+    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, ..Seams::default() };
+    let board = crate::terrain::Terrain::default();
+    let said = |answer: Option<&str>| {
+        let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+        t.extend(answer.map(|o| Input::Choice { id: format!("tag_target:{}:Spell Drain", "a"), option: o.into() }));
+        for _ in 0..20 {
+            match step_activation(&statics, &st, "a", &board, seams, &t, false) {
+                ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![1; faces])),
+                ActStep::Done { lines, .. } => {
+                    return lines.into_iter().filter(|l| l.text.starts_with("Spell Drain")).map(|l| l.text).collect::<Vec<_>>();
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        panic!("no end in 20 steps")
+    };
+    assert_eq!(said(Some("bh")), ["Spell Drain: a picks bh (picked by the owner) — bh loses 2 spell tokens"]);
+    assert_eq!(said(Some("auto")), ["Spell Drain: a picks bh (automatic) — bh loses 2 spell tokens"]);
+    assert_eq!(said(None), ["Spell Drain: a picks bh — bh loses 2 spell tokens"]);
+}

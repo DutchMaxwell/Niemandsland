@@ -229,12 +229,8 @@ pub(super) fn tray_picks_before_attacking(
             for ti in targets {
                 if b.spell_token_drain > 0 {
                     let owner = statics[next.roster.profile[bearer]].name.clone();
-                    if !how.is_empty() {
-                        let line = format!("Spell Drain: {owner} picks {}{how}", statics[next.roster.profile[ti]].name);
-                        say_rule(tray, "cast", next.player[bearer], || line.clone());
-                        shot.log.push(line);
-                    }
-                    drain_tokens(statics, next, &owner, ti, b.spell_token_drain, seams, tray, shot);
+                    let said = Some((next.player[bearer], how));
+                    drain_tokens(statics, next, &owner, ti, b.spell_token_drain, said, seams, tray, shot);
                 } else {
                     place_mark(statics, next, bearer, b, ti, how, tray, shot);
                 }
@@ -271,8 +267,8 @@ fn place_mark(
 /// leave) always lands on the drained unit; with no caster in its chain there is no pool to lose.
 #[allow(clippy::too_many_arguments)] // the tray and report join the seam's parity args
 pub(super) fn drain_tokens(
-    statics: &[UnitStatic], next: &mut State, owner: &str, ti: usize, tokens: i64, seams: Seams, tray: &mut Tray,
-    shot: &mut ShootResult,
+    statics: &[UnitStatic], next: &mut State, owner: &str, ti: usize, tokens: i64, said: Option<(i64, &str)>, seams: Seams,
+    tray: &mut Tray, shot: &mut ShootResult,
 ) {
     let target_name = statics[next.roster.profile[ti]].name.clone();
     // From 199 the picked MODEL loses the tokens, and its unit takes the test.
@@ -280,22 +276,32 @@ pub(super) fn drain_tokens(
     let unit = next.attached_to[ti].filter(|_| by_member && seams.hero_attach).unwrap_or(ti);
     let passed = control_morale_passed(statics, next, unit,
         ControlMoraleSource { owner, rule: "Spell Drain", on_target: false }, seams, tray, shot);
-    if passed {
-        shot.log.push(format!("Spell Drain: {} passes the Morale test, no tokens lost", target_name));
+    let mut key = "cast"; // "drain" = tokens were taken, so the table takes the lower count
+    let outcome = if passed {
         trace_rule("cast", "Spell Drain", &format!("{} drains {}: no tokens (test passed)", owner, target_name));
+        format!("{target_name} passes the Morale test, no tokens lost")
     } else if let Some(cm) = if by_member { Some(ti).filter(|&u| statics[next.roster.profile[u]].is_caster) } else {
         caster_member_of(statics, next, ti, seams)
     } {
         let before = next.casts[cm];
         let after = (before - tokens).max(0);
         next.casts[cm] = after;
+        key = "drain";
         let member_name = statics[next.roster.profile[cm]].name.clone();
-        shot.log.push(format!("Spell Drain: {} loses {} spell tokens", member_name, before - after));
-        if by_member { say_rule(tray, "drain", next.player[cm], || shot.log[shot.log.len() - 1].clone()); } // from 199 the table prints it
         trace_rule("cast", "Spell Drain", &format!("{} drains {} via {}: two tokens {} -> {}",
             owner, target_name, member_name, before, after));
+        format!("{member_name} loses {} spell tokens", before - after)
     } else {
-        shot.log.push(format!("Spell Drain: {} has no spell tokens to lose", target_name));
         trace_rule("cast", "Spell Drain", &format!("{} drains {}: no caster in its chain", owner, target_name));
+        format!("{target_name} has no spell tokens to lose")
+    };
+    // From 199 one line in both places: the rule, the target, who chose and what happened. Older records keep theirs.
+    match said {
+        Some((side, how)) => {
+            let line = format!("Spell Drain: {owner} picks {target_name}{how} — {outcome}");
+            say_rule(tray, key, side, || line.clone());
+            shot.log.push(line);
+        }
+        None => shot.log.push(format!("Spell Drain: {outcome}")),
     }
 }
