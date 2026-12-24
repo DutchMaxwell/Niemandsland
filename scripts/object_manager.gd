@@ -1814,30 +1814,42 @@ func _reset_drag_state() -> void:
 
 
 ## A legal release can be pushed past the allowance. Walk the formation
-## back along the painted path at the resolver's precision, snapping each
-## candidate normally. On failure the caller restores the whole drag.
+## back by at most its widest base plus one inch. Refine only the first
+## legal interval. On failure the caller restores the whole drag.
 func shorter_landing(legal: Callable) -> bool:
 	if not _release_positions.has(_drag_anchor_object):
 		return false
 	if not _release_positions.keys().any(func(obj): return obj.global_position != _release_positions[obj]):
 		return false
+	var limit := 0.0
 	for obj in _release_positions:
+		var size := _base_footprint(obj)
+		limit = maxf(limit, maxf(size.x, size.y) * METERS_TO_INCHES + 1.0)
 		obj.global_position = _release_positions[obj]
 	if not _drag_moved_at_all() or not legal.call():
 		return false
 	var tip: Vector3 = _release_positions[_drag_anchor_object]
 	var path := MoveLedger.with_final(_drag_path_points, Vector2(tip.x, tip.z))
-	var left := MoveLedger.length_meters(path)
-	var step := SeparationResolver.RESOLVE_EPSILON_INCHES / METERS_TO_INCHES
-	while left > step:
-		left -= step
-		_drag_path_points = MoveLedger.truncate_to_length(path, left)
+	var length := MoveLedger.length_meters(path)
+	limit = minf(limit, length * METERS_TO_INCHES)
+	var try_back := func(inches: float) -> bool:
+		_drag_path_points = MoveLedger.truncate_to_length(path, length - inches / METERS_TO_INCHES)
 		var back := _drag_path_points[-1] - Vector2(tip.x, tip.z)
 		for obj in _release_positions:
 			obj.global_position = _release_positions[obj] + Vector3(back.x, 0.0, back.y)
 		_drop_separated = _resolve_drop_separation()
-		if _drag_moved_at_all() and legal.call():
-			return true
+		return _drag_moved_at_all() and legal.call()
+	var refused := 0.0
+	while refused < limit:
+		var coarse := minf(refused + 0.1, limit)
+		if try_back.call(coarse):
+			var fine := refused + SeparationResolver.RESOLVE_EPSILON_INCHES
+			while fine < coarse:
+				if try_back.call(fine):
+					return true
+				fine += SeparationResolver.RESOLVE_EPSILON_INCHES
+			return try_back.call(coarse)
+		refused = coarse
 	return false
 
 

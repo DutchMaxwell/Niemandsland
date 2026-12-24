@@ -89,7 +89,7 @@ func test_ending_a_group_move_keeps_the_middle_model_out_of_overlap() -> void:
 func test_snap_past_the_limit_tries_a_shorter_walk() -> void:
 	await _start(6.25, "S", "gff")
 	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
-	assert_float(_x()).is_between(START + 5.6, START + 5.75)
+	assert_float(_x()).is_between(START + 5.735, START + 5.751)
 	_check_placement()
 	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
 
@@ -113,3 +113,24 @@ func test_overlap_pushed_back_inside_the_floor_stays_a_hold_at_end() -> void:
 	await _table.end(_unit)
 	assert_bool(SoloHarness.unit_held(_table.main, _unit)).is_true()
 	assert_float(_x()).is_equal_approx(START, 0.1)
+
+
+func test_rush_cannot_search_past_one_base_and_an_inch() -> void:
+	_table = await SkirmishTable.boot(self, "H")
+	GraphicsSettings.enforce_movement_limit = true
+	_unit = _table.unit("gf", 1, "Scout", 10, 3, START, 0.0)
+	for i in 10:
+		(_unit.models[i] as ModelInstance).node.global_position.z = (i - 4.5) * 1.8 * INCH
+	# The tank pushes the last base to 12.35 inches throughout the search window.
+	var tank := _table.unit("gf", 2, "Tank", 1, 3, START + 12.35 - 0.096 / INCH, 8.1)
+	tank.unit_properties["base_size_round"] = 160
+	var others := _table.unit("gf", 2, "Foe", 89, 3, 10.0, 0.0)
+	for i in 89:
+		(others.models[i] as ModelInstance).node.global_position = (
+			Vector3(8.0 + (i % 9) * 1.6, 0.0, -8.0 + floori(i / 9.0) * 1.6) * INCH
+		)
+	assert_bool(await _table.start(_unit)).is_true()
+	await _table.walk(_unit, 11.95, 0.0, CoreActivation.CAP_RUSH)
+	assert_float(_x()).is_equal_approx(START, 0.001)
+	assert_int(_placements().size()).is_equal(0)
+	assert_str("\n".join(_table.lines)).contains("Drop refused.")
