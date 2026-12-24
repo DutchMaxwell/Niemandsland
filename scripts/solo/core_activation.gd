@@ -1711,7 +1711,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			elif id not in requested and AiActRecorder.rules_epoch >= 199 and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense", "hero_morale"]:
 				# The core reopens its own questions on every replay, including the shot after a move.
 				transcript.append({"t": "choice", "id": id, "option": "auto"})
-			elif interference or (id.begins_with("tag_target:") and id.count(":") > 1):   # no answer is sent on: the log says automatic
+			elif interference or id.begins_with("tag_target:"):   # no answer is sent on: the log says automatic
 				transcript.append({"t": "choice", "id": id, "option": "0" if interference else "auto"})   # O3: no answer is no interference
 			continue
 		if str(r["step"]) == "done":
@@ -6231,7 +6231,7 @@ static func cap_interference_helpers(spell_name: String, effect_kind: String, ta
 
 static func _boardless_profile(unit: GameUnit) -> Dictionary:
 	return {"unit_id": unit.unit_id, "name": unit.get_name(),
-		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
+		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": AuraPicks.live_rules(unit, unit.get_special_rules()),
 		"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "item_grants": BattleSim._granted_rules(unit)}
 
 

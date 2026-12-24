@@ -654,6 +654,13 @@ pub fn stand_after_exit(state: &State, unit: &str, mut remaining: &[[f64; 3]], s
         after.positions[u] = places.to_vec();
         remaining = rest;
     }
+    // Leaving a transport is the unit's Advance for the round (`moved_round` and `act_moved_round`, both sides), stamped
+    // before the sight is measured again.
+    let chain: Vec<usize> = std::iter::once(si).chain(after.attached[si].iter().copied()).collect();
+    for u in chain {
+        after.moved_round[u] = after.round;
+        after.act_moved_round[u] = after.round;
+    }
     // The table stamped both directions false while aboard. The exiting models can also block other shots.
     let zones = crate::sight::zones_of_with_at(terrain, seams.shelf_sight, seams.rules_epoch);
     for (i, row) in state.los.iter().enumerate() {
@@ -1378,7 +1385,8 @@ const SPOT_MARKERS: &str = "spot_markers:";
 /// refuses any other); no answer spots the nearest (the AI's rule).
 const SPOT_TARGET: &str = "spot_target:";
 /// The owner's Precision Tag target (`tag_target:<bearer>`, a free answer: one enemy key to stack X tokens, or at 3.6+ 2..=X
-/// comma-separated enemy keys to spread 1 token each); no answer keeps the automatic `tag_picks` rule (AI and recorded games).
+/// comma-separated enemy keys to spread 1 token each); `auto` (the card's Automatic) or no answer keeps the automatic
+/// `tag_picks` rule (AI and recorded games).
 const TAG_TARGET: &str = "tag_target:";
 /// E-24: the ids of the defender's strike-back choice (`strike_back:<charger>:<defender>`, options `strike` / `hold`) start with this.
 const STRIKE_BACK: &str = "strike_back:";
@@ -2305,6 +2313,10 @@ fn marks_left(before: &[LiveMod], after: &State, u: usize) -> Vec<(String, Strin
     let mut out = Vec::new();
     let all_scopes = rule_on(after.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     for r in after.buffs[u].iter().filter(|r| r.attackers && r.once && (all_scopes || &*r.scope == "melee")) {
+        // A numeric Mark reaches the table with its hit modifier in beat_buffs_left, once.
+        if all_scopes && r.hit_mod != 0 && after.beat_buffs.iter().any(|(i, b, spent)| *i == u && !spent && b == r) {
+            continue;
+        }
         match known.iter().position(|b| *b == r) {
             Some(i) => {
                 known.remove(i);
@@ -5611,6 +5623,25 @@ mod tests {
         let stood = stand(&near, 199).expect("the core takes the spots");
         assert_eq!(far(&stood), (false, near.clone()), "and both stay where they are");
         assert!(stand(&near, 198).is_none() && stand(&near[1..], 199).is_none());
+    }
+
+    /// Leaving a transport is the unit's Advance (army books 3.6.1, Transport): the open activation's state takes the exit's
+    /// `moved_round` and `act_moved_round` for the unit and its joined Hero, so a later cast keeps them and Melee Shrouding ends.
+    #[test]
+    fn after_the_exit_the_board_stamps_the_unit_and_its_hero_as_moved_this_round() {
+        let (mut st, mut statics) = bolt_board(0, &[], 3);
+        st.round = 2;
+        st.shroud = vec![Some([2.0, 6.0]), None, None, None];
+        statics[0].melee_shroud_unmoved = true;
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+        (st.positions[0], st.positions[1]) = (vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.0]], vec![[-60.0 * INCHES_TO_METERS, 0.0, 0.1]]);
+        let near = [st.positions[0].clone(), vec![[0.0, 0.0, -2.0 * INCHES_TO_METERS]]].concat();
+        assert_eq!(crate::gate::melee_shroud_charge_in(12.0, &st, &statics, 0), 10.0, "unmoved: the cut stands");
+        let stood = stand_after_exit(&st, "a", &near, seams(), &Terrain::default()).expect("the core takes the spots");
+        assert_eq!((stood.moved_round[0], stood.act_moved_round[0]), (2, 2), "the unit moved on its exit");
+        assert_eq!((stood.moved_round[1], stood.act_moved_round[1]), (2, 2), "and its joined Hero moved with it");
+        assert_eq!((stood.moved_round[2], stood.act_moved_round[2]), (-1, -1), "another unit keeps no stamp");
+        assert_eq!(crate::gate::melee_shroud_charge_in(12.0, &stood, &statics, 0), 12.0, "moved this round: no cut");
     }
 
     /// GF v3.6.1 p.2 Caster(X), "once (next time the effect would apply)": the move used the speed spell cast before it, so the same

@@ -405,14 +405,16 @@ pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64, placing: i64) -> 
     })
 }
 
-/// GF Core Rules v3.6.1 p.1, Playing the Game. Both human seats count the
-/// live table rows directly. No solo passenger supplement or host folding.
-/// Each row is owner, activated, living models, held in reserve.
-pub fn hotseat_round(rows: &[[i64; 4]]) -> ([usize; 2], bool) {
+/// GF Core Rules v3.6.1 p.1, Playing the Game, p.2 Hero and Transport. Both human seats count the live table rows
+/// directly. A Hero counts with its unit while that lives. A passenger counts by itself, unless its transport waits in reserve.
+/// Each row is owner, activated, living models, living models of the unit it is joined to (-1 none), held in
+/// reserve, its transport (-1 none, 0 deployed, 1 held in reserve).
+pub fn hotseat_round(rows: &[[i64; 6]]) -> ([usize; 2], bool) {
     let mut left = [0; 2];
-    for &[owner, spent, alive, reserve] in rows {
+    for &[owner, spent, alive, host, reserve, ride] in rows {
+        let host = (host >= 0).then_some(host);
         if (1..=2).contains(&owner)
-            && crate::state::live_unit_eligible(spent != 0, alive, None, reserve != 0, None, false)
+            && crate::state::live_unit_eligible(spent != 0, alive, host, reserve != 0 || ride > 0, None, false)
         {
             left[(owner - 1) as usize] += 1;
         }
@@ -749,12 +751,21 @@ mod tests {
 
     #[test]
     fn hotseat_counts_only_unspent_living_units_outside_reserve_on_the_two_seats() {
-        let mut rows = vec![[1, 0, 3, 1], [1, 1, 4, 0], [2, 0, 0, 0], [3, 0, 2, 0]];
+        let mut rows = vec![[1, 0, 3, -1, 1, -1], [1, 1, 4, -1, 0, -1], [2, 0, 0, -1, 0, -1], [3, 0, 2, -1, 0, -1]];
         assert_eq!(super::hotseat_round(&rows), ([0, 0], true));
-        rows.push([2, 0, 2, 0]);
+        rows.push([2, 0, 2, -1, 0, -1]);
         assert_eq!(super::hotseat_round(&rows), ([0, 1], false));
-        rows.extend([[1, 0, 1, 0], [1, 0, 5, 0]]);
+        rows.extend([[1, 0, 1, -1, 0, -1], [1, 0, 5, -1, 0, -1]]);
         assert_eq!(super::hotseat_round(&rows), ([2, 1], false));
+    }
+
+    #[test]
+    fn hotseat_counts_a_hero_with_its_unit_and_a_passenger_with_its_transport() {
+        let left = |row: [i64; 6]| super::hotseat_round(&[row]).0[1];
+        assert_eq!(left([2, 0, 1, 5, 0, -1]), 0, "its unit lives, here or in reserve: that row counts");
+        assert_eq!(left([2, 0, 1, 0, 0, -1]), 1, "the Hero is all that is left of its unit");
+        assert_eq!(left([2, 0, 5, -1, 0, 1]), 0, "its transport waits in reserve");
+        assert_eq!(left([2, 0, 5, -1, 0, 0]), 1, "a passenger on the table may still get out");
     }
 
     #[test]

@@ -142,7 +142,7 @@ pub const DEST_X_SCALE: f64 = 36.0;
 pub const DEST_Z_SCALE: f64 = 24.0;
 
 /// Where the move ends, the tuple form `AiClone.menu_tuples` produces
-/// (ai_clone.gd:106-139): inches snapped to 0.1, ALIVE-row indices, cover and
+/// (ai_clone.gd:106-139): inches snapped to 0.1, unit row indices, cover and
 /// sight at the destination (-1 = no terrain/LOS source wired).
 #[derive(Debug, Clone, Copy)]
 pub struct MenuTuple {
@@ -158,7 +158,7 @@ pub struct MenuTuple {
 
 /// `AiClone.menu_tuples` ai_clone.gd:106-139 — ONE source for the corpus dump
 /// and for play, so what the clone scores is what it learned. `row_of` counts
-/// ALIVE units in roster order; the nearest-3 foes are the LOS scope
+/// units on the field in roster order; the nearest-3 foes are the LOS scope
 /// (`LOS_NEAREST` ai_clone.gd:96), gathered once per activation — and
 /// `seen_of` is the TRUNCATED count, exactly as the GDScript reassigns
 /// `foes` before it reads its size.
@@ -182,20 +182,16 @@ pub fn menu_tuples_at(
     cands: &[Candidate],
     rules_epoch: u32,
 ) -> Vec<MenuTuple> {
-    let mut row_of: HashMap<&str, i64> = HashMap::new();
-    let mut row = 0i64;
-    for f in 0..state.units() {
-        if state.alive[f] > 0 {
-            row_of.insert(state.key(f), row);
-            row += 1;
-        }
-    }
+    let row_of: HashMap<&str, i64> = rows::board_units(state)
+        .enumerate()
+        .map(|(row, f)| (state.key(f), row as i64))
+        .collect();
     let me = state.player[unit];
     let mut foes: Vec<(geom::V3, f64)> = Vec::new();
-    if terrain.is_valid() {
+    if terrain.is_valid() && state.on_field(unit) {
         let mine = geom::centre(&state.positions[unit]);
-        for f in 0..state.units() {
-            if state.player[f] == me || state.alive[f] <= 0 {
+        for f in rows::board_units(state) {
+            if state.player[f] == me {
                 continue;
             }
             let fc = geom::centre(&state.positions[f]);
@@ -206,7 +202,8 @@ pub fn menu_tuples_at(
         foes.sort_by(|a, b| a.1.total_cmp(&b.1));
         foes.truncate(3);
     }
-    let unit_row = row_of[state.key(unit)];
+    // A passenger can still activate and Hold aboard, with no row on the field.
+    let unit_row = row_of.get(state.key(unit)).copied().unwrap_or(-1);
     cands.iter()
         .map(|c| {
             let dest = c.dest.unwrap_or([0.0, 0.0, 0.0]);

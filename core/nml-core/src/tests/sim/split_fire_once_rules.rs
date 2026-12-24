@@ -242,22 +242,27 @@ fn split_fire_keeps_shooter_hit_ap_range_and_lent_rules_for_group_two_at_199_not
 
 #[test]
 fn split_fire_keeps_target_marks_on_their_target_only_while_keeping_shooter_buffs() {
-    // tray_vs_marks (Piercing Shooting Mark / Slayer Mark) MUST stay on group 0 (b) only and NOT leak onto group 1 (c),
-    // even when a shooter-side +1 to hit once-buff IS active and carries over to group 1!
-    for (sys, fac, mark, want_b_save) in [
-        ("gf", "dao_union", "Piercing Shooting Mark", 5),
-        ("aof", "kingdom_of_angels", "Slayer Mark", 6),
-        ("gff", "worker_unions", "Slayer Mark", 6),
-        ("aofs", "hidden_syndicates", "Slayer Mark", 6),
+    // A shooter's hit bonus carries across the split. Only marked enemies pay the AP.
+    // Skirmish can mark both groups if both are in range.
+    for (sys, fac, mark, c_in, want_b_save, want_c_save) in [
+        ("gf", "dao_union", "Piercing Shooting Mark", 10., 5, 4),
+        ("aof", "kingdom_of_angels", "Slayer Mark", 10., 6, 4),
+        ("gff", "worker_unions", "Slayer Mark", 20., 6, 4),
+        ("aofs", "hidden_syndicates", "Slayer Mark", 20., 6, 4),
+        ("gff", "worker_unions", "Slayer Mark", 10., 6, 6),
+        ("aofs", "hidden_syndicates", "Slayer Mark", 10., 6, 6),
     ] {
         let (statics, mut st) = split_board(NEW, (sys, fac), &[mark], false, 24.0, 10.0, 3);
+        for pos in &mut st.positions[3] {
+            pos[0] -= (c_in - 10.) * IN2M;
+        }
         st.buffs[0].push(once_mod("Precision Shooter Buff", 1, 0, 0, "", "shooting", false));
         let mut tray = Tray::supplied(vec![vec![4, 4], vec![6, 6], vec![4, 4], vec![6, 6]]);
         let (st1, shot) = run_action(NEW, &statics, &st, &two_gun_split(), &mut tray);
         assert_eq!(hit_targets(&shot), [3, 3], "{sys}/{mark}: shooter +1 hit covers both groups");
-        assert_eq!(save_targets(&shot), [("b", want_b_save), ("c", 4)],
-            "{sys}/{mark}: target mark stays on b only, never leaks onto c");
-        assert!(st1.buffs[0].is_empty(), "{sys}/{mark}: both mark and shooter buff spent after volley");
+        assert_eq!(save_targets(&shot), [("b", want_b_save), ("c", want_c_save)],
+            "{sys}/{mark}: second enemy at {c_in} inches");
+        assert!(st1.buffs.iter().all(Vec::is_empty), "{sys}/{mark}: Marks and shooter buff spent after volley");
     }
 
     // Target-side hex (attackers: true) and Precision Tag marker on b stay on b only.
