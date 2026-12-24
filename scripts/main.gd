@@ -373,6 +373,8 @@ var _solo_los_label: Label3D = null          # floating "7/10 sight" count on th
 var _solo_los_cache: Dictionary = {}         # {target_id, count, at} — throttles the per-model LOS recompute
 # Solo P2 auto-game state (goal 003 P2): alternation queue + match end.
 const SOLO_GAME_ROUNDS := 4                  # OPR standard match length (rounds)
+var _solo_leaving := false   # TableLeaving: a load or Clear Table waits for the computer
+var _solo_round_flow := 0   # a round end or round start is running
 const SOLO_AI_TAIL_DELAY_S := 1.2            # readable pause between the AI's unprompted tail activations
 ## NML-949 — the match-level rule store (OPRArmyManager.rule_state). Falls back to a local
 ## dictionary before the army manager exists (early boot) so the properties below never
@@ -736,6 +738,7 @@ func _ready() -> void:
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
 	save_manager.table_replacing.connect(_end_play_on_replaced_table)
+	save_manager.before_table_replaced = TableLeaving.finish.bind(self)
 
 	# Initialize SaveManager references
 	save_manager.object_manager = object_manager
@@ -1165,7 +1168,7 @@ func _run_solo_ai_turn() -> void:
 	if not _solo_batch:
 		await get_tree().process_frame
 	var moved := 0
-	while true:
+	while not _solo_leaving:
 		var unit: GameUnit = await _solo_activate_one_ai()
 		_solo_flush_dev()
 		if unit == null:
@@ -1210,6 +1213,7 @@ func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
 
 
 func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
+	var table := _table_generation
 	# Community #163: guarantee one OS message-pump tick per unit. A run of HOLD/idle
 	# units used to await NOTHING (the pace/animate awaits are has_move-gated), so the
 	# whole AI side ran as one synchronous burst and Windows flagged the window "not
@@ -1432,6 +1436,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		# One core M1: every AI charge resolves in the core (charge, strikes, result, morale, consolidation, Hit & Run); a charge
 		# it cannot take is held with one line, never resolved by a table.
 		await CoreActivation.run_ai_charge(self, unit, report)
+	if table != _table_generation: return unit
 	PhaseTimer.mark("attack", _prof_atk_t0)
 	if report.has("cast_door"):   # CC-13a: casts left to the core and no core call ran (a branch above): a defect, reported, not repaired after the fact
 		push_error("%s: the cast door took %d casts and no core call resolved them" % [unit.get_name(), (report.get("casts", []) as Array).size()])
@@ -1473,7 +1478,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# Coordinate fires at the same end-of-activation moment and may pull a SECOND AI unit straight
 	# into play. It rides this activation's reply, so the alternation count never moves.
 	if unit != null:
-		await _solo_try_coordinate_ai(unit)
+		if not _solo_leaving: await _solo_try_coordinate_ai(unit)
 	return unit
 
 
@@ -1569,7 +1574,7 @@ func _solo_begin_rapid_ambush_round_one() -> void:
 	if _solo_deploy_fsm.has("winner_is_ai"):
 		_solo_ai_took_last_activation = not bool(_solo_deploy_fsm.get("winner_is_ai", false))
 	_solo_ai_busy = true
-	_solo_rapid_ambush_round_one()
+	TableLeaving.counted(self, _solo_rapid_ambush_round_one)
 
 
 func _solo_rapid_ambush_round_one(open := {}) -> void:
@@ -1579,7 +1584,8 @@ func _solo_rapid_ambush_round_one(open := {}) -> void:
 	var generation := _ambush_generation
 	await _solo_alternate_ambush_arrivals(1, open)
 	if generation != _ambush_generation and solo_controller != null:   # replaced table, not a removed AI (no controller then)
-		return   # the replacement released the busy flag; it may be the new game's by now
+		if _solo_leaving: _solo_ai_busy = false   # ended by the wait, on the old table
+		return   # else the replacement released the busy flag; it may be the new game's by now
 	_solo_growth_round_one_owed()   # from EPOCH_136 the round-1 Growth sweep follows the arrivals
 	# "May" cuts both ways: a carrier that found no worthwhile landing spot simply waits — named, so
 	# the passed-up arrival is not silent (rules-must-log). Who could have landed now is the core door arrival_window's.
@@ -1639,7 +1645,10 @@ func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
 func hotseat_offer_ambush_redeploy(gu: GameUnit) -> void:
 	if _solo_engine_automatic() and gu != null and not _solo_is_ai_unit(gu):
 		_ensure_solo_controller()   # a table that never attacked has no controller yet
-		await _solo_try_ambush_redeploy(gu)
+		if await _solo_try_ambush_redeploy(gu):
+			# Off the table no activation is open. The next round may ask for the return before this End is through, and the
+			# drag from the tray is no move of the old activation. (Against the computer the End closes it before the question.)
+			CoreActivation.close_session(self, gu.unit_id)
 
 
 ## The withdrawal itself (decision already taken): the unit leaves the table into Ambush reserve with
@@ -1953,7 +1962,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but the unit's own
 		# activation is still the door of its beats: the core resolved them (`core_beats`), or the players resolve them by hand.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
-			_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats)   # MOVE_GAPS D4
+			_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats, ended[3])   # MOVE_GAPS D4
 			if not core_beats:
 				CoreActivation.hold_beats(self, gu, "activation")
 				await CoreActivation.run_surprise(self, gu)   # DOOR-1b / OD-4: a room without an AI seat gets the burst too
@@ -1972,7 +1981,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	# one-core-beats DOOR-2b: no table beat at the human activation door. The core's End / shot resolved the unit's beats
 	# (`core_beats`); any other activation names them for the players to resolve by hand (OD-B1). The Surprise Attack burst is
 	# the activation start's (its own door), not a beat.
-	_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats)   # MOVE_GAPS D4
+	_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats, ended[3])   # MOVE_GAPS D4
 	if not core_beats:
 		CoreActivation.hold_beats(self, gu, "activation")
 		# Surprise Attack burst: YOUR bearer's first activation fires it too, through the rules core (DOOR-1b): the core's
@@ -1990,12 +1999,16 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 
 
 ## Spend before Utility Buff so a new grant survives for the next move.
-func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int, waits: String, core_beats: bool) -> void:
+func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int, waits: String, core_beats: bool, speed_move: int) -> void:
 	if gu == null or opr_army_manager == null:
 		return
-	if CoreActivation.rules_core().spend_moved_speed_once(
+	# A step or an earlier activation can set moved_round. Use the stamp only when the table ran the move.
+	if core_beats:
+		if speed_move >= 0:
+			_solo_spend_once_kind(gu, ["speed_after_core"], waits, speed_move)
+	elif CoreActivation.rules_core().spend_moved_speed_once(
 			round_no, int(gu.unit_properties.get("moved_round", -1))):
-		_solo_spend_once_kind(gu, ["speed_after_core" if core_beats else "speed"], waits)
+		_solo_spend_once_kind(gu, ["speed"], waits)
 
 
 ## The tail of a human activation: the AI's owed reply and the alternation pump. Split out because
@@ -2235,7 +2248,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		if table != _table_generation: return
 		_solo_flush_dev()
 	var tail_count := 0
-	while not _solo_game_finished and table == _table_generation:
+	while not _solo_game_finished and table == _table_generation and not _solo_leaving:
 		var step := _solo_next_step()
 		if step == SoloController.AltStep.REPLY:
 			# Delayed Action (Pass Turn): the AI may answer a human turn with a PASS instead of an
@@ -2266,7 +2279,8 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	_solo_end_turn_view()
 	_solo_resuming_reply = false
 	_solo_ai_busy = false
-	await _solo_after_activation()
+	if not _solo_leaving:
+		await _solo_after_activation()
 
 
 ## Whose activation comes next, by the core's `solo_turn` on this table's counts (`SoloController.AltStep`).
@@ -2434,7 +2448,7 @@ func _solo_after_activation() -> void:
 		network_manager.send_command("request_next_round",
 			{"round": opr_army_manager.current_round, "ai_took_last_activation": _solo_ai_took_last_activation}, 0)
 		return
-	await _solo_end_round()
+	await TableLeaving.counted(self, _solo_end_round)
 
 
 # === AI ARENA — native both-AI mode + graded per-side difficulty ===
@@ -2883,7 +2897,9 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 
 
 func _solo_end_round() -> void:
+	var table := _table_generation
 	await HandWounds.close(self)   # the round's last activation may still owe a morale test: resolve it before the objectives are counted
+	if _solo_leaving or table != _table_generation: return   # no score and no next round for a table that goes
 	var core_h := _solo_core_round_end()
 	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
@@ -2902,7 +2918,7 @@ func _solo_end_round() -> void:
 	var core_opener := _solo_core_round_begin(core_h)   # step 47: logs "Round %d begins"; 0 = the table picks
 	if battle_log != null and core_opener == 0:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
-	await _solo_start_round_and_open()
+	await TableLeaving.counted(self, _solo_start_round_and_open)
 
 
 ## The host owns the opener and the owed replies: after the opener has played, the guest adopts the
@@ -2923,7 +2939,7 @@ func _solo_start_round_and_open(open := {}) -> void:
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
 		await _solo_pump()
-	if table != _table_generation: return   # a load during the opener: the loaded game has its own turn
+	if _solo_leaving or table != _table_generation: return   # a load during the opener: the loaded game has its own turn
 	if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(first, _solo_pending_replies, _solo_ai_took_last_activation)
 
 
@@ -3707,7 +3723,7 @@ func _set_ambush_placing(slot: int) -> void:
 
 func _cancel_ambush() -> void:
 	_ambush_generation += 1
-	_rule_state().erase("open_arrivals")
+	if not _solo_leaving: _rule_state().erase("open_arrivals")   # a save made while the table is leaving keeps the question
 	_ambush_turn_waiters.clear()
 	if not _arrival_pool_ids.is_empty():
 		_solo_deploy_ui_hide()
@@ -7384,6 +7400,7 @@ func _solo_log_versatile_pick(member: GameUnit, ap_mode: bool) -> void:
 ## options (Versatile, UI audit A-4).
 func _solo_ask(title: String, text: String, ok_text: String, cancel_text: String,
 		unanswered: bool = false, close_accepts := false) -> bool:
+	if _solo_leaving: return unanswered   # the table is going: nobody is asked any more
 	var card := PromptCard.new(title, text, ok_text, cancel_text)
 	card.close_accepts = close_accepts
 	add_child(card)
@@ -7897,6 +7914,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if _solo_is_ai_unit(unit):
 		return ""
 	if id.get_slice(":", 0) == "interference":   # CC-14b: the table's own prompt never looked at the batch flag, neither does the door's
+		if _solo_leaving: return ""   # a table that goes opens no new dialog
 		return await _solo_pick_interference(options, ctx)
 	if id.get_slice(":", 0) == "strike_back":   # Plan E-25: the table's own prompt, asked whatever the batch flag (as on the table)
 		var defender := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
@@ -8628,7 +8646,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 	# Sub-inch repositioning (kiting micro-steps) SNAPS instead of gliding — a tiny step
 	# animated at pace speed reads as shuffling ("Sub-Zoll-Geschlurfe", NML-224). Corridors,
 	# distance label, attention beat and chalk commit all still run; only the crawl is skipped.
-	var snap: bool = SoloController.should_snap_move(longest_len, allow_snap)
+	var snap: bool = _solo_leaving or SoloController.should_snap_move(longest_len, allow_snap)
 	# (d) Attention beat: corridors drawn, models poised at the start.
 	await _solo_pace_attention()
 	# (e) Glide the models ONE AT A TIME in the SEQUENTIAL FLOW ORDER (field-test round 6, finding 7):
@@ -8646,6 +8664,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 		var tw: Tween = null
 		var total := 0.0
 		var yaw := node.rotation.y
+		snap = snap or _solo_leaving   # a table that leaves mid-walk: the remaining models jump
 		var turn: bool = solo_glide_faces_travel and not snap and not (solo_controller != null
 			and model.unit is GameUnit and solo_controller._is_regiment(model.unit as GameUnit))
 		if turn:
@@ -8665,7 +8684,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 					tw.parallel().tween_property(node, "rotation:y", yaw, minf(dur, SOLO_GLIDE_TURN_M / speed))
 				total += dur
 		if total > 0.0:
-			await get_tree().create_timer(total).timeout
+			await TableLeaving.glide(self, total)
 		if table != _table_generation: break
 		if tw != null and tw.is_valid():
 			tw.kill()
@@ -9375,6 +9394,7 @@ func _solo_i_own_unit(unit: GameUnit) -> bool:
 ## #673 co-op: the transport peer occupying `slot` (the host-authoritative peer_to_slot mirror),
 ## 0 when nobody sits there (vacant seat — the resolver's fallback handles that).
 func _solo_peer_for_slot(slot: int) -> int:
+	if _solo_leaving: return 0   # and the other table neither
 	if network_manager == null:
 		return 0
 	for peer in network_manager.peer_to_slot:
@@ -13037,6 +13057,7 @@ func _on_clear_all() -> void:
 
 
 func _do_clear_all() -> void:
+	await TableLeaving.finish(self)
 	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
 	object_manager.clear_all_objects()
 	if terrain_overlay != null:
@@ -13127,7 +13148,7 @@ func _do_next_round(asked_in := 0) -> void:
 	if _solo_alternation_active():
 		_ensure_solo_controller()
 		CoreActivation.close_all(self)   # release the open unit and its restart snapshot before the round autosave
-		await _solo_end_round()
+		await TableLeaving.counted(self, _solo_end_round)
 		return
 	if _solo_engine_automatic():
 		CoreActivation.close_all(self)
@@ -14564,10 +14585,11 @@ func _log_move_summaries(summaries: Array) -> void:
 ## small additive polyline messages (the host-authoritative move path is untouched).
 ## ONE drop_id groups everything in this drop — locally AND in the MP messages — so a
 ## multi-unit drop never fades its own trails on either side.
+## What a player sets up in deployment is no move of round 1, so it goes into the ledger of both tables without a round.
 func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 	if move_trails == null:
 		return
-	var round_num: int = opr_army_manager.current_round if opr_army_manager != null else 0
+	var round_num: int = 0 if opr_army_manager == null else MoveLedger.NO_ROUND if opr_army_manager.is_deployment_phase() else opr_army_manager.current_round
 	# #162: the drop identity is minted at the DRAG seam and rides the moves entries, so
 	# the take-back finds trail + ledger + MP mirror by one key. The AI's direct call
 	# (choreography) passes no drop_id — it mints one here and is never undoable.
@@ -16309,6 +16331,7 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
 	_solo_resuming_reply = false
 	_table_generation += 1   # and a turn that wakes later stops
+	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
@@ -16389,13 +16412,13 @@ func _on_load_completed(object_count: int) -> void:
 			_on_solo_round_advanced(pending_round)
 		if _online_ai_room(): network_manager.broadcast_turn_state(0)
 		if solo_ai_slots.is_empty():
-			await _hotseat_start_round(opener, open)
+			await TableLeaving.counted(self, _hotseat_start_round.bind(opener, open))
 		elif opr_army_manager.current_round > 1:
-			await _solo_start_round_and_open(open)
+			await TableLeaving.counted(self, _solo_start_round_and_open.bind(open))
 		else:
 			_solo_growth_one_owed = bool(open.get("growth", false))
 			_solo_ai_busy = true
-			await _solo_rapid_ambush_round_one(open)
+			await TableLeaving.counted(self, _solo_rapid_ambush_round_one.bind(open))
 	elif reply != null or playing and _solo_next_step() in [SoloController.AltStep.REPLY, SoloController.AltStep.TAIL] \
 			and not _solo_saved_before_the_arrivals():
 		await _solo_pump(reply)   # GF v3.6.1 p.1, Playing the Game: a load does not change whose turn it is
@@ -20647,7 +20670,6 @@ func _solo_rule_unit_ghost(shape: Array, zone: Dictionary, blockers: Array, boun
 		if not is_inside_tree():
 			return []   # left the tree (End Battle) — no placement
 		await get_tree().process_frame
-	ghost.queue_free()
 	return chosen
 
 

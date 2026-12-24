@@ -160,6 +160,43 @@ func test_only_the_placed_unit_returns(seat: String, test_parameters := [["H"], 
 	_assert_waits_on_tray(second)
 
 
+## The unit that ended the round with its withdrawal comes back like any other: its activation is over once it has left the
+## table, so the drag from the tray is no move of that activation. Also with a joined Hero, and as either side of a room.
+@warning_ignore("unused_parameter")
+func test_the_rounds_last_unit_returns_by_a_drag(seat: String, joined: bool, test_parameters := [["H", false], ["H", true],
+		["S", false], ["O", false], ["G", false]]) -> void:
+	await _setup("O" if seat == "G" else seat, "gf" if joined else "gff")
+	if seat == "O":
+		t.seat_guest(5.0)
+	elif seat == "G":
+		t.net.is_host = false
+		t.net.peer_to_slot = {1: 2, 2: 1}
+		t.net.turn_state_received.emit(1)
+	if seat in ["O", "G"]:
+		Reserve.connect_drag_owner(t.main, t.net)
+	if joined:
+		var hero := t.unit("gf", 1, "Captain", 1, 3, -4, 2, {}, ELUSIVE + ["Hero"])   # all models have to have the rule
+		hero.unit_properties["attached_to"] = second
+		second.unit_properties["attached_heroes"] = [hero]
+	await _ends(first, false)
+	await _ends(second)
+	assert_str(CoreActivation.open_unit_name(t.main, null)).override_failure_message("an activation is open off the table").is_empty()
+	if seat == "G":   # the host closes the round and asks the owner
+		t.main.opr_army_manager.current_round = 2
+		t.net.turn_state_received.emit(0)
+		t.net.command_received.emit("ambush_placing", {"slot": 1}, 1)
+		t.net.command_received.emit("request_ambush_turn", {"slot": 1, "round": 2}, 1)
+	await _next_round_asks()
+	assert_int(t.main.opr_army_manager.current_round).is_equal(2)
+	var at: Vector3 = second.models[0].node.global_position
+	await t.walk(second, -at.x / SkirmishTable.INCH, 12.0 - at.z / SkirmishTable.INCH, ObjectManager.MovementCap.OFF, second.get_alive_models_with_attached())
+	assert_float(second.models[0].node.global_position.z).override_failure_message("the drag from the tray went back:\n%s" % "\n".join(t.lines.slice(-4))) \
+		.is_equal_approx(12.0 * SkirmishTable.INCH, 0.001)
+	Reserve.unit_placed(t.main)
+	await t.runner.simulate_frames(20)
+	assert_bool(SoloController.unit_in_reserve(second)).override_failure_message("still in reserve").is_false()
+
+
 func test_nothing_returns_when_nothing_was_placed() -> void:
 	await _setup("H")
 	await _ends(first)

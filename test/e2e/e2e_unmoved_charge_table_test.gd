@@ -57,15 +57,17 @@ func _unit(pid: int, unit_name: String, x_in: float, z_in: float, attacks: int, 
 ## The charge's battle log: a 20-attack charger dragged from `from_in` into `rules` on the target; `moved` = the target
 ## activated and moved this round.
 func _charge(rules: Array, faction: String, moved: bool, from_in: float) -> String:
-	var charger := _unit(1, "Charger", 8.5, 0.0, 20, [], faction)
+	var charger := _unit(1, "Charger", from_in, 0.0, 20, [], faction)
 	var target := _unit(2, "Target", 10.0, 0.0, 0, rules, faction)
 	if moved:
 		target.unit_properties["act_moved_round"] = _main.opr_army_manager.current_round
-	(charger.models[0] as ModelInstance).node.set_meta("network_id", 7)
+	var node: Node3D = (charger.models[0] as ModelInstance).node
+	node.set_meta("network_id", 7)
+	_main.seed_tray_rng(7)
+	await E2EBoot.start_activation(_main, charger)   # a player's drag needs an open activation
+	node.global_position.x = 8.5 * INCH
 	_main.move_trails.ledger.record(1, charger.unit_id, "Charger", 7,
 		PackedVector2Array([Vector2(from_in * INCH, 0.0), Vector2(8.5 * INCH, 0.0)]), _main.opr_army_manager.current_round)
-	_main.seed_tray_rng(7)
-	await E2EBoot.start_activation(_main, charger)
 	await TableMelee.human_charge(_main, charger, target)
 	var text := ""
 	for e in _main.battle_log.entries():

@@ -3342,7 +3342,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
         for b in &statics[pb].utility_buffs {
             // :16495 the Mark arm and :16497 the movement arm both `continue`
             // out of the table's own loop before the pick below.
-            if b.vs_target || b.reposition_in > 0.0 {
+            if b.vs_target || b.reposition_in > 0.0 || (rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::owns(b)) {
                 continue;
             }
             // The owner's pick is read before the line writer below borrows the tray.
@@ -3612,15 +3612,17 @@ fn utility_targets(
     // single-model unit or one whose joined hero keeps the Slow on the unit.
     let speed_debuff = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
         && b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow";
+    // From 199 the rules that pick a model take each joined Hero as a candidate of its own.
+    let by_member = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::PICKS_BY_MEMBER.contains(&b.name.as_str());
     let mut scored: Vec<(f64, usize)> = Vec::new();
     for u in 0..state.units() {
         if (state.player[u] == own) == enemy || state.alive[u] <= 0 || state.dormant[u] {
             continue;
         }
-        if seams.hero_attach && state.attached_to[u].is_some() {
+        if seams.hero_attach && !by_member && state.attached_to[u].is_some() {
             continue;
         }
-        if b.target == "friendly_caster" && !caster_member(statics, state, u, seams) {
+        if b.target == "friendly_caster" && !if by_member { statics[state.roster.profile[u]].is_caster } else { caster_member(statics, state, u, seams) } {
             continue;
         }
         let uc = ctx_of(&statics[state.roster.profile[u]], state, u);
@@ -4035,7 +4037,7 @@ fn tray_vs_marks(
         // MOR-16a (EPOCH_73_V36): "Spell Drain" replaces these carriers'
         // "Casting Debuff"; its pick is the committed target at this seam,
         // once per bearer and round on the Mark latch, range/sight as a Mark.
-        if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
             && next.vs_mark_round[bearer] != next.round
         {
             if let Some(b) = statics[pb].utility_buffs.iter().find(|b| {
@@ -4044,36 +4046,15 @@ fn tray_vs_marks(
             }) {
                 next.vs_mark_round[bearer] = next.round;
                 let owner = statics[pb].name.clone();
-                let target_name = statics[next.roster.profile[ti]].name.clone();
-                // FAB-B3: the Morale test (and the Shaken it may leave) always
-                // lands on the drained unit. The TOKEN loss needs a caster
-                // member of that chain — the unit itself or its joined caster
-                // hero; with none, the target simply has no pool to lose.
-                let passed = control_morale_passed(statics, next, ti,
-                    ControlMoraleSource { owner: &owner, rule: "Spell Drain", on_target: false }, seams, tray, shot);
-                if passed {
-                    shot.log.push(format!("Spell Drain: {} passes the Morale test, no tokens lost", target_name));
-                    trace_rule("cast", "Spell Drain", &format!("{} drains {}: no tokens (test passed)",
-                        owner, target_name));
-                } else if let Some(cm) = caster_member_of(statics, next, ti, seams) {
-                    let before = next.casts[cm];
-                    let spent = b.spell_token_drain;
-                    let after = (before - spent).max(0);
-                    next.casts[cm] = after;
-                    let member_name = statics[next.roster.profile[cm]].name.clone();
-                    shot.log.push(format!("Spell Drain: {} loses {} spell tokens", member_name, before - after));
-                    trace_rule("cast", "Spell Drain", &format!("{} drains {} via {}: two tokens {} -> {}",
-                        owner, target_name, member_name, before, after));
-                } else {
-                    shot.log.push(format!("Spell Drain: {} has no spell tokens to lose", target_name));
-                    trace_rule("cast", "Spell Drain", &format!("{} drains {}: no caster in its chain",
-                        owner, target_name));
-                }
+                before_attacking::drain_tokens(statics, next, &owner, ti, b.spell_token_drain, seams, tray, shot);
             }
         }
         for b in &statics[pb].utility_buffs {
             if !b.vs_target || next.vs_mark_round[bearer] == next.round || dist_in > b.range_in {
                 continue;
+            }
+            if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::owns(b) {
+                continue; // placed before attacking
             }
             // EPOCH 9 MARK FAMILY (#870, 11.09.): the five names #870 flipped
             // from `vs_marked` to `vs_target` (Rapid Charge, Piercing Fighting,
@@ -6432,14 +6413,22 @@ fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Se
 /// The owner supplies positions. Only a legal move can spend the step and trigger the strike.
 fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams,
                  t: &Terrain, (tray, shot): (&mut Tray, &mut ShootResult), (rule, band): (&str, f32)) -> bool {
-    if !strike_available(statics, next, ti, seams) { return false; }
+    let strike = strike_available(statics, next, ti, seams);
     let key = next.roster.keys[ti].clone();
     let id = format!("post_melee:{key}:step");
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
+    // The full step has three book names. Fighter and the six-inch boosts already carry their own.
+    let rule = if rule == "Hit & Run" {
+        let p = next.profile(ti);
+        ["Hit & Run", "Guerrilla", "Harassing"].into_iter().find(|r|
+            crate::rules::has_special_rule(&p.special_rules, r) || crate::rules::has_special_rule(&p.item_grants, r)
+                || crate::mods::granted_exact(next, ti, r)).unwrap_or(rule)
+    } else { rule };
     // Both sides may already have moved since pile-in. Show those bases before asking.
     land_melee_positions(next, si, tray);
     land_melee_positions(next, ti, tray);
-    let hints = vec![band.to_string(), "step".into(), rule.into(), RETREATING_STRIKE_REACH_IN.to_string()];
+    let mut hints = vec![band.to_string(), "step".into(), rule.into()];
+    if strike { hints.push(RETREATING_STRIKE_REACH_IN.to_string()); }
     let Some(answer) = tray.reach_free_hinted(&id, &key, hints) else { return true };
     let name = &statics[next.roster.profile[ti]].name;
     let moved = if answer == "stay" {
@@ -6453,11 +6442,15 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
     if moved {
         next.hit_and_run_round[ti] = next.round;
         next.moved_round[ti] = next.round;
-        let text = format!("{rule}: {name} steps up to {band}\" out of the melee");
+        lent::spend(statics, next, ti, Part::Step, true);
+        if !strike { land_melee_positions(next, ti, tray); }
+    }
+    if moved || !strike {
+        let text = if moved { format!("{rule}: {name} steps up to {band}\" out of the melee") } else { format!("{rule}: {name} stays put") };
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[ti], detail: None, text });
     }
-    owner_strike(statics, next, ti, seams, tray, shot, moved);
+    if strike { owner_strike(statics, next, ti, seams, tray, shot, moved); }
     true
 }
 
@@ -6496,8 +6489,7 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seam
 /// `EPOCH_117_DEFENDER_STEP` - the CHARGED unit's once-per-round Hit & Run step after the melee it was charged in (the
 /// table's `_run_human_attack` tail, now for every charge): the same step and the same Retreating Strike the acting unit
 /// takes, with `after_shoot = false` (the full rule or the Fighter half). With `no_defender_step` the player moves
-/// the unit. From epoch 199, an available Retreating Strike lets the owner supply the step here. Otherwise the
-/// announcement leaves the round's use open.
+/// the unit. From epoch 199 the owner can supply the step here, with or without a strike.
 fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
     mark_near_terrain(statics, next, cover, seams); // for the Retreating Strike of the step
     let ut = &statics[next.roster.profile[ti]];
@@ -6519,9 +6511,9 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
         return;
     } else if tray.no_defender_step() {
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
+            if next.shaken[ti] || next.dormant[ti] { return; }
             if let Cover::Board(t) = cover {
                 if owner_retreat(statics, next, (si, ti), seams, t, (tray, shot), (rule, band)) {
-                    lent::spend(statics, next, ti, Part::Step, true);
                     return;
                 }
             }
@@ -17112,6 +17104,9 @@ fn resolve_with(
     if moved && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         spend_move_rows(statics, &mut next, si, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
         lent::moved(statics, &mut next, si, kind);
+        if let Some((_, shot)) = dice.as_mut() {
+            shot.speed_move = speed_feat_moves(kind).then_some(kind);
+        }
     }
     // --- DANGEROUS TERRAIN (`dangerous_dice` -> `dangerous_wounds`) ---
     // The table rolls this after EVERY executed move — advance, rush and charge
@@ -17302,6 +17297,17 @@ fn resolve_with(
     // Dice-free: no tray draw either way.
     if dice.is_some() && beats {
         tray_utility_buff(statics, &mut next, si, seams, cover, dice.as_mut().map(|(t, _)| &mut **t));
+    }
+
+    if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
+        // The units this activation attacks, in the order of its shot groups.
+        let groups: Vec<&String> = match action.split.as_ref().filter(|s| !s.is_empty()) {
+            Some(split) => split.iter().map(|s| &s.target).collect(),
+            None => action.charge.iter().chain(&action.shoot).collect(),
+        };
+        let attacked: Vec<usize> = groups.iter().filter_map(|k| next.roster.index.get(k.as_str()).copied())
+            .map(|t| combat_unit(&next, t, seams)).collect();
+        before_attacking::tray_picks_before_attacking(statics, &mut next, si, &attacked, seams, cover, tray, shot);
     }
 
     // --- MIND CONTROL / Fatigue Debuff (main.gd:1070, the table's own slot

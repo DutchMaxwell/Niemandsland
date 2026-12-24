@@ -105,13 +105,19 @@ func test_an_end_the_core_did_not_take_is_still_named(timeout := 120000) -> void
 
 
 ## An inch bonus "applied once" goes with the move of its round, also when that move was the round's last one.
-func test_the_rounds_last_move_uses_up_its_inch_bonus(moved_in: int, test_parameters := [[ROUND], [ROUND - 1]]) -> void:
+func test_the_rounds_last_move_uses_up_its_inch_bonus(drag: bool, test_parameters := [[true], [false]]) -> void:
 	await _setup("H", "gff", "")
 	t.main._solo_record_spell_mod(bearer, "Great Musician", {"modifier": {"advance_in": 1, "rush_in": 1}, "duration": "once"})
-	bearer.unit_properties["moved_round"] = moved_in
+	GraphicsSettings.enforce_movement_limit = true
+	var model: Node3D = (bearer.models[0] as ModelInstance).node
+	model.add_to_group("miniature")  # The movement limit measures the selected miniatures.
+	var start := model.global_position
+	if drag:
+		await t.walk(bearer, 0.0, -3.0, CoreActivation.CAP_ADVANCE)
+	assert_float(model.global_position.distance_to(start) / SkirmishTable.INCH).is_equal_approx(3.0 if drag else 0.0, 0.1)
 	t.end(bearer)
 	await _until_handed_over("")
-	var left: Dictionary = {} if moved_in == ROUND else {"advance": 1, "rush": 1}
+	var left: Dictionary = {} if drag else {"advance": 1, "rush": 1}
 	assert_dict(bearer.unit_properties.get("spell_move_mod", {})).is_equal(left)
 
 

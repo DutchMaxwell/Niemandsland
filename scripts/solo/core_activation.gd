@@ -1377,9 +1377,10 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
 	replace_pick = {"unit": gu, "band": band, "out": []}
 	var msg := ("Consolidation: drag %s back 1\" (Enter to confirm, Esc for auto)" % gu.get_name()) if (hints.size() > 1 and str(hints[1]) == "pullback") else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
-	var step := hints.size() >= 4 and str(hints[1]) == "step"
+	var step := hints.size() >= 3 and str(hints[1]) == "step"
 	if step:
-		msg = "%s: drag %s up to %.0f\". End within %s\" of an enemy to use Retreating Strike. Enter to confirm, Esc to stay." % [hints[2], gu.get_name(), band, hints[3]]
+		var strike := " End within %s\" of an enemy to use Retreating Strike." % hints[3] if hints.size() >= 4 else ""
+		msg = "%s: drag %s up to %.0f\".%s Enter to confirm, Esc to stay." % [hints[2], gu.get_name(), band, strike]
 	else:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)
@@ -1639,6 +1640,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var lines: Array = r.get("lines", [])
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]
+			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
 			if not cx.is_empty():
 				await _cast_line(main, unit, cx, line)
 			if on_line.is_valid():
@@ -1713,6 +1715,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				transcript.append({"t": "choice", "id": id, "option": "0" if interference else "auto"})   # O3: no answer is no interference
 			continue
 		if str(r["step"]) == "done":
+			if not ai and declared and session is Dictionary:
+				(session as Dictionary)["speed_move"] = int(r.get("speed_move", -1))
 			if not ai and _sessions.has(unit.unit_id) and landed.get("moved_self") != null \
 					and lines.any(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "fall") \
 					and fall_replace_needed(main, unit, landed["moved_self"]):
@@ -2352,24 +2356,22 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## body probes the casts (`probe_casts`) before it pays or resolves anything, so a caster the Dangerous test kills never casts.
 ## `run_ai`'s "cast" clause still refuses a casting report it was handed without the probe's mark; the body never does that.
 ## D-PAR3 15b: a capture taken after the table moved `gu` puts it and its joined heroes back on each model's route start
-## (`last_move_paths`), so the transcript's placement replays the move through the core's move check. A model without a
-## route stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
+## (`last_move_paths`), so the transcript's placement replays the move through the core's move check. After a player's drag
+## that is where the open activation's own board has each model, the spot its trail begins at; the move ledger speaks only
+## for a model that board does not know. A model without either stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
 static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
 	var start := {}
 	for p in main.solo_controller.last_move_paths:
 		if not ((p as Dictionary)["path"] as Array).is_empty():
 			start[p["model"]] = (p["path"] as Array)[0]
 	if start.is_empty():
-		var s: Dictionary = _sessions.get(gu.unit_id, {})
-		var own: Array = s.get("start_own", [])
-		var pos: Array = s.get("start_pos", [])
-		for i in mini(own.size(), pos.size()):
-			start[own[i]] = pos[i]
 		var ledger: Dictionary = main._human_charge_starts(gu)
 		for m in gu.get_alive_models_with_attached():
 			if m.node != null and ledger.has(int(m.node.get_meta("network_id", 0))):
 				var v: Vector2 = ledger[int(m.node.get_meta("network_id", 0))]
 				start[m] = Vector3(v.x, m.node.global_position.y, v.y)
+		for e: Dictionary in (_sessions.get(gu.unit_id, {}) as Dictionary).get("start_models", []):
+			start[e["model"]] = e["at"]
 	for u in [gu] + gu.get_attached_heroes():
 		var key := str((u as GameUnit).unit_id)
 		if not (plain["units"] as Dictionary).has(key):
@@ -4285,6 +4287,7 @@ static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {
 				and (tgs.has(gu) or tgs.has(host)))
 		# one-core-cast DOOR: on a player's cast the core is the first and only spender (nothing pre-spent on the table);
 		# on a 3.6.1 token-drain cast the core also drains the targeted unit chain directly.
+		drained = drained or (bool(done.get("drained", false)) and int(d["casts"]) < gu.casts_current)   # a drain before the attack
 		if not bool(cx.get("human", false)) and not drained:
 			push_error("CoreActivation.land_delta: %s casts differ (table %d, core %d)" % [
 				gu.get_name(), gu.casts_current, int(d["casts"])])
@@ -4615,6 +4618,14 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 	if mode == 0:
 		return false   # declared_mode reported the defect
 	var r := place(main, gu, mode, main.object_manager.drag_paths())
+	if r.get("past_limit", false):
+		var legal := func() -> bool:
+			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true).get("ok", false))
+		if main.object_manager.shorter_landing(legal):
+			var reason := str(r.get("reason", ""))
+			r = place(main, gu, mode, main.object_manager.drag_paths())
+			if r.get("ok", false):
+				main._log_rule_event(BattleLog.Category.MOVEMENT, reason + " Move shortened.")
 	if r.is_empty() or bool(r.get("ok", false)):
 		if whole_unit_shaken(gu):
 			_sessions[gu.unit_id]["dragged_while_shaken"] = true
@@ -4696,7 +4707,7 @@ const DROP_STATE_KEYS := ["overrun", "core_jump", "table_strike", "strafe_receip
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths()). The core's answer: ok = the placement replaces the
 ## session's one and its lines are written; not ok = nothing changes (the caller says why). {} = no core: reported, unchecked.
-static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
+static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := false) -> Dictionary:
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
@@ -4705,8 +4716,17 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 	var s: Dictionary = _sessions[gu.unit_id]
 	var at: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
-	var r := _check_drop(main, gu, {"mode": mode, "positions": PackedVector3Array(at), "trails": trails})
+	var drop := {"mode": mode, "positions": PackedVector3Array(at), "trails": trails}
+	var r := _check_drop(main, gu, drop)
+	if check_only:
+		return r
 	if not bool(r.get("ok", false)):
+		# Ask the core whether this refusal is the movement cap. Never retry
+		# an impassable landing or a broken trail, and never log a trial.
+		if main.object_manager.has_method("shorter_landing"):
+			var soft := _check_drop(main, gu, drop, false)
+			r["past_limit"] = (soft.get("lines", []) as Array).any(
+				func(line: Dictionary) -> bool: return line["rule"] == "move_overrun" and line["text"] == r["reason"])
 		return r
 	var drop_id: int = int(main.object_manager.drag_drop_id()) if main.object_manager.has_method("drag_drop_id") else -1
 	var before := {}
@@ -4746,13 +4766,13 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 
 ## The core's check of a drop of `gu` (`mode`, `positions`, `trails`; `target` = the enemy the player names for a Charge that
 ## already stands) with the inches the unit rolled. {} without a core.
-static func _check_drop(main, gu: GameUnit, drop: Dictionary) -> Dictionary:
+static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	if core != null and AiActRecorder.rules_epoch >= 199 and SoloController.is_aircraft(gu):
 		drop["aircraft_bases"] = _contact_rows(gu, {})
 		drop["half"] = (main.solo_controller as SoloController)._table_half_extents()
 	return {} if core == null else core.check_move(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
-		drop.merged({"bounding_in": rolled_inches(gu), "exited": exit_spent(gu)}), main.object_manager._strict_movement_enforced())
+		drop.merged({"bounding_in": rolled_inches(gu), "exited": exit_spent(gu)}), enforce and main.object_manager._strict_movement_enforced())
 
 
 ## The lines of an accepted drop. The Versatile Reach pick waits for the charge, which says it once. `named` (the player names
@@ -5180,17 +5200,14 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	if core == null: return false
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
 	var tu: GameUnit = main._solo_combat_unit(target)
-	var ledger: Dictionary = main._human_charge_starts(attacker)
-	var ldiff := not auto and not s.is_empty() and range(mini((s.get("start_own", []) as Array).size(), (s.get("start_pos", []) as Array).size())).any(func(i: int) -> bool:
-		var m := s["start_own"][i] as ModelInstance
-		var nid := int(m.node.get_meta("network_id", 0)) if m != null and m.node != null else 0
-		return ledger.has(nid) and (ledger[nid] as Vector2).distance_to(Vector2((s["start_pos"][i] as Vector3).x, (s["start_pos"][i] as Vector3).z)) > 0.001)
-	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or ldiff or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
+	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
 	if recapture and not auto and not s.is_empty() and not await ground_test(main, attacker):
 		return true   # the board captured below reads the test as paid, so it is rolled first
 	var t: Array = _tape(main, attacker, s) if not s.is_empty() else [{"t": "begin"}]
 	var h := int(s.get("handle", 0))
 	var temp_h := 0
+	if not auto:
+		main.solo_controller.last_move_paths = []   # a drag is no move the computer or an Auto button walked before it
 	if recapture:
 		var pre_w := 0
 		if h != 0:
@@ -5281,9 +5298,11 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	gu.unit_properties.erase("shot_round")
 	gu.unit_properties.erase("activation_started_round")
 	gu.unit_properties.erase("reanimated_round")
+	for u in [gu] + gu.get_attached_heroes():
+		main.move_trails.ledger.close_moves(u.unit_id)   # the first activation's moves are no part of the new one
 
 
-## The activation each unit ended last, noted as it is committed: instance id -> [its round, whether the core resolved it].
+## Last committed activation by instance id. See _commit_note for the fields.
 ## The hand-over that follows may end the round and close the session, so `unit_activated` reads this note, not the marks.
 static var _committed: Dictionary = {}
 
@@ -5292,10 +5311,10 @@ static func note_committed(gu: GameUnit, main) -> void:
 	_committed[gu.get_instance_id()] = _commit_note(main, gu)
 
 
-## [round, whether the core resolved it, the speed spell the core lets wait for the next move ("" = none)].
+## [round, resolved by core, spell kept for the next move, move that used the speed band (-1 if none)].
 static func _commit_note(main, gu: GameUnit) -> Array:
 	var s: Dictionary = _sessions.get(gu.unit_id, {}) if gu != null else {}
-	return [int(main.opr_army_manager.current_round), resolved_by_core(main, gu), str(s.get("late_speed", ""))]
+	return [int(main.opr_army_manager.current_round), resolved_by_core(main, gu), str(s.get("late_speed", "")), int(s.get("speed_move", -1))]
 
 
 ## The note of the activation `gu` just ended, read once. Without one (nothing was committed) it is judged as it stands.

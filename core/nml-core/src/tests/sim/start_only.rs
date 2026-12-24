@@ -107,7 +107,7 @@ fn a_start_asks_the_pool_and_restores() {
     };
     assert_eq!((index, faces, kind, count, target, owner_key.as_str()), (0, 5, "reanimation", 5, 5, "a"));
     assert!(lines.is_empty(), "{lines:?}");
-    let ActStep::Done { state, lines, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
+    let ActStep::Done { state, lines, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false, speed_move: None } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
         panic!("done on the pool's faces")
     };
     assert_eq!(texts(&lines), ["Reanimation: Rean rolls 5 dice (5) — 3 success(es)", "Reanimation: 1 model restored (1 wound(s) back)",
