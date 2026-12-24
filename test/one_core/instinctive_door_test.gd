@@ -13,6 +13,7 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
+const MovedVolley := preload("res://test/support/moved_volley.gd")
 const DICE := "user://instinctive_door_dice"
 
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5,
@@ -240,8 +241,8 @@ func test_computer_instinctive_judges_sight_from_the_start_of_its_move() -> void
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
-	await SoloHarness.ai_shoot_through_core(_main,
-		{"unit": ai, "target": near, "action": AiDecision.Action.ADVANCE, "shoot": true, "can_shoot": true}, true, move)
+	await MovedVolley.shoot(_main,
+		{"unit": ai, "target": near, "action": AiDecision.Action.ADVANCE, "shoot": true, "can_shoot": true}, move)
 	_main.battle_log.entry_added.disconnect(tap)
 	for cell in painted:
 		if painted[cell] == null:
