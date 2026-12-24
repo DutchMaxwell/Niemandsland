@@ -2201,9 +2201,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		_solo_flush_dev()
 	var tail_count := 0
 	while not _solo_game_finished:
-		var step: int = SoloController.alternation_next(_solo_pending_replies,
-			solo_controller.units_left_for(solo_controller.human_slot),
-			solo_controller.eligible_ai_units().size())
+		var step := _solo_next_step()
 		if step == SoloController.AltStep.REPLY:
 			# Delayed Action (Pass Turn): the AI may answer a human turn with a PASS instead of an
 			# activation. Only here, never in TAIL — TAIL means the human side is empty, and the
@@ -2234,6 +2232,12 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	if camera_pivot != null and camera_pivot.has_method("end_away"):
 		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
 	await _solo_after_activation()
+
+
+## Whose activation comes next, by the core's `solo_turn` on this table's counts (`SoloController.AltStep`).
+func _solo_next_step() -> int:
+	return SoloController.alternation_next(_solo_pending_replies,
+		solo_controller.units_left_for(solo_controller.human_slot), solo_controller.eligible_ai_units().size())
 
 
 ## Non-blocking status banner while the AI plays out its tail activations (same widget pattern as the
@@ -16231,7 +16235,8 @@ func _on_load_completed(object_count: int) -> void:
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	var reply := _solo_loaded_reply(restart, restart_id)
-	_solo_rebind_ai_reserves_after_load(reply != null)
+	var playing := solo_ai_slots.size() == 1 and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING
+	_solo_rebind_ai_reserves_after_load(reply != null or playing)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 
 	# An unmarked save can already be past "keep waiting". Consume the checkpoint before
@@ -16248,8 +16253,8 @@ func _on_load_completed(object_count: int) -> void:
 		_on_solo_round_advanced(pending_round)
 		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
 		await _solo_start_round_and_open()
-	elif reply != null or _solo_alternation_active():   # no restart: the computer may owe its turn all the same
-		await _solo_pump(reply)
+	elif reply != null or playing and _solo_next_step() in [SoloController.AltStep.REPLY, SoloController.AltStep.TAIL]:
+		await _solo_pump(reply)   # GF v3.6.1 p.1, Playing the Game: a load does not change whose turn it is
 
 
 ## Older saves name the unit only. Never infer an AI reply from a shared human name.
@@ -16273,7 +16278,10 @@ func _solo_loaded_reply(title: String, id: String) -> GameUnit:
 func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 	var held: Array = []
 	var mission: Array = []
+	_solo_coordinate_hold_id = 0
 	for unit in opr_army_manager.get_all_game_units():
+		if unit.was_activated_via_coordinate() and not unit.is_activated and _solo_alternation_active():
+			_solo_coordinate_hold_id = unit.get_instance_id()   # Coordinate: it still acts before the computer replies
 		if solo_ai_slots.has(int(unit.unit_properties.get("player_id", 0))) \
 				and SoloController.unit_in_reserve(unit) and not unit.is_destroyed():
 			if bool(unit.unit_properties.get("mission_reserve", false)):
@@ -16679,6 +16687,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# Restore game state (round, current player, game phase). The phase rides the same serializer, so
 	# a guest that joins/reconnects mid-play lands in PLAYING (trails live), not DEPLOYMENT.
 	save_manager._deserialize_game_state(state.get("game_state", {}))
+	_solo_pending_replies = 0   # the host's table plays what the computer still owes
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	sync_scout_phase_overlay()
