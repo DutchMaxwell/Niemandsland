@@ -1466,12 +1466,11 @@ func _destroy_box_select_rect() -> void:
 
 ## The currently-selected objects this player may MOVE: own (or unowned) live objects.
 ## In multiplayer another player's models can be selected (to inspect / ring) but not dragged, with one exception:
-## `for_drag` also takes the models of the enemy unit that this machine's push / Mind Control pick drags.
+## `for_drag` also takes the enemy models that are a handle of this machine's push / Mind Control pick.
 func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
-	var pushed: Variant = CoreActivation.push_pick.get("target") if for_drag else null
 	for obj in _selected_objects:
-		if is_instance_valid(obj) and (_foreign_owner_slot(obj) <= 0 or (pushed != null and _drag_unit_of(obj) == pushed)):
+		if is_instance_valid(obj) and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
 			out.append(obj)
 	return out
 

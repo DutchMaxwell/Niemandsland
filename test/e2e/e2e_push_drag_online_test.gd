@@ -20,17 +20,19 @@ func after_test() -> void:
 	_t = null
 
 
-## An online table in the host's (`seat` "O") or the guest's ("G") seat. This table plays side 1.
+## An online table in the host's (`seat` "O") or the guest's ("G") seat, or one computer's: hot-seat ("H"), against the
+## computer ("S"). This table plays side 1.
 func _table(seat: String) -> void:
-	_t = await SkirmishTable.boot(self, "O")
+	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
 	if seat == "O":
 		_t.seat_guest(5.0)
-	else:
+	elif seat == "G":
 		_t.net.is_host = false
 		_t.net.peer_to_slot = {1: 2, 2: 1}
 	_t.main.opr_army_manager.current_round = 2
 	SoloHarness.instant(_t.main, false)   # a batch table asks no question
-	_t.main.object_manager._network_manager = _t.net   # arms the ownership lock
+	if seat in ["O", "G"]:
+		_t.main.object_manager._network_manager = _t.net   # arms the ownership lock
 	_mine = _t.unit("gff", 1, "Mine", 1, 3, -8.0, 0.0)
 	_theirs = _t.unit("gff", 2, "Theirs", 3, 1, 8.0, 0.0)
 	_other = _t.unit("gff", 2, "Other", 1, 3, 8.0, 8.0)
@@ -82,6 +84,13 @@ func _sent(model: ModelInstance) -> Array:
 	return out
 
 
+## A Hero joined to "Theirs", two inches behind it.
+func _join_hero() -> GameUnit:
+	var hero := _t.unit("gff", 2, "Hero", 1, 3, 10.0, -3.0, {}, ["Hero"])
+	EquipmentDistributor.attach_hero_to_unit(hero, _theirs)
+	return hero
+
+
 func _spots(unit: GameUnit) -> Array:
 	return unit.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 
@@ -131,3 +140,23 @@ func test_a_skipped_or_dropped_pick_locks_the_unit_again(way: String, test_param
 	await _t.runner.simulate_frames(3)
 	assert_bool(CoreActivation.push_pick.is_empty()).is_true()
 	assert_bool(await _drag(_theirs.models[0])).is_false()
+
+
+## A whole-unit move (Mind Control and its spell twins) takes any model of the unit as its handle, a joined Hero too: the
+## answer is the same move named on the unit's own first model.
+@warning_ignore("unused_parameter")
+func test_a_joined_hero_is_a_handle_of_a_whole_unit_move(seat: String, kind: String,
+		test_parameters := [["H", "mind"], ["S", "mind"], ["O", "mind"], ["G", "spell"]]) -> void:
+	await _table(seat)
+	var hero := _join_hero()
+	var model: ModelInstance = hero.models[0]
+	var from: Vector3 = model.node.global_position
+	var first: Vector3 = (_theirs.models[0] as ModelInstance).node.global_position
+	await _ask(kind)
+	assert_bool(await _drag(model)).override_failure_message("the joined Hero lifts").is_true()
+	assert_str(_answer).starts_with("0:")
+	if not _answer.begins_with("0:"):
+		return
+	var xyz := _answer.get_slice(":", 1).split_floats(",")
+	assert_vector(Vector2(xyz[0] - first.x, xyz[2] - first.z)).is_equal_approx(Vector2(INCH, 0.0), Vector2.ONE * 0.002)
+	assert_vector(model.node.global_position).is_equal_approx(from, Vector3.ONE * 0.001)
