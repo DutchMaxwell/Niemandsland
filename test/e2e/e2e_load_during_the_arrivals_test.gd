@@ -521,15 +521,20 @@ func test_a_loaded_game_keeps_who_opens(started: bool, older_file: bool, opener:
 	SoloHarness.turn_to(_t.main, 2)
 	if started:
 		_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
-		assert_bool(await _until(func() -> bool: return _said().contains("Round 1: P2 goes first"))).is_true()
+		assert_bool(await _until(func() -> bool: return _opened(2) == 1)).override_failure_message(_said()).is_true()
 	if older_file:
 		_t.main.save_manager.table_turn_getter = Callable()
 	await _save_and_load(true)
 	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_equal(not started)
 	if not started:
 		_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
-		assert_bool(await _until(func() -> bool: return _said().contains("Round 1: P%d goes first" % opener))).override_failure_message(_said()).is_true()
+		assert_bool(await _until(func() -> bool: return _opened(opener) == 1)).override_failure_message(_said()).is_true()
 	await _opens(opener)
+
+
+## How often the log says that `side` opens round 1.
+func _opened(side: int) -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.begins_with("Round 1: P%d" % side) and l.contains(" goes first")).size()
 
 
 func _said() -> String:
@@ -552,7 +557,7 @@ func test_the_roll_off_winner_opens_after_loads_too(fresh: bool, test_parameters
 	assert_bool(await _asked("Reserve")).is_true()
 	Reserve.keep_waiting(_t.main)
 	await _opens(2)
-	assert_int(_said().count("Round 1: P2 goes first")).override_failure_message(_said()).is_equal(1)
+	assert_int(_opened(2)).override_failure_message(_said()).is_equal(1)
 
 
 ## A load asks at its start whether this player is a guest, and then waits for models. Who joins a room meanwhile starts no round there.
