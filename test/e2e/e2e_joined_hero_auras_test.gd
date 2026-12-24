@@ -34,6 +34,9 @@ func _joined(seat: String, system: String, faction: String, aura: String, bearer
 	var hero := _t.unit(system, 1, "Hero", 1, 3, 0.0, 4.0, BLADE.merged({"count": 1}, true) if melee else {}, ["Hero"] + ([aura] if bearer == "Hero" else []))
 	for u: GameUnit in [host, hero]:
 		u.unit_properties["faction_folder"] = faction
+		var rules: Array[String] = []   # typed, as every imported unit has them (`OPRUnit.special_rules`)
+		rules.assign(u.get_special_rules())
+		u.unit_properties["special_rules"] = rules
 	EquipmentDistributor.attach_hero_to_unit(hero, host)
 	OPRArmyManager.expand_auras_of([host], {host: host})
 	return [host, hero]
@@ -159,3 +162,24 @@ func test_an_older_game_keeps_its_reading() -> void:
 	for row: Array in [[units[0], []], [units[1], ["Hero", "Increased Shooting Range Aura"]]]:
 		row[0].unit_properties.merge({"faction_folder": "dwarf_guilds", "special_rules": row[1] + ["Increased Shooting Range"]}, true)
 	assert_int(CoreActivation.boardless_range_bonus_in(units[0])).is_equal(0)
+
+
+## Units made by the import itself, whose rule lists are typed: the unit keeps its own rules and reads the aura.
+func test_an_imported_unit_keeps_its_rules() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	var units: Array[GameUnit] = []
+	for rules: Array in [["Fearless"], ["Hero", "Rapid Charge Aura"]]:
+		var listed := OPRApiClient.OPRUnit.new()
+		listed.id = "u%d" % units.size()
+		listed.size = 1
+		listed.game_system = "gf"
+		listed.special_rules.append_array(rules)
+		var node: Node3D = auto_free(Node3D.new())
+		add_child(node)
+		var nodes: Array[Node3D] = [node]
+		units.append(EquipmentDistributor.create_from_opr_unit(listed, nodes, 1))
+		units[-1].unit_properties["faction_folder"] = "eternal_dynasty"
+	EquipmentDistributor.attach_hero_to_unit(units[1], units[0])
+	OPRArmyManager.expand_auras_of([units[0]], {units[0]: units[0]})
+	assert_bool(units[0].get_special_rules().is_typed()).is_true()
+	assert_array(AuraPicks.live_rules(units[0], units[0].get_special_rules())).is_equal(["Fearless", "Rapid Charge Aura"])
