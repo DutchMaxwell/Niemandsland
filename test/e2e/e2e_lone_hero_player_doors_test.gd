@@ -11,7 +11,9 @@ var _t: SkirmishTable
 func after_test() -> void:
 	SlicePin.release()
 	if _t != null:
+		var saved: int = _t._epoch_before
 		_t.teardown()
+		AiActRecorder.rules_epoch = saved
 	_t = null
 
 func _attach(host: GameUnit, hero: GameUnit) -> void:
@@ -301,7 +303,9 @@ func test_arrival_ask_keeps_lone_hero_reserve() -> void:
 	_kill_own(carrier)
 	carrier.unit_properties["special_rules"] = ["Ambush"]
 	carrier.unit_properties["ambush_reserve"] = true
-	var step: Dictionary = _t.main._arrival_ask(2, 1, 0, {1: [carrier]}, {})
+	var held: Array = _t.main._arrival_held_of(1)
+	assert_int(held.size()).is_equal(1)
+	var step: Dictionary = _t.main._arrival_ask(2, 1, 0, {1: held}, {})
 	assert_bool((step.get("ready", PackedStringArray()) as PackedStringArray).has(str(carrier.get_instance_id()))).is_true()
 
 func test_epoch_198_keeps_host_only_old_result() -> void:
@@ -309,3 +313,133 @@ func test_epoch_198_keeps_host_only_old_result() -> void:
 	_t.need_epoch(198)
 	var target := _lone("gf", 2, "Foe", 6.0, 0.0)
 	assert_bool(CoreActivation._cast_targets({"targets": [target]}).has(target)).is_false()
+
+
+func test_end_after_a_hero_shot_opens_the_step() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var weapon := {"name": "Rifle", "range_in": 24, "attacks": 4, "count": 1, "rules": []}
+	var host := _t.unit("gf", 1, "Runner", 1, 9, 0.0, 0.0, weapon, ["Hit & Run Shooter"])
+	host.unit_properties["faction_folder"] = "custodian_brothers"
+	host.unit_properties["quality"] = 2
+	var hero := _t.unit("gf", 1, "Runner Hero", 1, 9, 0.0, 2.0, weapon, ["Hero", "Hit & Run Shooter"])
+	hero.unit_properties["faction_folder"] = "custodian_brothers"
+	hero.unit_properties["quality"] = 2
+	_attach(host, hero)
+	var guard := _t.unit("gf", 2, "Guard", 1, 18, 12.0, 0.0)
+	_t.unit("gf", 1, "Spare", 1, 3, -16.0, 10.0)
+	_t.main.seed_tray_rng(1)
+	assert_bool(await _t.start(host)).override_failure_message("\n".join(_t.lines)).is_true()
+	_kill_own(host)
+	await _t.shoot(host, guard)
+	assert_int(int(host.unit_properties.get("shot_round", -1))).override_failure_message("no shot:\n" + "\n".join(_t.lines)).is_equal(1)
+	assert_bool(await _t.press(host, "End activation")).is_true()
+	await _t.runner.simulate_frames(3)
+	assert_bool(CoreActivation.last_move_open(host)).override_failure_message("\n".join(_t.lines)).is_true()
+	assert_bool(_has("may step after its shot")).is_true()
+
+
+func test_end_opens_dash_while_only_the_hero_lives() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var host := _t.unit("gf", 1, "Runner", 1, 9, 0.0, 0.0, {}, ["Dash"])
+	var hero := _t.unit("gf", 1, "Runner Hero", 1, 9, 0.0, 2.0, {}, ["Hero"])
+	_attach(host, hero)
+	_t.unit("gf", 2, "Guard", 1, 18, 12.0, 0.0)
+	assert_bool(await _t.start(host)).override_failure_message("\n".join(_t.lines)).is_true()
+	_kill_own(host)
+	assert_bool(await _t.press(host, "End activation")).is_true()
+	await _t.runner.simulate_frames(3)
+	assert_bool(CoreActivation.last_move_open(host)).override_failure_message("\n".join(_t.lines)).is_true()
+	assert_bool(_has("Dash: Runner rolled")).is_true()
+
+
+var _offer_took := true
+
+func _teleport_offer(host: GameUnit) -> void:
+	_offer_took = await TeleportLanding.offer(_t.main, host, [{"t": "intent", "kind": AiDecision.Action.ADVANCE}], {})
+
+
+func test_teleport_offer_keeps_lone_hero() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var host := _t.unit("gff", 1, "Scout", 1, 1, 0.0, 0.0, {}, ["Teleport"])
+	host.unit_properties["faction_folder"] = "wormhole_daemons_of_change"
+	var hero := _t.unit("gff", 1, "Scout Hero", 1, 1, 0.0, 2.0, {}, ["Hero"])
+	_attach(host, hero)
+	_kill_own(host)
+	_t.unit("gff", 2, "Guard", 1, 1, 8.0, 0.0)
+	_offer_took = true
+	_teleport_offer.call_deferred(host)
+	var seen := false
+	for i in 8:
+		await _t.runner.simulate_frames(1)
+		if _t.main.get_node_or_null("TeleportLanding") != null:
+			seen = true
+			break
+	assert_bool(seen).override_failure_message("the landing was not offered").is_true()
+	if seen:
+		assert_bool(_t.press_button("Skip")).is_true()
+		await _t.runner.simulate_frames(3)
+		assert_bool(_offer_took).is_false()
+
+
+func test_landing_line_ends_on_lone_hero() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var shooter := _t.unit("gf", 1, "Shooter", 1, 1, 0.0, 0.0)
+	var host := _lone("gf", 2, "Foe", 8.0, 6.0)
+	var hero := host.get_attached_heroes()[0] as GameUnit
+	var om: Node = _t.main.object_manager
+	om.begin_landing_preview([], {}, shooter, _t.main)
+	om.step_landing_lines(_t.main)
+	assert_int((om._lines as Array).size()).override_failure_message("no landing line").is_equal(1)
+	if not (om._lines as Array).is_empty():
+		var to: Variant = (om._lines[0] as Dictionary)["to"]
+		var hp: Vector3 = (hero.models[0] as ModelInstance).node.global_position
+		assert_float(Vector2((to as Vector3).x - hp.x, (to as Vector3).z - hp.z).length()) \
+			.override_failure_message("line ends at %s, hero at %s" % [str(to), str(hp)]).is_less(0.01)
+
+
+func test_ambush_redeploy_offer_keeps_lone_hero() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var host := _t.unit("gf", 2, "Jesters", 1, 1, 0.0, 0.0, {}, ["Ambush Re-Deployment"])
+	var hero := _t.unit("gf", 2, "Jesters Hero", 1, 1, 0.0, 2.0, {}, ["Hero", "Ambush Re-Deployment"])
+	_attach(host, hero)
+	_kill_own(host)
+	_t.unit("gf", 1, "Hunters", 1, 1, 3.0, 0.0)
+	_t.main.solo_controller._deploy_objectives = [Vector2(0.5, 0.5)]
+	_t.main.opr_army_manager.current_round = 2
+	assert_bool(SoloController.ambush_redeploy_allowed(host)).is_true()
+	assert_bool(await _t.main._solo_try_ambush_redeploy(host)).is_true()
+	assert_bool(SoloController.unit_in_reserve(host)).is_true()
+	assert_int(int(host.unit_properties.get("ambush_return_round", 0))).is_equal(3)
+
+
+func test_host_stamps_wait_while_the_hero_places_a_fallen_host_model() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var host := _t.unit("gf", 1, "Host", 2, 3, 0.0, 0.0)
+	var hero := _t.unit("gf", 1, "Host Hero", 1, 1, 0.0, 2.0, {}, ["Hero"])
+	_attach(host, hero)
+	assert_bool(await _t.start(host)).override_failure_message("\n".join(_t.lines)).is_true()
+	CoreActivation._sessions[host.unit_id]["fall_replace"] = host.models[1]
+	host.unit_properties["moved_round"] = 7
+	host.unit_properties["act_moved_round"] = 9
+	await _t.walk(hero, 0.0, 2.0, CoreActivation.CAP_ADVANCE, [hero.models[0]])
+	assert_int(int(host.unit_properties.get("moved_round", -1))).override_failure_message("\n".join(_t.lines)).is_equal(7)
+	assert_int(int(host.unit_properties.get("act_moved_round", -1))).is_equal(9)
+
+
+func test_coordinate_skips_hero_joined_to_reserve_unit() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var bearer := _t.unit("gf", 2, "Bearer", 1, 1, 0.0, 0.0, {}, ["Coordinate"])
+	bearer.unit_properties["faction_folder"] = "human_defense_force"
+	bearer.activate(1)
+	var host := _t.unit("gf", 2, "Held", 1, 1, 5.0, 0.0, {}, ["Ambush"])
+	var hero := _t.unit("gf", 2, "Held Hero", 1, 1, 5.0, 2.0, {}, ["Hero"])
+	_attach(host, hero)
+	_kill_own(host)
+	host.unit_properties["ambush_reserve"] = true
+	assert_bool(_t.main.solo_controller.coordinate_candidates(bearer).is_empty()).is_true()
+	host.unit_properties["ambush_reserve"] = false
+	var released: Array = _t.main.solo_controller.coordinate_candidates(bearer)
+	assert_int(released.size()).override_failure_message(str(released)).is_equal(1)
+	var truck := _t.unit("gf", 2, "Truck", 1, 5, 30.0, 0.0, {}, ["Transport(6)"])
+	assert_bool(_t.main.opr_army_manager.set_unit_embarked(host, truck, true)).is_true()
+	assert_bool(_t.main.solo_controller.coordinate_candidates(bearer).is_empty()).is_true()

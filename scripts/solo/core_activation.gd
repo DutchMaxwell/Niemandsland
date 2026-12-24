@@ -1409,8 +1409,14 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 ## the locks and are no move of its own.
 static func replacing(gu: GameUnit) -> bool:
 	var ru: GameUnit = replace_pick.get("unit") if not replace_pick.is_empty() else null
-	return gu != null and ((ru != null and (gu == ru or ru.get_attached_heroes().has(gu)))
-		or push_handle(gu) or fall_pending(gu.unit_id))
+	if gu == null:
+		return false
+	if ru != null and (gu == ru or ru.get_attached_heroes().has(gu)):
+		return true
+	if push_handle(gu) or fall_pending(gu.unit_id):
+		return true
+	var host: GameUnit = gu.get_attached_to() as GameUnit if gu.is_attached() else null
+	return host != null and fall_pending(host.unit_id)
 
 
 ## Enter (true) or Esc (false) while the rest is placed; true = the key is taken.
@@ -5510,7 +5516,7 @@ static func last_move_only(main, gu: GameUnit) -> bool:
 ## Opens the last move, if a rule gives one: the step after a shot first, then Dash. True = open: the player drags and presses
 ## End again.
 static func _open_last_move(main, gu: GameUnit) -> bool:
-	if gu == null or gu.is_destroyed() or not _sessions.has(gu.unit_id) or main.opr_army_manager == null:
+	if gu == null or SoloController.unit_gone(gu) or not _sessions.has(gu.unit_id) or main.opr_army_manager == null:
 		return false
 	return _open_step(main, gu) or _open_dash(main, gu)
 

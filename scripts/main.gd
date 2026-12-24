@@ -11390,7 +11390,11 @@ func drag_line_to(unit: GameUnit, enemy: GameUnit, cache: Dictionary, declared :
 		cache["blockers"] = _solo_los_blockers(unit, null)
 	if _solo_volley_sighted(unit, enemy, null, true, cache["blockers"], declared) <= 0:
 		return null
-	return MoveIntent.anchor_of(SoloController.alive_positions(enemy))
+	var anchor := SoloController.alive_positions(enemy)
+	if anchor.is_empty() and enemy != null and enemy.has_method("get_attached_heroes"):
+		for h in enemy.get_attached_heroes():
+			anchor += SoloController.alive_positions(h as GameUnit)
+	return MoveIntent.anchor_of(anchor)
 
 
 ## Automodus step 1.5 (#1828): the volley's own sight truth — how many of `attacker`'s models have range

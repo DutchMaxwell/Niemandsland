@@ -970,7 +970,9 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 	if bearer == null or army_manager == null:
 		return []
 	var slot := int(bearer.unit_properties.get("player_id", 0))
-	var pool := eligible_units_for(slot).filter(func(u): return u is GameUnit)
+	var pool := eligible_units_for(slot).filter(func(u: GameUnit) -> bool:
+		var host := u.get_attached_to() as GameUnit
+		return not off_field(u) and (host == null or not unit_in_reserve(host)))
 	var gaps := PackedFloat64Array()
 	for unit: GameUnit in pool:
 		gaps.append(CoreActivation.melee_gap_in(bearer, unit))
@@ -5657,8 +5659,10 @@ static func combined_alive(unit: GameUnit) -> int:
 static func unit_gone(unit: GameUnit) -> bool:
 	if unit == null:
 		return true
+	if unit.get_alive_count() > 0:
+		return false
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS:
-		return unit.is_destroyed()
+		return true
 	return combined_alive(unit) <= 0
 
 
@@ -8546,7 +8550,7 @@ func human_reserve_units() -> Array:
 		return out
 	for u in army_manager.get_game_units_for_player(human_slot):
 		var gu := u as GameUnit
-		if gu != null and not gu.is_destroyed() and unit_in_reserve(gu):
+		if gu != null and not unit_gone(gu) and unit_in_reserve(gu):
 			out.append(gu)
 	return out
 
@@ -8627,7 +8631,7 @@ static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 		if hero != null and hero.get_alive_count() > 0:
 			heroes.append(hero.get_special_rules() + BattleSim._granted_rules(hero))
 	profile["attached_hero_rules"] = heroes
-	return [profile, gu.get_alive_count() > 0, bool(gu.unit_properties.get("ambush_redeploy_used", false)),
+	return [profile, not unit_gone(gu), bool(gu.unit_properties.get("ambush_redeploy_used", false)),
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()]
 
 
