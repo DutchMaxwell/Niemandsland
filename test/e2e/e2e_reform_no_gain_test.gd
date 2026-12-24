@@ -73,7 +73,7 @@ func test_automatic_reform(arrow: bool, online: bool, test_parameters := [
 		[false, false], [true, false], [false, true], [true, true]]) -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	_main._apply_turn_token(1)
+	SoloHarness.turn_to(_main, 1)
 	var uf := _spread_unit_vs_foe()
 	var rear := ((uf[0] as GameUnit).models[0] as ModelInstance).node as Node3D
 	var gap_before := _gap_to_foe(rear, uf[1])
