@@ -302,7 +302,7 @@ fn unpredictable_fighter_mark_rolls_the_phase_die_against_the_marked_target_once
         teleport: None,
     };
     let (next1, s1) = run_marks_epoch(&st, &statics, &charge, 9, e);
-    assert_eq!(next1.vs_mark_round[0], st.round, "the charge seam placed the mark");
+    assert!(s1.log.iter().any(|l| l.starts_with("Unpredictable Fighter Mark: ")), "placed before attacking: {:?}", s1.log);
     let phase = s1.rolls.first().expect("the phase die comes before anything else");
     assert_eq!(phase.count, 1, "ONE die for the whole phase");
     assert_eq!(phase.target, BEST_HIT_TARGET, "the phase die is scored as its own roll");
@@ -326,13 +326,8 @@ fn unpredictable_fighter_mark_rolls_the_phase_die_against_the_marked_target_once
         face
     );
 
-    // Spent: the second charge rolls no phase die.
-    let (_, s2) = run_marks_epoch(&next1, &statics, &charge, 9, e);
-    assert!(
-        !s2.rolls.first().is_some_and(|x| x.count == 1),
-        "once: the spent exchange rolls no phase die: {:?}",
-        s2.rolls
-    );
+    // Once: the exchange spent it.
+    assert!(!next1.buffs[2].iter().any(|r| &*r.name == "Unpredictable Fighter Mark"), "{:?}", next1.buffs[2].len());
 }
 
 /// BM-1, EPOCH_96_PARITY_BATCH (3.6 army books, gf Saurian Starhosts: once per activation, before attacking, one enemy within 18" in

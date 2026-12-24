@@ -1640,6 +1640,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var lines: Array = r.get("lines", [])
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]
+			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
 			if not cx.is_empty():
 				await _cast_line(main, unit, cx, line)
 			if on_line.is_valid():
@@ -4284,6 +4285,7 @@ static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {
 				and (tgs.has(gu) or tgs.has(host)))
 		# one-core-cast DOOR: on a player's cast the core is the first and only spender (nothing pre-spent on the table);
 		# on a 3.6.1 token-drain cast the core also drains the targeted unit chain directly.
+		drained = drained or (bool(done.get("drained", false)) and int(d["casts"]) < gu.casts_current)   # a drain before the attack
 		if not bool(cx.get("human", false)) and not drained:
 			push_error("CoreActivation.land_delta: %s casts differ (table %d, core %d)" % [
 				gu.get_name(), gu.casts_current, int(d["casts"])])
@@ -4614,6 +4616,14 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 	if mode == 0:
 		return false   # declared_mode reported the defect
 	var r := place(main, gu, mode, main.object_manager.drag_paths())
+	if r.get("past_limit", false):
+		var legal := func() -> bool:
+			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true).get("ok", false))
+		if main.object_manager.shorter_landing(legal):
+			var reason := str(r.get("reason", ""))
+			r = place(main, gu, mode, main.object_manager.drag_paths())
+			if r.get("ok", false):
+				main._log_rule_event(BattleLog.Category.MOVEMENT, reason + " Move shortened.")
 	if r.is_empty() or bool(r.get("ok", false)):
 		if whole_unit_shaken(gu):
 			_sessions[gu.unit_id]["dragged_while_shaken"] = true
@@ -4695,7 +4705,7 @@ const DROP_STATE_KEYS := ["overrun", "core_jump", "table_strike", "strafe_receip
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths()). The core's answer: ok = the placement replaces the
 ## session's one and its lines are written; not ok = nothing changes (the caller says why). {} = no core: reported, unchecked.
-static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
+static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := false) -> Dictionary:
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
@@ -4704,8 +4714,17 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 	var s: Dictionary = _sessions[gu.unit_id]
 	var at: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
-	var r := _check_drop(main, gu, {"mode": mode, "positions": PackedVector3Array(at), "trails": trails})
+	var drop := {"mode": mode, "positions": PackedVector3Array(at), "trails": trails}
+	var r := _check_drop(main, gu, drop)
+	if check_only:
+		return r
 	if not bool(r.get("ok", false)):
+		# Ask the core whether this refusal is the movement cap. Never retry
+		# an impassable landing or a broken trail, and never log a trial.
+		if main.object_manager.has_method("shorter_landing"):
+			var soft := _check_drop(main, gu, drop, false)
+			r["past_limit"] = (soft.get("lines", []) as Array).any(
+				func(line: Dictionary) -> bool: return line["rule"] == "move_overrun" and line["text"] == r["reason"])
 		return r
 	var drop_id: int = int(main.object_manager.drag_drop_id()) if main.object_manager.has_method("drag_drop_id") else -1
 	var before := {}
@@ -4745,13 +4764,13 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 
 ## The core's check of a drop of `gu` (`mode`, `positions`, `trails`; `target` = the enemy the player names for a Charge that
 ## already stands) with the inches the unit rolled. {} without a core.
-static func _check_drop(main, gu: GameUnit, drop: Dictionary) -> Dictionary:
+static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	if core != null and AiActRecorder.rules_epoch >= 199 and SoloController.is_aircraft(gu):
 		drop["aircraft_bases"] = _contact_rows(gu, {})
 		drop["half"] = (main.solo_controller as SoloController)._table_half_extents()
 	return {} if core == null else core.check_move(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
-		drop.merged({"bounding_in": rolled_inches(gu), "exited": exit_spent(gu)}), main.object_manager._strict_movement_enforced())
+		drop.merged({"bounding_in": rolled_inches(gu), "exited": exit_spent(gu)}), enforce and main.object_manager._strict_movement_enforced())
 
 
 ## The lines of an accepted drop. The Versatile Reach pick waits for the charge, which says it once. `named` (the player names

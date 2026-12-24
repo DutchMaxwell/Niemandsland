@@ -106,6 +106,8 @@ var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
+var _release_positions := {}
+var _drop_separated := false
 var _hover_hint_obj: Node3D = null  # last emitted hover_changed target (dedupe)
 var _drag_anchor_position: Vector3 = Vector3.ZERO  # Primary drag anchor point
 var _drag_grab_world: Vector3 = Vector3.ZERO  # Cursor table position at grab (preserves grab offset)
@@ -1549,21 +1551,22 @@ func _stop_dragging() -> void:
 	if pickup_ghosts != null:
 		pickup_ghosts.end()
 	clear_landing_preview()
-	# Step 2.T2b (Q7): on a hotseat Automatic table an off-turn drag snaps back on release — no trail,
-	# undo, wound, marker or activation change (corrections go through Manual). Only the restore batch goes out.
-	if _is_dragging and not _selected_objects.is_empty() and _snapback_off_turn_drag():
-		_reset_drag_state()
-		return
 	if _is_dragging and not _selected_objects.is_empty():
+		# Check the same landing that undo and the network see. A refused drop
+		# restores the entire selection without a tutorial event or trail.
+		for obj in _drag_start_positions:
+			if is_instance_valid(obj):
+				_release_positions[obj] = obj.global_position
+		# A click near an enemy must not snap into contact and spend a move.
+		_drop_separated = _drag_moved_at_all() and _resolve_drop_separation()
+		_refuse_drops_on_painted_terrain()
+		if _snapback_off_turn_drag():
+			_reset_drag_state()
+			return
+		if _drop_separated:
+			drop_separated.emit(true)
 		if _drag_drop_id < 0:
 			_drag_drop_id = Time.get_ticks_msec()
-		# Anti-stacking + charge-snap: nudge dropped bases out of any overlap with other
-		# units and snap a near-miss to enemy contact. Done BEFORE the batch / undo below
-		# so the resolved position flows the normal move path (undo + MP broadcast).
-		_resolve_drop_separation()
-		# Free shelf pieces may not land on painted grid terrain: back to their start BEFORE the batch / undo, so
-		# peers, the undo stack and the move log all see "did not move".
-		_refuse_drops_on_painted_terrain()
 
 		# Build batch of final positions for network broadcast
 		var drop_batch: Array = []
@@ -1797,6 +1800,7 @@ func _drag_moved_at_all() -> bool:
 
 ## Clear every per-drag field: the end of an ordinary drop, or right after a snap-back.
 func _reset_drag_state() -> void:
+	_release_positions.clear()
 	_is_dragging = false
 	_move_broadcast_timer = 0.0
 	_coherency_update_timer = 0.0
@@ -1810,19 +1814,44 @@ func _reset_drag_state() -> void:
 	_destroy_drag_line()
 
 
-## Drop-time separation resolution (SeparationResolver). Runs BEFORE the drop batch / undo
-## record in _stop_dragging so the resolved x/z flows the normal move path. Two phases:
-##  1. Unit-scoped: snap a near-miss to ENEMY base contact (charge) and push a dropped item
-##     out of overlap with OTHER units to clean contact.
-##  2. Absolute anti-stacking: guarantee NO dropped base overlaps ANY other base — same
-##     unit, own other unit, enemy, or a sibling dragged item. Overlap is a hard physical
-##     impossibility, distinct from the 1" spacing rule (which binds only between units and
-##     exempts a charge); Phase 1 alone leaves same-unit / mutually-dragged stacks, which
-##     this closes.
-## Local-only geometry; no RPC of its own (the standard move broadcast carries it).
-## While true, _resolve_drop_separation stays silent (no drop_separated): preview_drop_landing runs
-## the real resolver only to read where the bases would settle, then puts every node back.
-var _drop_preview: bool = false
+## A legal release can be pushed past the allowance. Walk the formation
+## back by at most its widest base plus one inch. Refine only the first
+## legal interval. On failure the caller restores the whole drag.
+func shorter_landing(legal: Callable) -> bool:
+	if not _release_positions.has(_drag_anchor_object):
+		return false
+	if not _release_positions.keys().any(func(obj): return obj.global_position != _release_positions[obj]):
+		return false
+	var limit := 0.0
+	for obj in _release_positions:
+		var size := _base_footprint(obj)
+		limit = maxf(limit, maxf(size.x, size.y) * METERS_TO_INCHES + 1.0)
+		obj.global_position = _release_positions[obj]
+	if not _drag_moved_at_all() or not legal.call():
+		return false
+	var tip: Vector3 = _release_positions[_drag_anchor_object]
+	var path := MoveLedger.with_final(_drag_path_points, Vector2(tip.x, tip.z))
+	var length := MoveLedger.length_meters(path)
+	limit = minf(limit, length * METERS_TO_INCHES)
+	var try_back := func(inches: float) -> bool:
+		_drag_path_points = MoveLedger.truncate_to_length(path, length - inches / METERS_TO_INCHES)
+		var back := _drag_path_points[-1] - Vector2(tip.x, tip.z)
+		for obj in _release_positions:
+			obj.global_position = _release_positions[obj] + Vector3(back.x, 0.0, back.y)
+		_drop_separated = _resolve_drop_separation()
+		return _drag_moved_at_all() and legal.call()
+	var refused := 0.0
+	while refused < limit:
+		var coarse := minf(refused + 0.1, limit)
+		if try_back.call(coarse):
+			var fine := refused + SeparationResolver.RESOLVE_EPSILON_INCHES
+			while fine < coarse:
+				if try_back.call(fine):
+					return true
+				fine += SeparationResolver.RESOLVE_EPSILON_INCHES
+			return try_back.call(coarse)
+		refused = coarse
+	return false
 
 
 ## Where a drop NOW would leave each dragged node: the unchanged drop resolver (enemy snap, 1" push,
@@ -1833,9 +1862,7 @@ func preview_drop_landing() -> Dictionary:
 	var before: Dictionary = {}
 	for obj in movable:
 		before[obj] = obj.global_position
-	_drop_preview = true
 	_resolve_drop_separation()
-	_drop_preview = false
 	var out: Dictionary = {}
 	for obj in movable:
 		var y: float = obj.global_position.y - drag_lift_height if obj is RigidBody3D \
@@ -1933,13 +1960,24 @@ func clear_landing_preview() -> void:
 		landing_preview.clear()
 
 
-func _resolve_drop_separation() -> void:
+## Drop-time separation resolution (SeparationResolver). Runs BEFORE the drop batch / undo
+## record in _stop_dragging so the resolved x/z flows the normal move path. Two phases:
+##  1. Unit-scoped: snap a near-miss to ENEMY base contact (charge) and push a dropped item
+##     out of overlap with OTHER units to clean contact.
+##  2. Absolute anti-stacking: guarantee NO dropped base overlaps ANY other base — same
+##     unit, own other unit, enemy, or a sibling dragged item. Overlap is a hard physical
+##     impossibility, distinct from the 1" spacing rule (which binds only between units and
+##     exempts a charge); Phase 1 alone leaves same-unit / mutually-dragged stacks, which
+##     this closes.
+## Local-only geometry; no RPC of its own (the standard move broadcast carries it).
+## Return whether the tutorial should explain separation. Only an accepted drop emits the signal.
+func _resolve_drop_separation() -> bool:
 	var army := get_node_or_null("/root/Main/OPRArmyManager")
 	if army == null or not army.has_method("get_all_game_units"):
-		return
+		return false
 	var movable := _movable_selection(true)
 	if movable.is_empty():
-		return
+		return false
 
 	# Node ids being dragged (loose models + tray members) — excluded as obstacles so a
 	# multi-select group doesn't push against itself.
@@ -1989,10 +2027,7 @@ func _resolve_drop_separation() -> void:
 	# stacked; this pass closes that.
 	_resolve_drop_stacking(army, movable, dragged_ids)
 
-	# Tutorial seam: report the 1" rule actually engaging on this drop (enemy contact snap /
-	# other-unit push). Listeners other than the tutorial ignore it.
-	if separated_applied and not _drop_preview:
-		drop_separated.emit(true)
+	return separated_applied
 
 
 ## Absolute anti-stacking pass for the drop: no two model bases may overlap, for ANY pair.
@@ -2315,6 +2350,7 @@ func _refuse_drops_on_painted_terrain() -> void:
 			obj.global_position = _drag_start_positions[obj]
 			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
 			print("[Terrain] drop refused: %s overlaps painted grid terrain, back to its start" % obj.get("prop_id"))
+			_release_positions.erase(obj)
 			refused.append(obj)
 	if not refused.is_empty():
 		terrain_drop_refused.emit(refused)

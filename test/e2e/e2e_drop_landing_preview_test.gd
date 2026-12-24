@@ -59,6 +59,8 @@ func test_preview_matches_the_drop() -> void:
 	_unit_of(enemy, "am21_enemy", 2)
 	om.set("_selected_objects", [mover] as Array[Node3D])
 	om.set("_is_dragging", true)
+	# The release follows a one-inch drag. A click at this gap must not snap.
+	om.set("_drag_start_positions", {mover: mover.global_position - Vector3(0, 0, INCH)})
 	om.connect("drop_separated", func(_applied: bool) -> void: _separated_count += 1)
 	var start := mover.global_position
 
