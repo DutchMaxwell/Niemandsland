@@ -1535,7 +1535,9 @@ func test_the_round_flow_asks_the_core() -> void:
 	var walk := _span(mn, "func _solo_mobile_marker_round_start(")
 	assert_bool(walk.contains("\"marker_walks\"")).override_failure_message("the marker walk does not ask the core").is_true()
 	assert_bool(walk.contains("!= defender")).override_failure_message("the table's own marker filter is back").is_false()
-	var turn := _span(_source("res://scripts/two_human_turn.gd"), "func start_round(")
+	var turns := _source("res://scripts/two_human_turn.gd")
+	assert_bool(_span(turns, "func start_round(").contains("name_side(")).override_failure_message("the hot-seat start names the side itself").is_true()
+	var turn := _span(turns, "func name_side(")   # also asked when a running game becomes Automatic
 	assert_bool(turn.contains("\"first_turn\"")).override_failure_message("the hot-seat start does not ask the core").is_true()
 	assert_bool(turn.contains("> 0 else NONE")).override_failure_message("the table's own first turn is back").is_false()
 	assert_bool(bool(core.call("final_round", 4, 4)) and not bool(core.call("final_round", 3, 4))).is_true()
