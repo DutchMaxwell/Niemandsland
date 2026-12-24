@@ -5691,10 +5691,13 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var groups: Dictionary = {}   # target unit_id -> {"target": GameUnit, "shots": Array}
 	var order: Array = []
 	var unshootable: Dictionary = {}   # P4.D-13c: target unit_id -> true, one line each
+	# Instinctive: the core says once which enemies this volley may not aim at, or it refuses the whole of it.
+	var barred: Dictionary = CoreActivation.instinctive_check(solo_controller, unit, AiDecision.Action.HOLD, PackedStringArray(
+		opr_army_manager.get_game_units_for_player(solo_controller.human_slot).map(func(h) -> String: return h.unit_id))).get("refused", {})
 	for shot in shots:
 		var overlay: int = AiTargeting.weapon_overlay((shot["profile"] as Dictionary).get("rules", []))
 		var tgt: GameUnit = _solo_pick_overlay_target(shot["member"], overlay, float(shot["reach"]), shot["profile"] as Dictionary,
-			held, indirect_held, granted)
+			held, indirect_held, granted, barred)
 		if tgt == null:
 			continue
 		if unshootable.has(tgt.unit_id):
@@ -6645,7 +6648,7 @@ func _solo_refresh_caster_markers() -> void:
 ## target is valid when at least one of the shooting member's models has range + LOS to one of its
 ## models); attached heroes are never separate targets (they are part of their host unit). Null when
 ## nothing is valid.
-func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: float, profile: Dictionary, held: bool, indirect_held: bool, granted := false) -> GameUnit:
+func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: float, profile: Dictionary, held: bool, indirect_held: bool, granted := false, barred := {}) -> GameUnit:
 	if opr_army_manager == null or solo_controller == null:
 		return null
 	var from := solo_controller.unit_centre(attacker)
@@ -6657,8 +6660,8 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 	var dists: Array = []
 	for h in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
 		var hu := h as GameUnit
-		if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.unit_in_reserve(hu):
-			continue   # skip empty units and any still off-table in Ambush reserve (findings 3/4)
+		if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.unit_in_reserve(hu) or barred.has(hu.unit_id):
+			continue   # skip empty units, any still off-table in Ambush reserve (findings 3/4) and any Instinctive bars
 		if hu.has_method("is_attached") and hu.is_attached():
 			continue   # a joined hero is targeted through its host unit, never alone
 		# Targeting an Aircraft costs -12" of range (GF v3.5.1, system-scoped) and Ranged Shrouding

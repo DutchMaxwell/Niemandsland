@@ -2355,10 +2355,7 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## (`last_move_paths`), so the transcript's placement replays the move through the core's move check. A model without a
 ## route stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
 static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
-	var start := {}
-	for p in main.solo_controller.last_move_paths:
-		if not ((p as Dictionary)["path"] as Array).is_empty():
-			start[p["model"]] = (p["path"] as Array)[0]
+	var start := _path_starts(main.solo_controller)
 	if start.is_empty():
 		var s: Dictionary = _sessions.get(gu.unit_id, {})
 		var own: Array = s.get("start_own", [])
@@ -2370,6 +2367,20 @@ static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
 			if m.node != null and ledger.has(int(m.node.get_meta("network_id", 0))):
 				var v: Vector2 = ledger[int(m.node.get_meta("network_id", 0))]
 				start[m] = Vector3(v.x, m.node.global_position.y, v.y)
+	_put_on(plain, gu, start)
+
+
+## {model: where its last move started}.
+static func _path_starts(sc: SoloController) -> Dictionary:
+	var start := {}
+	for p in sc.last_move_paths:
+		if not ((p as Dictionary)["path"] as Array).is_empty():
+			start[p["model"]] = (p["path"] as Array)[0]
+	return start
+
+
+## `gu`'s chain in the captured `plain` board, each model on its `start` spot (else where it stands).
+static func _put_on(plain: Dictionary, gu: GameUnit, start: Dictionary) -> void:
 	for u in [gu] + gu.get_attached_heroes():
 		var key := str((u as GameUnit).unit_id)
 		if not (plain["units"] as Dictionary).has(key):
@@ -4934,8 +4945,13 @@ static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedSt
 	if core == null or not core.has_method("instinctive_check"):
 		return {}
 	var sh := int((_sessions.get(unit.unit_id, {}) as Dictionary).get("handle", 0))
-	if sh != 0:
-		var pre: Dictionary = core.instinctive_check(sh, unit.unit_id, kind, targets)
+	var before := sh
+	if not _sessions.has(unit.unit_id) and not sc.last_move_paths.is_empty():   # the computer moved: judged from its start
+		before = capture_sc(sc, func(plain: Dictionary) -> void: _put_on(plain, unit, _path_starts(sc)))
+	if before != 0:
+		var pre: Dictionary = core.instinctive_check(before, unit.unit_id, kind, targets)
+		if before != sh:
+			core.release(before)
 		if bool(pre.get("ok", false)) and bool(pre.get("has_valid", false)):
 			return pre
 	var h := capture_sc(sc)

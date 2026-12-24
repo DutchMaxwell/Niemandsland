@@ -163,6 +163,54 @@ func test_computer_instinctive_attacks_closest_valid_target() -> void:
 	Harness._free_units(_main, [ai, near, far])
 
 
+## (b2) A second weapon whose targeting overlay prefers the farther unit (Deadly likes Tough) must not split the
+## volley there: the core refuses such a volley as a whole, and the computer would lose every shot.
+func test_computer_instinctive_second_weapon_does_not_lose_the_volley() -> void:
+	_seat("solo")
+	var deadly := {"name": "Lance", "range_in": 24, "attacks": 1, "count": 1, "rules": ["Deadly(3)"]}
+	var ai := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE, deadly, CCW])
+	var near := _unit(1, "Near", 18.0, {}, [])   # beyond the charge, in range of both weapons
+	var far := _unit(1, "Far", 0.0, {"tough": 3}, [])
+	E2EBoot.place_unit_at(far, Vector3(0.0, 0.0, -21.0 * 0.0254))
+	var sc: SoloController = _main.solo_controller
+	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	_main.seed_tray_rng(3)
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	await SoloHarness.activate_one_ai(_main)
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("no volley") or l.contains("refused"))) \
+		.override_failure_message("the volley was lost: %s" % [lines]).is_false()
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("fires") and l.contains("Near"))) \
+		.override_failure_message("Near was not shot: %s" % [lines]).is_true()
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("fires") and l.contains("Far"))) \
+		.override_failure_message("Far was shot: %s" % [lines]).is_false()
+	Harness._free_units(_main, [ai, near, far])
+
+
+## (b3) "Closest" is fixed where the computer's move STARTED: after an advance that leaves the other unit nearer, the
+## question to the core still answers for the board before the move.
+func test_computer_instinctive_judges_from_the_start_of_its_move() -> void:
+	_seat("solo")
+	var ai := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
+	var near := _unit(1, "Near", 10.0, {}, [])
+	var far := _unit(1, "Far", 0.0, {}, [])
+	E2EBoot.place_unit_at(far, Vector3(0.0, 0.0, -12.0 * 0.0254))
+	var sc: SoloController = _main.solo_controller
+	var from: Array = ai.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	E2EBoot.place_unit_at(ai, Vector3(0.0, 0.0, -6.0 * 0.0254))   # advanced towards Far, which is now the nearer one
+	sc.last_move_paths = []
+	for i in from.size():
+		var m: ModelInstance = ai.get_alive_models()[i]
+		sc.last_move_paths.append({"model": m, "path": [from[i], m.node.global_position], "end": m.node.global_position})
+	var refused: Dictionary = CoreActivation.instinctive_check(sc, ai, AiDecision.Action.HOLD,
+		PackedStringArray([near.unit_id, far.unit_id])).get("refused", {})
+	assert_array(refused.keys()).override_failure_message("judged after the move: %s" % [refused]).contains_exactly([far.unit_id])
+	sc.last_move_paths = []
+	Harness._free_units(_main, [ai, near, far])
+
+
 ## (a) Player across solo, hotseat, and online: shooting or charging a non-closest valid target (Far) is refused
 ## with an Instinctive reason naming Near; shooting Near succeeds with +1 to hit.
 func test_player_instinctive_refuses_non_closest_shot_and_charge_across_seats() -> void:
