@@ -625,6 +625,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 	var game_unit = context.get("game_unit") as GameUnit
 	if not game_unit:
 		return
+	if not marker_correction:
+		game_unit = CoreActivation.acting(game_unit)
 
 	var coordinating := false
 	var ended := false   # one-core P3 step 52c: this press ended an activation (a round end below refreshes the flag)
@@ -1204,7 +1206,7 @@ func card_end_activation(unit: GameUnit) -> void:
 func card_cancel_activation(unit: GameUnit) -> void:
 	var main_node := get_node_or_null("/root/Main")
 	if unit != null and main_node != null and main_node.has_method("core_activation_cancel"):
-		main_node.call("core_activation_cancel", unit)
+		main_node.call("core_activation_cancel", CoreActivation.acting(unit))
 
 
 ## Plan step 27c-3: the card's "Place for me" after a fall - the core's 1 in placer (CoreActivation.place_for_me).

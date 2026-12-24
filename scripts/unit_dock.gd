@@ -515,6 +515,7 @@ func _has_tough_rule(unit: GameUnit) -> bool:
 
 func _card_data(unit: GameUnit) -> Dictionary:
 	var alive: int = unit.get_alive_count()
+	var acting := CoreActivation.acting(unit).unit_id   # a joined Hero's card ends its unit's activation
 	var data: Dictionary = {
 		"name": AuraPicks.display_name(unit),
 		"aura_sources": _aura_picks.sources.get(unit, []),
@@ -526,13 +527,13 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		"activated": unit.is_activated,
 		# D23 stage 2: the "Activate" button — a live game, a unit that has not started its activation.
 		"can_activate": alive > 0 and army_manager != null and army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING \
-			and not CoreActivation.session_open(unit.unit_id) and radial_menu_controller != null \
+			and not CoreActivation.session_open(acting) and radial_menu_controller != null \
 			and radial_menu_controller.card_can_start_activation(unit),
 		# One-core P3 step 36: an open activation shows "End activation", and "Cancel" until the first die.
-		"activation_open": CoreActivation.session_open(unit.unit_id),
-		"charge_hint": CoreActivation.session_open(unit.unit_id) and charge_hint_offered.is_valid() \
+		"activation_open": CoreActivation.session_open(acting),
+		"charge_hint": CoreActivation.session_open(acting) and charge_hint_offered.is_valid() \
 			and charge_hint_offered.call(unit),
-		"can_cancel": CoreActivation.can_cancel(unit.unit_id),
+		"can_cancel": CoreActivation.can_cancel(acting),
 		"can_place_for_me": CoreActivation.fall_pending(unit.unit_id),
 		"command_picks": "Done picking" if CommandPicks.picking == unit and CommandPicks.picking_rule.is_empty() else ("Command picks" \
 			if is_inside_tree() and CommandPicks.refusal(get_node_or_null("/root/Main"), unit).is_empty() else ""),
