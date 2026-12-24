@@ -5,9 +5,23 @@ use super::*;
 /// The member that stands for unit `si`, `None` once the unit is gone. GF and AoF Core Rules v3.6.1 p. 2, Hero: a joined Hero
 /// is part of the unit, so from `EPOCH_199_MARK_GRANTS` its first living Hero is the unit when no own model is left. Older
 /// records count the unit's own models alone.
-pub(super) fn standing_member(state: &State, si: usize, seams: Seams) -> Option<usize> {
+pub(crate) fn standing_member(state: &State, si: usize, seams: Seams) -> Option<usize> {
     if state.alive[si] > 0 {
         return Some(si);
     }
     lone_hero_of(state, si, seams).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
+}
+
+/// Did the unit `at` stands for take its Hit & Run step this round? From 199 a joined Hero alone shares that one step with its unit.
+pub(crate) fn step_taken(state: &State, at: usize, epoch: u32) -> bool {
+    let used = |u: usize| state.hit_and_run_round[u] == state.round;
+    used(at) || (rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && state.attached_to[at].is_some_and(used))
+}
+
+/// `unit` took that step, moved by the member `at`.
+pub(crate) fn note_step(state: &mut State, unit: usize, at: usize) {
+    for u in [unit, at] {
+        state.hit_and_run_round[u] = state.round;
+        state.moved_round[u] = state.round;
+    }
 }
