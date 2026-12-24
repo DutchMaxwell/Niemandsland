@@ -174,7 +174,7 @@ func test_the_computer_hands_off_for_a_joined_heros_coordinate(timeout := 120000
 	receiver.is_shaken = true   # idler: the round loop alone would never activate it
 	_register(2, "Grenzer", P2_LINE)
 
-	await _main._solo_run_both_ai_round(1)
+	await RoundHarness.run_both_ai_round(_main, 1)
 
 	assert_bool(receiver.was_activated_via_coordinate()) \
 		.override_failure_message("no hand-off for the joined carrier:\n%s" % _log_text()).is_true()
