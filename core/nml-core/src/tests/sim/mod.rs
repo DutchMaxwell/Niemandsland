@@ -86,7 +86,8 @@
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
-            aura_bearers: Vec::new(),
+            bearers: Vec::new(),
+            carried_rules: Vec::new(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); 4],
             mods_base: (0..4).map(|_| Rc::new(Mods::default())).collect(),
@@ -1762,10 +1763,12 @@ mod shroud_sight_live;
 mod skirmish_books;
 mod skirmish_buff_targets;
 mod closest_base_utility;
+mod carried_rules_199;
 mod move_space;
 mod ap_def_record;
 mod ap_def_reads;
 mod band_parts;
+mod hero_drop;
 mod breath_attack;
 mod breath_score;
 mod buff_consumption_bridge;
@@ -1835,6 +1838,7 @@ mod growth_place_pins;
 mod half_primitives;
 mod hero_alone;
 mod hero_alone_pays;
+mod unit_tokens_199;
 mod closest_fighter;
 mod hero_size;
 mod joined_hero_attacks;
@@ -1965,6 +1969,7 @@ mod spell_accumulator;
 mod spell_conduit;
 mod spell_grants_batch1;
 mod split_ask_questions;
+mod group_without_a_shot_199;
 mod split_fire;
 mod regiment_split_wound;
 mod strafing;

@@ -866,7 +866,7 @@ func _pickup_budget() -> void:
 	var anchor := _cap_anchor_model_node()
 	if main == null or anchor == null or _is_reserve_placement(anchor):
 		return
-	var unit := _drag_unit_of(anchor)
+	var unit := _activation_unit_of(anchor)
 	var paths := CoreActivation.pickup_paths(main, unit)
 	if paths.is_empty():
 		# A table without an active core move path is free play, and so is any unit
@@ -888,7 +888,7 @@ func _difficult_left() -> float:
 
 
 func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
-	var u := unit if unit != null else _drag_unit_of(node)
+	var u := unit if unit != null else _activation_unit_of(node)
 	if u == null:
 		return 0.0
 	var main := get_parent()
@@ -929,7 +929,7 @@ func _resolve_drag_caps() -> void:
 	if _free_play and full > 0.0:
 		full = _free_play_budget()
 	# A unit that left its transport gets no "used up" band (it would hold still, silently): the drop is refused, with the sentence.
-	_path_cap = _walked_before_drag >= 0.0 and full > 0.0 and not CoreActivation.exit_spent(_drag_unit_of(_cap_anchor_model_node()))
+	_path_cap = _walked_before_drag >= 0.0 and full > 0.0 and not CoreActivation.exit_spent(_activation_unit_of(_cap_anchor_model_node()))
 	if not _path_cap:
 		return
 	_movement_cap_meters = maxf(0.0, full - _walked_before_drag)
@@ -949,7 +949,7 @@ func _resolve_drag_caps() -> void:
 func _human_bands(node: Node3D) -> Dictionary:
 	var main := get_node_or_null("/root/Main")
 	if main != null and main.has_method("core_bands"):
-		var core: Dictionary = main.call("core_bands", _drag_unit_of(node))
+		var core: Dictionary = main.call("core_bands", _activation_unit_of(node))
 		if not core.is_empty():
 			return core
 	if movement_range_controller.has_method("ui_bands_for_model"):
@@ -1713,6 +1713,14 @@ func _drag_unit_of(node: Node3D) -> GameUnit:
 	return node.get_meta("game_unit") as GameUnit
 
 
+## The unit whose OPEN activation a drag of `node` moves: a joined Hero walks in his unit's (`CoreActivation.acting`).
+## Without an open activation there, and below rules 199, the grabbed model's own unit, as before.
+func _activation_unit_of(node: Node3D) -> GameUnit:
+	var gu := _drag_unit_of(node)
+	var host := CoreActivation.acting(gu) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else gu
+	return host if host != gu and CoreActivation.session_open(host.unit_id) else gu
+
+
 ## Step 2.T2b (Q7): a drag of a unit whose side is not on turn on a hotseat Automatic table restores
 ## every dragged model to its pre-drag position on release (the same restore the drop refusal uses).
 ## main owns the turn state + the log/toast; this only restores, and returns true when it snapped back.
@@ -1728,7 +1736,7 @@ func _snapback_off_turn_drag() -> bool:
 	# Only a REAL move counts, so a plain click on an activated unit logs no refusal.
 	if not snap and _drag_moved_at_all() and main.has_method("attacked_unit_drag_refused"):
 		_drag_drop_id = Time.get_ticks_msec()
-		snap = bool(main.call("attacked_unit_drag_refused", gu, _drag_distance_in()))
+		snap = bool(main.call("attacked_unit_drag_refused", _activation_unit_of(_drag_anchor_object), _drag_distance_in()))
 	# A deployment drop into impassable terrain (a solid board cell) goes back too.
 	if not snap and _drag_moved_at_all() and main.has_method("deploy_drop_refused"):
 		snap = bool(main.call("deploy_drop_refused", gu))
@@ -3038,7 +3046,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 ## unit's rules, the shifted legs and the terrain overlay: the same question without an open session.
 func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vector2) -> bool:
 	var main := get_node_or_null("/root/Main")
-	var gu := _drag_unit_of(_cap_anchor_model_node())
+	var gu := _activation_unit_of(_cap_anchor_model_node())
 	if main != null and main.has_method("core_drag_difficult"):
 		var core := int(main.call("core_drag_difficult", gu, drag_paths(b, committed)))
 		if core >= 0:

@@ -4438,6 +4438,7 @@ fn mind_control_on(
     let passed = control_morale_passed(statics, next, ti, ControlMoraleSource { owner, rule, on_target: true }, seams, tray, shot);
     say_control_test(next.player[bearer], rule, owner, &statics[next.roster.profile[ti]].name, passed, tray);
     if passed { return; }
+    if tray.checking() { return; }
     let tname = &statics[next.roster.profile[ti]].name;
     let side = next.player[bearer];
     // MOR-18, rules 3.6: the same unit is MOVED by Mind Control only
@@ -4955,7 +4956,7 @@ fn tray_piercing_tag(
                 if record {
                     tray.owner_next(Some(bearer));
                 }
-                let faces = tray.roll_aside(1);   // the marker only moves AP, never which weapon fires: the shoot check stays exact
+                let faces = tray.roll(1);   // the marker only moves AP, never which weapon fires: the check answers the die itself
                 if record {
                     shot.rolls.push(crate::dice::Roll { kind: "attack", count: 1, target: t.place_roll, faces: faces.clone(), owner: statics[pb].name.clone() });
                 }
@@ -5103,26 +5104,29 @@ fn attack_markers_spend(
 ) -> AttackMarkers {
     let side = next.player[si];
     let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
-    let held = next.piercing_tag_markers[ti];
-    let mut tag_ap = piercing_tag_spend(next, ti, rules_epoch);
-    let spent = held - next.piercing_tag_markers[ti]; // 0 for the standing Piercing Target: nothing to keep there
-    if tag_taken(next, si, ti, ("Piercing Tag", ":ap"), (spent, held), rules_epoch, log, tray) < spent {
-        (next.piercing_tag_markers[ti], tag_ap) = (held, 0);
-    }
-    if tag_ap > 0 {
+    let mut ap = 0;
+    for at in std::iter::once(ti).chain(hero_alone::take_over_tokens(next, ti, rules_epoch)) {
+        let held = next.piercing_tag_markers[at];
+        let mut tag_ap = piercing_tag_spend(next, at, rules_epoch);
+        let spent = held - next.piercing_tag_markers[at]; // 0 for the standing Piercing Target: nothing to keep there
+        if tag_taken(next, si, ti, ("Piercing Tag", ":ap"), (spent, held), rules_epoch, log, tray) < spent {
+            (next.piercing_tag_markers[at], tag_ap) = (held, 0);
+        }
+        ap += tag_ap;
+        if tag_ap <= 0 { continue; }
         let tn = &statics[next.roster.profile[ti]].name;
-        log.push(if next.piercing_tag_persistent[ti] { // tray twin: piercing_tag_spend
+        log.push(if next.piercing_tag_persistent[at] { // tray twin: piercing_tag_spend
             if v36 && tag_ap > 1 { format!("Piercing Target: +{tag_ap} AP from {tag_ap} markers stands while {tn} lives") }
             else if v36 { format!("Piercing Target: +1 (Target) stands while {tn} lives") }
             else { format!("Piercing Target: +AP({tag_ap}) stands while {tn} lives") }
         } else if v36 {
-            format!("Piercing Tag: one token spent — +1 AP on this {attack} ({} left)", next.piercing_tag_markers[ti])
+            format!("Piercing Tag: one token spent — +1 AP on this {attack} ({} left)", next.piercing_tag_markers[at])
         } else {
             format!("Piercing Tag: {tag_ap} marker{} spent — +AP({tag_ap}) on this {attack}", if tag_ap == 1 { "" } else { "s" })
         });
         say_rule(tray, "piercing_tag_spend", side, || log.last().cloned().unwrap_or_default());
     }
-    let ap = tag_ap + piercing_spot_spend(next, si, ti, attack, log, tray);
+    ap += piercing_spot_spend(next, si, ti, attack, log, tray);
     let (spot, tag) = if hits { precision_markers_spend(next, si, ti, rules_epoch, attack, log, tray) } else { (0, 0) };
     AttackMarkers { spot, tag, ap }
 }
@@ -5272,7 +5276,7 @@ fn tray_precision_markers(
                 if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
                     tray.owner_next(Some(bearer));
                 }
-                let faces = tray.roll_aside(dice);   // the spot cannot change which weapon fires: the shoot check stays exact
+                let faces = tray.roll(dice);   // the spot cannot change which weapon fires: the check answers the die itself
                 if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
                     shot.rolls.push(crate::dice::Roll { kind: "attack", count: dice as i64, target: b.place_roll, faces: faces.clone(), owner: owner.clone() });
                 }
@@ -10688,7 +10692,8 @@ fn spend_attack_feat(
             return true;
         }
     }
-    if spent(volley.unwrap_or(next), mi) {
+    // From 199 a bearer that rolls no attack die keeps the feat, as it does where its owner is asked (above).
+    if spent(volley.unwrap_or(next), mi) || rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && !sc.attacks.iter().any(|&a| a > 0) {
         return false;
     }
     if !spent(next, mi) {
@@ -10736,6 +10741,7 @@ fn melee_markers(
         return AttackMarkers::default();
     }
     let hits = striking.any(|(_, _, att)| !att.fatigued);
+    hero_alone::take_over_tokens(next, ti, rules_epoch);
     if !hits && next.spot_markers[ti] + next.tag_markers[ti] > 0 {
         let line = format!("Precision tokens stay: {} is Fatigued and hits on an unmodified 6 only", statics[next.roster.profile[si]].name);
         say_rule(tray, "marker_spend", next.player[si], || line.clone());
@@ -11137,12 +11143,14 @@ fn strike_phase_closest(
     for (mi, sc, _) in &parts {
         let melee = &statics[next.roster.profile[*mi]].melee;
         // MEL-02 (rules-must-log): the melee spend names the weapon, like the table's line.
-        for &k in &sc.keep {
+        let every = !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);   // from 199 only a weapon with an attack die
+        let used: Vec<usize> = sc.keep.iter().zip(&sc.attacks).filter(|&(_, &n)| every || n > 0).map(|(&k, _)| k).collect();
+        for &k in &used {
             if melee[k].limited {
                 shot.log.push(format!("{} (Limited) is used up in melee", melee[k].name));
             }
         }
-        mark_spent_limited(melee, &sc.keep, &mut next.limited_used, *mi);
+        mark_spent_limited(melee, &used, &mut next.limited_used, *mi);
     }
     let mut caused = r.caused + gs_caused;
     // MEL-10r (`EPOCH_73_V36`) — the melee-winner tally is wounds TAKEN: Regeneration-cancelled
@@ -11347,7 +11355,11 @@ fn strike_phase_closest(
         melee: true, charging, from_in: if charging { charge_from_in } else { 0.0 },
         tough: def.tough.max(1), wounded, no_roll: false,
     };
-    spend_exchange_wounded(statics, next, (si, ti), blow, def_incoming, seams.rules_epoch); // main.gd:6152, per strike phase
+    // From EPOCH_199_MARK_GRANTS a side that rolls no attack die has not attacked, unless its charge rolled Impact dice or a rule wounded.
+    let attacked = parts.iter().any(|(_, sc, _)| sc.attacks.iter().any(|&n| n > 0)) || charging && shot.impact_rolled;
+    if attacked || def_incoming || !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        spend_exchange_wounded(statics, next, (si, ti), blow, def_incoming, seams.rules_epoch); // main.gd:6152, per strike phase
+    }
     say_marks_consumed(statics, next, tray, shot);
     finish_protection(statics, next, ti, def_incoming, seams.rules_epoch, &def, tray);
     (caused, retaliated, hazard_self, scourge_taken)
@@ -11543,6 +11555,7 @@ fn impact_phase(
         tray.owner_next(Some(si));
         let (roll, hits) = crate::dice::impact_hit_roll(dice, &us.name, tray);
         shot.rolls.push(roll);
+        shot.impact_rolled = true;
         let (label, rating) = meta[i];
         say_melee(tray, next.player[si], format!("{}: {label}({rating}) rolls {dice} di{} → {hits} hit{}",
             us.name, if dice == 1 { "e" } else { "ce" }, if hits == 1 { "" } else { "s" }));
@@ -17259,6 +17272,7 @@ fn resolve_with(
             let mut gone: Vec<usize> = Vec::new();
             for (m, n, h, foot) in jumps {
                 tray.owner_next(Some(si));
+                tray.name_next("jump");
                 let faces = tray.roll(n as usize);
                 let lands = crate::mv::jump::jump_passes(&faces);
                 let line = format!("Jump: {name} model {} jumps down {h:.0} in - {faces:?} at 2+ - {}", m + 1,
@@ -17987,7 +18001,8 @@ fn resolve_with(
                             // read (:3082), so the grant reaches this volley.
                             tray_vs_marks(statics, &mut next, si, g.ti, g.d, seams, tray, shot, board_of(cover));
                             // The marker tokens on the target, once per target group: the spends and their lines (`attack_markers_spend`).
-                            let marks = attack_markers_spend(statics, &mut next, si, g.ti, true, "volley", seams.rules_epoch, &mut shot.log, tray);
+                            // From EPOCH_199_MARK_GRANTS they wait for the first member that fires (below): a group without a shot is no attack.
+                            let mut marks = (!defer_att).then(|| attack_markers_spend(statics, &mut next, si, g.ti, true, "volley", seams.rules_epoch, &mut shot.log, tray));
                             let ut_g = &statics[next.roster.profile[g.ti]];
                             let mut def = with_modifier_sum(with_cond_ap_state(protection_defense(statics, &next, g.ti, "shoot", seams.rules_epoch, tray), statics, &next, g.ti, seams), seams.rules_epoch);
                             stamp_blast_models(&mut def, &next, g.ti, seams);
@@ -18104,6 +18119,9 @@ fn resolve_with(
                                 if feat_spends.last() == Some(&mi) && keep_takedown(statics, &next, (si, mi), &mut msc, false, seams.rules_epoch, tray) {
                                     feat_spends.pop();
                                 }
+                                if marks.is_none() && msc.attacks.iter().any(|&n| n > 0) {
+                                    marks = Some(attack_markers_spend(statics, &mut next, si, g.ti, true, "volley", seams.rules_epoch, &mut shot.log, tray));
+                                }
                                 say_front_arc(statics, &next, mi, g.ti, seams, tray, shot);
                                 // The volley_shots record: what this member fires, as selected above (the step path only).
                                 for (k, &pi) in msc.keep.iter().enumerate() {
@@ -18151,6 +18169,7 @@ fn resolve_with(
                                 att.granted_reach_in = granted_reach(um, &next, mi, seams.rules_epoch).0;
                                 parts.push((mi, msc, att));
                             }
+                            let marks = marks.unwrap_or_default();
                             // FEAT PR 2 — the deferred stamp: the unspent
                             // bearer's first volley closes its latch here, so
                             // the next group's gate (and the next volley's)
@@ -18328,12 +18347,17 @@ fn resolve_with(
                                 }
                             }
                             tray.aim(None);
+                            if defer_att && !r.volley_fired {
+                                // No attack die: nothing was attacked, so no once-only effect on the target or the shooter is used up.
+                                shot.absorb(r);
+                                continue;
+                            }
                             for (mi, msc, _) in &parts {
                                 let shoot = &statics[next.roster.profile[*mi]].shoot;
-                                // A refused Indirect profile stays in the shot report with zero attacks.
+                                // A weapon with zero attacks was not used, also in a group that fires; below 199 only a refused Indirect one.
                                 for (slot, &i) in msc.keep.iter().enumerate() {
-                                    if shoot[i].indirect_los_needs_hold && !indirect_held && msc.attacks.get(slot) == Some(&0)
-                                        && rule_on(seams.rules_epoch, crate::acts::EPOCH_157_INDIRECT_DECLARED_HOLD) {
+                                    if msc.attacks.get(slot) == Some(&0) && (defer_att || shoot[i].indirect_los_needs_hold && !indirect_held
+                                        && rule_on(seams.rules_epoch, crate::acts::EPOCH_157_INDIRECT_DECLARED_HOLD)) {
                                         continue;
                                     }
                                     mark_spent_limited(shoot, &[i], &mut next.limited_used, *mi);

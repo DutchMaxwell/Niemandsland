@@ -2192,9 +2192,8 @@ func solo_spend_speed_feat(unit: GameUnit) -> void:
 	_log_rule_event(BattleLog.Category.MOVEMENT,
 		"%s: %s spends its once-per-game move bonus (+%d\"/+%d\")" % [n, unit.get_name(), adv, rush])
 	if movement_range_controller != null:
-		for m in unit.models:
-			var node: Node3D = (m as ModelInstance).node
-			if node != null and movement_range_controller.is_active(node):
+		for member: GameUnit in [unit] + unit.get_attached_heroes():
+			for node: Node3D in _solo_unit_nodes(member).filter(movement_range_controller.is_active):
 				movement_range_controller.clear(node)
 				movement_range_controller.toggle([node])
 
@@ -3643,6 +3642,10 @@ func _seat_refusal(slot: int) -> Dictionary:
 ## Record an activation by `slot` and hand the turn to the other side (TwoHumanTurn, TAIL-aware).
 func hotseat_record_activation(slot: int) -> void:
 	if not _solo_engine_automatic():
+		if solo_ai_slots.is_empty():   # against the computer nobody reads the note
+			if _hotseat_turn == null:
+				_hotseat_turn = TwoHumanTurn.new()
+			_hotseat_turn.note_activation(slot)
 		return
 	if _online_turn_room() and not _turn_is_host():
 		return   # 3.3a: a guest mirrors the host's token, it never advances its own
@@ -3676,6 +3679,12 @@ func _tell_turn(slot: int) -> void:
 	if _online_turn_room() and _turn_is_host(): network_manager.broadcast_turn_state(slot)
 
 
+## A mark by hand is taken back: its side has to act again.
+func _on_mark_taken_back(unit: GameUnit) -> void:
+	if not _solo_engine_automatic() and solo_ai_slots.is_empty() and _hotseat_turn != null:
+		_hotseat_turn.note_activation(_hotseat_turn.other(unit_owner_slot(unit.unit_properties)))
+
+
 ## The level became Automatic in a running round. By hand nobody noted the reserves or kept the turn: Ambush units off the table
 ## wait from now on, and the rules core names a side that can act.
 func _name_turn_on_automatic() -> void:
@@ -3683,6 +3692,8 @@ func _name_turn_on_automatic() -> void:
 		return
 	_set_aside_offtable_ambush()
 	var side := _hotseat_side_on_turn()
+	if side != 0 and _hotseat_turn != null and _hotseat_turn.next_round_opener() != TwoHumanTurn.NONE:
+		side = _hotseat_turn.next_round_opener()   # the other player acted last, or finished the round before
 	_apply_turn_token(side)
 	if side != 0 and not _hotseat_round_spent():
 		_hotseat_turn.name_side(side, _hotseat_eligible_counts())
@@ -4188,7 +4199,7 @@ func core_drag_refused(gu: GameUnit, from_drag := false) -> void:
 		_solo_show_toast(text, 3.0)   # One notice below the lesson card, even on repeated clicks.
 	else:
 		_show_toast(text)
-	_drag_advice_unit = gu
+	_drag_advice_unit = CoreActivation.acting(gu)
 
 
 ## Only a successful activation of this unit can retire the current drag advice early.
@@ -13943,8 +13954,8 @@ func _on_movement_cap_pressed(mode: int) -> void:
 	if object_manager and object_manager.has_method("set_movement_cap"):
 		object_manager.set_movement_cap(mode)
 		# A Rush or Charge pressed before the unit's Start is the player's declaration: the Start keeps it (CoreActivation.open_session).
-		var picked := UnitUtils.get_unique_units(object_manager.get_selected_objects())
-		_movement_cap_picked_for = (picked[0] as GameUnit).unit_id if picked.size() == 1 else ""
+		var picked := _selected_acting_unit()
+		_movement_cap_picked_for = picked.unit_id if picked != null else ""
 	_update_movement_cap_display()
 	dice_controls_changed.emit(&"movecap", mode)
 
@@ -13970,11 +13981,19 @@ func core_activation_cancel(gu: GameUnit) -> void:
 func _core_mode_switch_unit(mode: int) -> GameUnit:
 	if object_manager == null or mode == object_manager._movement_cap or mode == ObjectManager.MovementCap.OFF:
 		return null
-	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
-	if units.size() != 1 or not CoreActivation.session_open(units[0].unit_id) \
-			or not CoreActivation.on_move_path(self, units[0]) or CoreActivation.last_move_open(units[0]):
+	var unit := _selected_acting_unit()
+	if unit == null or not CoreActivation.session_open(unit.unit_id) \
+			or not CoreActivation.on_move_path(self, unit) or CoreActivation.last_move_open(unit):
 		return null
-	return units[0]
+	return unit
+
+
+## The one unit the selected models belong to, a joined Hero counted with its unit; null for none or several.
+func _selected_acting_unit() -> GameUnit:
+	var units := {}
+	for unit in UnitUtils.get_unique_units(object_manager.get_selected_objects()):
+		units[CoreActivation.acting(unit)] = true
+	return units.keys()[0] if units.size() == 1 else null
 
 
 ## Highlight the active movement-cap button.
@@ -13995,9 +14014,9 @@ func _refresh_movement_cap_row(_selected: Array = []) -> void:
 	if _refreshing_cap_row or off == null or not is_instance_valid(off) or object_manager == null:
 		return
 	_refreshing_cap_row = true
-	var units := UnitUtils.get_unique_units(object_manager.get_selected_objects())
-	var on_path: bool = units.size() == 1 and not (units[0] as GameUnit).is_activated \
-		and CoreActivation.on_move_path(self, units[0]) and not CoreActivation.can_select_hold(units[0], self)
+	var unit := _selected_acting_unit()
+	var on_path: bool = unit != null and not unit.is_activated \
+		and CoreActivation.on_move_path(self, unit) and not CoreActivation.can_select_hold(unit, self)
 	(off as Button).visible = not on_path
 	if on_path and object_manager._movement_cap == ObjectManager.MovementCap.OFF:
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
@@ -14327,6 +14346,7 @@ func _setup_battle_log() -> void:
 		# Solo P2 alternating activation: the human's radial activation triggers ONE AI answer (goal 003 P2).
 		radial_menu_controller.unit_activated.connect(_on_solo_human_activated)
 		radial_menu_controller.unit_deactivated.connect(_cancel_table_coordinate)
+		radial_menu_controller.unit_deactivated.connect(_on_mark_taken_back)
 		radial_menu_controller.unit_activated.connect(func(gu) -> void: CoreActivation.close_session(self, gu.unit_id))   # one-core P3 step 36
 
 
@@ -20287,6 +20307,7 @@ func _stain_is_vehicle(props: Dictionary) -> bool:
 func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 	if game_unit != null and not game_unit.is_activated:
 		_cancel_table_coordinate(game_unit)
+		_on_mark_taken_back(game_unit)
 	if radial_menu_controller:
 		radial_menu_controller._update_activated_markers(game_unit)
 	# Marked Activated remotely = that unit's activation is done — its trails fade
@@ -20295,6 +20316,8 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 		move_trails.on_activation_done(game_unit.unit_id)
 		if undo_manager != null:
 			undo_manager.expire_move_takebacks()   # #162: the game moved on
+	if _hosts_two_people() and not _solo_engine_automatic() and game_unit != null and game_unit.is_activated:
+		hotseat_record_activation(unit_owner_slot(game_unit.unit_properties))   # by hand: only noted
 	# Only the host settles an incoming activation. Guests mirror its token and corrections.
 	if not _online_turn_room() or not _turn_is_host() or game_unit == null or not game_unit.is_activated:
 		return

@@ -24,13 +24,15 @@ struct Turn {
     ruins: bool,
     /// The unit's player takes the step after the attack by hand.
     by_hand: bool,
+    /// The shot is measured with lines of sight, as on the table: only then does lent range count.
+    sighting: bool,
 }
 
 const TURNS: [Turn; 4] = [
-    Turn { own: true, charge: false, gap: 14.0, face: 0, epoch: NEW, ruins: false, by_hand: false },
-    Turn { own: true, charge: true, gap: 8.0, face: 0, epoch: NEW, ruins: false, by_hand: false },
-    Turn { own: false, charge: false, gap: 14.0, face: 0, epoch: NEW, ruins: false, by_hand: false },
-    Turn { own: false, charge: true, gap: 8.0, face: 0, epoch: NEW, ruins: false, by_hand: false },
+    Turn { own: true, charge: false, gap: 14.0, face: 0, epoch: NEW, ruins: false, by_hand: false, sighting: false },
+    Turn { own: true, charge: true, gap: 8.0, face: 0, epoch: NEW, ruins: false, by_hand: false, sighting: false },
+    Turn { own: false, charge: false, gap: 14.0, face: 0, epoch: NEW, ruins: false, by_hand: false, sighting: false },
+    Turn { own: false, charge: true, gap: 8.0, face: 0, epoch: NEW, ruins: false, by_hand: false, sighting: false },
 ];
 
 /// Plays the turn with `rules` printed on both units and `lend` lent to `a`.
@@ -73,7 +75,7 @@ fn run((statics, st): &(Vec<UnitStatic>, State), lend: &str, turn: Turn, set: im
         kind: if turn.charge { CHARGE } else { HOLD }, shoot: at(!turn.charge), split: None, charge: at(turn.charge),
         no_step: turn.by_hand, no_defender_step: false, teleport: None,
     }];
-    let seams = crate::io::Seams { rules_epoch: turn.epoch, tray_exact: true, movement: true, ..Default::default() };
+    let seams = crate::io::Seams { rules_epoch: turn.epoch, tray_exact: true, movement: true, sighting: turn.sighting, ..Default::default() };
     for _ in 0..60 {
         match step_activation(statics, &st, unit, &ground, seams, &inputs, true) {
             ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces((0..faces).map(|k| if turn.face > 0 { turn.face } else { k as u8 % 6 + 1 }).collect())),
@@ -528,12 +530,12 @@ fn more_range_on_the_joined_hero_goes_with_the_units_volley() {
     let left = |record: &crate::mods::LiveMod, on: usize, gap: f64, epoch: u32| {
         let (mut statics, st) = table(("gf", "dwarf_guilds"), &[], &["Hero"], epoch);
         statics[1].shoot.clear();
-        let (st, _) = run(&(statics, st), "", Turn { gap, epoch, ..TURNS[0] }, |st| {
+        let (st, _) = run(&(statics, st), "", Turn { gap, epoch, sighting: true, ..TURNS[0] }, |st| {
             (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
             (st.positions[1], st.command_epoch) = (vec![[0.0, 0.0, -2.0 * IN2M]], epoch);
             place(st, on, record.clone());
         });
-        assert!(st.alive[2] < 5, "the volley hits at {gap} inches: {:?}", st.alive);
+        assert_eq!(st.alive[2], 0, "the volley hits at {gap} inches");
         st.buffs[on].len()
     };
     assert_eq!([0, 1].map(|on| left(&rune, on, 28.0, NEW)), [0, 0], "4 inches past the guns: on the unit, on its Hero");

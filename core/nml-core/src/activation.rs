@@ -14,7 +14,7 @@ use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
 use crate::sim::{band_parts, standing_member, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
-use crate::step::{step_with, Step};
+use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
@@ -920,8 +920,11 @@ fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f6
 
 /// Does `check_move` hold this drop to the 6" Difficult cap? The same paths and the same test, read without the
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
-pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, epoch: u32) -> bool {
-    if aircraft_passage(state.aircraft[si], epoch) { return false; }
+pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, seams: Seams) -> bool {
+    let si = standing_member(state, si, seams).unwrap_or(si);
+    let whole = with_heroes(state, si, drop.placed.len(), seams);
+    let state = whole.as_ref().unwrap_or(state);
+    if aircraft_passage(state.aircraft[si], seams.rules_epoch) { return false; }
     let paths: Vec<Vec<[f64; 2]>> = state.positions[si].iter().zip(&drop.placed).enumerate()
         .map(|(i, (a, b))| walked_path([a[0], a[2]], [b[0], b[2]], drop.trails.get(i).filter(|t| t.len() >= 2)))
         .collect();
@@ -963,7 +966,28 @@ pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams
     if drop.exited && enforce && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) };
     }
-    check_move_within(statics, state, si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
+    let whole = drop.pose.is_none().then(|| with_heroes(state, si, drop.placed.len(), seams)).flatten();
+    check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
+}
+
+/// From 199 in GF and AoF a joined Hero moves with his unit (Core Rules v3.6.1 p. 2, Hero). Where a placement of `models`
+/// models carries the Heroes after the unit's own, this is the board with them counted as the unit's models, so each of them
+/// is measured like every other. His own move rules are a later step: he has the unit's allowance.
+fn with_heroes(state: &State, si: usize, models: usize, seams: Seams) -> Option<State> {
+    let own = state.positions[si].len();
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || !matches!(state.profile(si).game_system.as_str(), "gf" | "aof")
+        || own == 0 || models <= own || models != placed_chain_len(state, si) {
+        return None;
+    }
+    let mut all = state.clone();
+    for h in state.attached[si].clone() {
+        let at = std::mem::take(&mut all.positions[h]);
+        all.positions[si].extend(at);
+        let radii = std::rc::Rc::make_mut(&mut all.radii);
+        let base = std::mem::take(&mut radii[h]);
+        radii[si].extend(base);
+    }
+    Some(all)
 }
 
 /// "Units may enter/exit by using any move action": the exit was the move, so neither a second one nor a charge is left.
@@ -975,18 +999,18 @@ fn exited_refusal(name: &str) -> String {
 /// its band (the door's own trim and gate), so the step accepts exactly that - a landed move is never refused here. A
 /// player's drag reached the step through `check_move` first and is held to its tighter bound there.
 pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
-    check_move_within(statics, state, si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
+    check_move_within(statics, state, state, si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
+fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
             return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
         }
     }
-    check_models(statics, state, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
+    check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
 }
 
 /// What the models of one checked drop walked: each one's inches (climbs and drops included), whether Difficult
@@ -1087,17 +1111,19 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
 }
 
 #[allow(clippy::too_many_arguments)]
-fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
+/// `moved` is the board the walk is measured on (`with_heroes`, a player's drop); the allowance and the charge band are
+/// the unit's own, read on `state` as the ruler and the step read them.
+fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
     let (mode, m) = match drop.mode {
         ADVANCE => ("Advance", 0),
         RUSH => ("Rush", 1),
         CHARGE => ("Charge", 2),
         _ => return Check::Refused { reason: "movement mode not declared".to_string() },
     };
-    let start = &state.positions[si];
+    let start = &moved.positions[si];
     // S1: the placement may carry the joined heroes' models after the host's (`placed_chain_len`); the allowance below
     // reads the host's models (the zip stops there), as the table measures the unit's own move.
-    if drop.placed.len() != start.len() && drop.placed.len() != placed_chain_len(state, si) {
+    if drop.placed.len() != start.len() && drop.placed.len() != placed_chain_len(moved, si) {
         return Check::Refused { reason: "placement does not match the unit's models".to_string() };
     }
     let name = &statics[state.roster.profile[si]].name;
@@ -1108,7 +1134,7 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
     let hopped = state.teleport_used[si] || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
     let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
-    let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(state, si, name, hop_in, seams, terrain, drop, walk) {
+    let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(moved, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,
         Err(reason) => return Check::Refused { reason },
     };
@@ -1450,15 +1476,17 @@ const RECKLESS_PIERCING: &str = "reckless_piercing:";
 /// A new entry: the AI's resolver path is untouched. `NeedRoll.index` is the
 /// roll's, not the transcript's; a refusal of the whole transcript is at `t.len()`.
 pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> ActStep {
-    step_recorded(statics, state, unit, terrain, seams, t, enforce, &std::cell::RefCell::default())
+    step_recorded(statics, state, unit, terrain, seams, t, enforce, false, &std::cell::RefCell::default())
 }
 
 /// The read-only volley_shots query: `step_activation` over `t` (the session's transcript plus the shoot intent) on a
 /// throw-away run, answered with the weapons the volley's own selection seam kept (`dice::VolleyShot`, roll order)
-/// and the step it reached. `state` is only read: no slot, no ledger and no die changes.
+/// and the step it reached. `state` is only read: no slot, no ledger and no die changes. It runs the tray in check
+/// mode: dice not supplied yet are answered neutrally and do not make a weapon inexact. A caller asks for each
+/// target alone; no split is sent here.
 pub fn volley_shots(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (ActStep, Vec<crate::dice::VolleyShot>) {
     let shots = std::cell::RefCell::default();
-    let step = step_recorded(statics, state, unit, terrain, seams, t, enforce, &shots);
+    let step = step_recorded(statics, state, unit, terrain, seams, t, enforce, true, &shots);
     (step, shots.take())
 }
 
@@ -1476,7 +1504,7 @@ pub fn taken_before_capture(state: &State, at: Option<usize>, start: Option<i64>
 
 #[allow(clippy::too_many_arguments)]
 fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool,
-    shots: &std::cell::RefCell<Vec<crate::dice::VolleyShot>>) -> ActStep {
+    check: bool, shots: &std::cell::RefCell<Vec<crate::dice::VolleyShot>>) -> ActStep {
     let at = state.roster.index.get(unit).copied();
     let name = at.map_or(unit, |i| statics[state.roster.profile[i]].name.as_str());
     if let Err((index, reason)) = order_check(name, t) {
@@ -1502,7 +1530,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let used = late_speed_spell(statics, state, unit, t, seams.rules_epoch)
             .and_then(|(u, spell)| moved.buffs[u].iter().position(|b| *b.name == *spell).map(|i| (u, i, moved.buffs[u].remove(i))));
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[casts..].iter().cloned()).collect();
-        return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
+        return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, check, shots) {
             ActStep::Done { state: mut s, mut lines, landings, unported, revived, reanimation_skip, volley_fired, speed_move } => {
                 let said = s.lent_late.len() > state.lent_late.len(); // a rule for the start of the activation: its line is there
                 if left_start(state, si, &t[..casts]) {
@@ -1534,7 +1562,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         Err((index, reason)) => return ActStep::Refused { index, reason },
     };
     if t.get(1) == Some(&Input::Start) {
-        return start_alone(statics, state, unit, terrain, seams, t);
+        return start_alone(statics, state, unit, terrain, seams, t, check);
     }
     // D-PAR3 14a/14b: `order_check` keeps a `Paid` at index 1; the start and the beats ride the tray, the Dangerous test the seams.
     // `Input::Casts`: the table paid the start (including Surprise Attack) and the Dangerous test; the tray stops after the cast slot, before the beats.
@@ -1572,7 +1600,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         Input::Placed { at, trails, .. } => Some((at.clone(), trails.clone())),
         _ => None,
     });
-    let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
+    // A placement that carries the joined Heroes is compared with where all of them started: a Hero drawn alone is a move of
+    // the unit, and a unit that stays with its Hero is a Hold.
+    let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams));
+    let start = at.map_or(&[][..], |i| whole.as_ref().unwrap_or(state).positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
@@ -1930,7 +1961,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             *reached_shots.borrow_mut() = tray.shots().to_vec();
             out
         };
-        step_with(&faces, resolve, |r| r.as_ref().map_or(&[][..], |(_, s)| s.rolls.as_slice()))
+        step_with_check(&faces, check, resolve, |r| r.as_ref().map_or(&[][..], |(_, s)| s.rolls.as_slice()))
     };
     let first = run(statics);
     *shots.borrow_mut() = reached_shots.take();
@@ -2112,7 +2143,7 @@ pub fn reanimation_round_open(reanimated_round: i64, current_round: i64) -> bool
 /// bars first, each with its line only when something is missing, else the Shaken line, also at full strength.
 /// Its one choice is the owner's spend of the successes, `reanimation:<unit>` (`sim::tray_reanimation`), and no action carries it.
 /// `reckless_piercing:<unit>` with no answer is asked here too, at "Activate", while the die is open; its answer rides the action.
-fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input]) -> ActStep {
+fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], check: bool) -> ActStep {
     let Some(&si) = state.roster.index.get(unit) else { return ActStep::Refused { index: 1, reason: format!("{unit} is no unit of this game") } };
     let die = format!("{RECKLESS_PIERCING}{unit}");
     if let [_, _, Input::Choice { id, option }] = t {
@@ -2161,7 +2192,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         *reached.borrow_mut() = tray.feed().and_then(|f| f.free_choices.first().cloned());
         (next, shot, reanimation_skip)
     };
-    match step_with(&faces, resolve, |(_, shot, _)| shot.rolls.as_slice()) {
+    match step_with_check(&faces, check, resolve, |(_, shot, _)| shot.rolls.as_slice()) {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } =>
             ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key: state.roster.keys[si].clone(), lines, landings },
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
@@ -2588,6 +2619,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::step::step_with;
     use Input::{Begin, Cancel, Faces};
 
     #[test]
@@ -3544,7 +3576,7 @@ mod tests {
             volley_shots(&statics, &st, "a", &hidden,
                 Seams { sighting: true, shelf_sight: true, moved_shoot: true, rules_epoch, ..seams() }, &t, true)
         };
-        assert!(matches!(ask(crate::acts::EPOCH_157_INDIRECT_DECLARED_HOLD - 1).0, ActStep::NeedRoll { .. }), "156 keeps the zero-move waiver");
+        assert!(matches!(ask(crate::acts::EPOCH_157_INDIRECT_DECLARED_HOLD - 1).0, ActStep::Done { volley_fired: true, .. }), "156 keeps the zero-move waiver");
         assert!(matches!(ask(crate::acts::EPOCH_157_INDIRECT_DECLARED_HOLD).0, ActStep::Done { volley_fired: false, .. }), "157 refuses stationary Advance");
         assert!(matches!(ask(crate::acts::CURRENT_RULES_EPOCH).0, ActStep::Done { volley_fired: false, .. }),
             "live epoch ({}) must require declared Hold for Indirect", crate::acts::CURRENT_RULES_EPOCH);
@@ -3569,9 +3601,9 @@ mod tests {
                 volley_shots(&statics, state, "a", board,
                     Seams { sighting: true, shelf_sight: true, moved_shoot: true, rules_epoch, ..seams() }, &t, true)
             };
-            assert!(matches!(ask(&st, &hidden, order.action, epoch, None).0, ActStep::NeedRoll { .. }));
+            assert!(matches!(ask(&st, &hidden, order.action, epoch, None).0, ActStep::Done { volley_fired: true, .. }));
             for kind in [ADVANCE, RUSH] {
-                assert!(matches!(ask(&st, &hidden, kind, epoch - 1, None).0, ActStep::NeedRoll { .. }));
+                assert!(matches!(ask(&st, &hidden, kind, epoch - 1, None).0, ActStep::Done { volley_fired: true, .. }));
                 let (step, rows) = ask(&st, &hidden, kind, epoch, None);
                 let ActStep::Done { state, volley_fired: false, .. } = step else {
                     panic!("{system}: zero-inch action {kind} should not roll: {rows:?}");
@@ -3587,6 +3619,10 @@ mod tests {
                 let mut visible = st.clone();
                 visible.in_cover[2] = terrain;
                 let (step, rows) = ask(&visible, &partial, kind, epoch, Some(6));
+                assert!(matches!(step, ActStep::Done { volley_fired: true, .. }), "{system}: visible {kind}: {rows:?}");
+                let t = vec![Begin, placed(st.positions[0].clone()), intent(kind, Some("b")), Input::Faces(vec![6])];
+                let step = step_activation(&statics, &visible, "a", &partial,
+                    Seams { sighting: true, shelf_sight: true, moved_shoot: true, rules_epoch: epoch, ..seams() }, &t, true);
                 let ActStep::NeedRoll { target, lines, .. } = step else { panic!("{system}: visible {kind}: {rows:?}") };
                 assert_eq!(target, save, "{system}: {kind}, terrain {terrain}: {lines:?}");
                 assert_eq!(lines.iter().any(|l| l.text.contains("did not Hold")), kind != HOLD);
