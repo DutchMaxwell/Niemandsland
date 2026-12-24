@@ -1138,13 +1138,15 @@ func test_r35_before_epoch_116_only_the_units_own_models_roll_impact() -> void:
 ## unit is alive for its step. Returns [battle log of the charge, Def].
 func _charge_a_hit_and_run_unit(def_rules: Array = ["Hit & Run Fighter"]) -> Array:
 	var att := _unit(1, "Att", 1, 0.0, 1, 9)
-	var def := _unit(2, "Def", 2, 6.0, 1, 9, {"faction_folder": "orc_marauders", "rules": def_rules})
+	var def := _unit(2, "Def", 2, 6.0, 1, 9, {"faction_folder": "orc_marauders", "rules": def_rules, "defense": 2})
 	CoreActivation.held_defender_steps = 0
 	var out: Array = []
 	(func() -> void: out.append(await _fight(att, def))).call()
 	for _i in 2400:   # a player's charged unit is asked its strike-back: answer every prompt
 		if not out.is_empty():
 			break
+		if CoreActivation.replacing(def):
+			CoreActivation.finish_replace_pick(false)
 		for card in _prompt_cards():
 			(card as PromptCard).resolve(true)
 		await get_tree().process_frame
@@ -1172,9 +1174,10 @@ func test_m4a_a_charged_ai_hit_and_run_unit_steps_out_of_the_melee() -> void:
 ## says so once; that is the normal rule, not a hold.
 func test_m4a_a_players_charged_hit_and_run_unit_is_the_players_to_move() -> void:
 	_main.solo_ai_slots = {}   # hotseat: seat 2 is a player's
+	SoloHarness.instant(_main, false)
 	var got := await _charge_a_hit_and_run_unit()
 	var text := str(got[0])
-	assert_int(text.count("Hit & Run Fighter: Def may step up to 3\" out of the melee - its player moves it")).override_failure_message(
+	assert_int(text.count("Hit & Run Fighter: Def stays put")).override_failure_message(
 		"exactly one line:\n%s" % text).is_equal(1)
 	assert_str(text).not_contains("steps up to 3\" out of the melee")
 	assert_int(int((got[1] as GameUnit).unit_properties.get("hit_and_run_round", -1))).override_failure_message(
@@ -1200,16 +1203,20 @@ func test_m4a_a_refused_step_is_said_once_and_counted() -> void:
 ## M4a: the step is every charge's - an AI charger's target steps too (both seats AI), and an AI charging a player's
 ## unit leaves the step to its player.
 func test_m4a_an_ai_charge_gives_the_charged_unit_its_step_too() -> void:
+	SoloHarness.instant(_main, false)
 	for both_ai: bool in [true, false]:
 		_main.solo_ai_slots = {1: true, 2: true} if both_ai else {1: true}
 		var att := _unit(1, "Att", 1, 0.0, 1, 9)
-		var def := _unit(2, "Def", 2, 1.2, 1, 9, {"faction_folder": "orc_marauders", "rules": ["Hit & Run Fighter"]})
+		var def := _unit(2, "Def", 2, 1.2, 1, 9, {"faction_folder": "orc_marauders", "rules": ["Hit & Run Fighter"], "defense": 2})
+		_main.seed_tray_rng(7)
 		var n: int = _main.battle_log.entries().size()
 		var took: Array = []
 		(func() -> void: took.append(await SoloHarness.ai_charge(_main, att, {"target": def}))).call()
 		for _i in 2400:   # a player's charged unit is asked its strike-back: answer every prompt
 			if not took.is_empty():
 				break
+			if CoreActivation.replacing(def):
+				CoreActivation.finish_replace_pick(false)
 			for card in _prompt_cards():
 				(card as PromptCard).resolve(true)
 			await get_tree().process_frame
@@ -1217,7 +1224,7 @@ func test_m4a_an_ai_charge_gives_the_charged_unit_its_step_too() -> void:
 		assert_array(took).override_failure_message("both seats AI = %s: the charge did not finish:\n%s" % [both_ai, text]).is_equal([true])
 		assert_int(text.count("Hit & Run Fighter: Def steps up to 3\" out of the melee")).override_failure_message(
 			"both seats AI = %s:\n%s" % [both_ai, text]).is_equal(1 if both_ai else 0)
-		assert_int(text.count("Def may step up to 3\" out of the melee - its player moves it")).override_failure_message(
+		assert_int(text.count("Hit & Run Fighter: Def stays put")).override_failure_message(
 			"both seats AI = %s:\n%s" % [both_ai, text]).is_equal(0 if both_ai else 1)
 		RosterSweep.free_units(_main, [att, def])
 		CoreActivation.reset_all(_main)
@@ -1371,6 +1378,30 @@ func _check_pile_in(counter: bool) -> void:
 		assert_float(survivor.node.global_position.distance_to(first[survivor])).is_less(0.000001)
 
 
+func test_charged_step_dead_charger_harassing() -> void:
+	await _player_retreat("hotseat", false, false, "Harassing", true)
+
+
+func test_charged_step_dead_charger_ready_strike() -> void:
+	await _player_retreat("hotseat", false, false, "", true)
+
+
+func test_charged_step_hotseat_escape() -> void:
+	await _player_retreat("hotseat", false, true, "Hit & Run")
+
+
+func test_charged_step_against_computer() -> void:
+	await _player_retreat("solo", false, false, "Enhanced Harassing")
+
+
+func test_charged_step_online() -> void:
+	await _player_retreat("online", false, false, "Hit & Run")
+
+
+func test_charged_step_online_no_answer() -> void:
+	await _player_retreat("online", false, true, "Enhanced Harassing")
+
+
 func test_player_retreat_hotseat() -> void:
 	await _player_retreat("hotseat")
 
@@ -1411,7 +1442,7 @@ func _answer_retreat(req: int, ask: Dictionary, def: GameUnit) -> void:
 	SoloHarness.owner_roll_result(_main, req, [reply])
 
 
-func _answer_retreat_requests(seen: int, owner: GameUnit, remote: Array) -> int:
+func _answer_retreat_requests(seen: int, owner: GameUnit, remote: Array, drop_step := false) -> int:
 	while _net != null and seen < _net.sent.size():
 		var pkt: Dictionary = _net.sent[seen]
 		seen += 1
@@ -1421,6 +1452,8 @@ func _answer_retreat_requests(seen: int, owner: GameUnit, remote: Array) -> int:
 		var choice: Dictionary = p.get("ask", {}).get("choice", {})
 		if str(choice.get("id", "")).begins_with("post_melee:"):
 			remote.append(str(choice.id).get_slice(":", 2) if str(choice.id).count(":") > 1 else "move")
+			if drop_step and str(choice.id).ends_with(":step"):
+				continue
 			_answer_retreat(int(p.req), choice, owner)
 		elif not choice.is_empty():
 			SoloHarness.owner_roll_result(_main, int(p.req), ["hold"])
@@ -1434,13 +1467,24 @@ func _answer_retreat_requests(seen: int, owner: GameUnit, remote: Array) -> int:
 	return seen
 
 
-func _player_retreat(mode: String, pick_other := false, decline := false) -> void:
+func _player_retreat(mode: String, pick_other := false, decline := false, rule := "", kill_charger := false) -> void:
 	SoloHarness.instant(_main, false)
 	_main.solo_ai_slots = {1: true} if mode == "solo" else {}
 	if mode == "online":
 		_session({GUEST_PEER: 2})
-	var att := _unit(1, "Att", 1, 0.0, 1, 30, {"game_system": "aofs", "faction_folder": "dark_elves"})
-	var def := _unit(2, "Def", 1, 1.2 if mode == "solo" else 6.0, 0, 9, STRIKER.merged({"game_system": "aofs"}, true))
+	var dropped := mode == "online" and decline
+	if dropped:
+		SoloHarness.set_owner_timeout(_main, 0.25)
+	var side := {"game_system": "aofs", "faction_folder": "dark_elves"}
+	if not rule.is_empty():
+		side = {"game_system": "gf", "faction_folder": "custodian_brothers" if rule == "Hit & Run" else "dark_elf_raiders"}
+	if kill_charger:
+		_unit(1, "Anchor", 1, -18.0, 0, 9, side)
+	var att := _unit(1, "Att", 1, 0.0, 1, 1 if kill_charger else 30, side)
+	var rules: Array = STRIKER.rules if rule.is_empty() else [rule]
+	if rule == "Enhanced Harassing":
+		rules.append("Harassing")
+	var def := _unit(2, "Def", 1, 1.2 if mode == "solo" else 6.0, 8 if kill_charger else 0, 9, side.merged({"rules": rules, "defense": 2}))
 	var model := def.models[0] as ModelInstance
 	var charger := att.models[0] as ModelInstance
 	var start := model.node.global_position
@@ -1468,9 +1512,9 @@ func _player_retreat(mode: String, pick_other := false, decline := false) -> voi
 	while Time.get_ticks_msec() < deadline:
 		if not done.is_empty():
 			break
-		seen = _answer_retreat_requests(seen, def, remote)
+		seen = _answer_retreat_requests(seen, def, remote, dropped)
 		for card in _prompt_cards():
-			var take := false
+			var take := kill_charger
 			if pick_other:
 				for row in (card as PromptCard).rows.get_children():
 					if row is CheckBox and row.get_meta("target_id", "") == other.unit_id:
@@ -1480,23 +1524,48 @@ func _player_retreat(mode: String, pick_other := false, decline := false) -> voi
 			(card as PromptCard).resolve(take)
 		if CoreActivation.replacing(def):
 			asked += 1
-			if asked == 1:
-				_drag_back(def, 1.0)
-			CoreActivation.finish_replace_pick(asked == 1 and not decline)
+			# Let the game consolidate after a wipe, then drag from that landing for Harassing.
+			var step := asked == (2 if kill_charger else 1)
+			if step:
+				if kill_charger:
+					start = model.node.global_position
+				_drag_back(def, 5.0 if rule == "Enhanced Harassing" else 1.0)
+			CoreActivation.finish_replace_pick(step and not decline)
 		elif CoreActivation.replacing(att):
 			CoreActivation.finish_replace_pick(false)
 		await get_tree().process_frame
 	await _runner.simulate_frames(3)
 	var text := _log_from(n)
+	if kill_charger:
+		assert_array(done).is_equal([true])
+		assert_array(att.get_alive_models()).override_failure_message(text).is_empty()
+		assert_int(asked).override_failure_message(text).is_equal(2)
+		assert_float((model.node.global_position.x - start.x) / IN2M).is_between(0.98, 1.02)
+		assert_int(text.count("Harassing: Def steps up to")).is_equal(1)
+		assert_int(int(def.unit_properties.get("hit_and_run_round", -1))).is_equal(1)
+		return
 	var gap := (model.node.global_position.distance_to(charger.node.global_position) - SoloController.model_base_radius_m(model) - SoloController.model_base_radius_m(charger)) / IN2M
 	assert_array(done).is_equal([true])
-	assert_int(asked).override_failure_message(text).is_equal(1)
+	assert_int(asked).override_failure_message(text).is_equal(0 if dropped else 1)
+	if not rule.is_empty():
+		assert_array(remote).is_equal(["step"] if mode == "online" else [])
+		assert_str(text).not_contains("its player moves it").not_contains("Retreating Strike")
+		assert_bool(int(def.unit_properties.get("hit_and_run_round", -1)) == 1).is_equal(not decline)
+		if decline:
+			assert_float(model.node.global_position.distance_to(start)).is_less(0.00001)
+			assert_str(text).contains(rule + ": Def stays put")
+		else:
+			var expected := 6.0 if rule == "Enhanced Harassing" else 2.0
+			assert_float(gap).is_between(expected - 0.02, expected + 0.02)
+			assert_int(text.count(rule + ": Def steps up to")).is_equal(1)
+		return
 	if decline:
 		assert_float(model.node.global_position.distance_to(start)).is_less(0.00001)
 		assert_str(text).contains("Retreating Strike: Def stays put").not_contains("strikes while retreating")
 		assert_int(int(def.unit_properties.get("retreating_strike_round", -1))).is_not_equal(1)
 		return
 	assert_float(gap).is_between(1.98, 2.02)
+	assert_int(text.count("Harassing: Def steps up to 3\"")).is_equal(1)
 	assert_int(picked).is_equal(1 if pick_other else 0)
 	if mode == "online":
 		assert_array(remote).is_equal(["step", "target", "dice"] if pick_other else ["step", "dice"])

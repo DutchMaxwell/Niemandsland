@@ -126,7 +126,7 @@ func _drop(how: String) -> void:
 	if how == "load":
 		await SoloHarness.load_file(_t.main, SAVE)
 	else:
-		ReplacedTable.clear_table(_t.main)
+		await ReplacedTable.clear_table(_t.main)
 	await E2EBoot.settle(get_tree())
 
 

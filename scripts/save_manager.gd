@@ -8,6 +8,8 @@ signal load_completed(object_count: int)
 signal load_failed(error: String)
 ## A load is about to clear the table it replaces: what belongs to that table and is not saved goes now.
 signal table_replacing
+## Awaited before a load replaces the table, while the old one still stands.
+var before_table_replaced: Callable = Callable()
 
 const SAVE_VERSION = "1.7"  # 1.7: Transport(X) embark state (NML-105) — embarked_in/cargo_unit_ids/embark_return_spots in unit_properties.
 # RULE: whoever bumps SAVE_VERSION ships the matching SaveMigrations step + fixture test in the SAME
@@ -535,6 +537,8 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# before replacing the old table or resolving any of the new models.
 	if prepare_models.is_valid():
 		await prepare_models.call(state)
+	if before_table_replaced.is_valid():
+		await before_table_replaced.call()
 
 	# Clear current state
 	table_replacing.emit()

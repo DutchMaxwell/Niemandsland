@@ -1377,9 +1377,10 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
 	replace_pick = {"unit": gu, "band": band, "out": []}
 	var msg := ("Consolidation: drag %s back 1\" (Enter to confirm, Esc for auto)" % gu.get_name()) if (hints.size() > 1 and str(hints[1]) == "pullback") else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
-	var step := hints.size() >= 4 and str(hints[1]) == "step"
+	var step := hints.size() >= 3 and str(hints[1]) == "step"
 	if step:
-		msg = "%s: drag %s up to %.0f\". End within %s\" of an enemy to use Retreating Strike. Enter to confirm, Esc to stay." % [hints[2], gu.get_name(), band, hints[3]]
+		var strike := " End within %s\" of an enemy to use Retreating Strike." % hints[3] if hints.size() >= 4 else ""
+		msg = "%s: drag %s up to %.0f\".%s Enter to confirm, Esc to stay." % [hints[2], gu.get_name(), band, strike]
 	else:
 		main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
 	main._show_toast(msg)

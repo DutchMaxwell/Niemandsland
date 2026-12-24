@@ -1558,9 +1558,17 @@ func _stop_dragging() -> void:
 			if is_instance_valid(obj):
 				_release_positions[obj] = obj.global_position
 		# A click near an enemy must not snap into contact and spend a move.
-		_drop_separated = _drag_moved_at_all() and _resolve_drop_separation()
+		var moved := _drag_moved_at_all()
+		_drop_separated = moved and _resolve_drop_separation()
 		_refuse_drops_on_painted_terrain()
 		if _snapback_off_turn_drag():
+			_reset_drag_state()
+			return
+		# Undo click drift but keep a turn with R. Automatic facing hasn't run yet.
+		if not moved and (_drag_anchor_object is RegimentTray
+				or _drag_unit_of(_drag_anchor_object) != null):
+			_restore_drag_start(false)
+			_finish_drop([])
 			_reset_drag_state()
 			return
 		if _drop_separated:
@@ -1656,17 +1664,20 @@ func _stop_dragging() -> void:
 						"drop_id": drop_id,
 						"from_raw": _drag_start_positions[obj],
 						"from_rot": float(_drag_start_rotations.get(obj, obj.rotation.y))})
-		# The live ribbons hand over to the committed trails (drawn by main's
-		# selection_dropped handler below, in the same frame).
-		if move_trails != null:
-			move_trails.end_live()
-		if not moves.is_empty():
-			selection_dropped.emit(moves)
-
-		drag_ended.emit()
-		AudioManager.play_sfx(AudioManager.SFXType.MODEL_PLACE)
-
+		_finish_drop(moves)
 	_reset_drag_state()
+
+
+func _finish_drop(moves: Array) -> void:
+	# The live ribbons hand over to the committed trails (drawn by main's
+	# selection_dropped handler below, in the same frame).
+	if move_trails != null:
+		move_trails.end_live()
+	if not moves.is_empty():
+		selection_dropped.emit(moves)
+
+	drag_ended.emit()
+	AudioManager.play_sfx(AudioManager.SFXType.MODEL_PLACE)
 
 
 ## The GameUnit behind a dragged node (its "game_unit" meta), or null for terrain / props.
@@ -1722,12 +1733,18 @@ func _snapback_off_turn_drag() -> bool:
 		snap = bool(main.call("deploy_drop_refused", gu))
 	if not snap:
 		return false
+	_restore_drag_start(true)
+	return true
+
+
+func _restore_drag_start(restore_facing: bool) -> void:
 	var restore_batch: Array = []
 	for obj in _selected_objects:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
 			continue
 		obj.global_position = _drag_start_positions[obj]
-		obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
+		if restore_facing:
+			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
 		if obj.has_meta("network_id"):
 			restore_batch.append(int(obj.get_meta("network_id")))
 			restore_batch.append(obj.global_position.x)
@@ -1739,7 +1756,6 @@ func _snapback_off_turn_drag() -> bool:
 			obj.freeze = false
 	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_move_batch(restore_batch)
-	return true
 
 
 func drag_drop_id() -> int:
