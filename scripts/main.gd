@@ -11843,7 +11843,8 @@ func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
 ## The round's Ambush arrivals while they are open: the side that placed last and the sides that keep waiting. It rides the save file, so
 ## a load goes on at the question the file was saved at.
 func _note_arrivals(round_number: int, last: int, passed: Dictionary) -> void:
-	_rule_state()["open_arrivals"] = {"round": round_number, "last": last, "passed": passed.keys(), "growth": _solo_growth_one_owed}
+	var done := passed.keys().filter(func(slot: int) -> bool: return passed[slot])   # a side that placed a unit may have another
+	_rule_state()["open_arrivals"] = {"round": round_number, "last": last, "passed": done, "growth": _solo_growth_one_owed}
 
 
 ## The loaded file's note for this round, read once ({} = none): a second load notification must not ask again. A file knows no
