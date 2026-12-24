@@ -173,25 +173,20 @@ impl Tray {
         (0..n).map(|_| self.rng.randi_range(1, 6) as u8).collect()
     }
 
-    /// A roll whose faces cannot change which weapon a volley fires (the Precision and Piercing Spotters' 4+: their markers only
-    /// move hit rolls or AP).
-    /// Starved, it still asks for its faces (`NeedRoll`), but the volley_shots record (`note_shot`) stays exact through it.
-    pub fn roll_aside(&mut self, count: usize) -> Vec<u8> {
-        if let Some(f) = self.feed.as_mut() {
-            f.aside = true;
-        }
-        let faces = self.roll(count);
-        if let Some(f) = self.feed.as_mut() {
-            f.aside = false;
-        }
-        faces
-    }
-
     /// One-core Phase 0: a tray that serves `groups` (one per roll, draw order)
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, blast_left: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
+        Self::supplied_with(groups, false)
+    }
+
+    /// [`Tray::supplied`] with a neutral check mode: past the last group the
+    /// check serves faces that change no volley selection (6 for a morale,
+    /// Fearless, No Retreat or Dangerous test; 1 for everything else) and never
+    /// marks the tray starved. A 6 always passes a Morale test, so Mind Control
+    /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
+    pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, blast_left: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
@@ -802,9 +797,9 @@ pub struct Feed {
     no_defender_step: bool,
     /// `Input::Casts`: the activation's casts alone (`Tray::stop_after_casts`).
     casts_only: bool,
-    /// The draw in hand is `Tray::roll_aside`'s.
-    aside: bool,
-    /// A roll that may change a volley's selection ran dry (`note_shot`'s `exact`); `roll_aside` draws never set it.
+    /// The volley_shots check mode: a missing group serves a neutral face and does not starve.
+    check: bool,
+    /// A roll that may change a volley's selection ran dry (`note_shot`'s `exact`).
     starved_selection: bool,
 }
 
@@ -911,9 +906,17 @@ impl Feed {
                 self.mismatch.get_or_insert((i, n, g.len()));
                 vec![1; n]
             }
+            None if self.check => {
+                // Morale tests pass on a 6 (faces_to_hits counts a 6 always), so Mind Control and Fatigue Debuff move nothing.
+                let face = match self.kind_of(i) {
+                    Some("morale" | "fearless" | "no_retreat" | "spell_morale" | "spell_fearless" | "spell_no_retreat" | "dangerous") => 6,
+                    _ => 1,
+                };
+                vec![face; n]
+            }
             None => {
                 self.starved_at.get_or_insert((i, n));
-                self.starved_selection |= !self.aside;
+                self.starved_selection = true;
                 vec![1; n]
             }
         }

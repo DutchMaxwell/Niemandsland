@@ -4948,7 +4948,7 @@ fn tray_piercing_tag(
                 if record {
                     tray.owner_next(Some(bearer));
                 }
-                let faces = tray.roll_aside(1);   // the marker only moves AP, never which weapon fires: the shoot check stays exact
+                let faces = tray.roll(1);   // the marker only moves AP, never which weapon fires: the shoot check stays exact
                 if record {
                     shot.rolls.push(crate::dice::Roll { kind: "attack", count: 1, target: t.place_roll, faces: faces.clone(), owner: statics[pb].name.clone() });
                 }
@@ -5265,7 +5265,7 @@ fn tray_precision_markers(
                 if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
                     tray.owner_next(Some(bearer));
                 }
-                let faces = tray.roll_aside(dice);   // the spot cannot change which weapon fires: the shoot check stays exact
+                let faces = tray.roll(dice);   // the spot cannot change which weapon fires: the shoot check stays exact
                 if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
                     shot.rolls.push(crate::dice::Roll { kind: "attack", count: dice as i64, target: b.place_roll, faces: faces.clone(), owner: owner.clone() });
                 }
