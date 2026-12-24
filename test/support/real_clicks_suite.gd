@@ -81,6 +81,11 @@ func _local(label: String) -> int:
 
 
 func _boot(label: String) -> void:
+	if _t != null:
+		_t.teardown()
+		_t = null
+		_guest = null
+		_net_for_slot = null
 	_t = await SkirmishTable.boot(self, _base_seat(label))
 	_t.main.radial_menu_controller.radial_menu.action_selected.connect(
 		func(id: String, _c: Dictionary) -> void: _picked.append(id))
@@ -439,7 +444,6 @@ func _run_push(label: String, take_push: bool) -> void:
 
 func _blast_run(label: String, option_text: String) -> void:
 	await _boot(label)
-	_t.need_epoch(108)
 	var local := _local(label)
 	var other := 3 - local
 	var attacker := _raw_unit(other, "Gunner", 1, 0, 0, "gff", "robot_legions", [], 1, 2, 4,
