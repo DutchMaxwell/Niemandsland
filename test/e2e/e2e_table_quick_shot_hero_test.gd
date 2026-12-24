@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Army books 3.6.1, Quick Shot: "This model may shoot after using Rush actions." A joined Hero that has it shoots after
+## Army books 3.6.1, Quick Shot lets the model that has it shoot after a Rush. A joined Hero that has it shoots after
 ## its unit's Rush, the unit does not.
 
 const INCH := 0.0254

@@ -16600,7 +16600,7 @@ pub(crate) fn has_quick_shot(profile: &UnitStatic, state: &State, si: usize) -> 
     profile.quick_shot_active || mods::granted(state, si, "Quick Shot")
 }
 
-/// Army books 3.6.1, Quick Shot: "This model may shoot after using Rush actions." The living models of unit `si` and its
+/// Army books 3.6.1, Quick Shot lets the model that has it shoot after a Rush. The living models of unit `si` and its
 /// joined Heroes, split into (may, may not). From 199 in GF and AoF it is the model's rule; an Aura in the unit or a grant
 /// to it covers everybody. Earlier recordings and the other games take the unit's own rule for all.
 pub(crate) fn rush_shooters(statics: &[UnitStatic], state: &State, si: usize, rules_epoch: u32) -> (Vec<usize>, Vec<usize>) {

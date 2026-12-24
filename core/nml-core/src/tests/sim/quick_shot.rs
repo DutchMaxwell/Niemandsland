@@ -35,7 +35,7 @@ use super::*;
         assert!(!with_rule.rolls.is_empty());
     }
 
-    /// Army books 3.6.1, Quick Shot: "This model may shoot after using Rush actions." From 199 in GF and AoF only the
+    /// Army books 3.6.1, Quick Shot lets the model that has it shoot after a Rush. From 199 in GF and AoF only the
     /// models that have it fire after a Rush; an Aura in the unit covers all. Below 199 the unit's own rule decides.
     #[test]
     fn after_a_rush_only_the_models_with_quick_shot_fire() {

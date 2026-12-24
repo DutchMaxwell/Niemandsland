@@ -6071,7 +6071,7 @@ static func spell_amplifier_mod(unit: GameUnit) -> int:
 	return int(_boardless_core().spell_amplifier_casting_mod(profile, AiActRecorder.rules_epoch))
 
 
-## Quick Shot "may shoot after using Rush actions" (`NmlCore.quick_shot_allows`): own rule, a living joined Hero's,
+## Quick Shot, shooting after a Rush (`NmlCore.quick_shot_allows`): own rule, a living joined Hero's,
 ## own shooting grant, or an attackers-side Quick Shot mark on `target` (`target` null = no mark read).
 static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	if unit == null:
