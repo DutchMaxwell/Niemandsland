@@ -259,11 +259,13 @@ pub fn coordinate_reply_debt(via_coordinate: bool) -> i64 {
     i64::from(!via_coordinate)
 }
 
-/// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence.
-pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64) -> &'static str {
+/// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence; a bearer that started its
+/// activation Shaken is refused from EPOCH_199_MARK_GRANTS (the same reading as Dash), before the empty-pool answer.
+pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64, shaken: bool, rules_epoch: u32) -> &'static str {
     match (alive, via_coordinate, candidates) {
         (false, _, _) => "dead",
         (_, true, _) => "chain",
+        (_, _, _) if shaken && crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) => "shaken",
         (_, _, ..=0) => "none",
         _ => "",
     }
@@ -604,11 +606,17 @@ mod tests {
         assert_eq!(coordinate_receivers(true, None, 4.0, &gaps), [1, 3, 5]);
         assert!(coordinate_receivers(false, None, 12.0, &gaps).is_empty());
         assert!(coordinate_receivers(true, None, 12.0, &[]).is_empty());
-        assert_eq!(coordinate_refusal(false, true, 0), "dead");
-        assert_eq!(coordinate_refusal(true, true, 0), "chain");
-        assert_eq!(coordinate_refusal(true, true, 2), "chain");
-        assert_eq!(coordinate_refusal(true, false, 0), "none");
-        assert_eq!(coordinate_refusal(true, false, 1), "");
+        let gate = crate::acts::EPOCH_199_MARK_GRANTS;
+        assert_eq!(coordinate_refusal(false, true, 0, false, gate), "dead");
+        assert_eq!(coordinate_refusal(true, true, 0, false, gate), "chain");
+        assert_eq!(coordinate_refusal(true, true, 2, false, gate), "chain");
+        assert_eq!(coordinate_refusal(true, false, 0, false, gate), "none");
+        assert_eq!(coordinate_refusal(true, false, 1, false, gate), "");
+        assert_eq!(coordinate_refusal(true, false, 2, true, gate), "shaken");
+        assert_eq!(coordinate_refusal(true, false, 0, true, gate), "shaken");
+        assert_eq!(coordinate_refusal(true, true, 2, true, gate), "chain");
+        assert_eq!(coordinate_refusal(false, false, 2, true, gate), "dead");
+        assert_eq!(coordinate_refusal(true, false, 2, true, gate - 1), "", "below 199 a Shaken bearer keeps the old answer");
     }
 
     use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, round_start_beats, opening_growth_after_arrivals, RoundWords};

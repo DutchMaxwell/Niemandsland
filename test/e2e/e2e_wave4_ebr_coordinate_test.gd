@@ -97,7 +97,7 @@ class CoordinateProbe:
 		args = [alive, bearer, reach, gaps.size()]
 		return PackedInt64Array([2, 1])
 
-	func coordinate_refusal(_alive, _via, _size) -> String:
+	func coordinate_refusal(_alive, _via, _size, _shaken, _epoch) -> String:
 		return "chain"
 
 	func coordinate_reservation(_ids, _chosen, _ai) -> Dictionary:

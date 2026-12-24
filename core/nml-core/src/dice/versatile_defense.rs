@@ -50,9 +50,11 @@ pub(crate) fn pick(groups: &[Shooter<'_>], def: &Ctx, name: &str, gap_in: f64, c
     let evade = Ctx { guarded: false, vs_hit_mod: def.vs_hit_mod - 1, vs_hit_minus: def.vs_hit_minus - 1, ..*def };
     if let Some(guarded) = impact_save { return Some(if guarded { save } else { evade }); }
     let expected = |d: &Ctx| wounds(groups, d, gap_in, charging, impacts);
-    let mut hit = expected(&save) - expected(&evade) > 1e-9;
+    // The hits a Blast spreads have hit already: only the Defense bonus still helps against them, so nothing is asked.
+    let landed = impacts.is_empty() && groups.iter().all(|g| g.keep.iter().all(|&i| g.profiles[i].fixed_hits.is_some()));
+    let mut hit = !landed && expected(&save) - expected(&evade) > 1e-9;
     let crossing = groups.iter().any(|g| g.att.strafe_volley);
-    let offer = tray.feed().and_then(|f| f.free_choices.iter()
+    let offer = tray.feed().filter(|_| !landed).and_then(|f| f.free_choices.iter()
         .find(|c| c.defense_unit.is_some() && c.defense_unit == def.unit && c.reached.is_none()
             && c.id.ends_with(":crossing_strike") == crossing));
     if let Some(id) = offer.map(|c| c.id.clone()) {

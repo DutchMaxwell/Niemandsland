@@ -344,6 +344,25 @@ pub fn joined_shaken(host: bool, hero: bool) -> JoinedShaken {
     JoinedShaken { toggle: host != hero, drop_carried: host && !hero }
 }
 
+/// GF Core Rules v3.6.1 p. 1, Shaken: from EPOCH_199_MARK_GRANTS a joined unit is Shaken when any living member
+/// (host or joined Hero) is Shaken. Below 199, or without the hero-attach seam, only the named unit's own flag counts.
+pub fn whole_unit_shaken(state: &State, si: usize, rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) {
+        return state.shaken[si];
+    }
+    let root = state.attached_to.get(si).copied().flatten().unwrap_or(si);
+    std::iter::once(root)
+        .chain(state.attached.get(root).into_iter().flatten().copied())
+        .any(|m| state.alive.get(m).copied().unwrap_or(0) > 0 && state.shaken.get(m).copied().unwrap_or(false))
+}
+
+pub(crate) fn whole_unit_shaken_in(state: &State, si: usize, seams: Seams) -> bool {
+    if !seams.hero_attach {
+        return state.shaken[si];
+    }
+    whole_unit_shaken(state, si, seams.rules_epoch)
+}
+
 /// GF Core Rules v3.6.1 p. 1, Shaken. Recovery requires a full idle activation.
 /// An ordinary Hold with a shot is not idle. `flew`: the activation was an Aircraft's
 /// mandatory Advance (p. 2 Aircraft, "even if Shaken"); without a shot it is idle too.
@@ -1624,6 +1643,23 @@ fn blast_spread_units(state: &State, ti: usize, seams: Seams) -> Vec<(usize, i64
     }
 }
 
+/// Names the question who takes the odd hits of a Blast on `ti` (`dice::blast_split_at`). From 199 the core opens it itself for a
+/// person's unit, from the attack's `from`-th remainder on: a table can probe the first one of a shot, and no other.
+fn name_blast_split(next: &State, ti: usize, spread: &[(usize, i64)], (id, from): (String, usize), seams: Seams, tray: &mut Tray) {
+    use crate::dice::BlastPicks;
+    let picks = if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        BlastPicks::Automatic
+    } else if seams.human_seats == 0 {
+        BlastPicks::Replay
+    } else if seams.tray_exact && seams.human_seat(next.player[ti]) {
+        BlastPicks::Ask
+    } else {
+        BlastPicks::Automatic
+    };
+    let keys = std::iter::once(ti).chain(spread.iter().map(|n| n.0)).map(|u| next.key(u).to_string()).collect();
+    tray.blast_units(id, keys, from, picks);
+}
+
 /// The skirmish Pushing rule (3.6 p.15, ruling D15): a push holds against an enemy unit this activation's attack hit
 /// (`attacked`: the target, a Blast bystander, a damage spell's target) and left Shaken - not Shaken at the activation's
 /// start (`before`), Shaken and standing now. The attacker's own side never, nor a unit Shaken by anything but the attack.
@@ -2554,16 +2590,23 @@ pub(crate) fn tray_surprise_attack(
     let epoch67 = rule_on(seams.rules_epoch, EPOCH_67_MARKERS_BURSTS);
     if !epoch67 && next.round != 1 { return; }
     let pid = next.player[si];
+    let idle = rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(next, si, seams);
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
     for b in bearers {
         if next.alive[b] <= 0 { continue; }
         let Some(spec) = statics[next.roster.profile[b]].surprise_attack.clone() else { continue; };
+        let owner = statics[next.roster.profile[b]].name.clone();
         if epoch67 {
             if next.surprise_attack_used[b] { continue; }
             next.surprise_attack_used[b] = true;
+            if idle {
+                let line = format!("Surprise Attack: {owner} activates Shaken — the first-activation burst is spent");
+                say_rule(tray, "surprise_attack", pid, || line.clone());
+                shot.log.push(line);
+                continue;
+            }
         }
-        let owner = statics[next.roster.profile[b]].name.clone();
         surprise_strike(statics, state, next, b, si, seams, tray, shot, spec, owner, pid, board);
     }
 }
@@ -3052,16 +3095,10 @@ pub(crate) fn tray_strafing(
     let strike_choices = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let spread = if strike_choices { blast_spread_units(next, target, seams) } else { Vec::new() };
     let neighbours: Vec<_> = spread.iter().map(|n| n.0).collect();
-    if strike_choices && seams.tray_exact && seams.human_seat(next.player[target]) {
-        if def.picks_defense() { tray.offer_crossing_defense(target, next.key(target)); }
-        if !spread.is_empty() {
-            let id = format!("blast_split:{}:{}:crossing_strike", next.key(si), next.key(target));
-            if tray.feed().is_some_and(|f| !f.blast_choices.iter().any(|c| c.id == id)) {
-                tray.offer_blast_split(id.clone(), None);
-            }
-            tray.blast_units(id, std::iter::once(target).chain(neighbours.iter().copied()).map(|u| next.key(u).to_string()).collect());
-        }
+    if strike_choices && seams.tray_exact && seams.human_seat(next.player[target]) && def.picks_defense() {
+        tray.offer_crossing_defense(target, next.key(target));
     }
+    name_blast_split(next, target, &spread, (format!("blast_split:{}:{}:crossing_strike", next.key(si), next.key(target)), 0), seams, tray);
     // The SAME gate pack the normal volley's `resolve_volley_leg` call passes
     // (sim.rs's shoot branch) — the strafe is "as if shooting".
     let mut r = crate::dice::resolve_volley_with_pick_label(
@@ -3298,6 +3335,9 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             if b.vs_target || b.reposition_in > 0.0 {
                 continue;
             }
+            // The owner's pick is read before the line writer below borrows the tray.
+            let auto = utility_targets(statics, next, bearer, b, seams, board_of(cover));
+            let (picks, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board_of(cover), tray.as_deref_mut());
             let speed_debuff = b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow";
             let e73 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
             let (side, member) = (next.player[si], statics[pb].name.clone());
@@ -3315,7 +3355,6 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 say(format!("{SHOOTING_AURA}: {member} grants Unstoppable to {unit} when shooting"));
                 continue;
             }
-            let picks = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             if picks.is_empty() {
                 // Import already stamped the joined unit's shooting profiles. A zero-inch
                 // pick can miss the host even when its shots carry the printed grant.
@@ -3349,7 +3388,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 if landed {
                     say(buff_active_line(b, &tn));   // the table's record line comes first (`_solo_record_spell_mod`)
                 }
-                say(format!("{}: {member} → {tn} ({}, once)", b.name, bits.join(", ")));
+                say(format!("{}: {member} → {tn} ({}, once){how}", b.name, bits.join(", ")));
                 // EPOCH_58_PRECISION_DEBUFF — the fold's rules-must-log line
                 // (`trace_rule`, the ap/def + move-row shape): the debuff
                 // rides the victim's own net, so the line names the -1, the
@@ -4673,7 +4712,9 @@ fn reckless_die_open(statics: &[UnitStatic], state: &State, si: usize, seams: Se
 
 /// Whether "Activate" asks the owner about that die (from `EPOCH_199_MARK_GRANTS`).
 pub(crate) fn reckless_die_asked(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
-    rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && reckless_die_open(statics, state, si, seams)
+    rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && !whole_unit_shaken_in(state, si, seams)
+        && reckless_die_open(statics, state, si, seams)
 }
 
 /// `main._solo_apply_reckless_piercing` main.gd:16937-16971, called at
@@ -4692,6 +4733,7 @@ pub(crate) fn tray_reckless_piercing(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult,
 ) {
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(next, si, seams) { return; }
     if !reckless_die_open(statics, next, si, seams) { return; }
     let spec = &statics[next.roster.profile[si]].reckless_piercing[0];
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
@@ -10841,6 +10883,7 @@ fn strike_phase_closest(
     };
     let wipes: Option<&dyn Fn(&ShootResult) -> bool> = rule_on(seams.rules_epoch, EPOCH_73_V36).then_some(&deadly_wipes);
     let spread = blast_spread_units(next, ti, seams);
+    name_blast_split(next, ti, &spread, (format!("blast_split:{}:{}:melee", next.key(si), next.key(ti)), 0), seams, tray);
     let spread_models: Vec<i64> = spread.iter().map(|n| n.1).collect();
     let has_takedown = parts.iter().any(|(mi, sc, _)| {
         let melee = &statics[next.roster.profile[*mi]].melee;
@@ -13152,7 +13195,7 @@ pub(crate) fn cast_phase_on(
     mut rng: Option<&mut GodotRng>,
 ) {
     // p.10: a Shaken unit spends its activation idle and never casts.
-    if state.shaken[si] {
+    if state.shaken[si] || (rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(state, si, seams)) {
         return;
     }
     if state.alive[si] <= 0 {
@@ -13992,7 +14035,8 @@ fn tray_spell_damage(
     let mut spill: Vec<(usize, i64)> = Vec::new();
     if !spread.is_empty() {
         let models: Vec<i64> = spread.iter().map(|n| n.1).collect();
-        let split = crate::dice::blast_split_at(total_hits, facets.blast, fanout.max(1), &models, seams.rules_epoch);
+        name_blast_split(state, ti, &spread, (format!("blast_split:{}:{}:cast:{seq}", state.key(ci), state.key(ti)), 0), seams, tray);
+        let split = crate::dice::blast_split_at(total_hits, facets.blast, fanout.max(1), &models, seams.rules_epoch, tray);
         let (kept, out) = (split[0], split[1..].iter().sum::<i64>());
         let line = format!("Blast({}): {total_hits} hit{} -> {kept} on {}, {out} on units within reach, {} lost", facets.blast,
             if total_hits == 1 { "" } else { "s" }, ut.name, total_hits * facets.blast - kept - out);
@@ -15023,7 +15067,7 @@ pub(crate) fn versatile_ring_in(statics: &[UnitStatic], state: &State, si: usize
 /// Speed Feat applies to one activation. Once the unit has activated, no new spend is possible
 /// this round. Resolving a recorded move still reads the latch independently of this window.
 pub fn speed_feat_open<'a>(statics: &'a [UnitStatic], state: &State, si: usize, rules_epoch: u32) -> Option<&'a crate::unit::SpeedFeatSpec> {
-    if state.activated[si] {
+    if state.activated[si] || (rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken(state, si, rules_epoch)) {
         return None;
     }
     unspent_speed_feat(statics, state, si, rules_epoch)
@@ -15059,6 +15103,9 @@ pub fn speed_feat_moves(kind: i64) -> bool {
 /// > 2: continue`). 0.0 otherwise. From `EPOCH_130_SPEED_FEAT_FAMILY` the latch reads the family (`unspent_speed_feat`) and a
 /// human seat (`Seams::human_seats`) gets no auto-spend: its feat is the player's choice, spent through the door.
 fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i64, seams: Seams) -> f64 {
+    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(state, si, seams) {
+        return 0.0;
+    }
     let Some(spec) = unspent_speed_feat(statics, state, si, seams.rules_epoch) else {
         return 0.0;
     };
@@ -16472,13 +16519,7 @@ fn resolve_with(
     }
     let pi_s = state.roster.profile[si];
     let mut next = state.clone();
-    let mut was_shaken = next.shaken[si];
-    if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        let root = next.attached_to[si].unwrap_or(si);
-        was_shaken = std::iter::once(root)
-            .chain(next.attached[root].iter().copied())
-            .any(|m| next.alive[m] > 0 && next.shaken[m]);
-    }
+    let was_shaken = whole_unit_shaken_in(&next, si, seams);
     let mut sc = Scratch::default();
     // #816 PR 2 — the activation-start latch clear (main.gd:17456's erase).
     next.teleport_used[si] = false;
@@ -17918,10 +17959,7 @@ fn resolve_with(
                                 combined_alive(sc, g.ti, seams)
                             };
                             let spread: Vec<(usize, i64)> = blast_spread_units(&next, g.ti, seams);
-                            if !spread.is_empty() {   // step 29b: the defender's Blast split choice names these units
-                                tray.blast_units(format!("blast_split:{}:{}", next.key(si), next.key(g.ti)),
-                                    std::iter::once(g.ti).chain(spread.iter().map(|n| n.0)).map(|u| next.key(u).to_string()).collect());
-                            }
+                            name_blast_split(&next, g.ti, &spread, (format!("blast_split:{}:{}", next.key(si), next.key(g.ti)), 1), seams, tray);
                             // Resolve the picked model's own defenses and land the hit on that same model.
                             let td = match tray.split_takedown(&g.key) {
                                 Some(crate::dice::TakedownModel::Slot(slot)) => (Some(slot), None, true),

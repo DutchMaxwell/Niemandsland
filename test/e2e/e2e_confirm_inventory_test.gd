@@ -202,11 +202,10 @@ func test_a_table_without_an_ai_seat_keeps_its_round_action_when_nobody_has_to_a
 func test_cold_ambush_load_ends_at_six_and_plays_on_after_four(timeout := 60000) -> void:
 	var button: Button = _main.next_round_btn
 	await _load_round([2], RulesAutomation.Level.AUTOMATIC, 6, "ambush")
-	assert_object(_main.solo_controller).is_null()
+	assert_object(_main.solo_controller).is_not_null()   # the load asks whose turn it is
 	assert_str(button.text).is_equal("End Round 6")
 	assert_str(button.tooltip_text).contains("the game ends")
 	await _load_round([2], RulesAutomation.Level.AUTOMATIC, 4, "ambush")
-	assert_object(_main.solo_controller).is_null()
 	assert_str(button.text).is_equal("Next Round → 5")
 	assert_str(button.tooltip_text).not_contains("the game ends")
 	for side in [1, 2]:

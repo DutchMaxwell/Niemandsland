@@ -805,7 +805,7 @@ func _activation_supplement(slot: int, pool: int) -> Dictionary:
 		rows.append(u.get_alive_count())
 		rows.append(int(u.is_attached()))
 		rows.append(int(unit_in_reserve(ride)) if ride != null else -1)
-	var result: Dictionary = CoreActivation.rules_core().activation_supplement(ids, rows, slot == human_slot, pool)
+	var result: Dictionary = CoreActivation.rules_core().activation_supplement(ids, rows, slot != ai_slot, pool)
 	var pending: Array = []
 	for i in result.indices:
 		pending.append(units[i])
@@ -934,8 +934,8 @@ const COORDINATE_RANGE_IN := 12.0
 ##   "dead"  — the bearer did not survive its own activation
 ##   "chain" — the bearer was ITSELF activated via Coordinate ("May not be used …")
 ##   "none"  — nobody legal within range
-static func coordinate_refusal(bearer_alive: bool, bearer_via_coordinate: bool, candidates: int) -> String:
-	return CoreActivation.rules_core().coordinate_refusal(bearer_alive, bearer_via_coordinate, candidates)
+static func coordinate_refusal(bearer_alive: bool, bearer_via_coordinate: bool, candidates: int, bearer_shaken := false) -> String:
+	return CoreActivation.rules_core().coordinate_refusal(bearer_alive, bearer_via_coordinate, candidates, bearer_shaken, AiActRecorder.rules_epoch)
 
 
 ## The Coordinate reach of a bearer, in inches (registry param, 12" fallback).
