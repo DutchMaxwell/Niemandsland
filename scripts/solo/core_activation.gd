@@ -4588,7 +4588,7 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 		return false   # declared_mode reported the defect
 	var r := place(main, gu, mode, main.object_manager.drag_paths())
 	if r.is_empty() or bool(r.get("ok", false)):
-		if gu.is_shaken:
+		if whole_unit_shaken(gu):
 			_sessions[gu.unit_id]["dragged_while_shaken"] = true
 		return false
 	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")
@@ -6440,7 +6440,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 ## A failed melee morale test can shake the charger after its drag. The compulsory separation is
 ## a placement, so only an ordinary drag accepted while Shaken counts here. Keep free drags as before.
 static func moved_while_shaken(main, gu: GameUnit) -> bool:
-	if not gu.is_shaken:
+	if not whole_unit_shaken(gu):
 		return false
 	if session_open(gu.unit_id) and on_move_path(main, gu) and not _sessions[gu.unit_id].get("dragged_while_shaken", false):
 		return false

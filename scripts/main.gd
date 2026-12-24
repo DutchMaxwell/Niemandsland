@@ -10110,7 +10110,7 @@ func _solo_on_own_base(unit: GameUnit, point: Vector3) -> bool:
 ## Pure gate for OD 7 shooting lines during a hovered point move: Advance shoots (unless Shaken
 ## or Cumbersome under rules 3.6); Rush shoots only with Quick Shot.
 func _solo_auto_point_can_shoot(unit: GameUnit, verb: int) -> bool:
-	if unit == null or unit.is_shaken or cumbersome_active(unit):
+	if unit == null or CoreActivation.whole_unit_shaken(unit) or cumbersome_active(unit):
 		return false
 	return verb == AiDecision.Action.ADVANCE \
 		or (verb == AiDecision.Action.RUSH and (CoreActivation.quick_shot(unit, null) \
