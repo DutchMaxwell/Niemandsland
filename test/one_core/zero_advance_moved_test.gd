@@ -159,7 +159,7 @@ func test_the_log_calls_a_stationary_move_a_hold(declared: int, walk: bool, epoc
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
-	await _main._solo_activate_one_ai(att)
+	await SoloHarness.activate_one_ai(_main, att)
 	_main.battle_log.entry_added.disconnect(tap)
 	assert_bool(sc.last_move_paths.is_empty()).is_equal(not walk)
 	assert_array(lines).contains(["MOVEMENT|%s %s" % [att.get_name(), expected]])
