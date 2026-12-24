@@ -5606,7 +5606,7 @@ func _solo_deploy_done_tail() -> void:
 
 ## A player who won the roll-off with every unit in reserve cannot go first, so the computer plays. True when it is up to the pump.
 func _solo_open_for_nobody() -> bool:
-	if _solo_ai_busy or CoreActivation.human_seats(self).is_empty() or _solo_players_left() > 0: return false
+	if solo_controller == null or _solo_ai_busy or CoreActivation.human_seats(self).is_empty() or _solo_players_left() > 0: return false
 	if _solo_next_step() == SoloController.AltStep.TAIL:
 		_log_rule_event(BattleLog.Category.GENERAL, "Round 1: NACHTMAHR goes first, the player has no unit on the table (%s)" % OPRApiClient.rules_cite(_solo_rules_system()), true)
 	return true
@@ -16374,9 +16374,9 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_load_found_agreed_level = _online_turn_room()
 	if table_gone:   # the next game rolls off again, and it or the file names who is on turn
 		_forget_roll_off()
-		if _turn_is_host():
+		if _turn_is_host() or not save_manager.is_restore_in_flight():   # a room played by hand sends no turn, so a guest clears its own
 			_hotseat_turn = TwoHumanTurn.new()
-			if _online_turn_room() and not save_manager.is_restore_in_flight():   # Clear Table; a load's table names the turn itself
+			if _turn_is_host() and _online_turn_room() and not save_manager.is_restore_in_flight():   # Clear Table; a load's table names the turn itself
 				network_manager.broadcast_turn_state(_hotseat_side_on_turn())
 	if _hotseat_side_on_turn() == 0 and _turn_is_host(): _apply_turn_token(1)   # a guest keeps the turn the host's table names
 	if _solo_ai_busy: _solo_end_turn_view()   # its pump wakes later and touches neither banner nor view

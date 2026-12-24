@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
+const Reserve := preload("res://test/support/reserve_facade.gd")
 const TRAY_P1 := Vector3(-5.0, 0.0, 0.0)
 const TRAY_P2 := Vector3(5.0, 0.0, 0.0)
 
@@ -253,6 +254,20 @@ func test_the_host_names_the_turn_after_clear_table() -> void:
 	assert_array(_frames("sync_turn_state")).override_failure_message(str(_net.sent)).is_equal([[1]])
 
 
+## A room that plays by hand sends no turn: after Clear Table both tables start with player 1 again (Re-Deployment asks by it).
+@warning_ignore("unused_parameter")
+func test_a_room_by_hand_forgets_the_turn_with_the_table(me: int, test_parameters := [[1], [2]]) -> void:
+	_reg(1, "Rifles", true)
+	_reg(2, "Raiders", true)
+	_room(1)
+	await _roll_off_won_by(2)
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	_room(me)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(2)
+	await _f.clear_table()
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(1)
+
+
 ## Clear Table, then another game: it opens by its own roll-off, not where the old game stopped.
 @warning_ignore("unused_parameter")
 func test_the_next_game_on_the_table_opens_anew(started: bool, winner: int, opener: int,
@@ -307,4 +322,28 @@ func test_against_the_computer_a_side_in_reserve_does_not_block(player_won: bool
 	assert_str(_log_text()).contains(opens)
 	assert_int(_log_text().count("NACHTMAHR goes first")).is_equal(int(opens.contains("goes first")))
 	assert_bool(foe.is_activated).is_false()
+	await E2EBoot.settle(get_tree())
+
+
+## The computer's seat goes to a guest while the player is asked about Rapid Ambush: nobody is left to open for.
+func test_a_seat_released_at_the_question_opens_for_nobody() -> void:
+	var reserve := _reg(1, "Rifles", false)
+	reserve.unit_properties["special_rules"] = ["Ambush", "Rapid Ambush"]
+	reserve.unit_properties["ambush_reserve"] = true
+	_reg(2, "Raiders", true)
+	SoloHarness.start(_main, [2])
+	SoloHarness.fast(_main)
+	_f.set_solo_fsm({"phase": "main", "winner_is_ai": false, "human_turn": true})
+	_f.show_human_turn()
+	_f.press_strip()
+	for i in 200:
+		await _runner.simulate_frames(2)
+		if Reserve.prompt_open(_main):
+			break
+	assert_bool(Reserve.prompt_open(_main)).override_failure_message(_log_text()).is_true()
+	Reserve.release_seat(_main, 2)
+	await _runner.simulate_frames(20)
+	assert_object(_main.solo_controller).is_null()
+	assert_int(_log_text().count("goes first")).override_failure_message(_log_text()).is_equal(0)
+	assert_int(_main.opr_army_manager.current_round).is_equal(1)
 	await E2EBoot.settle(get_tree())
