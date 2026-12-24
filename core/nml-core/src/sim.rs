@@ -1421,7 +1421,8 @@ pub const MEND_TARGET: i64 = 1;
 /// casts, before attacking. When the acting unit or an alive attached hero
 /// bears Mend (registry-gated, `unit_rule_active` :5234-5238), the most-wounded
 /// alive Tough model (per-model `wounds_max > 1`) of the bearer's player within
-/// 3" of any bearer model heals D3 off ONE tray die. Ties prefer heroes
+/// 3" of a bearer model (GF / AoF from 199: of a model that has Mend; else of
+/// any model of the acting unit) heals D3 off ONE tray die. Ties prefer heroes
 /// (`key = lost * 2 + hero`, strict `>` :5361-5364). No bearer, no patient —
 /// or an actor that just died to terrain (:1054) — draws NOTHING, and that
 /// matters: every later face of the activation sits behind this draw. The tray
@@ -1448,11 +1449,13 @@ pub(crate) fn tray_mend(
     if seams.hero_attach {
         bearers.extend(next.attached[si].iter().copied());
     }
-    if !bearers
-        .iter()
-        .any(|&b| next.alive[b] > 0 && statics[next.roster.profile[b]].mend_active)
-    {
+    let has_mend = |b: usize| next.alive[b] > 0 && statics[next.roster.profile[b]].mend_active;
+    if !bearers.iter().any(|&b| has_mend(b)) {
         return;
+    }
+    // From 199 the GF / AoF reach runs from a living model that has Mend: a companion in its unit extends nothing.
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(next.profile(si).game_system.as_str(), "gf" | "aof") {
+        bearers.retain(|&b| has_mend(b));
     }
     // The bearer models' positions (:5330-5340) — the reach any patient must
     // fall into (`mend_reach_in`: base to base from epoch 159, model centre

@@ -117,6 +117,38 @@ use super::*;
         assert!(seeded.all_landings().is_empty() && seeded.all_lines().is_empty());
     }
 
+    /// Army books 3.6.1, Mend: "pick one friendly model within 3\"". From 199 in GF and AoF the 3" run from a living
+    /// model that has Mend: the other end of the joined unit reaches nobody. Below 199, and in Regiments, as recorded.
+    #[test]
+    fn mend_is_measured_from_the_model_that_has_it() {
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        // The host model at 0", its joined Hero at 4", the wounded model at `patient_in`; `bearer` alone has Mend.
+        let heals = |system: &str, rules_epoch: u32, bearer: usize, patient_in: f64| {
+            let (mut st, mut statics) = mend_line();
+            let mut list = st.profiles.list.clone();
+            list.iter_mut().for_each(|p| p.game_system = system.into());
+            st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
+            st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+            st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+            st.positions[1] = vec![[4.0 * IN2M, 0.0, 0.0]];
+            st.positions[2] = vec![[patient_in * IN2M, 0.0, 0.0], [20.0 * IN2M, 0.0, 0.0]];
+            st.radii = Rc::new(st.positions.iter().map(|p| vec![0.5 * IN2M; p.len()]).collect());
+            st.wounds[1] = vec![4];
+            (statics[0].mend_active, statics[1].mend_active) = (bearer == 0, bearer == 1);
+            let mut shot = ShootResult::default();
+            let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+            tray_mend(&statics, &mut st, 0, seams, &mut Tray::seeded(7), &mut shot);
+            shot.rolls.len()
+        };
+        for system in ["gf", "aof"] {
+            // 7" is 2" by base from the Hero and 6" from the host model, -3" the other way round.
+            assert_eq!((heals(system, now, 1, 7.0), heals(system, now, 1, -3.0)), (1, 0), "{system}: the Hero has Mend");
+            assert_eq!((heals(system, now, 0, -3.0), heals(system, now, 0, 7.0)), (1, 0), "{system}: the unit has Mend");
+            assert_eq!(heals(system, now - 1, 1, -3.0), 1, "{system}: recorded below 199");
+        }
+        assert_eq!(heals("aofr", now, 1, -3.0), 1, "Regiments as before");
+    }
+
     /// Spec "Mend": the only wounded friendly model stands 3.5" from the bearer by centre and 2.5" by base
     /// (0.5" radius bases, GF/AoF Advanced Rulebook v3.6.0 p.5). From `EPOCH_159_CLOSEST_BASE_MEASURING` Mend
     /// heals it; the epoch below keeps the centre and draws nothing. The reach is measured to the wounded model
