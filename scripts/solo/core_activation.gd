@@ -5766,7 +5766,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 static func dash_step(sc: SoloController, gu: GameUnit) -> Dictionary:
 	var round_no := int(sc._current_round())
 	var core: Object = sc._core_node_ready()
-	if gu == null or gu.is_destroyed() or core == null or not core.has_method("dash_step") \
+	if gu == null or SoloController.unit_gone(gu) or core == null or not core.has_method("dash_step") \
 			or int(gu.unit_properties.get("dash_round", -1)) == round_no:
 		return {}
 	var h := capture_sc(sc)
