@@ -614,11 +614,13 @@ pub fn stamp_profile_tail(
         return;
     }
     let alive = f64::from(unit.alive.max(1) as i32);
-    for p in profiles.iter_mut() {
-        let attacks = p.int("attacks", 0);
-        if attacks <= 0 {
+    // The estimate only has the live count. A shared weapon can still show the original size.
+    let models = profiles.iter().map(|p| p.int("count", 1)).max().unwrap_or(1).max(unit.alive);
+    for (i, p) in profiles.iter_mut().filter(|p| p.int("attacks", 0) > 0).enumerate() {
+        if !crate::unit::sergeant_weapon(i, p.int("count", 1), models, rules_epoch) {
             continue;
         }
+        let attacks = p.int("attacks", 0);
         let share = ((attacks as f64 / alive).round() as i64).max(1);
         if v36 {
             let ap = lookup(sgt_rule).map_or(1, |e| e.param_i("ap_bonus", 1));
@@ -628,6 +630,5 @@ pub fn stamp_profile_tail(
         } else {
             p.set("sergeant_attacks", Value::from(share));
         }
-        break;
     }
 }

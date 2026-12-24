@@ -2384,15 +2384,15 @@ static func expand_auras_of(units: Array, by_unit: Dictionary) -> void:
 
 
 ## Which carried "<X> Aura" rules grant which base, asked of the core per carrier (`NmlCore.ev_aura_grants`, the
-## read the aura pass above uses): {granted base name: [carrier, ...]} over the unit and its attached heroes. The solo
+## read the aura pass above uses): {granted base name: [carrier, ...]} over the unit, its host and its attached heroes. The solo
 ## note asks it, so a name that a modeled aura grants is not reported as unautomated. {} without the core.
 static func aura_grant_carriers(gu: GameUnit) -> Dictionary:
 	var out := {}
 	if gu == null or AiEv.core == null:
 		return out
-	var members: Array = [gu]
-	if gu.has_method("get_attached_heroes"):
-		members += gu.get_attached_heroes()
+	var host: Variant = gu.get_attached_to()   # a joined Hero has rules from the auras of the unit it stands in, too
+	var members: Array = [gu if host == null else host]
+	members += (members[0] as GameUnit).get_attached_heroes()
 	for m in members:
 		var member := m as GameUnit
 		if member == null:
@@ -3265,6 +3265,12 @@ func transport_of(unit: GameUnit) -> GameUnit:
 		return null
 	var tid := str(unit.unit_properties.get("embarked_in", ""))
 	return get_game_unit_by_id(tid) if not tid.is_empty() else null
+
+
+## The transport `unit` sits in, by itself or as the Hero of the unit that boarded, or null.
+func ride_of(unit: GameUnit) -> GameUnit:
+	var own := transport_of(unit)
+	return own if own != null or unit == null else transport_of(unit.get_attached_to())
 
 
 ## The LIVE units embarked in `transport` (stale/destroyed ids are skipped, not repaired here).
