@@ -1595,6 +1595,8 @@ func _solo_rapid_ambush_round_one(open := {}) -> void:
 	_solo_ai_busy = false
 	if _solo_pending_replies > 0:
 		await _solo_pump()
+	if generation == _ambush_generation and _online_ai_room() and _turn_is_host():   # a guest that got the table from a load waits for it
+		network_manager.broadcast_turn_state(_hotseat_side_on_turn(), _solo_pending_replies, _solo_ai_took_last_activation)
 
 
 const AMBUSH_REDEPLOY_CARD := "Ambush Re-Deployment"

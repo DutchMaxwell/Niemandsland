@@ -262,11 +262,14 @@ func test_a_mission_reserve_rolls_once() -> void:
 
 
 ## Two players against the computer: the host loads. The guest's table waits for the arrivals, and then learns who is on turn.
-func test_a_guests_table_waits_for_the_arrivals() -> void:
-	await _table()
+func test_a_guests_table_waits_for_the_arrivals(round_number: int, test_parameters := [[2], [1]]) -> void:
+	await _table(round_number, ["Rapid Ambush"] if round_number == 1 else [])
 	_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
 	_stand()
-	Reserve.solo_round_and_opener(_t.main)
+	if round_number == 1:
+		Reserve.begin_round_one(_t.main)
+	else:
+		Reserve.solo_round_and_opener(_t.main)
 	assert_bool(await _asked()).is_true()
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
 	_t.teardown()
