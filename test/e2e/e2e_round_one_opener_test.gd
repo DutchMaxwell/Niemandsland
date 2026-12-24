@@ -209,8 +209,8 @@ func test_a_guest_knows_the_dice_of_this_table_only(came_back: bool, replaced: b
 	assert_int(_f.deploy_first_slot()).is_equal(winner)
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(1 if replaced else 2)
 	var button := _main.find_child("RollOffButton", true, false) as Button
-	assert_bool(button.disabled).override_failure_message("a second roll-off is offered").is_equal(not replaced)
-	assert_str(button.text).is_equal("Roll off" if replaced else "Roll-off: P2 won")
+	assert_bool(button.disabled).override_failure_message("the guest throws first").is_true()
+	assert_str(button.text).is_equal("Roll-off: waiting for Player 1" if replaced else "Roll-off: P2 won")
 
 
 ## The host's dice count, not older ones this guest threw at its own table or kept from the game before.
