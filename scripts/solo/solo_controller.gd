@@ -2050,7 +2050,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	action = int(flank["action"])
 	do_shoot = bool(flank["shoot"])
 	action_why = str(flank["why"])
-	if corridor_replaced_charge:
+	if corridor_replaced_charge and not planner_used:   # a search plan replaced the tree: its probe says nothing
 		var fallback_name := AiDecision.action_name(action)
 		_rule_note(report, "%s: charge on %s rejected — the executable corridor cannot reach contact within %.1f\"; %s instead" % [
 			unit.get_name(), target_unit.get_name(), float(charge_probe.get("effective_band_in", charge_band)),
