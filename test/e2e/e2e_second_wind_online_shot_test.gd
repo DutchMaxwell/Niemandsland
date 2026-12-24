@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 ## Online, the machine that shoots keeps the marks of an activation the rules core resolved. The guest is told by the
 ## host that its unit spent Second Wind, so the guest's table has to clear its own marks: the second activation shoots.
 
-const PISTOL := {"name": "Pistol", "range_in": 12, "attacks": 6, "count": 1, "rules": []}
-const TOUGH := 18
+const PISTOL := {"name": "Pistol", "range_in": 12, "attacks": 12, "count": 1, "rules": []}
+const TOUGH := 25
 
 var t: SkirmishTable
 var foe: GameUnit

@@ -46,6 +46,8 @@ func _unit(called: String) -> GameUnit:
 func _drop(how: String) -> void:
 	if how == "load":
 		await SoloHarness.load_file(_t.main, SAVE)
+	elif how == "remote":
+		ReplacedTable.remote_clear(_t)
 	elif how == "host load" or how == "rejoin":
 		await ReplacedTable.receive_table(_t.main, how == "host load")
 	else:
@@ -57,7 +59,7 @@ func _said() -> String:
 	return "\n".join(_t.lines)
 
 
-func test_a_command_pick_ends_with_its_table(how: String, test_parameters := BOTH) -> void:
+func test_a_command_pick_ends_with_its_table(how: String, test_parameters := [["load"], ["clear"], ["remote"]]) -> void:
 	await _table("H")
 	CommandPicks.picking = _unit("Mine")
 	await _drop(how)
@@ -98,7 +100,8 @@ func test_the_ended_records_leave_with_the_table(how: String, test_parameters :=
 ## The other table's question card is open when the table goes: the card goes with it, and that is no answer: nothing is
 ## sent, nothing changes, no line on the new table.
 func test_the_other_tables_question_closes_with_its_table(question: String, how: String, test_parameters := [
-		["rules", "load"], ["rules", "clear"], ["rules", "host load"], ["board", "load"], ["board", "clear"], ["board", "host load"]]) -> void:
+		["rules", "load"], ["rules", "clear"], ["rules", "remote"], ["rules", "host load"], ["board", "load"], ["board", "clear"],
+		["board", "remote"], ["board", "host load"]]) -> void:
 	await _table("O")
 	if question == "rules":
 		ReplacedTable.receive_rules_proposal(_t.main, 2)

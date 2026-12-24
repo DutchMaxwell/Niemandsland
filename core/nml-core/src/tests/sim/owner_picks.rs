@@ -176,3 +176,20 @@ fn the_core_writes_the_card_of_a_buff_or_debuff() {
     statics[0].utility_buffs[0] = UtilityBuff { range_in: 12.0, target: "friendly".into(), casting_mod: 1, once: true, ..ub("Casting Buff") };
     assert_eq!(card(&statics, &st, "tag_target:a:Casting Buff", 1).1, "{unit}'s Casting Buff: check 1 friendly model, it gets +1 to casting rolls once.");
 }
+
+/// A unit is picked where any of its living models is in reach: here only the joined Hero "bh" is (from 199).
+#[test]
+fn a_joined_hero_in_reach_makes_its_unit_a_target() {
+    let (mut st, statics) = debuff_line(true);
+    st.positions[2] = vec![[30.0 * IN2M, 0.0, 0.0]];
+    st.attached = Rc::new(vec![vec![], vec![], vec![3], vec![]]);
+    st.attached_to = Rc::new(vec![None, None, None, Some(2)]);
+    let b = &statics[0].utility_buffs[0];
+    let found = |rules_epoch| {
+        let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+        let tags: Vec<usize> = precision_candidates(&st, 0, b, seams, None).into_iter().map(|(_, u)| u).collect();
+        (utility_targets(&statics, &st, 0, b, seams, None), tags)
+    };
+    assert_eq!(found(CURRENT_RULES_EPOCH), (vec![2], vec![2]));
+    assert_eq!(found(CURRENT_RULES_EPOCH - 1), (vec![], vec![]), "recorded games measure the unit alone");
+}

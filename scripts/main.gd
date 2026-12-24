@@ -408,6 +408,7 @@ var _solo_ai_took_last_activation: bool:
 var _lesson_return_view: Callable
 var _solo_resuming_reply := false
 var _solo_ai_busy: bool = false              # an AI activation chain is running (guards re-entry)
+var _table_generation := 0               # goes up with each replaced table: a running computer turn ends with it
 var _solo_game_finished: bool = false        # summary shown after SOLO_GAME_ROUNDS — no further auto-advance
 var _result_panel: CanvasLayer = null
 var _match_words := ""                       # the shown result; online it rides the full-state push to a guest who rejoins
@@ -661,6 +662,7 @@ func _ready() -> void:
 	network_manager.server_disconnected.connect(_on_network_disconnected)
 	network_manager.player_connected.connect(_on_player_joined)
 	network_manager.player_disconnected.connect(_on_player_left)
+	network_manager.remote_table_clearing.connect(_end_play_on_replaced_table)
 	network_manager.command_received.connect(_on_network_command)
 	network_manager.peer_version_validated.connect(_on_peer_version_validated)
 	network_manager.version_rejected.connect(_on_version_rejected)
@@ -732,7 +734,7 @@ func _ready() -> void:
 	save_manager.save_completed.connect(_on_save_completed)
 	save_manager.load_completed.connect(_on_load_completed)
 	save_manager.load_failed.connect(_on_load_failed)
-	save_manager.table_replacing.connect(_on_load_replacing_table)
+	save_manager.table_replacing.connect(_end_play_on_replaced_table)
 
 	# Initialize SaveManager references
 	save_manager.object_manager = object_manager
@@ -1187,7 +1189,9 @@ func _solo_activation_unit_gone(unit: GameUnit) -> bool:
 ## Thin wrapper so the harness seam fires on EVERY exit path of the body below (Shaken idle and the
 ## destroyed-mid-activation returns included), always with the board in its settled end state.
 func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
+	var table := _table_generation
 	var done: GameUnit = await _solo_activate_one_ai_body(restart)
+	if table != _table_generation: return null   # replaced: the capture and save mark may be the new table's
 	if _lesson_return_view.is_valid():
 		if _scenario_mode:
 			_lesson_return_view.call()
@@ -1569,7 +1573,10 @@ func _solo_rapid_ambush_round_one() -> void:
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Rapid Ambush: reserves may arrive at the start of round 1 (after deployment and the Scout phase)", true)
+	var generation := _ambush_generation
 	await _solo_alternate_ambush_arrivals(1)
+	if generation != _ambush_generation and solo_controller != null:   # replaced table, not a removed AI (no controller then)
+		return   # the replacement released the busy flag; it may be the new game's by now
 	_solo_growth_round_one_owed()   # from EPOCH_136 the round-1 Growth sweep follows the arrivals
 	# "May" cuts both ways: a carrier that found no worthwhile landing spot simply waits — named, so
 	# the passed-up arrival is not silent (rules-must-log). Who could have landed now is the core door arrival_window's.
@@ -2176,6 +2183,14 @@ func solo_speed_feat_open(unit: GameUnit) -> bool:
 	return unit != null and not _solo_is_ai_unit(unit) and bool(CoreActivation.speed_feat_spend(solo_controller, unit).get("open", false))
 
 
+## The computer's turn leaves the screen: banner, thinking overlay, camera.
+func _solo_end_turn_view() -> void:
+	_hide_solo_ai_banner()
+	_hide_dream_overlay()
+	if camera_pivot != null and camera_pivot.has_method("end_away"):
+		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
+
+
 ## Drive the alternation state machine until it waits for the human or the round ends. TAIL activations
 ## (the AI playing out its remaining units unprompted) run with a readable pause between them and a
 ## non-blocking "NACHTMAHR is taking its turn" banner so the player stays oriented.
@@ -2195,6 +2210,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	if network_manager != null and network_manager.slot_has_human_peer(solo_controller.ai_slot):
 		return
 	_solo_ai_busy = true
+	var table := _table_generation
 	_solo_resuming_reply = restart != null
 	if camera_pivot != null and camera_pivot.has_method("begin_away"):
 		camera_pivot.begin_away()
@@ -2206,11 +2222,13 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		await get_tree().process_frame
 	# GF v3.6.1 p.1, Playing the Game. The snapshot follows the pass choice and reply debit.
 	# Finish that activation once before asking whose turn follows, even with zero debt.
+	if table != _table_generation: return   # replaced: flag, banner, view and decisions are the new turn's
 	if restart != null:
 		await _solo_activate_one_ai(restart)
+		if table != _table_generation: return
 		_solo_flush_dev()
 	var tail_count := 0
-	while not _solo_game_finished:
+	while not _solo_game_finished and table == _table_generation:
 		var step := _solo_next_step()
 		if step == SoloController.AltStep.REPLY:
 			# Delayed Action (Pass Turn): the AI may answer a human turn with a PASS instead of an
@@ -2221,6 +2239,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 				continue
 			_solo_pending_replies -= 1
 			var replied: GameUnit = await _solo_activate_one_ai()
+			if table != _table_generation: return
 			_solo_flush_dev()
 			if replied == null:
 				_solo_pending_replies = 0   # AI side exhausted — no more replies owed this round
@@ -2229,18 +2248,17 @@ func _solo_pump(restart: GameUnit = null) -> void:
 			if tail_count > 0:
 				await get_tree().create_timer(SOLO_AI_TAIL_DELAY_S).timeout
 			tail_count += 1
+			if table != _table_generation: return
 			var tailed: GameUnit = await _solo_activate_one_ai()
+			if table != _table_generation: return
 			_solo_flush_dev()
 			if tailed == null:
 				break   # defensive: eligible flipped mid-activation
 		else:
 			break   # WAIT for the human, or END_ROUND (handled below)
-	_hide_solo_ai_banner()
-	_hide_dream_overlay()
+	_solo_end_turn_view()
 	_solo_resuming_reply = false
 	_solo_ai_busy = false
-	if camera_pivot != null and camera_pivot.has_method("end_away"):
-		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
 	await _solo_after_activation()
 
 
@@ -2883,6 +2901,7 @@ func _solo_end_round() -> void:
 ## The host owns the opener and the owed replies: after the opener has played, the guest adopts the
 ## remaining count on the existing turn-state frame (the round frame went out before the Ambush wait).
 func _solo_start_round_and_open() -> void:
+	var table := _table_generation
 	# Live and resumed rounds await recovery and placement (GF 3.6.1 p.2, Ambush) before the AI can act.
 	if not await _solo_round_start(opr_army_manager.current_round):
 		return
@@ -2897,6 +2916,7 @@ func _solo_start_round_and_open() -> void:
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
 		await _solo_pump()
+	if table != _table_generation: return   # a load during the opener: the loaded game has its own turn
 	if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(first, _solo_pending_replies, _solo_ai_took_last_activation)
 
 
@@ -3596,14 +3616,25 @@ func hotseat_record_activation(slot: int) -> void:
 		_hotseat_turn.side_on_turn = _hotseat_turn.slot_a
 	_hotseat_turn.after_activation(slot, _hotseat_eligible_counts())
 	if _hotseat_turn.side_on_turn == TwoHumanTurn.NONE:
-		_ensure_solo_controller()
-		var again: int = await SecondWindPrompt.offer(self, [_hotseat_turn.slot_a, _hotseat_turn.slot_b])
-		if again == 0:
-			await _hotseat_end_round()
-			return
-		if again < 0:
-			return
+		await _hotseat_close_round(slot)
+	else:
+		_hotseat_handover(slot)
+
+
+## Next Round on a spent table has no last actor. Keep the recorded opener.
+func _hotseat_close_round(last_slot := TwoHumanTurn.NONE) -> void:
+	if _hotseat_turn == null:
+		_hotseat_turn = TwoHumanTurn.new()
+	_ensure_solo_controller()
+	var again: int = await SecondWindPrompt.offer(self, [_hotseat_turn.slot_a, _hotseat_turn.slot_b])
+	if again == 0:
+		await _hotseat_end_round()
+	elif again > 0:
 		_hotseat_turn.side_on_turn = again
+		_hotseat_handover(last_slot)
+
+
+func _hotseat_handover(slot: int) -> void:
 	_hotseat_handover_line(slot)
 	_update_round_button()
 	# 3.3a: the host owns the token — after a completed activation it tells every peer the next side.
@@ -3644,7 +3675,7 @@ func _hotseat_end_round() -> void:
 	_solo_core_round_begin_pending = core_h > 0
 	opr_army_manager.advance_round()
 	_solo_core_round_begin_pending = false
-	_refresh_round_visuals()
+	_refresh_after_round_advance()
 	if network_manager != null:
 		network_manager.broadcast_round_advance()
 	var finished_first: int = opener if opener != TwoHumanTurn.NONE else (_hotseat_turn.slot_a if _hotseat_turn != null else 1)
@@ -6429,7 +6460,7 @@ func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = 
 		if uu != null:
 			_solo_spend_once_mods(uu, roles, false, keep_spell)
 	for hero in member.get_attached_heroes():   # a rule on a joined hero's record is the whole unit's
-		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered"), false)
+		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered" or r.begins_with("rule:")), false)
 
 
 ## Ask the rules core (`NmlCore.round_begin`) which live spell records expire at the round change.
@@ -8535,6 +8566,7 @@ const SOLO_GLIDE_TURN_M := 0.0254
 func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 	if move_paths.is_empty():
 		return
+	var table := _table_generation   # the glide's timers outlive a replaced table's models
 	# Stamp before the first frame, even for a snap. Instance IDs stay local to this query.
 	if opr_army_manager != null:
 		var owners := PackedInt64Array()
@@ -8612,6 +8644,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 				total += dur
 		if total > 0.0:
 			await get_tree().create_timer(total).timeout
+		if table != _table_generation: break
 		if tw != null and tw.is_valid():
 			tw.kill()
 		# Snap onto the exact final so state and visuals agree to the millimetre: the placement the move published (`end`: what the gate left the model on
@@ -8619,10 +8652,11 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 		# gated placement, which left a model 0.01 to 0.02 in off its own state after every glide.
 		var fin := (entry as Dictionary).get("end", path.back()) as Vector3
 		node.global_position = Vector3(fin.x, node.global_position.y, fin.z)
-	await _solo_glide_turn_back(end_yaws, SOLO_GLIDE_TURN_M / speed)
+	if table == _table_generation: await _solo_glide_turn_back(end_yaws, SOLO_GLIDE_TURN_M / speed)
 	# The corridors fade now that the whole unit has flowed through (persisted corridors faded here, not on spawn).
 	for body in corridors:
 		_solo_fade_corridor(body as MeshInstance3D)
+	if table != _table_generation: return   # no chalk of the old move on the new table
 	# The AI's move leaves the SAME persistent chalk the player's does. selection_dropped never fires
 	# for a choreographed move (nothing is dragged), so the trails are committed here directly — the
 	# maintainer's actual complaint behind "die KI-Pfade zeigen keine Zoll": the corridors and their
@@ -11759,6 +11793,7 @@ func _solo_battleborn_recovery() -> void:
 			# The owner rolls locally or online, with the visible fallback for an empty seat.
 			faces = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
 		if CoreActivation.left_behind(self, gu): return   # loaded over or cleared while its owner was asked
+		_solo_spend_once_kind(gu, ["rule:" + rule])   # lent once: its die uses it up
 		var recovered: bool = CoreActivation.rules_core().battleborn_recovered(PackedInt64Array(faces), target)
 		if recovered and radial_menu_controller != null:
 			radial_menu_controller.card_toggle_shaken(gu)
@@ -13001,13 +13036,13 @@ func _on_remote_sort_table() -> void:
 	object_manager.sort_table(false)
 
 
-## Solo rounds can only settle in play. A manual table keeps its independent round tools.
+## Automatic rounds can only settle in play. A manual table keeps its independent round tools.
 func _solo_waiting_for_start() -> bool:
-	return _solo_alternation_active() and opr_army_manager != null and opr_army_manager.is_deployment_phase()
+	return opr_army_manager != null and (_solo_alternation_active() or _solo_engine_automatic()) and opr_army_manager.is_deployment_phase()
 
 
 ## Advances the game round after confirmation. The prompt names the round it moves
-## ONTO (community request, GitHub #161) — and in a solo match's final round it says
+## ONTO (community request, GitHub #161) — and in an Automatic match's final round it says
 ## plainly that advancing ends the game.
 func _on_next_round() -> void:
 	if _round_action_finished() or _solo_waiting_for_start():
@@ -13026,14 +13061,7 @@ func _on_next_round() -> void:
 		next_round_button_label(rnd, fin), _do_next_round.bind(rnd))
 
 
-## Advances the game round (OPR bookkeeping; clears all activations), refreshes
-## visuals, and syncs to remote peers so everyone shares the same round.
-## Bug 30 (Linux test 2026-07-19): in a SOLO game the manual button now runs the SAME
-## end-of-round truth as the auto-advance — seize, advance, the ROUND-START sequence
-## (Steadfast/Battleborn recovery, Ambush arrivals + prompt) and the alternation reset.
-## The old direct advance_round() skipped all of it, so manually staged states (a
-## hand-marked Shaken unit) never saw their round-start rolls — which also made the
-## button useless as a TESTING lever for round-gated rules (maintainer request).
+## Automatic tables use the same settlement as the final activation.
 ## `asked_in`: the round the press belongs to. Online both players may press for the same round; the late one is dropped.
 func _do_next_round(asked_in := 0) -> void:
 	if _hotseat_side_on_turn() == 0:
@@ -13055,23 +13083,17 @@ func _do_next_round(asked_in := 0) -> void:
 		CoreActivation.close_all(self)   # release the open unit and its restart snapshot before the round autosave
 		await _solo_end_round()
 		return
+	if _solo_engine_automatic():
+		CoreActivation.close_all(self)
+		await _hotseat_close_round()
+		return
 	if opr_army_manager:
 		opr_army_manager.advance_round()
-	if not _solo_engine_automatic():
-		_solo_growth_round_start()
-	_refresh_round_visuals()
-	# Round advance ends every activation — the painted move trails sweep clean.
-	if move_trails:
-		move_trails.on_round_advance()
-	if undo_manager != null:
-		undo_manager.expire_move_takebacks()   # #162: round advance ends every activation
+	_solo_growth_round_start()
+	_refresh_after_round_advance()
 	CoreActivation.close_all(self)   # one-core P3 step 36: the open one-core activations end with the round
 	if network_manager:
 		network_manager.broadcast_round_advance()
-	if _solo_engine_automatic():
-		var opener: int = _hotseat_turn.next_round_opener() if _hotseat_turn != null else TwoHumanTurn.NONE
-		await _hotseat_start_round(opener)
-		return
 	# Manual tables still resolve Reinforcement. A copy promised in
 	# the last round must still arrive here, through the rules core as at every other table (the whole copy at its one
 	# moment, or the return is lost). The table that advances the round runs it (online: the host); human seats only
@@ -13087,11 +13109,7 @@ func _on_remote_round_advanced() -> void:
 	_cancel_table_coordinate()
 	SecondWindPrompt.close(self)
 	_solo_growth_round_start()   # coverage wave: same tick as the local MP branch — both peers land identical counters
-	_refresh_round_visuals()
-	if move_trails:
-		move_trails.on_round_advance()
-	if undo_manager != null:
-		undo_manager.expire_move_takebacks()   # #162: round advance ends every activation
+	_refresh_after_round_advance()
 	CoreActivation.close_all(self)   # one-core P3 step 36: the open one-core activations end with the round
 	var start_state := {}
 	if network_manager != null and network_manager.has_method("take_remote_round_start_state"):
@@ -13099,6 +13117,14 @@ func _on_remote_round_advanced() -> void:
 	if start_state.has("ai_took_last_activation"):
 		if _online_ai_room(): _apply_turn_token(0)
 		_solo_ai_took_last_activation = bool(start_state["ai_took_last_activation"])
+
+
+func _refresh_after_round_advance() -> void:
+	_refresh_round_visuals()
+	if move_trails:
+		move_trails.on_round_advance()
+	if undo_manager != null:
+		undo_manager.expire_move_takebacks()
 
 
 ## Refreshes everything advance_round() affects: the button label plus the
@@ -13115,7 +13141,7 @@ func _refresh_round_visuals() -> void:
 
 ## The Next Round button/confirm label names the round it moves ONTO ("Next Round → 3"
 ## while Round 2 is played) — the old "(current)" suffix read as the round the button
-## opens (community confusion, GitHub #161). In a solo match's final round the same
+## opens (community confusion, GitHub #161). In an Automatic match's final round the same
 ## control ends the game, so it says that instead. Static + pure for the unit test.
 static func next_round_button_label(current_round: int, final_round: bool) -> String:
 	if final_round:
@@ -13137,9 +13163,8 @@ static func next_round_confirm_body(current_round: int, final_round: bool, activ
 
 
 ## Use the same match length as settlement even before a loaded table creates its controller.
-## Only the solo button settles the match. Two-human tables keep their own advance controls.
 func _solo_final_round_active() -> bool:
-	return opr_army_manager != null and _solo_alternation_active() \
+	return opr_army_manager != null and (_solo_alternation_active() or _solo_engine_automatic()) \
 		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds()))
 
 
@@ -16222,6 +16247,10 @@ func _on_save_completed(path: String) -> void:
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true) -> void:
 	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
+	if _solo_ai_busy: _solo_end_turn_view()   # its pump wakes later and touches neither banner nor view
+	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
+	_solo_resuming_reply = false
+	_table_generation += 1   # and a turn that wakes later stops
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
@@ -16229,6 +16258,10 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
 	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table
 	_solo_ended_records.clear()   # revoked grants of the old table's records
+	_solo_growth_one_owed = false   # the old opening's sweep: its beat may wake after the load
+	_vanguard.preview(null)   # Clear Table changes no phase, so the placement is renewed here too
+	_vanguard = VanguardPlacement.new(self)
+	if solo_controller != null: solo_controller._peeked_unit = null
 	if table_gone:   # not after the host's rejoin: there the same table stands and each still waits for the other
 		# A replacement can arrive without a separate cancellation. Never answer for the old table.
 		for key: String in _solo_owner_open.keys():
@@ -16244,12 +16277,8 @@ func _on_load_completed(object_count: int) -> void:
 	# Stamp new entries, including the activation restart below, with the restored round.
 	if battle_log != null and opr_army_manager != null:
 		battle_log.current_round = opr_army_manager.current_round
-	if not _solo_target_mode.is_empty():
-		_solo_end_targeting()   # Every open pick refers to units on the previous table.
 	_solo_rebind_carried_after_load()
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
-	_close_own_questions()   # a card about the old table closes unanswered
-	_owner_requests_instance().release(0, true)   # and so does one that another table was asked
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.
 	var restart := str(save_manager.core_restart)
 	var restart_id := str(save_manager.core_restart_id)
@@ -16636,9 +16665,10 @@ func _sync_loaded_state_to_clients() -> void:
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 
 
-## The host's table arrives at a guest, or this table is cleared. As in a load of the host's own, no open question, pick or
-## activation outlives the units it was about; an End that still waits for an answer hands nothing over. `table_gone` is
-## false for the host's join or rejoin, which sends the same table: the other table's questions and requests stand.
+## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
+## rejoin). Before the units go, no open question, pick or activation outlives them; an End that still waits for an answer
+## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
+## questions and requests stand.
 func _end_play_on_replaced_table(table_gone := true) -> void:
 	_on_load_replacing_table(table_gone)
 	if not _solo_target_mode.is_empty():

@@ -882,9 +882,14 @@ func move_object_networked(object_id: int, pos_x: float, pos_y: float, pos_z: fl
 				break
 
 
+## The other table cleared the board (Clear Table).
+signal remote_table_clearing
+
+
 ## RPC: Clear all objects on remote clients only (local already cleared)
 @rpc("any_peer", "call_remote", "reliable")
 func clear_objects_networked() -> void:
+	remote_table_clearing.emit()   # play ends here while the units still stand
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
 		# Pass broadcast=false to prevent re-broadcasting

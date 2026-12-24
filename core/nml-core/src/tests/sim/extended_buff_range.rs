@@ -129,6 +129,56 @@ use super::*;
         );
     }
 
+    /// From 199 the relay link reaches any living model of the receiving unit: its host 24.25" from the relay, its joined
+    /// Hero 23.75". Below 199, and with the Hero dead, the host alone is measured.
+    #[test]
+    fn the_relay_link_reaches_a_joined_hero() {
+        let buffed = |rules_epoch: u32, hero_alive: i64| {
+            let (mut st, statics) = ebr_line(rules_epoch, true, true);
+            st.positions[2] = vec![[26.25 * IN2M, 0.0, 0.0]];
+            st.positions[3] = vec![[25.75 * IN2M, 0.0, 0.0]];
+            st.radii = Rc::new(vec![vec![IN2M], vec![], vec![IN2M], vec![IN2M]]);
+            st.wounds[3] = vec![1];
+            st.alive[3] = hero_alive;
+            st.attached = Rc::new(vec![vec![], vec![], vec![3], vec![]]);
+            st.attached_to = Rc::new(vec![None, None, None, Some(2)]);
+            let action = Action {
+                kind: HOLD, unit: "a".into(), dest: None, shoot: None,
+                charge: None, patient: false, split: None, traced: None, teleport: None, };
+            let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+            let next = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+                &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11)).unwrap().0;
+            next.buffs[2].len()
+        };
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        assert_eq!((buffed(now, 1), buffed(now - 1, 1), buffed(now, 0)), (1, 0, 0));
+    }
+
+    /// The control from the other end: only the RELAY's joined Hero is within the 24" link (23.75"; the relay's host
+    /// 24.25"). Without that Hero, and below 199, the link does not reach.
+    #[test]
+    fn the_relay_link_is_measured_from_the_relays_hero_too() {
+        let buffed = |rules_epoch: u32, hero_alive: i64| {
+            let (mut st, statics) = ebr_line(rules_epoch, true, true);
+            st.positions[2] = vec![[26.25 * IN2M, 0.0, 0.0]];
+            st.positions[1] = vec![[0.5 * IN2M, 0.0, 0.0]];
+            st.radii = Rc::new(vec![vec![IN2M], vec![IN2M], vec![IN2M], vec![]]);
+            st.wounds[1] = vec![1];
+            st.alive[1] = hero_alive;
+            st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+            st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+            let action = Action {
+                kind: HOLD, unit: "a".into(), dest: None, shoot: None,
+                charge: None, patient: false, split: None, traced: None, teleport: None, };
+            let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+            let next = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+                &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11)).unwrap().0;
+            next.buffs[2].len()
+        };
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        assert_eq!((buffed(now, 1), buffed(now - 1, 1), buffed(now, 0)), (1, 0, 0));
+    }
+
     /// The both-ends gate: the TARGET must carry the rule itself ("another
     /// friendly unit WITH THIS RULE") -- without the target's own entry the
     /// relayed pick is refused (main.gd:16531-16532).

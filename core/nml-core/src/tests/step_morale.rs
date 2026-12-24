@@ -120,27 +120,27 @@ fn step_morale_reports_the_face_spend_decision() {
     st.alive[0] = 4;
     let statics = static_of(4, 4, false, false);
     match step_morale(&statics, &st, "a", &MoraleArgs::default(), seams(), &[]) {
-        MoraleStep::NeedRoll { spend_roles, keep_spell, .. } => assert_eq!((spend_roles, keep_spell), (&["morale"][..], "")),
+        MoraleStep::NeedRoll { spend_roles, keep_spell, .. } => assert_eq!((spend_roles, keep_spell), (vec!["morale".to_string()], "")),
         other => panic!("expected morale NeedRoll, got {other:?}"),
     }
     let cause = MoraleArgs { cause: Some("Spell Drain".into()), ..Default::default() };
     match step_morale(&statics, &st, "a", &cause, seams(), &[]) {
         MoraleStep::NeedRoll { spend_roles, keep_spell, .. } => {
-            assert_eq!((spend_roles, keep_spell), (&["morale"][..], "Great Banner"))
+            assert_eq!((spend_roles, keep_spell), (vec!["morale".to_string()], "Great Banner"))
         }
         other => panic!("expected caused morale NeedRoll, got {other:?}"),
     }
     let fearless = static_of(5, 4, true, false);
     match step_morale(&fearless, &st, "a", &MoraleArgs::default(), seams(), &[vec![1]]) {
         MoraleStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
-            assert_eq!((kind, spend_roles, keep_spell), ("fearless", &[][..], ""))
+            assert_eq!((kind, spend_roles, keep_spell), ("fearless", vec![], ""))
         }
         other => panic!("expected fearless NeedRoll, got {other:?}"),
     }
     let no_retreat = static_of(5, 4, false, true);
     match step_morale(&no_retreat, &st, "a", &MoraleArgs::default(), seams(), &[vec![1]]) {
         MoraleStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
-            assert_eq!((kind, spend_roles, keep_spell), ("no_retreat", &[][..], ""))
+            assert_eq!((kind, spend_roles, keep_spell), ("no_retreat", vec![], ""))
         }
         other => panic!("expected no_retreat NeedRoll, got {other:?}"),
     }
