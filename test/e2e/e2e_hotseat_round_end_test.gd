@@ -241,7 +241,7 @@ func _online_host(wait := 0.3) -> void:
 	_net.peer_to_slot = {1: 1, 42: 2}
 	_real_net = _main.network_manager
 	_main.network_manager = _net
-	RoundHarness.hear_activations(_main, _net)
+	RoundHarness.hear_the_other_table(_main, _net)
 	RoundHarness.set_online_wait_bound(_main, wait)
 
 
@@ -329,7 +329,7 @@ func test_an_arrived_unit_counts_again(online: bool, test_parameters := [[false]
 	if _main.opr_army_manager.current_round != 2:
 		return   # nobody was asked to place the unit
 	if online:   # the guest places it and says so
-		_net.sync_unit_property(held.unit_id, "ambush_reserve", false)
+		_net.sync_unit_visible(held.unit_id, true, false)
 		_net.sync_unit_property(held.unit_id, "ambush_arrived_round", 2)
 		RoundHarness.network_command(_main, "ambush_turn_done", {"slot": 2}, 42)
 		await get_tree().create_timer(0.3).timeout   # the host looks for the answer ten times a second
