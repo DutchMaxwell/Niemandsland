@@ -208,6 +208,7 @@ func card_shows(gu: GameUnit, needle: String) -> bool:
 func import_list(path: String, player: int) -> OPRApiClient.OPRArmy:
 	var client := OPRApiClient.new()   # a Node: freed here, or the suite reports it as an orphan (CI exit 101)
 	var army := client.build_army_offline(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	army.player_id = player   # as the import dialog stamps it; the units take their player from the army
 	client.free()
 	await main._on_opr_army_imported(army, player, false)
 	await E2EBoot.settle(_tree)

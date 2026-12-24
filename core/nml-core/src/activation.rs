@@ -1814,6 +1814,14 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
         }
+        // From 199 an Advance or Rush that ends within 1" of another unit is named; the move stands (warn and allow).
+        if matches!(kind, ADVANCE | RUSH) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            if let Some(v) = crate::mv::legal::crowded(state, &placed_state(state, si, p, seams), si, seams.rules_epoch) {
+                let other = &statics[state.roster.profile[v]].name;
+                moved.push(LogLine { rule: "unit-spacing", category: Category::Movement, side: state.player[si], detail: None,
+                    text: format!("{name} ends its move within 1\" of {other} without charging ({{cite}}); the move stands") });
+            }
+        }
         // From `EPOCH_115_PLACED_CHARGE` the placed CHARGE is the landing (sim.rs), so it must reach base contact; below it
         // the core makes its own charge move and the placement is not checked for contact (recorded replays unchanged).
         if kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
