@@ -139,6 +139,45 @@ func test_a_hero_alone_attacks_as_its_unit(label: String, list: String, squad_na
 		assert_int(_t.main._hotseat_side_on_turn()).override_failure_message(_said()).is_equal(2)
 
 
+## The whole round of a Hero whose unit fell, from its own card: one activation, no second one in this round, the round closes
+## after the last foe, and in the next round the Hero acts again: the fallen unit's own mark stands in nobody's way.
+@warning_ignore("unused_parameter")
+func test_a_hero_alone_closes_the_round_and_acts_in_the_next(label: String, test_parameters := [["H1"], ["O1"], ["OG2"]]) -> void:
+	await _table(label, GF, "Prosecution Sisters")
+	SoloHarness.no_autosave(_t.main)
+	await _squad_falls()
+	var am: OPRArmyManager = _t.main.opr_army_manager
+	for u: GameUnit in am.get_all_game_units():
+		if not u.is_attached() and u != _squad and u != _foe:
+			u.activate(2)
+	await _press_unit(_hero, "Activate")
+	_assert_open(true)
+	await _press_unit(_hero, "End activation")
+	_assert_open(false)
+	_assert_spent(true)
+	assert_int(am.current_round).override_failure_message("the foe has not acted; " + _said()).is_equal(2)
+	SoloHarness.turn_to(_t.main, _local(label))
+	assert_array(await _texts(_hero)).not_contains(["Activate"])
+	await _t.main.radial_menu_controller.card_start_activation(_hero)
+	_assert_open(false)
+	SoloHarness.turn_to(_t.main, 3 - _local(label))
+	if label == "H1":
+		await _press_unit(_foe, "Activate")
+		await _press_unit(_foe, "End activation")
+	elif label == "O1":
+		_guest.sync_unit_activation(_foe.unit_id, true, 2)
+	else:   # the host is told of the unit, and it is the host that closes the round
+		var facts := _guest.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" and str(f["p"]["m"]) == "sync_unit_activation")
+		assert_array(facts.map(func(f: Dictionary) -> Array: return f["p"]["a"].slice(0, 2))).is_equal([[_squad.unit_id, true]])
+		_guest.sync_round_advance()
+	await _wait_until(func() -> bool: return am.current_round == 3, 8000)
+	assert_int(am.current_round).override_failure_message("the round closes; " + _said()).is_equal(3)
+	_assert_spent(false)
+	SoloHarness.turn_to(_t.main, _local(label))
+	await _press_unit(_hero, "Activate")
+	_assert_open(true)
+
+
 func test_a_living_unit_and_its_hero_have_one_activation(label: String, test_parameters := [["H1"], ["S1"], ["OG2"]]) -> void:
 	await _table(label, GF, "Prosecution Sisters")
 	await _press_unit(_hero, "Activate")

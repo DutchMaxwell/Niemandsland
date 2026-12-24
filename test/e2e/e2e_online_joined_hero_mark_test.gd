@@ -117,8 +117,8 @@ func test_the_last_unit_of_a_round_with_a_joined_hero_ends_it(sys: String, last:
 	assert_int(_t.count("P%d has no units left" % (3 - owner))).is_zero()
 
 
-## A Hero that outlived his unit is a unit of his own: another unit's activation leaves him free, the round waits for him,
-## and his own activation ends it.
+## A Hero that outlived his unit still has to act: another unit's activation leaves him free, the round waits for him, and the
+## start on his card ends it. It is the unit's activation, and the other table hears of the unit.
 @warning_ignore("unused_parameter")
 func test_a_hero_that_outlived_his_unit_still_has_to_act(owner: String, test_parameters := [["guest"], ["host"]]) -> void:
 	var pid := 2 if owner == "guest" else 1
@@ -134,7 +134,7 @@ func test_a_hero_that_outlived_his_unit_still_has_to_act(owner: String, test_par
 		assert_bool(_captain.is_activated).is_false()
 		assert_str(_t.main.hotseat_turn_refusal(pid)).is_empty()
 		if owner == "guest":
-			_t.net.sync_unit_activation(acting.unit_id, true, 1)
+			_t.net.sync_unit_activation(CoreActivation.acting(acting).unit_id, true, 1)
 		else:
 			assert_bool(await _t.start(acting)).is_true()
 			await _t.end(acting)
