@@ -970,6 +970,8 @@ pub struct ShootResult {
     pub(crate) impact_save: Option<bool>, // Versatile Defense, consumed by the same charger's strikes.
     /// A ranged weapon actually rolled attacks, even if none hit. Only regular volley groups contribute to the activation.
     pub volley_fired: bool,
+    /// The move that used the speed band. The table folds its own one-use records into that band.
+    pub(crate) speed_move: Option<i64>,
     /// Unsaved wounds after Deadly, Shred and Regeneration — handed to the
     /// trainer's OWN casualty machinery, which decides who dies.
     pub wounds: i64,

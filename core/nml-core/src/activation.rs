@@ -147,7 +147,7 @@ pub enum ActStep {
     /// `unported`: the resolver's own `ShootResult.unported` marks (dice.rs `mark`), so a core that
     /// knows it diverged from the table says so; `[]` on a fully ported volley. `revived`: each casualty Reanimation stood back
     /// up, `(member unit, casualty ordinal at the start)` in restore order (`ShootResult.revived`, `restored_of`).
-    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)>, reanimation_skip: Option<ReanimationSkip>, volley_fired: bool },
+    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)>, reanimation_skip: Option<ReanimationSkip>, volley_fired: bool, speed_move: Option<i64> },
 }
 
 /// The order rules, checked in their numbered order on each input; the error
@@ -1448,7 +1448,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             .and_then(|(u, spell)| moved.buffs[u].iter().position(|b| *b.name == *spell).map(|i| (u, i, moved.buffs[u].remove(i))));
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[casts..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
-            ActStep::Done { state: mut s, mut lines, landings, unported, revived, reanimation_skip, volley_fired } => {
+            ActStep::Done { state: mut s, mut lines, landings, unported, revived, reanimation_skip, volley_fired, speed_move } => {
                 let said = s.lent_late.len() > state.lent_late.len(); // a rule for the start of the activation: its line is there
                 if left_start(state, si, &t[..casts]) {
                     s.bands[si] = state.bands[si];
@@ -1466,7 +1466,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
                 }
-                ActStep::Done { state: s, lines, landings, unported, revived, reanimation_skip, volley_fired }
+                ActStep::Done { state: s, lines, landings, unported, revived, reanimation_skip, volley_fired, speed_move }
             }
             ActStep::Refused { index, reason } => ActStep::Refused { index: if index == 0 { 0 } else { index + casts - 1 }, reason },
             other => other,
@@ -2016,7 +2016,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     eprintln!("LANDING-GAP {unit}: {gap}");
                 }
             }
-            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived, reanimation_skip: None, volley_fired: shot.volley_fired }
+            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived, reanimation_skip: None, volley_fired: shot.volley_fired, speed_move: shot.speed_move }
         }
         Step::Done(Err(u), ..) => ActStep::Refused { index: t.len(), reason: format!("{u:?}") },
     }
@@ -2057,7 +2057,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
             return if option.is_empty() && crate::sim::reckless_die_asked(statics, state, si, seams) {
                 ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, lines: Vec::new(), landings: Vec::new() }
             } else {
-                ActStep::Done { state: state.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false }
+                ActStep::Done { state: state.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false, speed_move: None }
             };
         }
     }
@@ -2110,7 +2110,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
                 ActStep::NeedChoice { id, options: hints, owner, wounds: 0, lines, landings },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
-            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false },
+            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false, speed_move: None },
         },
     }
 }
