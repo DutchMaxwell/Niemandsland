@@ -70,6 +70,11 @@ static func after_activation(main: Node) -> void:
 	await main._solo_after_activation()
 
 
+## A guest's activations reach the host's table as in a room; `net` stands in for the connection.
+static func hear_activations(main: Node, net: Node) -> void:
+	net.remote_activation_updated.connect(main._on_remote_activation_updated)
+
+
 static func hotseat_side_on_turn(main: Node) -> int:
 	return int(main._hotseat_side_on_turn())
 

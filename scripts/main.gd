@@ -3549,10 +3549,14 @@ func _hotseat_round() -> Dictionary:
 	if opr_army_manager != null:
 		for u in opr_army_manager.get_all_game_units():
 			if u != null:
+				var host := u.get_attached_to() as GameUnit
+				var ride: GameUnit = opr_army_manager.transport_of(u)
 				rows.append(unit_owner_slot(u.unit_properties))
 				rows.append(int(u.is_activated))
 				rows.append(u.get_alive_count())
+				rows.append(host.get_alive_count() if host != null else -1)
 				rows.append(int(SoloController.unit_in_reserve(u)))
+				rows.append(int(SoloController.unit_in_reserve(ride)) if ride != null else -1)
 	return CoreActivation.rules_core().hotseat_round(rows)
 
 
