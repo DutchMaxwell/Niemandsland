@@ -25,7 +25,7 @@ func _setup(sys: String, seat: String) -> void:
 	bearer = t.unit(sys, 1, "Leader", 1, 1, -6, 0, {}, ["Coordinate"])
 	friend = t.unit(sys, 1, "Scout", 1, 1, -2, 0, {}, ["Coordinate"])
 	for u in [bearer, friend]:
-		u.unit_properties["faction_folder"] = "human_empire" if sys == "aofs" else "human_defense_force"
+		u.unit_properties["faction_folder"] = "human_empire" if sys.begins_with("ao") else "human_defense_force"
 	other = t.unit(sys, 1, "Third", 1, 1, 1, 0)
 	t.unit(sys, 2, "Enemy", 1, 1, 12, 0)
 
@@ -249,3 +249,73 @@ func test_a_loaded_hand_off_ends_with_the_round() -> void:
 	assert_int(SoloHarness.coordinate_hold(t.main)).is_zero()
 	assert_int(t.count("Coordinate: hand-off cancelled")).is_equal(1)
 	assert_bool(await t.start(_loaded("Third"))).override_failure_message("%s" % [t.lines]).is_true()
+
+
+## In the books only Heroes carry Coordinate, and a Hero usually joins a unit: the Leader unit loses the rule and a
+## joined Captain carries it instead.
+func _join_carrier(sys: String) -> GameUnit:
+	bearer.unit_properties["special_rules"] = []
+	var hero := t.unit(sys, 1, "Captain", 1, 3, -6, 1, {}, ["Hero", "Coordinate"])
+	hero.unit_properties["faction_folder"] = "human_empire" if sys.begins_with("ao") else "human_defense_force"
+	bearer.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = bearer
+	return hero
+
+
+func test_a_joined_heros_coordinate_is_offered_at_end(sys: String, seat: String, test_parameters := [
+		["gf", ""], ["aof", "H"], ["gf", "O"]]) -> void:
+	await _setup(sys, seat)
+	_join_carrier(sys)
+	if not await _offer():
+		return
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	assert_bool(friend.was_activated_via_coordinate()).is_true()
+	assert_int(t.count("Coordinate: Leader hands off to Scout")).is_equal(1)
+	await t.start(friend)
+	await t.end(friend)
+	assert_int(t.count("Coordinate: Scout was itself activated")).is_equal(1)
+
+
+func test_a_guest_may_use_a_joined_heros_coordinate() -> void:
+	await _setup("gf", "O")
+	_join_carrier("gf")
+	t.net.is_host = false
+	if not await _offer():
+		return
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	var requests := t.net.wire.filter(func(f): return f.t == "coordinate_activation" and f.to == 1)
+	assert_int(requests.size()).is_equal(1)
+	if requests.is_empty():
+		return
+	var request: Dictionary = requests.front().p
+	t.teardown()
+	await _setup("gf", "O")   # the host's own board, before the Leader has been marked spent
+	_join_carrier("gf")
+	t.net.peer_to_slot[2] = 1
+	t.net.command_received.emit("coordinate_activation", request, 2)
+	assert_bool(bearer.is_activated).is_true()
+	assert_bool(friend.was_activated_via_coordinate()).is_true()
+
+
+## A dead carrier is no carrier: the unit lives on and passes nothing on, and says nothing about the rule.
+func test_a_dead_joined_carrier_passes_nothing_on() -> void:
+	await _setup("gf", "")
+	var hero := _join_carrier("gf")
+	(hero.models[0] as ModelInstance).is_alive = false
+	await t.prepare_pick(friend)
+	await t.start(bearer)
+	await t.end(bearer)
+	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
+	assert_int(t.count("Coordinate:")).is_zero()
+	assert_bool(friend.was_activated_via_coordinate()).is_false()
+
+
+func test_a_shaken_unit_with_a_joined_carrier_passes_nothing_on() -> void:
+	await _setup("gf", "")
+	_join_carrier("gf")
+	bearer.is_shaken = true
+	await t.prepare_pick(friend)
+	await t.start(bearer)
+	await t.end(bearer)
+	assert_object(SoloHarness.targeting_unit(t.main)).is_null()
+	assert_int(t.count("Coordinate: Leader started its activation Shaken")).is_equal(1)

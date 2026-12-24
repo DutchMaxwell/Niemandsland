@@ -121,6 +121,9 @@ pub(super) const PICKS_A_MODEL: [&str; 3] = ["Casting Buff", "Speed Debuff", "Sp
 /// Of those, the ones whose candidates are single models: a unit and each of its joined Heroes apart.
 pub(super) const PICKS_BY_MEMBER: [&str; 2] = ["Casting Buff", "Spell Drain"];
 
+/// The rule whose burst asks its owner for one unit (`surprise_strike`).
+pub(super) const SURPRISE_ATTACK: &str = "Surprise Attack";
+
 /// The owner's single pick among `keys` for `bearer`'s `rule`: `None` keeps the automatic pick. Asked only with a choice, from
 /// `EPOCH_199_MARK_GRANTS`. The second value ends the rule's log line.
 pub(super) fn one_of(tray: &mut Tray, next: &State, seams: Seams, bearer: usize, rule: &str, keys: &[String]) -> (Option<usize>, &'static str) {
@@ -143,9 +146,15 @@ pub(super) fn one_of(tray: &mut Tray, next: &State, seams: Seams, bearer: usize,
     (found, " (picked by the owner)")
 }
 
-/// The picks that fall inside a step, as `(rule, card sentence)`.
+/// `bearer` has its burst still to come.
+fn surprise_open(statics: &[UnitStatic], state: &State, bearer: usize) -> bool {
+    statics[state.roster.profile[bearer]].surprise_attack.is_some() && !state.surprise_attack_used[bearer]
+}
+
+/// The picks that fall inside a step, as their card's sentence.
 fn step_sentence(rule: &str) -> Option<String> {
     match rule {
+        SURPRISE_ATTACK => Some("{unit}'s Surprise Attack: check 1 enemy unit.".to_string()),
         "Mend" => Some("{unit}'s Mend: check 1 wounded friendly model to heal.".to_string()),
         "Crossing Attack" | "Crossing Strike" | "Strafing" => Some(format!("{{unit}}'s {rule}: check 1 enemy unit it crossed.")),
         _ => None,
@@ -196,6 +205,9 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         if open_tag(statics, state, bearer, rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).is_some() {
             ids.push(format!("tag_target:{key}"));
         }
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && surprise_open(statics, state, bearer) {
+            ids.push(format!("tag_target:{key}:{SURPRISE_ATTACK}"));
+        }
         if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             continue;
         }
@@ -213,6 +225,9 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
             if !ids.contains(&id) {
                 ids.push(id);
             }
+        }
+        if !statics[state.roster.profile[bearer]].mind_control.is_empty() {
+            ids.push(format!("tag_target:{key}:Mind Control"));
         }
     }
     let mut chain = vec![si];
@@ -249,7 +264,20 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
     if kind != "tag_target" {
         return None;
     }
+    if let (Some(rule), Some(text), true) = (third, third.and_then(step_sentence), state.roster.index.contains_key(key)) {
+        return card(rule, text, "Pick", "Automatic");
+    }
     let bearer = *state.roster.index.get(key)?;
+    if let Some(rule @ "Mind Control") = third {
+        let us = &statics[state.roster.profile[bearer]];
+        let distance = us.mind_control.first()?.move_in;
+        let text = if max == 1 {
+            format!(r#"{{unit}}'s {rule}: check 1 enemy unit. It takes a Morale test. If it fails, you may move it up to {distance}" in a straight line."#)
+        } else {
+            format!(r#"{{unit}}'s {rule}: check up to {max} enemy units. Each takes a Morale test. If one fails, you may move it up to {distance}" in a straight line."#)
+        };
+        return card(rule, text, "Pick", "Automatic");
+    }
     let Some(rule) = third else {
         let rule = open_tag(statics, state, bearer, true).unwrap_or("Precision Tag");
         let text = match (rule, max > 1) {
@@ -260,9 +288,6 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         };
         return card(rule, text, "Tag", "Automatic");
     };
-    if let Some(text) = step_sentence(rule) {
-        return card(rule, text, "Pick", "Automatic");
-    }
     if SPOTTERS.contains(&rule) {
         return card(rule, format!("{{unit}}'s {rule}: check 1 enemy unit."), "Pick", "Automatic");
     }

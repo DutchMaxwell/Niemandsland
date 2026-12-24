@@ -45,10 +45,11 @@ func _tap(e: Dictionary) -> void:
 
 
 func _unit(player: int, name: String, x_in: float, z_in: float, tough: int,
-		rules: Array = [], faction := "battle_brothers", melee := false) -> GameUnit:
+		rules: Array = [], faction := "battle_brothers", melee := false,
+		system := "gf") -> GameUnit:
 	var u := ParityTable._make_unit(_main, {
 		"player": player, "name": name, "models": 1, "x_in": x_in, "z_step_in": 0.0,
-		"quality": 4, "defense": 4, "tough": tough, "game_system": "gf",
+		"quality": 4, "defense": 4, "tough": tough, "game_system": system,
 		"faction_folder": faction, "rules": rules,
 	}, {"name": "Blade" if melee else "Rifle", "range_in": 0 if melee else 24,
 		"attacks": 1, "count": 1, "rules": []})
@@ -231,6 +232,32 @@ func test_volley_does_not_restore_its_spent_mark(
 		do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
 	await _mark_enemy("Piercing Shooting Mark", "dao_union", false, true)
+
+
+## The fourth enemy is outside the automatic three. Only the checked unit tests.
+@warning_ignore("unused_parameter")
+func test_mind_control_owner_checks_the_fourth_enemy_in_firefight(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var psion := _unit(1, "Psion", 0.0, 0.0, 1, ["Mind Control"], "jackals", false, "gff")
+	var enemies := ["First", "Second", "Third", "Fourth"]
+	for i in enemies.size():
+		_unit(2, enemies[i], 10.0, -6.0 + 4.0 * i, 4 - i, [], "jackals", false, "gff")
+	var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": ""}]
+	_main.seed_tray_rng(1)
+	var dice := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("Mind Control: Psion picks"):
+			SoloHarness.instant(_main, true)
+	_main.battle_log.entry_added.connect(dice)
+	var res := await _drive_pick(psion, t, "Mind Control", ["Fourth"], true)
+	_main.battle_log.entry_added.disconnect(dice)
+	assert_bool(res["asked"]).override_failure_message(str(_lines)).is_true()
+	assert_int(res["checks"]).is_equal(4)
+	assert_bool(res["disabled_over"]).is_true()
+	assert_str(res["step"]).is_equal("done")
+	assert_array(_lines).contains(["Mind Control: Psion picks Fourth (picked by the owner)"])
+	var tests := _lines.filter(func(l: String) -> bool: return l.contains("forces a morale test"))
+	assert_array(tests).is_equal(["Mind Control: Psion forces a morale test on Fourth — passed"])
 
 
 ## The Drain question waits: no die is rolled and no token moves while it is open, and the next question comes once. A token
