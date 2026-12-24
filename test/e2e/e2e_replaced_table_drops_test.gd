@@ -309,9 +309,7 @@ func test_what_happens_just_before_a_clear_starts_nothing(asks: String, before: 
 	var said := _t.lines.size()
 	match before:
 		"leaves":
-			_t.guest_leaves()
-			await get_tree().process_frame
-			await get_tree().process_frame
+			_t.guest_leaves()   # no frame in between: the waiting rule is released one frame later
 		"link lost":
 			ReplacedTable.lose_the_link(_t.main, "rejoin fails")
 		"answers":

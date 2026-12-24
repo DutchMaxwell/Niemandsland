@@ -3280,7 +3280,7 @@ func cargo_units(transport: GameUnit) -> Array:
 		return out
 	for tid in transport.unit_properties.get("cargo_unit_ids", []):
 		var u := get_game_unit_by_id(str(tid))
-		if u != null and not u.is_destroyed():
+		if u != null and not SoloController.unit_gone(u):
 			out.append(u)
 	return out
 

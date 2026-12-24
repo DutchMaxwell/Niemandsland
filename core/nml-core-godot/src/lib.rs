@@ -3351,7 +3351,9 @@ impl NmlCore {
     fn arrival_rings(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
-        let r = nml_core::deployment::arrival_rings(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        // A joined Hero brings the profile of the living unit it joined (`host`).
+        let host = profile.get("host").and_then(|h| h.try_to::<VarDictionary>().ok()).map(|h| crate::plain::profile_of(&h));
+        let r = nml_core::deployment::arrival_rings_joined(reg, &crate::plain::profile_of(&profile), host.as_ref(), rules_epoch.max(0) as u32);
         let mut d = VarDictionary::new();
         d.set("ring_m", r.ring_m);
         d.set("repel_m", r.repel_m);

@@ -451,3 +451,83 @@ fn a_hero_alone_dashes() {
     st.shaken[1] = true;
     assert_eq!(dash(&st, EPOCH_199_MARK_GRANTS), (false, false), "Shaken");
 }
+
+/// "a" and its Hero "ah" against "b" at 12 inches, whose Hero "bh" stands there with it, or alone when `own` is false.
+fn against(st: &mut State, own: bool, epoch: u32) {
+    st.command_epoch = epoch;
+    st.attached = Rc::new(vec![vec![1], vec![], vec![3], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, Some(2)]);
+    (st.alive[3], st.wounds[3], st.positions[3]) = (1, vec![1], vec![[12.0 * IN2M, 0.0, 0.0]]);
+    let (mut models, mut radii) = (vec![[12.0 * IN2M, 0.0, 1.0 * IN2M]; 3], vec![IN2M; 3]);
+    if !own { (models, radii) = (vec![], vec![]); }
+    (st.alive[2], st.wounds[2]) = (models.len() as i64, vec![1; models.len()]);
+    st.positions[2] = models;
+    let all = Rc::make_mut(&mut st.radii);
+    (all[2], all[3]) = (radii, vec![IN2M]);
+}
+
+/// Whoever looks for an enemy unit finds a Hero that is all that is left of one, from 199, and finds a whole unit once.
+#[test]
+fn a_hero_alone_is_found_as_a_unit() {
+    let found = |own: bool, epoch: u32| {
+        let (mut st, _) = buff_line();
+        against(&mut st, own, epoch);
+        let board = crate::terrain::Terrain::default();
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, tray_exact: true, ..Seams::default() };
+        let debuff = hero("gf", "alien_hives", &["Precision Debuff"], epoch).utility_buffs[0].clone();
+        let at = geom::centre(&[[12.0 * IN2M, 0.0, 0.0]]);
+        // each list by the unit's row: a step's anchor, a strike's targets, a pick's targets, and who holds a marker there
+        (
+            nearest_enemy_of(&st, 0).into_iter().collect::<Vec<_>>(),
+            enemy_gaps(&st, 0).map(|(u, _)| u).collect::<Vec<_>>(),
+            precision_candidates(&st, 0, &debuff, seams, Some(&board)).into_iter().map(|(_, u)| u).collect::<Vec<_>>(),
+            (units_controlling(&st, st.player[2], at), holders_at(&st, 0, at, false, None)),
+        )
+    };
+    assert_eq!(found(false, EPOCH_199_MARK_GRANTS), (vec![3], vec![3], vec![3], (1, 1)));
+    assert_eq!(found(true, EPOCH_199_MARK_GRANTS), (vec![2], vec![2], vec![2], (1, 1)), "a whole unit is found once");
+    assert_eq!(found(false, EPOCH_198_GRANT_SCOPE), (vec![], vec![], vec![], (0, 0)));
+}
+
+/// The rules that strike an enemy unit in reach, used by a Hero alone, strike a Hero alone, and a whole unit once.
+#[test]
+fn a_hero_alone_is_struck() {
+    let struck = |system: &str, faction: &str, rule: &str, gap: f64| [(false, EPOCH_199_MARK_GRANTS), (true, EPOCH_199_MARK_GRANTS), (false, EPOCH_198_GRANT_SCOPE)].map(|(own, epoch)| {
+        let (_, _, shot) = activate(hero(system, faction, &[rule], epoch), epoch, false, gap, |st| against(st, own, epoch));
+        shot.rolls.iter().filter(|r| r.owner == "ah").count()
+    });
+    for (system, faction, rule, gap) in [("gf", "human_inquisition", "Surprise Attack(2)", 5.0), ("gf", "alien_hives", "Breath Attack", 5.0), ("gf", "daemons_of_war", "Storm of War", 5.0)] {
+        let n = struck(system, faction, rule, gap);
+        assert!(n[0] == 1 && n[1] == 1 && n[2] == 0, "{rule}: {n:?}");
+    }
+}
+
+/// Instinctive looks for the closest enemy: a Hero alone nearer than the target takes the bonus away.
+#[test]
+fn a_hero_alone_is_the_closest_enemy() {
+    let closest = |own: bool, epoch: u32| {
+        let (mut st, _) = buff_line();
+        against(&mut st, own, epoch);
+        // "ah" is an enemy of its own here, farther away than "b"
+        st.attached = Rc::new(vec![vec![], vec![], vec![3], vec![]]);
+        st.attached_to = Rc::new(vec![None, None, None, Some(2)]);
+        (st.player[1], st.positions[1]) = (st.player[2], vec![[20.0 * IN2M, 0.0, 0.0]]);
+        (instinctive_applies(&st, 0, 1, epoch), closest_valid_target(&st, 0, 1, epoch, |_| true))
+    };
+    assert_eq!(closest(false, EPOCH_199_MARK_GRANTS), (false, false));
+    assert_eq!(closest(true, EPOCH_199_MARK_GRANTS), (false, false));
+    assert_eq!(closest(false, EPOCH_198_GRANT_SCOPE), (true, true));
+}
+
+/// A marker at the round's end: the Hero alone seizes it, in every epoch, and a unit with its Hero counts as one side.
+#[test]
+fn a_hero_alone_seizes_a_marker() {
+    for (own, epoch) in [(false, EPOCH_199_MARK_GRANTS), (true, EPOCH_199_MARK_GRANTS), (false, EPOCH_198_GRANT_SCOPE)] {
+        let (mut st, _) = buff_line();
+        against(&mut st, own, epoch);
+        st.objectives = vec![crate::state::Objective { pos: [13.0 * IN2M, 0.0, 0.0], owner: 0 }];
+        let mut owners = vec![0];
+        crate::mission::playout_seize(&mut st, &mut owners);
+        assert_eq!(owners, [st.player[2]], "own models {own}, epoch {epoch}");
+    }
+}
