@@ -423,7 +423,11 @@ mod mind_control {
         assert!(open_pick_ids(&statics, &st, st.roster.index["b0"], seams).contains(&id));
         let card = pick_card(&statics, &st, &id, max).expect("owner card");
         assert_eq!((card.title.as_str(), card.ok, card.cancel), ("Mind Control", "Pick", "Automatic"));
-        assert!(card.text.contains(if max == 1 { "1 enemy unit" } else { "up to 3 enemy units" }));
+        assert_eq!(card.text, if max == 1 {
+            r#"{unit}'s Mind Control: check 1 enemy unit. It takes a Morale test. If it fails, you may move it up to 6" in a straight line."#
+        } else {
+            r#"{unit}'s Mind Control: check up to 3 enemy units. Each takes a Morale test. If one fails, you may move it up to 6" in a straight line."#
+        });
         let ActStep::NeedRoll { owner_key, lines, .. } = step(&st, &statics, 199, Some("e4"), &[])
             else { panic!("only the fourth enemy rolls") };
         assert_eq!(owner_key, "e4");

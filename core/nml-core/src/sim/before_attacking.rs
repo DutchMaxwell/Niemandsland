@@ -158,8 +158,11 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
     let us = &statics[state.roster.profile[bearer]];
     if rule == "Mind Control" {
         let distance = us.mind_control.first()?.move_in;
-        let count = if max > 1 { format!("up to {max} enemy units") } else { "1 enemy unit".into() };
-        let text = format!("{{unit}}'s {rule}: check {count}. Each takes a Morale test. On a failure you may move it up to {distance}\" in a straight line.");
+        let text = if max == 1 {
+            format!(r#"{{unit}}'s {rule}: check 1 enemy unit. It takes a Morale test. If it fails, you may move it up to {distance}" in a straight line."#)
+        } else {
+            format!(r#"{{unit}}'s {rule}: check up to {max} enemy units. Each takes a Morale test. If one fails, you may move it up to {distance}" in a straight line."#)
+        };
         return card(rule, text, "Pick", "Automatic");
     }
     let b = us.utility_buffs.iter().find(|b| b.name == rule)?;
