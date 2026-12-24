@@ -90,11 +90,11 @@ func test_the_landing_is_offered_to_a_unit_with_a_hero() -> void:
 ## board is read. Only its own: the computer's unit walked before and steps again while the activation is open.
 func test_the_start_board_of_an_instinctive_unit_moves_nobody_else() -> void:
 	_t = await SkirmishTable.boot(self, "S")
-	var u := _ethereal_unit(2)
-	u.unit_properties["special_rules"] = ["Ethereal", "Instinctive"]
+	var u := _t.unit("aof", 1, "Goblins", 2, 1, -20.0, 0.0)
+	u.unit_properties.merge({"faction_folder": "goblins", "special_rules": ["Instinctive"]}, true)
+	assert_bool(CoreActivation.has_instinctive(u)).is_true()
 	await _computer_walks()
 	var began: Array = u.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
-	SoloHarness.press_deploy_ui_button.call_deferred(_t.main, "Later")
 	assert_bool(await _t.start(u)).override_failure_message("\n".join(_t.lines)).is_true()
 	await _t.walk(u, 5.0, 0.0, CoreActivation.CAP_RUSH)
 	var foe: GameUnit = _t.main.opr_army_manager.game_units.values().filter(func(g: GameUnit) -> bool: return g.get_name() == "Corsairs")[0]
