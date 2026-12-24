@@ -287,13 +287,15 @@ func test_ai_rush_uses_only_the_armed_heros_path() -> void:
 	foe.models[0].node.global_position.z = 2.0 * INCH
 	var side := ParityTable._make_unit(_main, one.merged({"name": "Side", "player": 1, "x_in": 5.0}, true), RIFLE)
 	SlicePin.deny(side)
+	var splits := CoreActivation.stamp_splits
 	var h := CoreActivation.capture(_main)
 	var paths := []
 	for m: ModelInstance in host.get_alive_models_with_attached():
 		var start := m.node.global_position
-		m.node.global_position.x += 10.0 * INCH
-		paths.append({"model": m, "path": [start, m.node.global_position]})
+		var finish := start + Vector3(10.0 * INCH, 0.0, 0.0)
+		paths.append({"model": m, "path": [start, finish], "end": finish})
 	_main.solo_controller.last_move_paths = paths
+	await SoloHarness.glide(_main, paths)
 	var report := {"unit": host, "moved": true, "action": AiDecision.Action.RUSH, "can_shoot": false}
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
@@ -305,3 +307,4 @@ func test_ai_rush_uses_only_the_armed_heros_path() -> void:
 	assert_bool(activation["takes"]).is_true()
 	var strikes := lines.filter(func(l: String) -> bool: return l.begins_with("Crossing Strike: Guard passes over Def "))
 	assert_int(strikes.size()).override_failure_message(str(lines)).is_equal(1)
+	assert_int(CoreActivation.stamp_splits).is_equal(splits)
