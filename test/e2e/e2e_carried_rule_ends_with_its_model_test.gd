@@ -109,6 +109,22 @@ func test_the_kept_answer_follows_the_table() -> void:
 	assert_array(AuraPicks.live_rules(u, u.get_special_rules())).is_equal(["Fast", "Stealth"])
 
 
+## A look at the card says nothing and takes no line away from the log: each loss is said once, by the first rule check after it.
+func test_a_look_at_the_card_between_two_losses() -> void:
+	var u := await _riders("H", "gf", "blessed_sisters", "Fear", 1)
+	for loss in 2:
+		_stand(_carriers(u)[0], false)
+		assert_array(AuraPicks.gone_rules(u)).is_equal(["Fear(1)"])
+		assert_int(_t.count(LOSS % "Fear(1)")).override_failure_message(_log()).is_equal(loss)
+		for look in 2:
+			assert_bool(RulesRegistry.unit_rule_active(u, "Fear")).is_false()
+			AuraPicks.gone_rules(u)
+		assert_int(_t.count(LOSS % "Fear(1)")).override_failure_message(_log()).is_equal(loss + 1)
+		_stand(_carriers(u)[0], true)
+		assert_array(AuraPicks.gone_rules(u)).is_empty()
+		assert_bool(RulesRegistry.unit_rule_active(u, "Fear")).is_true()
+
+
 ## Another model falls, a game recorded earlier, AoF: Regiments, and Vengeance, which is counted when the game begins.
 func test_what_stays(system: String, faction: String, rule: String, rating: int, epoch: int, carrier_falls: bool, test_parameters := [
 		["gf", "blessed_sisters", "Fear", 1, 199, false], ["gf", "blessed_sisters", "Fear", 1, 198, true],
