@@ -124,3 +124,43 @@ func test_an_advance_that_left_every_model_in_place_fires_as_stationary(timeout 
 	assert_bool(bool(walked["moved"])).override_failure_message("control: an Advance that walked is moved").is_true()
 	assert_int(int(walked["paths"])).is_greater(0)
 	assert_bool(_said(walked, "did not Hold")).override_failure_message("control: a moved Indirect unit says it did not Hold").is_true()
+
+
+## Choose the goal. The planner, the movement report and the log in the activation body run as in play.
+class ObjectiveController extends SoloController:
+	var foe: GameUnit
+	var declared: int
+	var walk: bool
+
+	func _act(unit: GameUnit, _start: Dictionary = {}) -> Dictionary:
+		var goal := unit_centre(unit) + (Vector3(4.0 * 0.0254, 0, 0) if walk else Vector3.ZERO)
+		var report := {"unit": unit, "target": foe, "action": declared, "to_objective": true, "shoot": false, "can_shoot": false}
+		execute_intent({"unit": unit, "action": declared, "target": foe, "goal": goal, "band_in": 6.0,
+			"to_objective": true, "enemy_dist_in": 12.0, "source": "ai"}, report)
+		return report
+
+
+func test_the_log_calls_a_stationary_move_a_hold(declared: int, walk: bool, epoch: int, expected: String, test_parameters := [
+	[AiDecision.Action.ADVANCE, false, 199, "holds its position"],
+	[AiDecision.Action.RUSH, false, 199, "holds its position"],
+	[AiDecision.Action.ADVANCE, true, 199, "advances (→ an objective)"],
+	[AiDecision.Action.ADVANCE, false, 198, "advances (→ an objective)"],
+]) -> void:
+	AiActRecorder.rules_epoch = epoch
+	var sc := ObjectiveController.new()
+	_main.add_child(sc)
+	sc.setup(_main.opr_army_manager, _main.network_manager, _main.movement_range_controller)
+	_main.solo_controller = sc
+	SoloHarness.start(_main, [2])
+	sc.declared = declared
+	sc.walk = walk
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": 1, "x_in": -6.0}, true), {})
+	sc.foe = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "models": 1, "x_in": 6.0}, true), {})
+	var lines: Array = []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	await _main._solo_activate_one_ai(att)
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_bool(sc.last_move_paths.is_empty()).is_equal(not walk)
+	assert_array(lines).contains(["MOVEMENT|%s %s" % [att.get_name(), expected]])
+	Harness._free_units(_main, [att, sc.foe])
