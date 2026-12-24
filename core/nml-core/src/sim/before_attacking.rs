@@ -4,10 +4,34 @@
 
 use super::*;
 
-/// The Marks this beat places; the other Marks still land on the unit attacked (`tray_vs_marks`).
-const PLACED_BEFORE: [&str; 2] = ["Piercing Shooting Mark", "Unpredictable Fighter Mark"];
+/// Army books 3.6.1: the bearer places these Marks before attacking, independently of the attack target.
+const PLACED_BEFORE: [&str; 11] = [
+    "Furious Mark",
+    "Piercing Fighting Mark",
+    "Piercing Shooting Mark",
+    "Rapid Charge Mark",
+    "Relentless Mark",
+    "Rending Mark",
+    "Slayer Mark",
+    "Surge Mark",
+    "Unpredictable Fighter Mark",
+    "Unpredictable Shooter Mark",
+    "Unstoppable Mark",
+];
 /// The AP grant the Piercing Shooting Mark leaves on the marked unit (its row prints the value, not a rule name).
 const MARK_AP_GRANT: &str = "AP(+1) when shooting";
+
+/// Both the owner's card and the record use the rule granted by the Mark.
+fn mark_grant(b: &UtilityBuff) -> &str {
+    if !b.grants_rule.is_empty() {
+        &b.grants_rule
+    } else if b.ap_mod > 0 {
+        MARK_AP_GRANT
+    } else {
+        // The Unstoppable Mark rows give only vs_target, as in tray_vs_marks.
+        b.name.strip_suffix(" Mark").unwrap_or(&b.name)
+    }
+}
 
 /// The rows this module owns from 199: the Buff loop and the attack seam leave them.
 pub(super) fn owns(b: &UtilityBuff) -> bool {
@@ -61,7 +85,11 @@ fn asks(b: &UtilityBuff) -> bool {
 fn every_target(
     statics: &[UnitStatic], next: &State, bearer: usize, b: &UtilityBuff, seams: Seams, board: Option<&Terrain>,
 ) -> Vec<usize> {
-    let all = UtilityBuff { max_targets: next.units() as i64, ..b.clone() };
+    let mut all = UtilityBuff { max_targets: next.units() as i64, ..b.clone() };
+    // Unstoppable Mark has vs_target but no explicit target side in the registry.
+    if b.vs_target && all.target != "enemy" {
+        all.target = "enemy".into();
+    }
     let mut out = utility_targets(statics, next, bearer, &all, seams, board);
     // Rules 3.6 Speed Debuff: an ordinary model of a multi-model unit is no legal pick.
     if b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow"
@@ -166,7 +194,7 @@ fn gets(b: &UtilityBuff, several: bool) -> String {
         return format!("{subject} takes a Morale test, on a fail its caster loses {} spell tokens", b.spell_token_drain);
     }
     if PLACED_BEFORE.contains(&b.name.as_str()) {
-        let grant = if b.ap_mod > 0 && b.grants_rule.is_empty() { MARK_AP_GRANT } else { b.grants_rule.as_str() };
+        let grant = mark_grant(b);
         return format!("friendly units get {grant} against {object}{once}");
     }
     let mut bits: Vec<String> = Vec::new();
@@ -248,7 +276,7 @@ fn place_mark(
     statics: &[UnitStatic], next: &mut State, bearer: usize, b: &UtilityBuff, ti: usize, how: &str, tray: &mut Tray,
     shot: &mut ShootResult,
 ) {
-    let grant = if b.ap_mod > 0 && b.grants_rule.is_empty() { MARK_AP_GRANT } else { b.grants_rule.as_str() };
+    let grant = mark_grant(b);
     let record = mods::LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from(grant), scope: Rc::from(b.scope.as_str()), model: false, attackers: true, once: true, game: false,

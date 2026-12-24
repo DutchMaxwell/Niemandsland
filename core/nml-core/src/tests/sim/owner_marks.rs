@@ -67,7 +67,19 @@ fn hold(shoot: Option<&str>) -> Vec<Input> {
 fn check_pick(system: &str, faction: &str, mark: &str) {
     let (st, statics, board) = scene(system, faction, mark);
     let id = format!("tag_target:a:{mark}");
+    let old = Seams { rules_epoch: EPOCH - 1, ..seams() };
+    assert!(!crate::sim::open_pick_ids(&statics, &st, 0, old).contains(&id));
     let skirmish = matches!(system, "gff" | "aofs");
+    let (grant, scope) = match mark {
+        "Piercing Fighting Mark" => ("AP(+1) in melee", "melee"),
+        "Rapid Charge Mark" => ("Rapid Charge", "melee"),
+        "Unpredictable Shooter Mark" => ("Unpredictable Shooter", "shooting"),
+        _ => (mark.strip_suffix(" Mark").unwrap(), ""),
+    };
+    let card = crate::sim::pick_card(&statics, &st, &id, if skirmish { 3 } else { 1 }).unwrap();
+    assert_eq!(card.title, mark);
+    assert!(card.text.contains(if skirmish { "up to 3 enemy units" } else { "1 enemy unit" }), "{}", card.text);
+    assert!(card.text.contains(&format!("friendly units get {grant} against")), "{}", card.text);
     // A Hold without a shot leaves all the records unspent and available for inspection.
     let mut t = hold(None);
     t.push(Input::Choice { id: id.clone(), option: String::new() });
@@ -86,12 +98,6 @@ fn check_pick(system: &str, faction: &str, mark: &str) {
     t.pop();
     t.push(Input::Choice { id, option: picked.into() });
     let ActStep::Done { state, .. } = step(&t) else { panic!("{mark}: owner's pick did not finish the Hold") };
-    let (grant, scope) = match mark {
-        "Piercing Fighting Mark" => ("AP(+1) in melee", "melee"),
-        "Rapid Charge Mark" => ("Rapid Charge", "melee"),
-        "Unpredictable Shooter Mark" => ("Unpredictable Shooter", "shooting"),
-        _ => (mark.strip_suffix(" Mark").unwrap(), ""),
-    };
     for (key, buffs) in state.roster.keys.iter().zip(&state.buffs) {
         let records: Vec<_> = buffs.iter().filter(|b| b.name.as_ref() == mark).collect();
         let wanted = picked.split(',').any(|k| k == key);
@@ -142,6 +148,19 @@ fn marked(lines: impl Iterator<Item = String>) -> Vec<String> {
         let target = line.strip_prefix("Surge Mark: a marks ")?;
         target.split_whitespace().next().map(str::to_owned)
     }).collect()
+}
+
+#[test]
+fn epoch_198_keeps_the_attack_mark_without_asking() {
+    let (st, statics, board) = scene("gff", "security_forces", "Surge Mark");
+    let old = Seams { rules_epoch: EPOCH - 1, ..seams() };
+    let mut t = hold(Some("e"));
+    t.push(Input::Choice { id: "tag_target:a:Surge Mark".into(), option: String::new() });
+    t.push(Input::Faces(vec![1]));
+    let ActStep::Done { state, .. } = step_activation(&statics, &st, "a", &board, old, &t, false)
+        else { panic!("old volley must finish without a new question") };
+    assert_eq!(state.vs_mark_round[0], st.round);
+    assert!(state.buffs.iter().all(Vec::is_empty));
 }
 
 #[test]
