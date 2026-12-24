@@ -200,8 +200,10 @@ fn gets(b: &UtilityBuff, several: bool) -> String {
 }
 
 /// Spell Drain and the placed Marks, in the pre-attack slot of every activation.
+#[allow(clippy::too_many_arguments)] // the tray and report join the seam's parity args
 pub(super) fn tray_picks_before_attacking(
-    statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult,
+    statics: &[UnitStatic], next: &mut State, si: usize, attacked: &[usize], seams: Seams, cover: Cover, tray: &mut Tray,
+    shot: &mut ShootResult,
 ) {
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return;
@@ -217,6 +219,10 @@ pub(super) fn tray_picks_before_attacking(
             if b.spell_token_drain > 0 {
                 // The automatic drain goes for a caster that still holds tokens.
                 all.sort_by_key(|&u| !(statics[next.roster.profile[u]].is_caster && next.casts[u] > 0));
+            }
+            // An automatic Mark takes the enemies this activation attacks first, where they are legal.
+            if b.spell_token_drain == 0 {
+                all.sort_by_key(|u| attacked.iter().position(|t| t == u).unwrap_or(attacked.len()));
             }
             all.truncate(b.max_targets.max(1) as usize);
             let (targets, how) = picks(statics, next, bearer, b, all, seams, board, Some(tray));
