@@ -203,7 +203,7 @@ fn gets(b: &UtilityBuff, several: bool) -> String {
 pub(super) fn tray_picks_before_attacking(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult,
 ) {
-    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || next.alive[si] <= 0 {
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return;
     }
     let heroes = if seams.hero_attach { next.attached[si].clone() } else { Default::default() };

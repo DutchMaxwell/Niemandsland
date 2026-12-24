@@ -148,3 +148,27 @@ fn casting_buff_picks_the_hero_by_its_own_name() {
     assert_eq!(run("ah").1, [0, 1]);
     assert_eq!(run("a").1, [1, 0]);
 }
+
+/// A joined Hero fights on after the unit's own models are gone: its Drain still happens before the attack.
+#[test]
+fn a_joined_hero_still_drains_when_the_units_own_models_are_gone() {
+    use crate::activation::{step_activation, ActStep, Input};
+    let (mut st, mut statics) = buff_line();
+    statics[1].utility_buffs = bearer_of("aof", "beastmen", "Spell Drain").utility_buffs;
+    st.attached = Rc::new(vec![vec![1], vec![], vec![3], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, Some(2)]);
+    (st.alive[0], st.wounds[0], st.positions[0]) = (0, vec![], vec![]);
+    st.positions[3] = vec![[14.0 * IN2M, 0.0, 0.0]];
+    Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+    (st.wounds[3], st.alive[3], st.casts[3]) = (vec![1], 1, 3);
+    statics[3].is_caster = true;
+    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, ..Seams::default() };
+    let board = crate::terrain::Terrain::default();
+    let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+    t.push(Input::Choice { id: "tag_target:ah:Spell Drain".into(), option: String::new() });
+    match step_activation(&statics, &st, "a", &board, seams, &t, false) {
+        ActStep::NeedChoice { options, .. } => assert_eq!(options, ["max:1", "b", "bh"]),
+        ActStep::Done { .. } => panic!("the Hero was asked nothing"),
+        other => panic!("{other:?}"),
+    }
+}
