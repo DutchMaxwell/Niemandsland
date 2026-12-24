@@ -6510,17 +6510,26 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 			weapons.append_array((mem.source_data as OPRApiClient.OPRUnit).weapons)
 	var units: Array = []
 	var enemies: Array = []
+	var mark_grants := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS
 	for eu: GameUnit in main.opr_army_manager.get_game_units_for_player(main.solo_controller.ai_slot):
 		if eu == null:
 			continue
 		var discs := PackedFloat64Array()
-		for mi: ModelInstance in eu.models:
+		var bases: Array = eu.get_alive_models_with_attached() if mark_grants else eu.models
+		for mi: ModelInstance in bases:
 			if mi != null and mi.is_alive and mi.node != null and is_instance_valid(mi.node):
 				discs.append_array(PackedFloat64Array([mi.node.global_position.x, mi.node.global_position.z, SoloController.model_base_radius_m(mi)]))
-		units.append(eu)
-		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.off_field(eu),
+		var shown: GameUnit = eu
+		if mark_grants and eu.get_alive_count() == 0:
+			for h in eu.get_attached_heroes():
+				if h is GameUnit and (h as GameUnit).get_alive_count() > 0:
+					shown = h
+					break
+		units.append(shown)
+		enemies.append({"alive": (not SoloController.unit_gone(eu)) if mark_grants else eu.get_alive_count() > 0,
+			"in_reserve": SoloController.off_field(eu),
 			"attached": eu.has_method("is_attached") and eu.is_attached(),
-			"supported": is_plain_target_human(eu),
+			"supported": is_plain_target_human(shown),
 			"centre": main.solo_controller.unit_centre(eu), "discs": discs})
 	if _roll_core == null:
 		_roll_core = ClassDB.instantiate("NmlCore")

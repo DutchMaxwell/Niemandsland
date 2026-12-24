@@ -1974,6 +1974,7 @@ mod group_without_a_shot_199;
 mod split_fire;
 mod regiment_split_wound;
 mod strafing;
+mod strafing_joined_target;
 mod terrain_debuff;
 mod traversal;
 mod v36_g4r4_granted_range;
