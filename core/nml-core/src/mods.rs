@@ -61,6 +61,8 @@ pub struct LiveMod {
     /// `beneficiary == "attackers"` — the modifier belongs to whoever attacks
     /// the bearer, and never joins the bearer's own net (main.gd:3652).
     pub attackers: bool,
+    /// Picked for this one model (`EPOCH_199_MARK_GRANTS`): no other model of its chain reads or spends it.
+    pub model: bool,
     /// `duration == "once"` — spent by the first exchange that could have used
     /// it (`_solo_consume_once_mods` main.gd:3823).
     pub once: bool,
@@ -895,7 +897,8 @@ pub fn spend_once_owned(state: &mut State, i: usize, roles: &[Role], melee: bool
         let mut gone: Vec<LiveMod> = Vec::new();
         state.buffs[u].retain(|r| {
             let goes = |role: &Role| matches(r, *role, melee) && (own || shared && matches!(role, Role::Grant | Role::GrantVs | Role::Range | Role::RangeVs));
-            let spend = r.once && roles.iter().any(goes) && !keep(u, r);
+            // A record that belongs to one model is used up by that model alone, whatever the role.
+            let spend = r.once && (u == i || !r.model) && roles.iter().any(goes) && !keep(u, r);
             if spend && track {
                 gone.push(r.clone());
             }

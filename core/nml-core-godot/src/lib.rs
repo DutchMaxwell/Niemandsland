@@ -5413,6 +5413,7 @@ impl NmlCore {
         d.set("duration", r.duration.as_str());
         if let Some(value) = r.used { d.set("used", value); }
         if r.no_live_grant { d.set("no_live_grant", true); }
+        if fields.get("model").is_some_and(|v| plain::flag(&v)) { d.set("model", true); }
         d
     }
 

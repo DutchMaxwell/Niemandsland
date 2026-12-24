@@ -34,7 +34,7 @@ fn def_buff(def_mod: i64, scope: &str, once: bool) -> LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
         def_mod, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from(""), scope: Rc::from(scope),
-        attackers: false, once, game: false, name: Rc::from("Defense Ward"),
+        model: false, attackers: false, once, game: false, name: Rc::from("Defense Ward"),
     }
 }
 

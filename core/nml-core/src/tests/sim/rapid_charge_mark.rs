@@ -19,7 +19,7 @@ fn marked_target_opens_a_fourteen_inch_charge_only_at_epoch_66() {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
         def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from("Rapid Charge"), scope: Rc::from("melee"),
-        attackers: true, once: true, game: false, name: Rc::from("Rapid Charge Mark"),
+        model: false, attackers: true, once: true, game: false, name: Rc::from("Rapid Charge Mark"),
     });
     let charge = vr_charge();
     let run = |epoch| {
@@ -61,7 +61,7 @@ fn spell_grant_charge(system: &str, faction: &str, spell: &str, rules_epoch: u32
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
         def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""),
-        attackers: true, once: true, game: false, name: Rc::from(spell),
+        model: false, attackers: true, once: true, game: false, name: Rc::from(spell),
     });
     let mut tray = Tray::seeded(11);
     let mut rng = crate::rng::GodotRng::new(0);

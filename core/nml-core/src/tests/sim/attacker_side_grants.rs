@@ -32,7 +32,7 @@ fn attacker_grants() -> std::collections::BTreeSet<(String, String)> {
 fn on_the_enemy(rule: &str, scope: &str, range_in: i64) -> LiveMod {
     LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: range_in as _,
-        grants_rule: rule.into(), scope: scope.into(), attackers: true, once: true, game: false, name: "spell".into(),
+        grants_rule: rule.into(), scope: scope.into(), model: false, attackers: true, once: true, game: false, name: "spell".into(),
     }
 }
 

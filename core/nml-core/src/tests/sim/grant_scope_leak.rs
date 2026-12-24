@@ -27,7 +27,7 @@ fn live_grant(name: &str, rule: &str, scope: &str, attackers: bool, once: bool) 
         range_in: 0,
         grants_rule: rule.into(),
         scope: scope.into(),
-        attackers,
+        model: false, attackers,
         once,
         game: false,
         name: name.into(),

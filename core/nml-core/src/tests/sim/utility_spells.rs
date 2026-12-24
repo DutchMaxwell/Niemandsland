@@ -193,7 +193,7 @@ use super::*;
             tray_spell_effect(&mut st, &[2, 3], &cast, &spell, e);
             let want = mods::LiveMod {
                 hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: ap, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-                grants_rule: Rc::from(""), scope: Rc::from(scope), attackers: false, once: true, game: false, name: Rc::from(name),
+                grants_rule: Rc::from(""), scope: Rc::from(scope), model: false, attackers: false, once: true, game: false, name: Rc::from(name),
             };
             assert_eq!((st.buffs[2].clone(), st.buffs[3].clone()), (vec![want.clone()], vec![want.clone()]), "{name}: one record each");
             let table = mods::TableMod { spell: name.into(), ap_mod: ap, scope: scope.into(), duration: "once".into(), ..Default::default() };
@@ -559,7 +559,7 @@ use super::*;
             assert!(r.attackers && r.once && &*r.scope == "melee" && &*r.name == "Berserker Frenzy", "{r:?}");
         }
         assert_eq!(st.cast_buffs.len(), 2, "the delta names both marks once");
-        let table = crate::io::PlainBuff { offered: false, spell: "Berserker Frenzy".into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
+        let table = crate::io::PlainBuff { offered: false, model: false, spell: "Berserker Frenzy".into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
             def_mod: 0, defense_mod: 0, range_in: 0, grants_rule: crate::spell::marked_target_grant("Berserker Frenzy", e).into(),
             scope: crate::spell::mark_scope(key).into(), beneficiary: "attackers".into(), duration: "once".into() }.to_live_mod(e);
         assert_eq!(st.buffs[2], vec![table], "the table's record is the core's record");
