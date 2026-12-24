@@ -71,7 +71,7 @@ fn hold(shoot: Option<&str>) -> Vec<Input> {
 
 fn check_pick(system: &str, faction: &str, mark: &str) {
     let (st, statics, board) = scene(system, faction, mark);
-    let id = format!("tag_target:a:{mark}");
+    let id = format!("tag_target:{}:{mark}", st.roster.keys[0]);
     let old = Seams { rules_epoch: EPOCH - 1, ..seams() };
     assert!(!crate::sim::open_pick_ids(&statics, &st, 0, old).contains(&id));
     let skirmish = matches!(system, "gff" | "aofs");
@@ -275,7 +275,7 @@ fn friendly_pick(faction: &str, rule: &str, effect: &str, mods: (i64, i64)) {
     for key in ["b", "d", "e"] {
         st.player[st.roster.index[key]] = st.player[0];
     }
-    let id = format!("tag_target:a:{rule}");
+    let id = format!("tag_target:{}:{rule}", st.roster.keys[0]);
     let old = Seams { rules_epoch: EPOCH - 1, ..seams() };
     assert!(!open_pick_ids(&statics, &st, 0, old).contains(&id));
     let step = |option: &str| {
@@ -336,11 +336,11 @@ fn every_utility_buff_has_an_owner_pick_or_an_exception() {
                 statics[st.roster.profile[0]] = unit;
                 let ids = open_pick_ids(&statics, &st, 0, seams());
                 let expected = match name.as_str() {
-                    "Precision Tag" | "Precision Target" => vec!["tag_target:a".to_owned()], // token placement
+                    "Precision Tag" | "Precision Target" => vec![format!("tag_target:{}", st.roster.keys[0])], // token placement
                     "Precision Spotter" => vec![], // separate spot_target question
                     "Re-Position Artillery" => vec![], // legacy movement
                     "Rending when Shooting Aura" | "Thrust in Melee Aura" | "Unstoppable when Shooting Aura" => vec![], // joined unit
-                    _ => vec![format!("tag_target:a:{name}")],
+                    _ => vec![format!("tag_target:{}:{name}", st.roster.keys[0])],
                 };
                 if ids != expected {
                     missing.push(format!("{system}/{faction}/{name}: {ids:?}"));
