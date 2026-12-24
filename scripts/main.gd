@@ -2191,9 +2191,8 @@ func solo_spend_speed_feat(unit: GameUnit) -> void:
 	_log_rule_event(BattleLog.Category.MOVEMENT,
 		"%s: %s spends its once-per-game move bonus (+%d\"/+%d\")" % [n, unit.get_name(), adv, rush])
 	if movement_range_controller != null:
-		for m in unit.models:
-			var node: Node3D = (m as ModelInstance).node
-			if node != null and movement_range_controller.is_active(node):
+		for member: GameUnit in [unit] + unit.get_attached_heroes():
+			for node: Node3D in _solo_unit_nodes(member).filter(movement_range_controller.is_active):
 				movement_range_controller.clear(node)
 				movement_range_controller.toggle([node])
 
@@ -4159,7 +4158,7 @@ func core_drag_refused(gu: GameUnit, from_drag := false) -> void:
 		_solo_show_toast(text, 3.0)   # One notice below the lesson card, even on repeated clicks.
 	else:
 		_show_toast(text)
-	_drag_advice_unit = gu
+	_drag_advice_unit = CoreActivation.acting(gu)
 
 
 ## Only a successful activation of this unit can retire the current drag advice early.

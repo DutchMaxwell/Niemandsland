@@ -181,6 +181,27 @@ func test_place_for_me_on_the_heros_card_is_the_units() -> void:
 
 
 ## GF Orc Marauders / AoF Orcs v3.6.1, Speed Feat Aura: the squad and its joined Hero both have the feat. One unit, one use.
+## The Advance ring drawn around `unit`'s first model.
+func _ring(unit: GameUnit) -> String:
+	for root: Node3D in _t.main.movement_range_controller.get_children():
+		if not root.is_queued_for_deletion() and root.global_position.is_equal_approx(unit.models[0].node.global_position):
+			return (root.get_node("AdvanceLabel") as Label3D).text
+	return "no ring"
+
+
+## A pull at the Hero before the start says "Activate first"; the start from its card takes that notice away, not the clock.
+func test_the_notice_on_the_hero_goes_with_the_start() -> void:
+	await _table("H1", GF, "Prosecution Sisters")
+	await _shown(_hero)
+	_t.main.core_drag_refused(_hero, true)
+	var shown := _t.main.get_node("UI").get_children().filter(func(n: Node) -> bool:
+		return n is Label and n.is_visible_in_tree() and n.text == "Activate %s first." % _hero.get_name())
+	assert_int(shown.size()).is_equal(1)
+	await _press_unit(_hero, "Activate")
+	_assert_open(true)
+	assert_bool(shown.any(func(n: Variant) -> bool: return is_instance_valid(n) and n.is_visible_in_tree())).is_false()
+
+
 func test_the_speed_feat_is_one_use_from_both_wheels(from_hero: bool, test_parameters := [[true], [false]]) -> void:
 	await _table("H1", GF, "Prosecution Sisters")
 	for u: GameUnit in [_squad, _hero]:   # as the import of such a list leaves them
@@ -188,9 +209,12 @@ func test_the_speed_feat_is_one_use_from_both_wheels(from_hero: bool, test_param
 		u.unit_properties["special_rules"] = [] + u.get_special_rules() + ["Speed Feat"]
 	await _press_unit(_hero, "Activate")
 	_assert_open(true)
+	_t.main.movement_range_controller.toggle(_nodes(_hero))   # his ring is up before the click
+	assert_str(_ring(_hero)).is_equal("Advance 6\"")
 	var order: Array = [_hero, _squad] if from_hero else [_squad, _hero]
 	assert_bool(await _right_click_model(order[0].models[0].node)).is_true()
 	assert_bool(await _pick("solo_speed_feat")).override_failure_message("no Speed Feat on the first wheel; " + _said()).is_true()
+	assert_str(_ring(_hero)).override_failure_message("the ring on the Hero did not grow at once").is_equal("Advance 8\"")
 	assert_bool(await _right_click_model(order[1].models[0].node)).is_true()
 	assert_bool(await _pick("solo_speed_feat")).override_failure_message("the second wheel offers it again; " + _said()).is_false()
 	assert_int(_t.count("Speed Feat: ")).override_failure_message(_said()).is_equal(1)
