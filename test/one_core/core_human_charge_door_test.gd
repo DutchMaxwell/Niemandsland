@@ -1138,7 +1138,7 @@ func test_r35_before_epoch_116_only_the_units_own_models_roll_impact() -> void:
 ## unit is alive for its step. Returns [battle log of the charge, Def].
 func _charge_a_hit_and_run_unit(def_rules: Array = ["Hit & Run Fighter"]) -> Array:
 	var att := _unit(1, "Att", 1, 0.0, 1, 9)
-	var def := _unit(2, "Def", 2, 6.0, 1, 9, {"faction_folder": "orc_marauders", "rules": def_rules})
+	var def := _unit(2, "Def", 2, 6.0, 1, 9, {"faction_folder": "orc_marauders", "rules": def_rules, "defense": 2})
 	CoreActivation.held_defender_steps = 0
 	var out: Array = []
 	(func() -> void: out.append(await _fight(att, def))).call()
@@ -1174,6 +1174,7 @@ func test_m4a_a_charged_ai_hit_and_run_unit_steps_out_of_the_melee() -> void:
 ## says so once; that is the normal rule, not a hold.
 func test_m4a_a_players_charged_hit_and_run_unit_is_the_players_to_move() -> void:
 	_main.solo_ai_slots = {}   # hotseat: seat 2 is a player's
+	SoloHarness.instant(_main, false)
 	var got := await _charge_a_hit_and_run_unit()
 	var text := str(got[0])
 	assert_int(text.count("Hit & Run Fighter: Def stays put")).override_failure_message(
@@ -1202,10 +1203,12 @@ func test_m4a_a_refused_step_is_said_once_and_counted() -> void:
 ## M4a: the step is every charge's - an AI charger's target steps too (both seats AI), and an AI charging a player's
 ## unit leaves the step to its player.
 func test_m4a_an_ai_charge_gives_the_charged_unit_its_step_too() -> void:
+	SoloHarness.instant(_main, false)
 	for both_ai: bool in [true, false]:
 		_main.solo_ai_slots = {1: true, 2: true} if both_ai else {1: true}
 		var att := _unit(1, "Att", 1, 0.0, 1, 9)
-		var def := _unit(2, "Def", 2, 1.2, 1, 9, {"faction_folder": "orc_marauders", "rules": ["Hit & Run Fighter"]})
+		var def := _unit(2, "Def", 2, 1.2, 1, 9, {"faction_folder": "orc_marauders", "rules": ["Hit & Run Fighter"], "defense": 2})
+		_main.seed_tray_rng(7)
 		var n: int = _main.battle_log.entries().size()
 		var took: Array = []
 		(func() -> void: took.append(await SoloHarness.ai_charge(_main, att, {"target": def}))).call()
