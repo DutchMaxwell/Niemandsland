@@ -6940,12 +6940,25 @@ func begin_activation(unit: GameUnit) -> bool:
 	return spawned or bool(started.get("acted", false))
 
 
+## A guest must discard the reply too. A local owner leaves the remainder to the core.
+func _close_reanimation_choice() -> void:
+	if not _solo_model_pick.has("reanimation_request"):
+		return
+	var key: String = _solo_model_pick["reanimation_request"]
+	if key.is_empty():
+		_solo_model_pick.clear()
+	else:
+		_cancel_remote_question(key)
+
+
 ## one-core-reanimation (2.3): interactive click prompt for the core's `reanimation:<unit>` choice.
 ## Shows candidate rings at `spots` (skipping rings for AoF:R regiment tray members), emits mixed-wounds casualties
 ## last-first per member (`sim.rs`), and returns the comma-separated answer (`"auto"` when none picked). The core's
 ## `done.revived` names the casualty each restore stands up; the prompt keeps no pick of its own.
-func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Array, spots: Array,
-		alive_slots: Dictionary, dead_pools: Dictionary) -> String:
+func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Array, spots: Array) -> String:
+	var alive_slots := {}
+	var dead_pools := {}
+	CoreActivation.reanimation_models(unit, alive_slots, dead_pools)
 	var spot_by_id := {}
 	for s in spots:
 		var sd := s as Dictionary
@@ -6987,9 +7000,10 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 					rings.append(_solo_spawn_picked_ring(p))
 				pick_spots.append({"unit": m.unit, "index": m.model_index, "p": p, "r": SoloController.model_base_radius_m(m)})
 	_solo_model_pick = {"unit": unit, "chain": [unit] + unit.get_attached_heroes(),
-		"recommended": {}, "outcome": [], "spots": pick_spots}
+		"recommended": {}, "outcome": [], "spots": pick_spots, "reanimation_request": _solo_owner_active_key}
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
+	var owner_key := _bind_owner_cancel(func() -> void: skipped.append(true))
 	var slot_picks: Array[String] = []
 	var dead_clicks: Array[String] = []
 	var left := successes
@@ -7031,6 +7045,7 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 		if left > 0:
 			_solo_deploy_ui_show(_solo_reanimation_strip_text(unit, left),
 				"Auto-allocate the rest", func() -> void: skipped.append(true))
+	_solo_owner_cancel.erase(owner_key)
 	for rn in rings:
 		if rn is Node and is_instance_valid(rn):
 			(rn as Node).queue_free()
@@ -7875,6 +7890,8 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return "strike" if await _solo_confirm_strike_back(defender, charger, first, false) else "hold"
 	if _solo_batch:
 		return ""
+	if id.begins_with("reanimation:"):
+		return await _solo_prompt_core_reanimation(unit, wounds, options, ctx.get("spots", []))
 	if id.get_slice(":", 0) == "reckless_piercing":
 		return "roll" if await _solo_ask("%s — Reckless Piercing" % unit.get_name(),
 			"Roll one die? On 2+ this unit gets AP(+1) this round. On a 1 its enemies get AP(+1) against it.", "Roll", "Do not roll") else "skip"
@@ -8083,8 +8100,11 @@ func _close_own_questions() -> void:
 func _rpc_request_cancelled(req: int, rs: String) -> void:
 	if req <= 0:
 		return
-	var key := "%s:%d" % [rs, req]
-	if not _solo_owner_open.has(key):
+	_cancel_remote_question("%s:%d" % [rs, req])
+
+
+func _cancel_remote_question(key: String) -> void:
+	if not _solo_owner_open.has(key) or _solo_owner_cancelled.has(key):
 		return
 	_solo_owner_cancelled[key] = true
 	var cancel_fn: Variant = _solo_owner_cancel.get(key)
@@ -15139,6 +15159,7 @@ func _on_network_failed() -> void:
 
 
 func _on_network_disconnected() -> void:
+	_close_reanimation_choice()
 	if not _ambush_hosting and _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0 and not _ambush_hosting:
 		_cancel_ambush()
@@ -16257,6 +16278,9 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_vanguard = VanguardPlacement.new(self)
 	if solo_controller != null: solo_controller._peeked_unit = null
 	if table_gone:   # not after the host's rejoin: there the same table stands and each still waits for the other
+		# A replacement can arrive without a separate cancellation. Never answer for the old table.
+		for key: String in _solo_owner_open.keys():
+			_cancel_remote_question(key)
 		_new_board_asked = {}   # and a late yes must lay no board over the new one,
 		_cancel_rules_proposal()   # nor switch it to Automatic,
 		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened

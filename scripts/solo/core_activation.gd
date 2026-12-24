@@ -1095,11 +1095,9 @@ static func reanimation_round_open(reanimated_round: int, current_round: int) ->
 	return bool(rules_core().reanimation_round_open(reanimated_round, current_round))
 
 
-## one-core-reanimation (2.3): probe `reanimation:<unit>` for a human-owned activation start outside online rooms.
+## one-core-reanimation (2.3): probe `reanimation:<unit>` for a human-owned activation start.
 static func reanimation_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	if not choice_enabled("reanimation") or unit == null or main._solo_is_ai_unit(unit):
-		return []
-	if main.network_manager != null and main.network_manager.is_multiplayer_active():
 		return []
 	if transcript.size() < 2 or str((transcript[1] as Dictionary).get("t", "")) != "start":
 		return []
@@ -2141,6 +2139,23 @@ static var start_paid_input := true
 static var ai_refusals := 0
 
 
+## Index each member's local models in core order for the picker and for applying its answer.
+static func reanimation_models(unit: GameUnit, alive_slots: Dictionary, dead_pools: Dictionary) -> void:
+	for m_u in [unit] + unit.get_attached_heroes():
+		var gu := m_u as GameUnit
+		if gu == null:
+			continue
+		var al: Array = []
+		var dp: Array = []
+		for m in gu.models:
+			var mi := m as ModelInstance
+			if mi.is_alive and mi.node != null and is_instance_valid(mi.node):
+				al.append(mi)
+			elif not mi.is_alive:
+				dp.append(mi)
+		alive_slots[gu.unit_id] = al
+		dead_pools[gu.unit_id] = dp
+
 ## one-core-reanimation (2.1 / 2.3): resolve the activation start (Reanimation) through `step_activation` `[begin, start]`.
 ## Returns `{"acted": bool}` (true when a pool die was rolled or any model/wound was restored, so Activate locks Cancel).
 static func run_start(main, unit: GameUnit) -> Dictionary:
@@ -2162,20 +2177,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var ai: bool = main._solo_is_ai_unit(unit)
 	var alive_slots := {}
 	var dead_pools := {}
-	for m_u in [unit] + unit.get_attached_heroes():
-		var gu := m_u as GameUnit
-		if gu == null:
-			continue
-		var al: Array = []
-		var dp: Array = []
-		for m in gu.models:
-			var mi := m as ModelInstance
-			if mi.is_alive and mi.node != null and is_instance_valid(mi.node):
-				al.append(mi)
-			elif not mi.is_alive:
-				dp.append(mi)
-		alive_slots[gu.unit_id] = al
-		dead_pools[gu.unit_id] = dp
+	reanimation_models(unit, alive_slots, dead_pools)
 	var t: Array = [{"t": "begin"}, {"t": "start"}]
 	var rolled := false
 	var successes := 0
@@ -2204,8 +2206,8 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		if kind_step == "need_choice":
 			var id := str(r.get("id", ""))
 			var options: Array = r.get("options", [])
-			var answer: String = await main._solo_prompt_core_reanimation(
-				unit, successes, options, core.revive_spots(h, unit.unit_id), alive_slots, dead_pools)
+			var answer: String = await main._owner_choice(unit, id, options, choice_purpose(id),
+				successes, {"spots": core.revive_spots(h, unit.unit_id)})
 			if not answer_fits(id, options, answer):
 				answer = "auto"
 			t.append({"t": "choice", "id": id, "option": answer})
