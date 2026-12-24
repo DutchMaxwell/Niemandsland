@@ -839,9 +839,9 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 						ids.append("wound_alloc:%s:%s:melee:%s" % [cg.unit_id, unit.unit_id, ph])
 				ids += _blast_spill_probes(main, unit, cg) + _blast_spill_probes(main, cg, unit)
 			if choice_enabled("takedown_model"):
-				if not main._solo_is_ai_unit(unit) and cg.get_alive_models().size() >= 2 and _takedown_weapon(unit):
+				if not main._solo_is_ai_unit(unit) and _takedown_weapon(unit):
 					ids.append("takedown_model:%s:%s:melee" % [unit.unit_id, cg.unit_id])
-				if not main._solo_is_ai_unit(cg) and unit.get_alive_models().size() >= 2 and _takedown_weapon(cg):
+				if not main._solo_is_ai_unit(cg) and _takedown_weapon(cg):
 					ids.append("takedown_model:%s:%s:melee" % [cg.unit_id, unit.unit_id])
 			if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
 					and _versatile_bearer(unit) != null:
