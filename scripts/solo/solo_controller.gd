@@ -958,14 +958,29 @@ static func coordinate_refusal(bearer_alive: bool, bearer_via_coordinate: bool, 
 
 ## The Coordinate reach of a bearer, in inches (registry param, 12" fallback).
 static func coordinate_range_of(bearer: GameUnit) -> float:
-	for e in RulesRegistry.unit_rules_of_primitive(bearer, RULE_COORDINATE):
+	for e in _coordinate_rows(bearer):
 		return float(((e as Dictionary).get("params", {}) as Dictionary).get("range_in", COORDINATE_RANGE_IN))
 	return COORDINATE_RANGE_IN
 
 
-## Whether `bearer` carries Coordinate for its own (system, faction) — the data gate.
+## Whether `bearer`'s unit carries Coordinate for its own (system, faction) — the data gate.
 static func carries_coordinate(bearer: GameUnit) -> bool:
-	return not RulesRegistry.unit_rules_of_primitive(bearer, RULE_COORDINATE).is_empty()
+	return not _coordinate_rows(bearer).is_empty()
+
+
+## The Coordinate rows of one LIVING carrier in the unit: itself or a joined Hero (the books give the rule to Heroes
+## only, and a Hero usually joins a unit). With nobody left alive the dead count, so the gate can still say why
+## nothing follows. Below 199 the unit's own rules alone, as recorded.
+static func _coordinate_rows(bearer: GameUnit) -> Array:
+	if bearer == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS:
+		return RulesRegistry.unit_rules_of_primitive(bearer, RULE_COORDINATE)
+	var members: Array = [bearer] + bearer.get_attached_heroes()
+	var living := members.filter(func(m: GameUnit) -> bool: return m.get_alive_count() > 0)
+	for member: GameUnit in (members if living.is_empty() else living):
+		var rows := RulesRegistry.unit_rules_of_primitive(member, RULE_COORDINATE)
+		if not rows.is_empty():
+			return rows
+	return []
 
 
 ## Every friendly unit that may take the hand-off from `bearer`: same side, still eligible to
