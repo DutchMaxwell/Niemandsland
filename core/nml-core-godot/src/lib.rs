@@ -1652,7 +1652,7 @@ impl NmlCore {
     /// One packed row per hotseat unit, in the order documented by `round::hotseat_round`.
     #[func]
     fn hotseat_round(&self, rows: PackedInt64Array) -> VarDictionary {
-        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        let (facts, rest) = rows.as_slice().as_chunks::<6>();
         if !rest.is_empty() { return actcall::not_ok("hotseat rows"); }
         let ([a, b], spent) = nml_core::round::hotseat_round(facts);
         let counts = vdict! { 1 => a as i64, 2 => b as i64 };

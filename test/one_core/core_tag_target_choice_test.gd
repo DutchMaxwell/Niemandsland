@@ -182,10 +182,7 @@ func test_drain_question_waits_before_any_die_and_the_next_one_comes_once(
 	far.set_caster_points(2)
 	_main.seed_tray_rng(3)   # the first die is a 1: the Morale test fails
 	var dice := func(e: Dictionary) -> void:   # the cards need the batch off, the seeded die needs it on
-		var text := str(e["text"])
-		if text.begins_with("Spell Drain: Bearer picks"):
-			SoloHarness.instant(_main, true)
-		elif " → " in text:
+		if " → " in str(e["text"]):
 			SoloHarness.instant(_main, false)
 	_main.battle_log.entry_added.connect(dice)
 	var rng := SoloHarness.tray_rng_state(_main)
@@ -215,15 +212,16 @@ func test_drain_question_waits_before_any_die_and_the_next_one_comes_once(
 				for b in card.rows.find_children("*", "CheckBox", true, false):
 					if (b as CheckBox).text == "Far":
 						(b as CheckBox).button_pressed = true
+				SoloHarness.instant(_main, true)   # before the answer: the die follows it at once
 				card.resolve(true)
 			await get_tree().process_frame
 		assert_object(done[0]).is_not_null()
 	await assert_error(run).is_success()
 	_main.battle_log.entry_added.disconnect(dice)
 	assert_array(asked).is_equal(["Spell Drain", "Piercing Tag"])
-	assert_int(_lines.filter(func(l: String) -> bool: return l == "Spell Drain: Far loses 2 spell tokens").size()).is_equal(1)
+	assert_int(_lines.filter(func(l: String) -> bool: return l.ends_with("— Far loses 2 spell tokens")).size()).is_equal(1)
 	assert_array(at_first).is_equal([rng, 2, 2])
-	assert_int(_lines.filter(func(l: String) -> bool: return l.contains("Spell Drain: Bearer picks Far")).size()).is_equal(1)
+	assert_int(_lines.filter(func(l: String) -> bool: return l.begins_with("Spell Drain: Bearer picks Far")).size()).is_equal(1)
 	assert_int(near.casts_current).is_equal(2)
 	assert_int(far.casts_current).override_failure_message("the seed fails the Morale test: %s" % [_lines]).is_equal(0)
 
@@ -411,6 +409,16 @@ func test_ai_piercing_tag_bearer_is_never_probed_and_keeps_auto_pick(
 	assert_int(int(mid.unit_properties.get("piercing_tag_markers", 0))).is_equal(1)
 	assert_int(int(small.unit_properties.get("piercing_tag_markers", 0))).is_equal(0)
 	assert_bool(bool(ai_tagger.unit_properties.get("piercing_tag_used", false))).is_true()
+
+
+## The Piercing Target line says who chose: the card's Automatic reaches the core as an answer.
+func test_the_piercing_target_line_says_who_chose(checks: Array, said: String, test_parameters := [[[], "(automatic)"],
+		[["Small"], "(picked by the owner)"]]) -> void:
+	var run := await _run_human_tag(checks, false, "Piercing Target", "custodian_brothers")
+	assert_bool(run["asked"]).override_failure_message("no card:\n" + "\n".join(_lines)).is_true()
+	var line: Array = _lines.filter(func(l: String) -> bool: return l.begins_with("Piercing Target:"))
+	assert_int(line.size()).override_failure_message("\n".join(_lines)).is_equal(1)
+	assert_str(str(line[0])).ends_with(said)
 
 
 ## Mend asks which wounded model is healed, inside the step: the card's rows name the wounds left, and the checked one heals.
