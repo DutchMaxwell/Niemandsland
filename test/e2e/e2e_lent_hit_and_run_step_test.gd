@@ -1,10 +1,11 @@
 extends GdUnitTestSuite
 ## Cyborg Assault (Machine Cults, GF / GFF 3.6.1) lends Hit & Run Shooter once: the owner of the unit that cast it on
-## itself may drag it up to 3" after its shot, and that step uses the spell up. The step stays open as long as the table
-## allows it to a unit with the printed rule: until the round ends. Real: the main scene, the card's Activate and End, the
-## table's cast, the shot, the computer's reply, the player's drag, the round's end.
+## itself may drag it up to 3" after its shot, before End, and that step uses the spell up at the End. A step nobody takes keeps the
+## spell until the round ends. Real: the main scene, the card's Activate and End, the table's cast, the shot, the player's drag
+## with the mouse, the computer's reply, the round's end.
 
 const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 const LENT := "Hit & Run Shooter (spell)"
 const CONSUMED := "\"Cyborg Assault\" on Seer is consumed"
 const UNUSED := "\"Cyborg Assault\" on Seer expires with the round"
@@ -25,19 +26,14 @@ func after_test() -> void:
 	_t = null
 
 
-## The Seer has cast Cyborg Assault on itself and shot; the step after the shot is open. Against the computer its reply has
-## come too. The Adept has not activated, so the round goes on.
+## The Seer has cast Cyborg Assault on itself and shot; the step after the shot is open. The Adept has not activated, so the round
+## goes on.
 func _shoot_with_the_spell(seat: String, sys: String, printed: Array = []) -> void:
 	await _table(seat, sys, printed)
 	await _start_caster(_seer)
 	await _cast(_seer)
 	await _t.shoot(_seer, _foe)
 	assert_str(_said()).override_failure_message("the spell landed:\n" + _said()).contains("grants Hit & Run Shooter")
-	for _i in 300:
-		if seat != "S" or _said().contains("Guard fires at"):
-			break
-		await _t.main.get_tree().process_frame
-	assert_bool(seat != "S" or _said().contains("Guard fires at")).override_failure_message("no reply:\n" + _said()).is_true()
 	assert_array(_saved()).override_failure_message("the spell is used up:\n" + _said()).has_size(1)
 
 
@@ -99,9 +95,31 @@ func _lent() -> bool:
 	return _seer.get_special_rules().has(LENT)
 
 
+## A drag with the mouse; true when the Seer went there.
 func _drag(z_in: float) -> bool:
-	var model := _seer.models[0] as ModelInstance
-	return await _t.drop(model, model.node.global_position + Vector3(0, 0, z_in * SkirmishTable.INCH), absf(z_in))
+	var node := (_seer.models[0] as ModelInstance).node
+	var from: float = node.global_position.z
+	await _t.walk(_seer, 0.0, z_in, CoreActivation.CAP_ADVANCE)
+	return absf(node.global_position.z - from - z_in * SkirmishTable.INCH) < 0.2 * SkirmishTable.INCH
+
+
+## The step, then End.
+func _step(z_in: float) -> bool:
+	var moved := await _drag(z_in)
+	await _end()
+	return moved
+
+
+## The Seer's End; the computer's reply comes only then.
+func _end() -> void:
+	assert_bool(_foe.is_activated and _seat == "S").override_failure_message("a reply before End:\n" + _said()).is_false()
+	await _t.end(_seer)
+	var roll_off := RollOffFacade.new(_t.main)
+	for _i in 900:
+		if _seat != "S" or (_foe.is_activated and not roll_off.ai_busy()):   # the whole reply, its dice included
+			break
+		await _t.main.get_tree().process_frame
+	assert_bool(_seat != "S" or _foe.is_activated).override_failure_message("no reply:\n" + _said()).is_true()
 
 
 ## The records of the Seer as the save file holds them.
@@ -118,7 +136,7 @@ func _heard() -> Array:
 
 func test_the_lent_step_is_the_owners_after_the_shot(seat: String, sys: String, test_parameters := SEATS) -> void:
 	await _shoot_with_the_spell(seat, sys)
-	var moved := await _drag(2.5)
+	var moved := await _step(2.5)
 	assert_bool(moved).override_failure_message("the 2.5\" step was refused:\n" + _said()).is_true()
 	assert_str(_said()).contains("Hit & Run Shooter: Seer steps up to 2.5\" after shooting")
 	assert_str(_said()).override_failure_message("the step uses the spell up:\n" + _said()).contains(CONSUMED)
@@ -132,6 +150,7 @@ func test_the_lent_step_is_the_owners_after_the_shot(seat: String, sys: String, 
 func test_a_step_nobody_takes_ends_with_the_round(seat: String, sys: String, test_parameters := SEATS) -> void:
 	await _shoot_with_the_spell(seat, sys)
 	assert_bool(CoreActivation.can_cancel(_seer.unit_id)).is_false()
+	await _end()
 	if seat == "H":
 		await _enemy_activates()
 	assert_bool(_lent()).override_failure_message("another activation ended it:\n" + _said()).is_true()
@@ -144,7 +163,7 @@ func test_a_step_nobody_takes_ends_with_the_round(seat: String, sys: String, tes
 ## A lent and a printed Hit & Run share the one move of the round, whichever of them made it.
 func test_lent_and_printed_give_one_step_a_round() -> void:
 	await _shoot_with_the_spell("H", "gf", ["Hit & Run Shooter"])
-	assert_bool(await _drag(2.5)).override_failure_message("the step was refused:\n" + _said()).is_true()
+	assert_bool(await _step(2.5)).override_failure_message("the step was refused:\n" + _said()).is_true()
 	assert_array(_saved()).is_empty()
 	assert_bool(await _drag(1.0)).override_failure_message("the printed rule gives a second step:\n" + _said()).is_false()
 
@@ -154,7 +173,7 @@ func test_a_spell_after_the_printed_step_gives_no_second_one() -> void:
 	assert_bool(await _t.start(_seer)).is_true()
 	_t.main.seed_tray_rng(1)
 	await _t.shoot(_seer, _foe)
-	assert_bool(await _drag(2.5)).override_failure_message("the printed step was refused:\n" + _said()).is_true()
+	assert_bool(await _step(2.5)).override_failure_message("the printed step was refused:\n" + _said()).is_true()
 	await _enemy_activates()
 	await _start_caster(_adept)
 	await _cast(_adept)
@@ -179,28 +198,30 @@ func test_a_spell_after_the_shot_waits_for_the_next_one() -> void:
 	await _enemy_activates()
 	assert_bool(await _t.start(_seer)).is_true()
 	await _t.shoot(_seer, _foe)
-	assert_bool(await _drag(2.5)).override_failure_message("no step after the next shot:\n" + _said()).is_true()
+	assert_bool(await _step(2.5)).override_failure_message("no step after the next shot:\n" + _said()).is_true()
 	assert_array(_saved()).is_empty()
 
 
-## The same spell again while the step is open: the step or the round takes the old one. The new one stays and gives the
-## unit its step after the shot of the next round.
+## The same spell again after the End: the step or the round takes the old one. The new one stays and gives the unit its step
+## after the shot of the next round.
 func test_the_same_spell_again_stays_when_the_offer_ends(drags: bool, test_parameters := [[true], [false]]) -> void:
 	await _shoot_with_the_spell("H", "gf")
+	if drags:
+		assert_bool(await _step(2.5)).is_true()
+		assert_array(_saved()).override_failure_message("after the step: %s\n%s" % [_saved(), _said()]).is_empty()
+	else:
+		await _end()
 	await _enemy_activates()
 	await _start_caster(_adept)
 	await _cast(_adept)
-	assert_array(_saved()).override_failure_message("two spells: %s\n%s" % [_saved(), _said()]).has_size(2)
-	if drags:
-		assert_bool(await _drag(2.5)).is_true()
-		assert_array(_saved()).override_failure_message("after the step: %s\n%s" % [_saved(), _said()]).has_size(1)
+	assert_array(_saved()).override_failure_message("the new spell: %s\n%s" % [_saved(), _said()]).has_size(1 if drags else 2)
 	await _next_round(_adept)
 	assert_array(_saved()).override_failure_message("one left: %s\n%s" % [_saved(), _said()]).has_size(1)
 	assert_bool(_saved()[0].has("offered")).is_false()
 	await _enemy_activates()
 	assert_bool(await _t.start(_seer)).is_true()
 	await _t.shoot(_seer, _foe)
-	assert_bool(await _drag(-2.5)).override_failure_message("no step from the new spell:\n" + _said()).is_true()
+	assert_bool(await _step(-2.0)).override_failure_message("no step from the new spell:\n" + _said()).is_true()
 	assert_array(_saved()).is_empty()
 
 
@@ -210,7 +231,7 @@ func test_a_load_keeps_the_step_open() -> void:
 	assert_bool(saved.size() == 1 and bool(saved[0].get("offered", false))).override_failure_message("the save: %s" % [saved]).is_true()
 	_seer.unit_properties[_t.main.SOLO_SPELL_RECORDS_KEY] = saved
 	_t.main.solo_rehydrate_spell_state()
-	assert_bool(await _drag(2.5)).override_failure_message("after the load:\n" + _said()).is_true()
+	assert_bool(await _step(2.5)).override_failure_message("after the load:\n" + _said()).is_true()
 	assert_str(_said()).contains(CONSUMED)
 
 
@@ -219,7 +240,7 @@ func test_the_other_player_hears_of_the_offer_and_of_its_end() -> void:
 	await _shoot_with_the_spell("O", "gf")
 	var heard := _heard()
 	assert_bool(heard.size() == 1 and bool(heard[0].get("offered", false))).override_failure_message("sent: %s" % [heard]).is_true()
-	assert_bool(await _drag(2.5)).is_true()
+	assert_bool(await _step(2.5)).is_true()
 	assert_array(_heard()).is_empty()
 
 
@@ -248,7 +269,7 @@ func test_the_guest_takes_its_own_lent_step() -> void:
 	await _t.shoot(_seer, _foe)
 	assert_array(_saved()).override_failure_message("the spell is used up:\n" + _said()).has_size(1)
 	assert_bool(bool(_saved()[0].get("offered", false))).override_failure_message("no open step: %s\n%s" % [_saved(), _said()]).is_true()
-	assert_bool(await _drag(2.5)).override_failure_message("the guest's step was refused:\n" + _said()).is_true()
+	assert_bool(await _step(2.5)).override_failure_message("the guest's step was refused:\n" + _said()).is_true()
 	assert_str(_said()).contains(CONSUMED)
 	assert_array(_heard()).override_failure_message("the host is not told that the step is used").is_empty()
 
@@ -267,9 +288,11 @@ func test_the_squads_step_uses_the_heros_spell_up(seat: String, sys: String, tes
 	assert_array(_saved()).override_failure_message("the spell landed on the Hero:\n" + _said()).has_size(1)
 	await _t.shoot(squad, _foe)
 	assert_array(_saved()).override_failure_message("used up before the step:\n" + _said()).has_size(1)
-	var model := squad.models[0] as ModelInstance
-	var to := model.node.global_position + Vector3(0, 0, -2.0 * SkirmishTable.INCH)
-	assert_bool(await _t.drop(model, to, 2.0)).override_failure_message("the step was refused:\n" + _said()).is_true()
+	var node := (squad.models[0] as ModelInstance).node
+	var from: float = node.global_position.z
+	await _t.walk(squad, 0.0, -2.0, CoreActivation.CAP_ADVANCE)
+	assert_float((node.global_position.z - from) / SkirmishTable.INCH).override_failure_message("the step was refused:\n" + _said()).is_equal_approx(-2.0, 0.2)
+	await _t.end(squad)
 	assert_str(_said()).override_failure_message("the step uses the spell up:\n" + _said()).contains(CONSUMED)
 	assert_array(_saved()).override_failure_message(_said()).is_empty()
 	assert_bool(_lent()).is_false()

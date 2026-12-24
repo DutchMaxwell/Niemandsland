@@ -2581,7 +2581,7 @@ fn guarded_family_on(p: &Profile, rule: &str, rules_epoch: u32) -> bool {
 /// (`tray_hit_and_run`) still runs on `hit_and_run_active`, which is what
 /// enforces the printed base-rule coupling. (0.0, "") = no Boost — the base
 /// band.
-fn hit_and_run_boost_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (f32, String) {
+pub(crate) fn hit_and_run_boost_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (f32, String) {
     if !rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
         return (0.0, String::new());
     }
