@@ -212,11 +212,45 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 ## The rules `u` has now, as every reader of the core takes them: a picked skirmish aura ends with its bearer, and a member of
 ## a joined unit reads what a living member's aura gives it (GF / AoF; `NmlCore.joined_aura_rules`).
 static func live_rules(u: GameUnit, rules: Array) -> Array:
-	var live := _picked_rules(u, rules)
-	if u == null or not (u.is_attached() or u.get_attached_heroes().size() > 0):
-		return live
-	return CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u), RulesRegistry.faction_of_unit(u), live,
-		_members(u.get_attached_to() if u.is_attached() else u), AiActRecorder.rules_epoch)
+	return _joined_read(u, _picked_rules(u, rules), true).rules
+
+
+## The rules of `u` as its list names them, without those that are gone with their aura's last bearer: for the readers that ask
+## for a rule by its printed name.
+static func kept_rules(u: GameUnit) -> Array:
+	var rules := u.get_special_rules()
+	var gone: Array = _joined_read(u, rules, true).lost
+	return rules if gone.is_empty() else rules.filter(func(r: Variant) -> bool: return not gone.has(r))
+
+
+## The rules the items of `u` give, without an aura whose last carrier has fallen.
+static func item_rules(u: GameUnit) -> Array:
+	var gone := gone_rules(u)
+	var out := []
+	for names in (u.unit_properties.get("item_grants", {}) as Dictionary).values():
+		out.append_array(Array(names).map(func(rule: Variant) -> String: return str(rule)))
+	return out.filter(func(rule: String) -> bool: return not gone.has(rule))
+
+
+## The rules of `u` that are gone with an aura's last bearer, a fallen carrier's aura among them: what the unit card leaves out.
+## Logs nothing.
+static func gone_rules(u: GameUnit) -> Array:
+	return _joined_read(u, u.get_special_rules(), false).lost
+
+
+static func _joined_read(u: GameUnit, rules: Array, say: bool) -> Dictionary:
+	var host: GameUnit = u.get_attached_to() if u != null and u.is_attached() else u
+	var granted: Variant = u.unit_properties.get("aura_granted", []) if u != null else []
+	# While a save loads the joined units are still ids: nobody has fallen yet.
+	if u == null or (granted.is_empty() and host.get_attached_heroes().is_empty()) \
+			or ([u.unit_properties.get("attached_to")] + u.get_attached_heroes()).any(func(x: Variant) -> bool: return x is String and x != ""):
+		return {"rules": rules, "lost": []}
+	var read: Dictionary = CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u), RulesRegistry.faction_of_unit(u),
+		rules, ([host] + host.get_attached_heroes()).find(u), _members(host, true), AiActRecorder.rules_epoch)
+	# A fallen squad is asked for its living Hero. Counted here: `SoloController.unit_gone` reads the rules, so it would come back here.
+	if say and ([u] + u.get_attached_heroes()).any(func(m: GameUnit) -> bool: return m.get_alive_count() > 0):
+		_report(host, granted, read.lost)
+	return read
 
 
 ## The live table only packs the source chains and reports each loss once.
@@ -241,12 +275,19 @@ static func _picked_rules(u: GameUnit, rules: Array) -> Array:
 	var plan: Dictionary = CoreActivation.rules_core().live_aura_rules(u.unit_id, u.get_special_rules(), rules, sources)
 	if plan.is_empty():
 		return rules
-	for r in plan.lost:
+	_report(u, plan.lost, plan.lost)
+	return plan.rules
+
+
+## Says each of `u`'s `lent` rules once when it is lost, and again when a bearer stood up in between and fell once more.
+static func _report(u: GameUnit, lent: Array, lost: Array) -> void:
+	for r in lent:
 		var key := "%s|%s" % [u.unit_id, r]
-		if not _said.has(key):
+		if not lost.has(r):
+			_said.erase(key)
+		elif not _said.has(key):
 			_said[key] = true
 			_say("%s loses %s - the aura's bearer has fallen" % [u.get_name(), str(r).trim_suffix(MARK)])
-	return plan.rules
 
 
 ## Before a reserve unit arrives: settle every fallen aura's picks while the arriving pick is still off the table.
@@ -303,12 +344,14 @@ static func _keep_plan(aura: String, ids: Array, members: Array) -> Dictionary:
 	return CoreActivation.rules_core().fallen_aura_keeps(AiActRecorder.rules_epoch, aura, rows, members)
 
 
-static func _members(bearer: GameUnit) -> Array:
+## Per member of the bearer's joined unit: how many live, its rules and, with `items`, the names an aura gave it, what each
+## item gives and per model that carried it whether it lives.
+static func _members(bearer: GameUnit, items := false) -> Array:
 	var members := []
 	for item in [bearer] + bearer.get_attached_heroes():
 		var member := item as GameUnit
 		if member != null:
-			members.append([member.get_alive_count(), member.get_special_rules()])
+			members.append([member.get_alive_count(), member.get_special_rules()] + ([member.unit_properties.get("aura_granted", []), _items(member)] if items else []))
 	return members
 
 
@@ -321,6 +364,15 @@ static func _say(line: String) -> void:
 	var main = _main()
 	if main != null and main.get("battle_log") != null:
 		main.battle_log.log_event(BattleLog.Category.GENERAL, line)
+
+
+static func _items(u: GameUnit) -> Array:
+	var rows := []
+	var grants: Dictionary = u.unit_properties.get("item_grants", {})
+	for item in grants:
+		var carriers := u.models.filter(func(m: ModelInstance) -> bool: return m.properties.get("equipment", []).has(item))
+		rows.append([grants[item], carriers.map(func(m: ModelInstance) -> bool: return m.is_alive)])
+	return rows
 
 
 ## `kit` (`BattleSim._model_kit`) with what the items of model `m` give: `auras`, which the automatic casualty order reads,

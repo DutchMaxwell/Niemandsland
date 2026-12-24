@@ -1670,7 +1670,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)))
 			if not cx.is_empty() and str(line.get("rule", "")) == "cast":
 				log_text = _append_cast_spell_text(main, cx, log_text)
-			main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
+			if not str(line["text"]) in _sessions.get(unit.unit_id, {}).get("said_drop", []):
+				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		printed = maxi(printed, lines.size())
 		var prev_cl := _charge_landing
 		_charge_landing = prev_cl or is_charge
@@ -2098,7 +2099,7 @@ static func land_cast_effect(main, cx: Dictionary, idx: int) -> void:
 		return
 	landed[idx] = true
 	var c: Dictionary = (cx["casts"] as Array)[idx]
-	var targets := _cast_targets(c)
+	var targets := _cast_targets(c).map(chain_holder)   # an empty unit's spell stands on its living Hero, as the core lands it
 	if targets.is_empty():
 		return
 	var caster: GameUnit = c["caster"]
@@ -3042,7 +3043,7 @@ static func _prune_cast_losses(main, unit: GameUnit, s: Dictionary, delta: Array
 	for d in delta:
 		if str((d as Dictionary).get("unit", "")) != unit.unit_id:
 			continue
-		if int((d as Dictionary).get("alive", 1)) <= 0:
+		if int((d as Dictionary).get("alive", 1)) <= 0 and SoloController.unit_gone(unit):   # a living Hero is the unit: it ends its activation itself
 			_note_resolved(main, unit)
 			close_session(main, unit.unit_id)
 			return
@@ -4114,7 +4115,7 @@ static func _land_spell_buffs(main, gu: GameUnit, d: Dictionary, done: Dictionar
 		var idx := -1
 		for i in (cx.get("casts", []) as Array).size():
 			var c: Dictionary = cx["casts"][i]
-			if str(c.get("name", "")) == str(name) and (c.get("targets", []) as Array).has(gu) \
+			if str(c.get("name", "")) == str(name) and ((c.get("targets", []) as Array).has(gu) or _cast_targets(c).map(chain_holder).has(gu)) \
 					and (idx < 0 or not (cx["landed"] as Dictionary).has(i) and (cx["landed"] as Dictionary).has(idx)):
 				idx = i
 		if idx < 0:
@@ -4517,6 +4518,13 @@ static func session_open(unit_id: String) -> bool:
 	return _sessions.has(unit_id)
 
 
+## The unit whose open activation `unit` is part of: a joined Hero has none of its own (GF / AoF Core Rules v3.6.1 p. 2, Hero), so
+## its card and its wheel work on the unit's, and that is the only way there once the unit's own models have fallen.
+static func acting(unit: GameUnit) -> GameUnit:
+	var host: GameUnit = unit.get_attached_to() if unit != null and unit.is_attached() else null
+	return host if host != null and session_open(host.unit_id) else unit
+
+
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
 ## boost choice through the roll and effect, until human_cast replaces its board handle.
 static func set_cast_pending(unit: GameUnit, pending: bool) -> void:
@@ -4765,7 +4773,7 @@ static func pickup_paths(main, gu: GameUnit) -> Dictionary:
 	return paths
 
 
-const DROP_STATE_KEYS := ["overrun", "core_jump", "table_strike", "strafe_receipt", "pick_line", "dragged_while_shaken"]
+const DROP_STATE_KEYS := ["overrun", "core_jump", "table_strike", "strafe_receipt", "pick_line", "dragged_while_shaken", "said_drop"]
 
 
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
@@ -4848,11 +4856,13 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void:
 	var said: bool = named and s.get("overrun", false)
 	s.erase("pick_line")
+	var before: Array = s.get("said_drop", [])   # a line a drop said is not said again, by a further drag or by the step
+	s["said_drop"] = lines.map(func(l: Dictionary) -> String: return str(l["text"]))
 	for line in lines:
 		var rule := str(line["rule"])
 		if rule == "move_overrun": s["overrun"] = true
 		if rule == "versatile_reach": s["pick_line"] = str(line["text"])
-		elif not named or (rule == "move_overrun" and not said):
+		elif (not named or (rule == "move_overrun" and not said)) and not str(line["text"]) in before:
 			main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
 
 
@@ -6015,7 +6025,7 @@ static func indirect_waives(unit: GameUnit, held: bool, chain := false) -> bool:
 	var profiles: Array = []
 	for m in [unit] + (unit.get_attached_heroes() if chain else []):
 		var p := BattleSim._unit_profile(m as GameUnit)
-		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, p["special_rules"])   # the live reading (unit_profile_dyn)
+		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, (m as GameUnit).get_special_rules())   # the live reading (unit_profile_dyn)
 		profiles.append(p)
 	return bool(_boardless_core().indirect_waiver(profiles, held, AiActRecorder.rules_epoch))
 
@@ -6062,7 +6072,7 @@ static func _reach_signature(sc: SoloController) -> int:
 	var parts: Array = [sc.army_manager.current_round, AiActRecorder.rules_epoch]
 	for u in sc.army_manager.game_units.values():
 		var gu := u as GameUnit
-		parts.append([gu.unit_id, gu.get_alive_count(), gu.unit_properties.get("ambush_reserve", false), gu.get_special_rules(),
+		parts.append([gu.unit_id, gu.models.map(func(m: ModelInstance) -> bool: return m.is_alive), gu.unit_properties.get("ambush_reserve", false), gu.get_special_rules(),
 			gu.unit_properties.get("act_moved_round", -1), gu.unit_properties.get("spell_records", []),
 			gu.unit_properties.get("item_grants", {}),
 			gu.get_attached_heroes().map(func(x: Variant) -> String: return (x as GameUnit).unit_id)])
@@ -6131,14 +6141,16 @@ static func spell_amplifier_mod(unit: GameUnit) -> int:
 	return int(_boardless_core().spell_amplifier_casting_mod(profile, AiActRecorder.rules_epoch))
 
 
-## Quick Shot "may shoot after using Rush actions" (`NmlCore.quick_shot_allows`): own rule, own shooting grant,
-## or an attackers-side Quick Shot mark on `target` (`target` null = own rule and own grants only).
+## Quick Shot, shooting after a Rush (`NmlCore.quick_shot_allows`): own rule, a living joined Hero's,
+## own shooting grant, or an attackers-side Quick Shot mark on `target` (`target` null = no mark read).
 static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	if unit == null:
 		return false
 	var own: Variant = unit.unit_properties.get("spell_records", [])
 	var vs: Variant = target.unit_properties.get("spell_records", []) if target != null and target != unit else []
-	return bool(_boardless_core().quick_shot_allows(_boardless_profile(unit), own, vs, AiActRecorder.rules_epoch))
+	var heroes := unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0)
+	var profile := _boardless_profile(unit).merged({"own_dead": not unit.models.is_empty() and unit.is_destroyed(), "attached_hero_rules": heroes.map(func(h: GameUnit) -> Array: return _boardless_profile(h)["special_rules"])})
+	return bool(_boardless_core().quick_shot_allows(profile, own, vs, AiActRecorder.rules_epoch))
 
 
 ## The Counter facts of `unit` with its attached heroes, the rules core's (`NmlCore.counter_facts`; GF / AoF 3.6.1 p.2
@@ -6169,7 +6181,7 @@ static func _counter_member(u: GameUnit) -> Dictionary:
 		for w in (u.source_data as OPRApiClient.OPRUnit).weapons:
 			weapons.append({"name": w.name, "range": w.range_value, "attacks": w.attacks, "count": w.count,
 				"rules": w.special_rules})
-	return {"alive": u.get_alive_count(), "special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
+	return {"alive": u.get_alive_count(), "special_rules": AuraPicks.kept_rules(u), "item_grants": BattleSim._granted_rules(u),
 		"game_system": RulesRegistry.system_of_unit(u), "faction_folder": RulesRegistry.faction_of_unit(u),
 		"weapons": weapons, "limited_used": u.unit_properties.get("limited_used", [])}
 
@@ -6535,7 +6547,7 @@ static func owner_strafing_pick(main, gu: GameUnit, trails: Array) -> Dictionary
 ## faction.
 static func _rules_profile(gu: GameUnit) -> Dictionary:
 	var rules: Array = []
-	for r in gu.get_special_rules():
+	for r in AuraPicks.kept_rules(gu):
 		rules.append(str(r) if r is String else str((r as Dictionary).get("name", "")))
 	return {"special_rules": rules, "item_grants": BattleSim._granted_rules(gu),
 		"game_system": str(gu.unit_properties.get("game_system", "")),

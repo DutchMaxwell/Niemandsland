@@ -48,6 +48,22 @@ fn the_owner_picks_the_model_mend_heals() {
     assert_eq!((hints(&tray).len(), model), (0, 3), "two models alike are no choice");
 }
 
+/// From 199 the card offers only what a model with Mend reaches: "t"'s second model stands 2.9" from the Hero and 4.9" from
+/// the bearer "a".
+#[test]
+fn the_card_offers_only_what_the_model_with_mend_reaches() {
+    let (mut st, statics) = mend_line();
+    let mut list = st.profiles.list.clone();
+    list.iter_mut().for_each(|p| p.game_system = "gf".into());
+    st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
+    st.positions[2] = vec![[2.0 * IN2M, 0.0, 0.0], [5.9 * IN2M, 0.0, 0.0]];
+    st.radii = Rc::new(st.positions.iter().map(|p| vec![0.5 * IN2M; p.len()]).collect());
+    st.wounds[2] = vec![1, 2];
+    let mut tray = offered("tag_target:a:Mend", None, 1);
+    mend(&st, &statics, &mut tray);
+    assert_eq!(hints(&tray), ["max:1", "ah#0#2#4", "t#0#1#3"]);
+}
+
 #[test]
 fn the_owner_picks_the_unit_a_crossing_attack_hits() {
     let (mut before, mut after, statics) = super::crossing_attack::crossing_multi_before_after();

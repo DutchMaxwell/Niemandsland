@@ -31,6 +31,11 @@ func other(slot: int) -> int:
 ## opener, the other side when the opener has no unit, NONE when neither side has one.
 func start_round(opener: int, eligible_counts: Dictionary) -> void:
 	_last_activator = NONE
+	name_side(opener, eligible_counts)
+
+
+## The core's `first_turn` alone: who took the round's last activation so far stays known.
+func name_side(opener: int, eligible_counts: Dictionary) -> void:
 	var has_opener := _count(eligible_counts, opener) > 0
 	var has_other := _count(eligible_counts, other(opener)) > 0
 	var core: Object = ClassDB.instantiate("NmlCore")

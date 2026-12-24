@@ -663,7 +663,7 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 		# Carried so the `strength_by_points` eval arm can weight presence by price.
 		"cost": u.get_cost(),
 		"wounds_max": wounds_max, "model_count": u.models.size(), "weapons": weapons,
-		"special_rules": u.get_special_rules(), "caster_value": u.get_caster_value(),
+		"special_rules": AuraPicks.kept_rules(u), "caster_value": u.get_caster_value(),
 		"move_bands": {"advance": float(bands.get("advance", 6)),
 			"rush": float(bands.get("rush", 12)), "charge": float(bands.get("charge", bands.get("rush", 12)))},
 		"base_radius": SoloController.model_base_radius_m(u.models[0]) \
@@ -752,11 +752,7 @@ static func unit_profile_dyn(u: GameUnit) -> Dictionary:
 ## Flattened item-granted rule names, in the iteration order rules_registry.gd:167
 ## walks them (`item_grants.values()` then each list in order).
 static func _granted_rules(u: GameUnit) -> Array:
-	var out: Array = []
-	for granted_list in (u.unit_properties.get("item_grants", {}) as Dictionary).values():
-		for granted in granted_list:
-			out.append(str(granted))
-	return out
+	return AuraPicks.item_rules(u)
 
 
 ## Special rules of every ALIVE attached hero — the quantifier the core's ev_rule_on_all
@@ -766,6 +762,6 @@ static func _attached_hero_rules(u: GameUnit) -> Array:
 	for h in u.get_attached_heroes():
 		var hero := h as GameUnit
 		if hero != null and hero.get_alive_count() > 0:
-			out.append(hero.get_special_rules())
+			out.append(AuraPicks.kept_rules(hero))
 	return out
 
