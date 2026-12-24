@@ -307,6 +307,41 @@ fn great_musician() {
     friendly_pick("plague_disciples", "Great Musician", "moves 1\" faster", (0, 1));
 }
 
+/// The Buff's recipient is the owner's pick, also a set that leaves the bearer "a" out, which the computer's own pick
+/// takes. `friends` stand on the bearer's side; `options` is the question's card.
+fn versatile_warrior_buff_without_the_bearer(system: &str, friends: &[&str], options: &[&str], picked: &str) {
+    let rule = "Versatile Warrior Buff";
+    let (mut st, statics, board) = scene(system, "kingdom_of_angels", rule);
+    for &key in friends {
+        st.player[st.roster.index[key]] = st.player[0];
+    }
+    let step = |answer: Option<&str>| {
+        let mut t = hold(None);
+        t.extend(answer.map(|o| Input::Choice { id: format!("tag_target:a:{rule}"), option: o.into() }));
+        step_activation(&statics, &st, "a", &board, seams(), &t, false)
+    };
+    let holders = |answer: Option<&str>| {
+        let ActStep::Done { state, .. } = step(answer) else { panic!("{system} {answer:?}: the Hold ends") };
+        let lent = |b: &crate::mods::LiveMod| b.name.as_ref() == rule && b.grants_rule.as_ref() == "Versatile Warrior";
+        state.roster.keys.iter().zip(&state.buffs).filter(|(_, b)| b.iter().any(lent)).map(|(k, _)| k.clone()).collect::<Vec<_>>()
+    };
+    let ActStep::NeedChoice { options: asked, .. } = step(Some("")) else { panic!("{system}: the owner is asked") };
+    assert_eq!(asked, options);
+    assert!(holders(None).contains(&"a".to_owned()), "{system}: automatic takes the bearer");
+    assert_eq!(holders(Some(picked)), picked.split(',').collect::<Vec<_>>(), "{system}: the owner's");
+}
+
+#[test]
+fn aof_versatile_warrior_buff_recipient() {
+    versatile_warrior_buff_without_the_bearer("aof", &["b", "d", "e"], &["max:1", "a", "b", "d"], "d");
+}
+
+/// Skirmish picks up to three: a fourth unit in reach makes it a question.
+#[test]
+fn aofs_versatile_warrior_buff_recipients() {
+    versatile_warrior_buff_without_the_bearer("aofs", &["b", "d", "e", "hidden"], &["max:3", "a", "b", "d", "hidden"], "b,d,hidden");
+}
+
 /// Check the ids exposed to the table from real, epoch-resolved profiles. Any new
 /// Utility Buff must get an owner pick or a documented exception here.
 #[test]
