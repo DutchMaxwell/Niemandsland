@@ -118,11 +118,12 @@ pub fn kept<'a>(statics: &'a [UnitStatic], state: &State, i: usize, part: Part, 
 /// `i` starts an activation: the move after its last volley is over, and each open offer takes its one record with it (a copy lent
 /// since then stays). The offers of the other units stay open.
 pub fn end_offers(state: &mut State, i: usize) {
+    let chain = mods::chain(state, i);
     for (u, r, _) in std::mem::take(&mut state.step_offered) {
-        if u != i {
+        if !chain.contains(&u) {
             state.step_offered.push((u, r, false));
-        } else if let Some(at) = state.buffs[i].iter().position(|b| *b == r) {
-            state.buffs[i].remove(at);
+        } else if let Some(at) = state.buffs[u].iter().position(|b| *b == r) {
+            state.buffs[u].remove(at);
         }
     }
     mods::sync_lent(state, i);
@@ -132,7 +133,7 @@ pub fn end_offers(state: &mut State, i: usize) {
 pub fn offer(statics: &[UnitStatic], state: &mut State, i: usize) {
     let us = &statics[state.roster.profile[i]];
     let step = |r: &&LiveMod| use_in(us, r).is_some_and(|u| u.part == Part::Step && u.melee != Some(true));
-    let offers: Vec<_> = state.buffs[i].iter().filter(step).map(|r| (i, r.clone(), true)).collect();
+    let offers: Vec<_> = mods::chain(state, i).into_iter().flat_map(|u| state.buffs[u].iter().filter(step).map(move |r| (u, r.clone(), true))).collect();
     state.step_offered.extend(offers);
 }
 

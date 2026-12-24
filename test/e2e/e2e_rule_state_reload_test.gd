@@ -451,3 +451,70 @@ func test_an_identical_recast_after_a_reload_refreshes_instead_of_stacking(epoch
 	assert_int(refreshed).is_equal(2 - copies)
 	assert_int(placed).is_equal(copies - 1)
 	assert_int(after_new_value).is_equal(copies + 1)
+
+
+# === every key of a spell record reaches the other table ============================================
+
+const ParityTable := preload("res://test/parity/parity_table.gd")
+## The keys a record does not send, each with its reason.
+const NOT_SENT := {"granted_to": "instance ids; the receiving table rebuilds them"}
+
+
+## The list `unit`'s table puts on the wire (`_broadcast_spell_mods`).
+func _sent(unit: GameUnit) -> Array:
+	var wire := SoloHarness.spell_mods_of(_main, unit)
+	for rec in wire:
+		(rec as Dictionary).erase("granted_to")
+	return wire
+
+
+## Corrode Weapons leaves AP(-1) on the target's own weapons. The record the caster's table sends arrives whole: the owner's
+## volley pays it, and it is still whole when the owner's table sends its list back.
+func test_an_ap_once_record_is_paid_on_the_owners_table(timeout := 240000) -> void:
+	SoloHarness.start(_main, [1, 2], 2)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	SoloHarness.instant(_main)
+	var side := {"quality": 2, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
+		"faction_folder": "machine_cults", "rules": []}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Gunners", "models": 1, "x_in": 0.0}),
+		{"name": "Rifle", "range_in": 24, "attacks": 6, "count": 1, "rules": ["AP(1)"]})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Guard", "models": 5, "x_in": 10.0}), {})
+	var effect := CoreActivation.cast_effect_of("Corrode Weapons", {"kind": "utility"}, AiActRecorder.rules_epoch)
+	SoloHarness.record_spell_mod(_main, att, "Corrode Weapons", effect)
+	SoloHarness.receive_spell_records(_main, att, _sent(att))   # the owner's table adopts the caster's list
+	SoloHarness.receive_spell_records(_main, att, _sent(att))   # and its own list goes back to the caster
+	var adopted: Dictionary = SoloHarness.spell_mods_of(_main, att)[0]
+	var shot := await SoloHarness.seeded_volley(_main, att, foe, false)
+	assert_int(int(adopted.get("ap_mod", 0))).override_failure_message(shot.text).is_equal(-1)
+	assert_str(shot.text).override_failure_message(shot.text).contains("Guard saves on 4+")   # AP(1) corroded to AP(0)
+
+
+func test_an_ap_once_record_survives_the_owners_reload(timeout := 120000) -> void:
+	var unit := E2EBoot.make_unit(_main, 1, "Corroded", [Vector3.ZERO])
+	_main.opr_army_manager.game_units[unit.unit_id] = unit
+	SoloHarness.receive_spell_records(_main, unit, [{"spell": "Corrode Weapons", "ap_mod": -1, "scope": "shooting", "duration": "once"}])
+	var back := _reload([unit])
+	assert_int(int(SoloHarness.spell_mods_of(_main, back[0])[0].get("ap_mod", 0))).is_equal(-1)
+
+
+## Every key a record can carry at its birth arrives at the other table, or is named in `NOT_SENT` with its reason.
+func test_every_record_key_reaches_the_other_table(timeout := 120000) -> void:
+	var born: Dictionary = SoloHarness.spell_record(_main, "Everything", {"modifier": {"hit_mod": 1, "def_mod": 1, "casting_mod": 1,
+		"morale_mod": 1, "range_in": 1, "advance_in": 1, "rush_in": 1, "ap_mod": 1}, "grants_rule": "Regeneration",
+		"scope": "melee", "beneficiary": "attackers", "duration": "once", "used": true, "no_live_grant": true})
+	born["offered"] = true   # put on the record after its birth, by the core's landing
+	# The core's builder names its keys in one place: a new one belongs into `born`, or this test cannot see it.
+	var source := FileAccess.get_file_as_string("res://core/nml-core-godot/src/lib.rs")
+	var builder := source.substr(source.find("fn spell_record("))
+	builder = builder.substr(0, builder.find("\n    }\n"))
+	var named := RegEx.create_from_string("d\\.set\\(\"([a-z_]+)\"").search_all(builder)
+	assert_int(named.size()).override_failure_message("the builder was not found").is_greater(12)
+	for m: RegExMatch in named:
+		assert_bool(born.has(m.get_string(1))).override_failure_message("`born` lacks %s" % m.get_string(1)).is_true()
+	var unit := E2EBoot.make_unit(_main, 1, "Receiver", [Vector3.ZERO])
+	_main.opr_army_manager.game_units[unit.unit_id] = unit
+	SoloHarness.receive_spell_records(_main, unit, [born.duplicate(true)])
+	var got: Dictionary = SoloHarness.spell_mods_of(_main, unit)[0]
+	var lost := born.keys().filter(func(k: String) -> bool: return not NOT_SENT.has(k) and str(got.get(k)) != str(born[k]))
+	assert_array(lost).override_failure_message("lost on the way: %s" % str(lost)).is_empty()

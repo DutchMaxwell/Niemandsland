@@ -110,7 +110,7 @@ func test_a_unit_that_waits_for_its_place_stays_with_its_table(rule: String, car
 	assert_int((asked.call() as Array).size()).override_failure_message("the guest is asked again\n" + said).is_equal(1)
 	if then == "load":
 		assert_array(_units()).override_failure_message("the loaded game holds %s, the file %s\n%s" % [_units(), saved, said]).is_equal(saved)
-		assert_int(_t.lines.slice(before).filter(func(l: String) -> bool: return l.contains("the table was loaded anew")).size()) \
+		assert_int(_t.lines.slice(before).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 			.override_failure_message(said).is_equal(1)
 	else:
 		assert_int(_units().size()).override_failure_message("no unit came: %s\n%s" % [_units(), said]).is_equal(saved.size() + 1)
@@ -152,7 +152,7 @@ func test_a_volley_that_waits_for_a_split_unit_ends_with_its_table(rules: int, t
 	assert_bool(done[0]).override_failure_message("the old volley still runs\n" + said).is_true()
 	assert_array(_units()).override_failure_message(said).is_equal(saved)
 	assert_int((requests.call("place") as Array).size()).override_failure_message("the guest is asked again\n" + said).is_equal(1)
-	assert_int(_t.lines.slice(before).filter(func(l: String) -> bool: return l.contains("the table was loaded anew")).size()) \
+	assert_int(_t.lines.slice(before).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 		.override_failure_message(said).is_equal(1)
 	var ids: Array = _t.main.opr_army_manager.game_units.keys()
 	assert_array(_t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" and ids.has(f["p"].get("a", [null])[0]))) \
