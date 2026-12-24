@@ -402,19 +402,19 @@ mod mind_control {
 
     const PICK: &str = "tag_target:b0:Mind Control";
 
-    fn step(st: &State, statics: &[UnitStatic], epoch: u32, answer: Option<&str>, dice: usize) -> ActStep {
+    fn step(st: &State, statics: &[UnitStatic], epoch: u32, answer: Option<&str>, faces: &[u8]) -> ActStep {
         let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
         let mut t = vec![Input::Begin, Input::Intent {
             kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None,
         }];
         t.extend(answer.map(|s| Input::Choice { id: PICK.into(), option: s.into() }));
-        t.extend((0..dice).map(|_| Input::Faces(vec![6])));
+        t.extend(faces.iter().map(|&face| Input::Faces(vec![face])));
         step_activation(statics, st, "b0", &Terrain::default(), seams, &t, false)
     }
 
     fn owner_pick(system: &str, faction: &str, max: usize) {
         let (st, statics) = mind_control_line(system, faction, 199);
-        let ActStep::NeedChoice { id, options, owner, lines, .. } = step(&st, &statics, 199, Some(""), 0)
+        let ActStep::NeedChoice { id, options, owner, lines, .. } = step(&st, &statics, 199, Some(""), &[])
             else { panic!("{system}: the owner must pick before any Morale die") };
         assert_eq!((id.as_str(), owner.as_str()), (PICK, "b0"));
         assert_eq!(options.join(","), format!("max:{max},e1,e2,e3,e4"));
@@ -424,11 +424,11 @@ mod mind_control {
         let card = pick_card(&statics, &st, &id, max).expect("owner card");
         assert_eq!((card.title.as_str(), card.ok, card.cancel), ("Mind Control", "Pick", "Automatic"));
         assert!(card.text.contains(if max == 1 { "1 enemy unit" } else { "up to 3 enemy units" }));
-        let ActStep::NeedRoll { owner_key, lines, .. } = step(&st, &statics, 199, Some("e4"), 0)
+        let ActStep::NeedRoll { owner_key, lines, .. } = step(&st, &statics, 199, Some("e4"), &[])
             else { panic!("only the fourth enemy rolls") };
         assert_eq!(owner_key, "e4");
         assert!(lines.iter().any(|l| l.text == "Mind Control: Bearer picks E4 (picked by the owner)"));
-        assert!(matches!(step(&st, &statics, 199, Some("e4"), 1), ActStep::Done { .. }));
+        assert!(matches!(step(&st, &statics, 199, Some("e4"), &[6]), ActStep::Done { .. }));
     }
 
     #[test]
@@ -450,7 +450,7 @@ mod mind_control {
             assert_eq!(open_pick_ids(&statics, &st, st.roster.index["b0"], seams).is_empty(), epoch < 199);
             for answer in [None, Some("auto"), Some("e4,e2")] {
                 let picked = epoch == 199 && answer == Some("e4,e2");
-                let ActStep::Done { lines, .. } = step(&st, &statics, epoch, answer, if picked { 2 } else { 3 })
+                let ActStep::Done { lines, .. } = step(&st, &statics, epoch, answer, if picked { &[6; 2] } else { &[6; 3] })
                     else { panic!("resolve {epoch} {answer:?}") };
                 let tests: Vec<_> = lines.iter().filter(|l| l.text.contains("forces a morale test")).map(|l| l.text.as_str()).collect();
                 let expected = if picked { vec!["E4", "E2"] } else { vec!["E1", "E2", "E3"] };
@@ -466,7 +466,7 @@ mod mind_control {
                 }
             }
             st.dormant[st.roster.index["e4"]] = true;
-            assert!(matches!(step(&st, &statics, epoch, Some(""), 0), ActStep::NeedRoll { .. }));
+            assert!(matches!(step(&st, &statics, epoch, Some(""), &[]), ActStep::NeedRoll { .. }));
         }
     }
 
@@ -474,8 +474,24 @@ mod mind_control {
     fn illegal_target_duplicate_and_fourth_pick_are_refused_before_the_first_roll() {
         let (st, statics) = mind_control_line("gff", "jackals", 199);
         for answer in ["b0", "e4,e4", "e1,e2,e3,e4"] {
-            assert!(matches!(step(&st, &statics, 199, Some(answer), 0), ActStep::Refused { .. }), "{answer}");
+            assert!(matches!(step(&st, &statics, 199, Some(answer), &[]), ActStep::Refused { .. }), "{answer}");
         }
+    }
+
+    #[test]
+    fn already_moved_enemy_can_be_picked_and_shaken_but_not_moved_again() {
+        let (mut st, statics) = mind_control_line("gff", "jackals", 199);
+        let enemy = st.roster.index["e4"];
+        st.mind_control_moved_round[enemy] = st.round;
+        let ActStep::NeedChoice { options, .. } = step(&st, &statics, 199, Some(""), &[])
+            else { panic!("the already moved fourth enemy must still be offered") };
+        assert_eq!(options.join(","), "max:3,e1,e2,e3,e4");
+        let ActStep::Done { state, lines, .. } = step(&st, &statics, 199, Some("e4"), &[1])
+            else { panic!("the failed test ends without a second move") };
+        assert!(lines.iter().any(|l| l.text == "Mind Control: Bearer picks E4 (picked by the owner)"));
+        assert!(state.shaken[enemy]);
+        assert_eq!(state.positions[enemy], st.positions[enemy]);
+        assert!(lines.iter().any(|l| l.text.contains("E4 was already moved by Mind Control")));
     }
 
     #[test]
@@ -487,9 +503,9 @@ mod mind_control {
         for (alive, expected) in [(1, "max:1,e1,e3,e4"), (0, "max:1,e2,e3,e4")] {
             st.alive[host] = alive;
             st.wounds[host][0] = alive;
-            let ActStep::NeedChoice { options, .. } = step(&st, &statics, 199, Some(""), 0) else { panic!("pick") };
+            let ActStep::NeedChoice { options, .. } = step(&st, &statics, 199, Some(""), &[]) else { panic!("pick") };
             assert_eq!(options.join(","), expected);
         }
-        assert!(matches!(step(&st, &statics, 199, Some("e2"), 0), ActStep::NeedRoll { owner_key, .. } if owner_key == "e2"));
+        assert!(matches!(step(&st, &statics, 199, Some("e2"), &[]), ActStep::NeedRoll { owner_key, .. } if owner_key == "e2"));
     }
 }
