@@ -111,3 +111,9 @@ func test_no_caster_without_the_model() -> void:
 	assert_array(AuraPicks.gone_rules(u)).is_equal(["Caster(2)"])   # what the unit card leaves out
 	assert_int(_t.count("Riders loses")).override_failure_message("a look at the card logs nothing: " + _log()).is_equal(0)
 	assert_int(u.get_caster_value()).is_equal(0)
+	var held := u.casts_current
+	u.add_round_caster_points()
+	assert_int(u.casts_current).is_equal(held)
+	_stand(_carriers(u)[0], true)   # back again: the next round brings tokens
+	u.add_round_caster_points()
+	assert_int(u.casts_current).is_equal(held + 2)

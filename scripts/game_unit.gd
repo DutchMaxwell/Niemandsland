@@ -408,12 +408,12 @@ func _open_pool(held: int) -> void:
 
 
 ## The round-start refill, the rules core's number: a Caster Group resets to its living models, any other caster adds
-## its income up to 6.
+## its income up to 6, unless the model that carried the rule has fallen.
 func add_round_caster_points() -> void:
 	var t := _caster_tokens()
 	if bool(t["group"]):
 		casts_per_round = int(t["value"])
-	casts_current = int(t["refill"])
+	casts_current = int(t["refill"]) if int(t["value"]) > 0 or AuraPicks.gone_rules(self).is_empty() else casts_current
 	if pool != null:
 		pool.add_round_caster_points()
 	# Rules-must-log (DAT-16a): the refill is a rule effect, so it names the rule and the new
