@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## nml-yffw.146: from epoch 199 a living joined Hero that is Shaken makes the whole unit idle, exactly like a Shaken
+## From epoch 199 a living joined Hero that is Shaken makes the whole unit idle, exactly like a Shaken
 ## host; both flags clear at the end of that activation. A fallen Hero has no effect. Below 199 nothing changes.
 ## Real: the main scene, NmlCore, the AI body (`SoloHarness.activate_one_ai`), the player's activation start
 ## (`main.core_activation_start`) and the start-inch roll. Constructed: plain host + joined Hero units (ParityTable).

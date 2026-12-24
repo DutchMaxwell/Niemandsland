@@ -108,7 +108,7 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
-## Whether the point-move preview draws shooting lines for `unit` (`main._solo_auto_point_can_shoot`).
+## Whether the point-move preview draws shooting lines for `unit`.
 static func auto_point_can_shoot(main: Node, unit: GameUnit, verb: int) -> bool:
 	return main._solo_auto_point_can_shoot(unit, verb)
 
