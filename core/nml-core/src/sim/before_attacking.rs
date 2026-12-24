@@ -80,11 +80,13 @@ pub(super) fn picks(
     (chosen, " (picked by the owner)")
 }
 
+const SPOTTERS: [&str; 2] = ["Piercing Spotter", "Precision Spotter"];
+
 /// Every Utility Buff asks the owner here unless another question handles it or there is no unit to pick.
 fn asks(b: &UtilityBuff) -> bool {
     !matches!(b.name.as_str(),
-        // Dedicated token and spotter questions.
-        "Precision Tag" | "Precision Target" | "Precision Spotter"
+        // Dedicated token questions.
+        "Precision Tag" | "Precision Target"
         // These affect the joined unit automatically.
         | "Rending when Shooting Aura" | "Thrust in Melee Aura" | "Unstoppable when Shooting Aura"
         // Legacy movement action, absent from the 3.6.1 books.
@@ -95,6 +97,9 @@ fn asks(b: &UtilityBuff) -> bool {
 fn every_target(
     statics: &[UnitStatic], next: &State, bearer: usize, b: &UtilityBuff, seams: Seams, board: Option<&Terrain>,
 ) -> Vec<usize> {
+    if b.name == "Precision Spotter" {
+        return precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
+    }
     let mut all = UtilityBuff { max_targets: next.units() as i64, ..b.clone() };
     // Unstoppable Mark has vs_target but no explicit target side in the registry.
     if b.vs_target && all.target != "enemy" {
@@ -155,7 +160,16 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             continue;
         }
-        for b in statics[state.roster.profile[bearer]].utility_buffs.iter().filter(|b| asks(b)) {
+        let unit = &statics[state.roster.profile[bearer]];
+        if state.piercing_spot_round[bearer] != state.round
+            && unit.piercing_tags.iter().any(|t| t.name == "Piercing Spotter" && t.place_roll > 0)
+        {
+            ids.push(format!("tag_target:{key}:Piercing Spotter"));
+        }
+        for b in unit.utility_buffs.iter().filter(|b| asks(b)) {
+            if b.name == "Precision Spotter" && !spot_round_open(state.spot_round[bearer], state.round) {
+                continue;
+            }
             let id = format!("tag_target:{key}:{}", b.name);
             if !ids.contains(&id) {
                 ids.push(id);
@@ -189,6 +203,9 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         };
         return card(rule, text, "Tag", "Automatic");
     };
+    if SPOTTERS.contains(&rule) {
+        return card(rule, format!("{{unit}}'s {rule}: check 1 enemy unit."), "Pick", "Automatic");
+    }
     let b = statics[state.roster.profile[bearer]].utility_buffs.iter().find(|b| b.name == rule)?;
     let side = if b.target == "enemy" || owns(b) { "enemy" } else { "friendly" };
     let noun = if PICKS_A_MODEL.contains(&rule) { "model" } else { "unit" };
