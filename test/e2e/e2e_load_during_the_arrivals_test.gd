@@ -327,6 +327,7 @@ func _turn() -> int:
 func _opens(side: int) -> void:
 	assert_bool(await _until(func() -> bool: return not Reserve.prompt_open(_t.main) and _turn() == side)) \
 		.override_failure_message("P%d is on turn: %s" % [_turn(), _t.lines]).is_true()
+	assert_bool(_t.main.opr_army_manager.rule_state.has("open_arrivals")).override_failure_message("a later file would ask again").is_false()
 	assert_bool(await _t.start(_unit("Mine" if side == 1 else "Other"))).override_failure_message("the opener acts: %s" % [_t.lines]).is_true()
 
 
@@ -455,22 +456,35 @@ func test_round_one_of_two_players(fresh: bool, test_parameters := [[true], [fal
 	assert_int(int(_unit("Hive").unit_properties.get("growth_piercing_growth", 0))).override_failure_message("the growth that waited").is_equal(1)
 
 
-## Online the host loads. The guest gets the table, is asked for its own unit, and learns whose turn it is when both are done.
-func test_a_guest_is_asked_on_after_the_hosts_load() -> void:
-	await _two_players(1)
+func _guest_joins() -> void:
+	_t.net.peer_to_slot = {1: 1, 42: 2}
+	_t.net.connected_peers.append(42)
+
+
+func _asks() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "request_ambush_turn")
+
+
+## Online the host loads a file from one table or from a room. The guest gets the table, is asked for its own unit, and learns
+## whose turn it is, and what the round brought, when both are done.
+func test_a_guest_is_asked_on_after_the_hosts_load(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	await _two_players(1, 2, [], seat)
+	_t.unit("gf", 1, "Hive", 1, 12, -20.0, -20.0, BLADE, ["Piercing Growth"]).unit_properties["faction_folder"] = "alien_hives"
+	_stand()
+	if seat == "O":
+		_guest_joins()
 	Reserve.start_round(_t.main, 2)
-	assert_bool(await _asked("Theirs")).is_true()
+	var open := func() -> bool: return Reserve.prompt_open(_t.main) if seat == "H" else not _asks().is_empty()
+	assert_bool(await _until(open)).is_true()
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
 	_t.teardown()
 	_t = await SkirmishTable.boot(self, "O")
-	_t.net.peer_to_slot = {1: 1, 42: 2}
-	_t.net.connected_peers.append(42)
+	_guest_joins()
 	await _load()
-	var asks := func() -> Array: return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "request_ambush_turn")
-	assert_bool(await _until(func() -> bool: return not asks.call().is_empty())).override_failure_message("nobody asks the guest: %s" % [_t.lines]).is_true()
-	if asks.call().is_empty():
+	assert_bool(await _until(func() -> bool: return not _asks().is_empty())).override_failure_message("nobody asks the guest: %s" % [_t.lines]).is_true()
+	if _asks().is_empty():
 		return
-	assert_array([asks.call()[0].to, asks.call()[0].p]).is_equal([42, {"round": 2, "slot": 2}])
+	assert_array([_asks()[0].to, _asks()[0].p]).is_equal([42, {"round": 2, "slot": 2}])
 	var order: Array = _t.net.wire.map(func(f: Dictionary) -> String: return f.t)
 	assert_int(order.find("sync_game_state")).override_failure_message("the table goes first: %s" % [order]).is_between(0, order.find("request_ambush_turn"))
 	assert_int(_turns().back()).override_failure_message("nobody is on turn yet").is_equal(0)
@@ -478,3 +492,6 @@ func test_a_guest_is_asked_on_after_the_hosts_load() -> void:
 	assert_bool(await _asked("Reserve")).override_failure_message("the host is next: %s" % [_t.lines]).is_true()
 	Reserve.keep_waiting(_t.main)
 	assert_bool(await _until(func() -> bool: return _turns().back() == 2)).override_failure_message("player 2 opens: %s" % [_turns()]).is_true()
+	var grown: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return f.t == "rpc" and f.p.m == "sync_unit_property" and f.p.a[1] == "growth_piercing_growth")
+	assert_array(grown.map(func(f: Dictionary) -> int: return int(f.p.a[2]))).override_failure_message("the guest's Growth marker").is_equal([1])
