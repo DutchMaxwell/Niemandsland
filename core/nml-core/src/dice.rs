@@ -968,6 +968,7 @@ pub struct BlastSpill {
 #[derive(Debug, Default, Clone)]
 pub struct ShootResult {
     pub(crate) impact_save: Option<bool>, // Versatile Defense, consumed by the same charger's strikes.
+    pub(crate) impact_rolled: bool, // The charge rolled Impact dice: it attacked, even if nothing strikes after them.
     /// A ranged weapon actually rolled attacks, even if none hit. Only regular volley groups contribute to the activation.
     pub volley_fired: bool,
     /// The move that used the speed band. The table folds its own one-use records into that band.
