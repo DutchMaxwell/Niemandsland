@@ -418,7 +418,7 @@ static func _short_path(path: String) -> String:
 
 ## Waits for the report card; "Open folder" shows the file in the system's file manager.
 func _report_saved(card: PromptCard, path: String) -> void:
-	if await card.answer() == "folder":
+	if str(await card.answer()) == "folder":
 		OS.shell_show_in_file_manager(ProjectSettings.globalize_path(path))
 
 

@@ -2239,9 +2239,8 @@ pub struct UnitDelta {
     /// activation is in `buffs_spent` only (no news for the table: it lands the effect itself and spends it). Report only:
     /// the door lands each name from its own spell entry (`CoreActivation._land_spell_buffs`), the core pushes nothing.
     pub buffs_gained: Vec<String>,
-    /// Landing lane: the melee-scoped Marks (once, attackers-side, scope `melee`: Rapid Charge, Piercing Fighting, Precision Fighting) this unit holds at the end and
-    /// did not hold at the start, as (record name, scope, granted rule). The table keeps such a record on the marked unit after a volley for a later charger; the door
-    /// never ran the table's mark pass (now `sim::tray_vs_marks`), so `land_delta` records them (silently: the core said the pick and the record's lines).
+    /// Newly placed, unspent one-use Marks for friendly attackers, as (record name, scope, granted rule).
+    /// From epoch 199 the table also needs shooting and unscoped Marks on enemies the bearer did not attack.
     pub marks_left: Vec<(String, String, String)>,
     /// Pre-attack beat buff / debuff records this activation placed (`record_buff`, `push_precision_target`) and left standing
     /// on this unit at the end of the activation. The door lands them by count difference (`CoreActivation._land_beat_buffs`).
@@ -2287,11 +2286,12 @@ fn spent_buffs(before: &[LiveMod], after: &State, u: usize) -> Vec<(String, Stri
     out
 }
 
-/// The melee-scoped once Marks `after` holds on unit `u` beyond `before`'s (matched one for one), in ledger order.
+/// Match prior records one for one. Older games only handed melee Marks to the table.
 fn marks_left(before: &[LiveMod], after: &State, u: usize) -> Vec<(String, String, String)> {
     let mut known: Vec<&LiveMod> = before.iter().collect();
     let mut out = Vec::new();
-    for r in after.buffs[u].iter().filter(|r| r.attackers && r.once && &*r.scope == "melee") {
+    let all_scopes = rule_on(after.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    for r in after.buffs[u].iter().filter(|r| r.attackers && r.once && (all_scopes || &*r.scope == "melee")) {
         match known.iter().position(|b| *b == r) {
             Some(i) => {
                 known.remove(i);

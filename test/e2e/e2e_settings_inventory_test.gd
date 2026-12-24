@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 ## settings are toggled and put back. Fullscreen and Print to Console are found but not pressed (real window /
 ## console side effects). test_inventory_check_names_a_removed_control proves the presence check can fail.
 
+const Boot := preload("res://test/e2e/e2e_boot.gd")
 const PRESETS := ["Day", "Sunset", "Night", "Overcast", "Rain"]
 const TOGGLES := ["War-torn (fires at ruins)", "Distant war sounds", "Calm Mode", "Reduce Motion", "Fullscreen", "Show Move Trails",
 	"Show FPS counter", "Show Rule Texts at the Table", "Tilt-Shift (Depth of Field)", "Combat Stage (paces the resolution)",
@@ -85,6 +86,41 @@ func _button(text: String) -> Button:
 	for n: Node in _panel.find_children("*", "Button", true, false):
 		if (n as Button).text == text and not n is CheckButton:
 			return n as Button
+	return null
+
+
+func _click(c: Control) -> void:
+	if c == null:
+		fail("the control to click is missing")
+		return
+	var vp := c.get_viewport()
+	var at := c.get_global_rect().get_center()
+	Boot.motion_canvas(vp, at)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var under := vp.gui_get_hovered_control()
+	assert_bool(under == c or (under != null and c.is_ancestor_of(under))).override_failure_message(
+		"control '%s' is covered at %s by %s" % [c.name, at, under.get_path() if under != null else "nothing"]).is_true()
+	Boot.click_canvas(vp, at, true)
+	await get_tree().process_frame
+	Boot.click_canvas(vp, at, false)
+	for _i in 3:
+		await get_tree().process_frame
+
+
+func _wait_until(cond: Callable, ms := 5000) -> bool:
+	var until := Time.get_ticks_msec() + ms
+	while Time.get_ticks_msec() < until:
+		if cond.call():
+			return true
+		await get_tree().process_frame
+	return cond.call()
+
+
+func _card_titled(root: Node, title: String) -> PromptCard:
+	for n in root.find_children("*", "", true, false):
+		if n is PromptCard and (n as PromptCard).title == title:
+			return n as PromptCard
 	return null
 
 
@@ -192,6 +228,38 @@ func test_reset_puts_a_page_back_to_the_shipped_defaults() -> void:
 	assert_bool(_panel._reset_button.visible).override_failure_message("Audio offers a reset").is_false()
 	_panel.show_page("Gameplay")
 	assert_bool(_panel._reset_button.visible).is_true()
+
+
+## "Reset this page" as a real pointer door: Cancel keeps the edit, Reset restores the shipped value.
+func test_reset_this_page_pointer_cancel_and_reset() -> void:
+	_panel.show()
+	_panel.show_page("Gameplay")
+	await get_tree().process_frame
+	var before: Variant = GraphicsSettings.get("show_move_trails")
+	_toggle("Show Move Trails").button_pressed = false
+	await _click(_button("Reset this page"))
+	var card := _card_titled(_panel, "Reset Gameplay?")
+	assert_object(card).override_failure_message("Reset Gameplay? card did not open").is_not_null()
+	if card == null:
+		GraphicsSettings.set("show_move_trails", before)
+		GraphicsSettings.save_settings()
+		return
+	await _click(card.cancel_button)
+	assert_bool(await _wait_until(func() -> bool: return not is_instance_valid(card) or card.is_queued_for_deletion())).override_failure_message(
+		"Cancel left Reset Gameplay? open").is_true()
+	assert_bool(bool(GraphicsSettings.get("show_move_trails"))).override_failure_message("Cancel changed Show Move Trails").is_false()
+	await _click(_button("Reset this page"))
+	card = _card_titled(_panel, "Reset Gameplay?")
+	assert_object(card).override_failure_message("Reset Gameplay? card did not reopen").is_not_null()
+	if card == null:
+		GraphicsSettings.set("show_move_trails", before)
+		GraphicsSettings.save_settings()
+		return
+	await _click(card.ok_button)
+	assert_bool(await _wait_until(func() -> bool: return bool(GraphicsSettings.get("show_move_trails")))).override_failure_message(
+		"Reset did not put Show Move Trails back to default").is_true()
+	GraphicsSettings.set("show_move_trails", before)
+	GraphicsSettings.save_settings()
 
 
 ## English only (repository rule): the Calm Mode tooltip carried a German half after " / " (red on main).
