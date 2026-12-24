@@ -392,7 +392,9 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
         Input::Placed { at, .. } => Some(at.as_slice()),
         _ => None,
     });
-    let kind = effective_kind(declared, &state.positions[si], placed);
+    // A Hero's trail can end back at its start. Compare the same models as step_recorded.
+    let whole = placed.and_then(|p| with_heroes(state, si, p.len(), rules_epoch));
+    let kind = effective_kind(declared, &whole.as_ref().unwrap_or(state).positions[si], placed);
     let profile = &statics[state.roster.profile[si]];
     if !rush_blocks_shooting(kind)
         || !crate::sim::rush_shooters(statics, state, si, rules_epoch).0.is_empty()
@@ -922,7 +924,7 @@ fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f6
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
 pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, seams: Seams) -> bool {
     let si = standing_member(state, si, seams).unwrap_or(si);
-    let whole = with_heroes(state, si, drop.placed.len(), seams);
+    let whole = with_heroes(state, si, drop.placed.len(), seams.rules_epoch);
     let state = whole.as_ref().unwrap_or(state);
     if aircraft_passage(state.aircraft[si], seams.rules_epoch) { return false; }
     let paths: Vec<Vec<[f64; 2]>> = state.positions[si].iter().zip(&drop.placed).enumerate()
@@ -966,16 +968,16 @@ pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams
     if drop.exited && enforce && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) };
     }
-    let whole = drop.pose.is_none().then(|| with_heroes(state, si, drop.placed.len(), seams)).flatten();
+    let whole = drop.pose.is_none().then(|| with_heroes(state, si, drop.placed.len(), seams.rules_epoch)).flatten();
     check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
 }
 
 /// From 199 in GF and AoF a joined Hero moves with his unit (Core Rules v3.6.1 p. 2, Hero). Where a placement of `models`
 /// models carries the Heroes after the unit's own, this is the board with them counted as the unit's models, so each of them
 /// is measured like every other. His own move rules are a later step: he has the unit's allowance.
-fn with_heroes(state: &State, si: usize, models: usize, seams: Seams) -> Option<State> {
+fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Option<State> {
     let own = state.positions[si].len();
-    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || !matches!(state.profile(si).game_system.as_str(), "gf" | "aof")
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || !matches!(state.profile(si).game_system.as_str(), "gf" | "aof")
         || own == 0 || models <= own || models != placed_chain_len(state, si) {
         return None;
     }
@@ -1602,7 +1604,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     });
     // A placement that carries the joined Heroes is compared with where all of them started: a Hero drawn alone is a move of
     // the unit, and a unit that stays with its Hero is a Hold.
-    let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams));
+    let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams.rules_epoch));
     let start = at.map_or(&[][..], |i| whole.as_ref().unwrap_or(state).positions[i].as_slice());
     let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.

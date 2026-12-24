@@ -1321,6 +1321,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL, "%s spends its activation idle — recovers from Shaken" % unit.get_name(), true)
 		return unit
+	var has_move: bool = not solo_controller.last_move_paths.is_empty()
 	var target: GameUnit = report.get("target")
 	if battle_log != null and bool(report.get("aircraft", false)):
 		# Aircraft narration (GF v3.5.1): the move is a straight strafing lane, never a ground walk —
@@ -1335,7 +1336,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		# contested the mission. When the tree routed toward an objective, say so; the enemy stays the combat
 		# target for any shooting that follows.
 		var goal_label: String = "an objective" if bool(report.get("to_objective", false)) else target.get_name()
-		if int(report.get("action", 0)) == AiDecision.Action.HOLD:
+		if int(report.get("action", 0)) == AiDecision.Action.HOLD or (not has_move and not report.get("disembarked", false)
+				and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and report.get("action") in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH]):
 			# A HOLD has no move goal — the arrow printed the TREE's target while the weapon overlay could
 			# still retarget the volley ("holds (→ Battle Brothers)" then "fires at Destroyers", Windows
 			# playtest bug 7). The shot line right after names the real target; narrate the hold plainly.
@@ -1359,7 +1361,6 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# focused the unit (a); hold an attention beat (b); _solo_animate_move then shows the plotted corridors
 	# (c), holds a beat (d) and glides the models along them (e); a final beat (f) precedes the attack/
 	# ability resolution (g). Every beat is the named PACE_ATTENTION_S, Fast-AI-compressed.
-	var has_move: bool = not solo_controller.last_move_paths.is_empty()
 	if has_move:
 		await _solo_pace_attention()   # (b)
 	# EXECUTE: replay the models along their REAL planner routes (walls visibly walked around, not through)
