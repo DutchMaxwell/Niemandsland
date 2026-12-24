@@ -888,9 +888,11 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 /// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres.
 fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>]) -> bool {
     let rules = &state.profile(si).special_rules;
-    if rules.iter().any(|r| r == "Flying" || r == "Strider") {
-        return false;
-    }
+    !rules.iter().any(|r| r == "Flying" || r == "Strider") && meets_difficult(state, si, terrain, paths)
+}
+
+/// Would these paths be held to the cap with neither Flying nor Strider?
+fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>]) -> bool {
     let crosses = |t: &Vec<[f64; 2]>, r: &f64| {
         let leg: Vec<[f32; 2]> = t.iter().map(|p| terrain.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect();
         leg_crosses(&leg, *r, terrain, is_difficult)
@@ -969,10 +971,18 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
     check_models(statics, state, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
 }
 
-/// What the models of one checked drop walked: each one's inches (climbs and drops included), and whether Difficult
-/// terrain caps the move.
+/// What the models of one checked drop walked: each one's inches (climbs and drops included), whether Difficult
+/// terrain caps the move, and whether only Strider keeps a walking unit out of that cap.
 #[derive(Default)]
-pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool }
+pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool }
+
+/// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared.
+pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64) -> Option<LogLine> {
+    (strode && x > DIFFICULT_MOVE_CAP_IN + slack_in && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).then(|| LogLine {
+        rule: "strider", category: Category::Movement, side: state.player[si], detail: None,
+        text: format!("Strider: {name} moves {x:.1}\" through Difficult terrain, not held to {DIFFICULT_MOVE_CAP_IN:.0}\""),
+    })
+}
 
 /// `walk_models`' answer beside `Walk`: the furthest model's inches, the highest drop and flight, the lines it logs.
 pub(crate) struct Walked { x: f64, dropped: f64, flown: f64, pub lines: Vec<LogLine>, flight_error: Option<&'static str> }
@@ -1053,6 +1063,8 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         paths.push(path);
     }
     walk.difficult = !aircraft && difficult_caps(state, si, terrain, &paths);
+    let strider = !flying && state.profile(si).special_rules.iter().any(|r| r == "Strider");
+    walk.strode = !aircraft && strider && meets_difficult(state, si, terrain, &paths);
     Ok(Walked { x, dropped, flown, lines: jump_lines, flight_error })
 }
 
@@ -1097,7 +1109,8 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
     let vr_line = ((drop.target.is_none() || drop.named) && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| LogLine { rule: "versatile_reach", category: Category::Movement, side: state.player[si],
         text: format!("Versatile Reach: {name} picks +{vr_in:.0}\" when charging"), detail: None });
-    let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line);
+    let strode = strider_line(state, si, name, seams, walk.strode, x, slack_in);
+    let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line).chain(strode);
     if x <= y + slack_in {
         return Check::Ok { lines: drop_line.chain(jump_lines).collect() };
     }
@@ -1151,7 +1164,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     if !drop.placed.is_empty() && (drop.placed.len() != mv.placed.len() || drop.placed.iter().zip(&mv.placed).any(off)) {
         return Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
     }
-    let (mut lines, walked, difficult) = (walk.lines, walk.walked_in, walk.difficult);
+    let (mut lines, walked, difficult, strode) = (walk.lines, walk.walked_in, walk.difficult, walk.strode);
     let (x, ahead) = (walked.into_iter().fold(0.0, f64::max), mv.path.ahead());
     let y = if ahead { full } else { full / 2.0 };
     let capped = difficult && y > DIFFICULT_MOVE_CAP_IN;
@@ -1164,6 +1177,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         }
         lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
+    lines.extend(strider_line(state, si, &us.name, seams, strode, x, slack_in));
     lines.extend(mv.lines.into_iter().map(|text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None }));
     if quick && !mv.path.ahead() {
         let text = format!("Quick Shot: {} rushes sideways or back, up to half its move", us.name);

@@ -179,6 +179,28 @@ use super::*;
         assert_eq!((buffed(now, 1), buffed(now - 1, 1), buffed(now, 0)), (1, 0, 0));
     }
 
+    /// From 199 the log names the rule when a pick only works through it: the carrier at 16" gets its line, one within
+    /// the printed 12" gets none, and neither does the game recorded one epoch below.
+    #[test]
+    fn a_relayed_pick_names_extended_buff_range() {
+        let said = |rules_epoch: u32, at_in: f64| {
+            let (mut st, statics) = ebr_line(rules_epoch, true, true);
+            st.positions[2] = vec![[at_in * IN2M, 0.0, 0.0]];
+            let action = Action {
+                kind: HOLD, unit: "a".into(), dest: None, shoot: None,
+                charge: None, patient: false, split: None, traced: None, teleport: None, };
+            let (seams, mut tray) = (Seams { rules_epoch, ..Seams::default() }, Tray::supplied(Vec::new()));
+            let next = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+                &mut crate::rng::GodotRng::new(0), &mut tray).unwrap().0;
+            assert_eq!(next.buffs[2].len(), 1, "the buff lands either way, at {at_in}\"");
+            tray.all_lines().into_iter().map(|l| l.text).filter(|t| t.starts_with("Extended Buff Range:")).collect::<Vec<_>>()
+        };
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        assert_eq!(said(now, 16.0), ["Extended Buff Range: a picks b beyond 12\" with Enhanced Hold the Line Buff"]);
+        assert_eq!(said(now, 8.0), Vec::<String>::new());
+        assert_eq!(said(now - 1, 16.0), Vec::<String>::new());
+    }
+
     /// The both-ends gate: the TARGET must carry the rule itself ("another
     /// friendly unit WITH THIS RULE") -- without the target's own entry the
     /// relayed pick is refused (main.gd:16531-16532).
