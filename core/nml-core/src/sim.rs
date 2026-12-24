@@ -10,6 +10,7 @@
 //! branch runs instead, which is what the shipped rollouts still do.
 
 mod hero_alone;
+mod melee_losses;
 mod split_ask;
 
 pub(crate) use hero_alone::standing_member;
@@ -10905,7 +10906,7 @@ fn strike_phase_closest(
     }
     // Snapshot defender alive before pre-strike direct wounds (Regenerative Strength) so
     // Deathstrike/Self-Destruct counts every model killed during this phase (main.gd:9395).
-    let alive_before = next.alive[ti];
+    let mut bearers = melee_losses::snapshot(statics, next, ti, &def, seams);
     // MEL-12 (`EPOCH_73_V36`): Regenerative Strength token wounds land immediately BEFORE weapon
     // strikes (main.gd:9461-9472), keeping their own casualty-order step and tray landing.
     let (mut gs_caused, mut gs_taken, mut gs_ignored) = (0i64, 0i64, 0i64);
@@ -11065,7 +11066,7 @@ fn strike_phase_closest(
     // wound-POOL difference (`wounds_left`, NML-937), snapshotted
     // BEFORE the landing like the table's `pools_before` (:6146) — overkill
     // wounds past the last model are lost and lash nothing back.
-    let pool_before = wounds_left(next, ti);
+    for bearer in &mut bearers { bearer.before_weapons(next); }
     // A supplied tray (the step path) keeps the phase's landing and says the table's wound and loss lines
     // (`land_chain_report`, shared with the volley); a seeded tray snapshots nothing, so no draw or outcome moves.
     let landed = chain_snapshot(next, ti, tray);
@@ -11161,15 +11162,10 @@ fn strike_phase_closest(
     // land through `land_wounds` alone, never through another strike phase,
     // so retaliation wounds can never re-trigger anyone's Retaliate.
     let mut retaliated = 0i64;
-    let taken = pool_before - wounds_left(next, ti);
-    if taken > 0 && def.retaliate_hits_per_wound > 0 && next.alive[si] > 0 {
-        let hits = def.retaliate_hits_per_wound * taken;
-        shot.log.push(format!("Retaliate: {} lashes back — {} hits", ut.name, hits));
-        say_melee(tray, next.player[ti], format!(
-            "Retaliate: {} lashes back — {} hit{} ({}: {} wound{} × {})",
-            ut.name, hits, if hits == 1 { "" } else { "s" },
-            ut.name, taken, if taken == 1 { "" } else { "s" }, def.retaliate_hits_per_wound,
-        ));
+    let hits: i64 = if next.alive[si] > 0 {
+        bearers.iter().map(|b| b.retaliate(next, tray, shot)).sum()
+    } else { 0 };
+    if hits > 0 {
         let su = &statics[next.roster.profile[si]];
         // The lash-back wounds the holder: read its LIVE ctx so a granted
         // Regeneration is asked about them (the defender side already does).
@@ -11207,19 +11203,11 @@ fn strike_phase_closest(
     // unlike Retaliate, there is NO tally credit: main.gd:6174 never touches
     // `_solo_retaliate_credit`. NON-CHAINING: the wounds land through
     // `land_wounds` alone, never through a new strike phase.
-    let killed = alive_before - next.alive[ti];
-    if killed > 0 && def.death_hits_per_kill > 0 && next.alive[si] > 0 {
-        let su = &statics[next.roster.profile[si]];
-        let hits = def.death_hits_per_kill * killed;
-        let rule = if ut.ctx.self_destruct_rating > 0 { "Self-Destruct" } else { "Deathstrike" };
-        shot.log.push(format!(
-            "Deathstrike/Self-Destruct: {}'s dying models lash out — {} takes {} hits",
-            ut.name, su.name, hits
-        ));
-        say_melee(tray, next.player[ti], format!(
-            "{rule}: {}'s dying models lash out — {} takes {hits} hit{}",
-            ut.name, su.name, if hits == 1 { "" } else { "s" },
-        ));
+    let su = &statics[next.roster.profile[si]];
+    let hits: i64 = if next.alive[si] > 0 {
+        bearers.iter().map(|b| b.deathstrike(next, &su.name, tray, shot)).sum()
+    } else { 0 };
+    if hits > 0 {
         let mut sctx = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
             protection_defense(statics, next, si, "deathstrike", seams.rules_epoch, tray)
         } else {
