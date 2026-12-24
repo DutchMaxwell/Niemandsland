@@ -88,7 +88,7 @@ static func _mirror_coop_uses(main: Node, unit: GameUnit, p: Dictionary) -> void
 	if count > int(uses.get(key, 0)):
 		uses[key] = count
 		unit.is_fatigued = false
-		_reopen(main, unit)
+		reopen(main, unit)
 
 
 ## The other machine's messages (`main._on_network_command`).
@@ -212,7 +212,7 @@ static func _spend(main: Node, unit: GameUnit) -> bool:
 	var rule: String = main.solo_controller.spend_second_wind(unit)
 	if rule.is_empty():
 		return false
-	_reopen(main, unit)
+	reopen(main, unit)
 	main._log_rule_event(BattleLog.Category.GENERAL, USED_LINE % [rule, unit.get_name()], true)
 	if main._online_turn_room():
 		main.network_manager.send_command("second_wind_spent", {"unit_id": unit.unit_id,
@@ -225,15 +225,18 @@ static func _mirror(main: Node, unit: GameUnit, p: Dictionary) -> void:
 	main.opr_army_manager.rule_state["second_wind_round_uses"] = (p.get("uses", {}) as Dictionary).duplicate()
 	unit.unit_properties["second_wind_used"] = true
 	unit.is_fatigued = false
-	_reopen(main, unit)
+	reopen(main, unit)
 
 
-## The unit and its joined heroes stand open and rested again. A player's activation of a Hero alone starts its empty unit.
-static func _reopen(main: Node, unit: GameUnit) -> void:
+## The unit and its joined heroes stand open and rested again, a player's and the computer's. An activation of a Hero alone starts its
+## empty unit.
+static func reopen(main: Node, unit: GameUnit) -> void:
 	unit = main._solo_combat_unit(unit)
 	unit.deactivate()
 	CoreActivation.forget_activation(main, unit)
 	for hero in unit.get_attached_heroes():
 		hero.is_fatigued = false
 	if main.radial_menu_controller != null:
-		main.radial_menu_controller._update_activated_markers(unit)
+		for member: GameUnit in [unit] + unit.get_attached_heroes():   # a Hero alone carries the unit's tokens
+			main.radial_menu_controller._update_activated_markers(member)
+			main.radial_menu_controller._update_fatigued_markers(member)

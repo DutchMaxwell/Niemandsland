@@ -2439,6 +2439,7 @@ func _solo_after_activation() -> void:
 	var sw := solo_controller.second_wind_candidate()
 	var sw_rule := solo_controller.spend_second_wind(sw) if sw != null else ""
 	if not sw_rule.is_empty():
+		SecondWindPrompt.reopen(self, sw)
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)
@@ -2680,6 +2681,7 @@ func _solo_run_both_ai_round(opener: int) -> int:
 		var sw_rule := solo_controller.spend_second_wind(sw)
 		if sw_rule.is_empty():
 			break
+		SecondWindPrompt.reopen(self, sw)
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"%s: %s activates a SECOND time this round (once per game — fatigue cleared)" % [sw_rule, sw.get_name()], true)
@@ -11131,9 +11133,9 @@ func _solo_ask_tag_target(bearer: GameUnit, options: Array, words: Dictionary) -
 	card.cancel_value = ""
 	var checks: Array = []
 	for tid in targets:
-		var u := opr_army_manager.get_game_unit_by_id(str(tid))
+		var u := opr_army_manager.get_game_unit_by_id(str(tid).get_slice("#", 0))   # "<unit>#<model>" for a model pick
 		var cb := CheckBox.new()
-		cb.text = u.get_name() if u != null else str(tid)
+		cb.text = (u.get_name() if u != null else str(tid)) + str(words.get("notes", {}).get(str(tid), ""))
 		cb.set_meta("target_id", str(tid))
 		cb.toggled.connect(func(_on: bool) -> void:
 			var n := checks.filter(func(c: CheckBox) -> bool: return c.button_pressed).size()
