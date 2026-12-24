@@ -89,13 +89,17 @@ func test_the_landing_is_offered_to_a_unit_with_a_hero() -> void:
 
 
 ## An Instinctive unit is read with the table's sight from its start, so the models named as its start stand there while the
-## board is read. Only its own: the computer's unit walked before and steps again while the activation is open.
-func test_the_start_board_of_an_instinctive_unit_moves_nobody_else() -> void:
+## board is read. Only its own: a unit of the other side is moved while the activation is open, after the computer's walk
+## or with no walk before (then the start comes from the open activation alone).
+func test_the_start_board_of_an_instinctive_unit_moves_nobody_else(walked: bool, test_parameters := [[true], [false]]) -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	var u := _t.unit("aof", 1, "Goblins", 2, 1, -20.0, 0.0)
 	u.unit_properties.merge({"faction_folder": "goblins", "special_rules": ["Instinctive"]}, true)
 	assert_bool(CoreActivation.has_instinctive(u)).is_true()
-	await _computer_walks()
+	if walked:
+		await _computer_walks()
+	else:
+		_t.unit("aof", 2, "Corsairs", 3, 1, 20.0, 0.0)
 	var began: Array = u.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	assert_bool(await _t.start(u)).override_failure_message("\n".join(_t.lines)).is_true()
 	await _t.walk(u, 5.0, 0.0, CoreActivation.CAP_RUSH)
