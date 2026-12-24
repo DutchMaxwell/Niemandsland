@@ -40,6 +40,9 @@ var ai_slots_setter: Callable  # (slots: Array) -> void: adopts the designation 
 ## Both stay unset in a bare SaveManager (unit tests): no id travels and a load hands none back.
 var solo_mission_id_getter: Callable  # () -> String
 var solo_mission_id_setter: Callable  # (mission_id: String) -> void
+## The turn of a table of two players lives on main.gd (TwoHumanTurn.to_save). Read once by the load; [] = the file names none.
+var table_turn_getter: Callable  # () -> Array
+var table_turn: Array = []
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
 ## P4.0-7 (D5): the unit whose activation a load just rewound ("" = none); game state carries it for the one log line.
 var core_restart := ""
@@ -342,6 +345,7 @@ func _serialize_game_state() -> Dictionary:
 		# push (host -> joining/reconnecting guest) since that path reuses this serializer.
 		"game_phase": army_manager.game_phase if army_manager else OPRArmyManager.GamePhase.DEPLOYMENT,
 		"current_player": 1,  # No turn-order system yet; players track this themselves
+		"table_turn": table_turn_getter.call() if table_turn_getter.is_valid() else [],   # optional key, as rule_state
 		"token_library": lib,
 		# NML-949: match-level rule bookkeeping (once-per-game / per-round counters that are
 		# not per-unit). Carried on the MP full-state push too, since that reuses this serializer.
@@ -1165,6 +1169,7 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 	# P4.0-7 (D5): the optional restart marker rides the game state (a save without it is an ordinary load).
 	core_restart = str(state_data.get("core_activation_restart", ""))
 	core_restart_id = str(state_data.get("core_activation_restart_id", ""))
+	table_turn = state_data.get("table_turn", [])
 	if army_manager:
 		army_manager.set_current_round(int(state_data.get("current_round", 1)))
 		# Restore the game phase. Older saves without the key predate the phase gate; a loaded battle
