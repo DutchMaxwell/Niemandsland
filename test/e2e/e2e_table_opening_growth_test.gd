@@ -82,6 +82,25 @@ func test_guest_waits_for_host_marker_and_reserves_get_none() -> void:
 	assert_int(u.unit_properties.get(KEY, 0)).is_equal(1)
 
 
+## Alien Hives 3.6.1, Piercing Growth: a marker at the start of a round while the unit is on the table. A joined Hero is where
+## its unit is (GF Core Rules v3.6.1 p. 2).
+func test_a_hero_with_the_rule_gets_its_marker_only_with_its_unit_on_the_table(where: String, markers: int,
+		test_parameters := [["on the table", 1], ["reserve", 0], ["aboard", 0]]) -> void:
+	t = await SkirmishTable.boot(self, "H")
+	var squad := t.unit("gff", 1, "Grunts", 3, 1, 0, 0, {}, [])
+	var hero := _carrier()
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	if where == "reserve":
+		squad.unit_properties["ambush_reserve"] = true
+	elif where == "aboard":
+		var truck := t.unit("gff", 1, "Burrower", 1, 1, 8, 0, {}, ["Transport(6)"])
+		assert_bool(t.main.opr_army_manager.set_unit_embarked(squad, truck, true)).is_true()
+	assert_array(t.main.opr_army_manager.get_all_game_units()).contains([squad, hero])
+	_open()
+	assert_int(hero.unit_properties.get(KEY, 0)).is_equal(markers)
+	assert_int(t.count("Piercing Growth:")).is_equal(markers)
+
+
 func test_loading_round_one_does_not_award_another_marker() -> void:
 	t = await SkirmishTable.boot(self, "H")
 	var u := _carrier()

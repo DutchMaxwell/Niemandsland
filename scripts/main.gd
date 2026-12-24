@@ -3550,12 +3550,12 @@ func _hotseat_round() -> Dictionary:
 		for u in opr_army_manager.get_all_game_units():
 			if u != null:
 				var host := u.get_attached_to() as GameUnit
-				var ride: GameUnit = opr_army_manager.transport_of(u)
+				var ride: GameUnit = opr_army_manager.ride_of(u)
 				rows.append(unit_owner_slot(u.unit_properties))
 				rows.append(int(u.is_activated))
 				rows.append(u.get_alive_count())
 				rows.append(host.get_alive_count() if host != null else -1)
-				rows.append(int(SoloController.unit_in_reserve(u)))
+				rows.append(int(SoloController.waits_in_reserve(u)))
 				rows.append(int(SoloController.unit_in_reserve(ride)) if ride != null else -1)
 	return CoreActivation.rules_core().hotseat_round(rows)
 
@@ -14421,7 +14421,7 @@ func _on_battle_log_dropped(moves: Array) -> void:
 		# tray is PLACEMENT — the arrival line covers it; the tray distance is no march. At
 		# drop time the flag is still set (the arrival hand-over clears it afterwards).
 		var res_gu = UnitUtils.get_game_unit(node)
-		if res_gu != null and SoloController.unit_in_reserve(res_gu):
+		if res_gu != null and SoloController.waits_in_reserve(res_gu):
 			continue
 		if not per_unit.has(unit_name):
 			per_unit[unit_name] = {"count": 0, "max_in": 0.0, "climb_in": 0.0, "step_in": 0.0,
@@ -20394,7 +20394,7 @@ func _solo_growth_round_start(opening := false) -> void:
 		if gu == null:
 			continue
 		var host := gu.get_attached_to() as GameUnit
-		var flags := {"alive": gu.get_alive_count() > 0, "reserve": SoloController.unit_in_reserve(gu),
+		var flags := {"alive": gu.get_alive_count() > 0, "reserve": SoloController.off_field(gu),
 			"attached": host != null, "shaken": gu.is_shaken, "host_shaken": host != null and host.is_shaken}
 		for e in RulesRegistry.unit_rules_of_primitive(gu, "Growth Markers"):
 			var n := str(e["name"])

@@ -3267,6 +3267,12 @@ func transport_of(unit: GameUnit) -> GameUnit:
 	return get_game_unit_by_id(tid) if not tid.is_empty() else null
 
 
+## The transport `unit` sits in, by itself or as the Hero of the unit that boarded, or null.
+func ride_of(unit: GameUnit) -> GameUnit:
+	var own := transport_of(unit)
+	return own if own != null or unit == null else transport_of(unit.get_attached_to())
+
+
 ## The LIVE units embarked in `transport` (stale/destroyed ids are skipped, not repaired here).
 func cargo_units(transport: GameUnit) -> Array:
 	var out: Array = []
