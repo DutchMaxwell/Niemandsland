@@ -20357,7 +20357,8 @@ func _solo_growth_round_start(opening := false) -> void:
 			var line: String
 			match award.reason:
 				"gain":
-					if _turn_is_host():   # a guest awards itself at the round advance it hears; after the host's load it hears none
+					# A guest awards itself when it hears of the round: too early for an arrival, never for the round of a loaded file.
+					if (_online_turn_room() or _online_ai_room()) and _turn_is_host():
 						_sync_unit_property(gu, key, award.after)
 					else:
 						gu.unit_properties[key] = award.after
