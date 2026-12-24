@@ -80,11 +80,13 @@ pub(super) fn picks(
     (chosen, " (picked by the owner)")
 }
 
+const SPOTTERS: [&str; 2] = ["Piercing Spotter", "Precision Spotter"];
+
 /// Every Utility Buff asks the owner here unless another question handles it or there is no unit to pick.
 fn asks(b: &UtilityBuff) -> bool {
     !matches!(b.name.as_str(),
-        // Dedicated token and spotter questions.
-        "Precision Tag" | "Precision Target" | "Precision Spotter"
+        // Dedicated token questions.
+        "Precision Tag" | "Precision Target"
         // These affect the joined unit automatically.
         | "Rending when Shooting Aura" | "Thrust in Melee Aura" | "Unstoppable when Shooting Aura"
         // Legacy movement action, absent from the 3.6.1 books.
@@ -95,6 +97,9 @@ fn asks(b: &UtilityBuff) -> bool {
 fn every_target(
     statics: &[UnitStatic], next: &State, bearer: usize, b: &UtilityBuff, seams: Seams, board: Option<&Terrain>,
 ) -> Vec<usize> {
+    if b.name == "Precision Spotter" {
+        return precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
+    }
     let mut all = UtilityBuff { max_targets: next.units() as i64, ..b.clone() };
     // Unstoppable Mark has vs_target but no explicit target side in the registry.
     if b.vs_target && all.target != "enemy" {
@@ -115,6 +120,44 @@ pub(super) const PICKS_A_MODEL: [&str; 3] = ["Casting Buff", "Speed Debuff", "Sp
 
 /// Of those, the ones whose candidates are single models: a unit and each of its joined Heroes apart.
 pub(super) const PICKS_BY_MEMBER: [&str; 2] = ["Casting Buff", "Spell Drain"];
+
+/// The rule whose burst asks its owner for one unit (`surprise_strike`).
+pub(super) const SURPRISE_ATTACK: &str = "Surprise Attack";
+
+/// The owner's single pick among `keys` for `bearer`'s `rule`: `None` keeps the automatic pick. Asked only with a choice, from
+/// `EPOCH_199_MARK_GRANTS`. The second value ends the rule's log line.
+pub(super) fn one_of(tray: &mut Tray, next: &State, seams: Seams, bearer: usize, rule: &str, keys: &[String]) -> (Option<usize>, &'static str) {
+    let key = next.roster.keys[bearer].clone();
+    let id = format!("tag_target:{key}:{rule}");
+    if keys.len() < 2 || !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        || !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id))
+    {
+        return (None, "");
+    }
+    let hints = std::iter::once("max:1".to_string()).chain(keys.iter().cloned()).collect();
+    let Some(answer) = tray.reach_free_hinted(&id, &key, hints) else { return (None, "") };
+    if answer == "auto" {
+        return (None, " (automatic)");
+    }
+    let found = keys.iter().position(|k| *k == answer);
+    if found.is_none() {
+        tray.refuse_free(&id, format!("{rule}: {answer} is not a legal pick"));
+    }
+    (found, " (picked by the owner)")
+}
+
+/// `bearer` has its burst still to come.
+fn surprise_open(statics: &[UnitStatic], state: &State, bearer: usize) -> bool {
+    statics[state.roster.profile[bearer]].surprise_attack.is_some() && !state.surprise_attack_used[bearer]
+}
+
+/// The picks that fall inside a step, as their card's sentence.
+fn step_sentence(rule: &str) -> Option<String> {
+    match rule {
+        SURPRISE_ATTACK => Some("{unit}'s Surprise Attack: check 1 enemy unit.".to_string()),
+        _ => None,
+    }
+}
 
 /// The card a human owner answers: the table prints these words and works none of them out. `{unit}` stands for the bearer's
 /// name as the table shows it.
@@ -152,14 +195,32 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         if open_tag(statics, state, bearer, rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).is_some() {
             ids.push(format!("tag_target:{key}"));
         }
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && surprise_open(statics, state, bearer) {
+            ids.push(format!("tag_target:{key}:{SURPRISE_ATTACK}"));
+        }
         if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             continue;
         }
-        for b in statics[state.roster.profile[bearer]].utility_buffs.iter().filter(|b| asks(b)) {
+        let unit = &statics[state.roster.profile[bearer]];
+        if state.piercing_spot_round[bearer] != state.round
+            && unit.piercing_tags.iter().any(|t| t.name == "Piercing Spotter" && t.place_roll > 0)
+        {
+            ids.push(format!("tag_target:{key}:Piercing Spotter"));
+        }
+        for b in unit.utility_buffs.iter().filter(|b| asks(b)) {
+            if b.name == "Precision Spotter" && !spot_round_open(state.spot_round[bearer], state.round) {
+                continue;
+            }
             let id = format!("tag_target:{key}:{}", b.name);
             if !ids.contains(&id) {
                 ids.push(id);
             }
+        }
+        if statics[state.roster.profile[bearer]].fatigue_debuff.iter().any(|spec| spec.effect == "fatigue") {
+            ids.push(format!("tag_target:{key}:Fatigue Debuff"));
+        }
+        if !statics[state.roster.profile[bearer]].mind_control.is_empty() {
+            ids.push(format!("tag_target:{key}:Mind Control"));
         }
     }
     ids
@@ -178,7 +239,27 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
     if kind != "tag_target" {
         return None;
     }
+    if let (Some(rule), Some(text), true) = (third, third.and_then(step_sentence), state.roster.index.contains_key(key)) {
+        return card(rule, text, "Pick", "Automatic");
+    }
     let bearer = *state.roster.index.get(key)?;
+    if let Some(rule @ "Fatigue Debuff") = third {
+        if statics[state.roster.profile[bearer]].fatigue_debuff.is_empty() {
+            return None;
+        }
+        let text = format!("{{unit}}'s {rule}: check 1 enemy unit. It takes a Morale test. If it fails, it becomes Fatigued.");
+        return card(rule, text, "Pick", "Automatic");
+    }
+    if let Some(rule @ "Mind Control") = third {
+        let us = &statics[state.roster.profile[bearer]];
+        let distance = us.mind_control.first()?.move_in;
+        let text = if max == 1 {
+            format!(r#"{{unit}}'s {rule}: check 1 enemy unit. It takes a Morale test. If it fails, you may move it up to {distance}" in a straight line."#)
+        } else {
+            format!(r#"{{unit}}'s {rule}: check up to {max} enemy units. Each takes a Morale test. If one fails, you may move it up to {distance}" in a straight line."#)
+        };
+        return card(rule, text, "Pick", "Automatic");
+    }
     let Some(rule) = third else {
         let rule = open_tag(statics, state, bearer, true).unwrap_or("Precision Tag");
         let text = match (rule, max > 1) {
@@ -189,6 +270,9 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         };
         return card(rule, text, "Tag", "Automatic");
     };
+    if SPOTTERS.contains(&rule) {
+        return card(rule, format!("{{unit}}'s {rule}: check 1 enemy unit."), "Pick", "Automatic");
+    }
     let b = statics[state.roster.profile[bearer]].utility_buffs.iter().find(|b| b.name == rule)?;
     let side = if b.target == "enemy" || owns(b) { "enemy" } else { "friendly" };
     let noun = if PICKS_A_MODEL.contains(&rule) { "model" } else { "unit" };

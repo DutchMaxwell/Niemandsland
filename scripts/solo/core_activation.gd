@@ -552,7 +552,7 @@ static func on_move_path(main, gu: GameUnit) -> bool:
 
 
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
-## the landing compares against later (`land_late_once_records`). The first
+## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
 ## so every step runs at the game's rules epoch, not at epoch 0.
 static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) -> int:
@@ -565,8 +565,8 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	var stamp := Callable()
 	if at_start != null:
 		stamp = func(plain: Dictionary) -> void:
-			_put_on_start_spots(main, plain, at_start)
-	var h := capture_sc(sc, stamp, viewer)
+			_put_on(plain, at_start, _start_spots(main, at_start, ai))
+	var h := _capture_standing_on(sc, _start_spots(main, at_start, ai) if has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
 		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
 	return h
@@ -844,7 +844,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 				if not main._solo_is_ai_unit(cg) and unit.get_alive_models().size() >= 2 and _takedown_weapon(cg):
 					ids.append("takedown_model:%s:%s:melee" % [cg.unit_id, unit.unit_id])
 			if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
-					and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
+					and _versatile_bearer(unit) != null:
 				ids.append("versatile_mode:%s" % unit.unit_id)
 			if choice_enabled("post_melee"):
 				if not main._solo_is_ai_unit(unit):
@@ -871,7 +871,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 			ids.append("blast_split:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		# Step 22b (OD-2: a player's pick is asked through the core): a human Versatile Attack shooter picks the mode (22a).
 		if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
-				and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
+				and _versatile_bearer(unit) != null:
 			ids.append("versatile_mode:%s" % unit.unit_id)
 		return ids + _spot_marker_probes(main, unit, target) + _push_probes(main, unit)
 	return ids
@@ -1435,21 +1435,34 @@ static func skip_push_pick() -> bool:
 	return true
 
 
+## One mode under the activating unit's id, even when only a joined Hero can use it.
+static func _versatile_bearer(unit: GameUnit) -> GameUnit:
+	var joined := AiActRecorder.rules_epoch >= 199 and RulesRegistry.system_of_unit(unit) in ["gf", "aof"]
+	for member in ([unit] + unit.get_attached_heroes() if joined else [unit]):
+		if member is GameUnit and (not joined or member.get_alive_count() > 0) \
+				and not RulesRegistry.unit_rules_of_primitive(member, "Versatile Attack").is_empty():
+			return member
+	return null
+
+
 ## Step 22b: what the owner's Versatile prompt shows - the weapon and the mode the AI's own EV would pick (the recommended button), as the
 ## table's `_solo_prompt_versatile` did; {} for any other choice.
 static func _versatile_context(main, unit: GameUnit, transcript: Array, id: String) -> Dictionary:
 	if not (id.begins_with("versatile_mode:") or id.begins_with("versatile_defense:")):
 		return {}
-	var src := unit.source_data as OPRApiClient.OPRUnit
-	var w: OPRApiClient.OPRWeapon = src.weapons[0] if src != null and not src.weapons.is_empty() else null
 	var intent: Dictionary = transcript.filter(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent").back()
 	var target = main.opr_army_manager.game_units.get(str(intent.get("shoot", intent.get("charge", ""))))
 	if id.begins_with("versatile_defense:"):
 		var attacker: GameUnit = target if id == "versatile_defense:%s" % unit.unit_id else unit
 		return {"attacker": attacker.get_name()} if attacker != null else {}
+	var bearer := _versatile_bearer(unit)
+	if bearer == null:
+		return {}
+	var src := bearer.source_data as OPRApiClient.OPRUnit
+	var w: OPRApiClient.OPRWeapon = src.weapons[0] if src != null and not src.weapons.is_empty() else null
 	var defense := int((target as GameUnit).get_defense()) if target is GameUnit else 4
 	return {"weapon": w.name if w != null else "Weapon",
-		"recommended": AiEv.versatile_best_mode(unit.get_quality(), defense, 0, false)}
+		"recommended": AiEv.versatile_best_mode(bearer.get_quality(), defense, 0, false)}
 
 
 ## A wound allocation the core refused (only the p.15 Tough order can: `answer_fits` drops unknown slots). The third
@@ -2365,17 +2378,35 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## (`last_move_paths`), so the transcript's placement replays the move through the core's move check. After a player's drag
 ## that is where the open activation's own board has each model, the spot its trail begins at; the move ledger speaks only
 ## for a model that board does not know. A model without either stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
-static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
-	var start := _path_starts(main.solo_controller)
+## `walked`: the last way is the one this unit has just walked (the computer's activation, an Auto charge). A person's own drag
+## never reads it: the computer, or this unit's Auto button a round before, may have left it.
+static func _start_spots(main, gu: GameUnit, walked: bool) -> Dictionary:
+	var start := _path_starts(main.solo_controller) if walked else {}
 	if start.is_empty():
 		var ledger: Dictionary = main._human_charge_starts(gu)
-		for m in gu.get_alive_models_with_attached():
+		var own := gu.get_alive_models_with_attached()
+		for m in own:
 			if m.node != null and ledger.has(int(m.node.get_meta("network_id", 0))):
 				var v: Vector2 = ledger[int(m.node.get_meta("network_id", 0))]
 				start[m] = Vector3(v.x, m.node.global_position.y, v.y)
 		for e: Dictionary in (_sessions.get(gu.unit_id, {}) as Dictionary).get("start_models", []):
-			start[e["model"]] = e["at"]
-	_put_on(plain, gu, start)
+			if e["model"] in own:   # every other unit is read where it stands now
+				start[e["model"]] = e["at"]
+	return start
+
+
+## `capture_sc` with the models of `start` standing on those spots while it reads the table, so a board of the move's start
+## carries the SIGHT from there too, not only the positions (Instinctive's closest VALID target). They are back on return.
+static func _capture_standing_on(sc: SoloController, start: Dictionary, stamp := Callable(), viewer := -1) -> int:
+	var back := {}
+	for m: ModelInstance in start:
+		if m.node != null:
+			back[m] = m.node.global_position
+			m.node.global_position = start[m]
+	var h := capture_sc(sc, stamp, viewer)
+	for m: ModelInstance in back:
+		m.node.global_position = back[m]
+	return h
 
 
 ## {model: where its last move started}.
@@ -4974,8 +5005,8 @@ static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedSt
 	var sh := int((_sessions.get(unit.unit_id, {}) as Dictionary).get("handle", 0))
 	var before := sh if sh != 0 else start   # `start`: the computer activation's own board, sight as it was before the move
 	var rebuilt := 0
-	if before == 0 and not sc.last_move_paths.is_empty():   # no such board: the computer's move put back (positions only)
-		rebuilt = capture_sc(sc, func(plain: Dictionary) -> void: _put_on(plain, unit, _path_starts(sc)))
+	if before == 0 and not sc.last_move_paths.is_empty():   # no such board: one of the move's start
+		rebuilt = _capture_standing_on(sc, _path_starts(sc))
 		before = rebuilt
 	if before != 0:
 		var pre: Dictionary = core.instinctive_check(before, unit.unit_id, kind, targets)
@@ -7334,8 +7365,8 @@ static func surprise_hold_delta(bearer: GameUnit) -> Dictionary:
 ## one-core-beats DOOR-1b: a Surprise Attack burst the table used to roll by hand (a human bearer the core did not resolve,
 ## an AI bearer the core did not take, a refused core call) through `NmlCore.step_surprise`: the core's own latch, target
 ## pick, burst die, saves, wounds and shooting-morale test. The burst dice are rolled by the bearer's side, saves /
-## Regeneration / morale by the target's side (`_owner_roll`); `wound_alloc:<bearer>:<target>:surprise` and
-## `hero_morale:<target>` are asked of the target's owner (`_owner_choice`). The state the core leaves lands through
+## Regeneration / morale by the target's side (`_owner_roll`); `tag_target:<bearer>:Surprise Attack` is asked of the bearer's
+## owner, `wound_alloc:<bearer>:<target>:surprise` and `hero_morale:<target>` of the target's (`_owner_choice`). The state the core leaves lands through
 ## `land_delta` (wounds, Shaken, the latch). A hold says one line and burns the latch (D19 (a): no second try).
 static func run_surprise(main, unit: GameUnit) -> Dictionary:
 	if unit == null or main.opr_army_manager == null or main.solo_controller == null:
@@ -7362,7 +7393,8 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 	var h := capture(main) if core != null else 0
 	if h == 0:
 		hold.call("no_board", "the rules core gave no board"); return {}
-	var offers: Array = surprise_alloc_probes(main, unit, []).filter(func(id: String) -> bool: return id.ends_with(":surprise")) \
+	var offers: Array = (tag_target_probes(main, unit, [{"t": "intent"}], h) + surprise_alloc_probes(main, unit, [])) \
+		.filter(func(id: String) -> bool: return id.ends_with(":surprise") or id.ends_with(":Surprise Attack")) \
 		+ feat_probes(main, unit, [{"t": "intent"}]).filter(func(id: String) -> bool: return id.begins_with("feat:protection:surprise:"))
 	var answers := {}
 	var supplied: Array = []
@@ -7384,8 +7416,9 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 			var id := str(r["id"])
 			var options: Array = r.get("options", [])
 			var who: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner", "")), unit)
+			var words: Dictionary = core.pick_card(h, id, options)
 			var opt: String = await ask_who_tests(main, who, id, options) if id.begins_with("hero_morale:") \
-				else await main._owner_choice(who, id, options, choice_purpose(id), int(r.get("wounds", 0)))
+				else await main._owner_choice(who, id, options, str(words.get("name", choice_purpose(id))), int(r.get("wounds", 0)), words)
 			answers[id] = opt if answer_fits(id, options, opt) else ("keep" if id.begins_with("feat:") else "auto")
 			continue
 		if st != "need_roll":

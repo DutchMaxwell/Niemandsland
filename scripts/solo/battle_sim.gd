@@ -711,6 +711,13 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 	return profile
 
 
+## A joined Hero brings its host's profile: Repel Ambushers runs from the whole unit.
+static func arrival_profile(u: GameUnit) -> Dictionary:
+	var host := u.get_attached_to() as GameUnit
+	var led := host != null and host.get_alive_count() > 0
+	return _unit_profile(u).merged({"host": _unit_profile(host)} if led else {})
+
+
 ## NML-1073 M2-5b: the DYNAMIC half of the profile above — every field whose
 ## value a LIVE game rewrites between two activations. The header writes the
 ## whole profile ONCE (at the first activation of a game), so a replay that
