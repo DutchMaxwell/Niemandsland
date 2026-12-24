@@ -298,9 +298,8 @@ static func load_file(main: Node, path: String) -> void:
 	await main._on_load_file_selected(path)
 
 
-## Both hand-offs of a load, for a suite that restores a state itself: table goes, load ends.
 static func finish_load(main: Node, object_count := 0) -> void:
-	main.save_manager.table_replacing.emit()
+	main.save_manager.table_replacing.emit()   # both hand-offs of a load: the table goes, then the load ends
 	main._on_load_completed(object_count)
 
 

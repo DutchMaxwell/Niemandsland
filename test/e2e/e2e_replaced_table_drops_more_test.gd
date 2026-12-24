@@ -296,5 +296,10 @@ func _clear_mid_glide() -> void:
 	var until := Time.get_ticks_msec() + 20000
 	while model.node.global_position.distance_to(from) < 0.02 and Time.get_ticks_msec() < until:
 		await get_tree().process_frame
+	assert_float(model.node.global_position.distance_to(from)).override_failure_message("the unit never moves").is_greater_equal(0.02)
+	assert_array(ended).override_failure_message("the move is over before the table goes").is_empty()
 	ReplacedTable.remote_clear(_t)
-	await get_tree().create_timer(6.0).timeout
+	until = Time.get_ticks_msec() + 20000
+	while ended.is_empty() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_array(ended).override_failure_message("the glide never returns").is_not_empty()
