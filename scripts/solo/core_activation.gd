@@ -3005,7 +3005,8 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var report := {"casts": [cast]}
-	var t: Array = [{"t": "begin"}] + _cast_placed(main, unit, s) + [{"t": "casts"}] + cast_inputs(report)
+	var made: Array = [{"t": "exited"}] if exit_spent(unit) else []   # the exit was its move
+	var t: Array = [{"t": "begin"}] + made + _cast_placed(main, unit, s) + [{"t": "casts"}] + cast_inputs(report)
 	var dry := t.duplicate()
 	for id in interference_probes(t):
 		dry.append({"t": "choice", "id": id, "option": ""})
@@ -6466,16 +6467,27 @@ static func exit_spent(gu: GameUnit) -> bool:
 	return gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id]["transcript"] as Array).has({"t": "exited"})
 
 
-## The unit just left its transport: remember where (the way back never ends on the army tray).
-static func note_exit(gu: GameUnit, transport: GameUnit) -> void:
+## The unit just left its transport: remember where (the way back never ends on the army tray). The session's board still has it on
+## the tray, so the core gets it where it stands: its cast, its shot and its End are measured from there.
+static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 	if not _sessions.has(gu.unit_id):
 		return
+	var s: Dictionary = _sessions[gu.unit_id]
 	var spots := {}
 	for row in start_rows(gu):
 		var n: Node3D = row[0]
 		spots[n] = [n.global_position, n.rotation.y]
-	_sessions[gu.unit_id].merge({"exit_spots": spots, "exit_from": transport}, true)
-	(_sessions[gu.unit_id]["transcript"] as Array).append({"t": "exited"})
+	s.merge({"exit_spots": spots, "exit_from": transport}, true)
+	(s["transcript"] as Array).append({"t": "exited"})
+	for e: Dictionary in s["start_models"]:
+		e["at"] = spots.get(e["model"].node, [e["at"]])[0]
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
+	var h: int = core.stand_after_exit(int(s["handle"]), gu.unit_id, PackedVector3Array(spots.values().map(func(p: Array) -> Vector3: return p[0])))
+	if h != 0:
+		core.release(int(s["handle"]))
+		s["handle"] = h
+	elif AiActRecorder.rules_epoch >= 199:
+		push_error("note_exit: the core does not take the place where %s left %s" % [gu.get_name(), transport.get_name()])
 
 
 ## True when `unit` is not on this table any more: a load replaced it while something waited. Says so.

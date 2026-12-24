@@ -21,7 +21,8 @@ func after_test() -> void:
 
 ## A caster of player 1 at x -20, an enemy far away. It activates, and casts on itself when `cast`; the die is a six.
 ## `seat`: "H" one table, "S" solo, "O" online as the host, "G" as the guest. `joined`: it is the Hero of a squad and casts on it.
-func _ready_seer(sys: String, seat: String, cast: bool, joined := false) -> void:
+## `inside`: it starts in a transport and leaves it.
+func _ready_seer(sys: String, seat: String, cast: bool, joined := false, inside := false) -> void:
 	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
 	if seat == "G":
 		_t.net.is_host = false
@@ -33,7 +34,13 @@ func _ready_seer(sys: String, seat: String, cast: bool, joined := false) -> void
 	if joined:
 		_mover = _t.unit(sys, 1, "Guard", 2, 1, -20.0, 2.5)
 		EquipmentDistributor.attach_hero_to_unit(_seer, _mover)
+	if inside:
+		var truck := _t.unit(sys, 1, "Truck", 1, 6, -23.0, 0.0, {}, ["Transport(11)"])
+		assert_bool(_t.main.opr_army_manager.set_unit_embarked(_seer, truck, true)).is_true()
 	assert_bool(await _t.start(_mover)).is_true()
+	if inside:
+		_t.disembark(_seer)
+		assert_object(_t.main.opr_army_manager.transport_of(_seer)).override_failure_message("\n".join(_t.lines)).is_null()
 	if cast:
 		_six()
 		await SoloHarness.cast(_t.main, _mover, SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1]), [_mover], _seer)
@@ -94,6 +101,18 @@ func test_a_speed_spell_after_the_move_waits_for_the_next_one(sys: String, seat:
 		["gf", "H"], ["gff", "H"], ["aof", "H"], ["aofs", "H"], ["gff", "S"], ["gff", "O"], ["gff", "G"]]) -> void:
 	await _ready_seer(sys, seat, false)
 	assert_float(await _moved(5.0, CoreActivation.CAP_ADVANCE)).is_equal_approx(5.0, 0.2)
+	await _cast_and_wait(sys, seat)
+
+
+## Leaving a transport is the unit's Advance, so a speed spell cast after it waits as well, though nobody walked since.
+@warning_ignore("unused_parameter")
+func test_a_speed_spell_after_leaving_a_transport_waits_too(sys: String, seat: String, test_parameters := [
+		["gf", "H"], ["aof", "H"], ["gff", "S"], ["gff", "O"], ["gff", "G"]]) -> void:
+	await _ready_seer(sys, seat, false, false, true)
+	await _cast_and_wait(sys, seat)
+
+
+func _cast_and_wait(sys: String, seat: String) -> void:
 	_six()
 	await SoloHarness.cast(_t.main, _seer, SpellsRegistry.entry_for(sys, SPELLS[sys][0], SPELLS[sys][1]), [_seer])
 	assert_int(_speed_records()).override_failure_message("\n".join(_t.lines)).is_equal(1)
