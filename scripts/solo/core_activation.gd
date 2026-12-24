@@ -2421,7 +2421,9 @@ static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> 
 		var eu := e as GameUnit
 		if eu == null or SoloController.unit_gone(eu) or SoloController.off_field(eu) or eu.is_attached():
 			continue
-		if trails_cross_bases(chords, eu.get_alive_models_with_attached()) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
+		var crossed: Array = eu.get_alive_models_with_attached() \
+			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else eu.models
+		if trails_cross_bases(chords, crossed) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
 			return false
 	return true
 

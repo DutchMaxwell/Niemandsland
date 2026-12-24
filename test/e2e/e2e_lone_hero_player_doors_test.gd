@@ -171,6 +171,22 @@ func test_crossed_plain_sees_lone_hero() -> void:
 	SlicePin.narrow()
 	var chords: Array = [[Vector3(0.0, 0.0, 2.0 * 0.0254), Vector3(16.0 * 0.0254, 0.0, 2.0 * 0.0254)]]
 	assert_bool(CoreActivation.crossed_plain(_t.main, attacker, chords, false)).is_false()
+
+
+func test_crossed_plain_epoch_198_keeps_host_only_bases() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var attacker := _t.unit("gf", 1, "Mover", 1, 1, 0.0, 0.0)
+	var host := _t.unit("gf", 2, "Foe", 1, 1, 8.0, 0.0)
+	var hero := _t.unit("gf", 2, "Foe Hero", 1, 1, 8.0, 2.0, {}, ["Hero"])
+	_attach(host, hero)
+	SlicePin.narrow()
+	var chords: Array = [[Vector3(0.0, 0.0, 2.0 * 0.0254), Vector3(16.0 * 0.0254, 0.0, 2.0 * 0.0254)]]
+	_t.need_epoch(198)
+	assert_bool(CoreActivation.crossed_plain(_t.main, attacker, chords, false)).is_true()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_199_MARK_GRANTS
+	assert_bool(CoreActivation.crossed_plain(_t.main, attacker, chords, false)).is_false()
+
+
 func test_cargo_units_keep_lone_hero_passenger() -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	var truck := _t.unit("gf", 1, "Truck", 1, 5, 0.0, 0.0, {}, ["Transport(6)"])
