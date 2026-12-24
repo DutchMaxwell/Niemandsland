@@ -90,6 +90,26 @@ func reset() -> void:
 	_ties = []
 
 
+## A loaded file brings the finished roll-off back (a file knows no whole numbers); nothing is thrown or logged again.
+func restore(saved: Dictionary) -> bool:
+	if not DeploymentRollOff._valid(saved) or not (saved.get("ties") is Array):
+		return false
+	result = {"p1": int(saved["p1"]), "p2": int(saved["p2"]), "winner": int(saved["winner"]),
+		"ties": (saved["ties"] as Array).map(func(t: Array) -> Array: return [int(t[0]), int(t[1])])}
+	shown = _events_of(result)
+	return true
+
+
+## A guest takes the dice the host has thrown so far, so a roll-off half done goes on with the right side.
+func take_dice(dice: Array) -> void:
+	if not result.is_empty() or shown.size() >= dice.size():
+		return
+	reset()
+	for i in dice.size():
+		var side := int(dice[i]["side"])
+		_guest_die({"side": side, "die": dice[i]["die"], "tie": side == 2 and int(dice[i]["die"]) == int(dice[i - 1]["die"])})
+
+
 func _own_side() -> int:
 	if _my_slot.is_valid():
 		var slot := int(_my_slot.call())

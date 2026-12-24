@@ -988,6 +988,7 @@ func _ready() -> void:
 	save_manager.ai_slots_getter = func() -> Array: return ai_slots_sync_payload(solo_ai_slots)
 	save_manager.ai_slots_setter = _adopt_saved_ai_slots   # the same adopt + roster + grade + panel refresh a late joiner runs
 	save_manager.solo_mission_id_getter = func() -> String: return _solo_mission_id
+	save_manager.roll_off_getter = roll_off_result
 	save_manager.table_turn_getter = func() -> Array:
 		return [] if not solo_ai_slots.is_empty() else (_hotseat_turn if _hotseat_turn != null else TwoHumanTurn.new()).to_save()
 	save_manager.solo_mission_id_setter = func(mission_id: String) -> void: _solo_mission_id = mission_id
@@ -3663,6 +3664,25 @@ func _hotseat_close_round(last_slot := TwoHumanTurn.NONE) -> void:
 		_hotseat_handover(last_slot)
 
 
+## This table and, online, the guest's take `slot` as the side on turn; 0 while a round's start runs.
+func _tell_turn(slot: int) -> void:
+	_apply_turn_token(slot)
+	if _online_turn_room() and _turn_is_host(): network_manager.broadcast_turn_state(slot)
+
+
+## The level became Automatic in a running round. By hand nobody noted the reserves or kept the turn: Ambush units off the table
+## wait from now on, and the rules core names a side that can act.
+func _name_turn_on_automatic() -> void:
+	if not _solo_engine_automatic() or not _turn_is_host() or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
+		return
+	_set_aside_offtable_ambush()
+	var side := _hotseat_side_on_turn()
+	_apply_turn_token(side)
+	if side != 0 and not _hotseat_round_spent():
+		_hotseat_turn.name_side(side, _hotseat_eligible_counts())
+	_tell_turn(_hotseat_side_on_turn())
+
+
 ## GF and AoF Core Rules v3.6.1 p. 1: the winner of the deployment roll-off goes first in round 1, without a roll-off P1.
 ## The core passes a side with nobody on the table, asked after the Rapid Ambush arrivals.
 func _hotseat_open_round(opener: int, rolled := false) -> void:
@@ -3758,8 +3778,7 @@ func _cancel_ambush() -> void:
 ## not reached on a table with no AI seat. Only the host of an online room gets here (the guest's growth tick rides
 ## `_on_remote_round_advanced`). `open`: a loaded file that was saved during the arrivals; the beats before them are done.
 func _hotseat_start_round(opener: int, open := {}) -> void:
-	_apply_turn_token(0)
-	if _online_turn_room(): network_manager.broadcast_turn_state(0)
+	_tell_turn(0)
 	if opener == TwoHumanTurn.NONE:
 		opener = int(open.get("opener", _hotseat_turn.slot_a))
 	var round_no: int = opr_army_manager.current_round
@@ -3845,7 +3864,7 @@ func _local_slot() -> int:
 ## The online round-1 Rapid Ambush beat (army books 3.6: "may be deployed at the start of any round, including the
 ## first"), the host's twin of `_hotseat_rapid_ambush_round_one`: at the game-start flip the host sets both sides'
 ## off-table Ambush units aside (a guest may have pressed Start) and runs the round-1 handshake. Once per game.
-func _online_rapid_ambush_round_one() -> void:
+func _online_rapid_ambush_round_one(opener: int) -> void:
 	if _solo_rapid_round_one_done or opr_army_manager == null or opr_army_manager.current_round != 1:
 		return
 	_ensure_solo_controller()
@@ -3853,7 +3872,7 @@ func _online_rapid_ambush_round_one() -> void:
 		return
 	_solo_rapid_round_one_done = true
 	_set_aside_offtable_ambush()
-	await _online_ambush_arrivals(1, _hotseat_side_on_turn())
+	await _online_ambush_arrivals(1, opener)
 
 
 ## 3.4b: the host drives the round-start Ambush for each side, opener first. A side with no reserve is
@@ -13333,6 +13352,7 @@ func set_rules_automation(level: int, who: String) -> bool:
 	opr_army_manager.rules_automation = level
 	_log_rule_event(BattleLog.Category.GENERAL, "Rules automation: %s (changed by %s)" % [RulesAutomation.label(level), who])
 	_update_rules_chip()
+	_name_turn_on_automatic()
 	if level == RulesAutomation.Level.AUTOMATIC and _solo_hotseat_automatic() \
 			and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
 		_solo_show_rule_cards(_solo_human_seats())
@@ -13554,8 +13574,8 @@ func _on_rules_agreement_response(accept: bool, from_peer: int) -> void:
 		_rules_proposal_timer.stop()
 	_rules_agreement_mode = 0
 	if accept:
+		network_manager.send_command("confirm_rules_automation", {})   # first: the turn that follows counts in an Automatic room only
 		_apply_rules_automatic_agreed()
-		network_manager.send_command("confirm_rules_automation", {})
 	else:
 		network_manager.send_command("decline_rules_automation", {})
 		_log_rules_line("%s did not agree — rules stay manual" % _peer_display_name(from_peer))
@@ -13588,6 +13608,7 @@ func _apply_rules_automatic_agreed() -> void:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
 	_update_rules_chip()
+	_name_turn_on_automatic()
 
 
 func _log_rules_line(text: String) -> void:
@@ -16448,6 +16469,10 @@ func _on_load_completed(object_count: int) -> void:
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	_settle_room_after_load()
+	if opr_army_manager.is_deployment_phase() and _roll_off_wire().restore(save_manager.roll_off):
+		_deploy_first_slot = int(_roll_off.result["winner"])
+		_update_game_phase_ui()
+	save_manager.roll_off = {}
 	var opener := _restore_turn_after_load()
 	var reply := _solo_loaded_reply(restart, restart_id)
 	var playing := solo_ai_slots.size() == 1 and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING
@@ -16853,8 +16878,9 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	state["ambush_placing"] = _ambush_placing
 	state["redeploy"] = _redeploy_setup.snapshot()
-	if _roll_off != null and not _roll_off.result.is_empty() and opr_army_manager.is_deployment_phase():
-		state["roll_off"] = _roll_off.result   # a late or rejoining guest sees the dice and the winner, not the button
+	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
+		state["roll_off"] = _roll_off.result
+		state["roll_off_dice"] = _roll_off.shown.duplicate()   # a roll-off half done goes on there
 	if _solo_game_finished:
 		state["match_over"] = _match_words
 	var obj_count = state.get("objects", []).size()
@@ -16875,6 +16901,7 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 	state["_host_version"] = network_manager.get_game_version()
 	state["turn_state"] = 0 if round_starts else _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	state["table_replaced"] = true   # a load: what waits for the old table's units goes with them
+	state["roll_off"] = roll_off_result()
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)   # as at a join: the file names its own computer seats
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 	if _online_turn_room():
@@ -16915,7 +16942,9 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	var unit_count = state.get("game_units", []).size()
 	# 3.3a: adopt the host's token (it is mirrored, never advanced here) — a late joiner / reconnect
 	# gets the side on turn with the rest of the state.
-	if roll_off_result() != state.get("roll_off", {}): _forget_roll_off()   # dice of an older game or an own table do not count here
+	if roll_off_result() != state.get("roll_off", {}) or (_roll_off != null and _roll_off.result.is_empty()
+			and _roll_off.shown != state.get("roll_off_dice", [])):
+		_forget_roll_off()   # dice of an older game or an own table do not count here
 	if state.has("turn_state"):
 		_apply_turn_token(int(state["turn_state"]))
 	print("[StateSync] Received game state from host: %d objects, %d game_units" % [obj_count, unit_count])
@@ -17040,6 +17069,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# as the host's live result frame, so the guest shows the host's dice and its button names the winner.
 	if state.get("roll_off") is Dictionary:
 		_roll_off_wire().on_command(DeploymentRollOff.CMD_RESULT, state["roll_off"], 1)
+	_roll_off_wire().take_dice(state.get("roll_off_dice", []))
 	_redeploy_setup.restore(state.get("redeploy", []))   # after the phase above, whose change resets it
 	# plan 1.4: a plain join clamps to Manual locally (the host clamped the newcomer already). A rejoin
 	# is the exception: the host re-sends the agreed level right after this push, and that restore may
@@ -19092,10 +19122,11 @@ func _on_game_phase_changed(phase: int) -> void:
 		_solo_growth_round_one()
 	var table := _table_generation
 	var opener := _hotseat_side_on_turn()
+	_tell_turn(0)   # as in every later round: nobody is on turn while the arrivals are asked, and Next Round waits
 	if _online_turn_room():
-		await _online_rapid_ambush_round_one()
+		await _online_rapid_ambush_round_one(opener)
 	else:
-		await _hotseat_rapid_ambush_round_one()
+		await _hotseat_rapid_ambush_round_one(opener)
 	if table != _table_generation:
 		return   # another table replaced this one: its opening is its own
 	_hotseat_open_round(opener, rolled)
@@ -19144,7 +19175,7 @@ func _log_aura_grants() -> void:
 ## through the round-2+ Ambush step; a Manual table leaves the rule to the players and names it. Once
 ## per game (the solo beat's flag); started at the game-start flip, so Start Game and a first activation
 ## both reach it.
-func _hotseat_rapid_ambush_round_one() -> void:
+func _hotseat_rapid_ambush_round_one(opener := _hotseat_side_on_turn()) -> void:
 	if _solo_rapid_round_one_done or opr_army_manager == null or opr_army_manager.current_round != 1:
 		return
 	var trect := _table_rect()
@@ -19163,7 +19194,7 @@ func _hotseat_rapid_ambush_round_one() -> void:
 		return
 	_log_rule_event(BattleLog.Category.GENERAL,
 		"Rapid Ambush: reserves may arrive at the start of round 1 (after deployment and the Scout phase)", true)
-	await _hotseat_ambush_arrivals(1, _hotseat_side_on_turn())
+	await _hotseat_ambush_arrivals(1, opener)
 
 
 ## The host broadcast the authoritative game phase (host applies it here too). Apply it to the army
