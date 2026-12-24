@@ -267,13 +267,14 @@ pub fn parse_rule(raw: &str) -> (String, i64) {
     (s.to_string(), 0)
 }
 
-/// `BattleSim.board_row_indices` battle_sim.gd:166-173 — for each LIVING unit,
-/// in the same filter and order as `board_rows`, its index in capture order.
+/// Keep the unit tokens, board rows and policy indices in the same capture order.
+pub(crate) fn board_units(state: &State) -> impl Iterator<Item = usize> + '_ {
+    (0..state.units()).filter(|&i| state.on_field(i))
+}
+
+/// `BattleSim.board_row_indices` battle_sim.gd:166-173, one capture index per unit row.
 pub fn board_row_indices(state: &State) -> Vec<i64> {
-    (0..state.units())
-        .filter(|&i| state.alive[i] > 0)
-        .map(|i| i as i64)
-        .collect()
+    board_units(state).map(|i| i as i64).collect()
 }
 
 /// `BattleSim.board_rows` battle_sim.gd:206-209's `sev`/`mev` pair, factored out
@@ -414,7 +415,7 @@ impl RowEncoder {
     }
 
     /// `BattleSim.board_rows` battle_sim.gd:176-249 — the v5 encoder input:
-    /// one row per LIVING unit in capture order, then one per objective, then
+    /// one row per unit on the field in capture order, then one per objective, then
     /// the single game-state row.
     ///
     /// `statics` is the closure of THIS state's profile table (the same one
@@ -423,10 +424,7 @@ impl RowEncoder {
     pub fn board_rows(&mut self, state: &State, statics: &[UnitStatic]) -> Vec<Vec<Cell>> {
         let mut rows: Vec<Vec<Cell>> = Vec::new();
         let def = neutral_defender();
-        for i in 0..state.units() {
-            if state.alive[i] <= 0 {
-                continue;
-            }
+        for i in board_units(state) {
             let c = geom::centre(&state.positions[i]);
             let wl: i64 = state.wounds[i].iter().sum();
             let p = state.profile(i);
