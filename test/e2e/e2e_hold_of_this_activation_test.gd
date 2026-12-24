@@ -209,12 +209,13 @@ func test_the_exit_before_the_start_ends_the_hold() -> void:
 
 
 ## A joined Hero gets out with its unit. The exit counted for the first activation of both, so the second one can Hold.
-func test_a_joined_heros_exit_ends_with_the_first_activation(seat: String, system: String, test_parameters := [
-		["H", "gf"], ["S", "gf"], ["O", "gf"], ["G", "gf"], ["H", "aof"]]) -> void:
-	await _table(seat, system)
-	var hero := _t.unit(system, 1, "Captain", 1, 3, -11.0, -2.0, {}, ["Hero"])
+## GF only: no AoF book has Second Wind, and in Firefight a Hero joins no unit. Every member has to carry the rule.
+func test_a_joined_heros_exit_ends_with_the_first_activation(seat: String, test_parameters := [["H"], ["S"], ["O"], ["G"]]) -> void:
+	await _table(seat, "gf")
+	var hero := _t.unit("gf", 1, "Captain", 1, 3, -11.0, -2.0, {}, ["Hero", "Inquisitorial Agent"])
+	hero.unit_properties["faction_folder"] = "human_inquisition"
 	EquipmentDistributor.attach_hero_to_unit(hero, _gun)
-	var truck := _t.unit(system, 1, "Truck", 1, 6, -14.0, 0.0, {}, ["Transport(11)"])
+	var truck := _t.unit("gf", 1, "Truck", 1, 6, -14.0, 0.0, {}, ["Transport(11)"])
 	assert_bool(_t.main.opr_army_manager.set_unit_embarked(_gun, truck, true)).is_true()
 	Transport.disembark(_t.main, _gun)
 	await _t.runner.simulate_frames(20)
