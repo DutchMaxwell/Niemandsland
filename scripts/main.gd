@@ -7919,7 +7919,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if id.get_slice(":", 0) == "mind_control":
 		var band := float(options[0]) if not options.is_empty() else 6.0
 		var label := str(options[1]) if options.size() > 1 else "Mind Control"
-		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), band, label)
+		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), band, label, true)
 	if id.get_slice(":", 0) == "push_replace":   # step 29e-2a: the defender places the rest
 		return await CoreActivation.pick_push_replace(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "post_melee":
@@ -19184,7 +19184,7 @@ func _on_units_dropped(moves: Array) -> void:
 	var placement := false
 	for mv in moves:
 		# A push consumes its answer. Stop at the first push, replacement or fall.
-		if CoreActivation.take_push_drop(self, mv) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)) \
+		if CoreActivation.take_push_drop(self, mv, moves) or CoreActivation.replacing(UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)) \
 				or _is_arrival_placement((mv as Dictionary).get("node") as Node3D):   # an arrival is no move
 			placement = true
 			break
