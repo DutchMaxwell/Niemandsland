@@ -94,3 +94,29 @@ fn units_off_the_table_and_aircraft_are_not_measured() {
         assert!(lines.is_empty(), "{case}: {lines:?}");
     }
 }
+
+/// A charge is the one move that may end closer: the friend it ends beside gets no line.
+#[test]
+fn a_charge_is_not_named() {
+    let (mut st, statics) = board(0.0, 8.0);
+    (st.player[3], st.player[2], st.positions[3], st.alive[3], st.wounds[3]) = (1, 2, vec![[6.0 * IN2M, 0.0, -2.2 * IN2M]], 1, vec![1]);
+    Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+    let at = vec![[6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 4.0 * IN2M]];
+    let mut t = vec![
+        Input::Begin,
+        Input::Placed { pose: None, at, trails: vec![] },
+        Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true, no_defender_step: true, teleport: None },
+    ];
+    let seams = Seams { rules_epoch: NEW, hero_attach: true, sighting: true, tray_exact: true, ..Seams::default() };
+    for _ in 0..30 {
+        match step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true) {
+            ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![1; faces])),
+            ActStep::Done { lines, .. } => {
+                assert!(lines.iter().all(|l| l.rule != "unit-spacing"), "{lines:?}");
+                return;
+            }
+            other => panic!("the charge resolves: {other:?}"),
+        }
+    }
+    panic!("the charge never ended");
+}
