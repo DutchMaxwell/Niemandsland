@@ -18,10 +18,11 @@ impl ChargeClosest {
     pub(super) fn measure(statics: &[UnitStatic], state: &State, si: usize, ti: usize, seams: Seams, cover: Cover) -> Self {
         let scoped = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
         let board = scoped.then(|| board_of(cover)).flatten();
+        // The unit declares the charge. Each fighter measures to the same legal enemies.
         let closest = |from| {
             rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
                 && closest_valid_target(state, from, ti, seams.rules_epoch, |e| {
-                    valid_charge_target_on(state, board, statics, from, e, seams)
+                    valid_charge_target_on(state, board, statics, si, e, seams)
                 })
         };
         let mut result = Self::uniform(closest(si));

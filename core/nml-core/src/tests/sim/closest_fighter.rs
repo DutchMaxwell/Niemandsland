@@ -157,3 +157,37 @@ fn regiments_keeps_the_host_measurement_and_distance_estimate() {
     let action = Action { dest: Some([2.0 * IN2M, 0.0, 0.0]), ..vr_charge() };
     assert_eq!(resolve(&units, &st, &action, None, seams, None).unwrap().wound_frac[2], 0.25);
 }
+
+#[test]
+fn the_hero_measures_to_enemies_within_the_faster_units_reach() {
+    let (units, mut st, seams) = charge(("aof", "orcs"), "Ferocious", false, NEW);
+    st.bands[0].rush = 16.0;
+    st.positions[2][0][0] = 17.0 * IN2M;
+    st.positions[3][0][0] = -16.0 * IN2M;
+    assert!(crate::sim::valid_charge_target(&st, &units, 0, 3));
+    assert!(!crate::sim::valid_charge_target(&st, &units, 1, 3));
+    let closest = ChargeClosest::measure(&units, &st, 0, 2, seams, Cover::Recorded(None));
+    assert!(closest.for_member(0));
+    assert!(!closest.for_member(1));
+}
+
+#[test]
+fn a_flying_hero_cannot_count_an_enemy_behind_a_wall_the_unit_cannot_cross() {
+    let (units, mut st, seams) = charge(("aof", "orcs"), "Ferocious", false, NEW);
+    let mut list = st.profiles.list.clone();
+    list[st.roster.profile[1]].special_rules.push("Flying".into());
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: st.profiles.index.clone() });
+    let board = Terrain::build(&crate::terrain::PlainTerrain {
+        walls: vec![[[-3.5 * IN2M, -24.0 * IN2M], [-3.5 * IN2M, 24.0 * IN2M]]],
+        cell_params: crate::terrain::CellParams {
+            table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M,
+        },
+        ..Default::default()
+    });
+    let valid = |i, e| crate::sim::valid_charge_target_on(&st, Some(&board), &units, i, e, seams);
+    assert!(valid(0, 2));
+    assert!(!valid(0, 3));
+    assert!(valid(1, 3));
+    let closest = ChargeClosest::measure(&units, &st, 0, 2, seams, Cover::Board(&board));
+    assert!(closest.for_member(1));
+}
