@@ -48,7 +48,7 @@ fn the_owner_picks_the_model_mend_heals() {
     assert_eq!((hints(&tray).len(), model), (0, 3), "two models alike are no choice");
 }
 
-/// From 199 the card offers only what a model with Mend reaches: "t"'s second model stands 3" from the Hero and 5" from
+/// From 199 the card offers only what a model with Mend reaches: "t"'s second model stands 2.9" from the Hero and 4.9" from
 /// the bearer "a".
 #[test]
 fn the_card_offers_only_what_the_model_with_mend_reaches() {
@@ -56,7 +56,7 @@ fn the_card_offers_only_what_the_model_with_mend_reaches() {
     let mut list = st.profiles.list.clone();
     list.iter_mut().for_each(|p| p.game_system = "gf".into());
     st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
-    st.positions[2] = vec![[2.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 0.0]];
+    st.positions[2] = vec![[2.0 * IN2M, 0.0, 0.0], [5.9 * IN2M, 0.0, 0.0]];
     st.radii = Rc::new(st.positions.iter().map(|p| vec![0.5 * IN2M; p.len()]).collect());
     st.wounds[2] = vec![1, 2];
     let mut tray = offered("tag_target:a:Mend", None, 1);
