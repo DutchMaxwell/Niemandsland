@@ -8291,9 +8291,7 @@ fn growth_on_ignore_wound(
         "Regenerative Strength: {} banks {} marker(s) for ignoring wounds",
         us.name, gain
     );
-    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        say_rule(tray, "regenerative_strength", next.player[si], || line.clone());
-    }
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { say_rule(tray, "regenerative_strength", next.player[si], || line.clone()); }
     shot.log.push(line);
 }
 
