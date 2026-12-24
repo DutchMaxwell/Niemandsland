@@ -153,3 +153,35 @@ fn a_bought_aura_ends_with_its_model() {
     assert!(unit(aura, rule, &[rule], two(0, 1), &["Hero", rule], 0).contains(&rule.to_string()), "a second item gives it as well");
     assert!(!unit(aura, rule, &[rule], two(0, 0), &["Hero", rule], 0).contains(&rule.to_string()));
 }
+
+/// The whole squad has fallen and its Hero is left: the questions about the unit still go to the squad. What the squad bore is
+/// gone, what the Hero bears or prints itself stays. A unit nobody is left of keeps its list, as below 199.
+#[test]
+fn a_squad_without_models_has_what_its_hero_has() {
+    let (aura, rule) = ("Rapid Charge Aura", "Rapid Charge");
+    let all = names(&["Tough(3)", aura, rule]);
+    let banner = [AuraItem { rules: names(&[aura]), carriers: vec![false] }];
+    let read = |items: &[AuraItem], hero: &[&str], lent: &[&str], lives: bool, epoch: u32| {
+        let squad = Member { alive: false, rules: all.clone(), lent: names(&[rule]), items: items.to_vec() };
+        let members = [squad, Member { alive: lives, rules: names(hero), lent: names(lent), items: vec![] }];
+        ["alien_hives", "eternal_dynasty"].map(|faction| kept(joined_aura_rules(&mut reg(epoch), "gf", faction, &all, 0, &members, epoch)))
+    };
+    for items in [&banner[..], &[]] {
+        assert_eq!(read(items, &["Hero", rule], &[rule], true, E), [names(&["Tough(3)"]), names(&["Tough(3)"])], "only the squad bore it");
+        assert_eq!(read(items, &["Hero", rule], &[], true, E), [(); 2].map(|()| names(&["Tough(3)", rule])), "the Hero prints the rule itself");
+        assert_eq!(read(items, &["Hero", aura, rule], &[rule], true, E), [(); 2].map(|()| all.clone()), "the Hero bears the aura too");
+        assert_eq!(read(items, &["Hero", rule], &[rule], false, E), [(); 2].map(|()| all.clone()), "nobody is left");
+        assert_eq!(read(items, &["Hero", rule], &[rule], true, E - 1), [(); 2].map(|()| all.clone()), "a recorded game");
+    }
+}
+
+/// The banner has fallen and the Hero bears the same aura: a book that knows only the aura's name still finds it, once.
+#[test]
+fn a_fallen_banner_leaves_the_name_the_heros_aura_is_read_under() {
+    let (aura, rule) = ("Rapid Charge Aura", "Rapid Charge");
+    let own = names(&[aura, rule]);
+    let squad = Member { alive: true, rules: own.clone(), lent: names(&[rule]), items: vec![AuraItem { rules: names(&[aura]), carriers: vec![false] }] };
+    let members = [squad, Member { alive: true, rules: names(&["Hero", aura, rule]), lent: names(&[rule]), items: vec![] }];
+    let got = kept(joined_aura_rules(&mut reg(E), "gf", "eternal_dynasty", &own, 0, &members, E));
+    assert_eq!(got.iter().filter(|r| *r == aura).count(), 1, "{got:?}");
+}

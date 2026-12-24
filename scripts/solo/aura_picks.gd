@@ -247,8 +247,9 @@ static func _joined_read(u: GameUnit, rules: Array, say: bool) -> Dictionary:
 		return {"rules": rules, "lost": []}
 	var read: Dictionary = CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u), RulesRegistry.faction_of_unit(u),
 		rules, ([host] + host.get_attached_heroes()).find(u), _members(host, true), AiActRecorder.rules_epoch)
-	if say and u.get_alive_count() > 0:
-		_report(host if host.get_alive_count() > 0 else u, granted, read.lost)
+	# A fallen squad is asked for its living Hero. Counted here: `SoloController.unit_gone` reads the rules, so it would come back here.
+	if say and ([u] + u.get_attached_heroes()).any(func(m: GameUnit) -> bool: return m.get_alive_count() > 0):
+		_report(host, granted, read.lost)
 	return read
 
 

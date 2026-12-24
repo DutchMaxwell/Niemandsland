@@ -25,10 +25,10 @@ pub struct Member {
 }
 
 impl Member {
-    /// `rule` came with an item, and no model that carried one is left. An item no model carries by name says nothing.
+    /// The aura `rule` came with an item and no model that carried one is left, or no model at all. An item no model carries by name says nothing.
     fn carrier_fell(&self, rule: &str) -> bool {
         let mut items = self.items.iter().filter(|i| !i.carriers.is_empty() && i.rules.iter().any(|r| r.trim() == rule)).peekable();
-        items.peek().is_some() && items.all(|i| !i.carriers.contains(&true))
+        !self.alive || items.peek().is_some() && items.all(|i| !i.carriers.contains(&true))
     }
 
     fn bears(&self, aura: &str) -> bool {
@@ -44,13 +44,15 @@ pub fn joined_aura_rules(
     reg: &mut Registries, system: &str, faction: &str, own: &[String], me: usize, members: &[Member], rules_epoch: u32,
 ) -> Vec<Option<String>> {
     let on = rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) && system != crate::regiment::REGIMENTS && book(system).hero_aura_at(rules_epoch).joins;
-    let Some(reader) = members.get(me).filter(|m| on && m.alive) else { return own.iter().cloned().map(Some).collect() };
+    let Some(reader) = members.get(me).filter(|m| on && (m.alive || me == 0 && members.iter().any(|h| h.alive))) else { return own.iter().cloned().map(Some).collect() };
     reg.set_rules_epoch(rules_epoch);
     let map = reg.rules_for(system);
     let borne: Vec<&str> = members.iter().flat_map(|m| m.rules.iter().map(|r| r.trim()).filter(|r| r.ends_with(" Aura") && m.bears(r))).collect();
-    let given: Vec<String> = borne.iter().filter_map(|aura| aura_gives(map, faction, aura)).collect();
+    // The Hero that is left is the unit (GF / AoF Core Rules v3.6.1 p. 2), but the questions go to the squad (member 0): it has what the Hero prints.
+    let left = members.iter().filter(|m| m.alive && !reader.alive).flat_map(|m| m.rules.iter().filter(|r| !m.lent.contains(r)).cloned());
+    let given: Vec<String> = borne.iter().filter_map(|aura| aura_gives(map, faction, aura)).chain(left).collect();
     own.iter().map(|r| {
-        let ends = reader.lent.contains(r) && !given.contains(r) || r.ends_with(" Aura") && reader.carrier_fell(r.trim());
+        let ends = reader.lent.contains(r) && !given.contains(r) || r.ends_with(" Aura") && !borne.contains(&r.trim()) && reader.carrier_fell(r.trim());
         if ends {
             crate::sim::trace_rule("joined-aura", r, "ends with its last bearer");
         }

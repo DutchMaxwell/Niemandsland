@@ -129,6 +129,47 @@ func test_a_banner_ends_in_a_unit_without_a_hero() -> void:
 	assert_int(units.size()).is_equal(2)
 
 
+## The whole squad has fallen, the model with the banner too, and the Hero acts for the unit: no Dash at the End. A Hero that bears
+## the aura as well keeps it.
+func test_a_lone_hero_has_no_dash_of_the_banner(seat: String, hero_bears: bool, test_parameters := [["H", false], ["S", false], ["O", false], ["H", true]]) -> void:
+	var units := await _table(seat, "gf", "custodian_brothers")
+	_banner(units[0], "Dash Aura")
+	_lend(units, ["Dash Aura"], ["Dash Aura"] if hero_bears else [])
+	for m: ModelInstance in units[0].models:
+		_stand(m, false)
+	assert_bool(await _t.start(units[0])).override_failure_message(_log()).is_true()
+	await _t.end(units[0])
+	assert_int(_t.count("Dash: Warriors rolled")).override_failure_message(_log()).is_equal(int(hero_bears))
+	for u in units:   # whoever is asked next, squad or Hero: the unit has said it already
+		AuraPicks.kept_rules(u)
+	assert_int(_t.count("Warriors loses Dash")).override_failure_message(_log()).is_equal(int(not hero_bears))
+	assert_int(_t.count("Hero loses")).override_failure_message(_log()).is_equal(0)
+
+
+## The same for the list the core reads, in both games; a game recorded below 199 and AoF: Regiments keep it.
+func test_the_list_of_a_fallen_squad(system: String, faction: String, epoch: int, stays: bool, test_parameters := [
+		["gf", "alien_hives", 199, false], ["aof", "dark_elves", 199, false], ["gf", "alien_hives", 198, true], ["aofr", "dark_elves", 199, true]]) -> void:
+	var units := await _table("H", system, faction, epoch)
+	_banner(units[0], "Rapid Charge Aura")
+	_lend(units, ["Rapid Charge Aura"], [])
+	for m: ModelInstance in units[0].models:
+		_stand(m, false)
+	assert_bool(_reads(units[0], "Rapid Charge") or _reads(units[0], "Rapid Charge Aura")).is_equal(stays)
+	assert_bool(RulesRegistry.unit_rule_active(units[0], "Rapid Charge")).is_equal(stays)
+
+
+## The wound is taken back and given to another model, with no look at the range in between: the banner stands again, its range too.
+func test_the_range_board_sees_which_model_fell() -> void:
+	var units := await _table("H", "gf", "alien_hives")
+	var bearer := _banner(units[0], "Increased Shooting Range Aura")
+	_lend(units, ["Increased Shooting Range Aura"], [])
+	_stand(bearer, false)
+	assert_int(CoreActivation.range_bonus_in(_t.main.solo_controller, units[0])).is_equal(0)
+	_stand(bearer, true)
+	_stand(units[0].models[1], false)
+	assert_int(CoreActivation.range_bonus_in(_t.main.solo_controller, units[0])).is_equal(6)
+
+
 ## A rule the unit prints itself stays, and so does the rule of a second living bearer.
 func test_what_the_unit_has_itself_stays() -> void:
 	var units := await _table("H", "gf", "alien_hives")
