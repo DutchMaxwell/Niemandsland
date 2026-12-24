@@ -158,3 +158,12 @@ static func awaiting_answer(main: Node) -> bool:
 ## Read the actual token. The table displays P1 by default even if start_round never ran.
 static func round_opener(main: Node) -> int:
 	return main._hotseat_turn.side_on_turn
+
+
+## Use the same online seats for the selection filter and the round-start question.
+static func connect_drag_owner(main: Node, net: Node) -> void:
+	main.object_manager._network_manager = net
+
+
+static func rapid_ambush_round_one(main: Node) -> void:
+	main._hotseat_rapid_ambush_round_one()
