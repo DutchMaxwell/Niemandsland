@@ -23,7 +23,7 @@ func _ethereal_unit(models: int) -> GameUnit:
 
 
 ## Start, "Later" for the landing before the move, a drag of 5 in under `cap`, then End. Answers the ring after the walk by a
-## landing 3 in further on. True when that ring came up.
+## landing 3 in further on, where the unit then stands. True when that ring came up.
 func _walk_and_end(u: GameUnit, cap: int) -> bool:
 	var from: float = u.models[0].node.global_position.x / INCH
 	SoloHarness.press_deploy_ui_button.call_deferred(_t.main, "Later")
@@ -35,6 +35,8 @@ func _walk_and_end(u: GameUnit, cap: int) -> bool:
 	_land.call_deferred(asked)
 	await _t.end(u)
 	await _t.runner.simulate_frames(2)
+	if asked[0]:
+		assert_float(u.models[0].node.global_position.x / INCH).override_failure_message("the landing:\n" + "\n".join(_t.lines)).is_equal_approx(from + 8.0, 0.1)
 	return asked[0]
 
 
