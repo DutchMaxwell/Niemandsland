@@ -1054,6 +1054,13 @@ impl State {
         self.alive[u] > 0 && (!self.positions[u].is_empty() || !crate::acts::rule_on(self.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
     }
 
+    /// Is `u` a Hero that counts with its unit? GF and AoF Core Rules v3.6.1 p. 2, Hero: from `EPOCH_199_MARK_GRANTS` the first
+    /// living Hero of a unit without own models is that unit, so whoever looks for a unit finds it.
+    pub fn joined(&self, u: usize) -> bool {
+        self.attached_to[u].is_some_and(|host| self.alive[host] > 0 || !crate::acts::rule_on(self.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            || self.attached[host].iter().find(|&&h| self.alive[h] > 0) != Some(&u))
+    }
+
     pub fn model_slots(&self, u: usize) -> usize {
         if self.alive[u] > 0 && !self.on_field(u) { self.alive[u] as usize } else { self.positions[u].len() }
     }
