@@ -1147,6 +1147,8 @@ func _charge_a_hit_and_run_unit(def_rules: Array = ["Hit & Run Fighter"]) -> Arr
 			break
 		if CoreActivation.replacing(def):
 			CoreActivation.finish_replace_pick(false)
+		if SoloHarness.wound_prompt_unit(_main) == def:  # Def can fail its 2+ save
+			SoloHarness.wound_pick(_main, def, -1)  # auto-allocate the rest
 		for card in _prompt_cards():
 			(card as PromptCard).resolve(true)
 		await get_tree().process_frame
