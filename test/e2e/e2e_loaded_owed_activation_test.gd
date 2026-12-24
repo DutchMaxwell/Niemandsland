@@ -197,6 +197,7 @@ func test_the_computer_waits_for_the_second_player(how: String, second_done: boo
 	var text := "\n".join(_t.lines.slice(said))
 	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("the round closes over player 2:\n" + text).is_equal(2)
 	assert_int(_foes_done() - done).override_failure_message("the computer owes %d:\n%s" % [owed, text]).is_equal(owed)
+	assert_str(text).override_failure_message("player 2 has a unit on the table:\n" + text).not_contains("Only embarked passengers")
 
 
 ## Coordinate on the computer's side: the file is saved while the unit that was handed the turn acts. After the load that unit acts, once,
