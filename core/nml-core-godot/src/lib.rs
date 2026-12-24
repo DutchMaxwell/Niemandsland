@@ -1026,7 +1026,8 @@ impl NmlCore {
         actcall::dash_step_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, state)
     }
 
-    /// Read the human post-shot drag lock without running the automatic move or spending its stamp.
+    /// The step a player's unit may make after its shot: the rule, its inches (`move_in`) and the round stamp a step of
+    /// `distance_in` leaves. It moves nothing and spends nothing.
     #[func]
     fn hit_and_run_proposal(&mut self, h: i64, unit: GString, distance_in: f64, shot_round: i64, replacing: bool) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
@@ -1037,7 +1038,7 @@ impl NmlCore {
         let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
         let a = nml_core::sim::hit_and_run_proposal(reg, state, si, epoch, distance_in, shot_round, replacing);
         vdict! { "ok" => true, "refused" => a.refused, "hit_and_run_round" => a.hit_and_run_round,
-            "rule" => a.rule.as_str(), "log" => a.log.as_str(), "note" => a.note.as_str() }
+            "rule" => a.rule.as_str(), "move_in" => a.move_in, "log" => a.log.as_str(), "note" => a.note.as_str() }
     }
 
     /// The charge close-in (`nml_core::mv::close_in`, from `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h` (the board after the

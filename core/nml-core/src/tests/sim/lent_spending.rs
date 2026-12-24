@@ -559,3 +559,29 @@ fn an_offered_step_names_the_record_on_the_joined_hero() {
     crate::lent::end_offers(&mut next, 0);
     assert_eq!((next.buffs[1].len(), next.step_offered.len()), (0, 0), "the unit starts again");
 }
+
+#[test]
+fn the_charged_player_spends_a_lent_step_only_by_moving() {
+    let (stats, st) = table(("gf", "alien_hives"), &[], &[], NEW);
+    let (mut st, ground) = stand(&st, TURNS[3]);
+    place(&mut st, 0, grant("Hit & Run Fighter"));
+    let seams = crate::io::Seams { rules_epoch: NEW, tray_exact: true, movement: true, ..Default::default() };
+    for (answer, stays) in [("stay", true), ("0:-0.0254,0,0", false)] {
+        let mut inputs = vec![Input::Begin, Input::Intent {
+            kind: CHARGE, shoot: None, split: None, charge: Some("a".into()),
+            no_step: false, no_defender_step: true, teleport: None,
+        }, Input::Choice { id: "post_melee:a:step".into(), option: answer.into() }];
+        loop {
+            match step_activation(&stats, &st, "b", &ground, seams, &inputs, true) {
+                ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces(vec![1; faces])),
+                ActStep::Done { state, lines, .. } => {
+                    assert!(lines.iter().any(|l| l.text.starts_with("Hit & Run Fighter:")));
+                    assert_eq!(state.hit_and_run_round[0] != st.round, stays);
+                    assert_eq!(!state.buffs[0].is_empty(), stays);
+                    break;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+}

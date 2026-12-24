@@ -57,9 +57,13 @@ func test_a_charged_unit_keeps_its_step_when_the_owner_acts(coop: bool, test_par
 func test_post_shot_drag_is_spent_across_tables(coop: bool, test_parameters := [[false], [true]]) -> void:
 	await _online(coop)
 	var u := _carrier("Hit & Run Shooter")
-	u.unit_properties["shot_round"] = 1
-	assert_bool(t.main.attacked_unit_drag_refused(u, 1.0)).is_false()
-	assert_int(u.unit_properties.hit_and_run_round).is_equal(1)
+	var foe := t.unit("gf", 2, "Enemy", 1, 18, 4, 0)   # on the table before the Start: the core shoots at the board it took there
+	assert_bool(await t.start(u)).is_true()
+	await t.shoot(u, foe)
+	assert_int(int(u.unit_properties.get("shot_round", -1))).override_failure_message("no shot: %s" % [t.lines]).is_equal(1)
+	await t.walk(u, 0.0, 2.0, CoreActivation.CAP_ADVANCE)
+	await t.end(u)
+	assert_int(int(u.unit_properties.get("hit_and_run_round", -1))).is_equal(1)
 	assert_array(_replay(u, ["hit_and_run_round"])).is_equal(["hit_and_run_round"])
 	_rejoin(u)
 	assert_bool(t.main.attacked_unit_drag_refused(u, 1.0)).is_true()
@@ -73,7 +77,7 @@ func test_end_cannot_reopen_dash_on_the_other_table(coop: bool, test_parameters 
 	u.unit_properties["shot_round"] = 1
 	CoreActivation.last_target = target
 	assert_bool(await CoreActivation.end(t.main, u)).is_true()
-	assert_bool(CoreActivation.dash_open(u.unit_id)).is_true()
+	assert_bool(CoreActivation.last_move_open(u)).is_true()
 	assert_bool(await CoreActivation.end(t.main, u)).is_false()
 	CoreActivation.close_session(t.main, u.unit_id)
 	assert_array(_replay(u, ["dash_round"])).is_equal(["dash_round"])
@@ -81,7 +85,7 @@ func test_end_cannot_reopen_dash_on_the_other_table(coop: bool, test_parameters 
 	assert_bool(CoreActivation.open_session(t.main, u)).is_true()
 	CoreActivation.last_target = target
 	assert_bool(await CoreActivation.end(t.main, u)).is_false()
-	assert_bool(CoreActivation.dash_open(u.unit_id)).is_false()
+	assert_bool(CoreActivation.last_move_open(u)).is_false()
 
 
 func test_core_dash_is_shared_once(coop: bool, test_parameters := [[false], [true]]) -> void:

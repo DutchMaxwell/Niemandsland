@@ -970,12 +970,14 @@ func test_a_refusal_of_the_core_leaves_the_activation_open_and_says_why() -> voi
 	_room()
 	var u := _squad(1, "Rifles", 0.0)
 	_plain(2, "Guards", 18.0)
+	# Inject exactly nine inches from the start, independent of how the bases settle on the drag.
+	var starts := u.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	await _main.radial_menu_controller.card_start_activation(u)
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
 	await _drag_east(u, 4.0)
 	var placed: Dictionary = (CoreActivation._sessions[u.unit_id]["transcript"] as Array) \
 		.filter(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "placed")[0]
-	placed["positions"] = (placed["positions"] as Array).map(func(p: Vector3) -> Vector3: return p + Vector3(5.0 * IN2M, 0.0, 0.0))
+	placed["positions"] = starts.map(func(p: Vector3) -> Vector3: return p + Vector3(9.0 * IN2M, 0.0, 0.0))
 	placed["trails"] = [[], [], [], []]
 	await _main.radial_menu_controller.card_end_activation(u)
 	GraphicsSettings.enforce_movement_limit = was

@@ -99,6 +99,8 @@ func test_every_door_waits_while_the_test_rolls() -> void:
 	await _table("H", 3)
 	await _t.walk(_seer, 6.0, 0.0, CoreActivation.CAP_ADVANCE)
 	SoloHarness.instant(_t.main, false)
+	_t.main.dice_roller_control.roll_started.connect(
+		func() -> void: _t.main.dice_roller_control.show_faces.call_deferred([6, 6, 6]), CONNECT_ONE_SHOT)
 	var answers := []
 	(func() -> void: answers.append(await CoreActivation.ground_test(_t.main, _seer))).call()
 	assert_bool(await CoreActivation.ground_test(_t.main, _seer)).is_false()
@@ -162,6 +164,7 @@ func test_a_spell_from_clear_ground_leaves_the_test_to_the_later_move(timeout :=
 	await SoloHarness.cast(_t.main, _seer, TEMPEST, [_foe])
 	assert_int(_at(TEST).size()).is_equal(0)
 	await _t.walk(_seer, 6.0, 0.0, CoreActivation.CAP_ADVANCE)
+	_next_dice([6, 6, 6])
 	await _t.end(_seer)
 	assert_int(_at(TEST).size()).override_failure_message("\n".join(_t.lines)).is_equal(1)
 
@@ -172,6 +175,7 @@ func test_a_charge_through_the_ground_after_a_spell_takes_the_test(timeout := 18
 	_next_dice([2])
 	await SoloHarness.cast(_t.main, _seer, TEMPEST, [_foe])
 	await _t.walk(_seer, 9.0 - 1.26, 0.0, CoreActivation.CAP_CHARGE)
+	_next_dice([6, 6, 6])
 	SoloHarness.human_charge(_t.main, _seer, _foe)
 	var until := Time.get_ticks_msec() + 20000
 	while _at("Seer activated").is_empty() and Time.get_ticks_msec() < until:
@@ -218,6 +222,7 @@ func test_a_joined_hero_that_crosses_alone_is_tested(door: String, seat: String,
 	await _table(seat, 1, -2.0 if door == "charge" else 3.0, -11.0, true, -0.8)
 	await _t.walk(_seer, 8.03 if door == "charge" else 6.0, 0.0,
 		CoreActivation.CAP_CHARGE if door == "charge" else CoreActivation.CAP_ADVANCE, _seer.models + _hero.models)
+	_next_dice([6, 6, 6, 6])
 	await _through(door)
 	_assert_one_test(4)
 
@@ -228,6 +233,7 @@ func test_a_broken_path_is_tested_by_its_straight_line(door: String, test_parame
 	await _t.walk(_seer, 1.0, 0.0, CoreActivation.CAP_ADVANCE)
 	_t.main.move_trails.ledger.entries.clear()
 	await _t.walk(_seer, 5.0, 0.0, CoreActivation.CAP_ADVANCE)
+	_next_dice([6, 6, 6])
 	await _through(door)
 	_assert_one_test(3)
 
@@ -236,6 +242,7 @@ func test_a_broken_path_is_tested_by_its_straight_line(door: String, test_parame
 func test_a_joined_hero_shoots_from_where_it_walked() -> void:
 	await _table("H", 3, 3.0, -11.0, true, 4.0)
 	await _t.walk(_seer, 6.0, 0.0, CoreActivation.CAP_ADVANCE, _seer.models + _hero.models)
+	_next_dice([6, 6, 6, 6, 6, 6])
 	await _through("shot")
 	assert_int(_at("Pistol").size()).override_failure_message("\n".join(_t.lines)).is_greater(0)
 
