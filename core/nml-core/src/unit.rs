@@ -442,6 +442,10 @@ pub struct Ctx {
     /// `impact_reduction_per_model` (registry default 1, stamped behind the
     /// FROZEN `EPOCH_13_WHO_WINS` with `counter_models`).
     pub counter_impact_per_model: Option<i64>,
+    /// `EPOCH_199_MARK_GRANTS`: the living models that have Impact / Heavy Impact from their items, where only items give it:
+    /// X dice roll per such model. None = the unit's own rule, every living model rolls.
+    pub impact_bearers: Option<i64>,
+    pub heavy_impact_bearers: Option<i64>,
     /// Rules 3.6 (`EPOCH_73_V36`) — a living member whose weapon carries
     /// Brace(X) blunts a charge by X dice ONCE per unit. 1 = carrier flag,
     /// 0 below 73 or without a carrier; never a model count.
@@ -4843,6 +4847,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         unwieldy_mixed: rule_on(rules_epoch, EPOCH_73_V36) && unwieldy_weapons > 0 && unwieldy_weapons < melee_weapons,
         impact: unit_rating(&p.special_rules, "Impact"),
         heavy_impact: unit_rating(&p.special_rules, "Heavy Impact"),
+        impact_bearers: None,
+        heavy_impact_bearers: None,
         ravage: unit_rating(&p.special_rules, "Ravage"),
         stealth: stealth_family_on(p, "Stealth", rules_epoch),
         stealth_most_models: stealth_family_on(p, "Stealth", rules_epoch)

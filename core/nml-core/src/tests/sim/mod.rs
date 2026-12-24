@@ -1764,6 +1764,7 @@ mod skirmish_books;
 mod skirmish_buff_targets;
 mod closest_base_utility;
 mod carried_rules_199;
+mod carrier_counts_199;
 mod move_space;
 mod ap_def_record;
 mod ap_def_reads;
