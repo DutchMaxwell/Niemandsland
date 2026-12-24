@@ -21,6 +21,13 @@ class FakeCore extends RefCounted:
 			return answers.pop_front()
 		return {"step": "done", "state": 0, "lines": [], "landings": [], "delta": [], "handle": 7}
 
+	## The core names a unit's open picks and writes their card; these fakes have none.
+	func pick_ids(_h: int, _unit: String) -> PackedStringArray:
+		return PackedStringArray()
+
+	func pick_card(_h: int, _id: String, _options: Array) -> Dictionary:
+		return {}
+
 	func release(_h: int) -> void:
 		pass
 

@@ -295,8 +295,8 @@ pub(crate) fn round_start_refresh(statics: &[UnitStatic], state: &mut State, i: 
         Rc::make_mut(&mut state.spells_tried)[i].clear();
     }
     let us = &statics[state.roster.profile[i]];
-    state.casts[i] = crate::caster_tokens::refill(state.casts[i], us.casts_per_round, us.caster_group, state.alive[i]);
-    state.lends[i] = crate::caster_tokens::refill(state.lends[i], us.lends_per_round, false, state.alive[i]);
+    state.casts[i] = crate::caster_tokens::refill(state.casts[i], us.casts_per_round, us.caster_group, state.alive[i], us.system, us.rules_epoch);
+    state.lends[i] = crate::caster_tokens::refill(state.lends[i], us.lends_per_round, false, state.alive[i], us.system, us.rules_epoch);
     if state.shaken[i]
         && ((!us.battleborn_recovery_rolls && us.battleborn_active)
             || (!us.steadfast_recovery_rolls

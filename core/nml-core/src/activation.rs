@@ -136,8 +136,9 @@ pub enum ActStep {
     /// P4.0-5 / CC-9a: the core needs one answer before it can resolve (`option: ""` asked). `id` and every
     /// option are stable ids (a target unit key and `slot:<n>` model slots, or `"0".."pool"` for interference),
     /// `owner` is the roster key of the unit whose side answers. `lines` and `landings` are only those before
-    /// the choice point (cumulative, like `NeedRoll`). Answer with `Input::Choice { id, option }`.
-    NeedChoice { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing> },
+    /// the choice point (cumulative, like `NeedRoll`). `wounds` = how many an allocation the core opened itself places, else 0.
+    /// Answer with `Input::Choice { id, option }`; `auto` = no answer to a question the core opened itself: its own pick stands.
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
     /// Input `index` breaks an order rule; `reason` is the sentence the player sees.
     Refused { index: usize, reason: String },
     /// The activation was cancelled before its first die; the state is untouched
@@ -1537,7 +1538,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let Input::Choice { id, option } = x else { continue };
         // A core-opened choice reappears on each step. An explicit decline keeps the automatic result.
         if option == "auto" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-            && [WOUND_ALLOC, BLAST_SPLIT, VERSATILE_DEFENSE].iter().any(|prefix| id.starts_with(prefix))
+            && [WOUND_ALLOC, BLAST_SPLIT, VERSATILE_DEFENSE, HERO_MORALE].iter().any(|prefix| id.starts_with(prefix))
         {
             automatic.push(id);
             continue;
@@ -1666,7 +1667,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: i, reason: format!("the open choice is {want}, not {id}") };
         }
         if option.is_empty() {
-            return ActStep::NeedChoice { id: want, options, owner, lines: Vec::new(), landings: Vec::new() };
+            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, lines: Vec::new(), landings: Vec::new() };
         }
         let model = if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
             TakedownModel::Hero(*hero)
@@ -1933,7 +1934,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         return match ev {
             Pending::Refuse(index, reason) => ActStep::Refused { index, reason },
-            Pending::Ask { id, options, owner, lines, landings } => ActStep::NeedChoice { id, options, owner, lines: [moved, lines].concat(), landings },
+            Pending::Ask { id, options, owner, lines, landings } => {
+                let wounds = wound_choices.iter().find(|c| c.id == id).map_or(0, |c| c.wounds);
+                ActStep::NeedChoice { id, options, owner, wounds, lines: [moved, lines].concat(), landings }
+            }
         };
     }
     // CC-5c/8b: a cast refused during resolution (unhandled spell kind, or CC-6a hazard 2: an earlier cast in the same
@@ -2022,7 +2026,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
     if let [_, _, Input::Choice { id, option }] = t {
         if *id == die {
             return if option.is_empty() && crate::sim::reckless_die_asked(statics, state, si, seams) {
-                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), lines: Vec::new(), landings: Vec::new() }
+                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, lines: Vec::new(), landings: Vec::new() }
             } else {
                 ActStep::Done { state: state.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false }
             };
@@ -2074,7 +2078,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         Step::Done((next, shot, reanimation_skip), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
-                ActStep::NeedChoice { id, options: hints, owner, lines, landings },
+                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, lines, landings },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
             _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false },
@@ -5779,7 +5783,7 @@ mod tests {
         let mut probed = start.clone();
         probed.push(Input::Choice { id: id.into(), option: String::new() });
         match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &probed, true) {
-            ActStep::NeedChoice { id: got_id, options, owner, lines, landings } => {
+            ActStep::NeedChoice { id: got_id, options, owner, lines, landings, .. } => {
                 assert_eq!((got_id.as_str(), owner.as_str()), (id, "b"));
                 assert_eq!(options, vec!["0", "1", "2", "3"]);
                 assert!(landings.is_empty());

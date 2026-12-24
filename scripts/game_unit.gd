@@ -379,7 +379,7 @@ func is_caster() -> bool:
 ## Accumulator(X)): {value: tokens per round and at the start, group: a Caster Group, refill: the tokens after the round
 ## start's refill}. The table holds the numbers; the core decides them.
 func _caster_tokens() -> Dictionary:
-	return CoreActivation.rules_core().caster_tokens(AiEv.rules_view(self, false), casts_current, casts_per_round)
+	return CoreActivation.rules_core().caster_tokens(AiEv.rules_view(self, false), casts_current, casts_per_round, AiActRecorder.rules_epoch)
 
 
 ## The unit's spell tokens per round (0 = no caster), the rules core's number.
