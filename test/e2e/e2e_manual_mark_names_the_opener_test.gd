@@ -125,7 +125,8 @@ func test_a_table_with_a_computer_seat_keeps_no_note() -> void:
 	await _boot("S1")
 	var unit := _clickable_unit(1, "Unit 1", -4.0, 0.0)
 	_unit(1, "Waiting", 1, -4.0, 12.0)
-	_unit(2, "Foe", 1, 20.0, 12.0)
+	var claws := {"name": "Claws", "range_in": 0, "attacks": 1, "count": 1, "rules": []}   # out of reach: nobody falls, the round stays
+	_unit(2, "Foe", 1, 20.0, 12.0, "gff", "robot_legions", [], 1, 4, 4, claws)
 	await _t.runner.simulate_frames(4)
 	SoloHarness.no_autosave(_t.main)
 	await _mark("S1", unit)
