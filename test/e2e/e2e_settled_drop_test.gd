@@ -1,0 +1,115 @@
+extends GdUnitTestSuite
+## A human drops a 32 mm base next to another one. The table snaps a near miss
+## to contact or pushes an overlap back out before it spends the move.
+
+const INCH := 0.0254
+const START := -10.0
+
+var _table: SkirmishTable
+var _unit: GameUnit
+var _enforce: bool
+
+
+func before_test() -> void:
+	_enforce = GraphicsSettings.enforce_movement_limit
+
+
+func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _enforce
+	if _table != null:
+		_table.teardown()
+
+
+func _start(gap: float, seat := "H", system := "gf", count := 1) -> void:
+	_table = await SkirmishTable.boot(self, seat)
+	if seat == "O":
+		_table.main.object_manager._network_manager = _table.net
+	GraphicsSettings.enforce_movement_limit = true
+	_unit = _table.unit(system, 1, "Scout", count, 3, START, 0.0)
+	for i in count:
+		(_unit.models[i] as ModelInstance).node.global_position.z = (
+			(i - (count - 1) * 0.5) * 1.8 * INCH
+		)
+	_table.unit(system, 2, "Foe", 1, 3, START + gap + 0.032 / INCH, 0.0)
+	assert_bool(await _table.start(_unit)).is_true()
+
+
+func _x() -> float:
+	return (_unit.models[0] as ModelInstance).node.global_position.x / INCH
+
+
+func _placements() -> Array:
+	var tape: Array = CoreActivation._sessions[_unit.unit_id]["transcript"]
+	return tape.filter(func(e: Dictionary) -> bool: return e["t"] == "placed")
+
+
+func _check_placement() -> void:
+	var rows := _placements()
+	assert_int(rows.size()).is_equal(1)
+	var trail: PackedVector2Array = rows[0]["trails"][0]
+	assert_float(rows[0]["positions"][0].x / INCH).is_equal_approx(_x(), 0.001)
+	assert_float(trail[-1].x / INCH).is_equal_approx(_x(), 0.001)
+
+
+func test_contact_is_the_one_placement_on_the_wire_and_after_undo() -> void:
+	await _start(2.0, "O")
+	await _table.walk(_unit, 1.7, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 2.0, 0.01)
+	_check_placement()
+	var batches := _table.net.wire.filter(
+		func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "move_objects_batch_networked"
+	)
+	assert_bool(batches.is_empty()).is_false()
+	assert_float(batches[-1].p.a[0][1] / INCH).is_equal_approx(_x(), 0.001)
+	await _table.walk(_unit, -1.5, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 0.5, 0.02)
+	_table.main.undo_manager.undo_for(_table.net.get_my_peer_id())
+	assert_float(_x()).is_equal_approx(START + 2.0, 0.01)
+	_check_placement()
+
+
+func test_ending_a_group_move_keeps_the_middle_model_out_of_overlap() -> void:
+	await _start(1.5, "H", "gf", 3)
+	await _table.walk(_unit, 2.0, 0.0, CoreActivation.CAP_ADVANCE)
+	var settled := _unit.models.map(
+		func(m: ModelInstance) -> Vector3: return m.node.global_position
+	)
+	assert_float(settled[1].x / INCH).is_equal_approx(START + 1.5, 0.01)
+	assert_int(_placements().size()).is_equal(1)
+	for i in settled.size():
+		assert_vector(_placements()[0]["positions"][i]).is_equal_approx(
+			settled[i], Vector3.ONE * 0.0001
+		)
+	await _table.end(_unit)
+	for i in settled.size():
+		var at: Vector3 = (_unit.models[i] as ModelInstance).node.global_position
+		assert_vector(at).is_equal_approx(settled[i], Vector3.ONE * 0.0001)
+
+
+func test_snap_past_the_limit_tries_a_shorter_walk() -> void:
+	await _start(6.25, "S", "gff")
+	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_between(START + 5.6, START + 5.75)
+	_check_placement()
+	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
+
+
+func test_no_shorter_landing_outside_the_snap_restores_the_drop() -> void:
+	await _start(6.25)
+	await _table.walk(_unit, 5.7, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 5.7, 0.01)
+	await _table.walk(_unit, 0.25, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 5.7, 0.01)
+	_check_placement()
+	assert_str("\n".join(_table.lines)).contains("Drop refused.")
+
+
+func test_overlap_pushed_back_inside_the_floor_stays_a_hold_at_end() -> void:
+	await _start(0.03)
+	await _table.walk(_unit, 0.45, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START, 0.1)
+	assert_array(_placements()).is_empty()
+	assert_bool(_unit.unit_properties.has("moved_round")).is_false()
+	await _table.end(_unit)
+	assert_bool(SoloHarness.unit_held(_table.main, _unit)).is_true()
+	assert_float(_x()).is_equal_approx(START, 0.1)
