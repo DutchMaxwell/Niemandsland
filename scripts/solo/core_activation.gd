@@ -4959,18 +4959,20 @@ static func has_instinctive(unit: GameUnit) -> bool:
 	return unit != null and RulesRegistry.unit_rule_active(unit, "Instinctive")
 
 
-static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedStringArray()) -> Dictionary:
+static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedStringArray(), start := 0) -> Dictionary:
 	var core: Object = sc._core_node_ready() if sc != null and has_instinctive(unit) else null
 	if core == null or not core.has_method("instinctive_check"):
 		return {}
 	var sh := int((_sessions.get(unit.unit_id, {}) as Dictionary).get("handle", 0))
-	var before := sh
-	if not _sessions.has(unit.unit_id) and not sc.last_move_paths.is_empty():   # the computer moved: judged from its start
-		before = capture_sc(sc, func(plain: Dictionary) -> void: _put_on(plain, unit, _path_starts(sc)))
+	var before := sh if sh != 0 else start   # `start`: the computer activation's own board, sight as it was before the move
+	var rebuilt := 0
+	if before == 0 and not sc.last_move_paths.is_empty():   # no such board: the computer's move put back (positions only)
+		rebuilt = capture_sc(sc, func(plain: Dictionary) -> void: _put_on(plain, unit, _path_starts(sc)))
+		before = rebuilt
 	if before != 0:
 		var pre: Dictionary = core.instinctive_check(before, unit.unit_id, kind, targets)
-		if before != sh:
-			core.release(before)
+		if rebuilt != 0:
+			core.release(rebuilt)
 		if bool(pre.get("ok", false)) and bool(pre.get("has_valid", false)):
 			return pre
 	var h := capture_sc(sc)

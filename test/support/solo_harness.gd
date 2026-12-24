@@ -532,9 +532,12 @@ static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
 
 
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
-## handle, run the AI shooting body for `report`, then release the handle.
-static func ai_shoot_through_core(main: Node, report: Dictionary, capture_board := true) -> void:
+## handle, run the AI shooting body for `report`, then release the handle. `after_capture`: what the activation does between
+## the two (its move, and whatever that changes on the table).
+static func ai_shoot_through_core(main: Node, report: Dictionary, capture_board := true, after_capture := Callable()) -> void:
 	main._solo_core_ai_h = CoreActivation.capture(main, true) if capture_board else 0
+	if after_capture.is_valid():
+		after_capture.call()
 	await main._run_ai_shooting(report)
 	if int(main._solo_core_ai_h) != 0:
 		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))

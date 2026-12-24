@@ -182,8 +182,9 @@ func test_computer_instinctive_second_weapon_does_not_lose_the_volley() -> void:
 	_main.battle_log.entry_added.disconnect(tap)
 	assert_bool(lines.any(func(l: String) -> bool: return l.contains("no volley") or l.contains("refused"))) \
 		.override_failure_message("the volley was lost: %s" % [lines]).is_false()
-	assert_bool(lines.any(func(l: String) -> bool: return l.contains("fires") and l.contains("Near"))) \
-		.override_failure_message("Near was not shot: %s" % [lines]).is_true()
+	for weapon: String in ["Rifle", "Lance"]:
+		assert_bool(lines.any(func(l: String) -> bool: return l.contains("fires " + weapon + " at Near"))) \
+			.override_failure_message("%s did not fire at Near: %s" % [weapon, lines]).is_true()
 	assert_bool(lines.any(func(l: String) -> bool: return l.contains("fires") and l.contains("Far"))) \
 		.override_failure_message("Far was shot: %s" % [lines]).is_false()
 	Harness._free_units(_main, [ai, near, far])
@@ -207,6 +208,50 @@ func test_computer_instinctive_judges_from_the_start_of_its_move() -> void:
 	var refused: Dictionary = CoreActivation.instinctive_check(sc, ai, AiDecision.Action.HOLD,
 		PackedStringArray([near.unit_id, far.unit_id])).get("refused", {})
 	assert_array(refused.keys()).override_failure_message("judged after the move: %s" % [refused]).contains_exactly([far.unit_id])
+	sc.last_move_paths = []
+	Harness._free_units(_main, [ai, near, far])
+
+
+## (b4) Sight is part of "closest" too: it is the sight from where the move STARTED. Near is hidden only after the move;
+## the computer must not then take Far, which the core (judging from the start) refuses with the whole volley.
+func test_computer_instinctive_judges_sight_from_the_start_of_its_move() -> void:
+	_seat("solo")
+	var ai := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
+	var near := _unit(1, "Near", 18.0, {"models": 1}, [])
+	var far := _unit(1, "Far", 0.0, {"models": 1}, [])
+	E2EBoot.place_unit_at(far, Vector3(0.0, 0.0, -21.0 * 0.0254))
+	var sc: SoloController = _main.solo_controller
+	var o: Node3D = _main.terrain_overlay
+	var sees := func(at: GameUnit) -> bool: return bool(sc.unit_los_checker.call(ai, at))
+	var painted := {}
+	var from: Array = ai.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	var move := func() -> void:
+		assert_bool(sees.call(near)).override_failure_message("premise: Near is in sight at the start").is_true()
+		sc.last_move_paths = []
+		for i in from.size():
+			var m: ModelInstance = ai.get_alive_models()[i]
+			m.node.global_position += Vector3(0.0, 0.0, -6.0 * 0.0254)   # the Advance, to the inch
+			sc.last_move_paths.append({"model": m, "path": [from[i], m.node.global_position], "end": m.node.global_position})
+		var cell: Vector2i = o.world_to_cell(Vector3(13.5 * 0.0254, 0.0, -1.5 * 0.0254))
+		painted[cell] = o.grid_cells.get(cell)
+		o.grid_cells[cell] = o.TerrainType.CONTAINER
+		assert_bool(sees.call(near)).override_failure_message("premise: Near is hidden after the move").is_false()
+		assert_bool(sees.call(far)).override_failure_message("premise: Far is in sight after the move").is_true()
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	await SoloHarness.ai_shoot_through_core(_main,
+		{"unit": ai, "target": near, "action": AiDecision.Action.ADVANCE, "shoot": true, "can_shoot": true}, true, move)
+	_main.battle_log.entry_added.disconnect(tap)
+	for cell in painted:
+		if painted[cell] == null:
+			o.grid_cells.erase(cell)
+		else:
+			o.grid_cells[cell] = painted[cell]
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("cannot resolve") or l.contains("refused"))) \
+		.override_failure_message("the core was asked for a shot it refuses: %s" % [lines]).is_false()
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("at Far"))) \
+		.override_failure_message("Far was shot: %s" % [lines]).is_false()
 	sc.last_move_paths = []
 	Harness._free_units(_main, [ai, near, far])
 
