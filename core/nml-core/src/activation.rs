@@ -464,6 +464,23 @@ pub fn simulation_bands(raw: crate::state::Bands, bonus: f64) -> Option<[f64; 3]
     add_band_bonus([raw.advance, raw.rush, raw.charge.unwrap_or(raw.rush)], bonus)
 }
 
+/// The bands `[advance, rush, charge]` (inches) a unit of `system` / `faction` with `rules` is captured with: the fold of the
+/// table's `move_bands_for_props` and `sim_move_bands`, for a caller without a table (self-play's list import). No spell, no
+/// placement and no board, so Ethereal and Grounded Speed give what they give there.
+pub fn captured_move_bands(reg: &mut crate::rules::Registries, system: &str, faction: &str, rules: &[String], rules_epoch: u32) -> [f64; 3] {
+    let names: Vec<String> = rules.iter()
+        .map(|r| crate::rules::movement_rule_base_name(&crate::unit::move_rule_read(reg, system, faction, r, rules_epoch)).to_string()).collect();
+    let map = reg.rules_for(system);
+    let row = |name: &str| map.lookup(faction, name).cloned().unwrap_or_default();
+    let owned = |list: Vec<&str>| list.into_iter().map(str::to_owned).collect();
+    let (delta, consumed, applied) = map.printed_movement(&names);
+    let printed = PrintedMovement { delta, consumed: owned(consumed), applied: owned(applied) };
+    let bands = registry_move_bands(printed, names.iter().map(|n| (n.clone(), row(n))), -1, 0, rules_epoch, [0, 0], |_| None).bands;
+    let musician = crate::unit::musician_move_bonus_in(rules, map.empty, &row("Musician"));
+    let raw = bands.map(|b| b as f64);
+    add_band_bonus(raw, musician).unwrap_or(raw)
+}
+
 /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
 /// `scripts/movement_range_controller.gd:220-226`, `NmlCore.fold_move_bands`): the active spell movement offsets join the
 /// printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is added BEFORE the
