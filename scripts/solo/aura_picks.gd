@@ -212,7 +212,7 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 ## The rules `u` has now, as every reader of the core takes them: a picked skirmish aura ends with its bearer, and a member of
 ## a joined unit reads what a living member's aura gives it (GF / AoF; `NmlCore.joined_aura_rules`).
 static func live_rules(u: GameUnit, rules: Array) -> Array:
-	return _joined_read(u, _picked_rules(u, rules), true).rules
+	return _joined_read(u, _picked_rules(u, rules), true).rules.duplicate()
 
 
 ## The rules of `u` as its list names them, without those that are gone (`gone_rules`): for the readers that ask
@@ -257,13 +257,30 @@ static func _joined_read(u: GameUnit, rules: Array, say: bool) -> Dictionary:
 	if u == null or (granted.is_empty() and items.is_empty() and host.get_attached_heroes().is_empty()) \
 			or ([u.unit_properties.get("attached_to")] + u.get_attached_heroes()).any(func(x: Variant) -> bool: return x is String and x != ""):
 		return {"rules": rules, "lost": []}
-	var read: Dictionary = CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u), RulesRegistry.faction_of_unit(u),
-		rules, ([host] + host.get_attached_heroes()).find(u), _members(host, true), AiActRecorder.rules_epoch)
+	var read := _last_answer(u, [host] + host.get_attached_heroes(), rules)
 	# A fallen squad is asked for its living Hero. Counted here: `SoloController.unit_gone` reads the rules, so it would come back here.
-	if say and ([u] + u.get_attached_heroes()).any(func(m: GameUnit) -> bool: return m.get_alive_count() > 0):
+	if say and not read.has("said") and ([u] + u.get_attached_heroes()).any(func(m: GameUnit) -> bool: return m.get_alive_count() > 0):
+		read["said"] = true
 		_report(host, granted, read.lost)
 		_report(u, _item_names(u).filter(func(r: String) -> bool: return not r.ends_with(" Aura") and not granted.has(r)), read.lost, "the model that carried it")
 	return read
+
+
+## The core's answer for `u` in its joined unit `chain`. Every rule check comes here, so it is kept on the unit and asked for again
+## only when something it hangs on has changed: the rules and items of each member, and which models live, not how many.
+static func _last_answer(u: GameUnit, chain: Array, rules: Array) -> Dictionary:
+	var now := [AiActRecorder.rules_epoch, u.unit_properties.get("game_system"), u.unit_properties.get("faction_folder"), rules]
+	for member: GameUnit in chain:
+		var has := member.unit_properties
+		now.append_array([member.get_instance_id(), member.get_special_rules(), has.get("aura_granted"), has.get("item_grants")])
+		for m: ModelInstance in member.models:
+			now.append_array([m.is_alive, m.properties.get("equipment")])
+	var last: Array = u.get_meta("joined_answer", [[], {}])
+	if last[0] != now:
+		last = [now.duplicate(true), CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u),
+			RulesRegistry.faction_of_unit(u), rules, chain.find(u), _members(chain[0], true), AiActRecorder.rules_epoch)]
+		u.set_meta("joined_answer", last)
+	return last[1]
 
 
 ## The live table only packs the source chains and reports each loss once.

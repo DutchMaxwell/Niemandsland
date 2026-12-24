@@ -88,6 +88,27 @@ func test_a_carried_rule_ends_with_its_last_carrier(seat: String, system: String
 	assert_int(_t.count(LOSS % printed)).override_failure_message(_log()).is_equal(2)
 
 
+## The answer is kept between two questions: it follows who lives (the number stays the same here), what the unit has now and the
+## rules version, and what a reader does with its list stays with that reader.
+func test_the_kept_answer_follows_the_table() -> void:
+	var u := await _riders("H", "gf", "blessed_sisters", "Fear", 1)
+	var carrier: ModelInstance = _carriers(u)[0]
+	var other: ModelInstance = u.models.filter(func(m: ModelInstance) -> bool: return m != carrier)[0]
+	_stand(other, false)
+	assert_array(_reads(u, "Fear")).is_equal([true, true, true])
+	_stand(other, true)
+	_stand(carrier, false)
+	assert_array(_reads(u, "Fear")).override_failure_message(_log()).is_equal([false, false, false])
+	AiActRecorder.rules_epoch = 198
+	assert_array(_reads(u, "Fear")).is_equal([true, true, true])
+	AiActRecorder.rules_epoch = EPOCH
+	assert_array(_reads(u, "Fear")).is_equal([false, false, false])
+	AuraPicks.live_rules(u, u.get_special_rules()).clear()
+	assert_array(AuraPicks.live_rules(u, u.get_special_rules())).is_equal(["Fast"])
+	u.unit_properties["special_rules"].append("Stealth")
+	assert_array(AuraPicks.live_rules(u, u.get_special_rules())).is_equal(["Fast", "Stealth"])
+
+
 ## Another model falls, a game recorded earlier, AoF: Regiments, and Vengeance, which is counted when the game begins.
 func test_what_stays(system: String, faction: String, rule: String, rating: int, epoch: int, carrier_falls: bool, test_parameters := [
 		["gf", "blessed_sisters", "Fear", 1, 199, false], ["gf", "blessed_sisters", "Fear", 1, 198, true],
