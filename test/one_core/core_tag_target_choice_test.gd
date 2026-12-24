@@ -550,3 +550,37 @@ func test_the_piercing_target_line_says_who_chose(checks: Array, said: String, t
 	var line: Array = _lines.filter(func(l: String) -> bool: return l.begins_with("Piercing Target:"))
 	assert_int(line.size()).override_failure_message("\n".join(_lines)).is_equal(1)
 	assert_str(str(line[0])).ends_with(said)
+
+
+## Mend asks which wounded model is healed, inside the step: the card's rows name the wounds left, and the checked one heals.
+@warning_ignore("unused_parameter")
+func test_human_mend_owner_checks_the_model_to_heal(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var healer := _unit(1, "Healer", 0.0, 0.0, 1, ["Mend"])
+	var near := _unit(1, "Near", 1.5, 1.5, 6, [])   # 5 wounds lost: today's pick
+	var far := _unit(1, "Far", 1.5, -1.5, 3, [])   # 1 lost
+	_unit(2, "Foe", 14.0, 0.0, 1, [])
+	(near.models[0] as ModelInstance).wounds_current = 1
+	(far.models[0] as ModelInstance).wounds_current = 2
+	var h := CoreActivation.capture(_main, true)
+	var done := [null]
+	var go := func() -> void:
+		done[0] = await CoreActivation.drive(_main, h, healer, [{"t": "begin"}, {"t": "intent", "kind": 0, "shoot": ""}], false)
+	go.call()
+	var rows: Array = []
+	var until := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < until and done[0] == null:
+		for c in _main.find_children("*", "PromptCard", false, false):
+			var card := c as PromptCard
+			if str(card.title) == "Mend" and rows.is_empty():
+				for b in card.rows.find_children("*", "CheckBox", true, false):
+					rows.append((b as CheckBox).text)
+					(b as CheckBox).button_pressed = (b as CheckBox).text.begins_with("Far")
+				card.resolve(true)
+		await get_tree().process_frame
+	assert_array(rows).contains_exactly_in_any_order(["Near (1 of 6 wounds left)", "Far (2 of 3 wounds left)"])
+	assert_int((far.models[0] as ModelInstance).wounds_current).override_failure_message("%s" % [_lines]).is_equal(3)
+	assert_int((near.models[0] as ModelInstance).wounds_current).is_equal(1)
+	assert_bool(_lines.any(func(l: String) -> bool:
+		return l.begins_with("Mend: Healer heals") and l.contains("patient Far") and l.ends_with("(picked by the owner)"))).is_true()

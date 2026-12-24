@@ -2091,7 +2091,7 @@ func _solo_ai_delayed_action_pass(advance_replies: bool = true) -> bool:
 ## Does the ring offer `unit` "Second Wind"? A spent carrier of a player on a table that automates the rules (two humans on
 ## Automatic, or against the computer). The core's pool judges it on the click.
 func second_wind_offered(unit: GameUnit) -> bool:
-	var u := _solo_combat_unit(unit)
+	var u := SecondWindPrompt.carrier(self, unit)
 	return u != null and u.is_activated and (not _online_turn_room() or _solo_i_own_unit(u)) and not _solo_is_ai_unit(u) and (_solo_engine_automatic() or _solo_alternation_active()) \
 		and not RulesRegistry.unit_rules_of_primitive(u, "Second Wind").is_empty()
 
@@ -11131,9 +11131,9 @@ func _solo_ask_tag_target(bearer: GameUnit, options: Array, words: Dictionary) -
 	card.cancel_value = ""
 	var checks: Array = []
 	for tid in targets:
-		var u := opr_army_manager.get_game_unit_by_id(str(tid))
+		var u := opr_army_manager.get_game_unit_by_id(str(tid).get_slice("#", 0))   # "<unit>#<model>" for a model pick
 		var cb := CheckBox.new()
-		cb.text = u.get_name() if u != null else str(tid)
+		cb.text = (u.get_name() if u != null else str(tid)) + str(words.get("notes", {}).get(str(tid), ""))
 		cb.set_meta("target_id", str(tid))
 		cb.toggled.connect(func(_on: bool) -> void:
 			var n := checks.filter(func(c: CheckBox) -> bool: return c.button_pressed).size()

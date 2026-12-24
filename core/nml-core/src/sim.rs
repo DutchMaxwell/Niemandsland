@@ -1466,6 +1466,7 @@ pub(crate) fn tray_mend(
     let pid = next.player[si];
     let mut patient: Option<(usize, usize, i64)> = None; // (unit, model, wounds_max)
     let mut best_key: i64 = -1;
+    let mut kinds: Vec<(usize, usize, i64)> = Vec::new(); // the patients that differ, the owner's choice
     for u in 0..next.units() {
         if next.player[u] != pid || next.alive[u] == 0 {
             continue;
@@ -1488,6 +1489,9 @@ pub(crate) fn tray_mend(
             if mend_reach_in(next, &bearers, &bearer_pos, (u, m), seams.rules_epoch) > MEND_RANGE_IN {
                 continue;
             }
+            if !kinds.iter().any(|&(k, km, kw)| k == u && kw == wmax && next.wounds[k][km] == cur) {
+                kinds.push((u, m, wmax));
+            }
             let key = (wmax - cur) * 2 + i64::from(um.is_hero);
             if key > best_key {
                 best_key = key;
@@ -1495,7 +1499,12 @@ pub(crate) fn tray_mend(
             }
         }
     }
-    let Some((pu, pm, wmax)) = patient else { return };
+    let Some(auto) = patient else { return };
+    // The option carries the wounds of THIS moment (Dangerous Terrain may have come first), which the card names.
+    let keys: Vec<String> = kinds.iter().map(|&(u, m, full)| format!("{}#{m}#{}#{full}", next.key(u), next.wounds[u][m])).collect();
+    let bearer = bearers.iter().copied().find(|&b| next.alive[b] > 0 && statics[next.roster.profile[b]].mend_active).unwrap_or(si);
+    let (pick, how) = before_attacking::one_of(tray, next, seams, bearer, "Mend", &keys);
+    let (pu, pm, wmax) = pick.map_or(auto, |i| kinds[i]);
     // One D3 die, recorded exactly as the table records it (:5244, the tap at
     // :7152-7162): kind "attack", target 1, one face, the ACTING unit's name.
     let faces = tray.roll(1);
@@ -1519,8 +1528,9 @@ pub(crate) fn tray_mend(
         let (at, now) = (next.positions[pu][pm], next.wounds[pu][pm]);
         tray.land(|| Landing { unit: pu, models: vec![LandedModel { at, slot, wounds_left: now, dead: false }], loss_line: false, moved_to: Vec::new() });
         let name = statics[next.roster.profile[si]].name.clone();
+        let who = if how.is_empty() { String::new() } else { format!(" {}", statics[next.roster.profile[pu]].name) };
         tray.say(|| LogLine { rule: "mend", category: Category::Combat, side: next.player[si], detail: None,
-            text: format!("Mend: {name} heals {healed} wound{} (D3 rolled {f0}) — patient now {now}/{wmax}",
+            text: format!("Mend: {name} heals {healed} wound{} (D3 rolled {f0}) — patient{who} now {now}/{wmax}{how}",
                 if healed == 1 { "" } else { "s" }) });
     }
 }
@@ -2702,12 +2712,13 @@ fn surprise_strike(
 /// trail, not always the activating unit's); `si` still centres the
 /// nearest-pick — the table sorts by `MoveIntent.distance_inches(unit_centre
 /// (unit), …)`, the ACTIVATING unit, not each bearer's own centre.
+#[allow(clippy::too_many_arguments)] // the tray asks the owner: the rule's name and the step tray join the trail read
 fn crossed_enemy_of(
-    statics: &[UnitStatic], state: &State, next: &State, si: usize, bidx: usize, seams: Seams,
-) -> Option<(usize, String)> {
+    statics: &[UnitStatic], state: &State, next: &State, si: usize, bidx: usize, seams: Seams, rule: &str, tray: &mut Tray,
+) -> Option<(usize, String, &'static str)> {
     let pid = next.player[bidx];
     let legs = bearer_legs(state, next, bidx);
-    let crossed: Vec<usize> = (0..next.units())
+    let mut crossed: Vec<usize> = (0..next.units())
         .filter(|&ti| {
             next.player[ti] != pid && next.alive[ti] > 0 && !next.dormant[ti]
                 && !(seams.hero_attach && next.joined(ti))
@@ -2716,8 +2727,11 @@ fn crossed_enemy_of(
         .collect();
     let centre = geom::centre(&next.positions[si]);
     let dist = |ti: usize| geom::length(geom::sub(geom::centre(&next.positions[ti]), centre));
-    let target = crossed.iter().copied().min_by(|&x, &y| dist(x).total_cmp(&dist(y)))?;
-    Some((target, statics[next.roster.profile[target]].name.clone()))
+    crossed.sort_by(|&x, &y| dist(x).total_cmp(&dist(y))); // stable: the first index on a tie
+    let keys: Vec<String> = crossed.iter().map(|&u| next.key(u).to_string()).collect();
+    let (pick, how) = before_attacking::one_of(tray, next, seams, bidx, rule, &keys);
+    let target = *crossed.get(pick.unwrap_or(0))?;
+    Some((target, statics[next.roster.profile[target]].name.clone(), how))
 }
 
 /// One straight leg per alive model of `bidx`, `state` -> `next` (a leg that
@@ -2758,6 +2772,8 @@ pub struct StrafePick {
     pub strafe_round: i64,
     /// The picked crossed enemy is outside the human door's supported target slice.
     pub unsupported_target: bool,
+    /// Every crossed enemy the owner may pick from, the automatic one first; that one alone below `EPOCH_199_MARK_GRANTS`.
+    pub crossed: Vec<usize>,
 }
 
 /// Outcome of [`strafing_pick`]: the picked crossed enemy (if any) and whether the refusal was the spent-round gate.
@@ -2797,13 +2813,15 @@ pub fn strafing_pick(
         let (dx, dz) = (enemies[ti].centre_xz[0] - unit_centre_xz[0], enemies[ti].centre_xz[1] - unit_centre_xz[1]);
         dx * dx + dz * dz
     };
-    let Some(target_index) = (0..enemies.len())
+    let mut crossed: Vec<usize> = (0..enemies.len())
         .filter(|&ti| enemies[ti].alive && !enemies[ti].in_reserve && !enemies[ti].attached && legs_cross_discs(legs, &enemies[ti].discs))
-        .min_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)))
-    else { return StrafeReceipt { pick: None, spent_round: false }; };
+        .collect();
+    crossed.sort_by(|&a, &b| dist2(a).total_cmp(&dist2(b)).then_with(|| a.cmp(&b)));
+    let Some(&target_index) = crossed.first() else { return StrafeReceipt { pick: None, spent_round: false }; };
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { crossed.truncate(1); }
     let unsupported_target = !enemies[target_index].supported;
     StrafeReceipt {
-        pick: Some(StrafePick { target_index, rule_name, strafe_round: current_round, unsupported_target }),
+        pick: Some(StrafePick { target_index, rule_name, strafe_round: current_round, unsupported_target, crossed }),
         spent_round: false,
     }
 }
@@ -2961,7 +2979,7 @@ pub(crate) fn tray_crossing_attack(
         // Alive, un-reserved, UNATTACHED enemies whose bases an executed trail
         // touches, then the table's own pick — the shared
         // `crossed_enemy_of` read above (main.gd:17115-17118).
-        let Some((target, tname)) = crossed_enemy_of(statics, state, next, si, legs_of, seams) else {
+        let Some((target, tname, how)) = crossed_enemy_of(statics, state, next, si, legs_of, seams, "Crossing Attack", tray) else {
             continue;
         };
         let crossing_models = if epoch67 {
@@ -2977,11 +2995,11 @@ pub(crate) fn tray_crossing_attack(
         });
         let wounds = faces.iter().filter(|&&f| f as i64 >= spec.wound_target).count() as i64;
         shot.log.push(format!(
-            "Crossing Attack: {owner} crosses {tname} — {wounds} of {n} dice wound"
+            "Crossing Attack: {owner} crosses {tname} — {wounds} of {n} dice wound{how}"
         ));
         // The step API shows the table's own sentence (`tray_crossing_attack`).
         tray.say(|| LogLine { rule: "crossing_attack", category: Category::Combat, side: next.player[b], detail: None,
-            text: format!("Crossing Attack: {crossing_models} model{} of {owner} cross {tname} — {wounds} of {n} dice wound (no save)",
+            text: format!("Crossing Attack: {crossing_models} model{} of {owner} cross {tname} — {wounds} of {n} dice wound (no save){how}",
                 if crossing_models == 1 { "" } else { "s" }) });
         // No Defense save. Ignore wounds before asking who takes the remainder.
         let caused = wounds;
@@ -3064,13 +3082,13 @@ pub(crate) fn tray_strafing(
     // The crossing test and the table's pick — the shared `crossed_enemy_of`
     // read (the table's `trails_cross_unit_bases` test, main.gd:3000-3004).
     // Strafing is untouched by D20 (a): always the ACTIVATING unit's own legs.
-    let Some((target, tname)) = crossed_enemy_of(statics, state, next, at, at, seams) else { return; };
+    let rule = crate::unit::strafing_rule_name(bearers.iter().filter(|&&b| next.alive[b] > 0)
+        .flat_map(|&b| statics[next.roster.profile[b]].strafe_shoot.iter()));
+    let Some((target, tname, how)) = crossed_enemy_of(statics, state, next, at, at, seams, rule, tray) else { return; };
     // Rules-must-log — ONE line per strafe, the table's own log line
     // (main.gd:3005-3006).
     // The line names the rule the weapon carries: Crossing Strike (3.6) or Strafing (3.5).
-    let rule = crate::unit::strafing_rule_name(bearers.iter().filter(|&&b| next.alive[b] > 0)
-        .flat_map(|&b| statics[next.roster.profile[b]].strafe_shoot.iter()));
-    let said = format!("{rule}: {} passes over {tname} — attacks it as if shooting (once per activation)",
+    let said = format!("{rule}: {} passes over {tname} — attacks it as if shooting (once per activation){how}",
         statics[next.roster.profile[at]].name);
     shot.log.push(said.clone());
     tray.say(|| LogLine { rule: "strafing", category: Category::Combat, side: next.player[si], text: said, detail: None });   // the step API shows it
@@ -4199,7 +4217,7 @@ fn tray_vs_marks(
 }
 
 mod before_attacking;
-pub use before_attacking::{open_pick_ids, pick_card, PickCard};
+pub use before_attacking::{open_pick_ids, option_note, pick_card, PickCard};
 
 /// The table's consumption line for a Mark (`_solo_spend_records`): the exchange spent the record `tray_vs_marks` placed, said once, naming the
 /// MARKED unit. A record still on its holder (an exchange its role does not match) stays open for the next exchange of the activation.
@@ -6736,6 +6754,16 @@ pub fn second_wind_members(epoch: u32, mut heroes: impl Iterator<Item = (i64, bo
         || heroes.all(|(alive, carries)| alive <= 0 || carries)
 }
 
+/// Packed row `i` as (does it count with its host, has its unit used the rule). A row is alive, reserve, the host's row + 1 (0 = none),
+/// activated, used. The same question as `State::joined`: from 199 a Hero that is all that is left of its unit is that unit.
+pub fn second_wind_host(epoch: u32, rows: &[[i64; 5]], i: usize) -> (bool, bool) {
+    let [_, _, attached, _, used] = rows[i];
+    let Some(host) = usize::try_from(attached - 1).ok().and_then(|h| rows.get(h)) else { return (attached != 0, used != 0) };
+    let alone = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && host[0] <= 0
+        && rows.iter().position(|r| r[2] == attached && r[0] > 0) == Some(i);
+    (!alone, used != 0 || host[4] != 0)
+}
+
 fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epoch: u32) -> Option<usize> {
     let mut pool = SecondWindPool::default();
     let mut best: Option<(usize, i64)> = None;
@@ -6746,8 +6774,8 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epo
         let heroes = state.attached[i].iter().map(|&h| (state.alive[h], statics[state.roster.profile[h]].second_wind_active));
         if !second_wind_members(epoch, heroes) { continue; }
         let fraction = statics[state.roster.profile[i]].second_wind_active.then_some(SECOND_WIND_CAP_FRACTION);
-        if !pool.offer(state.alive[i], false, state.attached_to[i].is_some(), state.activated[i],
-            state.second_wind_used[i], fraction.as_slice()) { continue; }
+        let used = state.second_wind_used[i] || state.attached_to[i].is_some_and(|host| state.second_wind_used[host]);
+        if !pool.offer(state.alive[i], false, state.joined(i), state.activated[i], used, fraction.as_slice()) { continue; }
         if best.is_none_or(|(_, v)| state.alive[i] > v) {
             best = Some((i, state.alive[i]));
         }
@@ -19995,19 +20023,22 @@ mod cast_fold_tests {
         // Picks nearest eligible crossed enemy (index 4) with Crossing Strike wording
         assert_eq!(
             strafing_pick(-1, 2, &[plain, cross36.clone()], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            receipt(Some(StrafePick { target_index: 4, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false }))
+            receipt(Some(StrafePick { target_index: 4, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false, crossed: vec![4] }))
         );
         // 3.5 Strafing wording when only Strafing carried
         assert_eq!(
             strafing_pick(-1, 2, &[strafe35], EPOCH_73_V36, [10.0 * IN2M, 0.0], &leg, &enemies),
-            receipt(Some(StrafePick { target_index: 4, rule_name: "Strafing", strafe_round: 2, unsupported_target: false }))
+            receipt(Some(StrafePick { target_index: 4, rule_name: "Strafing", strafe_round: 2, unsupported_target: false, crossed: vec![4] }))
         );
+        // From `EPOCH_199_MARK_GRANTS` the owner gets every crossed enemy, the automatic one first
+        let now = strafing_pick(-1, 2, std::slice::from_ref(&cross36), crate::acts::CURRENT_RULES_EPOCH, [10.0 * IN2M, 0.0], &leg, &enemies);
+        assert_eq!(now.pick.expect("a pick").crossed, vec![4, 3]);
         // Tie breaking: first crossed enemy wins when exactly equidistant (symmetric +/-z around [5", 0])
         let tie_leg = [([5.0 * IN2M, -2.0 * IN2M], [5.0 * IN2M, 2.0 * IN2M])];
         let tied = vec![mk(true, false, false, 5.0, -1.0), mk(true, false, false, 5.0, 1.0)];
         assert_eq!(
             strafing_pick(-1, 2, &[cross36], EPOCH_73_V36, [5.0 * IN2M, 0.0], &tie_leg, &tied),
-            receipt(Some(StrafePick { target_index: 0, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false }))
+            receipt(Some(StrafePick { target_index: 0, rule_name: "Crossing Strike", strafe_round: 2, unsupported_target: false, crossed: vec![0] }))
         );
     }
 

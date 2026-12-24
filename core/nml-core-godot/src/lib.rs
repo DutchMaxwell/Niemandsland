@@ -515,6 +515,13 @@ impl NmlCore {
         out.set("cancel", c.cancel);
         out.set("name", c.name.as_str());
         out.set("max", c.max as i64);
+        let mut notes = VarDictionary::new();
+        for option in options.iter_shared().map(|v| v.to_string()) {
+            if let Some(note) = nml_core::sim::option_note(&option) {
+                notes.set(option.as_str(), note.as_str());
+            }
+        }
+        out.set("notes", &notes);
         out
     }
 
@@ -1533,22 +1540,26 @@ impl NmlCore {
         nml_core::sim::tracks_second_wind_start(u32::try_from(epoch).unwrap_or(0))
     }
 
-    /// Army order. After the five unit facts come the hero count, (alive, rule count) pairs and host fractions.
+    /// Army order. After the five unit facts (`second_wind_host`) come the hero count, (alive, rule count) pairs and host fractions.
     #[func]
     fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64, selected: i64) -> VarDictionary {
         let epoch = u32::try_from(epoch).unwrap_or(0);
         let mut pool = nml_core::sim::SecondWindPool::default();
         let mut eligible = PackedInt64Array::new();
-        for (i, row) in rows.iter_shared().enumerate() {
-            let Ok(v) = row.try_to::<PackedInt64Array>() else { return actcall::not_ok("carrier row"); };
-            let &[alive, reserve, attached, activated, used, count, ref tail @ ..] = v.as_slice()
+        let Ok(rows) = rows.iter_shared().map(|r| r.try_to::<PackedInt64Array>()).collect::<Result<Vec<_>, _>>()
+            else { return actcall::not_ok("carrier row"); };
+        let Some(facts) = rows.iter().map(|v| v.as_slice().first_chunk::<5>().copied()).collect::<Option<Vec<_>>>()
+            else { return actcall::not_ok("carrier facts"); };
+        for (i, v) in rows.iter().enumerate() {
+            let &[alive, reserve, _, activated, _, count, ref tail @ ..] = v.as_slice()
                 else { return actcall::not_ok("carrier facts"); };
+            let (attached, used) = nml_core::sim::second_wind_host(epoch, &facts, i);
             let Some((heroes, fractions)) = usize::try_from(count).ok().and_then(|n| n.checked_mul(2))
                 .and_then(|n| tail.split_at_checked(n)) else { return actcall::not_ok("joined heroes"); };
             let (joined, _) = heroes.as_chunks::<2>();
             let members = joined.iter().map(|&[alive, rules]| (alive, rules > 0));
             if !nml_core::sim::second_wind_members(epoch, members) { continue; }
-            if pool.offer(alive, reserve != 0, attached != 0, activated != 0, used != 0, fractions) {
+            if pool.offer(alive, reserve != 0, attached, activated != 0, used, fractions) {
                 eligible.push(i as i64);
             }
         }
@@ -2863,6 +2874,20 @@ impl NmlCore {
         let p = crate::plain::profile_of(&view);
         nml_core::unit::table_aura_granted_bases(reg, &p, epoch)
             .iter().map(|b| GString::from(b.as_str())).collect()
+    }
+
+    /// The auras in `carried` (a model's items) that lend its unit a rule (`unit::lent_auras`): `granted` = the names the unit has
+    /// from an aura, `heroes` = the rules of its living joined Heroes. Any array type, as the import has them.
+    #[func]
+    fn lent_auras(
+        &mut self, system: GString, faction: GString, carried: Variant, granted: Variant, heroes: Variant, rules_epoch: i64,
+    ) -> VarArray {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let lent = nml_core::unit::lent_auras(reg, &system.to_string(), &faction.to_string(), &names(&carried), &names(&granted),
+            &names(&heroes), u32::try_from(rules_epoch).unwrap_or(0));
+        lent.iter().map(|a| a.to_variant()).collect()
     }
 
     /// The name the core reads a picked skirmish aura grant `rule` ("<X> (aura)") under, for `system` / `faction` at
@@ -6312,6 +6337,7 @@ impl NmlCore {
         if let Some(pick) = receipt.pick {
             out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
             out.set("strafe_round", pick.strafe_round); out.set("unsupported_target", pick.unsupported_target);
+            out.set("crossed", &PackedInt64Array::from_iter(pick.crossed.iter().map(|&i| i as i64)));
         }
         out
     }
@@ -6933,6 +6959,7 @@ fn casualty_models_of(rows: &VarArray) -> Vec<nml_core::casualty::CasualtyModel>
             index: int_of("index").and_then(|x| usize::try_from(x).ok()).unwrap_or(i),
             weapons: d.get("weapons").map(|x| plain::any_array(&x).iter_shared().map(|w| w.to_string()).collect()).unwrap_or_default(),
             equipment: int_of("equipment").map_or(0, |x| x.clamp(0, u16::MAX as i64) as u16),
+            auras: d.get("auras").map(|x| plain::any_array(&x).iter_shared().map(|a| a.to_string()).collect()).unwrap_or_default(),
             wounds_max,
             wounds_current: int_of("wounds").unwrap_or(wounds_max),
             pos: d.get("pos").and_then(|x| x.try_to::<Vector3>().ok()).map(|p| [p.x as f64, p.y as f64, p.z as f64]),

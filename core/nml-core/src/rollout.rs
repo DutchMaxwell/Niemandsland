@@ -652,6 +652,7 @@ pub fn mint_template_slot(
     st.wounds.push(Vec::new());
     Rc::make_mut(&mut st.radii).push(Vec::new());
     st.kits.push(Rc::new(Vec::new()));
+    st.aura_bearers.push(Rc::default());
     st.kit_names.push(Rc::new(Vec::new()));
     st.mods.push(crate::state::Mods::default());
     st.mods_base.push(Rc::new(crate::state::Mods::default()));
