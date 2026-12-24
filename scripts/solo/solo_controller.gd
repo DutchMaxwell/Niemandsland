@@ -2119,8 +2119,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	_move_extra = {"enemy_gap_in": charge_gap, "to_objective": to_obj, "flank": to_flank,
 		"large": _move_base_radius_m(_moving_models(unit)) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS}
 	action = _ai_kite_guard(unit, report, action, to_obj, to_flank, shoot_range, enemy_dist)
-	var whole_quick := quick_shot and unit.get_attached_heroes().is_empty()   # a joined unit may not all fire after a Rush
-	var demote := _ai_demote_capped_rush(unit, target_unit, report, action, do_shoot, action_why, whole_quick,
+	var demote := _ai_demote_capped_rush(unit, target_unit, report, action, do_shoot, action_why, quick_shot,
 		shoot_range, goal, goal_dist, advance, enemy_dist)
 	action = int(demote["action"])
 	do_shoot = bool(demote["shoot"])
@@ -2516,8 +2515,9 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, report: Dicti
 	# distance (p.11 difficult cap on the corridor toward the goal) forfeits the shot for ZERO extra
 	# inches — a dominated action. With a ranged weapon and a legal target in range + LOS after the
 	# capped move, demote to ADVANCE and take the volley. Quick Shot units keep the Rush (they may
-	# shoot after it); a Slow unit's Advance is shorter than the cap, so the Rush still gains ground.
-	if action == AiDecision.Action.RUSH and not quick_shot and shoot_range > 0 \
+	# shoot after it), a joined one does not (maybe only one model may); a Slow unit's Advance is shorter than the cap.
+	if action == AiDecision.Action.RUSH and shoot_range > 0 \
+			and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
 			and goal_dist > DIFFICULT_MOVE_CAP_IN \
 			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
 			and DIFFICULT_MOVE_CAP_IN <= advance \

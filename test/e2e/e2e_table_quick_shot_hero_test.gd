@@ -46,6 +46,7 @@ func _rush_and_pick() -> void:
 
 func test_a_joined_heros_quick_shot_fires_after_the_rush() -> void:
 	await _setup("H", 1, 22.0, 18, ["Quick Shot"])
+	await t.prepare_pick(enemy)
 	await _rush_and_pick()
 	assert_bool(SoloHarness.targeting_unit(t.main) == guard).override_failure_message("no shot pick: %s" % [t.lines]).is_true()
 	assert_bool(await SoloHarness.click_target(t.main, enemy)).is_true()
@@ -54,9 +55,11 @@ func test_a_joined_heros_quick_shot_fires_after_the_rush() -> void:
 	assert_str(str(_volley())).contains("Bow").not_contains("Rifle")
 
 
+## A marker only a Rush reaches sends the computer's unit forward; the Scholar's bow is then in range.
 func test_the_computers_joined_hero_shoots_after_the_rush() -> void:
 	await _setup("A", 2, 22.0, 12, ["Quick Shot"])
 	enemy.is_activated = true
+	t.main.solo_controller.objectives_provider = func() -> Array: return [Vector3(-1.0 * INCH, 0, 0)]
 	await RoundHarness.run_both_ai_round(t.main, 2)
 	assert_int(t.count(SAID)).override_failure_message("%s" % [t.lines]).is_equal(1)
 	assert_str(str(_volley())).contains("Bow").not_contains("Rifle")
