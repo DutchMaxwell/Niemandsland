@@ -255,13 +255,13 @@ static func _bearer_slot(u: GameUnit, k: int) -> int:
 
 ## Tray-exact S2 — what SoloController.casualty_order (solo_controller.gd:9151-9220) ranks ONE model by:
 ## its weapon entries by name (duplicates kept), its equipment count and its own Tough. The Rust core
-## reads the list as the plain state's per-unit `kits` (core/nml-core/src/io.rs PlainKit).
+## reads the list as the plain state's per-unit `kits` (core/nml-core/src/io.rs PlainKit), an aura's carrier with `auras`.
 static func _model_kit(m: ModelInstance) -> Dictionary:
 	var names: Array = []
 	for w in m.properties.get("weapons", []) as Array:
 		names.append(str((w as Dictionary).get("name", "")))
-	return {"weapons": names, "equipment": (m.properties.get("equipment", []) as Array).size(),
-		"wounds_max": int(m.wounds_max)}
+	return AuraPicks.kit_of({"weapons": names, "equipment": (m.properties.get("equipment", []) as Array).size(),
+		"wounds_max": int(m.wounds_max)}, m)
 
 
 ## Line-of-sight answers kept across snapshots: one decision takes 4-16 snapshots, mostly of an unchanged board, and
@@ -709,6 +709,13 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 	if not aura_picks.is_empty():
 		profile["aura_picks"] = aura_picks.duplicate(true)
 	return profile
+
+
+## A joined Hero brings its host's profile: Repel Ambushers runs from the whole unit.
+static func arrival_profile(u: GameUnit) -> Dictionary:
+	var host := u.get_attached_to() as GameUnit
+	var led := host != null and host.get_alive_count() > 0
+	return _unit_profile(u).merged({"host": _unit_profile(host)} if led else {})
 
 
 ## NML-1073 M2-5b: the DYNAMIC half of the profile above — every field whose

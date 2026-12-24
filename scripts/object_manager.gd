@@ -1021,7 +1021,7 @@ func _is_reserve_placement(model_node: Node) -> bool:
 	if model_node == null or not model_node.has_meta("game_unit"):
 		return false
 	var gu = model_node.get_meta("game_unit")
-	return gu is GameUnit and bool((gu as GameUnit).unit_properties.get("ambush_reserve", false))
+	return gu is GameUnit and SoloController.waits_in_reserve(gu)
 
 
 ## Is Strict movement enforcement active right now? Persisted preference ON and the game is in
@@ -1949,7 +1949,7 @@ func step_landing_lines(main: Node) -> void:
 	if _line_queue.is_empty() or _line_shooter == null or main == null or landing_preview == null:
 		return
 	var enemy: GameUnit = _line_queue.pop_front()
-	if enemy == null or enemy.is_destroyed():
+	if enemy == null or SoloController.unit_gone(enemy):
 		return
 	var before: Dictionary = {}
 	for obj in _landing_drop:

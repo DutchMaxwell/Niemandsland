@@ -45,10 +45,11 @@ func _tap(e: Dictionary) -> void:
 
 
 func _unit(player: int, name: String, x_in: float, z_in: float, tough: int,
-		rules: Array = [], faction := "battle_brothers", melee := false) -> GameUnit:
+		rules: Array = [], faction := "battle_brothers", melee := false,
+		system := "gf") -> GameUnit:
 	var u := ParityTable._make_unit(_main, {
 		"player": player, "name": name, "models": 1, "x_in": x_in, "z_step_in": 0.0,
-		"quality": 4, "defense": 4, "tough": tough, "game_system": "gf",
+		"quality": 4, "defense": 4, "tough": tough, "game_system": system,
 		"faction_folder": faction, "rules": rules,
 	}, {"name": "Blade" if melee else "Rifle", "range_in": 0 if melee else 24,
 		"attacks": 1, "count": 1, "rules": []})
@@ -139,8 +140,16 @@ func _mark_enemy(rule: String, faction: String, melee: bool, spent := false) -> 
 	assert_int(records.size()).is_equal(0 if spent else 1)
 	if records.size() == 1:
 		assert_str(records[0].beneficiary).is_equal("attackers")
-		var grant := "AP(+1) when shooting" if rule == "Piercing Shooting Mark" else rule.trim_suffix(" Mark")
-		assert_str(records[0].grants_rule).is_equal(grant)
+		match rule:
+			"Precision Fighting Mark", "Precision Shooting Mark":
+				assert_int(int(records[0].get("hit_mod", 0))).is_equal(1)
+				assert_str(records[0].scope).is_equal("melee" if melee else "shooting")
+			"Increased Shooting Range Mark":
+				assert_str(records[0].grants_rule).is_equal('+6" shooting range')
+			"Piercing Shooting Mark":
+				assert_str(records[0].grants_rule).is_equal("AP(+1) when shooting")
+			_:
+				assert_str(records[0].grants_rule).is_equal(rule.trim_suffix(" Mark"))
 	assert_array(SoloHarness.spell_mods_of(_main, attacked)).is_empty()
 	var placed := _lines.find_custom(func(l: String) -> bool: return l.contains(rule) and l.contains("marks " + chosen))
 	assert_int(placed).is_greater_equal(0)
@@ -163,10 +172,118 @@ func test_fighter_mark_keeps_an_enemy_outside_the_melee(
 
 
 @warning_ignore("unused_parameter")
+func test_owner_places_bane_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Bane Mark", "saurian_starhosts", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_range_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Increased Shooting Range Mark", "eternal_dynasty", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_precision_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Precision Fighting Mark", "dark_elf_raiders", true)
+
+
+@warning_ignore("unused_parameter")
+func test_charge_spends_precision_mark_without_landing_a_second_copy(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Precision Fighting Mark", "dark_elf_raiders", true, true)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_quick_shot_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Quick Shot Mark", "daemons_of_lust", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_indirect_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Indirect Mark", "robot_legions", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_precision_shooting_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Precision Shooting Mark", "soul_snatcher_cults", false)
+
+
+@warning_ignore("unused_parameter")
+func test_owner_places_shred_mark(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Shred Mark", "custodian_brothers", false)
+
+
+@warning_ignore("unused_parameter")
 func test_volley_does_not_restore_its_spent_mark(
 		do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
 	await _mark_enemy("Piercing Shooting Mark", "dao_union", false, true)
+
+
+## The fourth enemy is outside the automatic three. Only the checked unit tests.
+@warning_ignore("unused_parameter")
+func test_mind_control_owner_checks_the_fourth_enemy_in_firefight(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var psion := _unit(1, "Psion", 0.0, 0.0, 1, ["Mind Control"], "jackals", false, "gff")
+	var enemies := ["First", "Second", "Third", "Fourth"]
+	for i in enemies.size():
+		_unit(2, enemies[i], 10.0, -6.0 + 4.0 * i, 4 - i, [], "jackals", false, "gff")
+	var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": ""}]
+	_main.seed_tray_rng(1)
+	var dice := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("Mind Control: Psion picks"):
+			SoloHarness.instant(_main, true)
+	_main.battle_log.entry_added.connect(dice)
+	var res := await _drive_pick(psion, t, "Mind Control", ["Fourth"], true)
+	_main.battle_log.entry_added.disconnect(dice)
+	assert_bool(res["asked"]).override_failure_message(str(_lines)).is_true()
+	assert_int(res["checks"]).is_equal(4)
+	assert_bool(res["disabled_over"]).is_true()
+	assert_str(res["step"]).is_equal("done")
+	assert_array(_lines).contains(["Mind Control: Psion picks Fourth (picked by the owner)"])
+	var tests := _lines.filter(func(l: String) -> bool: return l.contains("forces a morale test"))
+	assert_array(tests).is_equal(["Mind Control: Psion forces a morale test on Fourth — passed"])
+
+
+## The owner can pass up the toughest enemy. Only the checked unit rolls.
+@warning_ignore("unused_parameter")
+func test_fatigue_debuff_owner_checks_the_third_enemy(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var bearer := _unit(1, "Bearer", 0.0, 0.0, 1, ["Fatigue Debuff"], "daemons_of_war")
+	var enemies := ["First", "Second", "Third"]
+	for i in enemies.size():
+		_unit(2, enemies[i], 10.0, -6.0 + 4.0 * i, 4 - i, [], "daemons_of_war")
+	var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": ""}]
+	_main.seed_tray_rng(1)
+	var dice := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("Fatigue Debuff: Bearer picks"):
+			SoloHarness.instant(_main, true)
+	_main.battle_log.entry_added.connect(dice)
+	var res := await _drive_pick(bearer, t, "Fatigue Debuff", ["Third"], true)
+	_main.battle_log.entry_added.disconnect(dice)
+	assert_bool(res["asked"]).override_failure_message(str(_lines)).is_true()
+	assert_int(res["checks"]).is_equal(3)
+	assert_bool(res["disabled_over"]).is_true()
+	assert_str(res["step"]).is_equal("done")
+	assert_array(_lines).contains(["Fatigue Debuff: Bearer picks Third (picked by the owner)"])
+	var tests := _lines.filter(func(l: String) -> bool: return l.contains("forces a morale test"))
+	assert_array(tests).is_equal(["Fatigue Debuff: Bearer forces a morale test on Third — passed"])
 
 
 ## The Drain question waits: no die is rolled and no token moves while it is open, and the next question comes once. A token
@@ -224,6 +341,20 @@ func test_drain_question_waits_before_any_die_and_the_next_one_comes_once(
 	assert_int(_lines.filter(func(l: String) -> bool: return l.begins_with("Spell Drain: Bearer picks Far")).size()).is_equal(1)
 	assert_int(near.casts_current).is_equal(2)
 	assert_int(far.casts_current).override_failure_message("the seed fails the Morale test: %s" % [_lines]).is_equal(0)
+
+
+@warning_ignore("unused_parameter")
+func test_shooter_marks_an_enemy_outside_the_volley(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Unpredictable Shooter Mark", "goblin_reclaimers", false)
+
+
+@warning_ignore("unused_parameter")
+func test_charger_marks_an_enemy_outside_the_melee(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Furious Mark", "rebel_guerrillas", true)
 
 
 @warning_ignore("unused_parameter")

@@ -54,8 +54,26 @@ pub fn casualty_order_of(kits: &[Kit], positions: &[[f64; 3]], wounds: &[i64], f
 /// Unit `u`'s removal order when it carries kits aligned with its slots; `None` = it carries
 /// none, and the caller keeps the core's slot order.
 pub fn casualty_order(state: &State, u: usize) -> Option<Vec<usize>> {
+    let bearers = state.aura_bearers.get(u).map_or(&[][..], |b| b);
+    value_order(state, u).map(|order| carriers_last(bearers, |m| state.wounds[u][m] < state.kits[u][m].wounds_max, order))
+}
+
+/// The value order of unit `u` alone (`casualty_order_of`), which an enemy's pick reads.
+fn value_order(state: &State, u: usize) -> Option<Vec<usize>> {
     let kits = state.kits.get(u).filter(|k| !k.is_empty() && k.len() == state.positions[u].len())?;
     Some(casualty_order_of(kits, &state.positions[u], &state.wounds[u], state.casualty_f32))
+}
+
+/// GF / AoF army books 3.6.1: "<X> Aura" gives X to its bearer and the bearer's unit. The owner may take any model off, so when
+/// nobody picks the last carrier of each aura in `bearers` goes behind every other model; of two carriers the one `order` takes
+/// first is an ordinary model. A `hurt` Tough carrier keeps its place: its wounds are finished first (Core Rules v3.6.1 p.2).
+fn carriers_last(bearers: &[(usize, String)], hurt: impl Fn(usize) -> bool, order: Vec<usize>) -> Vec<usize> {
+    let place = |m: usize| order.iter().position(|&o| o == m);
+    let last = |b: &(usize, String)| !bearers.iter().any(|o| o.1 == b.1 && place(o.0) > place(b.0));
+    let kept: Vec<usize> = bearers.iter().filter(|b| last(b) && !hurt(b.0)).map(|b| b.0).collect();
+    let (mut out, behind): (Vec<_>, Vec<_>) = order.iter().partition(|m| !kept.contains(m));
+    out.extend(behind);
+    out
 }
 
 /// Whether `casualty_order_of` measures centroid distances in f32 (`EPOCH_94_PARITY_BATCH`, Godot `Vector2.length()`).
@@ -68,9 +86,9 @@ pub fn attacker_pick_of(kits: &[Kit], positions: &[[f64; 3]], wounds: &[i64], f3
     casualty_order_of(kits, positions, wounds, f32_dist).last().copied()
 }
 
-/// Unit `u`'s automatic Takedown pick when it carries kits aligned with its slots (`casualty_order(..).last()`).
+/// Unit `u`'s automatic Takedown pick when it carries kits aligned with its slots (`value_order(..).last()`).
 pub fn attacker_pick(state: &State, u: usize) -> Option<usize> {
-    casualty_order(state, u).and_then(|o| o.last().copied())
+    value_order(state, u).and_then(|o| o.last().copied())
 }
 
 /// One living model for `casualty_order_models` / `attacker_pick_models` (`pos: None` = no node: centroid distance 0).
@@ -79,6 +97,8 @@ pub struct CasualtyModel {
     pub index: usize,
     pub weapons: Vec<String>,
     pub equipment: u16,
+    /// The auras its items lend its unit (`unit::lent_auras`).
+    pub auras: Vec<String>,
     pub wounds_max: i64,
     pub wounds_current: i64,
     pub pos: Option<[f64; 3]>,
@@ -100,7 +120,9 @@ fn prepare_models(models: &[CasualtyModel]) -> (Vec<Kit>, Vec<[f64; 3]>, Vec<i64
 /// Living model indices in removal order (GF/AoF Core Rules v3.6.1 p.1 Shooting, p.2 Tough), reusing `casualty_order_of`.
 pub fn casualty_order_models(models: &[CasualtyModel], rules_epoch: u32) -> Vec<usize> {
     let (kits, positions, wounds) = prepare_models(models);
-    casualty_order_of(&kits, &positions, &wounds, casualty_f32_at(rules_epoch)).into_iter().map(|s| models[s].index).collect()
+    let order = casualty_order_of(&kits, &positions, &wounds, casualty_f32_at(rules_epoch));
+    let bearers: Vec<_> = models.iter().enumerate().flat_map(|(s, m)| m.auras.iter().map(move |a| (s, a.clone()))).collect();
+    carriers_last(&bearers, |s| wounds[s] < kits[s].wounds_max, order).into_iter().map(|s| models[s].index).collect()
 }
 
 /// Model index of the attacker's Takedown pick (GF/AoF Core Rules v3.6.1 p.2 Takedown), reusing `attacker_pick_of`.
@@ -465,7 +487,7 @@ mod tests {
         assert!(!casualty_f32_at(EPOCH_94_PARITY_BATCH - 1) && casualty_f32_at(EPOCH_94_PARITY_BATCH) && casualty_f32_at(CURRENT_RULES_EPOCH));
         assert!(casualty_order_models(&[], CURRENT_RULES_EPOCH).is_empty());
         let mk = |index, w: &[&str], equipment, wounds_max, wounds_current, pos| CasualtyModel {
-            index, weapons: w.iter().map(|s| (*s).to_string()).collect(), equipment, wounds_max, wounds_current, pos,
+            index, weapons: w.iter().map(|s| (*s).to_string()).collect(), equipment, auras: Vec::new(), wounds_max, wounds_current, pos,
         };
         let squad = vec![
             mk(0, &["Rifle"], 0, 3, 1, Some([0.0, 0.0, 0.0])),
@@ -490,7 +512,7 @@ mod tests {
         assert_eq!(attacker_pick_models(&[], CURRENT_RULES_EPOCH), None);
         assert_eq!(attacker_pick_of(&[], &[], &[], true), None);
         let mk = |index, w: &[&str], wounds_max, wounds_current, pos| CasualtyModel {
-            index, weapons: w.iter().map(|s| (*s).to_string()).collect(), equipment: 0, wounds_max, wounds_current, pos: Some(pos),
+            index, weapons: w.iter().map(|s| (*s).to_string()).collect(), equipment: 0, auras: Vec::new(), wounds_max, wounds_current, pos: Some(pos),
         };
         let squad = vec![
             mk(0, &["Rifle"], 1, 1, [-0.3, 0.0, 0.0]),

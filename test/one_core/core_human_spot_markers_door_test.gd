@@ -112,14 +112,13 @@ func test_the_owner_answers_with_the_tables_marker_dialog() -> void:
 ## Piercing Spotter's tokens have their own pool and their own question; the core removes the number the player names, the
 ## rest stay on the target, and the line names the rule. RED: no such pool on the table, no question, one token removed.
 func test_a_player_picks_how_many_piercing_spotter_tokens_to_remove() -> void:
-	var units := _pair(1, MARKERS, "piercing_spot_markers")
-	var att: GameUnit = units[0]
-	var foe: GameUnit = units[1]
-	var id := "spot_markers:%s:%s:ap" % [att.unit_id, foe.unit_id]
-	assert_array(CoreActivation.pending_choices(_main, att, _intent(units))).contains([id])
-	assert_str(CoreActivation.choice_purpose(id)).is_equal("Piercing Spotter markers")
 	for take in [0, 2]:
-		foe.unit_properties["piercing_spot_markers"] = MARKERS
+		var units := _pair(1, MARKERS, "piercing_spot_markers")   # a pair per pass: the dice of one volley can wipe the foe
+		var att: GameUnit = units[0]
+		var foe: GameUnit = units[1]
+		var id := "spot_markers:%s:%s:ap" % [att.unit_id, foe.unit_id]
+		assert_array(CoreActivation.pending_choices(_main, att, _intent(units))).contains([id])
+		assert_str(CoreActivation.choice_purpose(id)).is_equal("Piercing Spotter markers")
 		var from: int = _main.battle_log.entries().size()
 		var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att,
 			_intent(units) + [{"t": "choice", "id": id, "option": str(take)}], false)
@@ -128,7 +127,8 @@ func test_a_player_picks_how_many_piercing_spotter_tokens_to_remove() -> void:
 		var lines: Array = _main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"]))
 		assert_array(lines).contains(["Piercing Spotter: no marker removed (3 stay)" if take == 0
 			else "Piercing Spotter: 2 markers removed — AP(+2) this volley (1 remains)"])
-	_free(units)
+		_free(units)
+		await get_tree().process_frame
 	var ai := _pair(2, MARKERS, "piercing_spot_markers")
 	assert_bool(CoreActivation.pending_choices(_main, ai[0], _intent(ai)).any(func(x: String) -> bool: return x.begins_with("spot_markers:"))) \
 		.override_failure_message("an AI attacker removes them all, unasked").is_false()
@@ -138,23 +138,27 @@ func test_a_player_picks_how_many_piercing_spotter_tokens_to_remove() -> void:
 ## the computer keeps spending. RED: no question, the first friendly attack takes the token.
 func test_a_player_decides_whether_a_tag_token_is_removed() -> void:
 	for tag: Array in [["tag_markers", ":tag", "Precision Tag", "+1 to hit"], ["piercing_tag_markers", ":tag:ap", "Piercing Tag", "AP(+1)"]]:
-		var units := _pair(1, 2, tag[0])
-		var att: GameUnit = units[0]
-		var foe: GameUnit = units[1]
-		var id := "spot_markers:%s:%s%s" % [att.unit_id, foe.unit_id, tag[1]]
-		assert_array(CoreActivation.pending_choices(_main, att, _intent(units))).contains([id])
-		assert_str(CoreActivation.choice_purpose(id)).is_equal("%s marker" % tag[2])
 		for take in [0, 1]:
-			foe.unit_properties[tag[0]] = 2
+			var pass_units := _pair(1, 2, tag[0])   # a pair per pass, as above
+			var att: GameUnit = pass_units[0]
+			var foe: GameUnit = pass_units[1]
+			var id := "spot_markers:%s:%s%s" % [att.unit_id, foe.unit_id, tag[1]]
+			assert_array(CoreActivation.pending_choices(_main, att, _intent(pass_units))).contains([id])
+			assert_str(CoreActivation.choice_purpose(id)).is_equal("%s marker" % tag[2])
 			var from: int = _main.battle_log.entries().size()
 			var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att,
-				_intent(units) + [{"t": "choice", "id": id, "option": str(take)}], false)
+				_intent(pass_units) + [{"t": "choice", "id": id, "option": str(take)}], false)
 			assert_str(str(r["step"])).override_failure_message("%s %d: %s" % [tag[2], take, r]).is_equal("done")
 			assert_int(int(foe.unit_properties.get(tag[0], -1))).override_failure_message("%s: %d removed" % [tag[2], take]) \
 				.is_equal(2 - take)
 			if take == 0:
 				var lines: Array = _main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"]))
 				assert_array(lines).contains(["%s: no marker removed (2 stay)" % tag[2]])
+			_free(pass_units)
+			await get_tree().process_frame
+		var units := _pair(1, 2, tag[0])
+		var att: GameUnit = units[0]
+		var id := "spot_markers:%s:%s%s" % [att.unit_id, (units[1] as GameUnit).unit_id, tag[1]]
 		SoloHarness.instant(_main, false)   # the owner's answer: the Spotter's dialog, one token at most
 		var out := {}
 		var answer := func() -> void: out["option"] = await SoloHarness.choice_local(_main, att, id, ["0", "1"])

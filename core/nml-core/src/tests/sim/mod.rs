@@ -86,6 +86,7 @@
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
+            aura_bearers: Vec::new(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); 4],
             mods_base: (0..4).map(|_| Rc::new(Mods::default())).collect(),
@@ -1770,6 +1771,7 @@ mod breath_score;
 mod buff_consumption_bridge;
 mod caster_boost;
 mod casualty_chain;
+mod aura_carrier_last_199;
 mod caster_interference;
     mod cast_debuff;
     mod cast_ev;
@@ -1832,7 +1834,9 @@ mod kill_credit_199;
 mod growth_place_pins;
 mod half_primitives;
 mod hero_alone;
+mod closest_fighter;
 mod hero_size;
+mod joined_hero_attacks;
 mod joined_hero_fatigue;
 mod playtest_morale;
 mod fearless_shaken;
@@ -1912,6 +1916,7 @@ mod rule_lines_growth;
 mod melee_lines_1;
 mod hit_penalties_add;
 mod melee_lines_named;
+mod unpredictable_fighters;
 mod melee_lines_deadly;
 mod rule_lines_attack;
 mod rule_lines_to_hit;
@@ -1926,6 +1931,7 @@ mod rule_lines_save_step;
 mod ledger_lines;
 mod ledger_lines2;
 mod melee_landing_gaps;
+mod joined_retaliate;
 mod retreating_strike;
 mod closest_base_reach;
     mod reply_speed;
@@ -1950,6 +1956,7 @@ mod self_wounds;
 mod surge_mark;
 mod mark_lines;
 mod mark_grants_199;
+mod owner_marks;
 mod shaken_active_199;
 mod shaken_idle_rules_199;
 mod spell_accumulator;
@@ -1967,6 +1974,7 @@ mod grant_scope_leak;
 mod attacker_side_grants;
 mod pick_cards;
 mod owner_picks;
+mod pick_line_owner;
 mod marks_before_attacking;
 mod unstoppable_aura;
 mod utility_move_buff_pins;
@@ -2031,6 +2039,7 @@ mod legal_rest;
 mod move_door_notes;
 mod versatile_reach;
 mod watchborn_latch;
+mod joined_watchborn;
 mod weapons;
 
     /// aifix D1 — Quality 4+ (fail 3/6) used to fail every imagined test and

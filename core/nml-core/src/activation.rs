@@ -12,7 +12,7 @@ use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
-use crate::sim::{band_parts, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
+use crate::sim::{band_parts, standing_member, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
 use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -464,6 +464,23 @@ pub fn simulation_bands(raw: crate::state::Bands, bonus: f64) -> Option<[f64; 3]
     add_band_bonus([raw.advance, raw.rush, raw.charge.unwrap_or(raw.rush)], bonus)
 }
 
+/// The bands `[advance, rush, charge]` (inches) a unit of `system` / `faction` with `rules` is captured with: the fold of the
+/// table's `move_bands_for_props` and `sim_move_bands`, for a caller without a table (self-play's list import). No spell, no
+/// placement and no board, so Ethereal and Grounded Speed give what they give there.
+pub fn captured_move_bands(reg: &mut crate::rules::Registries, system: &str, faction: &str, rules: &[String], rules_epoch: u32) -> [f64; 3] {
+    let names: Vec<String> = rules.iter()
+        .map(|r| crate::rules::movement_rule_base_name(&crate::unit::move_rule_read(reg, system, faction, r, rules_epoch)).to_string()).collect();
+    let map = reg.rules_for(system);
+    let row = |name: &str| map.lookup(faction, name).cloned().unwrap_or_default();
+    let owned = |list: Vec<&str>| list.into_iter().map(str::to_owned).collect();
+    let (delta, consumed, applied) = map.printed_movement(&names);
+    let printed = PrintedMovement { delta, consumed: owned(consumed), applied: owned(applied) };
+    let bands = registry_move_bands(printed, names.iter().map(|n| (n.clone(), row(n))), -1, 0, rules_epoch, [0, 0], |_| None).bands;
+    let musician = crate::unit::musician_move_bonus_in(rules, map.empty, &row("Musician"));
+    let raw = bands.map(|b| b as f64);
+    add_band_bonus(raw, musician).unwrap_or(raw)
+}
+
 /// The final band assembly of the table's raw-props pass (`move_bands_for_props`,
 /// `scripts/movement_range_controller.gd:220-226`, `NmlCore.fold_move_bands`): the active spell movement offsets join the
 /// printed Advance/Rush bands, the Rush offset also feeds the Charge band, the charge-only extra is added BEFORE the
@@ -569,6 +586,7 @@ pub struct ActBands {
 pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: impl Into<Option<usize>>, bounding_in: f64, feat: [f64; 2], vr_in: f64,
     seams: Seams, terrain: &Terrain) -> ActBands {
     let ti = ti.into();
+    let si = standing_member(state, si, seams).unwrap_or(si);
     let us = &statics[state.roster.profile[si]];
     let part = |k: i64| BandParts {
         feat: if k == ADVANCE { feat[0] } else { feat[1] },
@@ -888,9 +906,11 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 /// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres.
 fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>]) -> bool {
     let rules = &state.profile(si).special_rules;
-    if rules.iter().any(|r| r == "Flying" || r == "Strider") {
-        return false;
-    }
+    !rules.iter().any(|r| r == "Flying" || r == "Strider") && meets_difficult(state, si, terrain, paths)
+}
+
+/// Would these paths be held to the cap with neither Flying nor Strider?
+fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>]) -> bool {
     let crosses = |t: &Vec<[f64; 2]>, r: &f64| {
         let leg: Vec<[f32; 2]> = t.iter().map(|p| terrain.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect();
         leg_crosses(&leg, *r, terrain, is_difficult)
@@ -961,6 +981,7 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
+    let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
             return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
@@ -969,10 +990,18 @@ fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Se
     check_models(statics, state, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
 }
 
-/// What the models of one checked drop walked: each one's inches (climbs and drops included), and whether Difficult
-/// terrain caps the move.
+/// What the models of one checked drop walked: each one's inches (climbs and drops included), whether Difficult
+/// terrain caps the move, and whether only Strider keeps a walking unit out of that cap.
 #[derive(Default)]
-pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool }
+pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool }
+
+/// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared.
+pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64) -> Option<LogLine> {
+    (strode && x > DIFFICULT_MOVE_CAP_IN + slack_in && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).then(|| LogLine {
+        rule: "strider", category: Category::Movement, side: state.player[si], detail: None,
+        text: format!("Strider: {name} moves {x:.1}\" through Difficult terrain, not held to {DIFFICULT_MOVE_CAP_IN:.0}\""),
+    })
+}
 
 /// `walk_models`' answer beside `Walk`: the furthest model's inches, the highest drop and flight, the lines it logs.
 pub(crate) struct Walked { x: f64, dropped: f64, flown: f64, pub lines: Vec<LogLine>, flight_error: Option<&'static str> }
@@ -1053,6 +1082,8 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         paths.push(path);
     }
     walk.difficult = !aircraft && difficult_caps(state, si, terrain, &paths);
+    let strider = !flying && state.profile(si).special_rules.iter().any(|r| r == "Strider");
+    walk.strode = !aircraft && strider && meets_difficult(state, si, terrain, &paths);
     Ok(Walked { x, dropped, flown, lines: jump_lines, flight_error })
 }
 
@@ -1074,7 +1105,9 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
     // Teleport / Ethereal (army book): once per activation, before attacking, the unit is PLACED within the rule's reach of
     // where it stands - a placement, not a walk. The table pays it before the core call (`teleport_used`), so a trail ends
     // where the walk ended and the hop on to the placed model is held to the reach, never to the move allowance.
-    let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| state.teleport_used[si])
+    // The table notes it on the unit, also where the Hero alone is left.
+    let hopped = state.teleport_used[si] || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
+    let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
     let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(state, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,
@@ -1097,7 +1130,8 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
     let vr_line = ((drop.target.is_none() || drop.named) && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| LogLine { rule: "versatile_reach", category: Category::Movement, side: state.player[si],
         text: format!("Versatile Reach: {name} picks +{vr_in:.0}\" when charging"), detail: None });
-    let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line);
+    let strode = strider_line(state, si, name, seams, walk.strode, x, slack_in);
+    let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line).chain(strode);
     if x <= y + slack_in {
         return Check::Ok { lines: drop_line.chain(jump_lines).collect() };
     }
@@ -1151,7 +1185,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     if !drop.placed.is_empty() && (drop.placed.len() != mv.placed.len() || drop.placed.iter().zip(&mv.placed).any(off)) {
         return Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
     }
-    let (mut lines, walked, difficult) = (walk.lines, walk.walked_in, walk.difficult);
+    let (mut lines, walked, difficult, strode) = (walk.lines, walk.walked_in, walk.difficult, walk.strode);
     let (x, ahead) = (walked.into_iter().fold(0.0, f64::max), mv.path.ahead());
     let y = if ahead { full } else { full / 2.0 };
     let capped = difficult && y > DIFFICULT_MOVE_CAP_IN;
@@ -1164,6 +1198,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         }
         lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
+    lines.extend(strider_line(state, si, &us.name, seams, strode, x, slack_in));
     lines.extend(mv.lines.into_iter().map(|text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None }));
     if quick && !mv.path.ahead() {
         let text = format!("Quick Shot: {} rushes sideways or back, up to half its move", us.name);
@@ -2313,6 +2348,10 @@ fn marks_left(before: &[LiveMod], after: &State, u: usize) -> Vec<(String, Strin
     let mut out = Vec::new();
     let all_scopes = rule_on(after.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     for r in after.buffs[u].iter().filter(|r| r.attackers && r.once && (all_scopes || &*r.scope == "melee")) {
+        // A numeric Mark reaches the table with its hit modifier in beat_buffs_left, once.
+        if all_scopes && r.hit_mod != 0 && after.beat_buffs.iter().any(|(i, b, spent)| *i == u && !spent && b == r) {
+            continue;
+        }
         match known.iter().position(|b| *b == r) {
             Some(i) => {
                 known.remove(i);
@@ -6916,7 +6955,8 @@ mod tests {
         let mut p = st.profiles.list[0].clone();
         p.special_rules.push("Strider".into());
         st.profiles = Rc::new(crate::state::Profiles { list: vec![p], index: Default::default() });
-        assert_eq!(go(&st, 5.0, 8.0, true), OK, "Strider ignores Difficult");
+        let Check::Ok { lines } = go(&st, 5.0, 8.0, true) else { panic!("Strider ignores Difficult") };
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["Strider: Squad moves 8.0\" through Difficult terrain, not held to 6\""]);
     }
 
     /// The last `Placed`'s walked paths reach the move check: a 4"+4" walk (chord 5.66") is refused

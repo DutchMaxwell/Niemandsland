@@ -91,6 +91,166 @@ fn a_hero_alone_casts_from_where_it_stands() {
     assert!(left < 2 && unit == 0 && own > 0, "the friendly spell lands on the Hero: {left} left, unit {unit}, Hero {own}");
 }
 
+/// Teleport and Ethereal place the unit from where its Hero stands; the unit's own dead models do not count.
+#[test]
+fn a_hero_alone_teleports() {
+    let to = [3.0 * IN2M, 0.0];
+    let run = |system: &str, faction: &str, rule: &str, epoch: u32, own: bool, both: bool| {
+        let (mut st, mut statics) = buff_line();
+        statics[1] = hero(system, faction, &[rule], epoch);
+        if both { statics[0].teleport = statics[1].teleport.clone(); }
+        st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+        st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+        st.positions[1] = vec![[1.0 * IN2M, 0.0, 0.0]];
+        if !own { (st.alive[0], st.wounds[0], st.positions[0]) = (0, vec![], vec![]); }
+        let action = Action { kind: ADVANCE, teleport: Some(to), ..buff_action(None) };
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+        let mut shot = ShootResult::default();
+        let placed = teleport_beat(&statics, &mut st, 0, &action, seams, Some(&mut (&mut Tray::seeded(1), &mut shot)), Cover::Recorded(None));
+        (placed, st.positions[1][0][0], shot.log.join("|"))
+    };
+    for (system, faction, rule) in [("gf", "eternal_dynasty", "Teleport"), ("aof", "ghostly_undead", "Ethereal")] {
+        let (placed, x, log) = run(system, faction, rule, EPOCH_199_MARK_GRANTS, false, false);
+        assert!(placed && (x - to[0]).abs() < 1e-6, "{rule}: the Hero is placed at its landing: {placed} {x}");
+        assert!(log.contains(&format!("{rule}: ah repositions")), "the line names the Hero: {log}");
+        assert!(!run(system, faction, rule, EPOCH_198_GRANT_SCOPE, false, true).0, "{rule}: an older record keeps its result");
+        assert!(!run(system, faction, rule, EPOCH_199_MARK_GRANTS, true, false).0, "{rule}: living models without the rule stay put");
+        assert!(run(system, faction, rule, EPOCH_199_MARK_GRANTS, true, true).0, "{rule}: the whole unit has it");
+    }
+}
+
+/// Only living members count for "the whole unit has the rule".
+#[test]
+fn dead_models_do_not_make_a_unit_mixed() {
+    let mixed = |own: bool, epoch: u32| {
+        let (mut st, mut statics) = buff_line();
+        statics[1] = hero("gf", "human_inquisition", &["Hit & Run"], epoch);
+        st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+        if !own { (st.alive[0], st.wounds[0], st.positions[0]) = (0, vec![], vec![]); }
+        hit_and_run_mixed(&statics, &st, 0, true, epoch)
+    };
+    assert!(mixed(true, EPOCH_199_MARK_GRANTS), "living models without the rule");
+    assert!(!mixed(false, EPOCH_199_MARK_GRANTS) && !mixed(false, EPOCH_198_GRANT_SCOPE), "the Hero alone has it");
+}
+
+/// Four by four feet of open ground.
+fn bare_board() -> crate::terrain::Terrain {
+    use crate::terrain::{CellParams, PlainTerrain, Terrain};
+    Terrain::build(&PlainTerrain {
+        cell_params: CellParams { table_size_feet: [4.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+        ..Default::default()
+    })
+}
+
+/// The unit "a" that is only its Hero, `gap` inches from "b", and what the rules know of them. The dead models were Slow.
+fn alone_and_slow() -> (State, Vec<UnitStatic>) {
+    let (mut st, statics) = buff_line();
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    (st.alive[0], st.wounds[0], st.positions[0]) = (0, vec![], vec![]);
+    Rc::make_mut(&mut st.radii)[0] = vec![];
+    st.bands[0] = crate::state::Bands { advance: 4.0, rush: 8.0, charge: Some(8.0) };
+    st.bands[1] = crate::state::Bands { advance: 6.0, rush: 12.0, charge: Some(12.0) };
+    (st, statics)
+}
+
+/// The Hero alone moves by its own move rules, and its drop is measured. An older record keeps the dead models' distance and
+/// measures nothing.
+#[test]
+fn a_hero_alone_moves_its_own_distance() {
+    use crate::activation::{allowance, check_move, Check, Drop};
+    let (st, statics) = alone_and_slow();
+    let t = crate::terrain::Terrain::default();
+    let seams = |rules_epoch| Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+    let far = |epoch: u32| allowance(&statics, &st, 0, seams(epoch), &t).advance;
+    assert_eq!((far(EPOCH_199_MARK_GRANTS), far(EPOCH_198_GRANT_SCOPE)), (6.0, 4.0));
+    let goes = |inches: f64, epoch: u32| {
+        let p = st.positions[1][0];
+        let drop = Drop { mode: ADVANCE, placed: vec![[p[0], p[1], p[2] + inches * IN2M]], ..Default::default() };
+        matches!(check_move(&statics, &st, 0, seams(epoch), &t, &drop, true), Check::Ok { .. })
+    };
+    assert!(goes(5.9, EPOCH_199_MARK_GRANTS) && !goes(8.0, EPOCH_199_MARK_GRANTS), "6 inches");
+    assert!(goes(8.0, EPOCH_198_GRANT_SCOPE), "an older record");
+    // Its own Ethereal, noted on the unit: 4 inches walked, placed 5 inches on.
+    let (mut st, mut statics) = (st.clone(), statics.clone());
+    statics[1].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
+    let hops = |st: &State| {
+        let p = st.positions[1][0];
+        let trails = vec![vec![[p[0], p[2]], [p[0], p[2] + 4.0 * IN2M]]];
+        let drop = Drop { mode: ADVANCE, placed: vec![[p[0], p[1], p[2] + 9.0 * IN2M]], trails, ..Default::default() };
+        matches!(check_move(&statics, st, 0, seams(EPOCH_199_MARK_GRANTS), &t, &drop, true), Check::Ok { .. })
+    };
+    let said = |epoch: u32| crate::activation::activation_bands(&statics, &st, 0, None, 0.0, [0.0; 2], 0.0, seams(epoch), &t).lines;
+    assert!(said(EPOCH_199_MARK_GRANTS).iter().any(|l| l.starts_with("Ethereal")) && said(EPOCH_198_GRANT_SCOPE).is_empty());
+    assert!(!hops(&st), "not placed by the rule");
+    st.teleport_used[0] = true;
+    assert!(hops(&st));
+}
+
+/// Mind Control finds a unit that is only its joined Hero: the Hero tests on its own Quality and is moved.
+#[test]
+fn a_hero_alone_is_mind_controlled() {
+    let moved_before = |epoch: u32, own: bool, moved: bool| {
+        let (mut st, mut statics) = buff_line();
+        statics[0] = hero("gf", "jackals", &["Mind Control"], epoch);
+        st.attached = Rc::new(vec![vec![1], vec![], vec![3], vec![]]); // "ah" stands in the line of sight: it belongs to the bearer
+        st.attached_to = Rc::new(vec![None, Some(0), None, Some(2)]);
+        (statics[2].quality, statics[3].quality) = (3, 6);
+        st.positions[3] = vec![[10.0 * IN2M, 0.0, 0.0]];
+        (st.alive[3], st.wounds[3]) = (1, vec![1]);
+        Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+        st.round = 1;
+        if !own {
+            (st.alive[2], st.wounds[2], st.positions[2]) = (0, vec![], vec![]);
+            Rc::make_mut(&mut st.radii)[2] = vec![];
+        }
+        if moved { st.mind_control_moved_round[2] = st.round; }
+        let from = st.positions[3][0];
+        let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Seams::default() };
+        let (mut tray, mut shot) = (Tray::supplied(vec![vec![5]]), ShootResult::default());
+        tray_mind_control(&statics, &mut st, 0, seams, &mut tray, &mut shot, Cover::Board(&crate::terrain::Terrain::default()));
+        (shot.rolls.iter().map(|r| r.target).collect::<Vec<_>>(), st.shaken[3], st.positions[3][0] != from)
+    };
+    let run = |epoch: u32, own: bool| moved_before(epoch, own, false);
+    assert_eq!(run(EPOCH_199_MARK_GRANTS, false), (vec![6], true, true));
+    assert_eq!(moved_before(EPOCH_199_MARK_GRANTS, false, true), (vec![6], true, false), "its unit was moved earlier this round: a test, no move");
+    assert_eq!(run(EPOCH_198_GRANT_SCOPE, false), (vec![], false, false));
+    assert_eq!(run(EPOCH_199_MARK_GRANTS, true).0.len(), 1, "with its host it is one unit and one test");
+}
+
+/// The step after a melee whose fight left only the Hero of the unit "a", in base contact with "b": it steps back an inch, with "b"
+/// gone it consolidates, and it steps back from a Hero that is all that is left of "b". An older record steps nowhere.
+#[test]
+fn a_hero_alone_steps_after_the_melee() {
+    let board = bare_board();
+    let step = |foe: &str, epoch: u32| {
+        let (mut st, statics) = buff_line();
+        st.attached = Rc::new(vec![vec![1], vec![], vec![3], vec![]]);
+        st.attached_to = Rc::new(vec![None, Some(0), None, Some(2)]);
+        st.objectives = vec![crate::state::Objective { pos: [0.0, 0.0, 12.0 * IN2M], owner: -1 }];
+        let (dead, one) = ((0, vec![], vec![], vec![]), |x: f64| (1, vec![1], vec![[x * IN2M, 0.0, 0.0]], vec![IN2M]));
+        let units = [dead.clone(), one(0.0), if foe == "unit" { one(2.0) } else { dead.clone() }, if foe == "hero" { one(2.0) } else { dead }];
+        for (u, (alive, wounds, at, radii)) in units.into_iter().enumerate() {
+            (st.alive[u], st.wounds[u], st.positions[u]) = (alive, wounds, at);
+            Rc::make_mut(&mut st.radii)[u] = radii;
+        }
+        let seams = Seams { movement: true, rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+        let (mut tray, mut shot) = (Tray::supplied(vec![]), ShootResult::default());
+        consolidate_after_melee(&mut st, &statics, Cover::Board(&board), seams, 0, 2, Some((&mut tray, &mut shot)));
+        let at = st.positions[1][0];
+        ((at[0] / IN2M).round(), (at[2] / IN2M).round(), tray.all_lines().first().map_or(String::new(), |l| l.text.clone()))
+    };
+    let told = |foe: &str, moved: (f64, f64), words: &str| {
+        let (x, z, line) = step(foe, EPOCH_199_MARK_GRANTS);
+        assert_eq!((x, z), moved, "{foe}: {line}");
+        assert!(line.contains("ah") && line.contains(words), "{foe}: {line}");
+        assert_eq!(step(foe, EPOCH_198_GRANT_SCOPE), (0.0, 0.0, String::new()), "{foe}: an older record");
+    };
+    told("unit", (-1.0, 0.0), "moves back");
+    told("hero", (-1.0, 0.0), "moves back");
+    told("nobody", (0.0, 3.0), "consolidates");
+}
+
 /// What the table's sight question counts for a unit that is only its joined Hero: the Hero, from 199. The question for the
 /// unit's own models alone finds none.
 #[test]
@@ -149,4 +309,247 @@ fn a_cast_reaches_a_hero_alone() {
     let (end, needs, wounds, _, shaken) = cast("utility", 199);
     assert_eq!((end, needs, wounds, shaken), (CastEnd::Landed, vec![3], vec![3], false), "a 3 passes on the Hero's Quality");
     assert_eq!(cast("damage", 198), (CastEnd::Fizzled, vec![], vec![3], 0, false));
+}
+
+/// Hit & Run of a unit that is only its Hero: after a shot the Hero steps, by its own rule and by its player's drag alike, and the
+/// one step of the round is shared with the unit it belongs to. An older record refuses.
+#[test]
+fn a_hero_alone_steps_after_its_shot() {
+    let (mut st, mut statics) = alone_and_slow();
+    st.positions[1] = vec![[8.0 * IN2M, 0.0, 0.0]];
+    statics[1] = UnitStatic { hit_and_run_active: true, ..hero("gf", "", &[], EPOCH_199_MARK_GRANTS) };
+    let hero_row = &mut Rc::get_mut(&mut st.profiles).unwrap().list[1];
+    (hero_row.name, hero_row.special_rules) = ("ah".into(), vec!["Hit & Run".into()]);
+    let mut reg = crate::rules::Registries::new("");
+    let mut drag = |s: &State, epoch| hit_and_run_proposal(&mut reg, s, 0, epoch, 3.0, s.round, false);
+    let drags = drag(&st, EPOCH_199_MARK_GRANTS);
+    assert!(!drags.refused && drags.log.contains("ah steps up to"), "{}", drags.log);
+    assert!(drag(&st, EPOCH_198_GRANT_SCOPE).refused);
+    // The Enhanced form gives its 6 inches by the Hero's row too.
+    let far = boost_carrier("gf", "rebel_guerrillas", &["Guerrilla", "Enhanced Guerrilla"]);
+    let plain = std::mem::replace(&mut Rc::get_mut(&mut st.profiles).unwrap().list[1], far);
+    let mut books = crate::rules::Registries::new(&repo_root());
+    let a = hit_and_run_proposal(&mut books, &st, 0, EPOCH_199_MARK_GRANTS, 6.0, st.round, false);
+    assert_eq!((a.refused, a.move_in, a.rule.as_str()), (false, 6.0, "Enhanced Guerrilla"));
+    Rc::get_mut(&mut st.profiles).unwrap().list[1] = plain;
+    let stepped = |st: &State, epoch: u32| {
+        let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Seams::default() };
+        let board = bare_board();
+        let door = hit_and_run_step(&statics, st, 0, seams, Cover::Board(&board), true, true).unwrap();
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, st, &buff_action(Some("b")), &board, seams,
+            &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+        let said = shot.log.iter().any(|l| l.contains("Hit & Run: ah steps up to 3\""));
+        (door.units.iter().map(|(u, at)| (*u, (at[0][0] / IN2M).round())).collect::<Vec<_>>(), (after.positions[1][0][0] / IN2M).round(), said)
+    };
+    assert_eq!(stepped(&st, EPOCH_199_MARK_GRANTS), (vec![(1, 5.0)], 5.0, true));
+    assert_eq!(stepped(&st, EPOCH_198_GRANT_SCOPE), (vec![], 8.0, false));
+    for row in [0, 1] {
+        let mut used = st.clone();
+        used.hit_and_run_round[row] = used.round;
+        assert!(drag(&used, EPOCH_199_MARK_GRANTS).refused, "row {row}: the round's one step is used");
+        assert_eq!(stepped(&used, EPOCH_199_MARK_GRANTS), (vec![], 8.0, false), "row {row}");
+    }
+}
+
+/// The charged unit's step after the melee, and the choice of its Retreating Strike, when only its Hero is left: the question
+/// carries the unit's name, the Hero steps. The winner's consolidation asks for its strike the same way.
+#[test]
+fn a_charged_hero_alone_steps_and_strikes() {
+    let board = bare_board();
+    let (mut st, mut statics) = alone_and_slow();
+    st.positions = vec![vec![], vec![[0.0; 3]], vec![[2.0 * IN2M, 0.0, 0.0]], vec![[2.0 * IN2M, 0.0, 3.0 * IN2M]]];
+    (st.alive, st.wounds, st.radii) = (vec![0, 1, 1, 1], vec![vec![], vec![1], vec![1], vec![1]], Rc::new(vec![vec![], vec![IN2M], vec![IN2M], vec![IN2M]]));
+    statics[1].hit_and_run_active = true;
+    let seams = |epoch| Seams { movement: true, rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Seams::default() };
+    let own = |st: &State, epoch: u32| {
+        let (mut st, mut tray) = (st.clone(), Tray::supplied(vec![]));
+        defender_step(&statics, &mut st, (2, 0), seams(epoch), Cover::Board(&board), &mut tray, &mut ShootResult::default());
+        (st.positions[1] != [[0.0; 3]], tray.all_lines().first().map_or(String::new(), |l| l.text.clone()))
+    };
+    assert_eq!(own(&st, EPOCH_199_MARK_GRANTS), (true, "Hit & Run: ah steps up to 3\" out of the melee".into()));
+    assert_eq!(own(&st, EPOCH_198_GRANT_SCOPE), (false, String::new()));
+    let mut used = st.clone();
+    used.hit_and_run_round[0] = used.round;
+    assert_eq!(own(&used, EPOCH_199_MARK_GRANTS), (false, String::new()), "the unit stepped earlier this round");
+
+    statics[1].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 3, trigger: "post_melee_move".into() }];
+    let asked = |step: &str, act: &dyn Fn(&mut State, &mut Tray, &mut ShootResult)| {
+        let (mut st, mut tray) = (st.clone(), Tray::supplied(vec![]));
+        tray.hold_defender_step(true);
+        tray.offer_free(step.into(), Some(format!("0:{},0,0", -IN2M)));
+        tray.offer_free("post_melee:a:target".into(), None);
+        act(&mut st, &mut tray, &mut ShootResult::default());
+        let free = &tray.feed().unwrap().free_choices;
+        assert!(free[0].bad.is_none(), "{:?}", free[0].bad);
+        ((st.positions[1][0][0] / IN2M).round(), free[1].reached.as_ref().map(|r| r.1.clone()), free[1].hints.clone())
+    };
+    let chosen = (-1.0, Some("a".to_string()), vec!["b".to_string(), "bh".to_string()]);
+    assert_eq!(asked("post_melee:a:step", &|st, tray, shot| defender_step(&statics, st, (2, 0), seams(EPOCH_199_MARK_GRANTS), Cover::Board(&board), tray, shot)), chosen);
+    assert_eq!(asked("post_melee:a", &|st, tray, shot| consolidate_after_melee(st, &statics, Cover::Board(&board), seams(EPOCH_199_MARK_GRANTS), 0, 2, Some((tray, shot)))), chosen);
+}
+
+/// One Rush of the unit "a", far from everybody: the inches it made, the rows left on "a" and on its Hero, and what was said.
+/// `own` keeps a model of the unit beside the Hero; `on` carries `row`.
+fn rush(epoch: u32, own: bool, on: usize, row: &crate::mods::LiveMod) -> (f64, usize, Vec<String>) {
+    let (mut st, mut statics) = alone_and_slow();
+    st.command_epoch = epoch;
+    st.round = 1;
+    (statics[1].wounds_max, statics[1].ctx.tough) = (vec![9], 9);
+    statics[1].lent_uses = hero("gf", "battle_brothers", &[], epoch).lent_uses;
+    (st.wounds[1], st.positions[1]) = (vec![9], vec![[0.0, 0.0, 2.2 * IN2M]]);
+    st.positions[2] = (0..3).map(|i| [20.0 * IN2M, 0.0, (10.0 + 2.2 * f64::from(i)) * IN2M]).collect();
+    if own {
+        (statics[0].wounds_max, statics[0].ctx.tough) = (vec![9], 9);
+        (st.alive[0], st.wounds[0], st.positions[0]) = (1, vec![9], vec![[0.0; 3]]);
+        Rc::make_mut(&mut st.radii)[0] = vec![IN2M];
+        st.bands[0] = st.bands[1];
+    }
+    st.buffs[on] = vec![row.clone()];
+    let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, movement: true, ..Seams::default() };
+    let action = Action { kind: RUSH, dest: Some([-22.0 * IN2M, 0.0, 2.2 * IN2M]), ..buff_action(None) };
+    let mut tray = Tray::supplied(vec![vec![6; if own { 18 } else { 9 }]]); // no wound from a Dangerous Terrain test
+    let (after, _) = resolve_stochastic_tray_on_board(&statics, &st, &action, &bare_board(), seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+    let who = usize::from(!own);
+    (((st.positions[who][0][0] - after.positions[who][0][0]) / IN2M).round(), after.buffs[0].len() + after.buffs[1].len(),
+        tray.all_lines().iter().map(|l| l.text.clone()).collect())
+}
+
+/// An effect that counts once is used up by the move of a Hero alone, whether the Hero carries it or its unit did.
+#[test]
+fn a_hero_alone_uses_up_what_counts_once() {
+    use crate::mods::{LiveMod, DANGEROUS_TERRAIN_GRANT, DIFFICULT_TERRAIN_GRANT};
+    let row = |name: &str, move_mod: i64, grants: &str| LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
+        move_mod, range_in: 0, grants_rule: grants.into(), scope: "".into(), attackers: false, model: false, once: true, game: false, name: name.into() };
+    let (slow, hard, danger) = (row("Speed Debuff", -2, ""), row("Hex", 0, DIFFICULT_TERRAIN_GRANT), row("Curse", 0, DANGEROUS_TERRAIN_GRANT));
+    assert!(slow.speed_debuff());
+    for (own, on, who) in [(true, 0, "a"), (false, 0, "ah"), (false, 1, "ah")] {
+        for (what, inches, says) in [(&slow, 8.0, "Speed Debuff: "), (&hard, 6.0, "Hex: "), (&danger, 12.0, "Curse: ")] {
+            let (went, left, said) = rush(EPOCH_199_MARK_GRANTS, own, on, what);
+            assert_eq!((went, left), (inches, 0), "{} on {on}, own {own}: {said:?}", what.name);
+            assert_eq!(said.iter().filter(|l| l.starts_with(&format!("{says}{who} "))).count(), 1, "{} on {on}, own {own}: {said:?}", what.name);
+        }
+    }
+    assert_eq!(rush(EPOCH_199_MARK_GRANTS, false, 1, &row("Boost", 0, "Fast")).1, 0, "a lent rule, by the Hero's own book");
+    assert_eq!(rush(EPOCH_198_GRANT_SCOPE, false, 1, &hard).1, 1, "an older record keeps it");
+}
+
+/// Dash moves a Hero alone and notes it on the Hero; the Hero's own Shaken flag stops it.
+#[test]
+fn a_hero_alone_dashes() {
+    let (mut st, mut statics) = alone_and_slow();
+    st.round = 1;
+    st.objectives = vec![crate::state::Objective { pos: [-10.0 * IN2M, 0.0, 0.0], owner: 0 }];
+    statics[1].dash_place = Some(crate::unit::PlaceSpec { name: "Dash".into(), dice: 1, plus: 1.0 });
+    let dash = |st: &State, epoch: u32| {
+        let mut st = st.clone();
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+        let gone = tray_dash(&statics, &mut st, 0, seams, Cover::Board(&bare_board()), Some(&mut crate::rng::GodotRng::new(0)), None);
+        (gone.is_some(), st.moved_round[1] == st.round)
+    };
+    assert_eq!(dash(&st, EPOCH_199_MARK_GRANTS), (true, true));
+    assert_eq!(dash(&st, EPOCH_198_GRANT_SCOPE), (false, false));
+    st.shaken[1] = true;
+    assert_eq!(dash(&st, EPOCH_199_MARK_GRANTS), (false, false), "Shaken");
+}
+
+/// "a" and its Hero "ah" against "b" at 12 inches, whose Hero "bh" stands there with it, or alone when `own` is false.
+fn against(st: &mut State, own: bool, epoch: u32) {
+    st.command_epoch = epoch;
+    st.attached = Rc::new(vec![vec![1], vec![], vec![3], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, Some(2)]);
+    (st.alive[3], st.wounds[3], st.positions[3]) = (1, vec![1], vec![[12.0 * IN2M, 0.0, 0.0]]);
+    let (mut models, mut radii) = (vec![[12.0 * IN2M, 0.0, 1.0 * IN2M]; 3], vec![IN2M; 3]);
+    if !own { (models, radii) = (vec![], vec![]); }
+    (st.alive[2], st.wounds[2]) = (models.len() as i64, vec![1; models.len()]);
+    st.positions[2] = models;
+    let all = Rc::make_mut(&mut st.radii);
+    (all[2], all[3]) = (radii, vec![IN2M]);
+}
+
+/// Whoever looks for an enemy unit finds a Hero that is all that is left of one, from 199, and finds a whole unit once.
+#[test]
+fn a_hero_alone_is_found_as_a_unit() {
+    let found = |own: bool, epoch: u32| {
+        let (mut st, _) = buff_line();
+        against(&mut st, own, epoch);
+        let board = crate::terrain::Terrain::default();
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, tray_exact: true, ..Seams::default() };
+        let debuff = hero("gf", "alien_hives", &["Precision Debuff"], epoch).utility_buffs[0].clone();
+        let at = geom::centre(&[[12.0 * IN2M, 0.0, 0.0]]);
+        // each list by the unit's row: a step's anchor, a strike's targets, a pick's targets, and who holds a marker there
+        (
+            nearest_enemy_of(&st, 0).into_iter().collect::<Vec<_>>(),
+            enemy_gaps(&st, 0).map(|(u, _)| u).collect::<Vec<_>>(),
+            precision_candidates(&st, 0, &debuff, seams, Some(&board)).into_iter().map(|(_, u)| u).collect::<Vec<_>>(),
+            (units_controlling(&st, st.player[2], at), holders_at(&st, 0, at, false, None)),
+        )
+    };
+    assert_eq!(found(false, EPOCH_199_MARK_GRANTS), (vec![3], vec![3], vec![3], (1, 1)));
+    assert_eq!(found(true, EPOCH_199_MARK_GRANTS), (vec![2], vec![2], vec![2], (1, 1)), "a whole unit is found once");
+    assert_eq!(found(false, EPOCH_198_GRANT_SCOPE), (vec![], vec![], vec![], (0, 0)));
+}
+
+/// The rules that strike an enemy unit in reach, used by a Hero alone, strike a Hero alone, and a whole unit once.
+#[test]
+fn a_hero_alone_is_struck() {
+    let struck = |system: &str, faction: &str, rule: &str, gap: f64| [(false, EPOCH_199_MARK_GRANTS), (true, EPOCH_199_MARK_GRANTS), (false, EPOCH_198_GRANT_SCOPE)].map(|(own, epoch)| {
+        let (_, _, shot) = activate(hero(system, faction, &[rule], epoch), epoch, false, gap, |st| against(st, own, epoch));
+        shot.rolls.iter().filter(|r| r.owner == "ah").count()
+    });
+    for (system, faction, rule, gap) in [("gf", "human_inquisition", "Surprise Attack(2)", 5.0), ("gf", "alien_hives", "Breath Attack", 5.0), ("gf", "daemons_of_war", "Storm of War", 5.0)] {
+        let n = struck(system, faction, rule, gap);
+        assert!(n[0] == 1 && n[1] == 1 && n[2] == 0, "{rule}: {n:?}");
+    }
+}
+
+/// Instinctive looks for the closest enemy: a Hero alone nearer than the target takes the bonus away.
+#[test]
+fn a_hero_alone_is_the_closest_enemy() {
+    let closest = |own: bool, epoch: u32| {
+        let (mut st, _) = buff_line();
+        against(&mut st, own, epoch);
+        // "ah" is an enemy of its own here, farther away than "b"
+        st.attached = Rc::new(vec![vec![], vec![], vec![3], vec![]]);
+        st.attached_to = Rc::new(vec![None, None, None, Some(2)]);
+        (st.player[1], st.positions[1]) = (st.player[2], vec![[20.0 * IN2M, 0.0, 0.0]]);
+        (instinctive_applies(&st, 0, 1, epoch), closest_valid_target(&st, 0, 1, epoch, |_| true))
+    };
+    assert_eq!(closest(false, EPOCH_199_MARK_GRANTS), (false, false));
+    assert_eq!(closest(true, EPOCH_199_MARK_GRANTS), (false, false));
+    assert_eq!(closest(false, EPOCH_198_GRANT_SCOPE), (true, true));
+}
+
+/// A marker at the round's end: the Hero alone seizes it, in every epoch, and a unit with its Hero counts as one side.
+#[test]
+fn a_hero_alone_seizes_a_marker() {
+    for (own, epoch) in [(false, EPOCH_199_MARK_GRANTS), (true, EPOCH_199_MARK_GRANTS), (false, EPOCH_198_GRANT_SCOPE)] {
+        let (mut st, _) = buff_line();
+        against(&mut st, own, epoch);
+        st.objectives = vec![crate::state::Objective { pos: [13.0 * IN2M, 0.0, 0.0], owner: 0 }];
+        let mut owners = vec![0];
+        crate::mission::playout_seize(&mut st, &mut owners);
+        assert_eq!(owners, [st.player[2]], "own models {own}, epoch {epoch}");
+    }
+}
+
+/// GF Human Inquisition v3.6.1, Inquisitorial Agent: the Hero alone takes the second activation by its own rule, unless the unit
+/// used it before its last model fell. The board and the rows the table packs answer the same.
+#[test]
+fn a_hero_alone_uses_second_wind() {
+    for (own, used, epoch, takes) in [(false, false, EPOCH_199_MARK_GRANTS, true), (false, true, EPOCH_199_MARK_GRANTS, false),
+        (true, false, EPOCH_199_MARK_GRANTS, false), (false, false, EPOCH_198_GRANT_SCOPE, false)] {
+        let (mut st, mut statics) = buff_line();
+        against(&mut st, true, epoch);
+        statics[1].second_wind_active = true;
+        (st.alive[0], st.activated[0], st.activated[1], st.second_wind_used[0]) = (i64::from(own), true, true, used);
+        let found = second_wind_candidate(&statics, &st, st.player[0], epoch);
+        assert_eq!(found, takes.then_some(1), "own models {own}, used {used}, epoch {epoch}");
+        let rows = [[i64::from(own), 0, 0, 1, i64::from(used)], [1, 0, 1, 1, 0], [3, 0, 0, 0, 0]];
+        assert_eq!(second_wind_host(epoch, &rows, 1), (own || epoch < EPOCH_199_MARK_GRANTS, used));
+        assert_eq!(second_wind_host(epoch, &rows, 0), (false, used));
+        if let Some(hero) = found {
+            spend_second_wind(&mut st, hero, epoch);
+            assert!(st.can_activate(hero, st.player[0], true, epoch) && st.second_wind_used[hero]);
+        }
+    }
 }

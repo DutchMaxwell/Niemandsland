@@ -80,7 +80,7 @@ pub(super) fn ask_attacker(statics: &[UnitStatic], board: &State, si: usize, gro
             let mut att = ctx_live_vs(ctx_of(um, board, mi), statics, board, mi, g.ti, false, epoch);
             att.target_closest = closest_shot(statics, board, aim, (mi, g.ti), &sc, seams);
             let picks = |p: &ShootProfile| (p.versatile_attack || att.versatile_grant) && !p.versatile_both;
-            if board.versatile_pick_round[mi] != board.round
+            if versatile_mode(board, statics, mi, epoch).is_none()
                 && att.versatile_gate_open(g.mod_d, crate::combat::LONG_RANGE_IN)
                 && sc.keep.iter().zip(&sc.attacks).any(|(&k, &n)| n > 0 && picks(&um.shoot[k]))
             {

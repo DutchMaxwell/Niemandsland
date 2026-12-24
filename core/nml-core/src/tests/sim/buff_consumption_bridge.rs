@@ -336,10 +336,10 @@ use super::*;
         assert_eq!(next8.vs_mark_round[0], -1, "#870's grant must not fire at rules_epoch 8");
         // At the current epoch the once-grant rides the exchange and is spent
         // by it — the same consumption the Unstoppable mark pins.
-        let (next, _) = run_buff_epoch(
+        let (next, shot) = run_buff_epoch(
             &st, &statics, &buff_action(Some("b")), 13, crate::acts::CURRENT_RULES_EPOCH,
         );
-        assert_eq!(next.vs_mark_round[0], st.round, "the mark fired this round");
+        assert!(shot.log.iter().any(|l| l.starts_with("Slayer Mark: ")), "{:?}", shot.log);
         assert!(
             next.buffs.iter().all(|v| v.is_empty()),
             "the exchange spends the once-grant: {:?}",

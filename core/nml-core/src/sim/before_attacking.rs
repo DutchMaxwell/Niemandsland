@@ -4,14 +4,41 @@
 
 use super::*;
 
-/// The Marks this beat places; the other Marks still land on the unit attacked (`tray_vs_marks`).
-const PLACED_BEFORE: [&str; 2] = ["Piercing Shooting Mark", "Unpredictable Fighter Mark"];
+/// Marks trigger against the target or leave a grant for units attacking it.
+fn placed_mark(b: &UtilityBuff) -> bool {
+    b.vs_target || b.beneficiary == "attackers"
+}
+
 /// The AP grant the Piercing Shooting Mark leaves on the marked unit (its row prints the value, not a rule name).
 const MARK_AP_GRANT: &str = "AP(+1) when shooting";
 
+/// A numeric hit bonus adds no named rule to the attackers' record.
+fn mark_grant(b: &UtilityBuff) -> &str {
+    if !b.grants_rule.is_empty() || b.hit_mod != 0 {
+        &b.grants_rule
+    } else if b.ap_mod > 0 {
+        MARK_AP_GRANT
+    } else {
+        // The Unstoppable Mark rows give only vs_target, as in tray_vs_marks.
+        b.name.strip_suffix(" Mark").unwrap_or(&b.name)
+    }
+}
+
+fn mark_effect(b: &UtilityBuff) -> String {
+    if b.hit_mod == 0 {
+        return mark_grant(b).to_owned();
+    }
+    let when = match b.scope.as_str() {
+        "shooting" => " when shooting",
+        "melee" => " in melee",
+        _ => "",
+    };
+    format!("{:+} to hit{when}", b.hit_mod)
+}
+
 /// The rows this module owns from 199: the Buff loop and the attack seam leave them.
 pub(super) fn owns(b: &UtilityBuff) -> bool {
-    b.spell_token_drain > 0 || PLACED_BEFORE.contains(&b.name.as_str())
+    b.spell_token_drain > 0 || placed_mark(b)
 }
 
 /// The targets of `b` and how they came to be: the owner's answer where one is asked, else `auto`. The second value ends the
@@ -53,15 +80,31 @@ pub(super) fn picks(
     (chosen, " (picked by the owner)")
 }
 
-/// The rows whose owner picks: every Buff and Debuff, and the rows this module owns.
+const SPOTTERS: [&str; 2] = ["Piercing Spotter", "Precision Spotter"];
+
+/// Every Utility Buff asks the owner here unless another question handles it or there is no unit to pick.
 fn asks(b: &UtilityBuff) -> bool {
-    owns(b) || (!b.vs_target && b.reposition_in == 0.0 && (b.name.ends_with(" Buff") || b.name.ends_with(" Debuff")))
+    !matches!(b.name.as_str(),
+        // Dedicated token questions.
+        "Precision Tag" | "Precision Target"
+        // These affect the joined unit automatically.
+        | "Rending when Shooting Aura" | "Thrust in Melee Aura" | "Unstoppable when Shooting Aura"
+        // Legacy movement action, absent from the 3.6.1 books.
+        | "Re-Position Artillery"
+    )
 }
 
 fn every_target(
     statics: &[UnitStatic], next: &State, bearer: usize, b: &UtilityBuff, seams: Seams, board: Option<&Terrain>,
 ) -> Vec<usize> {
-    let all = UtilityBuff { max_targets: next.units() as i64, ..b.clone() };
+    if b.name == "Precision Spotter" {
+        return precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
+    }
+    let mut all = UtilityBuff { max_targets: next.units() as i64, ..b.clone() };
+    // Unstoppable Mark has vs_target but no explicit target side in the registry.
+    if b.vs_target && all.target != "enemy" {
+        all.target = "enemy".into();
+    }
     let mut out = utility_targets(statics, next, bearer, &all, seams, board);
     // Rules 3.6 Speed Debuff: an ordinary model of a multi-model unit is no legal pick.
     if b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow"
@@ -77,6 +120,9 @@ pub(super) const PICKS_A_MODEL: [&str; 3] = ["Casting Buff", "Speed Debuff", "Sp
 
 /// Of those, the ones whose candidates are single models: a unit and each of its joined Heroes apart.
 pub(super) const PICKS_BY_MEMBER: [&str; 2] = ["Casting Buff", "Spell Drain"];
+
+/// The rule whose burst asks its owner for one unit (`surprise_strike`).
+pub(super) const SURPRISE_ATTACK: &str = "Surprise Attack";
 
 /// The owner's single pick among `keys` for `bearer`'s `rule`: `None` keeps the automatic pick. Asked only with a choice, from
 /// `EPOCH_199_MARK_GRANTS`. The second value ends the rule's log line.
@@ -100,9 +146,15 @@ pub(super) fn one_of(tray: &mut Tray, next: &State, seams: Seams, bearer: usize,
     (found, " (picked by the owner)")
 }
 
-/// The picks that fall inside a step, as `(rule, card sentence)`.
+/// `bearer` has its burst still to come.
+fn surprise_open(statics: &[UnitStatic], state: &State, bearer: usize) -> bool {
+    statics[state.roster.profile[bearer]].surprise_attack.is_some() && !state.surprise_attack_used[bearer]
+}
+
+/// The picks that fall inside a step, as their card's sentence.
 fn step_sentence(rule: &str) -> Option<String> {
     match rule {
+        SURPRISE_ATTACK => Some("{unit}'s Surprise Attack: check 1 enemy unit.".to_string()),
         "Mend" => Some("{unit}'s Mend: check 1 wounded friendly model to heal.".to_string()),
         "Crossing Attack" | "Crossing Strike" | "Strafing" => Some(format!("{{unit}}'s {rule}: check 1 enemy unit it crossed.")),
         _ => None,
@@ -153,14 +205,32 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         if open_tag(statics, state, bearer, rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).is_some() {
             ids.push(format!("tag_target:{key}"));
         }
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && surprise_open(statics, state, bearer) {
+            ids.push(format!("tag_target:{key}:{SURPRISE_ATTACK}"));
+        }
         if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             continue;
         }
-        for b in statics[state.roster.profile[bearer]].utility_buffs.iter().filter(|b| asks(b)) {
+        let unit = &statics[state.roster.profile[bearer]];
+        if state.piercing_spot_round[bearer] != state.round
+            && unit.piercing_tags.iter().any(|t| t.name == "Piercing Spotter" && t.place_roll > 0)
+        {
+            ids.push(format!("tag_target:{key}:Piercing Spotter"));
+        }
+        for b in unit.utility_buffs.iter().filter(|b| asks(b)) {
+            if b.name == "Precision Spotter" && !spot_round_open(state.spot_round[bearer], state.round) {
+                continue;
+            }
             let id = format!("tag_target:{key}:{}", b.name);
             if !ids.contains(&id) {
                 ids.push(id);
             }
+        }
+        if statics[state.roster.profile[bearer]].fatigue_debuff.iter().any(|spec| spec.effect == "fatigue") {
+            ids.push(format!("tag_target:{key}:Fatigue Debuff"));
+        }
+        if !statics[state.roster.profile[bearer]].mind_control.is_empty() {
+            ids.push(format!("tag_target:{key}:Mind Control"));
         }
     }
     let mut chain = vec![si];
@@ -197,7 +267,27 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
     if kind != "tag_target" {
         return None;
     }
+    if let (Some(rule), Some(text), true) = (third, third.and_then(step_sentence), state.roster.index.contains_key(key)) {
+        return card(rule, text, "Pick", "Automatic");
+    }
     let bearer = *state.roster.index.get(key)?;
+    if let Some(rule @ "Fatigue Debuff") = third {
+        if statics[state.roster.profile[bearer]].fatigue_debuff.is_empty() {
+            return None;
+        }
+        let text = format!("{{unit}}'s {rule}: check 1 enemy unit. It takes a Morale test. If it fails, it becomes Fatigued.");
+        return card(rule, text, "Pick", "Automatic");
+    }
+    if let Some(rule @ "Mind Control") = third {
+        let us = &statics[state.roster.profile[bearer]];
+        let distance = us.mind_control.first()?.move_in;
+        let text = if max == 1 {
+            format!(r#"{{unit}}'s {rule}: check 1 enemy unit. It takes a Morale test. If it fails, you may move it up to {distance}" in a straight line."#)
+        } else {
+            format!(r#"{{unit}}'s {rule}: check up to {max} enemy units. Each takes a Morale test. If one fails, you may move it up to {distance}" in a straight line."#)
+        };
+        return card(rule, text, "Pick", "Automatic");
+    }
     let Some(rule) = third else {
         let rule = open_tag(statics, state, bearer, true).unwrap_or("Precision Tag");
         let text = match (rule, max > 1) {
@@ -208,8 +298,8 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         };
         return card(rule, text, "Tag", "Automatic");
     };
-    if let Some(text) = step_sentence(rule) {
-        return card(rule, text, "Pick", "Automatic");
+    if SPOTTERS.contains(&rule) {
+        return card(rule, format!("{{unit}}'s {rule}: check 1 enemy unit."), "Pick", "Automatic");
     }
     let b = statics[state.roster.profile[bearer]].utility_buffs.iter().find(|b| b.name == rule)?;
     let side = if b.target == "enemy" || owns(b) { "enemy" } else { "friendly" };
@@ -225,8 +315,8 @@ fn gets(b: &UtilityBuff, several: bool) -> String {
     if b.spell_token_drain > 0 {
         return format!("{subject} takes a Morale test, on a fail its caster loses {} spell tokens", b.spell_token_drain);
     }
-    if PLACED_BEFORE.contains(&b.name.as_str()) {
-        let grant = if b.ap_mod > 0 && b.grants_rule.is_empty() { MARK_AP_GRANT } else { b.grants_rule.as_str() };
+    if placed_mark(b) {
+        let grant = mark_effect(b);
         return format!("friendly units get {grant} against {object}{once}");
     }
     let mut bits: Vec<String> = Vec::new();
@@ -304,21 +394,28 @@ fn place_mark(
     statics: &[UnitStatic], next: &mut State, bearer: usize, b: &UtilityBuff, ti: usize, how: &str, tray: &mut Tray,
     shot: &mut ShootResult,
 ) {
-    let grant = if b.ap_mod > 0 && b.grants_rule.is_empty() { MARK_AP_GRANT } else { b.grants_rule.as_str() };
+    let grant = mark_effect(b);
     let record = mods::LiveMod {
-        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-        grants_rule: Rc::from(grant), scope: Rc::from(b.scope.as_str()), model: false, attackers: true, once: true, game: false,
+        hit_mod: b.hit_mod, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+        grants_rule: Rc::from(mark_grant(b)), scope: Rc::from(b.scope.as_str()), model: false, attackers: true, once: true, game: false,
         name: Rc::from(b.name.as_str()),
     };
-    if !next.buffs[ti].contains(&record) {
-        next.buffs[ti].push(record);
-        shot.marks_open.push((b.name.clone(), ti, ti));
+    if next.buffs[ti].contains(&record) {
+        let line = format!("{} already carries {}", statics[next.roster.profile[ti]].name, b.name);
+        say_rule(tray, "mark", next.player[bearer], || line.clone());
+        shot.log.push(line);
+        return;
     }
+    if record.hit_mod != 0 {
+        next.beat_buffs.push((ti, record.clone(), false));
+    }
+    next.buffs[ti].push(record);
+    shot.marks_open.push((b.name.clone(), ti, ti));
     let line = format!("{}: {} marks {} — friendly units attacking it gain {grant} (once){how}", b.name,
         statics[next.roster.profile[bearer]].name, statics[next.roster.profile[ti]].name);
     say_rule(tray, "mark", next.player[bearer], || line.clone());
     shot.log.push(line);
-    let scope = if b.scope.is_empty() { String::new() } else { format!(" ({} only)", b.scope) };
+    let scope = if b.scope.is_empty() || b.hit_mod != 0 { String::new() } else { format!(" ({} only)", b.scope) };
     say_rule(tray, "mark", next.player[bearer], || format!("{} on {} is ACTIVE: grants {grant}{scope} — applies ONCE", b.name,
         statics[next.roster.profile[ti]].name));
 }

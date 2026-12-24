@@ -1238,7 +1238,7 @@ fn has_lateral_room(&self, reach_in: f64) -> bool {
     let anchor = geom::div(self.pos.iter().fold([0.0; 3], |a, p| geom::add(a, *p)), self.pos.len() as f64);
     let probe = reach_in * 0.5 * IN2M;
     let others: Vec<V2> = (0..self.state.units()).filter(|&u|
-        u != self.si && self.state.attached_to[u].is_none())
+        u != self.si && !self.state.joined(u))
         .flat_map(|u| self.state.positions[u].iter().map(|p| [p[0] as f32, p[2] as f32])).collect();
     (0..8).any(|k| {
         let angle = std::f64::consts::TAU * k as f64 / 8.0;
@@ -2523,6 +2523,7 @@ pub(crate) mod tests {
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
+            aura_bearers: Vec::new(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); n],
             mods_base: (0..n).map(|_| Rc::new(Mods::default())).collect(),

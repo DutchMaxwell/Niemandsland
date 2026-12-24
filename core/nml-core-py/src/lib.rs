@@ -1171,6 +1171,19 @@ impl Core {
         to_py(py, &Value::Object(out))
     }
 
+    /// A picked aura's grant came or went: `units` (key -> advance, rush, charge in inches) take these move bands, and their
+    /// morale bonus is read again from the rules the state holds for them.
+    fn reread_picked(&mut self, py: Python<'_>, state: &PyState, units: BTreeMap<String, (f64, f64, Option<f64>)>) -> PyResult<PyState> {
+        let reg = self.reg.as_mut().ok_or_else(Core::no_header)?;
+        let mut out = state.copy(py);
+        for (unit, (advance, rush, charge)) in units {
+            let Some(&i) = out.inner.roster.index.get(&unit) else { continue };
+            out.inner.bands[i] = nmlcore::state::Bands { advance, rush, charge };
+            out.inner.morale_bonus[i] = nmlcore::capture_reads_for_epoch(reg, out.inner.profile(i), self.knobs.rules_epoch).morale_bonus;
+        }
+        Ok(out)
+    }
+
     /// The ARRIVAL-time reads for every unit of the header's profile table —
     /// what `_try_place_reserve_unit` asks the live `GameUnit` and the registry
     /// for, answered here so the trainer never grows a second reader that can
@@ -2387,6 +2400,32 @@ fn default_command_picks(system: &str, rules: Vec<String>, player: i64, at: (f64
     nmlcore::rules::default_command_picks_of(player, [at.0, at.1], &others)
 }
 
+/// `f` on the mechanics maps of `repo_root` at `rules_epoch`. They stay loaded for this thread.
+fn with_maps<T>(repo_root: &str, rules_epoch: u32, f: impl FnOnce(&mut Registries) -> T) -> T {
+    thread_local!(static MAPS: RefCell<BTreeMap<String, Registries>> = const { RefCell::new(BTreeMap::new()) });
+    MAPS.with_borrow_mut(|maps| {
+        let reg = maps.entry(repo_root.to_string()).or_insert_with(|| Registries::new(repo_root));
+        reg.set_rules_epoch(rules_epoch);
+        f(reg)
+    })
+}
+
+/// The bands (advance, rush, charge in inches) the table captures a unit with these rules with
+/// (`activation::captured_move_bands`).
+#[pyfunction]
+fn captured_move_bands(repo_root: &str, system: &str, faction: &str, rules: Vec<String>, rules_epoch: u32) -> (f64, f64, f64) {
+    with_maps(repo_root, rules_epoch, |reg| nmlcore::activation::captured_move_bands(reg, system, faction, &rules, rules_epoch).into())
+}
+
+/// The rules of one member of a joined unit as every reader takes them (`joined_auras::joined_aura_rules`); `members` = (alive,
+/// rules) of the host and each joined Hero.
+#[pyfunction]
+fn joined_aura_rules(
+    repo_root: &str, system: &str, faction: &str, own: Vec<String>, members: Vec<(bool, Vec<String>)>, rules_epoch: u32,
+) -> Vec<String> {
+    with_maps(repo_root, rules_epoch, |reg| nmlcore::joined_auras::joined_aura_rules(reg, system, faction, &own, &members, rules_epoch))
+}
+
 #[pyfunction]
 fn rule_vocab_version() -> i64 {
     nmlcore::RULE_VOCAB_VERSION
@@ -2923,11 +2962,20 @@ type LostGrant = (String, String, String);
 /// A picking skirmish aura's grant ends with its bearer (`rules::drop_fallen_aura_grants`): `picks` = bearer key -> aura ->
 /// picked keys, as the deployer wrote them; `(state, [(unit key, grant, line)])`, the copy's profile table rebuilt only when
 /// a grant went (a derived state carries no recorded `prof` block; the deployer re-writes its live grants at round start).
+/// `fallen` = what the auras that fell before decided, handed back with this call's decisions for the next one: a pick in
+/// reserve keeps the grant (`rules::drop_fallen_aura_grants_at`), after its arrival too. Below 199 a recorded game keeps its
+/// reading: every pick loses it.
 #[pyfunction]
-fn drop_fallen_aura_grants(py: Python<'_>, state: &PyState, picks: nmlcore::rules::AuraPicksOf) -> PyResult<(PyState, Vec<LostGrant>)> {
+fn drop_fallen_aura_grants(
+    py: Python<'_>, state: &PyState, picks: nmlcore::rules::AuraPicksOf, rules_epoch: u32, mut fallen: nmlcore::rules::AuraFallen,
+) -> PyResult<(PyState, Vec<LostGrant>, nmlcore::rules::AuraFallen)> {
     let mut out = state.copy(py);
-    let lost = nmlcore::rules::drop_fallen_aura_grants(&mut out.inner, &picks);
-    Ok((out, lost.into_iter().map(|g| (g.unit, g.grant, g.line)).collect()))
+    let lost = if nmlcore::acts::rule_on(rules_epoch, nmlcore::acts::EPOCH_199_MARK_GRANTS) {
+        nmlcore::rules::drop_fallen_aura_grants_at(&mut out.inner, &picks, &mut fallen, rules_epoch).0
+    } else {
+        nmlcore::rules::drop_fallen_aura_grants(&mut out.inner, &picks)
+    };
+    Ok((out, lost.into_iter().map(|g| (g.unit, g.grant, g.line)).collect(), fallen))
 }
 
 /// The two nearest LIVING friendly units of `others` `(key, player, alive, (x, z))` for a unit of `player` at `at` (world
@@ -3317,6 +3365,8 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(book_board_in, m)?)?;
     m.add_function(wrap_pyfunction!(hero_join_refusal, m)?)?;
     m.add_function(wrap_pyfunction!(command_limit, m)?)?;
+    m.add_function(wrap_pyfunction!(captured_move_bands, m)?)?;
+    m.add_function(wrap_pyfunction!(joined_aura_rules, m)?)?;
     m.add_function(wrap_pyfunction!(default_command_picks, m)?)?;
     m.add("RULE_VOCAB_VERSION", nmlcore::RULE_VOCAB_VERSION)?;
     m.add("LEGACY_VOCAB_VERSION", nmlcore::LEGACY_VOCAB_VERSION)?;
@@ -3328,6 +3378,7 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RETIRED_KNOBS", nmlcore::RETIRED_KNOBS.iter().copied().collect::<BTreeMap<&str, &str>>())?;
     m.add("EPOCH_111_SKIRMISH_CATALOGUE", nmlcore::acts::EPOCH_111_SKIRMISH_CATALOGUE)?;
     m.add("EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT", nmlcore::acts::EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT)?;
+    m.add("EPOCH_199_MARK_GRANTS", nmlcore::acts::EPOCH_199_MARK_GRANTS)?;
     m.add("EPOCH_191_SMASH_GRAB_DEFENDER_PLACES", nmlcore::acts::EPOCH_191_SMASH_GRAB_DEFENDER_PLACES)?;
     m.add("EPOCH_104_TWO_BEARERS", nmlcore::acts::EPOCH_104_TWO_BEARERS)?;
     m.add("EPOCH_66_DISTANCE_TRUTH", nmlcore::acts::EPOCH_66_DISTANCE_TRUTH)?;

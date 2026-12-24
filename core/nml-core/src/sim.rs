@@ -9,10 +9,14 @@
 //! on. With `cast` off the LEGACY spell rider inside the shoot
 //! branch runs instead, which is what the shipped rollouts still do.
 
+mod charge_closest;
 mod hero_alone;
+mod melee_losses;
 mod split_ask;
 
-use hero_alone::standing_member;
+pub(crate) use hero_alone::standing_member;
+use charge_closest::ChargeClosest;
+use hero_alone::{note_step, step_taken, this_round};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -1322,14 +1326,16 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     // Automatic play has no choice record. Later groups still share the first use.
     let covered = source != WoundSource::Terrain && shot.hazardous_protected.contains(&(host, cast));
     def = with_protection(statics, state, host, attack, tray, def, covered);
-    if source == WoundSource::Terrain && def.regen_named && def.regen_feat == 0 && !def.groups_valid() {
-        return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot);
-    }
-    let (left, rolled) = crate::dice::ignore_with_protection(wounds, 0, 0, &def, &us.name, tray, &mut shot.rolls);
+    let (left, rolled) = if source == WoundSource::Terrain && def.regen_named && def.regen_feat == 0 && !def.groups_valid() {
+        (terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot), false)
+    } else {
+        crate::dice::ignore_with_protection(wounds, 0, 0, &def, &us.name, tray, &mut shot.rolls)
+    };
     if rolled && !covered {
         finish_protection(statics, state, host, true, epoch, &def, tray);
         if source != WoundSource::Terrain { shot.hazardous_protected.push((host, cast)); }
     }
+    // The caller credits ignored wounds once the rest of the effect has landed.
     left
 }
 
@@ -1957,6 +1963,7 @@ fn land_blast_spill(
                 }
             }
             let took = before != (morale_alive(next, nj, seams), morale_wounds_left(next, nj, seams));
+            growth_from_effect(statics, next, nj, r.ignored_wounds(seams.rules_epoch), seams.rules_epoch, tray, shot);
             shot.log.push(line); // tray twin: blast
             shot.rolls.extend(r.rolls);
             shot.log.extend(r.log);
@@ -2051,7 +2058,7 @@ pub(crate) fn tray_breath_attack(
         if next.player[ti] == pid || next.alive[ti] <= 0 {
             continue;
         }
-        if seams.hero_attach && next.attached_to[ti].is_some() {
+        if seams.hero_attach && next.joined(ti) {
             continue;
         }
         let gap = geom::edge_gap_in(
@@ -2103,6 +2110,7 @@ pub(crate) fn tray_breath_attack(
     let target_alive_before = combined_alive(next, ti, seams);
     let out = crate::dice::resolve_breath_attack_with_tray(hits, BREATH_AP, &def, &ut.name, tray);
     finish_effect_hit_defense(statics, next, ti, out.caused, false, seams, &def, tray);
+    let ignored = out.ignored_wounds(seams.rules_epoch);
     let landed = shot.absorb(out);
     let before = chain_snapshot(next, ti, tray);
     // D-PAR1: a human target's owner places the breath's wounds when the transcript offers `wound_alloc:<bearer>:<target>:breath`.
@@ -2110,6 +2118,7 @@ pub(crate) fn tray_breath_attack(
     let left = land_beat_alloc(next, ti, &id, landed, seams, tray);
     land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, ti, before);
+    growth_from_effect(statics, next, ti, ignored, seams.rules_epoch, tray, shot);
     credit_wipe(statics, next, si, ti, target_alive_before, seams, shot, tray);
     if shooting_morale_trigger(next, statics, seams, ut, ti, alive_before, wounds_before) {
         land_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
@@ -2633,14 +2642,15 @@ pub(crate) fn tray_surprise_attack(
 /// The burst body: pick one enemy (alive, un-reserved, unattached, within the
 /// rule's own range, in line of sight when the entry asks), roll the rating at
 /// `trigger_target`, each success one AP(1) hit — the Storm Attack port's
-/// descending pick (largest `combined_alive`, first-index tie-break).
+/// descending pick (largest `combined_alive`, first-index tie-break). From
+/// `EPOCH_199_MARK_GRANTS` a human owner offered the choice picks instead.
 fn surprise_strike(
     statics: &[UnitStatic], state: &State, next: &mut State, b: usize, host: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, spec: crate::unit::SurpriseAttackSpec, owner: String,
     pid: i64, board: Option<&Terrain>,
 ) {
     let targets: Vec<usize> = (0..next.units())
-        .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.attached_to[ti].is_some()))
+        .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
         .filter(|&ti| geom::edge_gap_in(&next.positions[b], &next.radii[b], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
         .filter(|&ti| !spec.needs_los || rule_sight(state, board, b, ti, seams))
         .collect();
@@ -2649,6 +2659,9 @@ fn surprise_strike(
     for &t in targets.iter().skip(1) {
         if combined_alive(next, t, seams) > combined_alive(next, best, seams) { best = t; }
     }
+    let keys: Vec<String> = targets.iter().map(|&t| next.key(t).to_string()).collect();
+    let (pick, how) = before_attacking::one_of(tray, next, seams, b, before_attacking::SURPRISE_ATTACK, &keys);
+    if let Some(i) = pick { best = targets[i]; }
     tray.name_next("surprise"); // the step path names the burst's draw: the door maps it to the table's tray kind "attack"
     let faces = tray.roll(spec.dice.max(1) as usize);
     shot.rolls.push(crate::dice::Roll {
@@ -2658,9 +2671,10 @@ fn surprise_strike(
     let successes = crate::dice::faces_to_hits(&faces, spec.trigger as u8) as i64;
     shot.log.push(format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit", spec.dice));
     // The table's own line (`surprise_strike`), said on the step path.
-    tray.say(|| LogLine { rule: "surprise_attack", category: Category::Combat, side: pid, detail: None,
-        text: format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit (AP({}))", spec.dice, spec.ap) });
     let ut = &statics[next.roster.profile[best]];
+    let whom = if how.is_empty() { String::new() } else { format!(" on {}{how}", ut.name) };
+    tray.say(|| LogLine { rule: "surprise_attack", category: Category::Combat, side: pid, detail: None,
+        text: format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit (AP({})){whom}", spec.dice, spec.ap) });
     let def = effect_hit_defense(statics, next, best, "surprise", seams, tray);
     let (ab, wb) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
     let target_alive_before = combined_alive(next, best, seams);
@@ -2668,6 +2682,7 @@ fn surprise_strike(
     if successes > 0 {
         finish_effect_hit_defense(statics, next, best, out.caused, false, seams, &def, tray);
     }
+    let ignored = out.ignored_wounds(seams.rules_epoch);
     let landed = shot.absorb(out);
     let before = chain_snapshot(next, best, tray);
     // D-PAR1: the target's owner places the burst's wounds when the transcript offers `wound_alloc:<bearer>:<target>:surprise`
@@ -2676,6 +2691,7 @@ fn surprise_strike(
     let left = land_beat_alloc(next, best, &id, landed, seams, tray);
     land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
+    growth_from_effect(statics, next, best, ignored, seams.rules_epoch, tray, shot);
     credit_wipe(statics, next, host, best, target_alive_before, seams, shot, tray);
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
         land_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
@@ -2703,7 +2719,7 @@ fn crossed_enemy_of(
     let mut crossed: Vec<usize> = (0..next.units())
         .filter(|&ti| {
             next.player[ti] != pid && next.alive[ti] > 0 && !next.dormant[ti]
-                && !(seams.hero_attach && next.attached_to[ti].is_some())
+                && !(seams.hero_attach && next.joined(ti))
                 && legs_cross_unit(next, legs, ti)
         })
         .collect();
@@ -2985,6 +3001,7 @@ pub(crate) fn tray_crossing_attack(
             text: format!("Crossing Attack: {crossing_models} model{} of {owner} cross {tname} — {wounds} of {n} dice wound (no save){how}",
                 if crossing_models == 1 { "" } else { "s" }) });
         // No Defense save. Ignore wounds before asking who takes the remainder.
+        let caused = wounds;
         let wounds = if wounds > 0 && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             let def = effect_hit_defense(statics, next, target, "crossing_attack", seams, tray);
             let (left, rolled) = crate::dice::ignore_tracking(
@@ -3002,6 +3019,7 @@ pub(crate) fn tray_crossing_attack(
             land_chain_report(statics, next, tray, target, before);
             credit_wipe(statics, next, si, target, target_alive_before, seams, shot, tray);
         }
+        growth_from_effect(statics, next, target, caused - wounds, seams.rules_epoch, tray, shot);
     }
 }
 
@@ -3167,6 +3185,7 @@ pub(crate) fn tray_strafing(
     let spill = std::mem::take(&mut r.blast_spill);
     let phantom = r.scourge_wounds;
     let def_incoming = r.caused > 0;
+    let ignored = r.ignored_wounds(seams.rules_epoch);
     let w = shot.absorb(r);
     let members: Vec<usize> = parts.iter().map(|(b, _, _)| *b).collect();
     let att_incoming = land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
@@ -3194,6 +3213,7 @@ pub(crate) fn tray_strafing(
         land_pool_wounds(next, target, w, true, seams, &mut shot.log); // the table's order: Takedown, Deadly, then the pool
     }
     land_chain_report_inline(statics, next, tray, target, before, td_dealt);
+    growth_from_effect(statics, next, target, ignored, seams.rules_epoch, tray, shot);
     let spilled = land_blast_spill(statics, next, si, &parts, &spill, &neighbours, (d, d), false, si, seams, tray, shot);
     let log_from = shot.log.len();
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
@@ -3231,7 +3251,7 @@ pub(crate) fn tray_storm_attack(
             // The pool is THIS entry's: every alive, un-reserved, unattached
             // enemy within the rule's own range of the ACTING unit's models.
             let mut targets: Vec<usize> = (0..next.units())
-                .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.attached_to[ti].is_some()))
+                .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
                 .filter(|&ti| geom::edge_gap_in(&next.positions[at], &next.radii[at], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
                 .collect();
             // no enemy in reach — the once-per-game is NOT spent
@@ -3277,6 +3297,7 @@ pub(crate) fn tray_storm_attack(
                 };
                 let out = crate::dice::resolve_storm_hits_with_tray(hits, ap, bane, shred, &def, &ut.name, tray);
                 finish_effect_hit_defense(statics, next, best, out.caused, false, seams, &def, tray);
+                let ignored = out.ignored_wounds(seams.rules_epoch);
                 let landed = shot.absorb(out);
                 let before = chain_snapshot(next, best, tray);
                 // D-PAR1: one owner placement per storm success (`wound_alloc:<bearer>:<target>:storm:<k>`, k counts the bearer's hits).
@@ -3285,6 +3306,7 @@ pub(crate) fn tray_storm_attack(
                 let left = land_beat_alloc(next, best, &id, landed, seams, tray);
                 land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
                 land_chain_report(statics, next, tray, best, before);
+                growth_from_effect(statics, next, best, ignored, seams.rules_epoch, tray, shot);
                 credit_wipe(statics, next, si, best, target_alive_before, seams, shot, tray);
                 if shooting_morale_trigger(next, statics, seams, ut, best, alive_before, wounds_before) {
                     land_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
@@ -3370,15 +3392,14 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             if b.vs_target || b.reposition_in > 0.0 || (rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::owns(b)) {
                 continue;
             }
-            // The owner's pick is read before the line writer below borrows the tray.
+            // The precision rows ride `utility_buffs` too (`bonus`): `tray_precision_markers` asks and logs, the table's
+            // Utility Buff loop never sees them.
+            let talk = b.bonus.is_empty();
             let auto = utility_targets(statics, next, bearer, b, seams, board_of(cover));
-            let (picks, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board_of(cover), tray.as_deref_mut());
+            let (picks, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board_of(cover), tray.as_deref_mut().filter(|_| talk));
             let speed_debuff = b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow";
             let e73 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
             let (side, member) = (next.player[si], statics[pb].name.clone());
-            // The precision rows ride `utility_buffs` too (`bonus`): `tray_precision_markers` says their lines, the table's
-            // Utility Buff loop never sees them.
-            let talk = b.bonus.is_empty();
             let mut say = |text: String| if let (true, Some(t)) = (talk, tray.as_deref_mut()) {
                 t.say(|| LogLine { rule: "utility_buff", category: Category::Combat, side, text, detail: None });
             };
@@ -3403,6 +3424,11 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 }
             }
             for ti in picks {
+                // Past the printed range only the relay makes a pick legal; from 199 the log names it.
+                let relayed = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && {
+                    let at = pick_measured(next, bearer, ti, b, seams, board_of(cover));
+                    utility_reach_in(next, bearer, at, seams.rules_epoch) > b.range_in
+                };
                 // Casting Buff picks a model (`EPOCH_199_MARK_GRANTS`): its record goes to the model that casts, not to its unit.
                 let model = b.name == "Casting Buff" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 let ti = if model { caster_member_of(statics, next, ti, seams).unwrap_or(ti) } else { ti };
@@ -3419,7 +3445,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                         effect.move_mod = mods::SPEED_DEBUFF_ADVANCE_IN;
                         record_buff(next, ti, &effect, seams.rules_epoch);
                     }
-                    say(format!("Speed Debuff: {member} picks {tn} for its next move"));
+                    say(format!("Speed Debuff: {member} picks {tn} for its next move{how}"));
                     continue;
                 }
                 // Groups and earlier readings keep their existing target and grant handling.
@@ -3427,9 +3453,12 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 if speed_debuff && e73 {
                     let verdict = if blocked { "no effect (ordinary model of a multi-model unit)" } else { "Slow on the whole unit (single model or joined hero)" };
                     trace_rule("utility-buff", &b.name, &format!("{member}: picks {tn} — {verdict}"));
-                    say(format!("Speed Debuff: {member} picks {tn} — {verdict}"));
+                    say(format!("Speed Debuff: {member} picks {tn} — {verdict}{how}"));
                 }
                 if blocked { continue; }
+                if relayed {
+                    say(format!("Extended Buff Range: {member} picks {tn} beyond {:.0}\" with {}", b.range_in, b.name));
+                }
                 let landed = record_buff(next, ti, b, seams.rules_epoch);
                 let mut bits: Vec<String> = Vec::new();
                 for (v, what) in [(b.hit_mod, " to hit"), (b.casting_mod, " casting"), (b.morale_mod, " morale"), (b.def_mod + b.defense_mod, " Defense"), (b.move_mod, "\" move")] {
@@ -3644,7 +3673,8 @@ fn utility_targets(
         if (state.player[u] == own) == enemy || state.alive[u] <= 0 || state.dormant[u] {
             continue;
         }
-        if seams.hero_attach && !by_member && state.attached_to[u].is_some() {
+        // A joined Hero is picked as itself only where it alone is its unit.
+        if seams.hero_attach && !by_member && state.attached_to[u].is_some_and(|h| standing_member(state, h, seams) != Some(u)) {
             continue;
         }
         if b.target == "friendly_caster" && !if by_member { statics[state.roster.profile[u]].is_caster } else { caster_member(statics, state, u, seams) } {
@@ -3659,10 +3689,7 @@ fn utility_targets(
         {
             continue;
         }
-        // A rule that picks a MODEL keeps the unit's own measure here; its joined Heroes are candidates of their own.
-        let at = if before_attacking::PICKS_A_MODEL.contains(&b.name.as_str()) { u } else {
-            reach_member(state, bearer, u, b.range_in, b.needs_los, seams, board)
-        };
+        let at = pick_measured(state, bearer, u, b, seams, board);
         if utility_reach_in(state, bearer, at, seams.rules_epoch) > b.range_in {
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
@@ -3681,6 +3708,14 @@ fn utility_targets(
     scored.sort_by(|a, c| c.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     scored.truncate(b.max_targets.max(1) as usize);
     scored.into_iter().map(|(_, u)| u).collect()
+}
+
+/// The model a pick of `u` is measured to. A rule that picks a MODEL keeps the unit's own measure; its joined Heroes are
+/// candidates of their own.
+fn pick_measured(state: &State, bearer: usize, u: usize, b: &UtilityBuff, seams: Seams, board: Option<&Terrain>) -> usize {
+    if before_attacking::PICKS_A_MODEL.contains(&b.name.as_str()) { u } else {
+        reach_member(state, bearer, u, b.range_in, b.needs_los, seams, board)
+    }
 }
 
 /// `SoloController.EBR_PICK_RANGE_IN` :886 — the printed friendly pick range
@@ -3776,7 +3811,7 @@ pub fn ebr_relayed(statics: &[UnitStatic], state: &State, caster: usize, seams: 
     let own = state.player[relay];
     (0..state.units())
         .filter(|&u| u != relay && state.player[u] == own && state.alive[u] > 0 && !state.dormant[u])
-        .filter(|&u| !(seams.hero_attach && state.attached_to[u].is_some()))
+        .filter(|&u| !(seams.hero_attach && state.joined(u)))
         .filter(|&u| ebr_relay_ok(statics, state, relay, u, seams))
         .collect()
 }
@@ -4267,20 +4302,25 @@ fn control_morale_passed(
     false
 }
 
-/// `tray_fatigue_debuff`, called in
-/// the table's own pre-attack order (right after Utility Buffs, before the
-/// Piercing Tag). Per BEARER — the acting unit, then each attached hero, the
-/// table's members loop (`tray_fatigue_debuff`) — the ONE stamped Mind Control entry
-/// ("Fatigue Debuff", `fatigue_debuff_of`) picks the best enemy within its
-/// range via the SAME `utility_targets` scoring the table's
-/// per-member "enemy" pick makes, then rolls ONE die
-/// against the target's Quality on the real tray (`control_morale_passed`).
-///
-/// The DISPLACEMENT arm (an entry with no `effect` param) is its own tray
-/// function, `tray_mind_control` below. The `_solo_is_ai_unit` gate
-/// (:16999) is not ported for the same reason `tray_piercing_tag`'s is not:
-/// selfplay stamps both slots AI. GATED `rule_on(rules_epoch,
-/// EPOCH_7_TABLE_RULES)`.
+/// Mind Control and Fatigue Debuff share the owner's pick before the first Morale die.
+#[allow(clippy::too_many_arguments)]
+fn control_targets(
+    statics: &[UnitStatic], next: &State, bearer: usize, pick: &UtilityBuff, seams: Seams,
+    board: Option<&Terrain>, tray: &mut Tray, shot: &mut ShootResult,
+) -> Vec<usize> {
+    let auto = utility_targets(statics, next, bearer, pick, seams, board);
+    let (targets, how) = before_attacking::picks(statics, next, bearer, pick, auto, seams, board, Some(tray));
+    if !how.is_empty() {
+        let owner = &statics[next.roster.profile[bearer]].name;
+        let names = targets.iter().map(|&u| statics[next.roster.profile[u]].name.as_str()).collect::<Vec<_>>().join(", ");
+        let line = format!("{}: {owner} picks {names}{how}", pick.name);
+        say_rule(tray, "mind_control", next.player[bearer], || line.clone());
+        shot.log.push(line);
+    }
+    targets
+}
+
+/// Each living bearer forces one enemy to test after Utility Buffs and before Piercing Tag.
 pub(crate) fn tray_fatigue_debuff(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, board: Option<&Terrain>,
@@ -4294,8 +4334,9 @@ pub(crate) fn tray_fatigue_debuff(
         for spec in &statics[next.roster.profile[bearer]].fatigue_debuff {
             if spec.effect != "fatigue" { continue; }
             let pick = spec.as_pick();
-            let Some(&ti) = utility_targets(statics, next, bearer, &pick, seams, board).first() else { continue; };
-            fatigue_test_on(statics, next, bearer, ti, &spec.name, seams, tray, shot);
+            for ti in control_targets(statics, next, bearer, &pick, seams, board, tray, shot) {
+                fatigue_test_on(statics, next, bearer, ti, &spec.name, seams, tray, shot);
+            }
         }
     }
 }
@@ -4353,7 +4394,8 @@ pub(crate) fn tray_mind_control(
         if next.alive[bearer] <= 0 { continue; }
         for spec in &statics[next.roster.profile[bearer]].mind_control {
             let pick = spec.as_pick();
-            let targets = utility_targets(statics, next, bearer, &pick, seams, board_of(cover));
+            let board = board_of(cover);
+            let targets = control_targets(statics, next, bearer, &pick, seams, board, tray, shot);
             let limit = if rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE) {
                 targets.len()
             } else {
@@ -4388,7 +4430,7 @@ fn mind_control_on(
     let side = next.player[bearer];
     // MOR-18, rules 3.6: the same unit is MOVED by Mind Control only
     // once per round — the test above still ran and its Shaken stands.
-    if rule_on(seams.rules_epoch, EPOCH_73_V36) && next.mind_control_moved_round[ti] == next.round {
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) && this_round(next, &next.mind_control_moved_round, ti, seams.rules_epoch) {
         tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None,
             text: format!("{rule}: {tname} was already moved by {moved_by} this round — it stays put") });
         shot.log.push(format!(
@@ -4504,8 +4546,9 @@ pub(crate) fn teleport_beat(
         Some((t, sh)) => (Some(&mut **t), Some(&mut **sh)),
         None => (None, None),
     };
-    if !rule_on(seams.rules_epoch, EPOCH_8_PLANNER_MENU) || next.alive[si] <= 0 { return false; }
-    let Some(spec) = statics[next.roster.profile[si]].teleport.as_ref() else { return false; };
+    if !rule_on(seams.rules_epoch, EPOCH_8_PLANNER_MENU) { return false; }
+    let Some(at) = standing_member(next, si, seams) else { return false; };
+    let Some(spec) = statics[next.roster.profile[at]].teleport.as_ref() else { return false; };
     if spec.name == "Teleport" && rule_on(seams.rules_epoch, EPOCH_66_DISTANCE_TRUTH)
         && action.kind == HOLD { return false; }
     let rush_cap = rule_on(seams.rules_epoch, EPOCH_66_DISTANCE_TRUTH) && action.kind == RUSH;
@@ -4518,7 +4561,7 @@ pub(crate) fn teleport_beat(
             if !teleport_candidate_in_range(cap_in, *origin, [p[0], 0.0, p[1]]) || !table.allows(p) {
                 tray.say(|| LogLine {
                     rule: "teleport", category: Category::General, side: next.player[si], detail: None,
-                    text: format!("{}: {} keeps its position - the landing is blocked or out of range", statics[next.roster.profile[si]].name, spec.name),
+                    text: format!("{}: {} keeps its position - the landing is blocked or out of range", statics[next.roster.profile[at]].name, spec.name),
                 });
                 return false;
             }
@@ -4529,18 +4572,18 @@ pub(crate) fn teleport_beat(
     let to = match action.teleport {
         Some(to) => Some(to),
         None if action.kind == REPOSITION => teleport_probe(
-            next, si, cap_in,
+            next, (si, at), cap_in,
             match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None }, seams.hero_attach, None),
         None => None,
     };
     let Some(to) = to else { return false; };
-    let from = geom::centre(&next.positions[si]);
+    let from = geom::centre(&next.positions[at]);
     let (dx, dz) = (to[0] as f32 - from[0], to[1] as f32 - from[2]);
     let chain = teleport_chain(next, si, seams.hero_attach);
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
     if let Cover::Board(t) = cover {
         if lands_in_house(t, next, &chain, [dx, dz]) {
-            let line = format!("{}: {} keeps its position - a building is impassable", statics[next.roster.profile[si]].name, spec.name);
+            let line = format!("{}: {} keeps its position - a building is impassable", statics[next.roster.profile[at]].name, spec.name);
             if let Some(shot) = shot.as_deref_mut() {
                 shot.log.push(line.clone());
             }
@@ -4566,10 +4609,10 @@ pub(crate) fn teleport_beat(
     if let Some(shot) = shot {
         shot.log.push(format!(
             "{}: {} repositions within {:.0}\" — landing centroid ({:.2}, {:.2}) m",
-            spec.name, statics[next.roster.profile[si]].name, cap_in, to[0], to[1]));
+            spec.name, statics[next.roster.profile[at]].name, cap_in, to[0], to[1]));
     }
     if let Some(tray) = tray {
-        let name = statics[next.roster.profile[si]].name.clone();
+        let name = statics[next.roster.profile[at]].name.clone();
         let rule = spec.name.clone();
         let side = next.player[si];
         tray.say(|| LogLine {
@@ -4634,12 +4677,12 @@ impl TeleportClearance {
 }
 
 /// The bounded probe set (design §3): objective clamp, away-from-threat,
-/// first cover bearing, self-carried EV heuristic; best landing past margin.
+/// first cover bearing, self-carried EV heuristic; best landing past margin. `at` = the member of `si` it measures from.
 pub(crate) fn teleport_probe(
-    next: &State, si: usize, cap_in: f64, terrain: Option<&Terrain>, hero_attach: bool,
+    next: &State, (si, at): (usize, usize), cap_in: f64, terrain: Option<&Terrain>, hero_attach: bool,
     table: Option<&TeleportClearance>,
 ) -> Option<[f64; 2]> {
-    let from = geom::centre(&next.positions[si]);
+    let from = geom::centre(&next.positions[at]);
     let chain = teleport_chain(next, si, hero_attach); // L-RF1 F7: the models the beat moves
     let cap_m = cap_in * IN2M;
     let side = next.player[si];
@@ -4652,7 +4695,7 @@ pub(crate) fn teleport_probe(
             probes.push(geom::add(from, geom::mul(geom::normalized(d), (geom::length(d) as f64).min(cap_m))));
         }
     }
-    if let Some(t) = nearest_enemy(next, si) {
+    if let Some(t) = nearest_enemy(next, at) {
         let away = geom::sub(from, geom::centre(&next.positions[t]));
         if geom::length(away) > 0.001 {
             probes.push(geom::add(from, geom::mul(geom::normalized(away), cap_m)));
@@ -4669,7 +4712,7 @@ pub(crate) fn teleport_probe(
     // `AiPosition._evaluate` is not ported).
     let ev_at = |p: V3| -> f64 {
         let obj = obj_at(p).map(|o| -(geom::length(geom::sub(o, p)) as f64) / IN2M).unwrap_or(0.0);
-        let thr = nearest_enemy(next, si)
+        let thr = nearest_enemy(next, at)
             .map(|t| geom::length(geom::sub(geom::centre(&next.positions[t]), p)) as f64 / IN2M)
             .map(|d| if d < 6.0 { -(6.0 - d) * 2.0 } else { 0.0 }).unwrap_or(0.0);
         obj + thr + terrain.map(|t| gives_cover(t.type_at(p)) as i64 as f64 * 2.0).unwrap_or(0.0)
@@ -4740,7 +4783,7 @@ fn units_controlling(next: &State, side: i64, obj: V3) -> i64 {
                 && next.alive[u] > 0
                 && !next.shaken[u]
                 && !next.dormant[u]
-                && next.attached_to[u].is_none()
+                && !next.joined(u)
                 && !next.aircraft[u]
                 && next
                     .positions[u]
@@ -4887,9 +4930,13 @@ fn tray_piercing_tag(
                 max_targets: 1,
                 ..UtilityBuff::default()
             };
-            let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else {
-                continue;
+            let auto = utility_targets(statics, next, bearer, &probe, seams, board);
+            let target = if spotter {
+                spotter_target(statics, next, bearer, &probe, auto, seams, board, tray)
+            } else {
+                auto.into_iter().next().map(|ti| (ti, ""))
             };
+            let Some((ti, how)) = target else { continue; };
             if spotter {
                 next.piercing_spot_round[bearer] = next.round;
                 let record = rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
@@ -4903,7 +4950,7 @@ fn tray_piercing_tag(
                 let face = faces.first().copied().unwrap_or(1) as i64;
                 if face < t.place_roll {
                     let line = format!(
-                        "{}: {} misses the mark on {} (needed {}+)",
+                        "{}: {} misses the mark on {} (needed {}+){how}",
                         t.name,
                         statics[pb].name,
                         statics[next.roster.profile[ti]].name,
@@ -4939,13 +4986,14 @@ fn tray_piercing_tag(
                 continue;
             }
             let v36_tag = v36 && t.name == "Piercing Tag";
-            let (hit, per) = if v36_tag {
-                let Some((hit, per, _)) = tag_target_pick(
+            let (hit, per, tag_how) = if v36_tag {
+                let Some((hit, per, how)) = tag_target_pick(
                     statics, next, bearer, &probe, t.markers, "Piercing Tag", true, true, seams, board, tray,
                 ) else { continue; };
-                (hit, per)
+                let how = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { how } else { "" };
+                (hit, per, how)
             } else {
-                tag_picks(statics, next, bearer, &probe, t.markers, v36_tag, seams, board)
+                (vec![ti], t.markers, "") // Keep the chosen enemy through the placement roll.
             };
             if !spotter {
                 next.piercing_tag_used[bearer] = true;
@@ -4956,7 +5004,7 @@ fn tray_piercing_tag(
                 if own_pool { next.piercing_spot_markers[u] += per; } else { next.piercing_tag_markers[u] += per; }
             }
             if v36_tag {
-                let line = tag_place_line("Piercing Tag", &statics[pb].name, statics, next, &hit, per, "+1 AP");
+                let line = tag_place_line("Piercing Tag", &statics[pb].name, statics, next, &hit, per, "+1 AP") + tag_how;
                 shot.log.push(line.clone());
                 say_rule(tray, "marker_place", next.player[bearer], || line);
                 continue;
@@ -4970,7 +5018,7 @@ fn tray_piercing_tag(
             }
             // Rules-must-log — the table's own line, main.gd:17025-17027.
             let line = format!(
-                "{}: {} places {} marker{} on {} — friendly attackers may spend them for +AP",
+                "{}: {} places {} marker{} on {} — friendly attackers may spend them for +AP{how}",
                 t.name,
                 statics[pb].name,
                 t.markers,
@@ -5199,7 +5247,7 @@ fn tray_precision_markers(
             if b.place_roll > 0 {
                 // SPOTTER — the owner's pick (`spot_target:<bearer>`), else the
                 // NEAREST enemy within the entry's range in sight.
-                let Some(ti) = spotter_pick(statics, next, bearer, b, seams, board, tray) else { continue; };
+                let Some((ti, how)) = spotter_pick(statics, next, bearer, b, seams, board, tray) else { continue; };
                 next.spot_round[bearer] = next.round;
                 // NML-980, EPOCH_67_MARKERS_BURSTS: "roll one die" is per MODEL
                 // (GF p.4) — this bearer's own alive model count, one laser
@@ -5220,24 +5268,24 @@ fn tray_precision_markers(
                 let tn = statics[next.roster.profile[ti]].name.clone();
                 if hits <= 0 {
                     shot.log.push(format!(
-                        "Precision Spotter: {} misses the mark on {} (needed {}+, {} di{})",
+                        "Precision Spotter: {} misses the mark on {} (needed {}+, {} di{}){how}",
                         owner, tn, b.place_roll, dice, if dice == 1 { "e" } else { "ce" }));
                     // The table's wording (`tray_precision_markers`): "die" / "dies".
                     say_rule(tray, "marker_place", next.player[bearer], || format!(
-                        "Precision Spotter: {owner} misses the mark on {tn} (needed {}+, {dice} die{})", b.place_roll, if dice == 1 { "" } else { "s" }));
+                        "Precision Spotter: {owner} misses the mark on {tn} (needed {}+, {dice} die{}){how}", b.place_roll, if dice == 1 { "" } else { "s" }));
                     continue;
                 }
                 let before = next.spot_markers[ti];
                 let placed = b.markers * hits;
                 next.spot_markers[ti] += placed;
                 shot.log.push(format!(
-                    "Precision Spotter: {} marks {} ({} marker{} — attackers may remove markers for +1 to hit each)",
+                    "Precision Spotter: {} marks {} ({} marker{} — attackers may remove markers for +1 to hit each){how}",
                     owner, tn, placed, if placed == 1 { "" } else { "s" }));
                 // GF DAO Union v3.6.1, Precision Spotter. Add one marker per hit in one update above, then report each running count.
                 for k in 1..=hits {
                     let n = before + b.markers * k;
                     say_rule(tray, "marker_place", next.player[bearer], || format!(
-                        "Precision Spotter: {owner} marks {tn} ({n} marker{} — attackers may remove markers for +1 to hit each)", if n == 1 { "" } else { "s" }));
+                        "Precision Spotter: {owner} marks {tn} ({n} marker{} — attackers may remove markers for +1 to hit each){how}", if n == 1 { "" } else { "s" }));
                 }
             } else {
                 // TAG / TARGET — the piercing twins' TOUGHEST-enemy pick.
@@ -5254,14 +5302,15 @@ fn tray_precision_markers(
                     // attack against the marked unit folds it (both legs,
                     // `vs_hit_mod`), nothing is ever spent.
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let picks = if v36 {
-                        let Some((picks, _per, _)) = tag_target_pick(
+                    let (picks, how) = if v36 {
+                        let Some((picks, _per, how)) = tag_target_pick(
                             statics, next, bearer, &probe, b.markers, "Precision Target", false, true, seams, board, tray,
                         ) else { continue; };
-                        picks
+                        let how = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { how } else { "" };
+                        (picks, how)
                     } else {
                         let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else { continue; };
-                        vec![ti]
+                        (vec![ti], "")
                     };
                     Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
                     let hit_mod = if v36 { 1 } else { b.markers };
@@ -5270,7 +5319,7 @@ fn tray_precision_markers(
                     }
                     let tn = statics[next.roster.profile[picks[0]]].name.clone();
                     let line = if v36 {
-                        target_place_line("Precision Target", &owner, statics, next, &picks, "+1 to hit")
+                        target_place_line("Precision Target", &owner, statics, next, &picks, "+1 to hit") + how
                     } else {
                         format!("Precision Target: {} places {} marker{} on {} — friendly units get +{} to hit against it",
                             owner, b.markers, if b.markers == 1 { "" } else { "s" }, tn, b.bonus)
@@ -5281,16 +5330,17 @@ fn tray_precision_markers(
                     }
                 } else {
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let Some((hit, per, _)) = tag_target_pick(
+                    let Some((hit, per, how)) = tag_target_pick(
                         statics, next, bearer, &probe, b.markers, "Precision Tag", true, v36, seams, board, tray,
                     ) else { continue; };
+                    let how = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { how } else { "" };
                     Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
                     let tn = statics[next.roster.profile[hit[0]]].name.clone();
                     for &u in &hit {
                         next.tag_markers[u] += per;
                     }
                     if v36 {
-                        let line = tag_place_line("Precision Tag", &owner, statics, next, &hit, per, "+1 to hit");
+                        let line = tag_place_line("Precision Tag", &owner, statics, next, &hit, per, "+1 to hit") + how;
                         shot.log.push(line.clone());
                         say_rule(tray, "marker_place", next.player[bearer], || line);
                         continue;
@@ -5353,10 +5403,18 @@ fn tag_target_pick(
     Some((chosen, per, " (picked by the owner)"))
 }
 
-/// The Spotter's target: the owner's answer to `spot_target:<bearer key>` (an
-/// enemy key among `precision_candidates`), else the nearest - the AI's pick,
-/// and a player's who picked nothing. Only an offered id computes the options;
-/// an answer that is no option is refused at its input (no spot, no stamp).
+/// Both Spotters choose before rolling. Each keeps its own automatic target.
+#[allow(clippy::too_many_arguments)]
+fn spotter_target(
+    statics: &[UnitStatic], next: &State, bearer: usize, b: &UtilityBuff, auto: Vec<usize>,
+    seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
+) -> Option<(usize, &'static str)> {
+    let (targets, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board, Some(tray));
+    Some((*targets.first()?, how))
+}
+
+/// Precision Spotter honours a radial Spot answer first. Without one, offer the card.
+#[allow(clippy::too_many_arguments)]
 fn spotter_pick(
     statics: &[UnitStatic],
     next: &State,
@@ -5365,25 +5423,29 @@ fn spotter_pick(
     seams: Seams,
     board: Option<&Terrain>,
     tray: &mut Tray,
-) -> Option<usize> {
+) -> Option<(usize, &'static str)> {
     let key = next.roster.keys[bearer].clone();
     let id = format!("spot_target:{key}");
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
-        return nearest_precision_target(next, bearer, b, seams, board);
+        let auto = nearest_precision_target(next, bearer, b, seams, board).into_iter().collect();
+        return spotter_target(statics, next, bearer, b, auto, seams, board, tray);
     }
     let options: Vec<usize> = precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
     if options.is_empty() {
         return None;
     }
     let pick = tray.reach_free_hinted(&id, &key, options.iter().map(|&u| next.roster.keys[u].clone()).collect());
-    let Some(pick) = pick else { return nearest_precision_target(next, bearer, b, seams, board) };
+    let Some(pick) = pick else {
+        return nearest_precision_target(next, bearer, b, seams, board).map(|ti| (ti, ""));
+    };
     let found = options.iter().copied().find(|&u| next.roster.keys[u] == pick);
     if found.is_none() {
         let name = |u: usize| statics[next.roster.profile[u]].name.clone();
         let shown = next.roster.index.get(&pick).map_or(pick.clone(), |&u| name(u));
         tray.refuse_free(&id, format!("Precision Spotter: {} cannot spot {shown} - not an enemy within {}\" in line of sight", name(bearer), b.range_in));
     }
-    found
+    let how = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { " (picked by the owner)" } else { "" };
+    found.map(|ti| (ti, how))
 }
 
 /// The Precision Spotter's once-per-ACTIVATION gate (book 3.6: "Once per activation, pick one enemy unit ...
@@ -5446,7 +5508,7 @@ fn precision_candidates(
         if next.player[u] == own || next.alive[u] <= 0 || next.dormant[u] {
             continue;
         }
-        if seams.hero_attach && next.attached_to[u].is_some() {
+        if seams.hero_attach && next.joined(u) {
             continue;
         }
         let at = reach_member(next, bearer, u, b.range_in, b.needs_los, seams, board);
@@ -5538,7 +5600,7 @@ fn reposition_artillery_for(
         if next.player[u] != pid || next.alive[u] <= 0 || next.dormant[u] {
             continue;
         }
-        if seams.hero_attach && next.attached_to[u].is_some() {
+        if seams.hero_attach && next.joined(u) {
             continue;
         }
         let uc = ctx_of(&statics[next.roster.profile[u]], next, u);
@@ -5832,7 +5894,7 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
     for e in 0..state.units() {
         if state.player[e] == pid
             || !state.on_field(si) || !state.on_field(e)
-            || state.attached_to[e].is_some()
+            || state.joined(e)
             || state.dormant[e]
         {
             continue;
@@ -5849,7 +5911,7 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
 /// Living, independent enemies and their closest base gaps in inches.
 fn enemy_gaps(state: &State, si: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
     (0..state.units()).filter(move |&e| state.player[e] != state.player[si] && state.on_field(si) && state.on_field(e)
-        && state.attached_to[e].is_none() && !state.dormant[e])
+        && !state.joined(e) && !state.dormant[e])
         .map(move |e| (e, range_gap_in(state, &state.positions[si], si, e)))
 }
 
@@ -5884,7 +5946,7 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
     if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let d = range_gap_in(state, &state.positions[from], from, ti);
         return !(0..state.units()).any(|e| {
-            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
+            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && !state.joined(e)
                 && !state.dormant[e] && valid(e) && range_gap_in(state, &state.positions[from], from, e) < d - CLOSEST_TIE_BAND_IN
         });
     }
@@ -5892,7 +5954,7 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
     let d = geom::length(geom::sub(centre(from), centre(ti)));
     let band = (0.5 * IN2M) as f32;
     !(0..state.units()).any(|e| {
-        e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
+        e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && !state.joined(e)
             && !state.dormant[e] && valid(e) && geom::length(geom::sub(centre(from), centre(e))) < d - band
     })
 }
@@ -5946,7 +6008,7 @@ fn nearest_valid_for(
     if !charge && r <= 0.0 { return None; }
     (0..state.units())
         .filter(|&e| state.player[e] != state.player[si] && state.alive[e] > 0
-            && state.attached_to[e].is_none() && !state.dormant[e]
+            && !state.joined(e) && !state.dormant[e]
             && if charge { valid_charge_target_on(state, board, statics, si, e, seams) }
                else { valid_shot_target_on(state, board, si, e, r, seams) })
         .map(|e| (e, range_gap_in(state, &state.positions[si], si, e)))
@@ -6014,7 +6076,7 @@ fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) 
     if rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         let d = range_gap_in(state, &state.positions[from], from, ti);
         return !(0..state.units()).any(|e| {
-            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
+            e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && !state.joined(e)
                 && !state.dormant[e] && range_gap_in(state, &state.positions[from], from, e) < d - CLOSEST_TIE_BAND_IN
         });
     }
@@ -6027,7 +6089,7 @@ fn instinctive_applies(state: &State, from: usize, ti: usize, rules_epoch: u32) 
         if e == ti
             || state.player[e] == state.player[from]
             || state.alive[e] <= 0
-            || state.attached_to[e].is_some()
+            || state.joined(e)
             || state.dormant[e]
         {
             continue;
@@ -6122,6 +6184,7 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
             land_beat_alloc(next, ti, &id, landed, seams, tray)
         } else { landed };
         land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
+        growth_from_effect(statics, next, ti, w - landed, seams.rules_epoch, tray, shot);
         for (u, at, wounds) in before.into_iter().flatten() {
             if let Some(l) = landing_of(next, u, &at, &wounds, &tray.dead_slots(u)) {
                 tray.land(|| l);
@@ -6166,16 +6229,17 @@ fn tray_hit_and_run_said(
     after_shoot: bool,
     said: &mut Vec<String>,
 ) -> bool {
+    let unit = si;
+    let Some(si) = standing_member(next, unit, seams) else { return false };
     let us = &statics[next.roster.profile[si]];
-    if next.alive[si] <= 0
-        || !(us.hit_and_run_active
+    if !(us.hit_and_run_active
             || (after_shoot && us.hit_and_run_shooter_active)
             || (!after_shoot && us.hit_and_run_fighter_active))
-        || hit_and_run_mixed(statics, next, si, after_shoot, seams.rules_epoch)
+        || hit_and_run_mixed(statics, next, unit, after_shoot, seams.rules_epoch)
     {
         return false;
     }
-    if next.hit_and_run_round[si] == next.round {
+    if step_taken(next, si, seams.rules_epoch) {
         return false;
     }
     // Wave 4 (rules-wave4-boostbases) — the Boost spellings' own band
@@ -6232,8 +6296,7 @@ fn tray_hit_and_run_said(
                 land.spend_sidestep(next);
                 land.place(next);
                 said.extend(land.notes.lines);
-                next.hit_and_run_round[si] = next.round;
-                next.moved_round[si] = next.round;
+                note_step(next, unit, si);
                 return true;
             }
         }
@@ -6258,8 +6321,7 @@ fn tray_hit_and_run_said(
             }
         }
     }
-    next.hit_and_run_round[si] = next.round;
-    next.moved_round[si] = next.round;
+    note_step(next, unit, si);
     true
 }
 
@@ -6279,9 +6341,10 @@ pub fn hit_and_run_proposal(
     reg: &mut crate::rules::Registries, state: &State, si: usize, epoch: u32,
     distance_in: f64, shot_round: i64, replacing: bool,
 ) -> HitAndRunProposal {
-    let name = &state.profile(si).name;
+    let at = standing_member(state, si, Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() }).unwrap_or(si);
+    let name = &state.profile(at).name;
     let mut answer = HitAndRunProposal {
-        refused: false, hit_and_run_round: state.hit_and_run_round[si],
+        refused: false, hit_and_run_round: if step_taken(state, at, epoch) { state.round } else { state.hit_and_run_round[at] },
         rule: String::new(), move_in: 0.0, log: String::new(), note: String::new(),
     };
     if replacing || shot_round != state.round {
@@ -6302,7 +6365,7 @@ pub fn hit_and_run_proposal(
         }).into_iter().find(|(n, _, after)| !n.starts_with("Hit & Run") && matches!(*after, "" | "shoot"))
             .map(|(n, _, _)| n)
     };
-    let rule = (distance_in > 0.0 && state.alive[si] > 0).then(|| pick(si)).flatten();
+    let rule = (distance_in > 0.0 && state.alive[at] > 0).then(|| pick(at)).flatten();
     if let Some(rule) = rule {
         if rule_on(epoch, crate::acts::EPOCH_73_V36)
             && state.attached[si].iter().any(|&h| state.alive[h] > 0 && pick(h).is_none())
@@ -6310,9 +6373,9 @@ pub fn hit_and_run_proposal(
             answer.note = format!("{rule}: {name} stays put - not every model in the unit has the rule");
         } else {
             // The Enhanced form of the rule names its own inches, as in the computer's step.
-            let (boost, enhanced) = crate::unit::hit_and_run_boost_of(reg, state.profile(si), epoch);
+            let (boost, enhanced) = crate::unit::hit_and_run_boost_of(reg, state.profile(at), epoch);
             let (band, rule) = if boost > 0.0 { (f64::from(boost), enhanced) } else {
-                (crate::unit::unit_param_f(reg, state.profile(si), &rule, "move_in", f64::from(HIT_AND_RUN_MOVE_IN)), rule)
+                (crate::unit::unit_param_f(reg, state.profile(at), &rule, "move_in", f64::from(HIT_AND_RUN_MOVE_IN)), rule)
             };
             // The table gives a drag 0.05 inches of measuring tolerance.
             if distance_in <= band + 0.05 && answer.hit_and_run_round != state.round {
@@ -6357,27 +6420,28 @@ fn tray_dash(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover,
     rng: Option<&mut GodotRng>, mut dice: Option<&mut (&mut Tray, &mut ShootResult)>,
 ) -> Option<(String, f64)> {
-    let us = &statics[next.roster.profile[si]];
+    let at = standing_member(next, si, seams)?;
+    let us = &statics[next.roster.profile[at]];
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_198_GRANT_SCOPE)
-        || next.alive[si] <= 0 || next.dash_round[si] == next.round
-        || unit_shaken(next, si, seams) || us.unmovable
+        || next.dash_round[si] == next.round
+        || unit_shaken(next, at, seams) || us.unmovable
     { return None; }
     let spec = us.dash_place.as_ref()?;
-    let from = geom::centre(&next.positions[si]);
+    let from = geom::centre(&next.positions[at]);
     let foe_side = (0..next.units()).find_map(|u| (next.alive[u] > 0 && next.player[u] != next.player[si]).then_some(next.player[u])).unwrap_or(1 - next.player[si]);
     let goal = nearest_uncontrolled_objective(next, next.player[si], foe_side, from)
-        .or_else(|| nearest_enemy_of(next, si).map(|e| geom::centre(&next.positions[e])))?;
+        .or_else(|| nearest_enemy_of(next, at).map(|e| geom::centre(&next.positions[e])))?;
     let count = spec.dice.max(1) as usize;
     let mut reach_in = spec.plus;
     if let Some((tray, shot)) = dice.as_mut() {
         let faces = tray.roll(count);
         reach_in += faces.iter().map(|&f| mend_d3(f) as f64).sum::<f64>();
-        shot.rolls.push(crate::dice::Roll { kind: "dash", count: count as i64, target: 1, faces, owner: statics[next.roster.profile[si]].name.clone() });
+        shot.rolls.push(crate::dice::Roll { kind: "dash", count: count as i64, target: 1, faces, owner: statics[next.roster.profile[at]].name.clone() });
     } else {
         let r = rng?;
         for _ in 0..count { reach_in += r.randi_range(1, 3) as f64; }
     }
-    let (before, mut said) = (next.positions[si].clone(), Vec::new());
+    let (before, mut said) = (next.positions[at].clone(), Vec::new());
     if let Cover::Board(t) = cover {
         if let Some(land) = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(next, t, si, goal, reach_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD) {
             land.spend_sidestep(next);
@@ -6387,7 +6451,7 @@ fn tray_dash(
     } else {
         let d = geom::sub(goal, from);
         let len = d[0].hypot(d[2]);
-        let step_in = if len >= 1e-6 { clamp_move_to_board(None, &next.positions[si], [d[0] / len, d[2] / len], reach_in as f32).min(len / IN2M as f32) } else { 0.0 };
+        let step_in = if len >= 1e-6 { clamp_move_to_board(None, &next.positions[at], [d[0] / len, d[2] / len], reach_in as f32).min(len / IN2M as f32) } else { 0.0 };
         if step_in > 0.0 {
             let (dx, dz) = (f64::from(d[0] / len * step_in) * IN2M, f64::from(d[2] / len * step_in) * IN2M);
             for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach)) {
@@ -6395,10 +6459,10 @@ fn tray_dash(
             }
         }
     }
-    if next.positions[si] == before { return None; }
+    if next.positions[at] == before { return None; }
     next.dash_round[si] = next.round;
-    next.moved_round[si] = next.round;
-    let line = format!("{}: {} rolled {reach_in:.0}\" and moves at the end of its activation", spec.name, statics[next.roster.profile[si]].name);
+    for u in [si, at] { next.moved_round[u] = next.round; }
+    let line = format!("{}: {} rolled {reach_in:.0}\" and moves at the end of its activation", spec.name, statics[next.roster.profile[at]].name);
     if let Some((tray, shot)) = dice {
         for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
             let moved_to = next.positions[u].clone();
@@ -6430,7 +6494,7 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
     if si >= state.units() {
         return None;
     }
-    let us = &statics[state.roster.profile[si]];
+    let us = &statics[state.roster.profile[standing_member(state, si, seams).unwrap_or(si)]];
     let mixed = hit_and_run_mixed(statics, state, si, after_shoot, seams.rules_epoch);
     let mut next = state.clone();
     let refusal = missing_attack(us, after_shoot, attacked, seams.rules_epoch);
@@ -6459,10 +6523,11 @@ fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Se
 
 /// A charged player's optional step is distinct from a winning defender's consolidation.
 /// The owner supplies positions. Only a legal move can spend the step and trigger the strike.
-fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams,
+fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, usize), seams: Seams,
                  t: &Terrain, (tray, shot): (&mut Tray, &mut ShootResult), (rule, band): (&str, f32)) -> bool {
+    let ti = standing_member(next, unit, seams).unwrap_or(unit);
     let strike = strike_available(statics, next, ti, seams);
-    let key = next.roster.keys[ti].clone();
+    let key = next.roster.keys[unit].clone();
     let id = format!("post_melee:{key}:step");
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
     // The full step has three book names. Fighter and the six-inch boosts already carry their own.
@@ -6488,8 +6553,7 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
         }
     };
     if moved {
-        next.hit_and_run_round[ti] = next.round;
-        next.moved_round[ti] = next.round;
+        note_step(next, unit, ti);
         lent::spend(statics, next, ti, Part::Step, true);
         if !strike { land_melee_positions(next, ti, tray); }
     }
@@ -6498,16 +6562,17 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[ti], detail: None, text });
     }
-    if strike { owner_strike(statics, next, ti, seams, tray, shot, moved); }
+    if strike { owner_strike(statics, next, unit, seams, tray, shot, moved); }
     true
 }
 
 /// Show the final bases before asking the moving player to choose an enemy in reach.
-fn owner_strike(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seams,
+fn owner_strike(statics: &[UnitStatic], next: &mut State, unit: usize, seams: Seams,
                 tray: &mut Tray, shot: &mut ShootResult, moved: bool) {
+    let ti = standing_member(next, unit, seams).unwrap_or(unit);
     if moved {
         land_melee_positions(next, ti, tray);
-        let key = &next.roster.keys[ti];
+        let key = &next.roster.keys[unit];
         let mut targets: Vec<_> = enemy_gaps(next, ti).filter(|&(_, gap)| gap <= RETREATING_STRIKE_REACH_IN).collect();
         targets.sort_by(|a, b| a.1.total_cmp(&b.1));
         if let Some(&(mut target, _)) = targets.first() {
@@ -6540,11 +6605,10 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seam
 /// the unit. From epoch 199 the owner can supply the step here, with or without a strike.
 fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
     mark_near_terrain(statics, next, cover, seams); // for the Retreating Strike of the step
+    let unit = ti;
+    let Some(ti) = standing_member(next, unit, seams).filter(|&u| !step_taken(next, u, seams.rules_epoch)) else { return };
     let ut = &statics[next.roster.profile[ti]];
     let carries = ut.hit_and_run_active || ut.hit_and_run_fighter_active;
-    if next.alive[ti] <= 0 || next.hit_and_run_round[ti] == next.round {
-        return;
-    }
     let (rule, band) = if !ut.hit_and_run_rule.is_empty() {
         (ut.hit_and_run_rule.as_str(), ut.hit_and_run_move_in)
     } else {
@@ -6553,7 +6617,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
     let mut said = Vec::new();
     // (line, its rule tag): "hit_and_run" = the step, "hit_and_run_owner" = its player moves it (the normal rule for a
     // player's unit), "hit_and_run_held" = a refusal (the mixed unit, UX-19; no enemy to step from or no room on the board).
-    let (text, tag) = if hit_and_run_mixed(statics, next, ti, false, seams.rules_epoch) {
+    let (text, tag) = if hit_and_run_mixed(statics, next, unit, false, seams.rules_epoch) {
         (format!("Hit & Run: {} stays put - not every model in the unit has the rule", ut.name), "hit_and_run_held")
     } else if !carries {
         return;
@@ -6561,13 +6625,13 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
             if next.shaken[ti] || next.dormant[ti] { return; }
             if let Cover::Board(t) = cover {
-                if owner_retreat(statics, next, (si, ti), seams, t, (tray, shot), (rule, band)) {
+                if owner_retreat(statics, next, (si, unit), seams, t, (tray, shot), (rule, band)) {
                     return;
                 }
             }
         }
         (format!("{rule}: {} may step up to {band}\" out of the melee - its player moves it", ut.name), "hit_and_run_owner")
-    } else if tray_hit_and_run_said(statics, next, ti, seams, cover, false, &mut said) {
+    } else if tray_hit_and_run_said(statics, next, unit, seams, cover, false, &mut said) {
         (format!("{rule}: {} steps up to {band}\" out of the melee", ut.name), "hit_and_run")
     } else {
         (format!("{rule}: {} stays put - it finds no step out of the melee", ut.name), "hit_and_run_held")
@@ -6589,9 +6653,9 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
 /// joined heroes included (`State::attached`, read whatever `hero_attach` says:
 /// the table always moves the whole formation). True = some but not all carry
 /// it, so no step and the caller logs the refusal. Below the epoch: false, so
-/// the host-only gate stays byte-identical.
+/// the host-only gate stays byte-identical. From `EPOCH_199_MARK_GRANTS` a living Hero is asked without its host too.
 fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot: bool, rules_epoch: u32) -> bool {
-    if !rule_on(rules_epoch, crate::acts::EPOCH_73_V36) || st.alive[si] <= 0 {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_73_V36) || (st.alive[si] <= 0 && !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
         return false;
     }
     let carries = |u: usize| {
@@ -6600,10 +6664,10 @@ fn hit_and_run_mixed(statics: &[UnitStatic], st: &State, si: usize, after_shoot:
             || (after_shoot && s.hit_and_run_shooter_active)
             || (!after_shoot && s.hit_and_run_fighter_active)
     };
-    let heroes: Vec<usize> =
-        st.attached.get(si).into_iter().flatten().copied().filter(|&h| st.alive[h] > 0).collect();
-    let carriers = usize::from(carries(si)) + heroes.iter().filter(|&&h| carries(h)).count();
-    carriers > 0 && carriers < 1 + heroes.len()
+    let living: Vec<usize> =
+        std::iter::once(si).chain(st.attached.get(si).into_iter().flatten().copied()).filter(|&u| st.alive[u] > 0).collect();
+    let carriers = living.iter().filter(|&&u| carries(u)).count();
+    carriers > 0 && carriers < living.len()
 }
 
 /// BLOCK B8 — `SoloController.second_wind_candidate`/`spend_second_wind`
@@ -6697,6 +6761,16 @@ pub fn second_wind_members(epoch: u32, mut heroes: impl Iterator<Item = (i64, bo
         || heroes.all(|(alive, carries)| alive <= 0 || carries)
 }
 
+/// Packed row `i` as (does it count with its host, has its unit used the rule). A row is alive, reserve, the host's row + 1 (0 = none),
+/// activated, used. The same question as `State::joined`: from 199 a Hero that is all that is left of its unit is that unit.
+pub fn second_wind_host(epoch: u32, rows: &[[i64; 5]], i: usize) -> (bool, bool) {
+    let [_, _, attached, _, used] = rows[i];
+    let Some(host) = usize::try_from(attached - 1).ok().and_then(|h| rows.get(h)) else { return (attached != 0, used != 0) };
+    let alone = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && host[0] <= 0
+        && rows.iter().position(|r| r[2] == attached && r[0] > 0) == Some(i);
+    (!alone, used != 0 || host[4] != 0)
+}
+
 fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epoch: u32) -> Option<usize> {
     let mut pool = SecondWindPool::default();
     let mut best: Option<(usize, i64)> = None;
@@ -6707,8 +6781,8 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epo
         let heroes = state.attached[i].iter().map(|&h| (state.alive[h], statics[state.roster.profile[h]].second_wind_active));
         if !second_wind_members(epoch, heroes) { continue; }
         let fraction = statics[state.roster.profile[i]].second_wind_active.then_some(SECOND_WIND_CAP_FRACTION);
-        if !pool.offer(state.alive[i], false, state.attached_to[i].is_some(), state.activated[i],
-            state.second_wind_used[i], fraction.as_slice()) { continue; }
+        let used = state.second_wind_used[i] || state.attached_to[i].is_some_and(|host| state.second_wind_used[host]);
+        if !pool.offer(state.alive[i], false, state.joined(i), state.activated[i], used, fraction.as_slice()) { continue; }
         if best.is_none_or(|(_, v)| state.alive[i] > v) {
             best = Some((i, state.alive[i]));
         }
@@ -7912,7 +7986,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // family stamp is epoch-gated) and for every EV-only path: those never
     // call `ctx_live`, the same buff-blindness `growth_ap_mod` keeps. The table folds it from `EPOCH_73_V36` only (G4R5
     // F-AMBUSH-ARRIVAL-AP, `ctx_live`): below 73 its records say AP 1, so the core's fold waits for 73 too.
-    if !melee && rule_on(rules_epoch, EPOCH_73_V36) && state.ambush_arrived_round[i] == state.round {
+    if !melee && rule_on(rules_epoch, EPOCH_73_V36) && state.arrived_now(i) {
         c.ambush_arrival_ap = statics[state.roster.profile[i]].ambush_family.deploy_round_ap;
     }
     c
@@ -8002,6 +8076,12 @@ pub fn ctx_live_vs(
         && mods::granted_vs_shooting(state, target, "Unstoppable")
     {
         (c.unstoppable_mark, c.unstoppable_grant) = (true, true);
+    }
+    // Army books 3.6.1: Unstoppable Mark also applies when fighting the marked unit.
+    if melee && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && mods::granted_vs_for_phase(state, target, "Unstoppable", true)
+    {
+        (c.unstoppable_mark, c.unstoppable_grant, c.unstoppable_regen_melee) = (true, true, true);
     }
     c
 }
@@ -8248,19 +8328,24 @@ fn growth_log_defender(us: &UnitStatic, def: &Ctx, markers: i64, shot: &mut Shoo
     }
 }
 
-/// rules-wave3-growthmark (epoch 6) — Regenerative Strength's own trigger
-/// (`on_ignore_wound`): +1 marker for every wound this unit IGNORED
-/// (Regeneration's ignored count, `caused - landed`). Only earlier recordings
-/// use the shared cap. Called with the defender's index at the volley and the
-/// melee-strike tail, after the wounds (and the ignore) landed; a dead bearer
-/// banks nothing. The gain is logged once per phase — the LOGGING RULE is
-/// "every rule you make applicable emits ONE log line when it fires".
+/// Earlier recordings awarded markers only on the ordinary volley and strike paths.
+pub(crate) fn growth_from_effect(
+    statics: &[UnitStatic], next: &mut State, si: usize, ignored: i64, rules_epoch: u32,
+    tray: &mut Tray, shot: &mut ShootResult,
+) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        growth_on_ignore_wound(statics, next, si, ignored, rules_epoch, tray, shot);
+    }
+}
+
+/// Regenerative Strength banks one marker per ignored wound. Only earlier recordings use the shared cap.
 fn growth_on_ignore_wound(
     statics: &[UnitStatic],
     next: &mut State,
     si: usize,
     ignored: i64,
     rules_epoch: u32,
+    tray: &mut Tray,
     shot: &mut ShootResult,
 ) {
     if ignored <= 0 || next.alive[si] <= 0 {
@@ -8283,10 +8368,12 @@ fn growth_on_ignore_wound(
         return;
     }
     *balance += gain;
-    shot.log.push(format!(
+    let line = format!(
         "Regenerative Strength: {} banks {} marker(s) for ignoring wounds",
         us.name, gain
-    ));
+    );
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { say_rule(tray, "regenerative_strength", next.player[si], || line.clone()); }
+    shot.log.push(line);
 }
 
 /// `ctx_of_melee`, MELEE half: the same
@@ -9183,6 +9270,7 @@ fn hazardous_self_wounds(
     let live = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let recorded = state.kits.get(unit).is_some_and(|k| !k.is_empty());
     let mut tally = 0;
+    let mut ignored = 0;
     for _ in 0..ones {
         let bearer = hazardous_bearer(state, unit, weapon);
         if live && recorded && bearer.is_none() {
@@ -9197,6 +9285,7 @@ fn hazardous_self_wounds(
             ignore_self_wounds(statics, state, unit, x, WoundSource::Weapon, cover, seams, tray, shot)
         } else { x };
         tally += left;
+        ignored += x - left;
         if left == 0 { continue; }
         match bearer {
             Some(i) => {
@@ -9257,6 +9346,7 @@ fn hazardous_self_wounds(
             }
         }
     }
+    growth_from_effect(statics, state, unit, ignored, seams.rules_epoch, tray, shot);
     tally
 }
 
@@ -10609,7 +10699,7 @@ fn strike_phase(
     set: StrikeSet,
     cover: Cover,
 ) -> (i64, i64, i64, i64) {
-    strike_phase_closest(statics, next, si, ti, charging, charge_from_in, false, seams, tray, shot, set, cover)
+    strike_phase_closest(statics, next, si, ti, charging, charge_from_in, &ChargeClosest::default(), seams, tray, shot, set, cover)
 }
 
 /// The marker tokens a melee attack spends (`EPOCH_199_MARK_GRANTS`; a strike-back and a Counter strike are attacks too). A
@@ -10661,7 +10751,7 @@ fn strike_phase_closest(
     ti: usize,
     charging: bool,
     charge_from_in: f64,
-    charge_closest: bool,
+    charge_closest: &ChargeClosest,
     seams: Seams,
     tray: &mut Tray,
     shot: &mut ShootResult,
@@ -10777,7 +10867,7 @@ fn strike_phase_closest(
     // carrying it — the pick itself is never constrained.
     for (mi, sc, att) in parts.iter_mut() {
         // Lead ruling R1: the charge was judged on the pre-move board (`charge_closest`, the caller's); a strike-back never is.
-        att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && charging && charge_closest;
+        att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && charging && charge_closest.for_member(*mi);
         let inst_ok = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             att.target_closest
         } else {
@@ -10790,7 +10880,7 @@ fn strike_phase_closest(
         // (`ambush_arrived_round`, the stamp the arrival writes). A fatigued striker rolls a flat 6, so it
         // never gets the bonus (and no line). Every strike phase of the round applies and logs it.
         let ips = &statics[next.roster.profile[*mi]];
-        if ips.infiltrating_precision_strike && next.ambush_arrived_round[*mi] == next.round && !att.fatigued {
+        if ips.infiltrating_precision_strike && next.arrived_now(*mi) && !att.fatigued {
             att.hit_mod += 1;
             shot.log.push(format!("Infiltrating Precision Strike: {} gets +1 to hit in melee this round", ips.name));
             trace_rule("infiltrating-precision-strike", &ips.name, "+1 to hit in melee (arrived this round)");
@@ -10905,7 +10995,7 @@ fn strike_phase_closest(
     }
     // Snapshot defender alive before pre-strike direct wounds (Regenerative Strength) so
     // Deathstrike/Self-Destruct counts every model killed during this phase (main.gd:9395).
-    let alive_before = next.alive[ti];
+    let mut bearers = melee_losses::snapshot(statics, next, ti, &def, seams);
     // MEL-12 (`EPOCH_73_V36`): Regenerative Strength token wounds land immediately BEFORE weapon
     // strikes (main.gd:9461-9472), keeping their own casualty-order step and tray landing.
     let (mut gs_caused, mut gs_taken, mut gs_ignored) = (0i64, 0i64, 0i64);
@@ -11017,7 +11107,11 @@ fn strike_phase_closest(
         let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);
         (def.defense + hs.ctx.defense - us.ctx.defense, hs.name.clone())
     });
-    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), if charging { shot.impact_save.take() } else { None }, tray);
+    let fighter_die = if set == StrikeSet::NonCounter { shot.counter_fighter_die.take() } else { None };
+    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), if charging { shot.impact_save.take() } else { None }, fighter_die, tray);
+    if set == StrikeSet::CounterOnly {
+        shot.counter_fighter_die = r.counter_fighter_die;
+    }
     // WAVE 3, rules-must-log — the melee leg's Boost shape fired (no distance
     // here; the gated aliases never reach a melee save batch, exactly the
     // table's own `dist_in: -1.0` read, main.gd:6119).
@@ -11049,8 +11143,8 @@ fn strike_phase_closest(
     // strike IGNORED (Regeneration's own count) bank the bearer a marker. The
     // Deadly groups' raw tally rides `caused` but lands separately below, so
     // it is not an ignored wound.
-    let ignored = (r.caused - r.wounds - r.deadly_tally) + gs_ignored;
-    shot.regen_ignored += ignored;
+    let ignored = r.ignored_wounds(seams.rules_epoch) + gs_ignored;
+    shot.regen_ignored += r.caused - r.wounds - r.deadly_tally + gs_ignored;
     // DAT-17a: the grant is spent by wounds coming IN, not by wounds landing
     // after Regeneration. `caused` is the pre-Regeneration tally, so an
     // all-ignored roll still reads as wounding and a zero-wound exchange not.
@@ -11065,7 +11159,7 @@ fn strike_phase_closest(
     // wound-POOL difference (`wounds_left`, NML-937), snapshotted
     // BEFORE the landing like the table's `pools_before` (:6146) — overkill
     // wounds past the last model are lost and lash nothing back.
-    let pool_before = wounds_left(next, ti);
+    for bearer in &mut bearers { bearer.before_weapons(next); }
     // A supplied tray (the step path) keeps the phase's landing and says the table's wound and loss lines
     // (`land_chain_report`, shared with the volley); a seeded tray snapshots nothing, so no draw or outcome moves.
     let landed = chain_snapshot(next, ti, tray);
@@ -11153,7 +11247,7 @@ fn strike_phase_closest(
     // rules-wave3-growthmark (epoch 6) — the ignore-wound marker AFTER the
     // landing: a bearer that ignored some of these wounds banks for them.
     if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
-        growth_on_ignore_wound(statics, next, ti, ignored, seams.rules_epoch, shot);
+        growth_on_ignore_wound(statics, next, ti, ignored, seams.rules_epoch, tray, shot);
     }
     // Block B13 — the lash-back: ONLY wounds that LANDED post-Regeneration
     // count (the table's `landed_on_defender`, :6147-6149), only a striker
@@ -11161,15 +11255,10 @@ fn strike_phase_closest(
     // land through `land_wounds` alone, never through another strike phase,
     // so retaliation wounds can never re-trigger anyone's Retaliate.
     let mut retaliated = 0i64;
-    let taken = pool_before - wounds_left(next, ti);
-    if taken > 0 && def.retaliate_hits_per_wound > 0 && next.alive[si] > 0 {
-        let hits = def.retaliate_hits_per_wound * taken;
-        shot.log.push(format!("Retaliate: {} lashes back — {} hits", ut.name, hits));
-        say_melee(tray, next.player[ti], format!(
-            "Retaliate: {} lashes back — {} hit{} ({}: {} wound{} × {})",
-            ut.name, hits, if hits == 1 { "" } else { "s" },
-            ut.name, taken, if taken == 1 { "" } else { "s" }, def.retaliate_hits_per_wound,
-        ));
+    let hits: i64 = if next.alive[si] > 0 {
+        bearers.iter().map(|b| b.retaliate(next, tray, shot)).sum()
+    } else { 0 };
+    if hits > 0 {
         let su = &statics[next.roster.profile[si]];
         // The lash-back wounds the holder: read its LIVE ctx so a granted
         // Regeneration is asked about them (the defender side already does).
@@ -11190,6 +11279,7 @@ fn strike_phase_closest(
             let ret_id = format!("wound_alloc:{}:{}:melee:retaliate", next.key(ti), next.key(si));
             land_picked_or_auto(next, si, &ret_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
             land_chain_report(statics, next, tray, si, before);
+            growth_from_effect(statics, next, si, unsaved - landed, seams.rules_epoch, tray, shot);
             retaliated = unsaved; // _solo_retaliate_credit += rw (main.gd:6171)
         }
     }
@@ -11207,26 +11297,18 @@ fn strike_phase_closest(
     // unlike Retaliate, there is NO tally credit: main.gd:6174 never touches
     // `_solo_retaliate_credit`. NON-CHAINING: the wounds land through
     // `land_wounds` alone, never through a new strike phase.
-    let killed = alive_before - next.alive[ti];
-    if killed > 0 && def.death_hits_per_kill > 0 && next.alive[si] > 0 {
-        let su = &statics[next.roster.profile[si]];
-        let hits = def.death_hits_per_kill * killed;
-        let rule = if ut.ctx.self_destruct_rating > 0 { "Self-Destruct" } else { "Deathstrike" };
-        shot.log.push(format!(
-            "Deathstrike/Self-Destruct: {}'s dying models lash out — {} takes {} hits",
-            ut.name, su.name, hits
-        ));
-        say_melee(tray, next.player[ti], format!(
-            "{rule}: {}'s dying models lash out — {} takes {hits} hit{}",
-            ut.name, su.name, if hits == 1 { "" } else { "s" },
-        ));
+    let su = &statics[next.roster.profile[si]];
+    let hits: i64 = if next.alive[si] > 0 {
+        bearers.iter().map(|b| b.deathstrike(next, &su.name, tray, shot)).sum()
+    } else { 0 };
+    if hits > 0 {
         let mut sctx = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
             protection_defense(statics, next, si, "deathstrike", seams.rules_epoch, tray)
         } else {
             ctx_of(su, next, si)
         };
         sctx.side = next.player[si];
-        let (_, landed, rolled) = crate::dice::retaliate_tracking(
+        let (unsaved, landed, rolled) = crate::dice::retaliate_tracking(
             hits, &sctx, &su.name, tray, &mut shot.rolls, spend_lent_ignore(statics, next, si, true, seams.rules_epoch),
         );
         if rolled && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -11237,6 +11319,7 @@ fn strike_phase_closest(
         let ds_id = format!("wound_alloc:{}:{}:melee:deathstrike", next.key(ti), next.key(si));
         land_picked_or_auto(next, si, &ds_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, si, before);
+        growth_from_effect(statics, next, si, unsaved - landed, seams.rules_epoch, tray, shot);
     }
     // The skirmish Blast spread (ruling D12): the neighbours are no part of this melee - their wounds never join its tally,
     // and each one wounded tests morale after the melee's own test (`melee_spilled`).
@@ -11305,12 +11388,14 @@ fn impact_with_parry(
         let r = crate::dice::impact_saves_with_tray(h, ap, &def, &ut.name, charge, tray);
         // MEL-10r (`EPOCH_73_V36`) — Impact wounds Regeneration cancels are not TAKEN.
         caused += if tally_post_regen { r.wounds } else { r.caused };
-        shot.regen_ignored += r.caused - r.wounds;
+        let ignored = r.caused - r.wounds;
+        shot.regen_ignored += ignored;
         let w = shot.absorb(r);
         let before = chain_snapshot(next, ti, tray);
         let imp_id = format!("wound_alloc:{}:{}:melee:impact", next.key(si), next.key(ti));
         land_picked_or_auto(next, ti, &imp_id, (w, exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, ti, before);
+        growth_from_effect(statics, next, ti, ignored, rules_epoch, tray, shot);
     }
     caused
 }
@@ -11460,12 +11545,14 @@ fn impact_phase(
         );
         // MEL-10r (`EPOCH_73_V36`) — Impact wounds Regeneration cancels are not TAKEN.
         caused += if tally_post_regen { r.wounds } else { r.caused };
-        shot.regen_ignored += r.caused - r.wounds;
+        let ignored = r.caused - r.wounds;
+        shot.regen_ignored += ignored;
         let w = shot.absorb(r);
         let before = chain_snapshot(next, ti, tray);
         let imp_id = format!("wound_alloc:{}:{}:melee:impact", next.key(si), next.key(ti));
         land_picked_or_auto(next, ti, &imp_id, (w, exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, ti, before);
+        growth_from_effect(statics, next, ti, ignored, rules_epoch, tray, shot);
     }
     caused
 }
@@ -11533,6 +11620,7 @@ fn self_destruct_post_melee(
         let sd_id = format!("wound_alloc:{}:{}:melee:selfdestruct", next.key(ui), next.key(enemy));
         land_picked_or_auto(next, enemy, &sd_id, (landed, seams.tray_exact && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES)), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, enemy, before_enemy);
+        growth_from_effect(statics, next, enemy, unsaved - landed, seams.rules_epoch, tray, shot);
         credited |= combined_alive(next, ui, seams) > 0
             && credit_wipe(statics, next, ui, enemy, enemy_alive_before, seams, shot, tray);
     }
@@ -12207,7 +12295,7 @@ fn tray_charge_with_self_wounds(
     pre_melee_su: i64,
     pre_melee_tu: i64,
 ) -> Option<usize> {
-    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, true, cover, charger_self_wounds, pre_melee_su, pre_melee_tu);
+    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu);
     loser
 }
 
@@ -12230,7 +12318,7 @@ fn tray_charge_closest(
     tray: &mut Tray,
     shot: &mut ShootResult,
     charge_from_in: f64,
-    charge_closest: bool,
+    charge_closest: &ChargeClosest,
     cover: Cover,
     charger_self_wounds: i64,
     pre_melee_su: i64,
@@ -14189,6 +14277,7 @@ fn tray_spell_damage(
     tray.tag_spell_regeneration(draw0); // the cast leg keeps its plain `spell_attack` for the ignore dice (the ignore groups name them `regeneration`)
     let def_incoming = out.caused > 0;
     let phantom = out.scourge_wounds;
+    let ignored = out.ignored_wounds(seams.rules_epoch);
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
     let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
@@ -14217,6 +14306,7 @@ fn tray_spell_damage(
     let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
     if model_landed.is_none() { land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log); }
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
+    growth_from_effect(statics, state, pu, ignored, seams.rules_epoch, tray, shot);
     credit_wipe(statics, state, host, ti, target_alive_before, seams, shot, tray);
     finish_protection(statics, state, ti, def_incoming, seams.rules_epoch, &def, tray);
     if trigger_ones > 0 && hazardous {
@@ -14229,6 +14319,7 @@ fn tray_spell_damage(
         let before_h = chain_snapshot(state, host, tray);
         land_pool_wounds(state, host, self_wounds, seams.tray_exact, seams, &mut shot.log);
         land_chain_report_inline(statics, state, tray, host, before_h, 0);
+        growth_from_effect(statics, state, host, trigger_ones * per_one - self_wounds, seams.rules_epoch, tray, shot);
         let (rs, ws) = (if trigger_ones == 1 { "" } else { "s" }, if self_wounds == 1 { "" } else { "s" });
         spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{rs} of 1 — {} takes {self_wounds} wound{ws}",
             spell.name, statics[state.roster.profile[host]].name));
@@ -14774,6 +14865,24 @@ fn guarded_folds(def: &Ctx, over_in: f64, gate_in: f64, rules_epoch: u32) -> boo
     rule_on(rules_epoch, EPOCH_73_V36) && def.guarded && def.guarded_gap_open(over_in, gate_in) && !def.sturdy_boost_gates_guarded
 }
 
+/// Watchborn and Vinci Tech (army books 3.6.1) choose once for the activating unit.
+/// Each attack still checks the bearer's own eligibility before taking that choice.
+fn versatile_unit(st: &State, statics: &[UnitStatic], mi: usize, epoch: u32) -> Option<usize> {
+    (rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(statics[st.roster.profile[mi]].system, "gf" | "aof"))
+        .then(|| st.attached_to[mi].unwrap_or(mi))
+}
+
+/// Only eligible members carry the stamp. The first can be a Hero firing at a different target.
+fn versatile_mode(st: &State, statics: &[UnitStatic], mi: usize, epoch: u32) -> Option<i64> {
+    let picked = |&u: &usize| st.versatile_pick_round[u] == st.round;
+    if picked(&mi) {
+        return Some(st.versatile_pick_mode[mi]);
+    }
+    let si = versatile_unit(st, statics, mi, epoch)?;
+    let bearer = std::iter::once(si).chain(st.attached[si].iter().copied()).find(picked)?;
+    Some(st.versatile_pick_mode[bearer])
+}
+
 #[allow(clippy::too_many_arguments)]
 fn versatile_latch(
     next: &mut State,
@@ -14787,8 +14896,9 @@ fn versatile_latch(
     mut tray: Option<&mut Tray>,
     rules_epoch: u32,
 ) -> (i64, i64, bool) {
-    if next.versatile_pick_round[mi] == next.round {
-        let mode = next.versatile_pick_mode[mi];
+    if let Some(mode) = versatile_mode(next, statics, mi, rules_epoch) {
+        next.versatile_pick_round[mi] = next.round;
+        next.versatile_pick_mode[mi] = mode;
         return ((mode == 1) as i64, (mode == 2) as i64, true);
     }
     let (ap, bane, rule_name, say_name) = match prof {
@@ -15260,7 +15370,7 @@ fn spend_move_rows(statics: &[UnitStatic], next: &mut State, si: usize, kind: i6
     let unit = &statics[next.roster.profile[si]].name;
     let applies = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(kind, ADVANCE | RUSH | CHARGE);
     // The table logs its pre-folded rows when it removes the record, including moves it pays before the core call.
-    if applies && next.buffs[si].iter().any(|r| r.move_mod != 0 && r.speed_debuff()) {
+    if applies && [Some(si), next.attached_to[si]].into_iter().flatten().any(|u| next.buffs[u].iter().any(|r| r.move_mod != 0 && r.speed_debuff())) {
         let inches = if kind == ADVANCE { mods::SPEED_DEBUFF_ADVANCE_IN } else { mods::SPEED_DEBUFF_RUSH_IN };
         if let Some(t) = tray {
             say_rule(t, "speed_debuff", next.player[si], || format!("Speed Debuff: {unit} moves {inches}\" (spent)"));
@@ -15562,7 +15672,7 @@ pub(crate) fn aircraft_delta(statics: &[UnitStatic], state: &State, si: usize, t
     let base_r = state.radii[si].iter().copied().fold(DEFAULT_BASE_RADIUS_M, f64::max);
     let own_r = crate::deployment::deploy_footprint_radius(state.alive[si] as usize, base_r);
     let lim = [board[0] * 0.5 * IN2M - 0.02 - own_r, board[1] * 0.5 * IN2M - 0.02 - own_r];
-    let foes: Vec<usize> = crate::menu::enemy_keys(state, si).into_iter().filter(|&e| !state.dormant[e] && state.attached_to[e].is_none()).collect();
+    let foes: Vec<usize> = crate::menu::enemy_keys(state, si).into_iter().filter(|&e| !state.dormant[e] && !state.joined(e)).collect();
     let mut heads: Vec<V3> = foes.iter().map(|&e| geom::sub(geom::centre(&state.positions[e]), c))
         .filter(|d| d[0].hypot(d[2]) > 0.001).map(|d| geom::normalized([d[0], 0.0, d[2]])).collect();
     heads.extend((0..AIRCRAFT_HEADINGS).map(|i| (std::f64::consts::TAU * i as f64 / AIRCRAFT_HEADINGS as f64) as f32)
@@ -15743,7 +15853,7 @@ fn holders_at(next: &State, winner: usize, o: V3, own: bool, skip: Option<usize>
     let pid = next.player[winner];
     let near = |p: &[f64; 3]| table_inches(geom::to_f32(*p), o) <= crate::OBJECTIVE_CONTROL_IN + 0.001;
     (0..next.units()).filter(|&k| Some(k) != skip && (next.player[k] == pid) == own && next.alive[k] > 0 && !next.shaken[k] && !next.dormant[k]
-        && next.attached_to[k].is_none() && !next.aircraft[k] && next.positions[k].iter().any(near)).count()
+        && !next.joined(k) && !next.aircraft[k] && next.positions[k].iter().any(near)).count()
 }
 
 /// meleefix (`EPOCH_96_PARITY_BATCH`): the table's goal for a melee winner's 3 in move (`consolidate_after_melee_win` ->
@@ -16156,10 +16266,11 @@ fn roll_consolidate_dangerous(statics: &[UnitStatic], next: &mut State, winner: 
     tray.owner_next(Some(winner));
     tray.name_next("dangerous"); // the table's kind (`roll_consolidate_dangerous`): its dice line counts the 1s
     let faces = tray.roll(n as usize);
-    let w = dangerous_wounds(&faces);
+    let caused = dangerous_wounds(&faces);
     shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
-    let (w, _) = dangerous_regeneration(statics, next, winner, w, cover, seams, tray, shot);
+    let (w, _) = dangerous_regeneration(statics, next, winner, caused, cover, seams, tray, shot);
     if w > 0 { let b = chain_snapshot(next, winner, tray); land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch); land_chain_report(statics, next, tray, winner, b); }
+    growth_from_effect(statics, next, winner, caused - w, seams.rules_epoch, tray, shot);
 }
 
 /// Publish the positions already resolved by the core, in living capture-slot order.
@@ -16181,15 +16292,16 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         return;
     };
     let Cover::Board(t) = cover else { return };
-    if next.alive[winner] <= 0 || (sep && next.alive[ti] <= 0) {
-        return;
-    }
+    let (unit, wkey) = (winner, next.roster.keys[winner].clone()); // the question and the plan name the unit
+    // A joined Hero alone steps as its unit, and is stepped away from.
+    let (Some(stands), Some(ti)) = (standing_member(next, winner, seams), if sep { standing_member(next, ti, seams) } else { Some(ti) }) else { return };
+    let si = if winner == si { stands } else { si };
+    let winner = stands;
     // The table's consolidation lines (`consolidate_after_melee`): the separation always, a win's move or its hold.
     let wname = statics[next.roster.profile[winner]].name.clone();
     let side = next.player[winner];
     let say = |dice: &mut Option<(&mut Tray, &mut ShootResult)>, text: String| if let (true, Some((tray, _))) = (v36, dice.as_mut()) { say_melee(tray, side, text) };
     let holds = format!("Consolidation: {wname} holds its ground (enemy destroyed, no room to move — {CITE})");
-    let wkey = next.roster.keys[winner].clone();
     let pm_id = format!("post_melee:{wkey}");
     let sep_146 = sep && rule_on(seams.rules_epoch, crate::acts::EPOCH_146_POST_MELEE_SEPARATION);
     // Retreating Strike (army book 3.6.1) checks a move after melee, including a winner's consolidation.
@@ -16202,7 +16314,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         if !sep_146 && !strike_199 { return; }
         let id = format!("post_melee:{wkey}:target");
         if strike_199 && tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
-            owner_strike(statics, next, winner, seams, tray, shot, true);
+            owner_strike(statics, next, unit, seams, tray, shot, true);
         } else {
             tray_retreating_strike(statics, next, winner, seams, tray, shot);
         }
@@ -16299,8 +16411,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             (geom::sub(geom::mul(c, 2.0), d), 1.0, "moves back 1\" (the charger separates)")
         } else {
             // meleefix: the table's planner goal when the transcript carries its inputs (from EPOCH_96_PARITY_BATCH), else the old greedy.
-            let key = next.roster.keys[winner].clone();
-            let plan = dice.as_ref().and_then(|(tray, _)| tray.consolidation_of(&key)).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)).cloned();
+            let plan = dice.as_ref().and_then(|(tray, _)| tray.consolidation_of(&wkey)).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)).cloned();
             let goal = match &plan { Some(p) => planned_consolidation_goal(next, winner, p), None => consolidation_goal(next, winner) };
             let Some(goal) = goal else { return say(&mut dice, holds) };
             (goal, CONSOLIDATE_WIN_IN, "consolidates up to 3\" (enemy destroyed)")
@@ -16564,6 +16675,7 @@ pub(crate) fn band_parts(
     statics: &[UnitStatic], state: &State, next: &State, si: usize, kind: i64, ci: Option<usize>,
     bounding_in: f64, cover: Cover, seams: Seams, trace: bool,
 ) -> BandParts {
+    let si = standing_member(next, si, seams).unwrap_or(si);
     let vr_on = seams.versatile_reach || rule_on(seams.rules_epoch, 1);
     let vr = versatile_reach_charge_in(statics, next, si, kind, ci, bounding_in, vr_on, seams.rules_epoch);
     let gs = grounded_speed_bonus_in(statics, state, si, cover, seams.rules_epoch, kind);
@@ -17163,8 +17275,9 @@ fn resolve_with(
     // E1 (`EPOCH_76_MOVE_FIXES`): the move that ran spends the Great Musician +1" (the band above already rode it).
     // Below 76 the row stays and rides every later move, the frozen replay reading.
     if moved && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
-        spend_move_rows(statics, &mut next, si, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
-        lent::moved(statics, &mut next, si, kind);
+        let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
+        spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
+        lent::moved(statics, &mut next, at, kind);
         if let Some((_, shot)) = dice.as_mut() {
             shot.speed_move = speed_feat_moves(kind).then_some(kind);
         }
@@ -17193,7 +17306,7 @@ fn resolve_with(
             if n > 0 {
                 tray.name_next("dangerous"); // the table's kind (`resolve_with`): its dice line counts the 1s
                 let faces = tray.roll(n as usize);
-                let w = dangerous_wounds(&faces);
+                let caused = dangerous_wounds(&faces);
                 shot.rolls.push(crate::dice::Roll {
                     kind: "attack",
                     count: n,
@@ -17201,7 +17314,7 @@ fn resolve_with(
                     faces,
                     owner: statics[pi_s].name.clone(),
                 });
-                let (w, _) = dangerous_regeneration(statics, &mut next, si, w, cover, seams, tray, shot);
+                let (w, _) = dangerous_regeneration(statics, &mut next, si, caused, cover, seams, tray, shot);
                 if w > 0 {
                     // main.gd:1042-1043 — the snapshot for that later test, taken
                     // BEFORE these wounds land.
@@ -17237,6 +17350,7 @@ fn resolve_with(
                         shot.mark("dangerous_end_morale");
                     }
                 }
+                growth_from_effect(statics, &mut next, si, caused - w, seams.rules_epoch, tray, shot);
             }
         }
     }
@@ -17244,7 +17358,8 @@ fn resolve_with(
     // Difficult one by an executed move.
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_184_TRAY_TERRAIN_MARK) {
         let dangerous_ran = ((moved && !flew) || activated_in_it) && !seams.no_dangerous;
-        spend_terrain_marks(statics, &mut next, si, dangerous_ran, moved, dice.as_mut().map(|(t, _)| &mut **t));
+        let at = standing_member(&next, si, seams).unwrap_or(si);
+        spend_terrain_marks(statics, &mut next, at, dangerous_ran, moved, dice.as_mut().map(|(t, _)| &mut **t));
     }
     // F-DANG-TAIL (`EPOCH_73_V36`, replay gates only): the gate cut the table's Dangerous test (`no_dangerous`) and patched its
     // wounds into `state`; the header knob hands back the unit's act-start (alive, wounds). Their difference to the patched state
@@ -18039,10 +18154,10 @@ fn resolve_with(
                                     };
                                     if (prof36.is_some() || att.versatile_grant)
                                         && rule_on(seams.rules_epoch, EPOCH_94_PARITY_BATCH)
-                                        && next.versatile_pick_round[*mi] != next.round
+                                        && versatile_mode(&next, statics, *mi, seams.rules_epoch).is_none()
                                     {
                                         // The dice decide on the number the first eligible shot rolls at; stamped after the volley below.
-                                        att.versatile_defer = true;
+                                        att.versatile_defer = Some(versatile_unit(&next, statics, *mi, seams.rules_epoch).unwrap_or(*mi));
                                     } else if prof36.is_some() || att.versatile_grant {
                                         let (vh, va, vl) = versatile_latch(&mut next, statics, *mi,
                                             crate::combat::reliable_quality(att.quality,
@@ -18177,7 +18292,7 @@ fn resolve_with(
                             // the result (Regenerative Strength's trigger).
                             // The Deadly groups' raw tally rides `caused` but
                             // lands separately below — not an ignored wound.
-                            let ignored = r.caused - r.wounds - r.deadly_tally;
+                            let ignored = r.ignored_wounds(seams.rules_epoch);
                             for &(mi, ap_mode) in &r.versatile_picks {
                                 (next.versatile_pick_round[mi], next.versatile_pick_mode[mi]) = (next.round, if ap_mode { 2 } else { 1 });
                             }
@@ -18269,7 +18384,7 @@ fn resolve_with(
                             // rules-wave3-growthmark (epoch 6) — the
                             // ignore-wound marker AFTER the landing.
                             if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
-                                growth_on_ignore_wound(statics, &mut next, g.ti, ignored, seams.rules_epoch, shot);
+                                growth_on_ignore_wound(statics, &mut next, g.ti, ignored, seams.rules_epoch, tray, shot);
                             }
                             // Coverage wave — growth markers (Precision
                             // Frenzy): main.gd:3228/9934 credit the shooter's
@@ -18459,12 +18574,7 @@ fn resolve_with(
                 let tu_before = wounds_left(&next, ti);
                 let su_before = wounds_left(&next, si);
                 // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
-                let charge_board = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-                    .then(|| board_of(cover)).flatten();
-                let charge_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
-                    && closest_valid_target(state, si, ti, seams.rules_epoch, |e| {
-                        valid_charge_target_on(state, charge_board, statics, si, e, seams)
-                    });
+                let charge_closest = ChargeClosest::measure(statics, state, si, ti, seams, cover);
                 // D1-B5a: with `dice="table"` the whole melee is resolved on the
                 // tray instead, phase by phase in the table's own order. The
                 // loser's morale test began as the expected-value outcome the EV
@@ -18486,7 +18596,7 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
-                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
+                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
                     if let Some(li) = li {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the
@@ -18533,25 +18643,8 @@ fn resolve_with(
                 } else {
                     // The charger strikes: charging profiles, its OWN fatigue state
                     // (still the pre-charge one), the defender's plain context.
-                    let (ev, phantom_on_tu) = {
-                        let us = &statics[pi_s];
-                        let ut = &statics[next.roster.profile[ti]];
-                        let mut att = ctx_of_melee(us, &next, si, seams.rules_epoch);
-                        att.target_closest = charge_closest;
-                        att.resolution_cond_ap = seams.cond_ap_dice || rule_on(seams.rules_epoch, 1);
-                        let def = with_cond_ap_state(ctx_of(ut, &next, ti), statics, &next, ti, seams);
-                        // NML-1132: the charger's strike phase is the host's melee set
-                        // PLUS every alive attached hero's, the way the table builds it.
-                        member_profiles_of(statics, &next, si, true, 0.0, seams, &mut sc);
-                        // D-GATE6: priced at the pre-charge gap (`state` is the pre-move snapshot).
-                        let gap = charge_estimate_gap_in(seams.rules_epoch, || modifier_distance_in(state, si, ti, seams));
-                        let ev = melee_ev(folded_slice(&us.melee, &sc), &sc.attacks, &att, &def, true, gap);
-                        let phantom = scourge_phantom_ev(
-                            folded_slice(&us.melee, &sc), None, &sc.attacks, &att, &def, gap,
-                            true, seams.rules_epoch,
-                        );
-                        (ev, phantom)
-                    };
+                    let gap = charge_estimate_gap_in(seams.rules_epoch, || modifier_distance_in(state, si, ti, seams));
+                    let (ev, phantom_on_tu) = charge_closest.estimate(statics, &next, si, ti, seams, gap, &mut sc);
                     apply_expected_wounds(&mut next, ti, ev, rng.as_deref_mut());
                     set_melee_fatigue(&mut next, si, seams);
                     let mut phantom_on_su = 0.0;
@@ -18711,14 +18804,15 @@ fn resolve_with(
         let shot_leg = !shoot_key.is_empty()
             && (kind == HOLD || kind == ADVANCE || (kind == RUSH && quick_shot_active));
         let hnr_attacked = shot_leg || kind == CHARGE;
-        let step_open = next.hit_and_run_round[si] != next.round;
+        let at = standing_member(&next, si, seams).unwrap_or(si);
+        let us = &statics[next.roster.profile[at]];
+        let step_open = !step_taken(&next, at, seams.rules_epoch);
         // Step 20: a human bearer's step is the player's drag (`Input::Intent { no_step }`): the core takes none.
         let hnr_attacked = hnr_attacked && !dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
         let fired = dice.as_ref().is_some_and(|(_, shot)| shot.volley_fired);
-        let refusal = missing_attack(&statics[pi_s], shot_leg, fired || fought.is_some(), seams.rules_epoch);
+        let refusal = missing_attack(us, shot_leg, fired || fought.is_some(), seams.rules_epoch);
         let mut said = Vec::new();
-        if let Some(why) = refusal.filter(|_| hnr_attacked && next.alive[si] > 0) {
-            let us = &statics[pi_s];
+        if let Some(why) = refusal.filter(|_| hnr_attacked && next.alive[at] > 0) {
             let rule = if us.hit_and_run_rule.is_empty() { "Hit & Run" } else { &us.hit_and_run_rule };
             let text = format!("{rule}: {} stays put - {why}", us.name);
             if let Some((tray, shot)) = dice.as_mut() {
@@ -18733,8 +18827,6 @@ fn resolve_with(
             // log twin of `record_decision`'s "hit-and-run" entry. Wave 4
             // (rules-wave4-boostbases): a Boost carrier names its own spelling
             // and prints its own band; the base line stays byte-exact.
-            let pi = next.roster.profile[si];
-            let us = &statics[pi];
             let (rule, band) = if us.hit_and_run_rule.is_empty() {
                 ("Hit & Run".to_string(), HIT_AND_RUN_MOVE_IN.to_string())
             } else {
@@ -18769,17 +18861,17 @@ fn resolve_with(
             if let Some((_, shot)) = dice.as_mut() {
                 shot.log.push(format!(
                     "Hit & Run: {} stays put - not every model in the unit has the rule",
-                    statics[next.roster.profile[si]].name
+                    us.name
                 ));
             }
         }
         // A lent rule of that step is used up once the step is taken. After a volley its player's drag is judged by the unit's
         // rules, so the rule stays until that offer ends; a drag out of a melee is not judged.
-        let dragged = dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) && (fired || fought.is_some()) && next.alive[si] > 0 && !next.shaken[si];
+        let dragged = dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) && (fired || fought.is_some()) && next.alive[at] > 0 && !next.shaken[at];
         if step_open && dragged && shot_leg {
-            lent::offer(statics, &mut next, si);
-        } else if step_open && (dragged || next.hit_and_run_round[si] == next.round) {
-            lent::spend(statics, &mut next, si, Part::Step, !shot_leg);
+            lent::offer(statics, &mut next, at);
+        } else if step_open && (dragged || step_taken(&next, at, seams.rules_epoch)) {
+            lent::spend(statics, &mut next, at, Part::Step, !shot_leg);
         }
         // `EPOCH_117_DEFENDER_STEP`: "being in melee" covers the charged unit too - after the charger's own step.
         if let (Some(ti), Some((tray, shot))) = (fought.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_117_DEFENDER_STEP)), dice.as_mut()) {
@@ -19031,6 +19123,7 @@ pub(crate) fn tray_effect_hits(
         }
         land_chain_report(statics, next, tray, ti, before);
     }
+    growth_from_effect(statics, next, ti, res.caused - res.wounds, seams.rules_epoch, tray, &mut shot);
     (shot, res.wounds, spent_regen_grant)
 }
 

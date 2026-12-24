@@ -235,10 +235,12 @@ pub struct Ctx {
     pub fear: i64,
     /// `main._solo_unpredictable_rule(striker, true)` :5414-5418 — the melee
     /// form of the Unpredictable die, EITHER variant: the melee-only
-    /// "Unpredictable Fighter" on all models, or the generic army-book
+    /// "Unpredictable Fighter" on the bearer, or the generic army-book
     /// "Unpredictable" (exact rule AND registry-active). One die per melee
     /// phase, before any strike.
     pub unpredictable: bool,
+    /// In joined units, only profiles carrying the rule receive the shared die's effect.
+    pub fighter_scope: bool,
     /// `main._solo_unpredictable_rule(striker, false)` :5403-5412 — the
     /// SHOOTING leg of the same die: the generic army-book "Unpredictable"
     /// (exact rule AND registry-active) OR the shooting-only alias
@@ -587,6 +589,8 @@ pub struct Ctx {
     /// Army books 3.6.1 (EPOCH_110_EDITION_361): the attacked unit IS the closest enemy (`sim::instinctive_applies`, the
     /// one closest-target reading), stamped at the volley and strike seams; read by the `closest` Surge aliases.
     pub target_closest: bool,
+    /// The resolved charge has a pre-move measurement for this member (GF and AoF 3.6.1).
+    pub measured_charge: bool,
     /// Set only by `sim::resolve_with`'s real expected resolution (behind the tray's `cond_ap_dice` gate): lets
     /// `combat::profile_ev` apply charge-gated conditional AP. AI estimate contexts keep it false.
     pub resolution_cond_ap: bool,
@@ -712,8 +716,9 @@ pub struct Ctx {
     pub versatile_pick_ap: i64,
     pub versatile_latched: bool,
     /// EPOCH_94_PARITY_BATCH — the activation has no pick yet and the sim leaves it to the dice: the first eligible shot
-    /// picks on the number it rolls at and reports it (`ShootResult::versatile_picks`). Set only by the volley seam; false on every `ctx_of`.
-    pub versatile_defer: bool,
+    /// picks on the number it rolls at and reports it (`ShootResult::versatile_picks`). The key is the member in old games and
+    /// the activating unit for a shared pick. Only the volley sets it.
+    pub versatile_defer: Option<usize>,
     /// SHO-19 / SHO-19b — the Versatile pick ignores the 9"/6" distance gate at
     /// `EPOCH_73_V36` (Versatile Expert, Enhanced Watchborn).
     pub versatile_no_gate: bool,
@@ -1506,9 +1511,8 @@ pub struct ShootProfile {
     /// ALWAYS 0 in this port — see `UnitStatic::unimplemented`.
     pub sergeant_attacks: i64,
     /// Rules 3.6 (`EPOCH_73_V36`, row MOR-12c): the entry's `ap_bonus`
-    /// (Sergeant 1, Great Sergeant 2) stamped on the FIRST profile with
-    /// attacks. The live bearer share is taken at the strike (the Ctx's
-    /// alive count), exactly like `AiEv.stamp_sergeant`. 0 below the gate.
+    /// (Sergeant 1, Great Sergeant 2) on the bearer's weapons. The live
+    /// model count determines the bearer's share at the strike.
     pub sergeant_ap: i64,
     /// The rules 3.6 rule name the bearer share logs under ("Sergeant" /
     /// "Great Sergeant"). Empty below the gate.
@@ -4569,6 +4573,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         };
     trace_stamp(trace73 && fortified_alias_ap != 0, "fortified-alias", "Fortified",
         &format!("{}: Fortified alias stamped -{} AP over {}", p.name, fortified_alias_ap, fortified_alias_over_in));
+    let fighter_scope = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && matches!(crate::rules::book(&p.game_system).system, "gf" | "aof");
     let upr_shooting = (has_exact_rule(&p.special_rules, "Unpredictable")
         && unit_rule_active(reg, p, "Unpredictable"))
         || (has_exact_rule(&p.special_rules, "Unpredictable Shooter")
@@ -4805,10 +4811,13 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         },
         fear: unit_rating(&p.special_rules, "Fear"),
         no_retreat: unit_rule_active(reg, p, "No Retreat"),
-        // BOTH variants, in `_solo_unpredictable_rule`'s own order and with its
-        // own gates: the melee-only Fighter form needs the rule on every model,
-        // the generic form an EXACT rule name plus a registry that fields it.
-        unpredictable: rule_on_all_models(p, "Unpredictable Fighter")
+        // AoF Eternal Wardens v3.6.1, Unpredictable Fighter. Older recordings tested the whole chain.
+        fighter_scope,
+        unpredictable: (if fighter_scope {
+            has_special_rule(&p.special_rules, "Unpredictable Fighter")
+        } else {
+            rule_on_all_models(p, "Unpredictable Fighter")
+        })
             || (has_exact_rule(&p.special_rules, "Unpredictable")
                 && unit_rule_active(reg, p, "Unpredictable")),
         // The SHOOTING leg, `_solo_unpredictable_rule(striker, false)`'s own
@@ -4996,6 +5005,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         self_destruct_rating: self_destruct_rating(reg, p),
         instinctive_hit_bonus,
         target_closest: false,
+        measured_charge: false,
         resolution_cond_ap: false,
         instinctive_name: if instinctive_hit_bonus > 0 { "Instinctive" } else { "" },
         instinctive_applied: 0,
@@ -5033,7 +5043,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         versatile_pick_hit: 0,
         versatile_pick_ap: 0,
         versatile_latched: false,
-        versatile_defer: false,
+        versatile_defer: None,
         versatile_no_gate,
         versatile_always,
         versatile_closest,
@@ -5073,6 +5083,13 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         feat_hit_bonus: 0,
         feat_ap_bonus: 0,
     }
+}
+
+// Weapon counts do not identify individual models. Keep the first attacking weapon
+// in each set and, from 199, include weapons shared by all starting models. A lone
+// replacement elsewhere in the unit does not belong to the Sergeant by default.
+pub(crate) fn sergeant_weapon(index: usize, count: i64, models: i64, epoch: u32) -> bool {
+    index == 0 || (rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && count >= models.max(1))
 }
 
 /// The stamping pass `AiEv.stamp_sergeant` ai_ev.gd:203-291 runs over ONE
@@ -5366,11 +5383,7 @@ fn stamp(
             }
         }
     }
-    // 7. Sergeant / Great Sergeant (ai_ev.gd:282-291). From rules 3.6 the
-    //    FIRST profile with attacks carries the entry's AP bonus; the live
-    //    bearer share is taken at the strike, off the Ctx's alive count
-    //    (dice.rs / combat.rs), so the static only names the rule. Below the
-    //    gate the old report stays: the core never guesses the 3.5 share.
+    // 7. Sergeant / Great Sergeant. The strike divides the hits using the live model count.
     if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) {
         let sgt_rule = if unit_rule_active(reg, p, "Great Sergeant") {
             "Great Sergeant"
@@ -5379,7 +5392,10 @@ fn stamp(
         };
         if unit_rule_active(reg, p, sgt_rule) {
             let ap = unit_param_i(reg, p, sgt_rule, "ap_bonus", 1);
-            if let Some(sp) = shoot.iter_mut().find(|sp| sp.attacks > 0) {
+            for (i, sp) in shoot.iter_mut().filter(|sp| sp.attacks > 0).enumerate() {
+                if !sergeant_weapon(i, sp.count, p.model_count, rules_epoch) {
+                    continue;
+                }
                 sp.sergeant_ap = ap;
                 sp.sergeant_rule = sgt_rule.into();
             }
@@ -6035,13 +6051,9 @@ fn table_aura_granted_pairs(reg: &mut Registries, p: &Profile, rules_epoch: u32,
         let Some(stripped) = s.strip_suffix(" Aura") else { continue };
         let mut base = stripped.trim().to_string();
         if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) {
+            base = aura_gives(map, &p.faction_folder, s).unwrap_or(base);
             if let Some(e) = map.lookup(&p.faction_folder, s) {
-                if e.primitive.as_deref() == Some("Aura Channel") {
-                    let carried = e.param_s("grants").trim();
-                    if !carried.is_empty() {
-                        base = carried.to_string();
-                    }
-                } else if skip_self_reading && aura_entry_reads_itself(s, e) {
+                if e.primitive.as_deref() != Some("Aura Channel") && skip_self_reading && aura_entry_reads_itself(s, e) {
                     // The entry already carries its effect and is read directly, so
                     // stripping " Aura" on top would grant a SECOND reading (Rapid
                     // Charge +4 -> +8, Royal Legion charge 2 -> 4, a Utility Buff's
@@ -6057,6 +6069,14 @@ fn table_aura_granted_pairs(reg: &mut Registries, p: &Profile, rules_epoch: u32,
     out
 }
 
+/// The rule a carried "<X> Aura" gives: what an `Aura Channel` entry `grants`, else X. `None` for any other name.
+fn aura_gives(map: &crate::rules::RulesMap, faction: &str, aura: &str) -> Option<String> {
+    let bare = aura.strip_suffix(" Aura")?.trim();
+    let channel = map.lookup(faction, aura).filter(|e| e.primitive.as_deref() == Some("Aura Channel"));
+    let carried = channel.map_or("", |e| e.param_s("grants").trim());
+    Some(if carried.is_empty() { bare } else { carried }.to_string())
+}
+
 /// The generic "<X> Aura" read (the table's `AiEv.aura_granted_rule` / `aura_granted_rules`): every carried
 /// aura across the unit and its attached heroes — the base of "<X> Aura" ("X", any qualifier kept: "Bane in
 /// Melee"), an `Aura Channel` entry handing its `grants` verbatim ("Ravage Aura" -> "Ravage(+1)"). Below
@@ -6070,6 +6090,25 @@ pub fn table_aura_granted_bases(reg: &mut Registries, p: &Profile, rules_epoch: 
         .into_iter()
         .map(|(_, base)| base)
         .collect()
+}
+
+/// The auras in `carried` (what one model's items give) that lend the living rest of the unit a rule, from
+/// `EPOCH_199_MARK_GRANTS` on (GF / AoF army books 3.6.1): the unit has the rule from an aura (`granted`) and does not print it,
+/// no living Hero of the unit bears the same aura (`heroes`, their rules), and it does more than place the unit.
+pub fn lent_auras(
+    reg: &mut Registries, system: &str, faction: &str, carried: &[String], granted: &[String], heroes: &[String], rules_epoch: u32,
+) -> Vec<String> {
+    let joins = crate::rules::book(system).hero_aura_at(rules_epoch).joins && system != crate::regiment::REGIMENTS;
+    if !joins || !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return Vec::new();
+    }
+    reg.set_rules_epoch(rules_epoch);
+    let map = reg.rules_for(system);
+    let places = |rule: &str| {
+        map.lookup(faction, rule).is_some_and(|e| matches!(e.primitive.as_deref(), Some("Scout" | "Ambush" | "Infiltrate")))
+    };
+    let lends = |aura: &&String| aura_gives(map, faction, aura).is_some_and(|rule| granted.contains(&rule) && !places(&rule));
+    carried.iter().filter(|aura| !heroes.contains(aura)).filter(lends).cloned().collect()
 }
 
 /// The generic aura expansion (`EPOCH_138_GENERIC_AURA`): every base the generic read hands joins
@@ -6916,6 +6955,17 @@ pub(crate) fn buff_lends(reg: &mut Registries, p: &Profile, rules_epoch: u32) ->
         .collect()
 }
 
+const THRUST_AURA: &str = "Thrust in Melee Aura";
+
+/// Army books 3.6.1, Thrust in Melee Aura: the melee weapons of the bearer and its unit have Thrust. From
+/// `EPOCH_199_MARK_GRANTS` it is stamped on them as Thrust in Melee is, no longer a buff the bearer gives itself. AoF: Regiments
+/// keeps the buff.
+fn thrust_aura_borne(p: &Profile, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && p.game_system != crate::regiment::REGIMENTS
+        && p.special_rules.iter().chain(&p.item_grants).any(|r| base_rule_name(r) == THRUST_AURA)
+}
+
 /// Every "Utility Buff" entry the unit carries, in `unit_rules_of_primitive`'s
 /// own order (own rules then item grants, each base name once — rules_registry
 /// .gd:155-176). The two printed defaults that differ between the arms are
@@ -6934,6 +6984,9 @@ fn utility_buffs_of(reg: &mut Registries, p: &Profile, rules_epoch: u32, un: &mu
             continue;
         }
         seen.push(n.clone());
+        if n == THRUST_AURA && thrust_aura_borne(p, rules_epoch) {
+            continue;
+        }
         let Some(e) = map.lookup(&p.faction_folder, &n) else { continue };
         // EPOCH_96_PARITY_BATCH: the 3.6 text is a Mark (once per activation, before attacking, one enemy within 18" in line of sight;
         // friendly attacks against it get Bane once), so the Bane-primitive entry rides this path with the Shred Mark's knobs.
@@ -9592,7 +9645,8 @@ impl UnitStatic {
         // Thrust on the model's weapons in melee. Read by name off the Thrust primitive walk (own rules and item
         // grants); ranged profiles and the weapon tag `Thrust` stay untouched.
         if rule_on(rules_epoch, crate::acts::EPOCH_195_V361_UNREAD_UNIT_RULES)
-            && rules_of_primitive(reg, p, "Thrust").iter().any(|h| h.name == "Thrust in Melee")
+            && (rules_of_primitive(reg, p, "Thrust").iter().any(|h| h.name == "Thrust in Melee")
+                || thrust_aura_borne(p, rules_epoch))
         {
             for sp in melee.iter_mut() {
                 if !sp.thrust {

@@ -16,6 +16,7 @@ const FAR := Vector3(0.5, 0.0, 0.5)    # ~28" from the origin: the transport sta
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _epoch := AiActRecorder.rules_epoch
 
 
 func before_test() -> void:
@@ -30,6 +31,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -109,3 +111,39 @@ func test_the_same_unit_on_the_table_still_warns_a_human_arrival() -> void:
 	var arrived := _reg(E2EBoot.make_unit(_main, 1, "Yours", [Vector3(4.0 * INCH, 0, 0)]))
 	ArrivalFacade.warn_ambush_proximity(_main, arrived)
 	assert_str(_log_text()).contains("Ambush arrivals must be >9")
+
+
+## Player `slot`'s Hero whose model sits at the origin, joined to a squad that is `where`: waiting in reserve or inside a
+## transport far away. Both leave only the Hero's parked model there.
+func _joined_hero(where: String, slot: int) -> GameUnit:
+	var squad := _cargo(where == "aboard", slot)
+	(squad.models[0] as ModelInstance).node.global_position = FAR
+	squad.unit_properties["ambush_reserve"] = where == "reserve"
+	var hero := _reg(E2EBoot.make_unit(_main, slot, "Captain", [Vector3.ZERO]))
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	return hero
+
+
+## GF and AoF Core Rules v3.6.1 p. 2, Hero: a joined Hero is part of its unit, so it is no more on the table than the unit is.
+func test_a_hero_off_the_table_with_its_unit_casts_no_ring(where: String, rings: bool,
+		test_parameters := [["reserve", false], ["aboard", false], ["on the table", true]]) -> void:
+	var hero := _joined_hero(where, 1)
+	assert_bool((_main.solo_controller.arrival_projection_of(1)["enemy_units"] as Array).has(hero)).is_equal(rings)
+	var gap := _gap_to_origin_in(_ai_arrival())
+	assert_bool(gap > 9.0).override_failure_message("the computer's unit arrived %.1f\" from where the Hero's model stands" % gap).is_equal(rings)
+
+
+## A game recorded before rules epoch 199 keeps its answer.
+func test_an_older_epoch_keeps_the_ring_of_a_hero_in_reserve() -> void:
+	var hero := _joined_hero("reserve", 1)
+	for epoch: int in [198, 199]:
+		AiActRecorder.rules_epoch = epoch
+		assert_bool((_main.solo_controller.arrival_projection_of(1)["enemy_units"] as Array).has(hero)).is_equal(epoch < 199)
+
+
+func test_a_hero_off_the_table_with_its_unit_does_not_warn_a_human_arrival(where: String, warns: bool,
+		test_parameters := [["reserve", false], ["aboard", false], ["on the table", true]]) -> void:
+	_joined_hero(where, 2)
+	var arrived := _reg(E2EBoot.make_unit(_main, 1, "Yours", [Vector3(4.0 * INCH, 0, 0)]))
+	ArrivalFacade.warn_ambush_proximity(_main, arrived)
+	assert_bool(_log_text().contains("Ambush arrivals must be >9")).override_failure_message(_log_text()).is_equal(warns)

@@ -520,9 +520,9 @@ func is_eligible(unit) -> bool:
 	if u == null:
 		return false
 	var host := u.get_attached_to() as GameUnit
-	var ride := army_manager.transport_of(u) if army_manager != null else null
+	var ride := army_manager.ride_of(u) if army_manager != null else null
 	return CoreActivation.rules_core().live_unit_eligible(u.is_activated, u.get_alive_count(),
-		host.get_alive_count() if host != null else -1, unit_in_reserve(u),
+		host.get_alive_count() if host != null else -1, waits_in_reserve(u),
 		unit_in_reserve(ride) if ride != null else null, int(u.unit_properties.get("player_id", 0)) == ai_slot)
 
 
@@ -574,8 +574,14 @@ static func is_passenger(u: GameUnit) -> bool:
 	return host != null and not str(host.unit_properties.get("embarked_in", "")).is_empty()
 
 
+## Not on the table: held in reserve or inside a transport.
 static func off_field(u: GameUnit) -> bool:
-	return unit_in_reserve(u) or is_passenger(u)
+	return is_passenger(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u))
+
+
+## The reserve mark sits on the unit that arrives. A Hero joined to it waits with it (GF Core Rules 3.6.1 p.2, Hero).
+static func waits_in_reserve(u: GameUnit) -> bool:
+	return unit_in_reserve(u) or (u != null and unit_in_reserve(u.get_attached_to()))
 
 
 static func unit_in_reserve(u: GameUnit) -> bool:
@@ -952,14 +958,29 @@ static func coordinate_refusal(bearer_alive: bool, bearer_via_coordinate: bool, 
 
 ## The Coordinate reach of a bearer, in inches (registry param, 12" fallback).
 static func coordinate_range_of(bearer: GameUnit) -> float:
-	for e in RulesRegistry.unit_rules_of_primitive(bearer, RULE_COORDINATE):
+	for e in _coordinate_rows(bearer):
 		return float(((e as Dictionary).get("params", {}) as Dictionary).get("range_in", COORDINATE_RANGE_IN))
 	return COORDINATE_RANGE_IN
 
 
-## Whether `bearer` carries Coordinate for its own (system, faction) — the data gate.
+## Whether `bearer`'s unit carries Coordinate for its own (system, faction) — the data gate.
 static func carries_coordinate(bearer: GameUnit) -> bool:
-	return not RulesRegistry.unit_rules_of_primitive(bearer, RULE_COORDINATE).is_empty()
+	return not _coordinate_rows(bearer).is_empty()
+
+
+## The Coordinate rows of one LIVING carrier in the unit: itself or a joined Hero (the books give the rule to Heroes
+## only, and a Hero usually joins a unit). With nobody left alive the dead count, so the gate can still say why
+## nothing follows. Below 199 the unit's own rules alone, as recorded.
+static func _coordinate_rows(bearer: GameUnit) -> Array:
+	if bearer == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS:
+		return RulesRegistry.unit_rules_of_primitive(bearer, RULE_COORDINATE)
+	var members: Array = [bearer] + bearer.get_attached_heroes()
+	var living := members.filter(func(m: GameUnit) -> bool: return m.get_alive_count() > 0)
+	for member: GameUnit in (members if living.is_empty() else living):
+		var rows := RulesRegistry.unit_rules_of_primitive(member, RULE_COORDINATE)
+		if not rows.is_empty():
+			return rows
+	return []
 
 
 ## Every friendly unit that may take the hand-off from `bearer`: same side, still eligible to
@@ -970,12 +991,14 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 	if bearer == null or army_manager == null:
 		return []
 	var slot := int(bearer.unit_properties.get("player_id", 0))
-	var pool := eligible_units_for(slot).filter(func(u): return u is GameUnit)
+	var pool := eligible_units_for(slot).filter(func(u: GameUnit) -> bool:
+		var host := u.get_attached_to() as GameUnit
+		return not off_field(u) and (host == null or not unit_in_reserve(host)))
 	var gaps := PackedFloat64Array()
 	for unit: GameUnit in pool:
 		gaps.append(CoreActivation.melee_gap_in(bearer, unit))
 	var indices: PackedInt64Array = CoreActivation.rules_core().coordinate_receivers(
-		not bearer.is_destroyed(), pool.find(bearer), coordinate_range_of(bearer), gaps)
+		not unit_gone(bearer), pool.find(bearer), coordinate_range_of(bearer), gaps)
 	var out: Array = []
 	for index in indices:
 		out.append(pool[index])
@@ -5654,6 +5677,16 @@ static func combined_alive(unit: GameUnit) -> int:
 	return int(CoreActivation.rules_core().rules_combined_alive(AiEv.rules_view(unit)))
 
 
+static func unit_gone(unit: GameUnit) -> bool:
+	if unit == null:
+		return true
+	if unit.get_alive_count() > 0:
+		return false
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS:
+		return true
+	return combined_alive(unit) <= 0
+
+
 # === Reanimation (army-book, Robot Legions 3.5.2) ===========================================
 # Official text: "When a unit where all models have this rule is activated, roll as many dice as the
 # max. number of models/wounds it could restore. For each 5+ you may restore one model/wound. Note
@@ -5728,7 +5761,7 @@ static func reinforcement_refusal(unit: GameUnit) -> String:
 	# A roster's rule list may be a typed Array[String]; the door takes untyped arrays, so each list is copied plain.
 	var r: Dictionary = _claim_core.reinforcement_refusal([] + unit.get_special_rules(), hero_rules,
 		reinforcement_due_round(unit) > 0, bool(unit.unit_properties.get("reinforcement_spent", false)),
-		unit.is_shaken, unit.is_destroyed())
+		unit.is_shaken, unit_gone(unit))
 	match str(r["reason"]):
 		"no_rule":
 			return "%s does not have Reinforcement" % unit.get_name()
@@ -7880,7 +7913,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 static func arrival_rings_of(gu: GameUnit) -> Dictionary:
 	if _claim_core == null:
 		_claim_core = ClassDB.instantiate("NmlCore")
-	return _claim_core.arrival_rings(BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
+	return _claim_core.arrival_rings(BattleSim.arrival_profile(gu), AiActRecorder.rules_epoch)
 
 
 ## How the deployment doors treat the unit, asked of the rules core (`NmlCore.deploy_unit_kind`, read off the unit's
@@ -8088,7 +8121,7 @@ func arrival_projection_of(slot: int) -> Dictionary:
 				if mi != null and mi.node != null and is_instance_valid(mi.node):
 					models.append([Vector2(mi.node.global_position.x, mi.node.global_position.z), model_base_radius_m(mi)])
 			rings = arrival_rings_of(gu)
-		packed.append({"alive": gu != null and gu.get_alive_count() > 0, "reserve": unit_in_reserve(gu),
+		packed.append({"alive": gu != null and gu.get_alive_count() > 0, "reserve": off_field(gu),
 			"embarked": gu != null and army_manager.transport_of(gu) != null, "repel_m": float(rings.get("repel_m", 0.0)),
 			"beacon_m": float(rings.get("beacon_m", 0.0)), "models": models})
 	if _claim_core == null:
@@ -8538,7 +8571,7 @@ func human_reserve_units() -> Array:
 		return out
 	for u in army_manager.get_game_units_for_player(human_slot):
 		var gu := u as GameUnit
-		if gu != null and not gu.is_destroyed() and unit_in_reserve(gu):
+		if gu != null and not unit_gone(gu) and unit_in_reserve(gu):
 			out.append(gu)
 	return out
 
@@ -8619,7 +8652,7 @@ static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 		if hero != null and hero.get_alive_count() > 0:
 			heroes.append(hero.get_special_rules() + BattleSim._granted_rules(hero))
 	profile["attached_hero_rules"] = heroes
-	return [profile, gu.get_alive_count() > 0, bool(gu.unit_properties.get("ambush_redeploy_used", false)),
+	return [profile, not unit_gone(gu), bool(gu.unit_properties.get("ambush_redeploy_used", false)),
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()]
 
 
@@ -8785,7 +8818,7 @@ static func capture_second_wind_start(army: OPRArmyManager) -> void:
 static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int, selected := -1) -> Dictionary:
 	var rows: Array = []
 	for gu in units:
-		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), int(gu.is_attached()),
+		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), units.find(gu.get_attached_to()) + 1,
 			int(gu.is_activated), int(bool(gu.unit_properties.get("second_wind_used", false)))])
 		var heroes := gu.get_attached_heroes()
 		row.append(heroes.size())

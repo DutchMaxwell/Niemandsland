@@ -88,9 +88,11 @@ from typing import Any
 import nml_core
 
 from list_to_profile import (
+    REGISTRY_DIR,
     _faction_from_path,
     _granted_rules_of_item,
     deploy_unit_specs,
+    _move_bands,
     profiles_from_army_forge_json,
     selections_from_army_forge_json,
     spawn_profiles_from_list,
@@ -692,23 +694,62 @@ def _aura_grants_of(picks: dict[str, dict[str, list[str]]]) -> dict[str, list[st
     return live
 
 
+def _live_rules(p: dict[str, Any], live: list[str]) -> list[str]:
+    """The rules of profile `p` with exactly the picked grants in `live`: from EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT the
+    header holds every pick, so a grant that went with its bearer is left out here."""
+    rules = [r for r in p["special_rules"] if not r.endswith(AURA_GRANT_MARK) or r in live]
+    return rules + [g for g in live if g not in rules]
+
+
+def _reread_picked(core, state, profiles: dict[str, dict], live: dict[str, list[str]], keys: list[str], rules_epoch: int):
+    """The picked units `keys` read again from the rules they hold now: morale bonus and move bands, as the table reads them
+    before each activation. Below EPOCH_199_MARK_GRANTS a recorded game keeps the list's own reading."""
+    if rules_epoch < nml_core.EPOCH_199_MARK_GRANTS or not keys:
+        return state
+    bands = {}
+    for key in keys:
+        p = profiles[key]
+        b = _move_bands(_live_rules(p, live.get(key, [])), p["game_system"], p["faction_folder"], rules_epoch)
+        bands[key] = (b["advance"], b["rush"], b.get("charge"))
+    return core.reread_picked(state, bands)
+
+
+def _read_joined_auras(profiles: dict[str, dict], attached: dict[str, list[str]], rules_epoch: int) -> None:
+    """Every member of a joined unit reads what an aura in it gives (`joined_auras::joined_aura_rules`, the table's
+    `AuraPicks.live_rules`), its move bands with it. Here the reading is the list's: a bearer that falls later does not take
+    the rule along, as with every other aura of these lists."""
+    for host, heroes in attached.items():
+        members = [(True, list(profiles[key]["special_rules"])) for key in (host, *heroes)] if heroes else []
+        for (_, own), key in zip(members, (host, *heroes)):
+            p = profiles[key]
+            read = nml_core.joined_aura_rules(str(REGISTRY_DIR.parents[1]), p["game_system"], p["faction_folder"], own, members, rules_epoch)
+            if read != own:
+                p["special_rules"] = read
+                p["move_bands"] = _move_bands(read, p["game_system"], p["faction_folder"], rules_epoch)
+
+
 def _write_aura_prof(plain: dict[str, Any], profiles: dict[str, dict], live: dict[str, list[str]]) -> None:
     """The live aura grants ride each holder's `prof` block (the per-activation profile reading the table sends, which the
-    core applies in `state_of`): its own rules, and a joined hero's in its host's `attached_hero_rules`. Nothing is
-    written while no unit holds a grant, so a game without picking auras keeps its plain state."""
-    if not any(live.values()):
+    core applies in `state_of`): its own rules, and a joined hero's in its host's `attached_hero_rules`. A unit whose
+    grant went gets the block too while the header still holds the grant. Nothing is written for any other unit, so a game
+    without picking auras keeps its plain state."""
+    if not live:
         return
     for key, u in plain["units"].items():
         heroes = list(u.get("attached") or [])
-        if not live.get(key) and not any(live.get(h) for h in heroes):
+        lent = live.get(key) or any(live.get(h) for h in heroes)
+        if key not in live and not lent:
             continue
         p = profiles[key]
+        rules = _live_rules(p, live.get(key, []))
+        if not lent and rules == p["special_rules"]:
+            continue
         hero_rules = [list(r) for r in p.get("attached_hero_rules") or []]
         if len(hero_rules) == len(heroes):
             for r, h in zip(hero_rules, heroes):
                 r.extend(g for g in live.get(h, []) if g not in r)
         u["prof"] = {
-            "special_rules": list(p["special_rules"]) + [g for g in live.get(key, []) if g not in p["special_rules"]],
+            "special_rules": rules,
             "tough": p.get("tough", 0), "caster_value": p.get("caster_value", 0),
             "item_grants": list(p.get("item_grants") or []), "attached_hero_rules": hero_rules,
         }
@@ -755,12 +796,13 @@ def derive_attachment(
 _KITS_MISSING: set[str] = set()
 
 
-def kits_sidecar(list_path, player: int) -> dict[str, list[dict[str, Any]]] | None:
+def kits_sidecar(list_path, player: int, rules_epoch: int = nml_core.CURRENT_RULES_EPOCH) -> dict[str, list[dict[str, Any]]] | None:
     """The table's per-model kits for one list — `BattleSim._model_kit` over the table's own
     import (`tools/export_model_kits.gd`), keyed by THIS seat's unit ids (`p<player>_<index>_<id>`,
     the import's deterministic id). The AI-list dirs are read-only reference corpora, so the
     sidecar `<stem>.kits.json` lives in NML_KITS_DIR, else next to the list. None — logged once —
-    when there is none: that army plays without kits (the core's slot-order casualties)."""
+    when there is none: that army plays without kits (the core's slot-order casualties). A game
+    below the epoch of the aura carriers has no `auras` in a kit: its casualty order did not know them."""
     p = Path(list_path)
     side = Path(os.environ.get("NML_KITS_DIR") or p.parent) / (p.stem + ".kits.json")
     if not side.is_file():
@@ -769,6 +811,8 @@ def kits_sidecar(list_path, player: int) -> dict[str, list[dict[str, Any]]] | No
             print("kits: no sidecar %s - %s plays without kits" % (side, p.name), file=sys.stderr)
         return None
     units = json.loads(side.read_text(encoding="utf-8")).get("units", {})
+    if rules_epoch < nml_core.EPOCH_199_MARK_GRANTS:
+        units = {k: [{n: v for n, v in kit.items() if n != "auras"} for kit in kits] for k, kits in units.items()}
     return {"p%d_%s" % (player, k): v for k, v in units.items()}
 
 
@@ -802,6 +846,7 @@ def capture(
     earliest: dict[str, int] | None = None,
     kits: dict[str, list[dict[str, Any]]] | None = None,
     bearers: dict[str, dict[str, int]] | None = None,
+    rules_epoch: int = 0,
 ) -> dict[str, Any]:
     """`_capture` (core_selfplay.gd:608-637) through `BattleSim.capture` and
     `BattleSim.state_to_plain(state, false)` — the plain state the search reads.
@@ -841,10 +886,9 @@ def capture(
             # `hero_attach="table"` (NML-1073 D4).
             "attached": list(attached[key]) if attached is not None else [],
             "attached_to": attached_to[key] if attached_to is not None else "",
-            "bands": {
-                "advance": u["move_bands"]["advance"],
-                "rush": u["move_bands"]["rush"],
-            },
+            # With the charge inches from EPOCH_199_MARK_GRANTS: without the key the core charges with the rush inches, so
+            # Rapid Charge gave nothing and Rapid Rush was added to a Charge.
+            "bands": {k: v for k, v in u["move_bands"].items() if k != "charge" or rules_epoch >= nml_core.EPOCH_199_MARK_GRANTS},
             "charge_no_difficult": r["charge_no_difficult"],
             # `_move_base_radius_of` act_recorder.gd:311-322, over
             # `SoloController._move_base_radius_m(_moving_models(u))` (:4735 /
@@ -2269,6 +2313,9 @@ def _play_round(
     search_streams: dict[int, dict] | None = None,
     aura_picks: dict[str, dict[str, list[str]]] | None = None,
     live_grants: dict[str, list[str]] | None = None,
+    fallen_auras: dict[tuple[str, str], list[str]] | None = None,
+    profiles: dict[str, dict] | None = None,
+    rules_epoch: int = 0,
     pass_log: list | None = None,
 ) -> tuple[Any, int]:
     """`_play_round` core_selfplay.gd:247-307 — strict one-for-one alternation, a
@@ -2342,9 +2389,11 @@ def _play_round(
     while guard > 0:
         guard -= 1
         if aura_picks:  # a skirmish aura's grant ends with its bearer, read before each activation like the table's
-            state, lost = nml_core.drop_fallen_aura_grants(state, aura_picks)
+            state, lost, now = nml_core.drop_fallen_aura_grants(state, aura_picks, rules_epoch, fallen_auras)
+            fallen_auras.update(now)
             for unit_key, grant, _line in lost:
                 live_grants[unit_key].remove(grant)
+            state = _reread_picked(core, state, profiles, live_grants, [row[0] for row in lost], rules_epoch)
         passed = core.delayed_action_pass(state, turn)
         if passed is not None:  # Delayed Action: the turn goes to the opponent, nobody activates
             state, unit_key, line = passed
@@ -3156,7 +3205,7 @@ def _play_game(
     units1 = load_army(list_p1, 1, rules_epoch)
     units2 = load_army(list_p2, 2, rules_epoch)
     # Tray-exact S3: the table's per-model kits, when the lists have sidecars ({} = none).
-    kits = {**(kits_sidecar(list_p1, 1) or {}), **(kits_sidecar(list_p2, 2) or {})}
+    kits = {**(kits_sidecar(list_p1, 1, rules_epoch) or {}), **(kits_sidecar(list_p2, 2, rules_epoch) or {})}
     bearers = named_bearers(list_p1, list_p2, rules_epoch)
     if not units1 or not units2:
         raise ValueError("empty army (%s / %s)" % (list_p1, list_p2))
@@ -3168,8 +3217,8 @@ def _play_game(
     # reader indexes (acts.rs:header_of -> io.rs:index_spawn_profiles). The
     # key is only written when a list fields a Split carrier, so every header
     # today stays byte-identical.
-    spawn_profiles = spawn_profiles_from_list(list_p1, 1)
-    spawn_profiles.update(spawn_profiles_from_list(list_p2, 2))
+    spawn_profiles = spawn_profiles_from_list(list_p1, 1, rules_epoch)
+    spawn_profiles.update(spawn_profiles_from_list(list_p2, 2, rules_epoch))
     # D4: derived BEFORE the header, because `attached_hero_rules` is a PROFILE
     # field the crate reads out of it (state.rs:71). "off" touches neither the
     # profiles nor the capture, so it stays byte-identical.
@@ -3179,6 +3228,7 @@ def _play_game(
         selections = dict(load_selections(list_p1, 1, rules_epoch))
         selections.update(load_selections(list_p2, 2, rules_epoch))
         attached, attached_to = derive_attachment(units, selections)
+        _read_joined_auras(profiles, attached, rules_epoch)
         for u in units:
             u["attached_hero_rules"] = [
                 profiles[h]["special_rules"] for h in attached[u["unit_id"]]
@@ -3674,7 +3724,7 @@ def _play_game(
         earliest[k] = int(reserve_cfg.get("from_round", 2))
     plain = capture(
         units, pos1 + pos2, reads, board, objectives, attached, attached_to,
-        reserved if arrivals is not None else None, earliest, kits or None, bearers or None,
+        reserved if arrivals is not None else None, earliest, kits or None, bearers or None, rules_epoch,
     )
     mission_def = resolve_mission(mission, repo_root)  # SoloController.mission_reset mirrored
     eff_scoring = mission_def.get("scoring", "end")
@@ -3694,6 +3744,7 @@ def _play_game(
         plain["markers_meta"], plain["destroy_seq"] = markers_meta, [0]
     aura_picks = _aura_picks_at_deploy(core, plain, pre_picks)  # fixed once, at deployment end, like the command-group picks
     live_grants = _aura_grants_of(aura_picks)
+    fallen_auras: dict[tuple[str, str], list[str]] = {}  # (bearer, aura) -> the picks that keep the grant, for the whole game
     _write_aura_prof(plain, profiles, live_grants)
     state = core.state_of(plain)
     if eff_los:
@@ -3738,6 +3789,7 @@ def _play_game(
                     led["carry"] = True
             led["markers_meta"] = [dict(m) for m in p0["markers_meta"]]
         state = core.state_of(p0)
+    state = _reread_picked(core, state, profiles, live_grants, list(live_grants), rules_epoch)
     log: list[dict[str, Any]] = []
     passes: list[dict[str, Any]] = []  # Delayed Action lines, from EPOCH_114_DELAYED_ACTION only
     rounds_log: list[dict[str, Any]] = []
@@ -3779,7 +3831,8 @@ def _play_game(
             pool_value_fn=pool_value_fn, pool_value_w=pool_value_w,
             leaf_value_fn=leaf_value_fn, leaf_value_w=leaf_value_w,
             **({"search_streams": streams} if streams else {}),
-            **({"aura_picks": aura_picks, "live_grants": live_grants} if aura_picks else {}),
+            **({"aura_picks": aura_picks, "live_grants": live_grants, "fallen_auras": fallen_auras, "profiles": profiles,
+                "rules_epoch": rules_epoch} if aura_picks else {}),
             pass_log=passes,
         )
         state, owners = _round_end(core, state, owners, led, round_no, tray=tray)
