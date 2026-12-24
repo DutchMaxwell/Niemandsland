@@ -344,6 +344,7 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
             bd.set("scope", b.scope.as_str());
             bd.set("beneficiary", b.beneficiary.as_str());
             bd.set("duration", b.duration.as_str());
+            if b.model { bd.set("model", true); }
             beats.push(&bd.to_variant());
         }
         d.set("beat_buffs_left", &beats);

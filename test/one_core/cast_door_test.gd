@@ -824,3 +824,19 @@ func test_the_indirect_note_is_written_once_after_casts_at_epoch_157() -> void:
 				s, texts.count(INDIRECT_NOTE), note_at, active_at, fires_at, str(texts)])
 	AiActRecorder.rules_epoch = saved
 	assert_array(bad).override_failure_message("\n".join(bad)).is_empty()
+
+
+## Casting Buff picks a model: the record the core leaves on the host counts for the host's cast alone, its joined caster
+## Hero keeps the plain target. The record goes the table's own way (the delta's `beat_buffs_left`) and is asked like a cast.
+func test_a_casting_buff_record_counts_for_its_own_model_alone() -> void:
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "lead", "name": "Elder"}, true), STAFF)
+	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
+		"rules": ["Hero", "Caster"]}, true), STAFF)
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	CoreActivation._land_beat_buffs(_main, host, {"beat_buffs_left": [
+		{"name": "Casting Buff", "casting_mod": 1, "duration": "once", "model": true}]})
+	var nets := [int(SoloController.caster_casting_net(host)["net"]), int(SoloController.caster_casting_net(hero)["net"])]
+	SoloHarness.set_spell_mods(_main, host, [])
+	Harness._free_units(_main, [host, hero])
+	assert_array(nets).override_failure_message("host, Hero: %s" % str(nets)).is_equal([1, 0])

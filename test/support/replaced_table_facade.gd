@@ -38,6 +38,25 @@ static func ended_records(main: Node) -> Array:
 	return main._solo_ended_records
 
 
+## The round-1 Rapid Ambush beat, as the battle's start runs it.
+static func rapid_ambush_round_one(main: Node) -> void:
+	main._solo_begin_rapid_ambush_round_one()   # it takes the computer's busy flag, as at the battle's start
+
+
+static func set_growth_owed(main: Node) -> void:
+	main._solo_growth_one_owed = true
+
+
+## The player's free placement after deploying (Vanguard): its ring and what it remembers.
+static func vanguard(main: Node) -> RefCounted:
+	return main._vanguard
+
+
+## True while the computer's side is taken: by an activation or by the Rapid Ambush beat.
+static func computer_busy(main: Node) -> bool:
+	return main._solo_ai_busy
+
+
 ## The other table asks to turn Rules automation on.
 static func receive_rules_proposal(main: Node, from_peer: int) -> void:
 	main._on_rules_proposal(from_peer)
@@ -46,6 +65,13 @@ static func receive_rules_proposal(main: Node, from_peer: int) -> void:
 ## The round-start recovery rolls of every Shaken unit that has such a rule.
 static func battleborn_recovery(main: Node) -> void:
 	await main._solo_battleborn_recovery()
+
+
+## The other table's Clear Table arriving here: the receiving method of the network manager, then the removal it asks
+## for (under test the main scene is not at the path the method removes from).
+static func remote_clear(table: SkirmishTable) -> void:
+	table.real_net().clear_objects_networked()
+	table.main.object_manager.clear_all_objects(false)
 
 
 ## The host's table arriving at a guest: `replaced` as after the host's load, else as on its join or rejoin.
@@ -62,3 +88,45 @@ static func send_table(main: Node, after_load: bool) -> void:
 		main._sync_loaded_state_to_clients()
 	else:
 		main._sync_state_to_peer(2)
+
+
+## The computer's turns, as after the player's own activation.
+static func computer_turns(main: Node, restart: GameUnit = null) -> void:
+	await main._solo_pump(restart)
+
+
+## Only the end of play of a replaced table, the units stay.
+static func replace_table(main: Node) -> void:
+	main._end_play_on_replaced_table()
+
+
+static func computer_activation(main: Node, ended: Array = []) -> void:
+	await main._solo_activate_one_ai()
+	ended.append(true)
+
+
+static func on_activation_done(main: Node, told: Callable) -> void:
+	main.solo_activation_done = told
+
+
+## The banner or the thinking overlay of a running computer turn is on screen.
+static func turn_view_shows(main: Node) -> bool:
+	return is_instance_valid(main._solo_ai_banner) or is_instance_valid(main._solo_dream_overlay)
+
+
+static func queue_decision(main: Node) -> void:
+	main.solo_controller.decision_log.append({"unit": "queued"})
+
+
+static func queued_decisions(main: Node) -> int:
+	return main.solo_controller.decision_log.filter(func(r: Dictionary) -> bool: return str(r.get("unit", "")) == "queued").size()
+
+
+static func camera_follows(main: Node) -> bool:
+	return main.camera_pivot._away_home != null
+
+
+## The round's opener, as after the round start; an online room sends the turn when it is done.
+static func open_round(main: Node, ended: Array = []) -> void:
+	await main._solo_start_round_and_open()
+	ended.append(true)

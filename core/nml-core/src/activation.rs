@@ -2264,6 +2264,7 @@ pub struct BeatBuff {
     pub scope: String,
     pub beneficiary: String,
     pub duration: String,
+    pub model: bool,
 }
 
 /// The once buffs of `before` that `after` no longer holds, as (record name, scope). Each record is first matched to an identical
@@ -2325,6 +2326,7 @@ fn beat_buffs_left_of(after: &State, u: usize) -> Vec<BeatBuff> {
         scope: r.scope.to_string(),
         beneficiary: if r.attackers { "attackers".to_string() } else { String::new() },
         duration: if r.once { "once" } else if r.game { "game" } else { "round" }.to_string(),
+        model: r.model,
     }).collect()
 }
 
@@ -3422,7 +3424,7 @@ mod tests {
         assert_eq!(rush_shot_refusal(&statics, &st, 0, RUSH, &moved), None);
         statics[0].quick_shot_active = false;
         st.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
-            move_mod: 0, range_in: 0, grants_rule: Rc::from("Quick Shot"), scope: Rc::from("shooting"), attackers: false, once: false, game: false, name: Rc::from("Gift") });
+            move_mod: 0, range_in: 0, grants_rule: Rc::from("Quick Shot"), scope: Rc::from("shooting"), model: false, attackers: false, once: false, game: false, name: Rc::from("Gift") });
         assert_eq!(rush_shot_refusal(&statics, &st, 0, RUSH, &moved), None);
     }
 
@@ -3937,7 +3939,7 @@ mod tests {
     fn the_lines_before_the_die_equal_the_cc2_goldens() {
         use crate::mods::LiveMod;
         let golden: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/../../test/fixtures/one_core/golden_cast_effects.json", env!("CARGO_MANIFEST_DIR"))).expect("the CC-2 golden")).unwrap();
-        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, game: false, name: Rc::from("Focus") };
+        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: true, game: false, name: Rc::from("Focus") };
         let me = |c: CastInput| CastInput { caster: "a".into(), spell: "Warding Chant".into(), targets: vec!["a".into()], base: 4, threshold: c.threshold.max(1), ..c };
         let mut seen = 0;
         for (scenario, cast, buffs, roll) in [
@@ -3969,7 +3971,7 @@ mod tests {
         use crate::mods::LiveMod;
         let (mut st, mut statics) = die_line();
         statics[0].spell_amplifier_casting_mod = 2;
-        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, game: false, name: Rc::from("Focus") };
+        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: true, game: false, name: Rc::from("Focus") };
         st.buffs[0] = vec![focus];
         let cast = |c: CastInput| [Begin, intent(HOLD, None), Input::Cast(CastInput { base: 4, threshold: 1, ..c })];
         let ActStep::NeedRoll { target, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &cast(bolt(0)), true) else { panic!("asks the die") };
@@ -4032,7 +4034,7 @@ mod tests {
         assert!(matches!(answer_dice(&statics, &st, t.clone(), &[1]).0, ActStep::Done { .. }), "a failed conduit cast is taken");
         // conduit note precedes casting records and Spell Amplifier (`caster_casting_net` solo_controller.gd:5228-5240)
         statics[0].spell_amplifier_casting_mod = 1;
-        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, game: false, name: Rc::from("Focus") };
+        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: true, game: false, name: Rc::from("Focus") };
         st.buffs[0] = vec![focus];
         let ActStep::NeedRoll { target, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) else { panic!("conduit + amp") };
         assert_eq!(target, 2, "4 - 3 clamps to 2+");
@@ -4316,7 +4318,7 @@ mod tests {
             let ok = rule != "UnknownFacet";
             cases.push((rule, st, statics, if ok { String::new() } else { format!("the core does not resolve the {rule} rule of Test Bolt yet") }));
         }
-        let ward = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from("melee"), attackers: false, once: false, game: false, name: Rc::from("Shield Wall") };
+        let ward = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from("melee"), model: false, attackers: false, once: false, game: false, name: Rc::from("Shield Wall") };
         let host = |mut st: State, mut statics: Vec<UnitStatic>, how: &str| {
             match how {
                 "record" => st.buffs[2] = vec![ward.clone()],
@@ -5147,7 +5149,7 @@ mod tests {
                 st.buffs[bearer].push(crate::mods::LiveMod {
                     hit_mod: delta, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
                     move_mod: 0, range_in: 0, grants_rule: "".into(), scope: scope.into(),
-                    attackers: bearer == 2, once: true, game: false, name: name.into(),
+                    model: false, attackers: bearer == 2, once: true, game: false, name: name.into(),
                 });
             }
             let mut t = vec![Begin, intent(HOLD, Some("b"))];
@@ -6278,7 +6280,7 @@ mod tests {
     fn once_buff(name: &str, scope: &str, once: bool) -> LiveMod {
         LiveMod {
             hit_mod: 1, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-            grants_rule: "".into(), scope: scope.into(), attackers: false, once, game: false, name: name.into(),
+            grants_rule: "".into(), scope: scope.into(), model: false, attackers: false, once, game: false, name: name.into(),
         }
     }
     /// C-15: a unit whose only change is a spent once buff gets a row naming it (name, scope); a buff it still holds, a round buff
@@ -6439,7 +6441,7 @@ mod tests {
         assert_eq!((chose.advance, chose.rush, chose.reach, chose.charge), (11.0, 19.0, 21.0, 21.0), "D3 3 + feat 2/4 + VR 2 on the charge");
         statics[0].rapid_charge_grant_in = 4.0;
         st.buffs[b].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
-            range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""), attackers: true, once: true, game: false, name: Rc::from("World of Pain") });
+            range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""), model: false, attackers: true, once: true, game: false, name: Rc::from("World of Pain") });
         st.shroud[b] = Some([3.0, 6.0]);
         let marked = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
         assert_eq!(marked.gather, plain.gather, "charge-only modifiers leave both gather bands alone");
@@ -6466,7 +6468,7 @@ mod tests {
         statics[0].rapid_charge_grant_in = 4.0;
         for (scope, name) in [("", "World of Pain"), ("melee", "Rapid Charge Mark")] {
             st.buffs[b] = vec![crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
-                move_mod: 0, range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(scope), attackers: true, once: true,
+                move_mod: 0, range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(scope), model: false, attackers: true, once: true,
                 game: false, name: Rc::from(name) }];
             let got = charge_vs(&statics, &st, 0, b, 12.0, epoch);
             assert_eq!((got.rapid_mark, got.charge, got.charge_band), (4.0, 16.0, 16.0), "{name}");
@@ -6726,7 +6728,7 @@ mod tests {
     fn a_great_musician_row_widens_the_allowance() {
         let (mut st, statics) = squad_line();
         st.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
-            move_mod: 1, range_in: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Great Musician") });
+            move_mod: 1, range_in: 0, grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: false, game: false, name: Rc::from("Great Musician") });
         let a = allowance(&statics, &st, 0, seams(), &Terrain::default());
         assert_eq!((a.advance, a.rush, &a.widened_by[..]), (7.0, 13.0, &["Great Musician".to_string()][..]));
         assert_eq!(check(&st, &statics, ADVANCE, east(6.9), true), OK);
@@ -6869,7 +6871,7 @@ mod tests {
         assert_eq!((lines.len(), lines[0].text.as_str(), lines[0].detail.as_deref()), (1, over, Some("Difficult terrain")));
         let mut debuffed = st.clone();
         debuffed.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
-            move_mod: 0, range_in: 0, grants_rule: Rc::from("Difficult Terrain"), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Debuff") });
+            move_mod: 0, range_in: 0, grants_rule: Rc::from("Difficult Terrain"), scope: Rc::from(""), model: false, attackers: false, once: false, game: false, name: Rc::from("Debuff") });
         assert_eq!(go(&debuffed, 1.5, 8.0, true), refusal(over), "the carried debuff caps without forest");
         let mut p = st.profiles.list[0].clone();
         p.special_rules.push("Strider".into());
@@ -7259,7 +7261,7 @@ mod tests {
         let mk_mod = |name: &str, d: i64| LiveMod {
             move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
             def_mod: d, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""),
-            attackers: false, once: false, game: false, name: Rc::from(name),
+            model: false, attackers: false, once: false, game: false, name: Rc::from(name),
         };
         st.buffs[2] = vec![mk_mod("Ward", 1), mk_mod("Hex", -1)];
         let (done2, asked2) = replay(&statics, &st, test_bolt(), &[vec![6], vec![5, 5, 6, 6]]);
@@ -7429,7 +7431,7 @@ mod tests {
         let mk_mod = |name: &str, d: i64, scope: &str| LiveMod {
             move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
             def_mod: d, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(scope),
-            attackers: false, once: false, game: false, name: Rc::from(name),
+            model: false, attackers: false, once: false, game: false, name: Rc::from(name),
         };
         // (1) Live unscoped -1 debuff + melee-scoped +1 buff: Hex applies (Def 5+), melee buff does NOT apply.
         let (mut st, statics) = bolt_board(2, &["AP(2)"], 6);

@@ -269,3 +269,48 @@ func test_recovery_rolls_end_with_their_table() -> void:
 	assert_bool(done[0]).override_failure_message("the old recovery still runs\n" + said).is_true()
 	assert_int(_t.lines.slice(before).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 		.override_failure_message(said).is_equal(1)
+
+
+## The answer of the old table arrives while the file is still loading: the new units already stand, the load has not
+## finished. The once-per-game roll is looked up by id, so it must not be booked on the loaded unit.
+func test_an_answer_that_arrives_during_the_load_spends_nothing() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var mine := _t.unit("gf", 2, "Mine", 3, 3, 0.0, 0.0, {}, ["Protection Feat"])
+	mine.unit_properties["faction_folder"] = "robot_legions"   # an army that fields the feat
+	mine.unit_properties["defense"] = 6
+	for i in 6:   # more models keep the load building for more frames
+		_t.unit("gf", 1, "Filler %d" % i, 5, 1, -12.0 + i * 4.0, 9.0)
+	var spent := CoreActivation._ignore_flag("Protection Feat")
+	SoloHarness.instant(_t.main, false)   # the instant mode uses the feat unasked
+	_save()
+	_t.seat_guest(20.0)
+	var done := [false]
+	(func() -> void:
+		await CoreActivation.run_effect_hits(_t.main, mine, {"name": "Breath", "hits_dice": "", "hits": 5, "ap": 6})
+		done[0] = true).call()
+	var open := {}
+	var until := Time.get_ticks_msec() + 15000
+	while open.is_empty() and not done[0] and Time.get_ticks_msec() < until:
+		open = _pump("feat:")
+		await get_tree().process_frame
+	assert_bool(open.is_empty()).override_failure_message("the guest is offered the feat: %s" % [_t.lines]).is_false()
+	var before: int = _t.lines.size()
+	var loaded := [false]
+	(func() -> void:
+		await SoloHarness.load_file(_t.main, SAVE)
+		loaded[0] = true).call()
+	until = Time.get_ticks_msec() + 15000
+	while not loaded[0] and (_unit("Mine") == null or _unit("Mine") == mine) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(loaded[0]).override_failure_message("the load finished before the new unit could be seen").is_false()
+	var options: Array = (open["ask"]["choice"] as Dictionary)["options"]
+	_t.answer_owner(int(open["req"]), options.filter(func(o) -> bool: return str(o) != "keep"))
+	until = Time.get_ticks_msec() + 6000
+	while Time.get_ticks_msec() < until:
+		_pump("-")
+		await get_tree().process_frame
+	var said := "\n".join(_t.lines.slice(before))
+	assert_bool(bool(_unit("Mine").unit_properties.get(spent, false))) \
+		.override_failure_message("the old answer spends the loaded unit's feat\n" + said).is_false()
+	assert_bool(said.contains("spends its once-per-game")).override_failure_message(said).is_false()
+	assert_bool(done[0]).is_true()
