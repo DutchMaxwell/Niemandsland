@@ -77,6 +77,27 @@ fn hit_and_run_proposal_checks_the_living_hero_from_73() {
     assert_eq!(st.hit_and_run_round[0], -1);
 }
 
+/// The step by hand has the inches of the unit's own rule: 3, or the 6 its Enhanced form gives, as the computer's step has. A step
+/// that is refused names none.
+#[test]
+fn the_step_by_hand_goes_as_far_as_the_rule_says() {
+    let ask = |rules: &[&str], faction: &str, inches: f64| {
+        let (mut st, _) = buff_line();
+        Rc::get_mut(&mut st.profiles).unwrap().list[0] = boost_carrier("gf", faction, rules);
+        st.alive[1] = 0;
+        let mut reg = crate::rules::Registries::new(&repo_root());
+        let a = hit_and_run_proposal(&mut reg, &st, 0, crate::acts::CURRENT_RULES_EPOCH, inches, st.round, false);
+        (a.refused, a.move_in, a.rule)
+    };
+    for (faction, rule) in [("rebel_guerrillas", "Guerrilla"), ("dark_elf_raiders", "Harassing")] {
+        let more = format!("Enhanced {rule}");
+        assert_eq!(ask(&[rule], faction, 3.0), (false, 3.0, rule.to_string()));
+        assert_eq!(ask(&[rule], faction, 3.1), (true, 0.0, String::new()));
+        assert_eq!(ask(&[rule, &more], faction, 6.0), (false, 6.0, more.clone()));
+        assert_eq!(ask(&[rule, &more], faction, 6.1), (true, 0.0, String::new()));
+    }
+}
+
 /// The move by hand after a volley: a rule lent once counts for the whole joined unit while the core offers that move, whatever the
 /// table's rule list says. Lent after the shot, it waits for the next one. A rule lent for longer and a printed one need no offer.
 #[test]

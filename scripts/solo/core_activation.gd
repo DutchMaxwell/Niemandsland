@@ -4403,13 +4403,13 @@ static func bands(main, gu: GameUnit) -> Dictionary:
 	if not replace_pick.is_empty() and replace_pick.has("band") and replacing(gu):
 		var b := int(replace_pick["band"])
 		return {"advance": b, "rush": b, "charge": b}
+	if last_move_open(gu):
+		var own := int(_last_move(gu)["in"])
+		return {"advance": own, "rush": own, "charge": own}
 	if gu == null or not _sessions.has(gu.unit_id) or not on_move_path(main, gu):
 		return {}
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
-	var pm: Dictionary = (_sessions[gu.unit_id] as Dictionary).get("post_melee", {})
-	if not pm.is_empty():   # the move after a melee drags on its own allowance (begin_post_melee_move)
-		return {"advance": int(pm["in"]), "rush": int(pm["in"]), "charge": int(pm["in"])}
 	var a: Dictionary = core.move_allowance(int(_sessions[gu.unit_id]["handle"]), gu.unit_id) if core != null else {}
 	if a.is_empty():
 		return {}
@@ -4611,9 +4611,8 @@ static func cancel(main, gu: GameUnit) -> void:
 ## Two defects are reported with push_error and the drop STANDS unchecked (a refusal would trap the unit with no way to
 ## move it): a selector that is not Advance, Rush or Charge (declared_mode), and an open session without its core.
 static func drop_refused(main, gu: GameUnit) -> bool:
-	var pm: Dictionary = (_sessions.get(gu.unit_id, {}) as Dictionary).get("post_melee", {})
-	if not pm.is_empty():
-		return _post_melee_refused(main, gu, pm)
+	if last_move_open(gu):
+		return _last_move_refused(main, gu)
 	var mode := declared_mode(main)
 	if mode == 0:
 		return false   # declared_mode reported the defect
@@ -4635,52 +4634,47 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 	return true
 
 
-## The move after a melee (Consolidation Moves, GF / AoF Advanced Rules v3.5.1): when neither unit was destroyed the
-## charger moves back 1", when the enemy was destroyed the survivor may move up to 3". It is a movement of its own, so the
-## charge's distance does not count against it: from here on the drops of `gu`'s open activation are checked against
-## `allowance_in` from where its models stand now, and its drag band is that allowance. `label` names it in the refusal.
-## A unit without an open activation (a defender) has nothing to check: a no-op.
-static func begin_post_melee_move(main, gu: GameUnit, allowance_in: float, label: String) -> void:
-	if gu == null or not _sessions.has(gu.unit_id):
-		return
-	var from := {}   # model id -> where it stood when the melee ended (XZ)
-	for m in gu.get_alive_models():
-		from[int(m.node.get_meta("network_id", 0))] = Vector2(m.node.global_position.x, m.node.global_position.z)
-	_sessions[gu.unit_id]["post_melee"] = {"in": allowance_in, "label": label, "from": from,
-		"mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
-
-
-## The drop check of a post-melee move (`begin_post_melee_move`): each model's walk since the melee ended (its drops in the
-## ledger plus the drag in flight; a model with no recorded walk counts its straight distance) against the allowance. Over
-## it: the line is logged; with Enforce Movement Limit on it is toasted and the drop refused (true), off it stands.
-static func _post_melee_refused(main, gu: GameUnit, pm: Dictionary) -> bool:
+## The inches the farthest model walked in the open last move: its drops in the ledger since it opened plus the drag in flight;
+## a model with no recorded walk counts its straight distance.
+static func _walked_in(main, gu: GameUnit) -> float:
+	var last := _last_move(gu)
 	var length_in := func(p: PackedVector2Array) -> float:
 		var d := 0.0
 		for i in range(1, p.size()):
 			d += p[i - 1].distance_to(p[i])
 		return d * METERS_TO_INCHES
-	var walked := {}   # model id -> inches walked since the melee ended
+	var walked := {}   # model id -> inches
 	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
-	for i in range(mini(int(pm["mark"]), entries.size()), entries.size()):
-		if str(entries[i]["unit"]) == gu.unit_id:
-			var id := int(entries[i]["model"])
-			walked[id] = float(walked.get(id, 0.0)) + float(entries[i].get("inches", length_in.call(entries[i]["points"])))
+	for i in range(mini(int(last["mark"]), entries.size()), entries.size()):
+		var id := int(entries[i]["model"])
+		walked[id] = float(walked.get(id, 0.0)) + float(entries[i].get("inches", length_in.call(entries[i]["points"])))
 	var now: Dictionary = main.object_manager.drag_paths()
 	var x := 0.0
-	for m in gu.get_alive_models():
+	for m in (main._solo_combat_unit(gu) as GameUnit).get_alive_models_with_attached():
 		var id := int(m.node.get_meta("network_id", 0))
 		var live_in := 0.0
 		if now.has(id):
 			live_in = main.object_manager.priced_walk_inches(now[id], m.node) \
 					if main.object_manager.has_method("priced_walk_inches") else float(length_in.call(now[id]))
 		var w: float = float(walked.get(id, 0.0)) + live_in
-		if w == 0.0 and (pm["from"] as Dictionary).has(id):
-			w = (pm["from"][id] as Vector2).distance_to(Vector2(m.node.global_position.x, m.node.global_position.z)) * METERS_TO_INCHES
+		if w == 0.0 and (last["from"] as Dictionary).has(id):
+			w = (last["from"][id] as Vector2).distance_to(Vector2(m.node.global_position.x, m.node.global_position.z)) * METERS_TO_INCHES
 		x = maxf(x, w)
-	var y := float(pm["in"])
+	return x
+
+
+## The drop check of the last move: the walk of its farthest model against the move's inches. Over it: the line is logged; with
+## Enforce Movement Limit on it is toasted and the drop refused (true), off it stands. The first drop of a step that stands marks
+## the round's use at both tables: whoever loses the connection or loads the other table's file before End gets no second step.
+static func _last_move_refused(main, gu: GameUnit) -> bool:
+	var x := _walked_in(main, gu)
+	var last := _last_move(gu)
+	var y := float(last["in"])
+	if last["step"] and x > STOOD_IN and (x <= y + 0.01 or not main.object_manager._strict_movement_enforced()):
+		main._sync_unit_property(main._solo_combat_unit(gu), "hit_and_run_round", main.opr_army_manager.current_round)
 	if x <= y + 0.01:
 		return false
-	var text := "%s: a model moved %.1f\" - the %s allowance is %.1f\"." % [gu.get_name(), x, str(pm["label"]), y]
+	var text := "%s: a model moved %.1f\" - the %s allowance is %.1f\"." % [gu.get_name(), x, last["rule"], y]
 	main._log_rule_event(BattleLog.Category.MOVEMENT, text)
 	if not main.object_manager._strict_movement_enforced():
 		return false   # the escape hatch: the overrun is named, the drop stands
@@ -4690,8 +4684,7 @@ static func _post_melee_refused(main, gu: GameUnit, pm: Dictionary) -> bool:
 
 ## Only an ordinary open move spends its earlier drops. A replacement or consolidation has its own origin.
 static func pickup_paths(main, gu: GameUnit) -> Dictionary:
-	if gu == null or not session_open(gu.unit_id) or not on_move_path(main, gu) or replacing(gu) \
-			or _sessions[gu.unit_id].has("post_melee"):
+	if gu == null or not session_open(gu.unit_id) or not on_move_path(main, gu) or replacing(gu) or last_move_open(gu):
 		return {}
 	var alive := gu.get_alive_models()
 	var trails := session_trails(main, gu, {}, true)
@@ -5030,6 +5023,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target
+		last_volley_fired = bool(r.get("volley_fired", true))
 		_note_resolved(main, attacker)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size() and auto:
@@ -5102,6 +5096,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target_a
+		last_volley_fired = bool(r.get("volley_fired", true))
 		_note_resolved(main, attacker)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
@@ -5416,18 +5411,16 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		return true
 	if gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace"):
 		return fall_lock(main, gu)
-	if gu != null and dash_open(gu.unit_id):
-		(_sessions[gu.unit_id] as Dictionary).erase("dash_open")
-		(_sessions[gu.unit_id] as Dictionary).erase("post_melee")
-		return false
+	if last_move_open(gu):   # its joined Hero has no End of its own
+		return _close_last_move(main, gu) if _sessions.has(gu.unit_id) else last_move_only(main, gu)
 	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or SoloController.combined_alive(gu) == 0:
 		return false
 	if last_target != null or table_struck(gu):
-		return _try_open_dash(main, gu)
+		return _open_last_move(main, gu)
 	if _ending.has(gu.unit_id):
 		return true
 	if _resolved_before(main, gu):
-		return _try_open_dash(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
+		return _open_last_move(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main)
 	var no_charge := mode == AiDecision.Action.CHARGE   # a move under Charge that ends without a charge is a Rush
 	if no_charge:
@@ -5443,7 +5436,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if str(r["step"]) == "done":
 		_note_resolved(main, gu)
 		await _ground_morale(main, gu)
-		return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _try_open_dash(main, gu)
+		return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _open_last_move(main, gu)
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		if no_charge:   # farther than a Rush goes (a charge bonus), move limit enforced: the unit is not held open
 			return await _end_aside(main, gu)
@@ -5472,33 +5465,110 @@ static func _end_aside(main, gu: GameUnit) -> bool:
 	if not dec.is_empty():
 		main._log_rule_event(BattleLog.Category.COMBAT, dec)
 	await _ground_morale(main, gu)
-	return _try_open_dash(main, gu)
+	return _open_last_move(main, gu)
 
 
-## True while `unit_id` has its end-of-activation Dash drag window open (`_try_open_dash`).
-static func dash_open(unit_id: String) -> bool:
-	return _sessions.has(unit_id) and bool((_sessions[unit_id] as Dictionary).get("dash_open", false))
+## The last move of a player's activation while it is open ({} = none): the step after a shot, or a Dash. {rule, in, step, from,
+## was, mark}: the rule, its inches, whether it is the step, where each model stood (network id -> XZ), the step's round mark and
+## the ledger's length then.
+## A joined Hero shares the move of its unit.
+static func _last_move(gu: GameUnit) -> Dictionary:
+	var host: GameUnit = gu.get_attached_to() if gu != null and gu.is_attached() else gu
+	return (_sessions.get(host.unit_id, {}) as Dictionary).get("last_move", {}) if host != null else {}
 
 
-## End-of-activation Dash for a human unit (`EPOCH_198_GRANT_SCOPE` 198): reuses `begin_post_melee_move`
-## (existing drag + End button + toast, no new prompt/UI) and keeps End open once per round.
-static func _try_open_dash(main, gu: GameUnit) -> bool:
+## True while `gu` has all but its last move behind it: its activation is still open, the drag has that move's own inches and
+## the next End closes it.
+static func last_move_open(gu: GameUnit) -> bool:
+	return not _last_move(gu).is_empty()
+
+
+## Whether `gu` has only its last move left: then no attack, spell or feat may start (true, with one line and a toast). Also a
+## started unit that has shot while no last move is open: its player lost the table between the shot and End and came back. Its
+## End offers the move again. A second activation (Second Wind) has forgotten the shot of the first.
+static func last_move_only(main, gu: GameUnit) -> bool:
+	var host: GameUnit = main._solo_combat_unit(gu)
+	var shot: bool = host != null and session_open(host.unit_id) and main.opr_army_manager != null \
+		and int(host.unit_properties.get("shot_round", -1)) == int(main.opr_army_manager.current_round)
+	if not last_move_open(gu) and not shot:
+		return false
+	var line := "%s has only its %s move left: drag it, or press End" % [gu.get_name(), _last_move(gu)["rule"]] if last_move_open(gu) \
+		else "%s has already shot this round: press End" % gu.get_name()
+	main._log_rule_event(BattleLog.Category.MOVEMENT, line)
+	main._show_toast(line)
+	return true
+
+
+## Opens the last move, if a rule gives one: the step after a shot first, then Dash. True = open: the player drags and presses
+## End again.
+static func _open_last_move(main, gu: GameUnit) -> bool:
 	if gu == null or gu.is_destroyed() or not _sessions.has(gu.unit_id) or main.opr_army_manager == null:
 		return false
+	return _open_step(main, gu) or _open_dash(main, gu)
+
+
+## The step after a shot (Hit & Run, Hit & Run Shooter, Harassing, Guerrilla, printed or lent; GF / AoF army books v3.6.1). The
+## core says whether the whole unit has it, how far it goes and whether this round's use is still there. An End without a step
+## declined it: a unit that is un-marked and marked again by hand gets no late one.
+static func _open_step(main, gu: GameUnit) -> bool:
+	if int(gu.unit_properties.get("shot_round", -1)) != int(main.opr_army_manager.current_round) or _resolved_before(main, gu):
+		return false
+	var a: Dictionary = main.hit_and_run_proposal(gu, STOOD_IN)
+	if not str(a.get("note", "")).is_empty():   # UX-19: only some models carry the rule
+		main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["note"]))
+	if str(a.get("rule", "")).is_empty():
+		return false
+	_begin_last_move(main, gu, float(a["move_in"]), str(a["rule"]), "%s: %s may step after its shot" % [a["rule"], gu.get_name()], true)
+	return true
+
+
+## A model this near its start did not move (inches; the core's DROP_FLOOR_IN).
+const STOOD_IN := 0.1
+
+
+static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false) -> void:
+	var from := {}
+	for m in gu.get_alive_models_with_attached():
+		from[int(m.node.get_meta("network_id", 0))] = Vector2(m.node.global_position.x, m.node.global_position.z)
+	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "from": from, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
+		"mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
+	_sessions[gu.unit_id]["dice"] = true
+	if main.undo_manager != null:
+		main.undo_manager.expire_move_takebacks()   # the move before the shot stands; from here Ctrl+Z takes back this one
+	var msg := "%s — drag up to %.0f\", then press End" % [what, inches]
+	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
+	main._show_toast(msg)
+
+
+## The End of the last move. A step after a shot is the round's one use only if a model moved, however often it was dragged
+## or taken back before: then the core books it with all its inches and a lent rule is used up with it, else the mark of the
+## first drop goes. A Dash may follow the step.
+static func _close_last_move(main, gu: GameUnit) -> bool:
+	var last := _last_move(gu)
+	var walked := _walked_in(main, gu)
+	(_sessions[gu.unit_id] as Dictionary).erase("last_move")
+	if last["step"]:
+		var marked := int(gu.unit_properties.get("hit_and_run_round", -1))
+		gu.unit_properties["hit_and_run_round"] = last["was"]   # the core rules on the step as if its first drop were still to come
+		var a: Dictionary = main.hit_and_run_proposal(gu, minf(walked, last["in"])) if walked > STOOD_IN else {}
+		gu.unit_properties["hit_and_run_round"] = marked
+		main._sync_unit_property(gu, "hit_and_run_round", int(a.get("hit_and_run_round", last["was"])))
+		if not a.is_empty():
+			main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["log"]))
+			main._solo_spend_once_kind(gu, ["offered"])
+	return last["step"] and _open_dash(main, gu)
+
+
+## End-of-activation Dash for a human unit (`EPOCH_198_GRANT_SCOPE` 198), once per round.
+static func _open_dash(main, gu: GameUnit) -> bool:
 	var round_no := int(main.opr_army_manager.current_round)
 	var s: Dictionary = _sessions[gu.unit_id]
 	var rng: RandomNumberGenerator = main.solo_controller._rng if main.solo_controller != null else RandomNumberGenerator.new()
 	var d := {} if int(gu.unit_properties.get("dash_round", -1)) == round_no else dash_roll(gu, rng, gu.is_shaken or bool(s.get("started_shaken", false)))
 	if d.is_empty():
 		return false
-	var inches := float(d["inches"])
 	main._sync_unit_property(gu, "dash_round", round_no)
-	s["dash_open"] = true
-	s["dice"] = true
-	begin_post_melee_move(main, gu, inches, str(d["rule"]))
-	var msg := "%s: %s rolled %.0f\" — drag up to %.0f\", then press End" % [str(d["rule"]), gu.get_name(), inches, inches]
-	main._log_rule_event(BattleLog.Category.MOVEMENT, msg)
-	main._show_toast(msg)
+	_begin_last_move(main, gu, float(d["inches"]), str(d["rule"]), "%s: %s rolled %.0f\"" % [d["rule"], gu.get_name(), d["inches"]])
 	return true
 
 
@@ -6877,6 +6947,11 @@ static func digest(units: Array) -> String:
 ## cleared by main's `core_activation_ended`, cleared at every Start and by `reset_all` too, so a cancelled or abandoned
 ## activation never hands its target on. Null = an End without an action (the actor side only).
 static var last_target: GameUnit = null
+
+## Whether a weapon rolled in the shot that set `last_target`, the core's answer. With no weapon in range or sight the activation
+## is over as well, but the unit has not shot: no rule that follows a shot applies. A game from before epoch 151 has no such
+## answer: there a shot counts, as it did when it was recorded.
+static var last_volley_fired := false
 ## Step 50: unit_id -> the round in which THIS table ran and announced that unit's activation (step 52 reads it).
 static var _announced: Dictionary = {}
 
