@@ -13,6 +13,7 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
+const MovedVolley := preload("res://test/support/moved_volley.gd")
 const DICE := "user://instinctive_door_dice"
 
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5,
@@ -160,6 +161,99 @@ func test_computer_instinctive_attacks_closest_valid_target() -> void:
 	assert_object(rep.get("target")).override_failure_message("Instinctive AI must pick Near, not Far (report=%s, lines=%s)" % [rep, lines]).is_equal(near)
 	assert_bool(lines.any(func(l: String) -> bool: return l.contains("Near"))).override_failure_message("battle log should name Near: %s" % [lines]).is_true()
 	assert_bool(lines.any(func(l: String) -> bool: return l.contains("fires") and l.contains("Far"))).override_failure_message("AI must not fire at Far: %s" % [lines]).is_false()
+	Harness._free_units(_main, [ai, near, far])
+
+
+## (b2) A second weapon whose targeting overlay prefers the farther unit (Deadly likes Tough) must not split the
+## volley there: the core refuses such a volley as a whole, and the computer would lose every shot.
+func test_computer_instinctive_second_weapon_does_not_lose_the_volley() -> void:
+	_seat("solo")
+	var deadly := {"name": "Lance", "range_in": 24, "attacks": 1, "count": 1, "rules": ["Deadly(3)"]}
+	var ai := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE, deadly, CCW])
+	var near := _unit(1, "Near", 18.0, {}, [])   # beyond the charge, in range of both weapons
+	var far := _unit(1, "Far", 0.0, {"tough": 3}, [])
+	E2EBoot.place_unit_at(far, Vector3(0.0, 0.0, -21.0 * 0.0254))
+	var sc: SoloController = _main.solo_controller
+	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+	_main.seed_tray_rng(3)
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	await SoloHarness.activate_one_ai(_main)
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("no volley") or l.contains("refused"))) \
+		.override_failure_message("the volley was lost: %s" % [lines]).is_false()
+	for weapon: String in ["Rifle", "Lance"]:
+		assert_bool(lines.any(func(l: String) -> bool: return l.contains("fires " + weapon + " at Near"))) \
+			.override_failure_message("%s did not fire at Near: %s" % [weapon, lines]).is_true()
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("fires") and l.contains("Far"))) \
+		.override_failure_message("Far was shot: %s" % [lines]).is_false()
+	Harness._free_units(_main, [ai, near, far])
+
+
+## (b3) "Closest" is fixed where the computer's move STARTED: after an advance that leaves the other unit nearer, the
+## question to the core still answers for the board before the move.
+func test_computer_instinctive_judges_from_the_start_of_its_move() -> void:
+	_seat("solo")
+	var ai := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
+	var near := _unit(1, "Near", 10.0, {}, [])
+	var far := _unit(1, "Far", 0.0, {}, [])
+	E2EBoot.place_unit_at(far, Vector3(0.0, 0.0, -12.0 * 0.0254))
+	var sc: SoloController = _main.solo_controller
+	var from: Array = ai.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	E2EBoot.place_unit_at(ai, Vector3(0.0, 0.0, -6.0 * 0.0254))   # advanced towards Far, which is now the nearer one
+	sc.last_move_paths = []
+	for i in from.size():
+		var m: ModelInstance = ai.get_alive_models()[i]
+		sc.last_move_paths.append({"model": m, "path": [from[i], m.node.global_position], "end": m.node.global_position})
+	var refused: Dictionary = CoreActivation.instinctive_check(sc, ai, AiDecision.Action.HOLD,
+		PackedStringArray([near.unit_id, far.unit_id])).get("refused", {})
+	assert_array(refused.keys()).override_failure_message("judged after the move: %s" % [refused]).contains_exactly([far.unit_id])
+	sc.last_move_paths = []
+	Harness._free_units(_main, [ai, near, far])
+
+
+## (b4) Sight is part of "closest" too: it is the sight from where the move STARTED. Near is hidden only after the move;
+## the computer must not then take Far, which the core (judging from the start) refuses with the whole volley.
+func test_computer_instinctive_judges_sight_from_the_start_of_its_move() -> void:
+	_seat("solo")
+	var ai := _unit(2, "Goblins", 0.0, {"rules": ["Instinctive"]}, [RIFLE])
+	var near := _unit(1, "Near", 18.0, {"models": 1}, [])
+	var far := _unit(1, "Far", 0.0, {"models": 1}, [])
+	E2EBoot.place_unit_at(far, Vector3(0.0, 0.0, -21.0 * 0.0254))
+	var sc: SoloController = _main.solo_controller
+	var o: Node3D = _main.terrain_overlay
+	var sees := func(at: GameUnit) -> bool: return bool(sc.unit_los_checker.call(ai, at))
+	var painted := {}
+	var from: Array = ai.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	var move := func() -> void:
+		assert_bool(sees.call(near)).override_failure_message("premise: Near is in sight at the start").is_true()
+		sc.last_move_paths = []
+		for i in from.size():
+			var m: ModelInstance = ai.get_alive_models()[i]
+			m.node.global_position += Vector3(0.0, 0.0, -6.0 * 0.0254)   # the Advance, to the inch
+			sc.last_move_paths.append({"model": m, "path": [from[i], m.node.global_position], "end": m.node.global_position})
+		var cell: Vector2i = o.world_to_cell(Vector3(13.5 * 0.0254, 0.0, -1.5 * 0.0254))
+		painted[cell] = o.grid_cells.get(cell)
+		o.grid_cells[cell] = o.TerrainType.CONTAINER
+		assert_bool(sees.call(near)).override_failure_message("premise: Near is hidden after the move").is_false()
+		assert_bool(sees.call(far)).override_failure_message("premise: Far is in sight after the move").is_true()
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	await MovedVolley.shoot(_main,
+		{"unit": ai, "target": near, "action": AiDecision.Action.ADVANCE, "shoot": true, "can_shoot": true}, move)
+	_main.battle_log.entry_added.disconnect(tap)
+	for cell in painted:
+		if painted[cell] == null:
+			o.grid_cells.erase(cell)
+		else:
+			o.grid_cells[cell] = painted[cell]
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("cannot resolve") or l.contains("refused"))) \
+		.override_failure_message("the core was asked for a shot it refuses: %s" % [lines]).is_false()
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("at Far"))) \
+		.override_failure_message("Far was shot: %s" % [lines]).is_false()
+	sc.last_move_paths = []
 	Harness._free_units(_main, [ai, near, far])
 
 

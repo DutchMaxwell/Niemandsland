@@ -2360,10 +2360,7 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## that is where the open activation's own board has each model, the spot its trail begins at; the move ledger speaks only
 ## for a model that board does not know. A model without either stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
 static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
-	var start := {}
-	for p in main.solo_controller.last_move_paths:
-		if not ((p as Dictionary)["path"] as Array).is_empty():
-			start[p["model"]] = (p["path"] as Array)[0]
+	var start := _path_starts(main.solo_controller)
 	if start.is_empty():
 		var ledger: Dictionary = main._human_charge_starts(gu)
 		for m in gu.get_alive_models_with_attached():
@@ -2372,6 +2369,20 @@ static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
 				start[m] = Vector3(v.x, m.node.global_position.y, v.y)
 		for e: Dictionary in (_sessions.get(gu.unit_id, {}) as Dictionary).get("start_models", []):
 			start[e["model"]] = e["at"]
+	_put_on(plain, gu, start)
+
+
+## {model: where its last move started}.
+static func _path_starts(sc: SoloController) -> Dictionary:
+	var start := {}
+	for p in sc.last_move_paths:
+		if not ((p as Dictionary)["path"] as Array).is_empty():
+			start[p["model"]] = (p["path"] as Array)[0]
+	return start
+
+
+## `gu`'s chain in the captured `plain` board, each model on its `start` spot (else where it stands).
+static func _put_on(plain: Dictionary, gu: GameUnit, start: Dictionary) -> void:
 	for u in [gu] + gu.get_attached_heroes():
 		var key := str((u as GameUnit).unit_id)
 		if not (plain["units"] as Dictionary).has(key):
@@ -4948,13 +4959,20 @@ static func has_instinctive(unit: GameUnit) -> bool:
 	return unit != null and RulesRegistry.unit_rule_active(unit, "Instinctive")
 
 
-static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedStringArray()) -> Dictionary:
+static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedStringArray(), start := 0) -> Dictionary:
 	var core: Object = sc._core_node_ready() if sc != null and has_instinctive(unit) else null
 	if core == null or not core.has_method("instinctive_check"):
 		return {}
 	var sh := int((_sessions.get(unit.unit_id, {}) as Dictionary).get("handle", 0))
-	if sh != 0:
-		var pre: Dictionary = core.instinctive_check(sh, unit.unit_id, kind, targets)
+	var before := sh if sh != 0 else start   # `start`: the computer activation's own board, sight as it was before the move
+	var rebuilt := 0
+	if before == 0 and not sc.last_move_paths.is_empty():   # no such board: the computer's move put back (positions only)
+		rebuilt = capture_sc(sc, func(plain: Dictionary) -> void: _put_on(plain, unit, _path_starts(sc)))
+		before = rebuilt
+	if before != 0:
+		var pre: Dictionary = core.instinctive_check(before, unit.unit_id, kind, targets)
+		if rebuilt != 0:
+			core.release(rebuilt)
 		if bool(pre.get("ok", false)) and bool(pre.get("has_valid", false)):
 			return pre
 	var h := capture_sc(sc)
