@@ -323,6 +323,7 @@ pub struct DragAdmission {
 pub fn drag_admission(x: &DragInput) -> DragAdmission {
     let off_reason = if !x.playing { "not_playing" }
         else if x.replacing { "replacing" }
+        else if x.arrival { "arrival" }
         else if crate::round::seat_refusal(x.automatic, x.on_turn, x.owner, 0).is_none() { "on_turn" }
         else { "turn" };
     let reserve = if !x.in_reserve { String::new() }

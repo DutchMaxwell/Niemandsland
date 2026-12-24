@@ -107,7 +107,7 @@ func test_drag_guard_answers_match_live_on_the_witness_tape() -> void:
 	(held.models[0] as ModelInstance).model_index = 0
 	Reserve.open_human_ambush_prompt(_main, 1, [held])
 	await _runner.simulate_frames(4)
-	_same(held, "on_turn", "arrival")
+	_same(held, "arrival", "arrival")
 	Reserve.keep_waiting(_main)
 	await E2EBoot.settle(get_tree())
 	var loose := _unit(1, "Loose", 10.0)

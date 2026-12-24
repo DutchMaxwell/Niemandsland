@@ -3129,6 +3129,18 @@ impl NmlCore {
             rules_epoch.clamp(0, i64::from(u32::MAX)) as u32))
     }
 
+    /// GF Core Rules v3.6.1 p.1, Shaken: whether the whole unit is Shaken from the table's flags (`host` and each
+    /// joined Hero as `[alive, shaken]`). From EPOCH_199_MARK_GRANTS any living member counts; below 199 only the host.
+    #[func]
+    fn whole_unit_shaken(&self, host_alive: bool, host_shaken: bool, heroes: VarArray, rules_epoch: i64) -> bool {
+        let rows: Vec<(bool, bool)> = heroes.iter_shared().map(|h| {
+            let r = h.try_to::<VarArray>().unwrap_or_default();
+            (r.get(0).map(|v| plain::flag(&v)).unwrap_or(false), r.get(1).map(|v| plain::flag(&v)).unwrap_or(false))
+        }).collect();
+        nml_core::sim::whole_unit_shaken_flags(host_alive, host_shaken, &rows,
+            rules_epoch.clamp(0, i64::from(u32::MAX)) as u32)
+    }
+
     /// U23a prove-only: one drag's ordered guards, marshalled from the table's facts.
     #[func]
     fn drag_admission(&self, view: VarDictionary) -> VarDictionary {

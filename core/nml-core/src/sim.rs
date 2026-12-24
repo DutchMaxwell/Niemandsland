@@ -356,6 +356,16 @@ pub fn whole_unit_shaken(state: &State, si: usize, rules_epoch: u32) -> bool {
         .any(|m| state.alive.get(m).copied().unwrap_or(0) > 0 && state.shaken.get(m).copied().unwrap_or(false))
 }
 
+/// The same rule from the table's own flags (the GDExtension door): the host and each joined Hero as
+/// `(alive, shaken)`. From EPOCH_199_MARK_GRANTS any living member's Shaken makes the whole unit Shaken;
+/// below 199 only the host's own flag counts.
+pub fn whole_unit_shaken_flags(host_alive: bool, host_shaken: bool, heroes: &[(bool, bool)], rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) {
+        return host_shaken;
+    }
+    (host_alive && host_shaken) || heroes.iter().any(|&(alive, shaken)| alive && shaken)
+}
+
 pub(crate) fn whole_unit_shaken_in(state: &State, si: usize, seams: Seams) -> bool {
     if !seams.hero_attach {
         return state.shaken[si];
