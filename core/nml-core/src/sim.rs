@@ -6261,7 +6261,12 @@ pub fn hit_and_run_proposal(
         }).into_iter().find(|(n, _, after)| !n.starts_with("Hit & Run") && matches!(*after, "" | "shoot"))
             .map(|(n, _, _)| n)
     };
-    let rule = (distance_in > 0.0 && state.alive[si] > 0).then(|| pick(si)).flatten();
+    let alive = if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        crate::unit::combined_alive(state.alive[si], state.attached[si].iter().map(|&h| state.alive[h]))
+    } else {
+        state.alive[si]
+    };
+    let rule = (distance_in > 0.0 && alive > 0).then(|| pick(si)).flatten();
     if let Some(rule) = rule {
         if rule_on(epoch, crate::acts::EPOCH_73_V36)
             && state.attached[si].iter().any(|&h| state.alive[h] > 0 && pick(h).is_none())

@@ -341,7 +341,11 @@ func test_end_after_a_hero_shot_opens_the_step() -> void:
 func test_end_opens_dash_while_only_the_hero_lives() -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	var host := _t.unit("gf", 1, "Runner", 1, 9, 0.0, 0.0, {}, ["Dash"])
+	host.unit_properties["faction_folder"] = "custodian_brothers"
+	host.unit_properties["quality"] = 2
 	var hero := _t.unit("gf", 1, "Runner Hero", 1, 9, 0.0, 2.0, {}, ["Hero"])
+	hero.unit_properties["faction_folder"] = "custodian_brothers"
+	hero.unit_properties["quality"] = 2
 	_attach(host, hero)
 	_t.unit("gf", 2, "Guard", 1, 18, 12.0, 0.0)
 	assert_bool(await _t.start(host)).override_failure_message("\n".join(_t.lines)).is_true()

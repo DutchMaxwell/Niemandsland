@@ -77,6 +77,21 @@ fn hit_and_run_proposal_checks_the_living_hero_from_73() {
     assert_eq!(st.hit_and_run_round[0], -1);
 }
 
+/// From 199 a living joined Hero keeps the step side open when the host has lost its own models.
+#[test]
+fn hit_and_run_proposal_keeps_a_living_hero_at_199() {
+    let (mut st, _) = buff_line();
+    for u in [0, 1] {
+        Rc::get_mut(&mut st.profiles).unwrap().list[u].special_rules.push("Hit & Run".into());
+    }
+    st.alive[0] = 0;
+    st.alive[1] = 1;
+    let mut reg = crate::rules::Registries::new("");
+    let mut refused = |epoch| hit_and_run_proposal(&mut reg, &st, 0, epoch, 3.05, st.round, false).refused;
+    assert!(refused(198), "below 199 the host's own models decide");
+    assert!(!refused(crate::acts::EPOCH_199_MARK_GRANTS), "from 199 the living joined Hero is the unit");
+}
+
 /// The step by hand has the inches of the unit's own rule: 3, or the 6 its Enhanced form gives, as the computer's step has. A step
 /// that is refused names none.
 #[test]
