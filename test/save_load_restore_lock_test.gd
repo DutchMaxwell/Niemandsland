@@ -31,6 +31,7 @@ func before_test() -> void:
 	_autosave = auto_free(AutosaveController.new())
 	add_child(_autosave)
 	_autosave.setup(_sm, null, _om, null)
+	_autosave.test_slot_dir = "user://"
 	_autosave.autosaved.connect(func(path: String) -> void: _autosaved.append(path))
 
 
