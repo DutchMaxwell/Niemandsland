@@ -1378,6 +1378,14 @@ func _check_pile_in(counter: bool) -> void:
 		assert_float(survivor.node.global_position.distance_to(first[survivor])).is_less(0.000001)
 
 
+func test_charged_step_dead_charger_harassing() -> void:
+	await _player_retreat("hotseat", false, false, "Harassing", true)
+
+
+func test_charged_step_dead_charger_ready_strike() -> void:
+	await _player_retreat("hotseat", false, false, "", true)
+
+
 func test_charged_step_hotseat_escape() -> void:
 	await _player_retreat("hotseat", false, true, "Hit & Run")
 
@@ -1459,7 +1467,7 @@ func _answer_retreat_requests(seen: int, owner: GameUnit, remote: Array, drop_st
 	return seen
 
 
-func _player_retreat(mode: String, pick_other := false, decline := false, rule := "") -> void:
+func _player_retreat(mode: String, pick_other := false, decline := false, rule := "", kill_charger := false) -> void:
 	SoloHarness.instant(_main, false)
 	_main.solo_ai_slots = {1: true} if mode == "solo" else {}
 	if mode == "online":
@@ -1470,11 +1478,13 @@ func _player_retreat(mode: String, pick_other := false, decline := false, rule :
 	var side := {"game_system": "aofs", "faction_folder": "dark_elves"}
 	if not rule.is_empty():
 		side = {"game_system": "gf", "faction_folder": "custodian_brothers" if rule == "Hit & Run" else "dark_elf_raiders"}
-	var att := _unit(1, "Att", 1, 0.0, 1, 30, side)
+	if kill_charger:
+		_unit(1, "Anchor", 1, -18.0, 0, 9, side)
+	var att := _unit(1, "Att", 1, 0.0, 1, 1 if kill_charger else 30, side)
 	var rules: Array = STRIKER.rules if rule.is_empty() else [rule]
 	if rule == "Enhanced Harassing":
 		rules.append("Harassing")
-	var def := _unit(2, "Def", 1, 1.2 if mode == "solo" else 6.0, 0, 9, side.merged({"rules": rules, "defense": 2}))
+	var def := _unit(2, "Def", 1, 1.2 if mode == "solo" else 6.0, 8 if kill_charger else 0, 9, side.merged({"rules": rules, "defense": 2}))
 	var model := def.models[0] as ModelInstance
 	var charger := att.models[0] as ModelInstance
 	var start := model.node.global_position
@@ -1504,7 +1514,7 @@ func _player_retreat(mode: String, pick_other := false, decline := false, rule :
 			break
 		seen = _answer_retreat_requests(seen, def, remote, dropped)
 		for card in _prompt_cards():
-			var take := false
+			var take := kill_charger
 			if pick_other:
 				for row in (card as PromptCard).rows.get_children():
 					if row is CheckBox and row.get_meta("target_id", "") == other.unit_id:
@@ -1514,14 +1524,26 @@ func _player_retreat(mode: String, pick_other := false, decline := false, rule :
 			(card as PromptCard).resolve(take)
 		if CoreActivation.replacing(def):
 			asked += 1
-			if asked == 1:
+			# Let the game consolidate after a wipe, then drag from that landing for Harassing.
+			var step := asked == (2 if kill_charger else 1)
+			if step:
+				if kill_charger:
+					start = model.node.global_position
 				_drag_back(def, 5.0 if rule == "Enhanced Harassing" else 1.0)
-			CoreActivation.finish_replace_pick(asked == 1 and not decline)
+			CoreActivation.finish_replace_pick(step and not decline)
 		elif CoreActivation.replacing(att):
 			CoreActivation.finish_replace_pick(false)
 		await get_tree().process_frame
 	await _runner.simulate_frames(3)
 	var text := _log_from(n)
+	if kill_charger:
+		assert_array(done).is_equal([true])
+		assert_array(att.get_alive_models()).override_failure_message(text).is_empty()
+		assert_int(asked).override_failure_message(text).is_equal(2)
+		assert_float((model.node.global_position.x - start.x) / IN2M).is_between(0.98, 1.02)
+		assert_int(text.count("Harassing: Def steps up to")).is_equal(1)
+		assert_int(int(def.unit_properties.get("hit_and_run_round", -1))).is_equal(1)
+		return
 	var gap := (model.node.global_position.distance_to(charger.node.global_position) - SoloController.model_base_radius_m(model) - SoloController.model_base_radius_m(charger)) / IN2M
 	assert_array(done).is_equal([true])
 	assert_int(asked).override_failure_message(text).is_equal(0 if dropped else 1)

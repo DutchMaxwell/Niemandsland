@@ -6530,7 +6530,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
         return;
     } else if tray.no_defender_step() {
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
-            if next.shaken[ti] || next.alive[si] <= 0 || next.dormant[si] || next.dormant[ti] { return; }
+            if next.shaken[ti] || next.dormant[ti] { return; }
             if let Cover::Board(t) = cover {
                 if owner_retreat(statics, next, (si, ti), seams, t, (tray, shot), (rule, band)) {
                     return;
