@@ -119,7 +119,7 @@ func test_local_next_round_ticks_per_round_growth_in_plain_mp(timeout := 120000)
 ## _do_next_round — the RPC already advanced its state) ticks the SAME counter through
 ## _on_remote_round_advanced, so both sides land identical without any extra wire traffic.
 ## With automatic rules the host awards and sends the markers; a count of its own would also stand in the log twice.
-func test_remote_round_advance_ticks_per_round_growth_in_plain_mp(automatic: bool, markers: int, timeout := 120000,
+func test_remote_round_advance_ticks_per_round_growth_in_plain_mp(automatic: bool, markers: int,
 		test_parameters := [[false, 1], [true, 0]]) -> void:
 	_fake.is_host = false
 	if automatic:
