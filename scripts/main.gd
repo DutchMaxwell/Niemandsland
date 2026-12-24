@@ -1697,7 +1697,7 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 	var present := is_instance_valid(recv)
 	var result: Dictionary = CoreActivation.rules_core().coordinate_hold(_solo_coordinate_hold_id,
 		present and not recv.is_destroyed(), present and recv.is_activated,
-		present and SoloController.unit_in_reserve(recv), actor)
+		present and SoloController.off_field(recv), actor)
 	_solo_coordinate_hold_id = result.hold
 	if result.hold == 0:
 		_table_coordinate_bearer_id = 0
@@ -1794,7 +1794,7 @@ func hotseat_offer_coordinate(bearer: GameUnit) -> bool:
 		return false
 	_ensure_solo_controller()
 	_solo_update_coordinate_hold()
-	if SoloController.unit_in_reserve(bearer) or not _solo_try_coordinate_human(bearer):
+	if SoloController.off_field(bearer) or not _solo_try_coordinate_human(bearer):
 		return false
 	_table_coordinate_bearer_id = bearer.get_instance_id()
 	return true
@@ -6592,6 +6592,8 @@ func _solo_side_has_caster_tokens(slot: int, priced := {}) -> bool:
 		return false
 	for u in opr_army_manager.get_game_units_for_player(slot):
 		var unit := u as GameUnit
+		if SoloController.is_passenger(unit):
+			continue
 		if unit and unit.is_caster() and int(priced.get(unit.get_instance_id(), unit.casts_current)) > 0 and unit.get_alive_count() > 0:
 			return true
 		if unit:
@@ -6664,7 +6666,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 	var dists: Array = []
 	for h in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
 		var hu := h as GameUnit
-		if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.unit_in_reserve(hu):
+		if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.off_field(hu):
 			continue   # skip empty units and any still off-table in Ambush reserve (findings 3/4)
 		if hu.has_method("is_attached") and hu.is_attached():
 			continue   # a joined hero is targeted through its host unit, never alone
@@ -6821,7 +6823,7 @@ func _solo_los_answer(exclude_a: GameUnit, exclude_b: GameUnit) -> Dictionary:
 		var host: Variant = gu.get_attached_to() if gu.has_method("get_attached_to") else null
 		keys.append(gu.get_instance_id())
 		hosts.append(host.get_instance_id() if host is GameUnit else -1)
-		reserve.append(SoloController.unit_in_reserve(gu))
+		reserve.append(SoloController.off_field(gu))
 		if gu.has_method("get_attached_heroes"):
 			for h in gu.get_attached_heroes():
 				if h != null:
@@ -9328,7 +9330,7 @@ func _engine_enemy(attacker: GameUnit, target: GameUnit) -> bool:
 			opr_army_manager.rules_automation, not solo_ai_slots.is_empty()) == RulesAutomation.Level.AUTOMATIC
 	return CoreActivation.rules_core().targeting_enemy(unit_owner_slot(attacker.unit_properties),
 			unit_owner_slot(target.unit_properties), ai, automatic,
-			0 if ai else _solo_combined_alive(target), SoloController.unit_in_reserve(target))
+			0 if ai else _solo_combined_alive(target), SoloController.off_field(target))
 
 
 ## #196, DISPLAY only: whether the hovered unit lights the live LOS line. It is a superset of
@@ -9532,7 +9534,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		first_reason = str(solo_controller.player_intent(unit, verb, null, here).get("refused", ""))
 	for g in ([] if to_point else opr_army_manager.get_all_game_units()):
 		var cand := g as GameUnit
-		if cand == null or cand.is_destroyed() or SoloController.unit_in_reserve(cand) \
+		if cand == null or cand.is_destroyed() or SoloController.off_field(cand) \
 				or (cand.has_method("is_attached") and cand.is_attached()) or not _engine_enemy(unit, cand):
 			continue
 		var verdict: Dictionary = solo_controller.player_intent(unit, verb, cand)
@@ -11046,7 +11048,7 @@ func _solo_offer_split_fire(attacker: GameUnit, target_a: GameUnit) -> Dictionar
 	var second_exists := false
 	for e0 in opr_army_manager.get_all_game_units():
 		var eu0 := e0 as GameUnit
-		if eu0 == null or eu0 == target_a or eu0.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu0):
+		if eu0 == null or eu0 == target_a or eu0.get_alive_count() <= 0 or SoloController.off_field(eu0):
 			continue
 		if int(eu0.unit_properties.get("player_id", 0)) == int(attacker.unit_properties.get("player_id", 0)):
 			continue
@@ -11356,7 +11358,7 @@ func drag_line_targets(unit: GameUnit) -> Array:
 	if opr_army_manager == null or AiArchetype.max_range_inches(_solo_all_weapons(unit)) <= 0:
 		return []
 	return opr_army_manager.get_all_game_units().filter(func(e: GameUnit) -> bool:
-		return e != null and not e.is_destroyed() and not SoloController.unit_in_reserve(e) \
+		return e != null and not e.is_destroyed() and not SoloController.off_field(e) \
 			and not e.is_attached() and _engine_enemy(unit, e))
 
 
@@ -11733,7 +11735,7 @@ func _reinforcement_blockers(original: GameUnit) -> Array:
 		if gu == null or gu == original:
 			continue
 		var pid := int(gu.unit_properties.get("player_id", 0))
-		var reserve := SoloController.unit_in_reserve(gu)
+		var reserve := SoloController.off_field(gu)
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
 			if mi.node != null and is_instance_valid(mi.node):
@@ -18802,7 +18804,7 @@ func table_deploy_break(gu: GameUnit, observe: Callable = Callable()) -> String:
 func deploy_foes(gu: GameUnit, spared: Callable) -> Dictionary:
 	var out := {"bases": [], "facts": [], "units": []}
 	for eu: GameUnit in opr_army_manager.get_game_units_for_player(3 - int(gu.unit_properties.get("player_id", 1))):
-		var row := [spared.call(eu), SoloController.unit_in_reserve(eu), _unit_is_off_table(eu, _table_rect())]
+		var row := [spared.call(eu), SoloController.off_field(eu), _unit_is_off_table(eu, _table_rect())]
 		for base in eu.get_alive_models().map(_judged_base).filter(func(b: Array) -> bool: return not b.is_empty()):
 			out["bases"].append(base)
 			out["facts"].append(row)
@@ -18814,7 +18816,7 @@ func deploy_foes(gu: GameUnit, spared: Callable) -> Dictionary:
 func deploy_others(gu: GameUnit) -> Array:
 	var others: Array = []
 	for u: GameUnit in opr_army_manager.get_all_game_units() if opr_army_manager.regiments.has(gu.unit_id) else []:
-		if u != gu and not gu.get_attached_heroes().has(u) and not SoloController.unit_in_reserve(u) and not _unit_is_off_table(u, _table_rect()):
+		if u != gu and not gu.get_attached_heroes().has(u) and not SoloController.off_field(u) and not _unit_is_off_table(u, _table_rect()):
 			others.append_array(u.get_alive_models().map(func(m: ModelInstance) -> Array: return [_judged_base(m), u]))
 	return others
 
