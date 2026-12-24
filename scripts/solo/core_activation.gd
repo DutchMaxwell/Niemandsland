@@ -912,7 +912,7 @@ static func surprise_alloc_probes(main, unit: GameUnit, transcript: Array) -> Ar
 	var tails := {}   # bearer unit_id -> the id tails its beats may open
 	for b in [unit] + unit.get_attached_heroes():
 		var bu := b as GameUnit
-		if bu == null or bu.get_alive_count() <= 0:
+		if bu == null or SoloController.unit_gone(bu):
 			continue
 		var t: Array = tails.get(bu.unit_id, [])
 		if main.solo_controller != null and main.solo_controller.surprise_attack_bearer_ready(bu):
@@ -930,7 +930,7 @@ static func surprise_alloc_probes(main, unit: GameUnit, transcript: Array) -> Ar
 	var side := int(unit.unit_properties.get("player_id", 0))
 	for u in main.opr_army_manager.game_units.values():
 		var gu := u as GameUnit
-		if gu.get_alive_count() <= 0 or int(gu.unit_properties.get("player_id", 0)) == side or main._solo_is_ai_unit(gu):
+		if SoloController.unit_gone(gu) or int(gu.unit_properties.get("player_id", 0)) == side or main._solo_is_ai_unit(gu):
 			continue
 		for bid in tails:
 			for tail in tails[bid]:
@@ -1044,7 +1044,7 @@ static func morale_wound_probes(main, unit: GameUnit) -> Array:
 ## Surprise Attack the core asks by itself (`ask_who_tests` answers).
 static func hero_morale_probes(main, unit: GameUnit) -> Array:
 	if not choice_enabled("hero_morale") or unit == null or main._solo_is_ai_unit(unit) or unit.unit_properties.has("hero_tests_morale") \
-			or unit.get_alive_count() <= 0:
+			or SoloController.unit_gone(unit):
 		return []
 	return ["hero_morale:%s" % unit.unit_id]
 
@@ -1223,7 +1223,7 @@ static func _push_probes(main, unit: GameUnit) -> Array:
 	var side := int(unit.unit_properties.get("player_id", 0))
 	for u in main.opr_army_manager.game_units.values():
 		var gu := u as GameUnit
-		if gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) != side:
+		if not SoloController.unit_gone(gu) and int(gu.unit_properties.get("player_id", 0)) != side:
 			ids.append_array(["push:%s:%s" % [unit.unit_id, gu.unit_id], "push_to:%s:%s" % [unit.unit_id, gu.unit_id]])
 			if choice_enabled("push_replace") and not main._solo_is_ai_unit(gu):   # 29e-2a: a human defender places the rest
 				ids.append("push_replace:%s" % gu.unit_id)
@@ -1876,7 +1876,7 @@ static func _cast_line(main, unit: GameUnit, cx: Dictionary, line: Dictionary) -
 		var casts: Array = cx["casts"]
 		var idx := int(cx["next"])
 		while idx < casts.size() and ((casts[idx] as Dictionary).get("caster") == null \
-				or ((casts[idx] as Dictionary)["caster"] as GameUnit).get_alive_count() == 0):
+				or SoloController.unit_gone((casts[idx] as Dictionary)["caster"] as GameUnit)):
 			idx += 1   # a caster that is gone before its turn casts silently nothing (the table skips it)
 		if idx >= casts.size():
 			return
@@ -1903,7 +1903,7 @@ static func _cast_of(cx: Dictionary) -> Dictionary:
 
 
 static func _cast_targets(c: Dictionary) -> Array:
-	return (c.get("targets", []) as Array).filter(func(t: Variant) -> bool: return t is GameUnit and not (t as GameUnit).is_destroyed())
+	return (c.get("targets", []) as Array).filter(func(t: Variant) -> bool: return t is GameUnit and not SoloController.unit_gone(t as GameUnit))
 
 
 ## CC-12b: before the cast die is thrown (the table: announce markers, the seal, the "needs" line, then the "Cast" card).
@@ -2416,9 +2416,9 @@ static func chords_of(paths: Array) -> Array:
 static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> bool:
 	for e in main.opr_army_manager.get_game_units_for_player(main.solo_controller.enemy_slot_of(gu)):
 		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu) or eu.is_attached():
+		if eu == null or SoloController.unit_gone(eu) or SoloController.unit_in_reserve(eu) or eu.is_attached():
 			continue
-		if trails_cross_bases(chords, eu.models) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
+		if trails_cross_bases(chords, eu.get_alive_models_with_attached()) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
 			return false
 	return true
 
@@ -5392,7 +5392,7 @@ static func ground_tested(gu: GameUnit) -> bool:
 ## Core Rules v3.6.1, Morale: the wounds of a test rolled before the cast count at the activation's end (never after a melee).
 static func _ground_morale(main, gu: GameUnit) -> void:
 	var was: Array = (_sessions.get(gu.unit_id, {}) as Dictionary).get("ground_before", [])
-	if not was.is_empty() and not gu.is_destroyed():
+	if not was.is_empty() and not SoloController.unit_gone(gu):
 		await run_wound_morale(main, gu, was[0], was[1])
 
 

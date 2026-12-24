@@ -963,7 +963,7 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 	for unit: GameUnit in pool:
 		gaps.append(CoreActivation.melee_gap_in(bearer, unit))
 	var indices: PackedInt64Array = CoreActivation.rules_core().coordinate_receivers(
-		not bearer.is_destroyed(), pool.find(bearer), coordinate_range_of(bearer), gaps)
+		not unit_gone(bearer), pool.find(bearer), coordinate_range_of(bearer), gaps)
 	var out: Array = []
 	for index in indices:
 		out.append(pool[index])
@@ -1043,7 +1043,7 @@ func _cargo_should_wait_for_ride(u: GameUnit) -> bool:
 	if u == null or army_manager == null:
 		return false
 	var tr: GameUnit = army_manager.transport_of(u)
-	if tr == null or tr.is_destroyed() or tr.is_activated:
+	if tr == null or unit_gone(tr) or tr.is_activated:
 		return false
 	return int(tr.unit_properties.get("player_id", 0)) == int(u.unit_properties.get("player_id", 0))
 
@@ -5636,6 +5636,14 @@ static func combined_alive(unit: GameUnit) -> int:
 	return int(CoreActivation.rules_core().rules_combined_alive(AiEv.rules_view(unit)))
 
 
+static func unit_gone(unit: GameUnit) -> bool:
+	if unit == null:
+		return true
+	if AiActRecorder.rules_epoch < 199:
+		return unit.is_destroyed()
+	return combined_alive(unit) <= 0
+
+
 # === Reanimation (army-book, Robot Legions 3.5.2) ===========================================
 # Official text: "When a unit where all models have this rule is activated, roll as many dice as the
 # max. number of models/wounds it could restore. For each 5+ you may restore one model/wound. Note
@@ -5710,7 +5718,7 @@ static func reinforcement_refusal(unit: GameUnit) -> String:
 	# A roster's rule list may be a typed Array[String]; the door takes untyped arrays, so each list is copied plain.
 	var r: Dictionary = _claim_core.reinforcement_refusal([] + unit.get_special_rules(), hero_rules,
 		reinforcement_due_round(unit) > 0, bool(unit.unit_properties.get("reinforcement_spent", false)),
-		unit.is_shaken, unit.is_destroyed())
+		unit.is_shaken, unit_gone(unit))
 	match str(r["reason"]):
 		"no_rule":
 			return "%s does not have Reinforcement" % unit.get_name()

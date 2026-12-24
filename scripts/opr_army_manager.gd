@@ -3274,7 +3274,7 @@ func cargo_units(transport: GameUnit) -> Array:
 		return out
 	for tid in transport.unit_properties.get("cargo_unit_ids", []):
 		var u := get_game_unit_by_id(str(tid))
-		if u != null and not u.is_destroyed():
+		if u != null and not SoloController.unit_gone(u):
 			out.append(u)
 	return out
 
@@ -3326,7 +3326,7 @@ func can_embark(unit: GameUnit, transport: GameUnit) -> Dictionary:
 	var used := transport_used_spaces(transport)
 	var verdict: Dictionary = CoreActivation.rules_core().transport_can_embark({
 		"capacity": cap,
-		"destroyed": transport.is_destroyed(),
+		"destroyed": SoloController.unit_gone(transport),
 		"same_unit": unit == transport,
 		"friendly": int(unit.unit_properties.get("player_id", 0)) == int(transport.unit_properties.get("player_id", 0)),
 		"unit_riding": transport_of(unit) != null,
@@ -3570,7 +3570,7 @@ func _exit_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3, 
 ## now rolls that side on the real tray off this same signal.
 signal transport_cargo_spilled(transport: GameUnit, spilled: Array)
 func _spill_destroyed_transport(tr: GameUnit) -> void:
-	if tr == null or transport_capacity(tr) <= 0 or not tr.is_destroyed():
+	if tr == null or transport_capacity(tr) <= 0 or not SoloController.unit_gone(tr):
 		return
 	var cargo: Array = cargo_units(tr)
 	if cargo.is_empty():
