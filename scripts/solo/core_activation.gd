@@ -1639,6 +1639,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var lines: Array = r.get("lines", [])
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]
+			landed["drained"] = landed.get("drained", false) or str(line.get("rule", "")) == "drain"   # tokens taken by the core
 			if not cx.is_empty():
 				await _cast_line(main, unit, cx, line)
 			if on_line.is_valid():
@@ -4283,6 +4284,7 @@ static func _land_ledger(main, gu: GameUnit, d: Dictionary, done: Dictionary = {
 				and (tgs.has(gu) or tgs.has(host)))
 		# one-core-cast DOOR: on a player's cast the core is the first and only spender (nothing pre-spent on the table);
 		# on a 3.6.1 token-drain cast the core also drains the targeted unit chain directly.
+		drained = drained or (bool(done.get("drained", false)) and int(d["casts"]) < gu.casts_current)   # a drain before the attack
 		if not bool(cx.get("human", false)) and not drained:
 			push_error("CoreActivation.land_delta: %s casts differ (table %d, core %d)" % [
 				gu.get_name(), gu.casts_current, int(d["casts"])])
