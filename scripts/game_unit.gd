@@ -284,6 +284,7 @@ func activate(round_number: int, via_coordinate: bool = false) -> void:
 	# Attached heroes activate together
 	for hero in get_attached_heroes():
 		if hero is GameUnit:
+			hero.unit_properties.erase("exit_move_round")   # they got out with the unit (every member is stamped)
 			hero.is_activated = true
 			hero.activation_round = round_number
 
@@ -326,6 +327,8 @@ func take_activation(activated: bool, round_number: int) -> void:
 		return
 	for unit in [self] + get_attached_heroes():
 		if unit is GameUnit:
+			if activated:
+				unit.unit_properties.erase("exit_move_round")   # as activate() does at the table that acts
 			unit.is_activated = activated
 			unit.activation_round = round_number
 
