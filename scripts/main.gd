@@ -321,6 +321,7 @@ var _rules_start_asked := false              # the host's start question was sho
 ## #1873: the host's agreed-level restore arrived while a full-state sync was still rebuilding; the
 ## sync's tail must not clamp the room back to Manual after it.
 var _rules_restored_in_sync := false
+var _load_found_agreed_level := false        # the players had agreed to Automatic when the host's load began
 const RULES_AGREEMENT_TIMEOUT := 30.0
 var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat Automatic table (plan 2.T2a)
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
@@ -1856,6 +1857,7 @@ func _receive_coordinate(payload: Dictionary, peer: int) -> void:
 		return
 	_table_coordinate_bearer_id = bearer.get_instance_id()
 	_solo_coordinate_hold_id = reservation.hold
+	receiver.unit_properties["coordinate_bearer"] = bearer.unit_id
 	bearer.activate(1)
 	radial_menu_controller._update_activated_markers(bearer)
 	network_manager.broadcast_unit_activation(bearer)
@@ -1883,6 +1885,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit) -> void:
 	if clicking:
 		_solo_end_targeting()
 	_solo_coordinate_hold_id = reservation.hold
+	receiver.unit_properties["coordinate_bearer"] = bearer.unit_id   # read with the mark: whose undo takes it back after a load or a rejoin
 	if battle_log != null:
 		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -13443,6 +13446,7 @@ func _on_rules_agreement_declined(from_peer: int) -> void:
 
 
 func _apply_rules_automatic_agreed() -> void:
+	_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
 	if opr_army_manager != null:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
@@ -15213,9 +15217,13 @@ func _on_peer_version_validated(peer_id: int) -> void:
 ## Host, second player seated: is the one-time "play with rules automation?" question due? Never on a local
 ## table, with an AI seat ticked (automation is locked on there), once Automatic is on, or twice in a room.
 func _rules_start_question_due() -> bool:
-	return RulesAutomation.ui_enabled() and not _rules_start_asked and solo_ai_slots.is_empty() \
-		and network_manager != null and network_manager.is_multiplayer_active() and opr_army_manager != null \
-		and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
+	return not _rules_start_asked and _rules_start_can_be_agreed()
+
+
+func _rules_start_can_be_agreed() -> bool:
+	return RulesAutomation.ui_enabled() and solo_ai_slots.is_empty() \
+		and network_manager != null and network_manager.is_multiplayer_active() and not network_manager.connected_peers.is_empty() \
+		and opr_army_manager != null and opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL
 
 
 ## Yes sends the usual proposal (the guest gets the confirm card); Not now leaves the room Manual - the
@@ -15225,6 +15233,7 @@ func _ask_rules_start_question() -> void:
 	var card := PromptCard.new("Play with rules automation?",
 		"The game can roll and apply the rules it models for both players. The other player has to agree too.",
 		"Yes", "Not now")
+	card.name = "RulesStartQuestion"
 	add_child(card)
 	var ui := get_node_or_null("UI")
 	if ui != null:
@@ -15232,8 +15241,12 @@ func _ask_rules_start_question() -> void:
 			if child is InviteCard and (child as InviteCard).visible:
 				card.beside_rect((child as InviteCard).card_rect())
 				break
-	if bool(await card.answer(false)):
+	if not bool(await card.answer(false)):
+		return
+	if _rules_start_can_be_agreed():
 		propose_rules_automation()
+	elif network_manager.connected_peers.is_empty():
+		_rules_start_asked = false   # the other player left: asked again at the return
 
 
 ## #196 — a human peer occupies `slot`: any AI designation on it is void. Logged, because a
@@ -16226,7 +16239,8 @@ func _on_save_completed(path: String) -> void:
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true) -> void:
-	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
+	_load_found_agreed_level = _online_turn_room()
+	if _hotseat_side_on_turn() == 0 and _turn_is_host(): _apply_turn_token(1)   # a guest keeps the turn the host's table names
 	if _solo_ai_busy: _solo_end_turn_view()   # its pump wakes later and touches neither banner nor view
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
 	_solo_resuming_reply = false
@@ -16281,6 +16295,7 @@ func _on_load_completed(object_count: int) -> void:
 	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
+	_settle_room_after_load()
 	var reply := _solo_loaded_reply(restart, restart_id)
 	var playing := solo_ai_slots.size() == 1 and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING
 	_solo_rebind_ai_reserves_after_load(reply != null or playing)
@@ -16334,10 +16349,8 @@ func _solo_loaded_reply(title: String, id: String) -> GameUnit:
 func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 	var held: Array = []
 	var mission: Array = []
-	_solo_coordinate_hold_id = 0
+	_solo_restore_coordinate_hold()
 	for unit in opr_army_manager.get_all_game_units():
-		if unit.was_activated_via_coordinate() and not unit.is_activated and _solo_alternation_active() and not _solo_is_ai_unit(unit):
-			_solo_coordinate_hold_id = unit.get_instance_id()   # Coordinate: a player's unit still acts before the computer replies
 		if solo_ai_slots.has(int(unit.unit_properties.get("player_id", 0))) \
 				and SoloController.unit_in_reserve(unit) and not unit.is_destroyed():
 			if bool(unit.unit_properties.get("mission_reserve", false)):
@@ -16352,6 +16365,26 @@ func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 		_solo_pending_replies = pending
 	if solo_controller != null:
 		solo_controller.ambush_reserve = held
+
+
+## Coordinate: a player's unit that was handed the turn still activates next, before the computer's reply or the other player. In an
+## online game with a computer that is kept at the table of the unit's own player, as in the running game.
+func _solo_restore_coordinate_hold() -> void:
+	_solo_coordinate_hold_id = 0
+	_table_coordinate_bearer_id = 0
+	for unit in opr_army_manager.get_all_game_units():
+		var slot := unit_owner_slot(unit.unit_properties)
+		if not unit.was_activated_via_coordinate() or _solo_is_ai_unit(unit) or _online_ai_room() and slot != _local_slot():
+			continue
+		_solo_coordinate_hold_id = unit.get_instance_id()
+		if not _solo_coordinate_hold_active():
+			continue   # the core: a unit that has acted, is destroyed or left the table holds nobody
+		if solo_ai_slots.is_empty():
+			var bearer := opr_army_manager.get_game_unit_by_id(str(unit.unit_properties.get("coordinate_bearer", "")))
+			_table_coordinate_bearer_id = bearer.get_instance_id() if bearer != null else -1   # an older file: only the round's end cancels
+			if _turn_is_host():
+				_apply_turn_token(slot)   # a hand-off keeps the side's turn, and the file does not say whose turn it was
+		return
 
 
 ## The saved marker metadata arrives before load_completed; the GameUnit model nodes exist now.
@@ -16476,7 +16509,6 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "sync_rules_automation" and payload is Dictionary:
 		_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
 	elif type == "restore_rules_automation" and _from_peer == 1:
-		_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
 	elif type.ends_with("_new_board") and payload is Dictionary:
 		on_board_command(type, payload, _from_peer)   # New board online
@@ -16526,6 +16558,8 @@ func _on_sync_rules_automation(level: Variant, from_peer: int) -> void:
 ## Sets the level to MANUAL; logs locally (each side logs its own line, nothing is re-broadcast)
 ## only when it actually changed. Returns whether it changed.
 func _set_rules_manual_logged(who: String) -> bool:
+	_rules_restored_in_sync = false
+	_load_found_agreed_level = false   # taken back, or a player joined who never agreed, while the file is being read
 	if opr_army_manager == null or opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
 		return false
 	opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
@@ -16542,6 +16576,25 @@ func _clamp_rules_online(who: String) -> void:
 		return
 	if _set_rules_manual_logged(who):
 		network_manager.send_command("sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 0)
+
+
+## A game the host loads into a room: a seat that a player holds is no computer seat, whatever the file says. The room stays
+## Automatic only when both players had agreed to that before (plan 3.0). Otherwise it is Manual, and the start question is due
+## again; one that is still open stays only while the players can agree.
+func _settle_room_after_load() -> void:
+	if not network_manager.is_multiplayer_active():
+		return
+	for slot: int in solo_ai_slots.keys():
+		if network_manager.slot_has_human_peer(slot):
+			_solo_release_slot_to_human(slot)
+	if not (_load_found_agreed_level and _online_turn_room()):
+		_clamp_rules_online("the loaded game")
+		_rules_start_asked = false
+	var open := get_node_or_null("RulesStartQuestion")
+	if open != null and _rules_start_can_be_agreed():
+		_rules_start_asked = true
+	elif open != null:
+		open.queue_free()
 
 
 ## #673 co-op: the wire shape of the AI-slot designation sync — sorted player ids, one message
@@ -16639,7 +16692,12 @@ func _sync_loaded_state_to_clients() -> void:
 	state["_host_version"] = network_manager.get_game_version()
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	state["table_replaced"] = true   # a load: what waits for the old table's units goes with them
+	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)   # as at a join: the file names its own computer seats
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
+	if _online_turn_room():
+		network_manager.send_command("restore_rules_automation", {}, 0)   # as at a rejoin
+	elif _rules_start_question_due():
+		_ask_rules_start_question()
 
 
 ## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
@@ -16747,7 +16805,6 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# Restore game state (round, current player, game phase). The phase rides the same serializer, so
 	# a guest that joins/reconnects mid-play lands in PLAYING (trails live), not DEPLOYMENT.
 	save_manager._deserialize_game_state(state.get("game_state", {}))
-	_solo_pending_replies = 0   # the host's table plays what the computer still owes
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	sync_scout_phase_overlay()
@@ -16777,6 +16834,15 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if opr_army_manager != null:
 		opr_army_manager.restore_embarked_after_load()
 
+	# #673 co-op: a late joiner adopts the designation that rode the full-state push (the join
+	# happens after any import, so the @rpc broadcast was missed — this is the join-time catch-up).
+	if state.get("solo_ai_slots") is Array:
+		_rpc_sync_ai_slots(state["solo_ai_slots"])
+	_solo_restore_coordinate_hold()
+	var owed := _solo_coordinate_hold_id != 0 and _online_ai_room()
+	if owed:
+		_ensure_solo_controller()   # a new controller starts without a debt
+	_solo_pending_replies = int(owed)   # the host's table plays the rest of what the computer owes
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
 
@@ -16786,10 +16852,6 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 
 	print("Synced %d objects from host (counter=%d)" % [loaded_count, object_manager._object_counter])
 
-	# #673 co-op: a late joiner adopts the designation that rode the full-state push (the join
-	# happens after any import, so the @rpc broadcast was missed — this is the join-time catch-up).
-	if state.get("solo_ai_slots") is Array:
-		_rpc_sync_ai_slots(state["solo_ai_slots"])
 	# The deployment roll-off rides the push (after the phase above, whose change resets it): the same checked door
 	# as the host's live result frame, so the guest shows the host's dice and its button names the winner.
 	if state.get("roll_off") is Dictionary:
@@ -16798,7 +16860,9 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# plan 1.4: a plain join clamps to Manual locally (the host clamped the newcomer already). A rejoin
 	# is the exception: the host re-sends the agreed level right after this push, and that restore may
 	# have landed while this async sync was rebuilding (#1873) — then the tail must not undo it.
-	if not _rules_restored_in_sync:
+	if _rules_restored_in_sync:
+		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC   # agreed while the pushed state still said Manual
+	else:
 		_set_rules_manual_logged("the online room")
 	if state.has("match_over"):   # the match ended while this guest was away
 		_finish_match_once(str(state["match_over"]))

@@ -1,6 +1,8 @@
 extends GdUnitTestSuite
 ## A human chooses the immediate follow-up before the other seat gets its turn.
 
+const SAVE := "user://table_coordinate.nml"
+
 var t: SkirmishTable
 var bearer: GameUnit
 var friend: GameUnit
@@ -10,6 +12,8 @@ var other: GameUnit
 func after_test() -> void:
 	if t != null:
 		t.teardown()
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
 func _setup(sys: String, seat: String) -> void:
@@ -140,3 +144,108 @@ func test_interrupt_coordinate(seat: String, picked: bool, undo: bool, test_para
 	assert_bool(friend.was_activated_via_coordinate()).is_false()
 	assert_int(t.count("Coordinate: hand-off cancelled")).is_equal(1)
 	assert_bool(await t.start(other)).is_true()
+
+
+func _loaded(called: String) -> GameUnit:
+	return t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.get_name() == called)[0]
+
+
+## Two people at one table, saved after player `seat` handed the turn to Scout. After the load Scout is still the only unit that may be
+## started, whoever was on turn at the table before; then the other player follows. `fresh`: the game was started again in between.
+func test_the_hand_off_survives_a_load(seat: int, fresh: bool, test_parameters := [[1, false], [1, true], [2, false], [2, true]]) -> void:
+	await _setup("gff", "H")
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+		if seat == 2:
+			unit.unit_properties["player_id"] = 3 - int(unit.unit_properties["player_id"])
+		for model: ModelInstance in unit.models:
+			model.node.reparent(t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	bearer.is_activated = true
+	friend.mark_activated_via_coordinate()
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	if fresh:
+		t.teardown()
+		t = await SkirmishTable.boot(self, "H")
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	assert_bool(await t.start(_loaded("Third"))).override_failure_message("another unit of the side: %s" % [t.lines]).is_false()
+	assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("the other player: %s" % [t.lines]).is_false()
+	assert_bool(await t.start(_loaded("Scout"))).override_failure_message("nobody may act: %s" % [t.lines]).is_true()
+	await t.end(_loaded("Scout"))
+	assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("the other player's turn: %s" % [t.lines]).is_true()
+
+
+## A real pick, saved and loaded. Taking back another unit's activation changes nothing; taking back the bearer's cancels the hand-off.
+func test_the_bearers_undo_cancels_a_loaded_hand_off(fresh: bool, test_parameters := [[false], [true]]) -> void:
+	await _setup("gff", "H")
+	if not await _offer():
+		return
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	other.is_activated = true
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:
+			model.node.reparent(t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	if fresh:
+		t.teardown()
+		t = await SkirmishTable.boot(self, "H")
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	t.main.radial_menu_controller.card_toggle_activation(_loaded("Third"))
+	assert_bool(_loaded("Third").is_activated).is_false()
+	assert_int(SoloHarness.coordinate_hold(t.main)).override_failure_message("another unit's undo: %s" % [t.lines]).is_not_zero()
+	assert_bool(await t.start(_loaded("Third"))).is_false()
+	t.main.radial_menu_controller.card_toggle_activation(_loaded("Leader"))
+	assert_int(SoloHarness.coordinate_hold(t.main)).override_failure_message("the bearer's undo: %s" % [t.lines]).is_zero()
+	assert_bool(_loaded("Scout").was_activated_via_coordinate()).is_false()
+	assert_int(t.count("Coordinate: hand-off cancelled")).is_equal(1)
+	assert_bool(await t.start(_loaded("Third"))).is_true()
+
+
+## A mark whose unit can no longer act: it holds nobody, gives nobody the turn and hides no real hand-off (`and_real`).
+func test_a_mark_without_a_turn_does_nothing(why: String, and_real: bool, test_parameters := [["destroyed", false], ["in reserve", false], ["destroyed", true]]) -> void:
+	await _setup("gff", "H")
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+		unit.unit_properties["player_id"] = 3 - int(unit.unit_properties["player_id"])   # the marks are player 2's
+		for model: ModelInstance in unit.models:
+			model.node.reparent(t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	other.mark_activated_via_coordinate()
+	if why == "destroyed":
+		for model: ModelInstance in other.models:
+			model.is_alive = false
+	else:
+		other.unit_properties["ambush_reserve"] = true
+	if and_real:
+		friend.mark_activated_via_coordinate()
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("player 1, on turn as after every load: %s" % [t.lines]).is_equal(not and_real)
+	if and_real:
+		assert_bool(await t.start(_loaded("Leader"))).override_failure_message("another unit of the side: %s" % [t.lines]).is_false()
+		assert_bool(await t.start(_loaded("Scout"))).override_failure_message("the real hand-off: %s" % [t.lines]).is_true()
+
+
+## The loaded hand-off ends with its round, like one of the running game.
+func test_a_loaded_hand_off_ends_with_the_round() -> void:
+	await _setup("gff", "H")
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:
+			model.node.reparent(t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	bearer.is_activated = true
+	friend.mark_activated_via_coordinate()
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_not_zero()
+	t.main.opr_army_manager.advance_round()
+	assert_int(SoloHarness.coordinate_hold(t.main)).is_zero()
+	assert_int(t.count("Coordinate: hand-off cancelled")).is_equal(1)
+	assert_bool(await t.start(_loaded("Third"))).override_failure_message("%s" % [t.lines]).is_true()
