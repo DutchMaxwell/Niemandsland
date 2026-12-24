@@ -9,6 +9,7 @@ extends Node
 ##    replica). Offline / solo always autosaves.
 ##  - Never while a save/load restore is in flight (the restore lock), never on an empty table, and at
 ##    most once per MIN_GAP_SEC (a fast round-advance click run must not burst-write).
+##  - Never into the player's slots from a test table (harness mode, or a run without a window).
 ##  - Writes reuse SaveManager.save_game unchanged — the versioned-migration chain (#119) covers
 ##    autosaves exactly like manual saves.
 ## The timer tick and the round hook both funnel through ONE `_try_autosave` gate, so every rule above
@@ -31,6 +32,9 @@ var _timer: Timer = null
 ## the player's real rotating save slots (that would overwrite their game). The restore lock only
 ## covers the brief begin/end_restore window, not the lesson lifetime — so this is a separate gate.
 var _lesson_paused: bool = false
+## Test seam: a suite about the autosave itself names its own folder and writes its slots there. Without it a
+## test table writes nothing; with it the player's folder is never the target.
+var test_slot_dir := ""
 
 
 func setup(save_manager: Node, army_manager: Node, object_manager: Node, network_manager: Node) -> void:
@@ -90,6 +94,12 @@ static func should_autosave(in_mp_session: bool, is_host: bool, restore_in_fligh
 	return true
 
 
+## PURE: a table no player sits at - the test harness, or a run without a window (`display` = the
+## DisplayServer name). Its boards must never overwrite a player's slots.
+static func is_test_table(harness_mode: bool, display: String) -> bool:
+	return harness_mode or display == "headless"
+
+
 ## The slot path the NEXT autosave writes (scans the real save dir for the slot files' ages).
 static func next_slot_path(dir_path: String) -> String:
 	var times: Dictionary = {}
@@ -109,12 +119,13 @@ func _on_round_advanced(_round_number: int) -> void:
 
 
 func _try_autosave(reason: String) -> void:
-	if _save_manager == null:
+	if _save_manager == null or (test_slot_dir.is_empty() and is_test_table(
+			bool(ProjectSettings.get_setting("niemandsland/harness_mode", false)), DisplayServer.get_name())):
 		return
 	var since: int = -1 if _last_autosave_msec < 0 else (Time.get_ticks_msec() - _last_autosave_msec)
 	if not should_autosave(_in_mp_session(), _is_host(), _restore_in_flight(), _has_content(), since, _lesson_paused):
 		return
-	var path := next_slot_path(SaveManager.get_default_save_dir())
+	var path := next_slot_path(SaveManager.get_default_save_dir() if test_slot_dir.is_empty() else test_slot_dir)
 	var _prof_as_t0 := PhaseTimer.start()   # NML-1072: disk write cost of an autosave
 	var err: Error = _save_manager.save_game(path)
 	PhaseTimer.mark("autosave", _prof_as_t0)
