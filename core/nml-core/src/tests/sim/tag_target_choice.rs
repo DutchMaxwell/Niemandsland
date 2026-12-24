@@ -255,3 +255,20 @@ fn book_199_city_runners_place_the_rated_tag_once() {
     assert_eq!(state.tag_markers[2], 2);
     assert_eq!(state.precision_used[0], ["Precision Tag"]);
 }
+
+/// The Piercing Target line ends with who chose, as the other pick lines do; where nothing was asked it adds nothing.
+/// The card's Automatic sends `auto`, also on a loaded game below 199, where it is taken and not refused.
+#[test]
+fn the_piercing_target_line_says_who_chose() {
+    let (st, statics) = super::tag_line("Piercing Target", 1, 18.0);
+    let line = |answer: Option<&str>| {
+        let ActStep::Done { lines, .. } = run_on(&st, &statics, answer) else { panic!("{answer:?} ends the step") };
+        lines.into_iter().find(|l| l.text.starts_with("Piercing Target:")).expect("the line").text
+    };
+    assert!(line(Some("bh")).ends_with(" +1 AP (picked by the owner)"), "{}", line(Some("bh")));
+    assert!(line(Some("auto")).ends_with(" +1 AP (automatic)"), "{}", line(Some("auto")));
+    assert!(line(None).ends_with(" +1 AP"), "{}", line(None));
+    let (st, statics) = precision_target_line(2);
+    let below = crate::acts::EPOCH_199_MARK_GRANTS - 1;
+    assert!(matches!(run_at(below, &st, &statics, Some("auto")), ActStep::Done { .. }), "a recorded question takes Automatic");
+}

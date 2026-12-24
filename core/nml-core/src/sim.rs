@@ -4893,13 +4893,13 @@ fn tray_piercing_tag(
             if v36 && t.name == "Piercing Target" {
                 // The owner is asked from 199; below, the recorded pick.
                 let asks = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
-                let hit = if asks {
-                    let Some((hit, _per)) = tag_target_pick(
+                let (hit, how) = if asks {
+                    let Some((hit, _per, how)) = tag_target_pick(
                         statics, next, bearer, &probe, t.markers, "Piercing Target", false, true, seams, board, tray,
                     ) else { continue; };
-                    hit
+                    (hit, how)
                 } else {
-                    tag_picks(statics, next, bearer, &probe, t.markers, true, seams, board).0
+                    (tag_picks(statics, next, bearer, &probe, t.markers, true, seams, board).0, "")
                 };
                 if !spotter {
                     next.piercing_tag_used[bearer] = true;
@@ -4908,14 +4908,14 @@ fn tray_piercing_tag(
                     next.piercing_tag_markers[u] += 1;
                     next.piercing_tag_persistent[u] = true;
                 }
-                let line = target_place_line("Piercing Target", &statics[pb].name, statics, next, &hit, "+1 AP");
+                let line = target_place_line("Piercing Target", &statics[pb].name, statics, next, &hit, "+1 AP") + how;
                 shot.log.push(line.clone());
                 say_rule(tray, "marker_place", next.player[bearer], || line);
                 continue;
             }
             let v36_tag = v36 && t.name == "Piercing Tag";
             let (hit, per) = if v36_tag {
-                let Some((hit, per)) = tag_target_pick(
+                let Some((hit, per, _)) = tag_target_pick(
                     statics, next, bearer, &probe, t.markers, "Piercing Tag", true, true, seams, board, tray,
                 ) else { continue; };
                 (hit, per)
@@ -5230,7 +5230,7 @@ fn tray_precision_markers(
                     // `vs_hit_mod`), nothing is ever spent.
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
                     let picks = if v36 {
-                        let Some((picks, _per)) = tag_target_pick(
+                        let Some((picks, _per, _)) = tag_target_pick(
                             statics, next, bearer, &probe, b.markers, "Precision Target", false, true, seams, board, tray,
                         ) else { continue; };
                         picks
@@ -5256,7 +5256,7 @@ fn tray_precision_markers(
                     }
                 } else {
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let Some((hit, per)) = tag_target_pick(
+                    let Some((hit, per, _)) = tag_target_pick(
                         statics, next, bearer, &probe, b.markers, "Precision Tag", true, v36, seams, board, tray,
                     ) else { continue; };
                     Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
@@ -5288,12 +5288,12 @@ fn tray_precision_markers(
 fn tag_target_pick(
     statics: &[UnitStatic], next: &State, bearer: usize, probe: &UtilityBuff,
     markers: i64, rule: &str, stack: bool, v36: bool, seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
-) -> Option<(Vec<usize>, i64)> {
+) -> Option<(Vec<usize>, i64, &'static str)> {
     let key = next.roster.keys[bearer].clone();
     let id = format!("tag_target:{key}");
     let auto = || {
         let (hit, per) = tag_picks(statics, next, bearer, probe, markers, v36, seams, board);
-        (!hit.is_empty()).then_some((hit, per))
+        (!hit.is_empty()).then_some((hit, per, ""))
     };
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return auto(); }
     let options: Vec<usize> = precision_candidates(next, bearer, probe, seams, board).into_iter().map(|(_, u)| u).collect();
@@ -5306,6 +5306,9 @@ fn tag_target_pick(
     let hints = std::iter::once(format!("max:{max_spread}"))
         .chain(options.iter().map(|&u| next.roster.keys[u].clone())).collect();
     let Some(pick) = tray.reach_free_hinted(&id, &key, hints) else { return auto(); };
+    if pick == "auto" {   // the card's Automatic
+        return auto().map(|(hit, per, _)| (hit, per, " (automatic)"));
+    }
     let mut chosen: Vec<usize> = Vec::new();
     for part in pick.split(',') {
         if let Some(u) = options.iter().copied().find(|&u| next.roster.keys[u] == part) {
@@ -5322,7 +5325,7 @@ fn tag_target_pick(
         return None;
     }
     let per = if stack && chosen.len() < 2 { markers } else { 1 };
-    Some((chosen, per))
+    Some((chosen, per, " (picked by the owner)"))
 }
 
 /// The Spotter's target: the owner's answer to `spot_target:<bearer key>` (an

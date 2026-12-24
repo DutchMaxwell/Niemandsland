@@ -1365,7 +1365,8 @@ const SPOT_MARKERS: &str = "spot_markers:";
 /// refuses any other); no answer spots the nearest (the AI's rule).
 const SPOT_TARGET: &str = "spot_target:";
 /// The owner's Precision Tag target (`tag_target:<bearer>`, a free answer: one enemy key to stack X tokens, or at 3.6+ 2..=X
-/// comma-separated enemy keys to spread 1 token each); no answer keeps the automatic `tag_picks` rule (AI and recorded games).
+/// comma-separated enemy keys to spread 1 token each); `auto` (the card's Automatic) or no answer keeps the automatic
+/// `tag_picks` rule (AI and recorded games).
 const TAG_TARGET: &str = "tag_target:";
 /// E-24: the ids of the defender's strike-back choice (`strike_back:<charger>:<defender>`, options `strike` / `hold`) start with this.
 const STRIKE_BACK: &str = "strike_back:";

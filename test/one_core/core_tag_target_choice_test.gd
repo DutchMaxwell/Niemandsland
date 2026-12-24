@@ -411,3 +411,13 @@ func test_ai_piercing_tag_bearer_is_never_probed_and_keeps_auto_pick(
 	assert_int(int(mid.unit_properties.get("piercing_tag_markers", 0))).is_equal(1)
 	assert_int(int(small.unit_properties.get("piercing_tag_markers", 0))).is_equal(0)
 	assert_bool(bool(ai_tagger.unit_properties.get("piercing_tag_used", false))).is_true()
+
+
+## The Piercing Target line says who chose: the card's Automatic reaches the core as an answer.
+func test_the_piercing_target_line_says_who_chose(checks: Array, said: String, test_parameters := [[[], "(automatic)"],
+		[["Small"], "(picked by the owner)"]]) -> void:
+	var run := await _run_human_tag(checks, false, "Piercing Target", "custodian_brothers")
+	assert_bool(run["asked"]).override_failure_message("no card:\n" + "\n".join(_lines)).is_true()
+	var line: Array = _lines.filter(func(l: String) -> bool: return l.begins_with("Piercing Target:"))
+	assert_int(line.size()).override_failure_message("\n".join(_lines)).is_equal(1)
+	assert_str(str(line[0])).ends_with(said)
