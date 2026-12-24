@@ -227,6 +227,23 @@ func test_joined_hero_becomes_activatable_once_its_host_is_wiped() -> void:
 	assert_object(solo.activate_next_ai_unit()).is_equal(hero)
 
 
+## A Hero that is all that is left of its unit waits with it when the unit goes back to reserve (Ambush Re-Deployment).
+func test_a_lone_hero_does_not_act_while_its_unit_is_in_reserve() -> void:
+	var host := _unit(2, [Vector3(3, 0, 3)])
+	var hero := _unit(2, [Vector3(3, 0, 3.1)])
+	hero.unit_id = "hero_p2"
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	host.models[0].is_alive = false
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {host.unit_id: host, hero.unit_id: hero}
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	assert_array(solo.eligible_ai_units()).is_equal([hero])
+	host.unit_properties["ambush_reserve"] = true
+	assert_array(solo.eligible_ai_units()).is_empty()
+
+
 ## Field-test finding 5: a reserve Ambush unit is NOT activatable while held, and arriving from Ambush does
 ## NOT consume its activation — it is eligible to act that same round (GF/AoF v3.5.1 p.13).
 func test_ambush_reserve_unit_is_ineligible_until_it_arrives_then_can_act() -> void:

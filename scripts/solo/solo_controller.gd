@@ -520,9 +520,9 @@ func is_eligible(unit) -> bool:
 	if u == null:
 		return false
 	var host := u.get_attached_to() as GameUnit
-	var ride := army_manager.transport_of(u) if army_manager != null else null
+	var ride := army_manager.ride_of(u) if army_manager != null else null
 	return CoreActivation.rules_core().live_unit_eligible(u.is_activated, u.get_alive_count(),
-		host.get_alive_count() if host != null else -1, unit_in_reserve(u),
+		host.get_alive_count() if host != null else -1, waits_in_reserve(u),
 		unit_in_reserve(ride) if ride != null else null, int(u.unit_properties.get("player_id", 0)) == ai_slot)
 
 
@@ -574,8 +574,14 @@ static func is_passenger(u: GameUnit) -> bool:
 	return host != null and not str(host.unit_properties.get("embarked_in", "")).is_empty()
 
 
+## Not on the table: held in reserve or inside a transport.
 static func off_field(u: GameUnit) -> bool:
-	return unit_in_reserve(u) or is_passenger(u)
+	return is_passenger(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u))
+
+
+## The reserve mark sits on the unit that arrives. A Hero joined to it waits with it (GF Core Rules 3.6.1 p.2, Hero).
+static func waits_in_reserve(u: GameUnit) -> bool:
+	return unit_in_reserve(u) or (u != null and unit_in_reserve(u.get_attached_to()))
 
 
 static func unit_in_reserve(u: GameUnit) -> bool:
@@ -8088,7 +8094,7 @@ func arrival_projection_of(slot: int) -> Dictionary:
 				if mi != null and mi.node != null and is_instance_valid(mi.node):
 					models.append([Vector2(mi.node.global_position.x, mi.node.global_position.z), model_base_radius_m(mi)])
 			rings = arrival_rings_of(gu)
-		packed.append({"alive": gu != null and gu.get_alive_count() > 0, "reserve": unit_in_reserve(gu),
+		packed.append({"alive": gu != null and gu.get_alive_count() > 0, "reserve": off_field(gu),
 			"embarked": gu != null and army_manager.transport_of(gu) != null, "repel_m": float(rings.get("repel_m", 0.0)),
 			"beacon_m": float(rings.get("beacon_m", 0.0)), "models": models})
 	if _claim_core == null:
