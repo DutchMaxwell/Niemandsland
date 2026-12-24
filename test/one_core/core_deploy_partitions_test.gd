@@ -44,7 +44,7 @@ class PartitionCoreProbe extends RefCounted:
 	func _init(real: Object) -> void: real_core = real
 	func _hit(m: String) -> void: calls[m] = int(calls.get(m, 0)) + 1
 	func transport_capacity(r: Array) -> int: return int(real_core.call("transport_capacity", r))
-	func caster_tokens(v: Dictionary, c: int, p: int) -> Dictionary: return real_core.call("caster_tokens", v, c, p) as Dictionary
+	func caster_tokens(v: Dictionary, c: int, p: int, e: int) -> Dictionary: return real_core.call("caster_tokens", v, c, p, e) as Dictionary
 	func transport_tough(r: Array) -> int: return int(real_core.call("transport_tough", r))
 	func transport_unit_spaces(m: PackedInt64Array) -> int: return int(real_core.call("transport_unit_spaces", m))
 	func transport_can_embark(q: Dictionary) -> Dictionary: return real_core.call("transport_can_embark", q) as Dictionary

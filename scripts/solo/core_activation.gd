@@ -796,11 +796,11 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 ## it does not. P4.D-23: the wound allocation of the volley's one group (`wound_alloc:<shooter>:<target>:0`; split
 ## groups join it with their own index) is probed unseen - the core opens it only where a group's landing has a real
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
-static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
+static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
 		+ cast_wound_probes(main, transcript) + effect_wound_probes(main, unit, transcript) \
 		+ dangerous_wound_probes(main, unit, transcript) + reanimation_probes(main, unit, transcript) \
-		+ tag_target_probes(main, unit, transcript) \
+		+ tag_target_probes(main, unit, transcript, h) \
 		+ mind_control_probes(main, unit, transcript) + feat_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
@@ -813,7 +813,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		# Split fire: every target is asked what a single one is, under the core's group number (the targets' order in the split).
 		var aims: Array = e.get("split", []).reduce(func(seen: Array, shot: Dictionary) -> Array: return seen if shot.target in seen else seen + [shot.target], [])
 		for g in aims.size():
-			ids += pending_choices(main, unit, transcript + [{"t": "intent", "shoot": aims[g], "group": g}]).filter(func(id: String) -> bool: return id not in ids)
+			ids += pending_choices(main, unit, transcript + [{"t": "intent", "shoot": aims[g], "group": g}], h).filter(func(id: String) -> bool: return id not in ids)
 		if not aims.is_empty():
 			return ids
 		if choice_enabled("versatile_defense"):
@@ -888,27 +888,15 @@ static func _spot_marker_probes(main, attacker: GameUnit, target: GameUnit) -> A
 	return ids
 
 
-## one-core-beats 6.1: probe `tag_target:<bearer>` for a human bearer of Precision Tag, Precision Target or
-## Piercing Tag whose once-per-game tag is unspent in any declared activation (Hold/Advance/Rush/Charge).
-## AI bearers keep the core's automatic pick.
-static func tag_target_probes(main, unit: GameUnit, transcript: Array) -> Array:
+## The owner's picks (`tag_target:<bearer>`) a human-owned activation is offered once an action is declared. The core names
+## the ids from its own state; an AI unit keeps the core's automatic pick.
+static func tag_target_probes(main, unit: GameUnit, transcript: Array, h: int) -> Array:
 	if not choice_enabled("tag_target") or main._solo_is_ai_unit(unit) \
 			or not transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent"):
 		return []
 	var held := transcript.map(func(e: Dictionary) -> String: return str(e.get("id", "")) if str(e.get("t", "")) == "choice" else "")
-	var ids: Array = []
-	for b in [unit] + unit.get_attached_heroes():
-		var bu := b as GameUnit
-		if bu == null or bu.get_alive_count() <= 0:
-			continue
-		for pair in [["Precision Tag", "precision_tag_used"], ["Precision Target", "precision_target_used"],
-				["Piercing Tag", "piercing_tag_used"]]:
-			if not bu.has_special_rule(str(pair[0])) or bool(bu.unit_properties.get(str(pair[1]), false)):
-				continue
-			var id := "tag_target:%s" % bu.unit_id
-			if not held.has(id) and not ids.has(id):
-				ids.append(id)
-	return ids
+	return Array((main.solo_controller as SoloController)._core_node_ready().pick_ids(h, unit.unit_id)) \
+		.filter(func(id: String) -> bool: return not held.has(id))
 
 
 ## D-PAR1: the wound allocation of the core's pre-attack beats: the Surprise Attack burst (`wound_alloc:<bearer>:<target>:surprise`),
@@ -1594,7 +1582,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var core_us := 0
 	var max_us := 0
 	var r: Dictionary = {}
-	var requested := pending_choices(main, unit, transcript)
+	var requested := pending_choices(main, unit, transcript, h)
 	var probes := requested.duplicate()
 	var is_charge := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent" and int(e.get("kind", -1)) == AiDecision.Action.CHARGE)
 	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
@@ -1683,9 +1671,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var interference := id.begins_with("interference:")
 			if interference and not cx.is_empty():
 				await _cast_throw(main, cx)   # CC-14a: the table shows the cast (markers, seal, "Cast" card) BEFORE the foe is asked
+			var words: Dictionary = core.pick_card(h, id, options)   # the core writes a pick's card: title, sentence, buttons
 			var option: String = await ask_who_tests(main, owner, id, options) if id.begins_with("hero_morale:") \
-				else await main._owner_choice(owner, id, options, choice_purpose(id, transcript), wounds,
-					_interference_context(main, cx) if interference else _versatile_context(main, unit, transcript, id))
+				else await main._owner_choice(owner, id, options, str(words.get("name", choice_purpose(id, transcript))), wounds,
+					_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)))
 			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
@@ -4341,7 +4330,7 @@ static func _roll_start_inches(main, gu: GameUnit, s: Dictionary) -> void:
 		var d := bounding_roll(gu, (main.solo_controller as SoloController)._rng)
 		if d.is_empty():
 			return
-		kept = {"round": round_no, "in": float(d["inches"])}
+		kept = {"round": round_no, "in": float(d["inches"]), "rule": str(d["rule"])}
 		main._sync_unit_property(gu, "bounding_roll", kept)
 		var dice := ("%dD3" % int(d["dice"]) if int(d["dice"]) > 1 else "D3") + ("+%d" % int(d["plus"]) if int(d["plus"]) > 0 else "")
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" of %s\" - every move band +%.0f\" this activation" % [

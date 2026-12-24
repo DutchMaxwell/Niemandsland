@@ -404,8 +404,10 @@ func _probe(scenario: String) -> Dictionary:
 		"tag_target":
 			var tagger := _unit(1, "Tagger", 0.0, {"faction_folder": "jackals", "rules": ["Precision Tag"]})
 			var prey := _unit(2, "Prey", 12.0)
-			return {"ids": CoreActivation.pending_choices(_main, tagger, _shoot(prey)),
-				"want": "tag_target:%s" % tagger.unit_id}
+			var h := CoreActivation.capture(_main, true)
+			var ids := CoreActivation.pending_choices(_main, tagger, _shoot(prey), h)
+			(_main.solo_controller as SoloController)._core_node_ready().release(h)
+			return {"ids": ids, "want": "tag_target:%s" % tagger.unit_id}
 		"strike_back":
 			var charger := _unit(2, "Charger", 0.0)
 			var holder := _unit(1, "Holder", 6.0)
@@ -597,7 +599,9 @@ func test_tag_target_probes_every_tag_name_at_every_seat() -> void:
 				{"faction_folder": pair[1], "rules": [pair[0]]})
 			var prey := _unit(2, "Prey %s %s" % [str(pair[0]).replace(" ", ""), seat], 12.0)
 			var want := "tag_target:%s" % bearer.unit_id
-			var ids := CoreActivation.pending_choices(_main, bearer, _shoot(prey))
+			var h := CoreActivation.capture(_main, true)
+			var ids := CoreActivation.pending_choices(_main, bearer, _shoot(prey), h)
+			(_main.solo_controller as SoloController)._core_node_ready().release(h)
 			if not ids.has(want):
 				missed.append("%s @ %s: %s not probed (probed %s)" % [pair[0], seat, want, ids])
 	assert_array(missed).override_failure_message("tag names a human owner is never asked:\n%s" % "\n".join(missed)).is_empty()
