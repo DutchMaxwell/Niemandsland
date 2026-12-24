@@ -177,3 +177,9 @@ static func seize(unit_infos: Array, objectives: Array, owners: Array, markers: 
 		if nxt != cur:
 			changes.append({"index": i, "owner": nxt})
 	return {"owners": new_owners, "changes": changes}
+
+
+## Two players: `slot` took the last activation of the round, and nobody is on turn.
+static func last_to_act(main: Node, slot: int) -> void:
+	main._hotseat_turn = TwoHumanTurn.new()
+	main._hotseat_turn.from_save([TwoHumanTurn.NONE, slot])
