@@ -6228,6 +6228,8 @@ pub struct HitAndRunProposal {
     pub refused: bool,
     pub hit_and_run_round: i64,
     pub rule: String,
+    /// How far the rule lets the unit step, in inches (0 when it is refused).
+    pub move_in: f64,
     pub log: String,
     pub note: String,
 }
@@ -6239,7 +6241,7 @@ pub fn hit_and_run_proposal(
     let name = &state.profile(si).name;
     let mut answer = HitAndRunProposal {
         refused: false, hit_and_run_round: state.hit_and_run_round[si],
-        rule: String::new(), log: String::new(), note: String::new(),
+        rule: String::new(), move_in: 0.0, log: String::new(), note: String::new(),
     };
     if replacing || shot_round != state.round {
         return answer;
@@ -6266,11 +6268,16 @@ pub fn hit_and_run_proposal(
         {
             answer.note = format!("{rule}: {name} stays put - not every model in the unit has the rule");
         } else {
+            // The Enhanced form of the rule names its own inches, as in the computer's step.
+            let (boost, enhanced) = crate::unit::hit_and_run_boost_of(reg, state.profile(si), epoch);
+            let (band, rule) = if boost > 0.0 { (f64::from(boost), enhanced) } else {
+                (crate::unit::unit_param_f(reg, state.profile(si), &rule, "move_in", f64::from(HIT_AND_RUN_MOVE_IN)), rule)
+            };
             // The table gives a drag 0.05 inches of measuring tolerance.
-            let band = crate::unit::unit_param_f(reg, state.profile(si), &rule, "move_in", f64::from(HIT_AND_RUN_MOVE_IN));
             if distance_in <= band + 0.05 && answer.hit_and_run_round != state.round {
                 answer.log = format!("{rule}: {name} steps up to {distance_in:.1}\" after shooting");
                 answer.hit_and_run_round = state.round;
+                answer.move_in = band;
                 answer.rule = rule;
                 return answer;
             }
