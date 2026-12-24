@@ -296,6 +296,16 @@ pub fn targeting_refusal(activated: bool, owner: i64, on_turn: Option<i64>) -> &
     else { "" }
 }
 
+/// GF Core Rules v3.6.1 p.1, Shaken: a Shaken unit spends its activation idle and casts no spell. `host_shaken` is
+/// the host's flag and `hero_shaken` a living joined Hero's; from EPOCH_199_MARK_GRANTS the joined Hero blocks too.
+pub fn shaken_idle_refusal(host_shaken: bool, hero_shaken: bool, rules_epoch: u32) -> &'static str {
+    if host_shaken || (hero_shaken && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
+        "Shaken units must stay idle for one activation to recover"
+    } else {
+        ""
+    }
+}
+
 /// U23a prove-only: facts of one drag and the ordered answers of the table's guards.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DragInput {
@@ -1193,8 +1203,15 @@ const CAST_KINDS: [&str; 4] = ["damage", "buff", "debuff", "utility"];
 /// owner may still answer) requires an interference probe or answer (`interference:<seq>:<caster>:<slot>`) in the
 /// transcript plus valid pool payers.
 fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &mut [Vec<String>], c: &CastInput, t: &[Input],
-    rules_epoch: u32) -> Result<CastDebits, String> {
+    seams: Seams) -> Result<CastDebits, String> {
+    let rules_epoch = seams.rules_epoch;
     let Some(&ci) = state.roster.index.get(c.caster.as_str()) else { return Err(format!("cast {}: {} is no unit of this game", c.seq, c.caster)) };
+    let host = state.attached_to.get(ci).copied().flatten().unwrap_or(ci);
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && crate::sim::whole_unit_shaken_in(state, host, seams) {
+        let hero_shaken = state.attached.get(host).is_some_and(|hs| hs.iter().any(|&h|
+            h != host && state.alive.get(h).copied().unwrap_or(0) > 0 && state.shaken.get(h).copied().unwrap_or(false)));
+        return Err(format!("cast {}: {}", c.seq, shaken_idle_refusal(state.shaken[host], hero_shaken, rules_epoch)));
+    }
     let caster = &statics[state.roster.profile[ci]];
     let Some(spell) = caster.spells.iter().find(|s| s.name == c.spell) else { return Err(format!("cast {}: {} has no spell named {}", c.seq, caster.name, c.spell)) };
     if rule_on(rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
@@ -1313,7 +1330,8 @@ pub fn tried_spells<'a>(state: &'a State, caster: &str, rules_epoch: u32) -> &'a
 
 /// CC-5a: the first planned cast in the transcript that `cast_break` refuses, as (its input index, the sentence), or the
 /// ordered `cast_payment` debits of every planned cast in plan order (U50: the tray applies these, not a re-derivation).
-fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], rules_epoch: u32) -> Result<CastPayments, (usize, String)> {
+fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], seams: Seams) -> Result<CastPayments, (usize, String)> {
+    let rules_epoch = seams.rules_epoch;
     let mut left = [&state.casts[..], &state.lends[..]].concat();
     let mut tried = if rule_on(rules_epoch, crate::acts::EPOCH_179_CASTER_ONCE_PER_SPELL) {
         (*state.spells_tried).clone()
@@ -1323,7 +1341,7 @@ fn cast_check(statics: &[UnitStatic], state: &State, t: &[Input], rules_epoch: u
     let mut payments = Vec::new();
     for (i, x) in t.iter().enumerate() {
         if let Input::Cast(c) = x {
-            match cast_break(statics, state, &mut left, &mut tried, c, t, rules_epoch) {
+            match cast_break(statics, state, &mut left, &mut tried, c, t, seams) {
                 Ok(debits) => payments.push(debits),
                 Err(why) => return Err((i, why)),
             }
@@ -1451,7 +1469,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     // CC-5a: the static checks come first, each break with its own sentence at its cast's index, before any resolver: so before the
     // Dangerous die and before any token is spent.
-    let cast_payments = match cast_check(statics, state, t, seams.rules_epoch) {
+    let cast_payments = match cast_check(statics, state, t, seams) {
         Ok(payments) => payments,
         Err((index, reason)) => return ActStep::Refused { index, reason },
     };

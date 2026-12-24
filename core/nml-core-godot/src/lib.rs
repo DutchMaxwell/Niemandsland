@@ -1145,8 +1145,9 @@ impl NmlCore {
     }
 
     #[func]
-    fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
-        GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
+    fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64, shaken: bool, rules_epoch: i64) -> GString {
+        GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates, shaken,
+            rules_epoch.clamp(0, i64::from(u32::MAX)) as u32))
     }
 
     /// Positions in metres, host models followed by joined heroes in table order.
@@ -3119,6 +3120,13 @@ impl NmlCore {
     #[func]
     fn targeting_refusal(&self, activated: bool, owner: i64, on_turn: Variant) -> GString {
         GString::from(nml_core::activation::targeting_refusal(activated, owner, on_turn.try_to::<i64>().ok()))
+    }
+
+    /// GF Core Rules v3.6.1 p.1, Shaken: why a Shaken unit (host or living joined Hero) cannot cast, or "" when it may.
+    #[func]
+    fn shaken_idle_refusal(&self, host_shaken: bool, hero_shaken: bool, rules_epoch: i64) -> GString {
+        GString::from(nml_core::activation::shaken_idle_refusal(host_shaken, hero_shaken,
+            rules_epoch.clamp(0, i64::from(u32::MAX)) as u32))
     }
 
     /// U23a prove-only: one drag's ordered guards, marshalled from the table's facts.

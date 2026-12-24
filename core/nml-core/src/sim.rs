@@ -344,6 +344,25 @@ pub fn joined_shaken(host: bool, hero: bool) -> JoinedShaken {
     JoinedShaken { toggle: host != hero, drop_carried: host && !hero }
 }
 
+/// GF Core Rules v3.6.1 p. 1, Shaken: from EPOCH_199_MARK_GRANTS a joined unit is Shaken when any living member
+/// (host or joined Hero) is Shaken. Below 199, or without the hero-attach seam, only the named unit's own flag counts.
+pub fn whole_unit_shaken(state: &State, si: usize, rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) {
+        return state.shaken[si];
+    }
+    let root = state.attached_to.get(si).copied().flatten().unwrap_or(si);
+    std::iter::once(root)
+        .chain(state.attached.get(root).into_iter().flatten().copied())
+        .any(|m| state.alive.get(m).copied().unwrap_or(0) > 0 && state.shaken.get(m).copied().unwrap_or(false))
+}
+
+pub(crate) fn whole_unit_shaken_in(state: &State, si: usize, seams: Seams) -> bool {
+    if !seams.hero_attach {
+        return state.shaken[si];
+    }
+    whole_unit_shaken(state, si, seams.rules_epoch)
+}
+
 /// GF Core Rules v3.6.1 p. 1, Shaken. Recovery requires a full idle activation.
 /// An ordinary Hold with a shot is not idle. `flew`: the activation was an Aircraft's
 /// mandatory Advance (p. 2 Aircraft, "even if Shaken"); without a shot it is idle too.
@@ -2571,16 +2590,23 @@ pub(crate) fn tray_surprise_attack(
     let epoch67 = rule_on(seams.rules_epoch, EPOCH_67_MARKERS_BURSTS);
     if !epoch67 && next.round != 1 { return; }
     let pid = next.player[si];
+    let idle = rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(next, si, seams);
     let mut bearers: Vec<usize> = vec![si];
     if seams.hero_attach { bearers.extend(next.attached[si].iter().copied()); }
     for b in bearers {
         if next.alive[b] <= 0 { continue; }
         let Some(spec) = statics[next.roster.profile[b]].surprise_attack.clone() else { continue; };
+        let owner = statics[next.roster.profile[b]].name.clone();
         if epoch67 {
             if next.surprise_attack_used[b] { continue; }
             next.surprise_attack_used[b] = true;
+            if idle {
+                let line = format!("Surprise Attack: {owner} activates Shaken — the first-activation burst is spent");
+                say_rule(tray, "surprise_attack", pid, || line.clone());
+                shot.log.push(line);
+                continue;
+            }
         }
-        let owner = statics[next.roster.profile[b]].name.clone();
         surprise_strike(statics, state, next, b, si, seams, tray, shot, spec, owner, pid, board);
     }
 }
@@ -3309,6 +3335,9 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             if b.vs_target || b.reposition_in > 0.0 {
                 continue;
             }
+            // The owner's pick is read before the line writer below borrows the tray.
+            let auto = utility_targets(statics, next, bearer, b, seams, board_of(cover));
+            let (picks, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board_of(cover), tray.as_deref_mut());
             let speed_debuff = b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow";
             let e73 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
             let (side, member) = (next.player[si], statics[pb].name.clone());
@@ -3326,7 +3355,6 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 say(format!("{SHOOTING_AURA}: {member} grants Unstoppable to {unit} when shooting"));
                 continue;
             }
-            let picks = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             if picks.is_empty() {
                 // Import already stamped the joined unit's shooting profiles. A zero-inch
                 // pick can miss the host even when its shots carry the printed grant.
@@ -3360,7 +3388,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 if landed {
                     say(buff_active_line(b, &tn));   // the table's record line comes first (`_solo_record_spell_mod`)
                 }
-                say(format!("{}: {member} → {tn} ({}, once)", b.name, bits.join(", ")));
+                say(format!("{}: {member} → {tn} ({}, once){how}", b.name, bits.join(", ")));
                 // EPOCH_58_PRECISION_DEBUFF — the fold's rules-must-log line
                 // (`trace_rule`, the ap/def + move-row shape): the debuff
                 // rides the victim's own net, so the line names the -1, the
@@ -4684,7 +4712,9 @@ fn reckless_die_open(statics: &[UnitStatic], state: &State, si: usize, seams: Se
 
 /// Whether "Activate" asks the owner about that die (from `EPOCH_199_MARK_GRANTS`).
 pub(crate) fn reckless_die_asked(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
-    rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && reckless_die_open(statics, state, si, seams)
+    rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && !whole_unit_shaken_in(state, si, seams)
+        && reckless_die_open(statics, state, si, seams)
 }
 
 /// `main._solo_apply_reckless_piercing` main.gd:16937-16971, called at
@@ -4703,6 +4733,7 @@ pub(crate) fn tray_reckless_piercing(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult,
 ) {
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(next, si, seams) { return; }
     if !reckless_die_open(statics, next, si, seams) { return; }
     let spec = &statics[next.roster.profile[si]].reckless_piercing[0];
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
@@ -13164,7 +13195,7 @@ pub(crate) fn cast_phase_on(
     mut rng: Option<&mut GodotRng>,
 ) {
     // p.10: a Shaken unit spends its activation idle and never casts.
-    if state.shaken[si] {
+    if state.shaken[si] || (rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(state, si, seams)) {
         return;
     }
     if state.alive[si] <= 0 {
@@ -15036,7 +15067,7 @@ pub(crate) fn versatile_ring_in(statics: &[UnitStatic], state: &State, si: usize
 /// Speed Feat applies to one activation. Once the unit has activated, no new spend is possible
 /// this round. Resolving a recorded move still reads the latch independently of this window.
 pub fn speed_feat_open<'a>(statics: &'a [UnitStatic], state: &State, si: usize, rules_epoch: u32) -> Option<&'a crate::unit::SpeedFeatSpec> {
-    if state.activated[si] {
+    if state.activated[si] || (rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken(state, si, rules_epoch)) {
         return None;
     }
     unspent_speed_feat(statics, state, si, rules_epoch)
@@ -15072,6 +15103,9 @@ pub fn speed_feat_moves(kind: i64) -> bool {
 /// > 2: continue`). 0.0 otherwise. From `EPOCH_130_SPEED_FEAT_FAMILY` the latch reads the family (`unspent_speed_feat`) and a
 /// human seat (`Seams::human_seats`) gets no auto-spend: its feat is the player's choice, spent through the door.
 fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i64, seams: Seams) -> f64 {
+    if rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(state, si, seams) {
+        return 0.0;
+    }
     let Some(spec) = unspent_speed_feat(statics, state, si, seams.rules_epoch) else {
         return 0.0;
     };
@@ -16485,13 +16519,7 @@ fn resolve_with(
     }
     let pi_s = state.roster.profile[si];
     let mut next = state.clone();
-    let mut was_shaken = next.shaken[si];
-    if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        let root = next.attached_to[si].unwrap_or(si);
-        was_shaken = std::iter::once(root)
-            .chain(next.attached[root].iter().copied())
-            .any(|m| next.alive[m] > 0 && next.shaken[m]);
-    }
+    let was_shaken = whole_unit_shaken_in(&next, si, seams);
     let mut sc = Scratch::default();
     // #816 PR 2 — the activation-start latch clear (main.gd:17456's erase).
     next.teleport_used[si] = false;
