@@ -188,6 +188,33 @@ func test_a_late_guest_takes_the_first_turn_from_the_host() -> void:
 	assert_int(int(pushes[0]["state"].get("turn_state", 0))).is_equal(2)
 
 
+## During the deployment: a guest who joins or comes back, with the dice still on its table or in a new game, knows the winner and
+## gets no second roll-off. After the host loaded another table the old dice are gone here too.
+@warning_ignore("unused_parameter")
+func test_a_guest_knows_the_dice_of_this_table_only(came_back: bool, replaced: bool, winner: int,
+		test_parameters := [[false, false, 2], [true, false, 2], [true, true, 0]]) -> void:
+	_reg(1, "Rifles", true)
+	_reg(2, "Raiders", true)
+	_room(1)
+	await _roll_off_won_by(2)
+	_f.sync_state_to_peer(42)
+	var state: Dictionary = _frames("sync_game_state")[0]["state"]
+	assert_bool(state.has("roll_off")).is_true()
+	if replaced:   # what the host sends after a load
+		state.merge({"table_replaced": true, "turn_state": 1}, true)
+		state.erase("roll_off")
+	_room(2)   # the guest's table
+	if not came_back:
+		_f.forget_roll_off()
+	var lines := _log_text().length()
+	await _f.adopt_state(state)
+	await E2EBoot.settle(get_tree())
+	assert_int(int(_f.online_result().get("winner", 0))).is_equal(winner)
+	assert_int(_f.deploy_first_slot()).is_equal(winner)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(1 if replaced else 2)
+	assert_int(_log_text().substr(lines).count("Deployment roll-off: P2 wins")).is_equal(int(not came_back))
+
+
 ## A file written before the first activation, or during the deployment, keeps the side that opens. An older file names no side:
 ## player 1 opens, unless the players roll off again.
 @warning_ignore("unused_parameter")
