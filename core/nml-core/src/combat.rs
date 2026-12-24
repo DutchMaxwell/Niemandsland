@@ -969,10 +969,14 @@ pub(crate) fn profile_ev_with_regen(
     // prints no distance gate, so the stamp stores the `-1.0` sentinel the dice twin already honours
     // (`dice.rs::alias_fires`); the estimate must open that same gate.
     let alias_gate_in = if melee { CHARGE_LONG_RANGE_IN } else { LONG_RANGE_IN };
-    let alias_fires = !p.alias_gate
-        || p.surge_alias_rule.is_empty()
-        || (!melee && p.surge_over_in < 0.0)
-        || dist_in > alias_gate_in;
+    // Army books 3.6.1. Only a resolved charge has the pre-move closest
+    // target for this fighter. Leave hypothetical matchups on the distance estimate.
+    let measured = melee && charging && att.measured_charge;
+    let alias_fires = if measured && p.surge_closest {
+        att.target_closest
+    } else {
+        !p.alias_gate || p.surge_alias_rule.is_empty() || (!melee && p.surge_over_in < 0.0) || dist_in > alias_gate_in
+    };
     if p.surge && alias_fires && !fatigue_mutes {
         hits += attacks_f * SIX_P;
     }
@@ -1081,7 +1085,11 @@ pub(crate) fn profile_ev_with_regen(
     }
     // SHO-18e: the Shred ALIAS family follows the same shot-9"/charge-6" gate; the weapon's own
     // Shred flag stays unconditional, exactly like the Surge exception above.
-    let shred_alias_fires = !p.alias_gate || dist_in > alias_gate_in;
+    let shred_alias_fires = if measured && p.shred_closest {
+        !p.alias_gate || p.shred_any_distance || att.target_closest
+    } else {
+        !p.alias_gate || dist_in > alias_gate_in
+    };
     if p.shred || (p.shred_alias && shred_alias_fires) {
         unsaved += hits * SIX_P;
     }

@@ -1593,7 +1593,7 @@ func _solo_rapid_ambush_round_one(open := {}) -> void:
 	if solo_controller != null:
 		for u in solo_controller.ambush_reserve:
 			var gu := u as GameUnit
-			if gu != null and gu.get_alive_count() > 0 and bool(SoloController.arrival_window_of(gu, 1).get("now", false)):
+			if gu != null and not SoloController.unit_gone(gu) and bool(SoloController.arrival_window_of(gu, 1).get("now", false)):
 				waiting.append(gu.get_name())
 	if not waiting.is_empty() and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -1700,7 +1700,7 @@ func _solo_update_coordinate_hold(actor: Variant = null) -> GameUnit:
 	var recv := instance_from_id(_solo_coordinate_hold_id) as GameUnit
 	var present := is_instance_valid(recv)
 	var result: Dictionary = CoreActivation.rules_core().coordinate_hold(_solo_coordinate_hold_id,
-		present and not recv.is_destroyed(), present and recv.is_activated,
+		present and not SoloController.unit_gone(recv), present and recv.is_activated,
 		present and SoloController.off_field(recv), actor)
 	_solo_coordinate_hold_id = result.hold
 	if result.hold == 0:
@@ -1746,7 +1746,7 @@ func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 func _solo_coordinate_gate(bearer: GameUnit) -> String:
 	if solo_controller == null or bearer == null or not SoloController.carries_coordinate(bearer):
 		return "no-rule"
-	var refusal := SoloController.coordinate_refusal(not bearer.is_destroyed(), bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size(), not CoreActivation.shaken_refusal(bearer).is_empty() or CoreActivation.started_shaken(bearer))
+	var refusal := SoloController.coordinate_refusal(not SoloController.unit_gone(bearer), bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size(), not CoreActivation.shaken_refusal(bearer).is_empty() or CoreActivation.started_shaken(bearer))
 	if refusal != "":
 		_solo_log_coordinate_refusal(bearer, refusal)
 	return refusal
@@ -6204,7 +6204,7 @@ func _solo_place_spell_tokens(spell_name: String, targets: Array, effect: Dictio
 		radial_menu_controller.token_library.define(spell_name, col, false, summary)
 	for t in targets:
 		var tu := t as GameUnit
-		if tu == null or tu.is_destroyed():
+		if tu == null or SoloController.unit_gone(tu):
 			continue
 		if _solo_spell_refreshed(tu, spell_name, _solo_spell_rec(spell_name, effect)):
 			continue   # the same spell does not stack: no second token, no second record
@@ -9569,7 +9569,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 		first_reason = str(solo_controller.player_intent(unit, verb, null, here).get("refused", ""))
 	for g in ([] if to_point else opr_army_manager.get_all_game_units()):
 		var cand := g as GameUnit
-		if cand == null or cand.is_destroyed() or SoloController.off_field(cand) \
+		if cand == null or SoloController.unit_gone(cand) or SoloController.off_field(cand) \
 				or (cand.has_method("is_attached") and cand.is_attached()) or not _engine_enemy(unit, cand):
 			continue
 		var verdict: Dictionary = solo_controller.player_intent(unit, verb, cand)
@@ -9724,7 +9724,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		if core_move:
 			CoreActivation.table_paid_dangerous(unit)
 		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
-		if unit.is_destroyed():
+		if SoloController.unit_gone(unit):
 			return
 	if verb == AiDecision.Action.CHARGE:
 		var gap_in: float = CoreActivation.melee_gap_in(unit, target)
@@ -11073,6 +11073,20 @@ func _solo_split_fire_offer_names(attacker: GameUnit, target_a: GameUnit) -> Arr
 	return names
 
 
+func _solo_split_second_ready(attacker: GameUnit, target_a: GameUnit) -> bool:
+	var second_exists := false
+	for e0 in opr_army_manager.get_all_game_units():
+		var eu0 := e0 as GameUnit
+		if eu0 == null or eu0 == target_a or SoloController.unit_gone(eu0) or eu0.is_attached() or SoloController.off_field(eu0):
+			continue
+		if int(eu0.unit_properties.get("player_id", 0)) == int(attacker.unit_properties.get("player_id", 0)):
+			continue
+		if _solo_validate_target(attacker, eu0, false) == "":
+			second_exists = true
+			break
+	return second_exists
+
+
 func _solo_offer_split_fire(attacker: GameUnit, target_a: GameUnit) -> Dictionary:
 	# v3.6.1 Dangerous Terrain: an owed test is rolled before the shot is declared, so the weapon list read below is exact.
 	if not await CoreActivation.ground_test(self, attacker):
@@ -11082,17 +11096,7 @@ func _solo_offer_split_fire(attacker: GameUnit, target_a: GameUnit) -> Dictionar
 	# Release-pass find: the split ask must not open when NO second legal target exists —
 	# the second-pick phase would strand (the maintainer's game: everything else was
 	# blocked by terrain). One validate-scan over the other enemies decides.
-	var second_exists := false
-	for e0 in opr_army_manager.get_all_game_units():
-		var eu0 := e0 as GameUnit
-		if eu0 == null or eu0 == target_a or eu0.get_alive_count() <= 0 or SoloController.off_field(eu0):
-			continue
-		if int(eu0.unit_properties.get("player_id", 0)) == int(attacker.unit_properties.get("player_id", 0)):
-			continue
-		if _solo_validate_target(attacker, eu0, false) == "":
-			second_exists = true
-			break
-	if not second_exists:
+	if not _solo_split_second_ready(attacker, target_a):
 		return {"split": false}
 	var names: Array = _solo_split_fire_offer_names(attacker, target_a)
 	if names.size() < 2:
@@ -11395,7 +11399,7 @@ func drag_line_targets(unit: GameUnit) -> Array:
 	if opr_army_manager == null or AiArchetype.max_range_inches(_solo_all_weapons(unit)) <= 0:
 		return []
 	return opr_army_manager.get_all_game_units().filter(func(e: GameUnit) -> bool:
-		return e != null and not e.is_destroyed() and not SoloController.off_field(e) \
+		return e != null and not SoloController.unit_gone(e) and not SoloController.off_field(e) \
 			and not e.is_attached() and _engine_enemy(unit, e))
 
 
@@ -11406,7 +11410,11 @@ func drag_line_to(unit: GameUnit, enemy: GameUnit, cache: Dictionary, declared :
 		cache["blockers"] = _solo_los_blockers(unit, null)
 	if _solo_volley_sighted(unit, enemy, null, true, cache["blockers"], declared) <= 0:
 		return null
-	return MoveIntent.anchor_of(SoloController.alive_positions(enemy))
+	var anchor := SoloController.alive_positions(enemy)
+	if anchor.is_empty() and enemy != null and enemy.has_method("get_attached_heroes"):
+		for h in enemy.get_attached_heroes():
+			anchor += SoloController.alive_positions(h as GameUnit)
+	return MoveIntent.anchor_of(anchor)
 
 
 ## Automodus step 1.5 (#1828): the volley's own sight truth — how many of `attacker`'s models have range
@@ -12023,7 +12031,7 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 		var cargo: PackedStringArray = []
 		for u in opr_army_manager.get_all_game_units():
 			var gu := u as GameUnit
-			if gu != null and gu.get_alive_count() > 0 and opr_army_manager.transport_of(gu) == unit:
+			if gu != null and not SoloController.unit_gone(gu) and opr_army_manager.transport_of(gu) == unit:
 				cargo.append(gu.get_name())
 		if not cargo.is_empty():
 			_log_rule_event(BattleLog.Category.GENERAL,
@@ -12041,7 +12049,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 		var rows: Array = []
 		for u in held.get(slot, []):
 			var gu := u as GameUnit
-			if gu == null or gu.get_alive_count() <= 0:
+			if gu == null or SoloController.unit_gone(gu):
 				continue
 			rows.append(SoloController.held_reserve_row(gu))
 		sides.append(rows)
@@ -19112,7 +19120,7 @@ func _hotseat_rapid_ambush_round_one() -> void:
 	var carriers: PackedStringArray = []
 	for u in opr_army_manager.get_all_game_units():
 		var gu := u as GameUnit
-		if gu != null and not gu.is_destroyed() and (SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, trect)) \
+		if gu != null and not SoloController.unit_gone(gu) and (SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, trect)) \
 				and bool(SoloController.arrival_window_of(gu, 1).get("now", false)):
 			carriers.append(gu.get_name())   # held (or still on the tray of a Manual table); the core opens its window
 	if carriers.is_empty():
@@ -19412,6 +19420,11 @@ func _on_units_dropped(moves: Array) -> void:
 			# Ruling R2 (3.6.1 not-moved rules, from epoch 110): a player's own drag is a move in that unit's own activation.
 			# A push / a place after a push / a fall returned above; the core stamps every move it executes itself.
 			_sync_unit_property(unit, "act_moved_round", opr_army_manager.current_round)
+			if unit.is_attached() and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS:
+				var host := unit.get_attached_to() as GameUnit
+				if host != null:
+					_sync_unit_property(host, "moved_round", opr_army_manager.current_round)
+					_sync_unit_property(host, "act_moved_round", opr_army_manager.current_round)
 	await CoreActivation.human_strafing(self, moves)
 
 
