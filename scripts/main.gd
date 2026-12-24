@@ -16386,6 +16386,7 @@ func _on_load_completed(object_count: int) -> void:
 			# The file already has the new round and refreshed units. Finish the round-boundary
 			# cleanup (including spell expiry) without advancing or awarding caster points again.
 			_on_solo_round_advanced(pending_round)
+		if _online_ai_room(): network_manager.broadcast_turn_state(0)
 		if solo_ai_slots.is_empty():
 			await _hotseat_start_round(opener, open)
 		elif opr_army_manager.current_round > 1:
