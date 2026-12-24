@@ -117,7 +117,7 @@ use super::*;
         assert!(seeded.all_landings().is_empty() && seeded.all_lines().is_empty());
     }
 
-    /// Army books 3.6.1, Mend: "pick one friendly model within 3\"". From 199 in GF and AoF the 3" run from a living
+    /// Army books 3.6.1, Mend heals a friendly model within 3" of the one that has it. From 199 in GF and AoF the 3" run from a living
     /// model that has Mend: the other end of the joined unit reaches nobody. Below 199, and in Regiments, as recorded.
     #[test]
     fn mend_is_measured_from_the_model_that_has_it() {
