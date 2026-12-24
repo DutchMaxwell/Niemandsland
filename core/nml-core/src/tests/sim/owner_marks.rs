@@ -315,9 +315,10 @@ fn versatile_warrior_buff_without_the_bearer(system: &str, friends: &[&str], opt
     for &key in friends {
         st.player[st.roster.index[key]] = st.player[0];
     }
+    let id = ["tag_target", "a", rule].join(":");
     let step = |answer: Option<&str>| {
         let mut t = hold(None);
-        t.extend(answer.map(|o| Input::Choice { id: format!("tag_target:a:{rule}"), option: o.into() }));
+        t.extend(answer.map(|o| Input::Choice { id: id.clone(), option: o.into() }));
         step_activation(&statics, &st, "a", &board, seams(), &t, false)
     };
     let holders = |answer: Option<&str>| {
