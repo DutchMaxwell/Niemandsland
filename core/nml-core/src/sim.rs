@@ -3298,6 +3298,9 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             if b.vs_target || b.reposition_in > 0.0 {
                 continue;
             }
+            // The owner's pick is read before the line writer below borrows the tray.
+            let auto = utility_targets(statics, next, bearer, b, seams, board_of(cover));
+            let (picks, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board_of(cover), tray.as_deref_mut());
             let speed_debuff = b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow";
             let e73 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
             let (side, member) = (next.player[si], statics[pb].name.clone());
@@ -3315,7 +3318,6 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 say(format!("{SHOOTING_AURA}: {member} grants Unstoppable to {unit} when shooting"));
                 continue;
             }
-            let picks = utility_targets(statics, next, bearer, b, seams, board_of(cover));
             if picks.is_empty() {
                 // Import already stamped the joined unit's shooting profiles. A zero-inch
                 // pick can miss the host even when its shots carry the printed grant.
@@ -3349,7 +3351,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 if landed {
                     say(buff_active_line(b, &tn));   // the table's record line comes first (`_solo_record_spell_mod`)
                 }
-                say(format!("{}: {member} → {tn} ({}, once)", b.name, bits.join(", ")));
+                say(format!("{}: {member} → {tn} ({}, once){how}", b.name, bits.join(", ")));
                 // EPOCH_58_PRECISION_DEBUFF — the fold's rules-must-log line
                 // (`trace_rule`, the ap/def + move-row shape): the debuff
                 // rides the victim's own net, so the line names the -1, the

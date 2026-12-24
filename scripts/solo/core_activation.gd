@@ -888,7 +888,7 @@ static func _spot_marker_probes(main, attacker: GameUnit, target: GameUnit) -> A
 	return ids
 
 
-## The owner's picks (`tag_target:<bearer>`) a human-owned activation is offered once an action is declared. The core names
+## The owner's picks (`tag_target:<bearer>` and `tag_target:<bearer>:<rule>`) a human-owned activation is offered once an action is declared. The core names
 ## the ids from its own state; an AI unit keeps the core's automatic pick.
 static func tag_target_probes(main, unit: GameUnit, transcript: Array, h: int) -> Array:
 	if not choice_enabled("tag_target") or main._solo_is_ai_unit(unit) \
@@ -1690,8 +1690,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			elif id not in requested and AiActRecorder.rules_epoch >= 199 and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense"]:
 				# The core reopens its own questions on every replay, including the shot after a move.
 				transcript.append({"t": "choice", "id": id, "option": "auto"})
-			elif interference:
-				transcript.append({"t": "choice", "id": id, "option": "0"})   # O3: no answer is no interference; the core's static check wants the entry
+			elif interference or (id.begins_with("tag_target:") and id.count(":") > 1):   # no answer is sent on: the log says automatic
+				transcript.append({"t": "choice", "id": id, "option": "0" if interference else "auto"})   # O3: no answer is no interference
 			continue
 		if str(r["step"]) == "done":
 			if not ai and _sessions.has(unit.unit_id) and landed.get("moved_self") != null \

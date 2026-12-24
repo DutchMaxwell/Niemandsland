@@ -61,6 +61,7 @@ const SHAPES := {
 	"spot_markers:*:*:tag": {"scenario": "tag_marker", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:tag:ap": {"scenario": "tag_marker_ap", "seats": ["solo", "hotseat", "online"]},
 	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
+	"tag_target:*:*": {"scenario": "tag_target_rule", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
 	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:blast:*": {"scenario": "blast_spill_alloc", "seats": ["solo", "hotseat", "online"]},
@@ -408,6 +409,13 @@ func _probe(scenario: String) -> Dictionary:
 			var ids := CoreActivation.pending_choices(_main, tagger, _shoot(prey), h)
 			(_main.solo_controller as SoloController)._core_node_ready().release(h)
 			return {"ids": ids, "want": "tag_target:%s" % tagger.unit_id}
+		"tag_target_rule":
+			var picker := _unit(1, "Picker", 0.0, {"game_system": "gf", "faction_folder": "dwarf_guilds", "rules": ["Speed Debuff"]})
+			var quarry := _unit(2, "Quarry", 12.0)
+			var handle := CoreActivation.capture(_main, true)
+			var found := CoreActivation.pending_choices(_main, picker, _shoot(quarry), handle)
+			(_main.solo_controller as SoloController)._core_node_ready().release(handle)
+			return {"ids": found, "want": "tag_target:%s:Speed Debuff" % picker.unit_id}
 		"strike_back":
 			var charger := _unit(2, "Charger", 0.0)
 			var holder := _unit(1, "Holder", 6.0)
