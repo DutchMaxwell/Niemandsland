@@ -229,6 +229,20 @@ func test_drain_question_waits_before_any_die_and_the_next_one_comes_once(
 
 
 @warning_ignore("unused_parameter")
+func test_shooter_marks_an_enemy_outside_the_volley(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Unpredictable Shooter Mark", "goblin_reclaimers", false)
+
+
+@warning_ignore("unused_parameter")
+func test_charger_marks_an_enemy_outside_the_melee(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	await _mark_enemy("Furious Mark", "rebel_guerrillas", true)
+
+
+@warning_ignore("unused_parameter")
 func test_human_owner_stacks_precision_tag_tokens_on_one_checked_unit(
 		do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "NmlCore extension not loaded") -> void:
