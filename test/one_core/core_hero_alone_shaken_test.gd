@@ -320,3 +320,81 @@ func test_control_at_198_a_shaken_host_still_idles(timeout := 600000,
 	assert_bool(host.is_shaken).override_failure_message("below 199 the host flag did not clear").is_false()
 	assert_bool(hero.is_shaken).override_failure_message("below 199 the mirror did not clear the Hero flag").is_false()
 	await _free([host, hero, foe])
+
+
+## Teleport and Ethereal are not offered while only the joined Hero is Shaken: the whole unit is idle from 199.
+## RED: TeleportLanding.offer reads unit.is_shaken only, so the landing opens although the Hero is Shaken.
+@warning_ignore('unused_parameter')
+func test_a_shaken_hero_offers_no_teleport_or_ethereal_landing(timeout := 600000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	SoloHarness.start(_main, [2], 1)
+	for row in [["gff", "wormhole_daemons_of_change", "Teleport"], ["aofs", "shadow_stalkers", "Ethereal"]]:
+		var host := _unit(1, "Scout", 0.0, [row[2]], 1, RIFLE, row[1], row[0])
+		var hero := _unit(1, "Captain", 0.5, ["Hero"], 1, STAFF, row[1], row[0])
+		hero.is_shaken = true
+		_join(host, hero)
+		var done := [false, false]
+		var run := func() -> void:
+			var ok: bool = await TeleportLanding.offer(_main, host, [{"t": "intent", "kind": AiDecision.Action.ADVANCE}], {})
+			done[0] = ok
+			done[1] = true
+		run.call()
+		await _main.get_tree().process_frame
+		var ghost := _main.get_node_or_null("TeleportLanding") as PlacementGhost
+		var offered := ghost != null
+		if offered:
+			ghost._finish(false)
+			for i in 8:
+				if done[1]:
+					break
+				await _main.get_tree().process_frame
+		await _free([host, hero])
+		assert_bool(offered).override_failure_message("%s was offered while the joined Hero is Shaken" % row[2]).is_false()
+		assert_bool(done[1]).override_failure_message("%s did not return" % row[2]).is_true()
+
+
+## The auto-point shooting preview is closed while only the joined Hero is Shaken.
+## RED: main._solo_auto_point_can_shoot reads unit.is_shaken only, so Advance still offers its shot.
+@warning_ignore('unused_parameter')
+func test_a_shaken_hero_closes_the_auto_point_shooting_preview(timeout := 600000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	SoloHarness.start(_main, [2], 1)
+	var host := _unit(1, "Squad", 0.0, [], 1, RIFLE)
+	var hero := _unit(1, "Captain", 0.5, ["Hero"], 1, STAFF)
+	hero.is_shaken = true
+	_join(host, hero)
+	var advance := SoloHarness.auto_point_can_shoot(_main, host, AiDecision.Action.ADVANCE)
+	var rush := SoloHarness.auto_point_can_shoot(_main, host, AiDecision.Action.RUSH)
+	hero.is_shaken = false
+	var steady := SoloHarness.auto_point_can_shoot(_main, host, AiDecision.Action.ADVANCE)
+	await _free([host, hero])
+	assert_bool(advance).override_failure_message("Advance preview shoots while the joined Hero is Shaken").is_false()
+	assert_bool(rush).override_failure_message("Rush preview shoots while the joined Hero is Shaken").is_false()
+	assert_bool(steady).override_failure_message("a steady Advance preview lost its shot").is_true()
+
+
+## A player drag while only the joined Hero is Shaken is noted like a Shaken host: one warning line and the
+## unit stays Shaken. RED: drop_refused and moved_while_shaken read gu.is_shaken only, so the drag is not noted.
+@warning_ignore('unused_parameter')
+func test_a_shaken_hero_notes_a_drag_and_the_unit_stays_shaken(timeout := 600000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	SoloHarness.start(_main, [2], 1)
+	var host := _unit(1, "Squad", -10.0, [], 1, RIFLE)
+	var hero := _unit(1, "Captain", -9.0, ["Hero"], 1, STAFF)
+	hero.is_shaken = true
+	_join(host, hero)
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	assert_bool(await E2EBoot.start_activation(_main, host)).override_failure_message("the host did not start").is_true()
+	var both: Array = host.get_alive_models() + hero.get_alive_models()
+	await SkirmishTable.over(self, _main, _runner).walk(host, -3.0, 0.0, CoreActivation.CAP_ADVANCE, both)
+	await _main.radial_menu_controller.card_end_activation(host)
+	_main.battle_log.entry_added.disconnect(tap)
+	var warned := lines.filter(func(l: String) -> bool: return l.contains("moved while Shaken") and l.contains("Squad"))
+	var stayed := hero.is_shaken
+	var recovered := _count(lines, "recovers from Shaken")
+	await _free([host, hero])
+	assert_int(warned.size()).override_failure_message("no drag warning: %s" % [lines]).is_equal(1)
+	assert_bool(stayed).override_failure_message("the dragged unit recovered: %s" % [lines]).is_true()
+	assert_int(recovered).override_failure_message("the dragged unit recovered: %s" % [lines]).is_equal(0)
