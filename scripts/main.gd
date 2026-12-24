@@ -1949,7 +1949,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but the unit's own
 		# activation is still the door of its beats: the core resolved them (`core_beats`), or the players resolve them by hand.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
-			_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats)   # MOVE_GAPS D4
+			_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats, ended[3])   # MOVE_GAPS D4
 			if not core_beats:
 				CoreActivation.hold_beats(self, gu, "activation")
 				await CoreActivation.run_surprise(self, gu)   # DOOR-1b / OD-4: a room without an AI seat gets the burst too
@@ -1968,7 +1968,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	# one-core-beats DOOR-2b: no table beat at the human activation door. The core's End / shot resolved the unit's beats
 	# (`core_beats`); any other activation names them for the players to resolve by hand (OD-B1). The Surprise Attack burst is
 	# the activation start's (its own door), not a beat.
-	_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats)   # MOVE_GAPS D4
+	_solo_spend_moved_speed_once(gu, ended[0], ended[2], core_beats, ended[3])   # MOVE_GAPS D4
 	if not core_beats:
 		CoreActivation.hold_beats(self, gu, "activation")
 		# Surprise Attack burst: YOUR bearer's first activation fires it too, through the rules core (DOOR-1b): the core's
@@ -1986,12 +1986,16 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 
 
 ## Spend before Utility Buff so a new grant survives for the next move.
-func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int, waits: String, core_beats: bool) -> void:
+func _solo_spend_moved_speed_once(gu: GameUnit, round_no: int, waits: String, core_beats: bool, speed_move: int) -> void:
 	if gu == null or opr_army_manager == null:
 		return
-	if CoreActivation.rules_core().spend_moved_speed_once(
+	# A step or an earlier activation can set moved_round. Use the stamp only when the table ran the move.
+	if core_beats:
+		if speed_move >= 0:
+			_solo_spend_once_kind(gu, ["speed_after_core"], waits, speed_move)
+	elif CoreActivation.rules_core().spend_moved_speed_once(
 			round_no, int(gu.unit_properties.get("moved_round", -1))):
-		_solo_spend_once_kind(gu, ["speed_after_core" if core_beats else "speed"], waits)
+		_solo_spend_once_kind(gu, ["speed"], waits)
 
 
 ## The tail of a human activation: the AI's owed reply and the alternation pump. Split out because

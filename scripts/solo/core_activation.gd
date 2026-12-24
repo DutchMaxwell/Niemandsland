@@ -1713,6 +1713,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				transcript.append({"t": "choice", "id": id, "option": "0" if interference else "auto"})   # O3: no answer is no interference
 			continue
 		if str(r["step"]) == "done":
+			if not ai and declared and session is Dictionary:
+				(session as Dictionary)["speed_move"] = int(r.get("speed_move", -1))
 			if not ai and _sessions.has(unit.unit_id) and landed.get("moved_self") != null \
 					and lines.any(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "fall") \
 					and fall_replace_needed(main, unit, landed["moved_self"]):
@@ -5283,7 +5285,7 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	gu.unit_properties.erase("reanimated_round")
 
 
-## The activation each unit ended last, noted as it is committed: instance id -> [its round, whether the core resolved it].
+## Last committed activation by instance id. See _commit_note for the fields.
 ## The hand-over that follows may end the round and close the session, so `unit_activated` reads this note, not the marks.
 static var _committed: Dictionary = {}
 
@@ -5292,10 +5294,10 @@ static func note_committed(gu: GameUnit, main) -> void:
 	_committed[gu.get_instance_id()] = _commit_note(main, gu)
 
 
-## [round, whether the core resolved it, the speed spell the core lets wait for the next move ("" = none)].
+## [round, resolved by core, spell kept for the next move, move that used the speed band (-1 if none)].
 static func _commit_note(main, gu: GameUnit) -> Array:
 	var s: Dictionary = _sessions.get(gu.unit_id, {}) if gu != null else {}
-	return [int(main.opr_army_manager.current_round), resolved_by_core(main, gu), str(s.get("late_speed", ""))]
+	return [int(main.opr_army_manager.current_round), resolved_by_core(main, gu), str(s.get("late_speed", "")), int(s.get("speed_move", -1))]
 
 
 ## The note of the activation `gu` just ended, read once. Without one (nothing was committed) it is judged as it stands.

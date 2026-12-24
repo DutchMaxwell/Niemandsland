@@ -17112,6 +17112,9 @@ fn resolve_with(
     if moved && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         spend_move_rows(statics, &mut next, si, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
         lent::moved(statics, &mut next, si, kind);
+        if let Some((_, shot)) = dice.as_mut() {
+            shot.speed_move = speed_feat_moves(kind).then_some(kind);
+        }
     }
     // --- DANGEROUS TERRAIN (`dangerous_dice` -> `dangerous_wounds`) ---
     // The table rolls this after EVERY executed move — advance, rush and charge

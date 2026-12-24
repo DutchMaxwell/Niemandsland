@@ -674,8 +674,11 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("step", "cancelled");
             out.set("lines", &lines_of(&lines));
         }
-        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip, volley_fired } => {
+        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip, volley_fired, speed_move } => {
             out.set("step", "done");
+            if let Some(kind) = speed_move {
+                out.set("speed_move", kind);
+            }
             if nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::EPOCH_151_HIT_AND_RUN_ATTACK) {
                 out.set("volley_fired", volley_fired);
             }
