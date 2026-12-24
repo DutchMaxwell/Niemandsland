@@ -4,24 +4,11 @@
 
 use super::*;
 
-/// Army books 3.6.1: the bearer places these Marks before attacking, independently of the attack target.
-const PLACED_BEFORE: [&str; 15] = [
-    "Bane Mark",
-    "Furious Mark",
-    "Increased Shooting Range Mark",
-    "Piercing Fighting Mark",
-    "Piercing Shooting Mark",
-    "Precision Fighting Mark",
-    "Quick Shot Mark",
-    "Rapid Charge Mark",
-    "Relentless Mark",
-    "Rending Mark",
-    "Slayer Mark",
-    "Surge Mark",
-    "Unpredictable Fighter Mark",
-    "Unpredictable Shooter Mark",
-    "Unstoppable Mark",
-];
+/// Marks trigger against the target or leave a grant for units attacking it.
+fn placed_mark(b: &UtilityBuff) -> bool {
+    b.vs_target || b.beneficiary == "attackers"
+}
+
 /// The AP grant the Piercing Shooting Mark leaves on the marked unit (its row prints the value, not a rule name).
 const MARK_AP_GRANT: &str = "AP(+1) when shooting";
 
@@ -38,12 +25,20 @@ fn mark_grant(b: &UtilityBuff) -> &str {
 }
 
 fn mark_effect(b: &UtilityBuff) -> String {
-    if b.hit_mod != 0 { format!("{:+} to hit in {}", b.hit_mod, b.scope) } else { mark_grant(b).to_owned() }
+    if b.hit_mod == 0 {
+        return mark_grant(b).to_owned();
+    }
+    let when = match b.scope.as_str() {
+        "shooting" => " when shooting",
+        "melee" => " in melee",
+        _ => "",
+    };
+    format!("{:+} to hit{when}", b.hit_mod)
 }
 
 /// The rows this module owns from 199: the Buff loop and the attack seam leave them.
 pub(super) fn owns(b: &UtilityBuff) -> bool {
-    b.spell_token_drain > 0 || PLACED_BEFORE.contains(&b.name.as_str())
+    b.spell_token_drain > 0 || placed_mark(b)
 }
 
 /// The targets of `b` and how they came to be: the owner's answer where one is asked, else `auto`. The second value ends the
@@ -85,9 +80,16 @@ pub(super) fn picks(
     (chosen, " (picked by the owner)")
 }
 
-/// The rows whose owner picks: every Buff and Debuff, and the rows this module owns.
+/// Every Utility Buff asks the owner here unless another question handles it or there is no unit to pick.
 fn asks(b: &UtilityBuff) -> bool {
-    owns(b) || (!b.vs_target && b.reposition_in == 0.0 && (b.name.ends_with(" Buff") || b.name.ends_with(" Debuff")))
+    !matches!(b.name.as_str(),
+        // Dedicated token and spotter questions.
+        "Precision Tag" | "Precision Target" | "Precision Spotter"
+        // These affect the joined unit automatically.
+        | "Rending when Shooting Aura" | "Thrust in Melee Aura" | "Unstoppable when Shooting Aura"
+        // Legacy movement action, absent from the 3.6.1 books.
+        | "Re-Position Artillery"
+    )
 }
 
 fn every_target(
@@ -201,7 +203,7 @@ fn gets(b: &UtilityBuff, several: bool) -> String {
     if b.spell_token_drain > 0 {
         return format!("{subject} takes a Morale test, on a fail its caster loses {} spell tokens", b.spell_token_drain);
     }
-    if PLACED_BEFORE.contains(&b.name.as_str()) {
+    if placed_mark(b) {
         let grant = mark_effect(b);
         return format!("friendly units get {grant} against {object}{once}");
     }
@@ -290,13 +292,17 @@ fn place_mark(
         grants_rule: Rc::from(mark_grant(b)), scope: Rc::from(b.scope.as_str()), model: false, attackers: true, once: true, game: false,
         name: Rc::from(b.name.as_str()),
     };
-    if !next.buffs[ti].contains(&record) {
-        if record.hit_mod != 0 {
-            next.beat_buffs.push((ti, record.clone(), false));
-        }
-        next.buffs[ti].push(record);
-        shot.marks_open.push((b.name.clone(), ti, ti));
+    if next.buffs[ti].contains(&record) {
+        let line = format!("{} already carries {}", statics[next.roster.profile[ti]].name, b.name);
+        say_rule(tray, "mark", next.player[bearer], || line.clone());
+        shot.log.push(line);
+        return;
     }
+    if record.hit_mod != 0 {
+        next.beat_buffs.push((ti, record.clone(), false));
+    }
+    next.buffs[ti].push(record);
+    shot.marks_open.push((b.name.clone(), ti, ti));
     let line = format!("{}: {} marks {} — friendly units attacking it gain {grant} (once){how}", b.name,
         statics[next.roster.profile[bearer]].name, statics[next.roster.profile[ti]].name);
     say_rule(tray, "mark", next.player[bearer], || line.clone());

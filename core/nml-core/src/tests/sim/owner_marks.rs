@@ -409,3 +409,30 @@ fn already_marked_enemy_keeps_one_mark_and_one_honest_line() {
     let marks: Vec<_> = lines.into_iter().map(|l| l.text).filter(|l| l.contains("Unstoppable Mark")).collect();
     assert_eq!(marks, ["b already carries Unstoppable Mark"]);
 }
+
+/// The bearer sees c, its ally has the container in the way. Only a Mark on c lets the ally shoot there on Hold.
+#[test]
+fn indirect_pick_opens_a_blind_shot_for_another_unit() {
+    let (mut st, statics, board) = scene("gf", "robot_legions", "Indirect Mark");
+    let ally = st.roster.index["hidden"];
+    let c = st.roster.index["c"];
+    st.player[ally] = st.player[0];
+    st.positions[ally][0] = [-5. * IN2M, 0., IN2M];
+    let zones = sight::zones_of_with_at(&board, true, EPOCH);
+    assert!(sight::unit_sees(&st, &zones, 0, c, EPOCH));
+    assert!(!sight::unit_sees(&st, &zones, ally, c, EPOCH));
+    let seam = Seams { sighting: true, ..seams() };
+    let fires = |picked: &str| {
+        let mut t = hold(None);
+        t.push(Input::Choice { id: "tag_target:a:Indirect Mark".into(), option: picked.into() });
+        let ActStep::Done { state, .. } = step_activation(&statics, &st, "a", &board, seam, &t, false)
+            else { panic!("no placement") };
+        match step_activation(&statics, &state, "hidden", &board, seam, &hold(Some("c")), false) {
+            ActStep::NeedRoll { kind: "attack", .. } => true,
+            ActStep::Done { .. } => false,
+            step => panic!("blind shot: {step:?}"),
+        }
+    };
+    assert!(!fires("b"), "the Mark on b cannot help against c");
+    assert!(fires("c"), "the ally can fire at the marked unit");
+}
