@@ -844,7 +844,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 				if not main._solo_is_ai_unit(cg) and unit.get_alive_models().size() >= 2 and _takedown_weapon(cg):
 					ids.append("takedown_model:%s:%s:melee" % [cg.unit_id, unit.unit_id])
 			if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
-					and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
+					and _versatile_bearer(unit) != null:
 				ids.append("versatile_mode:%s" % unit.unit_id)
 			if choice_enabled("post_melee"):
 				if not main._solo_is_ai_unit(unit):
@@ -871,7 +871,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 			ids.append("blast_split:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		# Step 22b (OD-2: a player's pick is asked through the core): a human Versatile Attack shooter picks the mode (22a).
 		if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
-				and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
+				and _versatile_bearer(unit) != null:
 			ids.append("versatile_mode:%s" % unit.unit_id)
 		return ids + _spot_marker_probes(main, unit, target) + _push_probes(main, unit)
 	return ids
@@ -930,7 +930,7 @@ static func surprise_alloc_probes(main, unit: GameUnit, transcript: Array) -> Ar
 	var side := int(unit.unit_properties.get("player_id", 0))
 	for u in main.opr_army_manager.game_units.values():
 		var gu := u as GameUnit
-		if gu.get_alive_count() <= 0 or int(gu.unit_properties.get("player_id", 0)) == side or main._solo_is_ai_unit(gu):
+		if SoloController.unit_gone(gu) or int(gu.unit_properties.get("player_id", 0)) == side or main._solo_is_ai_unit(gu):
 			continue
 		for bid in tails:
 			for tail in tails[bid]:
@@ -1044,7 +1044,7 @@ static func morale_wound_probes(main, unit: GameUnit) -> Array:
 ## Surprise Attack the core asks by itself (`ask_who_tests` answers).
 static func hero_morale_probes(main, unit: GameUnit) -> Array:
 	if not choice_enabled("hero_morale") or unit == null or main._solo_is_ai_unit(unit) or unit.unit_properties.has("hero_tests_morale") \
-			or unit.get_alive_count() <= 0:
+			or SoloController.unit_gone(unit):
 		return []
 	return ["hero_morale:%s" % unit.unit_id]
 
@@ -1223,7 +1223,7 @@ static func _push_probes(main, unit: GameUnit) -> Array:
 	var side := int(unit.unit_properties.get("player_id", 0))
 	for u in main.opr_army_manager.game_units.values():
 		var gu := u as GameUnit
-		if gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) != side:
+		if not SoloController.unit_gone(gu) and int(gu.unit_properties.get("player_id", 0)) != side:
 			ids.append_array(["push:%s:%s" % [unit.unit_id, gu.unit_id], "push_to:%s:%s" % [unit.unit_id, gu.unit_id]])
 			if choice_enabled("push_replace") and not main._solo_is_ai_unit(gu):   # 29e-2a: a human defender places the rest
 				ids.append("push_replace:%s" % gu.unit_id)
@@ -1409,8 +1409,14 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 ## the locks and are no move of its own.
 static func replacing(gu: GameUnit) -> bool:
 	var ru: GameUnit = replace_pick.get("unit") if not replace_pick.is_empty() else null
-	return gu != null and ((ru != null and (gu == ru or ru.get_attached_heroes().has(gu)))
-		or push_handle(gu) or fall_pending(gu.unit_id))
+	if gu == null:
+		return false
+	if ru != null and (gu == ru or ru.get_attached_heroes().has(gu)):
+		return true
+	if push_handle(gu) or fall_pending(gu.unit_id):
+		return true
+	var host: GameUnit = gu.get_attached_to() as GameUnit if gu.is_attached() else null
+	return host != null and fall_pending(host.unit_id)
 
 
 ## Enter (true) or Esc (false) while the rest is placed; true = the key is taken.
@@ -1429,21 +1435,34 @@ static func skip_push_pick() -> bool:
 	return true
 
 
+## One mode under the activating unit's id, even when only a joined Hero can use it.
+static func _versatile_bearer(unit: GameUnit) -> GameUnit:
+	var joined := AiActRecorder.rules_epoch >= 199 and RulesRegistry.system_of_unit(unit) in ["gf", "aof"]
+	for member in ([unit] + unit.get_attached_heroes() if joined else [unit]):
+		if member is GameUnit and (not joined or member.get_alive_count() > 0) \
+				and not RulesRegistry.unit_rules_of_primitive(member, "Versatile Attack").is_empty():
+			return member
+	return null
+
+
 ## Step 22b: what the owner's Versatile prompt shows - the weapon and the mode the AI's own EV would pick (the recommended button), as the
 ## table's `_solo_prompt_versatile` did; {} for any other choice.
 static func _versatile_context(main, unit: GameUnit, transcript: Array, id: String) -> Dictionary:
 	if not (id.begins_with("versatile_mode:") or id.begins_with("versatile_defense:")):
 		return {}
-	var src := unit.source_data as OPRApiClient.OPRUnit
-	var w: OPRApiClient.OPRWeapon = src.weapons[0] if src != null and not src.weapons.is_empty() else null
 	var intent: Dictionary = transcript.filter(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent").back()
 	var target = main.opr_army_manager.game_units.get(str(intent.get("shoot", intent.get("charge", ""))))
 	if id.begins_with("versatile_defense:"):
 		var attacker: GameUnit = target if id == "versatile_defense:%s" % unit.unit_id else unit
 		return {"attacker": attacker.get_name()} if attacker != null else {}
+	var bearer := _versatile_bearer(unit)
+	if bearer == null:
+		return {}
+	var src := bearer.source_data as OPRApiClient.OPRUnit
+	var w: OPRApiClient.OPRWeapon = src.weapons[0] if src != null and not src.weapons.is_empty() else null
 	var defense := int((target as GameUnit).get_defense()) if target is GameUnit else 4
 	return {"weapon": w.name if w != null else "Weapon",
-		"recommended": AiEv.versatile_best_mode(unit.get_quality(), defense, 0, false)}
+		"recommended": AiEv.versatile_best_mode(bearer.get_quality(), defense, 0, false)}
 
 
 ## A wound allocation the core refused (only the p.15 Tough order can: `answer_fits` drops unknown slots). The third
@@ -1906,7 +1925,7 @@ static func _cast_of(cx: Dictionary) -> Dictionary:
 
 
 static func _cast_targets(c: Dictionary) -> Array:
-	return (c.get("targets", []) as Array).filter(func(t: Variant) -> bool: return t is GameUnit and not (t as GameUnit).is_destroyed())
+	return (c.get("targets", []) as Array).filter(func(t: Variant) -> bool: return t is GameUnit and not SoloController.unit_gone(t as GameUnit))
 
 
 ## CC-12b: before the cast die is thrown (the table: announce markers, the seal, the "needs" line, then the "Cast" card).
@@ -2448,9 +2467,11 @@ static func chords_of(paths: Array) -> Array:
 static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> bool:
 	for e in main.opr_army_manager.get_game_units_for_player(main.solo_controller.enemy_slot_of(gu)):
 		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.off_field(eu) or eu.is_attached():
+		if eu == null or SoloController.unit_gone(eu) or SoloController.off_field(eu) or eu.is_attached():
 			continue
-		if trails_cross_bases(chords, eu.models) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
+		var crossed: Array = eu.get_alive_models_with_attached() \
+			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else eu.models
+		if trails_cross_bases(chords, crossed) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
 			return false
 	return true
 
@@ -5432,7 +5453,7 @@ static func ground_tested(gu: GameUnit) -> bool:
 ## Core Rules v3.6.1, Morale: the wounds of a test rolled before the cast count at the activation's end (never after a melee).
 static func _ground_morale(main, gu: GameUnit) -> void:
 	var was: Array = (_sessions.get(gu.unit_id, {}) as Dictionary).get("ground_before", [])
-	if not was.is_empty() and not gu.is_destroyed():
+	if not was.is_empty() and not SoloController.unit_gone(gu):
 		await run_wound_morale(main, gu, was[0], was[1])
 
 
@@ -5544,7 +5565,7 @@ static func last_move_only(main, gu: GameUnit) -> bool:
 ## Opens the last move, if a rule gives one: the step after a shot first, then Dash. True = open: the player drags and presses
 ## End again.
 static func _open_last_move(main, gu: GameUnit) -> bool:
-	if gu == null or gu.is_destroyed() or not _sessions.has(gu.unit_id) or main.opr_army_manager == null:
+	if gu == null or SoloController.unit_gone(gu) or not _sessions.has(gu.unit_id) or main.opr_army_manager == null:
 		return false
 	return _open_step(main, gu) or _open_dash(main, gu)
 

@@ -17,7 +17,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	if session.has("landing"): return attach(session, tape)
 	var early := tape.is_empty()
 	var rule := CoreActivation.teleport_rule_name(unit)
-	if rule.is_empty() or CoreActivation.whole_unit_shaken(unit) or unit.is_destroyed() or (main.solo_ai_slots.is_empty() and not main._solo_engine_automatic()):
+	if rule.is_empty() or CoreActivation.whole_unit_shaken(unit) or SoloController.unit_gone(unit) or (main.solo_ai_slots.is_empty() and not main._solo_engine_automatic()):
 		return false
 	if early:
 		unit.unit_properties.erase("teleport_used_this_activation")
