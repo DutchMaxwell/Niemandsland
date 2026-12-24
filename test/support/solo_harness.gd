@@ -299,7 +299,7 @@ static func load_file(main: Node, path: String) -> void:
 
 
 static func finish_load(main: Node, object_count := 0) -> void:
-	main.save_manager.table_replacing.emit()   # both hand-offs of a load: the table goes, then the load ends
+	main.save_manager.table_replacing.emit()  # the load's first hand-off
 	main._on_load_completed(object_count)
 
 
