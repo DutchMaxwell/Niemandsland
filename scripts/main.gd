@@ -16316,10 +16316,8 @@ func _solo_loaded_reply(title: String, id: String) -> GameUnit:
 func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 	var held: Array = []
 	var mission: Array = []
-	_solo_coordinate_hold_id = 0
+	_solo_restore_coordinate_hold()
 	for unit in opr_army_manager.get_all_game_units():
-		if unit.was_activated_via_coordinate() and not unit.is_activated and _solo_alternation_active() and not _solo_is_ai_unit(unit):
-			_solo_coordinate_hold_id = unit.get_instance_id()   # Coordinate: a player's unit still acts before the computer replies
 		if solo_ai_slots.has(int(unit.unit_properties.get("player_id", 0))) \
 				and SoloController.unit_in_reserve(unit) and not unit.is_destroyed():
 			if bool(unit.unit_properties.get("mission_reserve", false)):
@@ -16334,6 +16332,24 @@ func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 		_solo_pending_replies = pending
 	if solo_controller != null:
 		solo_controller.ambush_reserve = held
+
+
+## Coordinate: a player's unit that was handed the turn still activates next, before the computer's reply or the other player. In an
+## online game with a computer that is kept at the table of the unit's own player, as in the running game.
+func _solo_restore_coordinate_hold() -> void:
+	_solo_coordinate_hold_id = 0
+	_table_coordinate_bearer_id = 0
+	for unit in opr_army_manager.get_all_game_units():
+		if not unit.was_activated_via_coordinate() or unit.is_activated or _solo_is_ai_unit(unit):
+			continue
+		var slot := unit_owner_slot(unit.unit_properties)
+		if _online_ai_room() and slot != _local_slot():
+			continue
+		_solo_coordinate_hold_id = unit.get_instance_id()
+		if solo_ai_slots.is_empty():
+			_table_coordinate_bearer_id = -1   # the file does not name the bearer; the round's end still cancels the hand-off
+			if _turn_is_host():
+				_apply_turn_token(slot)   # a hand-off keeps the side's turn, and the file does not say whose turn it was
 
 
 ## The saved marker metadata arrives before load_completed; the GameUnit model nodes exist now.
@@ -16753,7 +16769,6 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# Restore game state (round, current player, game phase). The phase rides the same serializer, so
 	# a guest that joins/reconnects mid-play lands in PLAYING (trails live), not DEPLOYMENT.
 	save_manager._deserialize_game_state(state.get("game_state", {}))
-	_solo_pending_replies = 0   # the host's table plays what the computer still owes
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	sync_scout_phase_overlay()
@@ -16787,6 +16802,11 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# happens after any import, so the @rpc broadcast was missed — this is the join-time catch-up).
 	if state.get("solo_ai_slots") is Array:
 		_rpc_sync_ai_slots(state["solo_ai_slots"])
+	_solo_restore_coordinate_hold()
+	var owed := _solo_coordinate_hold_id != 0 and _online_ai_room()
+	if owed:
+		_ensure_solo_controller()   # a new controller starts without a debt
+	_solo_pending_replies = int(owed)   # the host's table plays the rest of what the computer owes
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
 

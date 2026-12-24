@@ -230,6 +230,7 @@ func test_a_seat_a_player_holds_is_no_computer_seat(agreed: bool, test_parameter
 		(_cards(PROPOSAL)[0] as PromptCard).ok_button.pressed.emit()
 	assert_bool(await _rebuilt()).is_true()
 	assert_dict(_t.main.solo_ai_slots).is_empty()
+	assert_int(_level()).override_failure_message("a Manual table lets anybody start").is_equal(AUTOMATIC)
 	_t.net.turn_state_received.emit(2)
 	assert_bool(await _t.start(_unit("Theirs"))).override_failure_message("%s" % [_t.lines]).is_true()
 
@@ -311,3 +312,76 @@ func test_a_returning_guest_sees_that_nobody_is_on_turn() -> void:
 	_receive(frames, 1)
 	assert_bool(await _rebuilt()).is_true()
 	assert_int(RoundHarness.hotseat_side_on_turn(_t.main)).is_zero()
+
+
+## Player 2 was handed the turn by Coordinate when the host saved. `computer`: both play against the computer. Then player 1 may act
+## first and the hand-off stands; player 2's unit earns the one reply the pair is owed. Without it player 2's unit is next, on both tables.
+## `rejoin`: no load, player 2's link was lost after the hand-off and the host sends its table again.
+func test_the_second_players_hand_off_survives(computer: bool, rejoin: bool, test_parameters := [[true, false], [false, false], [false, true]]) -> void:
+	await _seat(true, AUTOMATIC)
+	if computer:
+		for i in 3:   # 20" from everybody: their replies reach nobody
+			_t.unit("gf", 3, "Foe%d" % i, 1, 12, 0.0, 12.0 * i - 12.0, BLADE)
+		_t.unit("gf", 2, "Later", 1, 12, 20.0, 12.0, BLADE)
+	if rejoin:
+		_t.unit("gf", 2, "Third", 1, 12, 26.0, 12.0, BLADE)
+	_unit_file_with_hand_off("Theirs", computer)
+	if rejoin:
+		await _guest_returns()
+	else:
+		await SoloHarness.load_file(_t.main, SAVE)
+		await _t.runner.simulate_frames(4)
+	var frames := _frames()
+	if computer:
+		await SoloHarness.human_activation(_t.main, _unit("Mine"))
+		assert_int(_foes_done()).override_failure_message("the reply to player 1: %s" % [_t.lines]).is_equal(1)
+		assert_bool(_unit("Theirs").was_activated_via_coordinate()).override_failure_message("the hand-off lapsed: %s" % [_t.lines]).is_true()
+	elif not rejoin:
+		assert_bool(await _t.start(_unit("Mine"))).override_failure_message("player 1 acts before the hand-off: %s" % [_t.lines]).is_false()
+
+	await _seat(false, AUTOMATIC)
+	_t.net.human_slots = [] if computer else [1]
+	_receive(frames, 1)
+	assert_bool(await _rebuilt()).is_true()
+	if computer:
+		await SoloHarness.human_activation(_t.main, _unit("Theirs"))
+		assert_int(_foes_done()).override_failure_message("the reply to the pair: %s" % [_t.lines]).is_equal(1)
+	else:
+		if rejoin:
+			_t.net.turn_state_received.emit(2)
+			assert_bool(await _t.start(_unit("Third"))).override_failure_message("another unit goes first: %s" % [_t.lines]).is_false()
+		assert_bool(await _t.start(_unit("Theirs"))).override_failure_message("player 2 waits for its own turn: %s" % [_t.lines]).is_true()
+
+
+## The same, but the hand-off is player 1's: the returning guest waits for that unit, and then has its own turn.
+func test_a_returning_guest_waits_for_player_1s_hand_off() -> void:
+	await _seat(true, AUTOMATIC)
+	_unit_file_with_hand_off("Mine", false)
+	await _guest_returns()
+	var frames := _frames()
+	await _seat(false, AUTOMATIC)
+	_receive(frames, 1)
+	assert_bool(await _rebuilt()).is_true()
+	assert_bool(await _t.start(_unit("Theirs"))).override_failure_message("the guest acts first: %s" % [_t.lines]).is_false()
+	_t.net.sync_unit_activation(_unit("Mine").unit_id, true, _t.main.opr_army_manager.current_round)
+	_t.net.turn_state_received.emit(2)
+	assert_bool(await _t.start(_unit("Theirs"))).override_failure_message("the hand-off never ends: %s" % [_t.lines]).is_true()
+
+
+func _unit_file_with_hand_off(called: String, computer: bool) -> void:
+	_file(AUTOMATIC)
+	_unit(called).mark_activated_via_coordinate()
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:
+			if model.node.get_parent() != _t.main.object_manager:
+				model.node.reparent(_t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	if computer:
+		SoloHarness.start(_t.main, [3])
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+
+
+func _foes_done() -> int:
+	return _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return u.get_name().begins_with("Foe") and u.is_activated).size()
