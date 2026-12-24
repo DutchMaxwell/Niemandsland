@@ -107,7 +107,8 @@ func test_a_load_starts_no_turn_that_is_not_due(when: String, fresh: bool, test_
 	var said := await _load(fresh)
 	await get_tree().create_timer(3.0).timeout
 	assert_int(_foes_done()).is_equal(done)
-	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return not l.begins_with("NACHTMAHR ("))).is_empty()   # its name only
+	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool:   # the opponent's name and the list of rules may be told
+		return not l.begins_with("NACHTMAHR (") and not l.begins_with("Rules the engine applies"))).is_empty()
 	assert_str(_t.main.next_round_btn.text).is_equal("End Round 4" if when == "game over" else "Next Round → 3")
 
 
