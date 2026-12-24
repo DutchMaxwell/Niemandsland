@@ -116,6 +116,39 @@ pub(super) const PICKS_A_MODEL: [&str; 3] = ["Casting Buff", "Speed Debuff", "Sp
 /// Of those, the ones whose candidates are single models: a unit and each of its joined Heroes apart.
 pub(super) const PICKS_BY_MEMBER: [&str; 2] = ["Casting Buff", "Spell Drain"];
 
+/// The rule whose burst asks its owner for one unit (`surprise_strike`).
+pub(super) const SURPRISE_ATTACK: &str = "Surprise Attack";
+
+/// The owner's single pick among `keys` for `bearer`'s `rule`: `None` keeps the automatic pick. Asked only with a choice, from
+/// `EPOCH_199_MARK_GRANTS`. The second value ends the rule's log line.
+pub(super) fn one_of(tray: &mut Tray, next: &State, seams: Seams, bearer: usize, rule: &str, keys: &[String]) -> (Option<usize>, &'static str) {
+    let key = next.roster.keys[bearer].clone();
+    let id = format!("tag_target:{key}:{rule}");
+    if keys.len() < 2 || !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        || !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id))
+    {
+        return (None, "");
+    }
+    let hints = std::iter::once("max:1".to_string()).chain(keys.iter().cloned()).collect();
+    let Some(answer) = tray.reach_free_hinted(&id, &key, hints) else { return (None, "") };
+    if answer == "auto" {
+        return (None, " (automatic)");
+    }
+    let found = keys.iter().position(|k| *k == answer);
+    if found.is_none() {
+        tray.refuse_free(&id, format!("{rule}: {answer} is not a legal pick"));
+    }
+    (found, " (picked by the owner)")
+}
+
+/// The picks that fall inside a step, as their card's sentence.
+fn step_sentence(rule: &str) -> Option<String> {
+    match rule {
+        SURPRISE_ATTACK => Some("{unit}'s Surprise Attack: check 1 enemy unit.".to_string()),
+        _ => None,
+    }
+}
+
 /// The card a human owner answers: the table prints these words and works none of them out. `{unit}` stands for the bearer's
 /// name as the table shows it.
 pub struct PickCard {
@@ -155,6 +188,9 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             continue;
         }
+        if statics[state.roster.profile[bearer]].surprise_attack.is_some() && !state.surprise_attack_used[bearer] {
+            ids.push(format!("tag_target:{key}:{SURPRISE_ATTACK}"));
+        }
         for b in statics[state.roster.profile[bearer]].utility_buffs.iter().filter(|b| asks(b)) {
             let id = format!("tag_target:{key}:{}", b.name);
             if !ids.contains(&id) {
@@ -189,6 +225,9 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         };
         return card(rule, text, "Tag", "Automatic");
     };
+    if let Some(text) = step_sentence(rule) {
+        return card(rule, text, "Pick", "Automatic");
+    }
     let b = statics[state.roster.profile[bearer]].utility_buffs.iter().find(|b| b.name == rule)?;
     let side = if b.target == "enemy" || owns(b) { "enemy" } else { "friendly" };
     let noun = if PICKS_A_MODEL.contains(&rule) { "model" } else { "unit" };
