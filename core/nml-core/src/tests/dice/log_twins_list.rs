@@ -92,6 +92,5 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"{}: {} fails the morale test — Shaken"#, "other"),
     ("sim.rs", r#"{}: {} fails the morale test — Shaken, moved {:."#, "other"),
     ("sim.rs", r#"{}: {} is moved {:.0}\" in a straight line (away"#, "other"),
-    ("sim/before_attacking.rs", r#"Spell Drain: {} has no spell tokens to lose"#, "other"),
-    ("sim/before_attacking.rs", r#"Spell Drain: {} passes the Morale test, no token"#, "other"),
+    ("sim/before_attacking.rs", r#"Spell Drain: {outcome}"#, "other"),
 ];
