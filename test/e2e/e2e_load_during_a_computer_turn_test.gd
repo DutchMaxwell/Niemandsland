@@ -229,3 +229,41 @@ func test_a_load_does_not_wait_for_an_arrival_to_be_placed() -> void:
 	var took := Time.get_ticks_msec() - from
 	assert_int(took).override_failure_message("the load waits for the click, %d ms" % took).is_less(4500)
 	assert_array(ended).override_failure_message("the old round start never ends").is_not_empty()
+
+
+## Clear Table pressed again while the first one still waits: the second only waits too, and the table's pacing comes back.
+func test_a_second_clear_during_the_wait_leaves_the_pacing_alone() -> void:
+	var mine := await _board(2, 29.0, GUN)
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.auto_saves(_t.main, false)
+	var pacing := ReplacedTable.pacing(_t.main)
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	var walks := func() -> bool: return _t.lines.any(func(l: String) -> bool: return l.begins_with("Foe") and l.contains("(→"))
+	assert_bool(await _until(walks)).override_failure_message("the moment never came: %s" % [_t.lines]).is_true()
+	(func() -> void: await ReplacedTable.clear_table(_t.main)).call()
+	await ReplacedTable.clear_table(_t.main)
+	await get_tree().create_timer(2.0).timeout
+	assert_array(ReplacedTable.pacing(_t.main)).override_failure_message("the table stays unpaced").is_equal(pacing)
+
+
+## A round start that hangs past the wait is left behind: the next load does not wait for it, and its late end takes
+## nothing from the new table's count.
+func test_a_round_start_that_hangs_is_waited_for_once() -> void:
+	await _board(1, 30.0, GUN)
+	_save()
+	RoundHarness.set_ai_took_last(_t.main, false)
+	SoloHarness.instant(_t.main, false)
+	_t.main.solo_activation_done = func(_u: GameUnit) -> void: await get_tree().create_timer(14.0).timeout
+	var ended := []
+	ReplacedTable.open_round(_t.main, ended)
+	assert_bool(await _until(func() -> bool: return _t.lines.any(func(l: String) -> bool: return l.begins_with("Foe")))) \
+		.override_failure_message("the computer never opens: %s" % [_t.lines]).is_true()
+	await SoloHarness.load_file(_t.main, SAVE)
+	_t.main.solo_activation_done = Callable()
+	var from := Time.get_ticks_msec()
+	await SoloHarness.load_file(_t.main, SAVE)
+	var took := Time.get_ticks_msec() - from
+	assert_int(took).override_failure_message("the next load waits again, %d ms" % took).is_less(4500)
+	assert_bool(await _until(func() -> bool: return not ended.is_empty())).override_failure_message("the old start never wakes").is_true()
+	assert_int(ReplacedTable.round_flow(_t.main)).is_equal(0)

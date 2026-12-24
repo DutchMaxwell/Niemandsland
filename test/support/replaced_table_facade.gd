@@ -128,14 +128,23 @@ static func camera_follows(main: Node) -> bool:
 
 ## The round's opener, as after the round start; an online room sends the turn when it is done.
 static func open_round(main: Node, ended: Array = []) -> void:
-	await main._solo_start_round_and_open()
+	await TableLeaving.counted(main, main._solo_start_round_and_open)
 	ended.append(true)
 
 
 ## The end of the round, as after its last activation.
 static func end_round(main: Node) -> void:
-	await main._solo_end_round()
+	await TableLeaving.counted(main, main._solo_end_round)
 
 
 static func arrival_prompt_open(main: Node) -> bool:
 	return main._solo_deploy_ui != null and is_instance_valid(main._solo_deploy_ui) and main._solo_deploy_ui.visible
+
+
+## The table's own pacing switches, which a waiting replacement borrows: [batch, auto saves].
+static func pacing(main: Node) -> Array:
+	return [main._solo_batch, main._solo_auto_saves]
+
+
+static func round_flow(main: Node) -> int:
+	return main._solo_round_flow

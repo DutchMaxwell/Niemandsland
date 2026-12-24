@@ -2433,7 +2433,7 @@ func _solo_after_activation() -> void:
 		network_manager.send_command("request_next_round",
 			{"round": opr_army_manager.current_round, "ai_took_last_activation": _solo_ai_took_last_activation}, 0)
 		return
-	await _solo_end_round()
+	await TableLeaving.counted(self, _solo_end_round)
 
 
 # === AI ARENA — native both-AI mode + graded per-side difficulty ===
@@ -2882,18 +2882,14 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 
 
 func _solo_end_round() -> void:
-	_solo_round_flow += 1
 	var table := _table_generation
 	await HandWounds.close(self)   # the round's last activation may still owe a morale test: resolve it before the objectives are counted
-	if _solo_leaving or table != _table_generation:   # no score and no next round for a table that goes
-		_solo_round_flow -= 1
-		return
+	if _solo_leaving or table != _table_generation: return   # no score and no next round for a table that goes
 	var core_h := _solo_core_round_end()
 	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
 		_finish_match_once()
-		_solo_round_flow -= 1
 		return
 	_solo_core_round_begin_pending = core_h > 0
 	# advance_round emits the round autosave synchronously, before any arrival dice or owner choice.
@@ -2907,18 +2903,15 @@ func _solo_end_round() -> void:
 	var core_opener := _solo_core_round_begin(core_h)   # step 47: logs "Round %d begins"; 0 = the table picks
 	if battle_log != null and core_opener == 0:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
-	await _solo_start_round_and_open()
-	_solo_round_flow -= 1
+	await TableLeaving.counted(self, _solo_start_round_and_open)
 
 
 ## The host owns the opener and the owed replies: after the opener has played, the guest adopts the
 ## remaining count on the existing turn-state frame (the round frame went out before the Ambush wait).
 func _solo_start_round_and_open() -> void:
 	var table := _table_generation
-	_solo_round_flow += 1
 	# Live and resumed rounds await recovery and placement (GF 3.6.1 p.2, Ambush) before the AI can act.
 	if not await _solo_round_start(opr_army_manager.current_round):
-		_solo_round_flow -= 1
 		return
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
@@ -2931,7 +2924,6 @@ func _solo_start_round_and_open() -> void:
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
 		await _solo_pump()
-	_solo_round_flow -= 1
 	if _solo_leaving or table != _table_generation: return   # a load during the opener: the loaded game has its own turn
 	if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(first, _solo_pending_replies, _solo_ai_took_last_activation)
 
@@ -13080,7 +13072,7 @@ func _do_next_round(asked_in := 0) -> void:
 	if _solo_alternation_active():
 		_ensure_solo_controller()
 		CoreActivation.close_all(self)   # release the open unit and its restart snapshot before the round autosave
-		await _solo_end_round()
+		await TableLeaving.counted(self, _solo_end_round)
 		return
 	if _solo_engine_automatic():
 		CoreActivation.close_all(self)
@@ -16249,6 +16241,7 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
 	_solo_resuming_reply = false
 	_table_generation += 1   # and a turn that wakes later stops
+	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
@@ -16317,7 +16310,7 @@ func _on_load_completed(object_count: int) -> void:
 		# cleanup (including spell expiry) without advancing or awarding caster points again.
 		_on_solo_round_advanced(pending_round)
 		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
-		await _solo_start_round_and_open()
+		await TableLeaving.counted(self, _solo_start_round_and_open)
 	elif reply != null or playing and _solo_next_step() in [SoloController.AltStep.REPLY, SoloController.AltStep.TAIL] \
 			and not _solo_saved_before_the_arrivals():
 		await _solo_pump(reply)   # GF v3.6.1 p.1, Playing the Game: a load does not change whose turn it is
