@@ -612,7 +612,7 @@ pub fn build_state(
         charge_no_difficult: Vec::with_capacity(n),
         charge_probe_r: Vec::with_capacity(n),
         buffs: vec![Vec::new(); n],
-        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), casualty_f32: false,
+        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
         dash_round: vec![-1; n],

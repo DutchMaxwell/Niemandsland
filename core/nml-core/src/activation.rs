@@ -323,6 +323,7 @@ pub struct DragAdmission {
 pub fn drag_admission(x: &DragInput) -> DragAdmission {
     let off_reason = if !x.playing { "not_playing" }
         else if x.replacing { "replacing" }
+        else if x.arrival { "arrival" }
         else if crate::round::seat_refusal(x.automatic, x.on_turn, x.owner, 0).is_none() { "on_turn" }
         else { "turn" };
     let reserve = if !x.in_reserve { String::new() }
@@ -1448,12 +1449,16 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[casts..].iter().cloned()).collect();
         return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
             ActStep::Done { state: mut s, mut lines, landings, unported, revived, reanimation_skip, volley_fired } => {
+                let said = s.lent_late.len() > state.lent_late.len(); // a rule for the start of the activation: its line is there
                 if left_start(state, si, &t[..casts]) {
                     s.bands[si] = state.bands[si];
+                    s.lent_late.clone_from(&state.lent_late);
                 }
                 if let Some(spell) = waiting_speed_spell(statics, state, &s, unit, t, seams.rules_epoch) {
+                    let landed = s.cast_buffs.iter().find(|b| b.0 == si && *b.1.name == *spell).map(|b| (si, b.1.clone()));
+                    s.lent_late.extend(landed);
                     let text = format!("{spell} on {name}: cast after the move, it counts for the next one");
-                    lines.push(LogLine { rule: "cast", category: Category::Combat, side: state.player[si], text, detail: None });
+                    lines.extend((!said).then(|| LogLine { rule: "cast", category: Category::Combat, side: state.player[si], text, detail: None }));
                 } else if let Some((u, i, first)) = used {
                     let at = i.min(s.buffs[u].len());
                     s.buffs[u].insert(at, first);
@@ -1520,6 +1525,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         return ActStep::Refused { index: at_intent, reason: exited_refusal(name) };
     }
     let kind = if exited && declared != CHARGE { ADVANCE } else { kind };
+    // The exit was that Advance: it uses up the lent rules an Advance uses up.
+    let mut left = None;
+    if let (true, Some(i)) = (exited, at) {
+        crate::lent::moved(statics, left.insert(state.clone()), i, ADVANCE);
+    }
+    let state = left.as_ref().unwrap_or(state);
     let recovering = at.is_some_and(|i| state.shaken[i] && shaken::block_at(state, i, seams.rules_epoch).is_some());
     if recovering && (declared != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
         || charge.is_some() || teleport.is_some() || !casts.is_empty()
@@ -2407,8 +2418,9 @@ fn late_speed_spell<'a>(statics: &[UnitStatic], before: &State, unit: &str, t: &
     let casts = t.iter().position(|x| *x == Input::Casts)?;
     let Some(Input::Cast(c)) = t.get(casts + 1) else { return None };
     let (&si, &ci) = (before.roster.index.get(unit)?, before.roster.index.get(c.caster.as_str())?);
-    let m = statics[before.roster.profile[ci]].spells.iter().find(|s| s.name == c.spell)?.modifier;
-    ((m.advance_in, m.rush_in) != (0.0, 0.0) && left_start(before, si, &t[..casts])).then_some((si, c.spell.as_str()))
+    let s = statics[before.roster.profile[ci]].spells.iter().find(|s| s.name == c.spell)?;
+    let speeds = (s.modifier.advance_in, s.modifier.rush_in) != (0.0, 0.0) || crate::lent::for_a_move(&statics[before.roster.profile[si]], &s.grants_rule);
+    (speeds && left_start(before, si, &t[..casts])).then_some((si, c.spell.as_str()))
 }
 
 /// The `late_speed_spell` that landed on the acting unit. GF v3.6.1 p.2 Caster(X) and the spells' "once (next time the effect would

@@ -1301,7 +1301,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		elif takes and report.has("core_surprise"):
 			# The core's one idle call spends the Shaken Surprise Attack chance and recovers (GF p.1, 199).
 			await _solo_ai_core_call(unit, report, null, [])
-		elif not CoreActivation.rules_core().idle_shaken_recovery(unit.is_shaken, int(report.get("action", -1)),
+		elif not CoreActivation.rules_core().idle_shaken_recovery(CoreActivation.whole_unit_shaken(unit), int(report.get("action", -1)),
 				bool(report.get("shoot", false)), bool(report.get("aircraft", false))):
 			# Clear ground and a mandatory flight need only the verdict. A second activation could repeat start effects.
 			return unit
@@ -1310,8 +1310,9 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 				battle_log.log_event(BattleLog.Category.MOVEMENT,
 					"%s makes its mandatory %d\" flight (Aircraft)" % [unit.get_name(), int(solo_controller.last_move_budget_in)], true)
 			await _solo_animate_move(solo_controller.last_move_paths)
-		if unit.is_shaken and radial_menu_controller != null:
-			radial_menu_controller.card_toggle_shaken(unit)
+		if radial_menu_controller != null:
+			if unit.is_shaken:
+				radial_menu_controller.card_toggle_shaken(unit)
 			_solo_mirror_shaken(unit)
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL, "%s spends its activation idle — recovers from Shaken" % unit.get_name(), true)
@@ -3631,14 +3632,25 @@ func hotseat_record_activation(slot: int) -> void:
 		_hotseat_turn.side_on_turn = _hotseat_turn.slot_a
 	_hotseat_turn.after_activation(slot, _hotseat_eligible_counts())
 	if _hotseat_turn.side_on_turn == TwoHumanTurn.NONE:
-		_ensure_solo_controller()
-		var again: int = await SecondWindPrompt.offer(self, [_hotseat_turn.slot_a, _hotseat_turn.slot_b])
-		if again == 0:
-			await _hotseat_end_round()
-			return
-		if again < 0:
-			return
+		await _hotseat_close_round(slot)
+	else:
+		_hotseat_handover(slot)
+
+
+## Next Round on a spent table has no last actor. Keep the recorded opener.
+func _hotseat_close_round(last_slot := TwoHumanTurn.NONE) -> void:
+	if _hotseat_turn == null:
+		_hotseat_turn = TwoHumanTurn.new()
+	_ensure_solo_controller()
+	var again: int = await SecondWindPrompt.offer(self, [_hotseat_turn.slot_a, _hotseat_turn.slot_b])
+	if again == 0:
+		await _hotseat_end_round()
+	elif again > 0:
 		_hotseat_turn.side_on_turn = again
+		_hotseat_handover(last_slot)
+
+
+func _hotseat_handover(slot: int) -> void:
 	_hotseat_handover_line(slot)
 	_update_round_button()
 	# 3.3a: the host owns the token — after a completed activation it tells every peer the next side.
@@ -3679,7 +3691,7 @@ func _hotseat_end_round() -> void:
 	_solo_core_round_begin_pending = core_h > 0
 	opr_army_manager.advance_round()
 	_solo_core_round_begin_pending = false
-	_refresh_round_visuals()
+	_refresh_after_round_advance()
 	if network_manager != null:
 		network_manager.broadcast_round_advance()
 	var finished_first: int = opener if opener != TwoHumanTurn.NONE else (_hotseat_turn.slot_a if _hotseat_turn != null else 1)
@@ -6464,7 +6476,7 @@ func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = 
 		if uu != null:
 			_solo_spend_once_mods(uu, roles, false, keep_spell)
 	for hero in member.get_attached_heroes():   # a rule on a joined hero's record is the whole unit's
-		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered"), false)
+		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered" or r.begins_with("rule:")), false)
 
 
 ## Ask the rules core (`NmlCore.round_begin`) which live spell records expire at the round change.
@@ -10170,7 +10182,7 @@ func _solo_on_own_base(unit: GameUnit, point: Vector3) -> bool:
 ## Pure gate for OD 7 shooting lines during a hovered point move: Advance shoots (unless Shaken
 ## or Cumbersome under rules 3.6); Rush shoots only with Quick Shot.
 func _solo_auto_point_can_shoot(unit: GameUnit, verb: int) -> bool:
-	if unit == null or unit.is_shaken or cumbersome_active(unit):
+	if unit == null or CoreActivation.whole_unit_shaken(unit) or cumbersome_active(unit):
 		return false
 	return verb == AiDecision.Action.ADVANCE \
 		or (verb == AiDecision.Action.RUSH and (CoreActivation.quick_shot(unit, null) \
@@ -11779,6 +11791,7 @@ func _solo_battleborn_recovery() -> void:
 			# The owner rolls locally or online, with the visible fallback for an empty seat.
 			faces = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
 		if CoreActivation.left_behind(self, gu): return   # loaded over or cleared while its owner was asked
+		_solo_spend_once_kind(gu, ["rule:" + rule])   # lent once: its die uses it up
 		var recovered: bool = CoreActivation.rules_core().battleborn_recovered(PackedInt64Array(faces), target)
 		if recovered and radial_menu_controller != null:
 			radial_menu_controller.card_toggle_shaken(gu)
@@ -13022,13 +13035,13 @@ func _on_remote_sort_table() -> void:
 	object_manager.sort_table(false)
 
 
-## Solo rounds can only settle in play. A manual table keeps its independent round tools.
+## Automatic rounds can only settle in play. A manual table keeps its independent round tools.
 func _solo_waiting_for_start() -> bool:
-	return _solo_alternation_active() and opr_army_manager != null and opr_army_manager.is_deployment_phase()
+	return opr_army_manager != null and (_solo_alternation_active() or _solo_engine_automatic()) and opr_army_manager.is_deployment_phase()
 
 
 ## Advances the game round after confirmation. The prompt names the round it moves
-## ONTO (community request, GitHub #161) — and in a solo match's final round it says
+## ONTO (community request, GitHub #161) — and in an Automatic match's final round it says
 ## plainly that advancing ends the game.
 func _on_next_round() -> void:
 	if _round_action_finished() or _solo_waiting_for_start():
@@ -13047,14 +13060,7 @@ func _on_next_round() -> void:
 		next_round_button_label(rnd, fin), _do_next_round.bind(rnd))
 
 
-## Advances the game round (OPR bookkeeping; clears all activations), refreshes
-## visuals, and syncs to remote peers so everyone shares the same round.
-## Bug 30 (Linux test 2026-07-19): in a SOLO game the manual button now runs the SAME
-## end-of-round truth as the auto-advance — seize, advance, the ROUND-START sequence
-## (Steadfast/Battleborn recovery, Ambush arrivals + prompt) and the alternation reset.
-## The old direct advance_round() skipped all of it, so manually staged states (a
-## hand-marked Shaken unit) never saw their round-start rolls — which also made the
-## button useless as a TESTING lever for round-gated rules (maintainer request).
+## Automatic tables use the same settlement as the final activation.
 ## `asked_in`: the round the press belongs to. Online both players may press for the same round; the late one is dropped.
 func _do_next_round(asked_in := 0) -> void:
 	if _hotseat_side_on_turn() == 0:
@@ -13076,23 +13082,17 @@ func _do_next_round(asked_in := 0) -> void:
 		CoreActivation.close_all(self)   # release the open unit and its restart snapshot before the round autosave
 		await _solo_end_round()
 		return
+	if _solo_engine_automatic():
+		CoreActivation.close_all(self)
+		await _hotseat_close_round()
+		return
 	if opr_army_manager:
 		opr_army_manager.advance_round()
-	if not _solo_engine_automatic():
-		_solo_growth_round_start()
-	_refresh_round_visuals()
-	# Round advance ends every activation — the painted move trails sweep clean.
-	if move_trails:
-		move_trails.on_round_advance()
-	if undo_manager != null:
-		undo_manager.expire_move_takebacks()   # #162: round advance ends every activation
+	_solo_growth_round_start()
+	_refresh_after_round_advance()
 	CoreActivation.close_all(self)   # one-core P3 step 36: the open one-core activations end with the round
 	if network_manager:
 		network_manager.broadcast_round_advance()
-	if _solo_engine_automatic():
-		var opener: int = _hotseat_turn.next_round_opener() if _hotseat_turn != null else TwoHumanTurn.NONE
-		await _hotseat_start_round(opener)
-		return
 	# Manual tables still resolve Reinforcement. A copy promised in
 	# the last round must still arrive here, through the rules core as at every other table (the whole copy at its one
 	# moment, or the return is lost). The table that advances the round runs it (online: the host); human seats only
@@ -13108,11 +13108,7 @@ func _on_remote_round_advanced() -> void:
 	_cancel_table_coordinate()
 	SecondWindPrompt.close(self)
 	_solo_growth_round_start()   # coverage wave: same tick as the local MP branch — both peers land identical counters
-	_refresh_round_visuals()
-	if move_trails:
-		move_trails.on_round_advance()
-	if undo_manager != null:
-		undo_manager.expire_move_takebacks()   # #162: round advance ends every activation
+	_refresh_after_round_advance()
 	CoreActivation.close_all(self)   # one-core P3 step 36: the open one-core activations end with the round
 	var start_state := {}
 	if network_manager != null and network_manager.has_method("take_remote_round_start_state"):
@@ -13120,6 +13116,14 @@ func _on_remote_round_advanced() -> void:
 	if start_state.has("ai_took_last_activation"):
 		if _online_ai_room(): _apply_turn_token(0)
 		_solo_ai_took_last_activation = bool(start_state["ai_took_last_activation"])
+
+
+func _refresh_after_round_advance() -> void:
+	_refresh_round_visuals()
+	if move_trails:
+		move_trails.on_round_advance()
+	if undo_manager != null:
+		undo_manager.expire_move_takebacks()
 
 
 ## Refreshes everything advance_round() affects: the button label plus the
@@ -13136,7 +13140,7 @@ func _refresh_round_visuals() -> void:
 
 ## The Next Round button/confirm label names the round it moves ONTO ("Next Round → 3"
 ## while Round 2 is played) — the old "(current)" suffix read as the round the button
-## opens (community confusion, GitHub #161). In a solo match's final round the same
+## opens (community confusion, GitHub #161). In an Automatic match's final round the same
 ## control ends the game, so it says that instead. Static + pure for the unit test.
 static func next_round_button_label(current_round: int, final_round: bool) -> String:
 	if final_round:
@@ -13158,9 +13162,8 @@ static func next_round_confirm_body(current_round: int, final_round: bool, activ
 
 
 ## Use the same match length as settlement even before a loaded table creates its controller.
-## Only the solo button settles the match. Two-human tables keep their own advance controls.
 func _solo_final_round_active() -> bool:
-	return opr_army_manager != null and _solo_alternation_active() \
+	return opr_army_manager != null and (_solo_alternation_active() or _solo_engine_automatic()) \
 		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds()))
 
 

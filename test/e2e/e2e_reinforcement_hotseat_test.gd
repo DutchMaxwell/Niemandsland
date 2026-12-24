@@ -133,3 +133,39 @@ func test_the_automatic_hotseat_round_start_brings_the_copy_back(timeout := 1200
 	await ArrivalFacade.hotseat_start_round(_main, TwoHumanTurn.NONE)
 	assert_object(_copy_of(u)).override_failure_message("the automatic round start skipped the due copy").is_not_null()
 	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("the promise is still open").is_equal(-1)
+
+
+## Reinforcement has no tray drag. The owner clicks the placement ghost before either side activates.
+func test_a_due_reinforcement_lands_where_the_owner_clicks() -> void:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var u := _carrier("Clan Rats", 1)
+	u.is_shaken = true
+	await _main.solo_begin_reinforcement(u)
+	_main.opr_army_manager.current_round = 2
+	assert_int(SoloController.reinforcement_due_round(u)).is_equal(2)
+	SoloHarness.turn_to(_main, 0)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_zero()
+	ArrivalFacade.reinforcement_from_ghost(_main, u)
+	var ghosts := _main.get_children().filter(func(child: Node) -> bool: return child is PlacementGhost)
+	assert_int(ghosts.size()).is_equal(1)
+	if ghosts.size() != 1:
+		return
+	var ghost := ghosts[0] as PlacementGhost
+	var aim := Vector3(6 * INCH, 0.0, ArrivalFacade.table_rect(_main).end.y - 4 * INCH)
+	var motion := InputEventMouseMotion.new()
+	motion.position = _main.get_viewport().get_camera_3d().unproject_position(aim)
+	ghost._unhandled_input(motion)
+	assert_bool(ghost.is_valid_now()).is_true()
+	var click := InputEventMouseButton.new()
+	click.position = motion.position
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	ghost._unhandled_input(click)
+	await _runner.simulate_frames(4)
+	var copy := _copy_of(u)
+	assert_object(copy).is_not_null()
+	if copy != null:
+		var landed: Vector3 = copy.models[0].node.global_position
+		assert_float(landed.x).is_equal_approx(aim.x, 0.001)
+		assert_float(landed.z).is_equal_approx(aim.z, 0.001)
+		assert_int(SoloController.reinforcement_due_round(u)).is_equal(-1)

@@ -411,15 +411,15 @@ func _sort_units(a, b) -> bool:
 func _local_units() -> Array:
 	if army_manager == null:
 		return []
-	# The offline peer may report seat one even when the human plays Red.
+	# An offline peer may report seat one even when both armies share the table.
 	var online: bool = network_manager != null and network_manager.has_method("is_multiplayer_active") \
 		and network_manager.is_multiplayer_active()
 	var slot := int(solo_human_slot.call()) if not online and solo_human_slot.is_valid() else 0
-	if slot == 0 and network_manager != null and network_manager.has_method("get_my_player_slot"):
+	if online and network_manager.has_method("get_my_player_slot"):
 		slot = int(network_manager.get_my_player_slot())
 	if slot > 0:
 		return army_manager.get_game_units_for_player(slot)
-	# Single-player / slot not yet assigned in MP: show every unit.
+	# Shared table or an online seat still awaiting assignment.
 	return army_manager.get_all_game_units()
 
 
