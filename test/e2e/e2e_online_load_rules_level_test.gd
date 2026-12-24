@@ -151,6 +151,25 @@ func test_an_open_start_question_is_asked_once() -> void:
 	assert_int(_cards(QUESTION).size()).is_equal(1)
 
 
+## While the host's file is being read, a new player joins who never agreed, or the guest switches to Manual: the file does not bring
+## Automatic back.
+func test_a_change_during_the_load_counts(how: String, test_parameters := [["a new player joins"], ["the guest switches to Manual"]]) -> void:
+	await _seat(true, AUTOMATIC)
+	_file(AUTOMATIC)
+	_t.net.peer_version_validated.connect(Callable(_t.main, "_on_peer_version_validated"))
+	_t.main.save_manager.table_replacing.connect(func() -> void:
+		if how == "a new player joins":
+			_t.net.peer_version_validated.emit(3)
+		else:
+			_receive([{"t": "sync_rules_automation", "p": {"level": MANUAL}}], 2))
+	var before := _t.net.wire.size()
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(4)
+	assert_int(_level()).override_failure_message("%s" % [_t.lines]).is_equal(MANUAL)
+	assert_array(_frames(before).filter(func(f: Dictionary) -> bool: return f.t == "restore_rules_automation")).is_empty()
+	assert_int(_cards(QUESTION).size()).is_equal(1)
+
+
 ## The players take the level back while the guest's table is still being built: it stays Manual.
 func test_manual_during_the_rebuild_stays_manual() -> void:
 	await _seat(true, AUTOMATIC)

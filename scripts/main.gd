@@ -16449,6 +16449,7 @@ func _on_sync_rules_automation(level: Variant, from_peer: int) -> void:
 ## only when it actually changed. Returns whether it changed.
 func _set_rules_manual_logged(who: String) -> bool:
 	_rules_restored_in_sync = false
+	_load_found_agreed_level = false   # taken back, or a player joined who never agreed, while the file is being read
 	if opr_army_manager == null or opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
 		return false
 	opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
