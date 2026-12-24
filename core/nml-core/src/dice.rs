@@ -359,8 +359,28 @@ impl Tray {
     /// target group. A supplied tray keeps it; a seeded tray ignores the call, so every seeded path lands automatically as before.
     pub fn offer_wound_alloc(&mut self, id: String, answer: Option<Vec<usize>>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.wound_choices.push(WoundChoice { id, answer, reached: None, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.wound_choices.push(WoundChoice { id, answer, reached: None, wounds: 0, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
         }
+    }
+
+    /// The core opens the two-way question `id` itself: asked as if the transcript had probed it, unless the transcript names it.
+    pub fn ask_two_way(&mut self, id: &str) {
+        if self.feed.as_ref().is_some_and(|f| !f.strike_back_choices.iter().any(|c| c.id == id)) {
+            self.offer_strike_back(id.to_string(), None);
+        }
+    }
+
+    /// `ask_two_way` for the allocation of `wounds`. One activation can open several under one `prefix`: the id ends in the next number.
+    pub fn ask_next_wound_alloc(&mut self, prefix: &str, wounds: i64) -> String {
+        let choices = self.feed.as_ref().map_or(&[][..], |f| &f.wound_choices);
+        let id = format!("{prefix}{}", choices.iter().filter(|c| c.reached.is_some() && c.id.starts_with(prefix)).count());
+        if !choices.iter().any(|c| c.id == id) {
+            self.offer_wound_alloc(id.clone(), None);
+        }
+        if let Some(c) = self.feed.as_mut().and_then(|f| f.wound_choices.iter_mut().find(|c| c.id == id)) {
+            c.wounds = wounds;
+        }
+        id
     }
 
     /// A group's pool landing reaches choice `id` with the target's living capture slots `options`.
@@ -792,6 +812,7 @@ pub struct WoundChoice {
     pub id: String,
     pub answer: Option<Vec<usize>>,
     pub reached: Option<(usize, Vec<usize>, String)>,
+    pub wounds: i64,   // how many to place, where the core opened the question itself; else 0
     pub bad: Option<String>,
     pub lines: Vec<LogLine>,
     pub landings: Vec<Landing>,

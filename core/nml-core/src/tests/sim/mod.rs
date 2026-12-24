@@ -1962,6 +1962,7 @@ mod v36_g4r4_granted_range;
 mod cover_screen;
 mod grant_scope_leak;
 mod attacker_side_grants;
+mod pick_cards;
 mod unstoppable_aura;
 mod utility_move_buff_pins;
 mod v36_ai;

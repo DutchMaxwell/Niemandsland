@@ -394,8 +394,8 @@ func _probe(scenario: String) -> Dictionary:
 			var hero := _unit(1, "Hero", 1.0, {"models": 1, "quality": 3, "rules": ["Hero"]})
 			squad.unit_properties["attached_heroes"] = [hero]
 			hero.unit_properties["attached_to"] = squad
-			return {"ids": CoreActivation.pending_choices(_main, squad, [{"t": "begin"}]),
-				"want": "hero_morale:%s" % squad.unit_id}
+			# The standalone morale doors ask it; inside an activation the core asks by itself (e2e_owner_decides_morale_test).
+			return {"ids": CoreActivation.hero_morale_probes(_main, squad), "want": "hero_morale:%s" % squad.unit_id}
 		"interference":
 			var seer := _unit(2, "Seer", 0.0, {"rules": ["Caster(2)"]})
 			var warden := _unit(1, "Warden", 12.0, {"rules": ["Caster(2)"]})
@@ -433,8 +433,10 @@ func _probe(scenario: String) -> Dictionary:
 		"tag_target":
 			var tagger := _unit(1, "Tagger", 0.0, {"faction_folder": "jackals", "rules": ["Precision Tag"]})
 			var prey := _unit(2, "Prey", 12.0)
-			return {"ids": CoreActivation.pending_choices(_main, tagger, _shoot(prey)),
-				"want": "tag_target:%s" % tagger.unit_id}
+			var h := CoreActivation.capture(_main, true)
+			var ids := CoreActivation.pending_choices(_main, tagger, _shoot(prey), h)
+			(_main.solo_controller as SoloController)._core_node_ready().release(h)
+			return {"ids": ids, "want": "tag_target:%s" % tagger.unit_id}
 		"strike_back":
 			var charger := _unit(2, "Charger", 0.0)
 			var holder := _unit(1, "Holder", 6.0)
@@ -626,7 +628,9 @@ func test_tag_target_probes_every_tag_name_at_every_seat() -> void:
 				{"faction_folder": pair[1], "rules": [pair[0]]})
 			var prey := _unit(2, "Prey %s %s" % [str(pair[0]).replace(" ", ""), seat], 12.0)
 			var want := "tag_target:%s" % bearer.unit_id
-			var ids := CoreActivation.pending_choices(_main, bearer, _shoot(prey))
+			var h := CoreActivation.capture(_main, true)
+			var ids := CoreActivation.pending_choices(_main, bearer, _shoot(prey), h)
+			(_main.solo_controller as SoloController)._core_node_ready().release(h)
 			if not ids.has(want):
 				missed.append("%s @ %s: %s not probed (probed %s)" % [pair[0], seat, want, ids])
 	assert_array(missed).override_failure_message("tag names a human owner is never asked:\n%s" % "\n".join(missed)).is_empty()

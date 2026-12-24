@@ -9717,7 +9717,9 @@ impl UnitStatic {
             is_caster,
             spells,
             caster_group: crate::caster_tokens::is_group(&p.special_rules),
-            casts_per_round: p.caster_value,
+            casts_per_round: if crate::caster_tokens::is_group(&p.special_rules) {
+                crate::caster_tokens::value(&p.special_rules, p.model_count, &p.game_system, rules_epoch)
+            } else { p.caster_value },
             lends_per_round: if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { crate::caster_tokens::lends_value(&p.special_rules) } else { 0 },
             // Wave 4 follow-up (port-spell-accumulator), gated on the FROZEN
             // `EPOCH_7_TABLE_RULES`: a record below 7 keeps the flag off and
