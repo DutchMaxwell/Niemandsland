@@ -79,3 +79,63 @@ fn a_hero_drawn_alone_is_a_move_and_nobody_moving_is_a_hold() {
     assert!(shot(0.0, 9.0), "the Hero rushed: his unit has rushed");
     assert!(!shot(0.0, 0.0), "nobody moved: a Hold, the unit may shoot");
 }
+
+/// A full placement as sent by the computer. Only the Hero may have moved, by hero_in inches.
+fn shot_inputs(st: &State, kind: i64, hero_in: f64) -> Vec<Input> {
+    let at = placed(st, 0.0, hero_in);
+    vec![Input::Begin, Input::Placed { trails: vec![vec![]; at.len()], at, pose: None },
+        Input::Intent { kind, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }]
+}
+
+#[test]
+fn the_shot_check_accepts_a_stationary_joined_unit_after_declaring_rush() {
+    for system in ["gf", "aof"] {
+        let (st, statics) = joined(system);
+        let blocked = |epoch, dx| crate::activation::rush_shot_refusal_at(&statics, &st, 0, RUSH, &shot_inputs(&st, RUSH, dx)[..2], epoch).is_some();
+        assert!(blocked(EPOCH_198_GRANT_SCOPE, 0.0), "{system}: old replay");
+        assert!(blocked(EPOCH_199_MARK_GRANTS, 1.0), "{system}: only the Hero moved");
+        assert!(!blocked(EPOCH_199_MARK_GRANTS, 0.0), "{system}: the whole unit held");
+    }
+}
+
+fn one_shot(system: &str, epoch: u32, kind: i64, hero_in: f64, quick_shot: bool, face: u8) -> ActStep {
+    let (mut st, mut statics) = joined(system);
+    st.positions[2].iter_mut().for_each(|p| p[2] = 0.0);
+    statics[0].quick_shot_active = quick_shot;
+    // Keep the Ranged Slayer Hold gate fixed across the two epochs to isolate the action.
+    statics[0].shoot[0].cond_ap.push(crate::unit::CondAp {
+        name: "Ranged Slayer".into(), ap_bonus: 2, condition: "vs_tough_ge".into(), threshold: 3, gate: "hold_shot".into(), ..Default::default()
+    });
+    statics[2].ctx.tough = 3;
+    let mut t = shot_inputs(&st, kind, hero_in);
+    t.push(Input::Faces(vec![face]));
+    step_activation(&statics, &st, "a", &Terrain::default(), Seams { moved_shoot: true, ..seams(epoch) }, &t, true)
+}
+
+#[test]
+fn a_stationary_rush_fires_without_using_quick_shot() {
+    for system in ["gf", "aof"] {
+        let uses_quick_shot = |epoch, quick_shot| {
+            let ActStep::Done { lines, volley_fired: true, .. } = one_shot(system, epoch, RUSH, 0.0, quick_shot, 1)
+                else { panic!("{system}: expected one shot") };
+            lines.iter().any(|l| l.text.contains("Quick Shot"))
+        };
+        assert!(uses_quick_shot(EPOCH_198_GRANT_SCOPE, true), "{system}: used Quick Shot in the replay");
+        assert!(!uses_quick_shot(EPOCH_199_MARK_GRANTS, true), "{system}: Hold does not use Quick Shot");
+        assert!(!uses_quick_shot(EPOCH_199_MARK_GRANTS, false), "{system}: even an ordinary rifle fires");
+    }
+}
+
+#[test]
+fn a_stationary_advance_gets_ranged_slayer_only_if_the_hero_also_stood_still() {
+    for system in ["gf", "aof"] {
+        let save = |epoch, hero_in| {
+            let ActStep::NeedRoll { kind: "defense", target, .. } = one_shot(system, epoch, ADVANCE, hero_in, false, 6)
+                else { panic!("{system}: expected the save") };
+            target
+        };
+        assert_eq!(save(EPOCH_198_GRANT_SCOPE, 0.0), 4, "{system}: old replay");
+        assert_eq!(save(EPOCH_199_MARK_GRANTS, 1.0), 4, "{system}: the Hero moved");
+        assert_eq!(save(EPOCH_199_MARK_GRANTS, 0.0), 6, "{system}: Hold grants AP(+2)");
+    }
+}
