@@ -9000,20 +9000,17 @@ func _solo_log_rule_inventory(player_id: int, human := false) -> void:
 
 
 func _solo_rule_inventory_for(player_id: int) -> Dictionary:
-	var names: Array = []
-	var first_unit: GameUnit = null
+	var inv := {"resolved": {}, "decision": {}, "unknown": {}}
 	for u in opr_army_manager.get_game_units_for_player(player_id):
 		var gu := u as GameUnit
 		if gu == null:
 			continue
-		if first_unit == null:
-			first_unit = gu
-		names.append_array(_solo_rules_without_items(gu.get_special_rules(), gu.unit_properties.get("item_grants", {})))
-		for w in _solo_all_weapons(gu):
-			if w is Object and (w as Object).get("special_rules") != null:
-				names.append_array((w as Object).special_rules)
-	var inv := SoloController.classify_rule_inventory(names,
-		_solo_modeled_rules_for(first_unit), _solo_decision_rules_for(first_unit))
+		var names := _solo_carried_rules(gu)
+		var played: Array = names.filter(_solo_plays_rule(gu)).map(func(r) -> String: return RulesRegistry.base_rule_name(str(r)))
+		var part := SoloController.classify_rule_inventory(names, played, _solo_decision_rules_for(gu))
+		for group: String in part:
+			for n in part[group]:
+				inv[group][n] = int(inv[group].get(n, 0)) + int(part[group][n])
 	var by_hand: Array = (inv["unknown"] as Dictionary).keys()
 	by_hand.sort()
 	return {"resolved": _solo_inventory_list(inv["resolved"]),
@@ -9102,10 +9099,28 @@ static func _solo_rules_without_items(rules: Array, item_grants: Variant) -> Arr
 func _solo_log_unmodeled_rules(unit: GameUnit) -> void:
 	if unit == null or battle_log == null:
 		return
-	var rules: Array = _solo_rules_without_items(unit.get_special_rules(), unit.unit_properties.get("item_grants", {}))
+	var plays := _solo_plays_rule(unit)
+	for r in _solo_carried_rules(unit):
+		var rule_name := RulesRegistry.base_rule_name(str(r))
+		if rule_name.is_empty() or _solo_unmodeled_logged.has(rule_name):
+			continue
+		_solo_unmodeled_logged[rule_name] = true
+		if not plays.call(r):
+			battle_log.log_event(BattleLog.Category.GENERAL, "Note: \"%s\" is not automated in solo — apply it manually" % rule_name, true)
+
+
+## The rules of `unit` and of its weapons as they are written there, an item replaced by the rules it grants.
+func _solo_carried_rules(unit: GameUnit) -> Array:
+	var rules := _solo_rules_without_items(unit.get_special_rules(), unit.unit_properties.get("item_grants", {}))
 	for w in _solo_all_weapons(unit):
 		if w is Object and (w as Object).get("special_rules") != null:
 			rules.append_array((w as Object).special_rules)
+	return rules
+
+
+## Does the table or the core play a rule that `unit` carries? The answer is a question to put to each of its rules. The note
+## in the log and the start card both ask here, so they cannot tell the player different things.
+func _solo_plays_rule(unit: GameUnit) -> Callable:
 	var modeled_tokens: Array = _solo_modeled_rules_for(unit)   # system-scoped (wave 5), const fallback
 	# NML-1112: an EXACT name (or its rated / "(spell)" form), never a prefix — "Fearsome X" is not "Fear".
 	var is_modeled := func(n: String) -> bool: return modeled_tokens.any(func(k) -> bool: return GameUnit.rule_name_matches(n, str(k)))
@@ -9115,17 +9130,12 @@ func _solo_log_unmodeled_rules(unit: GameUnit) -> void:
 	var core_grants: PackedStringArray = CoreActivation.rules_core().play_time_grants()
 	var system := RulesRegistry.system_of_unit(unit)
 	var faction := RulesRegistry.faction_of_unit(unit)
-	for r in rules:
+	return func(r) -> bool:
 		var rule_name := RulesRegistry.base_rule_name(str(r))
-		if rule_name.is_empty() or _solo_unmodeled_logged.has(rule_name):
-			continue
-		var modeled: bool = is_modeled.call(rule_name) or (granted_by.get(rule_name, []) as Array).any(
+		return is_modeled.call(rule_name) or (granted_by.get(rule_name, []) as Array).any(
 			func(c) -> bool: return is_modeled.call(str(c))) or (str(r).ends_with(SOLO_SPELL_GRANT_SUFFIX)
 			and core_grants.has(str(r).trim_suffix(SOLO_SPELL_GRANT_SUFFIX).strip_edges())) \
 			or not str(CoreActivation.rules_core().picked_aura_grant_read(system, faction, str(r), AiActRecorder.rules_epoch)).is_empty()
-		_solo_unmodeled_logged[rule_name] = true
-		if not modeled:
-			battle_log.log_event(BattleLog.Category.GENERAL, "Note: \"%s\" is not automated in solo — apply it manually" % rule_name, true)
 
 
 ## Rules 3.6: "4", or "4 (Fear: 1, self-inflicted: 2)" for what sits on top of the `struck` wounds the enemy dealt.
