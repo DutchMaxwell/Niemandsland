@@ -345,15 +345,33 @@ pub fn joined_shaken(host: bool, hero: bool) -> JoinedShaken {
 }
 
 /// GF Core Rules v3.6.1 p. 1, Shaken: from EPOCH_199_MARK_GRANTS a joined unit is Shaken when any living member
+/// (host or joined Hero) is Shaken. One rule for the state and the table's flags (`whole_unit_shaken_flags`).
+fn any_living_shaken(host_alive: bool, host_shaken: bool, heroes: &[(bool, bool)]) -> bool {
+    (host_alive && host_shaken) || heroes.iter().any(|&(alive, shaken)| alive && shaken)
+}
+
+/// GF Core Rules v3.6.1 p. 1, Shaken: from EPOCH_199_MARK_GRANTS a joined unit is Shaken when any living member
 /// (host or joined Hero) is Shaken. Below 199, or without the hero-attach seam, only the named unit's own flag counts.
 pub fn whole_unit_shaken(state: &State, si: usize, rules_epoch: u32) -> bool {
     if !rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) {
         return state.shaken[si];
     }
     let root = state.attached_to.get(si).copied().flatten().unwrap_or(si);
-    std::iter::once(root)
-        .chain(state.attached.get(root).into_iter().flatten().copied())
-        .any(|m| state.alive.get(m).copied().unwrap_or(0) > 0 && state.shaken.get(m).copied().unwrap_or(false))
+    let host = (state.alive.get(root).copied().unwrap_or(0) > 0, state.shaken.get(root).copied().unwrap_or(false));
+    let heroes: Vec<(bool, bool)> = state.attached.get(root).into_iter().flatten()
+        .map(|&m| (state.alive.get(m).copied().unwrap_or(0) > 0, state.shaken.get(m).copied().unwrap_or(false)))
+        .collect();
+    any_living_shaken(host.0, host.1, &heroes)
+}
+
+/// The same rule from the table's own flags (the GDExtension door): the host and each joined Hero as
+/// `(alive, shaken)`. From EPOCH_199_MARK_GRANTS any living member's Shaken makes the whole unit Shaken;
+/// below 199 only the host's own flag counts.
+pub fn whole_unit_shaken_flags(host_alive: bool, host_shaken: bool, heroes: &[(bool, bool)], rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) {
+        return host_shaken;
+    }
+    any_living_shaken(host_alive, host_shaken, heroes)
 }
 
 pub(crate) fn whole_unit_shaken_in(state: &State, si: usize, seams: Seams) -> bool {
