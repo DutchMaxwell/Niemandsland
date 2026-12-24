@@ -2064,7 +2064,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	action = int(flank["action"])
 	do_shoot = bool(flank["shoot"])
 	action_why = str(flank["why"])
-	if corridor_replaced_charge:
+	if corridor_replaced_charge and not planner_used:   # a search plan replaced the tree: its probe says nothing
 		var fallback_name := AiDecision.action_name(action)
 		_rule_note(report, "%s: charge on %s rejected — the executable corridor cannot reach contact within %.1f\"; %s instead" % [
 			unit.get_name(), target_unit.get_name(), float(charge_probe.get("effective_band_in", charge_band)),
@@ -5542,7 +5542,7 @@ static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController, lo
 		for m in unit.get_alive_models():
 			if is_instance_valid(m.node):
 				return mrc.bands_for_model(m.node, log_verdict)
-	return MovementRangeController.move_bands_for_props(unit.unit_properties)
+	return MovementRangeController.move_bands_for_props(unit.unit_properties.merged({"special_rules": AuraPicks.live_rules(unit, unit.get_special_rules())}, true))
 
 
 ## Musician move-action bonus (inches) for a unit (wave 5, system-scoped): +1" on move actions when the

@@ -17,6 +17,7 @@ class StubReachCore extends RefCounted:
 	var reaches := false
 	var band_in_used := 6.0
 	var invert_probe := false
+	var blocked := ""   # a target this core's corridor never reaches
 	var asked := 0
 	var last_unit := ""
 	var last_target := ""
@@ -50,7 +51,7 @@ class StubReachCore extends RefCounted:
 		last_unit = unit
 		last_target = target
 		last_band = band_in
-		if reaches:
+		if reaches and target != blocked:
 			return {"ok": true, "reaches": true, "band_in_used": band_in_used, "arc_in": 4.0,
 				"remaining_in": maxf(0.0, band_in_used - 4.0), "residual_in": 0.0, "failed_clauses": "", "reason": ""}
 		return {"ok": true, "reaches": false, "band_in_used": band_in_used, "arc_in": band_in_used,
@@ -360,3 +361,28 @@ func test_the_recorded_charge_exemption_follows_the_current_host_rules() -> void
 		core.release(h)
 		assert_bool(reach.reaches).is_equal(ignores)
 		assert_float(reach.band_in_used).is_equal_approx(12.0 if ignores else 6.0, 0.01)
+
+
+## The decision tree probed ITS target and dropped the charge. When the search then orders its own charge, that probe
+## says nothing about it: no "rejected ... charges instead" line. Without a search the line stands.
+func test_the_trees_rejected_probe_is_not_printed_over_a_searched_charge(searched: bool,
+		test_parameters := [[false], [true]]) -> void:
+	var attacker := _unit(2, "Raiders", [Vector3.ZERO])
+	var walled := _unit(1, "Walled", [Vector3(5.0 * IN2M, 0, 0)])
+	var open := _unit(1, "Open", [Vector3(0, 0, 9.0 * IN2M)])
+	var solo := _controller([attacker, walled, open])
+	var stub := StubReachCore.new()
+	stub.reaches = true
+	stub.band_in_used = 12.0
+	stub.blocked = walled.unit_id
+	solo._core_node = stub
+	if searched:
+		solo.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
+		solo._peeked_unit = attacker
+		solo._planner_intent = {"unit": attacker, "round": solo._current_round(), "target": open, "why": "test charge",
+			"action": {"kind": AiDecision.Action.CHARGE, "charge": open.unit_id}, "expectation": {"before": 0.4, "after": 0.5}}
+	assert_object(solo.activate_next_ai_unit()).is_same(attacker)
+	var said := str(solo.last_report)
+	if searched:
+		assert_int(int(solo.last_report.get("action", -1))).override_failure_message(said).is_equal(AiDecision.Action.CHARGE)
+	assert_bool(said.contains("rejected")).override_failure_message(said).is_equal(not searched)
