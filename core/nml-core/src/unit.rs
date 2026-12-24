@@ -587,6 +587,8 @@ pub struct Ctx {
     /// Army books 3.6.1 (EPOCH_110_EDITION_361): the attacked unit IS the closest enemy (`sim::instinctive_applies`, the
     /// one closest-target reading), stamped at the volley and strike seams; read by the `closest` Surge aliases.
     pub target_closest: bool,
+    /// The resolved charge has a pre-move measurement for this member (GF and AoF 3.6.1).
+    pub measured_charge: bool,
     /// Set only by `sim::resolve_with`'s real expected resolution (behind the tray's `cond_ap_dice` gate): lets
     /// `combat::profile_ev` apply charge-gated conditional AP. AI estimate contexts keep it false.
     pub resolution_cond_ap: bool,
@@ -4995,6 +4997,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         self_destruct_rating: self_destruct_rating(reg, p),
         instinctive_hit_bonus,
         target_closest: false,
+        measured_charge: false,
         resolution_cond_ap: false,
         instinctive_name: if instinctive_hit_bonus > 0 { "Instinctive" } else { "" },
         instinctive_applied: 0,
