@@ -35,7 +35,7 @@ static func morale_test(main: Node, unit: GameUnit, owner: String, melee := fals
 		"melee": melee, "own_charge": own_charge, "cause": "" if own_charge else cause,
 		"over_in": over_in, "charge_from_in": charge_from_in, "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": main._solo_is_ai_unit(unit) or bool(unit.unit_properties.get("hero_tests_morale", true)),
-		"ask_hero_morale": not CoreActivation.hero_morale_probes(main, unit, []).is_empty(),
+		"ask_hero_morale": not CoreActivation.hero_morale_probes(main, unit).is_empty(),
 		"land": true, "human_owner": not CoreActivation.morale_wound_probes(main, unit).is_empty(),
 	}
 	var start_models: Array = CoreActivation._start_models(main)   # as `CoreActivation._step_effect`

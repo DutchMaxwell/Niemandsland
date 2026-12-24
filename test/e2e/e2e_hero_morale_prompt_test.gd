@@ -38,7 +38,6 @@ func _joined_human(count := 1) -> GameUnit:
 	hero.unit_properties["special_rules"] = ["Hero"]
 	hero.unit_properties["attached_to"] = host
 	host.unit_properties["attached_heroes"] = [hero]
-	host.is_shaken = true  # no die UI: the first morale test auto-fails
 	return host
 
 
@@ -53,7 +52,8 @@ func _schedule_answer(accept: bool) -> void:
 				if accept:
 					child.ok_button.pressed.emit()
 				else:
-					child.cancel_button.pressed.emit())
+					child.cancel_button.pressed.emit()
+				SoloHarness.instant(main))   # the morale die rolls at once
 
 
 func test_decline_is_remembered_and_uses_host_quality() -> void:
@@ -64,7 +64,7 @@ func test_decline_is_remembered_and_uses_host_quality() -> void:
 	assert_bool(bool(host.unit_properties.get("hero_tests_morale", true))).is_false()
 	host.is_shaken = false
 	assert_int(MoraleHarness.morale_target(_main, host)).is_equal(5)
-	host.is_shaken = true
+	SoloHarness.instant(_main, false)
 	_schedule_answer(true)  # a reopened prompt would be counted
 	await MoraleHarness.morale_test(_main, host, "You")
 	await get_tree().create_timer(0.3).timeout
@@ -102,7 +102,6 @@ func _guest_declines(coop: bool) -> void:
 		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	var host := _joined_human(5)
 	_main.opr_army_manager.game_units[host.unit_id] = host
-	host.is_shaken = false
 	for i in [2, 3, 4]:
 		(host.models[i] as ModelInstance).is_alive = false
 	_schedule_answer(false)
