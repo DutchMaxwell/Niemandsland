@@ -494,6 +494,25 @@ func test_a_second_activation_has_the_step_the_first_one_left(first_steps: bool,
 
 
 ## Control: a rule that gives no step after a shot changes nothing, the shot ends the activation.
+## No weapon fired, no step: the target stands out of range (with and without a move before), or the player ended without a shot.
+func test_no_shot_gives_no_step(seat: String, walked: float, shoots: bool, test_parameters := [["H", 0.0, true], ["H", 4.0, true],
+		["S", 0.0, true], ["S", 4.0, true], ["O", 4.0, true], ["G", 4.0, true], ["H", 4.0, false], ["S", 4.0, false]]) -> void:
+	await _table(seat, "gf", [SHOOTER])
+	(_guard.models[0] as ModelInstance).node.global_position.x = 34.0 * INCH
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	if walked > 0.0:
+		assert_float(await _drag(-walked)).override_failure_message(_said()).is_equal_approx(walked, 0.2)
+	if shoots:
+		await _t.shoot(_runner, _guard)
+	else:
+		await _end()
+	assert_int(_offers(SHOOTER, 3)).override_failure_message("a step without a shot:\n" + _said()).is_equal(0)
+	assert_int(int(_runner.unit_properties.get("shot_round", -1))).override_failure_message("booked as a shot").is_equal(-1)
+	await _handed_over(seat)
+	assert_float(await _drag(2.0)).override_failure_message("it still steps:\n" + _said()).is_less(0.1)
+	assert_int(_stepped()).is_equal(0)
+
+
 func test_a_unit_without_a_last_move_ends_with_its_shot(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
 	await _table(seat, "gf", ["Hit & Run Fighter"], "orc_marauders")
 	await _start_and_shoot()

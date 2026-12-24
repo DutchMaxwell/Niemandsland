@@ -4961,6 +4961,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target
+		last_volley_fired = bool(r["volley_fired"])
 		_note_resolved(main, attacker)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size() and auto:
@@ -5033,6 +5034,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		_shooting = null
 	if str(r["step"]) == "done":
 		last_target = target_a
+		last_volley_fired = bool(r["volley_fired"])
 		_note_resolved(main, attacker)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
@@ -6884,6 +6886,10 @@ static func digest(units: Array) -> String:
 ## cleared by main's `core_activation_ended`, cleared at every Start and by `reset_all` too, so a cancelled or abandoned
 ## activation never hands its target on. Null = an End without an action (the actor side only).
 static var last_target: GameUnit = null
+
+## Whether a weapon rolled in the shot that set `last_target`, the core's answer. With no weapon in range or sight the activation
+## is over as well, but the unit has not shot: no rule that follows a shot applies.
+static var last_volley_fired := false
 ## Step 50: unit_id -> the round in which THIS table ran and announced that unit's activation (step 52 reads it).
 static var _announced: Dictionary = {}
 

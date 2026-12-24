@@ -10319,7 +10319,7 @@ func _solo_split_commit() -> void:
 	if outcome.free_roll:
 		CoreActivation.note_legacy(self, "human_split", attacker, [a, b])
 		_solo_human_free_roll(attacker, a, _solo_free_roll_why(attacker, [a, b]))
-	if outcome.shot:
+	if outcome.shot and (outcome.free_roll or CoreActivation.last_volley_fired):
 		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
 	human_attack_resolved.emit(attacker, false)
 	await _solo_complete_human_attack(attacker)
@@ -11113,7 +11113,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	# toggle path does the full job (GameUnit.activate marks host + heroes, marker, MP broadcast, log,
 	# alternation reply via unit_activated). A pre-toggled unit falls through to the normal pump so a
 	# mis-click fix never queues a second AI answer.
-	if outcome.shot and attacker != null:
+	if outcome.shot and (outcome.free_roll or CoreActivation.last_volley_fired) and attacker != null:
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
 		_sync_unit_property(attacker, "shot_round", opr_army_manager.current_round)
