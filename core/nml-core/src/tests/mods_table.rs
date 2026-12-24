@@ -19,7 +19,7 @@ fn live(r: &TableMod) -> LiveMod {
         range_in: r.range_in,
         grants_rule: Rc::from(r.grants_rule.as_str()),
         scope: Rc::from(r.scope.as_str()),
-        attackers: r.attackers,
+        model: false, attackers: r.attackers,
         once: true,
         game: false,
         name: Rc::from("x"),

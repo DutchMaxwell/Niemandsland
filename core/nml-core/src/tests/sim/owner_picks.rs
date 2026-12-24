@@ -193,3 +193,38 @@ fn a_joined_hero_in_reach_makes_its_unit_a_target() {
     assert_eq!(found(CURRENT_RULES_EPOCH), (vec![2], vec![2]));
     assert_eq!(found(CURRENT_RULES_EPOCH - 1), (vec![], vec![]), "recorded games measure the unit alone");
 }
+
+/// "a" (Casting Buff) with its joined Hero "ah"; "ah" always casts, "a" only with `host_casts`. Returns the state after "a"
+/// activated, plus the casting net of "a" and of "ah".
+fn casting_buffed(host_casts: bool) -> (State, Vec<UnitStatic>, i64, i64) {
+    let (mut st, mut statics) = buff_line();
+    statics[0].utility_buffs = vec![UtilityBuff {
+        range_in: 24.0, target: "friendly_caster".into(), casting_mod: 1, once: true, ..ub("Casting Buff")
+    }];
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    statics[0].is_caster = host_casts;
+    statics[1].is_caster = true;
+    let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, tray_exact: true, ..Seams::default() };
+    let board = crate::terrain::Terrain::default();
+    let next = resolve_stochastic_tray_on_board(&statics, &st, &buff_action(None), &board, seams,
+        &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap().0;
+    let nets = (casting_net_of(&statics, &next, 0, seams), casting_net_of(&statics, &next, 1, seams));
+    (next, statics, nets.0, nets.1)
+}
+
+#[test]
+fn a_casting_buff_belongs_to_one_model() {
+    let (mut st, _, host, hero) = casting_buffed(true);
+    assert_eq!((host, hero), (1, 0), "the host casts on 3+, its Hero still on 4+");
+    crate::mods::spend_once(&mut st, 1, &[crate::mods::Role::Casting], false);
+    assert_eq!(st.buffs[0].len(), 1, "the Hero's cast leaves the host's +1");
+    let (_, _, _, hero) = casting_buffed(false);
+    assert_eq!(hero, 1, "a Hero who is the only caster gets the buff");
+    // The table's question goes the same way: its records, the caster's first, then the host's.
+    let held: crate::io::PlainLedger =
+        serde_json::from_str(r#"{"buffs":[{"spell":"Casting Buff","casting_mod":1,"duration":"once","model":true}]}"#).unwrap();
+    let held = crate::io::ledger_buffs(&held, CURRENT_RULES_EPOCH);
+    let net = |chain: &[(&[crate::mods::LiveMod], i64)]| crate::spell::casting_net("c", chain, 0, CURRENT_RULES_EPOCH);
+    assert_eq!((net(&[(&held, 0)]), net(&[(&[], 0), (&held, 0)])), (1, 0));
+}

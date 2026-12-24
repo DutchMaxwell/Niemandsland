@@ -5149,21 +5149,19 @@ func arrange_selected_arrow() -> void:
 	arrangement_applied.emit("arrow")
 
 
-## #192 (grilled 2026-07-30): in a running SOLO game a reform IS movement — no model may end
-## closer to ANY enemy than it stood (the free-inches exploit: move, then arrange forward).
-## Offenders are CLAMPED back along their reform path to their old enemy distance (slight
-## deformation beats a blocked grip); the count is logged. Multiplayer stays honor-system
-## with a visibility line; sandbox play is untouched.
+## In solo and shared Automatic play a reform counts as movement. No model may end
+## closer to its nearest enemy. Move it back along its path and log the count.
+## Two players online see a warning. Manual play at one computer stays free.
 func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void:
 	var main_node := get_node_or_null("/root/Main")
 	if main_node == null or objects.is_empty() or old_positions.size() != objects.size():
 		return
-	var solo_running: bool = main_node.has_method("_solo_alternation_active") \
-			and main_node._solo_alternation_active() \
+	var mp_running: bool = _network_manager != null and _network_manager.is_multiplayer_active()
+	var clamp_reform: bool = main_node.has_method("_solo_alternation_active") \
+			and (main_node._solo_alternation_active() or (not mp_running and main_node._solo_engine_automatic())) \
 			and main_node.get("opr_army_manager") != null \
 			and not main_node.opr_army_manager.is_deployment_phase()
-	var mp_running: bool = _network_manager != null and _network_manager.is_multiplayer_active()
-	if not solo_running and not mp_running:
+	if not clamp_reform and not mp_running:
 		return
 	var own_pid := 0
 	if objects[0].has_meta("game_unit"):
@@ -5200,7 +5198,7 @@ func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void
 		if new_d >= old_d - 0.0005:
 			continue
 		max_gain_m = maxf(max_gain_m, old_d - new_d)
-		if not solo_running:
+		if not clamp_reform:
 			continue   # MP: honor system — measured, named below, never forced
 		# Clamp: binary search along old→new for the farthest point keeping the old distance.
 		var a: Vector3 = old_positions[i] as Vector3
@@ -5216,11 +5214,11 @@ func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void
 		obj.global_position = a.lerp(b, lo)
 		clamped += 1
 	var log_node = main_node.get("battle_log")
-	if solo_running and clamped > 0 and log_node != null:
+	if clamp_reform and clamped > 0 and log_node != null:
 		log_node.log_event(log_node.Category.MOVEMENT,
 			"Reform: %d model%s clamped at enemy distance — a reform is movement, no free inches" % [
 				clamped, ("" if clamped == 1 else "s")], false)
-	elif mp_running and not solo_running and max_gain_m > 0.0127 and log_node != null:
+	elif mp_running and not clamp_reform and max_gain_m > 0.0127 and log_node != null:
 		# NML-946: the only rules line in the game that exists ONLY in multiplayer — and it stayed on
 		# the reforming client, so the player whose units the gain was made toward never read it. It
 		# goes through main's rules-line channel; the honour system needs both sides to see the notice.

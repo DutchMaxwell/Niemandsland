@@ -166,7 +166,7 @@ fn paired_wounds(epoch: u32, sys: &str, robot: bool, active: bool, boost: bool) 
     if boost {
         st.buffs[0].push(crate::mods::LiveMod {
             grants_rule: "Enhanced Self-Repair".into(), name: "Enhanced Self-Repair".into(), scope: "".into(),
-            attackers: false, once: true, game: false, hit_mod: 0, casting_mod: 0, morale_mod: 0,
+            model: false, attackers: false, once: true, game: false, hit_mod: 0, casting_mod: 0, morale_mod: 0,
             ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         });
     }

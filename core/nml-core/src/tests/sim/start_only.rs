@@ -579,7 +579,7 @@ fn door_q2_the_reanimation_pool_reads_no_spell_record() {
     let mut rec_st = st.clone();
     rec_st.buffs[0] = vec![crate::mods::LiveMod {
         hit_mod: -1, casting_mod: -1, morale_mod: -1, ap_mod: 1, def_mod: -1, defense_mod: -1, move_mod: 1, range_in: 6,
-        grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Hex"),
+        grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: false, game: false, name: Rc::from("Hex"),
     }];
     let run = |s: &State| match (ask(s, &statics, &[Input::Begin, Input::Start]), ask(s, &statics, &[Input::Begin, Input::Start, pool_faces()])) {
         (ActStep::NeedRoll { kind, count, target, .. }, ActStep::Done { state, lines, .. }) =>

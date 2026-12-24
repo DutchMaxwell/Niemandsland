@@ -743,8 +743,9 @@ pub fn casting_net(caster: &str, chain: &[(&[crate::mods::LiveMod], i64)], ampli
     let say = |m: i64, net: i64, rule: &str| {
         crate::sim::trace_rule("cast", rule, &format!("{m:+} to {caster}'s cast target (casting_net now {net})"));
     };
-    for &(records, snapshot) in chain {
-        for r in records.iter().filter(|r| crate::mods::matches(r, crate::mods::Role::Casting, false)) {
+    for (k, &(records, snapshot)) in chain.iter().enumerate() {
+        // The caster comes first in the chain: a record picked for one model of its unit is that model's alone.
+        for r in records.iter().filter(|r| (k == 0 || !r.model) && crate::mods::matches(r, crate::mods::Role::Casting, false)) {
             net += r.casting_mod;
             say(r.casting_mod, net, "Casting modifier");
         }

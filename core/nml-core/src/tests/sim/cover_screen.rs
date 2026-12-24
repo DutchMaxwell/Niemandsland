@@ -128,7 +128,7 @@ fn container_volley_marked(
     if let Some((spell, grant)) = mark {
         st.buffs[2].push(crate::mods::LiveMod {
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-            grants_rule: Rc::from(grant), scope: Rc::from("shooting"), attackers: true, once: true, game: false,
+            grants_rule: Rc::from(grant), scope: Rc::from("shooting"), model: false, attackers: true, once: true, game: false,
             name: Rc::from(spell),
         });
     }

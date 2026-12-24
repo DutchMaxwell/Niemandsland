@@ -320,6 +320,28 @@ func test_map_duration_lands_with_the_token_and_survives_reload_until_use() -> v
 	assert_bool(back.models[0].markers.has("Shock Speed")).is_false()
 
 
+## A record picked for ONE model (Casting Buff) keeps that owner on the other table and after a reload: the host and its
+## joined Hero both cast, and the +1 counts for the picked one alone, first the host, then the Hero.
+func test_a_model_record_keeps_its_model_on_the_other_table_and_after_a_reload(timeout := 120000) -> void:
+	var pair := [E2EBoot.make_unit(_main, 1, "Elder", [Vector3.ZERO]), E2EBoot.make_unit(_main, 1, "Shaman", [Vector3.RIGHT])]
+	(pair[0] as GameUnit).unit_properties["attached_heroes"] = [pair[1]]
+	(pair[1] as GameUnit).unit_properties["attached_to"] = pair[0]
+	for unit: GameUnit in pair:
+		unit.unit_properties["special_rules"] = ["Caster(1)"]
+		_main.opr_army_manager.game_units[unit.unit_id] = unit
+	var nets := func(units: Array) -> Array:
+		return units.map(func(u: GameUnit) -> int: return int(SoloController.caster_casting_net(u)["net"]))
+	for picked in 2:
+		var want := [1, 0] if picked == 0 else [0, 1]
+		SoloHarness.record_spell_mod(_main, pair[picked], "Casting Buff",
+			{"modifier": {"casting_mod": 1}, "duration": "once", "model": true})
+		SoloHarness.receive_spell_records(_main, pair[picked], SoloHarness.spell_mods_of(_main, pair[picked]))
+		assert_array(nets.call(pair)).override_failure_message("received, picked %d" % picked).is_equal(want)
+		pair = _reload(pair)
+		assert_array(nets.call(pair)).override_failure_message("reloaded, picked %d" % picked).is_equal(want)
+		SoloHarness.receive_spell_records(_main, pair[picked], [])
+
+
 # === B6 — a record that arrived over the WIRE persists too [state 1, third half] ================
 #
 # The merge with main brings a FOURTH writer of `_solo_spell_mods` that neither branch had on its
@@ -502,7 +524,7 @@ func test_an_ap_once_record_survives_the_owners_reload(timeout := 120000) -> voi
 func test_every_record_key_reaches_the_other_table(timeout := 120000) -> void:
 	var born: Dictionary = SoloHarness.spell_record(_main, "Everything", {"modifier": {"hit_mod": 1, "def_mod": 1, "casting_mod": 1,
 		"morale_mod": 1, "range_in": 1, "advance_in": 1, "rush_in": 1, "ap_mod": 1}, "grants_rule": "Regeneration",
-		"scope": "melee", "beneficiary": "attackers", "duration": "once", "used": true, "no_live_grant": true})
+		"scope": "melee", "beneficiary": "attackers", "duration": "once", "used": true, "no_live_grant": true, "model": true})
 	born["offered"] = true   # put on the record after its birth, by the core's landing
 	# The core's builder names its keys in one place: a new one belongs into `born`, or this test cannot see it.
 	var source := FileAccess.get_file_as_string("res://core/nml-core-godot/src/lib.rs")

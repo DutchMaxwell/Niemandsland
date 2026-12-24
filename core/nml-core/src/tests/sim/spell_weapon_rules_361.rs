@@ -303,7 +303,7 @@ fn most_models_have_governs_tough_and_defense_not_first_model() {
     let b = crate::mods::LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0,
         move_mod: 0, range_in: 0, grants_rule: "".into(), scope: "".into(),
-        attackers: false, once: false, game: false, name: "Iron Skin".into(),
+        model: false, attackers: false, once: false, game: false, name: "Iron Skin".into(),
     };
     st_buff.buffs[2].push(b);
     let (shot_buff, _) = cast_at(&statics_buff, &mut st_buff, EPOCH_199_MARK_GRANTS, vec![vec![4], vec![4, 6]]);
