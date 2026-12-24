@@ -345,13 +345,14 @@ static func carried_by(m: ModelInstance) -> Array:
 	return carried
 
 
-## `carried_rules` of a unit's state entry: rule -> how many of its models, fallen ones included, have it from their items.
-static func carried_start(u: GameUnit) -> Dictionary:
+## What a unit's state entry gets: `carried_rules`, rule -> how many of its models, fallen ones included, have it from
+## their items; {} where none does.
+static func carried_entry(u: GameUnit) -> Dictionary:
 	var start := {}
 	for m: ModelInstance in u.models:
 		for rule in carried_by(m):
 			start[rule] = int(start.get(rule, 0)) + 1
-	return start
+	return {} if start.is_empty() else {"carried_rules": start}
 
 
 ## The auras the items of model `m` lend its unit (`NmlCore.lent_auras` judges; here only what it carries is packed).
