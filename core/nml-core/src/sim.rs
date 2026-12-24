@@ -5338,17 +5338,7 @@ fn spotter_target(
     seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
 ) -> Option<(usize, &'static str)> {
     let (targets, how) = before_attacking::picks(statics, next, bearer, b, auto, seams, board, Some(tray));
-    Some((*targets.first()?, spotter_source(seams, how)))
-}
-
-fn spotter_source(seams: Seams, how: &'static str) -> &'static str {
-    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        ""
-    } else if how.is_empty() {
-        " (automatic)"
-    } else {
-        how
-    }
+    Some((*targets.first()?, how))
 }
 
 /// Precision Spotter honours a radial Spot answer first. Without one, offer the card.
@@ -5374,7 +5364,7 @@ fn spotter_pick(
     }
     let pick = tray.reach_free_hinted(&id, &key, options.iter().map(|&u| next.roster.keys[u].clone()).collect());
     let Some(pick) = pick else {
-        return nearest_precision_target(next, bearer, b, seams, board).map(|ti| (ti, spotter_source(seams, "")));
+        return nearest_precision_target(next, bearer, b, seams, board).map(|ti| (ti, ""));
     };
     let found = options.iter().copied().find(|&u| next.roster.keys[u] == pick);
     if found.is_none() {
@@ -5382,7 +5372,8 @@ fn spotter_pick(
         let shown = next.roster.index.get(&pick).map_or(pick.clone(), |&u| name(u));
         tray.refuse_free(&id, format!("Precision Spotter: {} cannot spot {shown} - not an enemy within {}\" in line of sight", name(bearer), b.range_in));
     }
-    found.map(|ti| (ti, spotter_source(seams, " (picked by the owner)")))
+    let how = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { " (picked by the owner)" } else { "" };
+    found.map(|ti| (ti, how))
 }
 
 /// The Precision Spotter's once-per-ACTIVATION gate (book 3.6: "Once per activation, pick one enemy unit ...

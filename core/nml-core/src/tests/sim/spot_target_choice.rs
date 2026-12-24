@@ -222,12 +222,28 @@ fn spotters_keep_their_own_defaults_and_skip_a_forced_pick() {
             let marks = lines.iter().filter(|l| l.text.starts_with(rule)).collect::<Vec<_>>();
             assert_eq!(marks.len(), if rule == PIERCE { 1 } else { 2 });
             for line in marks {
-                assert_eq!(line.text.ends_with("(automatic)"), epoch == 199, "{}", line.text);
+                assert_eq!(line.text.ends_with("(automatic)"), answer == Some("auto"), "{}", line.text);
             }
         }
         st.dormant[3] = true;
         assert!(matches!(card_step(&st, &statics, 199, rule, Some(""), None, None), ActStep::NeedRoll { .. }));
         st.dormant[2] = true;
         assert!(matches!(card_step(&st, &statics, 199, rule, Some(""), None, None), ActStep::Done { .. }));
+    }
+}
+
+#[test]
+fn the_only_spotter_target_needs_no_choice_in_the_log() {
+    for rule in [PIERCE, PRECISION] {
+        let (mut st, statics) = card_line(rule);
+        st.dormant[3] = true;
+        for face in [1, 4] {
+            let ActStep::Done { lines, .. } = card_step(&st, &statics, 199, rule, Some(""), None, Some(face)) else { panic!("forced") };
+            let marks = lines.iter().filter(|l| l.text.starts_with(rule)).collect::<Vec<_>>();
+            assert!(!marks.is_empty());
+            for line in marks {
+                assert!(!line.text.ends_with("(automatic)") && !line.text.ends_with("(picked by the owner)"), "{}", line.text);
+            }
+        }
     }
 }
