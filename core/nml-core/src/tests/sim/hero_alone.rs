@@ -531,3 +531,25 @@ fn a_hero_alone_seizes_a_marker() {
         assert_eq!(owners, [st.player[2]], "own models {own}, epoch {epoch}");
     }
 }
+
+/// GF Human Inquisition v3.6.1, Inquisitorial Agent: the Hero alone takes the second activation by its own rule, unless the unit
+/// used it before its last model fell. The board and the rows the table packs answer the same.
+#[test]
+fn a_hero_alone_uses_second_wind() {
+    for (own, used, epoch, takes) in [(false, false, EPOCH_199_MARK_GRANTS, true), (false, true, EPOCH_199_MARK_GRANTS, false),
+        (true, false, EPOCH_199_MARK_GRANTS, false), (false, false, EPOCH_198_GRANT_SCOPE, false)] {
+        let (mut st, mut statics) = buff_line();
+        against(&mut st, true, epoch);
+        statics[1].second_wind_active = true;
+        (st.alive[0], st.activated[0], st.activated[1], st.second_wind_used[0]) = (i64::from(own), true, true, used);
+        let found = second_wind_candidate(&statics, &st, st.player[0], epoch);
+        assert_eq!(found, takes.then_some(1), "own models {own}, used {used}, epoch {epoch}");
+        let rows = [[i64::from(own), 0, 0, 1, i64::from(used)], [1, 0, 1, 1, 0], [3, 0, 0, 0, 0]];
+        assert_eq!(second_wind_host(epoch, &rows, 1), (own || epoch < EPOCH_199_MARK_GRANTS, used));
+        assert_eq!(second_wind_host(epoch, &rows, 0), (false, used));
+        if let Some(hero) = found {
+            spend_second_wind(&mut st, hero, epoch);
+            assert!(st.can_activate(hero, st.player[0], true, epoch) && st.second_wind_used[hero]);
+        }
+    }
+}

@@ -332,7 +332,8 @@ fn every_utility_buff_has_an_owner_pick_or_an_exception() {
                 profile.faction_folder = faction.into();
                 profile.special_rules = vec![name.clone()];
                 let unit = UnitStatic::build_for(&mut reg, &profile, EPOCH);
-                assert!(unit.utility_buffs.iter().any(|b| b.name == *name), "{system}/{faction}/{name} missing");
+                // From 199 the melee weapons carry Thrust in Melee Aura: it is no buff with a target.
+                assert_eq!(unit.utility_buffs.iter().any(|b| b.name == *name), name != "Thrust in Melee Aura", "{system}/{faction}/{name}");
                 statics[st.roster.profile[0]] = unit;
                 let ids = open_pick_ids(&statics, &st, 0, seams());
                 let expected = match name.as_str() {

@@ -8818,7 +8818,7 @@ static func capture_second_wind_start(army: OPRArmyManager) -> void:
 static func _second_wind_pool(units: Array[GameUnit], uses: int, starting: int, selected := -1) -> Dictionary:
 	var rows: Array = []
 	for gu in units:
-		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), int(gu.is_attached()),
+		var row := PackedInt64Array([gu.get_alive_count(), int(unit_in_reserve(gu)), units.find(gu.get_attached_to()) + 1,
 			int(gu.is_activated), int(bool(gu.unit_properties.get("second_wind_used", false)))])
 		var heroes := gu.get_attached_heroes()
 		row.append(heroes.size())

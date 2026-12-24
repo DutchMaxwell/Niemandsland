@@ -165,6 +165,7 @@ pub fn synth_state(a: &Value, b: &Value, zone_a: &Zone, zone_b: &Zone, markers: 
         command_epoch: crate::acts::CURRENT_RULES_EPOCH,
         cmd_bearer: Vec::new(),
         cmd_musician: Vec::new(),
+        aura_bearers: Vec::new(),
         regiment: Vec::new(),
         mods: vec![Mods::default(); n], mods_base: vec![mods_base_default; n],
         attached: Rc::new(vec![Vec::new(); n]), attached_to: Rc::new(vec![None; n]),

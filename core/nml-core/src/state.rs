@@ -640,6 +640,9 @@ pub struct State {
     /// kept like `cmd_bearer`. EMPTY (or a unit past its end) = the Musician rides with `cmd_bearer` (one model carries
     /// both, every record before it). Read through `musician_bearer`.
     pub cmd_musician: Vec<Option<usize>>,
+    /// The models whose items lend their unit an aura (`unit::lent_auras`), per unit as (slot, aura), kept like `kits`. The
+    /// automatic casualty order alone reads them. EMPTY (or a unit past its end) = none, as every record before them.
+    pub aura_bearers: Vec<Rc<Vec<(usize, String)>>>,
     /// AoF: Regiments (RG-01, design L14): per unit, the pose the table set on a regiment's tray, `None` for every other
     /// unit. EMPTY = no unit carries one (every record before it, every other game system: readers use `regiment::block`).
     pub regiment: Vec<Option<RegimentPose>>,
@@ -996,6 +999,11 @@ impl State {
         if let Some(k) = self.kits.get_mut(u).filter(|k| i < k.len()) {
             Rc::make_mut(k).remove(i);
         }
+        if let Some(a) = self.aura_bearers.get_mut(u).filter(|a| !a.is_empty()) {
+            let a = Rc::make_mut(a);
+            a.retain(|b| b.0 != i);
+            a.iter_mut().filter(|b| b.0 > i).for_each(|b| b.0 -= 1);
+        }
         // the command-group bearers: killed with their slot, else they move up past a removed slot before them
         for b in [self.cmd_bearer.get_mut(u), self.cmd_musician.get_mut(u)].into_iter().flatten() {
             *b = match *b {
@@ -1041,12 +1049,22 @@ impl State {
         if let Some(k) = self.kits.get_mut(u).filter(|k| !k.is_empty()) {
             *k = Rc::new(Vec::new());
         }
+        if let Some(a) = self.aura_bearers.get_mut(u) {
+            *a = Rc::default();
+        }
         // a unit with no model left has no bearer; a revived body is not the bearer come back
         if self.positions.get(u).is_some_and(|p| p.is_empty()) {
             for b in [self.cmd_bearer.get_mut(u), self.cmd_musician.get_mut(u)].into_iter().flatten() {
                 *b = None;
             }
         }
+    }
+
+    /// Did `u` arrive from reserve this round? GF and AoF Core Rules v3.6.1 p. 2, Hero: a joined Hero arrives with its unit, and only
+    /// the unit is stamped; from `EPOCH_199_MARK_GRANTS` that stamp counts for the Hero's own rules too.
+    pub fn arrived_now(&self, u: usize) -> bool {
+        self.ambush_arrived_round[u] == self.round || crate::acts::rule_on(self.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && self.attached_to[u].is_some_and(|host| self.ambush_arrived_round[host] == self.round)
     }
 
     /// Transport (GF Core Rules 3.6.1 p.2). A passenger keeps its wounds and kits until exit.

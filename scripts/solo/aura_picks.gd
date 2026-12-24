@@ -209,8 +209,18 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 	return lines
 
 
-## The live table only packs the source chains and reports each loss once.
+## The rules `u` has now, as every reader of the core takes them: a picked skirmish aura ends with its bearer, and a member of
+## a joined unit reads what a living member's aura gives it (GF / AoF; `NmlCore.joined_aura_rules`).
 static func live_rules(u: GameUnit, rules: Array) -> Array:
+	var live := _picked_rules(u, rules)
+	if u == null or not (u.is_attached() or u.get_attached_heroes().size() > 0):
+		return live
+	return CoreActivation.rules_core().joined_aura_rules(RulesRegistry.system_of_unit(u), RulesRegistry.faction_of_unit(u), live,
+		_members(u.get_attached_to() if u.is_attached() else u), AiActRecorder.rules_epoch)
+
+
+## The live table only packs the source chains and reports each loss once.
+static func _picked_rules(u: GameUnit, rules: Array) -> Array:
 	var army := army_ref()
 	if army == null or u == null:
 		return rules
@@ -311,3 +321,26 @@ static func _say(line: String) -> void:
 	var main = _main()
 	if main != null and main.get("battle_log") != null:
 		main.battle_log.log_event(BattleLog.Category.GENERAL, line)
+
+
+## `kit` (`BattleSim._model_kit`) with the `auras` of model `m`, which the automatic casualty order reads; no key on any other.
+static func kit_of(kit: Dictionary, m: ModelInstance) -> Dictionary:
+	var lent := lent_by(m)
+	return kit if lent.is_empty() else kit.merged({"auras": lent})
+
+
+## The auras the items of model `m` lend its unit (`NmlCore.lent_auras` judges; here only what it carries is packed).
+static func lent_by(m: ModelInstance) -> Array:
+	var u := m.unit as GameUnit
+	var granted: Variant = u.unit_properties.get("aura_granted", []) if u != null else []
+	var items: Dictionary = u.unit_properties.get("item_grants", {}) if u != null else {}
+	var carried := []
+	for item in m.properties.get("equipment", []) if not items.is_empty() and not granted.is_empty() else []:
+		carried += (items.get(item, []) as Array).filter(func(r: Variant) -> bool: return str(r).ends_with(" Aura"))
+	if carried.is_empty():
+		return carried
+	var heroes := []
+	for h: GameUnit in u.get_attached_heroes():
+		heroes += h.get_special_rules() if h.get_alive_count() > 0 else []
+	return CoreActivation.rules_core().lent_auras(RulesRegistry.system_of_unit(u), RulesRegistry.faction_of_unit(u), carried, granted,
+		heroes, AiActRecorder.rules_epoch)
