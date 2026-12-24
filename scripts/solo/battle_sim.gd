@@ -749,8 +749,7 @@ static func unit_profile_dyn(u: GameUnit) -> Dictionary:
 	}.merged(_bearer_rows(u))
 
 
-## From rules epoch 199, on a unit whose rules came from an aura or an item: its members, the unit first, as the core reads who
-## bears what (`losses::Row`, the `AuraPicks._members` row behind the member's id). A rule then ends with its bearer at once.
+## From rules epoch 199: who of the unit bears an aura or an item, the unit first (`losses::Row`), so a rule ends with its bearer at once.
 static func _bearer_rows(u: GameUnit) -> Dictionary:
 	var rows := [] if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS or u.is_attached() else AuraPicks._members(u, true)
 	if rows.all(func(row: Array) -> bool: return row[2].is_empty() and row[3].is_empty()):
