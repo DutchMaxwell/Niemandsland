@@ -2624,7 +2624,8 @@ pub(crate) fn tray_surprise_attack(
 /// The burst body: pick one enemy (alive, un-reserved, unattached, within the
 /// rule's own range, in line of sight when the entry asks), roll the rating at
 /// `trigger_target`, each success one AP(1) hit — the Storm Attack port's
-/// descending pick (largest `combined_alive`, first-index tie-break).
+/// descending pick (largest `combined_alive`, first-index tie-break). From
+/// `EPOCH_199_MARK_GRANTS` a human owner offered the choice picks instead.
 fn surprise_strike(
     statics: &[UnitStatic], state: &State, next: &mut State, b: usize, host: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, spec: crate::unit::SurpriseAttackSpec, owner: String,
@@ -2640,6 +2641,9 @@ fn surprise_strike(
     for &t in targets.iter().skip(1) {
         if combined_alive(next, t, seams) > combined_alive(next, best, seams) { best = t; }
     }
+    let keys: Vec<String> = targets.iter().map(|&t| next.key(t).to_string()).collect();
+    let (pick, how) = before_attacking::one_of(tray, next, seams, b, before_attacking::SURPRISE_ATTACK, &keys);
+    if let Some(i) = pick { best = targets[i]; }
     tray.name_next("surprise"); // the step path names the burst's draw: the door maps it to the table's tray kind "attack"
     let faces = tray.roll(spec.dice.max(1) as usize);
     shot.rolls.push(crate::dice::Roll {
@@ -2649,9 +2653,10 @@ fn surprise_strike(
     let successes = crate::dice::faces_to_hits(&faces, spec.trigger as u8) as i64;
     shot.log.push(format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit", spec.dice));
     // The table's own line (`surprise_strike`), said on the step path.
-    tray.say(|| LogLine { rule: "surprise_attack", category: Category::Combat, side: pid, detail: None,
-        text: format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit (AP({}))", spec.dice, spec.ap) });
     let ut = &statics[next.roster.profile[best]];
+    let whom = if how.is_empty() { String::new() } else { format!(" on {}{how}", ut.name) };
+    tray.say(|| LogLine { rule: "surprise_attack", category: Category::Combat, side: pid, detail: None,
+        text: format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit (AP({})){whom}", spec.dice, spec.ap) });
     let def = effect_hit_defense(statics, next, best, "surprise", seams, tray);
     let (ab, wb) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
     let target_alive_before = combined_alive(next, best, seams);
