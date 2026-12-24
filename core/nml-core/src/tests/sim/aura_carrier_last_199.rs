@@ -16,7 +16,7 @@ fn line(models: &[(&[u16], u16, i64, i64, &str)]) -> State {
     st.alive[0] = n as i64;
     let kits = models.iter().map(|m| crate::state::Kit { weapons: m.0.to_vec(), equipment: m.1, wounds_max: m.3 }).collect();
     st.kits = vec![Rc::new(kits)];
-    st.aura_bearers = vec![Rc::new(models.iter().enumerate().filter(|m| !m.1.4.is_empty()).map(|(i, m)| (i, m.4.to_string())).collect())];
+    st.bearers = vec![Rc::new(models.iter().enumerate().filter(|m| !m.1.4.is_empty()).map(|(i, m)| (i, m.4.to_string())).collect())];
     (st.positions[1], Rc::make_mut(&mut st.radii)[1], st.wounds[1], st.alive[1]) = (vec![], vec![], vec![], 0);
     st
 }
@@ -36,10 +36,10 @@ fn the_last_carrier_goes_behind_plain_and_special_models() {
     let mut st = squad(COURAGE);
     for left in (1..5).rev() {
         crate::sim::land_wounds_with(&mut st, 0, 1, true, E);
-        assert_eq!((st.alive[0], st.aura_bearers[0].to_vec()), (left, vec![(0, COURAGE.to_string())]), "the banner stands");
+        assert_eq!((st.alive[0], st.bearers[0].to_vec()), (left, vec![(0, COURAGE.to_string())]), "the banner stands");
     }
     crate::sim::land_wounds_with(&mut st, 0, 1, true, E);
-    assert_eq!((st.alive[0], st.aura_bearers[0].len()), (0, 0));
+    assert_eq!((st.alive[0], st.bearers[0].len()), (0, 0));
 }
 
 /// Of two carriers of one aura the first is an ordinary model; two auras keep a carrier each.
@@ -62,9 +62,9 @@ fn only_the_last_carrier_of_each_aura_is_kept() {
 fn the_mark_follows_its_model() {
     let mut st = line(&[(&[0], 0, 1, 1, ""), (&[0], 0, 1, 1, ""), (&[0], 1, 1, 1, COURAGE)]);
     st.kit_remove(0, 0);
-    assert_eq!(*st.aura_bearers[0], vec![(1, COURAGE.to_string())]);
+    assert_eq!(*st.bearers[0], vec![(1, COURAGE.to_string())]);
     st.kit_remove(0, 1);
-    assert!(st.aura_bearers[0].is_empty());
+    assert!(st.bearers[0].is_empty());
 }
 
 /// Core Rules p.2: the wounds of a wounded Tough model are finished first, carrier or not. A sniper still takes the most

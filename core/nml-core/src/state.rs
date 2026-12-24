@@ -640,9 +640,12 @@ pub struct State {
     /// kept like `cmd_bearer`. EMPTY (or a unit past its end) = the Musician rides with `cmd_bearer` (one model carries
     /// both, every record before it). Read through `musician_bearer`.
     pub cmd_musician: Vec<Option<usize>>,
-    /// The models whose items lend their unit an aura (`unit::lent_auras`), per unit as (slot, aura), kept like `kits`. The
-    /// automatic casualty order alone reads them. EMPTY (or a unit past its end) = none, as every record before them.
-    pub aura_bearers: Vec<Rc<Vec<(usize, String)>>>,
+    /// (slot, rule) for every rule a model lends through an item: its auras (names ending " Aura", from the kit's `auras`)
+    /// and the other rules its item gives (the kit's `carries`). Shifts with `kit_remove`.
+    pub bearers: Vec<Rc<Vec<(usize, String)>>>,
+    /// Per unit: rule -> how many of its models had it from their items when the game began (auras aside; fallen models
+    /// count). Empty, or a unit past the end = none, as every record before them.
+    pub carried_rules: Vec<Rc<std::collections::BTreeMap<String, i64>>>,
     /// AoF: Regiments (RG-01, design L14): per unit, the pose the table set on a regiment's tray, `None` for every other
     /// unit. EMPTY = no unit carries one (every record before it, every other game system: readers use `regiment::block`).
     pub regiment: Vec<Option<RegimentPose>>,
@@ -993,13 +996,28 @@ impl State {
     pub fn can_activate_table(&self, i: usize, player: i64, rules_epoch: u32) -> bool {
         self.can_activate(i, player, true, rules_epoch)
     }
+    /// The slots of unit `u` whose living model carries `rule` through an item (exact name, no rating), in slot order.
+    pub fn carrier_slots<'a>(&'a self, u: usize, rule: &'a str) -> impl Iterator<Item = usize> + 'a {
+        self.bearers.get(u).into_iter().flat_map(|b| b.iter()).filter(move |b| b.1 == rule).map(|b| b.0)
+    }
+
+    /// How many living models of unit `u` carry `rule` through an item.
+    pub fn carrier_count(&self, u: usize, rule: &str) -> i64 {
+        self.carrier_slots(u, rule).count() as i64
+    }
+
+    /// How many models of unit `u` had `rule` from their items when the game began; 0 = no item of a model gives it.
+    pub fn carried_at_start(&self, u: usize, rule: &str) -> i64 {
+        self.carried_rules.get(u).and_then(|c| c.get(rule).copied()).unwrap_or(0)
+    }
+
     /// Tray-exact S1b: slot `i` of unit `u` left the table — its kit goes with it, so `kits`
     /// stays slot-aligned with `positions`. A no-op when the unit carries none.
     pub fn kit_remove(&mut self, u: usize, i: usize) {
         if let Some(k) = self.kits.get_mut(u).filter(|k| i < k.len()) {
             Rc::make_mut(k).remove(i);
         }
-        if let Some(a) = self.aura_bearers.get_mut(u).filter(|a| !a.is_empty()) {
+        if let Some(a) = self.bearers.get_mut(u).filter(|a| !a.is_empty()) {
             let a = Rc::make_mut(a);
             a.retain(|b| b.0 != i);
             a.iter_mut().filter(|b| b.0 > i).for_each(|b| b.0 -= 1);
@@ -1049,7 +1067,7 @@ impl State {
         if let Some(k) = self.kits.get_mut(u).filter(|k| !k.is_empty()) {
             *k = Rc::new(Vec::new());
         }
-        if let Some(a) = self.aura_bearers.get_mut(u) {
+        if let Some(a) = self.bearers.get_mut(u) {
             *a = Rc::default();
         }
         // a unit with no model left has no bearer; a revived body is not the bearer come back

@@ -54,7 +54,7 @@ pub fn casualty_order_of(kits: &[Kit], positions: &[[f64; 3]], wounds: &[i64], f
 /// Unit `u`'s removal order when it carries kits aligned with its slots; `None` = it carries
 /// none, and the caller keeps the core's slot order.
 pub fn casualty_order(state: &State, u: usize) -> Option<Vec<usize>> {
-    let bearers = state.aura_bearers.get(u).map_or(&[][..], |b| b);
+    let bearers = state.bearers.get(u).map_or(&[][..], |b| b);
     value_order(state, u).map(|order| carriers_last(bearers, |m| state.wounds[u][m] < state.kits[u][m].wounds_max, order))
 }
 
@@ -70,7 +70,7 @@ fn value_order(state: &State, u: usize) -> Option<Vec<usize>> {
 fn carriers_last(bearers: &[(usize, String)], hurt: impl Fn(usize) -> bool, order: Vec<usize>) -> Vec<usize> {
     let place = |m: usize| order.iter().position(|&o| o == m);
     let last = |b: &(usize, String)| !bearers.iter().any(|o| o.1 == b.1 && place(o.0) > place(b.0));
-    let kept: Vec<usize> = bearers.iter().filter(|b| last(b) && !hurt(b.0)).map(|b| b.0).collect();
+    let kept: Vec<usize> = bearers.iter().filter(|b| b.1.ends_with(" Aura") && last(b) && !hurt(b.0)).map(|b| b.0).collect();
     let (mut out, behind): (Vec<_>, Vec<_>) = order.iter().partition(|m| !kept.contains(m));
     out.extend(behind);
     out

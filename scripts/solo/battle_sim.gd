@@ -405,7 +405,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			"fatigued": u.is_fatigued,
 			"activated": u.is_activated,
 			"casts": u.casts_current,
-		}.merged({"lends": u.pool.casts_current} if u.pool != null else {})   # as the core writes it: only with a second pool
+		}.merged({"lends": u.pool.casts_current} if u.pool != null else {}).merged(AuraPicks.carried_entry(u))   # both only if held
 		# AoF: Regiments pose from the tray's layout (`RegimentTray.core_pose`).
 		if not dormant and not positions.is_empty() and str(u.unit_properties.get("game_system", "")) == "aofr":
 			var raw_reg: Variant = army.regiments.get(u.unit_id) if army.regiments is Dictionary else null
@@ -524,7 +524,7 @@ const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "in_cover", "shaken", "fatig
 	"attached", "attached_to",   # NML-1073 S1: capture()'s attachment keys, verbatim
 	"kits",   # tray-exact S2: casualty_order's per-model read, aligned with positions (io.rs PlainKit)
 	"cmd_bearer",   # ruling D16: the command-group bearer's slot, -1 = killed (io.rs `cmd_bearer`)
-	"cmd_musician"]   # KIT-BEARER-NAME: the Musician's own bearer slot when another model carries it (io.rs `cmd_musician`)
+	"cmd_musician", "carried_rules"]   # KIT-BEARER-NAME: the Musician's own slot; rule -> item carriers at the start (io.rs)
 ## `with_profile` false skips the per-unit STATIC profile (identical on every
 ## node of one game — a recorder that already wrote it once, e.g. NML-1073's
 ## nodes.jsonl header line, passes false to save the recompute AND the bytes).

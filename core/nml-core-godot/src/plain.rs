@@ -600,7 +600,8 @@ pub fn build_state(
         command_epoch: rules_epoch,
         cmd_bearer: Vec::with_capacity(n),
         cmd_musician: Vec::with_capacity(n),
-        aura_bearers: Vec::with_capacity(n),
+        bearers: Vec::with_capacity(n),
+        carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -705,8 +706,10 @@ pub fn build_state(
         // Tray-exact S2: the capture writes `kits` (aligned with positions); same refusal as io.rs.
         // From epoch 75 only (`seam_reads_kits`): an older record replays without them, as it was played.
         let (kits, kit_names) = nml_core::io::carry_kits(st.kits.len(), raw_kits(&u), st.model_slots(st.kits.len()), rules_epoch);
-        let auras = darr(&u, "kits").iter_shared().map(|k| strings(&darr(&k.try_to().unwrap_or_default(), "auras"))).collect();
-        st.aura_bearers.push(nml_core::io::aura_bearers_of(&kits, auras));
+        let auras = darr(&u, "kits").iter_shared().map(|k| { let k = k.try_to().unwrap_or_default(); [strings(&darr(&k, "auras")), strings(&darr(&k, "carries"))].concat() }).collect();
+        st.bearers.push(nml_core::io::bearers_of(&kits, auras));
+        let said = ddict(&u, "carried_rules").iter_shared().map(|(k, v)| (k.to_string(), int(&v))).collect();
+        st.carried_rules.push(nml_core::io::carried_of(said, &st.bearers[st.bearers.len() - 1]));
         st.kits.push(Rc::new(kits));
         st.kit_names.push(Rc::new(kit_names));
         // Ruling D16: absent = never set (a command group starts with its last slot), -1 = killed.
@@ -987,6 +990,13 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         if has("cmd_musician") {
             u.set("cmd_musician", st.cmd_musician.get(i).copied().flatten().map_or(-1, |b| b as i64));
         }
+        if let Some(c) = st.carried_rules.get(i).filter(|c| !c.is_empty()) {
+            let mut d = VarDictionary::new();
+            for (rule, n) in c.iter() {
+                d.set(rule.as_str(), *n);
+            }
+            u.set("carried_rules", &d);
+        }
         if let Some(p) = st.regiment.get(i).copied().flatten() {
             u.set("facing", p.facing_rad);
             u.set("anchor", &vec3_out(&p.anchor));
@@ -1004,9 +1014,10 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
                 k.set("weapons", &ws);
                 k.set("equipment", e as i64);
                 k.set("wounds_max", m);
-                let auras = nml_core::io::auras_at(st, i, slot);
-                if !auras.is_empty() {
-                    k.set("auras", &auras.iter().map(|n| n.to_variant()).collect::<VarArray>());
+                for (key, names) in [("auras", nml_core::io::auras_at(st, i, slot)), ("carries", nml_core::io::carries_at(st, i, slot))] {
+                    if !names.is_empty() {
+                        k.set(key, &names.iter().map(|n| n.to_variant()).collect::<VarArray>());
+                    }
                 }
                 a.push(&k.to_variant());
             }
