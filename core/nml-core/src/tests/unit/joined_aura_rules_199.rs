@@ -3,7 +3,7 @@
 //! (`joined_auras::joined_aura_rules`), from 199 (`EPOCH_199_MARK_GRANTS`) and while a bearer lives.
 use super::*;
 use crate::acts::EPOCH_199_MARK_GRANTS as E;
-use crate::joined_auras::joined_aura_rules;
+use crate::joined_auras::{joined_aura_rules, AuraItem, Member};
 
 fn reg(epoch: u32) -> Registries {
     let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
@@ -15,15 +15,25 @@ fn names(rules: &[&str]) -> Vec<String> {
     rules.iter().map(|r| r.to_string()).collect()
 }
 
-/// What a plain unit reads the bare name of `aura` under when its Hero (alive or not) bears it.
+fn kept(read: Vec<Option<String>>) -> Vec<String> {
+    read.into_iter().flatten().collect()
+}
+
+/// What a plain unit reads the bare name of `aura` under when its Hero (alive or not) bears it; "" = it has the rule no more.
 fn read(system: &str, faction: &str, aura: &str, alive: bool, epoch: u32) -> String {
-    let bare = aura.strip_suffix(" Aura").unwrap();
-    let (own, hero) = (names(&["Tough(3)", bare]), names(&["Hero", aura, bare]));
-    let got = joined_aura_rules(&mut reg(epoch), system, faction, &own, &[(true, own.clone()), (alive, hero.clone())], epoch);
-    assert_eq!((got.len(), got[0].as_str()), (2, "Tough(3)"), "{system} {faction} {aura}: the other rules stay");
-    let bearer = joined_aura_rules(&mut reg(epoch), system, faction, &hero, &[(true, own), (alive, hero.clone())], epoch);
-    assert_eq!(bearer, hero, "{system} {faction} {aura}: the bearer reads its aura once");
-    got[1].clone()
+    read_as(system, faction, aura, aura.strip_suffix(" Aura").unwrap(), alive, epoch)
+}
+
+/// The same for an aura that gives a rule of another name.
+fn read_as(system: &str, faction: &str, aura: &str, bare: &str, alive: bool, epoch: u32) -> String {
+    let (own, hero, lent) = (names(&["Tough(3)", bare]), names(&["Hero", aura, bare]), names(&[bare]));
+    let member = |alive, rules: &[String]| Member { alive, rules: rules.to_vec(), lent: lent.clone(), items: vec![] };
+    let members = [member(true, &own), member(alive, &hero)];
+    let got = joined_aura_rules(&mut reg(epoch), system, faction, &own, 0, &members, epoch);
+    assert_eq!((got.len(), got[0].as_deref()), (2, Some("Tough(3)")), "{system} {faction} {aura}: the other rules stay");
+    let bearer = joined_aura_rules(&mut reg(epoch), system, faction, &hero, 1, &members, epoch);
+    assert_eq!(kept(bearer), hero, "{system} {faction} {aura}: the bearer reads its aura once");
+    got[1].clone().unwrap_or_default()
 }
 
 /// Every aura row of the three games whose book has no row of its own for the rule it gives, an Aura Channel aside.
@@ -55,7 +65,7 @@ fn a_member_reads_the_aura_where_the_book_has_no_row_for_the_rule() {
         let bare = aura.strip_suffix(" Aura").unwrap();
         let want = if *system == "aofr" { bare } else { aura };
         assert_eq!(read(system, faction, aura, true, E), want, "{system} {faction}");
-        assert_eq!(read(system, faction, aura, false, E), bare, "{system} {faction}: the bearer has fallen");
+        assert_eq!(read(system, faction, aura, false, E), if *system == "aofr" { bare } else { "" }, "{system} {faction}: the bearer has fallen");
         assert_eq!(read(system, faction, aura, true, E - 1), bare, "{system} {faction}: a recorded game keeps its reading");
     }
 }
@@ -93,4 +103,53 @@ fn the_reading_reaches_the_dice_once() {
         let old = build(system, "goblins", &["Thrust in Melee Aura"], epoch);
         assert_eq!((old.melee.iter().any(|w| w.thrust), old.utility_buffs.len()), (false, 1), "{system} at {epoch} keeps the timed buff");
     }
+}
+
+/// Every aura row of the two games, both names in the book or one, or a rule of another name: the unit has the rule while its Hero stands and not after.
+/// Below 199, in AoF: Regiments and where no Hero joins the rule stays, as it always did.
+#[test]
+fn every_aura_ends_with_its_bearer() {
+    for (system, epoch, ends) in [("gf", E, true), ("aof", E, true), ("gf", E - 1, false), ("aofr", E, false), ("gff", E, false)] {
+        let path = format!("{}/../../assets/solo/rules_mechanics_{system}.json", env!("CARGO_MANIFEST_DIR"));
+        let maps: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut seen = 0;
+        for (faction, map) in maps["factions"].as_object().unwrap() {
+            for (aura, row) in map.as_object().unwrap().iter().filter(|(a, _)| a.ends_with(" Aura")) {
+                let channel = row["params"]["grants"].as_str().filter(|_| row["primitive"] == "Aura Channel");
+                let bare = channel.unwrap_or(aura.strip_suffix(" Aura").unwrap());
+                assert!([bare, aura].contains(&read_as(system, faction, aura, bare, true, epoch).as_str()), "{system} {faction} {aura}");
+                assert_eq!(read_as(system, faction, aura, bare, false, epoch), if ends { "" } else { bare }, "{system} {faction} {aura}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 200, "{system}: {seen}");
+    }
+}
+
+/// An aura bought for one model: unit and Hero have the rule while a model that carries the item lives. A rule the unit prints
+/// itself, a second bearer and an item no model carries by name keep it.
+#[test]
+fn a_bought_aura_ends_with_its_model() {
+    let mut reg = reg(E);
+    let mut unit = |aura: &str, rule: &str, granted: &[&str], items: Vec<AuraItem>, hero_rules: &[&str], me: usize| {
+        let member = |rules: &[&str], items| Member { alive: true, rules: names(rules), lent: names(granted), items };
+        let members = [member(&["Tough(3)", aura, rule], items), member(hero_rules, vec![])];
+        let own = members[me].rules.clone();
+        kept(joined_aura_rules(&mut reg, "gf", "alien_hives", &own, me, &members, E))
+    };
+    let (aura, rule) = ("Rapid Charge Aura", "Rapid Charge");
+    let banner = |carriers: usize, living: usize| vec![AuraItem { rules: names(&["Rapid Charge Aura"]), carriers: (0..carriers).map(|i| i < living).collect() }];
+    for (living, want) in [(2, true), (1, true), (0, false)] {
+        for me in [0, 1] {
+            let read = unit(aura, rule, &[rule], banner(2, living), &["Hero", rule], me);
+            assert_eq!(read.contains(&rule.to_string()), want, "{living} of 2 carriers live, member {me}: {read:?}");
+            assert_eq!(read.contains(&aura.to_string()), want && me == 0, "{living} of 2 carriers live, member {me}: {read:?}");
+        }
+    }
+    assert!(unit(aura, rule, &[], banner(1, 0), &["Hero"], 0).contains(&rule.to_string()), "the unit prints the rule itself");
+    assert!(unit(aura, rule, &[rule], banner(1, 0), &["Hero", aura, rule], 0).contains(&rule.to_string()), "the Hero bears it too");
+    assert!(unit(aura, rule, &[rule], banner(0, 0), &["Hero", rule], 0).contains(&rule.to_string()), "no model carries the item by name");
+    let two = |a, b| [banner(1, a), banner(1, b)].concat();
+    assert!(unit(aura, rule, &[rule], two(0, 1), &["Hero", rule], 0).contains(&rule.to_string()), "a second item gives it as well");
+    assert!(!unit(aura, rule, &[rule], two(0, 0), &["Hero", rule], 0).contains(&rule.to_string()));
 }

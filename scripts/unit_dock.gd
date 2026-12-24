@@ -563,9 +563,10 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		for g in unit_grants[it]:
 			granted_by_item[str(g)] = true
 	var seen_rules := {}
+	var gone := AuraPicks.gone_rules(unit)
 	for r in unit.get_special_rules():
 		var nm: String = str(r.get("name", "")) if r is Dictionary else str(r)
-		if nm in _aura_picks.grants.get(unit, []):
+		if nm in _aura_picks.grants.get(unit, []) or nm in gone:
 			continue
 		if not nm.is_empty() and not granted_by_item.has(nm) and not seen_rules.has(nm):
 			seen_rules[nm] = true
@@ -575,7 +576,8 @@ func _card_data(unit: GameUnit) -> Dictionary:
 	# per-model equipment. Its granted rule is hidden by the loop above, so without this the card showed
 	# NOTHING about the upgrade. Appended, so a unit-wide item keeps its position in the rule line.
 	for item_name in _unit_item_names(unit):
-		if not seen_rules.has(item_name):
+		var gives: Array = unit_grants.get(item_name, [])
+		if not seen_rules.has(item_name) and (gives.is_empty() or not gives.all(func(g: Variant) -> bool: return str(g) in gone)):
 			seen_rules[item_name] = true
 			data["rules_list"].append(item_name)
 	# spells (casters): {name, threshold, effect} from the army glossary, for the hoverable spell list.

@@ -6339,7 +6339,7 @@ const SOLO_SPELL_GRANT_SUFFIX := " (spell)"
 func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 	var members := {}
 	for u in _solo_joined_chain(tu):
-		members[u.get_instance_id()] = u.get_special_rules()
+		members[u.get_instance_id()] = AuraPicks.kept_rules(u)
 	var grant: Dictionary = CoreActivation.rules_core().spell_live_grant(rec, members)
 	if grant.is_empty():
 		return

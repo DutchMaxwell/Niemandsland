@@ -250,7 +250,7 @@ static func carries(gu: GameUnit, primitives: Array) -> bool:
 
 ## The rule labels of `gu` (its own and its weapons') whose registry primitive is one of `primitives`.
 static func rules_of(gu: GameUnit, primitives: Array) -> Array:
-	var labels: Array = gu.get_special_rules().map(rule_label)
+	var labels: Array = AuraPicks.kept_rules(gu).map(rule_label)
 	if gu.source_data is OPRApiClient.OPRUnit:
 		for w in (gu.source_data as OPRApiClient.OPRUnit).weapons:
 			labels.append_array(w.special_rules.map(rule_label))
