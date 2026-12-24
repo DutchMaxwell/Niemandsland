@@ -62,29 +62,34 @@ func _unit(player: int, unit_name: String, x_in: float, models: int, rules: Arra
 
 ## (i) A player's Indirect volley at a foe 12" away, the shooter carrying the Furious Mark ("pick one enemy unit within 18" in
 ## line of sight"). Behind a wall the volley is still legal (Indirect), but the Mark has no target in sight.
-func _mark_lands(wall: bool, seed_n: int) -> bool:
+func _mark_count(wall: bool, seed_n: int) -> int:
 	if wall:
 		_wall(Vector2(6.0, 1.2), Vector2(0.5, 5.0))
 	var att := _unit(1, "Spotters", 0.0, 3, ["Furious Mark"], "rebel_guerrillas", MORTAR)
 	var foe := _unit(2, "Foe", 12.0, 3, [], "rebel_guerrillas", {})
 	_main.seed_tray_rng(seed_n)
 	var t: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": foe.unit_id}]
+	var lines: Array = []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
 	var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att, t, false)
-	var landed := int(att.unit_properties.get("vs_mark_round", -1)) == int(_main.opr_army_manager.current_round)
+	_main.battle_log.entry_added.disconnect(tap)
+	# Count placements on this foe even if the volley spends the Mark in the same activation.
+	var marks := lines.filter(func(line: String) -> bool: return line.contains("Furious Mark on Foe is ACTIVE"))
 	assert_str(str(r.get("step", ""))).override_failure_message("seed %d wall %s: %s" % [seed_n, wall, r]).is_equal("done")
 	Harness._free_units(_main, [att, foe])
 	CoreActivation.reset_all(_main)
 	_wall_off()
 	await _main.get_tree().process_frame
-	return landed
+	return marks.size()
 
 
 @warning_ignore('unused_parameter')
 func test_a_players_indirect_volley_marks_no_foe_it_cannot_see(timeout := 600000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	for s in 3:
-		assert_bool(await _mark_lands(false, s)).override_failure_message("seed %d: in the open the Mark lands" % s).is_true()
-		assert_bool(await _mark_lands(true, s)).override_failure_message("seed %d: behind the wall the Mark lands" % s).is_false()
+		assert_int(await _mark_count(false, s)).override_failure_message("seed %d: in the open the Mark lands" % s).is_equal(1)
+		assert_int(await _mark_count(true, s)).override_failure_message("seed %d: behind the wall the Mark must not land" % s).is_equal(0)
 
 
 func _drive_cover_volley(att_name: String, att_models: int, weapon: Dictionary, foe_models: int,
