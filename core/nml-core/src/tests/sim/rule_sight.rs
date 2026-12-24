@@ -204,12 +204,15 @@ fn a_block_still_picks_a_target_behind_it_for_rules_that_ask_sight_alone() {
     if nearest_precision_target(&st, 0, &spot, s, live()) != Some(2) { refused.push("Precision Spotter"); }
 
     statics[0].utility_buffs = vec![UtilityBuff {
-        vs_target: true, once: true, grants_rule: "Furious".into(), beneficiary: "attackers".into(), ..debuff
+        name: "Furious Mark".into(), vs_target: true, once: true, grants_rule: "Furious".into(),
+        beneficiary: "attackers".into(), ..debuff
     }];
     let mut next = st.clone();
     next.round = 1;
-    tray_vs_marks(&statics, &mut next, 0, 2, 12.0, s, &mut Tray::seeded(1), &mut ShootResult::default(), live());
-    if next.vs_mark_round[0] != 1 { refused.push("Mark"); }
+    before_attacking::tray_picks_before_attacking(
+        &statics, &mut next, 0, &[], s, Cover::Board(&open), &mut Tray::seeded(1), &mut ShootResult::default(),
+    );
+    if !next.buffs[2].iter().any(|r| &*r.name == "Furious Mark" && r.attackers) { refused.push("Mark"); }
 
     statics[0].surprise_attack = Some(SurpriseAttackSpec { dice: 2, range_in: 18.0, trigger: 2, ap: 1, needs_los: true });
     let (mut next, mut shot) = (st.clone(), ShootResult::default());

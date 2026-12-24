@@ -7978,6 +7978,12 @@ pub fn ctx_live_vs(
     {
         (c.unstoppable_mark, c.unstoppable_grant) = (true, true);
     }
+    // Army books 3.6.1: Unstoppable Mark also applies when fighting the marked unit.
+    if melee && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && mods::granted_vs_for_phase(state, target, "Unstoppable", true)
+    {
+        (c.unstoppable_mark, c.unstoppable_grant, c.unstoppable_regen_melee) = (true, true, true);
+    }
     c
 }
 
