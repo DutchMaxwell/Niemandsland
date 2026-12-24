@@ -21,7 +21,7 @@ func after_test() -> void:
 		_table.teardown()
 
 
-func _start(gap: float, seat := "H", system := "gf", count := 1, rules := []) -> void:
+func _start(gap: float, seat := "H", system := "gf", count := 1, rules := [], pitch := 1.8) -> void:
 	_table = await SkirmishTable.boot(self, seat)
 	if seat == "O":
 		_table.main.object_manager._network_manager = _table.net
@@ -31,7 +31,7 @@ func _start(gap: float, seat := "H", system := "gf", count := 1, rules := []) ->
 		_unit.unit_properties["faction_folder"] = "custodian_brothers"
 	for i in count:
 		(_unit.models[i] as ModelInstance).node.global_position.z = (
-			(i - (count - 1) * 0.5) * 1.8 * INCH
+			(i - (count - 1) * 0.5) * pitch * INCH
 		)
 	_foe = _table.unit(system, 2, "Foe", 1, 3, START + gap + 0.032 / INCH, 0.0)
 	assert_bool(await _table.start(_unit)).is_true()
@@ -174,6 +174,46 @@ func _click() -> void:
 	if CoreActivation.session_open(_unit.unit_id):
 		assert_array(_placements()).is_empty()
 	assert_int(_unit.unit_properties.get("moved_round", -1)).is_equal(moved)
+
+
+func test_two_bases_nudged_into_a_third_return_to_their_pose(
+	inches: float, seat: String, test_parameters := [[0.05, "H"], [0.09, "O"]]
+) -> void:
+	await _start(10.0, seat, "gf", 3, [], 0.032 / INCH + 0.005)
+	var om: Node3D = _table.main.object_manager
+	var camera := _table.main.get_viewport().get_camera_3d() as Camera3D
+	var first: Node3D = _unit.models[0].node
+	var middle: Node3D = _unit.models[1].node
+	var last: Node3D = _unit.models[2].node
+	var starts := [first.global_position, middle.global_position]
+	var turns := [first.rotation.y, middle.rotation.y]
+	om._deselect_all()
+	om._add_to_selection(first)
+	om._add_to_selection(middle)
+	om._start_dragging(camera.unproject_position(first.global_position))
+	for node: Node3D in [first, middle]:
+		node.global_position.z += inches * INCH
+		node.rotation.y += 0.4
+	assert_float(last.global_position.z - middle.global_position.z).is_less(0.032)
+	om._stop_dragging()
+	await _table.runner.simulate_frames(3)
+	assert_float(last.global_position.z - middle.global_position.z).is_greater(0.032)
+	assert_array([first.global_position, middle.global_position]).is_equal(starts)
+	assert_array([first.rotation.y, middle.rotation.y]).is_equal(turns)
+	if seat == "O":
+		var rotations := _table.net.wire.filter(
+			func(f: Dictionary) -> bool:
+				return f.t == "rpc" and f.p.m == "rotate_objects_batch_networked"
+		)
+		assert_array(rotations).is_not_empty()
+		if not rotations.is_empty():
+			var batch: Array = rotations[-1].p.a[0]
+			assert_array([batch[1], batch[3]]).is_equal(turns)
+	assert_array(_placements()).is_empty()
+	await _table.walk(_unit, 1.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 1.0, 0.001)
+	_check_placement()
+	CoreActivation.close_session(_table.main, _unit.unit_id)
 
 
 func test_click_beside_an_enemy_does_not_move_into_contact() -> void:
