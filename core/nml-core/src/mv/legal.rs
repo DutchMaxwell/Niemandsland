@@ -125,6 +125,24 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
     out
 }
 
+/// GF and AoF Core Rules v3.6.1, General Movement: a unit comes within 1" of another unit only when it charges. The
+/// nearest other unit, friend or enemy, that a model of `si` or its joined Heroes stands within 1" of at `after`, unless
+/// it stood that close to it at `before` and came no closer. Aircraft and Regiments blocks are not measured.
+pub(crate) fn crowded(before: &State, after: &State, si: usize, rules_epoch: u32) -> Option<usize> {
+    let loose = |u| crate::activation::aircraft_passage(before.aircraft[u], rules_epoch) || crate::regiment::block(before, u).is_some();
+    let me = host_of(before, si);
+    let gap = |st: &State, v: usize| formation_units(st, me)
+        .flat_map(|u| (0..st.positions[u].len()).map(move |k| (u, k)))
+        .flat_map(|(u, k)| formation_units(st, v).flat_map(move |w| (0..st.positions[w].len()).map(move |j| gap_in(st, u, k, w, j))))
+        .fold(f64::INFINITY, f64::min);
+    let near = 1.0 - ENEMY_EPS_IN;
+    (0..after.units()).filter(|&v| !loose(me) && v != me && host_of(after, v) == v && !loose(v))
+        .map(|v| (gap(after, v), gap(before, v), v))
+        .filter(|&(now, was, _)| now < near && (was >= near || now < was - ENEMY_EPS_IN))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, _, v)| v)
+}
+
 /// `distance`: every model of `u` that ended more than `allowance_in` from its spot in `from` (a move "up to X").
 pub fn beyond_allowance(st: &State, u: usize, from: &[[f64; 3]], allowance_in: f64) -> Vec<Illegal> {
     st.positions[u].iter().zip(from).enumerate().filter_map(|(k, (p, a))| {

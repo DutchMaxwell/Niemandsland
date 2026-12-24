@@ -59,8 +59,8 @@ static func rules_view(unit: GameUnit, heroes: bool = true) -> Dictionary:
 	if heroes:
 		for h in unit.get_attached_heroes():
 			if h is GameUnit:
-				hs.append({"alive": h.get_alive_count(), "special_rules": h.get_special_rules()})
-	return {"alive": unit.get_alive_count(), "special_rules": unit.get_special_rules(), "heroes": hs, "game_system": RulesRegistry.system_of_unit(unit)}
+				hs.append({"alive": h.get_alive_count(), "special_rules": AuraPicks.kept_rules(h)})
+	return {"alive": unit.get_alive_count(), "special_rules": AuraPicks.kept_rules(unit), "heroes": hs, "game_system": RulesRegistry.system_of_unit(unit)}
 
 
 ## A1 (play test 29.10.2026): the profile prints Lacerate and no Bane. AiShooting folds Lacerate into the

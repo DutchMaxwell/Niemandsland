@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## `fresh` = a table that has not played yet, as after the game's start.
 
 const Reserve := preload("res://test/support/reserve_facade.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 static var SAVE := "user://open_arrivals_%d.nml" % OS.get_process_id()   # two runs on one machine must not share the file
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const ASKED := "place ONE reserve unit"
@@ -530,6 +531,45 @@ func test_a_loaded_game_keeps_who_opens(started: bool, older_file: bool, opener:
 		_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
 		assert_bool(await _until(func() -> bool: return _opened(opener) == 1)).override_failure_message(_said()).is_true()
 	await _opens(opener)
+
+
+## A file saved after the roll-off, during the deployment, brings the winner and the dice back: nobody rolls again, and the winner
+## still places first. A file saved in the game has none.
+@warning_ignore("unused_parameter")
+func test_a_loaded_deployment_keeps_the_roll_off(winner: int, started: bool, test_parameters := [[2, false], [1, false], [2, true]]) -> void:
+	await _two_players(TwoHumanTurn.NONE, 1)
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	var thrown := {"p1": 3 if winner == 2 else 5, "p2": 4, "ties": [[2, 2]], "winner": winner}
+	RollOffFacade.new(_t.main).deliver(DeploymentRollOff.CMD_RESULT, thrown, 1)
+	if started:
+		_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+		assert_bool(await _until(func() -> bool: return _opened(winner) == 1)).override_failure_message(_said()).is_true()
+	await _save_and_load(true)
+	var after := RollOffFacade.new(_t.main)
+	assert_dict(after.online_result()).is_equal({} if started else thrown)
+	assert_int(after.deploy_first_slot()).is_equal(0 if started else winner)
+	assert_int(after.roll_off_shown().size()).is_equal(0 if started else 4)
+	assert_int(_since(0, "Deployment roll-off")).override_failure_message(_said()).is_equal(0)
+	if not started:
+		var button := _t.main.find_child("RollOffButton", true, false) as Button
+		assert_str(button.text).is_equal("Roll-off: P%d won" % winner)
+		assert_bool(button.disabled).is_true()
+
+
+## A damaged roll-off in the file is left out and the battle loads: the players roll off again.
+func test_a_damaged_roll_off_is_left_out(kind: String, test_parameters := [["text"], ["pair"]]) -> void:
+	await _two_players(TwoHumanTurn.NONE, 1)
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	var units: int = _t.main.opr_army_manager.get_all_game_units().size()
+	var broken: Variant = "none" if kind == "text" else {"p1": 2, "p2": 5, "winner": 2, "ties": [[]]}
+	_t.main.save_manager.roll_off_getter = func() -> Variant: return broken
+	await _save_and_load(true)
+	assert_int(_t.main.opr_army_manager.get_all_game_units().size()).is_equal(units)
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_true()
+	var after := RollOffFacade.new(_t.main)
+	assert_dict(after.online_result()).is_empty()
+	assert_array(after.roll_off_shown()).is_empty()
+	assert_bool((_t.main.find_child("RollOffButton", true, false) as Button).disabled).is_false()
 
 
 ## How often the log says that `side` opens round 1.

@@ -179,3 +179,42 @@ fn the_tables_dangerous_step_tests_a_hero_alone() {
         assert_eq!(matches!(&step, DangerousStep::NeedRoll { kind, .. } if *kind == "morale"), asks, "epoch {epoch}: {step:?}");
     }
 }
+
+/// GF and AoF Core Rules v3.6.1 p. 2, Hero: unit and Hero are one unit, so hits of a reaction past the unit's last model
+/// go on to the Hero, as wounds of strikes do. Before 199 they were dropped.
+#[test]
+fn surplus_wounds_of_a_reaction_go_on_to_the_joined_hero() {
+    let charged = Action { unit: "b".into(), charge: Some("a".into()), ..at_b() };
+    let last_model = |st: &mut State| {
+        touching(st);
+        (st.alive[0], st.wounds[0], st.positions[0]) = (1, vec![1], vec![[0.0, 0.0, 2.2 * IN2M]]);
+        Rc::make_mut(&mut st.radii)[0] = vec![IN2M];
+        st.bands[2] = st.bands[1];
+    };
+    // (rule, the Hero's wounds left): one hit kills the unit's last model, every further one is the Hero's
+    let (mut got, mut want) = (Vec::new(), Vec::new());
+    for (rule, left) in [("Impact", 7), ("Deathstrike", 6), ("Retaliate", 6), ("Self-Destruct", 7)] {
+        for (epoch, expected) in [(NEW, left), (OLD, 9)] {
+            let (action, faces) = match rule {
+                // below 199 the enemy rolls no strikes at the Hero, so the morale test comes one roll earlier
+                "Impact" if epoch == OLD => (&charged, vec![vec![6, 6, 6], vec![1, 1, 1], vec![1, 1], vec![6]]),
+                "Impact" => (&charged, vec![vec![6, 6, 6], vec![1, 1, 1], vec![1, 1], vec![1, 1], vec![6]]),
+                "Self-Destruct" => (&at_b(), vec![vec![1, 1], vec![1; 3], vec![6]]),
+                _ => (&at_b(), vec![vec![6, 6], vec![1, 1], vec![1; 4], vec![6]]),
+            };
+            let (stands, _) = alone(epoch, action, faces, |st, s| {
+                last_model(st);
+                s[0].melee = vec![];
+                match rule {
+                    "Impact" => (s[2].ctx.impact, s[2].melee) = (1, vec![gun("Claw", 2, 0)]),
+                    "Deathstrike" => s[2].ctx.death_hits_per_kill = 2,
+                    "Retaliate" => s[2].ctx.retaliate_hits_per_wound = 2,
+                    _ => s[2].ctx.self_destruct_rating = 1,
+                }
+            });
+            got.push((rule, epoch, stands));
+            want.push((rule, epoch, expected));
+        }
+    }
+    assert_eq!(got, want);
+}

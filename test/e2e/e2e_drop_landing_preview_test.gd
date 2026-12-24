@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 ## turns on the throttled tick, a lines-tick checks one enemy, and the ghosts recompute only after a 0.25" move.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Reserve := preload("res://test/support/reserve_facade.gd")
 const TOL := 1e-4
 const INCH := 0.0254
 
@@ -83,13 +84,18 @@ func test_preview_matches_the_drop() -> void:
 ## Step 2.2 fixture: a 3-model unit of `player` picked up through the real drag path and dragged 4"
 ## (+z), in `phase`. An enemy waits 0.3" outside contact of the third model's end spot, so that model's
 ## landing is the resolver's snap, not the cursor position. Returns the three model nodes.
-func _drag_three(phase: int, player: int = 1) -> Array[Node3D]:
+## `asked`: the unit waits in reserve and the arrival prompt stands for it.
+func _drag_three(phase: int, player: int = 1, asked := false) -> Array[Node3D]:
 	var om: Object = _main.object_manager
 	_main.get_node("OPRArmyManager").call("set_game_phase", phase)
 	var models: Array[Node3D] = []
 	for i in 3:
 		models.append(om.call("spawn_miniature", Vector3(0.05 * i, 0.0, 0.0), false))
 	_unit_of_all(models, "am22_mover", player)
+	if asked:
+		var unit: GameUnit = models[0].get_meta("game_unit")
+		unit.unit_properties["ambush_reserve"] = true
+		Reserve.open_human_ambush_prompt(_main, 1, [unit])
 	var end_z := 0.1016
 	var enemy: Node3D = om.call("spawn_miniature", Vector3(0.1, 0.0, end_z + 0.032 + 0.00762), false)
 	_unit_of(enemy, "am22_enemy", 3 - player)
@@ -145,6 +151,19 @@ func test_no_ghosts_in_deployment() -> void:
 	_drag_three(OPRArmyManager.GamePhase.DEPLOYMENT)
 	assert_bool(bool(_main.object_manager.get("_is_dragging"))).is_true()
 	assert_int(_main.landing_preview.ghost_count()).is_equal(0)
+
+
+## While a round's arrivals are asked nobody is on turn. The unit that is asked for may be placed, so its drag shows the landing;
+## any other one snaps back.
+func test_the_arriving_unit_shows_its_landing(asked: bool, player: int, test_parameters := [[true, 1], [true, 2], [false, 1]]) -> void:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	SoloHarness.turn_to(_main, 0)
+	_drag_three(OPRArmyManager.GamePhase.PLAYING, player, asked)
+	assert_int(_main.landing_preview.ghost_count()).is_equal(3 if asked else 0)
+	_main.object_manager.call("_cancel_drag")
+	if asked:
+		Reserve.keep_waiting(_main)
+	await _runner.simulate_frames(4)
 
 
 ## An off-turn drag on a hotseat Automatic table snaps back on release, so no ghost may promise a

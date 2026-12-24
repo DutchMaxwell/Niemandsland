@@ -137,3 +137,41 @@ fn a_second_target_out_of_reach_asks_nothing_and_keeps_its_markers() {
     let ActStep::Done { state, .. } = step else { panic!("{step:?}") };
     assert_eq!(state.spot_markers[3], 2);
 }
+
+/// The second target is a unit of which only its joined Hero is left: its tokens and the Hero's are one question before the first
+/// die. RED: the tokens on the unit are not counted.
+#[test]
+fn the_tokens_of_a_unit_are_asked_for_when_its_hero_is_the_second_target() {
+    let (mut st, mut statics) = two_targets();
+    st.attached = Rc::new(vec![vec![], vec![], vec![3], vec![]]);
+    st.attached_to = Rc::new(vec![None, None, None, Some(2)]);
+    st.player = st.player.iter().enumerate().map(|(u, &p)| if u == 1 { st.player[2] } else { p }).collect();
+    (st.alive[2], st.wounds[2], st.positions[2]) = (0, vec![], vec![]);
+    Rc::make_mut(&mut st.radii)[2] = vec![];
+    st.positions[1] = vec![[12.0 * IN2M, 0.0, 6.0 * IN2M]];
+    statics[0].shoot.push(gun("Pistol", 2, 24));
+    let seams = Seams { rules_epoch: 199, hero_attach: true, ..Default::default() };
+    let shot = |kind: usize, id: &str, answer: &str| {
+        let mut st = st.clone();
+        for at in [2, 3] {
+            [&mut st.spot_markers, &mut st.piercing_spot_markers, &mut st.tag_markers, &mut st.piercing_tag_markers][kind][at] = 1;
+        }
+        let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("ah".into()), charge: None, no_step: false,
+            split: Some(vec![split_shot("a", "Rifle", "ah"), split_shot("a", "Pistol", "b")]), no_defender_step: false, teleport: None },
+            Input::Choice { id: id.into(), option: answer.into() }];
+        for throws in 0..40 {
+            match step_activation(&statics, &st, "a", &Default::default(), seams, &t, false) {
+                ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
+                other => return (other, throws),
+            }
+        }
+        panic!("the shot did not finish")
+    };
+    for (kind, id, most) in [(0, "spot_markers:a:bh", 2), (1, "spot_markers:a:bh:ap", 2), (2, "spot_markers:a:bh:tag", 1), (3, "spot_markers:a:bh:tag:ap", 1)] {
+        let (ActStep::NeedChoice { options, .. }, 0) = shot(kind, id, "") else { panic!("{id}: {:?}", shot(kind, id, "")) };
+        assert_eq!(options.len(), most + 1, "{id}: {options:?}");
+        let (ActStep::Done { state, .. }, _) = shot(kind, id, "1") else { panic!("{id}: the answer ends the shot") };
+        let pool = [&state.spot_markers, &state.piercing_spot_markers, &state.tag_markers, &state.piercing_tag_markers][kind];
+        assert_eq!(pool[2] + pool[3], 1, "{id}: one of two is gone");
+    }
+}

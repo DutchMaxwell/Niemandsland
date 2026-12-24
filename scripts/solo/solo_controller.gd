@@ -1287,7 +1287,7 @@ func _no_shot_reason(unit: GameUnit, base_range: int) -> String:
 		var hu := h as GameUnit
 		if hu == null:
 			continue
-		var destroyed := hu.is_destroyed()
+		var destroyed := unit_gone(hu)
 		var reserve := off_field(hu)
 		var attached := hu.has_method("is_attached") and hu.is_attached()
 		var reach_in := 0
@@ -1637,7 +1637,7 @@ func _sticky_move_target(unit: GameUnit, new_target: GameUnit, report: Dictionar
 		if hu != null and hu.unit_id == prev_id:
 			prev = hu
 			break
-	if prev == null or prev.is_destroyed() or off_field(prev):
+	if prev == null or unit_gone(prev) or off_field(prev):
 		return new_target   # commitment released — the target is gone
 	var from := unit_centre(unit)
 	var d_new := MoveIntent.distance_inches(from, unit_centre(new_target))
@@ -1707,7 +1707,7 @@ func nearest_hurtable_enemy(unit: GameUnit) -> GameUnit:
 	var best_d := INF
 	for h in army_manager.get_game_units_for_player(enemy_slot_of(unit)):
 		var hu := h as GameUnit
-		if hu == null or hu.is_destroyed() or off_field(hu):
+		if hu == null or unit_gone(hu) or off_field(hu):
 			continue
 		if hu.has_method("is_attached") and hu.is_attached():
 			continue
@@ -2517,9 +2517,9 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, report: Dicti
 	# distance (p.11 difficult cap on the corridor toward the goal) forfeits the shot for ZERO extra
 	# inches — a dominated action. With a ranged weapon and a legal target in range + LOS after the
 	# capped move, demote to ADVANCE and take the volley. Quick Shot units keep the Rush (they may
-	# shoot after it); a Slow unit's Advance is shorter than the cap, so the Rush still gains ground.
-	if action == AiDecision.Action.RUSH and not quick_shot and shoot_range > 0 \
-			and goal_dist > DIFFICULT_MOVE_CAP_IN \
+	# shoot after it), a joined one does not (maybe only one model may); a Slow unit's Advance is shorter than the cap.
+	if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
+			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN \
 			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
 			and DIFFICULT_MOVE_CAP_IN <= advance \
 			and target_unit != null and enemy_dist - DIFFICULT_MOVE_CAP_IN <= float(shoot_range) \
@@ -2837,7 +2837,7 @@ func _nearest_enemy_where(unit: GameUnit, accept: Callable) -> GameUnit:
 	var best_d := INF
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu.is_destroyed() or off_field(gu):
+		if gu == null or unit_gone(gu) or off_field(gu):
 			continue
 		if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 			continue
@@ -3383,7 +3383,7 @@ func _commander_close_order(unit: GameUnit, default_target: GameUnit, prev: Dict
 		return {"target": default_target, "continuity": "issue",
 			"why": "issue standing close order — adopt an enemy and keep closing across rounds"}
 	var pu := _unit_by_id(prev_id)
-	if pu == null or pu.is_destroyed() or off_field(pu) \
+	if pu == null or unit_gone(pu) or off_field(pu) \
 			or (pu.has_method("is_attached") and pu.is_attached()):
 		return {"target": default_target, "continuity": "abort",
 			"why": "abort standing close order: target gone — re-adopt the nearest enemy"}
@@ -4426,7 +4426,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 	if army_manager != null:
 		for g in army_manager.get_all_game_units():
 			var gu := g as GameUnit
-			if gu == null or gu.is_destroyed() or off_field(gu):
+			if gu == null or unit_gone(gu) or off_field(gu):
 				continue
 			if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 				continue
@@ -4521,7 +4521,7 @@ func _enemy_by_centre(unit: GameUnit, centre2: Vector2) -> GameUnit:
 	var best_d := INF
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu.is_destroyed() or off_field(gu):
+		if gu == null or unit_gone(gu) or off_field(gu):
 			continue
 		if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 			continue
@@ -5330,7 +5330,7 @@ func _nearest_enemy_of(unit: GameUnit) -> GameUnit:
 	var best_d := INF
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu.is_destroyed() or off_field(gu):
+		if gu == null or unit_gone(gu) or off_field(gu):
 			continue
 		if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 			continue
@@ -5559,11 +5559,18 @@ func _unit_weapons(unit: GameUnit) -> Array:
 static func move_bands_for_unit(unit: GameUnit, mrc: MovementRangeController, log_verdict := true) -> Dictionary:
 	if unit == null:
 		return MovementRangeController.move_bands_for_props({})
+	var models: Array = unit.get_alive_models()
+	var holder := unit
+	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and models.is_empty():
+		models = unit.get_alive_models_with_attached()
+		var chained := CoreActivation.chain_holder(unit)
+		if chained != null:
+			holder = chained
 	if mrc != null:
-		for m in unit.get_alive_models():
+		for m in models:
 			if is_instance_valid(m.node):
 				return mrc.bands_for_model(m.node, log_verdict)
-	return MovementRangeController.move_bands_for_props(unit.unit_properties.merged({"special_rules": AuraPicks.live_rules(unit, unit.get_special_rules())}, true))
+	return MovementRangeController.move_bands_for_props(holder.unit_properties.merged({"special_rules": AuraPicks.live_rules(holder, holder.get_special_rules())}, true))
 
 
 ## Musician move-action bonus (inches) for a unit (wave 5, system-scoped): +1" on move actions when the
@@ -6108,7 +6115,9 @@ func _plan_for_round() -> Dictionary:
 		if gu == null or gu.is_destroyed() or off_field(gu):
 			continue
 		if gu.has_method("is_attached") and gu.is_attached():
-			continue
+			var host := gu.get_attached_to() as GameUnit
+			if host == null or host.get_alive_count() > 0 or SoloController.unit_gone(host):
+				continue
 		# NML-1038: markers whose corridor is forced through difficult ground get a
 		# capped FIRST leg in the planner's arrival math (p.11) — data, not a callable,
 		# so the pure core stays pure.
@@ -6128,7 +6137,7 @@ func _plan_for_round() -> Dictionary:
 	var enemy_reserves := 0
 	for r in ambush_reserve:
 		var ru := r as GameUnit
-		if ru != null and not ru.is_destroyed() and int(ru.unit_properties.get("player_id", 0)) == human_slot:
+		if ru != null and not unit_gone(ru) and int(ru.unit_properties.get("player_id", 0)) == human_slot:
 			enemy_reserves += 1
 	var sol := AiRoundPlanner.solve({"units": units_in, "markers": markers_in,
 		"rounds_left": rounds_rem, "current_round": rnd,
@@ -6161,7 +6170,7 @@ func _plan_ev_of(gu: GameUnit) -> float:
 ## is free to go fight). Ties are broken by the nearest model, so a unit straddling two rings keeps
 ## the one it is deepest in.
 func _garrisoned_marker(unit: GameUnit, arr: Array) -> Vector3:
-	if unit == null or unit.is_destroyed() or unit.is_shaken or is_aircraft(unit):
+	if unit == null or unit_gone(unit) or unit.is_shaken or is_aircraft(unit):
 		return NO_OBJECTIVE
 	var best := NO_OBJECTIVE
 	var best_d := INF
@@ -6186,7 +6195,9 @@ func _units_controlling(obj: Vector3, slot: int, exclude: GameUnit) -> int:
 	var n := 0
 	for u in army_manager.get_game_units_for_player(slot):
 		var gu := u as GameUnit
-		if gu == null or gu == exclude or gu.is_destroyed() or gu.is_shaken or off_field(gu):
+		if gu == null or gu == exclude or unit_gone(gu) or gu.is_shaken or off_field(gu):
+			continue
+		if exclude != null and exclude.is_attached() and exclude.get_attached_to() == gu:
 			continue
 		if gu.has_method("is_attached") and gu.is_attached():
 			continue
@@ -6243,7 +6254,7 @@ func _kite_would_abandon_objective(unit: GameUnit) -> bool:
 	var own_pid: int = int(unit.unit_properties.get("player_id", 0))
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or gu == unit or gu.is_destroyed() or off_field(gu):
+		if gu == null or gu == unit or unit_gone(gu) or off_field(gu):
 			continue
 		if int(gu.unit_properties.get("player_id", 0)) == own_pid:
 			continue   # friendly
@@ -6273,7 +6284,7 @@ func _enemy_in_way(from: Vector3, obj: Vector3) -> bool:
 	var reach_m := IN_THE_WAY_IN * INCHES_TO_METERS
 	for h in army_manager.get_game_units_for_player(human_slot):
 		var hu := h as GameUnit
-		if hu == null or hu.is_destroyed() or off_field(hu):
+		if hu == null or unit_gone(hu) or off_field(hu):
 			continue   # an Ambush-reserve unit is off-table — it blocks no path (findings 4/5)
 		var c := unit_centre(hu)
 		if _seg_dist(a, b, Vector2(c.x, c.z)) <= reach_m:
@@ -7212,6 +7223,10 @@ static func alive_positions(unit: GameUnit) -> Array:
 		var node := (m as ModelInstance).node
 		if node != null and is_instance_valid(node):
 			out.append(node.global_position)
+	if out.is_empty() and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS \
+			and unit.has_method("get_attached_heroes"):
+		for h in unit.get_attached_heroes():
+			out += alive_positions(h as GameUnit)
 	return out
 
 
@@ -7937,24 +7952,30 @@ static func _vanguard_note(unit: GameUnit) -> String:
 ## moves). Returns true when the unit moved; the caller logs the battle-log line. Human bearers move
 ## manually (free movement).
 const HIT_AND_RUN_MOVE_IN := 3.0
-## The Hit & Run family name `unit` ITSELF carries for this trigger ("" = none): its own rules only.
+## The Hit & Run family name `unit` carries for this trigger ("" = none): its own rules only, or a
+## living attached Hero's from epoch 199 when the host's own models are dead.
 func _hit_and_run_pick(unit: GameUnit, after_shoot: bool) -> String:
-	if unit == null or army_manager == null or unit.is_destroyed() or unit.get_alive_count() <= 0:
+	if unit == null or army_manager == null or unit_gone(unit):
 		return ""
+	var holder := unit
+	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS:
+		var chained := CoreActivation.chain_holder(unit)
+		if chained != null:
+			holder = chained
 	# Full rule OR the matching half-variant (autonomous wave 2026-07-19: "Hit & Run Shooter" fires
 	# only after shooting, "Hit & Run Fighter" only after melee). EXACT names — has_special_rule
 	# matches by prefix, so a Shooter unit must never pass as the full rule (the Ferocious lesson).
 	var rule := ""
-	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), "Hit & Run") and RulesRegistry.unit_rule_active(unit, "Hit & Run"):
+	if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(holder, false), "Hit & Run") and RulesRegistry.unit_rule_active(holder, "Hit & Run"):
 		rule = "Hit & Run"
 	else:
 		var half := "Hit & Run Shooter" if after_shoot else "Hit & Run Fighter"
-		if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(unit, false), half) and RulesRegistry.unit_rule_active(unit, half):
+		if CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(holder, false), half) and RulesRegistry.unit_rule_active(holder, half):
 			rule = half
 	if rule.is_empty():
 		# Coverage wave: DATA aliases of the full rule (Harassing, Guerrilla — byte-identical text)
 		# via the generic primitive layer; the "after" param scopes half-variants if a book adds one.
-		for e in RulesRegistry.unit_rules_of_primitive(unit, "Hit & Run"):
+		for e in RulesRegistry.unit_rules_of_primitive(holder, "Hit & Run"):
 			var ed := e as Dictionary
 			var n := str(ed["name"])
 			if n.begins_with("Hit & Run"):
@@ -8650,7 +8671,7 @@ static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 	for h in gu.get_attached_heroes():
 		var hero := h as GameUnit
 		if hero != null and hero.get_alive_count() > 0:
-			heroes.append(hero.get_special_rules() + BattleSim._granted_rules(hero))
+			heroes.append(AuraPicks.kept_rules(hero) + BattleSim._granted_rules(hero))
 	profile["attached_hero_rules"] = heroes
 	return [profile, not unit_gone(gu), bool(gu.unit_properties.get("ambush_redeploy_used", false)),
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()]

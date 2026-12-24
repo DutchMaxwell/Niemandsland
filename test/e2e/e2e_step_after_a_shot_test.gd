@@ -230,12 +230,10 @@ func test_a_joined_hero_shares_the_step(seat: String, sys: String, faction: Stri
 	await _drag(2.0, hero)
 	assert_float(_at(hero).distance_to(shot_from)).override_failure_message("the Hero goes past 3\":\n" + _said()).is_between(1.8, 3.1)
 	await _still_ours(seat)
-	await _t.main.radial_menu_controller.card_toggle_activation(hero)   # End is the unit's: on the Hero it ends nothing
-	await _still_ours(seat)
-	assert_bool(hero.is_activated).override_failure_message("the Hero alone is done:\n" + _said()).is_false()
-	await _end()
+	await _t.main.radial_menu_controller.card_toggle_activation(hero)   # the Activated chip of the Hero's card is the unit's
+	await _t.runner.simulate_frames(5)
 	assert_bool(_spent()).override_failure_message("the Hero's step counts for its unit:\n" + _said()).is_true()
-	assert_bool(hero.is_activated).is_true()
+	assert_array([_runner.is_activated, hero.is_activated]).override_failure_message("one of the two is left:\n" + _said()).is_equal([true, true])
 
 
 ## Only models that stand as spawned ones do are saved.

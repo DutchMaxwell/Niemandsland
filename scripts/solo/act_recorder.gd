@@ -1107,7 +1107,7 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 		pu["charge_probe_r"] = _move_base_radius_of(u)
 		# Live rosters carry Array[String]. The binding also accepts dictionary entries in an untyped array.
 		var rules: Array = []
-		rules.assign(u.get_special_rules())
+		rules.assign(AuraPicks.kept_rules(u))
 		pu["charge_no_difficult"] = CoreActivation.rules_core().charge_ignores_difficult(rules)
 		pu["prof"] = BattleSim.unit_profile_dyn(u)
 		var sh := _melee_shroud_params(u, pu["prof"]["item_grants"])
