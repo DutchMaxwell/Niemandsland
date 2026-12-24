@@ -156,8 +156,8 @@ func test_no_caster_without_the_model() -> void:
 	assert_int(u.casts_current).is_equal(held + 2)
 
 
-## A Caster and a Spell Accumulator from two models of one unit: both pools of tokens stay until the second model has fallen.
-func test_two_token_items_on_two_models(first: String, test_parameters := [[ITEM], ["Odd Vessel"]]) -> void:
+## A Caster and a Spell Accumulator from two models of one unit: each pool of tokens ends with its own model.
+func test_two_token_items_on_two_models(first: String, one: Array, test_parameters := [[ITEM, [false, 1, 2]], ["Odd Vessel", [true, 2, 1]]]) -> void:
 	var u := await _riders("H", "gf", "change_disciples", "Caster", 1, 1, EPOCH, [{"name": "Odd Vessel", "type": "ArmyBookItem",
 		"count": 1, "label": "Odd Vessel", "content": [{"name": "Spell Accumulator", "rating": 1, "type": "ArmyBookRule"}]}])
 	var carrier := func(item: String) -> ModelInstance: return u.models.filter(func(m: ModelInstance) -> bool: return m.properties.get("equipment", []).has(item))[0]
@@ -166,7 +166,7 @@ func test_two_token_items_on_two_models(first: String, test_parameters := [[ITEM
 	assert_array(pools.call()).is_equal([true, 1, 1])
 	_stand(carrier.call(first), false)
 	u.add_round_caster_points()
-	assert_array(pools.call()).override_failure_message(_log()).is_equal([true, 2, 2])
+	assert_array(pools.call()).override_failure_message(_log()).is_equal(one)
 	_stand(carrier.call("Odd Vessel" if first == ITEM else ITEM), false)
 	u.add_round_caster_points()
-	assert_array(pools.call()).override_failure_message(_log()).is_equal([false, 2, 2])
+	assert_array(pools.call()).override_failure_message(_log()).is_equal([false, one[1], one[2]])

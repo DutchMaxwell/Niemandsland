@@ -211,12 +211,12 @@ fn a_carried_rule_ends_with_its_model() {
         assert!(read(system, E, true, "Vengeance", vec![item("Vengeance", &[false])]), "{system}: counted at the start");
     }
     assert!(read("aofr", E, true, "Fear(1)", vec![item("Fear(1)", &[false])]), "AoF: Regiments keeps its reading");
-    // Caster and Spell Accumulator from two models of one unit: two pools of tokens, both stay until the second model has fallen.
+    // Caster and Spell Accumulator from two models of one unit: each rule, and its pool of tokens, ends with its own model.
     let both = names(&["Caster(1)", "Spell Accumulator(1)", "Fear(1)"]);
-    for (wizard, boon, left) in [(true, false, 2), (false, true, 2), (false, false, 0), (true, true, 2)] {
+    for (wizard, boon, left) in [(true, false, 0..1), (false, true, 1..2), (false, false, 0..0), (true, true, 0..2)] {
         let items = vec![item("Caster(1)", &[wizard]), item("Spell Accumulator(1)", &[boon]), item("Fear(1)", &[false])];
         let members = [Member { alive: true, rules: both.clone(), lent: vec![], items }];
-        assert_eq!(kept(joined_aura_rules(&mut reg(E), "gf", "", &both, 0, &members, E)), both[..left], "Wizard {wizard}, Boon {boon}");
+        assert_eq!(kept(joined_aura_rules(&mut reg(E), "gf", "", &both, 0, &members, E)), both[left], "Wizard {wizard}, Boon {boon}");
     }
     for system in ["gf", "aof"] {
         assert!(!read(system, E, false, "Fear(1)", vec![item("Fear(1)", &[false])]), "{system}: the squad fell with its carrier, the Hero is left");

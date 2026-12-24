@@ -8509,14 +8509,21 @@ fn battery_reaches(statics: &[UnitStatic], state: &State, b: usize, ci: usize, d
     })
 }
 
+/// Are the `casts` of `u` spell tokens of its own, so that what it lends as a Spell Accumulator lies beside them in `lends`? So for a
+/// caster, and from `EPOCH_199_MARK_GRANTS` for a unit whose Caster(X) model has fallen (GF / AoF army books v3.6.1: one model of a
+/// unit may buy each of the two rules, and each pool ends with its own model).
+pub(crate) fn own_tokens(statics: &[UnitStatic], state: &State, u: usize) -> bool {
+    statics[state.roster.profile[u]].is_caster || rule_on(state.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && state.carried_at_start(u, "Caster") > 0
+}
+
 /// The tokens `u` lends as a Spell Accumulator: a model that is a caster too lends from the pool beside its own tokens.
 fn lent_pool<'a>(statics: &[UnitStatic], state: &'a mut State, u: usize) -> &'a mut i64 {
-    if statics[state.roster.profile[u]].is_caster { &mut state.lends[u] } else { &mut state.casts[u] }
+    if own_tokens(statics, state, u) { &mut state.lends[u] } else { &mut state.casts[u] }
 }
 
 /// The key a cast names lender `u` by: `<unit key>+` for the accumulator pool of a model that is a caster too.
 pub fn lender_key(statics: &[UnitStatic], state: &State, u: usize) -> String {
-    format!("{}{}", state.key(u), if statics[state.roster.profile[u]].is_caster { "+" } else { "" })
+    format!("{}{}", state.key(u), if own_tokens(statics, state, u) { "+" } else { "" })
 }
 
 /// The unit a payer key names, and whether it names the accumulator pool (`lender_key`).
@@ -8541,7 +8548,7 @@ fn battery_pool(
     let mut found: Vec<(usize, f64, i64)> = Vec::new();
     for u in 0..state.units() {
         let s = &statics[state.roster.profile[u]];
-        let held = if s.is_caster { state.lends[u] } else { state.casts[u] };
+        let held = if own_tokens(statics, state, u) { state.lends[u] } else { state.casts[u] };
         if !s.spell_accumulator {
             continue;
         }
@@ -8610,7 +8617,7 @@ fn caster_boost_pool(
         }
         // casters and batteries only (:4594); NML-936 (:4596-4601) refuses
         // only the BATTERY's lending — a Shaken real caster still lends.
-        if !s.is_caster && !s.spell_accumulator { continue; }
+        if !s.is_caster && (!s.spell_accumulator || own_tokens(statics, state, u)) { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
         let d = spell_reach_in(state, ci, u, seams.rules_epoch);
         if if s.is_caster { d > CASTER_BOOST_AURA_IN } else { !battery_reaches(statics, state, u, ci, d, true, seams.rules_epoch) } {
@@ -8638,8 +8645,8 @@ pub fn shaken_spell_lenders(statics: &[UnitStatic], state: &State, side: i64) ->
         for &m in std::iter::once(&cu).chain(&state.attached[cu]) {
             if state.alive[m] > 0
                 && !state.dormant[m]
-                && (state.casts[m] > 0 && shaken_battery_blocked(&statics[state.roster.profile[m]], state.shaken[m])
-                    || state.lends[m] > 0 && state.shaken[m])
+                && state.shaken[m] && statics[state.roster.profile[m]].spell_accumulator
+                && if own_tokens(statics, state, m) { state.lends[m] } else { state.casts[m] } > 0
             {
                 out.push(m);
             }
@@ -8991,7 +8998,7 @@ fn interference_pool(
         // casters and batteries only (:4594); NML-936 (:4596-4601) refuses
         // only the BATTERY's spending — a Shaken real caster still spends
         // its own tokens, the walk mirrors the table exactly there.
-        if !s.is_caster && !s.spell_accumulator { continue; }
+        if !s.is_caster && (!s.spell_accumulator || own_tokens(statics, state, u)) { continue; }
         if shaken_battery_blocked(s, state.shaken[u]) { continue; }
         let d = spell_reach_in(state, ci, u, seams.rules_epoch);
         if if s.is_caster { d > CASTER_BOOST_AURA_IN } else { !battery_reaches(statics, state, u, ci, d, true, seams.rules_epoch) } {
