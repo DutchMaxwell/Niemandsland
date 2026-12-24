@@ -441,6 +441,7 @@ fn lent_regeneration_spends_only_on_a_roll() {
                 };
                 let initial = st.alive[victim];
                 stats[victim].lent_uses = uses.clone();
+                stats[victim].growth = super::growth_markers::mixed_growth();
                 stats[victim].ctx.rules_epoch = epoch;
                 st.buffs[victim].push(super::v361_buff_grants::grant("Regeneration"));
                 let save = if die.is_none() { 6 } else { 1 };
@@ -472,7 +473,8 @@ fn lent_regeneration_spends_only_on_a_roll() {
                 assert_eq!(st.alive[victim], initial - i64::from(landed), "{case:?}");
                 let spent = !st.buffs[victim].iter().any(mods::is_regen_grant);
                 let expected = die.is_some() && (epoch == 199 || attack == "retaliate" || (reaction && landed));
-                if spent != expected { wrong.push(case); }
+                let markers = i64::from(epoch == 199 && die == Some(5));
+                if spent != expected || st.growth_regenerative_strength[victim] != markers { wrong.push(case); }
             }
         }
     }

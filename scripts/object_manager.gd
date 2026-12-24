@@ -1949,7 +1949,7 @@ func step_landing_lines(main: Node) -> void:
 	if _line_queue.is_empty() or _line_shooter == null or main == null or landing_preview == null:
 		return
 	var enemy: GameUnit = _line_queue.pop_front()
-	if enemy == null or enemy.is_destroyed():
+	if enemy == null or SoloController.unit_gone(enemy):
 		return
 	var before: Dictionary = {}
 	for obj in _landing_drop:

@@ -1049,6 +1049,13 @@ impl State {
         }
     }
 
+    /// Did `u` arrive from reserve this round? GF and AoF Core Rules v3.6.1 p. 2, Hero: a joined Hero arrives with its unit, and only
+    /// the unit is stamped; from `EPOCH_199_MARK_GRANTS` that stamp counts for the Hero's own rules too.
+    pub fn arrived_now(&self, u: usize) -> bool {
+        self.ambush_arrived_round[u] == self.round || crate::acts::rule_on(self.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && self.attached_to[u].is_some_and(|host| self.ambush_arrived_round[host] == self.round)
+    }
+
     /// Transport (GF Core Rules 3.6.1 p.2). A passenger keeps its wounds and kits until exit.
     pub fn on_field(&self, u: usize) -> bool {
         self.alive[u] > 0 && (!self.positions[u].is_empty() || !crate::acts::rule_on(self.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS))

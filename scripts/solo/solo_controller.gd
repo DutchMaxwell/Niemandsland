@@ -991,12 +991,14 @@ func coordinate_candidates(bearer: GameUnit) -> Array:
 	if bearer == null or army_manager == null:
 		return []
 	var slot := int(bearer.unit_properties.get("player_id", 0))
-	var pool := eligible_units_for(slot).filter(func(u): return u is GameUnit)
+	var pool := eligible_units_for(slot).filter(func(u: GameUnit) -> bool:
+		var host := u.get_attached_to() as GameUnit
+		return not off_field(u) and (host == null or not unit_in_reserve(host)))
 	var gaps := PackedFloat64Array()
 	for unit: GameUnit in pool:
 		gaps.append(CoreActivation.melee_gap_in(bearer, unit))
 	var indices: PackedInt64Array = CoreActivation.rules_core().coordinate_receivers(
-		not bearer.is_destroyed(), pool.find(bearer), coordinate_range_of(bearer), gaps)
+		not unit_gone(bearer), pool.find(bearer), coordinate_range_of(bearer), gaps)
 	var out: Array = []
 	for index in indices:
 		out.append(pool[index])
@@ -5675,6 +5677,16 @@ static func combined_alive(unit: GameUnit) -> int:
 	return int(CoreActivation.rules_core().rules_combined_alive(AiEv.rules_view(unit)))
 
 
+static func unit_gone(unit: GameUnit) -> bool:
+	if unit == null:
+		return true
+	if unit.get_alive_count() > 0:
+		return false
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS:
+		return true
+	return combined_alive(unit) <= 0
+
+
 # === Reanimation (army-book, Robot Legions 3.5.2) ===========================================
 # Official text: "When a unit where all models have this rule is activated, roll as many dice as the
 # max. number of models/wounds it could restore. For each 5+ you may restore one model/wound. Note
@@ -5749,7 +5761,7 @@ static func reinforcement_refusal(unit: GameUnit) -> String:
 	# A roster's rule list may be a typed Array[String]; the door takes untyped arrays, so each list is copied plain.
 	var r: Dictionary = _claim_core.reinforcement_refusal([] + unit.get_special_rules(), hero_rules,
 		reinforcement_due_round(unit) > 0, bool(unit.unit_properties.get("reinforcement_spent", false)),
-		unit.is_shaken, unit.is_destroyed())
+		unit.is_shaken, unit_gone(unit))
 	match str(r["reason"]):
 		"no_rule":
 			return "%s does not have Reinforcement" % unit.get_name()
@@ -7901,7 +7913,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 static func arrival_rings_of(gu: GameUnit) -> Dictionary:
 	if _claim_core == null:
 		_claim_core = ClassDB.instantiate("NmlCore")
-	return _claim_core.arrival_rings(BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
+	return _claim_core.arrival_rings(BattleSim.arrival_profile(gu), AiActRecorder.rules_epoch)
 
 
 ## How the deployment doors treat the unit, asked of the rules core (`NmlCore.deploy_unit_kind`, read off the unit's
@@ -8559,7 +8571,7 @@ func human_reserve_units() -> Array:
 		return out
 	for u in army_manager.get_game_units_for_player(human_slot):
 		var gu := u as GameUnit
-		if gu != null and not gu.is_destroyed() and unit_in_reserve(gu):
+		if gu != null and not unit_gone(gu) and unit_in_reserve(gu):
 			out.append(gu)
 	return out
 
@@ -8640,7 +8652,7 @@ static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 		if hero != null and hero.get_alive_count() > 0:
 			heroes.append(hero.get_special_rules() + BattleSim._granted_rules(hero))
 	profile["attached_hero_rules"] = heroes
-	return [profile, gu.get_alive_count() > 0, bool(gu.unit_properties.get("ambush_redeploy_used", false)),
+	return [profile, not unit_gone(gu), bool(gu.unit_properties.get("ambush_redeploy_used", false)),
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()]
 
 

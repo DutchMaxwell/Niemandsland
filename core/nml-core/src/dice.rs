@@ -1061,6 +1061,8 @@ pub struct ShootResult {
     /// tally keeps it (`total_caused += w`, main.gd:3318) while the landing
     /// uses the group's post-regeneration count.
     pub deadly_tally: i64,
+    /// Actual ignores before Deadly and Takedown land on a single model. Overkill earns nothing.
+    pub(crate) group_ignored: i64,
     /// Tray-exact S7 — the volley's Takedown groups (`Seams::tray_exact` only): per Takedown weapon,
     /// its unsaved wounds x max(Deadly, 1) AFTER the picked model's Regeneration (main.gd:4059-4067);
     /// the drain lands each on ONE model, overkill lost. Their raw count rides `deadly_tally`.
@@ -1094,6 +1096,13 @@ pub struct AttackMarkers {
 pub type HazardousSelf = (String, String, i64, i64, Option<(usize, usize)>);
 
 impl ShootResult {
+    /// Ordinary wounds share a pool. Grouped wounds enter caused at their raw count
+    /// but roll their ignores separately, after multiplication.
+    pub(crate) fn ignored_wounds(&self, epoch: u32) -> i64 {
+        let pool = self.caused - self.wounds - self.deadly_tally;
+        if crate::acts::rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { pool + self.group_ignored } else { pool }
+    }
+
     /// Flag a table branch this activation hit and this port does not
     /// reproduce. Public because D1-B5's melee sub-phases are orchestrated from
     /// `sim.rs`, where the state-level branches are the visible ones.
@@ -1120,6 +1129,7 @@ impl ShootResult {
         self.deadly_lines.extend(other.deadly_lines);
         self.deadly_marks.extend(other.deadly_marks);
         self.deadly_tally += other.deadly_tally;
+        self.group_ignored += other.group_ignored;
         self.takedown_groups.extend(other.takedown_groups);
         self.takedown_lines.extend(other.takedown_lines);
         self.takedown_marks.extend(other.takedown_marks);
@@ -2666,9 +2676,14 @@ pub(crate) fn resolve_volley_with_pick_label(
                 (att.versatile_pick_hit, att.versatile_pick_ap)
             } else if p.versatile_both {
                 (1, 1)
-            } else if let Some(&(_, pick)) = versatile_made.iter().find(|(u, _)| *u == att.unit) {
+            } else if let Some(&(_, pick)) = versatile_made.iter().find(|(key, _)| *key == att.versatile_defer) {
+                if let Some(mi) = att.unit {
+                    if !out.versatile_picks.iter().any(|&(u, _)| u == mi) {
+                        out.versatile_picks.push((mi, pick.1 > 0));
+                    }
+                }
                 pick
-            } else if att.versatile_defer {
+            } else if att.versatile_defer.is_some() {
                 // EPOCH_94_PARITY_BATCH: the activation's first eligible shot decides on the number it rolls at (the table's
                 // `to_hit` after every modifier), the Defense after the Guarded fold (`shot_base`) and AP with the Unpredictable bonus.
                 let guarded = def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded;
@@ -2680,7 +2695,7 @@ pub(crate) fn resolve_volley_with_pick_label(
                 );
                 // Step 22a (OD-2): the player's own pick (`versatile_mode:<unit>`) replaces the best mode; unanswered = the best mode.
                 let pick = match tray.versatile_mode() { Some(true) => (0, 1), Some(false) => (1, 0), None => best };
-                versatile_made.push((att.unit, pick));
+                versatile_made.push((att.versatile_defer, pick));
                 if let Some(mi) = att.unit {
                     out.versatile_picks.push((mi, pick.1 > 0));
                 }
@@ -2702,7 +2717,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             // earlier epoch's replay is byte-identical. At 36 the latched
             // activation already named its pick at the stamp — once per
             // activation, never per volley.
-            if !p.versatile_name.is_empty() && !att.versatile_latched && !att.versatile_defer {
+            if !p.versatile_name.is_empty() && !att.versatile_latched && att.versatile_defer.is_none() {
                 let what = if p.versatile_both {
                     "AP(+1) and +1 to hit"
                 } else if ap_mod > 0 {
@@ -3301,7 +3316,9 @@ pub(crate) fn resolve_volley_with_pick_label(
             // Tray-exact S7 — the table's Takedown landing: w x max(Deadly, 1) BEFORE the
             // picked model's own Regeneration roll, all of it for that one model (the drain).
             let td = w * p.deadly.max(1);
-            out.takedown_groups.push(ignore_batch(if ignores_regen { 0 } else { td }, if ignores_regen { td } else { 0 }, if bypass_flag && !ignores_regen { td } else { 0 }, def, def_owner, tray, &mut out.rolls));
+            let post = ignore_batch(if ignores_regen { 0 } else { td }, if ignores_regen { td } else { 0 }, if bypass_flag && !ignores_regen { td } else { 0 }, def, def_owner, tray, &mut out.rolls);
+            out.group_ignored += td - post;
+            out.takedown_groups.push(post);
             out.takedown_lines.push((p.name.clone(), td_label));
             // Plan H (H-17 lines): the table lands the Takedown here - its lines go back to this mark, and a model it killed makes the next
             // weapon (if there is one) say `Simultaneous fire`. Lines only: the dice keep reading the declared target.
@@ -3432,6 +3449,7 @@ fn push_deadly_groups(out: &mut ShootResult, w: i64, x: i64, ignores_regen: bool
                 break;
             }
             let (post, rolled) = ignore_with_protection(x, 0, if bypass_flag { x } else { 0 }, def, def_owner, tray, &mut out.rolls);
+            out.group_ignored += x - post;
             out.protection_rolled |= rolled;
             // A wound whose X are all ignored still takes its pick (the table's `deadly_pick` runs before the ignore roll, so the "finish the
             // already-wounded Tough model first" count includes it): an x = 0 group lands nothing and only counts the forced pick.
@@ -3449,6 +3467,7 @@ fn push_deadly_groups(out: &mut ShootResult, w: i64, x: i64, ignores_regen: bool
         return;
     }
     let post = ignore_batch(if ignores_regen { 0 } else { w }, if ignores_regen { w } else { 0 }, if bypass_flag && !ignores_regen { w } else { 0 }, def, def_owner, tray, &mut out.rolls);
+    out.group_ignored += w - post;
     out.deadly_groups.push((post, x));
 }
 
@@ -4589,7 +4608,9 @@ pub fn resolve_melee_leg_wipe(
                 // Tray-exact S9 — the melee twin of S7 (Takedown Strike included, main.gd:7275-7283):
                 // w x max(Deadly, 1) through the pick's Regeneration, one model, overkill lost.
                 let td = w * p.deadly.max(1);
-                out.takedown_groups.push(ignore_batch(if ignores_regen { 0 } else { td }, if ignores_regen { td } else { 0 }, if bypass_flag && !ignores_regen { td } else { 0 }, def, def_owner, tray, &mut out.rolls));
+                let post = ignore_batch(if ignores_regen { 0 } else { td }, if ignores_regen { td } else { 0 }, if bypass_flag && !ignores_regen { td } else { 0 }, def, def_owner, tray, &mut out.rolls);
+                out.group_ignored += td - post;
+                out.takedown_groups.push(post);
                 out.takedown_lines.push((p.name.clone(), String::new())); // the landing names the model (`land_takedown_groups`)
                 out.deadly_tally += w;
             } else if deadly_per_model && p.deadly > 0 {

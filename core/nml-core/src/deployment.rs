@@ -6155,6 +6155,20 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
     }
 }
 
+/// The rings of a unit on the table, read with the unit it has joined or that has joined it. GF / AoF army books 3.6.1,
+/// Repel Ambushers, runs from the bearer's whole unit: from `EPOCH_199_MARK_GRANTS` one living bearer, the host or a
+/// joined Hero (`attached_hero_rules` holds living ones only), gives it to every base. `host`: the living unit `p` joined.
+pub fn arrival_rings_joined(reg: &mut crate::rules::Registries, p: &crate::state::Profile,
+    host: Option<&crate::state::Profile>, rules_epoch: u32) -> ArrivalRings {
+    let mut rings = arrival_rings(reg, p, rules_epoch);
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let mut unit = host.unwrap_or(p).clone();
+        unit.special_rules.extend(unit.attached_hero_rules.concat());
+        rings.repel_m = rings.repel_m.max(arrival_rings(reg, &unit, rules_epoch).repel_m);
+    }
+    rings
+}
+
 /// How the deployment doors treat one unit (`deploy_unit_kind`), read off its rules and its book.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct DeployUnitKind {

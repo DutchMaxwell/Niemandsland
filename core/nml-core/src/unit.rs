@@ -589,6 +589,8 @@ pub struct Ctx {
     /// Army books 3.6.1 (EPOCH_110_EDITION_361): the attacked unit IS the closest enemy (`sim::instinctive_applies`, the
     /// one closest-target reading), stamped at the volley and strike seams; read by the `closest` Surge aliases.
     pub target_closest: bool,
+    /// The resolved charge has a pre-move measurement for this member (GF and AoF 3.6.1).
+    pub measured_charge: bool,
     /// Set only by `sim::resolve_with`'s real expected resolution (behind the tray's `cond_ap_dice` gate): lets
     /// `combat::profile_ev` apply charge-gated conditional AP. AI estimate contexts keep it false.
     pub resolution_cond_ap: bool,
@@ -714,8 +716,9 @@ pub struct Ctx {
     pub versatile_pick_ap: i64,
     pub versatile_latched: bool,
     /// EPOCH_94_PARITY_BATCH — the activation has no pick yet and the sim leaves it to the dice: the first eligible shot
-    /// picks on the number it rolls at and reports it (`ShootResult::versatile_picks`). Set only by the volley seam; false on every `ctx_of`.
-    pub versatile_defer: bool,
+    /// picks on the number it rolls at and reports it (`ShootResult::versatile_picks`). The key is the member in old games and
+    /// the activating unit for a shared pick. Only the volley sets it.
+    pub versatile_defer: Option<usize>,
     /// SHO-19 / SHO-19b — the Versatile pick ignores the 9"/6" distance gate at
     /// `EPOCH_73_V36` (Versatile Expert, Enhanced Watchborn).
     pub versatile_no_gate: bool,
@@ -5002,6 +5005,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         self_destruct_rating: self_destruct_rating(reg, p),
         instinctive_hit_bonus,
         target_closest: false,
+        measured_charge: false,
         resolution_cond_ap: false,
         instinctive_name: if instinctive_hit_bonus > 0 { "Instinctive" } else { "" },
         instinctive_applied: 0,
@@ -5039,7 +5043,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         versatile_pick_hit: 0,
         versatile_pick_ap: 0,
         versatile_latched: false,
-        versatile_defer: false,
+        versatile_defer: None,
         versatile_no_gate,
         versatile_always,
         versatile_closest,
