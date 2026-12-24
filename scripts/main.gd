@@ -4021,10 +4021,11 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true
 	var host := _solo_combat_unit(gu)
 	var rean_before: Variant = host.unit_properties.get("reanimated_round") if host != null else null
+	var again: bool = host != null and host.unit_properties.get("activation_started_round") == opr_army_manager.current_round
 	var start_acted: bool = await begin_activation(gu)
 	if opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return true   # a load took the table away: nothing begins on the new one
 	if await TeleportLanding.offer(self, gu): start_acted = true
-	if not CoreActivation.open_session(self, gu, rean_before):
+	if not CoreActivation.open_session(self, gu, rean_before, again):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
 	await CoreActivation.ask_reckless(self, gu)
@@ -14558,7 +14559,8 @@ func _log_move_summaries(summaries: Array) -> void:
 ## small additive polyline messages (the host-authoritative move path is untouched).
 ## ONE drop_id groups everything in this drop — locally AND in the MP messages — so a
 ## multi-unit drop never fades its own trails on either side.
-## What a player sets up in deployment is no move of round 1, so it goes into the ledger of both tables without a round.
+## What a player sets up in deployment is no move of round 1, so it goes into the ledger of both tables without a round. The same
+## holds for a unit placed outside its own activation (after a push).
 func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 	if move_trails == null:
 		return
@@ -14582,8 +14584,10 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 			continue   # an Ambush arrival placement is deployment, not a move (no trail, no ledger, no take-back)
 		var owner: int = int(gu.unit_properties.get("player_id", 0))
 		var model_id: int = int(node.get_meta("network_id")) if node.has_meta("network_id") else 0
+		var placed: bool = CoreActivation.replacing(gu) and not CoreActivation.session_open(_solo_combat_unit(gu).unit_id)
+		var booked: int = MoveLedger.NO_ROUND if placed else round_num
 		move_trails.commit_trail(owner, gu.unit_id, gu.get_name(), model_id, path,
-				radius, round_num, drop_id, float(mv.get("climb_in", 0.0)))
+				radius, booked, drop_id, float(mv.get("climb_in", 0.0)))
 		if undoable and mv.has("from_raw"):
 			var tb: Dictionary = takeback.get(gu.unit_id, {})
 			if tb.is_empty():
@@ -14596,7 +14600,7 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 		if network_manager != null and network_manager.is_multiplayer_active():
 			var entry: Dictionary = per_unit.get(gu.unit_id, {})
 			if entry.is_empty():
-				entry = {"owner": owner, "name": gu.get_name(), "batch": []}
+				entry = {"owner": owner, "name": gu.get_name(), "round": booked, "batch": []}
 				per_unit[gu.unit_id] = entry
 			var batch: Array = entry["batch"]
 			batch.append(model_id)
@@ -14610,7 +14614,7 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 	for unit_id in per_unit:
 		var e: Dictionary = per_unit[unit_id]
 		network_manager.broadcast_move_trails(int(e["owner"]), str(unit_id),
-				str(e["name"]), round_num, drop_id, e["batch"])
+				str(e["name"]), int(e["round"]), drop_id, e["batch"])
 	# #162: a new drop expires every earlier take-back (one-step undo — the previous
 	# unit's activation moved on, per the grilled commit boundary), then arms this one.
 	if undoable and undo_manager != null and not takeback.is_empty():
