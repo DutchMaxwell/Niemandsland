@@ -877,8 +877,10 @@ static func owner_choice(
 
 
 ## The local prompt of one owner choice (`_solo_choice_local`): "" when nobody answers.
-static func choice_local(main: Node, unit: GameUnit, id: String, options: Array) -> String:
-	return await main._solo_choice_local(unit, id, options)
+static func choice_local(
+	main: Node, unit: GameUnit, id: String, options: Array, ctx := {}
+) -> String:
+	return await main._solo_choice_local(unit, id, options, 0, ctx)
 
 
 ## The model click of an open Takedown pick prompt (`_solo_model_pick_input`'s outcome).

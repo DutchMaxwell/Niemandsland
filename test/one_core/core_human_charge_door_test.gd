@@ -1407,7 +1407,7 @@ func _drag_back(def: GameUnit, inches: float) -> void:
 
 
 func _answer_retreat(req: int, ask: Dictionary, def: GameUnit) -> void:
-	var reply := await SoloHarness.choice_local(_main, def, str(ask.id), ask.options)
+	var reply := await SoloHarness.choice_local(_main, def, str(ask.id), ask.options, ask.get("ctx", {}))   # as the owner's machine gets it
 	SoloHarness.owner_roll_result(_main, req, [reply])
 
 
