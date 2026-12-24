@@ -3383,6 +3383,11 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 }
             }
             for ti in picks {
+                // Past the printed range only the relay makes a pick legal; from 199 the log names it.
+                let relayed = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && {
+                    let at = pick_measured(next, bearer, ti, b, seams, board_of(cover));
+                    utility_reach_in(next, bearer, at, seams.rules_epoch) > b.range_in
+                };
                 // Casting Buff picks a model (`EPOCH_199_MARK_GRANTS`): its record goes to the model that casts, not to its unit.
                 let model = b.name == "Casting Buff" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 let ti = if model { caster_member_of(statics, next, ti, seams).unwrap_or(ti) } else { ti };
@@ -3410,6 +3415,9 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                     say(format!("Speed Debuff: {member} picks {tn} — {verdict}"));
                 }
                 if blocked { continue; }
+                if relayed {
+                    say(format!("Extended Buff Range: {member} picks {tn} beyond {:.0}\" with {}", b.range_in, b.name));
+                }
                 let landed = record_buff(next, ti, b, seams.rules_epoch);
                 let mut bits: Vec<String> = Vec::new();
                 for (v, what) in [(b.hit_mod, " to hit"), (b.casting_mod, " casting"), (b.morale_mod, " morale"), (b.def_mod + b.defense_mod, " Defense"), (b.move_mod, "\" move")] {
@@ -3640,10 +3648,7 @@ fn utility_targets(
         {
             continue;
         }
-        // A rule that picks a MODEL keeps the unit's own measure here; its joined Heroes are candidates of their own.
-        let at = if before_attacking::PICKS_A_MODEL.contains(&b.name.as_str()) { u } else {
-            reach_member(state, bearer, u, b.range_in, b.needs_los, seams, board)
-        };
+        let at = pick_measured(state, bearer, u, b, seams, board);
         if utility_reach_in(state, bearer, at, seams.rules_epoch) > b.range_in {
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
@@ -3662,6 +3667,14 @@ fn utility_targets(
     scored.sort_by(|a, c| c.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     scored.truncate(b.max_targets.max(1) as usize);
     scored.into_iter().map(|(_, u)| u).collect()
+}
+
+/// The model a pick of `u` is measured to. A rule that picks a MODEL keeps the unit's own measure; its joined Heroes are
+/// candidates of their own.
+fn pick_measured(state: &State, bearer: usize, u: usize, b: &UtilityBuff, seams: Seams, board: Option<&Terrain>) -> usize {
+    if before_attacking::PICKS_A_MODEL.contains(&b.name.as_str()) { u } else {
+        reach_member(state, bearer, u, b.range_in, b.needs_los, seams, board)
+    }
 }
 
 /// `SoloController.EBR_PICK_RANGE_IN` :886 — the printed friendly pick range
@@ -11031,7 +11044,11 @@ fn strike_phase_closest(
         let (hs, us) = (&statics[next.roster.profile[h]], &statics[next.roster.profile[ti]]);
         (def.defense + hs.ctx.defense - us.ctx.defense, hs.name.clone())
     });
-    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), if charging { shot.impact_save.take() } else { None }, tray);
+    let fighter_die = if set == StrikeSet::NonCounter { shot.counter_fighter_die.take() } else { None };
+    let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, td_own.as_ref().map(|(d, l)| (*d, l.as_str())), if charging { shot.impact_save.take() } else { None }, fighter_die, tray);
+    if set == StrikeSet::CounterOnly {
+        shot.counter_fighter_die = r.counter_fighter_die;
+    }
     // WAVE 3, rules-must-log — the melee leg's Boost shape fired (no distance
     // here; the gated aliases never reach a melee save batch, exactly the
     // table's own `dist_in: -1.0` read, main.gd:6119).

@@ -148,6 +148,37 @@ fn a_leg_through_difficult_terrain_caps_the_whole_move_at_six_inches() {
     assert!(matches!(go(&st, &board(&[]), NEW, RUSH, vec![], pose(0.0, 0.0, 0.0)), Check::Ok { .. }));
 }
 
+/// From 199 Strider names itself when it made the difference: past 6" on a way through Difficult terrain, model by model
+/// and as a block. A move of 6" or less, open ground, a flyer and one epoch below say nothing.
+#[test]
+fn strider_names_itself_when_it_carried_a_move_past_the_difficult_cap() {
+    let with = |rules: &[&str]| {
+        let mut st = table(0.0, -9.0);
+        let mut list = st.profiles.list.clone();
+        list[0].special_rules = rules.iter().map(|r| r.to_string()).collect();
+        st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+        st
+    };
+    let (strider, forest, now) = (with(&["Strider"]), board(&[[11.0, 10.0], [12.0, 10.0]]), crate::acts::CURRENT_RULES_EPOCH);
+    let said = |c: Check| match c {
+        Check::Ok { lines } => lines.into_iter().filter(|l| l.rule == "strider").map(|l| l.text).collect::<Vec<_>>(),
+        refused => panic!("expected a legal move, got {refused:?}"),
+    };
+    let loose = |st: &State, t: &Terrain, epoch: u32, dz: f64| {
+        let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
+        let drop = Drop { mode: RUSH, placed: shifted(st, 0.0, dz), ..Default::default() };
+        said(check_move(&statics, st, 0, Seams { rules_epoch: epoch, ..Seams::default() }, t, &drop, true))
+    };
+    let line = ["Strider: Block moves 9.0\" through Difficult terrain, not held to 6\""];
+    let none = Vec::<String>::new();
+    assert_eq!(loose(&strider, &forest, now, 9.0), line);
+    assert_eq!(said(go(&strider, &forest, NEW, RUSH, vec![], pose(0.0, 0.0, 0.0))), line);
+    assert_eq!(loose(&strider, &forest, now, 6.0), none);
+    assert_eq!(loose(&strider, &board(&[]), now, 9.0), none);
+    assert_eq!(loose(&with(&["Strider", "Flying"]), &forest, now, 9.0), none);
+    assert_eq!(loose(&strider, &forest, now - 1, 9.0), none);
+}
+
 /// No part of a model ever leaves the table on a leg or at the end; a pivot whose corners swing past the edge but end
 /// inside is no movement and passes (lead reading L18).
 #[test]
