@@ -1830,6 +1830,7 @@ mod growth_markers_epoch6;
 mod kill_credit_199;
 mod growth_place_pins;
 mod half_primitives;
+mod hero_alone;
 mod hero_size;
 mod joined_hero_fatigue;
 mod playtest_morale;

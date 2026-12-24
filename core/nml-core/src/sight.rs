@@ -924,6 +924,8 @@ fn chain_height_m(chain: &[SnapModel], rules_epoch: u32) -> f64 {
 /// the nearest real base-edge gap (`geom::pair_gap_m`, the shooter's joined heroes left out on `own_models_only`) must
 /// lie within the reach first. Range is horizontal and base-EDGE to base-edge (B11: the reach plus both holders' largest
 /// radii); sight is `has_los_skipping` between the two chains' cylinders unless waived. `pairs` gets each counted pair.
+/// From `EPOCH_199_MARK_GRANTS` a unit without own models looks from its first joined Hero that stands (GF / AoF Core Rules
+/// v3.6.1 p. 2, Hero); `own_models_only` asks for the unit's own models and never does.
 #[allow(clippy::too_many_arguments)]
 pub fn sighted_in_snapshot(
     shooter: &[SnapModel],
@@ -947,7 +949,9 @@ pub fn sighted_in_snapshot(
             return 0;
         }
     }
-    let own: Vec<[f64; 3]> = shooter.iter().filter(|m| m.member == 0).map(|m| m.p).collect();
+    let whole_unit = !ask.own_models_only && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let first = if whole_unit { shooter.iter().map(|m| m.member).min().unwrap_or(0) } else { 0 };
+    let own: Vec<[f64; 3]> = shooter.iter().filter(|m| m.member == first).map(|m| m.p).collect();
     let targets: Vec<[f64; 3]> = target.iter().map(|m| m.p).collect();
     let (from_r, to_r) = (holder_radius_m(shooter, epoch), holder_radius_m(target, epoch));
     let (from_h, to_h) = (chain_height_m(shooter, epoch), chain_height_m(target, epoch));
