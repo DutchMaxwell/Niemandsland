@@ -62,6 +62,12 @@ func after_activation(slot: int, eligible_counts: Dictionary) -> int:
 	return side_on_turn
 
 
+## `slot` activated on a table played by hand. Nobody is on turn there, but the next round still
+## needs to know who acted last.
+func note_activation(slot: int) -> void:
+	_last_activator = slot
+
+
 ## The slot that opens the next round: the one that did NOT take this round's last activation
 ## (NONE if nobody activated).
 func next_round_opener() -> int:
