@@ -165,11 +165,11 @@ fn solo_handover_keeps_the_old_landing_only_before_epoch_142() {
         let half = 24.0 * crate::IN2M;
         let zone = ArrivalZone::Rect(Rect::new(-half, -half, 2.0 * half, 2.0 * half));
         let r = 0.016;
-        let models = (-3..=3).map(|i| ((f64::from(i) * 0.04, 0.0), r)).collect();
+        let models = (-3..=3).map(|i| ((f64::from(i) * 0.04, 0.0), r, true)).collect();
         let line = FieldUnit { alive: true, models, ..FieldUnit::default() };
         let turn = ArrivalTurn { solo_epoch: Some(epoch), ..ArrivalTurn::default() };
         let (mut occupied, enemies) = if turn.refresh_solo_blockers() {
-            let bases = line.models.iter().map(|&(pos, radius)| Occupied { pos, radius }).collect();
+            let bases = line.models.iter().map(|&(pos, radius, _)| Occupied { pos, radius }).collect();
             (bases, arrival_projection(std::slice::from_ref(&line)).enemies)
         } else {
             (vec![Occupied { pos: (0.0, 0.0), radius: 0.05 }], vec![])
@@ -177,7 +177,7 @@ fn solo_handover_keeps_the_old_landing_only_before_epoch_142() {
         let (x, y) = arrive_one_in(&zone, None, &[(0.10, 0.0)], &mut occupied, &enemies, &[], 9.0 * crate::IN2M,
             &board, r, &[], r, false, epoch);
         assert!(x.is_finite() && y.is_finite());
-        line.models.iter().map(|&((a, b), radius)| (x - a).hypot(y - b) - r - radius).fold(f64::INFINITY, f64::min)
+        line.models.iter().map(|&((a, b), radius, _)| (x - a).hypot(y - b) - r - radius).fold(f64::INFINITY, f64::min)
     }
 
     assert!(gap(EPOCH_141_TAKEDOWN_INDIRECT_SCREEN_LIFT) < 0.0, "the old landing overlaps the line");

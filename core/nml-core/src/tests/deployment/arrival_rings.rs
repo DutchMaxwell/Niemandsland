@@ -173,7 +173,7 @@ fn only_units_standing_on_the_table_project_rings_and_beacons() {
     let six = 6.0 * IN2M;
     let twelve = 12.0 * IN2M;
     let unit = |alive: bool, reserve: bool, embarked: bool, repel_m: f64, beacon_m: f64, x: f64| FieldUnit {
-        alive, reserve, embarked, repel_m, beacon_m, models: vec![((x, 0.0), 0.0125), ((x, 0.1), 0.02)],
+        alive, reserve, embarked, repel_m, beacon_m, models: vec![((x, 0.0), 0.0125, true), ((x, 0.1), 0.02, true)],
     };
     let units = [
         unit(true, false, false, 0.0, 0.0, 0.0),     // 0: plain, rings

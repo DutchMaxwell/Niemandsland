@@ -414,6 +414,20 @@ static func kit_of(kit: Dictionary, m: ModelInstance) -> Dictionary:
 	return out if carries.is_empty() else out.merged({"carries": carries})
 
 
+## Geometry for measurement only. Keep the actual models, including fallen ones so a lost item has no living base.
+static func origin(u: GameUnit, rule: String) -> GameUnit:
+	if not u.unit_properties.get("game_system", "") in ["gf", "gff", "aof", "aofs"] or not u.unit_properties.has("item_grants"):
+		return u
+	var models := u.models.filter(func(m: ModelInstance) -> bool: return rule in carried_by(m))
+	if models.is_empty() or models.size() == u.models.size():
+		return u
+	var view := GameUnit.new()
+	view.models.assign(models)
+	view.set_meta(&"sight_source", u)
+	view.unit_properties = u.unit_properties.merged({"attached_heroes": []}, true)
+	return view
+
+
 ## The rules other than auras the items of model `m` give, without their ratings, read live off `item_grants` and the
 ## model's equipment (a game saved earlier has both). An item no model carries by name says nothing.
 static func carried_by(m: ModelInstance) -> Array:
