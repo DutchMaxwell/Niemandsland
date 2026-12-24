@@ -405,7 +405,7 @@ const BACK_2: &str = "Reanimation: 1 model restored (2 wound(s) back)";
 #[test]
 fn the_owner_is_asked_only_when_it_matters() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
-    let ActStep::NeedChoice { id, options, owner, lines, landings } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
+    let ActStep::NeedChoice { id, options, owner, lines, landings, .. } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
         panic!("asked")
     };
     assert_eq!((id.as_str(), owner.as_str()), ("reanimation:a", "a"));
