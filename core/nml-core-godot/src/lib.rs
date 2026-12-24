@@ -142,6 +142,8 @@ struct RosterCache {
     statics: Option<Rc<Vec<UnitStatic>>>,
     /// The header epoch the statics were built at (step 42e).
     epoch: u32,
+    /// Who bears what per unit (`nml_core::losses`): the entries for a loss were built from it.
+    rows: Vec<Vec<nml_core::losses::Row>>,
 }
 
 /// The per-GAME closure the SEARCH needs on top of a single state — the exact
@@ -6681,7 +6683,8 @@ impl NmlCore {
         // models - but its profile changes, and the next capture must read that one.
         let (mut profiles, roster) = plain::build_roster(plain)?;
         let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
-        if self.cache.statics.is_some() && self.cache.keys == keys && self.cache.epoch == epoch
+        let rows: Vec<_> = plain::dyn_profiles(plain).into_iter().map(|d| d.map_or_else(Vec::new, |d| d.joined)).collect();
+        if self.cache.statics.is_some() && self.cache.keys == keys && self.cache.epoch == epoch && self.cache.rows == rows
             && self.cache.profiles.as_ref().is_some_and(|p| p.list.starts_with(&profiles.list)) {
             return Ok(());
         }
@@ -6690,10 +6693,12 @@ impl NmlCore {
             self.reg = Some(Registries::new(&root));
         }
         let reg = self.reg.as_mut().unwrap();
+        rows.iter().for_each(|r| nml_core::losses::enter(&mut profiles, reg, epoch, r));
         profiles.lend(&nml_core::mods::lent_by_spells(reg, &profiles, epoch));
         let statics: Vec<UnitStatic> = profiles.list.iter().map(|p| UnitStatic::build_for(reg, p, epoch)).collect();
         self.cache.keys = keys.to_vec();
         self.cache.epoch = epoch;
+        self.cache.rows = rows;
         self.cache.profiles = Some(Rc::new(profiles));
         self.cache.roster = Some(Rc::new(roster));
         self.cache.statics = Some(Rc::new(statics));

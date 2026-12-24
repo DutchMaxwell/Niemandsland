@@ -994,8 +994,8 @@ pub fn sync_lent(state: &mut State, i: usize) {
         .filter(|r| !r.attackers && r.scope.is_empty() && !r.grants_rule.is_empty())
         .map(|r| crate::rules::movement_rule_base_name(&r.grants_rule)).collect();
     let entry = |u: usize| {
-        let printed = *state.profiles.index.get(state.key(u))?;
-        Some((u, rules.iter().fold(printed, |e, rule| state.profiles.lent_entry(e, rule).unwrap_or(e))))
+        let left = crate::losses::entry(state, u, &chain)?;
+        Some((u, rules.iter().fold(left, |e, rule| state.profiles.lent_entry(e, rule).unwrap_or(e))))
     };
     let entries: Vec<(usize, usize)> = chain.iter().filter_map(|&u| entry(u)).filter(|&(u, e)| state.roster.profile[u] != e).collect();
     for (u, e) in entries {

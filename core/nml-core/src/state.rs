@@ -175,7 +175,7 @@ pub struct Profiles {
 }
 
 /// `Profiles::index` key of a table with lent entries, and the first letter of their keys; no unit key has it.
-const LENT: &str = "\u{1}";
+pub(crate) const LENT: &str = "\u{1}";
 
 impl Profiles {
     pub fn get(&self, key: &str) -> Option<&Profile> {
@@ -256,6 +256,10 @@ pub struct ProfileDyn {
     pub item_grants: Vec<String>,
     #[serde(default)]
     pub attached_hero_rules: Vec<Vec<String>>,
+    /// From `EPOCH_199_MARK_GRANTS`, on the unit a Hero joined or whose items give rules: who bears what (`losses`). Not a field of
+    /// `Profile`; absent in every older record, and then no rule ends before the next activation.
+    #[serde(default, deserialize_with = "crate::losses::recorded")]
+    pub joined: Vec<crate::losses::Row>,
 }
 
 impl Profile {
@@ -282,6 +286,7 @@ impl ProfileDyn {
             caster_value: p.caster_value,
             item_grants: p.item_grants.clone(),
             attached_hero_rules: p.attached_hero_rules.clone(),
+            joined: Vec::new(),
         }
     }
 
@@ -314,25 +319,29 @@ pub struct ProfileCache {
     /// What the casters of this game can lend (`Profiles::lend`), and `base` with those entries: the table the game reads.
     books: Vec<Vec<String>>,
     game: Rc<Profiles>,
+    /// What `losses::enter` asks, and at which epoch.
+    reg: crate::Registries,
+    rules_epoch: u32,
 }
 
 impl ProfileCache {
     pub fn new(base: Rc<Profiles>) -> ProfileCache {
         let base_dyn = base.list.iter().map(ProfileDyn::of).collect();
-        ProfileCache { game: Rc::clone(&base), base, base_dyn, last: None, books: Vec::new() }
+        ProfileCache { game: Rc::clone(&base), base, base_dyn, last: None, books: Vec::new(), reg: Default::default(), rules_epoch: 0 }
     }
 
     /// The cache of a game at `rules_epoch`: from 199 the tables it hands to the game carry the entries of the rules its casters
     /// can lend. `base` never does: a lent entry has its unit's id, and what is asked per unit is what is printed on it.
     pub fn for_game(base: Rc<Profiles>, reg: &mut crate::Registries, rules_epoch: u32) -> ProfileCache {
         let books = crate::mods::lent_by_spells(reg, &base, rules_epoch);
-        let mut cache = ProfileCache { books, ..ProfileCache::new(base) };
-        cache.game = cache.with_lent(cache.base.list.clone());
+        let mut cache = ProfileCache { books, reg: crate::Registries::new(&reg.root), rules_epoch, ..ProfileCache::new(base) };
+        cache.game = cache.with_lent(cache.base.list.clone(), &[]);
         cache
     }
 
-    fn with_lent(&self, list: Vec<Profile>) -> Rc<Profiles> {
+    fn with_lent(&mut self, list: Vec<Profile>, now: &[ProfileDyn]) -> Rc<Profiles> {
         let mut table = Profiles { list, index: self.base.index.clone() };
+        now.iter().for_each(|d| crate::losses::enter(&mut table, &mut self.reg, self.rules_epoch, &d.joined));
         table.lend(&self.books);
         Rc::new(table)
     }
@@ -369,7 +378,7 @@ impl ProfileCache {
                 return Rc::clone(t);
             }
         }
-        let table = self.with_lent(self.base.list.iter().zip(&want).map(|(p, d)| d.apply(p)).collect());
+        let table = self.with_lent(self.base.list.iter().zip(&want).map(|(p, d)| d.apply(p)).collect(), &want);
         self.last = Some((want, Rc::clone(&table)));
         table
     }
@@ -1030,6 +1039,7 @@ impl State {
                 other => other,
             };
         }
+        crate::mods::sync_lent(self, u);   // from here on every reader takes the rules that are left to the joined unit
     }
 
     /// KIT-BEARER-NAME: the Musician's bearer of unit `u` - its own slot when one is kept, else the Banner's (`cmd_bearer`).
@@ -1076,6 +1086,7 @@ impl State {
                 *b = None;
             }
         }
+        crate::mods::sync_lent(self, u);   // from here on every reader takes the rules that are left to the joined unit
     }
 
     /// Did `u` arrive from reserve this round? GF and AoF Core Rules v3.6.1 p. 2, Hero: a joined Hero arrives with its unit, and only
