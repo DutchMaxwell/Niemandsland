@@ -53,14 +53,18 @@ pub(super) fn picks(
     (chosen, " (picked by the owner)")
 }
 
-/// The rows whose owner picks: every Buff and Debuff, and the rows this module owns.
+const SPOTTERS: [&str; 2] = ["Piercing Spotter", "Precision Spotter"];
+
 fn asks(b: &UtilityBuff) -> bool {
-    owns(b) || (!b.vs_target && b.reposition_in == 0.0 && (b.name.ends_with(" Buff") || b.name.ends_with(" Debuff")))
+    owns(b) || SPOTTERS.contains(&b.name.as_str()) || (!b.vs_target && b.reposition_in == 0.0 && (b.name.ends_with(" Buff") || b.name.ends_with(" Debuff")))
 }
 
 fn every_target(
     statics: &[UnitStatic], next: &State, bearer: usize, b: &UtilityBuff, seams: Seams, board: Option<&Terrain>,
 ) -> Vec<usize> {
+    if b.name == "Precision Spotter" {
+        return precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
+    }
     let all = UtilityBuff { max_targets: next.units() as i64, ..b.clone() };
     let mut out = utility_targets(statics, next, bearer, &all, seams, board);
     // Rules 3.6 Speed Debuff: an ordinary model of a multi-model unit is no legal pick.
@@ -117,7 +121,16 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             continue;
         }
-        for b in statics[state.roster.profile[bearer]].utility_buffs.iter().filter(|b| asks(b)) {
+        let unit = &statics[state.roster.profile[bearer]];
+        if state.piercing_spot_round[bearer] != state.round
+            && unit.piercing_tags.iter().any(|t| t.name == "Piercing Spotter" && t.place_roll > 0)
+        {
+            ids.push(format!("tag_target:{key}:Piercing Spotter"));
+        }
+        for b in unit.utility_buffs.iter().filter(|b| asks(b)) {
+            if b.name == "Precision Spotter" && !spot_round_open(state.spot_round[bearer], state.round) {
+                continue;
+            }
             let id = format!("tag_target:{key}:{}", b.name);
             if !ids.contains(&id) {
                 ids.push(id);
@@ -151,6 +164,9 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         };
         return card(rule, text, "Tag", "Automatic");
     };
+    if SPOTTERS.contains(&rule) {
+        return card(rule, format!("{{unit}}'s {rule}: check 1 enemy unit."), "Pick", "Automatic");
+    }
     let b = statics[state.roster.profile[bearer]].utility_buffs.iter().find(|b| b.name == rule)?;
     let side = if b.target == "enemy" || owns(b) { "enemy" } else { "friendly" };
     let noun = if PICKS_A_MODEL.contains(&rule) { "model" } else { "unit" };
