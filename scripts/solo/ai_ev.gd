@@ -178,7 +178,7 @@ static func _facts_member(u: GameUnit) -> Dictionary:
 				"rules": w.special_rules})
 	return {"unit_id": u.unit_id, "name": str(u.unit_properties.get("name", "")),
 		"alive": u.get_alive_count(), "quality": u.get_quality(), "defense": u.get_defense(),
-		"special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
+		"special_rules": AuraPicks.live_rules(u, u.get_special_rules()), "item_grants": BattleSim._granted_rules(u),
 		"game_system": RulesRegistry.system_of_unit(u), "faction_folder": RulesRegistry.faction_of_unit(u),
 		"weapons": weapons, "limited_used": u.unit_properties.get("limited_used", [])}
 

@@ -2836,7 +2836,7 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 	var blockers: Array = []
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or chain.has(gu) or SoloController.unit_in_reserve(gu):
+		if gu == null or chain.has(gu) or SoloController.off_field(gu):
 			continue
 		for m2 in gu.get_alive_models():
 			var mi2 := m2 as ModelInstance
@@ -3073,7 +3073,7 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 	var blockers: Array = []
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or chain.has(gu) or SoloController.unit_in_reserve(gu):
+		if gu == null or chain.has(gu) or SoloController.off_field(gu):
 			continue
 		for m2 in gu.get_alive_models():
 			var mi2 := m2 as ModelInstance

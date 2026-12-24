@@ -388,7 +388,9 @@ impl NmlCore {
         let Some(i) = self.index(copy) else { return 0 };
         let at: Vec<_> = positions.as_slice().iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect();
         let state = &mut self.slab[i].as_mut().unwrap().cap.state;
-        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, seams) else { self.release(copy); return 0 };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, seams, terrain) else { self.release(copy); return 0 };
         *state = stood;
         copy
     }
@@ -2948,6 +2950,15 @@ impl NmlCore {
             Some((name, target)) => vdict! { "rule" => name.as_str(), "target" => target },
             None => VarDictionary::new(),
         }
+    }
+
+    /// The name the move bands look the rule `rule` of a unit of `system` / `faction` up under (`unit::move_rule_read`).
+    #[func]
+    fn move_rule_read(&mut self, system: GString, faction: GString, rule: GString, rules_epoch: i64) -> GString {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let read = nml_core::unit::move_rule_read(reg, &system.to_string(), &faction.to_string(), &rule.to_string(), rules_epoch.max(0) as u32);
+        GString::from(read.as_str())
     }
 
     /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.

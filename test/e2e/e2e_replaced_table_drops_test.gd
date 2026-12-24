@@ -275,3 +275,83 @@ func test_an_attack_that_wakes_after_the_table_is_gone_takes_no_step() -> void:
 func _clear_from_the_other_table() -> void:
 	ReplacedTable.remote_clear(_t)
 	await get_tree().create_timer(3.0).timeout
+
+
+func _asked() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")
+
+
+## Start a throw or a question for the guest's unit; `result` gets what the waiting rule is told.
+func _ask_the_guest(asks: String, result: Array) -> void:
+	if asks == "roll":
+		var owner := OwnerResend.new(_t.main)
+		result[0] = await owner.owner_roll(_unit("Foe"), 3, 4, "defense", "defense", {"what": "3 saves"})
+	else:
+		result[0] = await SoloHarness.owner_choice(_t.main, _unit("Foe"), "wound_alloc:a:b:0", ["x", "y"], {})
+
+
+## Nothing of the old rule follows: no answer for it, no throw in the guest's name, no line.
+func _assert_silent(result: Array, said: int) -> void:
+	assert_bool(str(result[0]) in ["", "[]"]).override_failure_message("the old rule got: %s\n%s" % [result, _said()]).is_true()
+	assert_array(_t.lines.slice(said).filter(func(l: String) -> bool: return l.contains("rolled their") or l.contains("no answer") \
+		or l.contains("AI (Foe)") or l.contains("Waiting for"))).override_failure_message("the old rule speaks:\n" + _said()).is_empty()
+
+
+## The guest leaves, the link is lost or its answer arrives, and before the waiting rule wakes the table is cleared.
+func test_what_happens_just_before_a_clear_starts_nothing(asks: String, before: String, test_parameters := [["roll", "leaves"],
+		["roll", "link lost"], ["roll", "answers"], ["choice", "leaves"], ["choice", "link lost"], ["choice", "answers"]]) -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	var result := [null]
+	_ask_the_guest(asks, result)
+	await get_tree().process_frame
+	assert_int(_asked().size()).override_failure_message("the guest is asked").is_equal(1)
+	var said := _t.lines.size()
+	match before:
+		"leaves":
+			_t.guest_leaves()
+			await get_tree().process_frame
+			await get_tree().process_frame
+		"link lost":
+			ReplacedTable.lose_the_link(_t.main, "rejoin fails")
+		"answers":
+			_t.answer_owner(int((_asked()[0]["p"] as Dictionary)["req"]), [6, 6, 6] if asks == "roll" else ["y"])
+	await ReplacedTable.clear_table(_t.main)
+	for _i in 90:
+		await get_tree().process_frame
+	_assert_silent(result, said)
+	assert_int(_asked().size()).is_equal(1)
+
+
+## The returning guest has no seat yet, so the request waits for one. The table is cleared meanwhile: nothing is sent to
+## the guest who gets the seat back, and nothing is thrown for one who does not.
+func test_a_request_that_waits_for_a_seat_ends_with_its_table(asks: String, seated_again: bool, test_parameters := [
+		["roll", true], ["roll", false], ["choice", true], ["choice", false]]) -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	_t.net.peer_to_slot.erase(2)
+	var result := [null]
+	_ask_the_guest(asks, result)
+	await get_tree().process_frame
+	assert_int(_asked().size()).override_failure_message("nobody is seated to ask").is_equal(0)
+	var said := _t.lines.size()
+	await ReplacedTable.clear_table(_t.main)
+	if seated_again:
+		_t.net.peer_to_slot[2] = 2
+	await get_tree().create_timer(5.0).timeout   # past the bounded wait for a seat
+	assert_int(_asked().size()).override_failure_message("the old request is sent after all:\n" + _said()).is_equal(0)
+	_assert_silent(result, said)
+
+
+## The control: laid again after the host's rejoin the table is the same one, and the waiting rule gets its answer.
+func test_a_rejoin_keeps_the_waiting_request(asks: String, test_parameters := [["roll"], ["choice"]]) -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	var result := [null]
+	_ask_the_guest(asks, result)
+	await get_tree().process_frame
+	ReplacedTable.lay_the_same_table(_t.main)
+	_t.answer_owner(int((_asked()[0]["p"] as Dictionary)["req"]), [6, 6, 6] if asks == "roll" else ["y"])
+	for _i in 30:
+		await get_tree().process_frame
+	assert_str(str(result[0])).override_failure_message("the answer is lost:\n" + _said()).is_equal("[6, 6, 6]" if asks == "roll" else "y")

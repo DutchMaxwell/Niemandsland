@@ -220,7 +220,7 @@ static func melee_gap_in(a: GameUnit, b: GameUnit) -> float:
 ## models, objectives within 3"): horizontal table-plane distance to the nearest living model, INF when empty.
 ## Packs the positions, decides nothing.
 static func nearest_model_gap_in(unit: GameUnit, pos: Vector3) -> float:
-	var points: Array = SoloController.alive_positions(unit) if unit != null else []
+	var points: Array = SoloController.alive_positions(unit) if unit != null and not SoloController.is_passenger(unit) else []
 	return float(rules_core().nearest_model_gap_in(PackedVector3Array(points), pos))
 
 
@@ -235,8 +235,8 @@ static func spell_already_active(target: GameUnit, fields: Dictionary) -> bool:
 ## Pre-charge / nearest-model measure asked of `NmlCore.charge_from_in` (`combat::charge_from_distance_in`): packs
 ## living bases (host plus joined heroes, with pre-drag `start_xz` applied) and forwards `centre_in` and `rules_epoch`.
 static func charge_from_in(a: GameUnit, b: GameUnit, centre_in: float, start_xz: Dictionary = {}) -> float:
-	return float(rules_core().charge_from_in(_contact_rows(a, start_xz), _contact_rows(b, {}), centre_in,
-		AiActRecorder.rules_epoch))
+	return float(rules_core().charge_from_in(_contact_rows(a, start_xz), _contact_rows(b, {}),
+		INF if SoloController.is_passenger(a) or SoloController.is_passenger(b) else centre_in, AiActRecorder.rules_epoch))
 
 
 ## The nearest charger-model / target-model pair, the rules core's answer (`NmlCore.nearest_contact_pair` over
@@ -357,7 +357,7 @@ static func strikers_centre(striker_positions: Array, enemy_positions: Array) ->
 ## `[x, y, z, oval, radius, semi_x, semi_z, yaw]` (world metres, SeparationChecker.shape_for_model).
 static func _contact_rows(unit: GameUnit, start_xz: Dictionary, own_only := false) -> PackedFloat64Array:
 	var rows := PackedFloat64Array()
-	if unit == null:
+	if unit == null or SoloController.is_passenger(unit):
 		return rows
 	for m in (unit.get_alive_models() if own_only else unit.get_alive_models_with_attached()):
 		var node := (m as ModelInstance).node
@@ -2360,10 +2360,7 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## that is where the open activation's own board has each model, the spot its trail begins at; the move ledger speaks only
 ## for a model that board does not know. A model without either stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
 static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
-	var start := {}
-	for p in main.solo_controller.last_move_paths:
-		if not ((p as Dictionary)["path"] as Array).is_empty():
-			start[p["model"]] = (p["path"] as Array)[0]
+	var start := _path_starts(main.solo_controller)
 	if start.is_empty():
 		var ledger: Dictionary = main._human_charge_starts(gu)
 		for m in gu.get_alive_models_with_attached():
@@ -2372,6 +2369,20 @@ static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
 				start[m] = Vector3(v.x, m.node.global_position.y, v.y)
 		for e: Dictionary in (_sessions.get(gu.unit_id, {}) as Dictionary).get("start_models", []):
 			start[e["model"]] = e["at"]
+	_put_on(plain, gu, start)
+
+
+## {model: where its last move started}.
+static func _path_starts(sc: SoloController) -> Dictionary:
+	var start := {}
+	for p in sc.last_move_paths:
+		if not ((p as Dictionary)["path"] as Array).is_empty():
+			start[p["model"]] = (p["path"] as Array)[0]
+	return start
+
+
+## `gu`'s chain in the captured `plain` board, each model on its `start` spot (else where it stands).
+static func _put_on(plain: Dictionary, gu: GameUnit, start: Dictionary) -> void:
 	for u in [gu] + gu.get_attached_heroes():
 		var key := str((u as GameUnit).unit_id)
 		if not (plain["units"] as Dictionary).has(key):
@@ -2419,7 +2430,7 @@ static func chords_of(paths: Array) -> Array:
 static func crossed_plain(main, gu: GameUnit, chords: Array, human := false) -> bool:
 	for e in main.opr_army_manager.get_game_units_for_player(main.solo_controller.enemy_slot_of(gu)):
 		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu) or eu.is_attached():
+		if eu == null or eu.get_alive_count() <= 0 or SoloController.off_field(eu) or eu.is_attached():
 			continue
 		if trails_cross_bases(chords, eu.models) and not (is_plain_target_human(eu) if human else is_plain_target(eu)):
 			return false
@@ -4311,8 +4322,9 @@ static var _tables := 0   # goes up with each table that is replaced (reset_all)
 ## order - each model's position and facing exactly as ObjectManager._start_dragging stores them (before the lift).
 ## R6: a unit that already moved this round (an MP rejoin brings it back moved but not activated) starts where the move
 ## ledger says the round began for it (XZ; the height stays the model's own), so a new Start cannot launder that move.
+## `again`: this activation was started before and got lost, so a move of the round is its own; else an earlier activation's.
 ## False, and nothing changes, when `gu` is not a lifecycle unit, already has a session, or the capture failed.
-static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> bool:
+static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again := false) -> bool:
 	if not is_lifecycle_unit(main, gu) or _sessions.has(gu.unit_id):
 		return false
 	var h := capture(main)
@@ -4341,7 +4353,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	var s := {"handle": h, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"started_shaken": gu.is_shaken or (host != null and not shaken_refusal(host).is_empty()),
-		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
+		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {}, "moved_earlier": [],
 		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0,
 		"resolved_before": _resolved.get(host.unit_id) if host != null
 			and _resolved_unit.get(host.unit_id, 0) == host.get_instance_id() else null}
@@ -4350,6 +4362,8 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	for u in [gu] + gu.get_attached_heroes():   # step 32: each moved_round before the Start (null = none), for the reset
 		s["moved_before"][u.unit_id] = u.unit_properties.get("moved_round")
 		s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
+		if not again and u.unit_properties.get("act_moved_round") == round_no:
+			s["moved_earlier"].append(u.unit_id)
 	_sessions[gu.unit_id] = s
 	_roll_start_inches(main, gu, s)
 	if main.save_manager != null:
@@ -4860,14 +4874,17 @@ static func can_select_hold(unit: GameUnit, main = null) -> bool:
 	return false
 
 
-## Off declares Hold only until this activation moves. Explicit actions stand even at zero inches.
+## Off declares Hold only until this activation moves. Explicit actions stand even at zero inches. The move of an earlier
+## activation of the round (Second Wind) does not count, the exit from a transport before the Start does.
 static func human_shot_mode(main, unit: GameUnit) -> int:
 	if int(main.object_manager._movement_cap) == CAP_OFF and indirect_uses_declaration() and unit != null:
+		var round_no: int = main.opr_army_manager.current_round
+		var earlier: Array = (_sessions.get(unit.unit_id, {}) as Dictionary).get("moved_earlier", [])
 		for member in [unit] + unit.get_attached_heroes():
-			if int(member.unit_properties.get("act_moved_round", -1)) == main.opr_army_manager.current_round:
+			var moved: bool = int(member.unit_properties.get("act_moved_round", -1)) == round_no and not earlier.has(member.unit_id)
+			if moved or int(member.unit_properties.get("exit_move_round", -1)) == round_no:
 				return AiDecision.Action.ADVANCE
-		if not session_open(unit.unit_id) or not has_moved(main, unit):
-			return AiDecision.Action.HOLD
+		return AiDecision.Action.ADVANCE if session_open(unit.unit_id) and has_moved(main, unit) else AiDecision.Action.HOLD
 	return declared_mode(main)
 
 
@@ -4942,13 +4959,20 @@ static func has_instinctive(unit: GameUnit) -> bool:
 	return unit != null and RulesRegistry.unit_rule_active(unit, "Instinctive")
 
 
-static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedStringArray()) -> Dictionary:
+static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedStringArray(), start := 0) -> Dictionary:
 	var core: Object = sc._core_node_ready() if sc != null and has_instinctive(unit) else null
 	if core == null or not core.has_method("instinctive_check"):
 		return {}
 	var sh := int((_sessions.get(unit.unit_id, {}) as Dictionary).get("handle", 0))
-	if sh != 0:
-		var pre: Dictionary = core.instinctive_check(sh, unit.unit_id, kind, targets)
+	var before := sh if sh != 0 else start   # `start`: the computer activation's own board, sight as it was before the move
+	var rebuilt := 0
+	if before == 0 and not sc.last_move_paths.is_empty():   # no such board: the computer's move put back (positions only)
+		rebuilt = capture_sc(sc, func(plain: Dictionary) -> void: _put_on(plain, unit, _path_starts(sc)))
+		before = rebuilt
+	if before != 0:
+		var pre: Dictionary = core.instinctive_check(before, unit.unit_id, kind, targets)
+		if rebuilt != 0:
+			core.release(rebuilt)
 		if bool(pre.get("ok", false)) and bool(pre.get("has_valid", false)):
 			return pre
 	var h := capture_sc(sc)
@@ -6189,7 +6213,7 @@ static func cap_interference_helpers(spell_name: String, effect_kind: String, ta
 
 static func _boardless_profile(unit: GameUnit) -> Dictionary:
 	return {"unit_id": unit.unit_id, "name": unit.get_name(),
-		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
+		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": AuraPicks.live_rules(unit, unit.get_special_rules()),
 		"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "item_grants": BattleSim._granted_rules(unit)}
 
 
@@ -6405,7 +6429,7 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 			if mi != null and mi.is_alive and mi.node != null and is_instance_valid(mi.node):
 				discs.append_array(PackedFloat64Array([mi.node.global_position.x, mi.node.global_position.z, SoloController.model_base_radius_m(mi)]))
 		units.append(eu)
-		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.unit_in_reserve(eu),
+		enemies.append({"alive": eu.get_alive_count() > 0, "in_reserve": SoloController.off_field(eu),
 			"attached": eu.has_method("is_attached") and eu.is_attached(),
 			"supported": is_plain_target_human(eu),
 			"centre": main.solo_controller.unit_centre(eu), "discs": discs})
