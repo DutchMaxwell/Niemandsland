@@ -896,7 +896,9 @@ fn land_picked_or_auto(state: &mut State, ti: usize, id: &str, (w, exact): (i64,
         None => w,
     };
     if left > 0 {
-        if exact && seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_73_V36) && state.alive[ti] <= 0 {
+        // From 199 what a reaction's hits leave past the unit's own models goes on to its joined Hero, as a strike's does.
+        let onward = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+        if onward || (exact && seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_73_V36) && state.alive[ti] <= 0) {
             land_pool_wounds(state, ti, left, exact, seams, log);
         } else {
             land_wounds_with(state, ti, left, exact, seams.rules_epoch);
