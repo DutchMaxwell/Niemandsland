@@ -320,9 +320,7 @@ func test_a_returning_guest_sees_that_nobody_is_on_turn() -> void:
 func test_the_second_players_hand_off_survives(computer: bool, rejoin: bool, test_parameters := [[true, false], [false, false], [false, true]]) -> void:
 	await _seat(true, AUTOMATIC)
 	if computer:
-		for i in 3:   # 20" from everybody: their replies reach nobody
-			_t.unit("gf", 3, "Foe%d" % i, 1, 12, 0.0, 12.0 * i - 12.0, BLADE)
-		_t.unit("gf", 2, "Later", 1, 12, 20.0, 12.0, BLADE)
+		_foes_and_later()
 	if rejoin:
 		_t.unit("gf", 2, "Third", 1, 12, 26.0, 12.0, BLADE)
 	_unit_file_with_hand_off("Theirs", computer)
@@ -368,15 +366,70 @@ func test_a_returning_guest_waits_for_player_1s_hand_off() -> void:
 	assert_bool(await _t.start(_unit("Theirs"))).override_failure_message("the hand-off never ends: %s" % [_t.lines]).is_true()
 
 
-func _unit_file_with_hand_off(called: String, computer: bool) -> void:
+## Player 2's unit was handed the turn and has acted: its mark is still there, but the computer owes nothing for it.
+func test_a_receiver_that_has_acted_adds_no_reply() -> void:
+	await _seat(true, AUTOMATIC)
+	_foes_and_later()
+	_unit_file_with_hand_off("Theirs", true)
+	_unit("Theirs").is_activated = true
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(_t.main, SAVE)
+	await _t.runner.simulate_frames(4)
+	var frames := _frames()
+	await _seat(false, AUTOMATIC)
+	_t.net.human_slots = []
+	_receive(frames, 1)
+	assert_bool(await _rebuilt()).is_true()
+	assert_bool(_unit("Theirs").was_activated_via_coordinate()).is_true()
+	await SoloHarness.human_activation(_t.main, _unit("Later"))
+	assert_int(_foes_done()).override_failure_message("the replies to one activation: %s" % [_t.lines]).is_equal(1)
+
+
+## Player 2 picked, lost its link and is back. It takes its bearer's activation back: the hand-off is gone at both tables.
+func test_a_returning_guests_undo_cancels_its_hand_off() -> void:
+	await _seat(true, AUTOMATIC)
+	for i in 3:
+		var unit := _t.unit("gff", 2, ["Leader", "Scout", "Third"][i], 1, 1, 20.0 + 4.0 * i, 12.0, BLADE, ["Coordinate"] if i == 0 else [])
+		unit.unit_properties["faction_folder"] = "human_defense_force"
+	_unit("Third").is_activated = true
 	_file(AUTOMATIC)
-	_unit(called).mark_activated_via_coordinate()
+	_stand()
+	SoloHarness.turn_token(_t.main, 2)
+	_receive([{"t": "coordinate_activation", "p": {"unit": _unit("Leader").unit_id, "receiver": _unit("Scout").unit_id, "round": 1}}], 2)
+	assert_bool(_unit("Scout").was_activated_via_coordinate()).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+	await _guest_returns()
+	var frames := _frames()
+	_t.net.sync_unit_activation(_unit("Leader").unit_id, false, 0)   # what the guest's undo sends
+	assert_array([SoloHarness.coordinate_hold(_t.main), _unit("Scout").was_activated_via_coordinate()]).is_equal([0, false])
+
+	await _seat(false, AUTOMATIC)
+	_receive(frames, 1)
+	assert_bool(await _rebuilt()).is_true()
+	_t.main.radial_menu_controller.card_toggle_activation(_unit("Third"))
+	assert_int(SoloHarness.coordinate_hold(_t.main)).override_failure_message("another unit's undo: %s" % [_t.lines]).is_not_zero()
+	_t.main.radial_menu_controller.card_toggle_activation(_unit("Leader"))
+	assert_array([SoloHarness.coordinate_hold(_t.main), _unit("Scout").was_activated_via_coordinate()]).override_failure_message("the bearer's undo: %s" % [_t.lines]).is_equal([0, false])
+
+
+func _foes_and_later() -> void:
+	for i in 3:   # 20" from everybody: their replies reach nobody
+		_t.unit("gf", 3, "Foe%d" % i, 1, 12, 0.0, 12.0 * i - 12.0, BLADE)
+	_t.unit("gf", 2, "Later", 1, 12, 20.0, 12.0, BLADE)
+
+
+func _stand() -> void:
 	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
 		for model: ModelInstance in unit.models:
 			if model.node.get_parent() != _t.main.object_manager:
 				model.node.reparent(_t.main.object_manager)
 			model.node.add_to_group("selectable")
 			model.node.add_to_group("opr_unit")
+
+
+func _unit_file_with_hand_off(called: String, computer: bool) -> void:
+	_file(AUTOMATIC)
+	_unit(called).mark_activated_via_coordinate()
+	_stand()
 	if computer:
 		SoloHarness.start(_t.main, [3])
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)

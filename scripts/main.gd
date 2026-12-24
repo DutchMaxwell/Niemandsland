@@ -1849,6 +1849,7 @@ func _receive_coordinate(payload: Dictionary, peer: int) -> void:
 		return
 	_table_coordinate_bearer_id = bearer.get_instance_id()
 	_solo_coordinate_hold_id = reservation.hold
+	receiver.unit_properties["coordinate_bearer"] = bearer.unit_id
 	bearer.activate(1)
 	radial_menu_controller._update_activated_markers(bearer)
 	network_manager.broadcast_unit_activation(bearer)
@@ -1876,6 +1877,7 @@ func _solo_coordinate_pick(bearer: GameUnit, receiver: GameUnit) -> void:
 	if clicking:
 		_solo_end_targeting()
 	_solo_coordinate_hold_id = reservation.hold
+	receiver.unit_properties["coordinate_bearer"] = bearer.unit_id   # read with the mark: whose undo takes it back after a load or a rejoin
 	if battle_log != null:
 		var gap: float = CoreActivation.melee_gap_in(bearer, receiver)
 		_log_rule_event(BattleLog.Category.GENERAL,
@@ -16347,7 +16349,8 @@ func _solo_restore_coordinate_hold() -> void:
 		if not _solo_coordinate_hold_active():
 			continue   # the core: a unit that has acted, is destroyed or left the table holds nobody
 		if solo_ai_slots.is_empty():
-			_table_coordinate_bearer_id = -1   # the file does not name the bearer; the round's end still cancels the hand-off
+			var bearer := opr_army_manager.get_game_unit_by_id(str(unit.unit_properties.get("coordinate_bearer", "")))
+			_table_coordinate_bearer_id = bearer.get_instance_id() if bearer != null else -1   # an older file: only the round's end cancels
 			if _turn_is_host():
 				_apply_turn_token(slot)   # a hand-off keeps the side's turn, and the file does not say whose turn it was
 		return

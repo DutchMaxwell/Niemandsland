@@ -176,6 +176,35 @@ func test_the_hand_off_survives_a_load(seat: int, fresh: bool, test_parameters :
 	assert_bool(await t.start(_loaded("Enemy"))).override_failure_message("the other player's turn: %s" % [t.lines]).is_true()
 
 
+## A real pick, saved and loaded. Taking back another unit's activation changes nothing; taking back the bearer's cancels the hand-off.
+func test_the_bearers_undo_cancels_a_loaded_hand_off(fresh: bool, test_parameters := [[false], [true]]) -> void:
+	await _setup("gff", "H")
+	if not await _offer():
+		return
+	assert_bool(await SoloHarness.click_target(t.main, friend)).is_true()
+	other.is_activated = true
+	for unit: GameUnit in t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:
+			model.node.reparent(t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+	assert_int(t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	if fresh:
+		t.teardown()
+		t = await SkirmishTable.boot(self, "H")
+	await SoloHarness.load_file(t.main, SAVE)
+	await t.runner.simulate_frames(4)
+	t.main.radial_menu_controller.card_toggle_activation(_loaded("Third"))
+	assert_bool(_loaded("Third").is_activated).is_false()
+	assert_int(SoloHarness.coordinate_hold(t.main)).override_failure_message("another unit's undo: %s" % [t.lines]).is_not_zero()
+	assert_bool(await t.start(_loaded("Third"))).is_false()
+	t.main.radial_menu_controller.card_toggle_activation(_loaded("Leader"))
+	assert_int(SoloHarness.coordinate_hold(t.main)).override_failure_message("the bearer's undo: %s" % [t.lines]).is_zero()
+	assert_bool(_loaded("Scout").was_activated_via_coordinate()).is_false()
+	assert_int(t.count("Coordinate: hand-off cancelled")).is_equal(1)
+	assert_bool(await t.start(_loaded("Third"))).is_true()
+
+
 ## A mark whose unit can no longer act: it holds nobody, gives nobody the turn and hides no real hand-off (`and_real`).
 func test_a_mark_without_a_turn_does_nothing(why: String, and_real: bool, test_parameters := [["destroyed", false], ["in reserve", false], ["destroyed", true]]) -> void:
 	await _setup("gff", "H")
