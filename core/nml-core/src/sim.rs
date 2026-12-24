@@ -7307,6 +7307,9 @@ fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
     c.in_cover = state.in_cover[i];
     // Both the estimate and the tray need the live terrain and once-per-game answers.
     if rule_on(c.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        // Army books: Impact(X) and Heavy Impact(X) are per model that has the rule; one model's item gives it to that model.
+        let by_items = |rule: &str| (state.carried_at_start(i, rule) > 0 && state.kits.get(i).is_some_and(|k| !k.is_empty())).then(|| state.carrier_count(i, rule));
+        (c.impact_bearers, c.heavy_impact_bearers) = (by_items("Impact"), by_items("Heavy Impact"));
         let near = state.near_terrain.get(i);
         c.near_measured = near.map(|n| n.beside);
         #[cfg(any(test, debug_assertions))]
@@ -8303,7 +8306,10 @@ fn vengeance_on_kill(
     for m in std::iter::once(&dead_host).chain(next.attached[dead_host].iter()) {
         let us = &statics[next.roster.profile[*m]];
         if us.vengeance_active {
-            markers += us.model_count.max(1);
+            // Vengeance from an item: one marker per model that had it when the game began (the books' own exception:
+            // a fallen carrier's marker still comes); the unit's own rule: one per model of the unit.
+            let carried = if rule_on(us.ctx.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { next.carried_at_start(*m, "Vengeance") } else { 0 };
+            markers += if carried > 0 { carried } else { us.model_count.max(1) };
         }
     }
     if markers <= 0 {
