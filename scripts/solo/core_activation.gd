@@ -6420,7 +6420,7 @@ static func human_strafing(main, moves: Array) -> void:
 			note_commit(main, gu, "strike")   # P4.D-37c: the table's strike is a die: no Cancel after it
 		var pick: Dictionary = strafe_receipt(gu) if table_struck(gu) else {}
 		if pick.is_empty():
-			pick = strafing_pick(main, gu, legs[unit])
+			pick = await owner_strafing_pick(main, gu, legs[unit])
 		if pick.is_empty():
 			continue
 		var target := pick.get("target") as GameUnit
@@ -6429,8 +6429,8 @@ static func human_strafing(main, moves: Array) -> void:
 		main._sync_unit_property(gu, "strafe_round", pick["strafe_round"])
 		if main.battle_log != null:
 			main.battle_log.log_event(BattleLog.Category.COMBAT,
-				"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
-				str(pick.get("rule_name", "Strafing")), gu.get_name(), target.get_name()], true)
+				"%s: %s passes over %s — attacks it as if shooting (once per activation)%s" % [
+				str(pick.get("rule_name", "Strafing")), gu.get_name(), target.get_name(), pick.get("how", "")], true)
 		note_legacy(main, "ai_strafe", gu, [target], "move_through")
 		main._solo_hand_roll(gu, target, main._solo_free_roll_why(gu, [target]))
 
@@ -6481,7 +6481,30 @@ static func strafing_pick(main, unit: GameUnit, trails: Array) -> Dictionary:
 	if idx < 0 or idx >= units.size() or not ans.get("strafe_round") is int:
 		return {}
 	return {"target": units[idx], "rule_name": str(ans.get("rule_name", "Strafing")), "strafe_round": ans["strafe_round"],
-		"unsupported_target": bool(ans.get("unsupported_target", false))}
+		"unsupported_target": bool(ans.get("unsupported_target", false)), "units": units, "core": ans}
+
+
+## A drag no activation holds strikes at the table: among several crossed enemies the OWNER picks, as in the core's strike.
+static func owner_strafing_pick(main, gu: GameUnit, trails: Array) -> Dictionary:
+	var pick := strafing_pick(main, gu, trails)
+	var crossed: Array = Array((pick.get("core", {}) as Dictionary).get("crossed", [])).map(
+		func(i: int) -> GameUnit: return (pick["units"] as Array)[i])
+	var h := capture_sc(main.solo_controller) if crossed.size() > 1 else 0
+	if h == 0:
+		return pick
+	var id := "tag_target:%s:%s" % [gu.unit_id, pick["rule_name"]]
+	var options: Array = ["max:1"] + crossed.map(func(u: GameUnit) -> String: return u.unit_id)
+	var core: Object = main.solo_controller._core_node_ready()
+	var words: Dictionary = core.pick_card(h, id, options)
+	core.release(h)
+	var table: int = main._table_generation
+	var at := options.find(await main._owner_choice(gu, id, options, str(words.get("name", "")), 0, words)) - 1
+	if table != main._table_generation:
+		return {}
+	if at >= 0:
+		pick["target"] = crossed[at]
+	pick["how"] = " (picked by the owner)" if at >= 0 else " (automatic)"
+	return pick
 
 
 ## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,

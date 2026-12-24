@@ -155,8 +155,18 @@ fn surprise_open(statics: &[UnitStatic], state: &State, bearer: usize) -> bool {
 fn step_sentence(rule: &str) -> Option<String> {
     match rule {
         SURPRISE_ATTACK => Some("{unit}'s Surprise Attack: check 1 enemy unit.".to_string()),
+        "Mend" => Some("{unit}'s Mend: check 1 wounded friendly model to heal.".to_string()),
+        "Crossing Attack" | "Crossing Strike" | "Strafing" => Some(format!("{{unit}}'s {rule}: check 1 enemy unit it crossed.")),
         _ => None,
     }
+}
+
+/// The words the table writes after an option's unit name: the wounds of a model Mend can heal, carried by the option itself
+/// (`<unit>#<model>#<left>#<full>`), so the card names the wounds of the step that asks.
+pub fn option_note(option: &str) -> Option<String> {
+    let mut parts = option.split('#').skip(2);
+    let (left, full) = (parts.next()?, parts.next()?);
+    Some(format!(" ({left} of {full} wounds left)"))
 }
 
 /// The card a human owner answers: the table prints these words and works none of them out. `{unit}` stands for the bearer's
@@ -221,6 +231,24 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
         }
         if !statics[state.roster.profile[bearer]].mind_control.is_empty() {
             ids.push(format!("tag_target:{key}:Mind Control"));
+        }
+    }
+    let mut chain = vec![si];
+    if seams.hero_attach {
+        chain.extend(state.attached[si].iter().copied());
+    }
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        for &b in chain.iter().filter(|&&b| state.alive[b] > 0) {
+            let s = &statics[state.roster.profile[b]];
+            for rule in [s.mend_active.then_some("Mend"), s.crossing_attack.is_some().then_some("Crossing Attack")].into_iter().flatten() {
+                ids.push(format!("tag_target:{}:{rule}", state.roster.keys[b]));
+            }
+        }
+        // One strafe per activation for the whole chain, asked of the unit or of the Hero that stands for it: offered under each.
+        let strafes: Vec<_> = chain.iter().flat_map(|&b| statics[state.roster.profile[b]].strafe_shoot.iter()).collect();
+        if !strafes.is_empty() {
+            let rule = crate::unit::strafing_rule_name(strafes);
+            ids.extend(chain.iter().map(|&b| format!("tag_target:{}:{rule}", state.roster.keys[b])));
         }
     }
     ids

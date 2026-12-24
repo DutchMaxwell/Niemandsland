@@ -515,6 +515,13 @@ impl NmlCore {
         out.set("cancel", c.cancel);
         out.set("name", c.name.as_str());
         out.set("max", c.max as i64);
+        let mut notes = VarDictionary::new();
+        for option in options.iter_shared().map(|v| v.to_string()) {
+            if let Some(note) = nml_core::sim::option_note(&option) {
+                notes.set(option.as_str(), note.as_str());
+            }
+        }
+        out.set("notes", &notes);
         out
     }
 
@@ -6330,6 +6337,7 @@ impl NmlCore {
         if let Some(pick) = receipt.pick {
             out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
             out.set("strafe_round", pick.strafe_round); out.set("unsupported_target", pick.unsupported_target);
+            out.set("crossed", &PackedInt64Array::from_iter(pick.crossed.iter().map(|&i| i as i64)));
         }
         out
     }

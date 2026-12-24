@@ -167,3 +167,54 @@ func test_a_human_strafe_bearer_strikes_with_its_end() -> void:
 ## strike at the drop; or without the table's strike, a strike the table never made.
 func test_a_crossed_enemy_with_an_unsupported_rule_hands_the_strike_to_the_table() -> void:
 	await _sweep("end, crossed denied target", false, [], [], -1, SlicePin.denied_properties())
+
+
+## A drag no activation holds (the unit already activated, "Enforce Movement Limit" off) strikes at the table: with two
+## crossed enemies the owner picks, as in the core's strike. An unactivated unit cannot be dragged at all.
+func test_the_owner_picks_the_target_of_a_strike_at_the_drop() -> void:
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Att", "models": 3, "x_in": 0.0}), STRAFE_GUN)
+	for row in [["One", 2.0], ["Two", 4.0]]:
+		ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": row[0], "models": 3, "x_in": row[1]}, true),
+			RIFLE.merged({"count": 3}, true))
+	assert_bool(_main.core_drag_blocked(att, true)).override_failure_message("an unactivated unit was draggable").is_true()
+	att.is_activated = true
+	var enforced := GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = false
+	var blocked: bool = _main.core_drag_blocked(att, true)
+	GraphicsSettings.enforce_movement_limit = enforced
+	assert_bool(blocked).override_failure_message("premise: the loose drag of a spent unit").is_false()
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	var moves: Array = []
+	for m in att.get_alive_models():
+		var from: Vector3 = (m as ModelInstance).node.global_position
+		var to := from + Vector3(6.0 * INCH, 0.0, 0.0)
+		(m as ModelInstance).node.global_position = to
+		moves.append({"node": (m as ModelInstance).node, "inches": 6.0,
+			"path": PackedVector2Array([Vector2(from.x, from.z), Vector2(to.x, to.z)])})
+	SoloHarness.instant(_main, false)   # the owner answers a card; a batch table asks nobody
+	var done := [false]
+	var go := func() -> void:
+		await CoreActivation.human_strafing(_main, moves)
+		done[0] = true
+	go.call()
+	var rows: Array = []
+	var until := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < until and not done[0]:
+		for c in _main.find_children("*", "PromptCard", false, false):
+			var card := c as PromptCard
+			if str(card.title) == "Crossing Strike" and rows.is_empty():
+				for b in card.rows.find_children("*", "CheckBox", true, false):
+					rows.append((b as CheckBox).text)
+				(card.rows.find_children("*", "CheckBox", true, false)[-1] as CheckBox).button_pressed = true
+				SoloHarness.instant(_main)   # the strike's own dice, as before
+				card.resolve(true)
+		await get_tree().process_frame
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_array(rows).contains_exactly_in_any_order(["One", "Two"])
+	if rows.size() == 2:
+		assert_bool(lines.any(func(l: String) -> bool:
+			return l.begins_with("Crossing Strike: Att passes over %s " % rows[1]) and l.ends_with("(picked by the owner)"))) \
+			.override_failure_message("%s" % [lines]).is_true()
+
