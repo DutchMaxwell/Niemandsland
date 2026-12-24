@@ -389,9 +389,17 @@ pub fn dyn_profiles(plain: &VarDictionary) -> Vec<Option<ProfileDyn>> {
                     .iter_shared()
                     .map(|v| strings(&any_array(&v)))
                     .collect(),
+                joined: darr(&d, "joined").iter_shared().map(|v| joined_row(&any_array(&v))).collect(),
             })
         })
         .collect()
+}
+
+/// One member of `ProfileDyn::joined` (`nml_core::losses::Row`): `[key, living models, rules, aura names, [[item rules, [lives]]]]`.
+fn joined_row(row: &VarArray) -> nml_core::losses::Row {
+    let at = |i: usize| any_array(&row.at(i));
+    let item = |i: VarArray| (strings(&any_array(&i.at(0))), any_array(&i.at(1)).iter_shared().map(|c| c.booleanize()).collect());
+    nml_core::losses::settled((text(&row.at(0)), int(&row.at(1)), strings(&at(2)), strings(&at(3)), at(4).iter_shared().map(|v| item(any_array(&v))).collect()))
 }
 
 /// What one `capture_plain` call produced, beyond the state itself.

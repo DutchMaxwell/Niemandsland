@@ -32,6 +32,7 @@ pub mod io;
 pub mod joined_auras;
 pub mod landing;
 pub mod lent;
+pub mod losses;
 pub mod limited;
 pub mod logline;
 pub mod menu;

@@ -2002,6 +2002,7 @@ mod lent_joined;
 mod lent_morale;
 mod lent_moves;
 mod lent_rules;
+mod loss_inside_199;
 mod lent_shred_beside;
 mod lent_spending;
 mod v361_buff_grants;

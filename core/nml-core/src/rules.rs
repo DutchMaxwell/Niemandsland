@@ -1055,7 +1055,7 @@ impl SpellBook {
 /// The registries, loaded once per repo root and cached per system slug.
 #[derive(Debug, Default)]
 pub struct Registries {
-    root: String,
+    pub(crate) root: String,
     rules: HashMap<String, RulesMap>,
     /// (system, faction) -> BOOK-ORDERED spell list (spells_registry.gd:13-14:
     /// the committed order IS rule data, never sort it).
