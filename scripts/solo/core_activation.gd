@@ -2352,21 +2352,19 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## body probes the casts (`probe_casts`) before it pays or resolves anything, so a caster the Dangerous test kills never casts.
 ## `run_ai`'s "cast" clause still refuses a casting report it was handed without the probe's mark; the body never does that.
 ## D-PAR3 15b: a capture taken after the table moved `gu` puts it and its joined heroes back on each model's route start
-## (`last_move_paths`), so the transcript's placement replays the move through the core's move check. A model without a
-## route stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
+## (`last_move_paths`), so the transcript's placement replays the move through the core's move check. After a player's drag
+## that is where the open activation's own board has each model, the spot its trail begins at; the move ledger speaks only
+## for a model that board does not know. A model without either stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
 static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
 	var start := _path_starts(main.solo_controller)
 	if start.is_empty():
-		var s: Dictionary = _sessions.get(gu.unit_id, {})
-		var own: Array = s.get("start_own", [])
-		var pos: Array = s.get("start_pos", [])
-		for i in mini(own.size(), pos.size()):
-			start[own[i]] = pos[i]
 		var ledger: Dictionary = main._human_charge_starts(gu)
 		for m in gu.get_alive_models_with_attached():
 			if m.node != null and ledger.has(int(m.node.get_meta("network_id", 0))):
 				var v: Vector2 = ledger[int(m.node.get_meta("network_id", 0))]
 				start[m] = Vector3(v.x, m.node.global_position.y, v.y)
+		for e: Dictionary in (_sessions.get(gu.unit_id, {}) as Dictionary).get("start_models", []):
+			start[e["model"]] = e["at"]
 	_put_on(plain, gu, start)
 
 
@@ -5196,17 +5194,14 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	if core == null: return false
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
 	var tu: GameUnit = main._solo_combat_unit(target)
-	var ledger: Dictionary = main._human_charge_starts(attacker)
-	var ldiff := not auto and not s.is_empty() and range(mini((s.get("start_own", []) as Array).size(), (s.get("start_pos", []) as Array).size())).any(func(i: int) -> bool:
-		var m := s["start_own"][i] as ModelInstance
-		var nid := int(m.node.get_meta("network_id", 0)) if m != null and m.node != null else 0
-		return ledger.has(nid) and (ledger[nid] as Vector2).distance_to(Vector2((s["start_pos"][i] as Vector3).x, (s["start_pos"][i] as Vector3).z)) > 0.001)
-	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or ldiff or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
+	var recapture := auto or s.is_empty() or cast_this_activation(attacker) or int(attacker.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round)
 	if recapture and not auto and not s.is_empty() and not await ground_test(main, attacker):
 		return true   # the board captured below reads the test as paid, so it is rolled first
 	var t: Array = _tape(main, attacker, s) if not s.is_empty() else [{"t": "begin"}]
 	var h := int(s.get("handle", 0))
 	var temp_h := 0
+	if not auto:
+		main.solo_controller.last_move_paths = []   # a drag is no move the computer or an Auto button walked before it
 	if recapture:
 		var pre_w := 0
 		if h != 0:
@@ -5297,6 +5292,8 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	gu.unit_properties.erase("shot_round")
 	gu.unit_properties.erase("activation_started_round")
 	gu.unit_properties.erase("reanimated_round")
+	for u in [gu] + gu.get_attached_heroes():
+		main.move_trails.ledger.close_moves(u.unit_id)   # the first activation's moves are no part of the new one
 
 
 ## The activation each unit ended last, noted as it is committed: instance id -> [its round, whether the core resolved it].
