@@ -6911,9 +6911,10 @@ func _close_reanimation_choice() -> void:
 	if not _solo_model_pick.has("reanimation_request"):
 		return
 	var key: String = _solo_model_pick["reanimation_request"]
-	if _solo_owner_open.has(key):
-		_solo_owner_cancelled[key] = true
-	_solo_model_pick.clear()
+	if key.is_empty():
+		_solo_model_pick.clear()
+	else:
+		_cancel_remote_question(key)
 
 
 ## one-core-reanimation (2.3): interactive click prompt for the core's `reanimation:<unit>` choice.
@@ -8064,8 +8065,11 @@ func _close_own_questions() -> void:
 func _rpc_request_cancelled(req: int, rs: String) -> void:
 	if req <= 0:
 		return
-	var key := "%s:%d" % [rs, req]
-	if not _solo_owner_open.has(key):
+	_cancel_remote_question("%s:%d" % [rs, req])
+
+
+func _cancel_remote_question(key: String) -> void:
+	if not _solo_owner_open.has(key) or _solo_owner_cancelled.has(key):
 		return
 	_solo_owner_cancelled[key] = true
 	var cancel_fn: Variant = _solo_owner_cancel.get(key)
@@ -16226,6 +16230,9 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table
 	_solo_ended_records.clear()   # revoked grants of the old table's records
 	if table_gone:   # not after the host's rejoin: there the same table stands and each still waits for the other
+		# A replacement can arrive without a separate cancellation. Never answer for the old table.
+		for key: String in _solo_owner_open.keys():
+			_cancel_remote_question(key)
 		_new_board_asked = {}   # and a late yes must lay no board over the new one,
 		_cancel_rules_proposal()   # nor switch it to Automatic,
 		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
@@ -16233,7 +16240,6 @@ func _on_load_replacing_table(table_gone := true) -> void:
 
 ## Load completed callback
 func _on_load_completed(object_count: int) -> void:
-	_close_reanimation_choice()
 	print("Game loaded: %d objects" % object_count)
 	# Stamp new entries, including the activation restart below, with the restored round.
 	if battle_log != null and opr_army_manager != null:

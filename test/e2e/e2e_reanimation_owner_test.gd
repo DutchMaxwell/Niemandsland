@@ -2,15 +2,27 @@ extends GdUnitTestSuite
 ## One success can return any of three casualties. A click on the second must
 ## travel back to the resolver as that model, including on the guest's turn.
 
+const SAVE := "user://reanimation_owner.nml"
+
 var _t: SkirmishTable
+var _host: SkirmishTable
 
 
 func after_test() -> void:
 	_t.teardown()
+	if _host != null:
+		_host.teardown()
+		_host = null
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
-func _setup(seat: String, owner: int) -> GameUnit:
+func _setup(seat: String, owner: int, save_first := false) -> GameUnit:
 	_t = await SkirmishTable.boot(self, seat)
+	if save_first:
+		_t.main.opr_army_manager.current_round = 2
+		assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+		_t.main.opr_army_manager.current_round = 1
 	var unit := _t.unit("gf", owner, "Specialists", 4, 1, 0, 0, {}, ["Reanimation"])
 	for i in [1, 2, 3]:
 		var mi: ModelInstance = unit.models[i]
@@ -78,13 +90,15 @@ func test_batch_spends_the_success_without_a_prompt() -> void:
 
 
 func test_host_interrupted(load_game: bool, test_parameters := [[true], [false]]) -> void:
-	var unit := await _setup("O", 1)
+	var unit := await _setup("O", 1, load_game)
 	_seed_roll(1)
 	_t.main.begin_activation(unit)
 	await _t.runner.simulate_frames(6)
 	assert_bool(_t.main._solo_model_pick.is_empty()).is_false()
 	if load_game:
-		_t.main._on_load_completed(0)
+		await SoloHarness.load_file(_t.main, SAVE)
+		assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+		assert_array(_t.main.opr_army_manager.get_all_game_units()).is_empty()
 	else:
 		_t.net.active = false
 		_t.main._on_network_disconnected()
@@ -160,11 +174,9 @@ func _guest_response(question: Dictionary, answer: String) -> void:
 		assert_dict(cancel).is_not_empty()
 		if not cancel.is_empty():
 			await _deliver_to_guest(cancel)
-	elif answer == "disconnect":
+	else:
 		_t.net.active = false
 		_t.main._on_network_disconnected()
-	else:
-		_t.main._on_load_completed(0)
 	await _t.runner.simulate_frames(4)
 	assert_bool(_t.main._solo_model_pick.is_empty()).is_true()
 	assert_dict(_frame("roll_result")).is_empty()
@@ -174,33 +186,74 @@ func _guest_response(question: Dictionary, answer: String) -> void:
 		_t.guest_leaves()
 
 
-func test_guest_choice(answer: String, test_parameters := [
-		["pick"], ["right"], ["empty"], ["left"], ["timeout"], ["disconnect"], ["load"]]) -> void:
-	var unit := await _setup("O", 2)
+func _ask_guest(unit: GameUnit) -> Dictionary:
 	_t.main.begin_activation(unit)
 	await _t.runner.simulate_frames(3)
 	var roll := _frame("request_roll", "attack")
 	assert_dict(roll).is_not_empty()
 	if roll.is_empty():
-		return
+		return {}
 	SoloHarness.instant(_t.main, false)
 	_t.answer_owner(roll.p.req, [6, 2, 2])
 	var question := await _wait_for_frame("request_roll", "choice")
 	assert_bool(_t.main._solo_model_pick.is_empty()).is_true()
 	assert_dict(question).is_not_empty()
 	if question.is_empty():
-		return
+		return {}
 	assert_int(question.to).is_equal(2)
+	return question
+
+
+func test_host_load_while_guest_chooses(deliver_cancel: bool, test_parameters := [[true], [false]]) -> void:
+	var unit := await _setup("O", 2, true)
+	_t.main._owner_requests_instance().timeout_s = 30.0   # booting the second scene is outside play
+	var question := await _ask_guest(unit)
+	if question.is_empty():
+		return
+	_host = _t
+	await _setup("O", 2)
+	_t.net.local_slot = 2
+	_t.net.is_host = false
+	SoloHarness.instant(_t.main, false)
+	await _deliver_to_guest(question)
+	assert_int(_t.main._solo_model_pick.get("spots", []).size()).is_equal(3)
+	await SoloHarness.load_file(_host.main, SAVE)
+	var frames := _host.net.wire.filter(func(f: Dictionary) -> bool:
+		return f.t in ["request_cancelled", "sync_game_state"])
+	assert_array(frames.map(func(f: Dictionary) -> String: return f.t)).contains_exactly([
+		"request_cancelled", "sync_game_state"])
+	if frames.size() != 2:
+		return
+	assert_int(frames[0].to).is_equal(2)
+	assert_int(frames[0].p.req).is_equal(question.p.req)
+	assert_bool(frames[1].p.state.table_replaced).is_true()
+	if deliver_cancel:
+		await _deliver_to_guest(frames[0])
+		assert_dict(_t.main._solo_model_pick).is_empty()
+	await _deliver_to_guest(frames[1])
+	await get_tree().create_timer(0.2).timeout
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+	assert_dict(_t.main._solo_model_pick).is_empty()
+	assert_dict(_t.main._solo_owner_open).is_empty()
+	assert_dict(_t.main._solo_owner_answers).is_empty()
+	assert_dict(_frame("roll_result")).is_empty()
+	_host.answer_owner(question.p.req, [question.p.ask.choice.options[0]])
+	assert_array(_host.main.opr_army_manager.get_all_game_units()).is_empty()
+	assert_int(unit.get_alive_count()).is_equal(1)
+
+
+func test_guest_choice(answer: String, test_parameters := [
+		["pick"], ["right"], ["empty"], ["left"], ["timeout"], ["disconnect"]]) -> void:
+	var unit := await _setup("O", 2)
+	var question := await _ask_guest(unit)
+	if question.is_empty():
+		return
 	if answer == "left":
 		_t.guest_leaves()
 	elif answer == "empty":
 		_t.answer_owner(question.p.req, [])
 	else:
 		await _guest_response(question, answer)
-		if answer == "load":
-			await get_tree().create_timer(0.2).timeout
-			assert_bool(unit.models[1].is_alive).is_false()
-			return
 	for _i in 100:
 		if unit.models[1].is_alive or unit.models[2].is_alive:
 			break
