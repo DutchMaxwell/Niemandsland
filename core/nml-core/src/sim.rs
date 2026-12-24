@@ -2691,22 +2691,20 @@ fn surprise_strike(
 /// the state already carries (radii are metres too) — then the table's own
 /// pick: the crossed unit NEAREST the acting unit's centre (main.gd:17115-17118
 /// for the Crossing Attack, main.gd:3000-3004 for Strafing), first index on a
-/// tie. `None` = nothing crossed (or nothing moved). `bidx` is whose OWN legs
-/// are tested (D20 a, `EPOCH_67_MARKERS_BURSTS`: an attached hero's own
-/// trail, not always the activating unit's); `si` still centres the
+/// tie. `None` = nothing crossed. The caller supplies the eligible trails.
+/// `bidx` owns the target choice and `si` still centres the
 /// nearest-pick — the table sorts by `MoveIntent.distance_inches(unit_centre
 /// (unit), …)`, the ACTIVATING unit, not each bearer's own centre.
 #[allow(clippy::too_many_arguments)] // the tray asks the owner: the rule's name and the step tray join the trail read
 fn crossed_enemy_of(
-    statics: &[UnitStatic], state: &State, next: &State, si: usize, bidx: usize, seams: Seams, rule: &str, tray: &mut Tray,
+    statics: &[UnitStatic], legs: &[([f64; 2], [f64; 2])], next: &State, si: usize, bidx: usize, seams: Seams, rule: &str, tray: &mut Tray,
 ) -> Option<(usize, String, &'static str)> {
     let pid = next.player[bidx];
-    let legs = bearer_legs(state, next, bidx);
     let mut crossed: Vec<usize> = (0..next.units())
         .filter(|&ti| {
             next.player[ti] != pid && next.alive[ti] > 0 && !next.dormant[ti]
                 && !(seams.hero_attach && next.attached_to[ti].is_some())
-                && legs_cross_unit(next, &legs, ti)
+                && legs_cross_unit(next, legs, ti)
         })
         .collect();
     let centre = geom::centre(&next.positions[si]);
@@ -2963,11 +2961,12 @@ pub(crate) fn tray_crossing_attack(
         // Alive, un-reserved, UNATTACHED enemies whose bases an executed trail
         // touches, then the table's own pick — the shared
         // `crossed_enemy_of` read above (main.gd:17115-17118).
-        let Some((target, tname, how)) = crossed_enemy_of(statics, state, next, si, legs_of, seams, "Crossing Attack", tray) else {
+        let legs = bearer_legs(state, next, legs_of);
+        let Some((target, tname, how)) = crossed_enemy_of(statics, &legs, next, si, legs_of, seams, "Crossing Attack", tray) else {
             continue;
         };
         let crossing_models = if epoch67 {
-            crossing_models_against(next, &bearer_legs(state, next, b), target)
+            crossing_models_against(next, &legs, target)
         } else {
             1
         };
@@ -3024,7 +3023,7 @@ fn offer_strike_alloc(state: &State, ti: usize, id: &str, seams: Seams, tray: &m
 /// — no move-through seam existed, so a strafing aircraft flew past in silence.
 /// The port mirrors the table beat by beat:
 ///   * TRIGGER — the EXECUTED move's trails (`last_move_paths`): one straight
-///     leg per alive model of the acting unit, `state` -> `next`, exactly
+///     leg per alive model of each eligible member, `state` -> `next`, exactly
 ///     `tray_crossing_attack`'s legs; a leg that moves nothing crosses nothing
 ///     (the table's own empty-path early-out, main.gd:2965).
 ///   * CROSSING TEST — `SoloController.trails_cross_unit_bases`
@@ -3059,14 +3058,23 @@ pub(crate) fn tray_strafing(
     // The chain's carriers (main.gd:2967-2985): the unit + its joined heroes,
     // each firing its OWN Strafing profiles at its own Quality. No carrier, no
     // strafe — the table's `shots.is_empty()` early-out (main.gd:2986-2987).
-    if !bearers.iter().any(|&b| next.alive[b] > 0
-        && !statics[next.roster.profile[b]].strafe_shoot.is_empty()) { return; }
-    // The crossing test and the table's pick — the shared `crossed_enemy_of`
-    // read (the table's `trails_cross_unit_bases` test, main.gd:3000-3004).
-    // Strafing is untouched by D20 (a): always the ACTIVATING unit's own legs.
-    let rule = crate::unit::strafing_rule_name(bearers.iter().filter(|&&b| next.alive[b] > 0)
+    bearers.retain(|&b| next.alive[b] > 0 && !statics[next.roster.profile[b]].strafe_shoot.is_empty());
+    if bearers.is_empty() { return; }
+    let rule = crate::unit::strafing_rule_name(bearers.iter()
         .flat_map(|&b| statics[next.roster.profile[b]].strafe_shoot.iter()));
-    let Some((target, tname, how)) = crossed_enemy_of(statics, state, next, at, at, seams, rule, tray) else { return; };
+    // AoF Kingdom of Angels 3.6.1, Crossing Strike. One pick for the unit, only
+    // weapons whose bearers crossed the chosen enemy join the volley.
+    let own_paths = seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS)
+        && matches!(statics[next.roster.profile[si]].system, "gf" | "aof");
+    let legs = if own_paths {
+        bearers.iter().flat_map(|&b| bearer_legs(state, next, b)).collect()
+    } else {
+        bearer_legs(state, next, at)
+    };
+    let Some((target, tname, how)) = crossed_enemy_of(statics, &legs, next, at, at, seams, rule, tray) else { return; };
+    if own_paths && bearers.len() > 1 {
+        bearers.retain(|&b| legs_cross_unit(next, &bearer_legs(state, next, b), target));
+    }
     // Rules-must-log — ONE line per strafe, the table's own log line
     // (main.gd:3005-3006).
     // The line names the rule the weapon carries: Crossing Strike (3.6) or Strafing (3.5).
@@ -3094,7 +3102,6 @@ pub(crate) fn tray_strafing(
     // profiles in range, survivor-scaled — `profiles_of`'s shape over
     // `strafe_shoot`.
     let parts: Vec<(usize, Scratch, Ctx)> = bearers.iter().filter_map(|&b| {
-        if next.alive[b] <= 0 { return None; }
         let um = &statics[next.roster.profile[b]];
         // Per member (host first, then each alive attached hero): the Strafing
         // profiles in range, survivor-scaled — `profiles_of`'s shape over

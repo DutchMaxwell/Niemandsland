@@ -1792,6 +1792,7 @@ mod utility_buff_family;
 mod utility_spells;
 mod counter_first;
 mod crossing_attack;
+mod crossing_bearer;
 mod dash;
 mod deadly_landing;
 mod deathstrike;
