@@ -234,6 +234,20 @@ func test_the_tokens_of_a_unit_are_asked_for_when_only_a_hero_is_left() -> void:
 		await get_tree().process_frame
 
 
+## The unit is back (Reanimation) and the tokens lie on its Hero: the player is asked for them when it shoots at the unit.
+func test_the_tokens_its_hero_kept_are_asked_for_when_the_unit_is_back() -> void:
+	for pool: Array in [["spot_markers", ""], ["piercing_spot_markers", ":ap"], ["tag_markers", ":tag"], ["piercing_tag_markers", ":tag:ap"]]:
+		var units := _pair(1, 0, pool[0])
+		var hero := _hero_alone(units[1])
+		for m: ModelInstance in units[1].models:
+			m.is_alive = true
+		hero.unit_properties[pool[0]] = 2
+		assert_array(await _left_after_one(units[0], _intent(units), "spot_markers:%s:%s%s" % [units[0].unit_id, units[1].unit_id, pool[1]], [units[1], hero], pool[0])) \
+			.override_failure_message("%s: one is gone, the other lies on the unit" % pool[0]).is_equal([1, 0])
+		_free(units + [hero])
+		await get_tree().process_frame
+
+
 func test_a_hero_alone_that_strikes_back_is_asked() -> void:
 	SoloHarness.auto_saves(_main, true)
 	var units: Array = [2, 1].map(func(player: int) -> GameUnit: return ParityTable._make_unit(_main,

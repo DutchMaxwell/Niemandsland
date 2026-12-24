@@ -11,8 +11,8 @@ use crate::acts::{EPOCH_198_GRANT_SCOPE as OLD, EPOCH_199_MARK_GRANTS as NEW};
 enum By { Volley, Charge, StrikeBack }
 const ALL: [By; 3] = [By::Volley, By::Charge, By::StrikeBack]; // the last: the Hero charges, "b" strikes back at it
 
-/// "b" attacks "a", of which only its Hero "ah" is left. `answer`: the owner's answer to one question.
-fn attack(by: By, epoch: u32, answer: Option<(&str, &str)>, set: impl Fn(&mut State)) -> ActStep {
+/// "a", of which only its Hero "ah" is left, beside "b".
+fn table(epoch: u32, set: impl Fn(&mut State)) -> (State, Vec<UnitStatic>) {
     let (mut st, mut statics) = alone_and_slow();
     (st.command_epoch, st.round, st.wounds[1]) = (epoch, 1, vec![40]);
     (statics[1].wounds_max, statics[1].ctx.tough) = (vec![40], 40);
@@ -22,6 +22,16 @@ fn attack(by: By, epoch: u32, answer: Option<(&str, &str)>, set: impl Fn(&mut St
     st.positions[2] = (0..3).map(|i| [(2.0 + 2.0 * f64::from(i)) * IN2M, 0.0, 0.0]).collect();
     st.bands[2] = st.bands[1];
     set(&mut st);
+    (st, statics)
+}
+
+/// "b" attacks "a". `answer`: the owner's answer to one question.
+fn attack(by: By, epoch: u32, answer: Option<(&str, &str)>, set: impl Fn(&mut State)) -> ActStep {
+    let (st, statics) = table(epoch, set);
+    attack_on(by, epoch, answer, &st, &statics)
+}
+
+fn attack_on(by: By, epoch: u32, answer: Option<(&str, &str)>, st: &State, statics: &[UnitStatic]) -> ActStep {
     let (unit, shoot, charge) = match by {
         By::Volley => ("b", Some("a".to_string()), None),
         By::Charge => ("b", None, Some("a".to_string())),
@@ -30,14 +40,23 @@ fn attack(by: By, epoch: u32, answer: Option<(&str, &str)>, set: impl Fn(&mut St
     let kind = if by == By::Volley { HOLD } else { CHARGE };
     let mut t = vec![Input::Begin, Input::Intent { kind, shoot, split: None, charge, no_step: false, no_defender_step: false, teleport: None }];
     t.extend(answer.map(|(id, o)| Input::Choice { id: id.into(), option: o.into() }));
+    all_sixes(unit, epoch, t, st, statics)
+}
+
+fn all_sixes(unit: &str, epoch: u32, mut t: Vec<Input>, st: &State, statics: &[UnitStatic]) -> ActStep {
     let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, hero_counts_in_size: true, ..Seams::default() };
     for _ in 0..60 {
-        match step_activation(&statics, &st, unit, &bare_board(), seams, &t, false) {
+        match step_activation(statics, st, unit, &bare_board(), seams, &t, false) {
             ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
             other => return other,
         }
     }
     panic!("no end in 60 steps")
+}
+
+/// The question of "b" for the tokens of `kind` on `target` (built without a format: the table's list of questions reads those).
+fn question(target: &str, kind: &str) -> String {
+    ["spot_markers:b:", target, kind].concat()
 }
 
 /// The pools of the unit and of its Hero afterwards, and what was said about tokens.
@@ -89,7 +108,7 @@ fn tokens_on_the_unit_and_on_its_hero_count_together_once() {
 fn the_owner_is_asked_once_for_the_tokens_of_both() {
     for by in ALL {
         for (k, rule, kind, set) in POOLS {
-            let id = format!("spot_markers:b:ah{kind}");
+            let id = question("ah", kind);
             let both = |s: &mut State| { set(s, 0, 1); set(s, 1, 1); };
             let ActStep::NeedChoice { options, .. } = attack(by, NEW, Some((&id, "")), both) else { panic!("{by:?}, {rule}: no question") };
             assert_eq!(options.len(), if rule.ends_with("Tag") { 2 } else { 3 }, "{by:?}, {rule}: {options:?}");
@@ -140,6 +159,63 @@ fn a_standing_target_and_a_tag_token_stay_two_things() {
     }
 }
 
+/// Reanimation stands a model of "a" up again beside its Hero, at the start of its activation. A new round follows.
+fn comes_back(mut st: State, statics: &[UnitStatic]) -> State {
+    st.activated = vec![false; 4];
+    let start = all_sixes("a", NEW, vec![Input::Begin, Input::Start], &st, statics);
+    let ActStep::Done { mut state, lines, .. } = start else { panic!("no return: {start:?}") };
+    assert!(state.alive[0] > 0 && state.alive[1] > 0, "a model of the unit is back: {lines:?}");
+    state.round += 1;
+    state.activated = vec![false; 4];
+    state
+}
+
+/// The unit had one more model, and both have Reanimation.
+fn both_reanimate(st: &mut State, statics: &mut [UnitStatic]) {
+    let mut list = st.profiles.list.clone();
+    list[0].wounds_max = vec![1];
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    for s in &mut statics[..2] { s.reanimation = Some(crate::unit::ReanimationSpec { target: 1 }); }
+}
+
+/// One of the two tokens goes with an attack at the lone Hero. RED: when the unit is back, the other one counts for nothing.
+#[test]
+fn a_unit_that_comes_back_has_the_tokens_its_hero_kept() {
+    for by in ALL {
+        for (k, rule, kind, set) in POOLS {
+            let (mut st, mut statics) = table(NEW, |s| set(s, 0, 2));
+            both_reanimate(&mut st, &mut statics);
+            let spent = attack_on(By::Volley, NEW, Some((&question("ah", kind), "1")), &st, &statics);
+            let ActStep::Done { state, .. } = spent else { panic!("{rule}: {spent:?}") };
+            let back = comes_back(state, &statics);
+            let id = question("a", kind);
+            let asked = attack_on(by, NEW, Some((&id, "")), &back, &statics);
+            assert!(matches!(asked, ActStep::NeedChoice { .. }), "{by:?}, {rule}: no question for the token on the Hero");
+            let (pools, lines) = done(attack_on(by, NEW, None, &back, &statics));
+            assert_eq!((pools, lines.len()), ([[0; 4]; 2], 1), "{by:?}, {rule}: {lines:?}");
+            let (pools, lines) = done(attack_on(by, NEW, Some((&id, "0")), &back, &statics));
+            assert_eq!((pools[0][k], pools[1]), (1, [0; 4]), "{by:?}, {rule}: a kept one lies on the unit: {lines:?}");
+        }
+    }
+}
+
+/// A Piercing Target set on the lone Hero stands for the unit that is back, and a Tag's token on the unit stays a thing of its own.
+#[test]
+fn a_standing_target_on_the_hero_stands_for_the_unit_that_is_back() {
+    let (mut st, mut statics) = table(NEW, |s| (s.piercing_tag_markers[1], s.piercing_tag_persistent[1]) = (1, true));
+    both_reanimate(&mut st, &mut statics);
+    let back = comes_back(st, &statics);
+    for by in ALL {
+        for tag in [0, 1] {
+            let mut st = back.clone();
+            st.piercing_tag_markers[0] = tag;
+            let (pools, lines) = done(attack_on(by, NEW, None, &st, &statics));
+            assert_eq!((pools[0][3], pools[1][3], lines.len()), (0, 1, 1 + tag as usize), "{by:?}: {lines:?}");
+            assert!(lines.iter().any(|l| l.starts_with("Piercing Target: +1")), "{by:?}: {lines:?}");
+        }
+    }
+}
+
 /// A Fatigued attacker has no use for the tokens that help it to hit: those on the unit stay too, and the line says why.
 #[test]
 fn a_fatigued_attacker_keeps_the_units_tokens_too() {
@@ -152,7 +228,8 @@ fn a_fatigued_attacker_keeps_the_units_tokens_too() {
     }
 }
 
-/// A joined Hero that is the target beside living models of its unit takes nothing over.
+/// A joined Hero that is the target beside living models of its unit takes nothing over; the unit has what lies on its Hero, but
+/// not in an older record.
 #[test]
 fn a_hero_beside_its_unit_takes_no_tokens() {
     let (mut st, _) = alone_and_slow();
@@ -161,4 +238,7 @@ fn a_hero_beside_its_unit_takes_no_tokens() {
     assert_eq!((hero_alone::take_over_tokens(&mut st, 1, NEW), st.spot_markers[0], st.spot_markers[1]), (None, 2, 0));
     st.alive[0] = 0;
     assert_eq!((hero_alone::take_over_tokens(&mut st, 1, NEW), st.spot_markers[0], st.spot_markers[1]), (None, 0, 2));
+    st.alive[0] = 1;
+    assert_eq!((hero_alone::take_over_tokens(&mut st, 0, OLD), st.spot_markers[0], st.spot_markers[1]), (None, 0, 2));
+    assert_eq!((hero_alone::take_over_tokens(&mut st, 0, NEW), st.spot_markers[0], st.spot_markers[1]), (None, 2, 0));
 }
