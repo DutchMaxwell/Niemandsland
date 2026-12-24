@@ -221,6 +221,8 @@ func _accept_allowed_changes(d: Dictionary, gu: GameUnit) -> void:
 
 
 func test_every_card_shows_exactly_what_it_showed_before(timeout := 300000) -> void:
+	# The reference cards show a solo table with the second army run by the AI.
+	_main.solo_ai_slots[2] = true
 	var units := _build_units()
 	var cards: Dictionary = await _read_all_cards(units)
 	if OS.get_environment("NML_RECORD_CARD_GOLDEN") == "1":

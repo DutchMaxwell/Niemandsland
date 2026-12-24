@@ -63,7 +63,7 @@ fn every_target(
 }
 
 /// Army books 3.6.1: these rules pick one MODEL in every game that has them, every other pick rule a unit.
-const PICKS_A_MODEL: [&str; 2] = ["Casting Buff", "Speed Debuff"];
+pub(super) const PICKS_A_MODEL: [&str; 2] = ["Casting Buff", "Speed Debuff"];
 
 /// The card a human owner answers: the table prints these words and works none of them out. `{unit}` stands for the bearer's
 /// name as the table shows it.

@@ -492,10 +492,11 @@ pub fn spend_once_ids(
     // and the attacked side, the one asking for "grant_vs", spends it with the volley.
     let picked_only = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let attacked_side = picked_only && !melee && roles.iter().any(|n| n == "grant_vs");
-    let extra = attacked_side.then_some(Role::RangeVs);
-    for role in roles.iter().filter_map(|n| table_role(n)).chain(extra) {
+    let extra = attacked_side.then_some((None, Some(Role::RangeVs)));
+    for (rule, role) in roles.iter().map(|n| (n.strip_prefix(crate::lent::RULE_ROLE).filter(|_| picked_only), table_role(n))).chain(extra) {
         let matching: Vec<usize> = records.iter().enumerate()
-            .filter(|(_, r)| table_matches(r, role, melee, false) && !(picked_only && role == Role::Range && r.attackers))
+            .filter(|(_, r)| rule.is_some_and(|n| !r.attackers && r.grants_rule == n)
+                || role.is_some_and(|x| table_matches(r, x, melee, false) && !(picked_only && x == Role::Range && r.attackers)))
             .map(|(i, _)| i).collect();
         if matching.is_empty() { continue; }
         let rows: Vec<_> = matching.iter()
@@ -878,6 +879,11 @@ pub fn spend_once(state: &mut State, i: usize, roles: &[Role], melee: bool) {
 pub fn spend_once_except(
     state: &mut State, i: usize, roles: &[Role], melee: bool, keep: impl Fn(&LiveMod) -> bool,
 ) {
+    spend_once_owned(state, i, roles, melee, |_, r| keep(r));
+}
+
+/// `spend_once_except` whose predicate is also told which unit carries the record.
+pub fn spend_once_owned(state: &mut State, i: usize, roles: &[Role], melee: bool, keep: impl Fn(usize, &LiveMod) -> bool) {
     let host = state.attached_to[i];
     // From 199 the roles that are read on the whole joined unit (`chain_grant`, `sync_lent`, `attackers_range`, `sim::granted_reach`) are
     // used up on its heroes too. Every other role is read on the acting member and its host only (`sum`), and stays theirs.
@@ -889,7 +895,7 @@ pub fn spend_once_except(
         let mut gone: Vec<LiveMod> = Vec::new();
         state.buffs[u].retain(|r| {
             let goes = |role: &Role| matches(r, *role, melee) && (own || shared && matches!(role, Role::Grant | Role::GrantVs | Role::Range | Role::RangeVs));
-            let spend = r.once && roles.iter().any(goes) && !keep(r);
+            let spend = r.once && roles.iter().any(goes) && !keep(u, r);
             if spend && track {
                 gone.push(r.clone());
             }
