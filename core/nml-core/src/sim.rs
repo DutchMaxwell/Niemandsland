@@ -3393,7 +3393,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                         effect.move_mod = mods::SPEED_DEBUFF_ADVANCE_IN;
                         record_buff(next, ti, &effect, seams.rules_epoch);
                     }
-                    say(format!("Speed Debuff: {member} picks {tn} for its next move"));
+                    say(format!("Speed Debuff: {member} picks {tn} for its next move{how}"));
                     continue;
                 }
                 // Groups and earlier readings keep their existing target and grant handling.
@@ -3401,7 +3401,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 if speed_debuff && e73 {
                     let verdict = if blocked { "no effect (ordinary model of a multi-model unit)" } else { "Slow on the whole unit (single model or joined hero)" };
                     trace_rule("utility-buff", &b.name, &format!("{member}: picks {tn} — {verdict}"));
-                    say(format!("Speed Debuff: {member} picks {tn} — {verdict}"));
+                    say(format!("Speed Debuff: {member} picks {tn} — {verdict}{how}"));
                 }
                 if blocked { continue; }
                 let landed = record_buff(next, ti, b, seams.rules_epoch);
@@ -4917,13 +4917,14 @@ fn tray_piercing_tag(
                 continue;
             }
             let v36_tag = v36 && t.name == "Piercing Tag";
-            let (hit, per) = if v36_tag {
-                let Some((hit, per, _)) = tag_target_pick(
+            let (hit, per, tag_how) = if v36_tag {
+                let Some((hit, per, how)) = tag_target_pick(
                     statics, next, bearer, &probe, t.markers, "Piercing Tag", true, true, seams, board, tray,
                 ) else { continue; };
-                (hit, per)
+                let how = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { how } else { "" };
+                (hit, per, how)
             } else {
-                (vec![ti], t.markers) // Keep the chosen enemy through the placement roll.
+                (vec![ti], t.markers, "") // Keep the chosen enemy through the placement roll.
             };
             if !spotter {
                 next.piercing_tag_used[bearer] = true;
@@ -4934,7 +4935,7 @@ fn tray_piercing_tag(
                 if own_pool { next.piercing_spot_markers[u] += per; } else { next.piercing_tag_markers[u] += per; }
             }
             if v36_tag {
-                let line = tag_place_line("Piercing Tag", &statics[pb].name, statics, next, &hit, per, "+1 AP");
+                let line = tag_place_line("Piercing Tag", &statics[pb].name, statics, next, &hit, per, "+1 AP") + tag_how;
                 shot.log.push(line.clone());
                 say_rule(tray, "marker_place", next.player[bearer], || line);
                 continue;
@@ -5232,14 +5233,15 @@ fn tray_precision_markers(
                     // attack against the marked unit folds it (both legs,
                     // `vs_hit_mod`), nothing is ever spent.
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let picks = if v36 {
-                        let Some((picks, _per, _)) = tag_target_pick(
+                    let (picks, how) = if v36 {
+                        let Some((picks, _per, how)) = tag_target_pick(
                             statics, next, bearer, &probe, b.markers, "Precision Target", false, true, seams, board, tray,
                         ) else { continue; };
-                        picks
+                        let how = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { how } else { "" };
+                        (picks, how)
                     } else {
                         let Some(ti) = utility_targets(statics, next, bearer, &probe, seams, board).into_iter().next() else { continue; };
-                        vec![ti]
+                        (vec![ti], "")
                     };
                     Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
                     let hit_mod = if v36 { 1 } else { b.markers };
@@ -5248,7 +5250,7 @@ fn tray_precision_markers(
                     }
                     let tn = statics[next.roster.profile[picks[0]]].name.clone();
                     let line = if v36 {
-                        target_place_line("Precision Target", &owner, statics, next, &picks, "+1 to hit")
+                        target_place_line("Precision Target", &owner, statics, next, &picks, "+1 to hit") + how
                     } else {
                         format!("Precision Target: {} places {} marker{} on {} — friendly units get +{} to hit against it",
                             owner, b.markers, if b.markers == 1 { "" } else { "s" }, tn, b.bonus)
@@ -5259,16 +5261,17 @@ fn tray_precision_markers(
                     }
                 } else {
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let Some((hit, per, _)) = tag_target_pick(
+                    let Some((hit, per, how)) = tag_target_pick(
                         statics, next, bearer, &probe, b.markers, "Precision Tag", true, v36, seams, board, tray,
                     ) else { continue; };
+                    let how = if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { how } else { "" };
                     Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
                     let tn = statics[next.roster.profile[hit[0]]].name.clone();
                     for &u in &hit {
                         next.tag_markers[u] += per;
                     }
                     if v36 {
-                        let line = tag_place_line("Precision Tag", &owner, statics, next, &hit, per, "+1 to hit");
+                        let line = tag_place_line("Precision Tag", &owner, statics, next, &hit, per, "+1 to hit") + how;
                         shot.log.push(line.clone());
                         say_rule(tray, "marker_place", next.player[bearer], || line);
                         continue;
