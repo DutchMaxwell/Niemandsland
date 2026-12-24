@@ -30,6 +30,11 @@ pub fn settled(mut row: Row) -> Row {
     row
 }
 
+/// The rows of a recorded game: the table wrote them as it saw them, so they are settled here as a live capture's are.
+pub fn recorded<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Row>, D::Error> {
+    <Vec<Row> as serde::Deserialize>::deserialize(from).map(|rows| rows.into_iter().map(settled).collect())
+}
+
 /// Whose fall can take a rule from somebody in the unit: (member, "") for a member that bears an aura and for the unit itself,
 /// (member, rule) for the models that carry `rule`, under the name `State::bearers` has. `books`: per member the system and the army book.
 fn bearers(books: &[(String, String)], reg: &mut Registries, rules_epoch: u32, rows: &[Row]) -> Vec<(usize, String)> {

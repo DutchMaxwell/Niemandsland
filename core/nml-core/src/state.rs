@@ -258,7 +258,7 @@ pub struct ProfileDyn {
     pub attached_hero_rules: Vec<Vec<String>>,
     /// From `EPOCH_199_MARK_GRANTS`, on the unit a Hero joined or whose items give rules: who bears what (`losses`). Not a field of
     /// `Profile`; absent in every older record, and then no rule ends before the next activation.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::losses::recorded")]
     pub joined: Vec<crate::losses::Row>,
 }
 

@@ -34,9 +34,10 @@ fn profile(id: &str, system: &str, models: i64, s: &Side, heroes: &[Vec<String>]
     .unwrap()
 }
 
+/// As the table writes it: per item one entry for each model that carries it, whether it lives.
 fn row(id: &str, models: usize, s: &Side) -> Row {
-    let carriers = |slots: &Vec<usize>| (0..models).map(|m| slots.contains(&m)).filter(|_| !slots.is_empty()).collect();
-    (id.into(), models as i64, s.rules.clone(), s.lent.clone(), s.items.iter().map(|(r, slots)| (r.clone(), carriers(slots))).collect())
+    let items = s.items.iter().map(|(r, slots)| (r.clone(), vec![true; slots.len()])).collect();
+    (id.into(), models as i64, s.rules.clone(), s.lent.clone(), items)
 }
 
 /// Unit a (four models) with its joined Hero ah, against b with its Hero bh; the table names the bearers of a's unit unless `said` is false.
@@ -50,7 +51,9 @@ fn game(system: &str, squad: &Side, hero: &Side, epoch: u32, said: bool) -> (Vec
     let roster = Rc::new(Roster { keys: keys.map(String::from).to_vec(), index: index.clone(), profile: vec![0, 1, 2, 3] });
     let mut now: Vec<Option<ProfileDyn>> = list.iter().map(|p| Some(ProfileDyn::of(p))).collect();
     if said {
-        now[0].as_mut().unwrap().joined = vec![row("a", 4, squad), row("ah", 1, hero)];
+        // Read back as a recorded game is: the table's rows, no entry in the form the core keeps.
+        let recorded = serde_json::json!({"joined": [row("a", 4, squad), row("ah", 1, hero)]});
+        now[0].as_mut().unwrap().joined = serde_json::from_value::<ProfileDyn>(recorded).unwrap().joined;
     }
     let mut cache = ProfileCache::for_game(Rc::new(Profiles { list, index }), &mut reg, epoch);
     let table = cache.effective(&roster, &now);
@@ -194,4 +197,29 @@ fn a_unit_inside_a_transport_keeps_the_rules_of_its_living_bearers() {
     assert_eq!(rules_of(&st, 0), ["Fearless"], "the model with the item");
     fall(&mut st, 1, 0);
     assert!(rules_of(&st, 0).is_empty(), "the Hero: {:?}", rules_of(&st, 0));
+}
+
+#[test]
+fn a_recorded_row_and_a_live_one_give_the_same_entries() {
+    // The live hand-over settles the table's rows itself; a recording holds them as the table wrote them.
+    let banner = side(&["Fearless Aura", "Fearless", "Furious"], &["Fearless"], &[(&["Fearless Aura"], &[1]), (&["Furious"], &[0, 1, 2, 3])]);
+    let hero = side(&["Hero", "Fearless"], &["Fearless"], &[]);
+    let written = vec![row("a", 4, &banner), row("ah", 1, &hero)];
+    let live: Vec<Row> = written.iter().cloned().map(crate::losses::settled).collect();
+    let recorded: ProfileDyn = serde_json::from_value(serde_json::json!({"joined": written})).unwrap();
+    assert_eq!(recorded.joined, live);
+    assert_eq!(live[0].4.iter().map(|i| i.1.clone()).collect::<Vec<_>>(), [vec![true, false], vec![true]], "one of four, and every one");
+    for system in ["gf", "aof"] {
+        let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let mut table = |rows: &[Row]| {
+            let list = vec![profile("a", system, 4, &banner, std::slice::from_ref(&hero.rules)), profile("ah", system, 1, &hero, &[])];
+            let mut t = Profiles { list, index: HashMap::from([("a".to_string(), 0), ("ah".to_string(), 1)]) };
+            crate::losses::enter(&mut t, &mut reg, NEW, rows);
+            t
+        };
+        let (a, b) = (table(&recorded.joined), table(&live));
+        assert!(a.list.len() > 2, "{system}: the fall of the carrier has an entry");
+        assert_eq!((&a.list, &a.index), (&b.list, &b.index), "{system}");
+        assert_ne!(table(&written).index, a.index, "{system}: the row as written follows the wrong bearers");
+    }
 }
