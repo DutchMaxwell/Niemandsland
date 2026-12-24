@@ -33,7 +33,7 @@ fn once_mod(
         range_in,
         grants_rule: Rc::from(grants_rule),
         scope: Rc::from(scope),
-        attackers,
+        model: false, attackers,
         once: true,
         game: false,
         name: Rc::from(name),

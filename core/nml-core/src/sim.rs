@@ -3378,6 +3378,9 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 }
             }
             for ti in picks {
+                // Casting Buff picks a model (`EPOCH_199_MARK_GRANTS`): its record goes to the model that casts, not to its unit.
+                let model = b.name == "Casting Buff" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+                let ti = if model { caster_member_of(statics, next, ti, seams).unwrap_or(ti) } else { ti };
                 let tn = statics[next.roster.profile[ti]].name.clone();
                 // Rules 3.6 Speed Debuff: an ordinary model of a multi-model
                 // unit is no legal pick; a single-model unit or a joined hero
@@ -3450,6 +3453,7 @@ fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) 
         grants_rule: Rc::from(b.grants_rule.as_str()),
         scope: Rc::from(b.scope.as_str()),
         attackers: b.beneficiary == "attackers",
+        model: b.name == "Casting Buff" && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS),
         once: b.once,
         game: false,
         name: Rc::from(b.name.as_str()),
@@ -4137,7 +4141,7 @@ fn tray_vs_marks(
                     range_in: 0,
                     grants_rule: Rc::from(grant.as_str()),
                     scope: Rc::from(b.scope.as_str()),
-                    attackers: b.beneficiary == "attackers",
+                    model: false, attackers: b.beneficiary == "attackers",
                     once: b.once,
                     game: false,
                     name: Rc::from(b.name.as_str()),
@@ -4155,7 +4159,7 @@ fn tray_vs_marks(
                     range_in: 0,
                     grants_rule: Rc::from(grant),
                     scope: Rc::from(""),
-                    attackers: false,
+                    model: false, attackers: false,
                     once: true,
                     game: false,
                     name: Rc::from(b.name.as_str()),
@@ -5094,7 +5098,7 @@ fn push_precision_target(next: &mut State, u: usize, hit_mod: i64, name: &str) {
         range_in: 0,
         grants_rule: Rc::from(""),
         scope: Rc::from(""),
-        attackers: true,
+        model: false, attackers: true,
         once: false,
         game: true,
         name: Rc::from(name),
@@ -12885,7 +12889,7 @@ fn apply_cast_effect(
             range_in: 0,
             grants_rule: Rc::from(entry.grants_rule.as_str()),
             scope: Rc::from(""),
-            attackers: entry.beneficiary == "attackers",
+            model: false, attackers: entry.beneficiary == "attackers",
             once: true,
             game: false,
             name: Rc::from(""),
@@ -12953,7 +12957,7 @@ fn apply_utility_effect(
                 def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
                 grants_rule: Rc::from(rule),
                 scope: Rc::from(""),
-                attackers: false,
+                model: false, attackers: false,
                 once: true,
                 game: false,
                 name: Rc::from(entry.name.as_str()),
@@ -12986,7 +12990,7 @@ fn apply_utility_effect(
                 def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
                 grants_rule: Rc::from(""),
                 scope: Rc::from(scope),
-                attackers: false,
+                model: false, attackers: false,
                 once: true,
                 game: false,
                 name: Rc::from(entry.name.as_str()),
@@ -13011,7 +13015,7 @@ fn mark_vs_record(spell: &str, grant: &'static str) -> mods::LiveMod {
         def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from(grant),
         scope: Rc::from(crate::spell::mark_scope(grant)),
-        attackers: true,
+        model: false, attackers: true,
         once: true,
         game: false,
         name: Rc::from(spell),
@@ -13520,7 +13524,7 @@ fn side_has_caster_tokens(statics: &[UnitStatic], state: &State, side: i64) -> b
 fn casting_notes(statics: &[UnitStatic], state: &State, ci: usize, conduit_mod: i64) -> Vec<String> {
     let mut notes: Vec<String> = (conduit_mod != 0).then(|| format!("Spell Conduit {conduit_mod:+}")).into_iter().collect();
     for u in [Some(ci), state.attached_to[ci]].into_iter().flatten() {
-        notes.extend(state.buffs[u].iter().filter(|r| mods::matches(r, mods::Role::Casting, false)).map(|r| format!("{} {:+}", r.name, r.casting_mod)));
+        notes.extend(state.buffs[u].iter().filter(|r| (u == ci || !r.model) && mods::matches(r, mods::Role::Casting, false)).map(|r| format!("{} {:+}", r.name, r.casting_mod)));
     }
     let amp = statics[state.roster.profile[ci]].spell_amplifier_casting_mod;
     notes.extend((amp != 0).then(|| format!("Spell Amplifier {amp:+}")));
@@ -13727,7 +13731,7 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
     // EPOCH_186_TRAY_AP_ONCE: Corrode Weapons / Elemental Form / Psy-Emowerment leave their own-weapon AP once-record.
     let ap_once = (spell.effect_kind == "utility").then(|| crate::spell::utility_ap_once(&spell.name, rules_epoch)).flatten();
     let rec = crate::io::PlainBuff {
-        offered: false,
+        offered: false, model: false,
         spell: spell.name.clone(),
         hit_mod: hit,
         casting_mod: cast,
@@ -19365,7 +19369,7 @@ mod cast_fold_tests {
         let live_mod = |casting_mod: i64| mods::LiveMod {
             hit_mod: 0, casting_mod, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
             move_mod: 0, range_in: 0,
-            grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false,
+            grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: false, game: false,
             name: Rc::from(""),
         };
         let damage = |s: &State| (1000 - s.wounds[3][0]) as f64 + s.wound_frac[3];

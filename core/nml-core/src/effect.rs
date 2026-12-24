@@ -387,7 +387,7 @@ mod tests {
         st.buffs[0].push(LiveMod {
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0, move_mod: 0,
             range_in: 0, grants_rule: Rc::from(""), scope: Rc::from("shooting"),
-            attackers: false, once: false, game: false, name: Rc::from("Ranged defense"),
+            model: false, attackers: false, once: false, game: false, name: Rc::from("Ranged defense"),
         });
         let seams = Seams { rules_epoch: EPOCH_73_V36, ..Seams::default() };
         for face in [1, 6] {
@@ -527,7 +527,7 @@ mod tests {
         st.buffs[0].push(LiveMod {
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
             range_in: 0, grants_rule: Rc::from("Regeneration"), scope: Rc::from(""),
-            attackers: false, once: true, game: false, name: Rc::from("Regen Blessing"),
+            model: false, attackers: false, once: true, game: false, name: Rc::from("Regen Blessing"),
         });
         let seams = Seams { rules_epoch: EPOCH_73_V36, hero_attach: true, ..Seams::default() };
         let args = EffectHitsArgs::default();

@@ -199,7 +199,7 @@ fn melee_spill_spends_only_the_neighbours_melee_defence_from_199() {
         let run = |epoch| {
             let buffs = ["melee", "shooting"].map(|scope| crate::mods::LiveMod {
                 defense_mod: 1, def_mod: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, move_mod: 0, range_in: 0,
-                grants_rule: "".into(), scope: scope.into(), attackers: false, once: true, game: false, name: "Shield".into(),
+                grants_rule: "".into(), scope: scope.into(), model: false, attackers: false, once: true, game: false, name: "Shield".into(),
             });
             let (st, shot) = melee_with_buffs(sys, epoch, 0, buffs.into());
             assert!(shot.rolls.iter().any(|r| r.owner == "Neighbours" && r.kind == "defense"), "{sys}: expected a spill");

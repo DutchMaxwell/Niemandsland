@@ -7162,6 +7162,7 @@ func _on_remote_spell_mods_updated(gu: GameUnit, records: Array) -> void:
 		if int(src.get("ap_mod", 0)) != 0: rec["ap_mod"] = int(src["ap_mod"])
 		if src.has("used"): rec["used"] = bool(src["used"])
 		if bool(src.get("no_live_grant", false)): rec["no_live_grant"] = true
+		if bool(src.get("model", false)): rec["model"] = true
 		adopted.append(rec)
 	if adopted.is_empty():
 		_solo_spell_mods.erase(key)
@@ -20115,7 +20116,7 @@ func _solo_utility_record(sp: Dictionary) -> Dictionary:
 	var modifier := {"hit_mod": int(sp.get("hit_mod", 0)), "casting_mod": int(sp.get("casting_mod", 0)),
 		"morale_mod": int(sp.get("morale_mod", 0)), "def_mod": def_mod,
 		"advance_in": move_mod, "rush_in": move_mod}
-	return {"modifier": modifier,
+	return {"modifier": modifier, "model": bool(sp.get("model", false)),
 		"grants_rule": str(sp.get("grants_rule", "")), "scope": str(sp.get("scope", "")),
 		"beneficiary": str(sp.get("beneficiary", "")),
 		"duration": str(sp.get("duration", "once" if bool(sp.get("once", true)) else "round"))}

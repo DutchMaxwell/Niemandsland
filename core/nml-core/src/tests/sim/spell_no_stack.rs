@@ -79,7 +79,7 @@ use crate::rules::Spell;
         assert_eq!(crate::spell::marked_target_grant("Psy-Empowerment", live), "");
         for name in ["Coordinated Aggression", "Ancestral Guidance"] {
             let grant = crate::spell::marked_target_grant(name, live);
-            let table = crate::io::PlainBuff { offered: false, spell: name.into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0,
+            let table = crate::io::PlainBuff { offered: false, model: false, spell: name.into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0,
                 defense_mod: 0, range_in: 0, grants_rule: grant.into(), scope: "shooting".into(), beneficiary: "attackers".into(),
                 duration: "once".into() }.to_live_mod(live);
             let spell = Spell { name: name.into(), effect_kind: "utility".into(), threshold: 2, target_count: 1, ..Default::default() };

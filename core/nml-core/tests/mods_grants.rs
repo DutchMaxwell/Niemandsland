@@ -193,6 +193,7 @@ fn grant(rule: &str, scope: &str, once: bool) -> LiveMod {
         move_mod: 0, range_in: 0,
         grants_rule: rule.into(),
         scope: scope.into(),
+        model: false,
         attackers: false,
         once,
         game: false,

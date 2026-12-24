@@ -21,7 +21,7 @@ fn quick_shot_mark_mod() -> LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from("Quick Shot"),
         scope: Rc::from("shooting"),
-        attackers: true,
+        model: false, attackers: true,
         once: true,
         game: false,
         name: Rc::from("Quick Shot Mark"),

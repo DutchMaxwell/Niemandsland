@@ -235,7 +235,7 @@ use super::*;
         st.positions[2] = vec![[(gap_in + 2.0) * IN2M, 0.0, 0.0]]; // two bases of 1" radius
         if spell_in > 0 {
             st.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
-                range_in: spell_in, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Battle Rune") });
+                range_in: spell_in, grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: false, game: false, name: Rc::from("Battle Rune") });
         }
         let fire = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
         let seams = Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, range_by_base_edge: true, ..Seams::default() }; // base to base, as the table

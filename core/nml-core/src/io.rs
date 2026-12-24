@@ -290,6 +290,9 @@ pub(crate) struct PlainBuff {
     /// `offered` — the table's mark on a lent rule whose move the core left to the unit's player (`State::step_offered`).
     #[serde(default)]
     pub(crate) offered: bool,
+    /// `LiveMod::model`.
+    #[serde(default)]
+    pub(crate) model: bool,
 }
 
 impl PlainBuff {
@@ -312,6 +315,7 @@ impl PlainBuff {
             scope: Rc::from(self.scope.as_str()),
             // `EPOCH_199_MARK_GRANTS`: Unwieldy is the picked unit's own handicap, not a gain of whoever attacks it.
             attackers: self.beneficiary == "attackers" && !(rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && self.grants_rule == "Unwieldy"),
+            model: self.model,
             once: self.duration == "once",
             game: self.duration == "game",
             name: Rc::from(self.spell.as_str()),

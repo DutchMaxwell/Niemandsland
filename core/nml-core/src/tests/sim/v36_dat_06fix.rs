@@ -32,7 +32,7 @@ fn piercing_charge_grant() -> mods::LiveMod {
         move_mod: 0, range_in: 0,
         grants_rule: Rc::from(grants_rule.as_str()),
         scope: Rc::from(""),
-        attackers: false,
+        model: false, attackers: false,
         once: true,
         game: false,
         name: Rc::from("Piercing Charge Buff"),

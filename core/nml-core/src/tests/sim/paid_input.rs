@@ -76,7 +76,7 @@ fn an_unpaid_burst_fires_first_and_a_destroyed_target_gets_no_volley() {
 fn door_q2_no_activation_start_rule_reads_a_spell_record_of_the_same_activation() {
     let rec = |name: &str| crate::mods::LiveMod {
         hit_mod: -1, casting_mod: -1, morale_mod: -1, ap_mod: 1, def_mod: -1, defense_mod: -1, move_mod: 1, range_in: 6,
-        grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from(name),
+        grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: false, game: false, name: Rc::from(name),
     };
     let (st, mut statics) = buff_line();
     statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 6, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });

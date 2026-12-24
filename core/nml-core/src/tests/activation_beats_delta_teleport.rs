@@ -73,19 +73,19 @@ fn beat_buffs_left_carries_utility_buff_and_debuff_records_and_keeps_plain_diges
     let cases = [
         ("gf", "blessed_sisters", "Courage Buff", 2, "ah", BeatBuff {
             name: "Courage Buff".into(), hit_mod: 0, casting_mod: 0, morale_mod: 1, def_mod: 0, move_mod: 0,
-            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(),
+            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(), model: false,
         }),
         ("aof", "human_empire", "Defense Buff", 2, "ah", BeatBuff {
             name: "Defense Buff".into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, def_mod: 1, move_mod: 0,
-            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(),
+            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(), model: false,
         }),
         ("gf", "alien_hives", "Precision Debuff", 2, "b", BeatBuff {
             name: "Precision Debuff".into(), hit_mod: -1, casting_mod: 0, morale_mod: 0, def_mod: 0, move_mod: 0,
-            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(),
+            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(), model: false,
         }),
         ("gf", "dwarf_guilds", "Speed Debuff", 1, "b", BeatBuff {
             name: "Speed Debuff".into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, def_mod: 0, move_mod: 0,
-            grants_rule: "Slow".into(), scope: String::new(), beneficiary: String::new(), duration: "once".into(),
+            grants_rule: "Slow".into(), scope: String::new(), beneficiary: String::new(), duration: "once".into(), model: false,
         }),
     ];
     for (system, faction, rule, foe_models, target_key, want) in cases {
@@ -132,7 +132,7 @@ fn precision_target_record_is_carried_with_game_duration_in_beat_buffs_left() {
     let row = delta.iter().find(|d| d.key == "b").expect("target delta row");
     assert_eq!(row.beat_buffs_left, vec![BeatBuff {
         name: "Precision Target".into(), hit_mod: 1, casting_mod: 0, morale_mod: 0, def_mod: 0, move_mod: 0,
-        grants_rule: String::new(), scope: String::new(), beneficiary: "attackers".into(), duration: "game".into(),
+        grants_rule: String::new(), scope: String::new(), beneficiary: "attackers".into(), duration: "game".into(), model: false,
     }]);
 }
 
