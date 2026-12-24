@@ -127,7 +127,7 @@ func test_a_shot_that_waits_for_its_push_spot_leaves_the_loaded_game_alone() -> 
 	await SoloHarness.load_file(_t.main, SAVE)
 	await E2EBoot.settle(get_tree())
 	assert_bool(done[0]).override_failure_message("the old shot still waits").is_true()
-	assert_int(_t.count("Gunners's action is cut short and has no effect: the table was loaded anew")).is_equal(1)
+	assert_int(_t.count("Gunners's action is cut short and has no effect: the table was replaced")).is_equal(1)
 	assert_int(_t.count("Push: Gunners")).override_failure_message("\n".join(_t.lines)).is_zero()
 	var now := _unit("Target")
 	assert_int(now.get_alive_models().size()).is_equal(3)
@@ -180,7 +180,7 @@ func test_a_computer_action_that_waits_for_its_player_leaves_the_loaded_game_alo
 	until = Time.get_ticks_msec() + 2000
 	while Time.get_ticks_msec() < until:
 		await get_tree().process_frame
-	assert_int(_t.count("Foe's action is cut short and has no effect: the table was loaded anew")).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_int(_t.count("Foe's action is cut short and has no effect: the table was replaced")).override_failure_message("\n".join(_t.lines)).is_equal(1)
 	assert_int(CoreActivation.ai_refusals - refused).override_failure_message("the old action asked the core again").is_zero()
 	assert_array(now.models.map(func(m: ModelInstance) -> int: return m.wounds_current)).override_failure_message("\n".join(_t.lines)).is_equal([3, 3, 3])
 	assert_bool(_unit("Foe").is_activated).is_false()
@@ -228,5 +228,5 @@ func test_a_question_the_guest_was_asked_goes_with_the_hosts_old_table() -> void
 		return str(f["t"]) == "request_cancelled" and int(f["p"]["req"]) == int(wounds["req"])).size()).is_equal(1)
 	_t.answer_owner(int(wounds["req"]), [str(wounds["ask"]["choice"]["options"][0])])
 	await _t.runner.simulate_frames(20)
-	assert_int(_t.count("Mine's action is cut short and has no effect: the table was loaded anew")).override_failure_message("\n".join(_t.lines)).is_equal(1)
+	assert_int(_t.count("Mine's action is cut short and has no effect: the table was replaced")).override_failure_message("\n".join(_t.lines)).is_equal(1)
 	assert_array(_unit("Theirs").models.map(func(m: ModelInstance) -> int: return m.wounds_current)).is_equal([3, 3, 3])
