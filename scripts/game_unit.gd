@@ -375,7 +375,7 @@ func reset_to_import_state() -> void:
 func is_caster() -> bool:
 	# NML-216 wave B: Caster Group makes the unit a caster too ("pick one model with this
 	# rule to have Caster(X)" — in our unit-level token model the unit carries the pool).
-	return has_special_rule("Caster") or has_special_rule("Caster Group")
+	return AuraPicks.has_rule(self, "Caster", false) or AuraPicks.has_rule(self, "Caster Group", false)
 
 
 ## The rules core's answer for this unit's spell tokens (`NmlCore.caster_tokens`, Caster(X) / Caster Group / Spell
@@ -408,13 +408,13 @@ func _open_pool(held: int) -> void:
 
 
 ## The round-start refill, the rules core's number: a Caster Group resets to its living models, any other caster adds
-## its income up to 6.
+## its income up to 6, unless the model that carried the rule has fallen.
 func add_round_caster_points() -> void:
 	var t := _caster_tokens()
 	if bool(t["group"]):
 		casts_per_round = int(t["value"])
-	casts_current = int(t["refill"])
-	if pool != null:
+	casts_current = int(t["refill"]) if int(t["value"]) > 0 or AuraPicks.gone_rules(self).is_empty() else casts_current
+	if pool != null and AuraPicks.has_rule(self, "Spell Accumulator", false):
 		pool.add_round_caster_points()
 	# Rules-must-log (DAT-16a): the refill is a rule effect, so it names the rule and the new
 	# token count. GameUnit is a RefCounted, so it writes through the live collector.

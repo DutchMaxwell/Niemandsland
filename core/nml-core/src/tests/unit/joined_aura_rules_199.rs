@@ -185,3 +185,45 @@ fn a_fallen_banner_leaves_the_name_the_heros_aura_is_read_under() {
     let got = kept(joined_aura_rules(&mut reg(E), "gf", "eternal_dynasty", &own, 0, &members, E));
     assert_eq!(got.iter().filter(|r| *r == aura).count(), 1, "{got:?}");
 }
+
+/// The item of one model gives the unit a rule: it ends with the last model that carries the item, in the games with and without a
+/// joined Hero. Vengeance is counted when the game begins and stays, as does a rule somebody else in the unit still gives.
+#[test]
+fn a_carried_rule_ends_with_its_model() {
+    let item = |rule: &str, carriers: &[bool]| AuraItem { rules: names(&[rule]), carriers: carriers.to_vec() };
+    let read = |system: &str, epoch: u32, alive: bool, rule: &str, items: Vec<AuraItem>| {
+        let own = names(&["Tough(3)", rule]);
+        let members = [Member { alive, rules: own.clone(), lent: vec![], items }, Member { alive: true, rules: names(&["Hero"]), ..Default::default() }];
+        let joined = if matches!(system, "gff" | "aofs") { 1 } else { 2 };
+        kept(joined_aura_rules(&mut reg(epoch), system, "", &own, 0, &members[..joined], epoch)).contains(&rule.to_string())
+    };
+    for system in ["gf", "aof", "gff", "aofs"] {
+        for rule in ["Caster(2)", "Fear(1)", "Precision Target(1)", "Repel Ambushers", "Extended Buff Range"] {
+            for (carriers, stays) in [(&[true][..], true), (&[false], false), (&[false, true], true), (&[false, false], false), (&[], true)] {
+                assert_eq!(read(system, E, true, rule, vec![item(rule, carriers)]), stays, "{system}, {rule}, carriers {carriers:?}");
+            }
+            for other in [item(rule, &[true]), item(rule, &[])] {
+                assert!(read(system, E, true, rule, vec![item(rule, &[false]), other]), "{system}, {rule}: another item gives it as well");
+            }
+            assert!(read(system, E, true, rule, vec![item("Fear(3)", &[false])]), "{system}, {rule}: the fallen model gave another rule");
+            assert!(read(system, E - 1, true, rule, vec![item(rule, &[false])]), "{system}, {rule}: a recorded game");
+        }
+        assert!(read(system, E, true, "Vengeance", vec![item("Vengeance", &[false])]), "{system}: counted at the start");
+    }
+    assert!(read("aofr", E, true, "Fear(1)", vec![item("Fear(1)", &[false])]), "AoF: Regiments keeps its reading");
+    // Caster and Spell Accumulator from two models of one unit: two pools of tokens, both stay until the second model has fallen.
+    let both = names(&["Caster(1)", "Spell Accumulator(1)", "Fear(1)"]);
+    for (wizard, boon, left) in [(true, false, 2), (false, true, 2), (false, false, 0), (true, true, 2)] {
+        let items = vec![item("Caster(1)", &[wizard]), item("Spell Accumulator(1)", &[boon]), item("Fear(1)", &[false])];
+        let members = [Member { alive: true, rules: both.clone(), lent: vec![], items }];
+        assert_eq!(kept(joined_aura_rules(&mut reg(E), "gf", "", &both, 0, &members, E)), both[..left], "Wizard {wizard}, Boon {boon}");
+    }
+    for system in ["gf", "aof"] {
+        assert!(!read(system, E, false, "Fear(1)", vec![item("Fear(1)", &[false])]), "{system}: the squad fell with its carrier, the Hero is left");
+        assert!(read(system, E, false, "Fear(1)", vec![]), "{system}: a rule the fallen squad prints itself");
+        let squad = Member { alive: false, rules: names(&["Fear(1)"]), lent: vec![], items: vec![item("Fear(1)", &[false])] };
+        let members = [squad, Member { alive: true, rules: names(&["Hero", "Fear(1)"]), ..Default::default() }];
+        let kept = kept(joined_aura_rules(&mut reg(E), system, "", &names(&["Fear(1)"]), 0, &members, E));
+        assert_eq!(kept, ["Fear(1)"], "{system}: the Hero that is left prints the rule itself");
+    }
+}
