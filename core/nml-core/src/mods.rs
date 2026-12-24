@@ -879,7 +879,8 @@ pub fn spend_once_except(
     state: &mut State, i: usize, roles: &[Role], melee: bool, keep: impl Fn(&LiveMod) -> bool,
 ) {
     let host = state.attached_to[i];
-    // From 199 the roles that are read on the whole joined unit (`chain_grant`, `sync_lent`) are used up on its heroes too.
+    // From 199 the roles that are read on the whole joined unit (`chain_grant`, `sync_lent`, `attackers_range`, `sim::granted_reach`) are
+    // used up on its heroes too. Every other role is read on the acting member and its host only (`sum`), and stays theirs.
     let shared = rule_on(state.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     // CAST-O7: a record this activation's casts or pre-attack beats placed is marked spent here (`State::cast_buffs`, `State::beat_buffs`).
     let track = !state.cast_buffs.is_empty() || !state.beat_buffs.is_empty();
@@ -887,7 +888,7 @@ pub fn spend_once_except(
         let own = u == i || Some(u) == host;
         let mut gone: Vec<LiveMod> = Vec::new();
         state.buffs[u].retain(|r| {
-            let goes = |role: &Role| matches(r, *role, melee) && (own || shared && matches!(role, Role::Grant | Role::GrantVs | Role::RangeVs));
+            let goes = |role: &Role| matches(r, *role, melee) && (own || shared && matches!(role, Role::Grant | Role::GrantVs | Role::Range | Role::RangeVs));
             let spend = r.once && roles.iter().any(goes) && !keep(r);
             if spend && track {
                 gone.push(r.clone());

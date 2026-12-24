@@ -287,3 +287,20 @@ func test_a_shot_at_the_squad_uses_the_heros_spell_up(seat: String, test_paramet
 	await _t.shoot(_seer, _foe)
 	assert_int(_t.count("\"Protection of the Huntress\" on Prior is consumed (applies once)")).override_failure_message(_said()).is_equal(1)
 	assert_array(held.call()).override_failure_message(_said()).is_empty()
+
+
+## More range on a Hero without a gun (Battle Rune, Dwarf Guilds, GF 3.6.1): its squad shoots 4 inches past its rifles, and that uses it up.
+func test_the_squads_shot_uses_the_heros_range_spell_up(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "gf", [])
+	var squad := _t.unit("gf", 1, "Squad", 3, 1, 0.0, -9.0, _rifle())
+	var hero := _t.unit("gf", 1, "Thane", 1, 3, 0.0, -11.0, {"name": "Axe", "range_in": 0, "attacks": 1, "count": 1, "rules": []})
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var far := _t.unit("gf", 2, "Far", 5, 1, -29.0, -9.0, _rifle())
+	RoundSpellHelper.place_once_range(_t.main, hero, "Battle Rune", 6)
+	var held := func() -> Array: return hero.unit_properties.get(_t.main.SOLO_SPELL_RECORDS_KEY, [])
+	assert_array(held.call()).has_size(1)
+	assert_bool(await _t.start(squad)).override_failure_message(_said()).is_true()
+	await _t.shoot(squad, far)
+	assert_int(_t.count("Squad fires Rifle at Far")).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("\"Battle Rune\" on Thane is consumed (applies once)")).override_failure_message(_said()).is_equal(1)
+	assert_array(held.call()).override_failure_message(_said()).is_empty()

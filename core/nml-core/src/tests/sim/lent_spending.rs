@@ -473,6 +473,28 @@ fn what_the_attackers_get_goes_from_the_joined_hero_too() {
     }
 }
 
+/// More range that a spell gives a joined Hero (Battle Rune, GF) counts for every shot of the unit, so the unit's volley uses it up,
+/// also when the Hero has no gun to shoot with. More range for the attackers is not the unit's own: its volley neither has nor spends it.
+#[test]
+fn more_range_on_the_joined_hero_goes_with_the_units_volley() {
+    let rune = crate::mods::LiveMod { range_in: 6, scope: "shooting".into(), ..grant("") };
+    let mark = crate::mods::LiveMod { attackers: true, ..rune.clone() };
+    let left = |record: &crate::mods::LiveMod, on: usize, gap: f64, epoch: u32| {
+        let (mut statics, st) = table(("gf", "dwarf_guilds"), &[], &["Hero"], epoch);
+        statics[1].shoot.clear();
+        let (st, _) = run(&(statics, st), "", Turn { gap, epoch, ..TURNS[0] }, |st| {
+            (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+            (st.positions[1], st.command_epoch) = (vec![[0.0, 0.0, -2.0 * IN2M]], epoch);
+            place(st, on, record.clone());
+        });
+        assert!(st.alive[2] < 5, "the volley hits at {gap} inches: {:?}", st.alive);
+        st.buffs[on].len()
+    };
+    assert_eq!([0, 1].map(|on| left(&rune, on, 28.0, NEW)), [0, 0], "4 inches past the guns: on the unit, on its Hero");
+    assert_eq!([0, 1].map(|on| left(&mark, on, 14.0, NEW)), [1, 1], "for the attackers: on the unit, on its Hero");
+    assert_eq!(left(&rune, 1, 28.0, NEW - 1), 1, "on the Hero below 199");
+}
+
 /// The step after a volley is offered with the Hero's record too: the table hears of it, and the next activation ends the offer.
 #[test]
 fn an_offered_step_names_the_record_on_the_joined_hero() {
