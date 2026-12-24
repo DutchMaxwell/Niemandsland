@@ -85,9 +85,11 @@ func _boot(label: String) -> void:
 	_t.main.radial_menu_controller.radial_menu.action_selected.connect(
 		func(id: String, _c: Dictionary) -> void: _picked.append(id))
 	if _base_seat(label) == "O":
+		var other_peer := 2 if _local(label) == 1 else 1
 		_t.net.peer_to_slot = {1: 1, 2: 2}
 		_t.net.slot_to_peer = {1: 1, 2: 2}
 		_t.net.human_slots = [1, 2]
+		_t.net.connected_peers.assign([other_peer])
 		_guest = self.auto_free(GuestNet.new())
 		_guest.is_host = _local(label) == 1
 		_guest.host_role = _guest.is_host
@@ -95,6 +97,7 @@ func _boot(label: String) -> void:
 		_guest.my_slot = _local(label)
 		_guest.peer_to_slot = {1: 1, 2: 2}
 		_guest.slot_to_peer = {1: 1, 2: 2}
+		_guest.connected_peers.assign([other_peer])
 		_guest.army_manager = _t.main.opr_army_manager
 		_t.main.network_manager = _guest
 		_t.main.radial_menu_controller.network_manager = _guest
@@ -319,11 +322,6 @@ func _check_box(card: PromptCard, text: String) -> CheckBox:
 		if (n as CheckBox).is_visible_in_tree() and (n as CheckBox).text == text:
 			return n
 	return null
-
-
-func _close_card(card: PromptCard) -> void:
-	assert_bool(card.visible).is_true()
-	card.resolve("")
 
 
 func _wait_until(cond: Callable, ms := 15000) -> bool:
