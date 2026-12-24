@@ -7787,6 +7787,7 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		var label := str(ask.get("label", ""))
 		return await _solo_tray_roll(count, target, label if not label.is_empty() else _roller_label(unit),
 			roll_kind, purpose)
+	var table := _table_generation
 	var owner_peer := _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
 	if owner_peer == 0 and _rejoin_handshake_pending():
 		# #1882: the owner is back but not re-slotted yet (the re-handshake window). A SEATED player
@@ -7795,6 +7796,7 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		while owner_peer == 0 and Time.get_ticks_msec() < wait_until:
 			await get_tree().create_timer(0.1).timeout
 			owner_peer = _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
+	if table != _table_generation: return []   # the table it was to be asked about is gone: nothing is sent or said
 	var owner_name := _solo_owner_name(unit)
 	var what := str(ask.get("what", purpose))
 	if battle_log != null:
@@ -7803,9 +7805,9 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
 	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": roll_kind,
 		"count": count, "target": target, "purpose": purpose, "ask": ask})
-	# "gone": the table it was asked about is, so nothing is rolled or said.
+	if table != _table_generation: return []   # also an answer or a leave just before the table went
 	if not bool(reply.get("done", false)):
-		return [] if reply.get("gone", false) else await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
+		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT, "%s rolled their %s" % [owner_name, what], true)
 	return reply.get("faces", [])
@@ -7859,24 +7861,25 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}) -> String:
 	if _solo_is_ai_unit(unit) or _solo_i_own_unit(unit):
 		return await _solo_choice_local(unit, id, options, wounds, ctx)
+	var table := _table_generation
 	var owner_peer := _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
 	if owner_peer == 0 and _rejoin_handshake_pending():
 		var wait_until := Time.get_ticks_msec() + int(OWNER_REJOIN_WAIT_S * 1000.0)
 		while owner_peer == 0 and Time.get_ticks_msec() < wait_until:
 			await get_tree().create_timer(0.1).timeout
 			owner_peer = _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
+	if table != _table_generation: return ""
 	if owner_peer != 0:
 		if id.begins_with("interference:") and battle_log != null:   # CC-14a: the table says whom it waits for
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
 		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": "choice",
 			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}})
+		if table != _table_generation: return ""
 		if bool(reply.get("done", false)):
 			var answered: Array = reply.get("faces", [])
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
-		if reply.get("gone", false):
-			return ""
 	if id.begins_with("feat:"):
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no answer from %s - %s is kept for later" % [
 			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id)], true)
@@ -16335,8 +16338,6 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	if _solo_ai_busy: _solo_end_turn_view()   # its pump wakes later and touches neither banner nor view
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
 	_solo_resuming_reply = false
-	_table_generation += 1   # and a turn that wakes later stops
-	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
@@ -16349,6 +16350,8 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_vanguard = VanguardPlacement.new(self)
 	if solo_controller != null: solo_controller._peeked_unit = null
 	if table_gone:   # not after the host's rejoin: there the same table stands and each still waits for the other
+		_table_generation += 1   # a turn or a waiting request that wakes later stops
+		_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 		# A replacement can arrive without a separate cancellation. Never answer for the old table.
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
@@ -16838,7 +16841,7 @@ func _end_play_on_replaced_table(table_gone := true) -> void:
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
 	_close_own_questions()
-	if table_gone: _owner_requests_instance().release(0, true)
+	if table_gone: _owner_requests_instance().release(0)
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
