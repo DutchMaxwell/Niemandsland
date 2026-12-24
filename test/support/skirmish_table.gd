@@ -45,6 +45,12 @@ class WireNet extends "res://scripts/network_manager.gd":
 		pass
 	func push_busy_state_to_peer(_peer_id: int) -> void:
 		pass
+	func disconnect_game() -> void:   # the real one needs the tree's multiplayer API; the room is gone all the same
+		active = false
+		is_host = false
+		connected_peers.clear()
+		peer_to_slot.clear()
+		slot_to_peer.clear()
 
 	## Replay only the requested guest writes on a host without those local properties.
 	func replay_on_host(u: GameUnit, keys: Array, keep_previous := false) -> Array:

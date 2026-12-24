@@ -2358,7 +2358,8 @@ func _solo_alternation_ready(gu: GameUnit) -> bool:
 ## objectives, then advance the round (or end the game after SOLO_GAME_ROUNDS).
 func _solo_after_activation() -> void:
 	_solo_clear_announce(_solo_live_announce)   # leak sweep (the AI's set only): an aborted await path leaves rings behind
-	if _solo_game_finished or solo_controller == null or _solo_ai_busy or not _solo_alternation_active():
+	# A cleared table has no round to end: the cut action of the old one comes through here.
+	if _solo_game_finished or solo_controller == null or _solo_ai_busy or not _solo_alternation_active() or opr_army_manager.game_units.is_empty():
 		return
 	if not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty():
 		return
@@ -7704,8 +7705,9 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
 	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": roll_kind,
 		"count": count, "target": target, "purpose": purpose, "ask": ask})
+	# "gone": the table it was asked about is, so nothing is rolled or said.
 	if not bool(reply.get("done", false)):
-		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
+		return [] if reply.get("gone", false) else await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT, "%s rolled their %s" % [owner_name, what], true)
 	return reply.get("faces", [])
@@ -7775,6 +7777,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
+		if reply.get("gone", false):
+			return ""
 	if id.begins_with("feat:"):
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no answer from %s - %s is kept for later" % [
 			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id)], true)
@@ -11713,6 +11717,7 @@ func _solo_battleborn_recovery() -> void:
 		else:
 			# The owner rolls locally or online, with the visible fallback for an empty seat.
 			faces = await _owner_roll(gu, 1, target, "battleborn", "%s recovery" % rule)
+		if CoreActivation.left_behind(self, gu): return   # loaded over or cleared while its owner was asked
 		_solo_spend_once_kind(gu, ["rule:" + rule])   # lent once: its die uses it up
 		var recovered: bool = CoreActivation.rules_core().battleborn_recovered(PackedInt64Array(faces), target)
 		if recovered and radial_menu_controller != null:
@@ -12911,8 +12916,8 @@ func _on_clear_all() -> void:
 
 
 func _do_clear_all() -> void:
+	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
 	object_manager.clear_all_objects()
-	_solo_deploy_fsm = {}
 	if terrain_overlay != null:
 		terrain_overlay.clear_scout_phase_overlay()
 	sync_scout_phase_overlay()
@@ -13344,6 +13349,7 @@ func _on_rules_proposal(from_peer: int) -> void:
 	var card := PromptCard.new("Turn on automatic rules?",
 		"%s asks to turn Rules automation on for both players. Both must agree." % _peer_display_name(from_peer),
 		"Agree", "Not now")
+	card.add_to_group(&"table_question")   # a replaced table takes its questions with it, unanswered
 	add_child(card)
 	_rules_agreement_card = card
 	_start_rules_agreement_timer()
@@ -16173,13 +16179,19 @@ func _on_save_completed(path: String) -> void:
 
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
-func _on_load_replacing_table() -> void:
+func _on_load_replacing_table(table_gone := true) -> void:
 	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
 	_solo_deploy_ui_hide()
 	_solo_unlock_table()   # an open Ambush arrival held the table for its reserve models
+	CommandPicks.finish(self)   # an armed pick and its rings hold units of the old table
+	_solo_ended_records.clear()   # revoked grants of the old table's records
+	if table_gone:   # not after the host's rejoin: there the same table stands and each still waits for the other
+		_new_board_asked = {}   # and a late yes must lay no board over the new one,
+		_cancel_rules_proposal()   # nor switch it to Automatic,
+		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
 
 
 ## Load completed callback
@@ -16193,7 +16205,7 @@ func _on_load_completed(object_count: int) -> void:
 	_solo_rebind_carried_after_load()
 	CoreActivation.reset_all(self)   # R4: a loaded game has no open activation and sends its own game header
 	_close_own_questions()   # a card about the old table closes unanswered
-	_owner_requests_instance().release()   # and so does one that another table was asked
+	_owner_requests_instance().release(0, true)   # and so does one that another table was asked
 	# P4.0-7 (D5): a save taken mid-activation restores the activation start; say so in ONE line, then spend the marker.
 	var restart := str(save_manager.core_restart)
 	var restart_id := str(save_manager.core_restart_id)
@@ -16563,19 +16575,22 @@ func _sync_loaded_state_to_clients() -> void:
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
 	state["_host_version"] = network_manager.get_game_version()
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
+	state["table_replaced"] = true   # a load: what waits for the old table's units goes with them
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 
 
-## The host's whole table replaces a guest's (its load, or the guest's rejoin). As in a load of the host's own, no open
-## question, pick or activation outlives the units it was about; an End that still waits for an answer hands nothing over.
-func _end_play_on_replaced_table() -> void:
-	_on_load_replacing_table()
+## The host's table arrives at a guest, or this table is cleared. As in a load of the host's own, no open question, pick or
+## activation outlives the units it was about; an End that still waits for an answer hands nothing over. `table_gone` is
+## false for the host's join or rejoin, which sends the same table: the other table's questions and requests stand.
+func _end_play_on_replaced_table(table_gone := true) -> void:
+	_on_load_replacing_table(table_gone)
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
 	_close_own_questions()
+	if table_gone: _owner_requests_instance().release(0, true)
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
@@ -16617,7 +16632,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# owns the table, and this sync stops at its next await instead of spawning into it.
 	var restore_gen: int = await save_manager.begin_restore()
 
-	_end_play_on_replaced_table()
+	_end_play_on_replaced_table(bool(state.get("table_replaced", false)))   # the host's load; a join or rejoin sends the same
 	_ambush_placing = int(state.get("ambush_placing", 0))
 	# Clear current objects (broadcast=false to avoid clearing host's objects)
 	object_manager.clear_all_objects(false)
@@ -19229,6 +19244,7 @@ func on_board_command(type: String, payload: Dictionary, from_peer: int) -> void
 		var rec: Dictionary = payload.get("board", {})
 		var card := PromptCard.new("Lay a new board?", "%s asks for a new board (%s). Both must agree; the board on the table goes." % [
 			_peer_display_name(from_peer), GeneratedBoard.code(rec)], "Agree", "Not now")
+		card.add_to_group(&"table_question")
 		add_child(card)
 		answer_new_board(bool(await card.answer(false)), rec, from_peer)
 	elif type == "confirm_new_board" and not _new_board_asked.is_empty():

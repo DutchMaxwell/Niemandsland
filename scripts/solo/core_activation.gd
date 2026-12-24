@@ -1161,7 +1161,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 			else:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
-			if faces.is_empty():
+			if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
 				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s roll cancelled — no wounds landed" % [name, victim.get_name()], ai)
 				break
 			supplied.append(faces)
@@ -2962,20 +2962,24 @@ static func _prune_cast_losses(main, unit: GameUnit, s: Dictionary, delta: Array
 			var e: Dictionary = (s["transcript"] as Array)[i]
 			if str(e.get("t", "")) != "placed":
 				continue
-			var pos: Array = e.get("positions", [])
-			var tr: Array = e.get("trails", [])
-			var keep_p: Array = []
-			var keep_t: Array = []
-			for j in pos.size():
-				if not gone.has(j):
-					keep_p.append(pos[j])
-					if j < tr.size():
-						keep_t.append(tr[j])
-			var copy := e.duplicate()
-			copy["positions"] = keep_p
-			copy["trails"] = keep_t
-			(s["transcript"] as Array)[i] = copy
-			return
+			(s["transcript"] as Array)[i] = _prune_row(e, gone)
+			break
+		for entry in s.get("drops", []):
+			if (entry as Dictionary).get("row") is Dictionary:
+				(entry as Dictionary)["row"] = _prune_row(entry["row"], gone)
+		return
+
+
+## `e` with the models whose alive-model indices are in `gone` dropped from positions and trails.
+static func _prune_row(e: Dictionary, gone: Array) -> Dictionary:
+	var copy := e.duplicate()
+	for k in ["positions", "trails"]:
+		var out: Array = []
+		var a: Array = e.get(k, [])
+		for j in a.size():
+			if not gone.has(j): out.append(a[j])
+		copy[k] = out
+	return copy
 
 
 ## Spell names `caster` already tried in `unit`'s open activation, read from the core's session state (no GDScript memory).
@@ -4644,6 +4648,9 @@ static func pickup_paths(main, gu: GameUnit) -> Dictionary:
 	return paths
 
 
+const DROP_STATE_KEYS := ["overrun", "core_jump", "table_strike", "strafe_receipt", "pick_line", "dragged_while_shaken"]
+
+
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
 ## trails (`now`: the drag in flight, ObjectManager.drag_paths()). The core's answer: ok = the placement replaces the
 ## session's one and its lines are written; not ok = nothing changes (the caller says why). {} = no core: reported, unchecked.
@@ -4659,6 +4666,13 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary) -> Dictionary:
 	var r := _check_drop(main, gu, {"mode": mode, "positions": PackedVector3Array(at), "trails": trails})
 	if not bool(r.get("ok", false)):
 		return r
+	var drop_id: int = int(main.object_manager.drag_drop_id()) if main.object_manager.has_method("drag_drop_id") else -1
+	var before := {}
+	for k in DROP_STATE_KEYS:
+		if s.has(k): before[k] = s[k]
+	if drop_id >= 0:
+		var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
+		(s.get_or_add("drops", []) as Array).append({"id": drop_id, "row": placed[0] if not placed.is_empty() else null, "state": before})
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
 		+ [{"t": "placed", "positions": at, "trails": session_trails(main, gu, now, false, at)}]
 	s.erase("overrun")
@@ -4833,6 +4847,40 @@ static func cast_this_activation(gu: GameUnit) -> bool:
 static func note_cast(gu: GameUnit) -> void:
 	if gu != null and _sessions.has(gu.unit_id):
 		(_sessions[gu.unit_id] as Dictionary)["cast"] = true
+
+
+## Takes back one drop's placement in the moving unit's open session first, then in its host's: restores the
+## transcript's single placed row to the one that stood before the drop (or none), restores every drop state key from
+## the entry, and removes the entry from that session's drop stack. Only the session holding `drop_id` changes; a
+## negative drop id or no matching entry is a no-op.
+static func forget_drop(unit: GameUnit, drop_id: int) -> void:
+	if unit == null or drop_id < 0:
+		return
+	var candidates: Array[GameUnit] = [unit]
+	if unit.is_attached():
+		var host: GameUnit = unit.get_attached_to() as GameUnit
+		if host != null and host != unit:
+			candidates.append(host)
+	for gu in candidates:
+		var s: Dictionary = _sessions.get(gu.unit_id, {})
+		if s.is_empty():
+			continue
+		var drops: Array = s.get("drops", [])
+		for i in range(drops.size() - 1, -1, -1):
+			var d: Dictionary = drops[i]
+			if int(d.get("id", -2)) != drop_id:
+				continue
+			var row: Variant = d.get("row")
+			s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
+				+ ([row] if row is Dictionary else [])
+			for k in DROP_STATE_KEYS:
+				s.erase(k)
+			for k in (d.get("state", {}) as Dictionary):
+				s[k] = d["state"][k]
+			drops.remove_at(i)
+			if drops.is_empty():
+				s.erase("drops")
+			return
 
 
 static func has_instinctive(unit: GameUnit) -> bool:
@@ -6415,6 +6463,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 		main._sync_unit_property(u, "act_moved_round", (s.get("act_moved_before", {}) as Dictionary).get(u.unit_id))
 		main.undo_manager.expire_move_takebacks(u.unit_id)
 	s["transcript"] = (s["transcript"] as Array).filter(func(t: Dictionary) -> bool: return str(t.get("t", "")) != "placed")
+	s.erase("drops")
 	if not line.is_empty():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, line)
 
@@ -6498,10 +6547,10 @@ static func left_behind(main, unit: GameUnit) -> bool:
 	return true
 
 
-## A load replaced the table while `unit`'s action or rule waited. This table only: the old one says nothing to the host any more.
+## A load or Clear Table replaced the table while `unit`'s action or rule waited. This table only: the old one says nothing to the host any more.
 static func _say_cut(main, unit: GameUnit) -> void:
 	if main.battle_log != null:
-		main.battle_log.log_event(BattleLog.Category.GENERAL, "%s's action is cut short and has no effect: the table was loaded anew" % unit.get_name())
+		main.battle_log.log_event(BattleLog.Category.GENERAL, "%s's action is cut short and has no effect: the table was replaced" % unit.get_name())
 
 
 ## Closes every open session, and the next capture sends the game header again (a loaded game's units are not the
@@ -7043,7 +7092,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
 		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
 		main._solo_spend_once_kind(unit, r.get("spend_roles", []), str(r.get("keep_spell", "")))
-		if faces.is_empty():
+		if faces.is_empty() and _tables == table_no:   # a gone table: the loop's head says the cut line
 			if session.is_empty(): core.release(h)
 			_hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
@@ -7179,7 +7228,7 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 		var what := "Surprise Attack hits: %d+" % tgt if kind == "surprise" else "%s (%d+) vs Surprise Attack" % [kind.capitalize(), tgt]
 		var faces: Array = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
 			{"label": main._roller_label(roller), "what": what})
-		if faces.is_empty():
+		if faces.is_empty() and _tables == table_no:
 			core.release(h); hold.call("empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
 	if str(r.get("step", "")) != "done":

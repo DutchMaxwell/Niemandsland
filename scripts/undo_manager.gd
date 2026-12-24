@@ -88,17 +88,27 @@ func undo() -> String:
 ## actions (they stay on the stack). Returns its description, or "" if the player
 ## has nothing of their own to undo.
 func undo_for(peer_id: int) -> String:
+	var last := ""
+	var drop := -1
 	for i in range(_undo_stack.size() - 1, -1, -1):
 		if _undo_stack[i].peer_id == peer_id:
 			var action: UndoableAction = _undo_stack[i]
+			if action is MoveTakebackAction:
+				var d: int = (action as MoveTakebackAction)._drop_id
+				if drop >= 0 and d != drop:
+					break
+				drop = d
+			elif last != "":
+				break
 			_undo_stack.remove_at(i)
 			action.undo()
 			if action.redoable:
 				_redo_stack.append(action)
 			_emit_changed()
 			action_undone.emit(action.description)
-			return action.description
-	return ""
+			last = action.description
+			if drop < 0 or not action is MoveTakebackAction: break
+	return last
 
 
 ## Re-applies the most recently undone action. Returns its description, or "".
@@ -294,6 +304,8 @@ class MoveTakebackAction extends UndoableAction:
 				_net.broadcast_rotation(obj.get_meta("network_id"), obj.rotation.y)
 		if _trails != null:
 			_trails.undo_drop(_owner_slot, unit_key, _drop_id)
+		if _moved_unit != null:
+			CoreActivation.forget_drop(_moved_unit, _drop_id)
 		if _net != null and _net.is_multiplayer_active():
 			_net.broadcast_move_trails_undo(_owner_slot, unit_key, _drop_id)
 		if _log != null:

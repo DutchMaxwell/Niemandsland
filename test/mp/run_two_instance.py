@@ -48,6 +48,7 @@ FAST_LIMIT_S = 15.0
 # scenario must converge well inside the 120 s owner-request bound, so LINK_CUT_WAIT_S is the ceiling.
 LINK_CUT_S = 10.0
 LINK_CUT_WAIT_S = 40.0
+STATE_SYNC_SETTLE_S = 3.0   # the guest rebuilds after the frame arrived (restore lock, models)
 ## 29(b): how long the guest's link stays dead after the host is already back.
 REJOIN_RACE_GUEST_DELAY_S = 12.0
 ## MP1: the once-per-game Feat bearers of the feat-marks fixture -> the latch each one carries.
@@ -937,6 +938,9 @@ class Run:
     def host_handshakes(self) -> int:
         return sum("passed handshake" in line for line in self.clients["host"].lines)
 
+    def guest_state_syncs(self) -> int:
+        return sum("Received game state from host" in line for line in self.clients["guest"].lines)
+
     def link_cut_scenario(self) -> None:
         """Step 23 / test 5 on the laptop: the host's link is cut for LINK_CUT_S (the Windows host's
         WLAN off), then restored. Proven here, on the production code path: the host comes back with
@@ -977,6 +981,7 @@ class Run:
         self.checkpoint("link-cut-pending", states)
         assert self.proxy is not None
         handshakes = self.host_handshakes()
+        syncs = self.guest_state_syncs()
         started = time.monotonic()
         self.proxy.cut(LINK_CUT_S)
         print(f"[mp2] link-cut: host link cut for {LINK_CUT_S:.0f}s")
@@ -999,6 +1004,20 @@ class Run:
                 s["host"].get("save_prompt_visible"),
                 s["guest"].get("remote_save_wounds"),
                 {r: s[r].get("session_ready") for r in ("host", "guest")}),
+        )
+        # The rejoined host sends its table. Answer only once the guest has rebuilt from it, so this order is the one
+        # every run takes: a rejoin is not a replaced table, the guest keeps waiting for the answer.
+        deadline = time.monotonic() + LINK_CUT_WAIT_S
+        while self.guest_state_syncs() <= syncs:
+            if time.monotonic() > deadline:
+                raise HarnessFailure("link-cut: the guest never received the rejoined host's table")
+            time.sleep(0.2)
+        time.sleep(STATE_SYNC_SETTLE_S)
+        states = self.wait_condition(
+            "the owner prompt still open after the guest rebuilt its table",
+            lambda s: s["host"].get("save_prompt_visible") is True and s["guest"].get("remote_save_wounds", -1) == -1,
+            diagnostic=lambda s: "host prompt=%r guest wounds=%r" % (
+                s["host"].get("save_prompt_visible"), s["guest"].get("remote_save_wounds")),
         )
         # The owner is BACK, so the request must NOT have been dropped: the host still owes the
         # roll and answers it now (test 5: "the roll was not made afterwards"). A release without
