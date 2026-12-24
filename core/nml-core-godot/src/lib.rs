@@ -903,11 +903,11 @@ impl NmlCore {
     #[func]
     fn move_difficult(&mut self, h: i64, unit: GString, drop: VarDictionary) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
-        let epoch = self.seams_for_step().rules_epoch;
+        let seams = self.seams_for_step();
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
-        actcall::difficult_of(&slot.cap.state, &unit.to_string(), terrain, &drop, epoch)
+        actcall::difficult_of(&slot.cap.state, &unit.to_string(), terrain, &drop, seams)
     }
 
     /// Does the drag leg `from` -> `to` (world XZ metres) touch Difficult terrain, or do `rules` ignore it?

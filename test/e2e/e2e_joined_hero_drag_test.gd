@@ -1,0 +1,227 @@
+extends GdUnitTestSuite
+## A joined Hero moves with his unit (GF / AoF Core Rules v3.6.1 p. 2, Hero): whatever a player draws inside the unit's
+## activation, the Hero alone, the whole unit by his model, or the Hero who is the only one left, is checked like the unit's
+## own models: the cap while dragging, the drop check on release, the log line.
+## Real: the main scene, both armies from an Army Forge list through the game's import and spawn, the card's Activate and
+## End, the mouse's grab and release, the rubber band, main._undo(), NmlCore.
+
+const INCH := 0.0254
+const LIST := "res://test/fixtures/card_list_gf_custodian_brothers_1000.json"
+const ADVANCE := CoreActivation.CAP_ADVANCE
+const RUSH := CoreActivation.CAP_RUSH
+const HERO_X := -12.0
+
+var _t: SkirmishTable
+var _guard: GameUnit
+var _seer: GameUnit
+var _foe: GameUnit
+var _enforced: bool
+var _epoch: int
+
+
+func before_test() -> void:
+	_epoch = AiActRecorder.rules_epoch
+	_enforced = GraphicsSettings.enforce_movement_limit
+
+
+func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _enforced
+	AiActRecorder.rules_epoch = _epoch
+	if _t != null:
+		_t.teardown()
+	_t = null
+
+
+func _import(slot: int) -> Array:
+	var am: OPRArmyManager = _t.main.opr_army_manager
+	var army: OPRApiClient.OPRArmy = am.api_client.build_army_offline(JSON.parse_string(FileAccess.get_file_as_string(LIST)))   # no network
+	army.player_id = slot
+	am.armies[slot] = army
+	await am.spawn_army(army)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	return am.get_all_game_units().filter(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 0)) == slot)
+
+
+func _place(m: ModelInstance, x_in: float, z_in: float) -> void:
+	m.node.global_position = Vector3(x_in * INCH, 0.0, z_in * INCH)
+
+
+## `seat`: "S" against the computer, "H" two players at one table, "G" online as the guest of a room. The first unit of the
+## list with a joined Hero stands at x -12" (the Hero at z 0, its models beside him), everybody else far off.
+## `o`: alone (the unit's own models are gone), limit (Enforce Movement Limit), foe_x (two enemy models there), epoch,
+## forest (Difficult Terrain at x -7"), rules (added to both), start.
+func _table(seat: String, o := {}) -> void:
+	_t = await SkirmishTable.boot(self, "O" if seat == "G" else seat)
+	if seat == "G":
+		_t.net.is_host = false
+	if o.has("epoch"):
+		AiActRecorder.rules_epoch = o["epoch"]
+	GraphicsSettings.enforce_movement_limit = o.get("limit", true)
+	var mine: Array = await _import(1)
+	var theirs: Array = await _import(2)
+	_seer = mine.filter(func(u: GameUnit) -> bool: return u.is_attached())[0]
+	_guard = _seer.get_attached_to()
+	_foe = theirs.filter(func(u: GameUnit) -> bool: return u.models.size() >= 2 and not u.is_attached())[0]
+	var n := 0
+	for u: GameUnit in mine + theirs:
+		for m: ModelInstance in u.models:
+			_place(m, (-30.0 if mine.has(u) else 30.0) + (1.6 if mine.has(u) else -1.6) * (n % 12), 18.0 + 1.6 * floorf(n / 12.0))
+			n += 1
+	_place(_seer.models[0], HERO_X, 0.0)
+	for i in _guard.models.size():
+		_place(_guard.models[i], HERO_X, 1.8 * (i + 1))
+	if o.has("foe_x"):
+		_place(_foe.models[0], o["foe_x"], 0.0)
+		_place(_foe.models[1], o["foe_x"], 1.8)
+	if o.get("alone", false):
+		for m: ModelInstance in _guard.models:
+			m.is_alive = false
+			m.node.visible = false
+	for u: GameUnit in [_guard, _seer]:
+		u.unit_properties["special_rules"] = (u.unit_properties.get("special_rules", []) as Array) + (o.get("rules", []) as Array)
+	if o.get("forest", false):
+		var ov: Node3D = _t.main.terrain_overlay
+		for k in range(-1, 5):
+			ov.grid_cells[ov.world_to_cell(Vector3(-7.0 * INCH, 0.0, 3.0 * k * INCH))] = ov.TerrainType.FOREST
+	if o.get("start", true):
+		assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+
+
+func _said() -> String:
+	return "\n".join(_t.lines)
+
+
+func _x(gu: GameUnit) -> float:
+	return (gu.models[0] as ModelInstance).node.global_position.x / INCH
+
+
+## The figures a player holds: the Hero alone ("hero", "lone"), the whole unit grabbed at him ("by_hero") or at one of its
+## own models ("by_unit").
+func _held(who: String) -> Array:
+	if who == "by_unit":
+		return _guard.get_alive_models() + _seer.models
+	return _seer.models + (_guard.get_alive_models() if who == "by_hero" else [] as Array[ModelInstance])
+
+
+## Grab the first of them, draw `dx` inches, release. The inches the grabbed model really went.
+func _drag(who: String, dx: float, cap := ADVANCE) -> float:
+	var held := _held(who)
+	var node: Node3D = (held[0] as ModelInstance).node
+	var from := node.global_position
+	await _t.walk(_seer, dx, 0.0, cap, held)
+	return Vector2(node.global_position.x - from.x, node.global_position.z - from.z).length() / INCH
+
+
+## The same with the Hero selected by a rubber band drawn round him.
+func _band_drag(dx: float) -> float:
+	var om: Node3D = _t.main.object_manager
+	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
+	var node: Node3D = (_seer.models[0] as ModelInstance).node
+	var from := node.global_position
+	var at := cam.unproject_position(from)
+	om.set_movement_cap(ADVANCE)
+	om._deselect_all()
+	om._start_box_selection(at - Vector2(6, 6), false)
+	om._update_box_selection(at + Vector2(6, 6))
+	om._finish_box_selection(false)
+	assert_array(om._selected_objects).is_equal([node])
+	om._start_dragging(at)
+	om._update_drag(cam.unproject_position(Vector3(from.x + dx * INCH, 0.0, from.z)))
+	await _t.runner.simulate_frames(1)
+	om._stop_dragging()
+	await _t.runner.simulate_frames(3)
+	await get_tree().create_timer(0.3).timeout
+	return Vector2(node.global_position.x - from.x, node.global_position.z - from.z).length() / INCH
+
+
+func _end_closes() -> void:
+	await _t.end(_guard)
+	assert_bool(CoreActivation.session_open(_guard.unit_id)).override_failure_message(_said()).is_false()
+	assert_str(_said()).not_contains("does not match")
+
+
+## A drop into an enemy's base lands the figure past him, further than the Advance: the release shortens it and says so.
+@warning_ignore("unused_parameter")
+func test_a_drop_past_the_allowance_is_shortened(who: String, seat: String, test_parameters := [
+		["hero", "H"], ["hero", "S"], ["hero", "G"], ["by_hero", "H"], ["by_hero", "G"], ["lone", "H"], ["by_unit", "H"]]) -> void:
+	await _table(seat, {"alone": who == "lone", "foe_x": HERO_X + 6.0})
+	var moved := await _drag(who, 6.0)
+	assert_float(moved).override_failure_message("%.2f\"\n%s" % [moved, _said()]).is_less(6.05)
+	assert_str(_said()).contains("the Advance allowance is 6.0\". Move shortened.")
+	await _end_closes()
+
+
+## With Enforce Movement Limit off the same drop stands, and the log names it.
+@warning_ignore("unused_parameter")
+func test_with_the_limit_off_the_log_names_it(who: String, test_parameters := [["hero"], ["by_hero"], ["lone"], ["by_unit"]]) -> void:
+	await _table("H", {"alone": who == "lone", "limit": false, "foe_x": HERO_X + 6.0})
+	var moved := await _drag(who, 6.0)
+	assert_float(moved).override_failure_message("%.2f\"\n%s" % [moved, _said()]).is_greater(7.0)
+	assert_str(_said()).contains("the Advance allowance is 6.0\".")
+
+
+## Difficult Terrain cuts the drag to 6" while it runs, whichever figure is held, also with the limit off.
+@warning_ignore("unused_parameter")
+func test_the_forest_cuts_the_drag(who: String, limit: bool, test_parameters := [
+		["hero", false], ["by_hero", false], ["lone", false], ["by_unit", false], ["hero", true]]) -> void:
+	await _table("H", {"alone": who == "lone", "limit": limit, "forest": true})
+	var moved := await _drag(who, 10.0, RUSH)
+	assert_float(moved).override_failure_message("%.2f\"\n%s" % [moved, _said()]).is_between(3.0, 6.05)
+
+
+## The Hero drawn alone, by a click or a rubber band: two drags share one allowance, Undo takes them back, End closes.
+@warning_ignore("unused_parameter")
+func test_the_hero_drawn_alone_shares_one_allowance(how: String, seat: String, test_parameters := [
+		["grab", "H"], ["band", "H"], ["grab", "S"], ["grab", "G"]]) -> void:
+	await _table(seat)
+	var moved: float = await _drag("hero", 9.0) if how == "grab" else await _band_drag(9.0)
+	assert_float(moved).override_failure_message("%.2f\"\n%s" % [moved, _said()]).is_less(6.05)
+	_t.main._undo()
+	assert_float(_x(_seer)).is_equal_approx(HERO_X, 0.1)
+	assert_float(await _drag("hero", 4.0)).override_failure_message(_said()).is_equal_approx(4.0, 0.2)
+	await _drag("hero", 4.0)
+	assert_float(_x(_seer) - HERO_X).override_failure_message(_said()).is_less(6.05)
+	await _end_closes()
+
+
+@warning_ignore("unused_parameter")
+func test_rush_and_charge(who: String, test_parameters := [["by_hero"], ["lone"]]) -> void:
+	await _table("H", {"alone": who == "lone"})
+	var over := await _drag(who, 15.0, RUSH)
+	assert_float(over).override_failure_message("%.2f\"\n%s" % [over, _said()]).is_less(12.05)
+	_t.main._undo()
+	assert_float(await _drag(who, 11.0, RUSH)).override_failure_message(_said()).is_equal_approx(11.0, 0.3)
+	_t.main._undo()
+	_place(_foe.models[0], HERO_X + 8.0, 0.0)
+	var charged := await _drag(who, 7.0, CoreActivation.CAP_CHARGE)
+	assert_float(charged).override_failure_message("%.2f\"\n%s" % [charged, _said()]).is_greater(5.0)
+	await _end_closes()
+
+
+## The step a rule gives after the shot (3") holds a Hero drawn alone to the same inches.
+@warning_ignore("unused_parameter")
+func test_a_step_after_the_shot(who: String, test_parameters := [["hero"], ["lone"]]) -> void:
+	await _table("H", {"alone": who == "lone", "rules": ["Hit & Run Shooter"], "foe_x": HERO_X + 10.0})
+	_t.main.seed_tray_rng(1)
+	await _t.shoot(_guard, _foe)
+	assert_bool(CoreActivation.session_open(_guard.unit_id)).override_failure_message(_said()).is_true()
+	var moved := await _drag("hero", 5.0)
+	assert_float(moved).override_failure_message("%.2f\"\n%s" % [moved, _said()]).is_between(1.0, 3.05)
+	_t.main._undo()
+	assert_float(await _drag("hero", 2.0)).override_failure_message(_said()).is_equal_approx(2.0, 0.2)
+
+
+func test_the_other_sides_hero_goes_back_off_turn() -> void:
+	await _table("H")
+	var other: GameUnit = _t.main.opr_army_manager.get_all_game_units().filter(
+		func(u: GameUnit) -> bool: return u.is_attached() and int(u.unit_properties.get("player_id", 0)) == 2)[0]
+	var from := (other.models[0] as ModelInstance).node.global_position
+	await _t.walk(other, -3.0, 0.0, ADVANCE)
+	assert_float((other.models[0] as ModelInstance).node.global_position.distance_to(from) / INCH).override_failure_message(_said()).is_less(0.1)
+
+
+## Below rules version 199 nothing changes: the Hero drawn alone is not checked on release.
+func test_an_older_version_keeps_its_answer() -> void:
+	await _table("H", {"epoch": AiActRecorder.EPOCH_199_MARK_GRANTS - 1, "foe_x": HERO_X + 6.0})
+	assert_float(await _drag("hero", 6.0)).override_failure_message(_said()).is_greater(7.0)
+	assert_str(_said()).not_contains("allowance")

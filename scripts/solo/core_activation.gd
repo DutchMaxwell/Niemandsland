@@ -3007,7 +3007,10 @@ static func _casts_tail(main) -> void:
 ## Core Rules v3.6.1, Dangerous Terrain: one model of the unit that moves across it is enough for the unit's test. While no hero
 ## walked it is left out: the core keeps it where it started, and a unit that stood stays a Hold.
 static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
-	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
+	var own := unit.get_alive_models().size()
+	# The drop measured the joined Heroes too; their rows are read afresh below, so only the unit's own part is kept here.
+	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed" and own > 0).slice(-1).map(
+		func(e: Dictionary) -> Dictionary: return e.merged({"positions": e["positions"].slice(0, own), "trails": e["trails"].slice(0, own)}, true))
 	var row := func(u: GameUnit) -> Dictionary:
 		var at: Array = u.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))
 		return {"t": "placed", "positions": at, "trails": session_trails(main, u, {}, false, at, unit)}
@@ -4502,7 +4505,7 @@ static func drag_difficult(main, gu: GameUnit, now: Dictionary) -> int:
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
 		return -1
-	var at: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3:
+	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3:
 		var p: Variant = now.get(int(m.node.get_meta("network_id", 0)))
 		return Vector3(p[-1].x, 0.0, p[-1].y) if p != null else main.object_manager.resting_position(m.node))
 	var r: Dictionary = core.move_difficult(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
@@ -4523,6 +4526,12 @@ static func session_open(unit_id: String) -> bool:
 static func acting(unit: GameUnit) -> GameUnit:
 	var host: GameUnit = unit.get_attached_to() if unit != null and unit.is_attached() else null
 	return host if host != null and session_open(host.unit_id) else unit
+
+
+## The models a drag inside `gu`'s activation moves and the core measures: from 199 its joined Heroes' after its own (GF / AoF
+## Core Rules v3.6.1 p. 2, Hero), so a unit whose own models have fallen is its Hero. Without a Hero: the unit's own.
+static func drag_models(gu: GameUnit) -> Array[ModelInstance]:
+	return gu.get_alive_models_with_attached() if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else gu.get_alive_models()
 
 
 ## GF v3.6.1 p.2, Caster: cast before attacking. The cast owns this session from the
@@ -4765,7 +4774,7 @@ static func _last_move_refused(main, gu: GameUnit) -> bool:
 static func pickup_paths(main, gu: GameUnit) -> Dictionary:
 	if gu == null or not session_open(gu.unit_id) or not on_move_path(main, gu) or replacing(gu) or last_move_open(gu):
 		return {}
-	var alive := gu.get_alive_models()
+	var alive := drag_models(gu)
 	var trails := session_trails(main, gu, {}, true)
 	var paths := {}
 	for i in alive.size():
@@ -4786,7 +4795,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 		push_error("drop_refused: no core for %s's open activation - the drop is not checked" % gu.get_name())
 		return {}
 	var s: Dictionary = _sessions[gu.unit_id]
-	var at: Array = gu.get_alive_models().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
+	var at: Array = drag_models(gu).map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))   # step 69b: no drag lift
 	var trails := session_trails(main, gu, now)   # step 66 (MOVE_GAPS 5)
 	var drop := {"mode": mode, "positions": PackedVector3Array(at), "trails": trails}
 	var r := _check_drop(main, gu, drop)
@@ -4888,16 +4897,18 @@ static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> Strin
 ## open activation `gu`, its joined hero, walks in.
 static func session_trails(main, gu: GameUnit, now: Dictionary, preview := false, sent: Array = [], host: GameUnit = null) -> Array:
 	var s: Dictionary = _sessions[(gu if host == null else host).unit_id]
+	var models: Array = drag_models(gu) if host == null else gu.get_alive_models()   # `host` set: one member's own row
+	var ids: Array = models.map(func(m: ModelInstance) -> String: return (m.unit as GameUnit).unit_id)
 	var entries: Array = main.move_trails.ledger.entries if main.move_trails != null else []
 	var walked := {}   # model id -> its paths in drop order
 	for i in range(mini(int(s["ledger_mark"]), entries.size()), entries.size()):
-		if str(entries[i]["unit"]) == gu.unit_id:
+		if ids.has(str(entries[i]["unit"])):
 			(walked.get_or_add(int(entries[i]["model"]), []) as Array).append(entries[i]["points"])
 	var begun := {}   # model -> where the core captured it
 	for e in s["start_models"]:
 		begun[e["model"]] = Vector2((e["at"] as Vector3).x, (e["at"] as Vector3).z)
 	var out: Array = []
-	for m in gu.get_alive_models():
+	for m in models:
 		var id := int(m.node.get_meta("network_id", 0))
 		var paths: Array = walked.get(id, [])
 		if now.has(id):
