@@ -321,6 +321,7 @@ var _rules_start_asked := false              # the host's start question was sho
 ## #1873: the host's agreed-level restore arrived while a full-state sync was still rebuilding; the
 ## sync's tail must not clamp the room back to Manual after it.
 var _rules_restored_in_sync := false
+var _load_found_agreed_level := false        # the players had agreed to Automatic when the host's load began
 const RULES_AGREEMENT_TIMEOUT := 30.0
 var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat Automatic table (plan 2.T2a)
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
@@ -13384,6 +13385,7 @@ func _on_rules_agreement_declined(from_peer: int) -> void:
 
 
 func _apply_rules_automatic_agreed() -> void:
+	_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
 	if opr_army_manager != null:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
@@ -15166,6 +15168,7 @@ func _ask_rules_start_question() -> void:
 	var card := PromptCard.new("Play with rules automation?",
 		"The game can roll and apply the rules it models for both players. The other player has to agree too.",
 		"Yes", "Not now")
+	card.name = "RulesStartQuestion"
 	add_child(card)
 	var ui := get_node_or_null("UI")
 	if ui != null:
@@ -16167,7 +16170,8 @@ func _on_save_completed(path: String) -> void:
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table() -> void:
-	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
+	_load_found_agreed_level = _online_turn_room()
+	if _hotseat_side_on_turn() == 0 and _turn_is_host(): _apply_turn_token(1)   # a guest keeps the turn the host's table names
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
 	_solo_deploy_fsm = {}
@@ -16220,6 +16224,7 @@ func _on_load_completed(object_count: int) -> void:
 	# any sync or await so a second load notification cannot roll the same reserves again.
 	var pending_round := int(_rule_state().get("pending_round_start", 0))
 	_rule_state().erase("pending_round_start")
+	_settle_room_level_after_load()
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:
 		_sync_loaded_state_to_clients()
@@ -16394,7 +16399,6 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "sync_rules_automation" and payload is Dictionary:
 		_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
 	elif type == "restore_rules_automation" and _from_peer == 1:
-		_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
 	elif type.ends_with("_new_board") and payload is Dictionary:
 		on_board_command(type, payload, _from_peer)   # New board online
@@ -16444,6 +16448,7 @@ func _on_sync_rules_automation(level: Variant, from_peer: int) -> void:
 ## Sets the level to MANUAL; logs locally (each side logs its own line, nothing is re-broadcast)
 ## only when it actually changed. Returns whether it changed.
 func _set_rules_manual_logged(who: String) -> bool:
+	_rules_restored_in_sync = false
 	if opr_army_manager == null or opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
 		return false
 	opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
@@ -16460,6 +16465,14 @@ func _clamp_rules_online(who: String) -> void:
 		return
 	if _set_rules_manual_logged(who):
 		network_manager.send_command("sync_rules_automation", {"level": RulesAutomation.Level.MANUAL}, 0)
+
+
+## A game the host loads into a room stays Automatic only when both players had agreed to that before (plan 3.0). Otherwise the
+## room is Manual, and the start question is due again unless it is still open.
+func _settle_room_level_after_load() -> void:
+	if network_manager.is_multiplayer_active() and not (_load_found_agreed_level and _online_turn_room()):
+		_clamp_rules_online("the loaded game")
+		_rules_start_asked = has_node("RulesStartQuestion")
 
 
 ## #673 co-op: the wire shape of the AI-slot designation sync — sorted player ids, one message
@@ -16556,7 +16569,12 @@ func _sync_loaded_state_to_clients() -> void:
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
 	state["_host_version"] = network_manager.get_game_version()
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
+	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)   # as at a join: the file names its own computer seats
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
+	if _online_turn_room():
+		network_manager.send_command("restore_rules_automation", {}, 0)   # as at a rejoin
+	elif _rules_start_question_due():
+		_ask_rules_start_question()
 
 
 ## The host's whole table replaces a guest's (its load, or the guest's rejoin). As in a load of the host's own, no open
@@ -16711,7 +16729,9 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# plan 1.4: a plain join clamps to Manual locally (the host clamped the newcomer already). A rejoin
 	# is the exception: the host re-sends the agreed level right after this push, and that restore may
 	# have landed while this async sync was rebuilding (#1873) — then the tail must not undo it.
-	if not _rules_restored_in_sync:
+	if _rules_restored_in_sync:
+		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC   # agreed while the pushed state still said Manual
+	else:
 		_set_rules_manual_logged("the online room")
 	if state.has("match_over"):   # the match ended while this guest was away
 		_finish_match_once(str(state["match_over"]))
