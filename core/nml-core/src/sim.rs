@@ -4048,7 +4048,7 @@ fn tray_vs_marks(
             }) {
                 next.vs_mark_round[bearer] = next.round;
                 let owner = statics[pb].name.clone();
-                before_attacking::drain_tokens(statics, next, &owner, ti, b.spell_token_drain, seams, tray, shot);
+                before_attacking::drain_tokens(statics, next, &owner, ti, b.spell_token_drain, None, seams, tray, shot);
             }
         }
         for b in &statics[pb].utility_buffs {
@@ -4902,22 +4902,31 @@ fn tray_piercing_tag(
             }
             let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
             if v36 && t.name == "Piercing Target" {
+                // The owner is asked from 199; below, the recorded pick.
+                let asks = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+                let (hit, how) = if asks {
+                    let Some((hit, _per, how)) = tag_target_pick(
+                        statics, next, bearer, &probe, t.markers, "Piercing Target", false, true, seams, board, tray,
+                    ) else { continue; };
+                    (hit, how)
+                } else {
+                    (tag_picks(statics, next, bearer, &probe, t.markers, true, seams, board).0, "")
+                };
                 if !spotter {
                     next.piercing_tag_used[bearer] = true;
                 }
-                let (hit, _per) = tag_picks(statics, next, bearer, &probe, t.markers, true, seams, board);
                 for &u in &hit {
                     next.piercing_tag_markers[u] += 1;
                     next.piercing_tag_persistent[u] = true;
                 }
-                let line = target_place_line("Piercing Target", &statics[pb].name, statics, next, &hit, "+1 AP");
+                let line = target_place_line("Piercing Target", &statics[pb].name, statics, next, &hit, "+1 AP") + how;
                 shot.log.push(line.clone());
                 say_rule(tray, "marker_place", next.player[bearer], || line);
                 continue;
             }
             let v36_tag = v36 && t.name == "Piercing Tag";
             let (hit, per) = if v36_tag {
-                let Some((hit, per)) = tag_target_pick(
+                let Some((hit, per, _)) = tag_target_pick(
                     statics, next, bearer, &probe, t.markers, "Piercing Tag", true, true, seams, board, tray,
                 ) else { continue; };
                 (hit, per)
@@ -5232,7 +5241,7 @@ fn tray_precision_markers(
                     // `vs_hit_mod`), nothing is ever spent.
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
                     let picks = if v36 {
-                        let Some((picks, _per)) = tag_target_pick(
+                        let Some((picks, _per, _)) = tag_target_pick(
                             statics, next, bearer, &probe, b.markers, "Precision Target", false, true, seams, board, tray,
                         ) else { continue; };
                         picks
@@ -5258,7 +5267,7 @@ fn tray_precision_markers(
                     }
                 } else {
                     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-                    let Some((hit, per)) = tag_target_pick(
+                    let Some((hit, per, _)) = tag_target_pick(
                         statics, next, bearer, &probe, b.markers, "Precision Tag", true, v36, seams, board, tray,
                     ) else { continue; };
                     Rc::make_mut(&mut next.precision_used)[bearer].push(b.name.clone());
@@ -5290,20 +5299,27 @@ fn tray_precision_markers(
 fn tag_target_pick(
     statics: &[UnitStatic], next: &State, bearer: usize, probe: &UtilityBuff,
     markers: i64, rule: &str, stack: bool, v36: bool, seams: Seams, board: Option<&Terrain>, tray: &mut Tray,
-) -> Option<(Vec<usize>, i64)> {
+) -> Option<(Vec<usize>, i64, &'static str)> {
     let key = next.roster.keys[bearer].clone();
     let id = format!("tag_target:{key}");
     let auto = || {
         let (hit, per) = tag_picks(statics, next, bearer, probe, markers, v36, seams, board);
-        (!hit.is_empty()).then_some((hit, per))
+        (!hit.is_empty()).then_some((hit, per, ""))
     };
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return auto(); }
     let options: Vec<usize> = precision_candidates(next, bearer, probe, seams, board).into_iter().map(|(_, u)| u).collect();
     if options.is_empty() { return None; }
     let max_spread = if v36 { markers.max(1) as usize } else { 1 };
+    // From 199 no question without a choice: the only target (a stack), or no more targets than tags to place.
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && (options.len() == 1 || (!stack && options.len() <= max_spread)) {
+        return auto();
+    }
     let hints = std::iter::once(format!("max:{max_spread}"))
         .chain(options.iter().map(|&u| next.roster.keys[u].clone())).collect();
     let Some(pick) = tray.reach_free_hinted(&id, &key, hints) else { return auto(); };
+    if pick == "auto" {   // the card's Automatic
+        return auto().map(|(hit, per, _)| (hit, per, " (automatic)"));
+    }
     let mut chosen: Vec<usize> = Vec::new();
     for part in pick.split(',') {
         if let Some(u) = options.iter().copied().find(|&u| next.roster.keys[u] == part) {
@@ -5320,7 +5336,7 @@ fn tag_target_pick(
         return None;
     }
     let per = if stack && chosen.len() < 2 { markers } else { 1 };
-    Some((chosen, per))
+    Some((chosen, per, " (picked by the owner)"))
 }
 
 /// The Spotter's target: the owner's answer to `spot_target:<bearer key>` (an
@@ -7608,6 +7624,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
         c.slayer_grant = grants && mods::granted(state, i, "Slayer");
         c.surge_grant = grants && mods::granted(state, i, "Enhanced Primal");
         c.versatile_grant = grants && mods::granted(state, i, "Versatile Attack");
+        // Versatile Warrior Buff lends the 3.6 rule, whose pick pays against the closest valid target.
+        c.versatile_closest = c.versatile_closest
+            || (grants && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && mods::lent_by(state, i, "Versatile Warrior Buff"));
         // The live grant only ADDS to the static Expert flag (`unit::ctx_for`); assigning would drop it.
         c.versatile_no_gate = c.versatile_no_gate
             || (rule_on(rules_epoch, EPOCH_73_V36) && grants && mods::granted(state, i, "Enhanced Watchborn"));
@@ -7969,6 +7988,12 @@ pub fn ctx_live_vs(
         && mods::granted_vs_shooting(state, target, "Unstoppable")
     {
         (c.unstoppable_mark, c.unstoppable_grant) = (true, true);
+    }
+    // Army books 3.6.1: Unstoppable Mark also applies when fighting the marked unit.
+    if melee && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && mods::granted_vs_for_phase(state, target, "Unstoppable", true)
+    {
+        (c.unstoppable_mark, c.unstoppable_grant, c.unstoppable_regen_melee) = (true, true, true);
     }
     c
 }

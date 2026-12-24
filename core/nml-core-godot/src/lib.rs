@@ -1645,7 +1645,7 @@ impl NmlCore {
     /// One packed row per hotseat unit, in the order documented by `round::hotseat_round`.
     #[func]
     fn hotseat_round(&self, rows: PackedInt64Array) -> VarDictionary {
-        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        let (facts, rest) = rows.as_slice().as_chunks::<6>();
         if !rest.is_empty() { return actcall::not_ok("hotseat rows"); }
         let ([a, b], spent) = nml_core::round::hotseat_round(facts);
         let counts = vdict! { 1 => a as i64, 2 => b as i64 };
@@ -2959,6 +2959,17 @@ impl NmlCore {
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         let read = nml_core::unit::move_rule_read(reg, &system.to_string(), &faction.to_string(), &rule.to_string(), rules_epoch.max(0) as u32);
         GString::from(read.as_str())
+    }
+
+    /// The bands `[advance, rush, charge]` self-play's list import gives a unit with `rules` (`activation::captured_move_bands`).
+    /// No game path asks it: the suite that walks every rule row holds it to the table's own bands.
+    #[func]
+    fn captured_move_bands(&mut self, system: GString, faction: GString, rules: PackedStringArray, rules_epoch: i64) -> PackedFloat64Array {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let rules: Vec<String> = rules.as_slice().iter().map(GString::to_string).collect();
+        let bands = nml_core::activation::captured_move_bands(reg, &system.to_string(), &faction.to_string(), &rules, rules_epoch.max(0) as u32);
+        PackedFloat64Array::from(&bands[..])
     }
 
     /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
