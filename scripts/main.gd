@@ -12343,7 +12343,8 @@ func _solo_reset_all_fatigue() -> void:
 
 
 ## #172 — the owner clicks their wounds onto their own models; RMB or the strip button ends the list. Returns the count
-## not clicked (0 when every wound was clicked). P4.D-24: the core lands the wounds; `NmlCore.wound_alloc_options` decides
+## not clicked (0 when every wound asked for was clicked). The ask is capped at the wounds the unit has left and ends
+## when no slot is legal. P4.D-24: the core lands the wounds; `NmlCore.wound_alloc_options` decides
 ## the open wound budget, legal next slots, hero-last refusal and kill-pip status after each partial pick. A click wounds
 ## nothing - it appends the model's slot index to `collect` and previews a pip on this screen. `wounds` 0 = unknown.
 func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array) -> int:
@@ -12365,15 +12366,17 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
 	var open := wounds <= 0
-	var left := int(opts["total_remaining"]) if open else wounds
+	var left := int(opts["total_remaining"])
+	if not open:
+		left = mini(left, wounds)
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: allocate %s — CLICK a model per wound; right-click auto-allocates the rest" % [
-			target.get_name(), count.call(wounds)], false)
-	_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(wounds), target.get_name()],
+			target.get_name(), count.call(left)], false)
+	_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
 		"Auto-allocate the rest", func() -> void: skipped.append(true))
-	while left > 0:
+	while left > 0 and not (opts["legal"] as PackedInt64Array).is_empty():
 		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
 			if not is_inside_tree(): break
 			await get_tree().process_frame
@@ -12409,7 +12412,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 		if opts.is_empty():
 			push_error("NmlCore.wound_alloc_options refused %s: %s" % [target.get_name(), str(core.last_error())])
 			break
-		if left > 0:
+		if left > 0 and not (opts["legal"] as PackedInt64Array).is_empty():
 			_solo_deploy_ui_show("Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
 				"Auto-allocate the rest", func() -> void: skipped.append(true))
 	core.release(h)
