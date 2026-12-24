@@ -1277,15 +1277,22 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# GF Core Rules v3.6.1 pp. 1–2. A Shaken unit recovers after a full idle activation.
 	# Show an Aircraft's mandatory flight before recovery. The radial updates markers and peers.
 	if bool(report.get("idle_shaken", false)):
+		var takes: bool = not bool(report.get("aircraft", false)) and CoreActivation.takes_ai_activation(self, unit, report)
+		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and CoreActivation.surprise_due(self, unit):
+			if takes: report["core_surprise"] = true
+			else: await CoreActivation.run_surprise(self, unit)   # the core did not take the unit: its chance is gone all the same
 		if int(report.get("dangerous_dice", 0)) > 0:
 			# P4.D-36: a plain unit's idle Dangerous test is the core's - one call, a Hold that tests and recovers
-			if CoreActivation.takes_ai_activation(self, unit, report) and not bool(report.get("aircraft", false)):
+			if takes:
 				report["core_dangerous"] = int(report["dangerous_dice"])
 				await _solo_ai_core_call(unit, report, null, [])
 			else:
 				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if unit.is_destroyed():
 				return unit
+		elif takes and report.has("core_surprise"):
+			# The core's one idle call spends the Shaken Surprise Attack chance and recovers (GF p.1, 199).
+			await _solo_ai_core_call(unit, report, null, [])
 		elif not CoreActivation.rules_core().idle_shaken_recovery(unit.is_shaken, int(report.get("action", -1)),
 				bool(report.get("shoot", false)), bool(report.get("aircraft", false))):
 			# Clear ground and a mandatory flight need only the verdict. A second activation could repeat start effects.
@@ -1691,7 +1698,7 @@ func _solo_coordinate_release_if_bypassed(activating: GameUnit) -> void:
 					recv.get_name(), activating.get_name() if activating != null else "another unit"])
 
 
-## One battle-log line per refused hand-off — the three reasons SoloController.coordinate_refusal
+## One battle-log line per refused hand-off — the reasons SoloController.coordinate_refusal
 ## names. A rule that quietly does nothing reads exactly like a broken one.
 func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 	if battle_log == null or bearer == null:
@@ -1704,6 +1711,9 @@ func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 		"chain":
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Coordinate: %s was itself activated via Coordinate — the chain stops here" % bearer.get_name(), ai_side)
+		"shaken":
+			_log_rule_event(BattleLog.Category.GENERAL,
+				"Coordinate: %s started its activation Shaken — no hand-off" % bearer.get_name(), ai_side)
 		"none":
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"Coordinate: %s finds no un-activated friendly unit within %.0f\" — the hand-off lapses" % [
@@ -1714,8 +1724,7 @@ func _solo_log_coordinate_refusal(bearer: GameUnit, refusal: String) -> void:
 func _solo_coordinate_gate(bearer: GameUnit) -> String:
 	if solo_controller == null or bearer == null or not SoloController.carries_coordinate(bearer):
 		return "no-rule"
-	var refusal := SoloController.coordinate_refusal(not bearer.is_destroyed(),
-		bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size())
+	var refusal := SoloController.coordinate_refusal(not bearer.is_destroyed(), bearer.was_activated_via_coordinate(), solo_controller.coordinate_candidates(bearer).size(), not CoreActivation.shaken_refusal(bearer).is_empty() or CoreActivation.started_shaken(bearer))
 	if refusal != "":
 		_solo_log_coordinate_refusal(bearer, refusal)
 	return refusal
@@ -2201,9 +2210,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		_solo_flush_dev()
 	var tail_count := 0
 	while not _solo_game_finished:
-		var step: int = SoloController.alternation_next(_solo_pending_replies,
-			solo_controller.units_left_for(solo_controller.human_slot),
-			solo_controller.eligible_ai_units().size())
+		var step := _solo_next_step()
 		if step == SoloController.AltStep.REPLY:
 			# Delayed Action (Pass Turn): the AI may answer a human turn with a PASS instead of an
 			# activation. Only here, never in TAIL — TAIL means the human side is empty, and the
@@ -2234,6 +2241,17 @@ func _solo_pump(restart: GameUnit = null) -> void:
 	if camera_pivot != null and camera_pivot.has_method("end_away"):
 		camera_pivot.end_away()   # back to the player's view unless the player panned meanwhile
 	await _solo_after_activation()
+
+
+## Whose activation comes next, by the core's `solo_turn` on this table's counts (`SoloController.AltStep`).
+func _solo_next_step() -> int:
+	return SoloController.alternation_next(_solo_pending_replies, _solo_players_left(), solo_controller.eligible_ai_units().size())
+
+
+## The units the players can still activate, over every seat a person plays: two players against the computer take turns with it
+## as one side (GF v3.6.1 p.1, Playing the Game).
+func _solo_players_left() -> int:
+	return CoreActivation.human_seats(self).reduce(func(sum: int, seat: int) -> int: return sum + solo_controller.units_left_for(seat), 0)
 
 
 ## Non-blocking status banner while the AI plays out its tail activations (same widget pattern as the
@@ -2361,14 +2379,14 @@ func _solo_after_activation() -> void:
 	# A cleared table has no round to end: the cut action of the old one comes through here.
 	if _solo_game_finished or solo_controller == null or _solo_ai_busy or not _solo_alternation_active() or opr_army_manager.game_units.is_empty():
 		return
-	if not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty():
+	if CoreActivation.human_seats(self).any(func(seat: int) -> bool: return not solo_controller.eligible_units_for(seat).is_empty()):
 		return
 	if not solo_controller.eligible_ai_units().is_empty():
 		return
 	# #338: embarked HUMAN cargo is not in the eligible pool (nothing may auto-activate
 	# it) but it still owns an activation — disembark or stay aboard. The round waits
 	# for that choice; the hint tells the player why nothing advances.
-	if not solo_controller.human_cargo_pending().is_empty():
+	if _solo_players_left() > 0:
 		if _solo_cargo_hint_round != opr_army_manager.current_round:
 			_solo_cargo_hint_round = opr_army_manager.current_round
 			_log_rule_event(BattleLog.Category.GENERAL,
@@ -9690,6 +9708,8 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	_ensure_solo_controller()
 	if _hotseat_verb_refused(unit):
 		return
+	if _shaken_attack_refused(unit):
+		return
 	# No activation door here (D23): the spell picker commits nothing — _run_human_cast begins it.
 	var member := RadialMenu._caster_member_of(unit)
 	if member == null:
@@ -16231,7 +16251,8 @@ func _on_load_completed(object_count: int) -> void:
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	var reply := _solo_loaded_reply(restart, restart_id)
-	_solo_rebind_ai_reserves_after_load(reply != null)
+	var playing := solo_ai_slots.size() == 1 and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING
+	_solo_rebind_ai_reserves_after_load(reply != null or playing)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
 
 	# An unmarked save can already be past "keep waiting". Consume the checkpoint before
@@ -16248,8 +16269,17 @@ func _on_load_completed(object_count: int) -> void:
 		_on_solo_round_advanced(pending_round)
 		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
 		await _solo_start_round_and_open()
-	elif reply != null:
-		await _solo_pump(reply)
+	elif reply != null or playing and _solo_next_step() in [SoloController.AltStep.REPLY, SoloController.AltStep.TAIL] \
+			and not _solo_saved_before_the_arrivals():
+		await _solo_pump(reply)   # GF v3.6.1 p.1, Playing the Game: a load does not change whose turn it is
+
+
+## Nobody has acted in this round and the players have only reserves: the file was saved while their arrival was being asked. The rest
+## of the round is not the computer's then.
+func _solo_saved_before_the_arrivals() -> bool:
+	var units := opr_army_manager.get_all_game_units()
+	return _solo_players_left() == 0 and not units.any(func(u: GameUnit) -> bool: return u.is_activated) \
+		and units.any(func(u: GameUnit) -> bool: return SoloController.unit_in_reserve(u) and not u.is_destroyed() and not _solo_is_ai_unit(u))
 
 
 ## Older saves name the unit only. Never infer an AI reply from a shared human name.
@@ -16273,7 +16303,10 @@ func _solo_loaded_reply(title: String, id: String) -> GameUnit:
 func _solo_rebind_ai_reserves_after_load(restarting := false) -> void:
 	var held: Array = []
 	var mission: Array = []
+	_solo_coordinate_hold_id = 0
 	for unit in opr_army_manager.get_all_game_units():
+		if unit.was_activated_via_coordinate() and not unit.is_activated and _solo_alternation_active() and not _solo_is_ai_unit(unit):
+			_solo_coordinate_hold_id = unit.get_instance_id()   # Coordinate: a player's unit still acts before the computer replies
 		if solo_ai_slots.has(int(unit.unit_properties.get("player_id", 0))) \
 				and SoloController.unit_in_reserve(unit) and not unit.is_destroyed():
 			if bool(unit.unit_properties.get("mission_reserve", false)):
@@ -16682,6 +16715,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# Restore game state (round, current player, game phase). The phase rides the same serializer, so
 	# a guest that joins/reconnects mid-play lands in PLAYING (trails live), not DEPLOYMENT.
 	save_manager._deserialize_game_state(state.get("game_state", {}))
+	_solo_pending_replies = 0   # the host's table plays what the computer still owes
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	sync_scout_phase_overlay()
