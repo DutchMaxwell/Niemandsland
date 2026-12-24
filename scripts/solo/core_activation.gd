@@ -2359,8 +2359,20 @@ static func _dangerous_mismatch(unit: GameUnit, dice: int, why: String) -> void:
 const MOVE_THROUGH := ["Strafing", "Crossing Attack"]
 
 
+static func _joined_strike(gu: GameUnit) -> bool:
+	return AiActRecorder.rules_epoch >= 199 and not gu.get_attached_heroes().is_empty() and RulesRegistry.system_of_unit(gu) in ["gf", "aof"]
+
+
+## A joined weapon can reach only the enemies its bearer moved over. The host still owns the strike.
+static func _strike_bearers(gu: GameUnit, rules := ["Strafing"]) -> Array:
+	var members: Array = [gu]
+	if _joined_strike(gu):
+		members.append_array(gu.get_attached_heroes())
+	return members.filter(func(m) -> bool: return m is GameUnit and m.get_alive_count() > 0 and CoreSlice.carries(m, rules))
+
+
 static func moves_through(gu: GameUnit) -> bool:
-	return CoreSlice.carries(gu, MOVE_THROUGH)
+	return CoreSlice.carries(gu, MOVE_THROUGH) or (_joined_strike(gu) and not _strike_bearers(gu).is_empty())
 
 
 ## The actions the AI door takes: every Hold, Advance, and Rush (Charges use `run_ai_charge`).
@@ -2449,14 +2461,19 @@ static func takes_ai_activation(main, unit: GameUnit, report: Dictionary) -> boo
 	var takes: bool = main._solo_core_ai_h != 0 and main.dice_roller_control != null and is_plain(unit) \
 		and takes_action(unit, int(report.get("action", -1)), not casts.is_empty())
 	if takes and moves_through(unit) and not main.solo_controller.last_move_paths.is_empty() \
-			and not crossed_plain(main, unit, chords_of(main.solo_controller.last_move_paths)):
+			and not crossed_plain(main, unit, chords_of(main.solo_controller.last_move_paths, unit)):
 		report["through_refused"] = true   # P4.D-37c: the decision is made once, here; `run_ai` honours it after the table struck
 		return false
 	return takes
 
 
 ## The planner's walked paths ({"model", "path"}) as the core's strike legs: one start-to-end leg per model that moved.
-static func chords_of(paths: Array) -> Array:
+static func chords_of(paths: Array, unit: GameUnit) -> Array:
+	if _joined_strike(unit) and not _strike_bearers(unit).is_empty():
+		var armed: Array = []
+		for member: GameUnit in _strike_bearers(unit, MOVE_THROUGH):
+			armed.append_array(member.get_alive_models())
+		paths = paths.filter(func(p: Dictionary) -> bool: return p["model"] in armed)
 	return paths.filter(func(p: Dictionary) -> bool: return (p["path"] as Array).size() >= 2).map(
 		func(p: Dictionary) -> Array: return [(p["path"] as Array)[0], (p["path"] as Array)[-1]])
 
@@ -4786,22 +4803,26 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 	s.erase("overrun")
 	# Plan step 27-pre P3: the core listed a jump for this placement, so it rolls it when the activation resolves
 	s["core_jump"] = (r.get("lines", []) as Array).any(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "jump")
-	if CoreSlice.carries(gu, ["Strafing"]) and not table_struck(gu):   # P4.D-37c: sticky for the activation (one strike, one resolver)
+	var bearers := _strike_bearers(gu)
+	if not bearers.is_empty() and not table_struck(gu):   # P4.D-37c: sticky for the activation (one strike, one resolver)
 		var from: Dictionary = {}
 		for e in s["start_models"]:
 			from[e["model"]] = e["at"]
-		var alive: Array = gu.get_alive_models()
 		var legs: Array = []
-		for i in alive.size():
-			var a: Vector3 = from.get(alive[i], at[i]) as Vector3
-			var b: Vector3 = at[i] as Vector3
-			var path: PackedVector2Array = trails[i] if i < trails.size() else PackedVector2Array()
-			if path.size() < 2:
-				path = PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, b.z)])
-			var leg: Array = []
-			for p: Vector2 in path:
-				leg.append(Vector3(p.x, 0.0, p.y))
-			legs.append(leg)
+		for member: GameUnit in bearers:
+			var alive := member.get_alive_models()
+			var points: Array = at if member == gu else alive.map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node))
+			var paths := trails if member == gu else session_trails(main, member, now, false, points, gu)
+			for i in alive.size():
+				var a: Vector3 = from.get(alive[i], points[i]) as Vector3
+				var b: Vector3 = points[i] as Vector3
+				var path: PackedVector2Array = paths[i] if i < paths.size() else PackedVector2Array()
+				if path.size() < 2:
+					path = PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, b.z)])
+				var leg: Array = []
+				for p: Vector2 in path:
+					leg.append(Vector3(p.x, 0.0, p.y))
+				legs.append(leg)
 		var pick := strafing_pick(main, gu, legs)
 		s["table_strike"] = not pick.is_empty() and bool(pick.get("unsupported_target", false))
 		if bool(s["table_strike"]):
@@ -6399,9 +6420,12 @@ static func human_strafing(main, moves: Array) -> void:
 	var legs := {}   # unit -> its models' executed paths, as Vector3 legs
 	for mv in moves:
 		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
+		var member := unit
 		if unit != null and unit.is_attached() and unit.get_attached_to() is GameUnit:
 			unit = unit.get_attached_to()
 		if unit == null or not human_strafe_drop_open(float((mv as Dictionary).get("inches", 0.0)), main._solo_is_ai_unit(unit)):
+			continue
+		if _joined_strike(unit) and not CoreSlice.carries(member, ["Strafing"]):
 			continue
 		var leg: Array = []
 		for p in (mv as Dictionary).get("path", PackedVector2Array()):
