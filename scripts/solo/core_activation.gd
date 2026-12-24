@@ -566,7 +566,7 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	if at_start != null:
 		stamp = func(plain: Dictionary) -> void:
 			_put_on_start_spots(main, plain, at_start)
-	var h := capture_sc(sc, stamp, viewer)
+	var h := _capture_standing_on(sc, _start_spots(main, at_start) if has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
 		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
 	return h
@@ -2360,6 +2360,11 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## that is where the open activation's own board has each model, the spot its trail begins at; the move ledger speaks only
 ## for a model that board does not know. A model without either stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
 static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
+	_put_on(plain, gu, _start_spots(main, gu))
+
+
+## {model: where the activation of `gu` began} for the models that moved (else the move ledger's and the session's spots).
+static func _start_spots(main, gu: GameUnit) -> Dictionary:
 	var start := _path_starts(main.solo_controller)
 	if start.is_empty():
 		var ledger: Dictionary = main._human_charge_starts(gu)
@@ -2369,7 +2374,21 @@ static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
 				start[m] = Vector3(v.x, m.node.global_position.y, v.y)
 		for e: Dictionary in (_sessions.get(gu.unit_id, {}) as Dictionary).get("start_models", []):
 			start[e["model"]] = e["at"]
-	_put_on(plain, gu, start)
+	return start
+
+
+## `capture_sc` with the models of `start` standing on those spots while it reads the table, so a board of the move's start
+## carries the SIGHT from there too, not only the positions (Instinctive's closest VALID target). They are back on return.
+static func _capture_standing_on(sc: SoloController, start: Dictionary, stamp := Callable(), viewer := -1) -> int:
+	var back := {}
+	for m: ModelInstance in start:
+		if m.node != null:
+			back[m] = m.node.global_position
+			m.node.global_position = start[m]
+	var h := capture_sc(sc, stamp, viewer)
+	for m: ModelInstance in back:
+		m.node.global_position = back[m]
+	return h
 
 
 ## {model: where its last move started}.
@@ -4966,8 +4985,8 @@ static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedSt
 	var sh := int((_sessions.get(unit.unit_id, {}) as Dictionary).get("handle", 0))
 	var before := sh if sh != 0 else start   # `start`: the computer activation's own board, sight as it was before the move
 	var rebuilt := 0
-	if before == 0 and not sc.last_move_paths.is_empty():   # no such board: the computer's move put back (positions only)
-		rebuilt = capture_sc(sc, func(plain: Dictionary) -> void: _put_on(plain, unit, _path_starts(sc)))
+	if before == 0 and not sc.last_move_paths.is_empty():   # no such board: one of the move's start
+		rebuilt = _capture_standing_on(sc, _path_starts(sc))
 		before = rebuilt
 	if before != 0:
 		var pre: Dictionary = core.instinctive_check(before, unit.unit_id, kind, targets)
