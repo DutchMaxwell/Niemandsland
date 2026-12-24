@@ -1533,22 +1533,26 @@ impl NmlCore {
         nml_core::sim::tracks_second_wind_start(u32::try_from(epoch).unwrap_or(0))
     }
 
-    /// Army order. After the five unit facts come the hero count, (alive, rule count) pairs and host fractions.
+    /// Army order. After the five unit facts (`second_wind_host`) come the hero count, (alive, rule count) pairs and host fractions.
     #[func]
     fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64, selected: i64) -> VarDictionary {
         let epoch = u32::try_from(epoch).unwrap_or(0);
         let mut pool = nml_core::sim::SecondWindPool::default();
         let mut eligible = PackedInt64Array::new();
-        for (i, row) in rows.iter_shared().enumerate() {
-            let Ok(v) = row.try_to::<PackedInt64Array>() else { return actcall::not_ok("carrier row"); };
-            let &[alive, reserve, attached, activated, used, count, ref tail @ ..] = v.as_slice()
+        let Ok(rows) = rows.iter_shared().map(|r| r.try_to::<PackedInt64Array>()).collect::<Result<Vec<_>, _>>()
+            else { return actcall::not_ok("carrier row"); };
+        let Some(facts) = rows.iter().map(|v| v.as_slice().first_chunk::<5>().copied()).collect::<Option<Vec<_>>>()
+            else { return actcall::not_ok("carrier facts"); };
+        for (i, v) in rows.iter().enumerate() {
+            let &[alive, reserve, _, activated, _, count, ref tail @ ..] = v.as_slice()
                 else { return actcall::not_ok("carrier facts"); };
+            let (attached, used) = nml_core::sim::second_wind_host(epoch, &facts, i);
             let Some((heroes, fractions)) = usize::try_from(count).ok().and_then(|n| n.checked_mul(2))
                 .and_then(|n| tail.split_at_checked(n)) else { return actcall::not_ok("joined heroes"); };
             let (joined, _) = heroes.as_chunks::<2>();
             let members = joined.iter().map(|&[alive, rules]| (alive, rules > 0));
             if !nml_core::sim::second_wind_members(epoch, members) { continue; }
-            if pool.offer(alive, reserve != 0, attached != 0, activated != 0, used != 0, fractions) {
+            if pool.offer(alive, reserve != 0, attached, activated != 0, used, fractions) {
                 eligible.push(i as i64);
             }
         }
@@ -2867,6 +2871,20 @@ impl NmlCore {
             .iter().map(|b| GString::from(b.as_str())).collect()
     }
 
+    /// The auras in `carried` (a model's items) that lend its unit a rule (`unit::lent_auras`): `granted` = the names the unit has
+    /// from an aura, `heroes` = the rules of its living joined Heroes. Any array type, as the import has them.
+    #[func]
+    fn lent_auras(
+        &mut self, system: GString, faction: GString, carried: Variant, granted: Variant, heroes: Variant, rules_epoch: i64,
+    ) -> VarArray {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let lent = nml_core::unit::lent_auras(reg, &system.to_string(), &faction.to_string(), &names(&carried), &names(&granted),
+            &names(&heroes), u32::try_from(rules_epoch).unwrap_or(0));
+        lent.iter().map(|a| a.to_variant()).collect()
+    }
+
     /// The name the core reads a picked skirmish aura grant `rule` ("<X> (aura)") under, for `system` / `faction` at
     /// `rules_epoch` (`unit::picked_aura_read`), "" when the grant is read as it stands: the table's solo "not automated"
     /// note stays silent for a grant the core plays this way. The rule is the core's; this only converts.
@@ -2961,6 +2979,23 @@ impl NmlCore {
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         let read = nml_core::unit::move_rule_read(reg, &system.to_string(), &faction.to_string(), &rule.to_string(), rules_epoch.max(0) as u32);
         GString::from(read.as_str())
+    }
+
+    /// The rules `rules` of one member of a joined unit as every reader takes them (`joined_auras::joined_aura_rules`); `members`
+    /// = [alive count, rules] of the host and each joined Hero. An imported army has typed lists (`Array[String]`), so each list is
+    /// read as any array. An entry the core does not read under an aura's name stays as it is.
+    #[func]
+    fn joined_aura_rules(&mut self, system: GString, faction: GString, rules: Variant, members: VarArray, rules_epoch: i64) -> VarArray {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let rows: Vec<_> = members.iter_shared().filter_map(|m| m.try_to::<VarArray>().ok())
+            .map(|m| (plain::int(&m.at(0)) > 0, names(&m.at(1)))).collect();
+        let own = names(&rules);
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let read = nml_core::joined_auras::joined_aura_rules(reg, &system.to_string(), &faction.to_string(), &own, &rows,
+            u32::try_from(rules_epoch).unwrap_or(0));
+        plain::any_array(&rules).iter_shared().zip(own.iter().zip(&read))
+            .map(|(entry, (was, now))| if was == now { entry } else { now.to_variant() }).collect()
     }
 
     /// The bands `[advance, rush, charge]` self-play's list import gives a unit with `rules` (`activation::captured_move_bands`).
@@ -6918,6 +6953,7 @@ fn casualty_models_of(rows: &VarArray) -> Vec<nml_core::casualty::CasualtyModel>
             index: int_of("index").and_then(|x| usize::try_from(x).ok()).unwrap_or(i),
             weapons: d.get("weapons").map(|x| plain::any_array(&x).iter_shared().map(|w| w.to_string()).collect()).unwrap_or_default(),
             equipment: int_of("equipment").map_or(0, |x| x.clamp(0, u16::MAX as i64) as u16),
+            auras: d.get("auras").map(|x| plain::any_array(&x).iter_shared().map(|a| a.to_string()).collect()).unwrap_or_default(),
             wounds_max,
             wounds_current: int_of("wounds").unwrap_or(wounds_max),
             pos: d.get("pos").and_then(|x| x.try_to::<Vector3>().ok()).map(|p| [p.x as f64, p.y as f64, p.z as f64]),

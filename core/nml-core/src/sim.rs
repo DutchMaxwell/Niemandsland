@@ -6736,6 +6736,16 @@ pub fn second_wind_members(epoch: u32, mut heroes: impl Iterator<Item = (i64, bo
         || heroes.all(|(alive, carries)| alive <= 0 || carries)
 }
 
+/// Packed row `i` as (does it count with its host, has its unit used the rule). A row is alive, reserve, the host's row + 1 (0 = none),
+/// activated, used. The same question as `State::joined`: from 199 a Hero that is all that is left of its unit is that unit.
+pub fn second_wind_host(epoch: u32, rows: &[[i64; 5]], i: usize) -> (bool, bool) {
+    let [_, _, attached, _, used] = rows[i];
+    let Some(host) = usize::try_from(attached - 1).ok().and_then(|h| rows.get(h)) else { return (attached != 0, used != 0) };
+    let alone = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && host[0] <= 0
+        && rows.iter().position(|r| r[2] == attached && r[0] > 0) == Some(i);
+    (!alone, used != 0 || host[4] != 0)
+}
+
 fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epoch: u32) -> Option<usize> {
     let mut pool = SecondWindPool::default();
     let mut best: Option<(usize, i64)> = None;
@@ -6746,8 +6756,8 @@ fn second_wind_candidate(statics: &[UnitStatic], state: &State, player: i64, epo
         let heroes = state.attached[i].iter().map(|&h| (state.alive[h], statics[state.roster.profile[h]].second_wind_active));
         if !second_wind_members(epoch, heroes) { continue; }
         let fraction = statics[state.roster.profile[i]].second_wind_active.then_some(SECOND_WIND_CAP_FRACTION);
-        if !pool.offer(state.alive[i], false, state.attached_to[i].is_some(), state.activated[i],
-            state.second_wind_used[i], fraction.as_slice()) { continue; }
+        let used = state.second_wind_used[i] || state.attached_to[i].is_some_and(|host| state.second_wind_used[host]);
+        if !pool.offer(state.alive[i], false, state.joined(i), state.activated[i], used, fraction.as_slice()) { continue; }
         if best.is_none_or(|(_, v)| state.alive[i] > v) {
             best = Some((i, state.alive[i]));
         }
@@ -7951,7 +7961,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     // family stamp is epoch-gated) and for every EV-only path: those never
     // call `ctx_live`, the same buff-blindness `growth_ap_mod` keeps. The table folds it from `EPOCH_73_V36` only (G4R5
     // F-AMBUSH-ARRIVAL-AP, `ctx_live`): below 73 its records say AP 1, so the core's fold waits for 73 too.
-    if !melee && rule_on(rules_epoch, EPOCH_73_V36) && state.ambush_arrived_round[i] == state.round {
+    if !melee && rule_on(rules_epoch, EPOCH_73_V36) && state.arrived_now(i) {
         c.ambush_arrival_ap = statics[state.roster.profile[i]].ambush_family.deploy_round_ap;
     }
     c
@@ -10845,7 +10855,7 @@ fn strike_phase_closest(
         // (`ambush_arrived_round`, the stamp the arrival writes). A fatigued striker rolls a flat 6, so it
         // never gets the bonus (and no line). Every strike phase of the round applies and logs it.
         let ips = &statics[next.roster.profile[*mi]];
-        if ips.infiltrating_precision_strike && next.ambush_arrived_round[*mi] == next.round && !att.fatigued {
+        if ips.infiltrating_precision_strike && next.arrived_now(*mi) && !att.fatigued {
             att.hit_mod += 1;
             shot.log.push(format!("Infiltrating Precision Strike: {} gets +1 to hit in melee this round", ips.name));
             trace_rule("infiltrating-precision-strike", &ips.name, "+1 to hit in melee (arrived this round)");
