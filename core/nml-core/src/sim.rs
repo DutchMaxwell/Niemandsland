@@ -16488,13 +16488,7 @@ fn resolve_with(
     }
     let pi_s = state.roster.profile[si];
     let mut next = state.clone();
-    let mut was_shaken = next.shaken[si];
-    if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-        let root = next.attached_to[si].unwrap_or(si);
-        was_shaken = std::iter::once(root)
-            .chain(next.attached[root].iter().copied())
-            .any(|m| next.alive[m] > 0 && next.shaken[m]);
-    }
+    let was_shaken = whole_unit_shaken_in(&next, si, seams);
     let mut sc = Scratch::default();
     // #816 PR 2 — the activation-start latch clear (main.gd:17456's erase).
     next.teleport_used[si] = false;
