@@ -91,5 +91,19 @@ static func send_table(main: Node, after_load: bool) -> void:
 
 
 ## The computer's turns, as after the player's own activation.
-static func computer_turns(main: Node) -> void:
-	await main._solo_pump()
+static func computer_turns(main: Node, restart: GameUnit = null) -> void:
+	await main._solo_pump(restart)
+
+
+## Only the end of play of a replaced table, the units stay.
+static func replace_table(main: Node) -> void:
+	main._end_play_on_replaced_table()
+
+
+static func computer_activation(main: Node, ended: Array = []) -> void:
+	await main._solo_activate_one_ai()
+	ended.append(true)
+
+
+static func on_activation_done(main: Node, told: Callable) -> void:
+	main.solo_activation_done = told

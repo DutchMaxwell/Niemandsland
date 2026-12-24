@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SAVE := "user://replaced_table_more.nml"
+const RESUME := "user://replaced_table_more_resume.nml"
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const BOTH := [["load"], ["clear"]]
 
@@ -16,6 +17,8 @@ func after_test() -> void:
 	_t = null
 	if FileAccess.file_exists(SAVE):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	if FileAccess.file_exists(RESUME):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(RESUME))
 
 
 ## Mine (player 1) and the computer's Foe 8 in apart, saved to SAVE.
@@ -165,3 +168,56 @@ func test_the_computers_running_turn_ends_with_its_table() -> void:
 	var lines: Array = _t.lines.slice(said)
 	assert_int(done.call()).override_failure_message("the old turn plays the loaded table: %s" % [lines]).is_equal(0)
 	assert_bool(ReplacedTable.computer_busy(_t.main)).override_failure_message("the computer's side stays taken").is_false()
+
+
+
+
+## A save taken during a computer activation is loaded and played on; while it waits for the player, another save (the
+## player's turn) is loaded. The player's Activate must work there.
+func test_a_second_load_leaves_no_interrupted_activation_behind() -> void:
+	await _table()
+	_t.main.opr_army_manager.current_round = 2
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.main.save_manager.note_activation_start("Foe", _unit("Foe").unit_id)
+	assert_int(_t.main.save_manager.save_game(RESUME)).is_equal(OK)
+	_t.main.save_manager.note_activation_end()
+	SoloHarness.instant(_t.main, false)
+	await SoloHarness.load_file(_t.main, RESUME)
+	var until := Time.get_ticks_msec() + 10000
+	while not ReplacedTable.computer_busy(_t.main) and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(ReplacedTable.computer_busy(_t.main)).override_failure_message("the restart does not run").is_true()
+	await _drop("load")
+	await get_tree().create_timer(3.0).timeout
+	assert_bool(await _t.start(_unit("Mine"))) \
+		.override_failure_message("the player cannot start: %s / %s" % [_t.toast_text(), _t.lines]).is_true()
+
+
+## The table goes in the one frame between the computer's turn starting and its restarted unit: the old unit stays put.
+func test_a_restart_that_has_not_started_yet_ends_with_its_table() -> void:
+	await _table()
+	_t.main.opr_army_manager.current_round = 2
+	SoloHarness.instant(_t.main, false)
+	ReplacedTable.computer_turns(_t.main, _unit("Foe"))
+	ReplacedTable.replace_table(_t.main)
+	await get_tree().create_timer(3.0).timeout
+	assert_bool(_unit("Foe").is_activated).override_failure_message("the old unit plays: %s" % [_t.lines]).is_false()
+
+
+## An activation that wakes after its table went releases nothing and reports nothing: capture and save mark may be the new table's.
+func test_a_computer_activation_of_a_gone_table_reports_nothing() -> void:
+	await _table()
+	_t.main.opr_army_manager.current_round = 2
+	SoloHarness.instant(_t.main, false)
+	var reported := []
+	ReplacedTable.on_activation_done(_t.main, func(unit: Variant) -> void: reported.append(unit))
+	for model: ModelInstance in _unit("Mine").models:
+		model.node.global_position.x -= 22.0 * 0.0254   # out of reach: the old activation asks the player nothing
+	var ended := []
+	ReplacedTable.computer_activation(_t.main, ended)
+	ReplacedTable.replace_table(_t.main)
+	var until := Time.get_ticks_msec() + 90000   # the whole paced activation
+	while ended.is_empty() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_array(ended).override_failure_message("the activation never ends: %s" % [_t.lines]).is_not_empty()
+	assert_array(reported).override_failure_message("the old activation reports: %s" % [_t.lines]).is_empty()

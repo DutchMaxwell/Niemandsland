@@ -1189,7 +1189,9 @@ func _solo_activation_unit_gone(unit: GameUnit) -> bool:
 ## Thin wrapper so the harness seam fires on EVERY exit path of the body below (Shaken idle and the
 ## destroyed-mid-activation returns included), always with the board in its settled end state.
 func _solo_activate_one_ai(restart: GameUnit = null) -> GameUnit:
+	var table := _table_generation
 	var done: GameUnit = await _solo_activate_one_ai_body(restart)
+	if table != _table_generation: return null   # replaced: the capture and save mark may be the new table's
 	if _lesson_return_view.is_valid():
 		if _scenario_mode:
 			_lesson_return_view.call()
@@ -2202,7 +2204,7 @@ func _solo_pump(restart: GameUnit = null) -> void:
 		await get_tree().process_frame
 	# GF v3.6.1 p.1, Playing the Game. The snapshot follows the pass choice and reply debit.
 	# Finish that activation once before asking whose turn follows, even with zero debt.
-	if restart != null:
+	if restart != null and table == _table_generation:
 		await _solo_activate_one_ai(restart)
 		_solo_flush_dev()
 	var tail_count := 0
@@ -16200,6 +16202,7 @@ func _on_save_completed(path: String) -> void:
 func _on_load_replacing_table(table_gone := true) -> void:
 	if _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	_solo_ai_busy = false   # a computer turn or arrival beat of this table ends with it,
+	_solo_resuming_reply = false
 	_table_generation += 1   # and a turn that wakes later stops
 	_cancel_ambush()
 	_redeploy_setup.reset(self)
