@@ -1911,6 +1911,7 @@ mod rule_lines_growth;
 mod melee_lines_1;
 mod hit_penalties_add;
 mod melee_lines_named;
+mod unpredictable_fighters;
 mod melee_lines_deadly;
 mod rule_lines_attack;
 mod rule_lines_to_hit;

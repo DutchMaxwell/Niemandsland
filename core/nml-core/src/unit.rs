@@ -235,10 +235,12 @@ pub struct Ctx {
     pub fear: i64,
     /// `main._solo_unpredictable_rule(striker, true)` :5414-5418 — the melee
     /// form of the Unpredictable die, EITHER variant: the melee-only
-    /// "Unpredictable Fighter" on all models, or the generic army-book
+    /// "Unpredictable Fighter" on the bearer, or the generic army-book
     /// "Unpredictable" (exact rule AND registry-active). One die per melee
     /// phase, before any strike.
     pub unpredictable: bool,
+    /// In joined units, only profiles carrying the rule receive the shared die's effect.
+    pub fighter_scope: bool,
     /// `main._solo_unpredictable_rule(striker, false)` :5403-5412 — the
     /// SHOOTING leg of the same die: the generic army-book "Unpredictable"
     /// (exact rule AND registry-active) OR the shooting-only alias
@@ -4568,6 +4570,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         };
     trace_stamp(trace73 && fortified_alias_ap != 0, "fortified-alias", "Fortified",
         &format!("{}: Fortified alias stamped -{} AP over {}", p.name, fortified_alias_ap, fortified_alias_over_in));
+    let fighter_scope = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && matches!(crate::rules::book(&p.game_system).system, "gf" | "aof");
     let upr_shooting = (has_exact_rule(&p.special_rules, "Unpredictable")
         && unit_rule_active(reg, p, "Unpredictable"))
         || (has_exact_rule(&p.special_rules, "Unpredictable Shooter")
@@ -4804,10 +4808,13 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         },
         fear: unit_rating(&p.special_rules, "Fear"),
         no_retreat: unit_rule_active(reg, p, "No Retreat"),
-        // BOTH variants, in `_solo_unpredictable_rule`'s own order and with its
-        // own gates: the melee-only Fighter form needs the rule on every model,
-        // the generic form an EXACT rule name plus a registry that fields it.
-        unpredictable: rule_on_all_models(p, "Unpredictable Fighter")
+        // AoF Eternal Wardens v3.6.1, Unpredictable Fighter. Older recordings tested the whole chain.
+        fighter_scope,
+        unpredictable: (if fighter_scope {
+            has_special_rule(&p.special_rules, "Unpredictable Fighter")
+        } else {
+            rule_on_all_models(p, "Unpredictable Fighter")
+        })
             || (has_exact_rule(&p.special_rules, "Unpredictable")
                 && unit_rule_active(reg, p, "Unpredictable")),
         // The SHOOTING leg, `_solo_unpredictable_rule(striker, false)`'s own
