@@ -1323,14 +1323,16 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     // Automatic play has no choice record. Later groups still share the first use.
     let covered = source != WoundSource::Terrain && shot.hazardous_protected.contains(&(host, cast));
     def = with_protection(statics, state, host, attack, tray, def, covered);
-    if source == WoundSource::Terrain && def.regen_named && def.regen_feat == 0 && !def.groups_valid() {
-        return terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot);
-    }
-    let (left, rolled) = crate::dice::ignore_with_protection(wounds, 0, 0, &def, &us.name, tray, &mut shot.rolls);
+    let (left, rolled) = if source == WoundSource::Terrain && def.regen_named && def.regen_feat == 0 && !def.groups_valid() {
+        (terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot), false)
+    } else {
+        crate::dice::ignore_with_protection(wounds, 0, 0, &def, &us.name, tray, &mut shot.rolls)
+    };
     if rolled && !covered {
         finish_protection(statics, state, host, true, epoch, &def, tray);
         if source != WoundSource::Terrain { shot.hazardous_protected.push((host, cast)); }
     }
+    growth_from_effect(statics, state, i, wounds - left, epoch, tray, shot);
     left
 }
 
@@ -1948,6 +1950,7 @@ fn land_blast_spill(
                 }
             }
             let took = before != (morale_alive(next, nj, seams), morale_wounds_left(next, nj, seams));
+            growth_from_effect(statics, next, nj, r.ignored_wounds(seams.rules_epoch), seams.rules_epoch, tray, shot);
             shot.log.push(line); // tray twin: blast
             shot.rolls.extend(r.rolls);
             shot.log.extend(r.log);
@@ -2094,6 +2097,7 @@ pub(crate) fn tray_breath_attack(
     let target_alive_before = combined_alive(next, ti, seams);
     let out = crate::dice::resolve_breath_attack_with_tray(hits, BREATH_AP, &def, &ut.name, tray);
     finish_effect_hit_defense(statics, next, ti, out.caused, false, seams, &def, tray);
+    let ignored = out.ignored_wounds(seams.rules_epoch);
     let landed = shot.absorb(out);
     let before = chain_snapshot(next, ti, tray);
     // D-PAR1: a human target's owner places the breath's wounds when the transcript offers `wound_alloc:<bearer>:<target>:breath`.
@@ -2101,6 +2105,7 @@ pub(crate) fn tray_breath_attack(
     let left = land_beat_alloc(next, ti, &id, landed, seams, tray);
     land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, ti, before);
+    growth_from_effect(statics, next, ti, ignored, seams.rules_epoch, tray, shot);
     credit_wipe(statics, next, si, ti, target_alive_before, seams, shot, tray);
     if shooting_morale_trigger(next, statics, seams, ut, ti, alive_before, wounds_before) {
         land_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
@@ -2659,6 +2664,7 @@ fn surprise_strike(
     if successes > 0 {
         finish_effect_hit_defense(statics, next, best, out.caused, false, seams, &def, tray);
     }
+    let ignored = out.ignored_wounds(seams.rules_epoch);
     let landed = shot.absorb(out);
     let before = chain_snapshot(next, best, tray);
     // D-PAR1: the target's owner places the burst's wounds when the transcript offers `wound_alloc:<bearer>:<target>:surprise`
@@ -2667,6 +2673,7 @@ fn surprise_strike(
     let left = land_beat_alloc(next, best, &id, landed, seams, tray);
     land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
+    growth_from_effect(statics, next, best, ignored, seams.rules_epoch, tray, shot);
     credit_wipe(statics, next, host, best, target_alive_before, seams, shot, tray);
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
         land_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
@@ -2975,6 +2982,7 @@ pub(crate) fn tray_crossing_attack(
                 (wounds, 0, 0), &def, &tname, tray, &mut shot.rolls, spend_lent_ignore(statics, next, target, false, seams.rules_epoch),
             );
             if rolled { finish_protection(statics, next, target, true, seams.rules_epoch, &def, tray); }
+            growth_from_effect(statics, next, target, wounds - left, seams.rules_epoch, tray, shot);
             left
         } else { wounds };
         if wounds > 0 {
@@ -3143,6 +3151,7 @@ pub(crate) fn tray_strafing(
     let spill = std::mem::take(&mut r.blast_spill);
     let phantom = r.scourge_wounds;
     let def_incoming = r.caused > 0;
+    let ignored = r.ignored_wounds(seams.rules_epoch);
     let w = shot.absorb(r);
     let members: Vec<usize> = parts.iter().map(|(b, _, _)| *b).collect();
     let att_incoming = land_hazardous_self(statics, next, &members, cover, seams, tray, shot);
@@ -3170,6 +3179,7 @@ pub(crate) fn tray_strafing(
         land_pool_wounds(next, target, w, true, seams, &mut shot.log); // the table's order: Takedown, Deadly, then the pool
     }
     land_chain_report_inline(statics, next, tray, target, before, td_dealt);
+    growth_from_effect(statics, next, target, ignored, seams.rules_epoch, tray, shot);
     let spilled = land_blast_spill(statics, next, si, &parts, &spill, &neighbours, (d, d), false, si, seams, tray, shot);
     let log_from = shot.log.len();
     let trigger = scourge_morale_trigger(next, statics, seams, ut, target, alive_before, wounds_before, phantom, &mut shot.log);
@@ -3253,6 +3263,7 @@ pub(crate) fn tray_storm_attack(
                 };
                 let out = crate::dice::resolve_storm_hits_with_tray(hits, ap, bane, shred, &def, &ut.name, tray);
                 finish_effect_hit_defense(statics, next, best, out.caused, false, seams, &def, tray);
+                let ignored = out.ignored_wounds(seams.rules_epoch);
                 let landed = shot.absorb(out);
                 let before = chain_snapshot(next, best, tray);
                 // D-PAR1: one owner placement per storm success (`wound_alloc:<bearer>:<target>:storm:<k>`, k counts the bearer's hits).
@@ -3261,6 +3272,7 @@ pub(crate) fn tray_storm_attack(
                 let left = land_beat_alloc(next, best, &id, landed, seams, tray);
                 land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
                 land_chain_report(statics, next, tray, best, before);
+                growth_from_effect(statics, next, best, ignored, seams.rules_epoch, tray, shot);
                 credit_wipe(statics, next, si, best, target_alive_before, seams, shot, tray);
                 if shooting_morale_trigger(next, statics, seams, ut, best, alive_before, wounds_before) {
                     land_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
@@ -6100,6 +6112,7 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
             land_beat_alloc(next, ti, &id, landed, seams, tray)
         } else { landed };
         land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
+        growth_from_effect(statics, next, ti, w - landed, seams.rules_epoch, tray, shot);
         for (u, at, wounds) in before.into_iter().flatten() {
             if let Some(l) = landing_of(next, u, &at, &wounds, &tray.dead_slots(u)) {
                 tray.land(|| l);
@@ -8233,19 +8246,24 @@ fn growth_log_defender(us: &UnitStatic, def: &Ctx, markers: i64, shot: &mut Shoo
     }
 }
 
-/// rules-wave3-growthmark (epoch 6) — Regenerative Strength's own trigger
-/// (`on_ignore_wound`): +1 marker for every wound this unit IGNORED
-/// (Regeneration's ignored count, `caused - landed`). Only earlier recordings
-/// use the shared cap. Called with the defender's index at the volley and the
-/// melee-strike tail, after the wounds (and the ignore) landed; a dead bearer
-/// banks nothing. The gain is logged once per phase — the LOGGING RULE is
-/// "every rule you make applicable emits ONE log line when it fires".
+/// Earlier recordings awarded markers only on the ordinary volley and strike paths.
+pub(crate) fn growth_from_effect(
+    statics: &[UnitStatic], next: &mut State, si: usize, ignored: i64, rules_epoch: u32,
+    tray: &mut Tray, shot: &mut ShootResult,
+) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        growth_on_ignore_wound(statics, next, si, ignored, rules_epoch, tray, shot);
+    }
+}
+
+/// Regenerative Strength banks one marker per ignored wound. Only earlier recordings use the shared cap.
 fn growth_on_ignore_wound(
     statics: &[UnitStatic],
     next: &mut State,
     si: usize,
     ignored: i64,
     rules_epoch: u32,
+    tray: &mut Tray,
     shot: &mut ShootResult,
 ) {
     if ignored <= 0 || next.alive[si] <= 0 {
@@ -8268,10 +8286,14 @@ fn growth_on_ignore_wound(
         return;
     }
     *balance += gain;
-    shot.log.push(format!(
+    let line = format!(
         "Regenerative Strength: {} banks {} marker(s) for ignoring wounds",
         us.name, gain
-    ));
+    );
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        say_rule(tray, "regenerative_strength", next.player[si], || line.clone());
+    }
+    shot.log.push(line);
 }
 
 /// `ctx_of_melee`, MELEE half: the same
@@ -11034,8 +11056,8 @@ fn strike_phase_closest(
     // strike IGNORED (Regeneration's own count) bank the bearer a marker. The
     // Deadly groups' raw tally rides `caused` but lands separately below, so
     // it is not an ignored wound.
-    let ignored = (r.caused - r.wounds - r.deadly_tally) + gs_ignored;
-    shot.regen_ignored += ignored;
+    let ignored = r.ignored_wounds(seams.rules_epoch) + gs_ignored;
+    shot.regen_ignored += r.caused - r.wounds - r.deadly_tally + gs_ignored;
     // DAT-17a: the grant is spent by wounds coming IN, not by wounds landing
     // after Regeneration. `caused` is the pre-Regeneration tally, so an
     // all-ignored roll still reads as wounding and a zero-wound exchange not.
@@ -11138,7 +11160,7 @@ fn strike_phase_closest(
     // rules-wave3-growthmark (epoch 6) — the ignore-wound marker AFTER the
     // landing: a bearer that ignored some of these wounds banks for them.
     if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
-        growth_on_ignore_wound(statics, next, ti, ignored, seams.rules_epoch, shot);
+        growth_on_ignore_wound(statics, next, ti, ignored, seams.rules_epoch, tray, shot);
     }
     // Block B13 — the lash-back: ONLY wounds that LANDED post-Regeneration
     // count (the table's `landed_on_defender`, :6147-6149), only a striker
@@ -11175,6 +11197,7 @@ fn strike_phase_closest(
             let ret_id = format!("wound_alloc:{}:{}:melee:retaliate", next.key(ti), next.key(si));
             land_picked_or_auto(next, si, &ret_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
             land_chain_report(statics, next, tray, si, before);
+            growth_from_effect(statics, next, si, unsaved - landed, seams.rules_epoch, tray, shot);
             retaliated = unsaved; // _solo_retaliate_credit += rw (main.gd:6171)
         }
     }
@@ -11211,7 +11234,7 @@ fn strike_phase_closest(
             ctx_of(su, next, si)
         };
         sctx.side = next.player[si];
-        let (_, landed, rolled) = crate::dice::retaliate_tracking(
+        let (unsaved, landed, rolled) = crate::dice::retaliate_tracking(
             hits, &sctx, &su.name, tray, &mut shot.rolls, spend_lent_ignore(statics, next, si, true, seams.rules_epoch),
         );
         if rolled && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -11222,6 +11245,7 @@ fn strike_phase_closest(
         let ds_id = format!("wound_alloc:{}:{}:melee:deathstrike", next.key(ti), next.key(si));
         land_picked_or_auto(next, si, &ds_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, si, before);
+        growth_from_effect(statics, next, si, unsaved - landed, seams.rules_epoch, tray, shot);
     }
     // The skirmish Blast spread (ruling D12): the neighbours are no part of this melee - their wounds never join its tally,
     // and each one wounded tests morale after the melee's own test (`melee_spilled`).
@@ -11290,12 +11314,14 @@ fn impact_with_parry(
         let r = crate::dice::impact_saves_with_tray(h, ap, &def, &ut.name, charge, tray);
         // MEL-10r (`EPOCH_73_V36`) — Impact wounds Regeneration cancels are not TAKEN.
         caused += if tally_post_regen { r.wounds } else { r.caused };
-        shot.regen_ignored += r.caused - r.wounds;
+        let ignored = r.caused - r.wounds;
+        shot.regen_ignored += ignored;
         let w = shot.absorb(r);
         let before = chain_snapshot(next, ti, tray);
         let imp_id = format!("wound_alloc:{}:{}:melee:impact", next.key(si), next.key(ti));
         land_picked_or_auto(next, ti, &imp_id, (w, exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, ti, before);
+        growth_from_effect(statics, next, ti, ignored, rules_epoch, tray, shot);
     }
     caused
 }
@@ -11445,12 +11471,14 @@ fn impact_phase(
         );
         // MEL-10r (`EPOCH_73_V36`) — Impact wounds Regeneration cancels are not TAKEN.
         caused += if tally_post_regen { r.wounds } else { r.caused };
-        shot.regen_ignored += r.caused - r.wounds;
+        let ignored = r.caused - r.wounds;
+        shot.regen_ignored += ignored;
         let w = shot.absorb(r);
         let before = chain_snapshot(next, ti, tray);
         let imp_id = format!("wound_alloc:{}:{}:melee:impact", next.key(si), next.key(ti));
         land_picked_or_auto(next, ti, &imp_id, (w, exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, ti, before);
+        growth_from_effect(statics, next, ti, ignored, rules_epoch, tray, shot);
     }
     caused
 }
@@ -11518,6 +11546,7 @@ fn self_destruct_post_melee(
         let sd_id = format!("wound_alloc:{}:{}:melee:selfdestruct", next.key(ui), next.key(enemy));
         land_picked_or_auto(next, enemy, &sd_id, (landed, seams.tray_exact && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES)), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, enemy, before_enemy);
+        growth_from_effect(statics, next, enemy, unsaved - landed, seams.rules_epoch, tray, shot);
         credited |= combined_alive(next, ui, seams) > 0
             && credit_wipe(statics, next, ui, enemy, enemy_alive_before, seams, shot, tray);
     }
@@ -14174,6 +14203,7 @@ fn tray_spell_damage(
     tray.tag_spell_regeneration(draw0); // the cast leg keeps its plain `spell_attack` for the ignore dice (the ignore groups name them `regeneration`)
     let def_incoming = out.caused > 0;
     let phantom = out.scourge_wounds;
+    let ignored = out.ignored_wounds(seams.rules_epoch);
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
     let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
@@ -14202,6 +14232,7 @@ fn tray_spell_damage(
     let left = if seams.tray_exact { alloc.as_mut().map_or(w, |a| land_pool_picked(state, ti, w, a, tray, seams.rules_epoch)) } else { w };
     if model_landed.is_none() { land_pool_wounds(state, ti, left, seams.tray_exact, seams, &mut shot.log); }
     land_chain_report_inline(statics, state, tray, ti, before, deadly_dealt);
+    growth_from_effect(statics, state, pu, ignored, seams.rules_epoch, tray, shot);
     credit_wipe(statics, state, host, ti, target_alive_before, seams, shot, tray);
     finish_protection(statics, state, ti, def_incoming, seams.rules_epoch, &def, tray);
     if trigger_ones > 0 && hazardous {
@@ -18165,7 +18196,7 @@ fn resolve_with(
                             // the result (Regenerative Strength's trigger).
                             // The Deadly groups' raw tally rides `caused` but
                             // lands separately below — not an ignored wound.
-                            let ignored = r.caused - r.wounds - r.deadly_tally;
+                            let ignored = r.ignored_wounds(seams.rules_epoch);
                             for &(mi, ap_mode) in &r.versatile_picks {
                                 (next.versatile_pick_round[mi], next.versatile_pick_mode[mi]) = (next.round, if ap_mode { 2 } else { 1 });
                             }
@@ -18257,7 +18288,7 @@ fn resolve_with(
                             // rules-wave3-growthmark (epoch 6) — the
                             // ignore-wound marker AFTER the landing.
                             if rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
-                                growth_on_ignore_wound(statics, &mut next, g.ti, ignored, seams.rules_epoch, shot);
+                                growth_on_ignore_wound(statics, &mut next, g.ti, ignored, seams.rules_epoch, tray, shot);
                             }
                             // Coverage wave — growth markers (Precision
                             // Frenzy): main.gd:3228/9934 credit the shooter's
@@ -19018,6 +19049,7 @@ pub(crate) fn tray_effect_hits(
         }
         land_chain_report(statics, next, tray, ti, before);
     }
+    growth_from_effect(statics, next, ti, res.caused - res.wounds, seams.rules_epoch, tray, &mut shot);
     (shot, res.wounds, spent_regen_grant)
 }
 

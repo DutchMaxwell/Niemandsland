@@ -1,6 +1,6 @@
 use super::*;
 
-    fn mixed_growth() -> Vec<GrowthRule> {
+    pub(super) fn mixed_growth() -> Vec<GrowthRule> {
         vec![
             GrowthRule { name: "Piercing Frenzy".into(), on_kill: true, max_markers: 2, ap_per_marker: 1, ..Default::default() },
             GrowthRule { name: "Regenerative Strength".into(), on_ignore_wound: true, max_markers: 4, attacks_per_marker: 1, ..Default::default() },
@@ -265,4 +265,81 @@ use super::*;
         assert_eq!(on.growth_markers[0], 0);
         let off = run_growth(&st, &statics, &buff_action(Some("b")), hero_seams(V36 - 1), 27);
         assert_eq!(off.growth_markers[1], 0, "below 73 the credit stays host-only");
+    }
+
+    #[test]
+    fn ignored_wounds_from_each_source_pay_for_the_next_melee() {
+        let mut wrong = vec![];
+        for source in ["spell", "Deadly", "effect", "breath", "surprise", "storm", "impact", "self-destruct", "terrain", "hazardous", "backlash"] {
+            for epoch in [198, 199] {
+                let (mut stats, mut st) = super::melee_landing_gaps::two_unit_melee(1, 1, 6);
+                stats[1].growth = mixed_growth();
+                stats[1].ctx = Ctx { rules_epoch: epoch, playtest_rules: true, regeneration: true,
+                    regen_named: true, regen_target: 5, regen_target_spell: 5, ..stats[1].ctx };
+                let seams = hero_seams(epoch);
+                let mut shot = ShootResult::default();
+                let mut dice = match source {
+                    "impact" | "surprise" | "storm" | "breath" => vec![vec![6], vec![1]],
+                    "terrain" | "hazardous" | "backlash" => vec![],
+                    _ => vec![vec![1]],
+                };
+                let n = if source == "Deadly" { 3 } else { 1 };
+                if epoch == 198 && matches!(source, "hazardous" | "backlash") { continue; }
+                dice.push(vec![5; n]);
+                let draws = dice.len();
+                let mut tray = Tray::supplied(dice);
+                let cover = Cover::Recorded(None);
+                match source {
+                    "spell" | "Deadly" => {
+                        let weapon_rules = if n == 3 { vec!["Deadly(3)".into()] } else { vec![] };
+                        let spell = Spell { name: "Bolt".into(), effect_hits: 1, weapon_rules, ..Default::default() };
+                        tray_spell_damage(&stats, &mut st, 0, 0, 0, 1, 0, &spell, Some(1), cover, seams, &mut tray, &mut shot);
+                    }
+                    "effect" => {
+                        let args = crate::effect::EffectHitsArgs { name: "Breath".into(), mission_trap: false, hits: 1, ..Default::default() };
+                        tray_effect_hits(&stats, &mut st, 1, &args, "effect", seams, &mut tray);
+                    }
+                    "breath" => {
+                        stats[0].breath_attack_active = true;
+                        tray_breath_attack(&stats, &mut st, 0, seams, &mut tray, &mut shot, None);
+                    }
+                    "surprise" => {
+                        stats[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec {
+                            dice: 1, range_in: 18.0, trigger: 2, ap: 1, needs_los: false,
+                        });
+                        tray_surprise_attack(&stats, &st.clone(), &mut st, 0, seams, &mut tray, &mut shot, None);
+                    }
+                    "storm" => {
+                        stats[0].storm = vec![crate::unit::StormSpec { name: "Storm of War".into(),
+                            dice: 1, trigger: 2, range_in: 12.0, hits: 1, facet: crate::unit::StormFacet::Ap1 }];
+                        tray_storm_attack(&stats, &mut st, 0, seams, &mut tray, &mut shot, cover);
+                    }
+                    "impact" => {
+                        stats[0].ctx.impact = 1;
+                        impact_phase(&stats, &mut st, 0, 1, &mut tray, &mut shot, epoch, 7.0, true);
+                    }
+                    "self-destruct" => {
+                        stats[0].ctx.self_destruct_rating = 1;
+                        self_destruct_post_melee(&stats, &mut st, 0, 1, seams, &mut tray, &mut shot);
+                    }
+                    "terrain" => {
+                        st.buffs[1].push(super::v361_buff_grants::grant("Regeneration"));
+                        dangerous_regeneration(&stats, &mut st, 1, 1, cover, seams, &mut tray, &mut shot);
+                    }
+                    "hazardous" => { hazardous_self_wounds(&stats, &mut st, 1, "Gun", 1, 1, cover, seams, &mut tray, &mut shot, &mut None); }
+                    _ => { ignore_self_wounds(&stats, &mut st, 1, 1, WoundSource::Spell(0), cover, seams, &mut tray, &mut shot); }
+                }
+                let feed = tray.feed().unwrap();
+                assert_eq!((feed.draws(), feed.mismatch.as_ref(), feed.starved_at), (draws, None, None), "{source} {epoch}");
+                assert_eq!(st.wounds[1], [6], "{source} {epoch}");
+                let expected = if epoch == 199 { n as i64 } else { 0 };
+                let dice = melee_parts(&stats, &st, 1, 0, seams)[0].2.growth_wound_dice;
+                let lines = tray.all_lines().iter().filter(|l| l.text.contains("Regenerative Strength")).count();
+                if (st.growth_regenerative_strength[1], dice, lines) != (expected, expected, usize::from(expected > 0)) {
+                    wrong.push((source, epoch, st.growth_regenerative_strength[1], dice, lines));
+                }
+                assert_eq!((st.growth_regenerative_strength[0], st.growth_markers[1]), (0, 0));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
