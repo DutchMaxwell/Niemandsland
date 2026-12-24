@@ -86,7 +86,7 @@ static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dic
 ## leaves Shaken and transport to a caller that already settled them. Packs the unit, decides nothing.
 static func solo_activation_start(sc: SoloController, unit: GameUnit, whole := true) -> Dictionary:
 	var aboard := whole and sc.army_manager != null and sc.army_manager.transport_of(unit) != null
-	return rules_core().solo_activation_start(whole and unit.is_shaken, SoloController.is_aircraft(unit), aboard,
+	return rules_core().solo_activation_start(whole and whole_unit_shaken(unit), SoloController.is_aircraft(unit), aboard,
 		not SoloController.alive_positions(unit).is_empty(), SoloController.aircraft_move_in(unit))
 
 
@@ -3334,10 +3334,26 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 	return out
 
 
+## GF 3.6.1 p. 1, Shaken: is the whole unit (the host or a living joined Hero) Shaken? The rules core's answer
+## (`NmlCore.whole_unit_shaken`; from EPOCH_199_MARK_GRANTS any living member counts, below 199 the host's own flag).
+## The table passes the flags, decides nothing.
+static func whole_unit_shaken(unit: GameUnit) -> bool:
+	if unit == null:
+		return false
+	var host := unit
+	if unit.has_method("is_attached") and unit.is_attached() and unit.get_attached_to() is GameUnit:
+		host = unit.get_attached_to() as GameUnit
+	var heroes := []
+	for h in host.get_attached_heroes():
+		var hu := h as GameUnit
+		if hu != null:
+			heroes.append([not hu.is_destroyed(), hu.is_shaken])
+	return bool(rules_core().whole_unit_shaken(not host.is_destroyed(), host.is_shaken, heroes, AiActRecorder.rules_epoch))
+
+
 ## GF 3.6.1 p. 1, Shaken. Only the acting unit must idle. A defender may still strike back.
 static func shaken_refusal(unit: GameUnit) -> String:
-	var hero_shaken := unit.get_attached_heroes().any(func(h: Variant) -> bool: return h is GameUnit and h.is_shaken and not h.is_destroyed())
-	var why: String = str(rules_core().shaken_idle_refusal(unit.is_shaken, hero_shaken, AiActRecorder.rules_epoch))
+	var why: String = str(rules_core().shaken_idle_refusal(whole_unit_shaken(unit), false, AiActRecorder.rules_epoch))
 	return "" if why.is_empty() else "%s (%s)" % [why, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
 
 
@@ -4332,7 +4348,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 ## uses, and says it once. The result is kept on the unit for the round, so a Cancel, an undo or a re-opened activation
 ## never rolls again. The session's `paid` entry carries it into every core call of the activation.
 static func _roll_start_inches(main, gu: GameUnit, s: Dictionary) -> void:
-	if gu.is_shaken or not on_move_path(main, gu) or (s["transcript"] as Array).size() < 2:
+	if whole_unit_shaken(gu) or not on_move_path(main, gu) or (s["transcript"] as Array).size() < 2:
 		return
 	var round_no: int = main.opr_army_manager.current_round
 	var kept: Dictionary = gu.unit_properties.get("bounding_roll", {})
@@ -4579,7 +4595,7 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 		return false   # declared_mode reported the defect
 	var r := place(main, gu, mode, main.object_manager.drag_paths())
 	if r.is_empty() or bool(r.get("ok", false)):
-		if gu.is_shaken:
+		if whole_unit_shaken(gu):
 			_sessions[gu.unit_id]["dragged_while_shaken"] = true
 		return false
 	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")
@@ -6476,7 +6492,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 ## A failed melee morale test can shake the charger after its drag. The compulsory separation is
 ## a placement, so only an ordinary drag accepted while Shaken counts here. Keep free drags as before.
 static func moved_while_shaken(main, gu: GameUnit) -> bool:
-	if not gu.is_shaken:
+	if not whole_unit_shaken(gu):
 		return false
 	if session_open(gu.unit_id) and on_move_path(main, gu) and not _sessions[gu.unit_id].get("dragged_while_shaken", false):
 		return false

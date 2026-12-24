@@ -475,6 +475,11 @@ func need_epoch(n: int) -> void:
 
 
 ## Undo everything boot did: the tap, the core sessions, the env switches, the epoch, the transport, stray nodes.
+## The manager main.gd wired its receive doors to in _ready (the "O" seat swaps `main.network_manager` for `net`).
+func real_net() -> Node:
+	return _real_net if _real_net != null else main.network_manager
+
+
 func teardown() -> void:
 	if main == null:
 		return

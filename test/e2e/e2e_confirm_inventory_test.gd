@@ -192,11 +192,11 @@ func test_loaded_solo_final_round_offers_the_summary_exactly_once(timeout := 600
 	assert_str(button.text).is_equal("End Round 4")
 
 
-func test_a_table_without_an_ai_seat_keeps_its_round_action_when_nobody_has_to_act() -> void:
+func test_only_automatic_settles_the_final_round_without_an_ai_seat() -> void:
 	for mode in [RulesAutomation.Level.AUTOMATIC, RulesAutomation.Level.MANUAL]:
 		await _load_round([], mode)
 		assert_bool(_main.next_round_btn.disabled).is_false()
-		assert_str(_main.next_round_btn.text).is_equal("Next Round → 5")
+		assert_str(_main.next_round_btn.text).is_equal("End Round 4" if mode == RulesAutomation.Level.AUTOMATIC else "Next Round → 5")
 
 
 func test_cold_ambush_load_ends_at_six_and_plays_on_after_four(timeout := 60000) -> void:

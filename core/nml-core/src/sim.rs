@@ -356,6 +356,16 @@ pub fn whole_unit_shaken(state: &State, si: usize, rules_epoch: u32) -> bool {
         .any(|m| state.alive.get(m).copied().unwrap_or(0) > 0 && state.shaken.get(m).copied().unwrap_or(false))
 }
 
+/// The same rule from the table's own flags (the GDExtension door): the host and each joined Hero as
+/// `(alive, shaken)`. From EPOCH_199_MARK_GRANTS any living member's Shaken makes the whole unit Shaken;
+/// below 199 only the host's own flag counts.
+pub fn whole_unit_shaken_flags(host_alive: bool, host_shaken: bool, heroes: &[(bool, bool)], rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) {
+        return host_shaken;
+    }
+    (host_alive && host_shaken) || heroes.iter().any(|&(alive, shaken)| alive && shaken)
+}
+
 pub(crate) fn whole_unit_shaken_in(state: &State, si: usize, seams: Seams) -> bool {
     if !seams.hero_attach {
         return state.shaken[si];
@@ -3605,7 +3615,11 @@ fn utility_targets(
         {
             continue;
         }
-        if utility_reach_in(state, bearer, u, seams.rules_epoch) > b.range_in {
+        // A rule that picks a MODEL keeps the unit's own measure here; its joined Heroes are candidates of their own.
+        let at = if before_attacking::PICKS_A_MODEL.contains(&b.name.as_str()) { u } else {
+            reach_member(state, bearer, u, b.range_in, b.needs_los, seams, board)
+        };
+        if utility_reach_in(state, bearer, at, seams.rules_epoch) > b.range_in {
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
             // extended target.
@@ -3613,7 +3627,7 @@ fn utility_targets(
                 continue;
             }
         }
-        if b.needs_los && !rule_sight(state, board, bearer, u, seams) {
+        if b.needs_los && !rule_sight(state, board, bearer, at, seams) {
             continue;
         }
         let mut v = state.alive[u] as f64 + uc.tough as f64;
@@ -3651,6 +3665,13 @@ fn ebr_relay_ok(
             }));
     if !relay_carries || !ebr_relay_has_hero(statics, state, relay, params.hero_link_in, seams) {
         return false;
+    }
+    // From 199 the link joins any living models of the two units, measured like a unit pick (`reach_member`).
+    if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let (range, epoch) = (params.relay_range_in, seams.rules_epoch);
+        return std::iter::once(relay)
+            .chain(state.attached[relay].iter().copied().filter(|&h| state.alive[h] > 0))
+            .any(|m| utility_reach_in(state, m, reach_member(state, m, ti, range, false, seams, None), epoch) <= range);
     }
     let gap = geom::edge_gap_in(
         &state.positions[relay], &state.radii[relay], &state.positions[ti], &state.radii[ti],
@@ -4197,6 +4218,7 @@ fn control_morale_passed(
     let (outcome, rolled) = crate::dice::resolve_morale_with_tray(
         &ctx, roller, roller_unit, false, false, next.shaken[ti], wounds_left(next, ti), tray,
     );
+    spend_lent_morale(statics, next, ti, !next.shaken[ti], &ctx, &rolled);
     let self_wounds = shot.absorb(rolled);
     let shown = &statics[next.roster.profile[morale_root(next, ti, seams)]].name;
     if source.on_target {
@@ -4517,6 +4539,7 @@ pub(crate) fn teleport_beat(
     }
     next.teleport_used[si] = true;
     next.beat_teleported = Some(si);
+    lent::spend(statics, next, si, Part::Place, false);
     if let Some(shot) = shot {
         shot.log.push(format!(
             "{}: {} repositions within {:.0}\" — landing centroid ({:.2}, {:.2}) m",
@@ -5387,11 +5410,12 @@ fn precision_candidates(
         if seams.hero_attach && next.attached_to[u].is_some() {
             continue;
         }
-        let d = utility_reach_in(next, bearer, u, seams.rules_epoch);
+        let at = reach_member(next, bearer, u, b.range_in, b.needs_los, seams, board);
+        let d = utility_reach_in(next, bearer, at, seams.rules_epoch);
         if d > b.range_in {
             continue;
         }
-        if b.needs_los && !rule_sight(next, board, bearer, u, seams) {
+        if b.needs_los && !rule_sight(next, board, bearer, at, seams) {
             continue;
         }
         out.push((d, u));
@@ -6904,6 +6928,21 @@ fn utility_reach_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> 
     }
     let d = geom::sub(geom::centre(&state.positions[from]), geom::centre(&state.positions[to]));
     (geom::length(d) / IN2M as f32) as f64
+}
+
+/// The member of unit `u` a UNIT pick measures to. From 199: its nearest living model, itself or a joined Hero, that is within
+/// `range` and, where the rule needs it, in sight; else `u`. Older records measure the unit alone.
+#[allow(clippy::too_many_arguments)] // the seam's range, sight and board arguments, as `utility_targets` holds them
+fn reach_member(state: &State, bearer: usize, u: usize, range: f64, sight: bool, seams: Seams, board: Option<&Terrain>) -> usize {
+    if !(seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
+        return u;
+    }
+    let gap = |m: usize| utility_reach_in(state, bearer, m, seams.rules_epoch);
+    std::iter::once(u)
+        .chain(state.attached[u].iter().copied().filter(|&h| state.alive[h] > 0))
+        .filter(|&m| gap(m) <= range && (!sight || rule_sight(state, board, bearer, m, seams)))
+        .min_by(|&a, &b| gap(a).total_cmp(&gap(b)))
+        .unwrap_or(u)
 }
 
 /// G4R5 F-TARGET-CHAIN-GAP (`EPOCH_73_V36`, `hero_attach`): the range gap to a target is measured to the nearest
@@ -11532,7 +11571,8 @@ fn live_morale_ctx(
     // profile instead is a whole point of target off on every Banner unit.
     // B2b: the live morale records join the Banner bonus in the SAME
     // [2,6]-clamped target the table builds (main.gd:8288-8296). Wave 2: a
-    // granted "Hold the Line Boost" joins the same net, epoch-gated.
+    // granted "Hold the Line Boost" joins the same net, epoch-gated. From 199 the lent rule is the unit's own
+    // (`Profiles::lend`) and gives what the printed one gives: +1 also after a move (3.6.1), not +2 on top.
     let gone = banner_gone(statics, state, i, seams);
     if gone > 0 {
         let root = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
@@ -11542,7 +11582,7 @@ fn live_morale_ctx(
     }
     ctx.morale_bonus = state.morale_bonus[i] - gone
         + mods::sum(state, i, mods::Role::Morale, melee, |r| r.morale_mod)
-        + if rule_on(seams.rules_epoch, EPOCH_5_TABLE_RULES) && mods::granted(state, i, "Enhanced Hold the Line") { HOLD_THE_LINE_BOOST_MORALE_BONUS } else { 0 };
+        + if (EPOCH_5_TABLE_RULES..crate::acts::EPOCH_199_MARK_GRANTS).contains(&seams.rules_epoch) && mods::granted(state, i, "Enhanced Hold the Line") { HOLD_THE_LINE_BOOST_MORALE_BONUS } else { 0 };
     ctx.no_retreat = ctx.no_retreat || mods::granted(state, i, "No Retreat");
     ctx
 }
@@ -11890,6 +11930,15 @@ pub(crate) fn tray_morale_for(
     tray_morale_step(state, statics, i, &args, false, seams, tray, shot);
 }
 
+/// The dice of a morale test use up the lent rules they were rolled for: the test itself (`tested`, a Shaken unit rolls none), then
+/// after a failed one those of Fearless and of No Retreat.
+fn spend_lent_morale(statics: &[UnitStatic], state: &mut State, i: usize, tested: bool, ctx: &Ctx, dice: &ShootResult) {
+    let asked = [(tested, "morale"), (ctx.fearless, "fearless"), (ctx.no_retreat, "no_retreat")];
+    for (_, die) in asked.into_iter().filter(|(on, _)| *on).take(dice.rolls.len()) {
+        lent::rolled(statics, state, i, die);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tray_morale_step(
     state: &mut State, statics: &[UnitStatic], i: usize, args: &crate::round::MoraleArgs,
@@ -11954,6 +12003,7 @@ pub(crate) fn tray_morale_step(
             say_rule(tray, "morale", state.player[i], || format!("Fearless: {with} of {total} models of {} have it — most do, so the whole unit counts", us.name));
         }
     }
+    spend_lent_morale(statics, state, i, !shaken, &ctx, &r);
     // EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: an auto-failed test (no die) spends no once morale buff (`tray_morale_step`, #2804).
     if !(shaken && rule_on(seams.rules_epoch, crate::acts::EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF)) {
         mods::spend_once_except(state, i, &[mods::Role::Morale], melee, |r| {
@@ -17032,6 +17082,7 @@ fn resolve_with(
     // Below 76 the row stays and rides every later move, the frozen replay reading.
     if moved && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         spend_move_rows(statics, &mut next, si);
+        lent::moved(statics, &mut next, si, kind);
     }
     // --- DANGEROUS TERRAIN (`dangerous_dice` -> `dangerous_wounds`) ---
     // The table rolls this after EVERY executed move — advance, rush and charge
@@ -17181,6 +17232,11 @@ fn resolve_with(
                 }
                 if casts_only && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
                     own_speed_spell(statics, &mut next, si, &c, landed);
+                    let wait = if seams.bands_prefolded { lent::cast_before_move(statics, &mut next, si, landed) } else { Vec::new() };
+                    for r in wait {
+                        tray.say(|| LogLine { rule: "cast", category: Category::Combat, side: next.player[si], detail: None,
+                            text: format!("{} on {}: cast after the start of the activation, it counts for the next one", r.name, statics[pi_s].name) });
+                    }
                 }
             }
             if !side_up(&next, si, seams) {
@@ -18744,6 +18800,7 @@ fn finish_activation(statics: &[UnitStatic], state: &State, mut next: State, si:
         }
     }
     clear_spells_tried(&mut next, si, seams.hero_attach);
+    next.lent_late.clear();
     // Block B8 — Second Wind: only once NEITHER side has a unit left that can
     // still activate (the round would otherwise close now); see
     // `second_wind_candidate`'s own doc comment for the "acting side" and

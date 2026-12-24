@@ -108,6 +108,11 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
+## Whether the point-move preview draws shooting lines for `unit`.
+static func auto_point_can_shoot(main: Node, unit: GameUnit, verb: int) -> bool:
+	return main._solo_auto_point_can_shoot(unit, verb)
+
+
 ## Click a point (metres) through the player's current Advance or Rush mode.
 static func click_auto_point(main: Node, goal: Vector3) -> void:
 	if main._solo_target_mode.has("auto_point"):
@@ -298,8 +303,8 @@ static func load_file(main: Node, path: String) -> void:
 	await main._on_load_file_selected(path)
 
 
-## The load-completed hand-off after a suite restored a saved state directly.
 static func finish_load(main: Node, object_count := 0) -> void:
+	main.save_manager.table_replacing.emit()  # the load's first hand-off
 	main._on_load_completed(object_count)
 
 
