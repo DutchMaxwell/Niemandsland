@@ -5091,26 +5091,29 @@ fn attack_markers_spend(
 ) -> AttackMarkers {
     let side = next.player[si];
     let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
-    let held = next.piercing_tag_markers[ti];
-    let mut tag_ap = piercing_tag_spend(next, ti, rules_epoch);
-    let spent = held - next.piercing_tag_markers[ti]; // 0 for the standing Piercing Target: nothing to keep there
-    if tag_taken(next, si, ti, ("Piercing Tag", ":ap"), (spent, held), rules_epoch, log, tray) < spent {
-        (next.piercing_tag_markers[ti], tag_ap) = (held, 0);
-    }
-    if tag_ap > 0 {
+    let mut ap = 0;
+    for at in std::iter::once(ti).chain(hero_alone::take_over_tokens(next, ti, rules_epoch)) {
+        let held = next.piercing_tag_markers[at];
+        let mut tag_ap = piercing_tag_spend(next, at, rules_epoch);
+        let spent = held - next.piercing_tag_markers[at]; // 0 for the standing Piercing Target: nothing to keep there
+        if tag_taken(next, si, ti, ("Piercing Tag", ":ap"), (spent, held), rules_epoch, log, tray) < spent {
+            (next.piercing_tag_markers[at], tag_ap) = (held, 0);
+        }
+        ap += tag_ap;
+        if tag_ap <= 0 { continue; }
         let tn = &statics[next.roster.profile[ti]].name;
-        log.push(if next.piercing_tag_persistent[ti] { // tray twin: piercing_tag_spend
+        log.push(if next.piercing_tag_persistent[at] { // tray twin: piercing_tag_spend
             if v36 && tag_ap > 1 { format!("Piercing Target: +{tag_ap} AP from {tag_ap} markers stands while {tn} lives") }
             else if v36 { format!("Piercing Target: +1 (Target) stands while {tn} lives") }
             else { format!("Piercing Target: +AP({tag_ap}) stands while {tn} lives") }
         } else if v36 {
-            format!("Piercing Tag: one token spent — +1 AP on this {attack} ({} left)", next.piercing_tag_markers[ti])
+            format!("Piercing Tag: one token spent — +1 AP on this {attack} ({} left)", next.piercing_tag_markers[at])
         } else {
             format!("Piercing Tag: {tag_ap} marker{} spent — +AP({tag_ap}) on this {attack}", if tag_ap == 1 { "" } else { "s" })
         });
         say_rule(tray, "piercing_tag_spend", side, || log.last().cloned().unwrap_or_default());
     }
-    let ap = tag_ap + piercing_spot_spend(next, si, ti, attack, log, tray);
+    ap += piercing_spot_spend(next, si, ti, attack, log, tray);
     let (spot, tag) = if hits { precision_markers_spend(next, si, ti, rules_epoch, attack, log, tray) } else { (0, 0) };
     AttackMarkers { spot, tag, ap }
 }
@@ -10724,6 +10727,7 @@ fn melee_markers(
         return AttackMarkers::default();
     }
     let hits = striking.any(|(_, _, att)| !att.fatigued);
+    hero_alone::take_over_tokens(next, ti, rules_epoch);
     if !hits && next.spot_markers[ti] + next.tag_markers[ti] > 0 {
         let line = format!("Precision tokens stay: {} is Fatigued and hits on an unmodified 6 only", statics[next.roster.profile[si]].name);
         say_rule(tray, "marker_spend", next.player[si], || line.clone());

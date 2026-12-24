@@ -30,3 +30,19 @@ pub(crate) fn note_step(state: &mut State, unit: usize, at: usize) {
         state.moved_round[u] = state.round;
     }
 }
+
+/// The marker tokens of a unit go over to `ti`, the joined Hero that is all that is left of it, when an attack at it begins. The
+/// Piercing Tag's token and a standing Piercing Target never share a pool: where one of the two lies on either of them, the
+/// unit keeps its own and is the answer, so the attack reads it there.
+pub(super) fn take_over_tokens(state: &mut State, ti: usize, epoch: u32) -> Option<usize> {
+    let gone = |&u: &usize| state.alive[u] <= 0 && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let unit = state.attached_to[ti].filter(gone)?;
+    for pool in [&mut state.spot_markers, &mut state.tag_markers, &mut state.piercing_spot_markers] {
+        pool[ti] += std::mem::take(&mut pool[unit]);
+    }
+    if state.piercing_tag_persistent[unit] || state.piercing_tag_persistent[ti] {
+        return Some(unit);
+    }
+    state.piercing_tag_markers[ti] += std::mem::take(&mut state.piercing_tag_markers[unit]);
+    None
+}

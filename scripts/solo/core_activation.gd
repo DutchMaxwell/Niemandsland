@@ -878,13 +878,17 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 
 
 ## A human attacker picks how many Precision and Piercing Spotter markers to remove from its target, and whether its Tag
-## token goes (the core asks where the volley or the melee attack spends them; no answer takes them, as the AI does).
+## token goes (the core asks where the volley or the melee attack spends them; no answer takes them, as the AI does). Once only
+## a joined Hero is left the core asks with the Hero's name, for its unit's markers too: both names are offered.
 static func _spot_marker_probes(main, attacker: GameUnit, target: GameUnit) -> Array:
 	var ids: Array = []
 	if choice_enabled("spot_markers") and not main._solo_is_ai_unit(attacker):
+		var struck := [target] + target.get_attached_heroes()
 		for pool in [["piercing_spot_markers", ":ap"], ["spot_markers", ""], ["piercing_tag_markers", ":tag:ap"], ["tag_markers", ":tag"]]:
-			if int(target.unit_properties.get(pool[0], 0)) > 0:
-				ids.append("spot_markers:%s:%s%s" % [attacker.unit_id, target.unit_id, pool[1]])
+			if struck.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get(pool[0], 0)) > 0):
+				for by: GameUnit in [attacker] + attacker.get_attached_heroes():
+					for at: GameUnit in struck:
+						ids.append("spot_markers:%s:%s%s" % [by.unit_id, at.unit_id, pool[1]])
 	return ids
 
 
