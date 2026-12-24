@@ -11844,14 +11844,15 @@ func _note_arrivals(round_number: int, last: int, passed: Dictionary) -> void:
 	_rule_state()["open_arrivals"] = {"round": round_number, "last": last, "passed": passed.keys(), "growth": _solo_growth_one_owed}
 
 
-## The loaded file's note, read once ({} = none): a second load notification must not ask again. A file knows no whole numbers.
+## The loaded file's note for this round, read once ({} = none): a second load notification must not ask again. A file knows no
+## whole numbers.
 func _take_open_arrivals() -> Dictionary:
 	var open: Dictionary = _rule_state().get("open_arrivals", {})
 	_rule_state().erase("open_arrivals")
 	var passed := {}
 	for slot in open.get("passed", []):
 		passed[int(slot)] = true
-	return {} if open.is_empty() else open.merged({"passed": passed}, true)
+	return open.merged({"passed": passed}, true) if int(open.get("round", 0)) == opr_army_manager.current_round else {}
 
 
 ## B12 (GF v3.5.1 p.13, verified in the PDF): "Players alternate in placing Ambushers, starting with
@@ -16369,23 +16370,23 @@ func _on_load_completed(object_count: int) -> void:
 	# any sync or await so a second load notification cannot roll the same reserves again.
 	var pending_round := int(_rule_state().get("pending_round_start", 0))
 	_rule_state().erase("pending_round_start")
+	var pending := pending_round > 1 and pending_round == opr_army_manager.current_round
 	var open := _take_open_arrivals()
+	# The round's start goes on. Until it is done nobody is on turn, in the table that goes to the guests either.
+	var goes_on := (pending or not open.is_empty()) and (playing or pending and _solo_alternation_active() \
+			or _solo_engine_automatic() and not opr_army_manager.is_deployment_phase())
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:
-		_sync_loaded_state_to_clients()
-	if _solo_engine_automatic():
-		await _hotseat_resume_round_start(pending_round, open, opener)
-	elif pending_round > 1 and pending_round == opr_army_manager.current_round and _solo_alternation_active():
+		_sync_loaded_state_to_clients(goes_on)
+	if goes_on:
 		_ensure_solo_controller()
-		# The file already has the new round and refreshed units. Finish the round-boundary
-		# cleanup (including spell expiry) without advancing or awarding caster points again.
-		_on_solo_round_advanced(pending_round)
-		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
-		await _solo_start_round_and_open()
-	elif playing and int(open.get("round", 0)) == opr_army_manager.current_round:
-		_ensure_solo_controller()
-		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
-		if opr_army_manager.current_round > 1:
+		if pending:
+			# The file already has the new round and refreshed units. Finish the round-boundary
+			# cleanup (including spell expiry) without advancing or awarding caster points again.
+			_on_solo_round_advanced(pending_round)
+		if solo_ai_slots.is_empty():
+			await _hotseat_start_round(opener, open)
+		elif opr_army_manager.current_round > 1:
 			await _solo_start_round_and_open(open)
 		else:
 			_solo_growth_one_owed = bool(open.get("growth", false))
@@ -16411,21 +16412,6 @@ func _restore_turn_after_load() -> int:
 		_hotseat_turn.from_save([_hotseat_turn.side_on_turn, saved[1]])   # a second save in this round start still names the opener
 	_update_round_button()
 	return opener
-
-
-## Two players without a computer: the round start the file was saved in goes on, from its first beat (`pending_round`, the
-## round's own save) or at the arrivals (`open`).
-func _hotseat_resume_round_start(pending_round: int, open: Dictionary, opener: int) -> void:
-	var round_number := opr_army_manager.current_round
-	if not _turn_is_host() or opr_army_manager.is_deployment_phase():
-		return
-	if pending_round > 1 and pending_round == round_number:
-		open = {}
-		_on_solo_round_advanced(round_number)   # as at a computer's table: the file was written before this cleanup
-	elif int(open.get("round", 0)) != round_number:
-		return
-	_ensure_solo_controller()
-	await _hotseat_start_round(opener, open)   # in round 1 too: its Growth is a beat after the arrivals
 
 
 ## An older file, without `open_arrivals`: nobody has acted in this round and the players have only reserves, so it was saved while their
@@ -16789,7 +16775,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 
 
 ## Sync loaded state to all connected clients
-func _sync_loaded_state_to_clients() -> void:
+func _sync_loaded_state_to_clients(round_starts := false) -> void:
 	if not network_manager.is_host:
 		return
 
@@ -16798,7 +16784,7 @@ func _sync_loaded_state_to_clients() -> void:
 	# Get current state and broadcast to all clients
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
 	state["_host_version"] = network_manager.get_game_version()
-	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
+	state["turn_state"] = 0 if round_starts else _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	state["table_replaced"] = true   # a load: what waits for the old table's units goes with them
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)   # as at a join: the file names its own computer seats
 	network_manager.send_command("sync_game_state", {"state": state}, 0)

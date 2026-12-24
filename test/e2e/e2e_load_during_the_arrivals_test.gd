@@ -275,10 +275,40 @@ func test_a_guests_table_waits_for_the_arrivals() -> void:
 	await _load()
 	if not await _asked_again():
 		return
-	assert_int(_turns().back()).override_failure_message("the guest's table: %s" % [_turns()]).is_equal(0)
+	assert_array(_turns()).override_failure_message("nobody is on turn yet").not_contains([1, 2])
 	Reserve.keep_waiting(_t.main)
-	assert_bool(await _until(func() -> bool: return _turns().back() == 1)).override_failure_message("player 1 opens the round").is_true()
+	assert_bool(await _until(func() -> bool: return _turns().has(1))).override_failure_message("player 1 opens the round").is_true()
 	assert_int(_done()).is_equal(0)
+
+
+## The table the host sends after its load must not name a side on turn while the round's start still runs: the guest would act.
+func test_the_sent_table_names_the_side_on_turn(computer: bool, moment: String, side: int, test_parameters := [
+		[false, "arrivals", 0], [false, "own save", 0], [false, "mid round", 2], [true, "arrivals", 0], [true, "own save", 0]]) -> void:
+	if computer:
+		await _table()
+		_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
+		_stand()
+	else:
+		await _two_players(1)
+	if moment == "own save":
+		_t.main.opr_army_manager.rule_state["pending_round_start"] = 2
+	elif moment == "mid round":
+		SoloHarness.turn_to(_t.main, 2)
+	elif computer:
+		Reserve.solo_round_and_opener(_t.main)
+	else:
+		Reserve.start_round(_t.main, 2)
+	if moment == "arrivals":
+		assert_bool(await _until(func() -> bool: return Reserve.prompt_open(_t.main))).is_true()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.connected_peers.append(42)
+	await _load()
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "sync_game_state")
+	assert_int(sent.size()).override_failure_message("fixture: the table goes out once").is_equal(1)
+	assert_int(int(sent[0].p.state.turn_state)).is_equal(side)
+	assert_bool(RoundHarness.is_alternation_active(_t.main)).is_equal(computer)
 
 
 func _turns() -> Array:
