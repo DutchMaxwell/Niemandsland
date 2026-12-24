@@ -1299,7 +1299,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 				await _solo_ai_core_call(unit, report, null, [])
 			else:
 				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
-			if unit.is_destroyed():
+			if SoloController.unit_gone(unit):
 				return unit
 		elif takes and report.has("core_surprise"):
 			# The core's one idle call spends the Shaken Surprise Attack chance and recovers (GF p.1, 199).
@@ -1448,21 +1448,21 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# Hit & Run (grill round 2 cut C; Shooter/Fighter halves 2026-07-19): after shooting or being in
 	# melee — the once-per-round 3" step, EV-scored in the controller. The trigger says which half
 	# qualifies (shoot vs charge).
-	if shoot_leg and not unit.is_destroyed() \
+	if shoot_leg and not SoloController.unit_gone(unit) \
 			and CoreActivation.hit_and_run(solo_controller, unit, true, bool(report.get("volley_fired", false))):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" after its attack" % [solo_controller._hit_and_run_pick(unit, bool(report.get("can_shoot", false))), unit.get_name()], true)
-	elif shoot_leg and not unit.is_destroyed() and battle_log != null \
+	elif shoot_leg and not SoloController.unit_gone(unit) and battle_log != null \
 			and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
 		battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
-	var dashed := {} if unit.is_destroyed() else CoreActivation.dash_step(solo_controller, unit)
+	var dashed := {} if SoloController.unit_gone(unit) else CoreActivation.dash_step(solo_controller, unit)
 	if not dashed.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" and moves at the end of its activation" % [str(dashed["rule"]), unit.get_name(), float(dashed["inches"])], true)
 	# END-of-activation morale from DANGEROUS-terrain wounds (GF/AoF v3.5.1 p.10/p.12 — field-test finding
 	# 7): tested only NOW, AFTER the unit has acted, so dangerous damage never stops it shooting. A CHARGE
 	# resolves through the melee comparison instead ("units in melee don't take morale tests from wounds at
 	# the end of an activation"), so it is excluded here. It fires on wounds that leave the unit at ≤half.
-	if dangerous_models > 0 and not unit.is_destroyed() and not bool(report.get("core_took_dangerous", false)) \
+	if dangerous_models > 0 and not SoloController.unit_gone(unit) and not bool(report.get("core_took_dangerous", false)) \
 			and int(report.get("action", 0)) != AiDecision.Action.CHARGE:
 		await CoreActivation.run_wound_morale(self, unit, alive_before_dangerous, wounds_before_dangerous,
 			{"cause": "Dangerous terrain"})
@@ -1473,7 +1473,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		CoreActivation.hold_beats(self, unit, "spot_pre_v36", ["Precision Spotter"])
 	# Ambush Re-Deployment fires "when a unit ... ENDS its activation" — the very last beat, after
 	# every attack and follow-up step, so the unit leaves with everything it did already resolved.
-	if unit != null and not unit.is_destroyed():
+	if unit != null and not SoloController.unit_gone(unit):
 		await _solo_try_ambush_redeploy(unit)
 	# Coordinate fires at the same end-of-activation moment and may pull a SECOND AI unit straight
 	# into play. It rides this activation's reply, so the alternation count never moves.
@@ -7622,7 +7622,7 @@ func _on_transport_spill_dangerous(_transport: GameUnit, spilled: Array) -> void
 		await get_tree().process_frame
 	for p in pending:
 		var unit := (p as Array)[0] as GameUnit
-		if unit == null or unit.is_destroyed():
+		if unit == null or SoloController.unit_gone(unit):
 			continue
 		await CoreActivation.run_dangerous(self, unit, int((p as Array)[1]), {"wreck": true})
 
@@ -20434,7 +20434,7 @@ func _solo_stamp_teleport(unit: GameUnit, to: Vector2) -> void:
 ## AI planner decision for Teleport / Ethereal when the body hands the beat to the core: clears the prior latch,
 ## queries `solo_controller.teleport_decision`, logs a decline, and on a take stores `report["teleport_to"]`.
 func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
-	if unit == null or solo_controller == null or not _solo_is_ai_unit(unit) or unit.is_destroyed():
+	if unit == null or solo_controller == null or not _solo_is_ai_unit(unit) or SoloController.unit_gone(unit):
 		return false
 	unit.unit_properties.erase("teleport_used_this_activation")
 	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \

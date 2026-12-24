@@ -18728,11 +18728,11 @@ fn resolve_with(
                 (us.hit_and_run_rule.clone(), us.hit_and_run_move_in.to_string())
             };
             if let Some((tray, shot)) = dice.as_mut() {
-                shot.log.push(format!("{rule}: {} steps up to {band}\" after its attack", us.name));
+                let text = format!("{rule}: {} steps up to {band}\" after its attack", us.name);
+                shot.log.push(text.clone());
                 // Rules-must-log at the door (M1): the charger's step after its melee is said in the table's words (main.gd's body tail);
-                // the volley leg's step is the body's own line.
-                if !shot_leg {
-                    let text = format!("{rule}: {} steps up to {band}\" after its attack", us.name);
+                // the volley leg's step is said here from the 199 gate (the body's tail no longer runs once the core stepped).
+                if !shot_leg || rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
                     tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
                 }
                 say_move_lines(said, next.player[si], tray, shot);
