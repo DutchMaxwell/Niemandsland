@@ -1833,6 +1833,7 @@ mod half_primitives;
 mod hero_alone;
 mod closest_fighter;
 mod hero_size;
+mod joined_hero_attacks;
 mod joined_hero_fatigue;
 mod playtest_morale;
 mod fearless_shaken;
