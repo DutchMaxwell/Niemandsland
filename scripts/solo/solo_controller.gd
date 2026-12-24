@@ -2517,9 +2517,9 @@ func _ai_demote_capped_rush(unit: GameUnit, target_unit: GameUnit, report: Dicti
 	# distance (p.11 difficult cap on the corridor toward the goal) forfeits the shot for ZERO extra
 	# inches — a dominated action. With a ranged weapon and a legal target in range + LOS after the
 	# capped move, demote to ADVANCE and take the volley. Quick Shot units keep the Rush (they may
-	# shoot after it); a Slow unit's Advance is shorter than the cap, so the Rush still gains ground.
-	if action == AiDecision.Action.RUSH and not quick_shot and shoot_range > 0 \
-			and goal_dist > DIFFICULT_MOVE_CAP_IN \
+	# shoot after it), a joined one does not (maybe only one model may); a Slow unit's Advance is shorter than the cap.
+	if action == AiDecision.Action.RUSH and (not quick_shot or not unit.get_attached_heroes().is_empty()) \
+			and shoot_range > 0 and goal_dist > DIFFICULT_MOVE_CAP_IN \
 			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
 			and DIFFICULT_MOVE_CAP_IN <= advance \
 			and target_unit != null and enemy_dist - DIFFICULT_MOVE_CAP_IN <= float(shoot_range) \

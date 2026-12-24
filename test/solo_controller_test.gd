@@ -2964,6 +2964,34 @@ func test_812_rush_with_no_target_in_range_after_the_move_stays_a_rush() -> void
 	assert_bool(bool(solo.last_report["shoot"])).is_false()
 
 
+## A joined unit whose Hero alone has Quick Shot is demoted too: after a Rush only the Hero could fire.
+func test_a_capped_rush_is_demoted_when_only_the_joined_hero_has_quick_shot() -> void:
+	var human := _unit(1, [Vector3(0, 0, 0.5)])
+	var ai := _hybrid_shooter(2, [Vector3(0, 0, 0)])
+	var hero := _hybrid_shooter(2, [Vector3(0.03, 0, 0)])
+	hero.unit_id = "p2_hero"
+	hero.unit_properties["special_rules"] = ["Hero", "Quick Shot"]
+	for u: GameUnit in [ai, hero]:
+		u.unit_properties["game_system"] = "gf"
+		u.unit_properties["faction_folder"] = "goblin_reclaimers"
+	ai.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = ai
+	assert_bool(CoreActivation.quick_shot(ai, human)).is_true()
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {human.unit_id: human, ai.unit_id: ai, hero.unit_id: hero}
+	army.current_round = 1
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	_difficult_ring(solo)
+	var objective := Vector3(0, 0, 0.254)
+	solo.objectives_provider = func() -> Array: return [objective]
+	solo.objective_owner_of = func(_i: int) -> int: return 0
+	assert_object(solo.activate_next_ai_unit()).is_equal(ai)
+	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.ADVANCE)
+	assert_bool(bool(solo.last_report["shoot"])).is_true()
+
+
 # === Lane hold (battle log 2026-09-21): a ranged line never rushes a firing lane two moves cannot reach ===
 
 func _rifle_line(pid: int) -> GameUnit:

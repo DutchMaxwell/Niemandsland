@@ -2515,7 +2515,8 @@ impl NmlCore {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
-        nml_core::unit::quick_shot_allows(reg, &crate::plain::profile_of(&profile), &own, &target, rules_epoch.max(0) as u32)
+        let own_dead = profile.get("own_dead").is_some_and(|v| v.booleanize());
+        nml_core::unit::quick_shot_allows(reg, &crate::plain::profile_of(&profile), own_dead, &own, &target, rules_epoch.max(0) as u32)
     }
 
     /// MOR-15 (rules 3.6, `EPOCH_73_V36`): a WEAPON-borne "Spell Amplifier" adds its `casting_mod` to the bearer's own
