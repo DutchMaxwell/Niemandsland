@@ -4,11 +4,11 @@ extends GdUnitTestSuite
 ## computer answers it, although the rules core has already resolved an activation of the same unit this round. It is one:
 ## taking it back, or un-marking the unit by hand, buys no further one.
 
-const TOUGH := 18
+const TOUGH := 25
 const APART_IN := 8.0       # between the two centres
 const BASE_IN := 32.0 / 25.4   # base diameter of the test units
-const PISTOL := {"name": "Pistol", "range_in": 12, "attacks": 6, "count": 1, "rules": []}
-const BLADE := {"name": "Blade", "range_in": 0, "attacks": 6, "count": 1, "rules": []}
+const PISTOL := {"name": "Pistol", "range_in": 12, "attacks": 12, "count": 1, "rules": []}
+const BLADE := {"name": "Blade", "range_in": 0, "attacks": 12, "count": 1, "rules": []}
 const TEMPEST := {"name": "Electric Tempest", "threshold": 2, "range_in": 12, "needs_los": true,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"}, "effect": {"kind": "damage", "hits": 4, "weapon_rules": ["Surge"]}}
 
