@@ -1456,7 +1456,8 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
 /// The read-only volley_shots query: `step_activation` over `t` (the session's transcript plus the shoot intent) on a
 /// throw-away run, answered with the weapons the volley's own selection seam kept (`dice::VolleyShot`, roll order)
 /// and the step it reached. `state` is only read: no slot, no ledger and no die changes. It runs the tray in check
-/// mode: dice not supplied yet are answered neutrally and do not make a weapon inexact.
+/// mode: dice not supplied yet are answered neutrally and do not make a weapon inexact. A caller asks for each
+/// target alone; no split is sent here.
 pub fn volley_shots(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (ActStep, Vec<crate::dice::VolleyShot>) {
     let shots = std::cell::RefCell::default();
     let step = step_recorded(statics, state, unit, terrain, seams, t, enforce, true, &shots);

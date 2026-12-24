@@ -195,6 +195,11 @@ impl Tray {
         self.feed.as_ref()
     }
 
+    /// The volley_shots check mode: missing groups answer neutrally instead of starving.
+    pub fn checking(&self) -> bool {
+        self.feed.as_ref().is_some_and(|f| f.check)
+    }
+
     pub(crate) fn offer_split_takedown(&mut self, target: &str, model: TakedownModel) {
         if let Some(feed) = &mut self.feed {
             feed.split_takedown.push((target.to_owned(), model));
@@ -909,7 +914,7 @@ impl Feed {
             None if self.check => {
                 // Morale tests pass on a 6 (faces_to_hits counts a 6 always), so Mind Control and Fatigue Debuff move nothing.
                 let face = match self.kind_of(i) {
-                    Some("morale" | "fearless" | "no_retreat" | "spell_morale" | "spell_fearless" | "spell_no_retreat" | "dangerous") => 6,
+                    Some("morale" | "fearless" | "no_retreat" | "spell_morale" | "spell_fearless" | "spell_no_retreat" | "dangerous" | "jump") => 6,
                     _ => 1,
                 };
                 vec![face; n]

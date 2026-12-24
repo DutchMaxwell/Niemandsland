@@ -260,6 +260,69 @@ fn check_mode_mind_control_on_the_shooting_target_previews_the_volley() {
 }
 
 #[test]
+fn check_mode_mind_control_on_an_already_shaken_target_previews_the_volley() {
+    let (mut st, mut statics) = check_line();
+    statics[0].mind_control = vec![MindControlSpec { name: "Mind Control".into(), range_in: 18.0, needs_los: false, move_in: 6.0, max_targets: 1 }];
+    statics[0].shoot = vec![gun("rifle", 4, 15)];
+    st.shaken[2] = true;
+    let (step, shots) = preview(&statics, &st, &[]);
+    assert!(matches!(step, ActStep::Done { .. }), "{step:?}");
+    assert_eq!(fired(&shots), vec![("a".into(), "rifle".into(), 4)], "{shots:?}");
+    assert!(shots.iter().all(|s| s.exact), "{shots:?}");
+    let answer = vec![Input::Choice { id: "mind_control:a:b".into(), option: "skip".into() }];
+    let (full_step, full) = full_shots(&statics, &st, &answer);
+    assert!(matches!(full_step, ActStep::Done { .. }), "{full_step:?}");
+    assert_eq!(shots, full);
+}
+
+fn jump_line(sys: &str) -> (State, Vec<UnitStatic>, Terrain) {
+    let (mut st, mut statics) = check_line();
+    Rc::get_mut(&mut st.profiles).expect("owned").list[0].game_system = sys.into();
+    st.positions[0] = vec![[1.0 * crate::IN2M, 4.0 * crate::IN2M, 1.5 * crate::IN2M]];
+    st.positions[2] = vec![[-4.5 * crate::IN2M, 0.0, 1.5 * crate::IN2M], [-4.5 * crate::IN2M, 0.0, 3.0 * crate::IN2M]];
+    Rc::make_mut(&mut st.radii)[2] = vec![crate::IN2M; 2];
+    statics[0].shoot = vec![gun("rifle", 4, 24)];
+    let t = crate::terrain::tier_board_for_test(4, 4, (0..16).map(|i| if i % 4 >= 2 { 4.0 } else { 0.0 }).collect(), Vec::new());
+    (st, statics, t)
+}
+
+fn jump_transcript() -> Vec<Input> {
+    vec![
+        Begin,
+        Input::Placed { pose: None, at: vec![[-crate::IN2M, 0.0, 1.5 * crate::IN2M]], trails: Vec::new() },
+        Input::Intent { kind: ADVANCE, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
+    ]
+}
+
+fn finish_all_sixes(statics: &[UnitStatic], st: &State, terrain: &Terrain, s: Seams, mut t: Vec<Input>) -> (ActStep, Vec<Input>) {
+    for _ in 0..40 {
+        match step_activation(statics, st, "a", terrain, s, &t, true) {
+            ActStep::NeedRoll { faces, .. } => t.push(Faces(vec![6; faces])),
+            other => return (other, t),
+        }
+    }
+    panic!("the activation did not settle: {t:?}");
+}
+
+#[test]
+fn check_mode_a_pending_jump_lands_and_previews_the_volley() {
+    for sys in ["gff", "aofs"] {
+        let (st, statics, terrain) = jump_line(sys);
+        let s = Seams { moved_shoot: true, ..seams() };
+        let first = step_activation(&statics, &st, "a", &terrain, s, &jump_transcript(), true);
+        assert!(matches!(first, ActStep::NeedRoll { kind: "jump", .. }), "{sys}: {first:?}");
+        let (step, shots) = volley_shots(&statics, &st, "a", &terrain, s, &jump_transcript(), true);
+        assert!(matches!(step, ActStep::Done { .. }), "{sys}: {step:?}");
+        assert_eq!(fired(&shots), vec![("a".into(), "rifle".into(), 4)], "{sys}: {shots:?}");
+        assert!(shots.iter().all(|s| s.exact), "{sys}: {shots:?}");
+        let (full_step, full_transcript) = finish_all_sixes(&statics, &st, &terrain, s, jump_transcript());
+        assert!(matches!(full_step, ActStep::Done { .. }), "{sys}: {full_step:?}");
+        let (_, full) = volley_shots(&statics, &st, "a", &terrain, s, &full_transcript, true);
+        assert_eq!(shots, full, "{sys}");
+    }
+}
+
+#[test]
 fn check_mode_fatigue_debuff_previews_the_volley() {
     let (st, mut statics) = check_line();
     statics[0].fatigue_debuff = vec![FatigueDebuffSpec { name: "Fatigue Debuff".into(), range_in: 18.0, needs_los: false, effect: "fatigue".into() }];
