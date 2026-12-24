@@ -3342,7 +3342,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
         for b in &statics[pb].utility_buffs {
             // :16495 the Mark arm and :16497 the movement arm both `continue`
             // out of the table's own loop before the pick below.
-            if b.vs_target || b.reposition_in > 0.0 {
+            if b.vs_target || b.reposition_in > 0.0 || (rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::owns(b)) {
                 continue;
             }
             // The owner's pick is read before the line writer below borrows the tray.
@@ -3599,15 +3599,17 @@ fn utility_targets(
     // single-model unit or one whose joined hero keeps the Slow on the unit.
     let speed_debuff = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
         && b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow";
+    // From 199 the rules that pick a model take each joined Hero as a candidate of its own.
+    let by_member = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::PICKS_BY_MEMBER.contains(&b.name.as_str());
     let mut scored: Vec<(f64, usize)> = Vec::new();
     for u in 0..state.units() {
         if (state.player[u] == own) == enemy || state.alive[u] <= 0 || state.dormant[u] {
             continue;
         }
-        if seams.hero_attach && state.attached_to[u].is_some() {
+        if seams.hero_attach && !by_member && state.attached_to[u].is_some() {
             continue;
         }
-        if b.target == "friendly_caster" && !caster_member(statics, state, u, seams) {
+        if b.target == "friendly_caster" && !if by_member { statics[state.roster.profile[u]].is_caster } else { caster_member(statics, state, u, seams) } {
             continue;
         }
         let uc = ctx_of(&statics[state.roster.profile[u]], state, u);
@@ -4022,7 +4024,7 @@ fn tray_vs_marks(
         // MOR-16a (EPOCH_73_V36): "Spell Drain" replaces these carriers'
         // "Casting Debuff"; its pick is the committed target at this seam,
         // once per bearer and round on the Mark latch, range/sight as a Mark.
-        if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
+        if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
             && next.vs_mark_round[bearer] != next.round
         {
             if let Some(b) = statics[pb].utility_buffs.iter().find(|b| {
@@ -4031,36 +4033,15 @@ fn tray_vs_marks(
             }) {
                 next.vs_mark_round[bearer] = next.round;
                 let owner = statics[pb].name.clone();
-                let target_name = statics[next.roster.profile[ti]].name.clone();
-                // FAB-B3: the Morale test (and the Shaken it may leave) always
-                // lands on the drained unit. The TOKEN loss needs a caster
-                // member of that chain — the unit itself or its joined caster
-                // hero; with none, the target simply has no pool to lose.
-                let passed = control_morale_passed(statics, next, ti,
-                    ControlMoraleSource { owner: &owner, rule: "Spell Drain", on_target: false }, seams, tray, shot);
-                if passed {
-                    shot.log.push(format!("Spell Drain: {} passes the Morale test, no tokens lost", target_name));
-                    trace_rule("cast", "Spell Drain", &format!("{} drains {}: no tokens (test passed)",
-                        owner, target_name));
-                } else if let Some(cm) = caster_member_of(statics, next, ti, seams) {
-                    let before = next.casts[cm];
-                    let spent = b.spell_token_drain;
-                    let after = (before - spent).max(0);
-                    next.casts[cm] = after;
-                    let member_name = statics[next.roster.profile[cm]].name.clone();
-                    shot.log.push(format!("Spell Drain: {} loses {} spell tokens", member_name, before - after));
-                    trace_rule("cast", "Spell Drain", &format!("{} drains {} via {}: two tokens {} -> {}",
-                        owner, target_name, member_name, before, after));
-                } else {
-                    shot.log.push(format!("Spell Drain: {} has no spell tokens to lose", target_name));
-                    trace_rule("cast", "Spell Drain", &format!("{} drains {}: no caster in its chain",
-                        owner, target_name));
-                }
+                before_attacking::drain_tokens(statics, next, &owner, ti, b.spell_token_drain, seams, tray, shot);
             }
         }
         for b in &statics[pb].utility_buffs {
             if !b.vs_target || next.vs_mark_round[bearer] == next.round || dist_in > b.range_in {
                 continue;
+            }
+            if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && before_attacking::owns(b) {
+                continue; // placed before attacking
             }
             // EPOCH 9 MARK FAMILY (#870, 11.09.): the five names #870 flipped
             // from `vs_marked` to `vs_target` (Rapid Charge, Piercing Fighting,
@@ -17277,6 +17258,10 @@ fn resolve_with(
     // Dice-free: no tray draw either way.
     if dice.is_some() && beats {
         tray_utility_buff(statics, &mut next, si, seams, cover, dice.as_mut().map(|(t, _)| &mut **t));
+    }
+
+    if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
+        before_attacking::tray_picks_before_attacking(statics, &mut next, si, seams, cover, tray, shot);
     }
 
     // --- MIND CONTROL / Fatigue Debuff (main.gd:1070, the table's own slot

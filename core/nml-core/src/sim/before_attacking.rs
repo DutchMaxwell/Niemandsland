@@ -1,8 +1,18 @@
 //! The owner's picks (`tag_target:..`): the ids an activation may ask, the card the table prints for each, and the targets of
-//! a Buff or Debuff. The owner is asked `tag_target:<bearer>:<rule>` only where the table offers that id and there are more
+//! a Buff or Debuff, and Spell Drain and the placed Marks, which the books put "before attacking". The owner is asked `tag_target:<bearer>:<rule>` only where the table offers that id and there are more
 //! legal targets than picks (`EPOCH_199_MARK_GRANTS`).
 
 use super::*;
+
+/// The Marks this beat places; the other Marks still land on the unit attacked (`tray_vs_marks`).
+const PLACED_BEFORE: [&str; 2] = ["Piercing Shooting Mark", "Unpredictable Fighter Mark"];
+/// The AP grant the Piercing Shooting Mark leaves on the marked unit (its row prints the value, not a rule name).
+const MARK_AP_GRANT: &str = "AP(+1) when shooting";
+
+/// The rows this module owns from 199: the Buff loop and the attack seam leave them.
+pub(super) fn owns(b: &UtilityBuff) -> bool {
+    b.spell_token_drain > 0 || PLACED_BEFORE.contains(&b.name.as_str())
+}
 
 /// The targets of `b` and how they came to be: the owner's answer where one is asked, else `auto`. The second value ends the
 /// log line ("" = nothing was asked: the computer, a recorded game, or no choice to make).
@@ -43,9 +53,9 @@ pub(super) fn picks(
     (chosen, " (picked by the owner)")
 }
 
-/// The rows whose owner picks: every Buff and Debuff.
+/// The rows whose owner picks: every Buff and Debuff, and the rows this module owns.
 fn asks(b: &UtilityBuff) -> bool {
-    !b.vs_target && b.reposition_in == 0.0 && (b.name.ends_with(" Buff") || b.name.ends_with(" Debuff"))
+    owns(b) || (!b.vs_target && b.reposition_in == 0.0 && (b.name.ends_with(" Buff") || b.name.ends_with(" Debuff")))
 }
 
 fn every_target(
@@ -63,7 +73,10 @@ fn every_target(
 }
 
 /// Army books 3.6.1: these rules pick one MODEL in every game that has them, every other pick rule a unit.
-pub(super) const PICKS_A_MODEL: [&str; 2] = ["Casting Buff", "Speed Debuff"];
+pub(super) const PICKS_A_MODEL: [&str; 3] = ["Casting Buff", "Speed Debuff", "Spell Drain"];
+
+/// Of those, the ones whose candidates are single models: a unit and each of its joined Heroes apart.
+pub(super) const PICKS_BY_MEMBER: [&str; 2] = ["Casting Buff", "Spell Drain"];
 
 /// The card a human owner answers: the table prints these words and works none of them out. `{unit}` stands for the bearer's
 /// name as the table shows it.
@@ -139,7 +152,7 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         return card(rule, text, "Tag", "Automatic");
     };
     let b = statics[state.roster.profile[bearer]].utility_buffs.iter().find(|b| b.name == rule)?;
-    let side = if b.target == "enemy" { "enemy" } else { "friendly" };
+    let side = if b.target == "enemy" || owns(b) { "enemy" } else { "friendly" };
     let noun = if PICKS_A_MODEL.contains(&rule) { "model" } else { "unit" };
     let count = if max > 1 { format!("up to {max} {side} {noun}s") } else { format!("1 {side} {noun}") };
     card(rule, format!("{{unit}}'s {rule}: check {count}, {}.", gets(b, max > 1)), "Pick", "Automatic")
@@ -147,8 +160,15 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
 
 /// What the picked unit gets, in the card's words.
 fn gets(b: &UtilityBuff, several: bool) -> String {
-    let subject = if several { "each" } else { "it" };
+    let (subject, object) = if several { ("each", "them") } else { ("it", "it") };
     let once = if b.once { " once" } else { "" };
+    if b.spell_token_drain > 0 {
+        return format!("{subject} takes a Morale test, on a fail its caster loses {} spell tokens", b.spell_token_drain);
+    }
+    if PLACED_BEFORE.contains(&b.name.as_str()) {
+        let grant = if b.ap_mod > 0 && b.grants_rule.is_empty() { MARK_AP_GRANT } else { b.grants_rule.as_str() };
+        return format!("friendly units get {grant} against {object}{once}");
+    }
     let mut bits: Vec<String> = Vec::new();
     for (v, what) in [(b.hit_mod, "to hit"), (b.casting_mod, "to casting rolls"), (b.morale_mod, "to Morale tests"),
         (b.def_mod + b.defense_mod, "to Defense rolls")]
@@ -177,4 +197,99 @@ fn gets(b: &UtilityBuff, several: bool) -> String {
         out.push(format!("moves {}\" {}", b.move_mod.abs(), if b.move_mod < 0 { "slower" } else { "faster" }));
     }
     format!("{subject} {}{once}", out.join(" and "))
+}
+
+/// Spell Drain and the placed Marks, in the pre-attack slot of every activation.
+pub(super) fn tray_picks_before_attacking(
+    statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult,
+) {
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || next.alive[si] <= 0 {
+        return;
+    }
+    let heroes = if seams.hero_attach { next.attached[si].clone() } else { Default::default() };
+    for bearer in std::iter::once(si).chain(heroes) {
+        if next.alive[bearer] <= 0 {
+            continue;
+        }
+        for b in statics[next.roster.profile[bearer]].utility_buffs.iter().filter(|b| owns(b)) {
+            let board = board_of(cover);
+            let mut all = every_target(statics, next, bearer, b, seams, board);
+            if b.spell_token_drain > 0 {
+                // The automatic drain goes for a caster that still holds tokens.
+                all.sort_by_key(|&u| !(statics[next.roster.profile[u]].is_caster && next.casts[u] > 0));
+            }
+            all.truncate(b.max_targets.max(1) as usize);
+            let (targets, how) = picks(statics, next, bearer, b, all, seams, board, Some(tray));
+            for ti in targets {
+                if b.spell_token_drain > 0 {
+                    let owner = statics[next.roster.profile[bearer]].name.clone();
+                    if !how.is_empty() {
+                        let line = format!("Spell Drain: {owner} picks {}{how}", statics[next.roster.profile[ti]].name);
+                        say_rule(tray, "cast", next.player[bearer], || line.clone());
+                        shot.log.push(line);
+                    }
+                    drain_tokens(statics, next, &owner, ti, b.spell_token_drain, seams, tray, shot);
+                } else {
+                    place_mark(statics, next, bearer, b, ti, how, tray, shot);
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // the tray and report join the seam's parity args
+fn place_mark(
+    statics: &[UnitStatic], next: &mut State, bearer: usize, b: &UtilityBuff, ti: usize, how: &str, tray: &mut Tray,
+    shot: &mut ShootResult,
+) {
+    let grant = if b.ap_mod > 0 && b.grants_rule.is_empty() { MARK_AP_GRANT } else { b.grants_rule.as_str() };
+    let record = mods::LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+        grants_rule: Rc::from(grant), scope: Rc::from(b.scope.as_str()), model: false, attackers: true, once: true, game: false,
+        name: Rc::from(b.name.as_str()),
+    };
+    if !next.buffs[ti].contains(&record) {
+        next.buffs[ti].push(record);
+        shot.marks_open.push((b.name.clone(), ti, ti));
+    }
+    let line = format!("{}: {} marks {} — friendly units attacking it gain {grant} (once){how}", b.name,
+        statics[next.roster.profile[bearer]].name, statics[next.roster.profile[ti]].name);
+    say_rule(tray, "mark", next.player[bearer], || line.clone());
+    shot.log.push(line);
+    let scope = if b.scope.is_empty() { String::new() } else { format!(" ({} only)", b.scope) };
+    say_rule(tray, "mark", next.player[bearer], || format!("{} on {} is ACTIVE: grants {grant}{scope} — applies ONCE", b.name,
+        statics[next.roster.profile[ti]].name));
+}
+
+/// Spell Drain on `ti`: a Morale test, and on a fail its caster loses `tokens`. FAB-B3: the test (and the Shaken it may
+/// leave) always lands on the drained unit; with no caster in its chain there is no pool to lose.
+#[allow(clippy::too_many_arguments)] // the tray and report join the seam's parity args
+pub(super) fn drain_tokens(
+    statics: &[UnitStatic], next: &mut State, owner: &str, ti: usize, tokens: i64, seams: Seams, tray: &mut Tray,
+    shot: &mut ShootResult,
+) {
+    let target_name = statics[next.roster.profile[ti]].name.clone();
+    // From 199 the picked MODEL loses the tokens, and its unit takes the test.
+    let by_member = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let unit = next.attached_to[ti].filter(|_| by_member && seams.hero_attach).unwrap_or(ti);
+    let passed = control_morale_passed(statics, next, unit,
+        ControlMoraleSource { owner, rule: "Spell Drain", on_target: false }, seams, tray, shot);
+    if passed {
+        shot.log.push(format!("Spell Drain: {} passes the Morale test, no tokens lost", target_name));
+        trace_rule("cast", "Spell Drain", &format!("{} drains {}: no tokens (test passed)", owner, target_name));
+    } else if let Some(cm) = if by_member { Some(ti).filter(|&u| statics[next.roster.profile[u]].is_caster) } else {
+        caster_member_of(statics, next, ti, seams)
+    } {
+        let before = next.casts[cm];
+        let after = (before - tokens).max(0);
+        next.casts[cm] = after;
+        let member_name = statics[next.roster.profile[cm]].name.clone();
+        shot.log.push(format!("Spell Drain: {} loses {} spell tokens", member_name, before - after));
+        say_rule(tray, "drain", next.player[cm], || shot.log[shot.log.len() - 1].clone()); // the table prints it
+        trace_rule("cast", "Spell Drain", &format!("{} drains {} via {}: two tokens {} -> {}",
+            owner, target_name, member_name, before, after));
+    } else {
+        shot.log.push(format!("Spell Drain: {} has no spell tokens to lose", target_name));
+        trace_rule("cast", "Spell Drain", &format!("{} drains {}: no caster in its chain", owner, target_name));
+    }
 }
