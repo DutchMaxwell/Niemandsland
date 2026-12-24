@@ -595,7 +595,7 @@ pub fn build(
     opener_seat: bool,
     rules_epoch: u32,
 ) -> Result<Tokens, Unsupported> {
-    let live: Vec<usize> = (0..state.units()).filter(|&i| state.alive[i] > 0).collect();
+    let live: Vec<usize> = crate::rows::board_units(state).collect();
     if live.len() > N_UNITS {
         return Err(Unsupported::TooManyUnits(live.len()));
     }
