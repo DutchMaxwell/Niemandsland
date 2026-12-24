@@ -187,9 +187,7 @@ func commit_trail(owner: int, unit_key: String, unit_name: String, model_id: int
 	# Activation bookkeeping + the ledger record run UNCONDITIONALLY (proof always survives).
 	for ended in ledger.note_commit(owner, unit_key, drop_id):
 		fade_unit(ended)
-	# What a player sets up in deployment is no move of round 1, so the entry keeps no round (`MoveLedger.NO_ROUND`).
-	var entry := ledger.record(owner, unit_key, unit_name, model_id, points,
-			MoveLedger.NO_ROUND if _deployment_active else round_num, drop_id, climb_in)
+	var entry := ledger.record(owner, unit_key, unit_name, model_id, points, round_num, drop_id, climb_in)
 	# DEPLOYMENT = record-only: no chalk is built, so nothing pops in when play begins.
 	# (The preference-off case still builds hidden, so toggling on reveals the activation.)
 	if _deployment_active:

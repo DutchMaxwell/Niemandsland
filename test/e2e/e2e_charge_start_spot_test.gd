@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 ## and it starts there as well when the table takes the board anew for the charge (after a spell, after Reanimation).
 ## Real: the main scene, the drags with the mouse, the start of the game, the card's Activate, the Fight click on the enemy.
 
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const Reserve := preload("res://test/support/reserve_facade.gd")
 const INCH := 0.0254
 const BASE_IN := 32.0 / 25.4
@@ -28,6 +29,10 @@ func after_test() -> void:
 func _table(seat: String, system := "gff", rules := [], folder := "robot_legions", models := 1, foe_x := -2.0) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.main.child_entered_tree.connect(_answer)
+	_units(system, rules, folder, models, foe_x)
+
+
+func _units(system := "gff", rules := [], folder := "robot_legions", models := 1, foe_x := -2.0) -> void:
 	_runner = _t.unit(system, 1, "Runner", models, 3, -11.0, 0.0, BLADE.merged({"count": models}, true), rules)
 	_runner.unit_properties["faction_folder"] = folder
 	_t.unit(system, 1, "Friend", 1, 3, -11.0, -10.0)
@@ -235,6 +240,32 @@ func test_a_charge_of_an_activation_opened_again(with_hero: bool, test_parameter
 	await _t.walk(_runner, 2.0, 0.0, CoreActivation.CAP_CHARGE, _runner.get_alive_models_with_attached())
 	CoreActivation.reset_all(_t.main)
 	assert_bool(await _t.start(_runner)).is_true()
+	await _charge()
+
+
+## Clear Table in a running game: the new armies are set up by hand like the first ones.
+func test_a_charge_on_a_cleared_and_newly_set_table(seat: String, test_parameters := [["H"], ["S"]]) -> void:
+	await _table(seat)
+	await _deployed("tray")
+	assert_bool(await _t.start(_runner)).is_true()
+	await _t.walk(_runner, 0.0, 3.0, CoreActivation.CAP_ADVANCE)
+	var old: Array = _t.main.opr_army_manager.get_all_game_units().map(func(u: GameUnit) -> Node3D: return (u.models[0] as ModelInstance).node)
+	ReplacedTable.clear_table(_t.main)
+	for node: Node3D in old:
+		if is_instance_valid(node):
+			node.queue_free()
+	await _t.runner.simulate_frames(5)
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_true()
+	_t.lines.clear()
+	_units()
+	var units: Dictionary = _t.main.opr_army_manager.game_units
+	for u: GameUnit in units.values():   # an army set up anew has new ids; the test table names them after the unit
+		units.erase(u.unit_id)
+		u.unit_id = GameUnit.generate_unit_id()
+		units[u.unit_id] = u
+	await _deployed("tray")
+	assert_bool(await _t.start(_runner)).override_failure_message("it cannot start:\n" + _log()).is_true()
+	assert_bool(CoreActivation.has_moved(_t.main, _runner)).override_failure_message("the set up counts as a move").is_false()
 	await _charge()
 
 
