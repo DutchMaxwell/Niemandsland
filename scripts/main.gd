@@ -14543,10 +14543,11 @@ func _log_move_summaries(summaries: Array) -> void:
 ## small additive polyline messages (the host-authoritative move path is untouched).
 ## ONE drop_id groups everything in this drop — locally AND in the MP messages — so a
 ## multi-unit drop never fades its own trails on either side.
+## What a player sets up in deployment is no move of round 1, so it goes into the ledger of both tables without a round.
 func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 	if move_trails == null:
 		return
-	var round_num: int = opr_army_manager.current_round if opr_army_manager != null else 0
+	var round_num: int = 0 if opr_army_manager == null else MoveLedger.NO_ROUND if opr_army_manager.is_deployment_phase() else opr_army_manager.current_round
 	# #162: the drop identity is minted at the DRAG seam and rides the moves entries, so
 	# the take-back finds trail + ledger + MP mirror by one key. The AI's direct call
 	# (choreography) passes no drop_id — it mints one here and is never undoable.
