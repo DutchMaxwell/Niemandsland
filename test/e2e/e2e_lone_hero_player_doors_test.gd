@@ -37,13 +37,18 @@ func _lone(sys: String, player: int, name: String, x: float, z: float, host_rule
 func test_coordinate_gate_and_candidates() -> void:
 	_t = await SkirmishTable.boot(self, "S")
 	var bearer := _t.unit("gf", 2, "Bearer", 1, 1, 0.0, 0.0, {}, ["Coordinate"])
-	bearer.unit_properties["faction_folder"] = "human_defense_force"
 	var hero := _t.unit("gf", 2, "Bearer Hero", 1, 1, 0.0, 2.0, {}, ["Hero"])
+	for u: GameUnit in [bearer, hero]:
+		u.unit_properties["faction_folder"] = "human_defense_force"
 	_attach(bearer, hero)
 	var receiver := _t.unit("gf", 2, "Receiver", 1, 1, 5.0, 0.0)
 	_t.unit("gf", 1, "Foe", 1, 1, 14.0, 0.0)
 	bearer.activate(1)
 	_kill_own(bearer)
+	# GF Human Defense Force v3.6.1, Coordinate: only a living carrier hands off, so the rule of the dead squad gives nothing.
+	await _t.main._solo_try_coordinate_ai(bearer)
+	assert_bool(receiver.is_activated).is_false()
+	hero.unit_properties["special_rules"] = ["Hero", "Coordinate"]
 	assert_bool(_t.main.solo_controller.coordinate_candidates(bearer).has(receiver)).is_true()
 	await _t.main._solo_try_coordinate_ai(bearer)
 	assert_bool(receiver.is_activated).is_true()

@@ -108,6 +108,12 @@ func _tray(count: int) -> DiceTray:
 	return auto_free(t)
 
 
+func test_tray_camera_does_not_use_physics_interpolation() -> void:
+	var t := _tray(4)
+	await get_tree().process_frame
+	assert_int(t._camera.physics_interpolation_mode).is_equal(Node.PHYSICS_INTERPOLATION_MODE_OFF)
+
+
 func test_tray_get_color_tags_defaults_untagged() -> void:
 	var t := _tray(4)
 	await get_tree().process_frame
