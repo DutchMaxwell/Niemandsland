@@ -58,6 +58,8 @@ pub struct Book {
     /// AoF: Regiments Advanced Rules 3.6.1 Ambush: "may be deployed within 1\" of any table edge"; `Some((epoch, band_in))`
     /// from that epoch on, `None` = no edge band for this book.
     pub ambush_edge_band: Option<(u32, f64)>,
+    /// The epoch from which Caster Group counts as Caster(1) in this book (the skirmish books); `None` = the group form.
+    pub caster_group_one_from: Option<u32>,
 }
 
 const DEFAULT_HERO_AURA: HeroAura = HeroAura {
@@ -87,6 +89,7 @@ const BOOK_GF: Book = Book {
     command_picks_from: None,
     auras_pick_from: None,
     ambush_edge_band: None,
+    caster_group_one_from: None,
 };
 
 // The 3.6 Firefight book prints a 9 in chain (p.7); the recorded 6 in stays below `EPOCH_98_FIREFIGHT_CHAIN`,
@@ -107,6 +110,7 @@ const BOOK_GFF: Book = Book {
     command_picks_from: Some(crate::acts::EPOCH_199_MARK_GRANTS),
     auras_pick_from: Some(crate::acts::EPOCH_111_SKIRMISH_CATALOGUE),
     ambush_edge_band: None,
+    caster_group_one_from: Some(crate::acts::EPOCH_199_MARK_GRANTS),
 };
 
 const BOOK_AOF: Book = Book {
@@ -123,6 +127,7 @@ const BOOK_AOF: Book = Book {
     command_picks_from: None,
     auras_pick_from: None,
     ambush_edge_band: None,
+    caster_group_one_from: None,
 };
 
 // The 3.6 Skirmish book prints 6 in (beginner's guide p.7), the same as today.
@@ -140,6 +145,7 @@ const BOOK_AOFS: Book = Book {
     command_picks_from: Some(0),
     auras_pick_from: Some(crate::acts::EPOCH_111_SKIRMISH_CATALOGUE),
     ambush_edge_band: None,
+    caster_group_one_from: Some(crate::acts::EPOCH_199_MARK_GRANTS),
 };
 
 const BOOK_AOFR: Book = Book {
@@ -156,6 +162,7 @@ const BOOK_AOFR: Book = Book {
     command_picks_from: None,
     auras_pick_from: None,
     ambush_edge_band: Some((crate::acts::PENDING_EPOCH_AOFR_AMBUSH_EDGE, 1.0)),
+    caster_group_one_from: None,
 };
 
 impl Book {
@@ -172,6 +179,11 @@ impl Book {
         if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
             && matches!(self.system, "gff" | "aofs")
         { 9 } else { 3 }
+    }
+
+    /// Whether Caster Group counts as Caster(1) at `rules_epoch` (skirmish books from their epoch on).
+    pub fn caster_group_one_at(&self, rules_epoch: u32) -> bool {
+        self.caster_group_one_from.is_some_and(|since| crate::acts::rule_on(rules_epoch, since))
     }
 
     /// The edge band an Ambush arrival must land within at `rules_epoch`, in inches: `None` below the book's epoch or

@@ -470,6 +470,39 @@ impl NmlCore {
         out
     }
 
+    /// The `tag_target:` ids the activation of `unit` in handle `h` may ask its owner (`nml_core::sim::open_pick_ids`).
+    #[func]
+    fn pick_ids(&mut self, h: i64, unit: GString) -> PackedStringArray {
+        let mut out = PackedStringArray::new();
+        let Some(i) = self.index(h) else { return out };
+        let seams = self.seams_for_step();
+        let slot = self.slab[i].as_ref().unwrap();
+        let Some(&si) = slot.cap.state.roster.index.get(&unit.to_string()) else { return out };
+        for id in nml_core::sim::open_pick_ids(&slot.statics, &slot.cap.state, si, seams) {
+            out.push(&GString::from(id.as_str()));
+        }
+        out
+    }
+
+    /// The card of the choice `id` the core asked with `options`: `{"title", "text", "ok", "cancel", "name", "max"}`, `{unit}`
+    /// in the text standing for the bearer's name; empty for a choice the core writes no card for.
+    #[func]
+    fn pick_card(&mut self, h: i64, id: GString, options: VarArray) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let Some(i) = self.index(h) else { return out };
+        let slot = self.slab[i].as_ref().unwrap();
+        let first = options.get(0).map(|v| v.to_string()).unwrap_or_default();
+        let max = first.strip_prefix("max:").and_then(|n| n.parse().ok()).unwrap_or(1);
+        let Some(c) = nml_core::sim::pick_card(&slot.statics, &slot.cap.state, &id.to_string(), max) else { return out };
+        out.set("title", c.title.as_str());
+        out.set("text", c.text.as_str());
+        out.set("ok", c.ok);
+        out.set("cancel", c.cancel);
+        out.set("name", c.name.as_str());
+        out.set("max", c.max as i64);
+        out
+    }
+
     /// The volley_shots DOOR: the weapons `unit`'s volley fires, read from the resolver's own selection seam on a
     /// throw-away replay of `transcript` (the session's inputs plus the `{"t":"intent","shoot":..}`) on handle `h`.
     /// `enforce` as `step_activation`'s. `h` is only read: no slot is made, nothing is rolled. `{"step", "exact", "shots": [{"target", "member", "weapon",
@@ -2942,16 +2975,19 @@ impl NmlCore {
 
     /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
     /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
-    /// `view` is `AiEv.rules_view` (its `special_rules` and `alive`).
+    /// `view` is `AiEv.rules_view` (its `special_rules`, `alive` and `game_system`), read as its system's book at `rules_epoch`.
     #[func]
-    fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64) -> VarDictionary {
-        let rules = &crate::plain::table_member(&view).p.special_rules;
+    fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64, rules_epoch: i64) -> VarDictionary {
+        let member = crate::plain::table_member(&view);
+        let rules = &member.p.special_rules;
+        let system = member.p.game_system.as_str();
+        let epoch = u32::try_from(rules_epoch.max(0)).unwrap_or(0);
         let alive = view.get("alive").map_or(0, |v| plain::int(&v));
         let group = nml_core::caster_tokens::is_group(rules);
         vdict! {
-            "value" => nml_core::caster_tokens::value(rules, alive),
+            "value" => nml_core::caster_tokens::value(rules, alive, system, epoch),
             "group" => group,
-            "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive),
+            "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive, system, epoch),
             "lends" => nml_core::caster_tokens::lends_value(rules),
         }
     }

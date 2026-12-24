@@ -7872,7 +7872,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if id.get_slice(":", 0) == "post_melee":
 		var defender := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
 		if id.ends_with(":target"):
-			var picked := await _solo_ask_tag_target(defender, options, true)
+			var picked := await _solo_ask_tag_target(defender, options, ctx)
 			return "auto" if picked.is_empty() else picked
 		return await CoreActivation.pick_post_melee(self, defender, options)
 	if id.get_slice(":", 0) == "blast_split":   # step 29c: the defender picks which units take the Blast remainder
@@ -7883,7 +7883,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 			return ""
 		return str(await _solo_ask_spot_markers(unit, marked, options.size() - 1, "spot_ap" if id.ends_with(":ap") else "spot"))
 	if id.get_slice(":", 0) == "tag_target":   # one-core-beats 6.1: human owner picks the Precision Tag target
-		return await _solo_ask_tag_target(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
+		return await _solo_ask_tag_target(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options, ctx)
 	if id.get_slice(":", 0) != "takedown_model":
 		return ""
 	var target := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2))
@@ -10981,34 +10981,16 @@ func _solo_split_fire_choice(target_a: GameUnit, names: Array) -> Dictionary:
 	return {"split": true, "names": picked, "rest": rest}
 
 
-## one-core-beats 6.1: human owner picks Precision Tag / Precision Target / Piercing Tag target(s)
-## (`tag_target:<bearer>`): Precision Tag and Piercing Tag stack X on one checked enemy or spread
-## 1 each over 2..X; Precision Target puts one flat token on each checked enemy; Cancel ("Automatic") keeps auto.
-## Retreating Strike also uses this card for one enemy. Its automatic pick is the nearest.
-func _solo_ask_tag_target(bearer: GameUnit, options: Array, retreat := false) -> String:
-	var has_max := not options.is_empty() and str(options[0]).begins_with("max:")
-	var max_pick := maxi(1, int(str(options[0]).get_slice(":", 1))) if has_max else 1
-	var targets: Array = options.slice(1) if has_max else options
+## The owner's pick among units (`tag_target:..`, the Retreating Strike target): one check box per option, up to the card's `max`.
+## The core writes the card (`NmlCore.pick_card`: title, sentence, button names); cancel keeps the automatic pick.
+func _solo_ask_tag_target(bearer: GameUnit, options: Array, words: Dictionary) -> String:
+	if words.is_empty():
+		return ""
+	var max_pick := int(words["max"])
+	var targets: Array = options.slice(1) if str(options[0]).begins_with("max:") else options
 	var bname := bearer.get_name() if bearer else "This unit"
-	var rule := "Precision Tag"
-	if bearer != null:
-		for pair in [["Piercing Tag", "piercing_tag_used"], ["Precision Target", "precision_target_used"],
-				["Precision Tag", "precision_tag_used"]]:
-			if bearer.has_special_rule(str(pair[0])) and not bool(bearer.unit_properties.get(str(pair[1]), false)):
-				rule = str(pair[0])
-				break
-	var text := ""
-	if retreat:
-		text = "%s's Retreating Strike: check 1 enemy:" % bname
-	elif rule == "Precision Target":
-		text = ("%s's Precision Target: check up to %d enemies (1 token each):" % [bname, max_pick]) \
-			if max_pick > 1 else ("%s's Precision Target: check 1 enemy (1 token):" % bname)
-	elif max_pick > 1:
-		text = "%s's %s: check 1 enemy to stack %d, or up to %d for 1 each:" % [bname, rule, max_pick, max_pick]
-	else:
-		text = "%s's %s: check 1 enemy:" % [bname, rule]
-	var card := PromptCard.new("Retreating Strike" if retreat else rule, text,
-		"Strike" if retreat else "Tag", "Nearest" if retreat else "Automatic")
+	var card := PromptCard.new(str(words["title"]), str(words["text"]).replace("{unit}", bname),
+		str(words["ok"]), str(words["cancel"]))
 	card.cancel_value = ""
 	var checks: Array = []
 	for tid in targets:
