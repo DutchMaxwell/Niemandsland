@@ -16657,7 +16657,9 @@ pub(crate) fn rush_shooters(statics: &[UnitStatic], state: &State, si: usize, ru
     } else {
         statics[state.roster.profile[si]].quick_shot_active
     };
-    living.into_iter().partition(|&m| all || (by_model && statics[state.roster.profile[m]].quick_shot_active))
+    // Where the rule does not count by model, the unit's one answer stands, also once nobody of it lives.
+    let asked = if !by_model && living.is_empty() { vec![si] } else { living };
+    asked.into_iter().partition(|&m| all || (by_model && statics[state.roster.profile[m]].quick_shot_active))
 }
 
 /// The estimate's weapon list holds one entry per (living member, weapon) in member order (`member_profiles_reach`):

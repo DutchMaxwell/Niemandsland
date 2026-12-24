@@ -81,7 +81,7 @@ use super::*;
             let p: crate::state::Profile = serde_json::from_str(&format!(
                 r#"{{"unit_id":"a","name":"a","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"base_radius":0.016,
                 "game_system":"{system}","faction_folder":"goblin_reclaimers","attached_hero_rules":[["Hero","{hero}"]]}}"#)).unwrap();
-            crate::unit::quick_shot_allows(&mut reg, &p, &[], &[], rules_epoch)
+            crate::unit::quick_shot_allows(&mut reg, &p, false, &[], &[], rules_epoch)
         };
         let now = crate::acts::CURRENT_RULES_EPOCH;
         for hero in ["Quick Shot", "Quick Shot Aura"] {
@@ -90,4 +90,33 @@ use super::*;
             assert!(!asks("gff", hero, now), "{hero}: no joined Heroes in the skirmish games");
         }
         assert!(!asks("gf", "Fearless", now));
+    }
+
+    /// A unit nobody of which lives any more (lost in Dangerous Terrain on its Rush): below 199 its own answer stands.
+    #[test]
+    fn below_199_a_unit_without_a_living_model_keeps_its_own_answer() {
+        use crate::activation::{rush_shot_refusal_at, Input};
+        let (mut st, mut statics) = buff_line();
+        statics[0].quick_shot_active = true;
+        st.attached = Rc::new(vec![vec![], vec![], vec![], vec![]]);
+        st.alive[0] = 0;
+        let at = st.positions[0].iter().map(|p| [p[0] + 0.2, p[1], p[2]]).collect();
+        let inputs = [Input::Begin, Input::Placed { pose: None, at, trails: vec![] }];
+        assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &inputs, crate::acts::CURRENT_RULES_EPOCH - 1), None);
+    }
+
+    /// The table's door from 199: a unit whose own models are all dead brings no rule of its own.
+    #[test]
+    fn the_table_door_asks_a_dead_units_own_rule_no_more() {
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let mut asks = |hero: &str, rules_epoch: u32| {
+            let p: crate::state::Profile = serde_json::from_str(&format!(
+                r#"{{"unit_id":"a","name":"a","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"base_radius":0.016,
+                "game_system":"gf","faction_folder":"goblin_reclaimers","special_rules":["Quick Shot"],"attached_hero_rules":[["Hero","{hero}"]]}}"#)).unwrap();
+            crate::unit::quick_shot_allows(&mut reg, &p, true, &[], &[], rules_epoch)
+        };
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        assert!(!asks("Fearless", now), "the dead unit's rule");
+        assert!(asks("Quick Shot", now), "the living Hero's own");
+        assert!(asks("Fearless", now - 1), "recorded below 199");
     }

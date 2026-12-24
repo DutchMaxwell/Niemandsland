@@ -65,6 +65,19 @@ func test_the_computers_joined_hero_shoots_after_the_rush() -> void:
 	assert_str(str(_volley())).contains("Bow").not_contains("Rifle")
 
 
+## High Elves' Shadow Sisters all dead, their joined Hero left alone: their Quick Shot went with them.
+func test_a_dead_units_own_quick_shot_opens_nothing_for_its_hero() -> void:
+	t = await SkirmishTable.boot(self, "H")
+	guard = t.unit("aof", 1, "Shadow Sisters", 1, 3, -12.0, 0.0, {}, ["Quick Shot"])
+	scholar = t.unit("aof", 1, "Scholar", 1, 3, -12.0, 1.0, {}, ["Hero"])
+	for u: GameUnit in [guard, scholar]:
+		u.unit_properties["faction_folder"] = "high_elves"
+	SkirmishTable.join(guard, scholar)
+	assert_bool(CoreActivation.quick_shot(guard, null)).is_true()
+	(guard.models[0] as ModelInstance).is_alive = false
+	assert_bool(CoreActivation.quick_shot(guard, null)).is_false()
+
+
 ## A Rush whose end only the Guard's gun reaches from: nothing lights up, nothing is asked.
 func test_a_target_only_the_unit_reaches_is_not_lit() -> void:
 	await _setup("H", 1, 30.0, 24, ["Quick Shot"])
