@@ -968,7 +968,7 @@ pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams
         return Check::Refused { reason: exited_refusal(&statics[state.roster.profile[si]].name) };
     }
     let whole = drop.pose.is_none().then(|| with_heroes(state, si, drop.placed.len(), seams)).flatten();
-    check_move_within(statics, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
+    check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
 }
 
 /// From 199 in GF and AoF a joined Hero moves with his unit (Core Rules v3.6.1 p. 2, Hero). Where a placement of `models`
@@ -1000,18 +1000,18 @@ fn exited_refusal(name: &str) -> String {
 /// its band (the door's own trim and gate), so the step accepts exactly that - a landed move is never refused here. A
 /// player's drag reached the step through `check_move` first and is held to its tighter bound there.
 pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
-    check_move_within(statics, state, si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
+    check_move_within(statics, state, state, si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
+fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
             return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
         }
     }
-    check_models(statics, state, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
+    check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
 }
 
 /// What the models of one checked drop walked: each one's inches (climbs and drops included), whether Difficult
@@ -1112,17 +1112,19 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
 }
 
 #[allow(clippy::too_many_arguments)]
-fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
+/// `moved` is the board the walk is measured on (`with_heroes`, a player's drop); the allowance and the charge band are
+/// the unit's own, read on `state` as the ruler and the step read them.
+fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64, walk: &mut Walk) -> Check {
     let (mode, m) = match drop.mode {
         ADVANCE => ("Advance", 0),
         RUSH => ("Rush", 1),
         CHARGE => ("Charge", 2),
         _ => return Check::Refused { reason: "movement mode not declared".to_string() },
     };
-    let start = &state.positions[si];
+    let start = &moved.positions[si];
     // S1: the placement may carry the joined heroes' models after the host's (`placed_chain_len`); the allowance below
     // reads the host's models (the zip stops there), as the table measures the unit's own move.
-    if drop.placed.len() != start.len() && drop.placed.len() != placed_chain_len(state, si) {
+    if drop.placed.len() != start.len() && drop.placed.len() != placed_chain_len(moved, si) {
         return Check::Refused { reason: "placement does not match the unit's models".to_string() };
     }
     let name = &statics[state.roster.profile[si]].name;
@@ -1133,7 +1135,7 @@ fn check_models(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, 
     let hopped = state.teleport_used[si] || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
     let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
-    let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(state, si, name, hop_in, seams, terrain, drop, walk) {
+    let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(moved, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,
         Err(reason) => return Check::Refused { reason },
     };

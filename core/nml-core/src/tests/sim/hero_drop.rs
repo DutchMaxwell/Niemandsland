@@ -2,7 +2,7 @@
 //! the unit, and a Hero drawn alone is a move of the unit.
 use super::*;
 use crate::acts::{EPOCH_198_GRANT_SCOPE, EPOCH_199_MARK_GRANTS};
-use crate::activation::{check_move, drop_difficult, step_activation, ActStep, Check, Drop, Input};
+use crate::activation::{check_landed_move, check_move, drop_difficult, step_activation, ActStep, Check, Drop, Input};
 use crate::terrain::{CellParams, PlainTerrain, Terrain, FOREST};
 
 /// The two-model unit "a" of `system` with its joined Hero "ah", all on x = 0; the enemy stands far off.
@@ -78,4 +78,35 @@ fn a_hero_drawn_alone_is_a_move_and_nobody_moving_is_a_hold() {
     };
     assert!(shot(0.0, 9.0), "the Hero rushed: his unit has rushed");
     assert!(!shot(0.0, 0.0), "nobody moved: a Hold, the unit may shoot");
+}
+
+/// A CHARGE drop with Versatile Reach (+2" when the unit's gap is between 12" and 14"): the unit's nearest model `unit_gap`
+/// inches from the one enemy model, its Hero `hero_gap`; the unit's first model and the Hero walk `unit` and `hero` inches
+/// at it. Whether the drop check and the step's check refuse it.
+fn charge(unit_gap: f64, hero_gap: f64, unit: f64, hero: f64) -> (bool, bool) {
+    let (mut st, mut statics) = joined("gf");
+    statics[0].versatile_reach_charge_in = Some(2.0);
+    let r = 0.016;
+    st.positions[0] = vec![[0.0; 3], [2.0 * IN2M, 0.0, 0.0]];
+    st.positions[1] = vec![[0.0, 0.0, (unit_gap - hero_gap) * IN2M]];
+    st.positions[2] = vec![[0.0, 0.0, unit_gap * IN2M + 2.0 * r]];
+    st.positions[3].iter_mut().for_each(|p| p[2] = -40.0 * IN2M);
+    st.radii = Rc::new(st.positions.iter().map(|p| vec![r; p.len()]).collect());
+    let mut at = vec![[0.0, 0.0, unit * IN2M], st.positions[0][1], st.positions[1][0]];
+    at[2][2] += hero * IN2M;
+    let drop = drawn(CHARGE, at);
+    let refused = |c: Check| matches!(c, Check::Refused { .. });
+    let (s, t) = (seams(EPOCH_199_MARK_GRANTS), Terrain::default());
+    (refused(check_move(&statics, &st, 0, s, &t, &drop, true)), refused(check_landed_move(&statics, &st, 0, s, &t, &drop, true)))
+}
+
+/// The charge band is the unit's, as the ruler and the step read it: the Hero's gap changes neither way.
+#[test]
+fn the_heros_gap_does_not_change_the_charge_band() {
+    assert_eq!(charge(13.0, 11.5, 13.0, 11.5), (false, false), "the unit's 13 inches give +2, the Hero's 11.5 take nothing");
+}
+
+#[test]
+fn a_hero_in_the_versatile_ring_adds_nothing_to_the_charge() {
+    assert_eq!(charge(15.0, 13.0, 13.0, 13.0), (true, true), "the unit's 15 inches give nothing, the Hero's 13 add nothing");
 }
