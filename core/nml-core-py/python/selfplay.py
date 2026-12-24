@@ -812,7 +812,7 @@ def kits_sidecar(list_path, player: int, rules_epoch: int = nml_core.CURRENT_RUL
         return None
     units = json.loads(side.read_text(encoding="utf-8")).get("units", {})
     if rules_epoch < nml_core.EPOCH_199_MARK_GRANTS:
-        units = {k: [{n: v for n, v in kit.items() if n != "auras"} for kit in kits] for k, kits in units.items()}
+        units = {k: [{n: v for n, v in kit.items() if n not in ("auras", "carries")} for kit in kits] for k, kits in units.items()}
     return {"p%d_%s" % (player, k): v for k, v in units.items()}
 
 
