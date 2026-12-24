@@ -1506,9 +1506,8 @@ pub struct ShootProfile {
     /// ALWAYS 0 in this port — see `UnitStatic::unimplemented`.
     pub sergeant_attacks: i64,
     /// Rules 3.6 (`EPOCH_73_V36`, row MOR-12c): the entry's `ap_bonus`
-    /// (Sergeant 1, Great Sergeant 2) stamped on the FIRST profile with
-    /// attacks. The live bearer share is taken at the strike (the Ctx's
-    /// alive count), exactly like `AiEv.stamp_sergeant`. 0 below the gate.
+    /// (Sergeant 1, Great Sergeant 2) on the bearer's weapons. The live
+    /// model count determines the bearer's share at the strike.
     pub sergeant_ap: i64,
     /// The rules 3.6 rule name the bearer share logs under ("Sergeant" /
     /// "Great Sergeant"). Empty below the gate.
@@ -5075,6 +5074,13 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     }
 }
 
+// Weapon counts do not identify individual models. Keep the first attacking weapon
+// in each set and, from 199, include weapons shared by all starting models. A lone
+// replacement elsewhere in the unit does not belong to the Sergeant by default.
+pub(crate) fn sergeant_weapon(index: usize, count: i64, models: i64, epoch: u32) -> bool {
+    index == 0 || (rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && count >= models.max(1))
+}
+
 /// The stamping pass `AiEv.stamp_sergeant` ai_ev.gd:203-291 runs over ONE
 /// profile array. The melee and the ranged set each get their own call in
 /// `UnitStatic` construction, so `stamp` runs twice here too,
@@ -5366,11 +5372,7 @@ fn stamp(
             }
         }
     }
-    // 7. Sergeant / Great Sergeant (ai_ev.gd:282-291). From rules 3.6 the
-    //    FIRST profile with attacks carries the entry's AP bonus; the live
-    //    bearer share is taken at the strike, off the Ctx's alive count
-    //    (dice.rs / combat.rs), so the static only names the rule. Below the
-    //    gate the old report stays: the core never guesses the 3.5 share.
+    // 7. Sergeant / Great Sergeant. The strike divides the hits using the live model count.
     if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) {
         let sgt_rule = if unit_rule_active(reg, p, "Great Sergeant") {
             "Great Sergeant"
@@ -5379,7 +5381,10 @@ fn stamp(
         };
         if unit_rule_active(reg, p, sgt_rule) {
             let ap = unit_param_i(reg, p, sgt_rule, "ap_bonus", 1);
-            if let Some(sp) = shoot.iter_mut().find(|sp| sp.attacks > 0) {
+            for (i, sp) in shoot.iter_mut().filter(|sp| sp.attacks > 0).enumerate() {
+                if !sergeant_weapon(i, sp.count, p.model_count, rules_epoch) {
+                    continue;
+                }
                 sp.sergeant_ap = ap;
                 sp.sergeant_rule = sgt_rule.into();
             }
