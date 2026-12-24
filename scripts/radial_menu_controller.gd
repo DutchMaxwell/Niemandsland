@@ -252,11 +252,17 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 	if bool(first_obj.get_meta("embarked", false)):
 		var emb_unit = UnitUtils.get_game_unit(first_obj)
 		if emb_unit != null and army_manager != null:
-			var emb_tr: GameUnit = army_manager.transport_of(emb_unit)
+			var emb_ride: GameUnit = emb_unit
+			var emb_tr: GameUnit = army_manager.transport_of(emb_ride)
+			if emb_tr == null and emb_unit.is_attached():
+				var emb_host := emb_unit.get_attached_to() as GameUnit
+				if emb_host != null:
+					emb_ride = emb_host
+					emb_tr = army_manager.transport_of(emb_ride)
 			if emb_tr != null:
-				context["disembark_unit"] = emb_unit
+				context["disembark_unit"] = emb_ride
 				radial_menu.open(screen_position, RadialMenu.create_embarked_model_menu(
-					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_unit)), context)
+					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_ride)), context)
 		return
 
 	var game_unit = UnitUtils.get_game_unit(first_obj)
