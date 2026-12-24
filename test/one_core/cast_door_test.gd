@@ -837,6 +837,6 @@ func test_a_casting_buff_record_counts_for_its_own_model_alone() -> void:
 	CoreActivation._land_beat_buffs(_main, host, {"beat_buffs_left": [
 		{"name": "Casting Buff", "casting_mod": 1, "duration": "once", "model": true}]})
 	var nets := [int(SoloController.caster_casting_net(host)["net"]), int(SoloController.caster_casting_net(hero)["net"])]
-	_main._solo_spell_mods.erase(host.get_instance_id())
+	SoloHarness.set_spell_mods(_main, host, [])
 	Harness._free_units(_main, [host, hero])
 	assert_array(nets).override_failure_message("host, Hero: %s" % str(nets)).is_equal([1, 0])
