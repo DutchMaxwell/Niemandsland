@@ -844,7 +844,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 				if not main._solo_is_ai_unit(cg) and unit.get_alive_models().size() >= 2 and _takedown_weapon(cg):
 					ids.append("takedown_model:%s:%s:melee" % [cg.unit_id, unit.unit_id])
 			if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
-					and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
+					and _versatile_bearer(unit) != null:
 				ids.append("versatile_mode:%s" % unit.unit_id)
 			if choice_enabled("post_melee"):
 				if not main._solo_is_ai_unit(unit):
@@ -871,7 +871,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 			ids.append("blast_split:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		# Step 22b (OD-2: a player's pick is asked through the core): a human Versatile Attack shooter picks the mode (22a).
 		if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
-				and not RulesRegistry.unit_rules_of_primitive(unit, "Versatile Attack").is_empty():
+				and _versatile_bearer(unit) != null:
 			ids.append("versatile_mode:%s" % unit.unit_id)
 		return ids + _spot_marker_probes(main, unit, target) + _push_probes(main, unit)
 	return ids
@@ -1429,21 +1429,34 @@ static func skip_push_pick() -> bool:
 	return true
 
 
+## One mode under the activating unit's id, even when only a joined Hero can use it.
+static func _versatile_bearer(unit: GameUnit) -> GameUnit:
+	var joined := AiActRecorder.rules_epoch >= 199 and RulesRegistry.system_of_unit(unit) in ["gf", "aof"]
+	for member in ([unit] + unit.get_attached_heroes() if joined else [unit]):
+		if member is GameUnit and (not joined or member.get_alive_count() > 0) \
+				and not RulesRegistry.unit_rules_of_primitive(member, "Versatile Attack").is_empty():
+			return member
+	return null
+
+
 ## Step 22b: what the owner's Versatile prompt shows - the weapon and the mode the AI's own EV would pick (the recommended button), as the
 ## table's `_solo_prompt_versatile` did; {} for any other choice.
 static func _versatile_context(main, unit: GameUnit, transcript: Array, id: String) -> Dictionary:
 	if not (id.begins_with("versatile_mode:") or id.begins_with("versatile_defense:")):
 		return {}
-	var src := unit.source_data as OPRApiClient.OPRUnit
-	var w: OPRApiClient.OPRWeapon = src.weapons[0] if src != null and not src.weapons.is_empty() else null
 	var intent: Dictionary = transcript.filter(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent").back()
 	var target = main.opr_army_manager.game_units.get(str(intent.get("shoot", intent.get("charge", ""))))
 	if id.begins_with("versatile_defense:"):
 		var attacker: GameUnit = target if id == "versatile_defense:%s" % unit.unit_id else unit
 		return {"attacker": attacker.get_name()} if attacker != null else {}
+	var bearer := _versatile_bearer(unit)
+	if bearer == null:
+		return {}
+	var src := bearer.source_data as OPRApiClient.OPRUnit
+	var w: OPRApiClient.OPRWeapon = src.weapons[0] if src != null and not src.weapons.is_empty() else null
 	var defense := int((target as GameUnit).get_defense()) if target is GameUnit else 4
 	return {"weapon": w.name if w != null else "Weapon",
-		"recommended": AiEv.versatile_best_mode(unit.get_quality(), defense, 0, false)}
+		"recommended": AiEv.versatile_best_mode(bearer.get_quality(), defense, 0, false)}
 
 
 ## A wound allocation the core refused (only the p.15 Tough order can: `answer_fits` drops unknown slots). The third
