@@ -414,7 +414,7 @@ func add_round_caster_points() -> void:
 	if bool(t["group"]):
 		casts_per_round = int(t["value"])
 	casts_current = int(t["refill"]) if int(t["value"]) > 0 or AuraPicks.gone_rules(self).is_empty() else casts_current
-	if pool != null:
+	if pool != null and AuraPicks.has_rule(self, "Spell Accumulator", false):
 		pool.add_round_caster_points()
 	# Rules-must-log (DAT-16a): the refill is a rule effect, so it names the rule and the new
 	# token count. GameUnit is a RefCounted, so it writes through the live collector.

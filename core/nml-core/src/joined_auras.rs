@@ -11,6 +11,10 @@ use crate::unit::aura_gives;
 /// Counted by the models that had it when the game began (GF / AoF / GFF / AoFS army books 3.6.1), so it outlives them.
 const COUNTED_AT_THE_START: &str = "Vengeance";
 
+/// Each brings tokens of its own, and the two pools of a unit are told apart by both names (GF / AoF army books 3.6.1: one unit
+/// can buy each for another model). A unit with both keeps both until the second model has fallen, too.
+const TOKEN_RULES: [&str; 2] = ["Caster", "Spell Accumulator"];
+
 /// The rules an item gives its unit, and per model that carried it whether it lives.
 #[derive(Clone, Default)]
 pub struct AuraItem {
@@ -33,6 +37,15 @@ impl Member {
     fn carrier_fell(&self, rule: &str) -> bool {
         let mut items = self.items.iter().filter(|i| i.rules.iter().any(|r| r.trim() == rule)).peekable();
         items.peek().is_some() && items.all(|i| !i.carriers.is_empty() && !i.carriers.contains(&true))
+    }
+
+    /// The other rule that brings tokens still stands beside `rule` (`TOKEN_RULES`).
+    fn other_tokens_stand(&self, rule: &str) -> bool {
+        let base = crate::rules::base_rule_name(rule);
+        TOKEN_RULES.contains(&base.as_str()) && self.rules.iter().any(|r| {
+            let other = crate::rules::base_rule_name(r);
+            other != base && TOKEN_RULES.contains(&other.as_str()) && !self.carrier_fell(r.trim())
+        })
     }
 
     fn bears(&self, aura: &str) -> bool {
@@ -62,6 +75,7 @@ pub fn joined_aura_rules(
             joins && (lent && !given.contains(r) || name.ends_with(" Aura") && !borne.contains(&name) && (!reader.alive || reader.carrier_fell(name)))
         } else {
             reader.carrier_fell(name) && !given.contains(r) && crate::rules::base_rule_name(name) != COUNTED_AT_THE_START
+                && !reader.other_tokens_stand(name)
         };
         if ends {
             crate::sim::trace_rule("joined-aura", r, "ends with its last bearer");

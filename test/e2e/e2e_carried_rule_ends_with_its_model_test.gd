@@ -22,7 +22,7 @@ func after_test() -> void:
 
 
 ## Three Riders of `faction`; `carriers` of them have the item, which gives `rule` (with `rating`, 0 = none).
-func _riders(seat: String, system: String, faction: String, rule: String, rating: int, carriers := 1, epoch := EPOCH) -> GameUnit:
+func _riders(seat: String, system: String, faction: String, rule: String, rating: int, carriers := 1, epoch := EPOCH, more: Array = []) -> GameUnit:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.need_epoch(EPOCH)
 	AiActRecorder.rules_epoch = epoch
@@ -34,7 +34,7 @@ func _riders(seat: String, system: String, faction: String, rule: String, rating
 		{"id": "u1", "selectionId": "u1", "name": "Riders", "size": 3, "cost": 0, "quality": 4, "defense": 4,
 		"rules": [{"name": "Fast", "label": "Fast"}], "items": [], "loadout": [
 		{"name": "Blade", "type": "ArmyBookWeapon", "count": 3, "range": 0, "attacks": 1, "specialRules": [], "label": "Blade (A1)"},
-		{"name": ITEM, "type": "ArmyBookItem", "count": carriers, "label": ITEM, "content": [gives]}]}]})
+		{"name": ITEM, "type": "ArmyBookItem", "count": carriers, "label": ITEM, "content": [gives]}] + more}]})
 	army.player_id = 1
 	am.armies[1] = army
 	await am.spawn_army(army)
@@ -117,3 +117,19 @@ func test_no_caster_without_the_model() -> void:
 	_stand(_carriers(u)[0], true)   # back again: the next round brings tokens
 	u.add_round_caster_points()
 	assert_int(u.casts_current).is_equal(held + 2)
+
+
+## A Caster and a Spell Accumulator from two models of one unit: both pools of tokens stay until the second model has fallen.
+func test_two_token_items_on_two_models(first: String, test_parameters := [[ITEM], ["Odd Vessel"]]) -> void:
+	var u := await _riders("H", "gf", "change_disciples", "Caster", 1, 1, EPOCH, [{"name": "Odd Vessel", "type": "ArmyBookItem",
+		"count": 1, "label": "Odd Vessel", "content": [{"name": "Spell Accumulator", "rating": 1, "type": "ArmyBookRule"}]}])
+	var carrier := func(item: String) -> ModelInstance: return u.models.filter(func(m: ModelInstance) -> bool: return m.properties.get("equipment", []).has(item))[0]
+	assert_object(carrier.call(ITEM)).is_not_same(carrier.call("Odd Vessel"))
+	var pools := func() -> Array: return [u.is_caster(), u.casts_current, u.pool.casts_current]
+	assert_array(pools.call()).is_equal([true, 1, 1])
+	_stand(carrier.call(first), false)
+	u.add_round_caster_points()
+	assert_array(pools.call()).override_failure_message(_log()).is_equal([true, 2, 2])
+	_stand(carrier.call("Odd Vessel" if first == ITEM else ITEM), false)
+	u.add_round_caster_points()
+	assert_array(pools.call()).override_failure_message(_log()).is_equal([false, 2, 2])
