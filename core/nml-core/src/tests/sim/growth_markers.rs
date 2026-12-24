@@ -267,20 +267,26 @@ use super::*;
         assert_eq!(off.growth_markers[1], 0, "below 73 the credit stays host-only");
     }
 
+    fn regenerating_bearer(epoch: u32) -> (Vec<UnitStatic>, State) {
+        let (mut stats, st) = super::melee_landing_gaps::two_unit_melee(1, 1, 6);
+        stats[1].growth = mixed_growth();
+        stats[1].ctx = Ctx { rules_epoch: epoch, playtest_rules: true, regeneration: true,
+            regen_named: true, regen_target: 5, regen_target_spell: 5, ..stats[1].ctx };
+        (stats, st)
+    }
+
     #[test]
     fn ignored_wounds_from_each_source_pay_for_the_next_melee() {
         let mut wrong = vec![];
         for source in ["spell", "Deadly", "effect", "breath", "surprise", "storm", "impact", "self-destruct", "terrain", "hazardous", "backlash"] {
             for epoch in [198, 199] {
-                let (mut stats, mut st) = super::melee_landing_gaps::two_unit_melee(1, 1, 6);
-                stats[1].growth = mixed_growth();
-                stats[1].ctx = Ctx { rules_epoch: epoch, playtest_rules: true, regeneration: true,
-                    regen_named: true, regen_target: 5, regen_target_spell: 5, ..stats[1].ctx };
+                let (mut stats, mut st) = regenerating_bearer(epoch);
                 let seams = hero_seams(epoch);
                 let mut shot = ShootResult::default();
                 let mut dice = match source {
                     "impact" | "surprise" | "storm" | "breath" => vec![vec![6], vec![1]],
-                    "terrain" | "hazardous" | "backlash" => vec![],
+                    "hazardous" => vec![],
+                    "backlash" => vec![vec![1], vec![6]],
                     _ => vec![vec![1]],
                 };
                 let n = if source == "Deadly" { 3 } else { 1 };
@@ -324,10 +330,13 @@ use super::*;
                     }
                     "terrain" => {
                         st.buffs[1].push(super::v361_buff_grants::grant("Regeneration"));
-                        dangerous_regeneration(&stats, &mut st, 1, 1, cover, seams, &mut tray, &mut shot);
+                        roll_consolidate_dangerous(&stats, &mut st, 1, "Def".into(), 1, cover, seams, (&mut tray, &mut shot));
                     }
                     "hazardous" => { hazardous_self_wounds(&stats, &mut st, 1, "Gun", 1, 1, cover, seams, &mut tray, &mut shot, &mut None); }
-                    _ => { ignore_self_wounds(&stats, &mut st, 1, 1, WoundSource::Spell(0), cover, seams, &mut tray, &mut shot); }
+                    _ => {
+                        let spell = Spell { name: "Bolt".into(), effect_hits: 1, weapon_rules: vec!["Hazardous".into()], ..Default::default() };
+                        tray_spell_damage(&stats, &mut st, 1, 1, 1, 0, 0, &spell, None, cover, seams, &mut tray, &mut shot);
+                    }
                 }
                 let feed = tray.feed().unwrap();
                 assert_eq!((feed.draws(), feed.mismatch.as_ref(), feed.starved_at), (draws, None, None), "{source} {epoch}");
@@ -342,4 +351,67 @@ use super::*;
             }
         }
         assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn regenerative_strength_after_a_standalone_terrain_test() {
+        use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+        // A normal move counts remaining wounds. The standalone step also takes an explicit dice count.
+        let args = DangerousArgs { dice: 2, ..Default::default() };
+        let dice = [vec![1, 1], vec![5, 1]];
+        for remaining in [1, 2] {
+            let (stats, mut st) = regenerating_bearer(199);
+            st.wounds[1][0] = remaining;
+            match step_dangerous(&stats, &st, "b", &dangerous_bar_board(), &args, hero_seams(199), &dice, "auto") {
+                DangerousStep::Done { state, lines, .. } => {
+                    let survives = remaining - 1;
+                    let count = lines.iter().filter(|l| l.rule == "regenerative_strength").count();
+                    assert_eq!(state.alive[1], survives);
+                    assert_eq!((state.growth_regenerative_strength[1], count), (survives, survives as usize));
+                }
+                other => panic!("expected terrain to finish: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn regenerative_strength_only_banks_if_the_bearer_survives_the_effect() {
+        for source in ["hazardous", "backlash", "crossing"] {
+            for remaining in [1, 2] {
+                let (mut stats, mut st) = regenerating_bearer(199);
+                st.wounds[1][0] = remaining;
+                let seams = hero_seams(199);
+                let mut shot = ShootResult::default();
+                let dice = match source {
+                    "hazardous" => vec![vec![5], vec![1]],
+                    "backlash" => vec![vec![1], vec![6], vec![5, 1]],
+                    _ => vec![vec![6, 6], vec![5, 1]],
+                };
+                let draws = dice.len();
+                let mut tray = Tray::supplied(dice);
+                let cover = Cover::Recorded(None);
+                match source {
+                    "hazardous" => { hazardous_self_wounds(&stats, &mut st, 1, "Gun", 2, 1, cover, seams, &mut tray, &mut shot, &mut None); }
+                    "backlash" => {
+                        let spell = Spell { name: "Bolt".into(), effect_hits: 1,
+                            weapon_rules: vec!["Hazardous".into(), "Deadly(2)".into()], ..Default::default() };
+                        tray_spell_damage(&stats, &mut st, 1, 1, 1, 0, 0, &spell, None, cover, seams, &mut tray, &mut shot);
+                    }
+                    _ => {
+                        stats[0].crossing_attack = Some(crate::unit::CrossingAttackSpec { dice: 2, wound_target: 6 });
+                        let before = st.clone();
+                        st.positions[0][0][0] = 12.0 * IN2M;
+                        tray_crossing_attack(&stats, &before, &mut st, 0, seams, &mut tray, &mut shot);
+                    }
+                }
+                let feed = tray.feed().unwrap();
+                assert_eq!((feed.draws(), feed.mismatch.as_ref(), feed.starved_at), (draws, None, None), "{source}");
+                let survives = remaining - 1;
+                assert_eq!(st.alive[1], survives, "{source}");
+                let lines = tray.all_lines().iter().filter(|l| l.text.contains("Regenerative Strength")).count();
+                let log = shot.log.iter().filter(|l| l.contains("Regenerative Strength")).count();
+                let actual = (st.growth_regenerative_strength[1], lines, log);
+                assert_eq!(actual, (survives, survives as usize, survives as usize), "{source} at {remaining}");
+            }
+        }
     }

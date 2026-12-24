@@ -1332,7 +1332,7 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
         finish_protection(statics, state, host, true, epoch, &def, tray);
         if source != WoundSource::Terrain { shot.hazardous_protected.push((host, cast)); }
     }
-    growth_from_effect(statics, state, i, wounds - left, epoch, tray, shot);
+    // The caller credits ignored wounds once the rest of the effect has landed.
     left
 }
 
@@ -2976,13 +2976,13 @@ pub(crate) fn tray_crossing_attack(
             text: format!("Crossing Attack: {crossing_models} model{} of {owner} cross {tname} — {wounds} of {n} dice wound (no save)",
                 if crossing_models == 1 { "" } else { "s" }) });
         // No Defense save. Ignore wounds before asking who takes the remainder.
+        let caused = wounds;
         let wounds = if wounds > 0 && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             let def = effect_hit_defense(statics, next, target, "crossing_attack", seams, tray);
             let (left, rolled) = crate::dice::ignore_tracking(
                 (wounds, 0, 0), &def, &tname, tray, &mut shot.rolls, spend_lent_ignore(statics, next, target, false, seams.rules_epoch),
             );
             if rolled { finish_protection(statics, next, target, true, seams.rules_epoch, &def, tray); }
-            growth_from_effect(statics, next, target, wounds - left, seams.rules_epoch, tray, shot);
             left
         } else { wounds };
         if wounds > 0 {
@@ -2994,6 +2994,7 @@ pub(crate) fn tray_crossing_attack(
             land_chain_report(statics, next, tray, target, before);
             credit_wipe(statics, next, si, target, target_alive_before, seams, shot, tray);
         }
+        growth_from_effect(statics, next, target, caused - wounds, seams.rules_epoch, tray, shot);
     }
 }
 
@@ -9190,6 +9191,7 @@ fn hazardous_self_wounds(
     let live = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let recorded = state.kits.get(unit).is_some_and(|k| !k.is_empty());
     let mut tally = 0;
+    let mut ignored = 0;
     for _ in 0..ones {
         let bearer = hazardous_bearer(state, unit, weapon);
         if live && recorded && bearer.is_none() {
@@ -9204,6 +9206,7 @@ fn hazardous_self_wounds(
             ignore_self_wounds(statics, state, unit, x, WoundSource::Weapon, cover, seams, tray, shot)
         } else { x };
         tally += left;
+        ignored += x - left;
         if left == 0 { continue; }
         match bearer {
             Some(i) => {
@@ -9264,6 +9267,7 @@ fn hazardous_self_wounds(
             }
         }
     }
+    growth_from_effect(statics, state, unit, ignored, seams.rules_epoch, tray, shot);
     tally
 }
 
@@ -14245,6 +14249,7 @@ fn tray_spell_damage(
         let before_h = chain_snapshot(state, host, tray);
         land_pool_wounds(state, host, self_wounds, seams.tray_exact, seams, &mut shot.log);
         land_chain_report_inline(statics, state, tray, host, before_h, 0);
+        growth_from_effect(statics, state, host, trigger_ones * per_one - self_wounds, seams.rules_epoch, tray, shot);
         let (rs, ws) = (if trigger_ones == 1 { "" } else { "s" }, if self_wounds == 1 { "" } else { "s" });
         spell_say(tray, caster_side, format!("{}: {trigger_ones} trigger roll{rs} of 1 — {} takes {self_wounds} wound{ws}",
             spell.name, statics[state.roster.profile[host]].name));
@@ -16172,10 +16177,11 @@ fn roll_consolidate_dangerous(statics: &[UnitStatic], next: &mut State, winner: 
     tray.owner_next(Some(winner));
     tray.name_next("dangerous"); // the table's kind (`roll_consolidate_dangerous`): its dice line counts the 1s
     let faces = tray.roll(n as usize);
-    let w = dangerous_wounds(&faces);
+    let caused = dangerous_wounds(&faces);
     shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
-    let (w, _) = dangerous_regeneration(statics, next, winner, w, cover, seams, tray, shot);
+    let (w, _) = dangerous_regeneration(statics, next, winner, caused, cover, seams, tray, shot);
     if w > 0 { let b = chain_snapshot(next, winner, tray); land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch); land_chain_report(statics, next, tray, winner, b); }
+    growth_from_effect(statics, next, winner, caused - w, seams.rules_epoch, tray, shot);
 }
 
 /// Publish the positions already resolved by the core, in living capture-slot order.
@@ -17211,7 +17217,7 @@ fn resolve_with(
             if n > 0 {
                 tray.name_next("dangerous"); // the table's kind (`resolve_with`): its dice line counts the 1s
                 let faces = tray.roll(n as usize);
-                let w = dangerous_wounds(&faces);
+                let caused = dangerous_wounds(&faces);
                 shot.rolls.push(crate::dice::Roll {
                     kind: "attack",
                     count: n,
@@ -17219,7 +17225,7 @@ fn resolve_with(
                     faces,
                     owner: statics[pi_s].name.clone(),
                 });
-                let (w, _) = dangerous_regeneration(statics, &mut next, si, w, cover, seams, tray, shot);
+                let (w, _) = dangerous_regeneration(statics, &mut next, si, caused, cover, seams, tray, shot);
                 if w > 0 {
                     // main.gd:1042-1043 — the snapshot for that later test, taken
                     // BEFORE these wounds land.
@@ -17255,6 +17261,7 @@ fn resolve_with(
                         shot.mark("dangerous_end_morale");
                     }
                 }
+                growth_from_effect(statics, &mut next, si, caused - w, seams.rules_epoch, tray, shot);
             }
         }
     }
