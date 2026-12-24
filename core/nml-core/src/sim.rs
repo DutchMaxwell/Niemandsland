@@ -4431,6 +4431,7 @@ fn mind_control_on(
     let passed = control_morale_passed(statics, next, ti, ControlMoraleSource { owner, rule, on_target: true }, seams, tray, shot);
     say_control_test(next.player[bearer], rule, owner, &statics[next.roster.profile[ti]].name, passed, tray);
     if passed { return; }
+    if tray.checking() { return; }
     let tname = &statics[next.roster.profile[ti]].name;
     let side = next.player[bearer];
     // MOR-18, rules 3.6: the same unit is MOVED by Mind Control only
@@ -4948,7 +4949,7 @@ fn tray_piercing_tag(
                 if record {
                     tray.owner_next(Some(bearer));
                 }
-                let faces = tray.roll_aside(1);   // the marker only moves AP, never which weapon fires: the shoot check stays exact
+                let faces = tray.roll(1);   // the marker only moves AP, never which weapon fires: the check answers the die itself
                 if record {
                     shot.rolls.push(crate::dice::Roll { kind: "attack", count: 1, target: t.place_roll, faces: faces.clone(), owner: statics[pb].name.clone() });
                 }
@@ -5268,7 +5269,7 @@ fn tray_precision_markers(
                 if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
                     tray.owner_next(Some(bearer));
                 }
-                let faces = tray.roll_aside(dice);   // the spot cannot change which weapon fires: the shoot check stays exact
+                let faces = tray.roll(dice);   // the spot cannot change which weapon fires: the check answers the die itself
                 if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
                     shot.rolls.push(crate::dice::Roll { kind: "attack", count: dice as i64, target: b.place_roll, faces: faces.clone(), owner: owner.clone() });
                 }
@@ -17264,6 +17265,7 @@ fn resolve_with(
             let mut gone: Vec<usize> = Vec::new();
             for (m, n, h, foot) in jumps {
                 tray.owner_next(Some(si));
+                tray.name_next("jump");
                 let faces = tray.roll(n as usize);
                 let lands = crate::mv::jump::jump_passes(&faces);
                 let line = format!("Jump: {name} model {} jumps down {h:.0} in - {faces:?} at 2+ - {}", m + 1,
