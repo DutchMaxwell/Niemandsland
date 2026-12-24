@@ -319,3 +319,15 @@ fn the_weapons_own_surge_is_remembered_before_an_alias_stamps_over_it() {
     assert!(!stamp(false, EPOCH_199_MARK_GRANTS), "no Surge on the weapon, nothing to remember");
     assert!(!stamp(true, EPOCH_198_GRANT_SCOPE), "recorded games stay");
 }
+
+#[test]
+fn sergeant_estimate_credits_the_mount_but_not_the_single_replacement_after_losses() {
+    for (epoch, expected) in [(198, None), (199, Some(json!(1)))] {
+        let mut read = lookup_from(&[("Sergeant", entry("Sergeant", json!({"ap_bonus":1})))]);
+        let mut profiles = [4, 5, 1].map(|n| fields(&[("count", json!(n)), ("attacks", json!(n * 2))]));
+        stamp_profile_tail(&unit(&["Sergeant"], 1), &mut profiles, epoch, &mut read);
+        assert_eq!(profiles[0].get("sergeant_ap"), Some(&json!(1)));
+        assert_eq!(profiles[1].get("sergeant_ap"), expected.as_ref());
+        assert!(!profiles[2].has("sergeant_ap"));
+    }
+}
