@@ -1,9 +1,6 @@
 extends GdUnitTestSuite
-## E2E — #192 (grilled 2026-07-30): "you can move, then change formation which can give you
-## several inches of movement." A reform IS movement (OPR knows no separate formation
-## change), so in a running solo game NO model may end closer to any enemy than it stood.
-## Offenders are clamped back along their reform path (grill: clamp, not block); sandbox
-## play stays free. Drives the REAL arrange tool on main.tscn.
+## Reforming counts as movement against the computer and on shared Automatic tables.
+## Online, both players see a gain in the log. Local Manual play stays free.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 
@@ -50,7 +47,7 @@ func test_solo_reform_never_gains_ground(timeout := 120000) -> void:
 	var uf := _spread_unit_vs_foe()
 	var rear := ((uf[0] as GameUnit).models[0] as ModelInstance).node as Node3D
 	var gap_before := _gap_to_foe(rear, uf[1])
-	await E2EBoot.start_activation(_main, uf[0])   # the explicit activation a player opens first (the formation tools are gated)
+	assert_bool(await E2EBoot.start_activation(_main, uf[0])).is_true()   # the explicit activation a player opens first (the formation tools are gated)
 	_main.object_manager.arrange_selected_in_rows(1)
 	assert_float(_gap_to_foe(rear, uf[1])) \
 		.override_failure_message("#192 — the reform pulled the rear model %.3f m closer to the enemy: free inches" % (gap_before - _gap_to_foe(rear, uf[1]))) \
@@ -69,3 +66,45 @@ func test_sandbox_reform_stays_free(timeout := 120000) -> void:
 	_main.object_manager.arrange_selected_in_rows(1)
 	# The centred single row legitimately pulls the trailing anchor forward — sandbox is free.
 	assert_float(_gap_to_foe(rear, uf[1])).is_less(gap_before)
+
+
+## Use the same shortcuts in both modes. Positions and gaps are in metres.
+func test_automatic_reform(arrow: bool, online: bool, test_parameters := [
+		[false, false], [true, false], [false, true], [true, true]]) -> void:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main._apply_turn_token(1)
+	var uf := _spread_unit_vs_foe()
+	var rear := ((uf[0] as GameUnit).models[0] as ModelInstance).node as Node3D
+	var gap_before := _gap_to_foe(rear, uf[1])
+	assert_bool(await E2EBoot.start_activation(_main, uf[0])).is_true()
+	var real_net: Node = _main.network_manager
+	var net := SkirmishTable.WireNet.new()
+	if online:
+		net.is_host = true
+		net.army_manager = _main.opr_army_manager
+		_main.network_manager = net
+		_main.object_manager._network_manager = net
+	var applied := []
+	_main.object_manager.arrangement_applied.connect(func(shape: String) -> void: applied.append(shape))
+	var key := InputEventKey.new()
+	key.keycode = KEY_A if arrow else KEY_1
+	key.physical_keycode = key.keycode
+	key.pressed = true
+	key.shift_pressed = arrow
+	_main.get_viewport().push_input(key)
+	await _runner.simulate_frames(2)
+	_main.object_manager._network_manager = real_net
+	_main.network_manager = real_net
+	var wire := net.wire
+	net.free()
+	assert_array(applied).contains_exactly(["arrow" if arrow else "rows"])
+	var entries: Array = _main.battle_log.entries()
+	if online:
+		assert_float(_gap_to_foe(rear, uf[1])).is_less(gap_before - 0.0127)   # Over half an inch in metres triggers the warning.
+		assert_bool(wire.any(func(f: Dictionary) -> bool:
+			return f.t == "rpc" and f.p.m == "sync_log_event" and "Reform gains up to" in f.p.a[1])).is_true()
+		assert_bool(entries.any(func(e: Dictionary) -> bool: return str(e.text).contains("Reform gains up to"))).is_true()
+	else:
+		assert_float(_gap_to_foe(rear, uf[1])).is_greater_equal(gap_before - 0.002)
+		assert_bool(entries.any(func(e: Dictionary) -> bool: return str(e.text).contains("no free inches"))).is_true()
