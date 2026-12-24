@@ -565,8 +565,8 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	var stamp := Callable()
 	if at_start != null:
 		stamp = func(plain: Dictionary) -> void:
-			_put_on_start_spots(main, plain, at_start)
-	var h := _capture_standing_on(sc, _start_spots(main, at_start) if has_instinctive(at_start) else {}, stamp, viewer)
+			_put_on(plain, at_start, _start_spots(main, at_start, ai))
+	var h := _capture_standing_on(sc, _start_spots(main, at_start, ai) if has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
 		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
 	return h
@@ -2359,21 +2359,20 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## (`last_move_paths`), so the transcript's placement replays the move through the core's move check. After a player's drag
 ## that is where the open activation's own board has each model, the spot its trail begins at; the move ledger speaks only
 ## for a model that board does not know. A model without either stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
-static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
-	_put_on(plain, gu, _start_spots(main, gu))
-
-
-## {model: where the activation of `gu` began} for the models that moved (else the move ledger's and the session's spots).
-static func _start_spots(main, gu: GameUnit) -> Dictionary:
-	var start := _path_starts(main.solo_controller)
+## `walked`: the last way is the one this unit has just walked (the computer's activation, an Auto charge). A person's own drag
+## never reads it: the computer, or this unit's Auto button a round before, may have left it.
+static func _start_spots(main, gu: GameUnit, walked: bool) -> Dictionary:
+	var start := _path_starts(main.solo_controller) if walked else {}
 	if start.is_empty():
 		var ledger: Dictionary = main._human_charge_starts(gu)
-		for m in gu.get_alive_models_with_attached():
+		var own := gu.get_alive_models_with_attached()
+		for m in own:
 			if m.node != null and ledger.has(int(m.node.get_meta("network_id", 0))):
 				var v: Vector2 = ledger[int(m.node.get_meta("network_id", 0))]
 				start[m] = Vector3(v.x, m.node.global_position.y, v.y)
 		for e: Dictionary in (_sessions.get(gu.unit_id, {}) as Dictionary).get("start_models", []):
-			start[e["model"]] = e["at"]
+			if e["model"] in own:   # every other unit is read where it stands now
+				start[e["model"]] = e["at"]
 	return start
 
 
