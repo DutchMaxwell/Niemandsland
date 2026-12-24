@@ -180,7 +180,6 @@ func test_place_for_me_on_the_heros_card_is_the_units() -> void:
 	assert_float(far.node.global_position.distance_to(fell.node.global_position) / INCH).override_failure_message(_said()).is_less(3.0)
 
 
-## GF Orc Marauders / AoF Orcs v3.6.1, Speed Feat Aura: the squad and its joined Hero both have the feat. One unit, one use.
 ## The Advance ring drawn around `unit`'s first model.
 func _ring(unit: GameUnit) -> String:
 	for root: Node3D in _t.main.movement_range_controller.get_children():
@@ -202,6 +201,7 @@ func test_the_notice_on_the_hero_goes_with_the_start() -> void:
 	assert_bool(shown.any(func(n: Variant) -> bool: return is_instance_valid(n) and n.is_visible_in_tree())).is_false()
 
 
+## GF Orc Marauders / AoF Orcs v3.6.1, Speed Feat Aura: the squad and its joined Hero both have the feat. One unit, one use.
 func test_the_speed_feat_is_one_use_from_both_wheels(from_hero: bool, test_parameters := [[true], [false]]) -> void:
 	await _table("H1", GF, "Prosecution Sisters")
 	for u: GameUnit in [_squad, _hero]:   # as the import of such a list leaves them
