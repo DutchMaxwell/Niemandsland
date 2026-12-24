@@ -231,12 +231,12 @@ func show_link(state: int) -> void:
 			HouseStyle.set_chip(_link, "CONNECTION LOST", HouseStyle.CHIP_ENEMY)
 
 
-## A finished solo table stays open for inspection after the result is dismissed.
+## Use the same result as Next Round, including when players switch back to Manual.
 func _turn() -> int:
+	if bool(_main.call(&"_round_action_finished")):
+		return Turn.FINISHED
 	if (_main.get(&"solo_ai_slots") as Dictionary).is_empty():
 		return Turn.NONE
-	if bool(_main.get(&"_solo_game_finished")):
-		return Turn.FINISHED
 	return Turn.OPPONENT if bool(_main.get("_solo_ai_busy")) else Turn.YOURS
 
 

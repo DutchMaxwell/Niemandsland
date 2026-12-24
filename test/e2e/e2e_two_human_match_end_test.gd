@@ -37,6 +37,25 @@ func _end_the_match(sys: String, seat: String) -> void:
 	assert_int(_t.count("=== GAME OVER")).override_failure_message("%s" % [_t.lines]).is_equal(1)
 
 
+func _phase_label() -> String:
+	var bar: Node = _t.main.get_node("UI/HUD/TopBar")
+	return (bar.items().state.get_node("Row/Text") as Label).text
+
+
+func test_top_bar_tracks_the_last_activation(seat: String, test_parameters := [["H"], ["O"]]) -> void:
+	var last := await _last_round("gff", seat)
+	SoloHarness.turn_to(_t.main, 1)
+	_t.main.unit_dock.present_unit(last)
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.press_button("Activate")).is_true()
+	await _t.runner.simulate_frames(4)
+	assert_str(_phase_label()).is_equal("PLAYING")
+	assert_bool(_t.press_button("End activation")).is_true()
+	await _t.runner.simulate_frames(6)
+	assert_int(_t.count("=== GAME OVER")).is_equal(1)
+	assert_str(_phase_label()).is_equal("GAME OVER")
+
+
 func _summary() -> String:
 	return "" if _panels().is_empty() else (_panels()[0].find_child("Summary", true, false) as Label).text
 
@@ -98,6 +117,7 @@ func test_the_guest_reads_the_result_and_stops(sys: String, test_parameters := [
 		_t.net.command_received.emit("match_over", ends[0]["p"], 1)
 	await _t.runner.simulate_frames(2)
 	assert_str(_summary()).is_equal(words)
+	assert_str(_phase_label()).is_equal("GAME OVER")
 	assert_int(_t.count("=== GAME OVER")).override_failure_message("the host's log line already came over the wire").is_zero()
 	await _t.main.radial_menu_controller.card_toggle_activation(mine)
 	await _t.main.radial_menu_controller.card_start_activation(mine)
@@ -180,5 +200,6 @@ func test_a_manual_table_stays_open(seat: String, ended_before: bool, test_param
 	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	await _press_next_round()
 	assert_int(_t.main.opr_army_manager.current_round).is_equal(5)
+	assert_str(_phase_label()).is_equal("PLAYING")
 	if seat == "O":
 		assert_array(_ends()).is_empty()

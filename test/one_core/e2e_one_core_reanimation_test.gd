@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## One-core activation start (Reanimation) witness and door suite.
 ## Compares `CoreActivation.run_start` against the frozen 17-case table golden recorded on origin/main
 ## (`test/fixtures/one_core/golden_reanimation_table.json`) under D-PAR1, and pins interactive click
-## allocation (solo + hotseat + online/batch/both-AI gates), Activate lifecycle (refused check_begin,
+## allocation (solo + hotseat + online sync, batch/both-AI gates), Activate lifecycle (refused check_begin,
 ## Cancel lock, Cancel snapshot clear, re-Activate after damage, Surprise + Reanimation human volley,
 ## Auto shoot paid-merge), and online restored-position / AoF:R regiment tray sync.
 ##
@@ -470,7 +470,7 @@ func test_a_joined_carrier_can_request_a_check_but_cannot_grant_a_roll_alone() -
 	assert_str(Witness._rng_state(_main)).is_equal(before)
 
 
-func test_interactive_click_allocation_solo_hotseat_and_online_gate(timeout := 120000) -> void:
+func test_interactive_click_allocation_solo_hotseat_and_online_sync(timeout := 120000) -> void:
 	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
 		return
 	assert_bool(CoreActivation.CHOICE_DEFAULT_ON.has("reanimation")).override_failure_message("reanimation not in CHOICE_DEFAULT_ON").is_true()
@@ -510,7 +510,7 @@ func test_interactive_click_allocation_solo_hotseat_and_online_gate(timeout := 1
 	_main.solo_ai_slots = {2: true}
 	var built_ai := _make_reanim_unit({"player": 2, "unit_name": "AiBots", "models": 4, "dead": 2})
 	assert_array(CoreActivation.pending_choices(_main, built_ai["unit"] as GameUnit, start_t)).is_empty()
-	# 4. Online room: host-automatic (never opens prompt), broadcasts wounds THEN move position for loose models,
+	# 4. One online candidate in batch needs no prompt. Send wounds before position for loose models,
 	# and broadcasts wounds ONLY (no broadcast_move) for AoF:R regiment tray members.
 	_clear_board()
 	SoloHarness.instant(_main)
