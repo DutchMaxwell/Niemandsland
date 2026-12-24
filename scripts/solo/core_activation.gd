@@ -4311,8 +4311,9 @@ static var _tables := 0   # goes up with each table that is replaced (reset_all)
 ## order - each model's position and facing exactly as ObjectManager._start_dragging stores them (before the lift).
 ## R6: a unit that already moved this round (an MP rejoin brings it back moved but not activated) starts where the move
 ## ledger says the round began for it (XZ; the height stays the model's own), so a new Start cannot launder that move.
+## `again`: this activation was started before and got lost, so a move of the round is its own; else an earlier activation's.
 ## False, and nothing changes, when `gu` is not a lifecycle unit, already has a session, or the capture failed.
-static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> bool:
+static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again := false) -> bool:
 	if not is_lifecycle_unit(main, gu) or _sessions.has(gu.unit_id):
 		return false
 	var h := capture(main)
@@ -4341,7 +4342,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	var s := {"handle": h, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"started_shaken": gu.is_shaken or (host != null and not shaken_refusal(host).is_empty()),
-		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
+		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {}, "moved_earlier": [],
 		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0,
 		"resolved_before": _resolved.get(host.unit_id) if host != null
 			and _resolved_unit.get(host.unit_id, 0) == host.get_instance_id() else null}
@@ -4350,6 +4351,8 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> boo
 	for u in [gu] + gu.get_attached_heroes():   # step 32: each moved_round before the Start (null = none), for the reset
 		s["moved_before"][u.unit_id] = u.unit_properties.get("moved_round")
 		s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
+		if not again and u.unit_properties.get("act_moved_round") == round_no:
+			s["moved_earlier"].append(u.unit_id)
 	_sessions[gu.unit_id] = s
 	_roll_start_inches(main, gu, s)
 	if main.save_manager != null:
@@ -4860,14 +4863,17 @@ static func can_select_hold(unit: GameUnit, main = null) -> bool:
 	return false
 
 
-## Off declares Hold only until this activation moves. Explicit actions stand even at zero inches.
+## Off declares Hold only until this activation moves. Explicit actions stand even at zero inches. The move of an earlier
+## activation of the round (Second Wind) does not count, the exit from a transport before the Start does.
 static func human_shot_mode(main, unit: GameUnit) -> int:
 	if int(main.object_manager._movement_cap) == CAP_OFF and indirect_uses_declaration() and unit != null:
+		var round_no: int = main.opr_army_manager.current_round
+		var earlier: Array = (_sessions.get(unit.unit_id, {}) as Dictionary).get("moved_earlier", [])
 		for member in [unit] + unit.get_attached_heroes():
-			if int(member.unit_properties.get("act_moved_round", -1)) == main.opr_army_manager.current_round:
+			var moved: bool = int(member.unit_properties.get("act_moved_round", -1)) == round_no and not earlier.has(member.unit_id)
+			if moved or int(member.unit_properties.get("exit_move_round", -1)) == round_no:
 				return AiDecision.Action.ADVANCE
-		if not session_open(unit.unit_id) or not has_moved(main, unit):
-			return AiDecision.Action.HOLD
+		return AiDecision.Action.ADVANCE if session_open(unit.unit_id) and has_moved(main, unit) else AiDecision.Action.HOLD
 	return declared_mode(main)
 
 
