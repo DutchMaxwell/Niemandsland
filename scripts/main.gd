@@ -6526,7 +6526,7 @@ func _solo_spend_records(uu: GameUnit, spent: Array, move_kind: int = -1) -> voi
 		if battle_log != null and not said.has(spell):
 			said[spell] = true
 			if spell == "Speed Debuff" and int(rd.get("advance_in", 0)) != 0:
-				var action := move_kind if move_kind >= 0 else CoreActivation.declared_mode(self)
+				var action := move_kind if move_kind >= 0 else CoreActivation.declared_mode(self, uu)
 				var inches := int(rd["rush_in" if action in [AiDecision.Action.RUSH, AiDecision.Action.CHARGE] else "advance_in"])
 				_log_rule_event(BattleLog.Category.MOVEMENT, "Speed Debuff: %s moves %d\" (spent)" % [uu.get_name(), inches], true)
 			elif regen.has(i):
@@ -9743,7 +9743,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 				var at: Vector3 = leg["end"]
 				route.append(Vector2(at.x, at.z))
 				now[int(leg["model"].node.get_meta("network_id", 0))] = route
-		var drop := CoreActivation.place(self, unit, CoreActivation.declared_mode(self), now)
+		var drop := CoreActivation.place(self, unit, CoreActivation.declared_mode(self, unit), now)
 		if not bool(drop.get("ok", false)):
 			for i in movers.size():
 				movers[i].node.global_position = before[i]
@@ -9780,7 +9780,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		and CoreActivation.session_open(unit.unit_id)
 	# The Auto move becomes the session's placement, so the core tests the ground the unit walked, not its start.
 	# A refused drop check changes nothing in the session; the table then rolls the test and the core reads it as paid.
-	var placed: Dictionary = CoreActivation.place(self, unit, CoreActivation.declared_mode(self), {}) if core_move else {}
+	var placed: Dictionary = CoreActivation.place(self, unit, CoreActivation.declared_mode(self, unit), {}) if core_move else {}
 	var core_tests := bool(placed.get("ok", false))
 	if core_move and not core_tests:   # said, never silent: the table's roll stands in for the core's
 		var why := "Dangerous terrain: the core refused %s's Auto move (%s) - the table rolls its test, the End does not roll again" % [
@@ -13938,6 +13938,11 @@ func _on_movement_cap_pressed(mode: int) -> void:
 	if CoreActivation.attack_pending(self):
 		_update_movement_cap_display()
 		return
+	var picked_unit := _selected_acting_unit()
+	if mode > ObjectManager.MovementCap.ADVANCE and CoreActivation.only_advances(picked_unit) and CoreActivation.on_move_path(self, picked_unit):
+		_update_movement_cap_display()
+		_show_toast("Aircraft may only Advance.")
+		return
 	var gu := _core_mode_switch_unit(mode)
 	if gu != null and object_manager._is_dragging:
 		_update_movement_cap_display()   # one-core P3 step 33, O11 (a): a press during a drag is ignored
@@ -14007,7 +14012,8 @@ func _update_movement_cap_display() -> void:
 
 ## Except for Indirect shooters who can declare Hold, one unactivated move-path unit has no Off on its selector, and
 ## an Off selector becomes Advance (a Rush or Charge picked after the Start stays). Every other selection, and the flag
-## off: Off shown, nothing changed (today's row). Runs on every selection change, from the display update and from
+## off: Off shown, nothing changed (today's row). For an Aircraft that acts a Rush or Charge left on it becomes Advance too.
+## Runs on every selection change, from the display update and from
 ## CoreActivation's open and close (the row cannot decide at build time: the AI seat exists only after _ready). The display
 ## update it calls calls it back: the guard stops that re-entry, so the pair can never recurse.
 func _refresh_movement_cap_row(_selected: Array = []) -> void:
@@ -14019,7 +14025,8 @@ func _refresh_movement_cap_row(_selected: Array = []) -> void:
 	var on_path: bool = unit != null and not unit.is_activated \
 		and CoreActivation.on_move_path(self, unit) and not CoreActivation.can_select_hold(unit, self)
 	(off as Button).visible = not on_path
-	if on_path and object_manager._movement_cap == ObjectManager.MovementCap.OFF:
+	if on_path and (object_manager._movement_cap == ObjectManager.MovementCap.OFF
+			or CoreActivation.only_advances(unit) and CoreActivation.session_open(unit.unit_id)):
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
 		_update_movement_cap_display()
 	_refreshing_cap_row = false

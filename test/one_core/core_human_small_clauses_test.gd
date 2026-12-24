@@ -77,9 +77,12 @@ func _toasts(text: String) -> Array:
 	return _main.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.text == text)
 
 
-## A Charge selector is a melee action: the door refuses with one toast, no die is thrown and the session stays open.
+## Below epoch 199 a Charge selector is a melee action: the door refuses with one toast, no die is thrown and the session stays
+## open. From 199 the pick is no action yet (e2e_shot_after_charge_pick_test).
 @warning_ignore('unused_parameter')
 func test_a_charge_selector_is_refused_with_a_reason_and_nothing_rolls(timeout := 120000) -> void:
+	var saved_epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 198
 	var att := _unit(1, "Rifles", 5, 0.0, [{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []}])
 	var foe := _unit(2, "Foe", 5, 12.0, [{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []}])
 	_started(att, ObjectManager.MovementCap.CHARGE)
@@ -93,6 +96,7 @@ func test_a_charge_selector_is_refused_with_a_reason_and_nothing_rolls(timeout :
 	assert_bool(CoreActivation.last_target == foe).override_failure_message("last_target set by a refused shot").is_false()
 	assert_int(foe.get_alive_count()).is_equal(5)
 	CoreActivation.close_session(_main, att.unit_id)
+	AiActRecorder.rules_epoch = saved_epoch
 	_free([att, foe])
 
 

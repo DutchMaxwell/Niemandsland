@@ -3471,7 +3471,7 @@ static func attack_refusal(main, unit: GameUnit, melee: bool) -> String:
 	if s.is_empty() or int(main.object_manager._movement_cap) == CAP_OFF:
 		return ""
 	var core: Object = main.solo_controller._core_node_ready()
-	var verdict: Dictionary = core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main), _tape(main, host, s))
+	var verdict: Dictionary = core.rush_shot_refusal(int(s["handle"]), host.unit_id, human_shot_mode(main, host), _tape(main, host, s))
 	if not verdict.get("ok", false):
 		push_error("rush_shot_refusal: %s" % verdict.get("reason", "missing verdict"))
 		return ""
@@ -4704,7 +4704,7 @@ static func cancel(main, gu: GameUnit) -> void:
 static func drop_refused(main, gu: GameUnit) -> bool:
 	if last_move_open(gu):
 		return _last_move_refused(main, gu)
-	var mode := declared_mode(main)
+	var mode := declared_mode(main, gu)
 	if mode == 0:
 		return false   # declared_mode reported the defect
 	var r := place(main, gu, mode, main.object_manager.drag_paths())
@@ -4961,20 +4961,47 @@ static func can_select_hold(unit: GameUnit, main = null) -> bool:
 
 ## Off declares Hold only until this activation moves. Explicit actions stand even at zero inches. The move of an earlier
 ## activation of the round (Second Wind) does not count, the exit from a transport before the Start does.
+## From EPOCH_199_MARK_GRANTS Rush or Charge on the selector is no action yet: a shot before a model moves is an Advance of zero
+## inches (only Off declares the Hold that Indirect asks for), a shot after a move is no charge but a Rush.
 static func human_shot_mode(main, unit: GameUnit) -> int:
-	if int(main.object_manager._movement_cap) == CAP_OFF and indirect_uses_declaration() and unit != null:
+	var cap := int(main.object_manager._movement_cap)
+	var picked: bool = cap in [CAP_RUSH, CAP_CHARGE] and pick_is_no_action()
+	if unit != null and (picked or cap == CAP_OFF and indirect_uses_declaration()):
+		var moved_as: int = mini(declared_mode(main, unit), AiDecision.Action.RUSH) if picked else AiDecision.Action.ADVANCE
+		var stood_as: int = AiDecision.Action.ADVANCE if picked else AiDecision.Action.HOLD
 		var round_no: int = main.opr_army_manager.current_round
 		var earlier: Array = (_sessions.get(unit.unit_id, {}) as Dictionary).get("moved_earlier", [])
 		for member in [unit] + unit.get_attached_heroes():
 			var moved: bool = int(member.unit_properties.get("act_moved_round", -1)) == round_no and not earlier.has(member.unit_id)
-			if moved or int(member.unit_properties.get("exit_move_round", -1)) == round_no:
-				return AiDecision.Action.ADVANCE
-		return AiDecision.Action.ADVANCE if session_open(unit.unit_id) and has_moved(main, unit) else AiDecision.Action.HOLD
-	return declared_mode(main)
+			if moved:
+				return moved_as
+			if int(member.unit_properties.get("exit_move_round", -1)) == round_no:
+				stood_as = AiDecision.Action.ADVANCE
+		return moved_as if session_open(unit.unit_id) and has_moved(main, unit) else stood_as
+	return declared_mode(main, unit)
+
+
+## Whether Rush or Charge on the selector is only a pick until the unit does it (GF / AoF core rules v3.6.1, actions).
+static func pick_is_no_action() -> bool:
+	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS
+
+
+## An Aircraft has the Advance alone, whatever is picked (GF / AoF core rules v3.6.1, Aircraft).
+static func only_advances(unit: GameUnit) -> bool:
+	return unit != null and pick_is_no_action() and SoloController.is_aircraft(unit)
+
+
+## A unit that has shot did what its shot declared: a selector still on Rush or Charge shows that.
+static func _selector_follows(main, declared: int) -> void:
+	if int(main.object_manager._movement_cap) in [CAP_RUSH, CAP_CHARGE] and pick_is_no_action():
+		main.object_manager.set_movement_cap(declared)
+		main._update_movement_cap_display()
 
 
 ## Movement placement still needs a band with Off selected (matching ObjectManager's max Rush band). Only a shot can declare Hold.
-static func declared_mode(main) -> int:
+static func declared_mode(main, unit: GameUnit = null) -> int:
+	if only_advances(unit):
+		return AiDecision.Action.ADVANCE
 	match int(main.object_manager._movement_cap):
 		CAP_OFF:
 			if indirect_uses_declaration():
@@ -5070,9 +5097,9 @@ static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedSt
 
 ## Step 38 (O15 (1)): the human attack door. False = not taken, the old path runs: `attacker` is not a core unit, the
 ## target is not plain (`is_plain_target`) or the table already struck. True =
-## taken. No open activation: "Activate <Unit> first.", nothing rolls. A Charge selector (a melee action) and no
-## declaration (declared_mode still reports the defect) are refused: one toast says why, nothing was shot, the session
-## stays open (the caller returns). Else the shot and its declaration from human_shot_mode go through the core with the
+## taken. No open activation: "Activate <Unit> first.", nothing rolls. No declaration
+## (declared_mode still reports the defect) is refused, and a Charge selector (a melee action) for the Auto shot, below
+## EPOCH_199_MARK_GRANTS for every shot: one toast says why, nothing was shot, the session stays open (the caller returns). Else the shot and its declaration from human_shot_mode go through the core with the
 ## session's transcript; the session's own transcript is not touched, so a refusal can be tried again. `done`: the steps
 ## have landed and `last_target` is noted for step 50; the session stays open until the door ENDS the activation (the
 ## toggle that completes a shot ends it only while the session is open - with none, "Activate" would start a new one),
@@ -5095,10 +5122,10 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		return true
 	# Auto Hold has no movement selector button. Keep the movement mode for placement.
 	var auto_hold := auto and declared == AiDecision.Action.HOLD and indirect_uses_declaration()
-	if not auto_hold and int(main.object_manager._movement_cap) == CAP_CHARGE:
+	if not auto_hold and int(main.object_manager._movement_cap) == CAP_CHARGE and (auto or not pick_is_no_action()):
 		main._show_toast("Charge is a melee action - pick Advance or Hold to shoot.")
 		return true   # nothing was shot: the caller returns and the activation stays open
-	var mode := declared_mode(main)
+	var mode := declared_mode(main, attacker)
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
 	if mode == 0:
 		main._show_toast("Pick a movement mode before shooting.")
@@ -5133,6 +5160,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if str(r["step"]) == "done":
 		last_target = target
 		last_volley_fired = bool(r.get("volley_fired", true))
+		_selector_follows(main, declared if auto_hold else mode)
 		_note_resolved(main, attacker)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size() and auto:
@@ -5158,11 +5186,11 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if cast_pending(main, attacker) or attack_pending(main):
 		return true   # refused, not a free roll
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
-			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
+			or int(main.object_manager._movement_cap) == CAP_CHARGE and not pick_is_no_action() or table_struck(attacker):
 		return false
 	if main.core_door_refused(attacker) or refuses_re_run(main, attacker, "shot"):
 		return true
-	var mode := declared_mode(main)
+	var mode := declared_mode(main, attacker)
 	var s: Dictionary = _sessions.get(attacker.unit_id, {})
 	if mode == 0:
 		return false
@@ -5183,7 +5211,8 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if aim.is_empty() or _aim_ambiguous(aim):
 		return false
 	var t := _tape(main, attacker, s)
-	t.append({"t": "intent", "kind": human_shot_mode(main, attacker), "shoot": target_a.unit_id, "split": aim, "no_step": true})
+	mode = human_shot_mode(main, attacker)
+	t.append({"t": "intent", "kind": mode, "shoot": target_a.unit_id, "split": aim, "no_step": true})
 	await TeleportLanding.offer(main, attacker, t, s)
 	_shooting = attacker
 	var sts: Array = parts.map(func(p: Dictionary) -> Dictionary: return {"n": 0, "open": false, "result": false})
@@ -5206,6 +5235,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	if str(r["step"]) == "done":
 		last_target = target_a
 		last_volley_fired = bool(r.get("volley_fired", true))
+		_selector_follows(main, mode)
 		_note_resolved(main, attacker)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
@@ -5529,7 +5559,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 		return true
 	if _resolved_before(main, gu):
 		return _open_last_move(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
-	var mode := declared_mode(main)
+	var mode := declared_mode(main, gu)
 	var no_charge := mode == AiDecision.Action.CHARGE   # a move under Charge that ends without a charge is a Rush
 	if no_charge:
 		mode = AiDecision.Action.RUSH
