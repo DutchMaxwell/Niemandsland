@@ -260,6 +260,32 @@ func test_mind_control_owner_checks_the_fourth_enemy_in_firefight(
 	assert_array(tests).is_equal(["Mind Control: Psion forces a morale test on Fourth — passed"])
 
 
+## The owner can pass up the toughest enemy. Only the checked unit rolls.
+@warning_ignore("unused_parameter")
+func test_fatigue_debuff_owner_checks_the_third_enemy(
+		do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var bearer := _unit(1, "Bearer", 0.0, 0.0, 1, ["Fatigue Debuff"], "daemons_of_war")
+	var enemies := ["First", "Second", "Third"]
+	for i in enemies.size():
+		_unit(2, enemies[i], 10.0, -6.0 + 4.0 * i, 4 - i, [], "daemons_of_war")
+	var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": ""}]
+	_main.seed_tray_rng(1)
+	var dice := func(e: Dictionary) -> void:
+		if str(e["text"]).begins_with("Fatigue Debuff: Bearer picks"):
+			SoloHarness.instant(_main, true)
+	_main.battle_log.entry_added.connect(dice)
+	var res := await _drive_pick(bearer, t, "Fatigue Debuff", ["Third"], true)
+	_main.battle_log.entry_added.disconnect(dice)
+	assert_bool(res["asked"]).override_failure_message(str(_lines)).is_true()
+	assert_int(res["checks"]).is_equal(3)
+	assert_bool(res["disabled_over"]).is_true()
+	assert_str(res["step"]).is_equal("done")
+	assert_array(_lines).contains(["Fatigue Debuff: Bearer picks Third (picked by the owner)"])
+	var tests := _lines.filter(func(l: String) -> bool: return l.contains("forces a morale test"))
+	assert_array(tests).is_equal(["Fatigue Debuff: Bearer forces a morale test on Third — passed"])
+
+
 ## The Drain question waits: no die is rolled and no token moves while it is open, and the next question comes once. A token
 ## loss with no cast in the activation is the Drain, not a mismatch.
 @warning_ignore("unused_parameter")
