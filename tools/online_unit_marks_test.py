@@ -32,7 +32,7 @@ LOCAL = {
 
 # Army state outside the unit-property channel.
 ARMY_LOCAL = {
-    "pending_round_start",  # save checkpoint
+    "pending_round_start", "open_arrivals",  # save checkpoints
     "rapid_round_one_done",  # round one setup
     "redeploy_done",  # deployment progress
     "second_wind_start",  # deterministic army size at setup

@@ -1,0 +1,300 @@
+extends GdUnitTestSuite
+## A file saved while the round's Ambush arrivals are open is loaded: the arrivals go on where the file was saved, and only then the round
+## opens. Nothing that came before is done twice. Real: the main scene, the round start and the file through the Load dialog's hand-over.
+## `fresh` = a table that has not played yet, as after the game's start.
+
+const Reserve := preload("res://test/support/reserve_facade.gd")
+const SAVE := "user://open_arrivals.nml"
+const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+const ASKED := "place ONE reserve unit"
+
+var _t: SkirmishTable
+
+
+func after_test() -> void:
+	if _t != null:
+		_t.teardown()
+	_t = null
+	SoloController.mission_reset("end", {})
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+func _unit(called: String) -> GameUnit:
+	return _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool: return u.get_name() == called)[0]
+
+
+func _held(called: String, z_in: float, rules: Array = []) -> GameUnit:
+	var unit := _t.unit("gf", 1, called, 1, 12, -200.0, z_in, BLADE, rules)
+	unit.unit_properties["ambush_reserve"] = true
+	return unit
+
+
+## Two units of the computer's on the table, the player's "Reserve" off it.
+func _table(round_number := 2, rules: Array = []) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	for i in 2:
+		_t.unit("gf", 2, "Foe%d" % i, 1, 12, 20.0, 12.0 * i, BLADE)
+	_held("Reserve", 0.0, rules)
+	_t.main.opr_army_manager.current_round = round_number
+
+
+## The models stand where a file's models stand, so that the save holds them.
+func _stand() -> void:
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:
+			if model.node.get_parent() != _t.main.object_manager:
+				model.node.reparent(_t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+
+
+func _until(ready: Callable, limit_ms := 12000) -> bool:
+	var end := Time.get_ticks_msec() + limit_ms
+	while not ready.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return ready.call()
+
+
+## After the load. False ends the case: what follows needs the open question.
+func _asked_again(called := "Reserve") -> bool:
+	var asked := await _asked(called)
+	assert_bool(asked).override_failure_message("nobody asks again: %s" % [_t.lines]).is_true()
+	return asked
+
+
+## The player is asked, and `called` may arrive.
+func _asked(called := "Reserve") -> bool:
+	return await _until(func() -> bool:
+		return Reserve.prompt_open(_t.main) and Reserve.prompt_text(_t.main).contains(ASKED) and Reserve.in_arrival_pool(_t.main, _unit(called)))
+
+
+## Saves, and loads the file into this table or a fresh one. Returns how many lines the log held before the load.
+func _save_and_load(fresh := false) -> int:
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	if fresh:
+		_t.teardown()
+		_t = await SkirmishTable.boot(self, "H", false)
+	var said := _t.lines.size()
+	await _load()
+	return said
+
+
+func _load() -> void:
+	var loaded := [false]
+	_t.main.save_manager.load_completed.connect(func(_count: int) -> void: loaded[0] = true, CONNECT_ONE_SHOT)
+	SoloHarness.load_file(_t.main, SAVE)   # not awaited: it goes on into the question
+	assert_bool(await _until(func() -> bool: return loaded[0])).override_failure_message("fixture: the file does not load").is_true()
+	await _t.runner.simulate_frames(4)
+
+
+func _done(prefix := "Foe") -> int:
+	return _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return u.get_name().begins_with(prefix) and u.is_activated).size()
+
+
+func _place(called: String, z_in: float) -> void:
+	for model: ModelInstance in _unit(called).models:
+		model.node.global_position = Vector3(-20.0, 0.0, z_in) * SkirmishTable.INCH
+	Reserve.confirm_placed(_t.main)
+	await _t.runner.simulate_frames(4)
+
+
+func _since(said: int, needle: String) -> int:
+	return _t.lines.slice(said).filter(func(l: String) -> bool: return l.contains(needle)).size()
+
+
+## The question is open again and nobody has acted. After the answer the right side opens the round.
+func test_the_question_comes_back(only_reserves: bool, fresh: bool, player_opens: bool, test_parameters := [
+		[true, false, false], [true, true, false], [false, true, false], [true, true, true]]) -> void:
+	await _table()
+	if not only_reserves:
+		_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
+	_stand()
+	RoundHarness.set_ai_took_last(_t.main, player_opens)
+	Reserve.solo_round_and_opener(_t.main)
+	assert_bool(await _asked()).is_true()
+	await _save_and_load(fresh)
+	if not await _asked_again():
+		return
+	assert_int(_done()).override_failure_message("the computer acted before the answer: %s" % [_t.lines]).is_equal(0)
+	await _place("Reserve", 0.0)
+	assert_bool(SoloController.unit_in_reserve(_unit("Reserve"))).is_false()
+	var due := 0 if player_opens else 1
+	assert_bool(await _until(func() -> bool: return _done() >= due and not Reserve.computer_busy(_t.main))).is_true()
+	assert_int(_done()).override_failure_message("who opens the round: %s" % [_t.lines]).is_equal(due)
+	await SoloHarness.human_activation(_t.main, _unit("Reserve"))
+	if only_reserves:   # it was the player's last unit: the computer plays the rest, and round 3 begins
+		assert_bool(await _until(func() -> bool: return _t.main.opr_army_manager.current_round == 3)).override_failure_message("the round's end: %s" % [_t.lines]).is_true()
+		assert_int(_since(0, "Foe0 ") * _since(0, "Foe1 ")).override_failure_message("each acts once: %s" % [_t.lines]).is_equal(1)
+	else:
+		assert_bool(await _until(func() -> bool: return _done() == due + 1)).override_failure_message("the reply: %s" % [_t.lines]).is_true()
+		assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+
+
+## Growth and recovery come before the arrivals. They were done when the file was saved.
+func test_what_came_before_is_not_done_twice() -> void:
+	await _table()
+	var grower := _t.unit("gf", 1, "Hive", 1, 12, -20.0, 20.0, BLADE, ["Piercing Growth", "Battleborn"])
+	grower.unit_properties["faction_folder"] = "alien_hives"
+	grower.is_shaken = true
+	_stand()
+	Reserve.solo_round_and_opener(_t.main)
+	assert_bool(await _asked()).is_true()
+	var before := [int(grower.unit_properties.get("growth_piercing_growth", 0)), grower.is_shaken]
+	assert_int(_since(0, "recovers from Shaken") + _since(0, "stays Shaken")).is_equal(1)
+	var said := await _save_and_load(true)
+	if not await _asked_again():
+		return
+	assert_int(_since(said, "recovers from Shaken") + _since(said, "stays Shaken")).override_failure_message("a second recovery die").is_equal(0)
+	assert_array([int(_unit("Hive").unit_properties.get("growth_piercing_growth", 0)), _unit("Hive").is_shaken]).is_equal(before)
+
+
+## Both sides place in turn. The file is saved at the player's second question: its first unit stays and nobody places twice in a row.
+func test_placed_units_stay_and_the_sides_go_on_in_turn(second: bool, test_parameters := [[false], [true]]) -> void:
+	await _table()
+	_held("Second", 12.0)
+	var late: Array = []
+	for i in 2:
+		late.append(_t.unit("gf", 2, "Late%d" % i, 1, 12, 200.0, 12.0 * i, BLADE))
+	_stand()
+	Reserve.hold_for_ai(_t.main, late)
+	RoundHarness.set_ai_took_last(_t.main, false)   # so the computer places first
+	Reserve.solo_round_and_opener(_t.main)
+	assert_bool(await _asked()).is_true()
+	assert_int(_waiting("Late")).is_equal(1)
+	if second:
+		await _place("Reserve", 0.0)
+		assert_bool(await _asked("Second")).is_true()
+		assert_int(_waiting("Late")).is_equal(0)
+	var left := _waiting("Late")
+	await _save_and_load(true)
+	if not await _asked_again("Second"):
+		return
+	assert_int(_waiting("Late")).override_failure_message("the computer placed twice in a row: %s" % [_t.lines]).is_equal(left)
+	assert_bool(SoloController.unit_in_reserve(_unit("Reserve"))).is_equal(not second)
+	assert_bool(Reserve.in_arrival_pool(_t.main, _unit("Reserve"))).is_equal(not second)
+
+
+func _waiting(prefix: String) -> int:
+	return _t.main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
+		return u.get_name().begins_with(prefix) and SoloController.unit_in_reserve(u)).size()
+
+
+## Saved in the pause after a unit of the computer's has landed. A player who keeps waiting is not asked again; one who still may place is next.
+func test_a_file_from_the_computers_pause(waits: bool, test_parameters := [[true], [false]]) -> void:
+	await _table()
+	_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
+	var late: Array = []
+	for i in 3:
+		late.append(_t.unit("gf", 2, "Late%d" % i, 1, 12, 200.0, 12.0 * i, BLADE))
+	_stand()
+	Reserve.hold_for_ai(_t.main, late)
+	RoundHarness.set_ai_took_last(_t.main, false)   # so the computer places first
+	SoloHarness.instant(_t.main, false)
+	Reserve.solo_round_and_opener(_t.main)
+	if waits:
+		assert_bool(await _asked()).is_true()
+		Reserve.keep_waiting(_t.main)
+	var left := 1 if waits else 2
+	assert_bool(await _until(func() -> bool: return _waiting("Late") == left)).is_true()
+	assert_bool(Reserve.prompt_open(_t.main)).is_false()
+	var said := await _save_and_load()
+	SoloHarness.instant(_t.main)
+	if waits:
+		assert_bool(await _until(func() -> bool: return _done() + _done("Late") == 1)).override_failure_message("the round does not open").is_true()
+		assert_int(_waiting("Late")).is_equal(0)
+		assert_int(_since(said, "Your Ambush reserve keeps waiting")).override_failure_message("asked again: %s" % [_t.lines]).is_equal(0)
+		assert_bool(Reserve.prompt_open(_t.main)).is_false()
+	else:
+		if not await _asked_again():
+			return
+		assert_int(_waiting("Late")).override_failure_message("the computer placed twice in a row: %s" % [_t.lines]).is_equal(left)
+
+
+## Round 1: only Rapid Ambush arrives, and the round's Growth waits for it.
+func test_round_one_goes_on_at_the_question(fresh: bool, test_parameters := [[false], [true]]) -> void:
+	await _table(1, ["Rapid Ambush"])
+	var grower := _t.unit("gf", 1, "Hive", 1, 12, -20.0, 20.0, BLADE, ["Piercing Growth"])
+	grower.unit_properties["faction_folder"] = "alien_hives"
+	_stand()
+	_t.main.opr_army_manager.rule_state["pending_replies"] = 1   # the computer opens round 1
+	Reserve.begin_round_one(_t.main)
+	assert_bool(await _asked()).is_true()
+	assert_int(int(grower.unit_properties.get("growth_piercing_growth", 0))).is_equal(0)
+	var said := await _save_and_load(fresh)
+	if not await _asked_again():
+		return
+	assert_int(_done()).is_equal(0)
+	assert_int(_since(said, "reserves may arrive at the start of round 1")).is_equal(0)
+	assert_bool(Reserve.computer_busy(_t.main)).override_failure_message("the computer's turn is not held back").is_true()
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _until(func() -> bool: return _done() == 1)).override_failure_message("the round does not open: %s" % [_t.lines]).is_true()
+	assert_int(int(_unit("Hive").unit_properties.get("growth_piercing_growth", 0))).override_failure_message("the growth that waited").is_equal(1)
+
+
+## A mission's reserves roll before they arrive. The die that was thrown counts.
+func test_a_mission_reserve_rolls_once() -> void:
+	await _table()
+	for called in ["Reserve", "Second"]:
+		if called == "Second":
+			_held("Second", 12.0)
+		_unit(called).unit_properties["mission_reserve"] = true
+	_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
+	_stand()
+	SoloController.mission_roles = {"attacker": 1, "defender": 2}
+	Reserve.set_mission(_t.main, "the_rescue")
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1])).is_true()
+	Reserve.solo_round_and_opener(_t.main)
+	assert_bool(await _until(func() -> bool: return Reserve.prompt_open(_t.main))).override_failure_message("fixture: %s" % [_t.lines]).is_true()
+	assert_int(_since(0, "Reserve roll:")).is_equal(2)
+	var pool := ["Reserve", "Second"].map(func(called: String) -> bool: return Reserve.in_arrival_pool(_t.main, _unit(called)))
+	assert_int(pool.count(true)).is_equal(1)
+	var said := await _save_and_load(true)
+	assert_bool(await _until(func() -> bool: return Reserve.prompt_open(_t.main))).override_failure_message("nobody asks again: %s" % [_t.lines]).is_true()
+	assert_int(_since(said, "Reserve roll:")).override_failure_message("rolled again: %s" % [_t.lines]).is_equal(0)
+	assert_array(["Reserve", "Second"].map(func(called: String) -> bool: return Reserve.in_arrival_pool(_t.main, _unit(called)))).is_equal(pool)
+
+
+## Two players against the computer: the host loads. The guest's table waits for the arrivals, and then learns who is on turn.
+func test_a_guests_table_waits_for_the_arrivals() -> void:
+	await _table()
+	_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
+	_stand()
+	Reserve.solo_round_and_opener(_t.main)
+	assert_bool(await _asked()).is_true()
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	SoloHarness.start(_t.main, [2], 1)
+	await _load()
+	if not await _asked_again():
+		return
+	assert_int(_turns().back()).override_failure_message("the guest's table: %s" % [_turns()]).is_equal(0)
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _until(func() -> bool: return _turns().back() == 1)).override_failure_message("player 1 opens the round").is_true()
+	assert_int(_done()).is_equal(0)
+
+
+func _turns() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_turn_state").map(
+		func(f: Dictionary) -> int: return int(f.p.a[0]))
+
+
+## A file from after the arrivals asks nobody: the round goes on with the side that is due.
+func test_closed_arrivals_stay_closed() -> void:
+	await _table()
+	_t.unit("gf", 1, "Mine", 1, 12, -20.0, 20.0, BLADE)
+	_stand()
+	RoundHarness.set_ai_took_last(_t.main, true)
+	Reserve.solo_round_and_opener(_t.main)
+	assert_bool(await _asked()).is_true()
+	Reserve.keep_waiting(_t.main)
+	assert_bool(await _until(func() -> bool: return not Reserve.computer_busy(_t.main) and not Reserve.prompt_open(_t.main))).is_true()
+	assert_int(_since(0, "stay in reserve")).is_equal(1)
+	var said := await _save_and_load(true)
+	await _t.runner.simulate_frames(30)
+	assert_bool(Reserve.prompt_open(_t.main)).override_failure_message("asked again: %s" % [_t.lines]).is_false()
+	assert_int(_since(said, "stay in reserve")).override_failure_message("the round starts again: %s" % [_t.lines]).is_equal(0)
+	assert_int(_done()).is_equal(0)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
