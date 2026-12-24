@@ -2725,7 +2725,7 @@ fn crossed_enemy_of(
         .filter(|&ti| {
             next.player[ti] != pid && next.alive[ti] > 0 && !next.dormant[ti]
                 && !(seams.hero_attach && next.joined(ti))
-                && legs_cross_unit(next, legs, ti)
+                && legs_cross_unit(next, legs, ti, seams.rules_epoch)
         })
         .collect();
     let centre = geom::centre(&next.positions[si]);
@@ -2829,14 +2829,14 @@ pub fn strafing_pick(
     }
 }
 
-/// Whether any leg in `legs` crosses an alive model's base disc of `ti`.
-fn legs_cross_unit(next: &State, legs: &[([f64; 2], [f64; 2])], ti: usize) -> bool {
-    (0..next.positions[ti].len()).any(|m| {
-        if next.wounds[ti].get(m).map(|&w| w <= 0).unwrap_or(false) {
+/// Whether any leg in `legs` crosses an alive model's base disc of `u`.
+fn legs_cross_member(next: &State, legs: &[([f64; 2], [f64; 2])], u: usize) -> bool {
+    (0..next.positions[u].len()).any(|m| {
+        if next.wounds[u].get(m).map(|&w| w <= 0).unwrap_or(false) {
             return false;
         }
-        let c = &next.positions[ti][m];
-        let r = next.radii[ti].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+        let c = &next.positions[u][m];
+        let r = next.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
         legs.iter().any(|&(a, b)| {
             let seg = [b[0] - a[0], b[1] - a[1]];
             let t = (((c[0] - a[0]) * seg[0] + (c[2] - a[1]) * seg[1])
@@ -2847,12 +2847,19 @@ fn legs_cross_unit(next: &State, legs: &[([f64; 2], [f64; 2])], ti: usize) -> bo
     })
 }
 
+/// Whether any leg in `legs` crosses an alive model's base disc of `ti`; from `EPOCH_199_MARK_GRANTS` also of its living joined Heroes.
+fn legs_cross_unit(next: &State, legs: &[([f64; 2], [f64; 2])], ti: usize, rules_epoch: u32) -> bool {
+    legs_cross_member(next, legs, ti)
+        || (rule_on(rules_epoch, EPOCH_199_MARK_GRANTS)
+            && next.attached[ti].iter().any(|&h| next.alive[h] > 0 && legs_cross_member(next, legs, h)))
+}
+
 /// D20 (a): the number of `bidx`'s OWN models whose individual leg crosses
 /// `ti`'s base (GF p.4 "this model" = a model rule, not a unit-wide one) —
 /// floored at 1 so a caller that already knows `legs_cross_unit` is true
 /// never reads a zero-dice roll.
-fn crossing_models_against(next: &State, legs: &[([f64; 2], [f64; 2])], ti: usize) -> i64 {
-    legs.iter().filter(|&&leg| legs_cross_unit(next, std::slice::from_ref(&leg), ti)).count().max(1) as i64
+fn crossing_models_against(next: &State, legs: &[([f64; 2], [f64; 2])], ti: usize, rules_epoch: u32) -> i64 {
+    legs.iter().filter(|&&leg| legs_cross_unit(next, std::slice::from_ref(&leg), ti, rules_epoch)).count().max(1) as i64
 }
 
 /// A chain's members before a landing: (unit, positions, wounds).
@@ -2987,7 +2994,7 @@ pub(crate) fn tray_crossing_attack(
             continue;
         };
         let crossing_models = if epoch67 {
-            crossing_models_against(next, &legs, target)
+            crossing_models_against(next, &legs, target, seams.rules_epoch)
         } else {
             1
         };
@@ -3096,7 +3103,7 @@ pub(crate) fn tray_strafing(
     };
     let Some((target, tname, how)) = crossed_enemy_of(statics, &legs, next, at, at, seams, rule, tray) else { return; };
     if own_paths && bearers.len() > 1 {
-        bearers.retain(|&b| legs_cross_unit(next, &bearer_legs(state, next, b), target));
+        bearers.retain(|&b| legs_cross_unit(next, &bearer_legs(state, next, b), target, seams.rules_epoch));
     }
     // Rules-must-log — ONE line per strafe, the table's own log line
     // (main.gd:3005-3006).

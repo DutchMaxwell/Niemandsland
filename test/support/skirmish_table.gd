@@ -215,6 +215,19 @@ func import_list(path: String, player: int) -> OPRApiClient.OPRArmy:
 	return army
 
 
+## The same real import door with a list Dictionary in hand (no file on disk).
+func import_data(data: Dictionary, player: int, ai_controlled := false) -> OPRApiClient.OPRArmy:
+	var client := OPRApiClient.new()
+	var army := client.build_army_offline(data)
+	client.free()
+	if army == null:
+		return null
+	army.player_id = player
+	await main._on_opr_army_imported(army, player, ai_controlled)
+	await E2EBoot.settle(_tree)
+	return army
+
+
 ## A whole AI-vs-AI game on this table through the table's own both-AI loop, `opener` taking round 1's first turn.
 func run_ai_game(opener := 1) -> void:
 	await main._solo_run_both_ai_game(opener)
