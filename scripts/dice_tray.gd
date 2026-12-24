@@ -434,6 +434,7 @@ func _setup_camera() -> void:
 	if _camera and is_instance_valid(_camera):
 		_camera.queue_free()
 	_camera = Camera3D.new()
+	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_camera.position = Vector3(0, roller_size.y * 1.5, 0)
 	_camera.rotation_degrees = Vector3(-90, 0, 0)
