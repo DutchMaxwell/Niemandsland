@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const WoundPromptFacade := preload("res://test/support/wound_prompt_facade.gd")
 const GUEST_PEER := 42
 const ALLOC := "slot:2,slot:2,slot:2"   # p.15 Tough: the owner finishes the model it started on
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
@@ -449,6 +450,41 @@ func test_a_counted_prompt_ends_itself_and_skips_a_previewed_dead_model(timeout 
 	assert_array(picks).is_equal([2, 2, 2, 1])
 	assert_array(_wounds(wall)).override_failure_message("a preview wounded a model").is_equal([3, 3, 3])
 	assert_bool(_main._solo_model_pick.is_empty()).is_true()
+
+
+## The failed saves can outnumber the wounds the unit has left (5 one-wound models plus a joined Tough(3) Hero: 8
+## wounds, 10 failed saves). The card asks for the 8 the unit has left and closes after the 8th click, never for a 9th.
+func test_the_prompt_asks_for_what_the_unit_has_left_and_closes_after_it(timeout := 120000) -> void:
+	var host: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Host", "models": 5, "x_in": 12.0,
+		"tough": 1}, true), {})
+	var hero: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Captain", "models": 1, "x_in": 12.5,
+		"tough": 3}, true), {})
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var clicks: Array = [[host, 0], [host, 1], [host, 2], [host, 3], [host, 4], [hero, 0], [hero, 0], [hero, 0], [null, -1]]
+	var labels: Array = []
+	var timer := Timer.new()
+	timer.wait_time = 0.05
+	_main.add_child(timer)
+	timer.timeout.connect(func() -> void:
+		if not SoloHarness.model_pick_open(_main) or clicks.is_empty():
+			return
+		if labels.is_empty():
+			labels.append(WoundPromptFacade.prompt_text(_main))
+		var next: Array = clicks[0]
+		if SoloHarness.wound_pick(_main, next[0], int(next[1])):
+			clicks.pop_front())
+	timer.start()
+	var picks: Array = []
+	var left: int = await SoloHarness.prompt_wound_allocation(_main, host, 10, picks)
+	timer.stop()
+	timer.queue_free()
+	assert_str(str(labels[0]) if not labels.is_empty() else "").override_failure_message(
+		"the card must ask for the 8 wounds the unit has left").contains("Allocate 8 wounds")
+	assert_int(left).override_failure_message("the card must close after the 8th click, not wait for a 9th").is_equal(0)
+	assert_array(picks).override_failure_message("the 8 clicks must be the answer: %s" % str(picks)).is_equal([0, 1, 2, 3, 4, 5, 5, 5])
+	assert_int(clicks.size()).override_failure_message("a 9th click was asked for: %s" % str(clicks)).is_equal(1)
+	assert_bool(SoloHarness.model_pick_open(_main)).is_false()
 
 
 ## The owner's machine (another human's unit asked over `request_roll`) runs the prompt for the host's request and answers with
