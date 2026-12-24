@@ -1570,12 +1570,12 @@ func _solo_begin_rapid_ambush_round_one() -> void:
 	_solo_rapid_ambush_round_one()
 
 
-func _solo_rapid_ambush_round_one() -> void:
-	if battle_log != null:
+func _solo_rapid_ambush_round_one(open := {}) -> void:
+	if battle_log != null and open.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Rapid Ambush: reserves may arrive at the start of round 1 (after deployment and the Scout phase)", true)
 	var generation := _ambush_generation
-	await _solo_alternate_ambush_arrivals(1)
+	await _solo_alternate_ambush_arrivals(1, open)
 	if generation != _ambush_generation and solo_controller != null:   # replaced table, not a removed AI (no controller then)
 		return   # the replacement released the busy flag; it may be the new game's by now
 	_solo_growth_round_one_owed()   # from EPOCH_136 the round-1 Growth sweep follows the arrivals
@@ -2903,10 +2903,10 @@ func _solo_end_round() -> void:
 
 ## The host owns the opener and the owed replies: after the opener has played, the guest adopts the
 ## remaining count on the existing turn-state frame (the round frame went out before the Ambush wait).
-func _solo_start_round_and_open() -> void:
+func _solo_start_round_and_open(open := {}) -> void:
 	var table := _table_generation
 	# Live and resumed rounds await recovery and placement (GF 3.6.1 p.2, Ambush) before the AI can act.
-	if not await _solo_round_start(opr_army_manager.current_round):
+	if not await _solo_round_start(opr_army_manager.current_round, open):
 		return
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
@@ -3701,6 +3701,7 @@ func _set_ambush_placing(slot: int) -> void:
 
 func _cancel_ambush() -> void:
 	_ambush_generation += 1
+	_rule_state().erase("open_arrivals")
 	_ambush_turn_waiters.clear()
 	if not _arrival_pool_ids.is_empty():
 		_solo_deploy_ui_hide()
@@ -5138,7 +5139,7 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 ## D8a adapter: the round's reserve rolls — the rules core draws and judges each covered side's dice on the bound
 ## stream (mission_arrivals_draw), the tray shows the core's faces, each arrival stamp and log line lands, and the
 ## arrival zone and gates are handed to the controller for the arrivals that follow.
-func _solo_mission_reserve_rolls(round_number: int) -> void:
+func _solo_mission_reserve_rolls(round_number: int, thrown := false) -> void:
 	_solo_recycle_reserves_lost(round_number)
 	var cfg := _solo_reserve_cfg()
 	if cfg.is_empty():
@@ -5147,7 +5148,7 @@ func _solo_mission_reserve_rolls(round_number: int) -> void:
 	if not bool(ask.get("open", false)):
 		return
 	var on: int = int(ask["arrive_on"])
-	for side: Dictionary in ask["sides"]:
+	for side: Dictionary in ([] if thrown else ask["sides"]):
 		var slot := int(side["slot"])
 		var held: Array = side["rolls"]
 		if held.is_empty():
@@ -11424,14 +11425,16 @@ func _on_solo_round_advanced(_round_number: int) -> void:
 ## any activation and AWAITED by its caller (finding 4: reserves are on the table and the prompt resolved before the
 ## opener activates). The rules core names the beat order (`round_start_beats`); the table runs each beat. The callers
 ## run it after advance_round, so the round is >= 2 (Ambush: "at the start of any round after the first").
-func _solo_round_start(round_number: int) -> bool:
+## `open`: a loaded file that was saved during the arrivals; the beats before them are done.
+func _solo_round_start(round_number: int, open := {}) -> bool:
 	if solo_ai_slots.is_empty() and not _solo_both_ai:
 		return false
 	if solo_controller != null:
 		solo_controller.reset_round_claims()   # albtraum v2: the overkill ledger never outlives a round
 	var generation := _ambush_generation
 	_solo_round_generation = generation
-	for beat in SoloController.round_start_beats():
+	var beats := SoloController.round_start_beats()
+	for beat in (beats if open.is_empty() else beats.slice(beats.find("ambush"))):
 		match str(beat):
 			"growth":
 				_solo_growth_round_start()
@@ -11443,7 +11446,7 @@ func _solo_round_start(round_number: int) -> bool:
 				for slot in ([1, 2] if _solo_both_ai else [0]):
 					if slot != 0:
 						_solo_set_active_side(slot)
-					await _solo_alternate_ambush_arrivals(round_number)
+					await _solo_alternate_ambush_arrivals(round_number, open)
 					if generation != _ambush_generation:
 						return false
 			"reinforcement":   # the core's arrivals, losses and AI withdrawals
@@ -11824,17 +11827,24 @@ func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
 	return CoreActivation.rules_core().round_start_recovery(view, AiActRecorder.rules_epoch)
 
 
+## The round's Ambush arrivals while they are open: the side that placed last and the sides that keep waiting. It rides the save file, so
+## a load goes on at the question the file was saved at.
+func _note_arrivals(round_number: int, last: int, passed: Dictionary) -> void:
+	_rule_state()["open_arrivals"] = {"round": round_number, "last": last, "passed": passed.keys(), "growth": _solo_growth_one_owed}
+
+
 ## B12 (GF v3.5.1 p.13, verified in the PDF): "Players alternate in placing Ambushers, starting with
 ## the player that activates next." One unit per turn — the AI's arrival keeps its paced, announced
 ## beat; the human is asked PER UNIT ("Deploy now" / "Keep waiting", race-proof via
 ## _solo_await_confirm — the old all-at-once dialog could be closed by a stray click and read as a
 ## silent "Keep waiting", which is why the prompt "never fired" in test game 2). B8: every placement
 ## searches around ALL standing bases (both sides), so a reserve can no longer land on its own army.
-func _solo_alternate_ambush_arrivals(round_number: int) -> void:
+## `open`: the place a loaded file was saved at (`_note_arrivals`); its reserve dice are thrown and its answers stand.
+func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	if solo_controller == null or table == null or opr_army_manager == null or not _turn_is_host():
 		return
 	var generation := _ambush_generation
-	await _solo_mission_reserve_rolls(round_number)   # D8a: a roles mission's reserve dice; no-op otherwise
+	await _solo_mission_reserve_rolls(round_number, not open.is_empty())   # D8a: a roles mission's reserve dice; no-op otherwise
 	if generation != _ambush_generation:
 		return
 	var human_is_ai: bool = solo_ai_slots.has(solo_controller.human_slot)
@@ -11850,10 +11860,13 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	# legal spot is passed for the rest of the round.
 	var last_activator: int = ai_slot if _solo_ai_took_last_activation else hs
 	var passed := {}
-	var last := 0
+	for slot in open.get("passed", []):
+		passed[int(slot)] = true
+	var last := int(open.get("last", 0))
 	while true:
 		if generation != _ambush_generation:
 			return
+		_note_arrivals(round_number, last, passed)
 		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
 		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator, AiActRecorder.rules_epoch)
 		var slot := int(step.get("slot", 0))
@@ -11879,6 +11892,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 				if battle_log != null:
 					_log_rule_event(BattleLog.Category.GENERAL, _solo_ambush_arrival_text(unit), true)
 					_solo_log_ambush_variant_lines(unit, round_number, true)
+				_note_arrivals(round_number, last, passed)   # it has landed: a file saved in the pause asks the other side
 				await _solo_pace_attention()
 		else:
 			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
@@ -11893,6 +11907,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 				for g in placed:
 					occupied.append({"pos": Vector2(solo_controller.unit_centre(g as GameUnit).x,
 						solo_controller.unit_centre(g as GameUnit).z), "radius": 0.05})
+	_rule_state().erase("open_arrivals")
 	_solo_hide_toast()   # NML-955: the phase-boundary clear leaves a sticky AI explanation standing
 	var held_ai: int = solo_controller.ambush_reserve_ready(round_number)
 	if held_ai > 0 and battle_log != null:
@@ -16333,6 +16348,8 @@ func _on_load_completed(object_count: int) -> void:
 	# any sync or await so a second load notification cannot roll the same reserves again.
 	var pending_round := int(_rule_state().get("pending_round_start", 0))
 	_rule_state().erase("pending_round_start")
+	var open: Dictionary = _rule_state().get("open_arrivals", {})
+	_rule_state().erase("open_arrivals")
 	# Sync to multiplayer clients if hosting
 	if network_manager.is_host and network_manager.connected_peers.size() > 0:
 		_sync_loaded_state_to_clients()
@@ -16343,13 +16360,22 @@ func _on_load_completed(object_count: int) -> void:
 		_on_solo_round_advanced(pending_round)
 		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
 		await _solo_start_round_and_open()
+	elif playing and int(open.get("round", 0)) == opr_army_manager.current_round:
+		_ensure_solo_controller()
+		if _online_ai_room() and _turn_is_host(): network_manager.broadcast_turn_state(0)
+		if opr_army_manager.current_round > 1:
+			await _solo_start_round_and_open(open)
+		else:
+			_solo_growth_one_owed = bool(open.get("growth", false))
+			_solo_ai_busy = true
+			await _solo_rapid_ambush_round_one(open)
 	elif reply != null or playing and _solo_next_step() in [SoloController.AltStep.REPLY, SoloController.AltStep.TAIL] \
 			and not _solo_saved_before_the_arrivals():
 		await _solo_pump(reply)   # GF v3.6.1 p.1, Playing the Game: a load does not change whose turn it is
 
 
-## Nobody has acted in this round and the players have only reserves: the file was saved while their arrival was being asked. The rest
-## of the round is not the computer's then.
+## An older file, without `open_arrivals`: nobody has acted in this round and the players have only reserves, so it was saved while their
+## arrival was being asked. The rest of the round is not the computer's then.
 func _solo_saved_before_the_arrivals() -> bool:
 	var units := opr_army_manager.get_all_game_units()
 	return _solo_players_left() == 0 and not units.any(func(u: GameUnit) -> bool: return u.is_activated) \
