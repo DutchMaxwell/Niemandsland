@@ -24,6 +24,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::geom::{self, V3};
+use crate::sim::acting_rules;
 use crate::state::State;
 use crate::terrain::{self, Terrain};
 use crate::IN2M;
@@ -870,7 +871,7 @@ pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Ve
 /// `placed_landing` for models that walk several separate legs (per mover, each leg its own path): the pivot of a regiment
 /// block between two legs is walked by nobody, so every leg is read on its own and their lengths add up.
 pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<Vec<[f64; 2]>>], budget_in: f64, hero_attach: bool, rules_epoch: u32) -> Landing {
-    let flying = state.profile(si).special_rules.iter().any(|r| r == "Flying");
+    let flying = acting_rules(state, si, rules_epoch).iter().any(|r| r == "Flying");
     let ledges_w = world_ledges_of(t, flying, rules_epoch);
     let movers: Vec<Mover> = movers_of(state, si).into_iter().filter(|m| hero_attach || m.unit == si).collect();
     // `movers` is host first, then each joined hero (`movers_of`), the order a chain placement sends its trails in.
@@ -2026,7 +2027,7 @@ pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usi
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ti));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); }
     if origin.len() != from.len() || budget.len() != from.len() { return 0; }
-    let rules = &state.profile(si).special_rules;
+    let rules = acting_rules(state, si, self.rules_epoch);
     let flying = rules.iter().any(|r| r == "Flying");
     let ignores = state.charge_no_difficult.get(si).copied().unwrap_or(flying);
     let n = super::close_in::CloseIn {
@@ -2051,7 +2052,7 @@ pub(crate) fn pile_in_state(self, state: &mut State, t: &Terrain, si: usize, ti:
     // close-in as the chargers (any free contact point on any charging model, routed around walls and bases).
     if rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) {
         if !t.is_valid() { return 0; }
-        let flying = state.profile(ti).special_rules.iter().any(|r| r == "Flying");
+        let flying = acting_rules(state, ti, self.rules_epoch).iter().any(|r| r == "Flying");
         return super::close_in::CloseIn {
             t, movers: dm.iter().map(|m| (m.unit, m.model)).collect(), foes: cm.iter().map(|m| (m.unit, m.model)).collect(),
             origin: dm.iter().map(|m| state.positions[m.unit][m.model]).collect(), budget: vec![PILE_IN_MAX_IN; dm.len()], chain_in: state.book(ti).chain_in_at(self.rules_epoch), flying,
@@ -2067,7 +2068,7 @@ pub(crate) fn pile_in_state(self, state: &mut State, t: &Terrain, si: usize, ti:
     let to_slot = |i: usize| slots.get(i).map_or(f64::INFINITY, |s| g2::distance_to(mpos[i], *s));
     let mut order: Vec<usize> = (0..dm.len()).collect();
     order.sort_by(|&a, &b| if (to_slot(a) - to_slot(b)).abs() > 0.0001 { to_slot(a).total_cmp(&to_slot(b)) } else { a.cmp(&b) });
-    let flying = state.profile(ti).special_rules.iter().any(|r| r == "Flying");
+    let flying = acting_rules(state, ti, self.rules_epoch).iter().any(|r| r == "Flying");
     // L-RF1 F6: a house (solid tier cell) is a wall to a walker; a flier crosses it but may not end over it
     let houses = t.solid_walls_world_m();
     let walls: Vec<[[f32; 2]; 2]> = if flying { Vec::new() } else { t.walls_world_m().iter().copied().chain(houses.iter().copied()).collect() };
@@ -2226,7 +2227,7 @@ fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
             acc.max(radius_of(state, movers[i]))
         }));
     let radii_m: Vec<f64> = movers.iter().map(|m| radius_of(state, *m)).collect();
-    let rules = &state.profile(si).special_rules;
+    let rules = acting_rules(state, si, self.rules_epoch);
     let flying = rules.iter().any(|r| r == "Flying");
     let traversal = rules.iter().any(|r| r == "Traversal");
     let ignores_difficult = state.charge_no_difficult.get(si).copied().unwrap_or(flying);
@@ -2379,7 +2380,7 @@ fn plain_move_fresh(
     let own_r_m =
         movers.iter().fold(DEFAULT_BASE_RADIUS_M, |acc, m| acc.max(radius_of(state, *m)));
     let radii_m: Vec<f64> = movers.iter().map(|m| radius_of(state, *m)).collect();
-    let rules = &state.profile(si).special_rules;
+    let rules = acting_rules(state, si, self.rules_epoch);
     let flying = rules.iter().any(|r| r == "Flying");
     let traversal = rules.iter().any(|r| r == "Traversal");
     // :4790 — Strider ignores Difficult but NOT Dangerous (p.13/p.14).

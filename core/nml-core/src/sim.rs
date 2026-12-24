@@ -14,7 +14,7 @@ mod hero_alone;
 mod melee_losses;
 mod split_ask;
 
-pub(crate) use hero_alone::standing_member;
+pub(crate) use hero_alone::{acting_rules, rules_member, standing_member};
 use charge_closest::ChargeClosest;
 use hero_alone::{note_step, step_taken, this_round};
 use std::borrow::Cow;
@@ -6866,7 +6866,7 @@ pub(crate) fn dangerous_dice(
     models_only: bool,
 ) -> i64 {
     let Cover::Board(t) = cover else { return 0 };
-    if !t.is_valid() || crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch) || state.profile(si).special_rules.iter().any(|r| r == "Flying") {
+    if !t.is_valid() || crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch) || acting_rules(state, si, seams.rules_epoch).iter().any(|r| r == "Flying") {
         return 0;
     }
     // `base_in_terrain` on this board — both halves of the trigger use it.
@@ -15334,8 +15334,10 @@ pub fn unspent_speed_feat<'a>(statics: &'a [UnitStatic], state: &State, si: usiz
     }
     let spec = statics[state.roster.profile[si]].speed_feat.as_ref()?;
     let family = rule_on(rules_epoch, crate::acts::EPOCH_130_SPEED_FEAT_FAMILY);
-    let spent = state.feats_used[si].iter()
+    let used = |u: usize| state.feats_used[u].iter()
         .any(|n| n == &spec.name || (family && crate::unit::aura_channel_base_of(n) == Some(spec.name.as_str())));
+    // A joined Hero alone shares its unit's latch.
+    let spent = used(si) || rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && state.attached_to[si].is_some_and(used);
     (!spent).then_some(spec)
 }
 
@@ -15620,7 +15622,7 @@ pub(crate) fn terrain_debuff_folds(
     let Some(us) = statics.get(state.roster.profile[si]) else {
         return (false, 0.0);
     };
-    let sr = state.profile(si).special_rules.as_slice();
+    let sr = acting_rules(state, si, us.rules_epoch);
     let flying = sr.iter().any(|r| r == "Flying");
     let strider = sr.iter().any(|r| r == "Strider");
     let difficult = !(flying || strider)
@@ -16815,7 +16817,6 @@ fn resolve_with(
     if kind == CHARGE && crate::activation::aircraft_passage(state.aircraft[si] || ci.is_some_and(|i| state.aircraft[i]), seams.rules_epoch) {
         return Err(Unsupported::IllegalLanding);
     }
-    let pi_s = state.roster.profile[si];
     let mut next = state.clone();
     let was_shaken = whole_unit_shaken_in(&next, si, seams);
     let mut sc = Scratch::default();
@@ -16843,6 +16844,8 @@ fn resolve_with(
         tray_surprise_attack(statics, state, &mut next, si, seams, tray, shot, board_of(cover));
     }
 
+    // Read after the start of the activation: a squad that stands up again acts by its own rules.
+    let pi_s = next.roster.profile[rules_member(&next, si, seams.rules_epoch)];
     // --- EPOCH_26_PLACE_D3 — the D3" activation placement, BEFORE the move
     // (the table rolls it at the activation's head, solo_controller.gd:1688-
     // 1710). A RECORDED act replays the table's band-bonus model byte-exact
@@ -16900,8 +16903,9 @@ fn resolve_with(
     let parts = band_parts(statics, state, &next, si, kind, ci, bounding_in, cover, seams, true);
     let (gs_in, feat_in, rapid_mark_in) = (parts.gs, parts.feat, parts.rapid_mark);
     if feat_in != 0.0 {
+        let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
         Rc::make_mut(&mut next.feats_used)[si].push(
-            statics[pi_s]
+            statics[next.roster.profile[at]]
                 .speed_feat
                 .as_ref()
                 .expect("granted ⇒ stamped")
@@ -17503,7 +17507,7 @@ fn resolve_with(
         return Ok(next);
     }
     // The unit with the rules its spells lent it.
-    let pi_s = next.roster.profile[si];
+    let pi_s = next.roster.profile[rules_member(&next, si, seams.rules_epoch)];
     mark_near_terrain(statics, &mut next, cover, seams); // where the unit stands after its move, and the rules its spells gave
     // `Input::Paid { pre_melee }`: what the table's own pre-attack part (Dangerous, casts, beats) dealt before its capture counts too.
     let paid_pre = dice.as_ref().map_or([0, 0], |(tray, _)| tray.paid_pre_melee());

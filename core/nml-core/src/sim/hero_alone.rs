@@ -12,6 +12,18 @@ pub(crate) fn standing_member(state: &State, si: usize, seams: Seams) -> Option<
     lone_hero_of(state, si, seams).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
 }
 
+/// The member whose printed rules unit `si` acts by: from `EPOCH_199_MARK_GRANTS` what a fallen squad prints no longer answers
+/// for its lone Hero (GF and AoF Core Rules v3.6.1 p. 2, Hero). AoF: Regiments keeps its reading.
+pub(crate) fn rules_member(state: &State, si: usize, rules_epoch: u32) -> usize {
+    let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+    standing_member(state, si, seams).filter(|_| state.profile(si).game_system != crate::regiment::REGIMENTS).unwrap_or(si)
+}
+
+/// The printed rules of that member.
+pub(crate) fn acting_rules(state: &State, si: usize, rules_epoch: u32) -> &[String] {
+    &state.profile(rules_member(state, si, rules_epoch)).special_rules
+}
+
 /// Does the round stamp `rows` of the unit `at` stands for name this round? From 199 a joined Hero alone shares its unit's stamp.
 pub(crate) fn this_round(state: &State, rows: &[i64], at: usize, epoch: u32) -> bool {
     let used = |u: usize| rows[u] == state.round;
