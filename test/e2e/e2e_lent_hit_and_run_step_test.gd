@@ -251,3 +251,56 @@ func test_the_guest_takes_its_own_lent_step() -> void:
 	assert_bool(await _drag(2.5)).override_failure_message("the guest's step was refused:\n" + _said()).is_true()
 	assert_str(_said()).contains(CONSUMED)
 	assert_array(_heard()).override_failure_message("the host is not told that the step is used").is_empty()
+
+
+## The Seer leads a squad and casts on itself. Its record lends the rule to the whole unit, so the squad's step uses it up there.
+@warning_ignore("unused_parameter")
+func test_the_squads_step_uses_the_heros_spell_up(seat: String, sys: String, test_parameters := [["H", "gf"], ["S", "gf"], ["O", "gf"]]) -> void:
+	await _table(seat, sys, [])
+	var squad := _t.unit(sys, 1, "Squad", 1, 3, 0.0, -1.5, _rifle())
+	squad.unit_properties["faction_folder"] = "machine_cults"
+	EquipmentDistributor.attach_hero_to_unit(_seer, squad)
+	_seer.casts_current = 1
+	assert_bool(await _t.start(squad)).override_failure_message("the squad cannot start:\n" + _said()).is_true()
+	_t.main.seed_tray_rng(1)
+	await SoloHarness.cast(_t.main, squad, SpellsRegistry.entry_for(sys, "machine_cults", "Cyborg Assault"), [_seer], _seer)
+	assert_array(_saved()).override_failure_message("the spell landed on the Hero:\n" + _said()).has_size(1)
+	await _t.shoot(squad, _foe)
+	assert_array(_saved()).override_failure_message("used up before the step:\n" + _said()).has_size(1)
+	var model := squad.models[0] as ModelInstance
+	var to := model.node.global_position + Vector3(0, 0, -2.0 * SkirmishTable.INCH)
+	assert_bool(await _t.drop(model, to, 2.0)).override_failure_message("the step was refused:\n" + _said()).is_true()
+	assert_str(_said()).override_failure_message("the step uses the spell up:\n" + _said()).contains(CONSUMED)
+	assert_array(_saved()).override_failure_message(_said()).is_empty()
+	assert_bool(_lent()).is_false()
+
+
+## The other side: a shot at the squad meets the rule that a spell lends its Hero (Chivalrous Kingdoms, AoF 3.6.1), and uses it up.
+func test_a_shot_at_the_squad_uses_the_heros_spell_up(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "aof", [])
+	var hero := _t.unit("aof", 2, "Prior", 1, 6, 12.0, 6.5, _rifle())
+	EquipmentDistributor.attach_hero_to_unit(hero, _foe)
+	RoundSpellHelper.place_once_grant(_t.main, hero, "Protection of the Huntress", "Fortified")
+	var held := func() -> Array: return hero.unit_properties.get(_t.main.SOLO_SPELL_RECORDS_KEY, [])
+	assert_array(held.call()).has_size(1)
+	await _start_caster(_seer)
+	await _t.shoot(_seer, _foe)
+	assert_int(_t.count("\"Protection of the Huntress\" on Prior is consumed (applies once)")).override_failure_message(_said()).is_equal(1)
+	assert_array(held.call()).override_failure_message(_said()).is_empty()
+
+
+## More range on a Hero without a gun (Battle Rune, Dwarf Guilds, GF 3.6.1): its squad shoots 4 inches past its rifles, and that uses it up.
+func test_the_squads_shot_uses_the_heros_range_spell_up(seat: String, test_parameters := [["H"], ["S"], ["O"]]) -> void:
+	await _table(seat, "gf", [])
+	var squad := _t.unit("gf", 1, "Squad", 3, 1, 0.0, -9.0, _rifle())
+	var hero := _t.unit("gf", 1, "Thane", 1, 3, 0.0, -11.0, {"name": "Axe", "range_in": 0, "attacks": 1, "count": 1, "rules": []})
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	var far := _t.unit("gf", 2, "Far", 5, 1, -29.0, -9.0, _rifle())
+	RoundSpellHelper.place_once_range(_t.main, hero, "Battle Rune", 6)
+	var held := func() -> Array: return hero.unit_properties.get(_t.main.SOLO_SPELL_RECORDS_KEY, [])
+	assert_array(held.call()).has_size(1)
+	assert_bool(await _t.start(squad)).override_failure_message(_said()).is_true()
+	await _t.shoot(squad, far)
+	assert_int(_t.count("Squad fires Rifle at Far")).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("\"Battle Rune\" on Thane is consumed (applies once)")).override_failure_message(_said()).is_equal(1)
+	assert_array(held.call()).override_failure_message(_said()).is_empty()

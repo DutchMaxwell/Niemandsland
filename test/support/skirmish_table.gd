@@ -521,9 +521,10 @@ func offer_main_turn(placed: Array) -> void:
 	main._solo_deploy_phase_advance()
 
 
-func disembark(unit: GameUnit) -> void:
+## `spots`: where the player puts the models (world metres), the unit's first, then its joined Heroes'; none = the table picks.
+func disembark(unit: GameUnit, spots := []) -> void:
 	main.radial_menu_controller.network_manager = net
-	main.radial_menu_controller._disembark_unit(unit)
+	main.radial_menu_controller._disembark_unit(unit, spots)
 
 
 func land_beats(actor: GameUnit, row: Dictionary) -> void:

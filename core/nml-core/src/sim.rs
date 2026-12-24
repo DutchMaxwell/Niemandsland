@@ -386,7 +386,7 @@ pub fn solo_activation_start(shaken: bool, aircraft: bool, aboard: bool, placed:
 ///
 /// From `EPOCH_94_PARITY_BATCH` only the unit's OWN flag counts (lead rule call 20.11.): a dead host's flag is stale once the hero
 /// recovered alone, so the lone hero rolls its die; `unit_shaken` reads the same.
-fn unit_shaken(state: &State, i: usize, seams: Seams) -> bool {
+pub(crate) fn unit_shaken(state: &State, i: usize, seams: Seams) -> bool {
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         return state.shaken[i];
     }
@@ -1622,6 +1622,23 @@ fn blast_spread_units(state: &State, ti: usize, seams: Seams) -> Vec<(usize, i64
         Some(d) => blast_neighbours(state, ti, d),
         None => Vec::new(),
     }
+}
+
+/// Names the question who takes the odd hits of a Blast on `ti` (`dice::blast_split_at`). From 199 the core opens it itself for a
+/// person's unit, from the attack's `from`-th remainder on: a table can probe the first one of a shot, and no other.
+fn name_blast_split(next: &State, ti: usize, spread: &[(usize, i64)], (id, from): (String, usize), seams: Seams, tray: &mut Tray) {
+    use crate::dice::BlastPicks;
+    let picks = if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        BlastPicks::Automatic
+    } else if seams.human_seats == 0 {
+        BlastPicks::Replay
+    } else if seams.tray_exact && seams.human_seat(next.player[ti]) {
+        BlastPicks::Ask
+    } else {
+        BlastPicks::Automatic
+    };
+    let keys = std::iter::once(ti).chain(spread.iter().map(|n| n.0)).map(|u| next.key(u).to_string()).collect();
+    tray.blast_units(id, keys, from, picks);
 }
 
 /// The skirmish Pushing rule (3.6 p.15, ruling D15): a push holds against an enemy unit this activation's attack hit
@@ -3052,16 +3069,10 @@ pub(crate) fn tray_strafing(
     let strike_choices = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let spread = if strike_choices { blast_spread_units(next, target, seams) } else { Vec::new() };
     let neighbours: Vec<_> = spread.iter().map(|n| n.0).collect();
-    if strike_choices && seams.tray_exact && seams.human_seat(next.player[target]) {
-        if def.picks_defense() { tray.offer_crossing_defense(target, next.key(target)); }
-        if !spread.is_empty() {
-            let id = format!("blast_split:{}:{}:crossing_strike", next.key(si), next.key(target));
-            if tray.feed().is_some_and(|f| !f.blast_choices.iter().any(|c| c.id == id)) {
-                tray.offer_blast_split(id.clone(), None);
-            }
-            tray.blast_units(id, std::iter::once(target).chain(neighbours.iter().copied()).map(|u| next.key(u).to_string()).collect());
-        }
+    if strike_choices && seams.tray_exact && seams.human_seat(next.player[target]) && def.picks_defense() {
+        tray.offer_crossing_defense(target, next.key(target));
     }
+    name_blast_split(next, target, &spread, (format!("blast_split:{}:{}:crossing_strike", next.key(si), next.key(target)), 0), seams, tray);
     // The SAME gate pack the normal volley's `resolve_volley_leg` call passes
     // (sim.rs's shoot branch) — the strafe is "as if shooting".
     let mut r = crate::dice::resolve_volley_with_pick_label(
@@ -4104,6 +4115,9 @@ fn tray_vs_marks(
         }
     }
 }
+
+mod before_attacking;
+pub use before_attacking::{open_pick_ids, pick_card, PickCard};
 
 /// The table's consumption line for a Mark (`_solo_spend_records`): the exchange spent the record `tray_vs_marks` placed, said once, naming the
 /// MARKED unit. A record still on its holder (an exchange its role does not match) stays open for the next exchange of the activation.
@@ -10838,6 +10852,7 @@ fn strike_phase_closest(
     };
     let wipes: Option<&dyn Fn(&ShootResult) -> bool> = rule_on(seams.rules_epoch, EPOCH_73_V36).then_some(&deadly_wipes);
     let spread = blast_spread_units(next, ti, seams);
+    name_blast_split(next, ti, &spread, (format!("blast_split:{}:{}:melee", next.key(si), next.key(ti)), 0), seams, tray);
     let spread_models: Vec<i64> = spread.iter().map(|n| n.1).collect();
     let has_takedown = parts.iter().any(|(mi, sc, _)| {
         let melee = &statics[next.roster.profile[*mi]].melee;
@@ -11808,6 +11823,12 @@ pub(crate) fn hero_morale_available(statics: &[UnitStatic], state: &State, i: us
         || hero_aura_quality(statics, state, root, statics[state.roster.profile[root]].quality, seams).is_some())
 }
 
+/// Whether the core asks the owner of unit `i` about its morale test by itself: a person plays the seat (`Seams::human_seats`).
+/// Below 199 only a transcript that names the question asks it.
+fn owner_asked(state: &State, i: usize, seams: Seams) -> bool {
+    rule_on(seams.rules_epoch, EPOCH_199_MARK_GRANTS) && seams.human_seat(state.player[i])
+}
+
 /// `tray_morale_for` plus its landing report (`chain_snapshot` + `land_chain_report`):
 /// every activation-side morale test must land any No Retreat self-wounds or Rout
 /// removals onto the tray so the table applies them (`LANDING-INVARIANT`).
@@ -11831,8 +11852,9 @@ pub(crate) fn tray_morale_for(
     over_in: Option<f64>, charge_from_in: Option<f64>,
 ) {
     let root = morale_root(state, i, seams);
-    let use_hero = !hero_morale_available(statics, state, i, seams)
-        || tray.strike_back(&format!("hero_morale:{}", state.key(root)), state.key(root)).unwrap_or(true);
+    let id = format!("hero_morale:{}", state.key(root));
+    if owner_asked(state, i, seams) && !unit_shaken(state, i, seams) { tray.ask_two_way(&id); }   // Shaken: it fails without a die
+    let use_hero = !hero_morale_available(statics, state, i, seams) || tray.strike_back(&id, state.key(root)).unwrap_or(true);
     let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero, ..Default::default() };
     tray_morale_step(state, statics, i, &args, false, seams, tray, shot);
 }
@@ -11920,7 +11942,13 @@ pub(crate) fn tray_morale_step(
         };
         if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
     } else if unit_wounds && !standalone {
-        land_pool_wounds(state, i, self_wounds, seams.tray_exact, seams, &mut shot.log);
+        // The owner places No Retreat's self-wounds. A regiment loses its models from the back row (AoF: Regiments p.9): no pick.
+        let picked = if self_wounds > 0 && owner_asked(state, i, seams) && crate::regiment::block(state, i).is_none() {
+            let id = tray.ask_next_wound_alloc(&format!("wound_alloc:morale:{}:", state.key(i)), self_wounds);
+            open_alloc_id(state, i, &id, (self_wounds, 0), tray)
+        } else { None };
+        let left = picked.map_or(self_wounds, |mut a| land_pool_picked(state, i, self_wounds, &mut a, tray, seams.rules_epoch));
+        if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
     } else {
         land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);
     }
@@ -13976,7 +14004,8 @@ fn tray_spell_damage(
     let mut spill: Vec<(usize, i64)> = Vec::new();
     if !spread.is_empty() {
         let models: Vec<i64> = spread.iter().map(|n| n.1).collect();
-        let split = crate::dice::blast_split_at(total_hits, facets.blast, fanout.max(1), &models, seams.rules_epoch);
+        name_blast_split(state, ti, &spread, (format!("blast_split:{}:{}:cast:{seq}", state.key(ci), state.key(ti)), 0), seams, tray);
+        let split = crate::dice::blast_split_at(total_hits, facets.blast, fanout.max(1), &models, seams.rules_epoch, tray);
         let (kept, out) = (split[0], split[1..].iter().sum::<i64>());
         let line = format!("Blast({}): {total_hits} hit{} -> {kept} on {}, {out} on units within reach, {} lost", facets.blast,
             if total_hits == 1 { "" } else { "s" }, ut.name, total_hits * facets.blast - kept - out);
@@ -17902,10 +17931,7 @@ fn resolve_with(
                                 combined_alive(sc, g.ti, seams)
                             };
                             let spread: Vec<(usize, i64)> = blast_spread_units(&next, g.ti, seams);
-                            if !spread.is_empty() {   // step 29b: the defender's Blast split choice names these units
-                                tray.blast_units(format!("blast_split:{}:{}", next.key(si), next.key(g.ti)),
-                                    std::iter::once(g.ti).chain(spread.iter().map(|n| n.0)).map(|u| next.key(u).to_string()).collect());
-                            }
+                            name_blast_split(&next, g.ti, &spread, (format!("blast_split:{}:{}", next.key(si), next.key(g.ti)), 1), seams, tray);
                             // Resolve the picked model's own defenses and land the hit on that same model.
                             let td = match tray.split_takedown(&g.key) {
                                 Some(crate::dice::TakedownModel::Slot(slot)) => (Some(slot), None, true),

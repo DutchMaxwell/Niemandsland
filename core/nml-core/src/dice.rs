@@ -191,7 +191,7 @@ impl Tray {
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, blast_left: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
@@ -359,8 +359,28 @@ impl Tray {
     /// target group. A supplied tray keeps it; a seeded tray ignores the call, so every seeded path lands automatically as before.
     pub fn offer_wound_alloc(&mut self, id: String, answer: Option<Vec<usize>>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.wound_choices.push(WoundChoice { id, answer, reached: None, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.wound_choices.push(WoundChoice { id, answer, reached: None, wounds: 0, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
         }
+    }
+
+    /// The core opens the two-way question `id` itself: asked as if the transcript had probed it, unless the transcript names it.
+    pub fn ask_two_way(&mut self, id: &str) {
+        if self.feed.as_ref().is_some_and(|f| !f.strike_back_choices.iter().any(|c| c.id == id)) {
+            self.offer_strike_back(id.to_string(), None);
+        }
+    }
+
+    /// `ask_two_way` for the allocation of `wounds`. One activation can open several under one `prefix`: the id ends in the next number.
+    pub fn ask_next_wound_alloc(&mut self, prefix: &str, wounds: i64) -> String {
+        let choices = self.feed.as_ref().map_or(&[][..], |f| &f.wound_choices);
+        let id = format!("{prefix}{}", choices.iter().filter(|c| c.reached.is_some() && c.id.starts_with(prefix)).count());
+        if !choices.iter().any(|c| c.id == id) {
+            self.offer_wound_alloc(id.clone(), None);
+        }
+        if let Some(c) = self.feed.as_mut().and_then(|f| f.wound_choices.iter_mut().find(|c| c.id == id)) {
+            c.wounds = wounds;
+        }
+        id
     }
 
     /// A group's pool landing reaches choice `id` with the target's living capture slots `options`.
@@ -495,10 +515,11 @@ impl Tray {
         self.reach_two_way(|c| c.id == id, owner)
     }
 
-    /// Step 29b: the shooting leg names its Blast choice id and the spread's units (target first) before the volley.
-    pub fn blast_units(&mut self, id: String, keys: Vec<String>) {
+    /// Step 29b: an attack names its Blast choice id and the spread's units (target first) before its dice. Each weapon that
+    /// leaves a remainder gets its own question (`id`, `id:1`, `id:2`). Shooting keeps the original probe at index zero.
+    pub(crate) fn blast_units(&mut self, id: String, keys: Vec<String>, from: usize, picks: BlastPicks) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.blast_at = Some((id, keys));
+            feed.blast_at = (from > 0 || picks != BlastPicks::Automatic).then_some((id, keys, from, picks));
         }
     }
 
@@ -507,8 +528,21 @@ impl Tray {
     /// (nothing offered, only asked, or no option: the core's own, target first).
     pub fn blast_split_pick(&mut self, open: &[usize], left: usize) -> Option<Vec<usize>> {
         let feed = self.feed.as_mut()?;
-        let (id, keys) = feed.blast_at.clone()?;
+        let (base, keys, from, picks) = feed.blast_at.clone()?;
+        let n = feed.blast_left.iter().filter(|b| **b == base).count();
+        if n >= from && picks == BlastPicks::Automatic {
+            return None;
+        }
+        let id = if n == 0 { base.clone() } else { format!("{base}:{n}") };
+        feed.blast_left.push(base);
+        if n >= from && picks == BlastPicks::Ask && !feed.blast_choices.iter().any(|c| c.id == id) {
+            self.offer_blast_split(id.clone(), None);
+        }
+        let feed = self.feed.as_mut()?;
         let c = feed.blast_choices.iter_mut().find(|c| c.id == id && c.reached.is_none())?;
+        if n >= from && picks == BlastPicks::Replay && c.answer.is_none() {
+            return None;
+        }
         let mut sets: Vec<Vec<usize>> = vec![Vec::new()];
         for &i in open.iter().rev() {
             sets = sets.into_iter().flat_map(|s| [s.clone(), [vec![i], s].concat()]).filter(|s| s.len() <= left).collect();
@@ -746,8 +780,10 @@ pub struct Feed {
     pub blast_choices: Vec<BlastChoice>,
     /// Step 29d: the transcript's free-answer choices (`push_to:`), `Tray::offer_free`.
     pub free_choices: Vec<FreeChoice>,
-    /// Step 29b: the shooting leg's open Blast choice id and the units its spread reaches, target first (`Tray::blast_units`).
-    blast_at: Option<(String, Vec<String>)>,
+    /// Attack id, spread keys (target first), index of the first epoch 199 remainder and how to handle those picks.
+    blast_at: Option<(String, Vec<String>, usize, BlastPicks)>,
+    /// The attack (`blast_at`'s id) of every Blast remainder so far.
+    blast_left: Vec<String>,
     /// Monotonic reach ordinal across both choice families (breaks ties when two choices occur at the same draw).
     choice_seq: usize,
     /// CC-5a: the transcript's planned casts (`Tray::offer_casts`).
@@ -782,6 +818,7 @@ pub struct WoundChoice {
     pub id: String,
     pub answer: Option<Vec<usize>>,
     pub reached: Option<(usize, Vec<usize>, String)>,
+    pub wounds: i64,   // how many to place, where the core opened the question itself; else 0
     pub bad: Option<String>,
     pub lines: Vec<LogLine>,
     pub landings: Vec<Landing>,
@@ -816,8 +853,15 @@ pub struct FreeChoice {
     pub order: usize,
 }
 
-/// Step 29d: a choice whose answer is free text (the push spot), not one of a list. `reached` = (draws so far, owner key);
-/// `bad` = why the core refused the answer.
+/// Recorded games have no human seats. They can supply answers but cannot open new questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlastPicks {
+    Automatic,
+    Replay,
+    Ask,
+}
+
+/// One spare hit allocation, with its options in spread order.
 #[derive(Debug, Clone)]
 pub struct BlastChoice {
     pub id: String,
@@ -1396,12 +1440,15 @@ pub fn blast_split(hits: i64, x: i64, target_models: i64, neighbour_models: &[i6
 /// every unit the same share up to its room (`hits` x its models, as a hit's X never put more than one hit per model on a
 /// unit), what a full unit cannot take shared among the rest, the remainder one each in unit order (target first). The total
 /// stays `hits x min(X, all models)`, so a single hit or a lone target lands exactly as before; below the epoch, `blast_split`.
-pub fn blast_split_at(hits: i64, x: i64, target_models: i64, neighbour_models: &[i64], rules_epoch: u32) -> Vec<i64> {
+/// The target's owner says where the remainder goes ("defender picks how", `Tray::blast_split_pick`).
+pub fn blast_split_at(hits: i64, x: i64, target_models: i64, neighbour_models: &[i64], rules_epoch: u32, tray: &mut Tray) -> Vec<i64> {
     if !rule_on(rules_epoch, crate::acts::EPOCH_108_BLAST_EVEN) {
         return blast_split(hits, x, target_models, neighbour_models);
     }
     let (out, caps, left) = blast_even_base(hits, x, target_models, neighbour_models);
-    blast_give(out, &caps, left, None)
+    let open: Vec<usize> = (0..out.len()).filter(|&i| out[i] < caps[i]).collect();
+    let pick = if left > 0 && (left as usize) < open.len() { tray.blast_split_pick(&open, left as usize) } else { None };
+    blast_give(out, &caps, left, pick.as_deref())
 }
 
 /// The even split before its remainder: every unit's level share, its room, and the hits still to give (one each).
@@ -2850,15 +2897,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // (`resolve_volley_with_pick_label`, TC-023) and the save reads the pick's own square.
         if hits > 0 && p.blast > 1 && !blast_spread.is_empty() && !unit_of_one {
             let cap = def.blast_models.unwrap_or(def.models).max(1);
-            let split = if rule_on(att.rules_epoch, crate::acts::EPOCH_108_BLAST_EVEN) {
-                // Step 29b (D-29-R1 "defender picks how"): the remainder goes where the target's owner says.
-                let (base, caps, left) = blast_even_base(hits, p.blast, cap, blast_spread);
-                let open: Vec<usize> = (0..base.len()).filter(|&i| base[i] < caps[i]).collect();
-                let pick = if left > 0 && (left as usize) < open.len() { tray.blast_split_pick(&open, left as usize) } else { None };
-                blast_give(base, &caps, left, pick.as_deref())
-            } else {
-                blast_split(hits, p.blast, cap, blast_spread)
-            };
+            let split = blast_split_at(hits, p.blast, cap, blast_spread, att.rules_epoch, tray);
             let shooter = shooters.iter().position(|s| std::ptr::eq(s, sh)).unwrap_or(0);
             out.blast_spill.push(BlastSpill { shooter, profile: pi, hits: split[1..].to_vec() });
             let (kept, spread) = (split[0], split[1..].iter().sum::<i64>());
@@ -4260,7 +4299,7 @@ pub fn resolve_melee_leg_wipe(
                 hits += sixes(trig).min(p.sergeant_attacks);
             }
             if hits > 0 && p.blast > 1 && !blast_spread.is_empty() && !(tray_exact && p.takedown) {
-                let split = blast_split_at(hits, p.blast, def.blast_models.unwrap_or(def.models).max(1), blast_spread, sh.att.rules_epoch);
+                let split = blast_split_at(hits, p.blast, def.blast_models.unwrap_or(def.models).max(1), blast_spread, sh.att.rules_epoch, tray);
                 out.blast_spill.push(BlastSpill { shooter: si, profile: pi, hits: split[1..].to_vec() });
                 let (kept, spread) = (split[0], split[1..].iter().sum::<i64>());
                 let line = format!("Blast({}): {hits} hit{} -> {kept} on {def_owner}, {spread} on units within reach, {} lost",

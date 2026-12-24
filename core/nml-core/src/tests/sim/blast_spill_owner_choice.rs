@@ -6,7 +6,7 @@ use crate::rules::Spell;
 use crate::state::Kit;
 use crate::terrain::Terrain;
 
-fn step_seams(epoch: u32) -> Seams {
+pub(super) fn step_seams(epoch: u32) -> Seams {
     Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() }
 }
 
@@ -15,7 +15,7 @@ fn step_seams(epoch: u32) -> Seams {
 /// - `ah` (index 1, player 0): unused spare far away (or joined Hero to `bh` when `hero_on_bh` is true!)
 /// - `b` (index 2, player 1): declared target (3 models at Def 2+ so its saves pass)
 /// - `bh` (index 3, player 1): neighbour within 1.5" of `b` (mixed models with distinct loadouts & x/z positions)
-fn spill_board(
+pub(super) fn spill_board(
     shoot: Vec<ShootProfile>,
     melee: Vec<ShootProfile>,
     bh_wounds: &[i64],
@@ -91,7 +91,7 @@ fn spill_board(
     (st, statics)
 }
 
-fn shoot_intent(target: &str, split: Option<Vec<SplitShot>>) -> Input {
+pub(super) fn shoot_intent(target: &str, split: Option<Vec<SplitShot>>) -> Input {
     Input::Intent {
         kind: HOLD,
         shoot: Some(target.into()),
@@ -131,7 +131,7 @@ fn shooting_spill_asks_owner_of_mixed_neighbour_and_honours_pick() {
     // 2. Empty probe opens NeedChoice for neighbour owner "bh" with no speculative landing on unit 3.
     let mut t_ask = base_faces.clone();
     t_ask.insert(2, Input::Choice { id: "wound_alloc:a:bh:blast:0".into(), option: String::new() });
-    let ActStep::NeedChoice { id, options, owner, lines, landings } =
+    let ActStep::NeedChoice { id, options, owner, lines, landings, .. } =
         step_activation(&statics, &st, "a", &Terrain::default(), seams, &t_ask, true)
     else { panic!("expected NeedChoice for Blast spill wound_alloc") };
     assert_eq!(id, "wound_alloc:a:bh:blast:0");
@@ -248,6 +248,76 @@ fn spill_hero_morale_asks_owner_and_honours_hero_vs_unit() {
         step_activation(&statics, &st, "a", &Terrain::default(), seams, &t_hero, true)
     else { panic!("hero morale") };
     assert!(!s_hero.shaken[3], "face 3 passes Hero Q2+ -> not Shaken");
+}
+
+/// A person plays the hit neighbour's seat: the core asks who tests by itself, no transcript has to name the question. `auto` (nobody
+/// answered) is the core's own pick, the Hero. The computer's seat and every game below 199 are asked nothing.
+#[test]
+fn the_core_asks_a_persons_seat_who_tests_by_itself() {
+    let gun = ShootProfile { name: "Mortar".into(), attacks: 2, count: 1, range: 24, blast: 3, ..Default::default() };
+    let (st, statics) = spill_board(vec![gun], vec![], &[1, 1, 1, 1], true);
+    let run = |epoch: u32, seats: u32, answer: Option<&str>| {
+        let mut t = vec![Input::Begin, shoot_intent("b", None), Input::Faces(vec![5, 5]), Input::Faces(vec![6, 6, 6]), Input::Faces(vec![1, 1, 1]),
+            Input::Faces(vec![3])];
+        if let Some(option) = answer { t.push(Input::Choice { id: "hero_morale:bh".into(), option: option.into() }); }
+        step_activation(&statics, &st, "a", &Terrain::default(), Seams { human_seats: seats, ..step_seams(epoch) }, &t, true)
+    };
+    let ActStep::NeedChoice { id, options, owner, .. } = run(EPOCH_199_MARK_GRANTS, 1 << 1, None) else { panic!("the owner is not asked") };
+    assert_eq!((id.as_str(), owner.as_str(), options), ("hero_morale:bh", "bh", vec!["hero".to_string(), "unit".to_string()]));
+    for (epoch, seats, answer, shaken) in [(199, 1 << 1, Some("unit"), true), (199, 1 << 1, Some("hero"), false), (199, 1 << 1, Some("auto"), false),
+        (199, 1 << 0, None, false), (199, 0, None, false), (198, 1 << 1, None, false)] {
+        let step = run(epoch, seats, answer);
+        let ActStep::Done { state, .. } = step else { panic!("{epoch} {seats} {answer:?}: {step:?}") };
+        assert_eq!(state.shaken[3], shaken, "{epoch} {seats} {answer:?}");
+    }
+    let mut tired = st.clone();
+    tired.shaken[3] = true;   // it fails without a die: nothing to choose
+    let t = [Input::Begin, shoot_intent("b", None), Input::Faces(vec![5, 5]), Input::Faces(vec![6, 6, 6]), Input::Faces(vec![1, 1, 1])];
+    let step = step_activation(&statics, &tired, "a", &Terrain::default(), Seams { human_seats: 1 << 1, ..step_seams(199) }, &t, true);
+    assert!(matches!(step, ActStep::Done { .. }), "{step:?}");
+}
+
+/// No Retreat's self-wound after the volley's morale test: the owner of two different models is asked which one falls, and told how many.
+/// `auto` leaves it to the core's order; the computer's seat, a game below 199 and a unit of equal models are asked nothing.
+#[test]
+fn the_core_asks_a_persons_seat_where_the_no_retreat_wound_lands() {
+    let gun = ShootProfile { name: "Mortar".into(), attacks: 2, count: 1, range: 24, blast: 3, ..Default::default() };
+    let (mut st, mut statics) = spill_board(vec![gun], vec![], &[1, 1, 1, 1], false);
+    statics[3].ctx.no_retreat = true;
+    let run = |st: &State, epoch: u32, seats: u32, answer: Option<&str>| {
+        let mut t = vec![Input::Begin, shoot_intent("b", None), Input::Faces(vec![5, 5]), Input::Faces(vec![6, 6, 6]), Input::Faces(vec![1, 1, 6]),
+            Input::Faces(vec![1]), Input::Faces(vec![1, 6])];
+        if let Some(option) = answer { t.push(Input::Choice { id: "wound_alloc:morale:bh:0".into(), option: option.into() }); }
+        step_activation(&statics, st, "a", &Terrain::default(), Seams { human_seats: seats, ..step_seams(epoch) }, &t, true)
+    };
+    let ActStep::NeedChoice { id, options, owner, wounds, .. } = run(&st, EPOCH_199_MARK_GRANTS, 1 << 1, None) else { panic!("the owner is not asked") };
+    assert_eq!((id.as_str(), owner.as_str(), options.len(), wounds), ("wound_alloc:morale:bh:0", "bh", 2, 1));
+    let left = |step: ActStep| { let ActStep::Done { state, .. } = step else { panic!("{step:?}") }; state.positions[3].clone() };
+    let (first, second) = (left(run(&st, 199, 1 << 1, Some(&options[0]))), left(run(&st, 199, 1 << 1, Some(&options[1]))));
+    assert!(first.len() == 1 && second.len() == 1 && first != second, "the picked model falls: {first:?} {second:?}");
+    let own = left(run(&st, 199, 0, None));
+    assert_eq!(left(run(&st, 199, 1 << 1, Some("auto"))), own, "nobody answered: the core's order");
+    assert_eq!(left(run(&st, 198, 1 << 1, None)), own);
+    let mut block = st.clone();
+    let mut profiles = block.profiles.list.clone();
+    profiles[3].game_system = "aofr".into();
+    block.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+    block.regiment = vec![None, None, None, Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: block.positions[3][0], frontage: 5, start_models: 4 })];
+    assert_eq!(left(run(&block, 199, 1 << 1, None)).len(), 1, "a regiment loses its back row: nothing to ask");
+    let same = st.kits[3][0].clone();
+    st.kits[3] = Rc::new(vec![same; 4]);
+    assert_eq!(left(run(&st, 199, 1 << 1, None)).len(), 1, "equal models: nothing to ask");
+}
+
+/// One activation can put a unit through two tests: each allocation has its own number, and an answered one keeps its answer.
+#[test]
+fn each_no_retreat_allocation_of_an_activation_has_its_own_number() {
+    let mut tray = Tray::supplied(vec![]);
+    tray.offer_wound_alloc("wound_alloc:morale:bh:0".into(), Some(vec![1]));
+    let first = tray.ask_next_wound_alloc("wound_alloc:morale:bh:", 1);
+    assert_eq!((first.as_str(), tray.wound_alloc(&first, vec![0, 1], "bh")), ("wound_alloc:morale:bh:0", Some(vec![1])));
+    let second = tray.ask_next_wound_alloc("wound_alloc:morale:bh:", 1);
+    assert_eq!((second.as_str(), tray.wound_alloc(&second, vec![0, 2], "bh")), ("wound_alloc:morale:bh:1", None));
 }
 
 /// Two Blast weapons onto the same neighbour get distinct IDs (`:blast:0`, `:blast:1`) preserving capture slots,

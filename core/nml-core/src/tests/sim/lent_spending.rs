@@ -426,3 +426,90 @@ fn a_rule_that_is_always_on_is_used_up_by_a_strike_back_and_by_a_counter() {
     }
     assert!(stayed.is_empty(), "it counts and is not used up: {stayed:?}");
 }
+
+/// A joined Hero and its unit share a lent rule (`mods::sync_lent`): whichever of them carries the record, the same turns use it
+/// up, and with a record on both, both go. Every rule the books lend. Below 199 the Hero's record stays, as it was recorded.
+#[test]
+fn a_lent_rule_goes_for_the_unit_and_its_joined_hero_alike() {
+    let (mut wrong, mut used) = (Vec::new(), 0);
+    for (rule, books) in lent_by_the_books() {
+        let Some((system, faction)) = books.keys().next().filter(|_| !rule.is_empty()) else { continue };
+        for (n, turn) in TURNS.iter().enumerate() {
+            let left = |on: &[usize], epoch: u32| {
+                let (st, _) = run(&table((*system, faction), &[], &["Hero"], epoch), "", Turn { epoch, ..*turn }, |st| {
+                    (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+                    (st.positions[1], st.command_epoch) = (vec![[0.0, 0.0, -2.0 * IN2M]], epoch);
+                    on.iter().for_each(|&u| place(st, u, grant(&rule)));
+                });
+                [0, 1].map(|u| st.buffs[u].len())
+            };
+            let unit = left(&[0], NEW)[0];
+            used += 1 - unit;
+            if (left(&[1], NEW), left(&[0, 1], NEW)) != ([0, unit], [unit; 2]) {
+                wrong.push(format!("{rule}, turn {n}: {unit} left on the unit, on its Hero {:?}, on both {:?}", left(&[1], NEW), left(&[0, 1], NEW)));
+            }
+            if !turn.own && left(&[1], NEW - 1) != [0, 1] {
+                wrong.push(format!("{rule}, turn {n}: gone from the Hero below 199"));
+            }
+        }
+    }
+    assert!(wrong.is_empty() && used > 20, "{used} used up, {wrong:#?}");
+}
+
+/// What a spell gives to whoever attacks the unit goes from its joined Hero as well: a rule for the attackers, and more range.
+#[test]
+fn what_the_attackers_get_goes_from_the_joined_hero_too() {
+    for (what, record) in [("a rule", crate::mods::LiveMod { attackers: true, ..grant("Shred") }), ("range", crate::mods::LiveMod { attackers: true, range_in: 6, ..grant("") })] {
+        let left = |on: usize, epoch: u32| {
+            let turn = Turn { epoch, ..TURNS[2] };
+            let (st, _) = run(&table(("gf", "robot_legions"), &[], &["Hero"], epoch), "", turn, |st| {
+                (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+                (st.positions[1], st.command_epoch) = (vec![[0.0, 0.0, -2.0 * IN2M]], epoch);
+                place(st, on, record.clone());
+            });
+            st.buffs[on].len()
+        };
+        assert_eq!([left(0, NEW), left(1, NEW), left(1, NEW - 1)], [0, 0, 1], "{what}: on the unit, on its Hero, on its Hero below 199");
+    }
+}
+
+/// More range that a spell gives a joined Hero (Battle Rune, GF) counts for every shot of the unit, so the unit's volley uses it up,
+/// also when the Hero has no gun to shoot with. More range for the attackers is not the unit's own: its volley neither has nor spends it.
+#[test]
+fn more_range_on_the_joined_hero_goes_with_the_units_volley() {
+    let rune = crate::mods::LiveMod { range_in: 6, scope: "shooting".into(), ..grant("") };
+    let mark = crate::mods::LiveMod { attackers: true, ..rune.clone() };
+    let left = |record: &crate::mods::LiveMod, on: usize, gap: f64, epoch: u32| {
+        let (mut statics, st) = table(("gf", "dwarf_guilds"), &[], &["Hero"], epoch);
+        statics[1].shoot.clear();
+        let (st, _) = run(&(statics, st), "", Turn { gap, epoch, ..TURNS[0] }, |st| {
+            (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+            (st.positions[1], st.command_epoch) = (vec![[0.0, 0.0, -2.0 * IN2M]], epoch);
+            place(st, on, record.clone());
+        });
+        assert!(st.alive[2] < 5, "the volley hits at {gap} inches: {:?}", st.alive);
+        st.buffs[on].len()
+    };
+    assert_eq!([0, 1].map(|on| left(&rune, on, 28.0, NEW)), [0, 0], "4 inches past the guns: on the unit, on its Hero");
+    assert_eq!([0, 1].map(|on| left(&mark, on, 14.0, NEW)), [1, 1], "for the attackers: on the unit, on its Hero");
+    assert_eq!(left(&rune, 1, 28.0, NEW - 1), 1, "on the Hero below 199");
+}
+
+/// The step after a volley is offered with the Hero's record too: the table hears of it, and the next activation ends the offer.
+#[test]
+fn an_offered_step_names_the_record_on_the_joined_hero() {
+    let table = table(("gf", "machine_cults"), &[], &["Hero"], NEW);
+    let volley = Turn { by_hand: true, ..TURNS[0] };
+    let mut before = table.1.clone();
+    let (offered, _) = run(&table, "", volley, |st| {
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+        st.positions[1] = vec![[0.0, 0.0, -2.0 * IN2M]];
+        place(st, 1, grant("Hit & Run Shooter"));
+    });
+    before.buffs[1] = offered.buffs[1].clone();
+    let hero = crate::activation::delta_of(&before, &offered).into_iter().find(|d| d.key == "ah").map_or(0, |d| d.buffs_offered.len());
+    assert_eq!((hero, offered.buffs[1].len()), (1, 1), "offered, and it stays while the offer is open");
+    let mut next = offered.clone();
+    crate::lent::end_offers(&mut next, 0);
+    assert_eq!((next.buffs[1].len(), next.step_offered.len()), (0, 0), "the unit starts again");
+}

@@ -121,6 +121,50 @@ func test_a_rule_that_waits_for_the_guest_ends_with_its_table(rule: String, asks
 		.override_failure_message(said).is_equal(1)
 
 
+## The player's own Hero card is still open after the load. Its late answer is not kept: the other table would write it to the loaded unit.
+func test_a_hero_card_answered_after_the_load_is_not_kept() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 4.0, 0.0, RIFLE, ["Surprise Attack(6)"])
+	foe.unit_properties["faction_folder"] = "alien_hives"   # an army that fields the rule
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0)
+	mine.unit_properties["defense"] = 6
+	EquipmentDistributor.attach_hero_to_unit(_t.unit("gf", 1, "Captain", 1, 3, 1.5, 0.0, {}, ["Hero"]), mine)
+	_save()
+	_t.seat_guest(20.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 1, 1, 1, 1])).is_true()
+	var ask := func(e: Dictionary) -> void:   # the saves roll at once, the card needs the table off the headless batch
+		if str(e["text"]).begins_with("Mine loses "):
+			SoloHarness.instant(_t.main, false)
+	_t.main.battle_log.entry_added.connect(ask)
+	var done := [false]
+	(func() -> void:
+		await CoreActivation.run_surprise(_t.main, foe)
+		done[0] = true).call()
+	var cards := func() -> Array: return _t.main.find_children("*", "PromptCard", false, false).filter(func(c: PromptCard) -> bool:
+		return c.title == "Hero morale" and not c.is_queued_for_deletion())
+	var until := Time.get_ticks_msec() + 15000
+	while cards.call().is_empty() and not done[0] and Time.get_ticks_msec() < until:
+		for frame: Dictionary in _t.net.wire.duplicate():
+			if str(frame["t"]) == "request_roll" and not _answered.has(int(frame["p"]["req"])):   # the guest's burst hits with every die
+				_answered[int(frame["p"]["req"])] = true
+				var sixes: Array = []
+				sixes.resize(int(frame["p"]["count"]))
+				sixes.fill(6)
+				_t.answer_owner(int(frame["p"]["req"]), sixes)
+		await get_tree().process_frame
+	_t.main.battle_log.entry_added.disconnect(ask)
+	assert_int(cards.call().size()).override_failure_message("the player is asked: %s" % [_t.lines]).is_equal(1)
+	var sent: int = _t.net.wire.size()
+	await SoloHarness.load_file(_t.main, SAVE)
+	for card: PromptCard in cards.call():
+		card.resolve(false)
+	await _t.runner.simulate_frames(60)
+	assert_bool(done[0]).override_failure_message("the old rule still runs: %s" % [_t.lines]).is_true()
+	assert_array(_t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_unit_property")) \
+		.override_failure_message("the late answer reaches the loaded unit at the other table").is_empty()
+	assert_bool(_unit("Mine").unit_properties.has("hero_tests_morale")).is_false()
+
+
 ## The player's own Reanimation waits for the models to restore.
 func test_a_reanimation_that_waits_for_its_player_ends_with_its_table() -> void:
 	_t = await SkirmishTable.boot(self, "H")
