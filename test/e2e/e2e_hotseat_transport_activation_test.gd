@@ -269,8 +269,10 @@ func test_manual_hotseat_keeps_transport_moves_free() -> void:
 
 func test_a_round_ends_when_the_last_unit_stays_aboard() -> void:
 	var tc := _setup(1, true)
+	var truck: GameUnit = tc[0]
 	var cargo: GameUnit = tc[1]
 	var foe: GameUnit = tc[2]
+	truck.is_activated = true
 	foe.is_activated = true
 	assert_bool(await _press_card(cargo, "Activate")).is_true()
 	assert_bool(await _click(cargo, "stay_embarked")).is_true()
