@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## answers every throw with fixed faces.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const SAVE := "user://waiting_rule.nml"
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 
@@ -69,7 +70,7 @@ func _pump(id: String) -> Dictionary:
 @warning_ignore("unused_parameter")
 func test_a_rule_that_waits_for_the_guest_ends_with_its_table(rule: String, asks: String, test_parameters := [
 		["effect hits", "wound_alloc:"], ["Dangerous Terrain", "wound_alloc:"], ["morale", "hero_morale:"], ["Surprise Attack", "wound_alloc:"],
-		["Surprise Attack", "throw"], ["Surprise Attack", "hero_morale:"]]) -> void:
+		["Surprise Attack", "throw"], ["Surprise Attack", "hero_morale:"], ["effect hits", "throw"]]) -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	var foe := _t.unit("gf", 1, "Foe", 1, 12, 4.0, 0.0, RIFLE, ["Surprise Attack(6)"] if rule == "Surprise Attack" else [])
 	foe.unit_properties["quality"] = 2
@@ -116,8 +117,52 @@ func test_a_rule_that_waits_for_the_guest_ends_with_its_table(rule: String, asks
 	assert_array(late).override_failure_message("the loaded game is asked for the old rule: %s\n%s" % [late, said]).is_empty()
 	assert_bool(done[0]).override_failure_message("the old rule still runs\n" + said).is_true()
 	assert_dict(_state(_unit("Mine"))).override_failure_message("the loaded unit is not as saved: %s\n%s" % [_state(_unit("Mine")), said]).is_equal(saved)
-	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was loaded anew")).size()) \
+	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 		.override_failure_message(said).is_equal(1)
+
+
+## The player's own Hero card is still open after the load. Its late answer is not kept: the other table would write it to the loaded unit.
+func test_a_hero_card_answered_after_the_load_is_not_kept() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var foe := _t.unit("gf", 2, "Foe", 1, 12, 4.0, 0.0, RIFLE, ["Surprise Attack(6)"])
+	foe.unit_properties["faction_folder"] = "alien_hives"   # an army that fields the rule
+	var mine := _t.unit("gf", 1, "Mine", 3, 3, 0.0, 0.0)
+	mine.unit_properties["defense"] = 6
+	EquipmentDistributor.attach_hero_to_unit(_t.unit("gf", 1, "Captain", 1, 3, 1.5, 0.0, {}, ["Hero"]), mine)
+	_save()
+	_t.seat_guest(20.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 1, 1, 1, 1])).is_true()
+	var ask := func(e: Dictionary) -> void:   # the saves roll at once, the card needs the table off the headless batch
+		if str(e["text"]).begins_with("Mine loses "):
+			SoloHarness.instant(_t.main, false)
+	_t.main.battle_log.entry_added.connect(ask)
+	var done := [false]
+	(func() -> void:
+		await CoreActivation.run_surprise(_t.main, foe)
+		done[0] = true).call()
+	var cards := func() -> Array: return _t.main.find_children("*", "PromptCard", false, false).filter(func(c: PromptCard) -> bool:
+		return c.title == "Hero morale" and not c.is_queued_for_deletion())
+	var until := Time.get_ticks_msec() + 15000
+	while cards.call().is_empty() and not done[0] and Time.get_ticks_msec() < until:
+		for frame: Dictionary in _t.net.wire.duplicate():
+			if str(frame["t"]) == "request_roll" and not _answered.has(int(frame["p"]["req"])):   # the guest's burst hits with every die
+				_answered[int(frame["p"]["req"])] = true
+				var sixes: Array = []
+				sixes.resize(int(frame["p"]["count"]))
+				sixes.fill(6)
+				_t.answer_owner(int(frame["p"]["req"]), sixes)
+		await get_tree().process_frame
+	_t.main.battle_log.entry_added.disconnect(ask)
+	assert_int(cards.call().size()).override_failure_message("the player is asked: %s" % [_t.lines]).is_equal(1)
+	var sent: int = _t.net.wire.size()
+	await SoloHarness.load_file(_t.main, SAVE)
+	for card: PromptCard in cards.call():
+		card.resolve(false)
+	await _t.runner.simulate_frames(60)
+	assert_bool(done[0]).override_failure_message("the old rule still runs: %s" % [_t.lines]).is_true()
+	assert_array(_t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_unit_property")) \
+		.override_failure_message("the late answer reaches the loaded unit at the other table").is_empty()
+	assert_bool(_unit("Mine").unit_properties.has("hero_tests_morale")).is_false()
 
 
 ## The player's own Reanimation waits for the models to restore.
@@ -150,5 +195,77 @@ func test_a_reanimation_that_waits_for_its_player_ends_with_its_table() -> void:
 	var said := "\n".join(_t.lines.slice(before_load))
 	assert_bool(done[0]).override_failure_message("the old rule still runs\n" + said).is_true()
 	assert_dict(_state(_unit("Mine"))).override_failure_message("the loaded unit is not as saved: %s\n%s" % [_state(_unit("Mine")), said]).is_equal(saved)
-	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was loaded anew")).size()) \
+	assert_int(_t.lines.slice(before_load).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
+		.override_failure_message(said).is_equal(1)
+
+
+## The link to the guest is lost while the guest is asked to throw. The table stays, so the rule goes on with the visible
+## fallback throw; it is not left to be resolved by hand.
+@warning_ignore("unused_parameter")
+func test_a_lost_link_does_not_leave_the_rule_unresolved(rule: String, how: String, test_parameters := [
+		["Surprise Attack", "rejoin fails"], ["Dangerous Terrain", "rejoin fails"], ["Surprise Attack", "leaving"]]) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var foe := _t.unit("gf", 1, "Foe", 1, 12, 4.0, 0.0, RIFLE, ["Surprise Attack(6)"] if rule == "Surprise Attack" else [])
+	foe.unit_properties["quality"] = 2
+	foe.unit_properties["faction_folder"] = "alien_hives"
+	var mine := _t.unit("gf", 2, "Mine", 3, 3, 0.0, 0.0)
+	mine.unit_properties["defense"] = 6
+	_t.seat_guest(20.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 0, 0, 0])).is_true()
+	var done := [false]
+	(func() -> void:
+		if rule == "Dangerous Terrain":
+			await CoreActivation.run_dangerous(_t.main, mine, 4)
+		else:
+			await CoreActivation.run_surprise(_t.main, foe)
+		done[0] = true).call()
+	var open := {}
+	var until := Time.get_ticks_msec() + 15000
+	while open.is_empty() and not done[0] and Time.get_ticks_msec() < until:
+		open = _pump("throw")
+		await get_tree().process_frame
+	assert_bool(open.is_empty()).override_failure_message("the guest is asked: %s" % [_t.lines]).is_false()
+	var before: int = _t.lines.size()
+	ReplacedTable.lose_the_link(_t.main, how)
+	until = Time.get_ticks_msec() + 15000
+	while not done[0] and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	var said := "\n".join(_t.lines.slice(before))
+	assert_bool(done[0]).override_failure_message("the rule still waits\n" + said).is_true()
+	assert_bool(said.contains("by hand")).override_failure_message("left to the players:\n" + said).is_false()
+
+
+## A round starts with two of the guest's Shaken units rolling to recover. The table is loaded while the first throw is asked:
+## the old recoveries end with their table: one line, no second throw, nothing said about a unit of the loaded game.
+func test_recovery_rolls_end_with_their_table() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.unit("gf", 1, "Foe", 1, 12, 8.0, 0.0, RIFLE)
+	for i in 2:
+		var mine := _t.unit("gf", 2, "Mine %d" % i, 1, 3, 0.0, 3.0 * i, {}, ["Battleborn"])
+		mine.is_shaken = true
+	_save()
+	_t.seat_guest(20.0)
+	var done := [false]
+	(func() -> void:
+		await ReplacedTable.battleborn_recovery(_t.main)
+		done[0] = true).call()
+	var open := {}
+	var until := Time.get_ticks_msec() + 15000
+	while open.is_empty() and not done[0] and Time.get_ticks_msec() < until:
+		open = _pump("throw")
+		await get_tree().process_frame
+	assert_bool(open.is_empty()).override_failure_message("the guest is asked: %s" % [_t.lines]).is_false()
+	var before: int = _t.lines.size()
+	var sent: int = _t.net.wire.size()
+	await SoloHarness.load_file(_t.main, SAVE)
+	until = Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	var said := "\n".join(_t.lines.slice(before))
+	assert_array(_t.net.wire.slice(sent).filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")) \
+		.override_failure_message("the loaded game is asked for the old recovery\n" + said).is_empty()
+	assert_bool(said.contains("stays Shaken") or said.contains("recovers from")) \
+		.override_failure_message("a line about the old unit:\n" + said).is_false()
+	assert_bool(done[0]).override_failure_message("the old recovery still runs\n" + said).is_true()
+	assert_int(_t.lines.slice(before).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 		.override_failure_message(said).is_equal(1)

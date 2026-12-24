@@ -234,6 +234,46 @@ func test_an_idle_shaken_bearer_spends_the_burst_once_over_two_computer_activati
 		assert_int(CoreActivation.dangerous_mismatches).is_equal(0)
 
 
+## A Shaken Surprise bearer the core does not take - an Aircraft, or a unit without book data - spends its once-per-game
+## chance in the idle activation (the Shaken idle line, no burst die) and still flies if it is an Aircraft; the next steady
+## activation must not fire the burst. RED: the idle branch routes the burst to the core only for a unit the core takes,
+## so the latch stays unspent and the second activation rolls the burst.
+@warning_ignore('unused_parameter')
+func test_an_idle_shaken_bearer_the_core_does_not_take_spends_the_chance(timeout := 600000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	for kind in ["aircraft", "no_book"]:
+		var rules := ["Surprise Attack(2)"]
+		if kind == "aircraft":
+			rules.append("Aircraft")
+		var att := _unit(2, "Att", -2.0, rules)
+		if kind == "no_book":
+			att.source_type = "generic"
+			att.source_data = null
+		var foe := _unit(1, "Def", 2.0, [])
+		att.is_shaken = true
+		_main.solo_controller._peeked_unit = att
+		var first := await _real(0, [att, foe])
+		assert_bool(att.is_shaken).override_failure_message("%s: the first idle activation did not recover" % kind).is_false()
+		assert_bool(bool((first["used"] as Array)[0])).override_failure_message("%s: the latch did not land on the first activation" % kind).is_true()
+		_main.solo_controller._peeked_unit = att
+		att.is_activated = false
+		_main.opr_army_manager.current_round += 1
+		var second := await _real(1, [att, foe])
+		await _free([att, foe])
+		var lines: Array = (first["lines"] as Array) + (second["lines"] as Array)
+		var rolls: Array = (first["rolls"] as Array) + (second["rolls"] as Array)
+		var lost := lines.filter(func(l: String) -> bool: return l.contains("Surprise Attack:") \
+			and l.contains("activates Shaken") and l.contains("burst is spent"))
+		var bursts := lines.filter(func(l: String) -> bool: return l.contains("Surprise Attack:") and l.contains("strikes unawares"))
+		assert_int(lost.size()).override_failure_message("%s: lost-chance lines %s in %s" % [kind, lost, lines]).is_equal(1)
+		assert_array(bursts).override_failure_message("%s: a burst was rolled: %s" % [kind, bursts]).is_empty()
+		assert_int(rolls.count("2@2")).override_failure_message("%s: burst dice %s" % [kind, rolls]).is_equal(0)
+		var flew := (first["lines"] as Array).filter(func(l: String) -> bool: return l.contains("makes its mandatory"))
+		assert_int(flew.size()).override_failure_message("%s: mandatory flight lines %s in %s" % [kind, flew, first["lines"]]) \
+			.is_equal(1 if kind == "aircraft" else 0)
+		assert_int(CoreActivation.ai_refusals).is_equal(0)
+
+
 ## Geometry, pinned 1: the bearer starts 10 in from the foe (out of the burst's 6 in) and advances 5 in toward it. The core reads the
 ## activation start: no burst, and the latch burns all the same. This pins the core's reading; main's table body read the same start
 ## (the case is red on main only because `_solo_ai_activation_start` does not exist there).

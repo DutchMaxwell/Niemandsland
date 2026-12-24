@@ -61,8 +61,11 @@ const SHAPES := {
 	"spot_markers:*:*:tag": {"scenario": "tag_marker", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*:tag:ap": {"scenario": "tag_marker_ap", "seats": ["solo", "hotseat", "online"]},
 	"tag_target:*": {"scenario": "tag_target", "seats": ["solo", "hotseat", "online"]},
+	"tag_target:*:*": {"scenario": "tag_target_rule", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
 	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
+	"blast_split:*:*:melee": {"scenario": "melee_split", "seats": ["solo", "hotseat", "online"]},
+	"blast_split:*:*:cast:*": {"scenario": "cast_split", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:blast:*": {"scenario": "blast_spill_alloc", "seats": ["solo", "hotseat", "online"]},
 	"push:*:*": {"scenario": "push", "seats": ["solo", "hotseat", "online"]},
 	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
@@ -263,25 +266,7 @@ func _strike_probe(scenario: String) -> Dictionary:
 			(model as ModelInstance).node.global_position.z += 2.0 * 0.0254
 		t.append({"t": "placed", "positions": [Vector3(10.0 * 0.0254, 0.0, 0.0)]})
 		t.append({"t": "intent", "kind": AiDecision.Action.RUSH})
-	var core := DangerousHarness.core_node(_main)
-	var h := CoreActivation.capture(_main)
-	var ids := []
-	var step := ""
-	for i in 32:
-		var r: Dictionary = core.step_activation(h, striker.unit_id, t, false)
-		step = r.step
-		match step:
-			"need_roll":
-				var face := 6 if retreat or r.kind == "attack" else 1
-				t.append({"t": "faces", "faces": range(int(r.faces)).map(func(_j: int) -> int: return face)})
-			"need_choice":
-				if r.owner == owner:
-					ids.append(r.id)
-				t.append({"t": "choice", "id": r.id, "option": "auto"})
-			_:
-				break
-	core.release(h)
-	assert_str(step).override_failure_message("Strike did not finish, last step %s, choices %s" % [step, ids]).is_equal("done")
+	var ids := _core_asks(striker, owner, t, retreat)
 	_main.opr_army_manager.game_units.clear()
 	var pair := "%s:%s" % [striker.unit_id, owner]
 	var want := {"strike_defense": "versatile_defense:%s:crossing_strike" % target.unit_id,
@@ -291,12 +276,57 @@ func _strike_probe(scenario: String) -> Dictionary:
 	return {"ids": ids, "want": want[scenario]}
 
 
+## A melee and a spell whose Blast leaves one hit over. Only their dice tell, so the step asks without a probe.
+func _split_probe(scenario: String) -> Dictionary:
+	var side := {"game_system": "aofs", "faction_folder": "furious_tribes"}
+	var foe := _unit(2, "Foe", 0.0, side.merged({"models": 1, "rules": ["Caster(3)"]}),
+		{"name": "Hammer", "range_in": 0, "attacks": 1, "count": 1, "rules": ["Blast(3)"]})
+	var target := _unit(1, "Guard", 5.0, side)
+	_unit(1, "Neighbour", 7.0, side)
+	var t := [{"t": "begin"}]
+	if scenario == "melee_split":
+		t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id})
+	else:
+		foe.casts_current = 1
+		t.append({"t": "intent", "kind": AiDecision.Action.HOLD})
+		t.append({"t": "cast", "seq": 0, "caster": foe.unit_id, "spell": "Tear!", "targets": [target.unit_id], "threshold": 1, "base": 4})
+	var ids := _core_asks(foe, target.unit_id, t, false)
+	_main.opr_army_manager.game_units.clear()
+	return {"ids": ids, "want": "blast_split:%s:%s:%s" % [foe.unit_id, target.unit_id, "melee" if scenario == "melee_split" else "cast:0"]}
+
+
+## What the core asks `owner` by itself while `actor` plays `t` to its end. Attacks hit, saves fail unless `all_six`.
+func _core_asks(actor: GameUnit, owner: String, t: Array, all_six: bool) -> Array:
+	var core := DangerousHarness.core_node(_main)
+	var h := CoreActivation.capture(_main)
+	var ids := []
+	var step := ""
+	for i in 32:
+		var r: Dictionary = core.step_activation(h, actor.unit_id, t, false)
+		step = r.step
+		match step:
+			"need_roll":
+				var face := 6 if all_six or r.kind in ["attack", "cast"] else 1
+				t.append({"t": "faces", "faces": range(int(r.faces)).map(func(_j: int) -> int: return face)})
+			"need_choice":
+				if r.owner == owner:
+					ids.append(r.id)
+				t.append({"t": "choice", "id": r.id, "option": "auto"})
+			_:
+				break
+	core.release(h)
+	assert_str(step).override_failure_message("The attack did not finish, last step %s, choices %s" % [step, ids]).is_equal("done")
+	return ids
+
+
 ## {"ids": what the seam probes, "want": the exact id the core would ask}. Seat 1 is always the human owner of the choice.
 func _probe(scenario: String) -> Dictionary:
 	var gff := {"game_system": "gff", "faction_folder": "robot_legions"}
 	match scenario:
 		"strike_split", "strike_alloc", "strike_spill", "retreat_alloc", "strike_defense":
 			return _strike_probe(scenario)
+		"melee_split", "cast_split":
+			return _split_probe(scenario)
 		"feat":
 			var guard := _unit(1, "Guard", 0.0)
 			var foe := _unit(2, "Foe", 12.0)
@@ -365,8 +395,8 @@ func _probe(scenario: String) -> Dictionary:
 			var hero := _unit(1, "Hero", 1.0, {"models": 1, "quality": 3, "rules": ["Hero"]})
 			squad.unit_properties["attached_heroes"] = [hero]
 			hero.unit_properties["attached_to"] = squad
-			return {"ids": CoreActivation.pending_choices(_main, squad, [{"t": "begin"}]),
-				"want": "hero_morale:%s" % squad.unit_id}
+			# The standalone morale doors ask it; inside an activation the core asks by itself (e2e_owner_decides_morale_test).
+			return {"ids": CoreActivation.hero_morale_probes(_main, squad), "want": "hero_morale:%s" % squad.unit_id}
 		"interference":
 			var seer := _unit(2, "Seer", 0.0, {"rules": ["Caster(2)"]})
 			var warden := _unit(1, "Warden", 12.0, {"rules": ["Caster(2)"]})
@@ -408,6 +438,13 @@ func _probe(scenario: String) -> Dictionary:
 			var ids := CoreActivation.pending_choices(_main, tagger, _shoot(prey), h)
 			(_main.solo_controller as SoloController)._core_node_ready().release(h)
 			return {"ids": ids, "want": "tag_target:%s" % tagger.unit_id}
+		"tag_target_rule":
+			var picker := _unit(1, "Picker", 0.0, {"game_system": "gf", "faction_folder": "dwarf_guilds", "rules": ["Speed Debuff"]})
+			var quarry := _unit(2, "Quarry", 12.0)
+			var handle := CoreActivation.capture(_main, true)
+			var found := CoreActivation.pending_choices(_main, picker, _shoot(quarry), handle)
+			(_main.solo_controller as SoloController)._core_node_ready().release(handle)
+			return {"ids": found, "want": "tag_target:%s:Speed Debuff" % picker.unit_id}
 		"strike_back":
 			var charger := _unit(2, "Charger", 0.0)
 			var holder := _unit(1, "Holder", 6.0)
