@@ -481,9 +481,9 @@ func test_an_ap_once_record_is_paid_on_the_owners_table(timeout := 240000) -> vo
 		{"name": "Rifle", "range_in": 24, "attacks": 6, "count": 1, "rules": ["AP(1)"]})
 	var foe := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Guard", "models": 5, "x_in": 10.0}), {})
 	var effect := CoreActivation.cast_effect_of("Corrode Weapons", {"kind": "utility"}, AiActRecorder.rules_epoch)
-	_main._solo_record_spell_mod(att, "Corrode Weapons", effect)
-	_main._on_remote_spell_mods_updated(att, _sent(att))   # the owner's table adopts the caster's list
-	_main._on_remote_spell_mods_updated(att, _sent(att))   # and its own list goes back to the caster
+	SoloHarness.record_spell_mod(_main, att, "Corrode Weapons", effect)
+	SoloHarness.receive_spell_records(_main, att, _sent(att))   # the owner's table adopts the caster's list
+	SoloHarness.receive_spell_records(_main, att, _sent(att))   # and its own list goes back to the caster
 	var adopted: Dictionary = SoloHarness.spell_mods_of(_main, att)[0]
 	var shot := await SoloHarness.seeded_volley(_main, att, foe, false)
 	assert_int(int(adopted.get("ap_mod", 0))).override_failure_message(shot.text).is_equal(-1)
@@ -493,14 +493,14 @@ func test_an_ap_once_record_is_paid_on_the_owners_table(timeout := 240000) -> vo
 func test_an_ap_once_record_survives_the_owners_reload(timeout := 120000) -> void:
 	var unit := E2EBoot.make_unit(_main, 1, "Corroded", [Vector3.ZERO])
 	_main.opr_army_manager.game_units[unit.unit_id] = unit
-	_main._on_remote_spell_mods_updated(unit, [{"spell": "Corrode Weapons", "ap_mod": -1, "scope": "shooting", "duration": "once"}])
+	SoloHarness.receive_spell_records(_main, unit, [{"spell": "Corrode Weapons", "ap_mod": -1, "scope": "shooting", "duration": "once"}])
 	var back := _reload([unit])
 	assert_int(int(SoloHarness.spell_mods_of(_main, back[0])[0].get("ap_mod", 0))).is_equal(-1)
 
 
 ## Every key a record can carry at its birth arrives at the other table, or is named in `NOT_SENT` with its reason.
 func test_every_record_key_reaches_the_other_table(timeout := 120000) -> void:
-	var born: Dictionary = _main._solo_spell_rec("Everything", {"modifier": {"hit_mod": 1, "def_mod": 1, "casting_mod": 1,
+	var born: Dictionary = SoloHarness.spell_record(_main, "Everything", {"modifier": {"hit_mod": 1, "def_mod": 1, "casting_mod": 1,
 		"morale_mod": 1, "range_in": 1, "advance_in": 1, "rush_in": 1, "ap_mod": 1}, "grants_rule": "Regeneration",
 		"scope": "melee", "beneficiary": "attackers", "duration": "once", "used": true, "no_live_grant": true})
 	born["offered"] = true   # put on the record after its birth, by the core's landing
@@ -514,7 +514,7 @@ func test_every_record_key_reaches_the_other_table(timeout := 120000) -> void:
 		assert_bool(born.has(m.get_string(1))).override_failure_message("`born` lacks %s" % m.get_string(1)).is_true()
 	var unit := E2EBoot.make_unit(_main, 1, "Receiver", [Vector3.ZERO])
 	_main.opr_army_manager.game_units[unit.unit_id] = unit
-	_main._on_remote_spell_mods_updated(unit, [born.duplicate(true)])
+	SoloHarness.receive_spell_records(_main, unit, [born.duplicate(true)])
 	var got: Dictionary = SoloHarness.spell_mods_of(_main, unit)[0]
 	var lost := born.keys().filter(func(k: String) -> bool: return not NOT_SENT.has(k) and str(got.get(k)) != str(born[k]))
 	assert_array(lost).override_failure_message("lost on the way: %s" % str(lost)).is_empty()
