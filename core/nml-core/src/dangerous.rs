@@ -192,12 +192,12 @@ pub fn step_dangerous(
         let (alive_before, wounds_before) = (morale_alive(&next, i, seams), morale_wounds_left(&next, i, seams));
         tray.name_next("dangerous"); tray.owner_next(Some(i));
         let faces = tray.roll(dice as usize);
-        let wounds = dangerous_wounds(&faces);
+        let caused = dangerous_wounds(&faces);
         shot.rolls.push(Roll { kind: "attack", count: dice, target: DANGEROUS_TARGET, faces, owner: name.clone() });
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
         let (mut wounds_landed, mut spent_regen_grant, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, false, None, None, None, None);
         sim::offer_protection(state, i, "dangerous", seams.rules_epoch, args.protection.as_deref(), tray);
-        let (wounds, mut regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, Cover::Board(terrain), seams, tray, &mut shot);
+        let (wounds, mut regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, caused, Cover::Board(terrain), seams, tray, &mut shot);
         protection = tray.feed().and_then(|f| f.free_choices.first().cloned());
         // Only the saves see the end of the move. Land casualties at the start so the
         // following attack can replay the full move, preserving any grants just spent.
@@ -242,6 +242,9 @@ pub fn step_dangerous(
                     }
                 }
             }
+        }
+        if !starved0 && pending.is_none() {
+            sim::growth_from_effect(statics, &mut next, i, caused - wounds, seams.rules_epoch, tray, &mut shot);
         }
         // The activation's own test spends the Dangerous once-mark, as the resolver's does; the table drops it with the grants.
         if owed && rule_on(seams.rules_epoch, EPOCH_184_TRAY_TERRAIN_MARK) {

@@ -1495,7 +1495,8 @@ pub const EPOCH_198_GRANT_SCOPE: u32 = 198;
 /// unit had it. Two different rules of a defender that each give enemies -1 to hit both count (Core Rules v3.6.1: only
 /// instances of the SAME rule do not stack; `Ctx::hit_rules`); before, the best one alone. In an activation or a Surprise Attack the
 /// core asks a person's seat (`Seams::human_seats`) by itself who tests morale and which model takes No Retreat's wound; before, only
-/// where the transcript named the question. Below 199 all of it stays unchanged.
+/// where the transcript named the question. One living bearer of Repel Ambushers gives the ring to its whole joined unit
+/// (`deployment::arrival_rings_joined`). Below 199 all of it stays unchanged.
 pub const EPOCH_199_MARK_GRANTS: u32 = 199;
 
 pub const CURRENT_RULES_EPOCH: u32 = 199;

@@ -5,7 +5,7 @@
 //! ignore distance restrictions from enemies if they are deployed within 6" of this model".
 
 use crate::acts::CURRENT_RULES_EPOCH;
-use crate::deployment::{arrival_rings, ArrivalRings, AMBUSH_MIN_ENEMY_DIST_M};
+use crate::deployment::{arrival_rings, arrival_rings_joined, ArrivalRings, AMBUSH_MIN_ENEMY_DIST_M};
 use crate::rules::Registries;
 use crate::state::Profile;
 use crate::IN2M;
@@ -215,4 +215,21 @@ fn an_unused_beacon_within_twelve_inches_is_noticed() {
     assert!(near(11.0).notice && !near(11.0).covered);
     assert!(near(AMBUSH_BEACON_NOTICE_IN - 1e-6).notice);
     assert!(!near(12.5).notice);
+}
+
+/// Repel Ambushers runs "away from this model's unit": one living bearer, host or joined Hero, rings the whole unit.
+#[test]
+fn one_living_bearer_gives_the_ring_to_the_whole_joined_unit() {
+    let of = |rules: &[&str]| profile("gf", "orc_marauders", rules, &[]);
+    let (plain, hero, bearer) = (of(&[]), of(&["Hero"]), of(&["Repel Ambushers"]));
+    let mut led = of(&[]);
+    led.attached_hero_rules = vec![vec!["Hero".into(), "Repel Ambushers".into()]];
+    let at = |p: &Profile, host: Option<&Profile>, epoch: u32| {
+        arrival_rings_joined(&mut Registries::new(&repo_root()), p, host, epoch).repel_m
+    };
+    let twelve = 12.0 * IN2M;
+    assert_eq!((at(&led, None, CURRENT_RULES_EPOCH), at(&hero, Some(&led), CURRENT_RULES_EPOCH)), (twelve, twelve));
+    assert_eq!(at(&hero, Some(&bearer), CURRENT_RULES_EPOCH), twelve, "the host bears it: the Hero's base too");
+    assert_eq!(at(&plain, None, CURRENT_RULES_EPOCH), 0.0, "no living bearer");
+    assert_eq!((at(&led, None, 198), at(&hero, Some(&bearer), 198)), (0.0, 0.0), "below 199 each profile's own rules");
 }
