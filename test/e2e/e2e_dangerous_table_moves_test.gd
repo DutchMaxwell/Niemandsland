@@ -120,6 +120,20 @@ func test_what_owes_no_test(rules: Array, dz: float, epoch: int, test_parameters
 	assert_array(_tests()).override_failure_message(_said()).is_empty()
 
 
+## A model that stands in the mines and stays there owes nothing while the others step over clear ground.
+func test_a_model_that_stays_in_the_mines_owes_nothing(all: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("H", "gf", ["Hit & Run"], 3, 1)
+	_runner.models[0].node.global_position.z -= 0.7 * INCH
+	await _shoot()
+	_mine(-1.5, -4.5)   # under the last model only, after the activation's own test
+	_mine(1.5, -4.5)
+	await _t.walk(_runner, 1.0, 0.0, int(_t.main.object_manager._movement_cap), [] if all else _runner.models.slice(1))
+	await _end()
+	await _over()
+	assert_int(_t.count("Hit & Run: Runner steps up to")).override_failure_message("no step:\n" + _said()).is_equal(1)
+	assert_int(_tests().size()).override_failure_message(_said()).is_equal(1 if all else 0)
+
+
 ## Two of three models lost on the way: one Morale Test when the activation ends.
 func test_the_wounds_count_for_morale_at_the_end() -> void:
 	await _table("H", "gf", ["Hit & Run"], 3, 1)
@@ -178,9 +192,11 @@ func test_a_second_end_waits_for_the_morale_test(own: bool, test_parameters := [
 	_t.main.dice_roller_control.roll_started.connect(func() -> void:
 		rolls[0] += 1
 		if not own and rolls[0] == 1:
-			_t.main.dice_roller_control.show_faces.call_deferred([1, 1, 6]))   # rolling dice: two of three models fall
+			_t.main.dice_roller_control.show_faces.call_deferred([1, 1, 6]))   # two of three models fall; counts as a roll too
 	_t.press(_runner, "End activation")
-	await _until("no Morale Test", func() -> bool: return rolls[0] == (1 if own else 2))
+	await _until("no Morale Test", func() -> bool: return rolls[0] == (1 if own else 3))
+	assert_int(_t.count("Runner takes 2 wounds from dangerous terrain")).override_failure_message(_said()).is_equal(0 if own else 1)
+	assert_int(_morale_tests("Runner")).override_failure_message("its dice still roll:\n" + _said()).is_equal(0)
 	await _t.end(_runner)
 	assert_bool(_runner.is_activated).override_failure_message("the second End closed the activation under the dice:\n" + _said()).is_false()
 	await _over()
