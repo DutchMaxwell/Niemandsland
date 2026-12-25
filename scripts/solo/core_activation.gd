@@ -1729,7 +1729,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var words: Dictionary = core.pick_card(h, id, options)   # the core writes a pick's card: title, sentence, buttons
 			var option: String = await ask_who_tests(main, owner, id, options) if id.begins_with("hero_morale:") \
 				else await main._owner_choice(owner, id, options, str(words.get("name", choice_purpose(id, transcript))), wounds,
-					_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)))
+					_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)).merged({"deadly": r.get("deadly", [])}))
 			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands

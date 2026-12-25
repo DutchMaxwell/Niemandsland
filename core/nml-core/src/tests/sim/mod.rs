@@ -2169,6 +2169,7 @@ mod charge_through_ground_199;
 mod leaving_the_ring_199;
 mod blast_remainder_choice;
 mod blast_spill_owner_choice;
+mod deadly_wounds_owner_picks;
 mod passenger;
 mod picks_in_the_move;
 mod ap_rules_notes_199;

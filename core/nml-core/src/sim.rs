@@ -739,10 +739,12 @@ pub struct WoundAllocOptions {
     pub total_remaining: i64,
     pub tough_lead: Option<usize>,
     pub tough_blocked: Vec<usize>,
+    pub deals: i64,   // the damage of the next pick: X of a Deadly wound (0 = all of it was ignored), else 1
 }
 
-/// Legal next wound-allocation slots for `ti` and its living joined heroes after replaying partial `picks`.
-pub fn wound_alloc_options(state: &State, ti: usize, picks: &[usize], rules_epoch: u32) -> WoundAllocOptions {
+/// Legal next wound-allocation slots for `ti` and its living joined heroes after replaying partial `picks`. From 199 the first picks
+/// place the Deadly wounds of the question (`deadly`, the damage of each), as `land_deadly_picked` lands them; before, each pick was one wound.
+pub fn wound_alloc_options(state: &State, ti: usize, picks: &[usize], deadly: &[i64], rules_epoch: u32) -> WoundAllocOptions {
     if ti >= state.wounds.len() { return WoundAllocOptions::default(); }
     let chain = std::iter::once(ti).chain(state.attached[ti].iter().copied()).filter(|&u| u < state.wounds.len() && state.alive[u] > 0);
     let (mut live_slots, mut total_slots) = (Vec::new(), 0usize);
@@ -752,16 +754,18 @@ pub fn wound_alloc_options(state: &State, ti: usize, picks: &[usize], rules_epoc
         total_slots += n;
     }
     let mut st = state.clone();
+    let mut deals = deadly.iter().copied().filter(|_| rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)).chain(std::iter::repeat(1));
     for &slot in picks {
         let Some((ci, u, m)) = live_slots.iter().enumerate()
             .find_map(|(ci, &(u, ref s))| s.iter().position(|&x| x == slot).map(|m| (ci, u, m))) else { continue };
         if hero_blocked_by_host(&st, ti, u) { continue; }
-        land_wounds_in_order(&mut st, u, 1, vec![m]);
+        let take = deals.next().unwrap_or(1).clamp(0, st.wounds[u][m]);
+        land_wounds_in_order(&mut st, u, take, vec![m]);
         if st.wounds[u].len() < live_slots[ci].1.len() { live_slots[ci].1.remove(m); }
     }
     let lead_m = (st.alive[ti] > 0 && rule_on(rules_epoch, EPOCH_137_TOUGH_OWNER_PICKS))
         .then(|| wounded_tough_lead(&st, ti, rules_epoch)).flatten();
-    let mut out = WoundAllocOptions { remaining: vec![0; total_slots], ..Default::default() };
+    let mut out = WoundAllocOptions { remaining: vec![0; total_slots], deals: deals.next().unwrap_or(1), ..Default::default() };
     for &(u, ref slots) in &live_slots {
         for (m, &slot) in slots.iter().enumerate() {
             let w = st.wounds[u][m];
@@ -770,7 +774,7 @@ pub fn wound_alloc_options(state: &State, ti: usize, picks: &[usize], rules_epoc
             if w <= 0 { continue; }
             if hero_blocked_by_host(&st, ti, u) { out.hero_blocked.push(slot); continue; }
             out.legal.push(slot);
-            if w == 1 { out.kills.push(slot); }
+            if w <= out.deals { out.kills.push(slot); }
             if u == ti && lead_m == Some(m) { out.tough_lead = Some(slot); }
             else if u == ti && tough_pick_blocked(&st, ti, m, lead_m) { out.tough_blocked.push(slot); }
         }
@@ -782,19 +786,20 @@ pub fn wound_alloc_options(state: &State, ti: usize, picks: &[usize], rules_epoc
 /// starts: `deadly` Deadly wounds and `w` pool wounds land on `ti` (host + living joined heroes), which has 2+ living
 /// models and a mixed loadout or a Tough model, and either a Deadly wound or a pool smaller than its wounds is there to
 /// place. `None` = automatic: no choice named by the transcript (every seeded tray), or nothing to choose.
-fn open_alloc(state: &State, si: usize, ti: usize, gi: usize, counts: (i64, i64), tray: &mut Tray) -> Option<AllocPicks> {
+fn open_alloc(state: &State, si: usize, ti: usize, gi: usize, counts: (i64, &[(i64, i64)]), tray: &mut Tray) -> Option<AllocPicks> {
     open_alloc_id(state, ti, &format!("wound_alloc:{}:{}:{gi}", state.key(si), state.key(ti)), counts, tray)
 }
 
 /// D-PAR1: a pre-attack beat's pool wounds (Breath, Crossing, Storm, Surprise) placed by the target's owner when the transcript
 /// offers `id`; returns the wounds left for the automatic landing (all of them when nothing is offered or nothing to choose).
 fn land_beat_alloc(state: &mut State, ti: usize, id: &str, landed: i64, seams: Seams, tray: &mut Tray) -> i64 {
-    let mut alloc = if seams.tray_exact { open_alloc_id(state, ti, id, (landed, 0), tray) } else { None };
+    let mut alloc = if seams.tray_exact { open_alloc_id(state, ti, id, (landed, &[]), tray) } else { None };
     alloc.as_mut().map_or(landed, |a| land_pool_picked(state, ti, landed, a, tray, seams.rules_epoch))
 }
 
 /// Wound-allocation choice for an explicit `id` (volley group, cast `seq` or melee phase) over `ti` and its living joined heroes.
-pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i64, i64), tray: &mut Tray) -> Option<AllocPicks> {
+/// `deadly` = the Deadly groups `(wounds, damage of each)` as they land, ahead of the `w` pool wounds.
+pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i64, &[(i64, i64)]), tray: &mut Tray) -> Option<AllocPicks> {
     tray.feed()?;
     let chain: Vec<usize> = std::iter::once(ti).chain(state.attached[ti].iter().copied())
         .filter(|&u| state.alive[u] > 0).collect();
@@ -818,10 +823,10 @@ pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i6
         slot_base += next_base;
     }
     let matters = slots.len() >= 2 && kits.iter().any(|x| x.wounds_max > 1 || (&x.weapons, x.equipment) != (&kits[0].weapons, kits[0].equipment));
-    if !matters || !(deadly > 0 || (w > 0 && w < total_w)) {
+    if !matters || !(deadly.iter().any(|g| g.0 > 0) || (w > 0 && w < total_w)) {
         return None;
     }
-    tray.count_wounds(id, w + deadly);
+    tray.count_wounds(id, w, deadly);
     let picks = tray.wound_alloc(id, slots.clone(), state.key(ti))?;
     Some(AllocPicks { id: id.to_string(), picks: picks.into_iter(), slots, units, at, used: 0 })
 }
@@ -831,18 +836,19 @@ pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i6
 /// model, or one with no pick left, lands by `land_deadly_wounds`. Returns the wounds dealt.
 fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams: Seams, alloc: &mut AllocPicks, forced_n: &mut i64) -> i64 {
     let mut dealt = 0;
+    // From 199 every Deadly wound spends one pick, as the owner clicked it (`wound_alloc_options`), and a model without Tough stays free to
+    // take it, as for a pool wound; before, a wound forced onto the wounded Tough model spent none.
+    let spends = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     for _ in 0..unsaved.max(0) {
-        let forced = wounded_tough_lead(state, ti, seams.rules_epoch).is_some();
+        let lead = wounded_tough_lead(state, ti, seams.rules_epoch);
+        let pick = if lead.is_none() || spends { alloc.next(state, ti) } else { None };
+        let pick = pick.filter(|&(_, i)| lead.is_none_or(|j| j != i && !tough_pick_blocked(state, ti, i, lead)));
         if x <= 0 {
             // an all-ignored wound: the pick is made (a forced one is counted), nothing lands
-            if forced {
-                *forced_n += 1;
-            } else {
-                let _ = alloc.next(state, ti);
-            }
+            *forced_n += (lead.is_some() && pick.is_none()) as i64;
             continue;
         }
-        dealt += match if forced { None } else { alloc.next(state, ti) } {
+        dealt += match pick {
             Some((u, i)) => {
                 let take = x.max(1).min(state.wounds[u][i]);
                 land_wounds_in_order(state, u, take, vec![i]);
@@ -903,7 +909,7 @@ fn land_own_question(state: &mut State, ti: usize, id: String, (w, exact): (i64,
 
 /// Opens wound allocation `id` for `w` pool wounds on `ti`; lands picked wounds first, then any remainder automatically.
 fn land_picked_or_auto(state: &mut State, ti: usize, id: &str, (w, exact): (i64, bool), seams: Seams, tray: &mut Tray, log: &mut Vec<String>) {
-    let left = match open_alloc_id(state, ti, id, (w, 0), tray) {
+    let left = match open_alloc_id(state, ti, id, (w, &[]), tray) {
         Some(mut a) => land_pool_picked(state, ti, w, &mut a, tray, seams.rules_epoch),
         None => w,
     };
@@ -1962,7 +1968,7 @@ fn land_blast_spill(
                 } else {
                     format!("wound_alloc:{}:{}:blast:{k}", next.key(attacker), next.key(nj))
                 };
-                open_alloc_id(next, nj, &id, (r.wounds, deadly), tray)
+                open_alloc_id(next, nj, &id, (r.wounds, &r.deadly_groups), tray)
             } else {
                 None
             };
@@ -3231,8 +3237,7 @@ pub(crate) fn tray_strafing(
     let mut alloc = if strike_choices && seams.tray_exact {
         let id = format!("wound_alloc:{}:{}:crossing_strike", next.key(si), next.key(target));
         offer_strike_alloc(next, target, &id, seams, tray);
-        let deadly = shot.deadly_groups.iter().map(|g| g.0).sum();
-        open_alloc_id(next, target, &id, (w, deadly), tray)
+        open_alloc_id(next, target, &id, (w, &shot.deadly_groups), tray)
     } else { None };
     for &(post, dx) in std::mem::take(&mut shot.deadly_groups).iter() {
         let dl = land_deadly_group(next, target, post, dx, seams, &mut alloc, &mut 0);
@@ -11394,8 +11399,7 @@ fn strike_phase_closest(
     } else {
         format!("wound_alloc:{}:{}:melee:back", next.key(si), next.key(ti))
     };
-    let deadly_n: i64 = shot.deadly_groups.iter().map(|&(post, _)| post).sum();
-    let mut alloc = if seams.tray_exact { open_alloc_id(next, ti, &alloc_id, (w, deadly_n), tray) } else { None };
+    let mut alloc = if seams.tray_exact { open_alloc_id(next, ti, &alloc_id, (w, &shot.deadly_groups), tray) } else { None };
     // The table lands Deadly inline per weapon and says one line per weapon (`land_deadly_group`), then the report of the pool
     // wounds, whose "takes N wounds" count includes the inline ones (`land_chain_report_said`).
     let side = next.player[si];
@@ -12390,7 +12394,7 @@ pub(crate) fn tray_morale_step(
     let land = standalone && args.land;
     let before = if land { chain_snapshot(state, i, tray) } else { None };
     if land {
-        let left = match open_alloc_id(state, i, &format!("wound_alloc:morale:{}:0", state.key(i)), (self_wounds, 0), tray) {
+        let left = match open_alloc_id(state, i, &format!("wound_alloc:morale:{}:0", state.key(i)), (self_wounds, &[]), tray) {
             Some(mut a) => land_pool_picked(state, i, self_wounds, &mut a, tray, seams.rules_epoch),
             None => self_wounds,
         };
@@ -12399,7 +12403,7 @@ pub(crate) fn tray_morale_step(
         // The owner places No Retreat's self-wounds. A regiment loses its models from the back row (AoF: Regiments p.9): no pick.
         let picked = if self_wounds > 0 && owner_asked(state, i, seams) && crate::regiment::block(state, i).is_none() {
             let id = tray.ask_next_wound_alloc(&format!("wound_alloc:morale:{}:", state.key(i)), self_wounds);
-            open_alloc_id(state, i, &id, (self_wounds, 0), tray)
+            open_alloc_id(state, i, &id, (self_wounds, &[]), tray)
         } else { None };
         let left = picked.map_or(self_wounds, |mut a| land_pool_picked(state, i, self_wounds, &mut a, tray, seams.rules_epoch));
         if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
@@ -14531,9 +14535,8 @@ fn tray_spell_damage(
     let before = chain_snapshot(state, ti, tray);
     let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
     let w = if model_landed.is_some() { 0 } else { w };
-    let deadly: i64 = shot.deadly_groups.iter().map(|d| d.0).sum();
     let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
-    let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, deadly), tray) } else { None };
+    let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, &shot.deadly_groups), tray) } else { None };
     let mut deadly_dealt = 0;
     let mut groups = std::mem::take(&mut shot.deadly_groups).into_iter();
     for (weapon, unsaved, dx, n) in std::mem::take(&mut shot.deadly_lines) {
@@ -17611,7 +17614,7 @@ fn resolve_with(
                         .map(|u| (u, next.positions[u].clone(), next.wounds[u].clone())).collect::<Vec<_>>());
                     // R3-X2a (`EPOCH_73_V36`, lead ruling 2): the surplus wounds the host's models cannot soak go on to the
                     // joined hero (heroes last); below 73 `land_pool_wounds` drops them as before.
-                    let left = open_alloc_id(&next, si, &format!("wound_alloc:dangerous:{}:0", next.key(si)), (w, 0), tray)
+                    let left = open_alloc_id(&next, si, &format!("wound_alloc:dangerous:{}:0", next.key(si)), (w, &[]), tray)
                         .map_or(w, |mut a| land_pool_picked(&mut next, si, w, &mut a, tray, seams.rules_epoch));
                     if left > 0 { land_pool_wounds(&mut next, si, left, seams.tray_exact, seams, &mut shot.log); }
                     // One-core P3 step 59: one landing per changed chain member, stamped right after the test's draw.
@@ -18624,8 +18627,7 @@ fn resolve_with(
                                 land_pool_wounds(&mut next, g.ti, w, false, seams, &mut shot.log);
                             }
                             // The owner's allocation opens before any inline landing of this group moves the slots.
-                            let deadly: i64 = shot.deadly_groups.iter().map(|d| d.0).sum();
-                            let mut alloc = if seams.tray_exact { open_alloc(&next, si, g.ti, gi, (w, deadly), tray) } else { None };
+                            let mut alloc = if seams.tray_exact { open_alloc(&next, si, g.ti, gi, (w, &shot.deadly_groups), tray) } else { None };
                             // Tray-exact S7: the table lands Takedown and Deadly INLINE per weapon
                             // (Takedown first, main.gd:4054-4067) and the pool at the volley's end.
                             let side = next.player[si];
@@ -19465,7 +19467,7 @@ pub(crate) fn tray_effect_hits(
     if res.wounds > 0 {
         let before = chain_snapshot(next, ti, tray);
         let mut left = res.wounds;
-        if let Some(mut alloc) = open_alloc_id(next, ti, choice_id, (left, 0), tray) {
+        if let Some(mut alloc) = open_alloc_id(next, ti, choice_id, (left, &[]), tray) {
             left = land_pool_picked(next, ti, left, &mut alloc, tray, seams.rules_epoch);
         }
         if left > 0 {
@@ -20061,7 +20063,7 @@ mod cast_fold_tests {
         assert_eq!(crate::unit::combined_alive(st.alive[0], std::iter::empty()), 3);
     }
 
-    fn alloc_state(
+    pub(super) fn alloc_state(
         system: &str,
         host_models: Vec<(crate::state::Kit, [f64; 3], i64)>,
         heroes: Vec<Vec<(crate::state::Kit, [f64; 3], i64)>>,
@@ -20123,14 +20125,14 @@ mod cast_fold_tests {
             vec![],
         );
         assert_eq!(wounded_tough_lead(&st, 0, EPOCH_137_TOUGH_OWNER_PICKS), Some(1));
-        let opts = wound_alloc_options(&st, 0, &[], EPOCH_137_TOUGH_OWNER_PICKS);
+        let opts = wound_alloc_options(&st, 0, &[], &[], EPOCH_137_TOUGH_OWNER_PICKS);
         assert_eq!(opts.tough_lead, Some(1), "cheaper tied wounded Tough model must lead");
         assert_eq!(opts.tough_blocked, vec![0, 2]);
         assert_eq!(opts.legal, vec![0, 1, 2]);
         assert_eq!(opts.remaining, vec![2, 2, 3]);
         assert_eq!(opts.total_remaining, 7);
         // Below epoch 137: Tough continuation not enforced on owner picks.
-        let old = wound_alloc_options(&st, 0, &[], EPOCH_137_TOUGH_OWNER_PICKS - 1);
+        let old = wound_alloc_options(&st, 0, &[], &[], EPOCH_137_TOUGH_OWNER_PICKS - 1);
         assert_eq!(old.tough_lead, None);
         assert!(old.tough_blocked.is_empty());
     }
@@ -20147,7 +20149,7 @@ mod cast_fold_tests {
             vec![],
         );
         assert_eq!(wounded_tough_lead(&front_wounded, 0, EPOCH_137_TOUGH_OWNER_PICKS), None);
-        let o_front = wound_alloc_options(&front_wounded, 0, &[], EPOCH_137_TOUGH_OWNER_PICKS);
+        let o_front = wound_alloc_options(&front_wounded, 0, &[], &[], EPOCH_137_TOUGH_OWNER_PICKS);
         assert_eq!(o_front.tough_lead, None);
         assert!(o_front.tough_blocked.is_empty());
 
@@ -20157,7 +20159,7 @@ mod cast_fold_tests {
             vec![],
         );
         assert_eq!(wounded_tough_lead(&back_wounded, 0, EPOCH_137_TOUGH_OWNER_PICKS), Some(2));
-        let o_back = wound_alloc_options(&back_wounded, 0, &[], EPOCH_137_TOUGH_OWNER_PICKS);
+        let o_back = wound_alloc_options(&back_wounded, 0, &[], &[], EPOCH_137_TOUGH_OWNER_PICKS);
         assert_eq!(o_back.tough_lead, Some(2));
         assert_eq!(o_back.tough_blocked, vec![0, 1]);
     }
@@ -20175,21 +20177,21 @@ mod cast_fold_tests {
             vec![vec![(k3, [0.10, 0.0, 0.0], 3)]],
         );
         // Premature hero pick (slot 2) and out-of-range pick (99) are skipped while host stands.
-        let o0 = wound_alloc_options(&st, 0, &[2, 99], EPOCH_137_TOUGH_OWNER_PICKS);
+        let o0 = wound_alloc_options(&st, 0, &[2, 99], &[], EPOCH_137_TOUGH_OWNER_PICKS);
         assert_eq!(o0.legal, vec![0, 1]);
         assert_eq!(o0.hero_blocked, vec![2]);
         assert_eq!(o0.kills, vec![0, 1]);
         assert_eq!(o0.remaining, vec![1, 1, 3]);
         assert_eq!(o0.total_remaining, 5);
         // Killing both host models unlocks the hero; repeated dead-slot picks are skipped.
-        let o1 = wound_alloc_options(&st, 0, &[0, 0, 1, 99], EPOCH_137_TOUGH_OWNER_PICKS);
+        let o1 = wound_alloc_options(&st, 0, &[0, 0, 1, 99], &[], EPOCH_137_TOUGH_OWNER_PICKS);
         assert_eq!(o1.legal, vec![2]);
         assert!(o1.hero_blocked.is_empty());
         assert!(o1.kills.is_empty());
         assert_eq!(o1.remaining, vec![0, 0, 3]);
         assert_eq!(o1.total_remaining, 3);
         // Two more picks leave the hero on its kill pip (1 wound left).
-        let o2 = wound_alloc_options(&st, 0, &[0, 1, 2, 2], EPOCH_137_TOUGH_OWNER_PICKS);
+        let o2 = wound_alloc_options(&st, 0, &[0, 1, 2, 2], &[], EPOCH_137_TOUGH_OWNER_PICKS);
         assert_eq!(o2.legal, vec![2]);
         assert_eq!(o2.kills, vec![2]);
         assert_eq!(o2.remaining, vec![0, 0, 1]);
@@ -20282,7 +20284,7 @@ mod cast_fold_tests {
             }
 
             for epoch in [EPOCH_137_TOUGH_OWNER_PICKS - 1, EPOCH_137_TOUGH_OWNER_PICKS] {
-                let opts = wound_alloc_options(&st, 0, &picks, epoch);
+                let opts = wound_alloc_options(&st, 0, &picks, &[], epoch);
                 if !opts.tough_blocked.is_empty() {
                     boards_with_tough_block += 1;
                 }
