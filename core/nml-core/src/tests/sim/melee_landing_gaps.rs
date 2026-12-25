@@ -81,7 +81,7 @@ fn impact_and_heavy_impact_emit_landings_and_lines() {
         vec![4, 3],             // Heavy Impact saves at 5+ (2 fail)
     ]);
     let mut shot = ShootResult::default();
-    let caused = impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, CURRENT_RULES_EPOCH, 7.0, true);
+    let caused = impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() });
     assert_eq!(caused, 4);
     assert_eq!(st.alive[1], 1);
     let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();

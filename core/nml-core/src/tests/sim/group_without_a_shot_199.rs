@@ -148,7 +148,7 @@ fn a_side_that_strikes_with_nothing_uses_up_nothing_unless_it_rolled_impact_dice
             let (mut tray, mut shot) = (Tray::supplied(vec![vec![1; 3]; 9]), ShootResult::default());
             if impact {
                 statics[0].ctx.impact = 1;
-                impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, epoch, 7.0, true);
+                impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
                 assert_eq!(shot.rolls.len(), 1, "the Impact dice: {:?}", shot.rolls);
             }
             strike_phase(&statics, &mut st, 0, 1, charging, 7.0, Seams { rules_epoch: epoch, ..Default::default() }, &mut tray, &mut shot,
