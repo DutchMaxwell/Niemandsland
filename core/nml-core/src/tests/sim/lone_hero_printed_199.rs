@@ -139,7 +139,7 @@ fn through_a_forest(epoch: u32, system: &str, squad: &[&str], hero: &[&str], lef
     let clauses = crate::gate::charge_clauses(&st, &t, 0, 2, 12.0, 11.0, a, b, epoch);
     let mut closed = st.clone();
     let start: Vec<[f64; 3]> = [0, 1].iter().flat_map(|&u: &usize| st.positions[u].clone()).collect();
-    let n = rules.charge_close_in_from(&mut closed, &t, 0, 2, start.clone(), vec![12.0; start.len()], 12.0, true);
+    let n = rules.charge_close_in_from(&mut closed, &t, 0, 2, start.clone(), vec![12.0; start.len()], 12.0, true, crate::mv::close_route::Toll::Free);
     ((land.end.last().unwrap()[0] as f64 / IN2M).round() as i64, !clauses.difficult, !crate::gate::reach_capped(&st, &t, 0, 11.0, a, b, epoch),
         n > 0, !crate::playout::rush_dominated(&st, &statics, &t, 0, [11.0 * IN2M, 0.0, 0.0], epoch))
 }

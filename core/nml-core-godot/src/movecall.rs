@@ -121,34 +121,9 @@ pub fn charge_landing(state: &State, t: &Terrain, si: usize, ti: usize, band_in:
     -> Option<(Landing, Option<f64>, usize)> {
     let mut land = MoveRules { rules_epoch }.charge_move(state, t, si, ti, band_in, true, fast, guard)?;
     let snap = land.snap_charge(state, ti, rules_epoch);
-    let before = land.end.clone();
-    let n = charge_close_in(state, t, &mut land, si, ti, rules_epoch);
-    if n > 0 && !legal::move_new_illegal(state, t, &land, true, false, rules_epoch).1.is_empty() {
-        land.end = before;
-        return Some((land, snap, 0));
-    }
+    MoveRules { rules_epoch }.close_charge(state, t, &mut land, si, ti);
+    let n = land.notes.closed_in;
     Some((land, snap, n))
-}
-
-/// The core's charge close-in (`close_in::table_charge_close_in`) on `land`: the charger stands at the landing on a copy of
-/// `state`, each model starts from where it stood before the move with the charge's granted band, and the models it moves
-/// are written back into `land.end` (the published trails then end there too). Returns the models moved (0 below
-/// `EPOCH_113_CHARGE_CLOSE_IN`).
-fn charge_close_in(state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize, rules_epoch: u32) -> usize {
-    let mut landed = state.clone();
-    for (m, p) in land.movers.iter().zip(&land.end) {
-        landed.positions[m.unit][m.model] = [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])];
-    }
-    let origins: Vec<[f64; 3]> = land.movers.iter().map(|m| state.positions[m.unit][m.model]).collect();
-    let Some((n, out)) = nml_core::mv::close_in::table_charge_close_in(&landed, t, si, ti, &origins, land.budget_in, rules_epoch)
-    else {
-        return 0;
-    };
-    for (m, p) in land.movers.iter().zip(land.end.iter_mut()) {
-        let q = out.positions[m.unit][m.model];
-        *p = [q[0] as f32, q[1] as f32, q[2] as f32];
-    }
-    n
 }
 
 /// Charge declaration gate (one-core-move MV-9b): asks `MoveRules::charge_reach` (the core menu's own predicate) whether
@@ -410,8 +385,10 @@ mod tests {
     #[test]
     fn a_charge_left_short_closes_in_to_contact_and_is_legal() {
         let (st, t) = board(&ABREAST, 0.63, &[[0.0, 13.0]], 0.63);
-        let before = snapped(&st, &t, CURRENT_RULES_EPOCH);
+        // From `EPOCH_199_MARK_GRANTS` the core's landing is finished already; below it the door finishes it.
+        let before = snapped(&st, &t, nml_core::acts::EPOCH_199_MARK_GRANTS - 1);
         assert!(kinds(&st, &t, &before).iter().any(|k| k == "enemy_within_1in"), "the snap alone leaves it short: {:?}", gaps(&st, &before));
+        assert!(kinds(&st, &t, &snapped(&st, &t, CURRENT_RULES_EPOCH)).is_empty());
         let (land, _, n) = charge_landing(&st, &t, 0, 1, 12.0, true, GUARD, CURRENT_RULES_EPOCH).expect("a board");
         assert_eq!(n, 3);
         assert!(kinds(&st, &t, &land).is_empty(), "{:?}", kinds(&st, &t, &land));
@@ -428,6 +405,53 @@ mod tests {
         let (land, _, n) = charge_landing(&st, &t, 0, 1, 12.0, true, GUARD, CURRENT_RULES_EPOCH).expect("a board");
         assert_eq!((n, &land.end), (0, &before.end));
         assert!(kinds(&st, &t, &land).is_empty());
+    }
+
+    /// The board of `board` with one painted 3" cell.
+    fn with_cell(cell: [f64; 2], kind: i32) -> Terrain {
+        Terrain::build(&nml_core::terrain::PlainTerrain {
+            cells: vec![[cell[0], cell[1], f64::from(kind)]],
+            cell_params: nml_core::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0,
+                grid_size_inches: 3.0, inches_to_meters: IN2M },
+            ..Default::default()
+        })
+    }
+
+    /// From `EPOCH_199_MARK_GRANTS` a model closing in keeps its whole base out of Dangerous ground (a player's charge and the
+    /// AI's ask this one door): the third model goes round it. Below, only its centre did.
+    #[test]
+    fn a_close_in_keeps_the_whole_base_out_of_dangerous_ground() {
+        let live = nml_core::acts::EPOCH_199_MARK_GRANTS;
+        // the cell runs from x 0" to 3", z 3" to 6"; the third model starts 0.6" beside it and passes its corner
+        let (st, _) = board(&ABREAST.map(|p| [p[0] - 0.6, p[1]]), 0.63, &[[-0.6, 12.6]], 0.63);
+        let t = with_cell([15.0, 16.0], nml_core::terrain::DANGEROUS);
+        let grazing = |epoch: u32| {
+            let (land, _, n) = charge_landing(&st, &t, 0, 1, 12.0, true, GUARD, epoch).expect("a board");
+            assert_eq!(n, 3, "{epoch}: all three close in");
+            land.movers.iter().zip(&land.end).filter(|(m, end)| t.way_crosses(st.positions[m.unit][m.model].map(|v| v as f32), **end,
+                0.63 * IN2M, nml_core::terrain::is_dangerous)).count()
+        };
+        assert_eq!([live - 1, live].map(grazing), [1, 0]);
+    }
+
+    /// GF / AoF 3.6.1, Dangerous Terrain: a unit may charge across it and takes one test. Three models charge 13" ahead, the
+    /// snap of the nearest is blocked by a friend that stays, and one cell (x -3" to 0", z 3" to 6") lies in the other ways.
+    /// What may be declared is carried out: across Dangerous ground with the unit's one test (three wounds, three dice), on
+    /// open ground without one, and a container leaves no way, so that charge is not declared (asked all the same, the unit
+    /// only moves up). Below, the centre of a closing model alone was asked, so both were declared.
+    #[test]
+    fn a_declared_charge_is_carried_out_and_tests_once_for_dangerous_ground() {
+        use nml_core::terrain::{CONTAINER, DANGEROUS, NONE};
+        let live = nml_core::acts::EPOCH_199_MARK_GRANTS;
+        let (st, _) = board(&ABREAST.map(|p| [p[0] + 0.6, p[1]]), 0.63, &[[0.6, 13.0]], 0.63);
+        let ask = |kind: i32, epoch: u32| {
+            let t = with_cell([14.0, 16.0], kind);
+            let declared = MoveRules { rules_epoch: epoch }.charge_reach(&st, &t, 0, 1, 12.0, true).expect("a board").reaches;
+            let (land, _, _) = charge_landing(&st, &t, 0, 1, 12.0, true, GUARD, epoch).expect("a board");
+            (declared, legal::move_new_illegal(&st, &t, &land, true, false, epoch).1.is_empty(), land.notes.dangerous_dice)
+        };
+        assert_eq!([DANGEROUS, NONE, CONTAINER].map(|k| ask(k, live)), [(true, true, 3), (true, true, 0), (false, true, 0)]);
+        assert_eq!([DANGEROUS, CONTAINER].map(|k| ask(k, live - 1)), [(true, true, 3), (true, true, 0)]);
     }
 
     /// Below `EPOCH_113_CHARGE_CLOSE_IN` there is no close-in: the landing is the snap's.

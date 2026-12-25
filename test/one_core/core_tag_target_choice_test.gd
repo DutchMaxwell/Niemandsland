@@ -99,7 +99,15 @@ func _drive_pick(tagger: GameUnit, transcript: Array, rule: String, check_names:
 					for b in boxes:
 						(b as CheckBox).button_pressed = false
 				if check_names.is_empty():
-					card.resolve("")
+					var auto_btn: Button = null
+					for btn in card.find_children("*", "Button", true, false):
+						if (btn as Button).text == "Automatic":
+							auto_btn = btn as Button
+							break
+					if auto_btn != null:
+						auto_btn.pressed.emit()
+					else:
+						card.resolve("")
 				else:
 					for b in boxes:
 						var cb := b as CheckBox
