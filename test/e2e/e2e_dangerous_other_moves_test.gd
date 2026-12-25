@@ -117,9 +117,9 @@ func test_the_computers_step_after_a_shot_is_tested() -> void:
 
 
 ## The wounds of that test hit the models that stepped: what the log tells is what the table loses, and the step is made and tested
-## once. A row 1.5" apart whose front stands at 15.5" steps 3", so its models end where their neighbours stood when the board was
-## read: there a wound that goes by the spot alone kills the wrong model, and the number of wounds is right all the same. `stand` =
-## the wounds each model has left, front first ([] = not compared).
+## once. Mines everywhere: its own move is tested too and hurts nobody. A row 1.5" apart steps 3", so its models end where their
+## neighbours stood before: a wound that goes by the spot alone kills the wrong model there, and the number of wounds is right all
+## the same. `stand` = the wounds each model has left, front first ([] = not compared).
 func test_the_wounds_of_the_computers_step_after_a_shot_land(front: float, gap: float, tough: int, ones: int, hero: bool, stand: Array, test_parameters := [
 		[15.5, 1.5, 3, 3, false, [0, 3, 3, 3]], [16.0, 1.5, 3, 1, false, []], [16.0, 1.5, 3, 5, false, []], [16.0, 1.7, 3, 5, false, []],
 		[16.0, 1.5, 1, 3, false, []], [16.0, 1.5, 1, 4, true, []]]) -> void:
@@ -139,12 +139,13 @@ func test_the_wounds_of_the_computers_step_after_a_shot_land(front: float, gap: 
 	for u: GameUnit in _t.main.opr_army_manager.game_units.values():
 		u.is_activated = int(u.unit_properties["player_id"]) == 2 and u != raider and u not in raider.get_attached_heroes()
 	for x in range(-18, 18, 3):
-		_mine(x + 1.5, -22.5)
+		for z in range(-33, -3, 3):
+			_mine(x + 1.5, z + 1.5)
 	var faces := range(ones).map(func(_i: int) -> int: return 1)
 	_t.main.battle_log.entry_added.connect(func(entry: Dictionary) -> void:
 		if str(entry["text"]).contains("Raider steps up to 3"):
 			SkirmishTable.next_dice(_t.main, faces))
-	_t.main.seed_tray_rng(6)
+	assert_bool(SkirmishTable.next_dice(_t.main, range(full).map(func(_i: int) -> int: return 0))).is_true()
 	assert_object(await SoloHarness.activate_one_ai(_t.main)).is_same(raider)
 	var step := _t.lines.find_custom(func(l: String) -> bool: return l.contains("Raider steps up to 3"))
 	assert_int(step).override_failure_message("the computer does not step:\n" + _said()).is_not_equal(-1)
