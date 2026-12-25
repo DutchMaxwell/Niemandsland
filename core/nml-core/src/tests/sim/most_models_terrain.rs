@@ -127,10 +127,10 @@ fn ground_self_player_consolidation() { dangerous_consolidation(true); }
 #[test]
 fn ground_self_automatic_consolidation() { dangerous_consolidation(false); }
 
-fn standalone_danger(case: Case, moved: bool) -> (i64, Vec<crate::logline::LogLine>) {
+fn standalone_danger(case: Case, moved: bool, epoch: u32) -> (i64, Vec<crate::logline::LogLine>) {
     use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
-    let (stats, mut st, t) = board(&Case { xs: &[INSIDE], ground: DANGEROUS, ..case }, NEW);
-    let seams = Seams { rules_epoch: NEW, tray_exact: true, ..Default::default() };
+    let (stats, mut st, t) = board(&Case { xs: &[INSIDE], ground: DANGEROUS, ..case }, epoch);
+    let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Default::default() };
     let walked = moved.then(|| {
         let at = st.positions[2].clone();
         st.positions[2][0][0] -= 4.0 * IN2M;
@@ -148,7 +148,7 @@ fn standalone_danger(case: Case, moved: bool) -> (i64, Vec<crate::logline::LogLi
 #[test]
 fn ground_self_standalone() {
     for moved in [false, true] {
-        let (wounds, lines) = standalone_danger(Case { host: &["Grounded Protection"], ..DWARVES }, moved);
+        let (wounds, lines) = standalone_danger(Case { host: &["Grounded Protection"], ..DWARVES }, moved, NEW);
         assert_eq!(wounds, 0);
         assert!(lines.iter().any(|l| l.text.contains("Grounded Protection")));
     }
@@ -158,7 +158,15 @@ fn ground_self_standalone() {
 fn ground_self_standalone_walk_closes_knightborn() {
     for moved in [false, true] {
         let case = Case { host: &["Knightborn"], sys: "gf", fac: "knight_brothers", ..DWARVES };
-        assert_eq!(standalone_danger(case, moved).0, i64::from(moved), "moved={moved}");
+        assert_eq!(standalone_danger(case, moved, NEW).0, i64::from(moved), "moved={moved}");
+    }
+}
+
+/// In an older game the test leaves the unit where the move started, not moved yet, and Grounded Protection does not count in it.
+#[test]
+fn an_older_games_test_of_a_move_stays_at_its_start() {
+    for moved in [false, true] {
+        assert_eq!(standalone_danger(Case { host: &["Grounded Protection"], ..DWARVES }, moved, NEW - 1).0, 1, "moved={moved}");
     }
 }
 

@@ -3,8 +3,8 @@
 ### Requirement: Martial Prowess uses the starting army
 
 GF v3.6.1, Dark Elf Raiders and Human Inquisition, Martial Prowess (also Inquisitorial Agent in
-Human Inquisition): “Only up to one third of the units in the army with this rule at the beginning
-of the game (rounding up) may use it in a single round.”
+Human Inquisition): at most one third of the units that had this rule when the game began, rounded up,
+may use it in one round.
 
 From rules epoch 147, the army's per-round allowance SHALL use its starting number of qualifying
 units, including reserves. Losses, arrivals and reloading a save SHALL leave that allowance intact.

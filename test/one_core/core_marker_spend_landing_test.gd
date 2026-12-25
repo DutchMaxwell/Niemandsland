@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## The marker pools the rules core alone writes land without a core/table split when an AI volley spends them.
-## Precision Spotter (army book, GF DAO Union 3.5.3, no page): "Friendly units may remove markers from their target before rolling
-## to hit to get +X to hit rolls when attacking, where X is the number of removed markers." Precision Tag reads the same.
+## Precision Spotter (army book, GF DAO Union 3.5.3, no page): friendly units may strip markers from their target before rolling
+## to hit for +X to hit rolls when attacking, X being how many markers were removed. Precision Tag reads the same.
 ## The core places these markers (R5) and spends them (the table's spend left with #3566), so a landed count that differs
 ## from the table's is the core's own write, not a split.
 ## RED on main: an AI shooter with no pre-attack beat (`_beat_actor` null) that spends the markers push_errors

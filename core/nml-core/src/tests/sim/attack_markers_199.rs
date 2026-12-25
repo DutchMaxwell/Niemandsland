@@ -46,7 +46,8 @@ fn hit_tokens_count_on_strikes_from_199() {
 #[test]
 fn an_unstoppable_strike_keeps_its_hit_token_from_199() {
     let lines = strike_with(|s| { s[0].melee[0].unstoppable = true; s[1].ctx.evasive = true; }, "Precision Frenzy", [1, 0], 1, true, NEW);
-    assert!(lines.contains(&"To-hit vs Def: Evasive -1, Precision Frenzy +1 → hits on 3+".to_string()), "{lines:?}");
+    assert!(lines.contains(&"To-hit vs Def: Precision Frenzy +1 → hits on 3+".to_string()), "{lines:?}");
+    assert!(lines.contains(&"Unstoppable: negative to-hit modifiers ignored".to_string()), "{lines:?}");
 }
 
 /// "tagger" spots "b" in round 1 and again in round 2, then shoots at it: the save's target (Defense 4+) and the log.

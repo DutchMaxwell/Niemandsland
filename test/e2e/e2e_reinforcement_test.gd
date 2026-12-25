@@ -1,10 +1,9 @@
 extends GdUnitTestSuite
 ## E2E — the RUNTIME UNIT FACTORY and the army-book rule "Reinforcement" (v3.5.3, byte-identical in
-## all 12 books that field it): "When a unit where all models have this rule is Shaken or fully
-## destroyed, you may remove it from the table as destroyed and place a new copy of it fully within
-## 12" of any table edge at the beginning of the next round after Ambushers have been deployed. Units
-## that deploy via Reinforcement can't seize or contest objectives on the round they deploy, and this
-## rule doesn't apply to the new copy of the unit."
+## all 12 books that field it): when a unit whose models all carry the rule is Shaken or wiped out,
+## you may take it off the table as destroyed and place a fresh copy wholly within 12" of any table
+## edge at the start of the next round, after Ambushers deploy. A copy that arrives this way cannot
+## seize or contest objectives in its arrival round, and the rule does not pass to the new copy.
 ##
 ## WHY THIS SUITE IS E2E AND NOT UNIT LEVEL. Until this wave a unit could only be born during army
 ## IMPORT. Three things therefore had never been true for a unit created mid-game, and none of them

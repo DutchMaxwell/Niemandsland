@@ -2,15 +2,13 @@ use super::*;
 
     // ------------------------------------------- Reinforcement (wave 4, S5) ---
     //
-    // THE RULE, verbatim from the army book (byte-identical in all four
-    // snapshot books that carry it — gf: Ratmen Clans, Soul-Snatcher Cults;
-    // aof: Ratmen, Volcanic Dwarves): "When a unit where all models have this
-    // rule is Shaken or fully destroyed, you may remove it from the table as
-    // destroyed and place a new copy of it fully within 12" of any table edge
-    // at the beginning of the next round after Ambushers have been deployed.
-    // Units that deploy via Reinforcement can't seize or contest objectives on
-    // the round they deploy, and this rule doesn't apply to the new copy of
-    // the unit."
+    // THE RULE, in all four snapshot books that carry it (gf: Ratmen Clans,
+    // Soul-Snatcher Cults; aof: Ratmen, Volcanic Dwarves): when a unit whose
+    // models all have this rule is Shaken or fully destroyed, the owner may
+    // remove it as destroyed and replace it with a new copy wholly within 12" of
+    // a table edge at the start of the next round, after Ambushers deploy.
+    // Units arriving this way cannot seize or contest objectives in their
+    // arrival round, and the rule does not carry over to the new copy.
     //
     // THE FIXTURE. `p1_0_a` is a Ratmen Clans carrier of three 2-wound models,
     // SHAKEN and down to its last model with one wound left — the rule's first

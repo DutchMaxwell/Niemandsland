@@ -908,6 +908,12 @@ pub struct Ctx {
     /// Rules 3.6 (`EPOCH_73_V36`): which BASE fed the two fields above; the melee fold names it in the log.
     pub precision_charge_base: bool,
     pub precision_fighter_base: bool,
+    /// Active melee Shot Modifier entries `(name, bonus, charge_only)` for the to-hit note (`EPOCH_199_MARK_GRANTS`).
+    pub melee_hit_notes: [(&'static str, i64, bool); 4],
+    /// Live rule name granting Thrust in melee (`EPOCH_199_MARK_GRANTS`, stamped only when a tray writes).
+    pub thrust_grant_name: &'static str,
+    /// Live rule/spell name lending Unstoppable (`EPOCH_199_MARK_GRANTS`, stamped only when a tray writes).
+    pub unstoppable_mark_from: &'static str,
     // --- Wave 3 — the Shot Modifier family's two RUNTIME-GATED shooting
     // members (main.gd:5761-5779's data-driven loop), stamped BY NAME in
     // `ctx_for` behind the EPOCH_6_TABLE_RULES gate (`shot_modifier_runtime_
@@ -3624,9 +3630,9 @@ fn valiant_minority(p: &Profile, name: &str, epoch: u32) -> bool {
     valiant_needs_most(name, epoch) && !rule_on_most_models(p, p.model_count.max(1), name, false)
 }
 
-/// The skirmish books' Battle-Hardened reads word for word like Valiant in 3.6.1 ("as long as they haven't activated and
-/// moved during their activation this round, they get +1 to Morale Test rolls"): from the skirmish catalogue epoch it joins
-/// the Valiant family (and so its not-moved gate); below it, the plain Banner bonus it always played.
+/// The skirmish books' Battle-Hardened matches 3.6.1 Valiant: until it has activated and moved this round it gets +1 to
+/// Morale Test rolls; from the skirmish catalogue epoch it joins the Valiant family (and so its not-moved gate); below
+/// it, the plain Banner bonus it always played.
 /// Battle-Hardened's own "if most models in this unit have this rule" (3.6.1 skirmish text): from the skirmish texts epoch a
 /// minority of carriers lends nothing, as Valiant's majority clause already reads.
 fn battle_hardened_minority(p: &Profile, rules_epoch: u32) -> bool {
@@ -4613,6 +4619,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     // melee seam itself (dice.rs::melee_hit_target).
     let (mut melee_hit_bonus, mut melee_hit_bonus_charge) = (0, 0);
     let (mut precision_charge_base, mut precision_fighter_base) = (false, false);
+    let (mut melee_hit_notes, mut melee_hit_notes_n) = ([("", 0i64, false); 4], 0usize);
     for (name, charge_only) in [
         ("Good Fighter", false),
         ("Precision Fighter Aura", false),
@@ -4630,6 +4637,10 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         let hb = e.param_i("hit_bonus", 0);
         trace_stamp(trace73 && hb != 0, "shot-modifier", name,
             &format!("{}: {} stamped +{} melee", p.name, name, hb));
+        if hb != 0 && melee_hit_notes_n < melee_hit_notes.len() {
+            melee_hit_notes[melee_hit_notes_n] = (name, hb, charge_only);
+            melee_hit_notes_n += 1;
+        }
         match name {
             "Precision Charge" => precision_charge_base = true,
             "Precision Fighter" => precision_fighter_base = true,
@@ -5037,6 +5048,9 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         melee_hit_bonus_charge,
         precision_charge_base,
         precision_fighter_base,
+        melee_hit_notes,
+        thrust_grant_name: "",
+        unstoppable_mark_from: "",
         unstoppable_grant: false,
         unstoppable_mark: false,
         unstoppable_aura: false,
@@ -6529,9 +6543,9 @@ fn teleport_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<Te
         })
 }
 
-/// One carried "Surprise Attack" — "Counts as having Infiltrate. The first
-/// time this unit is activated, pick one enemy unit within 6\" in line of
-/// sight, and roll X dice. For each 2+ it takes one hit with AP(1)." The
+/// One carried "Surprise Attack" — counts as having Infiltrate; the first
+/// time the unit activates, its owner selects one enemy unit within 6" and in
+/// sight and rolls X dice, each 2+ inflicting one hit with AP(1). The
 /// gf/aof registry entry carries the burst's own params and the rating is
 /// the X; the pick is the Storm Attack port's descending pick (the table's
 /// own burst arm is the audit-B open question — this read is the book text).
@@ -7672,8 +7686,8 @@ fn stamp_conditional_ap(
 ///   * "Point-Blank Piercing" (AP(+1) on shooting targets within 12"):
 ///     the entry's own `within_in` cap on the SHOOT array — combat.rs's
 ///     `ranged_within` arm reads it, and the generic pass stamps 0.0;
-///   * "Melee Slayer" ("When this model charges, its weapons get AP(+2) if
-///     most models in the target have Tough(3) or higher") is live at every
+///   * "Melee Slayer": on the charge, its weapons gain AP(+2) when most models in the target have Tough(3) or higher;
+///     the rule is live at every
 ///     epoch off the generic pass (`cond_ap_of`'s charge_only + vs_tough_ge,
 ///     fired by dice.rs's melee fold with the real `charging`) — no
 ///     arithmetic delta; the arm NAMES that stamped spec so the strike logs
@@ -7940,9 +7954,9 @@ fn takedown_attacks(p: &Profile, name: &str, rules_epoch: u32) -> Option<i64> {
 /// Wave 4 follow-up (port-takedown-strike) — the once-per-game bonus melee
 /// attack "Takedown Strike" (gf x5 / aof x7, primitive `Takedown` with
 /// `extra_attack_q: 2, ap: 2, uses_per_game: 1`; the printed text adds
-/// Deadly(3)): "Once per game, when it's this model's turn to attack in
-/// melee, it may make one attack at Quality 2+ with AP(2), Deadly(3), and
-/// Takedown." The table's `_solo_takedown_bonus_groups` main.gd:16756
+/// Deadly(3)): once per game, on its melee turn this model may make one
+/// attack at Quality 2+ with AP(2), Deadly(3), and Takedown. The table's
+/// `_solo_takedown_bonus_groups` main.gd:16756
 /// appends a synthetic single-attack group `{quality: extra_attack_q, ap,
 /// deadly: 3, takedown: true}`, joined into the strike groups at
 /// :6032-6034, spent once per game per bearer

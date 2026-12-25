@@ -129,8 +129,8 @@ fn re_position_artillery_sees_no_target_behind_the_wood_from_119() {
     assert!(has(&wood, EPOCH_117_DEFENDER_STEP), "below 119 the gate stays open");
 }
 
-/// "Models can't see through solid obstacles, including the perimeter of other units (friendly or enemy), but they can
-/// always see through friendly models from their own unit" (3.6.0, Line of Sight). One bearer model at x 0, a wide model
+/// 3.6.0, Line of Sight: solid obstacles, including the perimeter of other units (friendly or enemy), block sight, but
+/// a model can always see through friendly models of its own unit. One bearer model at x 0, a wide model
 /// at x 6" on the line to "b": as the bearer's own joined hero it never blocks; as another friendly unit it does.
 #[test]
 fn own_unit_models_never_block_a_rule_pick_other_units_do() {

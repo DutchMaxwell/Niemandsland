@@ -1,5 +1,6 @@
-//! The owner's Precision Spotter target (OD-2: a player's own pick is asked of the player through the core). The book: "Once per
-//! activation, pick one enemy unit within 30" and in line of sight of this model and roll one die, on a 4+ place a marker on it."
+//! The owner's Precision Spotter target (OD-2: a player's own pick is asked of the player through the core). The book:
+//! once per activation, choose one enemy unit within 30" and in line of sight of this model, then roll one die; on 4+
+//! place a marker on it.
 //! The step path takes the pick as `spot_target:<bearer>` (an enemy key among the core's options); no answer spots the nearest, the
 //! AI's rule, so a game without the answer replays as before.
 
@@ -206,6 +207,16 @@ fn the_precision_button_already_answers_the_card() {
         else { panic!("no second prompt after Spot, got {step:?}") };
     assert_eq!((state.spot_markers[2], state.spot_markers[3]), (0, 2));
     assert_eq!(lines.iter().filter(|l| l.text.contains("marks bh") && l.text.ends_with("(picked by the owner)")).count(), 2);
+}
+
+/// The line of an older game does not say who picked the target.
+#[test]
+fn the_precision_line_names_no_owner_below_199() {
+    let (st, statics) = card_line(PRECISION);
+    let ActStep::Done { state, lines, .. } = card_step(&st, &statics, 198, PRECISION, None, Some("bh"), Some(4)) else { panic!("spot, then hold") };
+    assert_eq!(state.spot_markers[3], 2);
+    let marks: Vec<_> = lines.iter().filter(|l| l.text.contains("marks bh")).map(|l| l.text.as_str()).collect();
+    assert!(!marks.is_empty() && marks.iter().all(|l| !l.contains("picked by the owner")), "{marks:?}");
 }
 
 #[test]

@@ -297,8 +297,8 @@ pub struct TableNet {
 
 /// The net of `records` (each the table record's mechanical fields and the complete record): per role, every record
 /// either attack type reads (`table_matches`, melee or not), and the same effect once. GF Advanced Rulebook v3.6.0,
-/// Rules Priority & Stacking Effects: "Effects from multiple instances of the same special rule or spell don't stack,
-/// unless it is a rule with (X) in its name" - no spell record carries an (X) name, so an identical record
+/// Rules Priority & Stacking Effects: repeated instances of one special rule or spell do not stack unless the rule's
+/// name carries (X); no spell record has such a name, so an identical record
 /// (`same_spell_record`, the placement's own test) counts once.
 pub fn table_net(records: &[(TableMod, serde_json::Map<String, serde_json::Value>)]) -> TableNet {
     let read = |role: Role, f: &dyn Fn(&TableMod) -> i64| -> i64 {
@@ -789,6 +789,15 @@ fn scope_matches_phase(scope: &str, melee: bool) -> bool {
 /// `"melee"` answers only melee (`melee`); `""` and `"attacking"` stay active in both phases.
 pub fn granted_for_phase(state: &State, i: usize, rule: &str, melee: bool) -> bool {
     chain_grant_where(state, i, rule, false, |s| scope_matches_phase(s, melee))
+}
+
+/// Name of the first live record granting `rule` on `i`'s joined chain for this phase (`EPOCH_199_MARK_GRANTS`, tray only).
+pub fn grant_name_for_phase<'a>(state: &'a State, i: usize, rule: &str, melee: bool, attackers: bool) -> Option<&'a str> {
+    let chain = std::iter::once(i).chain(state.attached_to[i]).chain(state.attached[i].iter().copied());
+    chain.flat_map(|u| &state.buffs[u]).find(|r| {
+        r.attackers == attackers && !r.grants_rule.is_empty() && base_rule_is(&r.grants_rule, rule)
+            && (attackers || r.scope.as_ref() != "shooting") && scope_matches_phase(&r.scope, melee)
+    }).map(|r| r.name.as_ref())
 }
 
 /// `EPOCH_198_GRANT_SCOPE` (198): phase-aware `granted_vs`. Same phase-scope rule as `granted_for_phase`.

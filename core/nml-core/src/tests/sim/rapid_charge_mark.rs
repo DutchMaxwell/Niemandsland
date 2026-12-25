@@ -41,9 +41,9 @@ fn marked_target_opens_a_fourteen_inch_charge_only_at_epoch_66() {
 
 
 /// A spell debuff with NO scope that hands the attackers Rapid Charge against its target. Army books 3.6 (no page),
-/// AoF Dark Elves "World of Pain" and GFF City Runners "Running Shock" print the same text: "Pick up to two enemy
-/// units within 18\" in line of sight, which friendly units gets Rapid Charge against once (next time the effect
-/// would apply)." The spell rows (`spells_mechanics_*.json`) carry `grants_rule` + `beneficiary: "attackers"` and no
+/// AoF Dark Elves "World of Pain" and GFF City Runners "Running Shock" print the same text: choose up to two enemy
+/// units within 18" in line of sight; friendly units gain Rapid Charge against them for the next time the effect would
+/// apply. The spell rows (`spells_mechanics_*.json`) carry `grants_rule` + `beneficiary: "attackers"` and no
 /// `scope`; the core's charge read counts them like the Mark's `scope: "melee"` record.
 fn spell_grant_charge(system: &str, faction: &str, spell: &str, rules_epoch: u32) -> (f64, Vec<String>) {
     let (mut st, mut statics) = vr_charge_line(14.0);

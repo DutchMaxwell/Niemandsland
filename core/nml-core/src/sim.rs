@@ -2013,9 +2013,9 @@ fn stamp_blast_models(def: &mut Ctx, state: &State, ti: usize, seams: Seams) {
 
 /// BLOCK B3 — the breath-weapon primitive on the tray path's pre-attack slot,
 /// right after Mend: `tray_breath_attack`. Book text
-/// (3.5.x, every Breath Attack carrier; the rule has no 3.6 entry, AoF Regiments still plays it): "Once per
-/// activation, before attacking, roll one die. On a 2+ one enemy unit within 6\" in line of sight takes 1 hit with
-/// Blast(3) and AP(1)." The one hit's Blast(3) is the up-to-3 hits below.
+/// (3.5.x, every Breath Attack carrier; the rule has no 3.6 entry, AoF Regiments still plays it): once per activation
+/// before attacking, the bearer rolls one die; on 2+ one enemy unit within 6" in line of sight suffers 1 hit with
+/// Blast(3) and AP(1). The one hit's Blast(3) is the up-to-3 hits below.
 /// One breath PER AI UNIT ACTIVATION however many bearers carry it (main.gd's
 /// own doc comment, :5263-5264) — the bearer check only asks whether ANY
 /// bearer is active, exactly like `tray_mend`'s.
@@ -2133,8 +2133,8 @@ pub(crate) fn tray_breath_attack(
 
 /// `tray_storm_attack`, called
 /// after Utility Buff in the table's own pre-attack order. Official text:
-/// "Once per game, when this model is activated, before attacking, roll 3
-/// dice. For each 2+ one enemy unit within 12\" takes 3 hits with <keyword>."
+/// once per game when the model activates, before attacking, roll 3 dice; each 2+ lets one enemy unit within 12" take
+/// 3 hits with <keyword>.
 ///
 /// The payload rides the four ported primitives' own mechanics
 /// (`unit::StormFacet`); the once-per-game state is `State.storm_used` (the
@@ -3042,10 +3042,9 @@ fn offer_strike_alloc(state: &State, ti: usize, id: &str, seams: Seams, tray: &m
     }
 }
 
-/// NML-002 STRAFING (14.09., sweep row `Strafing`, TABLE-ONLY): "Once per
-/// activation, when this model moves through enemy units, pick one of them and
-/// attack it with this weapon as if it was shooting. This weapon may only be
-/// used in this way." The table resolves it at main.gd:1092-1096
+/// NML-002 STRAFING (14.09., sweep row `Strafing`, TABLE-ONLY): once per activation, as the model passes through
+/// enemy units, its owner selects one and attacks it with this weapon as a shooting attack; the weapon can be used no
+/// other way. The table resolves it at main.gd:1092-1096
 /// (`_solo_apply_strafing` main.gd:2964-3007), AFTER Teleport and BEFORE the
 /// Crossing Attack in the pre-attack slot order; the registry carries
 /// `Strafing {move_through_attack: true, weapon_only: true}`. The core only
@@ -3146,6 +3145,7 @@ pub(crate) fn tray_strafing(
         // The table passes `moved=true` for the strafe volley (main.gd:3007) —
         // the Indirect moved-penalty fold reads it.
         let mut att = ctx_live_vs(ctx_of(um, next, b), statics, next, b, target, false, seams.rules_epoch);
+        if tray.feed().is_some() && att.unstoppable_mark && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { att.unstoppable_mark_from = unstoppable_mark_name(next, b, target, false); }
         att.moved_this_round = true;
         att.strafe_volley = !reach_gate;
         att.side = next.player[b];
@@ -3442,6 +3442,13 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                     let at = pick_measured(next, bearer, ti, b, seams, board_of(cover));
                     utility_reach_in(next, bearer, at, seams.rules_epoch) > b.range_in
                 };
+                // Firefight / Skirmish: the relay is a unit of its own, so the line names it.
+                let via = if relayed && statics[next.roster.profile[ti]].ebr.as_ref().is_some_and(|e| e.hero_link_in > 0.0) {
+                    ebr_relay(statics, next, &rule_origin(next, bearer, &b.name, seams.rules_epoch), bearer, ti, seams)
+                        .map_or_else(String::new, |r| format!(", relayed by {}", statics[next.roster.profile[r]].name))
+                } else {
+                    String::new()
+                };
                 // Casting Buff picks a model (`EPOCH_199_MARK_GRANTS`): its record goes to the model that casts, not to its unit.
                 let model = b.name == "Casting Buff" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 let ti = if model { caster_member_of(statics, next, ti, seams).unwrap_or(ti) } else { ti };
@@ -3470,7 +3477,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 }
                 if blocked { continue; }
                 if relayed {
-                    say(format!("Extended Buff Range: {member} picks {tn} beyond {:.0}\" with {}", b.range_in, b.name));
+                    say(format!("Extended Buff Range: {member} picks {tn} beyond {:.0}\" with {}{via}", b.range_in, b.name));
                 }
                 let landed = record_buff(next, ti, b, seams.rules_epoch);
                 let mut bits: Vec<String> = Vec::new();
@@ -3669,10 +3676,8 @@ fn utility_targets(
     let origin = &*rule_origin(state, bearer, &b.name, seams.rules_epoch);
     let own = state.player[bearer];
     let enemy = b.target == "enemy";
-    // The relay unit is the BUFFING hero's OWN unit (:16467, a joined hero
-    // relays through its host); the waiver opens only for friendly picks at
-    // the printed 12" pick range (:16469).
-    let relay = if seams.hero_attach { state.attached_to[bearer].unwrap_or(bearer) } else { bearer };
+    // Extended Buff Range: the waiver opens only for friendly picks at the
+    // printed 12" pick range (:16469); `ebr_relay` says who relays.
     let ebr_open = rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES)
         && b.target == "friendly"
         && (b.range_in - EBR_PICK_RANGE_IN).abs() < 1e-6;
@@ -3708,7 +3713,7 @@ fn utility_targets(
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
             // extended target.
-            if !ebr_open || u == relay || !ebr_relay_ok(statics, state, relay, u, seams) {
+            if !ebr_open || ebr_relay(statics, state, origin, bearer, u, seams).is_none() {
                 continue;
             }
         }
@@ -3737,6 +3742,24 @@ fn pick_measured(state: &State, bearer: usize, u: usize, b: &UtilityBuff, seams:
 /// units within 12\"").
 pub const EBR_PICK_RANGE_IN: f64 = 12.0;
 
+/// The unit that relays `bearer`'s pick to `ti` (Extended Buff Range), `None` = no relay; the relay is never its own target.
+/// GF / AoF / Regiments: the unit the bearer is in. Firefight / Skirmish army books 3.6.1 (`hero_link_in` > 0), from
+/// `EPOCH_199_MARK_GRANTS`: any friendly carrier on the table within that link of the picking Hero (`origin` measures).
+fn ebr_relay(statics: &[UnitStatic], state: &State, origin: &State, bearer: usize, ti: usize, seams: Seams) -> Option<usize> {
+    let link = statics[state.roster.profile[ti]].ebr.as_ref()?.hero_link_in;
+    if link <= 0.0 || !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let own = if seams.hero_attach { state.attached_to[bearer].unwrap_or(bearer) } else { bearer };
+        return (ti != own && ebr_relay_ok(statics, state, own, ti, seams)).then_some(own);
+    }
+    if !statics[state.roster.profile[bearer]].is_hero {
+        return None;
+    }
+    (0..state.units()).find(|&u| {
+        u != ti && state.player[u] == state.player[bearer] && state.on_field(u) && !state.dormant[u]
+            && utility_reach_in(origin, bearer, u, seams.rules_epoch) <= link && ebr_link_ok(statics, state, u, ti, seams)
+    })
+}
+
 /// `SoloController.ebr_relay_ok` :892-895 + `_solo_ebr_relay_gap`
 /// main.gd:16527-16537 — the whole relay clause: the TARGET carries the rule
 /// itself (its own stamp), the relay unit carries it through any LIVING
@@ -3750,13 +3773,19 @@ fn ebr_relay_ok(
     ti: usize,
     seams: Seams,
 ) -> bool {
+    let link = statics[state.roster.profile[ti]].ebr.as_ref().map_or(0.0, |e| e.hero_link_in);
+    ebr_link_ok(statics, state, relay, ti, seams) && ebr_relay_has_hero(statics, state, relay, link, seams)
+}
+
+/// The relay clause without its Hero: both carry the rule, the two stand within the target's `relay_range_in`.
+fn ebr_link_ok(statics: &[UnitStatic], state: &State, relay: usize, ti: usize, seams: Seams) -> bool {
     let Some(params) = statics[state.roster.profile[ti]].ebr.as_ref() else { return false; };
     let relay_carries = (state.alive[relay] > 0 && statics[state.roster.profile[relay]].ebr.is_some())
         || (seams.hero_attach
             && state.attached[relay].iter().any(|&h| {
                 state.alive[h] > 0 && statics[state.roster.profile[h]].ebr.is_some()
             }));
-    if !relay_carries || !ebr_relay_has_hero(statics, state, relay, params.hero_link_in, seams) {
+    if !relay_carries {
         return false;
     }
     // From 199 the link joins any living models of the two units, measured like a unit pick (`reach_member`).
@@ -3813,20 +3842,19 @@ fn ebr_relay_has_hero(
 
 /// Extended Buff Range (Human Defense Force / Human Empire 3.6.1 army books):
 /// the friendly units `caster`'s unit relays the rule to, in roster order.
-/// The relay is the caster's own unit (a joined hero relays through its host,
-/// as in `utility_targets`); a target is every other living, deployed
-/// friendly unit that is not a joined hero and passes `ebr_relay_ok` (both
+/// A target is every other living, deployed friendly unit that is not a
+/// joined hero and has a relay for the caster (`ebr_relay`: both
 /// ends carry the rule, the relay has its Hero, closest-base gap within the
 /// target's own `relay_range_in`; GF Advanced Rulebook v3.6.0 p.5 Measuring
 /// Distances, no height clause). The table's spell door asks this to say that
 /// the relay excludes spells (`NmlCore.ebr_relayed`).
 pub fn ebr_relayed(statics: &[UnitStatic], state: &State, caster: usize, seams: Seams) -> Vec<usize> {
-    let relay = if seams.hero_attach { state.attached_to[caster].unwrap_or(caster) } else { caster };
-    let own = state.player[relay];
+    let unit = if seams.hero_attach { state.attached_to[caster].unwrap_or(caster) } else { caster };
+    let own = state.player[unit];
     (0..state.units())
-        .filter(|&u| u != relay && state.player[u] == own && state.alive[u] > 0 && !state.dormant[u])
+        .filter(|&u| u != unit && state.player[u] == own && state.alive[u] > 0 && !state.dormant[u])
         .filter(|&u| !(seams.hero_attach && state.joined(u)))
-        .filter(|&u| ebr_relay_ok(statics, state, relay, u, seams))
+        .filter(|&u| ebr_relay(statics, state, state, caster, u, seams).is_some())
         .collect()
 }
 
@@ -9142,8 +9170,8 @@ fn survivor_attacks(p: &ShootProfile, alive: i64, model_count: i64, bearers_last
     }
 }
 
-/// Inventory C02 (GF/AoF v3.5.1 p.8: "All models in a unit with line of sight to the target, and that have a
-/// weapon that is within range of it, may fire at it") — rescale the attacks `profiles_of` just filled so a
+/// Inventory C02 (GF/AoF v3.5.1 p.8: every model in a unit that can see the target and has a weapon in range of it
+/// may fire at it) — rescale the attacks `profiles_of` just filled so a
 /// weapon counts only the models of `a_pos` whose OWN nearest distance to `b_pos` (centre measure, the same as
 /// `geom::dist_in`; `shave` is the inches an advance closes first) is within that weapon's range. A bonus shot
 /// (`extra_attack_q`) never scales with the unit. Callers reach this only with `fire_in_range_only` on.
@@ -10786,6 +10814,31 @@ fn melee_members<'a>(statics: &'a [UnitStatic], next: &State, parts: &'a [(usize
     }).collect()
 }
 
+fn unstoppable_mark_name(state: &State, mi: usize, ti: usize, melee: bool) -> &'static str {
+    mods::grant_name_for_phase(state, mi, "Unstoppable", melee, false)
+        .or_else(|| mods::grant_name_for_phase(state, ti, "Unstoppable", melee, true))
+        .map(crate::rules::intern).unwrap_or("")
+}
+
+/// `EPOCH_199_MARK_GRANTS` (tray-only, never called during search): stamp live melee to-hit notes and Thrust/Unstoppable grant names.
+fn stamp_melee_hit_notes<T>(statics: &[UnitStatic], next: &State, ti: usize, parts: &mut [(usize, T, Ctx)], def: &mut Ctx) {
+    let live = |unit: usize, role: mods::Role| -> Vec<String> {
+        [Some(unit), next.attached_to[unit]].into_iter().flatten().flat_map(|u| &next.buffs[u])
+            .filter(|r| mods::matches(r, role, true) && r.hit_mod != 0).map(|r| format!("{} {:+}", r.name, r.hit_mod)).collect()
+    };
+    for (mi, _, att) in parts.iter_mut() {
+        let mut own = live(*mi, mods::Role::AttackerOwn);
+        if statics[next.roster.profile[*mi]].infiltrating_precision_strike && next.arrived_now(*mi) && !att.fatigued { own.push("Infiltrating Precision Strike +1".into()); }
+        if !own.is_empty() { att.hit_note = crate::rules::intern(&own.join(", ")); }
+        if att.thrust_grant { if let Some(name) = mods::grant_name_for_phase(next, *mi, "Thrust", true, false) { att.thrust_grant_name = crate::rules::intern(name); } }
+        if att.unstoppable_mark { att.unstoppable_mark_from = unstoppable_mark_name(next, *mi, ti, true); }
+    }
+    let mut vs = live(ti, mods::Role::VsTarget);
+    let markers = next.vengeance_markers[next.attached_to[ti].unwrap_or(ti)];
+    if markers > 0 { vs.push(format!("Vengeance {markers:+}")); }
+    if !vs.is_empty() { def.vs_hit_note = crate::rules::intern(&vs.join(", ")); }
+}
+
 /// `strike_phase` with the charge's "closest valid target" verdict (ruling R1), judged by the caller on the pre-move board.
 #[allow(clippy::too_many_arguments)]
 fn strike_phase_closest(
@@ -10920,6 +10973,7 @@ fn strike_phase_closest(
         };
         if att.instinctive_hit_bonus > 0 && inst_ok {
             att.hit_mod += att.instinctive_hit_bonus;
+            att.instinctive_applied = att.instinctive_hit_bonus;
         }
         // Rules 3.6 (`EPOCH_73_V36`) — Infiltrating Precision Strike: +1 to hit on the round the carrier arrived
         // (`ambush_arrived_round`, the stamp the arrival writes). A fatigued striker rolls a flat 6, so it
@@ -11038,6 +11092,7 @@ fn strike_phase_closest(
             crate::strike_back_pick::pick(next, statics, *mi, att, &def, &mut shot.log, tray);
         }
     }
+    if tray.feed().is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { stamp_melee_hit_notes(statics, next, ti, &mut parts, &mut def); }
     // Snapshot defender alive before pre-strike direct wounds (Regenerative Strength) so
     // Deathstrike/Self-Destruct counts every model killed during this phase (main.gd:9395).
     let mut bearers = melee_losses::snapshot(statics, next, ti, &def, seams);
@@ -18256,6 +18311,7 @@ fn resolve_with(
                                 // backfire stamp — the net in `att.reckless_ap`.
                                 att.reckless_ap = (next.reckless_ap_round[*mi] == next.round) as i64
                                     + (next.reckless_backfire_round[g.ti] == next.round) as i64;
+                                if tray.feed().is_some() && att.unstoppable_mark && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { att.unstoppable_mark_from = unstoppable_mark_name(&next, *mi, g.ti, false); }
                                 // EPOCH_38_WATCHBORN_LATCH — the FIRST eligible volley decides.
                                 if rule_on(seams.rules_epoch, EPOCH_38_WATCHBORN_LATCH)
                                     && att.versatile_gate_open(g.mod_d, crate::combat::LONG_RANGE_IN)

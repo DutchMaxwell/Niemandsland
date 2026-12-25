@@ -7,11 +7,10 @@ use crate::sim::{ctx_live, ctx_of, resolve_stochastic_tray_on_board, HOLD};
     // ------------------------------- Vengeance (wave 4 follow-up) ---
     //
     // THE RULE, verbatim and word-identical in all three carrier books
-    // (gf/eternal_dynasty, aof/dragon_empire, aof/halflings): "When this unit
-    // is fully destroyed, place as many Vengeance markers on the unit that
-    // destroyed it as models with this rule in this unit at the beginning of
-    // the game. Friendly units get +X to hit rolls when attacking that unit,
-    // where X is the number of markers on it."
+    // (gf/eternal_dynasty, aof/dragon_empire, aof/halflings): when this unit is
+    // fully destroyed, mark the unit that destroyed it with one Vengeance marker
+    // per model in this unit that had the rule at game start. Friendly units get
+    // +X to hit rolls when attacking that unit, where X is its marker count.
     //
     // THE FIXTURE. `p1_0_a` (one model, a 64-attack Rifle, Quality 4) sits
     // ~8" from `p2_0_b` — three models, each a "Vengeance" carrier resolved

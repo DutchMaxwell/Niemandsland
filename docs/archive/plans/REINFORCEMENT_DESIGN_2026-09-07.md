@@ -11,13 +11,13 @@ itself flagged as missing — remove a unit as destroyed, then recreate it — i
 
 ## 1. What the rule does on the table
 
-Book text, byte-identical in all four snapshot books that carry it (gf: Ratmen Clans, Soul-Snatcher Cults; aof:
-Ratmen, Volcanic Dwarves):
+The rule in our words (the text is the same in all four snapshot books that carry it: gf Ratmen Clans, Soul-Snatcher
+Cults; aof Ratmen, Volcanic Dwarves):
 
-> "When a unit where all models have this rule is Shaken or fully destroyed, you may remove it from the table as
-> destroyed and place a new copy of it fully within 12" of any table edge at the beginning of the next round after
-> Ambushers have been deployed. Units that deploy via Reinforcement can't seize or contest objectives on the round
-> they deploy, and this rule doesn't apply to the new copy of the unit."
+> when a unit whose models all carry this rule is Shaken or wiped out, you may remove it from the table as
+> destroyed and put a fresh copy wholly within 12" of any table edge at the start of the next round after
+> Ambushers deploy. A unit arriving via Reinforcement cannot seize or contest objectives in its arrival
+> round, and this rule does not apply to the new copy.
 
 Two adjacent names in the same books are **different rules** and are already PORTED under other primitives — do not
 conflate them: `Grounded Reinforcement` (Shielded, name token `grounded_reinforcement` at `sim.rs:1837`) and
