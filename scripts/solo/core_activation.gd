@@ -831,12 +831,12 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 			for key in targets:
 				var defender = main.opr_army_manager.game_units.get(key)
 				if defender is GameUnit and not main._solo_is_ai_unit(defender):
-					ids.append("versatile_defense:%s" % defender.unit_id)
+					ids.append("versatile_defense:%s" % rules_holder(defender).unit_id)
 		# Plan E-25: a charge at a human-owned defender probes its strike-back (`strike_back:<charger>:<defender>`): the core asks
 		# where the table's `_solo_confirm_strike_back` would, the owner's answer follows; an AI defender always strikes back.
 		var charged = main.opr_army_manager.game_units.get(str(e.get("charge", "")))
 		if charged is GameUnit:
-			var cg := charged as GameUnit
+			var cg := rules_holder(charged as GameUnit)   # the squad fallen, the core asks under the Hero's id
 			if choice_enabled("strike_back") and not main._solo_is_ai_unit(cg):
 				ids.append("strike_back:%s:%s" % [unit.unit_id, cg.unit_id])
 			if choice_enabled("wound_alloc"):
@@ -864,7 +864,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 					ids.append("post_melee:%s" % cg.unit_id)
 					ids.append("post_melee:%s:step" % cg.unit_id)
 					ids.append("post_melee:%s:target" % cg.unit_id)
-			ids += _spot_marker_probes(main, unit, cg) + _spot_marker_probes(main, cg, unit)   # the charge and the strike-back
+			ids += _spot_marker_probes(main, unit, charged) + _spot_marker_probes(main, charged, unit)   # the charge and the strike-back
 			return ids + _push_probes(main, unit)
 		var target = main.opr_army_manager.game_units.get(str(e.get("shoot", "")))
 		if not target is GameUnit:
