@@ -103,6 +103,10 @@ func _guest() -> void:
 func test_the_struck_player_picks_for_a_lone_heros_retaliate(seat: String, asked: String,
 		test_parameters := [["H", "wounds:Foe"], ["O", "wound_alloc:Leader:Foe:melee:retaliate"]]) -> void:
 	await _table(seat, 199, 1, ["Retaliate(2)"], GUN, "alien_hives")
+	# Seat H throws real dice: with these scores no wound at all reaches the Foe about once in 25 000 runs.
+	_foe.unit_properties["quality"] = 2
+	_foe.unit_properties["defense"] = 6
+	_leader.unit_properties["defense"] = 6
 	await _charge(seat, _squad, _foe)
 	assert_array(_asked).override_failure_message("asked %s\n%s" % [_asked, "\n".join(_t.lines)]).contains([asked])
 
