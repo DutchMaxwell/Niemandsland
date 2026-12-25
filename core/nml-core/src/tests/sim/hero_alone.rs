@@ -187,6 +187,22 @@ fn a_hero_alone_moves_its_own_distance() {
     assert!(hops(&st));
 }
 
+/// The computer's own menu for that unit, when nobody asks for its Hero: it holds. An older record counts the moves from the
+/// dead models' place, the middle of the table.
+#[test]
+fn a_hero_alone_leaves_its_units_menu_on_hold() {
+    use crate::menu::{candidates_tuned, Tuning};
+    let (mut st, mut statics) = alone_and_slow();
+    st.objectives = vec![crate::state::Objective { pos: [0.0, 0.0, 9.0 * IN2M], owner: 0 }];
+    let mut kinds = |epoch| {
+        statics[0].rules_epoch = epoch;
+        let menu = candidates_tuned(&st, &crate::terrain::Terrain::default(), &statics, 0, &mut Scratch::default(), Tuning::default());
+        menu.iter().map(|c| c.kind).collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(EPOCH_199_MARK_GRANTS), [HOLD]);
+    assert_eq!(kinds(EPOCH_198_GRANT_SCOPE), [HOLD, RUSH]);
+}
+
 /// Mind Control finds a unit that is only its joined Hero: the Hero tests on its own Quality and is moved.
 #[test]
 fn a_hero_alone_is_mind_controlled() {

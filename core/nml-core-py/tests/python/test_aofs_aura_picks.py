@@ -6,11 +6,13 @@ The golden: a Goblin list played as `beastmen` (self-play takes the faction from
 carries "Piercing Assault Aura" (an aofs catalogue row with aura_expand / max_picks 3), against Havoc Dwarves, banked
 48 x 48 tier board 1, seed 1, table dice. At 110 nothing picks; at 111 the Leader picks two units and the game moves.
 With the picks switched off, 111 plays the 110 game - so the picks are what moves it."""
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
+import nml_core  # noqa: E402
 import selfplay as sp  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
@@ -65,3 +67,25 @@ def test_the_grants_ride_the_prof_block_of_the_unit_and_its_host():
     quiet = {"units": {"a": {}, "b": {}}}
     sp._write_aura_prof(quiet, profiles, {"b": []})
     assert quiet == {"units": {"a": {}, "b": {}}}, "no live grant: nothing written"
+
+
+def test_a_pick_in_reserve_keeps_the_grant_from_199_only():
+    """The door the self-play asks before each activation: a recorded game below 199 takes the grant from every pick."""
+    lines = [json.loads(x) for x in (FIX.parent / "shoot_replay" / "acts.jsonl").read_text().splitlines() if x.strip()]
+    head = lines[0]
+    plain = next(a for a in lines[1:] if a.get("kind") == "act")["state"]
+    bearer, deployed, waiting = [k for k, u in plain["units"].items() if u["player"] == 1 and not u["attached"] and not u["attached_to"]][:1] + \
+        [k for k, u in plain["units"].items() if u["player"] == 2 and not u["attached_to"]][:2]
+    for key in (deployed, waiting):
+        for rules in (head["profiles"][key]["special_rules"], plain["units"][key]["prof"]["special_rules"]):
+            rules.append("Relentless (aura)")
+    plain["units"][bearer].update(alive=0, wounds=[], radii=[], positions=[])
+    plain["units"][waiting]["dormant"] = True
+    picks = {bearer: {"Relentless Aura": [deployed, waiting]}}
+    lost = {}
+    for epoch in (198, 199):
+        core = nml_core.load(str(REPO))
+        core.set_header({"profiles": head["profiles"], "terrain": head.get("terrain"), "knobs": dict(head.get("knobs", {}), rules_epoch=epoch)})
+        _, gone, _ = nml_core.drop_fallen_aura_grants(core.state_of(plain), picks, epoch, {})
+        lost[epoch] = [key for key, _grant, _line in gone]
+    assert lost == {198: [deployed, waiting], 199: [deployed]}

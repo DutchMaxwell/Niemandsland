@@ -41,6 +41,16 @@ fn whole_unit_shaken_reads_the_host_and_living_attached_heroes_from_199() {
     assert!(!whole_unit_shaken(&st, 0, GATE), "a dead joined hero must not idle the living unit");
 }
 
+/// The same rule from the table's own flags: the unit's, then `(alive, Shaken)` per joined Hero.
+#[test]
+fn the_tables_flags_make_the_whole_unit_shaken_from_199() {
+    let shaken = |own: bool, hero: (bool, bool)| [GATE - 1, GATE].map(|epoch| whole_unit_shaken_flags(true, own, &[hero], epoch));
+    assert_eq!(shaken(false, (true, true)), [false, true], "its Hero is Shaken");
+    assert_eq!(shaken(false, (false, true)), [false, false], "its Hero is dead");
+    assert_eq!(shaken(true, (true, false)), [true, true], "its own flag");
+    assert_eq!([GATE - 1, GATE].map(|epoch| whole_unit_shaken_flags(false, true, &[(true, false)], epoch)), [true, false], "the unit's own models are dead");
+}
+
 fn surprise_fixture(host_has: bool, hero_has: bool) -> (State, Vec<UnitStatic>) {
     let st = indexed(four_unit_line());
     let spec = SurpriseAttackSpec {
