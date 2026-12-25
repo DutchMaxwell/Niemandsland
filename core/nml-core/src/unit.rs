@@ -1656,8 +1656,8 @@ pub struct Unimplemented {
 /// and the tests below tell them apart.
 pub const INFILTRATE_MIN_ENEMY_DIST_IN: f64 = 0.0762 / 0.0254;
 /// `SoloController.REPEL_AMBUSHERS_DIST_IN` (solo_controller.gd:9723) — the
-/// book's *"Enemy units using Ambush must be set up over 12\" away from this
-/// model's unit"*. An inch literal on the table too, so no such seam here.
+/// book's Repel Ambushers gap: enemy Ambush units keep 12" from this model's unit.
+/// An inch literal on the table too, so no such seam here.
 pub const REPEL_AMBUSHERS_DIST_IN: f64 = 12.0;
 /// `SoloController.COORDINATE_RANGE_IN` (solo_controller.gd:784) — the reach
 /// the hand-off falls back to when the registry entry carries no `range_in`.
@@ -1716,7 +1716,7 @@ pub struct UnitStatic {
     /// the unit's Strafing weapon profiles, UNMERGED, fired ONLY through the
     /// move-through trigger (`sim::tray_strafing`). The normal volley never
     /// sees them: `profiles_in_range`'s Strafing filter (ai_shooting.gd:20-21)
-    /// IS `weapon_only` ("This weapon may only be used in this way").
+/// IS `weapon_only` (Strafing: this weapon fires only this way).
     pub strafe_shoot: Vec<ShootProfile>,
     /// The stamp a weapon of this unit would carry if it had Indirect (the system's "Indirect" entry), for Ancestral
     /// Guidance's granted Indirect (`EPOCH_170_MARKED_TARGET_SPELLS`).
@@ -1758,8 +1758,8 @@ pub struct UnitStatic {
     /// `caster_tokens::lends_value`, from `EPOCH_199_MARK_GRANTS`.
     pub lends_per_round: i64,
     /// Wave 4 follow-up (port-spell-accumulator) — the unit carries the
-    /// battery rule ("Casters from other friendly units within 12\" may spend
-    /// this model's accumulator tokens as if they were their own"), read BY
+/// battery rule (another friendly caster within 12" may spend this model's accumulator
+/// tokens), read BY
     /// NAME behind the frozen `EPOCH_7_TABLE_RULES`. The static half of the
     /// read only: the banking itself is `casts_per_round` (the loader maps
     /// `Spell Accumulator(X)` onto `caster_value` exactly like the table's
@@ -2372,7 +2372,7 @@ pub fn table_chain_has_special_rule(host: &TableMember, heroes: &[TableMember], 
     std::iter::once(host).chain(heroes).any(|m| has_special_rule(&m.p.special_rules, rule))
 }
 
-/// GF / AoF Core Rules 3.6.1 p.2 Flying: "May move through units and terrain..." - whether a Flying unit's route
+/// GF / AoF Core Rules 3.6.1 p.2 Flying: the route may cross units and terrain - whether a Flying unit's route
 /// ignores the other units' spacing zones at `rules_epoch`. The table has read it from `EPOCH_75_TABLE_FIXES`; the
 /// core's own route (`mv::step::through_units`) keeps its `EPOCH_94_PARITY_BATCH` gate so older routes replay byte-identical.
 pub fn table_flies_through_units(rules: &[String], rules_epoch: u32) -> bool {
@@ -2380,7 +2380,7 @@ pub fn table_flies_through_units(rules: &[String], rules_epoch: u32) -> bool {
 }
 
 /// Whether a once-per-game Shot Modifier / Piercing Assault entry is spent at `rules_epoch`: from `EPOCH_73_V36`,
-/// an entry with `uses_per_game > 0` whose latch stands (GF / AoF 3.6.1 p.2 Limited "May only be used once per game").
+/// an entry with `uses_per_game > 0` whose latch stands (GF / AoF 3.6.1 p.2 Limited: one use per game).
 pub fn shot_feat_spent(rules_epoch: u32, uses_per_game: i64, latched: bool) -> bool {
     rule_on(rules_epoch, EPOCH_73_V36) && uses_per_game > 0 && latched
 }
@@ -2826,7 +2826,7 @@ fn stamp_hit_rules(c: &mut Ctx, reg: &mut Registries, p: &Profile, skip: &str, r
     let own: Vec<_> = p.special_rules.iter().map(|r| base_rule_name(r))
         .filter(|n| !n.is_empty() && n != "Stealth" && n != skip && stealth_family_on(p, n, rules_epoch))
         .filter_map(|n| map.lookup(&p.faction_folder, &n).filter(|e| e.primitive.as_deref() == Some("Stealth")).map(|e| (n, e)))
-        // "If most models in this unit have <base>": an Enhanced form without it gives nothing.
+        // The majority gate (most models must have <base>): an Enhanced form without it gives nothing.
         .filter(|(n, e)| !n.starts_with("Enhanced ") || rule_on_most_models(p, p.model_count, e.param_s("upgrades"), false))
         .collect();
     for (name, e) in own.iter().filter(|(n, _)| own.iter().all(|(_, o)| o.param_s("upgrades") != n.as_str())) {
@@ -3197,9 +3197,9 @@ pub fn printed_rule_active(printed: bool, book: impl FnOnce() -> (bool, bool)) -
 }
 
 /// The rating of the rule that sets a unit's Defense to X+, and whether it is the AoF: Regiments `Defense(X)`: `Armor(X)`
-/// (GF Daemons of Change v3.6.1, Armor: "Counts as having Defense X+"), or from `PENDING_EPOCH_AOFR_DEFENSE_ALIAS` a
-/// `Defense(X)` whose map row reads the Armor primitive (AoF: Regiments army books 3.6.1, Defense: "Counts as having
-/// Defense X+"; only the aofr map's `next` does). Every other `Defense(X)` stays the Shielded kind (`shielded_alias_of`).
+/// (GF Daemons of Change v3.6.1, Armor: Defense X+), or from `PENDING_EPOCH_AOFR_DEFENSE_ALIAS` a
+/// `Defense(X)` whose map row reads the Armor primitive (AoF: Regiments army books 3.6.1; only the aofr
+/// map's `next` does). Every other `Defense(X)` stays the Shielded kind (`shielded_alias_of`).
 fn armor_rule(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> (i64, bool) {
     if unit_rule_active(reg, p, "Armor") {
         return (unit_rating(&p.special_rules, "Armor"), false);
@@ -3368,7 +3368,7 @@ fn aura_channel_trace_rule(unit: &str, rule: &str, detail: &str) {
 /// The Aura-Channel family's read (rules-wave3-aura1, epoch 6): every carried
 /// rule (own + item-granted + attached heroes') whose registry entry resolves
 /// to the "Aura Channel" primitive, with its `grants` base. The family's
-/// "<X> Aura" entries ("This model and its unit get X") are expanded at IMPORT
+/// "<X> Aura" entries (the import grants X to the model and its unit) are expanded at IMPORT
 /// (opr_army_manager.gd:_expand_auras / list_to_profile.py:_expand_auras), so a
 /// header recorded through either path already carries the granted base on
 /// every member and the entry itself rides UNMAPPED-registered — no primitive,
@@ -4522,7 +4522,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     // Wave 4 — "Machine-Fog Boost": the printed unconditional form of
     // Machine-Fog's own -1 (folds into `evasive`, below; the base entry's
     // conditional alias leg stands down so the two never stack).
-    // "If most models in this unit have ..." (army books 3.6.1) from `EPOCH_199_MARK_GRANTS`; every model below it.
+    // The majority gate (army books 3.6.1) from `EPOCH_199_MARK_GRANTS`; every model below it.
     let evasive_form = |base: &str, form: &str| [base, form].iter().all(|r| {
         if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             rule_on_most_models(p, p.model_count.max(1), r, false)
@@ -7664,12 +7664,12 @@ fn stamp_conditional_ap(
 /// printed shapes, read off the registry BY NAME (the census's own-token
 /// evidence; never the primitive whole, #489). Called by `build_for` behind
 /// the FROZEN `EPOCH_7_TABLE_RULES` only, AFTER the generic pass:
-///   * "Piercing Fighter" ("This model gets AP(+1) in melee"): the entry's
+///   * "Piercing Fighter" (melee-only AP(+1)): the entry's
 ///     `in_melee` spelling is inert on the shared match — the generic pass
 ///     has stamped it unnamed at every epoch, so the match must keep
 ///     answering 0 — and the named arm states the always leg on the MELEE
 ///     array alone (the Havocbound Boost mechanism, facet-scoped);
-///   * "Point-Blank Piercing" ("AP(+1) when shooting enemies within 12\""):
+///   * "Point-Blank Piercing" (AP(+1) on shooting targets within 12"):
 ///     the entry's own `within_in` cap on the SHOOT array — combat.rs's
 ///     `ranged_within` arm reads it, and the generic pass stamps 0.0;
 ///   * "Melee Slayer" ("When this model charges, its weapons get AP(+2) if
@@ -7679,9 +7679,9 @@ fn stamp_conditional_ap(
 ///     arithmetic delta; the arm NAMES that stamped spec so the strike logs
 ///     it (rules-must-log). Naming, never a second spec: two would double.
 ///   * "Piercing Warrior" (wave 4, rules-wave4-renames — gf/havoc_brothers,
-///     aof/havoc_dwarves, aof/havoc_warriors): Havocbound's text word for
-///     word ("When this model shoots at enemies over 9\" away, or when it
-///     charges, its weapons get AP(+1)"), and the same entry shape
+///     aof/havoc_dwarves, aof/havoc_warriors): Havocbound's entry shape, AP(+1) on shots over 9" or on
+///     the charge, and the same entry shape keeps the same condition:
+///     the entry's own field:
 ///     (`condition: ranged_over_or_charge`, inert on the shared match) —
 ///     so the same two printed legs, on_charge plus ranged_over at the
 ///     entry's own over_in, on both arrays (the epoch-6 Havocbound arm's
@@ -7751,7 +7751,7 @@ fn stamp_conditional_ap_named(
                     sp.cond_ap.push(CondAp {
                         ap_bonus: ap,
                         condition: "vs_tough_ge".into(),
-                        // Army books 3.6.1: "When using Hold actions and shooting", no distance (`EPOCH_199_MARK_GRANTS`).
+                        // Army books 3.6.1: Hold actions and shooting, no distance (`EPOCH_199_MARK_GRANTS`).
                         gate: if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { "hold_shot".into() } else { e.param_s("gate").to_string() },
                         over_in: e.param_f("over_in", LONG_RANGE_IN),
                         threshold: e.param_i("threshold", 0),
@@ -7853,7 +7853,7 @@ fn stamp_weapon_ranged_over_or_charge(
 }
 
 /// Wave 4 (rules-wave4-renames) — the UNIT-level "Takedown when Shooting"
-/// (aof/saurians: "This model gets Takedown when shooting"), the table's
+/// (aof/saurians: Takedown on the model's shooting attacks), the table's
 /// `AiEv.takedown_rule_for_profile` ai_ev.gd:210-235: a carried Takedown-
 /// primitive entry WITHOUT an `extra_attack_q` (the once-per-game "Takedown
 /// Shot"/"Takedown Strike" bonus groups are a different mechanism — dice.rs's
@@ -8261,7 +8261,7 @@ pub fn bounding_dice_count(e: &crate::rules::Entry) -> i64 {
 
 /// Wave 4 (rules-wave4-boostbases2) — "Wave-Step Boost"'s own placement dice
 /// count (aof/deep_sea_elves, `place_die: "2d3"` behind its own `upgrades`
-/// coupling, "If this model has Wave-Step"): 2d3 instead of the base entry's
+/// coupling, the Wave-Step upgrade): 2d3 instead of the base entry's
 /// single D3. Read BY NAME behind the FROZEN `EPOCH_7_TABLE_RULES`; 0 = no
 /// Boost, the single-die base, so every earlier record reads zero.
 ///
@@ -9412,7 +9412,7 @@ impl UnitStatic {
                     }
                     "Enhanced Havocbound" | "Enhanced Piercing Warrior" if has_exact_rule(&p.special_rules, e.param_s("upgrades")) => {
                         // Wave 4 — the always leg, the entry's own `upgrades`
-                        // coupling ("If this model has Havocbound"); the
+                        // coupling (the Havocbound upgrade); the
                         // volley's and the strike's named cond_ap lines log.
                         live.push(CondAp {
                             ap_bonus: ap, condition: "always".into(), name: n.clone(),
@@ -9499,7 +9499,7 @@ impl UnitStatic {
         // `EPOCH_30_SCRAPPER_BOOST`: "Scrapper Boost" (gf/jackals) is the Bane
         // family's third widened save re-roll window — the entry's own
         // `reroll_save_from: 5` + `over_in: 9` behind its own `upgrades`
-        // coupling ("If this model has Scrapper"), the same shape the
+        // coupling (the Scrapper upgrade), the same shape the
         // Mischievous (epoch 6) and Bestial (epoch 7) Boosts stamp through
         // `reroll_save_low` (DEAD_PARAM_TRIAGE_2026-09-14 dead-knob row 1:
         // the param had no reader anywhere, so the bearer re-rolled fewer

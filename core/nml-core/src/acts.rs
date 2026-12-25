@@ -619,7 +619,7 @@ pub const EPOCH_78_FLIER_CUT: u32 = 78;
 /// or below replay byte-exact. Every call site reads THIS constant, not `79`. The recorder mirror stamps 79 with it.
 pub const EPOCH_79_EV_MOVED_ROUND: u32 = 79;
 /// Cumbersome in the rollouts (ai_03b): the Rust rollout policy menu (`Policy::policy_candidates`) gives a Cumbersome
-/// unit only Hold or a plain Advance (GF 3.6 "May only use Hold or Advance actions, but can't shoot when moving"),
+/// unit only Hold or a plain Advance (GF 3.6 Cumbersome: the rollout menu closes Rush, Charge and shooting),
 /// as the hand menu and the table's rollout candidates already do. Records stamped 79 or below replay byte-exact.
 /// Every call site reads THIS constant, not `80`. The recorder mirror stamps 80 with it.
 pub const EPOCH_80_ROLLOUT_CUMBERSOME: u32 = 80;
@@ -994,10 +994,10 @@ pub const EPOCH_122_REDEPLOY_BOOK: u32 = 122;
 pub const EPOCH_123_PLACE_NO_STACK: u32 = 123;
 /// EPOCH 124 (R-1, differently named extra-wound rules stack): `CURRENT_RULES_EPOCH` is bumped to 124 and the recorder
 /// mirror (`act_recorder.gd`) stamps 124 in the same change. Records stamped 123 or below replay byte-exact.
-/// - A weapon's own Shred ("For each unmodified result of 1 to block hits, this weapon deals 1 extra wound", GF/AoF
-///   Advanced Rulebook 3.6.0) and a differently named unit rule of the Shred family (Warbound, Violent, Infected,
-///   Destroyer: "unmodified results of 1 to block hits from weapons deal 1 extra wound", army books 3.6.1) are two rules,
-///   and only "multiple instances of the same special rule" don't stack (3.6.0, "Rules priority & stacking effects"):
+/// - A weapon's Shred and a differently named Shred-family unit rule (Warbound, Violent, Infected,
+///   Destroyer; GF/AoF 3.6.0, army books 3.6.1) are two rules, so both extra-wound triggers apply to a
+///   blocking 1; only repeated instances of the same rule fail to stack (3.6.0, Rules priority & stacking
+///   effects):
 ///   each such 1 now deals both extra wounds. Below the epoch the two paid as one roll. The unit rule "Shred" beside the
 ///   weapon's Shred is the same rule and still pays once.
 pub const EPOCH_124_SHRED_STACKS: u32 = 124;
@@ -1045,7 +1045,7 @@ pub const EPOCH_128_DEPLOY_COHERENCY_HEIGHT: u32 = 128;
 ///   each result of 1-3 the unit takes one wound"; a joined Hero "count[s] as part of that unit" (GF/AoF Advanced Rulebook
 ///   3.6.0, Hero). A test inside an activation (`sim::tray_morale_for`) rolled only the host's wounds and landed them on the
 ///   host; from 129 it rolls the host's and its joined heroes' wounds (`morale_wounds_left`, as the morale doors always did)
-///   and lands them host first, heroes last (`land_pool_wounds`, Tough: "Heroes must be assigned wounds last").
+///   and lands them host first, heroes last (`land_pool_wounds`; Tough assigns wounds to Heroes last).
 pub const EPOCH_129_NO_RETREAT_UNIT: u32 = 129;
 /// EPOCH 130 (the Speed Feat family): `CURRENT_RULES_EPOCH` is bumped to 130 and the recorder mirror (`act_recorder.gd`)
 /// stamps 130 in the same change (129 is assigned to the No Retreat fix). Records stamped 129 or below replay byte-exact.
@@ -1071,8 +1071,8 @@ pub const EPOCH_130_SPEED_FEAT_FAMILY: u32 = 130;
 pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
 /// EPOCH 132 (a GF Infiltrate Aura carrier arrives at Infiltrate's ring): `CURRENT_RULES_EPOCH` is bumped to 132 and the
 /// recorder mirror (`act_recorder.gd`) stamps 132 in the same change. Records stamped 131 or below replay byte-exact.
-/// - GF Dwarf Guilds 3.5.3 army book, Infiltrate Aura: "This model and its unit get Infiltrate."; Infiltrate: "Counts as
-///   having Ambush, but may be deployed anywhere over 3" away from enemy units." The gf map fields the aura as an
+/// - GF Dwarf Guilds 3.5.3 army book: Infiltrate Aura hands Infiltrate to the model and its unit, and the arrival ring
+///   reads Infiltrate's 3" gap rather than Ambush's 9". The gf map fields the aura as an
 ///   `Aura Channel` granting Infiltrate; the arrival ring (`deployment::arrival_rings`) read only the unit's own rule names,
 ///   so a profile carrying the aura entry without the import's granted base kept the plain Ambush 9". From 132 the ring
 ///   reads the unit's Aura Channel grants too (own, item-granted or a joined hero's: `unit::aura_channel_hits`): 3".
@@ -1080,10 +1080,10 @@ pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
 pub const EPOCH_132_INFILTRATE_AURA_RING: u32 = 132;
 /// EPOCH 133 (the Regroup gather is a legal action, as close as possible): `CURRENT_RULES_EPOCH` is bumped to 133 and the
 /// recorder mirror (`act_recorder.gd`) stamps 133 in the same change. Records stamped 132 or below replay byte-exact.
-/// - GF / AoF 3.6.0 Advanced Rulebook p.7: "If a model is not in coherency with its unit at the beginning of its
-///   activation, then you must use an action so that the model gets back into coherency."; same page: models stay in
-///   coherency "(or as close as possible)", "no part of their bases move further than the total movement distance" and
-///   "Models may never be within 1" of models from other units, unless they are using a Charge action".
+/// - GF / AoF 3.6.0 Advanced Rulebook p.7 (coherency): a model out of coherency at activation start must
+///   spend an action to rejoin; the move gate clamps each base to the total move distance and keeps the
+///   1" chain / 9" spread where possible, refusing an end within 1" of another unit's models unless
+///   the action is a Charge.
 /// - The Regroup leg of `mv::step` (a torn unit asked to stay put, G4-C7b) answers the gather for ONE given action band:
 ///   the straggler pull stays capped by that band (and by the p.12 Difficult 6"), a pull stops short of 1" of every enemy
 ///   base (`gate::GateFlags::regroup_enemies`), and the gate keeps that best effort instead of the whole-unit shorten
@@ -1133,7 +1133,7 @@ pub const EPOCH_137_TOUGH_OWNER_PICKS: u32 = 137;
 /// EPOCH 138 (the generic "<X> Aura" grant; 137 is the last wound-assignment change):
 /// `CURRENT_RULES_EPOCH` is bumped to 138 and the recorder mirror (`act_recorder.gd`) stamps 138 in the same
 /// change. Records stamped 137 or below replay byte-exact.
-/// - GF / AoF Advanced Rulebook 3.6.0, the "*X* Aura" rule text: "This model and its unit get *X*." The import
+/// - GF / AoF Advanced Rulebook 3.6.0: the import expands an "*X* Aura" to its base rule on the model and unit. The
 ///   expansion (`opr_army_manager.gd:_expand_auras` / `list_to_profile.py:_expand_auras`) already stamped the
 ///   bare base of ANY carried "<X> Aura" onto the unit and its heroes, and the table read it back generically
 ///   (`AiEv.aura_granted_rule`: strip " Aura"; an "Aura Channel" entry hands its `grants` verbatim). The core
@@ -1325,7 +1325,7 @@ pub const EPOCH_173_INDIRECT_MARK_HOLD: u32 = 173;
 /// gff / aofs recordings keep the 3.5.3 skirmish reads.
 pub const EPOCH_174_SPINOFF_361: u32 = 174;
 
-/// AoF: Skirmish Advanced Rules v3.6.1 p.6 Deployment: "The winner chooses one table edge to deploy on" (the Core
+/// AoF: Skirmish Advanced Rules v3.6.1 p.6 Deployment: the roll-off winner picks any table edge (the Core
 /// sheet says the long table edge, but Advanced outranks it). From 175 the side setup may pick any of the four
 /// table edges; earlier epochs and every other system keep the long edge.
 pub const EPOCH_175_AOFS_DEPLOY_ANY_EDGE: u32 = 175;
@@ -1555,7 +1555,7 @@ pub const PENDING_EPOCH_AOFR_SPELLS: u32 = 217;
 /// is the epoch lock only. Below 218 the static profile-build stamp stays byte-identical.
 pub const PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS: u32 = 218;
 /// Pending (AoF: Regiments): the Regiments army books 3.6.1 print `Defense(X)` as the old Armor rule
-/// ("Counts as having Defense X+", Armor's rule id), so from 219 an aofr `Defense` whose map row reads the Armor
+/// (the Armor alias: Defense X+, Armor's rule id), so from 219 an aofr `Defense` whose map row reads the Armor
 /// primitive sets the save to X+ (`unit::armor_rule`) instead of folding +X as the Shielded kind. Other systems keep
 /// "+X to Defense rolls". Below 219 the old aofr +X read stays byte-identical.
 pub const PENDING_EPOCH_AOFR_DEFENSE_ALIAS: u32 = 219;
@@ -1801,8 +1801,8 @@ pub const EPOCH_15_MARK_BENEFICIARY: u32 = 15;
 
 /// The FREE PLACEMENT gate (14.09., the sweeps A/C defect — one bug under three
 /// names, rows `Vanguard`/`Drakesworn`/`Fanatic`): all three books print
-/// "After this model is deployed, it may be placed anywhere fully within 9\" of
-/// its position" and all three carry the registry primitive
+/// a post-deploy free placement within 9", and all three carry the registry
+/// primitive:
 /// `Vanguard {place_in: 9}`, yet both layers ran a directional PUSH toward the
 /// table centre (`deployment::vanguard_push` / `solo_controller.gd
 /// _vanguard_push`) — the model could never step sideways or backwards. From 16
@@ -2010,7 +2010,7 @@ pub const EPOCH_34_UNSTOPPABLE_MARK: u32 = 34;
 pub const EPOCH_35_UNSTOPPABLE_MELEE: u32 = 35;
 
 /// EPOCH 37 UNSTOPPABLE AURA (14.09., sweep C row `Unstoppable when Shooting
-/// Aura`): the book's "This model and its unit get Unstoppable when shooting."
+/// Aura`): a shooting-scoped Unstoppable grant. The row
 /// is a Utility Buff carrying `{grants_rule: "Unstoppable", scope: "shooting"}`,
 /// but the grant overlay read its records scope-blind on both layers — the
 /// aura-granted "Unstoppable" cut through Regeneration in MELEE too, and its

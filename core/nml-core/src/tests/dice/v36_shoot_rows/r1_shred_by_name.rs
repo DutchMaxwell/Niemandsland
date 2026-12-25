@@ -1,6 +1,6 @@
 //! R-1 (`EPOCH_124_SHRED_STACKS`): a weapon's own Shred and a differently named unit-level extra-wound rule (Warbound, a
-//! gf war_disciples Shred alias) are two rules. The book (GF Advanced Rulebook 3.6.0, "Rules priority & stacking
-//! effects": "Effects from multiple instances of the same special rule or spell don't stack") keeps only the SAME rule
+//! gf war_disciples Shred alias) are two rules. GF Advanced Rulebook 3.6.0 (Rules priority & stacking
+//! effects) keeps only the SAME rule
 //! from stacking, so from epoch 124 each unmodified 1 deals both extra wounds. Below it they paid as ONE roll (pinned,
 //! replays byte-exact).
 use super::super::*;

@@ -73,10 +73,10 @@ use super::*;
 
     /// WAVE 3 — the merge composition between #692 (Ranged Shrouding) and
     /// #694 (Increased Shooting Range Mark), ruled by the maintainer: the
-    /// texts give no order ("Ranged Shrouding: enemies get -6\" range, min.
-    /// 6\", to shoot units where all models have this rule" / "Increased
-    /// Shooting Range Mark: friendly units get +6\" range when shooting
-    /// against [the marked unit], once") but "min. 6\"" belongs to the
+    /// texts give no order: Ranged Shrouding's -6" (with a 6" floor)
+    /// and Increased Shooting Range Mark's +6" combine, but the 6" floor
+    /// belongs to the SHROUD's own penalty, not to the combined total —
+    /// an add-then-clamp
     /// SHROUD's own penalty, not to the combined total — an add-then-clamp
     /// reading would cut the mark's promised +6\" down to +3\" in the R=9
     /// case below, breaking the mark's own text. So `dice.rs` clamps the

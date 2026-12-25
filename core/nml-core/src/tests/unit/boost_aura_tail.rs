@@ -1882,8 +1882,8 @@ use super::*;
     }
 
     /// "Musician" (gf+aof `common`, Musician primitive — wave-4 follow-up,
-    /// rules-musician, epoch 7): "This model and its unit moves +1\" when
-    /// using move actions". The named arm in `move_rule_mods_of` reads the
+/// rules-musician, epoch 7): the core adds +1" to the model's unit move actions.
+/// The named arm in `move_rule_mods_of` reads the
     /// entry's own `move_bonus_in` onto BOTH bands (the table's
     /// `sim_move_bands` solo_controller.gd:5515-5522 adds it to advance,
     /// rush AND charge). Evidence-only standing like the whole family
@@ -1957,8 +1957,8 @@ use super::*;
     }
 
     /// "Slow" (gf+aof `common`, Slow primitive — wave-5 bounded stamp,
-    /// rules-slow, epoch 7): "This model is slowed ... -2\" Advance, -4\"
-    /// Rush/Charge". The named arm in `move_rule_mods_of` reads the entry's
+/// rules-slow, epoch 7): the core subtracts 2" from Advance and 4" from Rush/Charge.
+/// The named arm in `move_rule_mods_of` reads the entry's
     /// own `advance_mod`/`rush_mod` (-2/-4) onto BOTH bands — the same flat
     /// per-name fold the loader twin's band pass ships
     /// (list_to_profile.py:537-543, the table's name fallback

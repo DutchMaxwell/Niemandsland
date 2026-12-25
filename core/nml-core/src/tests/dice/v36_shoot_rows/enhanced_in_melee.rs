@@ -1,6 +1,6 @@
 //! `EPOCH_199_MARK_GRANTS`, army books 3.6.1: the Enhanced forms of the Shred and Bane families and the two Shred auras
-//! hold in melee and on a strike-back. "Enhanced Warbound ... always take wounds on unmodified results of 1" (not only on a
-//! charge at the closest target); "Enhanced Bestial ... must re-roll successful unmodified Defense results of 5-6" (no
+//! hold in melee and on a strike-back. The Enhanced forms apply in melee and on strike-back: Warbound's
+//! unmodified-1 wound and Bestial's re-roll of successful 5-6 Defense results (no
 //! distance or weapon condition); "Shred in Melee / when Shooting" is plain Shred on that kind of weapon. Below 199 the
 //! older readings replay.
 use super::super::*;
@@ -212,7 +212,7 @@ fn a_shred_aura_beside_warbound_is_named_in_the_battle_log() {
     }
 }
 
-/// "If most models in this unit have Machine-Fog, enemies attacking them always get -1": a plain joined Hero does not
+/// Most models must have Machine-Fog for its -1 to apply: a plain joined Hero does not
 /// switch it off, and the Enhanced form without its base gives nothing.
 #[test]
 fn an_enhanced_evasive_form_needs_its_base_on_most_models_from_199() {

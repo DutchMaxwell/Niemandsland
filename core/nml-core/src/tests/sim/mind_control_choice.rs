@@ -1,6 +1,6 @@
 //! Human owner pick for Mind Control and its spell twins (Deep Hypnosis, Seductive Invocation):
-//! "If failed you may move it by up to 6\" in a straight line in any direction. Each unit may only be
-//! moved once per round in this way." When `mind_control:<bearer>:<target>` is probed in the activation
+//! Mind Control's failed test gives the owner a 6" straight-line move, once per unit per round.
+//! When `mind_control:<bearer>:<target>` is probed in the activation
 //! transcript, the core asks the owner after a failed morale test with hints `[move_in, rule]` and moves
 //! the target chain by the owner's chosen straight-line displacement (or leaves it put on `"skip"`).
 //! When unprobed (AI or recorded games), the exact automatic denial push stands unchanged.

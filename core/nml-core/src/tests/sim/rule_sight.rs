@@ -149,8 +149,8 @@ fn own_unit_models_never_block_a_rule_pick_other_units_do() {
     assert!(!rule_sight(&st, Some(&open), 0, 2, s119), "another friendly unit on the line blocks it");
 }
 
-/// Gate sim.rs `tray_breath_attack` (3.5.x Breath Attack, AoF Regiments): "On a 2+ one enemy unit within 6\" in line of
-/// sight takes 1 hit with Blast(3) and AP(1)". The breather at x 4.5", its target at x 10" - the wood (x 6..9") between.
+/// Gate sim.rs `tray_breath_attack` (3.5.x Breath Attack, AoF Regiments): a 2+ breath on an enemy within 6" in
+/// sight, 1 hit with Blast(3) and AP(1). The breather at x 4.5", its target at x 10" - the wood (x 6..9") between.
 #[test]
 fn a_breath_attack_needs_sight_on_the_board_from_119() {
     let (wood, open) = (board(true), board(false));

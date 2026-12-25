@@ -220,7 +220,7 @@ fn enhanced_hive_bond_lifts_the_banner_bonus_to_two() {
 
 /// "Mischievous Boost" (gf/goblin_reclaimers): the Bane family's widened
 /// save re-roll window — the entry's own `reroll_save_low: 5` + `over_in: 9`
-/// behind the `upgrades` coupling ("If this model has Mischievous"), stamped
+/// behind the `upgrades` coupling (needs Mischievous), stamped
 /// on the SHOOT array by `stamp_bane_boost`'s epoch-6 arm. Seed 27's
 /// sixty-four attack faces draw 30 hits whose save batch carries three 5s
 /// and six 6s: all nine re-roll at 12", only the sixes at exactly 9", and

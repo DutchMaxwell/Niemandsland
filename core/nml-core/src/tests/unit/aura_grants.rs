@@ -163,7 +163,7 @@ use super::*;
             // (3a) Present inside: the granted base moves the statics —
             // the RED-proof leg (a dead grant channel leaves the carrier
             // byte-identical to the rule-less unit).
-            // An Enhanced stealth form gives nothing without its base ("If most models have Changebound").
+            // An Enhanced stealth form gives nothing without its base (most models must have Changebound).
             let needs: &[&str] = if aura == "Enhanced Changebound Aura" { &["Changebound"] } else { &[] };
             let plain = aura_carrier(system, faction, needs, crate::acts::CURRENT_RULES_EPOCH);
             assert_ne!(

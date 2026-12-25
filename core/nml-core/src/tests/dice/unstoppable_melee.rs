@@ -2,7 +2,7 @@ use super::*;
 
     // ---- sweep C 2026-09-14, row `Unstoppable in Melee` — the clamp half ----
     //
-    // The book: "This model gets Unstoppable in melee." Unstoppable is TWO
+// Unstoppable in melee is TWO
     // halves — ignore all negative to-hit modifiers AND ignore the target's
     // Regeneration. The registry models the name as `Lacerate {bypass_regen,
     // melee_only}`, so only the Regeneration half ever fired: the unit-level

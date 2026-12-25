@@ -2899,7 +2899,7 @@ fn redeploy_caps_at_two_units_per_army_at_epoch_122() {
     assert_eq!(stood, 1, "one of the three stands: {:?}", side1.placements);
 }
 
-/// "Players alternate ... starting with the player that activates next": both armies hold the rule and have two units
+/// Re-Deployment alternates from the side that activates next: both armies hold the rule and have two units
 /// worth moving each; the side that activates next places first and the sides alternate. At 121 the table's order:
 /// side 1's carriers, then side 2's, whatever activates next.
 #[test]

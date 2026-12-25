@@ -1191,8 +1191,8 @@ fn sergeant_line(p: &ShootProfile, owner: &str, hits: i64) -> String {
 /// resolves' shared twin: the +1 kinds name the rule and the floored rung
 /// ("{name}: {owner} — +1 to defense rolls (saves on N+)"), while the rating
 /// kind (`acts::EPOCH_54_DEFENSE_RATING`) names its own number —
-/// "Defense(X): +X Defense vs non-spell hits" — exactly the clause the
-/// table's Shielded part prints (main.gd:5594-5597).
+/// Defense(X): +X Defense against non-spell hits — the Shielded rating line
+/// the table's Shielded part prints (main.gd:5594-5597).
 fn shielded_alias_line(def: &Ctx, def_owner: &str) -> String {
     if def.shielded_alias == ShieldedAlias::DefenseRating {
         let x = def.shielded_rating;

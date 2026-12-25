@@ -124,7 +124,7 @@ fn enhanced_havocbound_stamps_the_always_leg_from_epoch_6() {
 
 /// "Mischievous Boost" (gf/goblin_reclaimers): the Bane family's widened
 /// re-roll window — the entry's own `reroll_save_low: 5` + `over_in: 9`,
-/// behind the `upgrades` coupling ("If this model has Mischievous"). The
+/// behind the `upgrades` coupling (needs Mischievous). The
 /// volley consumes it strictly past 9": successful unmodified saves of 5-6
 /// re-roll (instead of only on 6), and the firing names itself
 /// (rules-must-log). PRESENT at 6, ABSENT at 5 (the base "Mischievous" alias
@@ -269,7 +269,7 @@ fn enhanced_machine_fog_makes_the_minus_one_unconditional_at_epoch_6() {
 
 /// "Scrapper Boost" (gf/jackals): the Bane family's third widened re-roll
 /// window — the entry's own `reroll_save_from: 5` + `over_in: 9`, behind the
-/// `upgrades` coupling ("If this model has Scrapper") — the same shape
+/// `upgrades` coupling (needs Scrapper) — the same shape
 /// "Mischievous Boost" stamps through `reroll_save_low`
 /// (DEAD_PARAM_TRIAGE_2026-09-14 dead-knob row 1: `reroll_save_from` had no
 /// reader anywhere, so the bearer re-rolled fewer saves than the book

@@ -56,7 +56,7 @@ pub use crate::caster_tokens::CASTER_POINTS_CAP;
 /// are here — `coordinate_refusal` (:792) plus the range read:
 ///   * DEAD — a bearer that did not survive its own activation hands nothing
 ///     off (maintainer ruling, :778); `alive[bearer] <= 0` refuses.
-///   * CHAIN — "May not be used if this unit was activated via Coordinate", so
+///   * CHAIN — a Coordinate-activated unit cannot use Coordinate again, so
 ///     at most TWO activations ever ride one hand-off (:780).
 ///   * NONE — nobody legal within the reach.
 ///   * The reach is the registry's own `range_in` (`coordinate_range_of` :803),

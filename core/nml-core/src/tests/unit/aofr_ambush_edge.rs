@@ -131,7 +131,7 @@ fn the_human_edge_band_breach_measures_the_base_edge() {
     assert_eq!(arrival_edge_breach(&[away], 72.0, 48.0, f64::INFINITY), None);
 }
 
-/// GF/AoF Core Rules 3.6.1 p.2 Ambush: "At the start of any round after the first".
+/// GF/AoF Core Rules 3.6.1 p.2 Ambush: the core allows arrival only at round start after round one.
 #[test]
 fn an_ambusher_still_waits_for_round_two() {
     assert!(!may_arrive(&HeldReserve::default(), 1));

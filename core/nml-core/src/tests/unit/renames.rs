@@ -90,9 +90,9 @@ use super::*;
     }
 
     /// "Piercing Warrior" (gf/havoc_brothers, aof/havoc_dwarves,
-    /// aof/havoc_warriors): "When this model shoots at enemies over 9\" away,
-    /// or when it charges, its weapons get AP(+1)" — Havocbound's text word
-    /// for word. The entry's own `ranged_over_or_charge` spelling is INERT on
+/// aof/havoc_warriors): the entry grants AP(+1) on shots over 9" or on the
+/// charge — Havocbound's printed shape. The entry's own
+/// `ranged_over_or_charge` spelling is INERT on
     /// the shared match (exactly like Havocbound's), so the epoch-7 named arm
     /// states the two printed legs BY NAME: on_charge and ranged_over at the
     /// entry's own over_in, on both stamped arrays, in every faction block

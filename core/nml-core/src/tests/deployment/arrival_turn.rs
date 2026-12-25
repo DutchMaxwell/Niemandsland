@@ -38,7 +38,7 @@ fn the_side_that_activates_next_places_first_and_the_sides_alternate() {
 
 #[test]
 fn the_side_that_did_not_take_the_last_activation_opens_the_arrivals() {
-    // p.7: "On each new round the player that finished activating first on the last round gets the first turn".
+// p.7: `arrival_opener` follows the side that finished activating first last round.
     assert_eq!((arrival_opener(1), arrival_opener(2)), (2, 1));
     for (last_activator, opener) in [(1u8, 2u8), (2, 1)] {
         for stale in [0u8, 1, 2] {

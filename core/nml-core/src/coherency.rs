@@ -1,10 +1,10 @@
 //! The unit-coherency report the table reads (`CoherencyChecker.check_unit_coherency`, coherency_checker.gd:85).
 //!
-//! GF/AoF v3.6.0 p.11 UNIT COHERENCY: "All models in a unit must always stay within 1" of at least one other model,
-//! and must stay within 9" of all other models (or as close as possible), forming an uninterrupted chain of models in
-//! 1" coherency with each other." p.12 CLIMBABLE TERRAIN: "a coherency of 3" is allowed to models at different
-//! elevations". A pair whose standing heights differ by more than 1" (short terrain up to 1" is ignored, p.12) links
-//! at 3". The book grants the 3" when "not all models in a unit can fit at the top"; that fit is not modelled, so
+//! GF/AoF v3.6.0 p.11 UNIT COHERENCY: the report links models into one 1"-9" chain (or nearest fit).
+//! p.12 CLIMBABLE TERRAIN: a pair whose standing heights differ by more than 1" links at 3"
+//! (short terrain up to 1" is ignored, p.12). The book's "cannot fit at the top" case is not modelled,
+//! so any different-elevation pair links at 3", as the table has always read it.
+//! Only the report's link/cap check lives here; the chain cap comes from the caller below.
 //! any pair at a different elevation links at 3", as the table has always read it.
 //!
 //! Distances are edge to edge in inches through the shared footprint measure (`geom::pair_gap_m`). An overlap reads

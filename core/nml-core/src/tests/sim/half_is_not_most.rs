@@ -1,4 +1,4 @@
-//! "Most models in this unit have this rule" (GF / AoF 3.6.1) for No Retreat, Melee Evasion, Defensive Frenzy and Fortified
+//! The majority-of-models gate (GF / AoF 3.6.1) for No Retreat, Melee Evasion, Defensive Frenzy and Fortified
 //! Growth: the living models are asked, the joined Hero is one of them, and half of them is not most.
 use super::*;
 use crate::io::Seams;
