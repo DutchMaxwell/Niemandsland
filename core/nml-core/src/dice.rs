@@ -186,7 +186,7 @@ impl Tray {
     /// marks the tray starved. A 6 always passes a Morale test, so Mind Control
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, blast_left: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
@@ -377,10 +377,32 @@ impl Tray {
         if !choices.iter().any(|c| c.id == id) {
             self.offer_wound_alloc(id.clone(), None);
         }
+        self.count_wounds(&id, wounds);
+        id
+    }
+
+    /// The question of the next landing under `id`: the first keeps it, a later one of the activation ends in `:1`, `:2`. The table
+    /// offers only the first, the core opens the others for a person (`ask`). Counted by landing: a question left to the game is not
+    /// offered again.
+    pub fn landing_id(&mut self, id: String, ask: bool) -> String {
+        let Some(feed) = self.feed.as_mut() else { return id };
+        let n = feed.alloc_landed.iter().filter(|l| **l == id).count();
+        feed.alloc_landed.push(id.clone());
+        if n == 0 {
+            return id;
+        }
+        let id = format!("{id}:{n}");
+        if ask && !feed.wound_choices.iter().any(|c| c.id == id) {
+            self.offer_wound_alloc(id.clone(), None);
+        }
+        id
+    }
+
+    /// How many wounds the owner places in choice `id`: what is left after every ignore roll.
+    pub fn count_wounds(&mut self, id: &str, wounds: i64) {
         if let Some(c) = self.feed.as_mut().and_then(|f| f.wound_choices.iter_mut().find(|c| c.id == id)) {
             c.wounds = wounds;
         }
-        id
     }
 
     /// A group's pool landing reaches choice `id` with the target's living capture slots `options`.
@@ -784,6 +806,8 @@ pub struct Feed {
     blast_at: Option<(String, Vec<String>, usize, BlastPicks)>,
     /// The attack (`blast_at`'s id) of every Blast remainder so far.
     blast_left: Vec<String>,
+    /// The ids of the wound landings so far, offered or not (`landing_id`).
+    alloc_landed: Vec<String>,
     /// Monotonic reach ordinal across both choice families (breaks ties when two choices occur at the same draw).
     choice_seq: usize,
     /// CC-5a: the transcript's planned casts (`Tray::offer_casts`).
@@ -818,7 +842,7 @@ pub struct WoundChoice {
     pub id: String,
     pub answer: Option<Vec<usize>>,
     pub reached: Option<(usize, Vec<usize>, String)>,
-    pub wounds: i64,   // how many to place, where the core opened the question itself; else 0
+    pub wounds: i64,   // how many to place; 0 = no wounds are placed (the Takedown pick)
     pub bad: Option<String>,
     pub lines: Vec<LogLine>,
     pub landings: Vec<Landing>,
