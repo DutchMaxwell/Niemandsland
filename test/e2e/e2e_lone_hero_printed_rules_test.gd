@@ -172,7 +172,7 @@ func test_the_computer_weighs_a_lone_hero_by_his_own_numbers(system: String, squ
 		["gf", [], ["Tough(6)"], "Deadly(3)", false, true], ["aof", ["Tough(3)"], [], "Deadly(3)", false, false],
 		["gf", [], [], "Takedown", false, true], ["aof", [], ["Tough(6)"], "Deadly(3)", true, false]]) -> void:
 	var units := await _table(system, squads, heros, alive, "S")
-	var near := _t.unit(system, 1, "Near", 3, 1, -6.0, 0.0)
+	var near := _t.unit(system, 1, "Near", 3, 1, -6.0, 3.0)   # beside the line to the Hero: in it, it hides him
 	near.unit_properties["defense"] = 5 if gun == "Takedown" else 4   # softer than the Hero: only his rank puts him first
 	var shooter := _t.unit(system, 2, "Gun", 1, 1, 6.0, 0.0)
 	var profile := {"name": "Cannon", "range_in": 30.0, "range": 30.0, "attacks": 1, "rules": [gun]}
