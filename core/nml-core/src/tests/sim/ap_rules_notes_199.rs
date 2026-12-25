@@ -113,8 +113,8 @@ fn ap_rules_name_themselves_from_199_only() {
             "Piercing Feat: AP(+1) against Def",
         ),
         (
-            "Piercing Fighting Mark melee", true,
-            Box::new(|_, st| st.buffs[0].push(live_mod("Piercing Fighting Mark", 0, "AP(+1) in melee", "melee", false))),
+            "Piercing Fighting Mark on marked target", true,
+            Box::new(|_, st| st.buffs[1].push(live_mod("Piercing Fighting Mark", 0, "AP(+1) in melee", "melee", true))),
             "Piercing Fighting Mark: friendly attackers get AP(+1) against Def (once)",
         ),
         (
@@ -201,6 +201,28 @@ fn ap_rules_name_themselves_from_199_only() {
         st.buffs[0].push(live_mod("Battle Cry", 0, "Piercing Assault", "melee", false));
     });
     assert!(spell_pa.iter().any(|l| l == "Battle Cry: AP(+1) against Def on the charge"), "{spell_pa:?}");
+
+    // Model-only Piercing Assault record on the host must be skipped when naming a joined hero's grant.
+    let (mut st, mut statics) = buff_line();
+    (statics[0].ctx.quality, statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (2, NEW, true);
+    (statics[1].ctx.quality, statics[1].ctx.rules_epoch, statics[1].ctx.v36_rules) = (2, NEW, true);
+    (statics[2].ctx.defense, statics[2].ctx.rules_epoch, statics[2].ctx.v36_rules) = (4, NEW, true);
+    statics[1].melee = statics[0].melee.clone();
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    st.positions[2] = vec![[1.0 * IN2M, 0.0, 0.0]; 3];
+    let mut host_only = live_mod("Host Only Grant", 0, "Piercing Assault", "melee", false);
+    host_only.model = true;
+    st.buffs[0].push(host_only);
+    st.buffs[0].push(live_mod("Piercing Charge Buff", 0, "Piercing Charge", "melee", false));
+    st.alive[0] = 0; // only the joined hero strikes, reading the host's buff vec
+    let mut tray = Tray::supplied(vec![vec![6], vec![1]]);
+    let mut shot = ShootResult::default();
+    let cc = ChargeClosest::uniform(true);
+    strike_phase_closest(&statics, &mut st, 0, 2, true, 7.0, &cc, Seams { rules_epoch: NEW, ..exact_seams() }, &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
+    let chain_lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
+    assert!(chain_lines.iter().any(|l| l == "Piercing Charge Buff: AP(+1) against b on the charge"), "{chain_lines:?}");
+    assert!(chain_lines.iter().all(|l| !l.starts_with("Host Only Grant:")), "host model-only grant must not name hero: {chain_lines:?}");
 }
 
 /// Melee `To-hit` prints the target after a latched Versatile Attack +1 pick from 199 only,
@@ -213,9 +235,10 @@ fn melee_versatile_target_and_fatigued_thrust_from_199_only() {
         (statics[0].ctx.quality, statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (4, epoch, true);
         (statics[1].ctx.defense, statics[1].ctx.rules_epoch, statics[1].ctx.v36_rules) = (6, epoch, true);
         statics[0].melee[0].versatile_attack = true;
+        statics[0].melee[0].reliable = true;
         statics[0].ctx.versatile_no_gate = true;
-        statics[0].ctx.versatile_latched = true;
-        statics[0].ctx.versatile_pick_hit = 1;
+        st.versatile_pick_round[0] = st.round;
+        st.versatile_pick_mode[0] = 1;
         statics[1].ctx.evasive = true;
         let mut tray = Tray::supplied(vec![vec![4, 4, 4, 4, 4, 4], vec![6, 6, 6, 6, 6, 6]]);
         let mut shot = ShootResult::default();
@@ -224,9 +247,10 @@ fn melee_versatile_target_and_fatigued_thrust_from_199_only() {
         tray.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>()
     };
     let va_new = run_va(NEW);
-    assert!(va_new.iter().any(|l| l == "To-hit vs Def: Evasive -1 → hits on 4+"), "{va_new:?}");
+    assert!(va_new.iter().any(|l| l == "To-hit vs Def: Evasive -1 → hits on 2+"), "{va_new:?}");
+    assert!(va_new.iter().any(|l| l == "Reliable: Att strikes at Quality 2+"), "{va_new:?}");
     let va_old = run_va(OLD);
-    assert!(va_old.iter().any(|l| l == "To-hit vs Def: Evasive -1 → hits on 5+"), "{va_old:?}");
+    assert!(va_old.iter().any(|l| l == "To-hit vs Def: Evasive -1 → hits on 3+"), "{va_old:?}");
 
     // Fatigued weapon Thrust and Thrust in Melee omit `+1 to hit` from 199 only.
     for (alias, want_new, want_old) in [

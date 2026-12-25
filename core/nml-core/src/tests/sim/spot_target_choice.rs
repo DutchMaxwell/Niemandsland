@@ -208,6 +208,16 @@ fn the_precision_button_already_answers_the_card() {
     assert_eq!(lines.iter().filter(|l| l.text.contains("marks bh") && l.text.ends_with("(picked by the owner)")).count(), 2);
 }
 
+/// The line of an older game does not say who picked the target.
+#[test]
+fn the_precision_line_names_no_owner_below_199() {
+    let (st, statics) = card_line(PRECISION);
+    let ActStep::Done { state, lines, .. } = card_step(&st, &statics, 198, PRECISION, None, Some("bh"), Some(4)) else { panic!("spot, then hold") };
+    assert_eq!(state.spot_markers[3], 2);
+    let marks: Vec<_> = lines.iter().filter(|l| l.text.contains("marks bh")).map(|l| l.text.as_str()).collect();
+    assert!(!marks.is_empty() && marks.iter().all(|l| !l.contains("picked by the owner")), "{marks:?}");
+}
+
 #[test]
 fn spotters_keep_their_own_defaults_and_skip_a_forced_pick() {
     for rule in [PIERCE, PRECISION] {

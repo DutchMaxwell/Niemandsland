@@ -1858,6 +1858,7 @@ mod most_models_terrain;
 mod teleport;
 mod revive_spot;
 mod attack_markers_199;
+mod melee_hit_notes_199;
 mod unstoppable_199;
 mod spot_markers_choice;
 mod spot_target_choice;

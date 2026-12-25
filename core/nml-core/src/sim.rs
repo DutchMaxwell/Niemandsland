@@ -3147,6 +3147,7 @@ pub(crate) fn tray_strafing(
         // the Indirect moved-penalty fold reads it.
         let mut att = ctx_live_vs(ctx_of(um, next, b), statics, next, b, target, false, seams.rules_epoch);
         if tray.feed().is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            if att.unstoppable_mark { att.unstoppable_mark_from = unstoppable_mark_name(next, b, target, false); }
             stamp_live_ap_names(next, b, false, &mut att);
         }
         att.moved_this_round = true;
@@ -10828,14 +10829,37 @@ fn stamp_live_ap_names(state: &State, i: usize, melee: bool, att: &mut Ctx) {
         att.ap_mod_val = r.ap_mod;
     }
     if melee && att.pierce_assault_grant && att.pierce_assault_from.is_empty() {
-        let chain = std::iter::once(i).chain(state.attached_to[i])
-            .chain(state.attached[i].iter().copied());
-        if let Some(r) = chain.flat_map(|u| &state.buffs[u]).find(|r| {
-            !r.attackers && matches!(crate::rules::base_rule_name(&r.grants_rule).as_str(), "Piercing Assault" | "Piercing Charge")
-        }) {
-            att.pierce_assault_from = crate::rules::intern(&r.name);
+        if let Some(name) = mods::grant_name_for_phase(state, i, "Piercing Assault", true, false)
+            .or_else(|| mods::grant_name_for_phase(state, i, "Piercing Charge", true, false))
+        {
+            att.pierce_assault_from = crate::rules::intern(name);
         }
     }
+}
+
+fn unstoppable_mark_name(state: &State, mi: usize, ti: usize, melee: bool) -> &'static str {
+    mods::grant_name_for_phase(state, mi, "Unstoppable", melee, false)
+        .or_else(|| mods::grant_name_for_phase(state, ti, "Unstoppable", melee, true))
+        .map(crate::rules::intern).unwrap_or("")
+}
+
+/// `EPOCH_199_MARK_GRANTS` (tray-only, never called during search): stamp live melee to-hit notes and Thrust/Unstoppable grant names.
+fn stamp_melee_hit_notes<T>(statics: &[UnitStatic], next: &State, ti: usize, parts: &mut [(usize, T, Ctx)], def: &mut Ctx) {
+    let live = |unit: usize, role: mods::Role| -> Vec<String> {
+        [Some(unit), next.attached_to[unit]].into_iter().flatten().flat_map(|u| &next.buffs[u])
+            .filter(|r| mods::matches(r, role, true) && r.hit_mod != 0).map(|r| format!("{} {:+}", r.name, r.hit_mod)).collect()
+    };
+    for (mi, _, att) in parts.iter_mut() {
+        let mut own = live(*mi, mods::Role::AttackerOwn);
+        if statics[next.roster.profile[*mi]].infiltrating_precision_strike && next.arrived_now(*mi) && !att.fatigued { own.push("Infiltrating Precision Strike +1".into()); }
+        if !own.is_empty() { att.hit_note = crate::rules::intern(&own.join(", ")); }
+        if att.thrust_grant { if let Some(name) = mods::grant_name_for_phase(next, *mi, "Thrust", true, false) { att.thrust_grant_name = crate::rules::intern(name); } }
+        if att.unstoppable_mark { att.unstoppable_mark_from = unstoppable_mark_name(next, *mi, ti, true); }
+    }
+    let mut vs = live(ti, mods::Role::VsTarget);
+    let markers = next.vengeance_markers[next.attached_to[ti].unwrap_or(ti)];
+    if markers > 0 { vs.push(format!("Vengeance {markers:+}")); }
+    if !vs.is_empty() { def.vs_hit_note = crate::rules::intern(&vs.join(", ")); }
 }
 
 /// `strike_phase` with the charge's "closest valid target" verdict (ruling R1), judged by the caller on the pre-move board.
@@ -10972,6 +10996,7 @@ fn strike_phase_closest(
         };
         if att.instinctive_hit_bonus > 0 && inst_ok {
             att.hit_mod += att.instinctive_hit_bonus;
+            att.instinctive_applied = att.instinctive_hit_bonus;
         }
         // Rules 3.6 (`EPOCH_73_V36`) — Infiltrating Precision Strike: +1 to hit on the round the carrier arrived
         // (`ambush_arrived_round`, the stamp the arrival writes). A fatigued striker rolls a flat 6, so it
@@ -11094,6 +11119,7 @@ fn strike_phase_closest(
             crate::strike_back_pick::pick(next, statics, *mi, att, &def, &mut shot.log, tray);
         }
     }
+    if tray.feed().is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { stamp_melee_hit_notes(statics, next, ti, &mut parts, &mut def); }
     // Snapshot defender alive before pre-strike direct wounds (Regenerative Strength) so
     // Deathstrike/Self-Destruct counts every model killed during this phase (main.gd:9395).
     let mut bearers = melee_losses::snapshot(statics, next, ti, &def, seams);
@@ -18316,6 +18342,7 @@ fn resolve_with(
                                 if tray.feed().is_some()
                                     && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
                                 {
+                                    if att.unstoppable_mark { att.unstoppable_mark_from = unstoppable_mark_name(&next, *mi, g.ti, false); }
                                     stamp_live_ap_names(&next, *mi, false, att);
                                 }
                                 // EPOCH_38_WATCHBORN_LATCH — the FIRST eligible volley decides.

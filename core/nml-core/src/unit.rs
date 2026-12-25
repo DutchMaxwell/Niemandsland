@@ -807,7 +807,9 @@ pub struct Ctx {
     pub growth_hit_name: &'static str,
     /// `EPOCH_186_TRAY_AP_ONCE`: the own-weapon AP spell whose once-record this attack reads (`dice::say_spell_ap`), "" = none.
     pub spell_ap_name: &'static str,
+    /// Non-spell live `Role::Ap` record name (e.g. `Piercing Debuff`), stamped from 199 when a tray writes.
     pub ap_mod_name: &'static str,
+    /// Signed AP delta of `ap_mod_name`, stamped beside it from 199 when a tray writes.
     pub ap_mod_val: i64,
     pub growth_fortify_name: &'static str,
     /// Door lines: the growth ladder's Defense parts as the table's Pierce line lists them (`<rule> +<bonus>`, joined with ", ";
@@ -885,7 +887,9 @@ pub struct Ctx {
     /// backfire stamp. Set at the two attack seams (sim.rs), folded in both
     /// AP merges (dice.rs volley + melee), gated epoch 7.
     pub reckless_ap: i64,
+    /// Attacker chain carries the `Reckless Piercing` round AP(+1) buff.
     pub reckless_ap_self: bool,
+    /// Defender chain carries the `Reckless Piercing` round backfire AP(+1) stamp.
     pub reckless_ap_target: bool,
     /// FEAT PR 3 — the once-per-game latch feats' ONE-ACTIVATION windows,
     /// set by the resolve seams (volley / strike) while the bearer's #827
@@ -914,6 +918,12 @@ pub struct Ctx {
     /// Rules 3.6 (`EPOCH_73_V36`): which BASE fed the two fields above; the melee fold names it in the log.
     pub precision_charge_base: bool,
     pub precision_fighter_base: bool,
+    /// Active melee Shot Modifier entries `(name, bonus, charge_only)` for the to-hit note (`EPOCH_199_MARK_GRANTS`).
+    pub melee_hit_notes: [(&'static str, i64, bool); 4],
+    /// Live rule name granting Thrust in melee (`EPOCH_199_MARK_GRANTS`, stamped only when a tray writes).
+    pub thrust_grant_name: &'static str,
+    /// Live rule/spell name lending Unstoppable (`EPOCH_199_MARK_GRANTS`, stamped only when a tray writes).
+    pub unstoppable_mark_from: &'static str,
     // --- Wave 3 — the Shot Modifier family's two RUNTIME-GATED shooting
     // members (main.gd:5761-5779's data-driven loop), stamped BY NAME in
     // `ctx_for` behind the EPOCH_6_TABLE_RULES gate (`shot_modifier_runtime_
@@ -4619,6 +4629,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
     // melee seam itself (dice.rs::melee_hit_target).
     let (mut melee_hit_bonus, mut melee_hit_bonus_charge) = (0, 0);
     let (mut precision_charge_base, mut precision_fighter_base) = (false, false);
+    let (mut melee_hit_notes, mut melee_hit_notes_n) = ([("", 0i64, false); 4], 0usize);
     for (name, charge_only) in [
         ("Good Fighter", false),
         ("Precision Fighter Aura", false),
@@ -4636,6 +4647,10 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         let hb = e.param_i("hit_bonus", 0);
         trace_stamp(trace73 && hb != 0, "shot-modifier", name,
             &format!("{}: {} stamped +{} melee", p.name, name, hb));
+        if hb != 0 && melee_hit_notes_n < melee_hit_notes.len() {
+            melee_hit_notes[melee_hit_notes_n] = (name, hb, charge_only);
+            melee_hit_notes_n += 1;
+        }
         match name {
             "Precision Charge" => precision_charge_base = true,
             "Precision Fighter" => precision_fighter_base = true,
@@ -5043,6 +5058,9 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         melee_hit_bonus_charge,
         precision_charge_base,
         precision_fighter_base,
+        melee_hit_notes,
+        thrust_grant_name: "",
+        unstoppable_mark_from: "",
         unstoppable_grant: false,
         unstoppable_mark: false,
         unstoppable_aura: false,

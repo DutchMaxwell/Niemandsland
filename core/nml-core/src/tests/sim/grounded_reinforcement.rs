@@ -66,3 +66,19 @@ use super::*;
         let bare = ctx_live(ctx_of(&statics2[0], &st2, 0), &statics2, &st2, 0, false, epoch);
         assert!(!bare.shielded && bare.shielded_bonus() == 0, "no rule, no fold");
     }
+
+    /// Lent to a unit that has +1 to Defense of its own already: from 199 the terrain rule stands beside it, below it took its name.
+    #[test]
+    fn a_lent_grounded_defense_takes_the_own_rules_name_below_199() {
+        let read = |epoch| {
+            let (mut st, mut statics) = buff_line();
+            statics[0].ctx.shielded = true;
+            st.in_cover[0] = true;
+            st.buffs[0].push(super::v361_buff_grants::grant("Grounded Defense"));
+            let c = ctx_live(ctx_of(&statics[0], &st, 0), &statics, &st, 0, false, epoch);
+            (c.shielded, c.shielded_alias, c.grounded_defense)
+        };
+        use crate::unit::ShieldedAlias::{GroundedReinforcement, None as Own};
+        assert_eq!(read(198), (true, GroundedReinforcement, false));
+        assert_eq!(read(crate::acts::EPOCH_199_MARK_GRANTS), (true, Own, true));
+    }
