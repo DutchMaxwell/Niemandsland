@@ -1455,6 +1455,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" after its attack" % [solo_controller._hit_and_run_pick(unit, bool(report.get("can_shoot", false))), unit.get_name()], true)
 		await CoreActivation.late_ground_test(self, unit, report, CoreActivation.step_dice)
+		if table != _table_generation: return unit
 	elif shoot_leg and not SoloController.unit_gone(unit) and battle_log != null \
 			and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
 		battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)

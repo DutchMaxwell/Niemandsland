@@ -7,6 +7,7 @@ const INCH := 0.0254
 const BASE_IN := 32.0 / 25.4
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+const SAVE := "user://test_dangerous_table_moves.json"
 const GROUND := "%s takes one Dangerous terrain test for the whole unit"
 
 var _t: SkirmishTable
@@ -18,6 +19,8 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 
 
 ## `seat`: "H" two players at one table, "S" against the computer, "O" online as the host, "G" online as the guest. The Runner
@@ -130,6 +133,99 @@ func test_the_wounds_count_for_morale_at_the_end() -> void:
 		.override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
 
 
+## One Morale Test for an activation: the unit's own move and its Dash both cross mines. `own` / `late` = their dice, `at_dash` = the
+## test comes only after the Dash, because the losses of both together leave half of the unit.
+func test_one_morale_test_for_the_own_move_and_the_dash(own: Array, late: Array, left: int, at_dash: bool, test_parameters := [
+		[[1, 1, 0, 0, 6], [1, 0], 1, false], [[1, 1, 0, 0, 6], [0, 0], 2, false], [[1, 0, 0, 0], [1, 0, 0, 6], 2, true]]) -> void:
+	await _table("H", "gf", ["Dash"], 4, 1, {})
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 0.0, 4.0, CoreActivation.CAP_ADVANCE)
+	await _end_with(own)
+	await _until("no Dash", func() -> bool: return _t.count("Dash: Runner rolled") == 1)
+	assert_int(_morale_tests("Runner")).override_failure_message(_said()).is_equal(0 if at_dash else 1)
+	await _drag(1.0)
+	await _end_with(late)
+	await _over()
+	assert_int(_tests().size()).override_failure_message("one Dangerous test for each of the two moves:\n" + _said()).is_equal(2)
+	assert_int(_runner.get_alive_count()).override_failure_message(_said()).is_equal(left)
+	assert_int(_morale_tests("Runner")).override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
+
+
+func _end_with(dice: Array) -> void:
+	assert_bool(SkirmishTable.next_dice(_t.main, dice)).is_true()
+	assert_bool(await _t.press(_runner, "End activation")).override_failure_message("no End button:\n" + _said()).is_true()
+
+
+func _morale_tests(who: String) -> int:
+	return _t.lines.filter(func(l: String) -> bool: return l.begins_with(who + " passes morale") or l.begins_with(who + " fails morale")).size()
+
+
+## A second End while the dice of the Morale Test roll waits for them, as it does for those of the test before it: after the step,
+## and after an own test that was rolled before a spell (`own`: its session note, two of three models lost).
+func test_a_second_end_waits_for_the_morale_test(own: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("H", "gf", [] if own else ["Hit & Run"], 3, 1, {} if own else RIFLE)
+	if own:
+		assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+		for i in 2:
+			_runner.models[i].wounds_current = 0
+			_runner.models[i].is_alive = false
+		CoreActivation._sessions[_runner.unit_id]["ground_before"] = [3, 3]
+	else:
+		await _shoot()
+		await _drag(2.5)
+	SoloHarness.instant(_t.main, false)
+	var rolls := [0]
+	_t.main.dice_roller_control.roll_started.connect(func() -> void:
+		rolls[0] += 1
+		if not own and rolls[0] == 1:
+			_t.main.dice_roller_control.show_faces.call_deferred([1, 1, 6]))   # rolling dice: two of three models fall
+	_t.press(_runner, "End activation")
+	await _until("no Morale Test", func() -> bool: return rolls[0] == (1 if own else 2))
+	await _t.end(_runner)
+	assert_bool(_runner.is_activated).override_failure_message("the second End closed the activation under the dice:\n" + _said()).is_false()
+	await _over()
+	assert_int(_morale_tests("Runner")).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count("Runner activated")).override_failure_message(_said()).is_equal(1)
+
+
+## Online the other player reads the wounds of the step and the Morale Test they cause.
+func test_the_other_player_reads_it(seat: String, test_parameters := [["O"], ["G"]]) -> void:
+	await _table(seat, "gf", ["Hit & Run"], 3, 1)
+	await _shoot()
+	await _drag(2.5)
+	await _end(3)
+	await _over()
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_log_event").map(
+		func(f: Dictionary) -> String: return str(f.p.a[1]))
+	for line: String in ["Runner takes 2 wounds from dangerous terrain", "Runner passes morale", "Runner fails morale"]:
+		assert_int(sent.filter(func(l: String) -> bool: return l.begins_with(line)).size()) \
+			.override_failure_message("%s, sent to the other player: %s" % [line, sent]).is_equal(_t.lines.filter(func(l: String) -> bool: return l.begins_with(line)).size())
+	assert_int(_morale_tests("Runner")).override_failure_message(_said()).is_equal(1)
+
+
+## The round ends, or a load replaces the table, while the dice of the step roll: the old End ends nothing there.
+func test_an_end_does_not_outlive_its_table(event: String, test_parameters := [["round"], ["load"]]) -> void:
+	await _table("G" if event == "round" else "H", "gf", ["Hit & Run"])
+	if event == "load":
+		assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await _shoot()
+	await _drag(3.0)
+	SoloHarness.instant(_t.main, false)
+	var seen := {"roll": false, "over": false}
+	_t.main.dice_roller_control.roll_started.connect(func() -> void: seen["roll"] = true, CONNECT_ONE_SHOT)
+	(func() -> void:
+		await _t.press(_runner, "End activation")
+		seen["over"] = true).call()
+	await _until("no dice", func() -> bool: return seen["roll"])
+	if event == "round":
+		_t.net.sync_round_advance()   # the host pressed Next Round
+	else:
+		assert_int(await _t.main.save_manager.load_game(SAVE)).override_failure_message(_said()).is_equal(OK)
+	await _until("the End never returns", func() -> bool: return seen["over"])
+	assert_bool(_runner.is_activated).override_failure_message("the old End ends an activation that is gone:\n" + _said()).is_false()
+	assert_int(_t.count("Runner activated")).override_failure_message(_said()).is_equal(0)
+
+
 func test_a_players_dash_is_tested() -> void:
 	await _table("H", "gf", ["Dash"], 1, 9, {})
 	_runner.models[0].node.global_position.z = 2.0 * INCH   # any Dash reaches the mines
@@ -215,6 +311,19 @@ func test_the_computers_dash_is_followed_by_morale() -> void:
 	assert_int(raider.get_alive_count()).override_failure_message("the dice of this case have two 1s:\n" + _said()).is_equal(1)
 	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("morale") and l.contains("Raider")).size()) \
 		.override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
+
+
+## Its own test and its Dash's in one activation: the core makes both moves and asks for one Morale Test.
+func test_the_computer_takes_one_morale_test_for_both() -> void:
+	var raider := await _raider(4)
+	for m: ModelInstance in raider.models:
+		m.node.global_position.z = -19.5 * INCH   # it activates in the mines
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 0, 0])).is_true()
+	assert_object(await SoloHarness.activate_one_ai(_t.main)).is_same(raider)
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.begins_with(GROUND % "Raider")).size()).override_failure_message(_said()).is_greater(0)
+	assert_int(raider.get_alive_count()).override_failure_message(_said()).is_less_equal(2)
+	if not raider.is_destroyed():
+		assert_int(_morale_tests("Raider")).override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
 
 
 ## The computer's Raider behind a strip of mines from edge to edge, next to act.

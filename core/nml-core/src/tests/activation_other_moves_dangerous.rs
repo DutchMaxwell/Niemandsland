@@ -122,6 +122,21 @@ fn a_move_the_table_reports_is_tested() {
     assert_eq!(lines.iter().filter(|l| l.text.ends_with(" takes 2 wounds from dangerous terrain")).count(), 1, "{lines:?}");
 }
 
+/// The log tells the wounds of the activation's own test from 199; an older recorded game keeps its lines.
+#[test]
+fn the_wounds_of_the_own_test_are_told_from_199() {
+    let g = game(6.0, 0);
+    let x0 = g.0.positions[0][0][0] / IN2M;
+    let told = |epoch: u32| {
+        let (end, rolled) = play(epoch, 0, &g, &strip(x0 - 1.0, x0 + 1.0), hold(None), 2);
+        assert_eq!(tests(&rolled), [30], "it activates in the mines");
+        let (state, lines) = done(end);
+        assert_eq!(state.wounds[0], [28]);
+        lines.into_iter().filter(|l| l.contains("from dangerous terrain")).count()
+    };
+    assert_eq!((told(198), told(199)), (0, 1));
+}
+
 /// The player of the unit places the wounds.
 #[test]
 fn the_player_places_the_wounds_of_the_step() {

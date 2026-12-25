@@ -17514,8 +17514,10 @@ fn resolve_with(
         if let Some((tray, shot)) = dice.as_mut() {
             let n = dangerous_dice(statics, state, &next, si, seams, landing.as_ref(), cover, shot, false);
             if n > 0 {
-                let named = standing_member(&next, si, seams).unwrap_or(si); // a Hero whose unit fell goes by his own name
-                tray.owner_next(Some(named));
+                // From 199 a Hero whose unit fell goes by his own name, and the wounds are told.
+                let now = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+                let named = if now { standing_member(&next, si, seams).unwrap_or(si) } else { si };
+                tray.owner_next(now.then_some(named));
                 tray.name_next("dangerous"); // the table's kind (`resolve_with`): its dice line counts the 1s
                 let faces = tray.roll(n as usize);
                 let caused = dangerous_wounds(&faces);
@@ -17524,10 +17526,10 @@ fn resolve_with(
                     count: n,
                     target: DANGEROUS_TARGET,
                     faces,
-                    owner: statics[pi_s].name.clone(),
+                    owner: statics[next.roster.profile[named]].name.clone(),
                 });
                 let (w, _) = dangerous_regeneration(statics, &mut next, si, caused, cover, seams, tray, shot);
-                crate::dangerous::say_wounds(tray, next.player[si], &statics[next.roster.profile[named]].name, w);
+                if now { crate::dangerous::say_wounds(tray, next.player[si], &statics[next.roster.profile[named]].name, w); }
                 if w > 0 {
                     // main.gd:1042-1043 — the snapshot for that later test, taken
                     // BEFORE these wounds land.

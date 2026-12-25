@@ -2663,6 +2663,7 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	var r: Dictionary = await drive(main, h, unit, t, true, Callable(), false, beat if shows or dice > 0 else Callable(), cx)
 	_beat_actor = null
 	if str(r["step"]) == "done":
+		_note_morale(unit, r, report)
 		if r.has("volley_fired"):
 			report["volley_fired"] = r["volley_fired"]
 		if st["first"] and dice > 0:
@@ -5165,7 +5166,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		last_target = target
 		last_volley_fired = bool(r.get("volley_fired", true))
 		_selector_follows(main, declared if auto_hold else mode)
-		_note_resolved(main, attacker)
+		_note_resolved(main, attacker, r)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size() and auto:
 		auto_refused = str(r["reason"])   # the engine already ran the Auto verb, so its refused shot is the free roll, never a stuck activation
@@ -5240,7 +5241,7 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		last_target = target_a
 		last_volley_fired = bool(r.get("volley_fired", true))
 		_selector_follows(main, mode)
-		_note_resolved(main, attacker)
+		_note_resolved(main, attacker, r)
 		await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
@@ -5420,12 +5421,14 @@ static var _resolved_unit: Dictionary = {}
 
 ## Notes that the core resolved `gu`'s activation (the round mark, and its open session: unit_activated reads that one
 ## after a round end inside the activation door already advanced the round).
-static func _note_resolved(main, gu: GameUnit) -> void:
+## `answer`: the core's, where a Morale Test of `gu` in it counts for the whole activation (`_note_morale`).
+static func _note_resolved(main, gu: GameUnit, answer := {}) -> void:
 	var host: GameUnit = main._solo_combat_unit(gu)
 	_resolved[host.unit_id] = int(main.opr_army_manager.current_round)
 	_resolved_unit[host.unit_id] = host.get_instance_id()
 	if _sessions.has(gu.unit_id):
 		(_sessions[gu.unit_id] as Dictionary)["resolved"] = true
+		_note_morale(gu, answer, _sessions[gu.unit_id])
 
 
 ## A rule bought `gu` one more whole activation this round (Second Wind): the marks its earlier one left - resolved by the
@@ -5532,9 +5535,20 @@ static func ground_tested(gu: GameUnit) -> bool:
 
 ## Core Rules v3.6.1, Morale: the wounds of a test rolled before the cast count at the activation's end (never after a melee).
 static func _ground_morale(main, gu: GameUnit) -> void:
-	var was: Array = (_sessions.get(gu.unit_id, {}) as Dictionary).get("ground_before", [])
+	var s: Dictionary = _sessions.get(gu.unit_id, {})
+	var was: Array = s.get("ground_before", [])
 	if not was.is_empty() and not SoloController.unit_gone(gu):
-		await run_wound_morale(main, gu, was[0], was[1])
+		s["ground_rolling"] = true   # a second End waits for the dice
+		_note_morale(gu, await run_wound_morale(main, gu, was[0], was[1]), s)
+		s.erase("ground_rolling")
+
+
+## Core Rules v3.6.1, Morale: one test at the end of an activation. Notes that `gu` has taken it in the core's `answer`: the wounds
+## of a later move (`late_ground_test`) ask for no second one.
+static func _note_morale(gu: GameUnit, answer: Dictionary, notes: Dictionary) -> void:
+	var side := int(gu.unit_properties.get("player_id", 0))
+	if (answer.get("lines", []) as Array).any(func(l: Dictionary) -> bool: return str(l["rule"]) == "morale" and int(l["side"]) == side):
+		notes["morale_taken"] = true
 
 
 ## Step 69: the units whose End is running through the core (unit_id -> true).
@@ -5577,7 +5591,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	var r: Dictionary = await drive(main, int(_sessions[gu.unit_id]["handle"]), gu, t, false, on_throw)
 	_ending.erase(gu.unit_id)
 	if str(r["step"]) == "done":
-		_note_resolved(main, gu)
+		_note_resolved(main, gu, r)
 		await _ground_morale(main, gu)
 		return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _open_last_move(main, gu)
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
@@ -5701,16 +5715,13 @@ static func _close_last_move(main, gu: GameUnit) -> bool:
 		if not a.is_empty():
 			main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["log"]))
 			main._solo_spend_once_kind(gu, ["offered"])
-	s["ground_rolling"] = true   # a second End waits for the dice
+	s["ground_rolling"] = true   # a second End waits for the dice, those of the Morale Test too
 	await late_ground_test(main, gu, s, 0, {"from_terrain": true, "stepped": way})
-	s.erase("ground_rolling")
-	if not is_same(s, _sessions.get(gu.unit_id)) or SoloController.unit_gone(gu):
-		return false
-	if last["step"] and _open_dash(main, gu):
-		return true
-	if s.has("late_before") and not s.has("fought"):   # Core Rules v3.6.1, Morale: never after a melee
+	if is_same(s, _sessions.get(gu.unit_id)) and not SoloController.unit_gone(gu) and not (last["step"] and _open_dash(main, gu)) \
+			and s.has("late_before") and not s.has("fought"):   # Core Rules v3.6.1, Morale: never after a melee
 		await run_wound_morale(main, gu, s["late_before"][0], s["late_before"][1])
-	return false
+	s.erase("ground_rolling")
+	return not is_same(s, _sessions.get(gu.unit_id)) or last_move_open(gu)   # a load, a new round: this End closes nothing there
 
 
 ## The Dangerous terrain test of a move after the activation's own one (a step after an attack, Dash). `notes` keeps what the unit
@@ -5718,7 +5729,7 @@ static func _close_last_move(main, gu: GameUnit) -> bool:
 static func late_ground_test(main, gu: GameUnit, notes: Dictionary, dice: int, opts := {}) -> void:
 	var had := [SoloController.combined_alive(gu), main._solo_unit_wounds_now(gu)]
 	var r := await run_dangerous(main, gu, dice, opts)
-	if int(r.get("wounds_landed", 0)) > 0 and not notes.has("late_before"):
+	if int(r.get("wounds_landed", 0)) > 0 and not notes.has("late_before") and not notes.has("morale_taken"):
 		notes["late_before"] = had
 
 
@@ -7427,7 +7438,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 		for i in range(printed, (r.get("lines", []) as Array).size()):
 			var line: Dictionary = r["lines"][i]
 			var text := str(line["text"]).replace("{cite}", cite)
-			if str(line.get("rule", "")) in ["dangerous", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
+			if str(line.get("rule", "")) in ["dangerous", "dangerous_wounds", "morale", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
 				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, (r.get("lines", []) as Array).size())
