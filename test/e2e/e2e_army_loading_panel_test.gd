@@ -27,10 +27,22 @@ func after_test() -> void:
 	_runner = null
 
 
-## The panels on screen, once any that was told to close has faded out.
+func _count() -> int:
+	return get_tree().root.find_children("*", "LoadingOverlay", true, false).size()
+
+
+## The panels on screen a second later: for the cases where one must still stand.
 func _panels() -> int:
 	await get_tree().create_timer(1.0).timeout
-	return get_tree().root.find_children("*", "LoadingOverlay", true, false).size()
+	return _count()
+
+
+## The panels left once all have had the time to go: a build and the fade-out take as long as the machine needs (10 s).
+func _panels_left() -> int:
+	var deadline := Time.get_ticks_msec() + 10000
+	while _count() > 0 and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	return _count()
 
 
 func _list(slot: int, title: String) -> OPRApiClient.OPRArmy:
@@ -50,7 +62,7 @@ func test_an_import_while_the_other_army_arrives_leaves_no_panel() -> void:
 	await FLOW.accept(_main, _list(1, "Own"))
 	assert_int(await _panels()).override_failure_message("the other army is still coming: one panel").is_equal(1)
 	await FLOW.army_complete(_main, 2)
-	assert_int(await _panels()).override_failure_message("both are done: no panel").is_equal(0)
+	assert_int(await _panels_left()).override_failure_message("both are done: no panel").is_equal(0)
 
 
 func test_the_other_army_landing_first_keeps_the_panel_for_the_own_import() -> void:
@@ -60,7 +72,7 @@ func test_the_other_army_landing_first_keeps_the_panel_for_the_own_import() -> v
 	FLOW.wait_runs_out(_main, 2)   # the wait for the other army runs out
 	assert_int(await _panels()).override_failure_message("the own import still runs: one panel").is_equal(1)
 	_main.save_manager.end_restore(lock)
-	assert_int(await _panels()).override_failure_message("both are done: no panel").is_equal(0)
+	assert_int(await _panels_left()).override_failure_message("both are done: no panel").is_equal(0)
 
 
 func test_the_other_player_leaving_closes_the_panel_of_their_army() -> void:
@@ -68,13 +80,13 @@ func test_the_other_player_leaving_closes_the_panel_of_their_army() -> void:
 	FLOW.player_left(_main, 0)   # offline the sender of the header is peer 0
 	await _runner.simulate_frames(3)
 	assert_str(FLOW.toast(_main)).override_failure_message("nobody says why the army is missing").contains("import again")
-	assert_int(await _panels()).is_equal(0)
+	assert_int(await _panels_left()).is_equal(0)
 
 
 func test_leaving_the_table_takes_the_panel_with_it() -> void:
 	FLOW.army_header(_main, 2, "Remote Army", 1)
 	FLOW.leave_table(_main)
-	assert_int(await _panels()).is_equal(0)
+	assert_int(await _panels_left()).is_equal(0)
 
 
 func test_loading_a_save_while_an_army_arrives_leaves_no_panel() -> void:
@@ -86,14 +98,14 @@ func test_loading_a_save_while_an_army_arrives_leaves_no_panel() -> void:
 	FLOW.army_header(_main, 2, "Remote Army", 0)
 	assert_int(await FLOW.load_save(_main, path)).is_equal(OK)
 	await FLOW.army_complete(_main, 2)
-	assert_int(await _panels()).is_equal(0)
+	assert_int(await _panels_left()).is_equal(0)
 	DirAccess.remove_absolute(path)
 
 
 func test_our_own_link_dropping_ends_the_army_that_was_arriving() -> void:
 	FLOW.army_header(_main, 2, "Remote Army", 3)
 	FLOW.link_lost(_main)   # a guest: the whole table is pushed again after the re-join, nothing to say
-	assert_int(await _panels()).is_equal(0)
+	assert_int(await _panels_left()).is_equal(0)
 	assert_bool(FLOW.army_syncing(_main)).override_failure_message("cursor and camera stay held back").is_false()
 	assert_str(FLOW.toast(_main)).not_contains("import again")
 
@@ -103,13 +115,13 @@ func test_a_host_whose_link_drops_is_told_to_ask_again() -> void:
 	FLOW.army_header(_main, 2, "Remote Army", 3)
 	FLOW.link_lost(_main)
 	assert_str(FLOW.toast(_main)).override_failure_message("nobody says why the army is missing").contains("import again")
-	assert_int(await _panels()).is_equal(0)
+	assert_int(await _panels_left()).is_equal(0)
 
 
 func test_the_host_dropping_ends_the_army_it_was_sending() -> void:
 	FLOW.army_header(_main, 1, "Host Army", 3, 1)
 	FLOW.host_paused(_main)
-	assert_int(await _panels()).is_equal(0)
+	assert_int(await _panels_left()).is_equal(0)
 
 
 func test_an_import_refused_while_it_waits_leaves_no_panel() -> void:
@@ -118,7 +130,7 @@ func test_an_import_refused_while_it_waits_leaves_no_panel() -> void:
 	FLOW.accept(_main, _list(1, "Second"))
 	await _runner.simulate_frames(4)
 	_main.save_manager.end_restore(lock)
-	assert_int(await _panels()).is_equal(0)
+	assert_int(await _panels_left()).is_equal(0)
 	assert_str(_main.opr_army_manager.armies[1].name).override_failure_message("fixture: the second list must be refused").is_equal("First")
 
 
@@ -135,8 +147,8 @@ func _join_state() -> Dictionary:
 func test_a_join_whose_link_drops_for_good_leaves_no_panel() -> void:
 	FLOW.join(_main, _join_state())
 	await _runner.simulate_frames(3)
-	assert_int(get_tree().root.find_children("*", "LoadingOverlay", true, false).size()) \
+	assert_int(_count()) \
 		.override_failure_message("fixture: the join must still be loading").is_equal(1)
 	FLOW.link_lost(_main)   # and no rejoin follows: no second state arrives
 	await _runner.simulate_frames(30)
-	assert_int(await _panels()).is_equal(0)
+	assert_int(await _panels_left()).is_equal(0)
