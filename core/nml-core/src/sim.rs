@@ -3442,6 +3442,13 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                     let at = pick_measured(next, bearer, ti, b, seams, board_of(cover));
                     utility_reach_in(next, bearer, at, seams.rules_epoch) > b.range_in
                 };
+                // Firefight / Skirmish: the relay is a unit of its own, so the line names it.
+                let via = if relayed && statics[next.roster.profile[ti]].ebr.as_ref().is_some_and(|e| e.hero_link_in > 0.0) {
+                    ebr_relay(statics, next, &rule_origin(next, bearer, &b.name, seams.rules_epoch), bearer, ti, seams)
+                        .map_or_else(String::new, |r| format!(", relayed by {}", statics[next.roster.profile[r]].name))
+                } else {
+                    String::new()
+                };
                 // Casting Buff picks a model (`EPOCH_199_MARK_GRANTS`): its record goes to the model that casts, not to its unit.
                 let model = b.name == "Casting Buff" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
                 let ti = if model { caster_member_of(statics, next, ti, seams).unwrap_or(ti) } else { ti };
@@ -3470,7 +3477,7 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 }
                 if blocked { continue; }
                 if relayed {
-                    say(format!("Extended Buff Range: {member} picks {tn} beyond {:.0}\" with {}", b.range_in, b.name));
+                    say(format!("Extended Buff Range: {member} picks {tn} beyond {:.0}\" with {}{via}", b.range_in, b.name));
                 }
                 let landed = record_buff(next, ti, b, seams.rules_epoch);
                 let mut bits: Vec<String> = Vec::new();
@@ -3669,10 +3676,8 @@ fn utility_targets(
     let origin = &*rule_origin(state, bearer, &b.name, seams.rules_epoch);
     let own = state.player[bearer];
     let enemy = b.target == "enemy";
-    // The relay unit is the BUFFING hero's OWN unit (:16467, a joined hero
-    // relays through its host); the waiver opens only for friendly picks at
-    // the printed 12" pick range (:16469).
-    let relay = if seams.hero_attach { state.attached_to[bearer].unwrap_or(bearer) } else { bearer };
+    // Extended Buff Range: the waiver opens only for friendly picks at the
+    // printed 12" pick range (:16469); `ebr_relay` says who relays.
     let ebr_open = rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES)
         && b.target == "friendly"
         && (b.range_in - EBR_PICK_RANGE_IN).abs() < 1e-6;
@@ -3708,7 +3713,7 @@ fn utility_targets(
             // Extended Buff Range: the only way past the printed range is the
             // relay clause (:16474-16484) — the relay itself is never its own
             // extended target.
-            if !ebr_open || u == relay || !ebr_relay_ok(statics, state, relay, u, seams) {
+            if !ebr_open || ebr_relay(statics, state, origin, bearer, u, seams).is_none() {
                 continue;
             }
         }
@@ -3737,6 +3742,24 @@ fn pick_measured(state: &State, bearer: usize, u: usize, b: &UtilityBuff, seams:
 /// units within 12\"").
 pub const EBR_PICK_RANGE_IN: f64 = 12.0;
 
+/// The unit that relays `bearer`'s pick to `ti` (Extended Buff Range), `None` = no relay; the relay is never its own target.
+/// GF / AoF / Regiments: the unit the bearer is in. Firefight / Skirmish army books 3.6.1 (`hero_link_in` > 0), from
+/// `EPOCH_199_MARK_GRANTS`: any friendly carrier on the table within that link of the picking Hero (`origin` measures).
+fn ebr_relay(statics: &[UnitStatic], state: &State, origin: &State, bearer: usize, ti: usize, seams: Seams) -> Option<usize> {
+    let link = statics[state.roster.profile[ti]].ebr.as_ref()?.hero_link_in;
+    if link <= 0.0 || !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let own = if seams.hero_attach { state.attached_to[bearer].unwrap_or(bearer) } else { bearer };
+        return (ti != own && ebr_relay_ok(statics, state, own, ti, seams)).then_some(own);
+    }
+    if !statics[state.roster.profile[bearer]].is_hero {
+        return None;
+    }
+    (0..state.units()).find(|&u| {
+        u != ti && state.player[u] == state.player[bearer] && state.on_field(u) && !state.dormant[u]
+            && utility_reach_in(origin, bearer, u, seams.rules_epoch) <= link && ebr_link_ok(statics, state, u, ti, seams)
+    })
+}
+
 /// `SoloController.ebr_relay_ok` :892-895 + `_solo_ebr_relay_gap`
 /// main.gd:16527-16537 — the whole relay clause: the TARGET carries the rule
 /// itself (its own stamp), the relay unit carries it through any LIVING
@@ -3750,13 +3773,19 @@ fn ebr_relay_ok(
     ti: usize,
     seams: Seams,
 ) -> bool {
+    let link = statics[state.roster.profile[ti]].ebr.as_ref().map_or(0.0, |e| e.hero_link_in);
+    ebr_link_ok(statics, state, relay, ti, seams) && ebr_relay_has_hero(statics, state, relay, link, seams)
+}
+
+/// The relay clause without its Hero: both carry the rule, the two stand within the target's `relay_range_in`.
+fn ebr_link_ok(statics: &[UnitStatic], state: &State, relay: usize, ti: usize, seams: Seams) -> bool {
     let Some(params) = statics[state.roster.profile[ti]].ebr.as_ref() else { return false; };
     let relay_carries = (state.alive[relay] > 0 && statics[state.roster.profile[relay]].ebr.is_some())
         || (seams.hero_attach
             && state.attached[relay].iter().any(|&h| {
                 state.alive[h] > 0 && statics[state.roster.profile[h]].ebr.is_some()
             }));
-    if !relay_carries || !ebr_relay_has_hero(statics, state, relay, params.hero_link_in, seams) {
+    if !relay_carries {
         return false;
     }
     // From 199 the link joins any living models of the two units, measured like a unit pick (`reach_member`).
@@ -3813,20 +3842,19 @@ fn ebr_relay_has_hero(
 
 /// Extended Buff Range (Human Defense Force / Human Empire 3.6.1 army books):
 /// the friendly units `caster`'s unit relays the rule to, in roster order.
-/// The relay is the caster's own unit (a joined hero relays through its host,
-/// as in `utility_targets`); a target is every other living, deployed
-/// friendly unit that is not a joined hero and passes `ebr_relay_ok` (both
+/// A target is every other living, deployed friendly unit that is not a
+/// joined hero and has a relay for the caster (`ebr_relay`: both
 /// ends carry the rule, the relay has its Hero, closest-base gap within the
 /// target's own `relay_range_in`; GF Advanced Rulebook v3.6.0 p.5 Measuring
 /// Distances, no height clause). The table's spell door asks this to say that
 /// the relay excludes spells (`NmlCore.ebr_relayed`).
 pub fn ebr_relayed(statics: &[UnitStatic], state: &State, caster: usize, seams: Seams) -> Vec<usize> {
-    let relay = if seams.hero_attach { state.attached_to[caster].unwrap_or(caster) } else { caster };
-    let own = state.player[relay];
+    let unit = if seams.hero_attach { state.attached_to[caster].unwrap_or(caster) } else { caster };
+    let own = state.player[unit];
     (0..state.units())
-        .filter(|&u| u != relay && state.player[u] == own && state.alive[u] > 0 && !state.dormant[u])
+        .filter(|&u| u != unit && state.player[u] == own && state.alive[u] > 0 && !state.dormant[u])
         .filter(|&u| !(seams.hero_attach && state.joined(u)))
-        .filter(|&u| ebr_relay_ok(statics, state, relay, u, seams))
+        .filter(|&u| ebr_relay(statics, state, state, caster, u, seams).is_some())
         .collect()
 }
 
