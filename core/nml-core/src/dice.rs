@@ -359,7 +359,7 @@ impl Tray {
     /// target group. A supplied tray keeps it; a seeded tray ignores the call, so every seeded path lands automatically as before.
     pub fn offer_wound_alloc(&mut self, id: String, answer: Option<Vec<usize>>) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.wound_choices.push(WoundChoice { id, answer, reached: None, wounds: 0, bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
+            feed.wound_choices.push(WoundChoice { id, answer, reached: None, wounds: 0, deadly: Vec::new(), bad: None, lines: Vec::new(), landings: Vec::new(), order: 0 });
         }
     }
 
@@ -377,7 +377,7 @@ impl Tray {
         if !choices.iter().any(|c| c.id == id) {
             self.offer_wound_alloc(id.clone(), None);
         }
-        self.count_wounds(&id, wounds);
+        self.count_wounds(&id, wounds, &[]);
         id
     }
 
@@ -398,10 +398,11 @@ impl Tray {
         id
     }
 
-    /// How many wounds the owner places in choice `id`: what is left after every ignore roll.
-    pub fn count_wounds(&mut self, id: &str, wounds: i64) {
+    /// What the owner places in choice `id` after every ignore roll: the Deadly groups `(wounds, damage of each)`, then `pool` wounds.
+    pub fn count_wounds(&mut self, id: &str, pool: i64, deadly: &[(i64, i64)]) {
         if let Some(c) = self.feed.as_mut().and_then(|f| f.wound_choices.iter_mut().find(|c| c.id == id)) {
-            c.wounds = wounds;
+            c.deadly = deadly.iter().flat_map(|&(n, x)| (0..n).map(move |_| x)).collect();
+            c.wounds = pool + c.deadly.len() as i64;
         }
     }
 
@@ -843,6 +844,7 @@ pub struct WoundChoice {
     pub answer: Option<Vec<usize>>,
     pub reached: Option<(usize, Vec<usize>, String)>,
     pub wounds: i64,   // how many to place; 0 = no wounds are placed (the Takedown pick)
+    pub deadly: Vec<i64>,   // the damage of each Deadly wound among them; they are placed first, in this order
     pub bad: Option<String>,
     pub lines: Vec<LogLine>,
     pub landings: Vec<Landing>,

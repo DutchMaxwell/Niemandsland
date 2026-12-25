@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
 ## One charge can wound a unit twice for the same reason: Impact and Heavy Impact, or Retaliate and Deathstrike after the Counter
 ## strikes and again after the strike back. The owner places each lot on its own (GF / AoF Core Rules v3.6.1 p. 1), the card names the
-## wounds that are left after every ignore roll, and the table loses the models the owner clicked, no others.
+## wounds that are left after every ignore roll, and the table loses the models the owner clicked, no others. Each Deadly wound is
+## placed on its own too, with all its damage on that model (p. 2).
 ## Real: the main scene, the rules core, the charge and the shot, the prompt, the guest's answers on the wire. Constructed: a clicked model
 ## is handed to the open prompt by name, because the models of a pile-in hide each other from the camera.
 
@@ -11,6 +12,7 @@ const HIT := 0   # any face but a 1
 var _t: SkirmishTable
 var _guard: GameUnit
 var _foe: GameUnit
+var _hero: GameUnit   # joined to the Guard; a click on a model past the Guard's own is a click on it
 var _epoch: int
 var _wired: Array[int] = []
 
@@ -18,6 +20,7 @@ var _wired: Array[int] = []
 func before_test() -> void:
 	_epoch = AiActRecorder.rules_epoch
 	_wired.clear()
+	_hero = null
 
 
 func after_test() -> void:
@@ -67,7 +70,8 @@ func _card() -> int:
 ## Answers the open question of `unit`: a click on each model of `on`, or a right click when `on` is empty.
 func _answer(unit: GameUnit, on: Array) -> void:
 	for index: int in on if not on.is_empty() else [-1]:
-		SoloHarness.wound_pick(_t.main, unit, index)
+		var past := index - unit.models.size()
+		SoloHarness.wound_pick(_t.main, unit if past < 0 else _hero, index if past < 0 else past)
 		await _t.runner.simulate_frames(3)
 
 
@@ -214,3 +218,111 @@ func test_the_card_names_the_wounds_that_land(seat: String, rule: String, dice: 
 	if rule in ["Regeneration", "Protection Feat"]:
 		assert_object(RegEx.create_from_string("[1-9]\\d* wounds? ignored").search(_said())).override_failure_message(
 			"nothing was ignored, the case proves nothing:\n" + _said()).is_not_null()
+
+
+## Seeds the tray so that its next dice lie in `spans`, each [lowest, highest].
+func _dice_in(spans: Array) -> void:
+	for s in range(1, 200000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		if spans.all(func(span: Array) -> bool:
+			var face := rng.randi_range(1, 6)
+			return face >= int(span[0]) and face <= int(span[1])):
+			_t.main.seed_tray_rng(s)
+			return
+	fail("no seed for %s" % [spans])
+
+
+func _wounds() -> Array:
+	var models: Array = _guard.models + (_hero.models if _hero != null else [])
+	return models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
+
+
+func _weapon(title: String, melee: bool, count: int, rules: Array) -> OPRApiClient.OPRWeapon:
+	var w := OPRApiClient.OPRWeapon.new()
+	w.name = title
+	w.range_value = 0 if melee else 24
+	w.attacks = 1
+	w.count = count
+	w.special_rules.assign(rules)
+	return w
+
+
+## The Guard's six models, `tough` wounds each, or two and a Hero, take `deadly` Deadly(3) wounds and `plain` others; `ignore` = the
+## ignore dice of Regeneration, in spans. Returns what the owner was asked.
+func _deadly_volley(seat: String, melee: bool, tough: int, deadly: int, plain: int, ignore: Array, on: Array, hero: bool) -> Array:
+	await _table(seat)
+	var mine := 1 if seat == "S" else 2
+	_foe = _t.unit("gf", 3 - mine, "Foe", deadly + plain, 1, 3.0 if melee else 10.0, 0.0)
+	var weapons: Array = [_weapon("Lance", melee, deadly, ["Deadly(3)"])]
+	if plain > 0:
+		weapons.append(_weapon("Gun", melee, plain, []))
+	_foe.source_data.weapons.assign(weapons)
+	_foe.unit_properties["quality"] = 2
+	_guard = _t.unit("gf", mine, "Guard", 2 if hero else 6, tough, 0.0, 0.0, {}, ["Regeneration"] if not ignore.is_empty() else [])
+	_guard.unit_properties["defense"] = 6
+	if hero:
+		_hero = _t.unit("gf", mine, "Sarge", 1, 6, 0.0, 12.0, {}, ["Hero"])
+		EquipmentDistributor.attach_hero_to_unit(_hero, _guard)
+		_hero.unit_properties["defense"] = 6
+	if seat != "S":
+		assert_bool(await _t.start(_foe)).override_failure_message(_said()).is_true()
+	# From 2 to 5 a die hits and fails its save; the guest throws its own.
+	var dice: Array = []
+	for i in (deadly + plain) * (1 if seat == "O" else 2):
+		dice.append([2, 5])
+	_dice_in(dice + ignore)
+	return await _play(func() -> void:
+		if seat == "S":
+			await SoloHarness.ai_shoot_through_core(_t.main, {"unit": _foe, "target": _guard, "moved": false, "action": AiDecision.Action.HOLD})
+		elif melee:
+			await SoloHarness.human_charge(_t.main, _foe, _guard, true)
+		else:
+			await _t.shoot(_foe, _guard), [on])
+
+
+const NO := [1, 4]   # the ignore die fails
+const YES := [5, 6]
+
+
+## `on`: the clicks in order, `refused`: how many of them the card refuses because a wounded Tough model stands.
+@warning_ignore("unused_parameter")
+func test_every_deadly_wound_is_placed_by_its_owner(what: String, seat: String, tough: int, deadly: int, plain: int, ignore: Array,
+		on: Array, refused: int, left: Array, test_parameters := [
+		["two models", "H", 3, 2, 0, [], [3, 5], 0, [3, 3, 3, 0, 3, 0]],
+		["two models", "S", 3, 2, 0, [], [3, 5], 0, [3, 3, 3, 0, 3, 0]],
+		["two models", "O", 3, 2, 0, [], [3, 5], 0, [3, 3, 3, 0, 3, 0]],
+		["in a melee", "H", 3, 2, 0, [], [3, 5], 0, [3, 3, 3, 0, 3, 0]],
+		["bound to the wounded one", "H", 6, 2, 0, [], [3, 5, 3], 1, [6, 6, 6, 0, 6, 6]],
+		["with plain wounds", "H", 3, 2, 2, [], [3, 5, 1, 0, 1], 1, [3, 1, 3, 0, 3, 0]],
+		["with plain wounds", "O", 3, 2, 2, [], [3, 5, 1, 1], 0, [3, 1, 3, 0, 3, 0]],
+		["one ignored", "H", 3, 2, 0, [YES, YES, YES, NO, NO, NO], [3, 5], 0, [3, 3, 3, 3, 3, 0]],
+		["a part ignored", "H", 3, 2, 0, [YES, NO, NO, NO, NO, NO], [3, 5, 3], 1, [3, 3, 3, 0, 3, 3]],
+		["the Hero last", "H", 3, 3, 0, [], [0, 1, 2], 0, [0, 0, 3]],
+		["the Hero last", "S", 3, 3, 0, [], [0, 1, 2], 0, [0, 0, 3]]]) -> void:
+	var asked := await _deadly_volley(seat, what == "in a melee", tough, deadly, plain, ignore, on, what == "the Hero last")
+	assert_int(asked.size()).override_failure_message("asked %s:\n%s" % [asked, _said()]).is_greater(0)
+	assert_int(asked[0][0]).override_failure_message("the card asks for %d:\n%s" % [asked[0][0], _said()]).is_equal(deadly + plain)
+	assert_array(_wounds()).override_failure_message("wounds left %s:\n%s" % [_wounds(), _said()]).is_equal(left)
+	assert_int(_t.count("Guard: not that model")).override_failure_message(_said()).is_equal(refused)
+	assert_int(_t.count("Guard: the owner allocates %d wound" % (deadly + plain))).override_failure_message(_said()).is_equal(1)
+	if seat == "O":
+		var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(((f["p"] as Dictionary).get("ask", {}) as Dictionary).get(
+			"choice", {}).get("id", "")).begins_with("wound_alloc:"))
+		assert_array(sent[0]["p"]["ask"]["choice"]["ctx"]["deadly"]).is_equal([3, 3])
+
+
+## The other side of the wire: the player who is asked from another machine sees each Deadly wound kill its model.
+func test_the_asked_player_places_deadly_wounds_on_their_own_machine() -> void:
+	await _table("O")
+	_guard = _t.unit("gf", 1, "Guard", 6, 3, 0.0, 0.0)
+	var options := range(6).map(func(i: int) -> String: return "slot:%d" % i)
+	var ask := {"req": 7, "rs": "t", "unit": _guard.unit_id, "kind": "choice", "count": 0, "target": 0, "purpose": "the wounds", "ask": {
+		"choice": {"id": "wound_alloc:x:%s:0" % _guard.unit_id, "options": options, "wounds": 3, "ctx": {"deadly": [3, 3]}}}}
+	SoloHarness.owner_request_roll(_t.main, JSON.parse_string(JSON.stringify(ask)), 2)
+	await _t.runner.simulate_frames(3)
+	await _answer(_guard, [3, 5, 1])
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
+	assert_int(sent.size()).override_failure_message(_said()).is_equal(1)
+	assert_array(sent[0]["p"]["faces"]).override_failure_message(_said()).is_equal(["slot:3,slot:5,slot:1"])
+	assert_int(_t.count("Guard: not that model")).override_failure_message(_said()).is_equal(0)

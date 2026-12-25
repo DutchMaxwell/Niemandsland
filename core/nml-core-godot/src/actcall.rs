@@ -657,10 +657,11 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("landings", &landings_of(state, &landings));
         }
         ActStep::Open => out.set("step", "open"),
-        ActStep::NeedChoice { id, options, owner, wounds, lines, landings } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings } => {
             out.set("step", "need_choice");
             out.set("id", id.as_str());
             out.set("wounds", wounds);
+            out.set("deadly", &deadly.iter().map(|x| x.to_variant()).collect::<VarArray>());
             let mut all = VarArray::new();
             for o in &options {
                 all.push(&o.as_str().to_variant());

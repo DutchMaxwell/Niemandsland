@@ -8021,7 +8021,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return "use" if await _solo_ask("%s — %s" % [unit.get_name(), rule],
 			"Use %s once this game %s?" % [rule, effect], "Use now", "Keep for later") else "keep"
 	if id.get_slice(":", 0) == "wound_alloc":
-		return await _solo_pick_wound_slots(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), options, wounds)
+		return await _solo_pick_wound_slots(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), options, wounds, ctx.get("deadly", []))
 	if id.get_slice(":", 0) == "hero_morale":
 		var hu := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
 		if hu == null:
@@ -8120,13 +8120,14 @@ func _solo_pick_interference(options: Array, ctx: Dictionary) -> String:
 
 ## P4.D-24: the owner's answer to the core's wound allocation (`wound_alloc:...`) - the #172 prompt in collect mode. A click
 ## only PREVIEWS (a pip on this screen, no wound); the clicked models in order are the answer and the core lands them.
-## `wounds` = the failed saves the driver counted (0 = unknown: the prompt stays open until right-click). "" = nothing was
-## clicked, or the options do not match the models on this table: the core's own order stands.
-func _solo_pick_wound_slots(target: GameUnit, options: Array, wounds: int) -> String:
+## `wounds` = how many the core asks for (0 = unknown: the prompt stays open until right-click), `deadly` = the damage of each
+## Deadly wound among them, placed first. "" = nothing was clicked, or the options do not match the models on this table: the
+## core's own order stands.
+func _solo_pick_wound_slots(target: GameUnit, options: Array, wounds: int, deadly: Array) -> String:
 	if target == null or target.get_alive_models_with_attached().size() != options.size():
 		return ""
 	var picks: Array = []
-	await _solo_prompt_wound_allocation(target, wounds, picks)
+	await _solo_prompt_wound_allocation(target, wounds, picks, PackedInt64Array(deadly))
 	return ",".join(picks.map(func(i: Variant) -> String: return str(options[int(i)])))
 
 
@@ -12476,14 +12477,15 @@ func _solo_reset_all_fatigue() -> void:
 ## not clicked (0 when every wound asked for was clicked; the ask is capped at the wounds the unit has left). P4.D-24:
 ## the core lands the wounds; `NmlCore.wound_alloc_options` decides the open budget, legal next slots, hero-last refusal
 ## and kill-pip status. A click wounds nothing - it appends the slot to `collect`, previews a pip. `wounds` 0 = unknown.
-func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array) -> int:
+## `deadly`: the damage of each Deadly wound; the first clicks place them.
+func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array, deadly := PackedInt64Array()) -> int:
 	var alive: Array = target.get_alive_models_with_attached()
 	var cap: Dictionary = _solo_capture_for_morale(target)
 	var core: Object = cap.get("core")
 	var h := int(cap.get("h", 0))
 	var ask_opts := func() -> Dictionary:
 		return {} if core == null or h == 0 else core.wound_alloc_options(
-			h, target.unit_id, PackedInt64Array(collect), AiActRecorder.rules_epoch)
+			h, target.unit_id, PackedInt64Array(collect), AiActRecorder.rules_epoch, deadly)
 	var opts: Dictionary = ask_opts.call()
 	if opts.is_empty():
 		if core != null and h != 0:
@@ -12495,7 +12497,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
 	var open := wounds <= 0
-	var left := int(opts["total_remaining"]) if open else mini(wounds, int(opts["total_remaining"]))
+	var left := int(opts["total_remaining"]) if open else mini(wounds, int(opts["total_remaining"]) + deadly.count(0))
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
@@ -12533,7 +12535,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 			continue
 		if not (opts["legal"] as PackedInt64Array).has(at): continue
 		collect.append(at)
-		_vfx_pip(ResultPips.Kind.KILL if (opts["kills"] as PackedInt64Array).has(at) else ResultPips.Kind.WOUND, mi, 1, true)
+		_vfx_pip(ResultPips.Kind.KILL if (opts["kills"] as PackedInt64Array).has(at) else ResultPips.Kind.WOUND, mi, int(opts["deals"]), true)
 		left -= 1
 		opts = ask_opts.call()
 		if opts.is_empty():
@@ -12584,13 +12586,13 @@ func _vfx_unit_eye(unit: GameUnit) -> Vector3:
 	return Vector3.INF if c == Vector3.INF or c == Vector3.ZERO else c + Vector3.UP * (_solo_unit_los_height_m(unit) + 0.03)
 
 
-## VFX #1: one result mark over a model's LOS eye, from the allocation that just happened.
+## VFX #1: one result mark over a model's LOS eye, from the allocation that just happened: a kill, or `count` wounds (0 = no mark).
 ## `preview` (P4.D-24): the owner's placement before the core lands it - drawn on this screen only, no collapse, no cue sent.
 func _vfx_pip(kind: ResultPips.Kind, mi: ModelInstance, count: int, preview := false) -> void:
 	var eye := ResultPips.eye_of(mi)
 	if eye == Vector3.INF or count <= 0:
 		return
-	var cue := {"k": "pip", "t": int(kind), "at": eye, "n": count, "m": int(ModelStuff.stuff_of(mi.unit)),
+	var cue := {"k": "pip", "t": int(kind), "at": eye, "n": 1 if kind == ResultPips.Kind.KILL else count, "m": int(ModelStuff.stuff_of(mi.unit)),
 		"b": mi.node.global_position}
 	if result_pips != null and not preview:
 		result_pips.flash_model(mi.node, kind)   # local picture, like the collapse below: peers see the rim mark
