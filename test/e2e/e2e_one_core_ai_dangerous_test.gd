@@ -152,7 +152,8 @@ func test_a_unit_that_cannot_shoot_still_takes_its_test_through_the_core() -> vo
 
 ## `_run_ai_shooting` with a test owed (`core_dangerous`), the board captured, the attacker in a Dangerous block. `act`
 ## builds the units and returns [att, foes]. Returns the tally, the report afterwards, the core's activations and refusals.
-func _shooting(act: Callable, seed: int) -> Dictionary:
+## `walk_in` = how far every model of the attacker walks after the board was captured.
+func _shooting(act: Callable, seed: int, walk_in := 0.0) -> Dictionary:
 	var made: Array = act.call()
 	var att := made[0] as GameUnit
 	var painted: Dictionary = Harness._paint_cover(_main, att, _main.terrain_overlay.TerrainType.DANGEROUS)
@@ -161,6 +162,8 @@ func _shooting(act: Callable, seed: int) -> Dictionary:
 		"core_dangerous": dice}
 	_main.seed_tray_rng(seed)
 	_main._solo_core_ai_h = CoreActivation.capture(_main)
+	for m: ModelInstance in att.get_alive_models_with_attached():
+		m.node.global_position.x += walk_in * SoloController.INCHES_TO_METERS
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
@@ -171,8 +174,10 @@ func _shooting(act: Callable, seed: int) -> Dictionary:
 	_main.solo_controller._core_node_ready().release(_main._solo_core_ai_h)
 	_main._solo_core_ai_h = 0
 	var out := {"tally": _tally(lines), "report": report, "core": CoreActivation.ai_runs - ran,
-		"refused": CoreActivation.ai_refusals - refused, "gone": att.is_destroyed(), "lines": lines}
-	_free([att] + (made[1] as Array), painted)
+		"refused": CoreActivation.ai_refusals - refused, "gone": att.is_destroyed(), "lines": lines,
+		"left": ([att] + att.get_attached_heroes()).map(func(u: GameUnit) -> Array: return u.models.map(
+			func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0))}
+	_free([att] + att.get_attached_heroes() + (made[1] as Array), painted)
 	await _main.get_tree().process_frame
 	return out
 
@@ -224,3 +229,28 @@ func test_a_test_paid_on_the_table_that_wipes_the_unit_stops_the_volley() -> voi
 				"fired from a dead unit: %s" % [r["lines"]]).is_equal(0)
 		assert_int(int((r["tally"] as Dictionary)["tests"])).is_equal(1)
 	assert_bool(wiped >= 3).override_failure_message("only %d seeds wiped the unit" % wiped).is_true()
+
+
+## The core reads a walk of at most 0.1" as a Hold and names the spots the models started on; the table has them on the new ones.
+## The wounds of the unit's own test land all the same, on the same models as without the walk.
+## RED: the landing looks for a model within 1 mm of the start spot -> after 0.05" and 0.09" nobody takes the wounds that were said.
+func test_the_wounds_of_the_test_land_after_a_walk_of_any_length(shape: String, tough: int, dead: int, hero: bool, test_parameters := [
+		["one wound each", 1, 0, false], ["Tough(3)", 3, 0, false], ["after losses", 1, 2, false], ["with a joined Hero", 1, 3, true]]) -> void:
+	var act := func() -> Array:
+		var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": 5, "x_in": -10.0, "tough": tough}, true), {})
+		if hero:
+			Harness._join_hero(_main, att, SIDE.merged({"player": 2, "name": "Boss", "models": 1, "x_in": -10.0, "tough": 3, "base_radius_in": 0.5,
+				"stand_x_in": -11.5, "stand_z_in": 0.0, "weapon": {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}}, true))
+		for i in dead:   # the first ones, so the living models are not numbered as the unit's list is
+			(att.models[i] as ModelInstance).is_alive = false
+		return [att, [_def(40.0)]]
+	var said := 0
+	for s in 5:
+		var still := await _shooting(act, s)
+		for walk in [0.03, 0.05, 0.09, 0.3]:
+			var r := await _shooting(act, s, walk)
+			var why := "%s, seed %d, walked %.2f\", core %d:\n%s" % [shape, s, walk, r["core"], "\n".join(r["lines"])]
+			assert_int(int(r["core"])).override_failure_message("the core did not take it: " + why).is_equal(1)
+			assert_array(r["left"]).override_failure_message("wounds left %s, without the walk %s; %s" % [r["left"], still["left"], why]).is_equal(still["left"])
+			said += int((r["tally"] as Dictionary)["wounds"])
+	assert_int(said).override_failure_message("no test wounded anybody").is_greater(3)
