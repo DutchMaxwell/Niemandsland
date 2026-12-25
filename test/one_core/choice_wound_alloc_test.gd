@@ -789,6 +789,16 @@ func test_core_wound_alloc_options_door_answers_hero_tough_and_fails_closed() ->
 	assert_array(Array(ot_dead["legal"])).is_equal([0, 1])
 	assert_int(int(ot_dead["tough_lead"])).is_equal(-1)
 
+	# From 199 the first pick places the question's Deadly wound whole; before, a pick was one wound.
+	var deadly := PackedInt64Array([3, 2])
+	var od: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 199, deadly)
+	assert_array(Array(od["remaining"])).is_equal([3, 3, 0])
+	assert_array(Array(od["tough_blocked"])).is_empty()
+	assert_int(int(od["deals"])).is_equal(2)
+	var od_old: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 198, deadly)
+	assert_array(Array(od_old["remaining"])).is_equal([3, 3, 2])
+	assert_int(int(od_old["deals"])).is_equal(1)
+
 	# Tied pre-wounded Tough models: cheaper kit (slot 1) leads, NOT lowest index (slot 0)
 	var o_tied: Dictionary = core.wound_alloc_options(h, tied.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_int(int(o_tied["tough_lead"])).override_failure_message("must follow chain_casualty_order, not lowest index").is_equal(1)

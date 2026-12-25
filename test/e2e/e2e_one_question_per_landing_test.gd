@@ -248,9 +248,9 @@ func _weapon(title: String, melee: bool, count: int, rules: Array) -> OPRApiClie
 	return w
 
 
-## The Guard's six models, `tough` wounds each, or two and a Hero, take `deadly` Deadly(3) wounds and `plain` others; `ignore` = the
-## ignore dice of Regeneration, in spans. Returns what the owner was asked.
-func _deadly_volley(seat: String, melee: bool, tough: int, deadly: int, plain: int, ignore: Array, on: Array, hero: bool) -> Array:
+## The Guard's `models`, `tough` wounds each, with or without a Hero, take `deadly` Deadly(3) wounds and `plain` others; `ignore` =
+## the ignore dice of Regeneration, in spans. Returns what the owner was asked.
+func _deadly_volley(seat: String, melee: bool, models: int, tough: int, deadly: int, plain: int, ignore: Array, on: Array, hero: bool) -> Array:
 	await _table(seat)
 	var mine := 1 if seat == "S" else 2
 	_foe = _t.unit("gf", 3 - mine, "Foe", deadly + plain, 1, 3.0 if melee else 10.0, 0.0)
@@ -259,7 +259,8 @@ func _deadly_volley(seat: String, melee: bool, tough: int, deadly: int, plain: i
 		weapons.append(_weapon("Gun", melee, plain, []))
 	_foe.source_data.weapons.assign(weapons)
 	_foe.unit_properties["quality"] = 2
-	_guard = _t.unit("gf", mine, "Guard", 2 if hero else 6, tough, 0.0, 0.0, {}, ["Regeneration"] if not ignore.is_empty() else [])
+	_guard = _t.unit("gf", mine, "Guard", models, tough, 0.0, 0.0, {}, ["Regeneration"] if not ignore.is_empty() else [])
+	_guard.models[0].properties["equipment"] = ["Musician"]   # one model of another kind, so it matters who falls
 	_guard.unit_properties["defense"] = 6
 	if hero:
 		_hero = _t.unit("gf", mine, "Sarge", 1, 6, 0.0, 12.0, {}, ["Hero"])
@@ -298,9 +299,11 @@ func test_every_deadly_wound_is_placed_by_its_owner(what: String, seat: String, 
 		["with plain wounds", "O", 3, 2, 2, [], [3, 5, 1, 1], 0, [3, 1, 3, 0, 3, 0]],
 		["one ignored", "H", 3, 2, 0, [YES, YES, YES, NO, NO, NO], [3, 5], 0, [3, 3, 3, 3, 3, 0]],
 		["a part ignored", "H", 3, 2, 0, [YES, NO, NO, NO, NO, NO], [3, 5, 3], 1, [3, 3, 3, 0, 3, 3]],
+		["more Deadly wounds than wounds left", "H", 1, 3, 0, [YES, YES, YES, YES, YES, YES, NO, NO, NO], [0, 1, 1], 0, [1, 0]],
 		["the Hero last", "H", 3, 3, 0, [], [0, 1, 2], 0, [0, 0, 3]],
 		["the Hero last", "S", 3, 3, 0, [], [0, 1, 2], 0, [0, 0, 3]]]) -> void:
-	var asked := await _deadly_volley(seat, what == "in a melee", tough, deadly, plain, ignore, on, what == "the Hero last")
+	var hero := what == "the Hero last"
+	var asked := await _deadly_volley(seat, what == "in a melee", left.size() - int(hero), tough, deadly, plain, ignore, on, hero)
 	assert_int(asked.size()).override_failure_message("asked %s:\n%s" % [asked, _said()]).is_greater(0)
 	assert_int(asked[0][0]).override_failure_message("the card asks for %d:\n%s" % [asked[0][0], _said()]).is_equal(deadly + plain)
 	assert_array(_wounds()).override_failure_message("wounds left %s:\n%s" % [_wounds(), _said()]).is_equal(left)
@@ -312,17 +315,29 @@ func test_every_deadly_wound_is_placed_by_its_owner(what: String, seat: String, 
 		assert_array((sent[0]["p"]["ask"]["choice"]["ctx"] as Dictionary).get("deadly", [])).is_equal([3, 3])
 
 
-## The other side of the wire: the player who is asked from another machine sees each Deadly wound kill its model.
-func test_the_asked_player_places_deadly_wounds_on_their_own_machine() -> void:
+## The marks on the table now, each [kind, number].
+func _marks() -> Array:
+	return _t.main.result_pips.get_children().filter(func(m: Node) -> bool: return m is MeshInstance3D).map(func(m: MeshInstance3D) -> Array:
+		var look := m.material_override as ShaderMaterial
+		return [look.get_shader_parameter("shape"), look.get_shader_parameter("count")])
+
+
+## The other side of the wire: the player who is asked from another machine sees at each click what the Deadly wound does to the model.
+@warning_ignore("unused_parameter")
+func test_the_asked_player_places_deadly_wounds_on_their_own_machine(tough: int, deadly: Array, on: Array, marks: Array, test_parameters := [
+		[3, [3, 3], [3, 5, 1], [[ResultPips.Kind.KILL, 1], [ResultPips.Kind.KILL, 1], [ResultPips.Kind.WOUND, 1]]],
+		[6, [3, 0], [3, 3, 3], [[ResultPips.Kind.WOUND, 3], [ResultPips.Kind.WOUND, 1]]]]) -> void:   # the second one is ignored whole
 	await _table("O")
-	_guard = _t.unit("gf", 1, "Guard", 6, 3, 0.0, 0.0)
+	_t.main.result_pips.force_for_tests = true
+	_guard = _t.unit("gf", 1, "Guard", 6, tough, 0.0, 0.0)
 	var options := range(6).map(func(i: int) -> String: return "slot:%d" % i)
 	var ask := {"req": 7, "rs": "t", "unit": _guard.unit_id, "kind": "choice", "count": 0, "target": 0, "purpose": "the wounds", "ask": {
-		"choice": {"id": "wound_alloc:x:%s:0" % _guard.unit_id, "options": options, "wounds": 3, "ctx": {"deadly": [3, 3]}}}}
+		"choice": {"id": "wound_alloc:x:%s:0" % _guard.unit_id, "options": options, "wounds": 3, "ctx": {"deadly": deadly}}}}
 	SoloHarness.owner_request_roll(_t.main, JSON.parse_string(JSON.stringify(ask)), 2)
 	await _t.runner.simulate_frames(3)
-	await _answer(_guard, [3, 5, 1])
+	await _answer(_guard, on)
+	assert_array(_marks()).override_failure_message("the marks: %s" % [_marks()]).is_equal(marks)
 	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
 	assert_int(sent.size()).override_failure_message(_said()).is_equal(1)
-	assert_array(sent[0]["p"]["faces"]).override_failure_message(_said()).is_equal(["slot:3,slot:5,slot:1"])
+	assert_array(sent[0]["p"]["faces"]).override_failure_message(_said()).is_equal([",".join(on.map(func(i: int) -> String: return "slot:%d" % i))])
 	assert_int(_t.count("Guard: not that model")).override_failure_message(_said()).is_equal(0)
