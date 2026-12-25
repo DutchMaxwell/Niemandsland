@@ -288,6 +288,9 @@ fn notes_of(n: &MoveNotes) -> VarDictionary {
     d.set("charge_cut", n.charge_cut as i64);
     d.set("charge_torn", n.charge_torn);
     d.set("stall_through", n.stall_through);
+    if let Some(band) = n.shortened_from {
+        d.set("shortened_from", band);
+    }
     if let Some((toll, cap)) = n.stall_toll {
         d.set("stall_toll", toll);
         d.set("stall_cap", cap);

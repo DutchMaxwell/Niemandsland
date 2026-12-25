@@ -6076,7 +6076,7 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	sc._move_extra = {}
 	if not record:
 		return r
-	var why := "difficult cap" if float(r["budget_in"]) + 0.01 < band_in else "core move door"
+	var why := short_move_why(r, band_in)
 	sc.record_decision({"kind": "move", "unit": unit.get_name(), "candidates": [], "chosen": "", "why": why,
 		"rule": "%s move bands, difficult 6\" cap; the rules core's move" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"data": data})
@@ -6744,6 +6744,18 @@ static func move_notes(who: String, n: Dictionary, band_in: float) -> Array:
 		out.append("%s: %s stop short of a container or wall (Terrain height: a base may not end its move on a container or its wall; Unit Coherency waits)" % [who, count.call("container_cut")])
 	out.append_array(Array(n.get("lines", [])))   # the core mover's own lines (a regiment's Pivot)
 	return out
+
+
+## Why the core granted a move less than its band (inches), for the move record and the player's Auto line: the Difficult cap
+## (GF / AoF Core Rules v3.6.1 p. 1) when it took length off, Unit Coherency (p. 1) when the whole unit stops sooner to stay together.
+static func short_move_why(r: Dictionary, band_in: float) -> String:
+	var from: Variant = (r["notes"] as Dictionary).get("shortened_from")
+	var why: PackedStringArray = []
+	if float(r["budget_in"] if from == null else from) + 0.01 < band_in:
+		why.append("difficult cap")
+	if from != null:
+		why.append("kept together (Unit Coherency)")
+	return "core move door" if why.is_empty() else ", then ".join(why)
 
 
 ## Why a core move takes the Dangerous test (`dangerous_why` of the move record, the table's wording).

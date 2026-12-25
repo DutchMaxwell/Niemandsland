@@ -159,6 +159,9 @@ pub struct MoveNotes {
     pub charge_torn: bool,
     /// #3090 `danger_detour`: the sidestep or stop short the move ran on.
     pub detour: Option<Detour>,
+    /// The band, inches, before the whole unit was shortened because its full move was torn or held back (`rescue_should_fire`);
+    /// `None` when it was not. Below it the Difficult cap took nothing off. From `EPOCH_199_MARK_GRANTS`, older logs keep their words.
+    pub shortened_from: Option<f64>,
     /// The stall escalation took the through-plan (`stall_through`, a `dangerous_why` cause).
     pub stall_through: bool,
     /// `through_toll_verdict` of that through-plan: (expected toll in wounds, cap), `None` when no route tests.
@@ -1717,6 +1720,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                     movers: self.movers.clone(), end: self.pos.clone(), arc_in: 0.0, climb_in: 0.0,
                     dangerous: vec![false; self.movers.len()], trails: Vec::new(), call: best_call, charge_cut: false, notes, pose: None, hit: None };
             }
+            if best_reach < budget_in && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { notes.shortened_from = Some(budget_in); }
             (planned, trails, budget_in, call) = (best_pos, best_trails, best_reach, best_call);
         }
         // The forward lane being jammed does not reduce the legal lateral band.
@@ -1757,7 +1761,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                         let ach = achieved_in(&starts, &p4);
                         let coherent = super::gate::coherent_placement(&p4, &radii_in, compare);
                         if (coherent && !best_coherent) || (coherent == best_coherent && ach > best_ach + 0.005 / IN2M) {
-                            (planned, trails, call, budget_in) = (p4, t4, c4, granted_reach);
+                            (planned, trails, call, budget_in, notes.shortened_from) = (p4, t4, c4, granted_reach, None);
                             (best_ach, best_coherent) = (ach, coherent);
                         }
                         if !big && best_coherent && best_ach >= 1.0 { break; }
