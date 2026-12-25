@@ -2350,8 +2350,8 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band_in: f6
         !flying && !targets_in(&pos, goal, band_in, own_r_m, t, half, terrain::is_dangerous);
     let far = |cap: f64, class: fn(i32) -> bool| gap > cap || {
         let to: Vec<V3> = tgt.iter().map(|m| pos_of(state, *m)).collect();
-        let bases = [&movers, &tgt].iter().map(|u| u.iter().map(|m| radius_of(state, *m)).fold(0.0, f64::max)).sum::<f64>();
-        !t.within_reach(&pos, &to, (cap + crate::sim::BASE_CONTACT_EPSILON_IN) * IN2M + bases, class)
+        let bases = [&movers, &tgt].map(|u| u.iter().map(|m| radius_of(state, *m)).fold(0.0, f64::max));
+        !t.within_reach(&pos, &to, (cap + crate::sim::BASE_CONTACT_EPSILON_IN) * IN2M, bases, class)
     };
     if open[0] && far(if ignores_difficult { band_in } else { DIFFICULT_MOVE_CAP_IN }, terrain::is_difficult)
         || open[1] && far(band_in, |k| terrain::is_dangerous(k) || terrain::is_unstable(k)) { return None; }

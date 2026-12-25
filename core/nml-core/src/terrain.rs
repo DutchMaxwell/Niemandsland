@@ -950,9 +950,12 @@ impl Terrain {
         NONE
     }
 
-    /// Can a way of `reach` metres from one of `from` to one of `to` (world metres) touch `class` ground, painted or free-placed?
-    /// Only the straight distances to the piece and on from it are read, so a yes is no promise, a no is one.
-    pub fn within_reach(&self, from: &[V3], to: &[V3], reach: f64, class: fn(i32) -> bool) -> bool {
+    /// Can a base of `radius` that walks `way` from one of `from` into contact with a base of `to_radius` at one of `to` touch
+    /// `class` ground, painted or free-placed (world metres)? Only the straight distances to the piece and on from it are read,
+    /// so a yes is no promise, a no is one: a base on the piece at a point of its way stands with its centre at most `radius`
+    /// off it, there and back, and it ends `radius + to_radius` from the target's centre.
+    pub fn within_reach(&self, from: &[V3], to: &[V3], way: f64, [radius, to_radius]: [f64; 2], class: fn(i32) -> bool) -> bool {
+        let reach = way + 3.0 * radius + to_radius;
         let turned = |p: V3, by: f64| [f64::from(p[0]) * by.cos() - f64::from(p[2]) * by.sin(), f64::from(p[0]) * by.sin() + f64::from(p[2]) * by.cos()];
         let near = |at: &dyn Fn(V3) -> [f64; 2], he: [f64; 2]| {
             let least = |ps: &[V3]| ps.iter().map(|&p| { let q = at(p); (q[0].abs() - he[0]).max(0.0).hypot((q[1].abs() - he[1]).max(0.0)) }).fold(f64::INFINITY, f64::min);

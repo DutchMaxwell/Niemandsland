@@ -4,7 +4,7 @@
 //! could not charge at all. Now a free way still comes first; only when none reaches the target the charge goes through:
 //! Difficult ground within its 6" cap, Dangerous ground with the one test of the unit.
 
-use super::charge_finished_landing_199::{board, declared, played, scene};
+use super::charge_finished_landing_199::{board, declared, played, scene, R_IN};
 use super::*;
 use crate::acts::EPOCH_199_MARK_GRANTS as LIVE;
 use crate::mv::step::MoveRules;
@@ -44,6 +44,9 @@ fn difficult_ground_is_charged_through_within_six_inches_only() {
     let far = |gap: f64, e: u32| declared(&[[0.0, -1.0]], [0.0, gap + 0.26], &t, e);
     assert_eq!([LIVE - 1, LIVE].map(|e| far(5.5, e)), [true, true], "a straight way was found before");
     assert_eq!([LIVE - 1, LIVE].map(|e| far(6.5, e)), [false, false]);
+    // Past the corner of one cell there is a way round, too long for the 6": only the way through it reaches the target.
+    let corner = board(&[[15, 15, FOREST]]);
+    assert_eq!([LIVE - 1, LIVE].map(|e| declared(&[[0.0, 0.0]], [4.5, 4.5], &corner, e)), [false, true]);
 }
 
 /// The first model dies on the way. The others are placed from their own starts, across the belt too, for the unit has taken its
@@ -54,6 +57,26 @@ fn after_a_loss_the_survivors_reach_the_target_from_their_own_starts() {
     let acts = played(&[[0.2, 0.0], [-1.1, 0.0], [-2.4, 0.0]], [1.5, 12.3], &t, LIVE);
     assert!(acts.iter().filter(|a| a.1).count() > 5, "seeds with a loss");
     for (tests, _, fought, log) in acts { assert!(tests == [3] && fought, "{log:?}"); }
+}
+
+/// One Difficult cell and one Dangerous cell behind it: opening one kind alone still leads round the other. The way through both
+/// keeps the 6" and takes the test.
+#[test]
+fn a_charge_goes_through_both_kinds_when_it_must() {
+    let t = board(&[[15, 15, FOREST], [15, 16, DANGEROUS]]);
+    assert_eq!([LIVE - 1, LIVE].map(|e| declared(&[[0.0, 0.0]], [2.0, 6.5], &t, e)), [false, true]);
+    assert!(played(&[[0.0, 0.0]], [2.0, 6.5], &t, LIVE).iter().all(|a| a.0 == [1] && (a.1 || a.2)));
+}
+
+/// A plan through the ground is saved only when no way can touch it: the no of `within_reach` holds for the edge of a large base.
+#[test]
+fn a_base_that_brushes_the_ground_on_its_way_is_within_reach() {
+    let t = board(&[[15, 15, DANGEROUS]]);
+    let at = |x: f64, z: f64| [(x * IN2M) as f32, 0.0, (z * IN2M) as f32];
+    let kind = crate::terrain::is_dangerous;
+    let near = |z: f64| t.within_reach(&[at(-1.5, z)], &[at(9.03, z)], 5.95 * IN2M, [4.0 * IN2M, R_IN * IN2M], kind);
+    assert!(t.way_crosses(at(-1.5, 6.9), at(4.4, 6.9), 4.0 * IN2M, kind), "the base brushes the cell");
+    assert_eq!([6.9, 12.0].map(near), [true, false]);
 }
 
 /// Below `EPOCH_199_MARK_GRANTS` a test the unit owes opens no Dangerous ground to the close-in: the first of the three left standing

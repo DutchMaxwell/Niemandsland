@@ -12,7 +12,7 @@ use crate::state::ProfileCache;
 use crate::terrain::{CellParams, PlainTerrain, Terrain, CONTAINER, DANGEROUS, RUINS};
 use serde_json::json;
 
-const R_IN: f64 = 0.63;
+pub(super) const R_IN: f64 = 0.63;
 const BAND_IN: f64 = 12.0;
 
 fn profile(id: &str, models: usize) -> String {
