@@ -3590,10 +3590,11 @@ static func _start_models(main) -> Array:
 	return out
 
 
-## `_start_models` with the places of the core's board `h`, which was taken earlier: at the activation's start. Since then a
-## unit's player may have put it elsewhere, or hold it in the hand (online the other table sees each step of that drag), and a landing
-## names the place on the board. Two kinds keep the table's own places: the acting unit and its Heroes, which walked on purpose, and
-## a unit that lost a figure by hand since, because its numbers no longer fit the board's.
+## `_start_models` with the places of the core's board `h`, the one this call was given: from the Start, or after a cast. Since
+## then a unit's player may have put it elsewhere, or hold it in the hand (online the other table sees each step of that drag),
+## and a landing names the place on the board. The table's own places stay for the acting unit with its joined Heroes, which walked
+## on purpose, and for a unit with another number of figures than on the board: one was taken off by hand, or it rides in a
+## transport or waits in reserve (no places there). Only the number is compared: one off and one back on is not noticed.
 static func _board_models(main, h: int, active: GameUnit) -> Array:
 	var out := _start_models(main)
 	var units: Dictionary = (main.solo_controller as SoloController)._core_node_ready().plain_of(h).get("units", {})

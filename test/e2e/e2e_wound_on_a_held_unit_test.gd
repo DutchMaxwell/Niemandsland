@@ -85,7 +85,7 @@ func _fallen(u: GameUnit) -> Array:
 
 
 func _assert_landed(line: GameUnit, how: String) -> void:
-	assert_int(_said()).override_failure_message("no wound to land: %s" % [_t.lines]).is_less(FIGURES)
+	assert_int(_said()).override_failure_message("no wound to land, or nobody left: %s" % [_t.lines]).is_between(1, FIGURES - 1)
 	assert_int(line.get_alive_count()).override_failure_message("%s: the log says %d of %d are left, %d stand: %s"
 		% [how, _said(), FIGURES, line.get_alive_count(), _t.lines]).is_equal(_said())
 
@@ -97,6 +97,8 @@ func test_the_computers_volley_lands_on_a_unit_the_player_moves(how: String, tes
 	var line: GameUnit = _shooter_and_line(2, 22)[1]   # out of range: the computer walks first
 	line.is_activated = true
 	SoloHarness.instant(_t.main, false)
+	SkirmishTable.seed_every_throw(_t.main)   # the throws take their time, their faces are fixed
+	_t.main.seed_tray_rng(5)
 	var done := []
 	(func() -> void: done.append(await SoloHarness.activate_one_ai(_t.main))).call()
 	var deadline := Time.get_ticks_msec() + 60000
@@ -153,7 +155,10 @@ func _carry(u: GameUnit, dx: float, dz: float) -> void:
 	for m: ModelInstance in u.get_alive_models_with_attached():
 		var to: Vector3 = m.node.global_position + Vector3(dx, 0, dz) * INCH
 		batch.append_array([int(m.node.get_meta("network_id")), to.x, to.y, to.z])
+	var first: Node3D = (u.get_alive_models()[0] as ModelInstance).node
+	var stood := first.global_position
 	_t.real_net().move_objects_batch_networked(batch)
+	assert_float(first.global_position.distance_to(stood) / INCH).override_failure_message("the unit did not move").is_greater(1.0)
 
 
 ## The line of a scene, its Hero included, and the attacker: [attacker, line, the line's Hero or null].
@@ -177,6 +182,7 @@ func _scene(scene: String) -> Array:
 			(att.source_data as OPRApiClient.OPRUnit).weapons[0].attacks = 24
 			var hero := _t.unit("gf", 1, "Hero", 1, 6, -7.0, -1.5, {}, ["Hero"])
 			EquipmentDistributor.attach_hero_to_unit(hero, line)
+			assert_object(hero.get_attached_to()).is_same(line)
 			units.append(hero)
 	_spawned(units)
 	return units
@@ -190,6 +196,7 @@ func _activation(scene: String, dice: int, dx: float, dz: float) -> Dictionary:
 	var units := _scene(scene)
 	var att: GameUnit = units[0]
 	var line: GameUnit = units[1]
+	var row := line.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	var h := CoreActivation.capture(_t.main, true)
 	var report := {"unit": att, "moved": scene == "strafing", "action": AiDecision.Action.HOLD}
 	if scene == "strafing":
@@ -210,6 +217,12 @@ func _activation(scene: String, dice: int, dx: float, dz: float) -> Dictionary:
 	_t.main.solo_controller._core_node_ready().release(h)
 	_t.main.solo_controller.last_move_paths = []
 	assert_bool(ran).override_failure_message("%s: the core did not take it" % scene).is_true()
+	if _t.lines.any(func(l: String) -> bool: return l.contains("moved 6\"")):   # a push goes from the places on the board
+		for i in FIGURES:
+			var m: ModelInstance = line.models[i]
+			if m.is_alive:
+				assert_float(((m.node.global_position - row[i]) * Vector3(1, 0, 1)).length() / INCH).override_failure_message(
+					"figure %d was not pushed 6\": %s" % [i, _t.lines]).is_equal_approx(6.0, 0.05)
 	var left := {"shaken": line.is_shaken, "log": _t.lines.duplicate(), "wounds": []}
 	for u: GameUnit in units:
 		left["wounds"].append(u.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0))
@@ -221,7 +234,7 @@ func _activation(scene: String, dice: int, dx: float, dz: float) -> Dictionary:
 ## what lands after it goes by the places after the push.
 func test_the_same_figures_are_hit_wherever_the_unit_was_put(scene: String, needs: Array, test_parameters := [
 		["a volley", ["Line takes"]], ["strafing", ["passes over Line", "Line takes"]],
-		["a push between two landings", ["Breath Attack", "Mind Control", "Line takes"]],
+		["a push between two landings", ["Breath Attack", "Shaken, moved 6", "Line takes"]],
 		["a joined Hero", ["Line takes"]]]) -> void:
 	await _table("A")
 	var seen := false
@@ -337,8 +350,10 @@ func test_a_heal_lands_on_a_patient_moved_after_the_start(moved: bool, test_para
 	patient.is_activated = true
 	assert_bool(await _t.start(medic)).is_true()
 	if moved:
+		var stood := hurt.node.global_position
 		assert_bool(await _hold(patient, -3.0, 4.0)).is_true()
 		await _let_go()
+		assert_float(hurt.node.global_position.distance_to(stood) / INCH).override_failure_message("it went back").is_greater(3.0)
 	await _t.shoot(medic, foe)
 	await _t.runner.simulate_frames(20)
 	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("Mend"))).override_failure_message(str(_t.lines)).is_true()
