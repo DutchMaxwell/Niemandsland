@@ -22,6 +22,7 @@ const SANDBOX_YAW := 45.0                # its rotation about the table's up axi
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _saved_epoch := AiActRecorder.rules_epoch
 
 
 func before_test() -> void:
@@ -39,6 +40,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _saved_epoch
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -71,9 +73,9 @@ func _painted_board() -> void:
 ## Step 22c (plan item B2): the painted board above, but the free piece is a REAL 3D sandbox forest, spawned and rotated
 ## the way a player's drag does it (`ObjectManager.spawn_sandbox_terrain`); the overlay reads it through main's own
 ## `_sandbox_terrain_shapes` (node footprint, kind, position, yaw) and the core through the game header's `sandbox` list.
-## Centre and yaw are chosen so the piece overlaps no other piece and its rotation decides the sight: at +45 degrees it
-## blinds shooter 1 (shooters 0 and 2 keep a line, shooter 0's through the see-through ruin cell, so every shape keeps a
-## model in sight); a core that read -45 degrees would blind shooter 0 instead.
+## Centre and yaw are chosen so the piece overlaps no other piece and its rotation decides the sight: at +45 degrees shooter
+## 2 keeps a line (shooter 0 is behind the piece and the wood, shooter 1's last line cuts the corner of the painted wood: clear below
+## EPOCH_199_MARK_GRANTS); a core that read -45 degrees would give shooter 0 its line back.
 func _sandbox_board() -> Node3D:
 	_painted_board()
 	return await _spawn_piece()
@@ -187,18 +189,33 @@ func _run(s: int, advance: bool, board: bool, step_in := 4.0) -> Dictionary:
 
 
 # Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
+# The five boards with a free piece, from EPOCH_199_MARK_GRANTS: one more line is hidden than below it. Shooter 1 (x 4", z 1.6")
+# to target 2 (x 12", z 4.0") runs 0.35" inside the painted wood (x 6..9", z 3..6"), over its corner at x 9", z 3"; the look at
+# every quarter cell had its nearest point exactly on the edge. By exact geometry, counted from 0:
+#   sandbox, sandbox_added: shooters 1 and 2 saw the foe, now 2 alone;   sandbox_rotated: 0, 1 and 2, now 0 and 2
+#   sandbox_deleted, free_blocker: the same shooters see it, but target 2 is behind a blocker for most of them now, with
+#   targets 3 and 4 that is most of the unit: Cover, +1 to its Defense rolls
 const WANT_AGGREGATES := {
 	"hold": {"removed": 235, "shaken": 12},
 	"advance": {"removed": 235, "shaken": 12},
 	"terrain": {"removed": 87, "shaken": 0},
+	"sandbox": {"removed": 33, "shaken": 0},
+	"sandbox_rotated": {"removed": 9, "shaken": 0},
+	"sandbox_deleted": {"removed": 13, "shaken": 0},
+	"sandbox_added": {"removed": 4, "shaken": 0},
+	"free_blocker": {"removed": 9, "shaken": 0},
+	"free_roof": {"removed": 9, "shaken": 0},
+	"free_floor": {"removed": 14, "shaken": 0},
+}
+# The same pins below EPOCH_199_MARK_GRANTS, where that line was clear.
+const WANT_BELOW_199 := {
 	"sandbox": {"removed": 58, "shaken": 0},
 	"sandbox_rotated": {"removed": 12, "shaken": 0},
 	"sandbox_deleted": {"removed": 15, "shaken": 0},
 	"sandbox_added": {"removed": 9, "shaken": 0},
 	"free_blocker": {"removed": 14, "shaken": 0},
-	"free_roof": {"removed": 9, "shaken": 0},
-	"free_floor": {"removed": 14, "shaken": 0},
 }
+const MEASURED := AiActRecorder.EPOCH_199_MARK_GRANTS
 
 
 func _gate(advance: bool, board: bool, label := "", fewer := 0, step_in := 4.0) -> void:
@@ -226,7 +243,7 @@ func _gate(advance: bool, board: bool, label := "", fewer := 0, step_in := 4.0) 
 	if OS.has_environment("NML_ONE_CORE_SEEDS"):
 		print("ONE_CORE_ACTIVATION case=%s: NML_ONE_CORE_SEEDS is set, aggregate pins skipped" % case_name)
 	else:
-		var want: Dictionary = WANT_AGGREGATES[case_name]
+		var want: Dictionary = (WANT_BELOW_199 if AiActRecorder.rules_epoch < MEASURED else WANT_AGGREGATES)[case_name]
 		if removed != int(want["removed"]):
 			bad.append("the foe lost %d models over all seeds, the pin says %d" % [removed, int(want["removed"])])
 		if shaken != int(want["shaken"]):
@@ -247,7 +264,8 @@ func test_advance_on_a_terrain_board_equals_the_table(timeout := 900000) -> void
 	await _gate(true, true)
 
 
-func test_advance_on_a_board_with_a_3d_sandbox_piece_equals_the_table(timeout := 900000) -> void:
+func test_advance_on_a_board_with_a_3d_sandbox_piece_equals_the_table(epoch: int, test_parameters := [[MEASURED - 1], [MEASURED]]) -> void:
+	AiActRecorder.rules_epoch = epoch   # before the first capture sends the header
 	await _sandbox_board()
 	await _gate(true, true, "sandbox")
 
@@ -263,16 +281,18 @@ func _held_pieces() -> int:
 	return int(((_main.solo_controller as SoloController)._core_node_ready().header_digest())["sandbox_pieces"])
 
 
-func test_a_piece_rotated_after_the_first_capture_equals_the_table(timeout := 900000) -> void:
+func test_a_piece_rotated_after_the_first_capture_equals_the_table(epoch: int, test_parameters := [[MEASURED - 1], [MEASURED]]) -> void:
+	AiActRecorder.rules_epoch = epoch   # before the first capture sends the header
 	var piece := await _sandbox_board()
 	await _header_sent()
-	piece.rotation.y = deg_to_rad(-SANDBOX_YAW)   # the pose that blinds shooter 0 instead of shooter 1
+	piece.rotation.y = deg_to_rad(-SANDBOX_YAW)   # the pose that gives shooter 0 its line back
 	await _runner.simulate_frames(2)
 	await _gate(true, true, "sandbox_rotated", 28)
 	assert_int(_held_pieces()).is_equal(1)
 
 
-func test_a_piece_deleted_after_the_first_capture_equals_the_table(timeout := 900000) -> void:
+func test_a_piece_deleted_after_the_first_capture_equals_the_table(epoch: int, test_parameters := [[MEASURED - 1], [MEASURED]]) -> void:
+	AiActRecorder.rules_epoch = epoch   # before the first capture sends the header
 	var piece := await _sandbox_board()
 	await _header_sent()
 	piece.set_meta("deleted", true)   # what Delete does: hidden and undoable, no longer a rule
@@ -282,7 +302,8 @@ func test_a_piece_deleted_after_the_first_capture_equals_the_table(timeout := 90
 	assert_int(_held_pieces()).is_equal(0)
 
 
-func test_a_piece_added_after_the_first_capture_equals_the_table(timeout := 900000) -> void:
+func test_a_piece_added_after_the_first_capture_equals_the_table(epoch: int, test_parameters := [[MEASURED - 1], [MEASURED]]) -> void:
+	AiActRecorder.rules_epoch = epoch   # before the first capture sends the header
 	_painted_board()
 	await _header_sent()
 	await _spawn_piece()
@@ -330,7 +351,8 @@ func _stand_in(z_in := 2.8) -> float:
 
 
 ## A free blocker on the ground: sight past it equals the table (the pose blinds shooter 0).
-func test_advance_on_a_board_with_a_free_blocker_equals_the_table() -> void:
+func test_advance_on_a_board_with_a_free_blocker_equals_the_table(epoch: int, test_parameters := [[MEASURED - 1], [MEASURED]]) -> void:
+	AiActRecorder.rules_epoch = epoch   # before the first capture sends the header
 	_painted_board()
 	await _spawn("blocker_6x3", ObjectManager.SandboxPropKind.BLOCKER, Vector2(8.0, -1.0), 15.0)
 	assert_int(int(_main.terrain_overlay._sandbox_shapes()[0]["type"])).is_equal(TerrainRules.TerrainType.CONTAINER)
