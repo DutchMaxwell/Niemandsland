@@ -640,6 +640,28 @@ func test_place_the_rest_after_a_resync_places_on_the_rebuilt_table(timeout := 1
 	await _until(func() -> bool: return not _answers().is_empty())
 
 
+## The host's Second Wind question and its withdrawal during a rebuild are handed on in order: no card is left for a round
+## that is over. The question alone does open its card afterwards.
+func test_a_withdrawn_second_wind_question_leaves_no_card_after_a_rebuild(timeout := 180000) -> void:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var asked := _guest_wound_question(14)
+	var cards := func() -> int:
+		return _main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion() \
+				and (c as PromptCard).title.begins_with("Second Wind")).size()
+	var question := {"slot": 2, "round": 1, "units": [asked.unit.unit_id]}
+	for withdrawn: bool in [false, true]:
+		ArmyImportFlow.join(_main, asked.state)
+		_frame("restore_rules_automation", {})   # the rebuild clamps the level the question needs
+		_frame("second_wind_request", question)
+		if withdrawn:
+			_frame("second_wind_close", {})
+		await _until(func() -> bool: return not _main.save_manager.is_restore_in_flight())
+		await get_tree().create_timer(0.4).timeout
+		assert_int(cards.call()).override_failure_message("withdrawn=%s" % withdrawn).is_equal(0 if withdrawn else 1)
+		SecondWindPrompt.close(_main)
+		await get_tree().create_timer(0.4).timeout
+
+
 ## A tray roll is no card: the dice fall once, whatever the table does meanwhile.
 func test_a_tray_roll_during_a_resync_is_thrown_and_sent_once(timeout := 180000) -> void:
 	var asked := _guest_wound_question(11)
@@ -689,7 +711,11 @@ func _wire_guest() -> void:
 
 ## The host's question, as it comes over the command channel.
 func _asks(rq: Dictionary) -> void:
-	_net._on_raw_command(1, MPCommand.encode("request_roll", 1, rq))
+	_frame("request_roll", rq)
+
+
+func _frame(type: String, payload: Dictionary) -> void:
+	_net._on_raw_command(1, MPCommand.encode(type, 1, payload))
 
 
 ## Seat 2's three Tough(3) models as real table objects: only those are rebuilt from the state on the wire.
