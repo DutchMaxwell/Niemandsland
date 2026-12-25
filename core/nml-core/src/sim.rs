@@ -892,10 +892,12 @@ pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut
 }
 
 /// `land_picked_or_auto` for what one charge can land twice on a unit: both Impact pools, or a reaction to the Counter strikes and to
-/// the strike back. From 199 each landing has its own question (`Tray::landing_id`); before, the later one read the first answer.
+/// the strike back. From 199 each landing has its own question (`Tray::landing_id`); before, the later one read the first answer. A
+/// regiment loses its models from the back row (AoF: Regiments p.9): the core opens no pick for it.
 fn land_own_question(state: &mut State, ti: usize, id: String, (w, exact): (i64, bool), seams: Seams, tray: &mut Tray, log: &mut Vec<String>) {
     let own = w > 0 && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
-    let id = if own { tray.landing_id(id, seams.human_seat(state.player[ti])) } else { id };
+    let ask = owner_asked(state, ti, seams) && crate::regiment::block(state, ti).is_none();
+    let id = if own { tray.landing_id(id, ask) } else { id };
     land_picked_or_auto(state, ti, &id, (w, exact), seams, tray, log);
 }
 

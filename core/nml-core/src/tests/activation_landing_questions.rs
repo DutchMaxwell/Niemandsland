@@ -18,17 +18,22 @@ fn killed(st: &State, u: usize, n: u16) -> Vec<u16> {
 
 /// Eight models of `b`, all different, get two wounds twice from the charge of `a`; `answers` follow the charge.
 fn twice(id: &str, epoch: u32, seats: u32, answers: &[(&str, &str)]) -> ActStep {
+    twice_on(id, epoch, seats, answers, |_| {})
+}
+
+fn twice_on(id: &str, epoch: u32, seats: u32, answers: &[(&str, &str)], configure: impl Fn(&mut State)) -> ActStep {
     let mut counter = blade(2, 1);
     counter.counter = true;
     counter.counter_strikes_first = Some(true);
     let reaction = id != IMPACT;
-    let (st, mut units) = melee_line(6.0, if reaction { 6 } else { 2 }, 1, vec![], 8, 1, if reaction { vec![counter, blade(2, 1)] } else { vec![] });
+    let (mut st, mut units) = melee_line(6.0, if reaction { 6 } else { 2 }, 1, vec![], 8, 1, if reaction { vec![counter, blade(2, 1)] } else { vec![] });
     for u in &mut units { u.ctx.rules_epoch = epoch; }
     match id {
         IMPACT => (units[0].ctx.impact, units[0].ctx.heavy_impact) = (1, 1),
         RETALIATE => units[0].ctx.retaliate_hits_per_wound = 1,
         _ => units[0].ctx.death_hits_per_kill = 1,
     }
+    configure(&mut st);
     let mut t = vec![Begin, charge_intent("b")];
     t.extend(answers.iter().map(|(n, option)| pick(&format!("{id}{n}"), option)));
     drive_charge_at(Seams { human_seats: seats, rules_epoch: epoch, ..melee_seams() }, &units, &st, &flat_board(), t, hit_fail_pass)
@@ -68,6 +73,24 @@ fn both_landings_left_to_the_game_fall_as_the_computers() {
     }
 }
 
+/// AoF: Regiments Advanced Rules v3.6.1 p. 9: the casualties come from the back row, nobody picks them.
+#[test]
+fn the_core_opens_no_question_for_a_regiment() {
+    let block = |st: &mut State| {
+        let mut list = st.profiles.list.clone();
+        for p in &mut list { p.game_system = "aofr".into(); }
+        st.profiles = Rc::new(Profiles { list, index: Default::default() });
+        st.regiment = vec![None; 4];
+        st.regiment[2] = Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: st.positions[2][0], frontage: 8, start_models: 8 });
+        assert!(crate::regiment::block(st, 2).is_some());
+    };
+    for id in [IMPACT, RETALIATE, DEATHSTRIKE] {
+        let step = twice_on(id, NEW, BOTH, &[], block);
+        let ActStep::Done { state, .. } = step else { panic!("{id}: {step:?}") };
+        assert_eq!(killed(&state, 2, 8).len(), 4, "{id}");
+    }
+}
+
 #[test]
 fn below_199_the_second_landing_reads_the_first_answer() {
     for id in [IMPACT, RETALIATE, DEATHSTRIKE] {
@@ -81,8 +104,10 @@ fn below_199_the_second_landing_reads_the_first_answer() {
 #[test]
 fn a_wound_question_counts_what_is_left_after_the_ignore_rolls() {
     let id = "wound_alloc:a:b:melee:strike";
-    for (deadly, regenerates, want) in [(0, false, 4), (0, true, 3), (3, false, 4), (3, true, 4)] {
-        let (st, mut units) = melee_line(6.0, 1, 1, vec![ShootProfile { deadly, ..blade(4, 1) }], 5, 3, vec![]);
+    // Attacks of a plain and of a Deadly(3) weapon; each roll against wounds ignores one.
+    for (plain, deadly, regenerates, want) in [(4, 0, false, 4), (4, 0, true, 3), (0, 4, false, 4), (0, 4, true, 4), (3, 2, false, 5), (3, 2, true, 4)] {
+        let weapons = [(plain, 0), (deadly, 3)].into_iter().filter(|w| w.0 > 0).map(|(n, x)| ShootProfile { deadly: x, ..blade(n, 1) }).collect();
+        let (st, mut units) = melee_line(6.0, 1, 1, weapons, 5, 3, vec![]);
         // Every Deadly wound is placed before its ignore rolls, so all four of them are (GF and AoF Core Rules v3.6.1 p. 1-2).
         units[2].ctx.playtest_rules = true;
         if regenerates { (units[2].ctx.regeneration, units[2].ctx.regen_target) = (true, 5); }
@@ -92,7 +117,7 @@ fn a_wound_question_counts_what_is_left_after_the_ignore_rolls() {
             _ => vec![6; n],
         };
         let step = drive_charge(&units, &st, &flat_board(), vec![Begin, charge_intent("b"), pick(id, "")], dice);
-        let ActStep::NeedChoice { id: asked, wounds, .. } = step else { panic!("deadly {deadly}: {step:?}") };
-        assert_eq!((asked.as_str(), wounds), (id, want), "Deadly({deadly}), Regeneration {regenerates}");
+        let ActStep::NeedChoice { id: asked, wounds, .. } = step else { panic!("{plain} plain, {deadly} Deadly: {step:?}") };
+        assert_eq!((asked.as_str(), wounds), (id, want), "{plain} plain, {deadly} Deadly, Regeneration {regenerates}");
     }
 }
