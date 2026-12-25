@@ -107,13 +107,18 @@ impl CloseIn<'_> {
         // model 0.5" off the ring must not hold the ring against the friend behind it).
         // In contact = touching, not inside: a model the landing or the snap left overlapping a foe is lifted and re-placed.
         let touching = |g: f64| (-OVERLAP_TOL_IN..=CONTACT_IN).contains(&g);
-        let mut placed: Vec<bool> = landing_gap.iter().map(|g| touching(*g)).collect();
+        // `whole_base`: nor does it stay where it came to touch on a wall or in a house (a flier's way crosses both).
+        let barred = |i: usize| self.whole_base && dist(pos[i], origin[i]) > 1e-9 && {
+            let p = state.positions[self.movers[i].0][self.movers[i].1];
+            super::legal::rest_barred(self.t, p, radii[i])
+        };
+        let mut placed: Vec<bool> = (0..n).map(|i| touching(landing_gap[i]) && !barred(i)).collect();
         // Contacts first (twice: a model placed earlier may open a route), then the closest spot for the rest (a placed model
         // off the ring may move up again), so a model that cannot touch never parks where another could have touched.
         for contact_only in PASSES {
             for &i in &order {
                 let now = gap_of(pos[i], radii[i]);
-                if touching(now) || (placed[i] && contact_only) { continue; }
+                if placed[i] && (contact_only || touching(now)) { continue; }
                 let at = Spot { g: &g, pos: &pos, placed: &placed, radii: &radii, foes: &foes, others: &others, route_discs: &route_discs,
                     walls: &walls, rest_walls: &rest_walls, houses: &houses, half };
                 match (self.budget[i] > 0.01).then(|| self.best_spot(&at, i, origin[i], &mut routers[i], now, contact_only)).flatten() {

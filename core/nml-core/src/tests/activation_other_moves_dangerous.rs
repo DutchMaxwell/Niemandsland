@@ -76,9 +76,12 @@ fn a_players_step_out_of_a_melee_is_tested() {
     assert!(lines.iter().any(|l| l.starts_with("Hit & Run: Defender steps")), "{lines:?}");
     assert_eq!(tests(&run(&g, &ground, &[(7.1, 0.0)], 0).1), [6], "one model that crosses is enough");
     assert!(tests(&run(&g, &ground, &[(6.0, -0.9)], 0).1).is_empty(), "clear ground");
-    // The second model stands in the mines and stays there: nobody moved across them.
-    let beside = mined((5.2, 5.4), (1.2, 1.5));
-    assert!(tests(&run(&g, &beside, &[(6.0, -0.9)], 0).1).is_empty(), "a model that stays put does not move across anything");
+    // The second model stands in the mines from the start: every way into contact crosses them, so it does not pile in. Then it
+    // stays there: nobody moved across them.
+    let beside = mined((5.9, 6.1), (1.4, 1.6));
+    let (end, rolled) = run(&g, &beside, &[(6.9, 0.3)], 0);
+    assert!(tests(&rolled).is_empty(), "a model that stays put does not move across anything");
+    assert!((done(end).0.positions[2][1][2] / IN2M - 1.5).abs() < 0.01, "it still stands in them");
     assert_eq!(tests(&run(&g, &beside, &[(6.0, 0.0), (5.3, 1.8)], 0).1), [6], "one that starts there and moves does");
     let mut flies = game(6.0, 2);
     Rc::get_mut(&mut flies.0.profiles).unwrap().list[2].special_rules = vec!["Flying".into()];

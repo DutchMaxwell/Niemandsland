@@ -172,3 +172,42 @@ fn a_last_step_into_a_container_takes_another_spot() {
     };
     assert_eq!([LIVE - 1, LIVE].map(refused), [vec!["forbidden_rest"], vec![]]);
 }
+
+/// `a` flies, and a wall runs along z = 7.9".
+fn flier_and_wall(a: [f64; 2], b: [f64; 2]) -> (State, Terrain) {
+    let (mut st, _) = scene(&[a], b);
+    let mut list = st.profiles.list.clone();
+    list[st.roster.profile[0]].special_rules.push("Flying".into());
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: st.profiles.index.clone() });
+    let t = Terrain::build(&PlainTerrain {
+        walls: vec![[[-24.0 * IN2M, 7.9 * IN2M], [24.0 * IN2M, 7.9 * IN2M]]],
+        cell_params: CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+        ..Default::default()
+    });
+    (st, t)
+}
+
+/// A flier's way crosses a wall, but no base ends on one. Its landing touches the target right on the wall (z = 7.9"): from 199
+/// it takes a contact spot beside it. Below, the declared charge ended on the wall, and the table refused it.
+#[test]
+fn a_flier_that_touches_the_target_on_a_wall_takes_another_spot() {
+    let (st, t) = flier_and_wall([0.0, 0.0], [0.0, 9.0]);
+    let refused = |epoch: u32| {
+        let rules = MoveRules { rules_epoch: epoch };
+        assert!(rules.charge_reach(&st, &t, 0, 1, BAND_IN, true).expect("a board").reaches, "{epoch}: declared");
+        let mut land = rules.charge_move(&st, &t, 0, 1, BAND_IN, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
+        assert!(land.snap_charge(&st, 1, epoch).is_some_and(|s| s >= 0.0), "{epoch}: in contact");
+        crate::mv::legal::move_new_illegal(&st, &t, &land, true, false, epoch).1.iter().map(|i| i.kind).collect::<Vec<_>>()
+    };
+    assert_eq!([LIVE - 1, LIVE].map(refused), [vec!["forbidden_rest"], vec![]]);
+}
+
+/// Only a charger that came to touch there is placed again: one that stood on the wall in contact stays, and below 199 both do.
+#[test]
+fn a_model_that_stood_on_the_wall_already_is_not_moved() {
+    let (st, t) = flier_and_wall([0.0, 7.74], [0.0, 9.0]);
+    let moved = |from: [f64; 2], epoch: u32| crate::mv::close_in::table_charge_close_in(&st, &t, 0, 1, &[[from[0] * IN2M, 0.0, from[1] * IN2M]],
+        BAND_IN, crate::mv::close_route::Toll::Free, epoch).expect("the origins line up").0;
+    assert_eq!([LIVE - 1, LIVE].map(|e| moved([0.0, 0.0], e)), [0, 1], "came to touch on the wall");
+    assert_eq!([LIVE - 1, LIVE].map(|e| moved([0.0, 7.74], e)), [0, 0], "stood there");
+}
