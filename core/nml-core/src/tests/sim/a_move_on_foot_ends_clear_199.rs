@@ -11,12 +11,12 @@ use crate::terrain::Terrain;
 const R: f64 = 0.016;
 const R_IN: f64 = R / IN2M;
 
-fn at(x: f64, z: f64) -> [f32; 3] {
+pub(super) fn at(x: f64, z: f64) -> [f32; 3] {
     [(x * IN2M) as f32, 0.0, (z * IN2M) as f32]
 }
 
 /// Unit 0 on `own`, one model of another unit on each of `others` (inches from the centre), all of the side `player`.
-fn stand(own: &[(f64, f64)], others: &[(f64, f64)], player: i64) -> State {
+pub(super) fn stand(own: &[(f64, f64)], others: &[(f64, f64)], player: i64) -> State {
     let mut units = vec![own.iter().map(|&(x, z)| at(x, z)).collect::<Vec<_>>()];
     units.extend(others.iter().map(|&(x, z)| vec![at(x, z)]));
     let radii = units.iter().map(|u| vec![R; u.len()]).collect();
@@ -26,7 +26,7 @@ fn stand(own: &[(f64, f64)], others: &[(f64, f64)], player: i64) -> State {
     st
 }
 
-fn walk(t: &Terrain, epoch: u32, st: &State, goal: (f64, f64), band: f64) -> (Landing, State) {
+pub(super) fn walk(t: &Terrain, epoch: u32, st: &State, goal: (f64, f64), band: f64) -> (Landing, State) {
     let land = MoveRules { rules_epoch: epoch }.plain_move(st, t, 0, at(goal.0, goal.1), band, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
     let mut after = st.clone();
     land.place(&mut after);
