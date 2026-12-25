@@ -967,9 +967,9 @@ pub const EPOCH_119_RULE_SIGHT: u32 = 119;
 pub const EPOCH_120_REST_BOOK_CHAIN: u32 = 120;
 /// EPOCH 121 (Reinforcement, the whole copy at its one moment; RULING 08.12.b): `CURRENT_RULES_EPOCH` is bumped to 121
 /// and the recorder mirror (`act_recorder.gd`) stamps 121 in the same change (118-120 are taken by other lanes). Records
-/// stamped 120 or below replay byte-exact. Army books 3.6.1: "At the beginning of the next round after a unit where all
-/// models have this rule is destroyed, after Ambushers have been deployed, you may place a new copy of it fully within 9"
-/// of any table edge, over 9" away from enemy units."
+/// stamped 120 or below replay byte-exact. Army books 3.6.1: after a unit whose models all carry this rule is
+/// destroyed and Ambushers have deployed, the owner may at the next round's start place one new copy wholly within 9"
+/// of a table edge and more than 9" from enemy units.
 /// - A copy is due only at the round start its promise names; a whole copy with no legal spot there is LOST (one trace
 ///   line), never kept for a later round (`rollout::reinforcement_arrivals`). Below the epoch it kept its date.
 /// - A copy placed in the same beat blocks the next one with its real model bases, not one disc of its whole footprint.
@@ -977,9 +977,9 @@ pub const EPOCH_120_REST_BOOK_CHAIN: u32 = 120;
 pub const EPOCH_121_REINFORCEMENT_WHOLE_COPY: u32 = 121;
 /// EPOCH 122 (Re-Deployment by the book; 118-121 are taken by other lanes): `CURRENT_RULES_EPOCH` is bumped to 122 and
 /// the recorder mirror (`act_recorder.gd`) stamps 122 in the same change. Records stamped 117 or below replay byte-exact.
-/// - Re-Deployment (3.6.1 army books, the Commander upgrade): "After all other units are deployed (excluding units that
-///   were set aside), you may remove up to two friendly units from the table and deploy them again. Players alternate in
-///   placing Re-Deployment units, starting with the player that activates next." `deployment::redeployment_pass_from`
+/// - Re-Deployment (3.6.1 army books, the Commander upgrade): once all other units are deployed, apart from units
+///   set aside, the owner may take up to two friendly units off the table and deploy them again; the players take turns
+///   placing Re-Deployment units, beginning with whoever activates next. `deployment::redeployment_pass_from`
 ///   lets a side holding the rule re-place ANY of its units on the table (not only the carriers), up to its cap, both
 ///   sides, alternating from the side that activates next. Below the epoch only the carriers re-place, side 1 first.
 pub const EPOCH_122_REDEPLOY_BOOK: u32 = 122;
@@ -1004,8 +1004,8 @@ pub const EPOCH_124_SHRED_STACKS: u32 = 124;
 /// EPOCH 125 (the 3.6.1 shrouding gate reaches the shooters' reach; 124 is taken by another change): `CURRENT_RULES_EPOCH`
 /// is bumped to 125 and the recorder mirror (`act_recorder.gd`) stamps 125 in the same change. Records stamped 123 or below
 /// replay byte-exact.
-/// - Ranged Shrouding / Shrouded (army books 3.6.1): "as long as they haven't activated and moved during their activation
-///   this round, when they are targeted by an enemy unit for shooting, the enemy unit gets -4" range to a min. of 6"".
+/// - Ranged Shrouding / Shrouded (army books 3.6.1): while this unit has not activated and moved in the current round,
+///   an enemy shooting at it has its range cut by 4", to at least 6".
 ///   `ctx_live` already cleared the rule for a moved target on the volley's save Ctx, but the shooters' reach (the
 ///   per-weapon sighted count `sighted_profiles_of`, the target-side cut `cut_out_of_reach`, the Indirect waiver gate and
 ///   the Artillery target test) read the static stamp, so a moved shrouded target still cut every shot. They now read
@@ -1013,8 +1013,8 @@ pub const EPOCH_124_SHRED_STACKS: u32 = 124;
 pub const EPOCH_125_SHROUD_SIGHT_LIVE: u32 = 125;
 /// EPOCH 126 (the deployment transport fill as the table runs it): `CURRENT_RULES_EPOCH` is bumped to 126 and the recorder
 /// mirror (`act_recorder.gd`) stamps 126 in the same change. Records stamped 125 or below replay byte-exact.
-/// - Transport(X) (GF Core Rules v3.6.0): "May transport up to X friendly models or Heroes with up to Tough(6), and
-///   non-Heroes with up to Tough(3) which occupy 3 spaces each. Transports may deploy with units inside". The core's
+/// - Transport(X) (GF Core Rules v3.6.0): carries up to X friendly models, or Heroes of Tough(6) or less, and non-Heroes
+///   of Tough(3) or less take 3 spaces apiece; a transport may deploy with its cargo already aboard. The core's
 ///   `deployment::deploy_begin` filled each transport counting one space per UNIT and left the filled cargo in the
 ///   deploying roster, so the cargo drew its own group, section and order slot and deployed as its own drop. It now
 ///   counts each unit's `UnitSpec::embark_spaces` (`transport_fill_spaces`, the table's `deploy_fill` door) and the cargo
@@ -1022,7 +1022,7 @@ pub const EPOCH_125_SHROUD_SIGHT_LIVE: u32 = 125;
 pub const EPOCH_126_DEPLOY_CARGO_ABOARD: u32 = 126;
 /// EPOCH 127 (a base on a rotated grid finds the painted cells it stands in): `CURRENT_RULES_EPOCH` is bumped to 127 and
 /// the recorder mirror (`act_recorder.gd`) stamps 127 in the same change. Records stamped 126 or below replay byte-exact.
-/// - GF Core Rules v3.6.0, Terrain: "units are considered to be inside terrain if any of their models is touching it".
+/// - A base that reaches into a painted cell stands in that terrain.
 ///   `sight::Zone::holds` searched the cells a base touches by turning the base's two WORLD corners into the grid's frame
 ///   one by one, so on a rotated grid (the layout slider) the search box could miss a cell the base reaches into: the
 ///   model was not "in the wood" and could neither see out of it nor be seen into it. From 127 the base centre is turned
@@ -1030,8 +1030,8 @@ pub const EPOCH_126_DEPLOY_CARGO_ABOARD: u32 = 126;
 pub const EPOCH_127_ROTATED_GRID_CELLS: u32 = 127;
 /// EPOCH 128 (the deployment coherency gate stands models at their height): `CURRENT_RULES_EPOCH` is bumped to 128 and
 /// the recorder mirror (`act_recorder.gd`) stamps 128 in the same change. Records stamped 127 or below replay byte-exact.
-/// - GF v3.6.0 Advanced Rulebook p.12, CLIMBABLE TERRAIN: "If not all models in a unit can fit at the top, then a
-///   coherency of 3" is allowed to models at different elevations." The deployment finish (`settle_verdicts`,
+/// - GF v3.6.0 Advanced Rulebook p.12, CLIMBABLE TERRAIN: when not every model in a unit can fit on top, models at
+///   different heights may claim 3" coherency. The deployment finish (`settle_verdicts`,
 ///   `repair_deploy_coherency(_fixed)`, `repair_once_toward_forward`) linked every pair at 1" on the flat plane, so a
 ///   model on a ruin floor and one on the ground 2" away read as out of coherency and the repair pulled them together.
 ///   Each model now stands at `sight::surface_y_m`; a pair whose heights differ by more than 1" (short terrain up to 1"
@@ -1041,18 +1041,18 @@ pub const EPOCH_128_DEPLOY_COHERENCY_HEIGHT: u32 = 128;
 /// EPOCH 129 (No Retreat rolls for the whole unit in an activation; 128 is taken by another change): `CURRENT_RULES_EPOCH`
 /// is bumped to 129 and the recorder mirror (`act_recorder.gd`) stamps 129 in the same change. Records stamped 128 or below
 /// replay byte-exact.
-/// - No Retreat (army books 3.6.1): "roll as many dice as the number of wounds it would take to fully destroy it, and for
-///   each result of 1-3 the unit takes one wound"; a joined Hero "count[s] as part of that unit" (GF/AoF Advanced Rulebook
+/// - No Retreat (army books 3.6.1): roll one die for every wound the unit has left to lose before destruction, and each
+///   1-3 inflicts one wound on it; a joined Hero counts as part of that unit (GF/AoF Advanced Rulebook
 ///   3.6.0, Hero). A test inside an activation (`sim::tray_morale_for`) rolled only the host's wounds and landed them on the
 ///   host; from 129 it rolls the host's and its joined heroes' wounds (`morale_wounds_left`, as the morale doors always did)
 ///   and lands them host first, heroes last (`land_pool_wounds`; Tough assigns wounds to Heroes last).
 pub const EPOCH_129_NO_RETREAT_UNIT: u32 = 129;
 /// EPOCH 130 (the Speed Feat family): `CURRENT_RULES_EPOCH` is bumped to 130 and the recorder mirror (`act_recorder.gd`)
 /// stamps 130 in the same change (129 is assigned to the No Retreat fix). Records stamped 129 or below replay byte-exact.
-/// - Speed Feat: "Once per game, when this unit moves, you may use this rule so that all models with this rule in it move
-///   +2" when using Advance actions and +4" when using Rush/Charge actions." Speed Feat Aura (GF / AoF): "This model and its
-///   unit get Speed Feat."; (GFF / AoFS): "This model's unit and up to 2 friendly units picked before the start of the game
-///   get Speed Feat." The aura hands the unit THE Speed Feat: one spend per unit. GFF / AoFS register the aura entry as a
+/// - Speed Feat: once per game when the unit moves, the owner may invoke it so every model in the unit that has the rule
+///   gains +2" on Advance actions and +4" on Rush or Charge actions. Speed Feat Aura (GF / AoF): the bearer and its unit
+///   gain Speed Feat; (GFF / AoFS): the bearer's unit and up to 2 friendly units chosen before the game gain Speed Feat.
+///   The aura hands the unit THE Speed Feat: one spend per unit. GFF / AoFS register the aura entry as a
 ///   once-per-game Quick of its own, so the table spent it under the aura's name and the core's latch (the feat's own name
 ///   in `feats_used`) stayed open. From 130 the latch reads the family: a carried aura entry that grants the feat closes it.
 /// - "you may use this rule": the spend is the player's choice. The endgame auto-spend (`rounds_left <= 2`) is the AI's
@@ -1062,8 +1062,8 @@ pub const EPOCH_130_SPEED_FEAT_FAMILY: u32 = 130;
 /// EPOCH 131 (an AoF:R regiment loses its back row first; 129 and 130 are assigned to other changes): `CURRENT_RULES_EPOCH`
 /// is bumped to 131 and the recorder mirror (`act_recorder.gd`) stamps 131 in the same change. Records stamped 130 or below
 /// replay byte-exact.
-/// - AoF: Regiments Advanced Rules 3.5.1 p.9, Remove Casualties: "For each wound that the unit has taken, the defending
-///   player must remove one model as a casualty from the back row." The table forms a regiment for every `aofr` unit and
+/// - AoF: Regiments Advanced Rules 3.5.1 p.9, Remove Casualties: the defender removes one model from the back row for
+///   every wound the unit has suffered. The table forms a regiment for every `aofr` unit and
 ///   its wound pool kills the rearmost models first (`Regiment.alive_mask_for_wounds`); the core ranked the casualties by
 ///   value and coherency (`casualty::chain_casualty_order`). From 131 an `aofr` unit's plain wounds land on its highest
 ///   capture slot first, each model soaking until it dies (`casualty::regiment_back_row`). A Takedown pick is untouched:
@@ -1093,9 +1093,9 @@ pub const EPOCH_132_INFILTRATE_AURA_RING: u32 = 132;
 pub const EPOCH_133_REGROUP_BEST_EFFORT: u32 = 133;
 /// EPOCH 134 (a spell's scope-less Rapid Charge grant counts on the charge): `CURRENT_RULES_EPOCH` is bumped to 134 and
 /// the recorder mirror (`act_recorder.gd`) stamps 134 in the same change. Records stamped 133 or below replay byte-exact.
-/// - Army books 3.6 (no page), AoF Dark Elves "World of Pain" and GFF City Runners "Running Shock": "Pick up to two enemy
-///   units within 18" in line of sight, which friendly units gets Rapid Charge against once (next time the effect would
-///   apply)."; Rapid Charge: "This model moves +4" when using Charge actions." The spell rows record the grant on the
+/// - Army books 3.6 (no page), AoF Dark Elves "World of Pain" and GFF City Runners "Running Shock": the caster picks up
+///   to two enemy units within 18" and in line of sight; friendly units gain Rapid Charge against them for the next
+///   time it would apply. Rapid Charge: the model moves +4" on Charge actions. The spell rows record the grant on the
 ///   target with `beneficiary: "attackers"` and no `scope`; the core's charge read (`sim::rapid_charge_mark_bonus_in`)
 ///   counted only the Mark's `scope: "melee"` record. From 134 the scope-less spell record counts too.
 pub const EPOCH_134_SPELL_RAPID_CHARGE: u32 = 134;
@@ -1109,10 +1109,10 @@ pub const EPOCH_134_SPELL_RAPID_CHARGE: u32 = 134;
 pub const EPOCH_135_MISSION_RESERVE_BASE: u32 = 135;
 /// EPOCH 136 (the round-start order is the owner's): `CURRENT_RULES_EPOCH` is bumped to 136 and the recorder mirror
 /// (`act_recorder.gd`) stamps 136 in the same change. Records stamped 135 or below replay byte-exact.
-/// - GF / AoF Advanced Rulebook v3.6.0 p.13: "If multiple special rules happen at the same time, and it's not clear which
-///   should be done first, if all the rules affect only one player, then that player may decide the order." Growth places
-///   its marker "at the beginning of each round if it's on the table and isn't Shaken" (army book 3.5.3); Battleborn /
-///   Steadfast recovery, Ambush and Reinforcement arrivals happen at the same moment. A marker only helps its owner, so the
+/// - GF / AoF Advanced Rulebook v3.6.0 p.13: when several special rules trigger together and their order is unclear,
+///   if only one player's rules are involved, that player chooses the sequence. Growth places its marker "at the
+///   beginning of each round if it's on the table and isn't Shaken" (army book 3.5.3); Battleborn / Steadfast recovery,
+///   Ambush and Reinforcement arrivals happen at the same moment. A marker only helps its owner, so the
 ///   owner's order is recovery and arrivals first, growth last. Below 136 the growth sweep ran first (a unit that recovered
 ///   or arrived at that round start got no marker); from 136 `round::round_start_beats` names recovery -> Ambush ->
 ///   Reinforcement -> growth, the round-1 opening sweeps growth after the Rapid Ambush arrivals, and `io.rs` derives a unit
@@ -1121,9 +1121,9 @@ pub const EPOCH_136_ROUND_START_ORDER: u32 = 136;
 /// EPOCH 137 (the owner's wound picks finish the wounded Tough model; 134-136 are assigned to other changes):
 /// `CURRENT_RULES_EPOCH` is bumped to 137 and the recorder mirror (`act_recorder.gd`) stamps 137 in the same change. Records
 /// stamped 136 or below replay byte-exact.
-/// - GF / AoF Advanced Rulebook 3.6.0 p.15, Tough(X): "You must continue to put wounds on the Tough model with most wounds in
-///   the unit until it is killed, before starting to put them on the next Tough model (Heroes must be assigned wounds last,
-///   even if already wounded)." The automatic order and the Deadly picks already finish it (`casualty::casualty_order`
+/// - GF / AoF Advanced Rulebook 3.6.0 p.15, Tough(X): wounds keep going onto the unit's most-wounded Tough model until
+///   it dies before any reach another Tough model, and Heroes take wounds last even when already hurt. The automatic
+///   order and the Deadly picks already finish it (`casualty::casualty_order`
 ///   ranks a wounded body first; `sim::land_deadly_picked` forces the wound there). The owner's pool picks
 ///   (`sim::land_pool_picked`) landed wherever they named. From 137 a pick on another Tough model of the unit while the
 ///   unit's wounded Tough model stands is refused with the reason (`WoundChoice::bad`, the step API's `Refused`); the
@@ -1559,8 +1559,8 @@ pub const PENDING_EPOCH_AOFR_ARTILLERY_MOST_MODELS: u32 = 218;
 /// primitive sets the save to X+ (`unit::armor_rule`) instead of folding +X as the Shielded kind. Other systems keep
 /// "+X to Defense rolls". Below 219 the old aofr +X read stays byte-identical.
 pub const PENDING_EPOCH_AOFR_DEFENSE_ALIAS: u32 = 219;
-/// Pending (AoF: Regiments): the Regiments army books 3.6.1 Infiltrate "counts as having Ambush, and may
-/// be deployed within 6" of any table edge, over 9" away from enemy units" (AoF keeps "anywhere over 3" away"). From 220
+/// Pending (AoF: Regiments): the Regiments army books 3.6.1 Infiltrate works like Ambush and permits deployment within
+/// 6" of a table edge and more than 9" from enemy units (AoF still allows anywhere more than 3" away). From 220
 /// the aofr Infiltrate rows read their `next` (ring 9", `edge_band_in` 6") and the arrival lands in that band
 /// (`deployment::edge_band_zone`). Below 220 the old anywhere-over-3" arrival stays byte-identical.
 pub const PENDING_EPOCH_AOFR_INFILTRATE_EDGE: u32 = 220;
@@ -1833,9 +1833,8 @@ pub const EPOCH_19_MOVE_GRANTS_FOLD: u32 = 19;
 
 /// The SCREENED MELEE gate (14.09., sweep B — row `Screened`): the army-book
 /// entries aliased to the Stealth primitive with `applies_charged: true`
-/// (Screened, Changebound, Machine-Fog, Empyrean Spirit, Gloom-Mist) print
-/// "When units where all models have this rule are shot or charged from over
-/// 9\" away, enemy units get -1 to hit rolls" — yet the core folded the
+/// (Screened, Changebound, Machine-Fog, Empyrean Spirit, Gloom-Mist): when every model in a unit carries this rule and
+/// an enemy shoots it or charges from more than 9" away, that enemy suffers -1 to its hit rolls — yet the core folded the
 /// Stealth DATA-alias pair (`stealth_alias_penalty`/`stealth_alias_over_in`)
 /// on the shooting path only: `melee_hit_modifier`'s signature had nowhere to
 /// put it, so a charge launched from over 9" rolled unpenalised hits in every
@@ -1891,10 +1890,9 @@ pub const EPOCH_23_INERT_MARKS: u32 = 23;
 /// `CURRENT_RULES_EPOCH`.
 pub const EPOCH_27_TERRAIN_DEBUFF: u32 = 27;
 
-/// The STRAFING gate (14.09., sweep row `Strafing`, TABLE-ONLY): the book's
-/// "Once per activation, when this model moves through enemy units, pick one
-/// of them and attack it with this weapon as if it was shooting. This weapon
-/// may only be used in this way." The table resolves it at main.gd:1092-1097
+/// The STRAFING gate (14.09., sweep row `Strafing`, TABLE-ONLY): the book lets the model once per activation, as it
+/// passes through enemy units, select one and attack it with this weapon as a shooting attack; the weapon can be used
+/// no other way. The table resolves it at main.gd:1092-1097
 /// (`_solo_apply_strafing` main.gd:2964-3007) and the registry carries
 /// `Strafing {move_through_attack: true, weapon_only: true}`, but the core
 /// only ever stamped the weapon flag (unit.rs:1130) and marked the volley fold
@@ -1912,9 +1910,9 @@ pub const EPOCH_27_TERRAIN_DEBUFF: u32 = 27;
 /// not the literal `32` or `CURRENT_RULES_EPOCH`.
 pub const EPOCH_32_STRAFING: u32 = 32;
 /// The RE-DEPLOYMENT gate (14.09., STANDALONE_SWEEP row "Re-Deployment",
-/// TABLE-ONLY; GF v3.5.1 p.15: "After all other units are deployed (excluding
-/// units that were set aside), you may remove up to two friendly units from
-/// the table and deploy them again."). The table re-places up to two carriers
+/// TABLE-ONLY; GF v3.5.1 p.15: after deployment of all other units except those
+/// set aside, the owner may pull up to two friendly units off the table and
+/// deploy them again). The table re-places up to two carriers
 /// at the game-start transition (`solo_controller.gd:9762-9816
 /// redeployment_pass`, invoked from main.gd:1165-1174); the core only stamped
 /// `re_deployment_max_units` (`unit.rs:1067`) and never re-placed anyone —
@@ -1929,9 +1927,8 @@ pub const EPOCH_32_STRAFING: u32 = 32;
 /// `CURRENT_RULES_EPOCH`.
 pub const EPOCH_33_REDEPLOYMENT: u32 = 33;
 /// The WATCHBORN LATCH gate (14.09., sweep row `Watchborn`, BOTH layers; the
-/// `Versatile Attack`/`Versatile Reach` `pick_one` pair, book text: "When this
-/// unit is activated, pick one effect: until the end of the activation, when
-/// shooting or charging enemies over 9" away, gets AP(+1) or +1 to hit").
+/// `Versatile Attack`/`Versatile Reach` `pick_one` pair: when the unit activates, the owner chooses one bonus for the
+/// rest of that activation — shooting at or charging enemies more than 9" away gets either AP(+1) or +1 to hit).
 /// Both layers re-decided PER VOLLEY before (the AI took the EV-best mode per
 /// shot, the human was re-prompted for every volley) and the core's melee dice
 /// fold had NO versatile leg at all — a core-simulated Watchborn charge fought
@@ -2044,9 +2041,8 @@ pub const EPOCH_37_UNSTOPPABLE_AURA: u32 = 37;
 pub const EPOCH_39_MORALE_RATING: u32 = 39;
 
 /// The STEADFAST ROLL gate (14.09., sweep H — row `Steadfast`): the army-book
-/// round-start recovery — "If a unit where all models have this rule is Shaken
-/// at the beginning of the round, roll one die. On a 4+, it stops being
-/// Shaken." (the registry `Steadfast; recover_target=4` entry) — was FREE in
+/// round-start recovery: if every model in a Shaken unit has this rule, roll a die at the start of the round and on 4+
+/// the unit stops being Shaken (the registry `Steadfast; recover_target=4` entry) — was FREE in
 /// the core: `round_start_refresh` cleared Shaken the moment `steadfast_active`
 /// (or the dynamic grant) read true, no die, and the die-roll alias list
 /// omitted Steadfast — while the table's own round-start beat
@@ -2177,9 +2173,8 @@ pub const EPOCH_47_RENDING_SHOOTING_AURA: u32 = 47;
 pub const EPOCH_25_ETHEREAL_BANDS: u32 = 25;
 
 /// The D3" ACTIVATION PLACEMENT gate (14.09., sweep C rows Wave-Step/Wolfborn
-/// plus sweep B row Rapid Blink — the `Bounding {place_d3 ..}` primitive): the
-/// book's "When this unit is activated, you may place all models with this
-/// rule in it anywhere fully within D3\" of their position." The table rolls
+/// plus sweep B row Rapid Blink — the `Bounding {place_d3 ..}` primitive): when the unit activates, the owner may
+/// reposition every model in it that has the rule anywhere entirely within D3" of where it stood. The table rolls
 /// the die at the activation's head on its seeded stream
 /// (solo_controller.gd:1688-1710) and values it as a move-band bonus; the
 /// core replayed that band only through the RECORDED `bounding_d3` trace

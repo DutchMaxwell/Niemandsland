@@ -2,9 +2,9 @@ use super::*;
 
     // --- Wave 4 follow-up (port-takedown-strike, epoch 7) ---
     //
-    // "Takedown Strike" (gf x5 / aof x7, primitive Takedown): "Once per game,
-    // when it's this model's turn to attack in melee, it may make one attack
-    // at Quality 2+ with AP(2), Deadly(3), and Takedown." Table:
+    // "Takedown Strike" (gf x5 / aof x7, primitive Takedown): once per game,
+    // on this model's melee turn it may make one attack at Quality 2+ with
+    // AP(2), Deadly(3), and Takedown. Table:
     // `_solo_takedown_bonus_groups` main.gd:16756, joined into the strike
     // groups at :6032-6034 — a synthetic single-attack group at its OWN
     // Quality, spent once per game per bearer (`takedown_bonus_used_<name>`).

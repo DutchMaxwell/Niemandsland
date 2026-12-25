@@ -2125,8 +2125,8 @@ pub fn reanimation_start_candidate(lines: &[String], book_empty: bool, mapped: b
 }
 
 /// GF/AoF 3.6.1 p. 1 (Activation: one activation per unit per round) and p. 2 Reanimation (Robot Legions /
-/// Vampiric Undead army books: "When a unit where all models have this rule is activated, roll as many dice as the
-/// max. number of models/wounds it could restore"): a start rolls for a unit at most once per round. The table
+/// Vampiric Undead army books: activating a unit whose models all carry the rule lets its owner roll as many dice as the
+/// most models or wounds it could restore): a start rolls for a unit at most once per round. The table
 /// stamps `reanimated_round` when a start rolled or was skipped (Shaken); a stamp that names `current_round`
 /// closes the second start. A missing stamp is -1. One definition: the table asks this door with the stamp and
 /// round it reads instead of comparing the two numbers itself.
@@ -3326,8 +3326,8 @@ mod tests {
         }
     }
 
-    /// GF/AoF Advanced Rulebook 3.6.0 p.15, Tough(X): "You must continue to put wounds on the Tough model with most wounds in
-    /// the unit until it is killed, before starting to put them on the next Tough model". From `EPOCH_137_TOUGH_OWNER_PICKS`
+    /// GF/AoF Advanced Rulebook 3.6.0 p.15, Tough(X): wounds keep going onto the unit's most-wounded Tough model until
+    /// it dies before any reach another Tough model. From `EPOCH_137_TOUGH_OWNER_PICKS`
     /// the owner's pick binds to it: a pick on a fresh Tough model while another Tough model of the unit is wounded is refused
     /// at the choice's input with the reason; finishing the wounded model first is answered. RED: no check in
     /// `land_pool_picked` -> the illegal answers land (`Done`).

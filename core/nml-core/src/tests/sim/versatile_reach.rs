@@ -226,9 +226,9 @@ use super::*;
         );
     }
 
-    /// The RANGE half (army books 3.6.1: "When this unit is activated, pick one effect: until the end of the activation, all
-    /// models with this rule in it either get +4\" range when shooting, or move +2\" when charging"). A unit never shoots and
-    /// charges in one activation, so every shot has it. A 24\" rifle `gap_in` away: (did it fire, the log).
+    /// The RANGE half (army books 3.6.1: when the unit activates, choose one effect for the rest of the activation — every
+    /// model in it that has the rule either gains +4" shooting range or moves +2" when charging). A unit never shoots and
+    /// charges in one activation, so every shot has it. A 24" rifle `gap_in` away: (did it fire, the log).
     fn vr_shot(system: &str, faction: &str, rule: &str, gap_in: f64, spell_in: i64, epoch: u32) -> (bool, Vec<String>) {
         let (mut st, statics) = super::mark_grants_199::range_buff_fixture(system, faction, rule, epoch);
         st.positions[1] = vec![[0.0, 0.0, -20.0 * IN2M]; 3];

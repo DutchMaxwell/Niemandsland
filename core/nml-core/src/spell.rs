@@ -585,9 +585,9 @@ pub enum UtilityArchetype {
     /// — a `Role::Ap` ledger record, folded by `ctx_live`'s ap_mod net and
     /// dice's `att.ap_mod`.
     ApOwn { ap: i64, scope: &'static str },
-    /// "must take a Morale Test. If failed you may move it by up to 6" in a straight line in any direction. Each unit
-    /// may only be moved once per round in this way." (Deep Hypnosis, Seductive Invocation) - the Mind Control test
-    /// and push (`sim::mind_control_on`) on the tray; the expectation path lands the Shaken whole at cast success and
+    /// Deep Hypnosis / Seductive Invocation: after a failed Morale Test the caster may move the target up to 6" in a
+    /// straight line in any direction; a unit can be moved this way only once per round. The Mind Control test and push
+    /// (`sim::mind_control_on`) run on the tray; the expectation path lands the Shaken whole at cast success and
     /// declines the optional push. From `EPOCH_169_MORALE_TEST_SPELLS` only (`on_at`).
     PushOnFailedMorale { move_in: i64 },
     /// GF / GFF / AoF / AoFS v3.6.1 ("Shifting Form", "Aether-Cloud Rune",
@@ -686,9 +686,8 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         // Up to two enemy units within 18" lose AP(1) when shooting once — the Piercing Debuff shape.
         // Same `ApOwn` shape with a negative AP.
         "Corrode Weapons" => Some(UtilityArchetype::ApOwn { ap: -1, scope: "shooting" }),
-        // "... which must take a Morale Test. If failed you may move it by up
-        // to 6" in a straight line in any direction." (GF Soul-Snatcher Cults,
-        // AoF Vampiric Undead v3.6.1).
+        // Deep Hypnosis / Seductive Invocation: a failed Morale Test lets the caster move the target up to 6" in a straight
+        // line in any direction (GF Soul-Snatcher Cults, AoF Vampiric Undead v3.6.1).
         "Deep Hypnosis" | "Seductive Invocation" => Some(UtilityArchetype::PushOnFailedMorale { move_in: 6 }),
         // GF / GFF / AoF / AoFS / AoFR (from PENDING_EPOCH_AOFR_SPELLS) v3.6.1: utility spells that drain 2 spell tokens.
         "Shifting Form" | "Aether-Cloud Rune" | "Burn the Heretic" => Some(UtilityArchetype::TokenDrain { tokens: 2 }),

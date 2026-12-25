@@ -303,8 +303,8 @@ pub fn battleborn_recovered(faces: &[i64], target: i64) -> bool {
 /// own path). The book fixes one step of it: Reinforcement places its copy "at the beginning of the next round after
 /// Ambushers have been deployed" (army book, Reinforcement, 3.5.3). The rest happen "at the beginning of each round"
 /// (Growth, Battleborn / Steadfast, the VIP Escort marker, Ambush "at the start of any round after the first"); GF / AoF
-/// Advanced Rulebook v3.6.0 p.13: "If multiple special rules happen at the same time, and it's not clear which should be
-/// done first, if all the rules affect only one player, then that player may decide the order." Below
+/// Advanced Rulebook v3.6.0 p.13: when several special rules trigger together and their order is unclear, if only one
+/// player's rules are involved, that player chooses the sequence. Below
 /// `EPOCH_136_ROUND_START_ORDER` this is the order the table always ran (`ROUND_START_BEATS_BEFORE_136`); from 136 it is the
 /// owner's order (`ROUND_START_BEATS`): a growth marker only helps its owner, so recovery and the arrivals come first and a
 /// unit that recovered or arrived gets its marker. One source for every seat that runs a round start.
@@ -423,8 +423,8 @@ pub fn hotseat_round(rows: &[[i64; 6]]) -> ([usize; 2], bool) {
 }
 
 /// The side on turn after `just_acted` (side 1 or 2) finished an activation (GF / AoF Advanced Rulebook v3.6.0, "Playing
-/// the Game": "Once the action has been used, their turn ends and the opposing player's turn starts. This continues until
-/// all units have activated"): the other side while it has a unit left to activate, else `just_acted` again (it keeps
+/// the Game": once an action is used that player's turn ends and the opponent's begins, repeating until every unit has
+/// activated): the other side while it has a unit left to activate, else `just_acted` again (it keeps
 /// activating), else 0 (the round is over). `left_own` / `left_other` are read after the activation.
 pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 {
     if left_other > 0 {

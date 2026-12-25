@@ -1,5 +1,6 @@
-//! The owner's Precision Spotter target (OD-2: a player's own pick is asked of the player through the core). The book: "Once per
-//! activation, pick one enemy unit within 30" and in line of sight of this model and roll one die, on a 4+ place a marker on it."
+//! The owner's Precision Spotter target (OD-2: a player's own pick is asked of the player through the core). The book:
+//! once per activation, choose one enemy unit within 30" and in line of sight of this model, then roll one die; on 4+
+//! place a marker on it.
 //! The step path takes the pick as `spot_target:<bearer>` (an enemy key among the core's options); no answer spots the nearest, the
 //! AI's rule, so a game without the answer replays as before.
 

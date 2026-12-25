@@ -225,9 +225,8 @@ pub fn roll_off_traced(rng: &mut GodotRng) -> RollOff {
 }
 
 /// Who wins one pair of roll-off dice: side 1 rolled `a`, side 2 rolled `b`. GF / AoF Advanced Rulebook v3.6.0 p.4,
-/// ROLL-OFFS: "all players involved in the roll-off must roll one die, and then compare their results. The player with
-/// the highest result wins the roll-off, and in the event of a tie the players must re-roll until there is a winner."
-/// 1 or 2 for the higher die; 0 when the pair names no winner (a tie, which re-rolls, or a value that is no die result).
+/// ROLL-OFFS: every player in the roll-off rolls one die and the highest wins; a tie forces new rolls until one side
+/// wins. 1 or 2 for the higher die; 0 when the pair names no winner (a tie, which re-rolls, or a value that is no die result).
 /// [`roll_off_traced`] judges every pair it draws with it, and the online guest judges the host's wire result with it.
 pub fn roll_off_winner(a: i64, b: i64) -> i64 {
     if !(1..=6).contains(&a) || !(1..=6).contains(&b) || a == b {
@@ -3121,9 +3120,9 @@ pub fn deploy_interleaved_gated(
 
 // ==== Re-Deployment (STANDALONE_SWEEP, epoch 33) ====
 //
-// GF v3.5.1 p.15: "After all other units are deployed (excluding units that
-// were set aside), you may remove up to two friendly units from the table and
-// deploy them again." The table executes it at the game-start transition —
+// GF v3.5.1 p.15: after all other units are deployed, apart from units set
+// aside, the owner may take up to two friendly units off the table and deploy
+// them again. The table executes it at the game-start transition —
 // `redeployment_pass()` (solo_controller.gd:9762-9816), invoked from
 // main.gd:1165-1174 — right after the opponent's final setup is down, exactly
 // the moment this twin's caller reaches once BOTH sides are deployed. The
@@ -5417,8 +5416,8 @@ pub struct MissionSide {
     /// reserve) is not "on the table" (Last Stand: "if at the beginning of a round the attacker has no units on the
     /// table"; lead ruling 10.12. Q1: book literal).
     pub on_table: usize,
-    /// Last Stand: "if at the beginning of a round the attacker has no units on the table, then any remaining reserves
-    /// are destroyed" (`mission_reserves_lost`, over every unit held in reserve).
+    /// Last Stand: the attacker starts a round without a unit on the table, so every unit it still holds in reserve is
+    /// lost (`mission_reserves_lost` applies to the whole unfielded pool).
     pub lost: bool,
     /// The units destroyed by that loss: every alive unit held in reserve, mission reserves and ordinary Ambush
     /// reserves alike ("any remaining reserves"; lead ruling 10.12., consistent with Q1). Empty without a loss.
@@ -5914,8 +5913,8 @@ pub fn reserve_claim(reg: &mut crate::rules::Registries, p: &crate::state::Profi
     c
 }
 
-/// D7 (M6) — whether a unit may use Ambush Re-Deployment now. Army books 3.6: "Once per game, when a unit where all
-/// models have this rule ends its activation, you may immediately remove it from the table". The rule must be on the
+/// D7 (M6) — whether a unit may use Ambush Re-Deployment now. Army books 3.6: once per game, when a unit whose models
+/// all carry this rule ends its activation, its owner may immediately remove it from the table. The rule must be on the
 /// unit (own or item-granted) and on every living joined hero (`attached_hero_rules`); an attached hero has no
 /// activation of its own; a unit already off the table or with the use spent cannot.
 pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool) -> bool {
@@ -5927,9 +5926,9 @@ pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, i
 }
 
 /// D7 (D4) — the round an Ambush Re-Deployment withdrawal returns in, or 0 when the unit may not use the rule now
-/// (`may_ambush_redeploy`). Army books 3.6: "Once per game, when a unit where all models have this rule ends its
-/// activation, you may immediately remove it from the table [...] and deploy it as if it had Ambush at the beginning of
-/// the next round": `round + 1`. The withdrawal itself spends the once-per-game use.
+/// (`may_ambush_redeploy`). Army books 3.6: once per game, when a unit whose models all carry this rule ends its
+/// activation, its owner may immediately remove it from the table and deploy it as if it had Ambush at the next round's
+/// start: `round + 1`. The withdrawal itself spends the once-per-game use.
 pub fn ambush_redeploy_return_round(
     p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool, round: i64,
 ) -> i64 {
@@ -5962,9 +5961,9 @@ pub enum ReinforcementRefusal {
     NotShakenNorDestroyed,
 }
 
-/// D7 (D4) — the Reinforcement judge for a unit whose owner asks to use it. Army books 3.6, Reinforcement: "When a unit
-/// where all models have this rule is Shaken or fully destroyed, you may remove it from the table as destroyed and place a
-/// new copy of it [...] this rule doesn't apply to the new copy of the unit." `own` = the unit's rule lines, `heroes` =
+/// D7 (D4) — the Reinforcement judge for a unit whose owner asks to use it. Army books 3.6, Reinforcement: when every
+/// model in a unit carries this rule and the unit is Shaken or fully destroyed, the owner may remove it as destroyed
+/// and place a new copy; this rule doesn't apply to the new copy. `own` = the unit's rule lines, `heroes` =
 /// each joined hero's rule lines (a joined hero is one of the unit's models); the name must match exactly ("Reinforcement
 /// Aura" is not the rule). `due` = its copy is already on the way, `spent` = the use is gone. The first failing check
 /// is the reason; `None` = the rule may fire.
@@ -5999,9 +5998,9 @@ pub struct ReinforcementZone {
     pub arrival_round: i64,
 }
 
-/// D7-R12/R10 — the Reinforcement landing zone of the unit `stat` removed in `round`. Army books 3.6.1: "At the beginning
-/// of the next round [...] you may place a new copy of it fully within 9" of any table edge, over 9" away from enemy
-/// units." The round-start arrival (`rollout::reinforcement_arrivals`) reads the same answer.
+/// D7-R12/R10 — the Reinforcement landing zone of the unit `stat` removed in `round`. Army books 3.6.1: at the next
+/// round's start, after Ambushers deploy, the owner may place a new copy wholly within 9" of a table edge and more than
+/// 9" from enemy units. The round-start arrival (`rollout::reinforcement_arrivals`) reads the same answer.
 pub fn reinforcement_zone(stat: &crate::unit::UnitStatic, round: i64, rules_epoch: u32) -> ReinforcementZone {
     ReinforcementZone {
         edge_m: stat.reinforcement.within_in * crate::IN2M,

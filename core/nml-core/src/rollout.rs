@@ -40,10 +40,9 @@ pub const LEAF_EVAL_VARIANT: i64 = 4;
 pub use crate::caster_tokens::CASTER_POINTS_CAP;
 
 /// PRIMITIVE "Coordinate", wave 4 — an ACTIVATION-ORDER effect, not a stat
-/// change (`main.gd:7954` classifies it exactly so): "At the end of this unit's
-/// activation, another friendly unit within 12\" that hasn't activated yet may
-/// be activated immediately. May not be used if this unit was activated via
-/// Coordinate." Word-identical in both snapshot books that carry it, and the
+/// change (`main.gd:7954` classifies it exactly so): at the end of this unit's
+/// activation, another friendly unit within 12" that has not activated yet may activate immediately. The rule cannot
+/// be used if this unit was itself activated via Coordinate. Word-identical in both snapshot books that carry it, and the
 /// table has shipped the whole flow since wave 4
 /// (`SoloController.coordinate_*`, solo_controller.gd:770-868, fired from
 /// `main._solo_after_activation` :1112). This is the SECOND user of the
@@ -384,12 +383,10 @@ pub(crate) fn battleborn_recovery_roll(
 /// behaviour, not an oversight of this port.
 /// PRIMITIVE "withdraw and recreate", wave 4 — S5, the seam the plan records
 /// as missing ("no seam; the core creates units only at deployment"). Its
-/// first book user is `Reinforcement`, army books 3.6.1: "When a unit where all
-/// models have this rule is Shaken, you may remove it from the table as
-/// destroyed. At the beginning of the next round after a unit where all models
-/// have this rule is destroyed, after Ambushers have been deployed, you may
-/// place a new copy of it fully within 9" of any table edge, over 9" away from
-/// enemy units." (The 3.5.3 text read "Shaken or fully destroyed ... within
+/// first book user is `Reinforcement`, army books 3.6.1: a Shaken unit whose models all carry the rule may be removed
+/// from the table as destroyed; after a fully destroyed unit whose models all carry the rule, at the next round's start
+/// after Ambushers deploy, the owner may place a new copy wholly within 9" of a table edge and more than 9" from
+/// enemy units. (The 3.5.3 text read "Shaken or fully destroyed ... within
 /// 12""; the band depth comes from the rules map either way.)
 ///
 /// The table's round-start beat (`main._solo_round_start`, main.gd:10183-10191)

@@ -1,9 +1,8 @@
 //! NML-1073 M5 D6a — PER-MODEL, PER-WEAPON SIGHTING for shooting.
 //!
-//! The table decides a volley's die count PER MODEL, not per unit: "All models
-//! in a unit with line of sight to the target, and that have a weapon that is
-//! within range of it, may fire at it" (GF Advanced Rules v3.5.1 p.8). The
-//! trainer has always put `alive` in that slot (`sim::profiles_of`), so a unit
+//! The table decides a volley's die count PER MODEL, not per unit: every model
+//! in the unit that can see the target and has a weapon in range of it may fire at it (GF Advanced Rules v3.5.1
+//! p.8). The trainer has always put `alive` in that slot (`sim::profiles_of`), so a unit
 //! with three of five models behind a wood rolled five models' worth of dice.
 //!
 //! This module is the port of the two GDScript halves the table uses:

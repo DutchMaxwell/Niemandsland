@@ -20,9 +20,9 @@ use super::*;
         assert!(exit(&[0.016], &[([0.0; 3], 0.5)]).is_empty());
     }
 
-    // ---- EPOCH_126_DEPLOY_CARGO_ABOARD. Transport(X) (GF Core Rules v3.6.0): "May transport up to X friendly models or
-    //      Heroes with up to Tough(6), and non-Heroes with up to Tough(3) which occupy 3 spaces each. Transports may
-    //      deploy with units inside". The table fills each transport counting SPACES (`deploy_fill` with
+    // ---- EPOCH_126_DEPLOY_CARGO_ABOARD. Transport(X) (GF Core Rules v3.6.0): carries up to X friendly models, or
+    //      Heroes of Tough(6) or less, and non-Heroes of Tough(3) or less take 3 spaces apiece; a transport may deploy
+    //      with its cargo already aboard. The table fills each transport counting SPACES (`deploy_fill` with
     //      `unit_embark_spaces`) and the cargo leaves the roster before the groups, sections and order are drawn
     //      (`SoloController.deploy_begin`'s `all_units`). From 126 the core's `deploy_begin` does the same.
 

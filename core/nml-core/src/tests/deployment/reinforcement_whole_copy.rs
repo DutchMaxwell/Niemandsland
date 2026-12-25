@@ -3,9 +3,9 @@ use crate::acts::{EPOCH_120_REST_BOOK_CHAIN, EPOCH_121_REINFORCEMENT_WHOLE_COPY}
 
     // ------------------------ Reinforcement: the whole copy at its one moment ---
     //
-    // Army books 3.6.1 (gf Ratmen Clans, aof Ratmen): "At the beginning of the next round after a unit where all models
-    // have this rule is destroyed, after Ambushers have been deployed, you may place a new copy of it fully within 9" of
-    // any table edge, over 9" away from enemy units." RULING 08.12.b: the copy is the WHOLE unit and the moment is fixed,
+    // Army books 3.6.1 (gf Ratmen Clans, aof Ratmen): at the start of the next round after a unit whose models all carry
+    // this rule is destroyed, and after Ambushers deploy, the owner may place a new copy wholly within 9" of a table edge
+    // and more than 9" from enemy units. RULING 08.12.b: the copy is the WHOLE unit and the moment is fixed,
     // so a copy with no room for the whole unit then is lost - not placed short, not kept for a later round.
 
     const IN: f64 = crate::IN2M;
