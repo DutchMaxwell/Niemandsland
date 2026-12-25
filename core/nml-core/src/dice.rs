@@ -1431,6 +1431,8 @@ fn say_regen_bypass(tray: &mut Tray, side: i64, p: &ShootProfile, att: &Ctx, def
     }
     if att.unstoppable_mark {
         say_rule(tray, "anti_regen", side, || format!("Unstoppable Mark: {owner} — Regeneration is ignored (once)"));
+    } else if att.unstoppable_aura && p.range > 0 && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        say_rule(tray, "anti_regen", side, || "Unstoppable when Shooting Aura: Regeneration ignored".to_string());
     } else if att.v36_rules && p.range > 0 && p.rending {
         // the profile's `rending` flag past the weapon's own printed Rending (which answered silently above): a unit-level Rending rule
         // ("Rending when Shooting") - the table's flag arm names it granted. From 73, like the unit arms; the Unstoppable / Bane flag arms
@@ -2635,10 +2637,14 @@ pub(crate) fn resolve_volley_with_pick_label(
                 say_rule(tray, "unstoppable_fold", att.side, || text);
             }
         }
-        if (p.unstoppable || att.unstoppable_mark || att.unstoppable_aura) && m - own - plus < 0 {
+        let unstop_lifted = (p.unstoppable || att.unstoppable_mark || att.unstoppable_aura) && m - own - plus < 0;
+        if unstop_lifted {
             if att.unstoppable_mark {
                 out.log.push(format!(
                     "Unstoppable: {} — negative to-hit modifiers ignored (once)", sh.owner));
+                if !p.unstoppable && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                    say_rule(tray, "unstoppable_fold", att.side, || "Unstoppable Mark: negative to-hit modifiers ignored (once)".into());
+                }
             }
             // EPOCH 37 UNSTOPPABLE AURA — rules-must-log, the clamp half: the
             // aura names itself the one time the clamp bites for it. The
@@ -2647,6 +2653,9 @@ pub(crate) fn resolve_volley_with_pick_label(
             if att.unstoppable_aura {
                 out.log.push(format!(
                     "Unstoppable: {} — negative to-hit modifiers ignored (aura)", sh.owner));
+                if !p.unstoppable && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                    say_rule(tray, "unstoppable_fold", att.side, || "Unstoppable when Shooting Aura: negative to-hit modifiers ignored".into());
+                }
             }
             m = own + plus;
         }
@@ -2749,12 +2758,13 @@ pub(crate) fn resolve_volley_with_pick_label(
             } else {
                 mod_dist_in > LONG_RANGE_IN
             };
+            let lifted = unstop_lifted && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
             let (base_note, full_note) = compose_to_hit_note(
                 att, def, stealth, def.stealth_most_models && td_own.is_none(), p, mod_dist_in,
                 alias_pen, alias_over, alias_name,
-                art_gate_ok, art_bonus_val, target_art_applies, target_pen, ma, gp, im,
+                art_gate_ok, art_bonus_val, target_art_applies, target_pen, ma, gp, im, lifted,
             );
-            if info_mod != 0 || !full_note.trim().is_empty() {
+            if (!lifted && info_mod != 0) || !full_note.trim().is_empty() {
                 let aimed = tray.aimed.clone();
                 say_rule(tray, "to_hit", att.side, || format!(
                     "To-hit vs {}: {full_note} → hits on {target}+", aimed.as_deref().unwrap_or(def_owner)));
@@ -3310,6 +3320,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // never fires from 37 (the melee read answers only non-shooting
         // scopes), so there is no melee twin.
         if ignores_regen && att.unstoppable_aura && w > 0 {
+            // tray twin: anti_regen
             out.log.push(format!(
                 "Unstoppable: {} — ignores {}'s Regeneration (aura)", sh.owner, def_owner));
         }
@@ -4084,6 +4095,7 @@ pub fn resolve_melee_leg_wipe(
     let mut gp_fired: Vec<(&str, i64)> = Vec::new();
     // Wave 4 — the evasive Boosts' once-per-melee rules-must-log flag.
     let mut evasive_boost_fired = false;
+    let mut reliable_said: u64 = 0;
     for sh in strikers {
         let gp = grounded_precision_mod(sh.att);
         if gp != 0 && gp_fired.iter().all(|(o, _)| *o != sh.owner) {
@@ -4143,6 +4155,13 @@ pub fn resolve_melee_leg_wipe(
                 if rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { out.log.push(line.clone()); }   // older records hold no such line
                 say_rule(tray, "thrust", sh.att.side, || line);
             }
+            if charging && !p.thrust && !p.thrust_alias && sh.att.thrust_grant
+                && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            {
+                let name = if sh.att.thrust_grant_name.is_empty() { "Thrust" } else { sh.att.thrust_grant_name };
+                let what = if sh.att.fatigued { "AP(+1)" } else { "+1 to hit and AP(+1)" };
+                say_rule(tray, "thrust", sh.att.side, || format!("{name}: {} gets {what} with {} on the charge", sh.owner, p.name));
+            }
             // Wave 4 follow-up — "Takedown Strike" names itself once per
             // strike (rules-must-log, the table's own log line at
             // main.gd:16780-16783).
@@ -4178,22 +4197,34 @@ pub fn resolve_melee_leg_wipe(
             if unstop_grant_clamped {
                 out.log.push(format!(
                     "Unstoppable: {} — negative to-hit modifiers ignored (once)", sh.owner));
+                if !p.unstoppable && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                    say_rule(tray, "unstoppable_fold", sh.att.side, || "Unstoppable Mark: negative to-hit modifiers ignored (once)".into());
+                }
             }
             // Name the hit modifiers on each striker's first weapon when applicable. Separately report
             // a penalty removed by Unstoppable (GF Core Rules v3.6.1 p. 2, Unstoppable).
             // Name the defender's penalty by rule. The weapon's own Unstoppable line requires a negative modifier it cleared.
             // These lines leave the target unchanged.
+            let weapon_unstop = tray.feed().is_some() && p.unstoppable && !unstop_grant_clamped && !sh.att.fatigued
+                && melee_hit_target(&ShootProfile { unstoppable: false, ..p.clone() }, sh.att, def, charging, uf_hit, charge_from_in, screened_melee).0 > raw0;
             if tray.feed().is_some() && k == 0 {
                 let note = if sh.att.fatigued { String::new() } else {
-                    melee_to_hit_note(sh.att, def, if screened_melee { def.stealth_alias_penalty } else { 0 }, charge_from_in)
+                    melee_to_hit_note(sh.att, def, if screened_melee { def.stealth_alias_penalty } else { 0 }, charge_from_in, charging, unstop_grant_clamped || weapon_unstop)
                 };
                 if !note.is_empty() {
                     say_rule(tray, "to_hit", sh.att.side, || format!("To-hit vs {def_owner}: {note} → hits on {target}+"));
                 }
             }
-            if tray.feed().is_some() && p.unstoppable && !unstop_grant_clamped && !sh.att.fatigued
-                && melee_hit_target(&ShootProfile { unstoppable: false, ..p.clone() }, sh.att, def, charging, uf_hit, charge_from_in, screened_melee).0 > raw0 {
+            if weapon_unstop {
                 say_rule(tray, "unstoppable", sh.att.side, || "Unstoppable: negative to-hit modifiers ignored".into());
+            }
+            if p.reliable && !sh.att.fatigued && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                let q = if p.extra_attack_q > 0 { p.extra_attack_q } else { sh.att.quality };
+                let bit = 1u64 << si.min(63);
+                if q > 2 && reliable_said & bit == 0 {
+                    reliable_said |= bit;
+                    say_rule(tray, "reliable", sh.att.side, || format!("Reliable: {} strikes at Quality {target}+", sh.owner));
+                }
             }
             if sh.att.versatile_latched
                 && (sh.att.versatile_always
@@ -4831,13 +4862,23 @@ fn hit_rule_note(h: &crate::unit::HitRule) -> String {
     format!("{} -{}{why}", h.name, h.penalty)
 }
 
+fn push_live_hit_note(notes: &mut Vec<String>, raw: &str, drop_minus: bool) {
+    if raw.is_empty() { return; }
+    if !drop_minus { notes.push(raw.into()); return; }
+    for part in raw.split(", ") {
+        if !part.contains(" -") { notes.push(part.into()); }
+    }
+}
+
 /// Name the defender's penalty first, then any Grounded Precision, Precision Feat and token
 /// bonuses. With no modifiers the note is empty (GF Battle Brothers v3.6.1, Evasive,
 /// and AoF Ossified Undead v3.6.1, Precision Feat).
 /// Use the penalty applied by `combat::melee_hit_modifier`. Evasive or Melee Evasion and their Boosts take priority.
 /// Otherwise name the Stealth alias on a charge past its gate (Changebound, Machine-Fog, Empyrean Spirit or Grounded Stealth).
-fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) -> String {
+fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64, charging: bool, unstop_lifted: bool) -> String {
     let mut notes: Vec<String> = Vec::new();
+    let e199 = rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let lifted = e199 && unstop_lifted;
     if def.hit_rules_add {
         if def.evasive {
             notes.push(if def.evasive_alias_name.is_empty() { "Evasive -1".into() } else { format!("{} -1", def.evasive_alias_name) });
@@ -4858,11 +4899,24 @@ fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) 
             format!("{} -{alias_pen}", def.stealth_alias_name)
         });
     }
+    if lifted { notes.clear(); }
+    if e199 {
+        for (name, bonus, charge_only) in att.melee_hit_notes {
+            if name.is_empty() { break; }
+            if bonus != 0 && (!charge_only || charging) { notes.push(format!("{name} {bonus:+}")); }
+        }
+        push_live_hit_note(&mut notes, att.hit_note, lifted);
+        push_live_hit_note(&mut notes, def.vs_hit_note, lifted);
+    }
     // The striker's own named bonuses the melee fold reads (`melee_hit_target`): Grounded Precision and the Precision Feat's latch.
     let gp = grounded_precision_mod(att);
     if gp != 0 { notes.push(format!("Grounded Precision {gp:+}")); }
     if att.feat_hit_bonus != 0 { notes.push(format!("Precision Feat {:+}", att.feat_hit_bonus)); }
     if strike_growth_hit(att) != 0 { notes.push(format!("{} {:+}", att.growth_hit_name, att.growth_hit_mod)); }
+    if e199 && att.instinctive_applied != 0 {
+        let n = if att.instinctive_name.is_empty() { "Instinctive" } else { att.instinctive_name };
+        notes.push(format!("{n} {:+} (closest target)", att.instinctive_applied));
+    }
     if att.spot_hit_note != 0 { notes.push(format!("Spotted {:+}", att.spot_hit_note)); }
     if att.tag_hit_note != 0 { notes.push(format!("Tagged {:+}", att.tag_hit_note)); }
     notes.join(", ")
@@ -4876,7 +4930,7 @@ fn compose_to_hit_note(
     att: &Ctx, def: &Ctx, stealth: bool, stealth_most_models: bool, p: &ShootProfile, mod_dist_in: f64,
     alias_pen: i64, alias_over: f64, alias_name: &str,
     art_gate_ok: bool, art_bonus_val: i64, target_art_applies: bool, target_pen: i64,
-    ma: i64, gp: i64, im: i64,
+    ma: i64, gp: i64, im: i64, unstop_lifted: bool,
 ) -> (String, String) {
     let mut notes: Vec<String> = Vec::new();
     let over_nine = mod_dist_in > LONG_RANGE_IN;
@@ -4893,6 +4947,7 @@ fn compose_to_hit_note(
         notes.push(if over_nine { format!("Artillery +{art_bonus_val}") }
             else { format!("Artillery: no +{art_bonus_val} (target within 9\")") });
     }
+    let def_start = notes.len();
     if stealth {
         notes.push(if !over_nine { "Stealth: no -1 (within 9\")".into() }
             else if stealth_most_models { "Stealth -1 (most models carry it)".into() }
@@ -4924,8 +4979,9 @@ fn compose_to_hit_note(
             format!("{}: -1 to hit (base Evasive stood down)", def.evasive_stand_down_name)
         } else { "Evasive -1".into() });
     }
-    if !att.hit_note.is_empty() { notes.push(att.hit_note.into()); }
-    if !def.vs_hit_note.is_empty() { notes.push(def.vs_hit_note.into()); }
+    if unstop_lifted { notes.truncate(def_start); }
+    push_live_hit_note(&mut notes, att.hit_note, unstop_lifted);
+    push_live_hit_note(&mut notes, def.vs_hit_note, unstop_lifted);
     if att.growth_hit_mod != 0 { notes.push(format!("Growth {:+}", att.growth_hit_mod)); }
     let (mut ma_done, mut gp_done, mut feat_done) = (false, false, false);
     for e in att.shot_mod_notes {

@@ -10786,6 +10786,28 @@ fn melee_members<'a>(statics: &'a [UnitStatic], next: &State, parts: &'a [(usize
     }).collect()
 }
 
+/// `EPOCH_199_MARK_GRANTS` (tray-only, never called during search): stamp live melee to-hit notes and Thrust grant name.
+fn stamp_melee_hit_notes<T>(statics: &[UnitStatic], next: &State, ti: usize, parts: &mut [(usize, T, Ctx)], def: &mut Ctx) {
+    let live = |unit: usize, role: mods::Role| -> Vec<String> {
+        [Some(unit), next.attached_to[unit]].into_iter().flatten().flat_map(|u| &next.buffs[u])
+            .filter(|r| mods::matches(r, role, true) && r.hit_mod != 0).map(|r| format!("{} {:+}", r.name, r.hit_mod)).collect()
+    };
+    for (mi, _, att) in parts.iter_mut() {
+        let mut own = live(*mi, mods::Role::AttackerOwn);
+        if statics[next.roster.profile[*mi]].infiltrating_precision_strike && next.arrived_now(*mi) && !att.fatigued {
+            own.push("Infiltrating Precision Strike +1".into());
+        }
+        if !own.is_empty() { att.hit_note = crate::rules::intern(&own.join(", ")); }
+        if att.thrust_grant {
+            if let Some(name) = mods::grant_name_for_phase(next, *mi, "Thrust", true) { att.thrust_grant_name = crate::rules::intern(name); }
+        }
+    }
+    let mut vs = live(ti, mods::Role::VsTarget);
+    let markers = next.vengeance_markers[next.attached_to[ti].unwrap_or(ti)];
+    if markers > 0 { vs.push(format!("Vengeance {markers:+}")); }
+    if !vs.is_empty() { def.vs_hit_note = crate::rules::intern(&vs.join(", ")); }
+}
+
 /// `strike_phase` with the charge's "closest valid target" verdict (ruling R1), judged by the caller on the pre-move board.
 #[allow(clippy::too_many_arguments)]
 fn strike_phase_closest(
@@ -10920,6 +10942,7 @@ fn strike_phase_closest(
         };
         if att.instinctive_hit_bonus > 0 && inst_ok {
             att.hit_mod += att.instinctive_hit_bonus;
+            att.instinctive_applied = att.instinctive_hit_bonus;
         }
         // Rules 3.6 (`EPOCH_73_V36`) — Infiltrating Precision Strike: +1 to hit on the round the carrier arrived
         // (`ambush_arrived_round`, the stamp the arrival writes). A fatigued striker rolls a flat 6, so it
@@ -11037,6 +11060,9 @@ fn strike_phase_closest(
         for (mi, _, att) in parts.iter_mut().filter(|(_, sc, _)| !sc.keep.is_empty()) {
             crate::strike_back_pick::pick(next, statics, *mi, att, &def, &mut shot.log, tray);
         }
+    }
+    if tray.feed().is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        stamp_melee_hit_notes(statics, next, ti, &mut parts, &mut def);
     }
     // Snapshot defender alive before pre-strike direct wounds (Regenerative Strength) so
     // Deathstrike/Self-Destruct counts every model killed during this phase (main.gd:9395).
