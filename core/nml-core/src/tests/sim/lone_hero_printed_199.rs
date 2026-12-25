@@ -105,8 +105,8 @@ fn move_a_fallen_squad_does_not_make_its_hero_fly() {
 
 #[test]
 fn move_a_fallen_squad_lends_its_hero_no_strider() {
-    assert_eq!(answers("gf", "daemons_of_change", "Strider", CHARGE, 14.0, 5), ENDS, "gf");
-    assert_eq!(answers("aof", "eternal_wardens", "Strider", CHARGE, 14.0, 5), ENDS, "aof");
+    assert_eq!(answers("gf", "daemons_of_change", "Strider", CHARGE, 11.0, 5), ENDS, "gf");
+    assert_eq!(answers("aof", "eternal_wardens", "Strider", CHARGE, 11.0, 5), ENDS, "aof");
 }
 
 #[test]

@@ -915,17 +915,15 @@ impl NmlCore {
 
     /// Does the drag leg `from` -> `to` (world XZ metres) touch Difficult terrain, or do `rules` ignore it?
     /// Stateless twin of `move_difficult` for a drag with no open move session: `legs` is flat
-    /// `ax, az, bx, bz, radius_m` rows; `type_at` reads the terrain overlay (Vector3 -> terrain type).
+    /// `ax, az, bx, bz, radius_m` rows; `board` is the overlay's own board (`TerrainOverlay.sight`, rebuilt only when it changes).
     #[func]
-    fn drag_difficult(&self, rules: Variant, legs: PackedFloat64Array, type_at: Callable, rules_epoch: i64) -> bool {
+    fn drag_difficult(&self, rules: Variant, legs: PackedFloat64Array, board: Gd<sightcall::NmlSight>, rules_epoch: i64) -> bool {
         let names = rule_names(&plain::any_array(&rules));
         let epoch = u32::try_from(rules_epoch).unwrap_or(0);
         if let Some(ans) = nml_core::unit::drag_difficult_override(&names, epoch) { return ans; }
-        if !type_at.is_valid() { return false; }
-        let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
+        let board = board.bind();
         legs.as_slice().as_chunks::<5>().0.iter().any(|r| {
-            nml_core::gate::crosses_at([r[0] as f32, 0.0, r[1] as f32], [r[2] as f32, 0.0, r[3] as f32], r[4],
-                nml_core::terrain::is_difficult, &read)
+            nml_core::gate::crosses_difficult([r[0] as f32, 0.0, r[1] as f32], [r[2] as f32, 0.0, r[3] as f32], r[4], board.terrain(), epoch)
         })
     }
 

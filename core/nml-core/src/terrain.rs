@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::acts::{rule_on, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
+use crate::acts::{rule_on, EPOCH_199_MARK_GRANTS, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 use crate::geom::V3;
 use crate::mv::tier::{HighSide, TierEdge, TierKind};
 
@@ -949,6 +949,22 @@ impl Terrain {
         }
         NONE
     }
+
+    /// GF / AoF Core Rules v3.6.1, Terrain: does a base of `radius` metres on the straight way `a` -> `b` (world metres)
+    /// move through `class` ground, painted cells and free-placed (turned) pieces alike? Every door asks this one.
+    pub fn way_crosses(&self, a: V3, b: V3, radius: f64, class: fn(i32) -> bool) -> bool {
+        if self.absent {
+            return false;
+        }
+        let turned = |p: V3, by: f64| [f64::from(p[0]) * by.cos() - f64::from(p[2]) * by.sin(), f64::from(p[0]) * by.sin() + f64::from(p[2]) * by.cos()];
+        let cell = |p: V3| turned(p, self.neg_rot).map(|v| v / self.cell_m + self.half_grid);
+        // A board without cells may have no scale either (`Terrain::default`).
+        !self.cells.is_empty() && way_meets_cells(cell(a), cell(b), radius / self.in2m, |i, j| self.cells.get(&(i, j)).is_some_and(|&k| class(k)))
+            || self.sandbox.iter().any(|s| class(s.kind) && {
+                let own = |p: V3| turned([(f64::from(p[0]) - s.c[0]) as f32, 0.0, (f64::from(p[2]) - s.c[1]) as f32], s.yaw);
+                way_to_box(own(a), own(b), s.he) <= (radius - WAY_OVERLAP_IN * self.in2m).max(0.0)
+            })
+    }
 }
 
 /// aifix B1 — the live overlay paints `cells` and hands no drawing list, so the
@@ -1152,6 +1168,53 @@ pub fn base_in_terrain_at(centre: V3, radius: f64, class_check: fn(i32) -> bool,
 
 pub fn base_in_terrain(centre: V3, radius: f64, t: &Terrain, class_check: fn(i32) -> bool) -> bool {
     t.is_valid() && base_in_terrain_at(centre, radius, class_check, &|p| t.type_at(p))
+}
+
+/// How deep a base reaches into terrain, in inches, before it is in it (from `EPOCH_199_MARK_GRANTS`): a touch is no
+/// overlap. Far above the f32 rounding of a table position (about 1e-5), so inches and metres give one answer.
+const STAND_OVERLAP_IN: f64 = 0.005;
+/// The same for a base on its way: finer than standing, so a base that stands in terrain has always crossed it.
+const WAY_OVERLAP_IN: f64 = 0.004;
+
+/// The radius (metres) to ask [`base_in_terrain`] with for a base that STANDS, where a rule asks its way too.
+pub fn standing_radius(radius: f64, rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) { (radius - STAND_OVERLAP_IN * crate::IN2M).max(0.0) } else { radius }
+}
+
+/// Does a base of `radius_in` inches on the straight way `a` -> `b` overlap a terrain cell `hit` names? The ways are in
+/// cells: cell `(i, j)` spans `i..i+1` by `j..j+1`. Measured, not sampled: no cell the base only grazes is lost. A radius of 0
+/// is no base (a fallback for a model without one): its line counts for a cell whose edge it runs along.
+pub(crate) fn way_meets_cells(a: [f64; 2], b: [f64; 2], radius_in: f64, hit: impl Fn(i64, i64) -> bool) -> bool {
+    let r = (radius_in - WAY_OVERLAP_IN).max(0.0) / CELL_IN;
+    let span = |k: usize| (a[k].min(b[k]) - r).floor() as i64..=(a[k].max(b[k]) + r).floor() as i64;
+    span(0).any(|i| span(1).any(|j| hit(i, j) && {
+        let mid = [i as f64 + 0.5, j as f64 + 0.5];
+        way_to_box([a[0] - mid[0], a[1] - mid[1]], [b[0] - mid[0], b[1] - mid[1]], [0.5, 0.5]) <= r
+    }))
+}
+
+/// The distance between the segment `a` -> `b` and the box of half extents `he` round the origin, 0 when they meet.
+fn way_to_box(a: [f64; 2], b: [f64; 2], he: [f64; 2]) -> f64 {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let (mut from, mut to) = (0.0f64, 1.0f64);
+    for k in 0..2 {
+        if d[k] != 0.0 {
+            let (t0, t1) = ((-he[k] - a[k]) / d[k], (he[k] - a[k]) / d[k]);
+            (from, to) = (from.max(t0.min(t1)), to.min(t0.max(t1)));
+        } else if a[k].abs() > he[k] {
+            to = -1.0;
+        }
+    }
+    if from <= to {
+        return 0.0;
+    }
+    // Apart, the nearest pair has an end of the way or a corner of the box in it.
+    let end = |p: [f64; 2]| (p[0].abs() - he[0]).max(0.0).hypot((p[1].abs() - he[1]).max(0.0));
+    let len2 = (d[0] * d[0] + d[1] * d[1]).max(f64::MIN_POSITIVE);
+    [[he[0], he[1]], [he[0], -he[1]], [-he[0], he[1]], [-he[0], -he[1]]].iter().map(|c| {
+        let t = (((c[0] - a[0]) * d[0] + (c[1] - a[1]) * d[1]) / len2).clamp(0.0, 1.0);
+        (a[0] + t * d[0] - c[0]).hypot(a[1] + t * d[1] - c[1])
+    }).fold(end(a).min(end(b)), f64::min)
 }
 
 /// Strict majority of `positions` whose base (widened by `within_in` inches) touches any terrain (`is_any`).

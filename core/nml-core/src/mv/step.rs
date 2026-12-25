@@ -889,7 +889,7 @@ pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<
         climb_in: walks.iter().map(|w| w.1).fold(0.0, f64::max),
         dangerous: inch.iter().enumerate().map(|(i, own)| {
             let r = radius_of(state, movers[i]);
-            let crosses = |class: fn(i32) -> bool| own.iter().any(|leg| leg_crosses(leg, r, t, class));
+            let crosses = |class: fn(i32) -> bool| own.iter().any(|leg| leg_crosses(leg, r, t, class, rules_epoch));
             // Rules 3.6 (`EPOCH_73_V36`), as the move solver's `crosses_dangerous` and `Landing::dangerous`:
             // a model whose own walked move is over 6" and meets an Unstable ruin takes the same test.
             let walked_in = legs_of(i).iter().flat_map(|leg| leg.windows(2)).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum::<f64>() / IN2M;
@@ -1042,6 +1042,7 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
             charge_slots,
             ledges,
             climb_cost: rule_on(self.rules_epoch, EPOCH_74_CLIMB_COST),
+            exact_ways: rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS),
         },
         planned: Vec::new(),
         trails: Vec::new(),
@@ -1159,7 +1160,7 @@ fn trim_to_band(&self, leg: &mut Vec<V2>, reach_in: f64) -> Option<(V2, V2)> {
 
 /// #183 `Move::charge_band_in`: the model's band — the granted reach, 6" when its own route entered difficult (p.11).
 fn charge_band_in(&self, leg: &[V2], r: f64, reach_in: f64) -> f64 {
-    if !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult) { reach_in.min(DIFFICULT_MOVE_CAP_IN) } else { reach_in }
+    if !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult, self.rules_epoch) { reach_in.min(DIFFICULT_MOVE_CAP_IN) } else { reach_in }
 }
 
 fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f64> {
@@ -1170,7 +1171,7 @@ fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f
         .map(|(i, leg)| {
             let r = radii_m.get(i).copied().unwrap_or(0.0);
             let mut budget = reach_in;
-            if !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult) {
+            if !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult, self.rules_epoch) {
                 budget = budget.min(DIFFICULT_MOVE_CAP_IN);
             }
             // `Move::gate_caps` measures the routed world trail, then
@@ -1267,12 +1268,12 @@ fn crosses_dangerous(&self, leg: &[V2], r: f64) -> bool {
     if self.flying {
         return false;
     }
-    if leg_crosses(leg, r, self.t, terrain::is_dangerous) {
+    if leg_crosses(leg, r, self.t, terrain::is_dangerous, self.rules_epoch) {
         return true;
     }
     rule_on(self.rules_epoch, EPOCH_73_V36)
         && self.trail_inches(leg) > UNSTABLE_MOVE_IN + UNSTABLE_SLACK_IN
-        && leg_crosses(leg, r, self.t, terrain::is_unstable)
+        && leg_crosses(leg, r, self.t, terrain::is_unstable, self.rules_epoch)
 }
 
 /// `Move::execute` from the pass-1 plan onward — the p.11 cap
@@ -1288,7 +1289,7 @@ fn execute(&self, band_in: f64, avoid_diff: bool, radii_m: &[f64]) -> Landing {
     // :4816-4820 — the ROUTE entered difficult terrain, so p.11 caps the whole
     // move at 6" and it is re-planned THROUGH (dangerous is still avoided).
     if !self.ignores_difficult
-        && (trails_cross_difficult(&trails, radii_m, t) || self.difficult_debuff())
+        && (trails_cross_difficult(&trails, radii_m, t, self.rules_epoch) || self.difficult_debuff())
     {
         reach = band_in.min(DIFFICULT_MOVE_CAP_IN);
         capped = true;
@@ -1304,7 +1305,7 @@ fn execute(&self, band_in: f64, avoid_diff: bool, radii_m: &[f64]) -> Landing {
     {
         let check_diff = !self.ignores_difficult && !capped;
         if let Some((mv, r, plan, shift_in)) = self.danger_detour(band_in, reach, avoid_diff && !capped, check_diff, radii_m) {
-            let ruins = !trails.iter().zip(radii_m).any(|(leg, r)| leg_crosses(leg, *r, t, terrain::is_dangerous));
+            let ruins = !trails.iter().zip(radii_m).any(|(leg, r)| leg_crosses(leg, *r, t, terrain::is_dangerous, self.rules_epoch));
             let toll = if shift_in == 0.0 { self.wounds_now() as f64 / 6.0 } else { 0.0 };
             let mut land = mv.execute_from(band_in, avoid_diff, radii_m, (r, plan.0, plan.1, plan.2));
             land.notes.detour = Some(Detour { shift_in, reach_in: r, of_in: reach, toll, ruins });
@@ -1353,9 +1354,9 @@ fn danger_notes(&self, notes: &mut MoveNotes, trails: &[Vec<V2>], radii_m: &[f64
     let (mut other, mut dice) = (notes.debuff, 0i64);
     for (i, m) in self.movers.iter().enumerate() {
         let (r, leg) = (radii_m.get(i).copied().unwrap_or(0.0), trails.get(i).map_or(&[][..], |l| l.as_slice()));
-        let stood = self.t.is_valid() && terrain::base_in_terrain(self.pos[i], r, self.t, terrain::is_dangerous);
+        let stood = self.t.is_valid() && terrain::base_in_terrain(self.pos[i], terrain::standing_radius(r, self.rules_epoch), self.t, terrain::is_dangerous);
         let crossed = self.crosses_dangerous(leg, r);
-        other |= stood || (crossed && leg_crosses(leg, r, self.t, terrain::is_dangerous));
+        other |= stood || (crossed && leg_crosses(leg, r, self.t, terrain::is_dangerous, self.rules_epoch));
         if crossed || stood || notes.debuff {
             (notes.dangerous_models, notes.stood, dice) = (notes.dangerous_models + 1, notes.stood + stood as usize, dice + self.tough(*m));
         }
@@ -1386,7 +1387,7 @@ fn rigid_sweep_dangerous(&self, goal: V3, reach_in: f64, radii_m: &[f64]) -> usi
 fn danger_detour(&self, band_in: f64, reach: f64, avoid_diff: bool, check_diff: bool, radii_m: &[f64])
     -> Option<(Self, f64, (Vec<V2>, Vec<Vec<V2>>, Option<MoveCall>), f64)> {
     let t = self.t;
-    let clean = |tr: &[Vec<V2>]| !self.any_dangerous(tr, radii_m) && !(check_diff && trails_cross_difficult(tr, radii_m, t));
+    let clean = |tr: &[Vec<V2>]| !self.any_dangerous(tr, radii_m) && !(check_diff && trails_cross_difficult(tr, radii_m, t, self.rules_epoch));
     let d = clamp_delta_to_bounds(&self.pos, plan_unit_move(&self.pos, self.goal, band_in), self.half);
     let (sx, sz) = (-d[2], d[0]); // Vector2(-delta.z, delta.x).normalized(), f32 like the table's
     let lensq = sx * sx + sz * sz;
@@ -1449,7 +1450,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         let (mut p2, mut t2, mut c2) = self.plan_once(reach, false, false);
         let mut r2 = reach;
         if !self.ignores_difficult
-            && (trails_cross_difficult(&t2, radii_m, t) || self.difficult_debuff())
+            && (trails_cross_difficult(&t2, radii_m, t, self.rules_epoch) || self.difficult_debuff())
         {
             r2 = band_in.min(DIFFICULT_MOVE_CAP_IN);
             (p2, t2, c2) = self.plan_once(r2, false, false);
@@ -1553,7 +1554,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         // Difficult check and cap the whole regroup band at 6" when any pull enters Difficult terrain.
         if regroup_133 && !self.ignores_difficult && budget_in > DIFFICULT_MOVE_CAP_IN {
             let pulls: Vec<Vec<V2>> = starts.iter().zip(&fixed).map(|(&a, &b)| vec![a, b]).collect();
-            if trails_cross_difficult(&pulls, radii_m, t) {
+            if trails_cross_difficult(&pulls, radii_m, t, self.rules_epoch) {
                 budget_in = budget_in.min(DIFFICULT_MOVE_CAP_IN);
                 let caps = self.gate_caps(&trails, radii_m, budget_in);
                 fixed = super::gate::finalize_placement(
@@ -1772,7 +1773,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
                 if priced(&bounded) <= budget_in
                     && !bounded.windows(2).any(|s| super::cost::step_blocked(s[0], s[1], &walls, &step))
                     && (self.ignores_difficult || budget_in <= DIFFICULT_MOVE_CAP_IN
-                        || !leg_crosses(&bounded, r, t, terrain::is_difficult)) {
+                        || !leg_crosses(&bounded, r, t, terrain::is_difficult, self.rules_epoch)) {
                     tr = bounded;
                 }
             }
@@ -1890,16 +1891,20 @@ fn rescue_should_fire(
 
 /// `trails_cross_difficult` over `leg_crosses` — the p.11
 /// cap trigger, measured on the REAL polyline with the base edge included.
-fn trails_cross_difficult(trails: &[Vec<V2>], radii_m: &[f64], t: &Terrain) -> bool {
+fn trails_cross_difficult(trails: &[Vec<V2>], radii_m: &[f64], t: &Terrain, rules_epoch: u32) -> bool {
     trails
         .iter()
         .enumerate()
-        .any(|(i, leg)| leg_crosses(leg, radii_m.get(i).copied().unwrap_or(0.0), t, terrain::is_difficult))
+        .any(|(i, leg)| leg_crosses(leg, radii_m.get(i).copied().unwrap_or(0.0), t, terrain::is_difficult, rules_epoch))
 }
 
 /// ONE trail against ONE terrain class — `_path_crosses_terrain` :6963 leg by
-/// leg, at half-cell steps, with the base EDGE included (`base_in_terrain`).
-pub(crate) fn leg_crosses(leg: &[V2], r: f64, t: &Terrain, class: fn(i32) -> bool) -> bool {
+/// leg, at half-cell steps, with the base EDGE included (`base_in_terrain`). From
+/// `EPOCH_199_MARK_GRANTS` each leg is measured whole (`Terrain::way_crosses`).
+pub(crate) fn leg_crosses(leg: &[V2], r: f64, t: &Terrain, class: fn(i32) -> bool, rules_epoch: u32) -> bool {
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return leg.windows(2).any(|w| t.way_crosses(t.from_inch(w[0], 0.0), t.from_inch(w[1], 0.0), r, class));
+    }
     let cell_m = terrain::CELL_IN * IN2M;
     for w in leg.windows(2) {
         let (a, b) = (t.from_inch(w[0], 0.0), t.from_inch(w[1], 0.0));
@@ -2740,16 +2745,18 @@ pub(crate) mod tests {
     fn a_trail_over_a_dangerous_cell_is_a_crossing_and_one_beside_it_is_not() {
         let t = dangerous_board();
         // The board's inch frame is 0-origin, so the painted centre cell is (36, 24).
-        let over: Vec<V2> = vec![[30.0, 24.0], [42.0, 24.0]];
-        let beside: Vec<V2> = vec![[30.0, 12.0], [42.0, 12.0]];
-        assert!(leg_crosses(&over, 0.0, &t, terrain::is_dangerous));
-        assert!(!leg_crosses(&beside, 0.0, &t, terrain::is_dangerous));
-        // Edge-aware (`base_in_terrain`): the painted cell spans 36..39" x 24..27",
-        // so a leg half an inch short of its edge is a crossing for a 1" base...
-        let short = vec![[30.0, 23.5], [42.0, 23.5]];
-        assert!(leg_crosses(&short, IN2M, &t, terrain::is_dangerous));
-        // ...and the same leg for a POINT (radius 0) is not.
-        assert!(!leg_crosses(&short, 0.0, &t, terrain::is_dangerous));
+        for epoch in [198, crate::acts::EPOCH_199_MARK_GRANTS] {
+            let over: Vec<V2> = vec![[30.0, 24.0], [42.0, 24.0]];
+            let beside: Vec<V2> = vec![[30.0, 12.0], [42.0, 12.0]];
+            assert!(leg_crosses(&over, 0.0, &t, terrain::is_dangerous, epoch));
+            assert!(!leg_crosses(&beside, 0.0, &t, terrain::is_dangerous, epoch));
+            // Edge-aware (`base_in_terrain`): the painted cell spans 36..39" x 24..27",
+            // so a leg half an inch short of its edge is a crossing for a 1" base...
+            let short = vec![[30.0, 23.5], [42.0, 23.5]];
+            assert!(leg_crosses(&short, IN2M, &t, terrain::is_dangerous, epoch));
+            // ...and the same leg for a POINT (radius 0) is not.
+            assert!(!leg_crosses(&short, 0.0, &t, terrain::is_dangerous, epoch));
+        }
     }
 
     /// `sim::dangerous_dice` — WHAT the test rolls. THE FIXTURE the brief
