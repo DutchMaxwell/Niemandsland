@@ -116,6 +116,51 @@ func test_the_computers_step_after_a_shot_is_tested() -> void:
 	_tested("Raider", 9, maxi(step, 0))
 
 
+## The wounds of that test hit the models that stepped: what the log tells is what the table loses, and the step is made and tested
+## once. A row 1.5" apart steps 3", so its models end where their neighbours stood when the board was read; one 1.7" apart does not.
+func test_the_wounds_of_the_computers_step_after_a_shot_land(gap: float, tough: int, ones: int, hero: bool, test_parameters := [
+		[1.5, 3, 1, false], [1.5, 3, 5, false], [1.7, 3, 5, false], [1.5, 1, 3, false], [1.5, 1, 4, true]]) -> void:
+	await _table("S", "gf", [])
+	var raider := _t.unit("gf", 2, "Raider", 4, tough, 0.0, -20.0, RIFLE.merged({"count": 4}, true), ["Hit & Run"])
+	raider.unit_properties["faction_folder"] = "custodian_brothers"
+	for i in 4:
+		raider.models[i].node.global_position = Vector3(0.0, 0.0, (-16.0 - gap * i) * INCH)
+	var full := 4 * tough
+	var own: Array = raider.models
+	if hero:   # beside the row; the unit's wounds go to it last
+		var boss := _t.unit("gf", 2, "Boss", 1, 3, 1.5, -17.5, RIFLE, ["Hit & Run"])
+		boss.unit_properties["faction_folder"] = "custodian_brothers"
+		EquipmentDistributor.attach_hero_to_unit(boss, raider)
+		full += 3
+		own = raider.models + boss.models
+	for u: GameUnit in _t.main.opr_army_manager.game_units.values():
+		u.is_activated = int(u.unit_properties["player_id"]) == 2 and u != raider and u not in raider.get_attached_heroes()
+	for x in range(-18, 18, 3):
+		_mine(x + 1.5, -22.5)
+	var faces := range(ones).map(func(_i: int) -> int: return 1)
+	_t.main.battle_log.entry_added.connect(func(entry: Dictionary) -> void:
+		if str(entry["text"]).contains("Raider steps up to 3"):
+			SkirmishTable.next_dice(_t.main, faces))
+	_t.main.seed_tray_rng(6)
+	assert_object(await SoloHarness.activate_one_ai(_t.main)).is_same(raider)
+	var step := _t.lines.find_custom(func(l: String) -> bool: return l.contains("Raider steps up to 3"))
+	assert_int(step).override_failure_message("the computer does not step:\n" + _said()).is_not_equal(-1)
+	var after := _t.lines.slice(maxi(step, 0) + 1)
+	assert_int(after.filter(func(l: String) -> bool: return l.contains("steps up to 3")).size()).override_failure_message("two steps:\n" + _said()).is_equal(0)
+	assert_int(after.filter(func(l: String) -> bool: return l.contains("Dangerous terrain test")).size()).override_failure_message(_said()).is_equal(1)
+	var told := 0
+	var left := 0
+	for l: String in _t.lines:
+		if l.begins_with("Raider takes ") and l.ends_with("from dangerous terrain"):
+			told += int(l.trim_prefix("Raider takes "))
+	for m: ModelInstance in own:
+		left += m.wounds_current if m.is_alive else 0
+	assert_int(told).override_failure_message("the dice hold no 1:\n" + _said()).is_greater_equal(ones)
+	assert_int(full - left).override_failure_message("%d wounds told, %d on the table:\n%s" % [told, full - left, _said()]).is_equal(told)
+	assert_int(int(raider.unit_properties.get("hit_and_run_round", 0))).override_failure_message("the step has no stamp").is_equal(int(_t.main.opr_army_manager.current_round))
+	assert_bool(raider.is_shaken).override_failure_message(_said()).is_equal(_t.lines.any(func(l: String) -> bool: return l.contains("Raider fails morale")))
+
+
 ## The charged unit steps while the Runner is active: the log names the unit that took the test. Its step away from the Runner
 ## ends in the Dangerous ground behind it; the Runner flies in.
 func test_the_charged_units_step_is_tested() -> void:

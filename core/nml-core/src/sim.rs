@@ -19123,6 +19123,7 @@ fn resolve_with(
                 };
                 shot.log.push(line.clone());
                 say_rule(tray, "push", next.player[si], || line);
+                if owes > 0 { land_melee_positions(&next, ti, tray); } // the rest stands elsewhere now: the wounds name those spots
                 late_move::take(statics, &mut next, ti, owes, cover, seams, tray, shot);
                 break;
             }
@@ -19175,6 +19176,8 @@ fn resolve_with(
                     tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
                 }
                 say_move_lines(said.lines, next.player[si], tray, shot);
+                // The wounds of the test name the spots after the step. A melee and a block land theirs by the model's number.
+                if shot_leg && said.dice > 0 && crate::regiment::block(&next, si).is_none() { land_melee_positions(&next, si, tray); }
                 let hurt = late_move::take(statics, &mut next, si, said.dice, cover, seams, tray, shot);
                 dangerous_morale_due = dangerous_morale_due.or(hurt.filter(|_| shot_leg && seams.dangerous_end_morale));
             }
