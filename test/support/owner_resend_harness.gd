@@ -27,6 +27,11 @@ func owner_roll(unit: GameUnit, count: int, target: int, kind: String, purpose: 
 	return await _main._owner_roll(unit, count, target, kind, purpose, ask)
 
 
+## The owner is asked to place a new unit (`main._reinforcement_owner_spots`): the automatic spots when nobody answers.
+func owner_spots(unit: GameUnit, auto_spots: Array) -> Array:
+	return await _main._reinforcement_owner_spots(unit, [], auto_spots)
+
+
 ## The request ids still waiting for an owner's answer.
 func pending_ids() -> Array:
 	return _main._solo_remote_save_waiters.keys()

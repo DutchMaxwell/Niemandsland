@@ -16498,9 +16498,9 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_vanguard.preview(null)   # Clear Table changes no phase, so the placement is renewed here too
 	_vanguard = VanguardPlacement.new(self)
 	if solo_controller != null: solo_controller._peeked_unit = null
-	if table_gone:   # not after the host's rejoin: there the same table stands and each still waits for the other
-		_table_generation += 1   # a turn or a waiting request that wakes later stops
-		_solo_round_flow = 0   # its round end or start counts for nothing on the next table
+	_table_generation += 1   # a turn or a waiting request that wakes later stops
+	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
+	if table_gone:   # not after the host's rejoin: there the same table stands and the other one still waits for this one
 		# A replacement can arrive without a separate cancellation. Never answer for the old table.
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
@@ -16987,7 +16987,7 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 ## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
 ## rejoin). Before the units go, no open question, pick or activation outlives them; an End that still waits for an answer
 ## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
-## questions and requests stand.
+## questions stand, what this table asked ends with its actions.
 func _end_play_on_replaced_table(table_gone := true) -> void:
 	_on_load_replacing_table(table_gone)
 	if not _solo_target_mode.is_empty():
@@ -17000,7 +17000,7 @@ func _end_play_on_replaced_table(table_gone := true) -> void:
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
 	_close_own_questions()
-	if table_gone: _owner_requests_instance().release(0)
+	_owner_requests_instance().release(0)   # also when the same table comes again: the action that asked is over
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)

@@ -22,11 +22,6 @@ static func rules_proposal_pending(main: Node) -> bool:
 
 
 ## The link is lost for good, the table stays: the failed rejoin, or leaving the online session.
-## The host's table is laid again after a rejoin: it is the same table, so nothing that waits on it ends.
-static func lay_the_same_table(main: Node) -> void:
-	main._on_load_replacing_table(false)
-
-
 static func lose_the_link(main: Node, how: String) -> void:
 	if how == "rejoin fails":
 		main._on_relay_reconnect_failed("room gone")
