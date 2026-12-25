@@ -143,7 +143,7 @@ mod landing_bar {
         if snap.is_some_and(|s| s.0 >= 0.0) {
             st = trial;
             m.fought = true;
-            mr.charge_close_in_state(&mut st, &start, &t, 0, 1, &arcs, land.budget_in, true, land.toll(epoch));
+            mr.charge_close_in_state(&mut st, &start, &t, 0, 1, &arcs, land.budget_in, true, land.toll());
             mr.pile_in_state(&mut st, &t, 0, 1, true);
         }
         m.charger = side(&st, 0, 1);

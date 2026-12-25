@@ -18768,15 +18768,18 @@ fn resolve_with(
     if kind == CHARGE {
         if let Some(ti) = ci {
             let mr = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
-            let toll = landing.as_ref().map_or(crate::mv::close_route::Toll::Free, |l| l.toll(seams.rules_epoch));
+            use crate::mv::close_route::Toll;
+            let toll = landing.as_ref().map_or(Toll::Free, |l| l.toll());
             // From `EPOCH_199_MARK_GRANTS`: after a loss on the way each survivor closes in from its OWN start, within the charge's
-            // band (GF / AoF 3.6.1 Charge Moves), before the unit is asked whether it touches the target.
+            // band (GF / AoF 3.6.1 Charge Moves), before the unit is asked whether it touches the target. The test is taken, so it
+            // may cross all such ground.
             let left = landing.as_ref().filter(|_| seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
                 .and_then(|l| l.origins_left(state, &next, si));
             let closed_left = match (left, charge_arcs.as_mut(), cover) {
                 (Some(from), Some((arcs, band)), Cover::Board(t)) => {
                     *arcs = vec![*band; from.len()];
-                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), *band, true, toll))
+                    let paid = if toll > Toll::Free { Toll::Dangerous } else { toll };
+                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), *band, true, paid))
                 }
                 _ => None,
             };

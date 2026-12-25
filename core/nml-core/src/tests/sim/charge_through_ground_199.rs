@@ -80,7 +80,7 @@ fn a_base_that_brushes_the_ground_on_its_way_is_within_reach() {
 }
 
 /// Below `EPOCH_199_MARK_GRANTS` a test the unit owes opens no Dangerous ground to the close-in: the first of the three left standing
-/// stops before the cell, as every recorded game has it. From 199 on the same model may cross it.
+/// stops before the cell, as every recorded game has it. From 199 on the survivors of a loss may cross it.
 #[test]
 fn below_199_a_test_opens_no_dangerous_ground_to_the_close_in() {
     let (t, a) = (board(&[[15, 18, DANGEROUS]]), [-1.3, 0.0, 1.3, 2.6, 3.9].map(|x| [x, 0.0]));

@@ -212,15 +212,10 @@ pub struct ChargeReach {
 }
 
 impl Landing {
-/// What the close-in may cross after this landing: the unit takes ONE test for the whole charge, so from `EPOCH_199_MARK_GRANTS`
-/// a test it owes already opens every such ground, for the models that follow and for the survivors of a loss too. Below, it
-/// opens the ruins only: Dangerous ground stays shut to the close-in, as in every recorded game.
-pub(crate) fn toll(&self, rules_epoch: u32) -> Toll {
-    match self.notes.dangerous_dice > 0 {
-        true if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) => Toll::Dangerous,
-        true => Toll::Unstable,
-        false => Toll::Free,
-    }
+/// What the close-in may cross after this landing: a test it owes already opens the ruins, Dangerous ground only when no
+/// other way is left (`MoveRules::close_charge`).
+pub(crate) fn toll(&self) -> Toll {
+    if self.notes.dangerous_dice > 0 { Toll::Unstable } else { Toll::Free }
 }
 
     /// GF v3.6.1 p.1, Dangerous Terrain. A stationary landing owes no crossing test.
@@ -2210,7 +2205,7 @@ fn charge_allowed(self, state: &State, t: &Terrain, land: &Landing) -> bool {
 /// this charge (GF / AoF 3.6.1); no such way either: as close as the free ground allows. Counts the models moved in
 /// `notes.closed_in`; false = not taken, `land` as it was.
 pub fn close_charge(self, state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize) -> bool {
-    let (live, before, owed) = (rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), land.end.clone(), land.toll(self.rules_epoch));
+    let (live, before, owed) = (rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), land.end.clone(), land.toll());
     let arrived = |l: &Landing| self.charge_allowed(state, t, l)
         && (!live || l.clone().snap_charge(state, ti, self.rules_epoch).is_some_and(|s| s >= 0.0));
     let mut free = None;
