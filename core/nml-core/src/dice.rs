@@ -4140,7 +4140,7 @@ pub fn resolve_melee_leg_wipe(
             }
             if charging && p.thrust && !p.thrust_alias {
                 let line = "Thrust: +1 to hit, AP(+1) on the charge".to_string();
-                out.log.push(line.clone());
+                if rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { out.log.push(line.clone()); }   // older records hold no such line
                 say_rule(tray, "thrust", sh.att.side, || line);
             }
             // Wave 4 follow-up — "Takedown Strike" names itself once per

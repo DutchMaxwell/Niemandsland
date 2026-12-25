@@ -167,25 +167,28 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
         assert!(lines(|_, _| {}, vec![vec![4, 4, 4, 4, 4, 4]]).iter().all(|l| !l.contains("ignores wounds on 6+")), "no rule, no line");
     }
 
-    /// A weapon's Thrust names its charge bonus once per weapon, only on the charge (GFF and AoFS).
+    /// A weapon's Thrust names its charge bonus once per weapon, only on the charge (GFF and AoFS). A game recorded below
+    /// epoch 199 replays with the log it was recorded with, without this line; the table's battle log has it at every epoch.
     #[test]
     fn a_weapon_thrust_names_its_charge_bonus_once_per_weapon_in_gff_and_aofs() {
-        for (system, faction) in [("gff", "brute_coalitions"), ("aofs", "brute_clans")] {
+        let legs = [CURRENT_RULES_EPOCH, crate::acts::EPOCH_199_MARK_GRANTS - 1, 181];
+        for ((system, faction), epoch) in [("gff", "brute_coalitions"), ("aofs", "brute_clans")].into_iter().flat_map(|s| legs.map(|e| (s, e))) {
             let p: Profile = serde_json::from_str(&format!(
                 r#"{{"unit_id":"u","name":"Thrusters","quality":4,"defense":4,"tough":1,"wounds_max":[1,1,1],"model_count":3,"base_radius":0.016,"game_system":"{system}","faction_folder":"{faction}","special_rules":[],"item_grants":[],"attached_hero_rules":[],"weapons":[{{"name":"Blade","range":0,"attacks":2,"count":1,"ap":0,"rules":["Thrust"]}}]}}"#
             )).expect("profile");
             let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
-            let us = UnitStatic::build_for(&mut reg, &p, CURRENT_RULES_EPOCH);
+            let us = UnitStatic::build_for(&mut reg, &p, epoch);
             assert!(us.melee[0].thrust, "{system}: weapon Thrust stamps");
             let (mut statics, mut st) = two_unit_melee(3, 1, 1);
             statics[0].melee = us.melee.clone();
+            statics[0].ctx.rules_epoch = epoch;
             let mut tray = tray_with(vec![]);
             let mut shot = ShootResult::default();
-            strike_phase(&statics, &mut st, 0, 1, true, 7.0, exact_seams(), &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
+            strike_phase(&statics, &mut st, 0, 1, true, 7.0, Seams { rules_epoch: epoch, ..exact_seams() }, &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
             let tray_lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
-            assert_eq!(shot.log.iter().filter(|l| l.as_str() == "Thrust: +1 to hit, AP(+1) on the charge").count(), 1, "{system}: {shot:?}");
-            assert_eq!(tray_lines.iter().filter(|l| l.as_str() == "Thrust: +1 to hit, AP(+1) on the charge").count(), 1, "{system}: {tray_lines:?}");
-            let att = Ctx { quality: 4, rules_epoch: CURRENT_RULES_EPOCH, ..Default::default() };
+            assert_eq!(shot.log.iter().filter(|l| l.as_str() == "Thrust: +1 to hit, AP(+1) on the charge").count(), usize::from(epoch >= crate::acts::EPOCH_199_MARK_GRANTS), "{system} {epoch}: {shot:?}");
+            assert_eq!(tray_lines.iter().filter(|l| l.as_str() == "Thrust: +1 to hit, AP(+1) on the charge").count(), 1, "{system} {epoch}: {tray_lines:?}");
+            let att = Ctx { quality: 4, rules_epoch: epoch, ..Default::default() };
             let def = Ctx { defense: 4, tough: 1, models: 1, ..Default::default() };
             let mut idle_tray = tray_with(vec![]);
             let idle = crate::dice::resolve_melee_with_tray(&[crate::dice::Shooter { profiles: &statics[0].melee, keep: &[0], attacks: &[2], att: &att, owner: "Att" }], &def, "Def", false, true, false, &mut idle_tray);
