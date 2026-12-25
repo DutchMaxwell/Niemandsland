@@ -2331,9 +2331,9 @@ fn deployment_alternates_one_unit_per_player() {
 
 // ==== STANDALONE_SWEEP row "Re-Deployment" — the game-start re-place ====
 //
-// GF v3.5.1 p.15: "After all other units are deployed (excluding units that
-// were set aside), you may remove up to two friendly units from the table and
-// deploy them again." The table executes it at the game-start transition —
+// GF v3.5.1 p.15: after all other units are deployed, apart from units set
+// aside, the owner may take up to two friendly units off the table and deploy
+// them again. The table executes it at the game-start transition —
 // `redeployment_pass()` (solo_controller.gd:9762-9816), invoked from
 // main.gd:1165-1174 — re-placing up to `max_units` carriers whose recorded
 // deploy zone now offers a spot >= 3" (`REDEPLOY_MIN_GAIN_IN`,
@@ -2819,9 +2819,9 @@ fn a_phase_gate_binds_its_phase() {
 
 // ==== Re-Deployment by the book (EPOCH_122_REDEPLOY_BOOK) ====
 //
-// 3.6.1 army books, Re-Deployment (the Commander upgrade): "After all other units are deployed (excluding units that
-// were set aside), you may remove up to two friendly units from the table and deploy them again. Players alternate in
-// placing Re-Deployment units, starting with the player that activates next."
+// 3.6.1 army books, Re-Deployment (the Commander upgrade): once all other units are deployed, apart from units set
+// aside, the owner may take up to two friendly units off the table and deploy them again; the players take turns
+// placing Re-Deployment units, starting with whoever activates next.
 
 fn redeploy_board() -> Terrain {
     let plain: PlainTerrain = serde_json::from_value(serde_json::json!({

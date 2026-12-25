@@ -2,11 +2,10 @@ use super::*;
 
     // --- Wave 4 follow-up (port-spell-accumulator, epoch 7) ---
     //
-    // "Spell Accumulator": "Gets X accumulator tokens at the start of each
-    // round, but can't hold more than 6 tokens at once. Casters from other
-    // friendly units within 12" may spend this model's accumulator tokens as
-    // if they were their own spell tokens. Friendly casters may only use
-    // this rule if this unit isn't Shaken." Table: the battery pool
+    // "Spell Accumulator": gains X accumulator tokens at the start of each
+    // round, cannot hold more than 6 at once. Casters in other friendly units
+    // within 12" may spend this model's accumulator tokens as their own spell
+    // tokens, but only while this unit is not Shaken. Table: the battery pool
     // (solo_controller.gd:4520-4548, nearest-first), the Shaken gate
     // (:4556-4565, NML-936), the banking half already ported
     // (`round_start_refresh`'s accumulate branch over the loader's

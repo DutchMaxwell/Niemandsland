@@ -2013,9 +2013,9 @@ fn stamp_blast_models(def: &mut Ctx, state: &State, ti: usize, seams: Seams) {
 
 /// BLOCK B3 — the breath-weapon primitive on the tray path's pre-attack slot,
 /// right after Mend: `tray_breath_attack`. Book text
-/// (3.5.x, every Breath Attack carrier; the rule has no 3.6 entry, AoF Regiments still plays it): "Once per
-/// activation, before attacking, roll one die. On a 2+ one enemy unit within 6\" in line of sight takes 1 hit with
-/// Blast(3) and AP(1)." The one hit's Blast(3) is the up-to-3 hits below.
+/// (3.5.x, every Breath Attack carrier; the rule has no 3.6 entry, AoF Regiments still plays it): once per activation
+/// before attacking, the bearer rolls one die; on 2+ one enemy unit within 6" in line of sight suffers 1 hit with
+/// Blast(3) and AP(1). The one hit's Blast(3) is the up-to-3 hits below.
 /// One breath PER AI UNIT ACTIVATION however many bearers carry it (main.gd's
 /// own doc comment, :5263-5264) — the bearer check only asks whether ANY
 /// bearer is active, exactly like `tray_mend`'s.
@@ -2133,8 +2133,8 @@ pub(crate) fn tray_breath_attack(
 
 /// `tray_storm_attack`, called
 /// after Utility Buff in the table's own pre-attack order. Official text:
-/// "Once per game, when this model is activated, before attacking, roll 3
-/// dice. For each 2+ one enemy unit within 12\" takes 3 hits with <keyword>."
+/// once per game when the model activates, before attacking, roll 3 dice; each 2+ lets one enemy unit within 12" take
+/// 3 hits with <keyword>.
 ///
 /// The payload rides the four ported primitives' own mechanics
 /// (`unit::StormFacet`); the once-per-game state is `State.storm_used` (the
@@ -3042,10 +3042,9 @@ fn offer_strike_alloc(state: &State, ti: usize, id: &str, seams: Seams, tray: &m
     }
 }
 
-/// NML-002 STRAFING (14.09., sweep row `Strafing`, TABLE-ONLY): "Once per
-/// activation, when this model moves through enemy units, pick one of them and
-/// attack it with this weapon as if it was shooting. This weapon may only be
-/// used in this way." The table resolves it at main.gd:1092-1096
+/// NML-002 STRAFING (14.09., sweep row `Strafing`, TABLE-ONLY): once per activation, as the model passes through
+/// enemy units, its owner selects one and attacks it with this weapon as a shooting attack; the weapon can be used no
+/// other way. The table resolves it at main.gd:1092-1096
 /// (`_solo_apply_strafing` main.gd:2964-3007), AFTER Teleport and BEFORE the
 /// Crossing Attack in the pre-attack slot order; the registry carries
 /// `Strafing {move_through_attack: true, weapon_only: true}`. The core only
@@ -9171,8 +9170,8 @@ fn survivor_attacks(p: &ShootProfile, alive: i64, model_count: i64, bearers_last
     }
 }
 
-/// Inventory C02 (GF/AoF v3.5.1 p.8: "All models in a unit with line of sight to the target, and that have a
-/// weapon that is within range of it, may fire at it") — rescale the attacks `profiles_of` just filled so a
+/// Inventory C02 (GF/AoF v3.5.1 p.8: every model in a unit that can see the target and has a weapon in range of it
+/// may fire at it) — rescale the attacks `profiles_of` just filled so a
 /// weapon counts only the models of `a_pos` whose OWN nearest distance to `b_pos` (centre measure, the same as
 /// `geom::dist_in`; `shave` is the inches an advance closes first) is within that weapon's range. A bonus shot
 /// (`extra_attack_q`) never scales with the unit. Callers reach this only with `fire_in_range_only` on.
