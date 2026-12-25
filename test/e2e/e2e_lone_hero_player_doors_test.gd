@@ -367,9 +367,9 @@ func _teleport_offer(host: GameUnit) -> void:
 
 func test_teleport_offer_keeps_lone_hero() -> void:
 	_t = await SkirmishTable.boot(self, "S")
-	var host := _t.unit("gff", 1, "Scout", 1, 1, 0.0, 0.0, {}, ["Teleport"])
-	host.unit_properties["faction_folder"] = "wormhole_daemons_of_change"
-	var hero := _t.unit("gff", 1, "Scout Hero", 1, 1, 0.0, 2.0, {}, ["Hero"])
+	var host := _t.unit("gff", 1, "Scout", 1, 1, 0.0, 0.0)
+	var hero := _t.unit("gff", 1, "Scout Hero", 1, 1, 0.0, 2.0, {}, ["Hero", "Teleport"])
+	hero.unit_properties["faction_folder"] = "wormhole_daemons_of_change"
 	_attach(host, hero)
 	_kill_own(host)
 	_t.unit("gff", 2, "Guard", 1, 1, 8.0, 0.0)

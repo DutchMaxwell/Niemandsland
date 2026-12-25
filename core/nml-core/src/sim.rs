@@ -6040,8 +6040,9 @@ fn nearest_valid_for(
 pub fn instinctive_has_valid(
     statics: &[UnitStatic], state: &State, board: Option<&Terrain>, si: usize, charge: bool, seams: Seams,
 ) -> bool {
-    instinctive_active(statics, state, si, seams.rules_epoch)
-        && nearest_valid_for(statics, state, board, si, charge, seams).is_some()
+    let at = rules_member(state, si, seams.rules_epoch);
+    instinctive_active(statics, state, at, seams.rules_epoch)
+        && nearest_valid_for(statics, state, board, at, charge, seams).is_some()
 }
 
 /// `EPOCH_199_MARK_GRANTS` (199): refuses a shot/charge outside the 0.5" tie band of the closest valid target.
@@ -6049,9 +6050,10 @@ pub fn instinctive_target_refusal(
     statics: &[UnitStatic], state: &State, board: Option<&Terrain>,
     si: usize, kind: i64, ti: usize, seams: Seams,
 ) -> Option<String> {
-    if !instinctive_active(statics, state, si, seams.rules_epoch) { return None; }
-    let (near, nd) = nearest_valid_for(statics, state, board, si, kind == CHARGE, seams)?;
-    if near == ti || nd >= range_gap_in(state, &state.positions[si], si, ti) - CLOSEST_TIE_BAND_IN {
+    let at = rules_member(state, si, seams.rules_epoch); // a Hero left alone is bound by his own rule, under his unit's name
+    if !instinctive_active(statics, state, at, seams.rules_epoch) { return None; }
+    let (near, nd) = nearest_valid_for(statics, state, board, at, kind == CHARGE, seams)?;
+    if near == ti || nd >= range_gap_in(state, &state.positions[at], at, ti) - CLOSEST_TIE_BAND_IN {
         return None;
     }
     let verb = if kind == CHARGE { "charge" } else { "shoot" };
@@ -6065,6 +6067,7 @@ pub fn instinctive_target_refusal(
 pub fn instinctive_mandatory_attack(
     statics: &[UnitStatic], state: &State, board: Option<&Terrain>, si: usize, seams: Seams,
 ) -> Option<(i64, usize)> {
+    let si = rules_member(state, si, seams.rules_epoch);
     if !instinctive_active(statics, state, si, seams.rules_epoch) { return None; }
     let shot = nearest_valid_for(statics, state, board, si, false, seams);
     let can_ch = !statics[state.roster.profile[si]].melee.is_empty()
