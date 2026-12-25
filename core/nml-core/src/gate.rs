@@ -88,7 +88,7 @@ pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_i
     }
     // G4-T8: from `EPOCH_73_V36` the corridor ends at the CONTACT point, not the target's centre.
     let to = if rule_on(rules_epoch, EPOCH_73_V36) { charge_probe_end(from, to, gap_in) } else { to };
-    corridor_forced_through(from, to, state.charge_probe_r[attacker], terrain)
+    corridor_forced_through(from, to, state.charge_probe_r[attacker], terrain, rules_epoch)
 }
 
 /// NML-1038, the move-to-point twin of [`difficult_capped`] (the table's `reach_capped_by_difficult`): a move of
@@ -98,7 +98,7 @@ pub fn reach_capped(state: &State, terrain: &Terrain, unit: usize, dist_in: f64,
     if dist_in <= DIFFICULT_MOVE_CAP_IN || dist_in.is_infinite() || crate::sim::ignores_difficult(state, unit, rules_epoch) {
         return false;
     }
-    corridor_forced_through(from, to, state.charge_probe_r[unit], terrain)
+    corridor_forced_through(from, to, state.charge_probe_r[unit], terrain, rules_epoch)
 }
 
 /// The charge declaration gate's rule clauses for one attacker/victim pair, each judged on its own (the table's
@@ -159,14 +159,19 @@ pub(crate) fn melee_shroud_charge_in(rush_in: f64, state: &State, statics: &[Uni
 
 /// `BattleSim._corridor_forced_through_plain` battle_sim.gd:1580-1594 — the
 /// straight line AND both 4"-offset detours cross difficult ground.
-pub fn corridor_forced_through(from: V3, to: V3, probe_r: f64, terrain: &Terrain) -> bool {
-    terrain.is_valid() && corridor_forced_through_at(from, to, probe_r, is_difficult, &|p| terrain.type_at(p))
+pub fn corridor_forced_through(from: V3, to: V3, probe_r: f64, terrain: &Terrain, rules_epoch: u32) -> bool {
+    corridor_forced(from, to, &|a, b| crosses_difficult(a, b, probe_r, terrain, rules_epoch))
 }
 
 /// The corridor probe over any terrain class and any board sampler (the recorded `Terrain` or the table's live
 /// `terrain_type_at`): the straight line AND both 4"-offset detours cross `class` ground, so the move cannot skirt it.
 pub fn corridor_forced_through_at(from: V3, to: V3, probe_r: f64, class: fn(i32) -> bool, type_at: &impl Fn(V3) -> i32) -> bool {
-    if !crosses_at(from, to, probe_r, class, type_at) {
+    corridor_forced(from, to, &|a, b| crosses_at(a, b, probe_r, class, type_at))
+}
+
+/// The corridor itself, over the way test `crosses`.
+fn corridor_forced(from: V3, to: V3, crosses: &impl Fn(V3, V3) -> bool) -> bool {
+    if !crosses(from, to) {
         return false;
     }
     // `Vector2(to.x - from.x, to.z - from.z)` — the Variant subtraction is f64,
@@ -190,7 +195,7 @@ pub fn corridor_forced_through_at(from: V3, to: V3, probe_r: f64, class: fn(i32)
             mid[1],
             (mid[2] as f64 + off[1] as f64) as f32,
         ];
-        if !crosses_at(from, m2, probe_r, class, type_at) && !crosses_at(m2, to, probe_r, class, type_at) {
+        if !crosses(from, m2) && !crosses(m2, to) {
             return false;
         }
     }
@@ -200,7 +205,11 @@ pub fn corridor_forced_through_at(from: V3, to: V3, probe_r: f64, class: fn(i32)
 /// `crosses_difficult` is the recorded-terrain equivalent of
 /// `SoloController._path_crosses_terrain` (:6481) for `PathCheck.DIFFICULT`:
 /// half-a-cell steps, edge-aware base probe, no terrain seam = never crosses.
-pub fn crosses_difficult(a: V3, b: V3, radius_m: f64, terrain: &Terrain) -> bool {
+/// From `EPOCH_199_MARK_GRANTS` the way is measured whole (`Terrain::way_crosses`).
+pub fn crosses_difficult(a: V3, b: V3, radius_m: f64, terrain: &Terrain, rules_epoch: u32) -> bool {
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return terrain.way_crosses(a, b, radius_m, is_difficult);
+    }
     terrain.is_valid() && crosses_at(a, b, radius_m, is_difficult, &|p| terrain.type_at(p))
 }
 
