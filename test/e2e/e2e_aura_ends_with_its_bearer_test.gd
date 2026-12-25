@@ -146,7 +146,8 @@ func test_a_lone_hero_has_no_dash_of_the_banner(seat: String, hero_bears: bool, 
 		_stand(m, false)
 	assert_bool(await _t.start(units[0])).override_failure_message(_log()).is_true()
 	await _t.end(units[0])
-	assert_int(_t.count("Dash: Warriors rolled")).override_failure_message(_log()).is_equal(int(hero_bears))
+	assert_int(_t.count("Dash: Hero rolled")).override_failure_message(_log()).is_equal(int(hero_bears))   # his own dice
+	assert_int(_t.count("Dash: Warriors rolled")).override_failure_message(_log()).is_equal(0)
 	for u in units:   # whoever is asked next, squad or Hero: the unit has said it already
 		AuraPicks.kept_rules(u)
 	assert_int(_t.count("Warriors loses Dash")).override_failure_message(_log()).is_equal(int(not hero_bears))

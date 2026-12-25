@@ -3159,6 +3159,13 @@ impl NmlCore {
         nml_core::unit::chain_holder(host.alive, heroes.iter().map(|h| h.alive), epoch).map_or(-1, |k| k as i64)
     }
 
+    /// `unit::rules_holder`: which member's printed rules answer for the joined unit `view` (`AiEv.rules_view`), 0 the host.
+    #[func]
+    fn rules_holder(&self, view: VarDictionary, rules_epoch: i64) -> i64 {
+        let ((host, heroes), system) = (crate::plain::rules_unit(&view), view.get("game_system").map_or_else(String::new, |v| crate::plain::text(&v)));
+        nml_core::unit::rules_holder(&system, host.alive, heroes.iter().map(|h| h.alive), u32::try_from(rules_epoch).unwrap_or(0)) as i64
+    }
+
     /// The living models of the joined unit `view` (`AiEv.rules_view`): the host's own plus each attached hero's
     /// (`unit::combined_alive`, the resolver's `sim::combined_alive`). The table's `SoloController.combined_alive`
     /// asks it; the rule is the core's, this only converts.

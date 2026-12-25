@@ -2340,6 +2340,13 @@ pub fn chain_holder(host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>
     heroes_alive.into_iter().position(|a| a > 0).map(|k| k + 1)
 }
 
+/// The member of a joined unit whose printed rules answer for it (GF / AoF Core Rules v3.6.1 p. 2, Hero): from
+/// `EPOCH_199_MARK_GRANTS` the one that holds its models (`chain_holder`), 0 = the host before that, in AoF: Regiments and when nobody is left.
+pub fn rules_holder(system: &str, host_alive: i64, heroes_alive: impl IntoIterator<Item = i64>, rules_epoch: u32) -> usize {
+    if !crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || system == crate::regiment::REGIMENTS { return 0; }
+    chain_holder(host_alive, heroes_alive, rules_epoch).unwrap_or(0)
+}
+
 /// The living models of a joined unit: the host's own models plus each attached hero's, the `SoloController.combined_alive`
 /// sum (NML-966 "the hero is part of the unit"). The table asks it through `NmlCore.rules_combined_alive`; the resolver's
 /// `sim::combined_alive` is this answer over the state's `alive` counts - one rule, one sum.

@@ -186,7 +186,8 @@ pub fn step_profile(state: &State, i: usize, epoch: u32) -> Profile {
 /// `i` made a move of its activation (`kind` = `sim::ADVANCE`, `RUSH` or `CHARGE`): the lent rules that changed it are used up.
 pub fn moved(statics: &[UnitStatic], state: &mut State, i: usize, kind: i64) {
     let us = &statics[state.roster.profile[i]];
-    let slow = mods::granted(state, i, "Slow") || us.solo_move_grant_mods.as_ref().is_some_and(|m| m.slow_printed);
+    let own = &statics[state.roster.profile[crate::sim::rules_member(state, i, us.rules_epoch)]];
+    let slow = mods::granted(state, i, "Slow") || own.solo_move_grant_mods.as_ref().is_some_and(|m| m.slow_printed);
     let Some(k) = [ADVANCE, RUSH, CHARGE].iter().position(|k| *k == kind) else { return };
     let late = state.lent_late.clone();
     mods::spend_once_owned(state, i, &[Role::Grant], false, |u, r| {
@@ -199,12 +200,14 @@ pub fn moved(statics: &[UnitStatic], state: &mut State, i: usize, kind: i64) {
 /// the start of the activation: that is over, so they wait for the next one.
 pub fn cast_before_move(statics: &[UnitStatic], state: &mut State, i: usize, landed: usize) -> Vec<LiveMod> {
     let us = &statics[state.roster.profile[i]];
-    let slow = crate::rules::has_special_rule(&state.profile(i).special_rules, "Slow") || mods::granted(state, i, "Slow");
+    // A lone Hero's own rules, not those of the squad that fell.
+    let prints = |state: &State, rule: &str| crate::rules::has_special_rule(crate::sim::acting_rules(state, i, us.rules_epoch), rule);
+    let slow = prints(state, "Slow") || mods::granted(state, i, "Slow");
     let mut wait = Vec::new();
     for r in state.cast_buffs[landed..].iter().filter(|b| b.0 == i).map(|b| b.1.clone()).collect::<Vec<_>>() {
         let Some(u) = use_in(us, &r).filter(|u| u.part == Part::Move) else { continue };
         let name = movement_rule_base_name(&r.grants_rule);
-        let had = crate::rules::has_special_rule(&state.profile(i).special_rules, name)
+        let had = prints(state, name)
             || mods::chain(state, i).into_iter().flat_map(|u| &state.buffs[u]).filter(|b| !b.attackers && movement_rule_base_name(&b.grants_rule) == name).count() > 1;
         if u.start {
             wait.push(r);

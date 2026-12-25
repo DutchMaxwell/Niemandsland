@@ -380,6 +380,34 @@ fn a_rule_the_joined_hero_carries_and_a_cast_one_count_once() {
     }
 }
 
+/// Who prints the rule or Slow when a lone Hero is lent a move rule: a squad that fell gives and takes nothing any more, while one
+/// of its models lives its print counts, the Hero's own does once he is alone. Swift is used up by the move of a Slow one only
+/// (leaving a transport is that move, asked for the unit).
+#[test]
+fn a_move_rule_lent_to_a_lone_hero_asks_what_he_prints() {
+    for (book, rule, squad, hero, alone, lives) in [
+        (("aof", "wood_elves"), "Rapid Advance", &["Rapid Advance"][..], &["Hero"][..], 4.0, 0.0),
+        (("aof", "wood_elves"), "Rapid Advance", &[], &["Hero", "Rapid Advance"], 0.0, 4.0),
+        (("aof", "sky_city_dwarves"), "Swift", &["Slow"], &["Hero"], 0.0, 2.0),
+        (("aof", "sky_city_dwarves"), "Swift", &[], &["Hero", "Slow"], 2.0, 0.0),
+    ] {
+        let (statics, st) = table(book, squad, hero, NEW);
+        let gains = |left: usize| {
+            let mut st = joined_board(&st);
+            (st.alive[0], st.wounds[0]) = (left as i64, vec![1; left]);
+            st.positions[0].truncate(left);
+            place(&mut st, 0, grant(rule));
+            st.cast_buffs = vec![(0, st.buffs[0][0].clone(), false)];
+            crate::lent::cast_before_move(&statics, &mut st, 0, 0);
+            let gains = st.bands[0].advance - 6.0;
+            crate::lent::moved(&statics, &mut st, 0, ADVANCE);
+            assert_eq!(st.buffs[0].is_empty(), rule != "Swift" || gains > 0.0, "{rule} used up: squad {squad:?} ({left}), Hero {hero:?}");
+            gains
+        };
+        assert_eq!([gains(0), gains(1), gains(5)], [alone, lives, lives], "{rule}: squad {squad:?}, Hero {hero:?}");
+    }
+}
+
 /// The Hero has the very record that its unit casts on itself after the move: the move uses the Hero's up, the new one waits. A cast
 /// that fails leaves none.
 #[test]
