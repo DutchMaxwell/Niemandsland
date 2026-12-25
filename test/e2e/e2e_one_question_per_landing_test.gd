@@ -329,6 +329,7 @@ func test_the_asked_player_places_deadly_wounds_on_their_own_machine(tough: int,
 		[3, [3, 3], [3, 5, 1], [[ResultPips.Kind.KILL, 1], [ResultPips.Kind.KILL, 1], [ResultPips.Kind.WOUND, 1]]],
 		[6, [3, 0], [3, 3, 3], [[ResultPips.Kind.WOUND, 3], [ResultPips.Kind.WOUND, 1]]]]) -> void:   # the second one is ignored whole
 	await _table("O")
+	SoloHarness.instant(_t.main, false)
 	_t.main.result_pips.force_for_tests = true
 	_guard = _t.unit("gf", 1, "Guard", 6, tough, 0.0, 0.0)
 	var options := range(6).map(func(i: int) -> String: return "slot:%d" % i)
