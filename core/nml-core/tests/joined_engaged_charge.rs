@@ -73,6 +73,7 @@ fn move_door_charge(fx: &ChargeFixture, rules_epoch: u32) -> (Landing, Vec<Illeg
         fx.target,
         &origins,
         land.budget_in,
+        nml_core::mv::close_route::Toll::Free,
         rules_epoch,
     ) {
         if n > 0 {

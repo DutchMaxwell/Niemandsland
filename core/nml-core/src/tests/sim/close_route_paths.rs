@@ -3,7 +3,7 @@
 //! wall is never legal.
 
 mod route_checks {
-    use crate::mv::close_route::{split_count, spread_ok, Disc, Ground, Seg};
+    use crate::mv::close_route::{split_count, spread_ok, Disc, Ground, Seg, Toll};
     use crate::terrain::{CellParams, PlainTerrain, Terrain};
     use crate::IN2M;
 
@@ -18,14 +18,14 @@ mod route_checks {
     const HALF: [f64; 2] = [36.0, 24.0];
 
     fn walker(t: &Terrain) -> Ground<'_> {
-        Ground { t, flying: false, difficult_ok: false }
+        Ground { t, flying: false, difficult_ok: false, whole_base: true, toll: Toll::Free }
     }
 
     /// A clear line is the straight distance.
     #[test]
     fn a_clear_line_is_the_straight_distance() {
         let t = board(&[]);
-        let len = walker(&t).route_len(&mut None, [0.0, 0.0], [6.0, 0.0], 0.5, 12.0, &[], &[], HALF);
+        let len = walker(&t).route_len(&mut [None, None], [0.0, 0.0], [6.0, 0.0], 0.5, 12.0, &[], &[], HALF);
         assert!((len.expect("a route") - 6.0).abs() < 1e-9);
     }
 
@@ -36,12 +36,12 @@ mod route_checks {
         let walls: Vec<Seg> = vec![[[3.0, -3.0], [3.0, 3.0]]];
         let t = board(&walls);
         let g = walker(&t);
-        let len = g.route_len(&mut None, [0.0, 0.0], [6.0, 0.0], 0.5, 12.0, &[], &walls, HALF).expect("round the wall");
+        let len = g.route_len(&mut [None, None], [0.0, 0.0], [6.0, 0.0], 0.5, 12.0, &[], &walls, HALF).expect("round the wall");
         assert!(len > 6.0 + 1.0 && len < 12.0, "{len:.2}");
-        assert!(g.route_len(&mut None, [0.0, 0.0], [6.0, 0.0], 0.5, 6.5, &[], &walls, HALF).is_none());
+        assert!(g.route_len(&mut [None, None], [0.0, 0.0], [6.0, 0.0], 0.5, 6.5, &[], &walls, HALF).is_none());
         // A flier crosses the wall straight (no walls handed in: the caller drops them for a flier).
-        let flier = Ground { t: &t, flying: true, difficult_ok: false };
-        assert!((flier.route_len(&mut None, [0.0, 0.0], [6.0, 0.0], 0.5, 12.0, &[], &[], HALF).unwrap() - 6.0).abs() < 1e-9);
+        let flier = Ground { t: &t, flying: true, difficult_ok: false, whole_base: true, toll: Toll::Free };
+        assert!((flier.route_len(&mut [None, None], [0.0, 0.0], [6.0, 0.0], 0.5, 12.0, &[], &[], HALF).unwrap() - 6.0).abs() < 1e-9);
     }
 
     /// A row of three touching bases between the model and the far side: the route rounds the row's end over several
@@ -51,7 +51,7 @@ mod route_checks {
     fn a_row_of_bases_is_gone_round_over_several_waypoints() {
         let t = board(&[]);
         let row: Vec<Disc> = (0..3).map(|k| Disc { c: [0.0, k as f64 * 1.3 - 1.3], r: 0.63 }).collect();
-        let len = walker(&t).route_len(&mut None, [-2.0, 0.0], [1.27, 0.0], 0.63, 12.0, &row, &[], HALF).expect("round the row");
+        let len = walker(&t).route_len(&mut [None, None], [-2.0, 0.0], [1.27, 0.0], 0.63, 12.0, &row, &[], HALF).expect("round the row");
         assert!(len > 3.27 + 1.0 && len < 9.0, "{len:.2}");
     }
 

@@ -18775,7 +18775,9 @@ fn resolve_with(
                     // leftover to reach contact, or as close as possible, keeping coherency - before the defender piles in.
                     if let (Some((arcs, band)), Cover::Board(t)) = (charge_arcs.as_ref(), cover) {
                         let n = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
-                            .charge_close_in_state(&mut next, state, t, si, ti, arcs, *band, seams.hero_attach);
+                            .charge_close_in_state(&mut next, state, t, si, ti, arcs, *band, seams.hero_attach,
+                                landing.as_ref().map_or(crate::mv::close_route::Toll::Free, |l| l.toll()))
+                            .max(landing.as_ref().map_or(0, |l| l.notes.closed_in));
                         if n > 0 {
                             let line = format!("{sname}: {n} model{} close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)",
                                 if n == 1 { "" } else { "s" });

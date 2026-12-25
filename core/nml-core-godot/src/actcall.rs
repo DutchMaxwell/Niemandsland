@@ -501,7 +501,7 @@ pub fn close_in_of(state: &State, terrain: &Terrain, charger: &str, target: &str
     let Some(&c) = state.roster.index.get(charger) else { return not_ok(&format!("unknown unit {charger}")) };
     let Some(&t) = state.roster.index.get(target) else { return not_ok(&format!("unknown unit {target}")) };
     let o: Vec<[f64; 3]> = origins.as_slice().iter().map(|v| [f64::from(v.x), f64::from(v.y), f64::from(v.z)]).collect();
-    let Some((n, end)) = nml_core::mv::close_in::table_charge_close_in(state, terrain, c, t, &o, band_in, rules_epoch) else {
+    let Some((n, end)) = nml_core::mv::close_in::table_charge_close_in(state, terrain, c, t, &o, band_in, nml_core::mv::close_route::Toll::Free, rules_epoch) else {
         return not_ok("the origins do not line up with the charger's models");
     };
     units_moved(&end, c, n)

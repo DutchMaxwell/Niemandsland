@@ -17,6 +17,9 @@
 //!   legal reachable point wins; on that level the shortest route.
 //! * LEGAL: on the board, no overlap with any base, no wall or house within the base radius, not on a house, not into
 //!   Dangerous ground or a container, and not into Difficult ground unless the unit's move is already capped at 6".
+//!   From `EPOCH_199_MARK_GRANTS` its whole base stays out of such ground, all the way, and out of a ruin when its whole way
+//!   is over 6"; both open with the unit's one test for this charge (`Toll`, `MoveRules::close_charge`). Without a way into
+//!   contact it ends as close as it can, at worst where it landed.
 //! * ROUTE: from the model's ORIGIN (a charger: where it stood before the charge; a defender: where it stands), the shortest
 //!   path over a visibility graph of waypoints round wall ends and bases (`Router`); its length must fit the allowance. It
 //!   crosses no wall, no enemy model and no other unit; the unit's own models block only the end spot (they move too, one
@@ -28,7 +31,7 @@
 //! All arithmetic is f64 inches; positions are written back as f32 world metres. Deterministic: fixed candidate order,
 //! index tie-breaks.
 
-use super::close_route::{dist, inch, split_count, spread_ok, Disc, Ground, Router, Seg, OVERLAP_TOL_IN};
+use super::close_route::{dist, inch, split_count, spread_ok, Disc, Ground, Router, Seg, Toll, OVERLAP_TOL_IN};
 use crate::state::State;
 use crate::terrain::Terrain;
 use crate::IN2M;
@@ -67,6 +70,10 @@ pub struct CloseIn<'a> {
     pub flying: bool,
     /// The unit's move is already capped at 6" (it crossed Difficult ground, or ignores nothing): Difficult may be entered.
     pub difficult_ok: bool,
+    /// The ground is read with the whole base (`Ground::whole_base`).
+    pub whole_base: bool,
+    /// The Dangerous test the unit takes on this move (`Ground::toll`).
+    pub toll: Toll,
 }
 
 impl CloseIn<'_> {
@@ -94,8 +101,8 @@ impl CloseIn<'_> {
         let landing_gap: Vec<f64> = (0..n).map(|i| gap_of(pos[i], radii[i])).collect();
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| landing_gap[a].total_cmp(&landing_gap[b]).then(a.cmp(&b)));
-        let g = Ground { t: self.t, flying: self.flying, difficult_ok: self.difficult_ok };
-        let (landing, mut routers) = (pos.clone(), (0..n).map(|_| None).collect::<Vec<Option<Router>>>());
+        let g = Ground { t: self.t, flying: self.flying, difficult_ok: self.difficult_ok, whole_base: self.whole_base, toll: self.toll };
+        let (landing, mut routers) = (pos.clone(), (0..n).map(|_| [None, None]).collect::<Vec<[Option<Router>; 2]>>());
         // A model already in base contact stays; every other one is LIFTED: it blocks no spot until it is placed again (a
         // model 0.5" off the ring must not hold the ring against the friend behind it).
         // In contact = touching, not inside: a model the landing or the snap left overlapping a foe is lifted and re-placed.
@@ -127,7 +134,7 @@ impl CloseIn<'_> {
     /// The closest legal spot model `i` can reach from its origin `p`: the smallest ring level that has one, the shortest route
     /// on it. `cur` = its landing gap: a contact-only pass takes level 0 alone; the last pass takes any level closer than the
     /// landing, then the landing spot itself while it is free, then up to `LIFT_EXTRA_IN` past it (a placed friend took it).
-    fn best_spot(&self, at: &Spot, i: usize, p: [f64; 2], router: &mut Option<Router>, cur: f64, contact_only: bool) -> Option<[f64; 2]> {
+    fn best_spot(&self, at: &Spot, i: usize, p: [f64; 2], router: &mut [Option<Router>; 2], cur: f64, contact_only: bool) -> Option<[f64; 2]> {
         let (r, budget, pos) = (at.radii[i], self.budget[i], at.pos);
         // Blockers of the end spot: every third-unit base, every PLACED model of the unit, the foes.
         let mut blockers: Vec<Disc> = at.others.to_vec();
@@ -172,7 +179,7 @@ impl CloseIn<'_> {
 }
 
 /// The spot legality first (cheap), then the route (`Ground::route_len`).
-fn g_route(at: &Spot, router: &mut Option<Router>, p: [f64; 2], c: [f64; 2], r: f64, budget: f64, blockers: &[Disc]) -> Option<f64> {
+fn g_route(at: &Spot, router: &mut [Option<Router>; 2], p: [f64; 2], c: [f64; 2], r: f64, budget: f64, blockers: &[Disc]) -> Option<f64> {
     if !at.g.spot_legal(c, r, blockers, at.rest_walls, at.houses, at.half) { return None; }
     at.g.route_len(router, p, c, r, budget, at.route_discs, at.walls, at.half)
 }
@@ -197,13 +204,14 @@ struct Spot<'a> {
 /// `origins` (WORLD metres, the charger's models then its joined heroes', where they stood before the charge) within `band_in`
 /// each, joined heroes moving with it. `None` when the origins do not line up with the models. Returns the models moved and
 /// the copy.
+#[allow(clippy::too_many_arguments)]
 pub fn table_charge_close_in(state: &State, t: &Terrain, charger: usize, target: usize, origins: &[[f64; 3]], band_in: f64,
-    rules_epoch: u32) -> Option<(usize, State)> {
+    toll: Toll, rules_epoch: u32) -> Option<(usize, State)> {
     let movers = state.positions[charger].len() + state.attached[charger].iter().map(|&h| state.positions[h].len()).sum::<usize>();
     if origins.len() != movers { return None; }
     let mut out = state.clone();
     let n = super::step::MoveRules { rules_epoch }.charge_close_in_from(&mut out, t, charger, target, origins.to_vec(),
-        vec![band_in; movers], band_in, true);
+        vec![band_in; movers], band_in, true, toll);
     Some((n, out))
 }
 
