@@ -49,7 +49,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::acts::{rule_on, CURRENT_RULES_EPOCH, EPOCH_127_ROTATED_GRID_CELLS, EPOCH_66_DISTANCE_TRUTH, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_94_PARITY_BATCH};
+use crate::acts::{rule_on, CURRENT_RULES_EPOCH, EPOCH_127_ROTATED_GRID_CELLS, EPOCH_199_MARK_GRANTS, EPOCH_66_DISTANCE_TRUTH, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_94_PARITY_BATCH};
 use crate::geom::{self, BaseShape};
 use crate::regiment::{shooting_arc, ModelArc};
 use crate::state::State;
@@ -171,6 +171,8 @@ pub struct Zone {
     /// From `EPOCH_127_ROTATED_GRID_CELLS`: `holds` turns the base centre into the grid's frame before it searches the
     /// cells (below, the two world corners turned one by one, which on a rotated grid can miss a cell).
     centre_first: bool,
+    /// From `EPOCH_199_MARK_GRANTS`: the line is measured through the cells (`Zone::meets`), not looked at every quarter cell.
+    measured: bool,
 }
 
 /// A free shelf piece's footprint (`Zone::shelf_box` "box"): metres, `yaw` as in
@@ -223,7 +225,7 @@ impl Zone {
     /// A freely placed shelf piece as an upright box. Nothing builds one yet.
     pub fn shelf_box(c: [f64; 2], he: [f64; 2], yaw: f64, y0: f64, y1: f64, solid: bool) -> Zone {
         let foot = Some(BoxFoot { c, he, yaw, y0 });
-        Zone { cells: HashSet::new(), cell_m: 1.0, yaw, y1, solid, foot, centre_first: true }
+        Zone { cells: HashSet::new(), cell_m: 1.0, yaw, y1, solid, foot, centre_first: true, measured: false }
     }
 
     /// `VolumetricLos.segment_hits_cells` — the quarter-cell walk of the flat
@@ -234,6 +236,9 @@ impl Zone {
             let (t0, t1) = slab_t(a, b, f.y0, self.y1);
             let at = |t: f64| [a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t];
             return t0 <= t1 && f.hit_by(at(t0), at(t1));
+        }
+        if self.measured {
+            return self.meets(a, b);
         }
         let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
         let span = (dx * dx + dz * dz).sqrt();
@@ -252,6 +257,23 @@ impl Zone {
             }
         }
         false
+    }
+
+    /// Does the segment touch a painted cell below the zone top? Column by column of the grid, the cells the line runs over.
+    fn meets(&self, a: [f64; 3], b: [f64; 3]) -> bool {
+        let (t0, t1) = slab_t(a, b, 0.0, self.y1);
+        if t0 > t1 {
+            return false;
+        }
+        let at = |t: f64| turn([a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t], -self.yaw).map(|v| v / self.cell_m);
+        let (p, q) = (at(t0), at(t1));
+        let (p, q) = if p[0] <= q[0] { (p, q) } else { (q, p) };
+        let slope = (q[1] - p[1]) / (q[0] - p[0]).max(f64::MIN_POSITIVE);
+        (p[0].floor() as i64..=q[0].floor() as i64).any(|i| {
+            let z = |x: f64| if x <= p[0] { p[1] } else if x >= q[0] { q[1] } else { p[1] + (x - p[0]) * slope };
+            let (z0, z1) = (z(i as f64), z((i + 1) as f64));
+            (z0.min(z1).floor() as i64..=z0.max(z1).floor() as i64).any(|j| self.cells.contains(&(i, j)))
+        })
     }
 
     /// `VolumetricLos.cyl_in_volume` — the model's EYE at or below the zone top
@@ -460,22 +482,24 @@ pub fn has_los_skipping(
     if first_blocking_unit(a, b, blockers, skip).is_some() {
         return false;
     }
-    for z in zones {
-        if !z.hits(a, b) {
-            continue;
-        }
-        if z.solid {
-            return false; // containers hard-block, own zone or not
-        }
-        // P4 area terrain: see INTO and OUT OF the zone you are in, just not
-        // through someone else's.
-        if z.holds(from) || z.holds(to) {
-            continue;
-        }
-        return false;
+    // Containers hard-block, own zone or not. P4 area terrain: see INTO and OUT OF the zone you are in, just not
+    // through someone else's.
+    let blocked = |a, b| zones.iter().any(|z| z.hits(a, b) && (z.solid || !(z.holds(from) || z.holds(to))));
+    if !zones.iter().any(|z| z.measured) {
+        return !blocked(a, b);
     }
-    true
+    // From 199 a line that only touches a corner or runs along an edge is clear: a hair beside it, on one side, nothing blocks.
+    let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+    let hair = EDGE_IN * IN2M / dx.hypot(dz).max(MIN_SPAN_M);
+    [hair, -hair].iter().any(|h| {
+        let beside = |p: [f64; 3]| [p[0] - dz * h, p[1], p[2] + dx * h];
+        !blocked(beside(a), beside(b))
+    })
 }
+
+/// How deep a sight line runs in a piece, in inches, before the piece blocks it (from `EPOCH_199_MARK_GRANTS`): over a square
+/// corner at least 0.008" of the line are inside then. Far above the f32 rounding of a table position.
+const EDGE_IN: f64 = 0.004;
 
 /// The far end of the FOOT line sits this high above where the target model stands.
 pub const FOOT_LIFT_M: f64 = 0.001;
@@ -653,6 +677,7 @@ pub fn zones_of_at(t: &Terrain, rules_epoch: u32) -> Vec<Zone> {
             solid: !(kind == terrain::FOREST || kind == terrain::RUINS),
             foot: None,
             centre_first: rule_on(rules_epoch, EPOCH_127_ROTATED_GRID_CELLS),
+            measured: false,
         });
     }
     let roof = volume_height_in(terrain::CONTAINER) * IN2M;
@@ -666,6 +691,7 @@ pub fn zones_of_at(t: &Terrain, rules_epoch: u32) -> Vec<Zone> {
             Zone::shelf_box(c, he, 0.0, 0.0, b.top_in * m, true)
         }));
     }
+    out.iter_mut().for_each(|z| z.measured = rule_on(rules_epoch, EPOCH_199_MARK_GRANTS));
     out
 }
 
@@ -738,6 +764,7 @@ pub fn zones_of_with_at(t: &Terrain, shelf: bool, rules_epoch: u32) -> Vec<Zone>
             out.push(Zone::shelf_box(sl.c, sl.he, sl.yaw, sl.y0, sl.y1, true));
         }
     }
+    out.iter_mut().for_each(|z| z.measured = rule_on(rules_epoch, EPOCH_199_MARK_GRANTS));
     out
 }
 
@@ -1516,7 +1543,7 @@ mod tests {
     /// The wood cell (0, 0) on a grid turned by `yaw`, as `zones_of_at` builds it at `epoch`.
     fn rotated_wood(yaw: f64, epoch: u32) -> Zone {
         Zone { cells: [(0, 0)].into_iter().collect(), cell_m: 3.0 * M, yaw, y1: 3.4 * M, solid: false, foot: None,
-            centre_first: rule_on(epoch, EPOCH_127_ROTATED_GRID_CELLS) }
+            centre_first: rule_on(epoch, EPOCH_127_ROTATED_GRID_CELLS), measured: false }
     }
 
     /// A base 0.6" south of cell (0, 0), centre in the grid's own frame, turned into the world by `yaw`.
