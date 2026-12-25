@@ -120,7 +120,7 @@ invocation and the gdUnit4 test runner), see [`docs/DEVELOPMENT.md`](docs/DEVELO
 | Axis-locked drag (forward/backward only) | drag a regiment, then hold `Shift` (holding `Shift` before the press measures instead) |
 | Mouse-driven rotation (R held) | `R` (drag mouse) |
 | Take/revive casualties (pooled Tough(1)) | Right-click model → `W` |
-| Take back the last finished move | `Ctrl`+`Z` (until dice roll / next activation) |
+| Take back the last finished move | `Ctrl`+`Z` (until dice roll / next activation / the answer or set-up it made is confirmed) |
 
 | Other | |
 |---|---|

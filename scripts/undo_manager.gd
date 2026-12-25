@@ -136,9 +136,10 @@ func redo_for(peer_id: int) -> String:
 	return ""
 
 
-## #162 — the take-back window closes: dice hit the tray, or the next activation /
-## round began. Removes every MoveTakebackAction (optionally only one unit's) from
-## BOTH stacks; plain Move/Rotate/Delete actions (terrain, sandbox bookkeeping) stay.
+## #162 — the take-back window closes: dice hit the tray, the next activation /
+## round began, or the game took the drag as an answer (`main.answer_stands`).
+## Removes every MoveTakebackAction (optionally only one unit's) from BOTH stacks;
+## plain Move/Rotate/Delete actions (terrain, sandbox bookkeeping) stay.
 func expire_move_takebacks(unit_key: String = "") -> void:
 	var changed := false
 	for stack: Array[UndoableAction] in [_undo_stack, _redo_stack]:

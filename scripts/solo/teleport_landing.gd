@@ -29,6 +29,7 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	session["landing"] = pick
 	if rule == "Teleport" and mode == AiDecision.Action.HOLD: return false
 	if rule == "Ethereal" and tape.any(func(e): return e.t == "placed" and not _fits(main, unit, mode, e)): return false
+	main.answer_stands()   # the core holds the walk already
 	var ghost := TeleportLanding.new()
 	ghost.name = "TeleportLanding"
 	main.add_child(ghost)

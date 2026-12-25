@@ -102,6 +102,7 @@ func restore(answers: Array) -> void:
 
 ## One answer of the side on turn (a pass, or a unit deployed again): applied, logged and told to the other machine.
 func _answer(main: Node, pid: int, unit_id: String) -> void:
+	main.answer_stands()
 	_apply(main, pid, unit_id)
 	if main.network_manager != null and main.network_manager.is_multiplayer_active():
 		main.network_manager.send_command("redeploy_step", {"pid": pid, "unit": unit_id})

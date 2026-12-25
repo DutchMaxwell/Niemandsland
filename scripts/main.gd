@@ -5611,6 +5611,7 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 ## D6 hand-over: the core names whose deployment turn it is now (`NmlCore.deploy_turn`; `last` = the slot that just
 ## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the tail runs.
 func _solo_deploy_phase_advance(last: int = 0) -> void:
+	if last == solo_controller.human_slot: answer_stands()
 	var step := _solo_deploy_ask(last)
 	if _scenario_mode and not step.is_empty():
 		lesson_deploy_turn.emit(last, step)
@@ -13018,6 +13019,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
+## A drag or a placing the game has taken as an answer stands, and so does what was set up before play began: from here Ctrl+Z
+## finds no drag to take back. A drag nobody has confirmed yet keeps its take-back, and so do wounds, facing and markers.
+func answer_stands() -> void:
+	if undo_manager != null:
+		undo_manager.expire_move_takebacks()
+
+
 ## Reverts the most recent undoable action OWNED BY THIS PLAYER (Ctrl+Z). In
 ## multiplayer each player only undoes their own actions, never a peer's.
 func _undo() -> void:
@@ -19109,6 +19117,7 @@ func _on_start_game_pressed() -> void:
 ## The game phase changed locally (single-player start, MP transition applied, or save/load). Re-derive
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
+	answer_stands()
 	_deploy_down.clear()   # a new deployment counts its placements afresh
 	if phase != OPRArmyManager.GamePhase.PLAYING:
 		_redeploy_setup.reset(self)

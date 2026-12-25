@@ -1309,6 +1309,8 @@ static func pick_push_spot(main, target: GameUnit, range_in := 2.0, label := "Pu
 		if is_instance_valid(ring):
 			(ring as Node).queue_free()
 	push_pick = {}
+	if not out.is_empty():
+		main.answer_stands()
 	return str(out[0]) if not out.is_empty() else "skip"
 
 
@@ -1376,6 +1378,8 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	if is_instance_valid(ring):
 		ring.queue_free()
 	replace_pick = {}
+	if not out.is_empty():
+		main.answer_stands()
 	if out.is_empty() or str(out[0]) != "done":
 		return "auto"
 	var spots := PackedStringArray()
@@ -1408,7 +1412,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	if not is_same(replace_pick.get("out"), out):
 		return ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
-	main.undo_manager.expire_move_takebacks()   # the answer stands: the core goes on from it, so Ctrl+Z cannot take its drag back
+	main.answer_stands()
 	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
