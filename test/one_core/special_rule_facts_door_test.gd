@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## The special-rule facts the table asks of the rules core (`CoreActivation` over `NmlCore`, the core's `unit::*`,
 ## `acts::climb_on` and `spell::draw_aura_tokens`): the joined-chain rule read (GF/AoF Core Rules 3.6.1 p.2 Hero:
-## a joined hero is part of the unit), Flying ("May move through units and terrain..."), the AI climb from epoch 70,
-## the teleport rule name, the once-per-game shot-feat latch (p.2 Limited "May only be used once per game") and the
+## a joined hero is part of the unit), Flying, the AI climb from epoch 70,
+## the teleport rule name, the once-per-game shot-feat latch (p.2 Limited) and the
 ## ordered Caster(X) helper token draw. Hashes-free constructed units, no board.
 
 var _epoch0: int
