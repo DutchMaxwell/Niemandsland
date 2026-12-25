@@ -309,7 +309,7 @@ func test_every_deadly_wound_is_placed_by_its_owner(what: String, seat: String, 
 	if seat == "O":
 		var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(((f["p"] as Dictionary).get("ask", {}) as Dictionary).get(
 			"choice", {}).get("id", "")).begins_with("wound_alloc:"))
-		assert_array(sent[0]["p"]["ask"]["choice"]["ctx"]["deadly"]).is_equal([3, 3])
+		assert_array((sent[0]["p"]["ask"]["choice"]["ctx"] as Dictionary).get("deadly", [])).is_equal([3, 3])
 
 
 ## The other side of the wire: the player who is asked from another machine sees each Deadly wound kill its model.
