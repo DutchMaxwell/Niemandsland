@@ -418,6 +418,10 @@ fn a_lone_heros_own_reanimation_reckless_piercing_and_self_destruct_happen() {
         assert!(!has(E, &[rule], &["Hero"], 0), "{rule}: the fallen squad's answers no more");
         assert!(!has(E - 1, &[], &["Hero", rule], 0), "{rule}: below 199 as recorded");
     }
+    // A Shaken Hero rolls no Reanimation on this path either.
+    let (mut st, statics) = table("gf", "robot_legions", &[], &["Hero", "Reanimation"], 0, 2.0);
+    (st.wounds[1], st.round, st.shaken[1]) = (vec![3], 2, true);
+    assert!(!play(E, &(st, statics), HOLD, 7).1.contains("Reanimation:"), "Shaken Hero");
 }
 
 /// Self-Destruct takes the Hero himself: he is the model that survived the melee.
