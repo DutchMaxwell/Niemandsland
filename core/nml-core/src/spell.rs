@@ -289,6 +289,8 @@ pub struct Facets {
     pub surge: bool,
     pub on6_ap: i64,
     pub ignores_regen: bool,
+    /// Rule token that set `ignores_regen` (first match in spell rule order).
+    pub ignores_regen_rule: &'static str,
     pub ap_vs_tough3: i64,
     pub ap_vs_tough9: i64,
     pub ap_vs_def3: i64,
@@ -350,6 +352,7 @@ pub fn spell_facets_for(weapon_rules: &[String], book: &crate::rules::Book, rule
             "Bane" => {
                 f.bane = true;
                 f.ignores_regen = true;
+                if f.ignores_regen_rule.is_empty() { f.ignores_regen_rule = "Bane"; }
             }
             // A1: Lacerate re-rolls the sixes only; below 72 its `bane` still bypasses (EV below).
             "Lacerate" => f.bane = true,
@@ -377,11 +380,13 @@ pub fn spell_facets_for(weapon_rules: &[String], book: &crate::rules::Book, rule
             "Puncture" => {
                 if v36 {
                     f.ignores_regen = true;
+                    if f.ignores_regen_rule.is_empty() { f.ignores_regen_rule = "Puncture"; }
                     f.ap_vs_def3 = 2;
                 }
             }
             "Disintegrate" => {
                 f.ignores_regen = true;
+                if f.ignores_regen_rule.is_empty() { f.ignores_regen_rule = "Disintegrate"; }
                 if v36 {
                     if tough_thr >= 9 { f.ap_vs_tough9 = f.ap_vs_tough9.max(2); }
                     else { f.ap_vs_tough3 = f.ap_vs_tough3.max(2); }
@@ -415,6 +420,7 @@ pub fn spell_facets_for(weapon_rules: &[String], book: &crate::rules::Book, rule
             "Obliterate" if v36 => {
                 if tough_thr >= 9 { f.bane_tough9_low = widened; } else { f.bane_tough3_low = widened; }
                 f.ignores_regen = true;
+                if f.ignores_regen_rule.is_empty() { f.ignores_regen_rule = "Obliterate"; }
             }
             "Reap" if v36 => f.bane_shaken_low = widened,
             "Fragment" if v36 => if v361 { f.bane_def46_low = widened; } else { f.bane_def56_low = widened; },
