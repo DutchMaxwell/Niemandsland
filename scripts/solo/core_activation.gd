@@ -1543,12 +1543,6 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 	return "choice"
 
 
-## The saves a defense batch failed: a 6 always saves, a 1 never, anything else needs `target`+ (the core's rule). Only the
-## wound prompt's count - the core's own pool is what lands, and a wrong count never changes it.
-static func failed_saves(faces: Array, target: int) -> int:
-	return faces.filter(func(f: Variant) -> bool: return int(f) < 6 and (int(f) == 1 or int(f) < target)).size()
-
-
 ## Whether an owner's answer fits the choice the core opened: one of its options, or - the wound allocation - a list of
 ## them (`slot:1,slot:1,slot:0`, a slot may repeat). The one test both the owner's reply and the driver go through.
 static func answer_fits(id: String, options: Array, option: String) -> bool:
@@ -1647,7 +1641,6 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var probes := requested.duplicate()
 	var move_kind := int(landed.get("move_kind", -1))
 	var is_charge := move_kind == AiDecision.Action.CHARGE
-	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
 	var spot: Dictionary = {} if ai else (_sessions.get(unit.unit_id, {}) as Dictionary).get("spot_pick", {})
 	var declared := landed.has("move_kind")
 	var round_no: int = main.opr_army_manager.current_round
@@ -1728,9 +1721,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var options: Array = r.get("options", [])
 			# The choice's owner is a roster KEY (the Takedown shooter, the wounded target): never the shooter by default.
 			var owner := _roller_of(main, unit, transcript, str(r["owner"]), str(r["owner"]))
-			var wounds := int(r.get("wounds", 0))   # named where the core asked by itself
-			if wounds == 0:
-				wounds = int(unsaved.get(str(r["owner"]), 0)) + int(unsaved.get("", 0))
+			var wounds := int(r.get("wounds", 0))   # what the wound card asks for: the core counts them after the ignore rolls
 			var id := str(r["id"])
 			var interference := id.begins_with("interference:")
 			if interference and not cx.is_empty():
@@ -1742,9 +1733,6 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if is_charge and not ai and id.begins_with("post_melee:") and _charging != unit:
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
-			if id.begins_with("wound_alloc:"):
-				unsaved.erase(str(r["owner"]))
-				unsaved.erase("")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if id.begins_with("feat:") and option == "use":
@@ -1831,9 +1819,6 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			{"label": label, "what": purpose if not purpose.is_empty() else "%s dice" % kind})
 		main._solo_leg = leg_before
 		transcript.append({"t": "faces", "faces": faces})
-		if kind == "defense" or kind == "spell_defense":
-			var defender := str(r.get("owner_key", ""))
-			unsaved[defender] = int(unsaved.get(defender, 0)) + failed_saves(faces, int(r["target"]))
 		if kind == "cast" and not cx.is_empty():
 			_cast_thrown(main, cx, r, faces)
 		elif kind == "spell_defense" and not cx.is_empty() and not (cx["cur"] as Dictionary).is_empty():

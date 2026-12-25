@@ -274,7 +274,8 @@ var _cache_progress_bar: ProgressBar = null
 var _cache_progress_tween: Tween = null
 ## Full-screen "LOADING ARMY" overlay shown for the whole import (so it is never hidden
 ## behind the import window and is visible even when the models are already cached).
-var _army_loading_overlay: LoadingOverlay = null
+var _army_panel := ArmyLoadingPanel.new()
+var _save_loading_overlay: LoadingOverlay = null   # a save load's full screen
 
 # Atmospheric Effects
 var atmospheric_clouds: Node3D = null
@@ -563,6 +564,7 @@ var _import_await_guard := ImportAwaitGuard.new()
 func _exit_tree() -> void:
 	if _owner_requests != null:
 		_owner_requests.close()
+	_army_panel.drop()
 	CoreActivation.reset_all(self)
 
 
@@ -15502,6 +15504,7 @@ func _on_player_left(peer_id: int) -> void:
 	# frame; a peer that is back by then never left (#1867's immediate release still holds for a
 	# real departure, one frame later).
 	_release_owner_waiters_after_flush(peer_id)
+	_drop_streams_after_flush(peer_id)
 	var player_count = network_manager.connected_peers.size()
 	if network_manager.is_host:
 		network_status_label.text = "Hosting (%d players)" % player_count
@@ -15765,6 +15768,8 @@ func _on_relay_connection_lost() -> void:
 	# Clear our own busy flag so a drop mid-load doesn't leave us marked busy to a late joiner
 	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
 	network_manager.broadcast_peer_busy(false)
+	_army_panel.done("join")   # a re-sync opens it again; without a rejoin nobody else would close it
+	_drop_streams(network_manager.is_host)   # only the host's table is not pushed to it again
 	var role := "host" if network_manager.is_host else "guest"
 	push_warning("[Network] Connection lost — attempting to rejoin the room (%s)…" % role)
 	GameMenu.set_status(network_status_label, "Connection lost — reconnecting…", HouseStyle.TONE_WARN)
@@ -15804,6 +15809,7 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 ## Guest side: the host dropped but the room is preserved. Wait for it to return (the
 ## host reclaims peer id 1 and re-syncs) instead of treating it as a full disconnect.
 func _on_host_paused() -> void:
+	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
 	GameMenu.set_status(network_status_label, "Host disconnected — waiting for reconnect…", HouseStyle.TONE_WARN)
 
 
@@ -15856,9 +15862,10 @@ func _on_host_rejoined() -> void:
 func _on_model_caching_started(total: int) -> void:
 	# Army-import overlay: switch from the "LOADING ARMY" parse phase to the 3D-model
 	# download phase with an n/x counter (issue #56).
-	if is_instance_valid(_army_loading_overlay):
-		_army_loading_overlay.set_label("LOADING 3D MODELS  0/%d" % maxi(1, total))
-		_army_loading_overlay.set_progress(0.0)
+	var panel := _progress_overlay()
+	if panel != null:
+		panel.set_label("LOADING 3D MODELS  0/%d" % maxi(1, total))
+		panel.set_progress(0.0)
 		return
 	_ensure_cache_progress_ui()
 	_kill_cache_tween()
@@ -15871,9 +15878,10 @@ func _on_model_caching_started(total: int) -> void:
 func _on_model_caching_progress(done: int, total: int) -> void:
 	# Feed the army-import overlay's bar when it's up — downloads are the FIRST half of
 	# the bar (the spawn that follows fills the second half).
-	if is_instance_valid(_army_loading_overlay):
-		_army_loading_overlay.set_label("LOADING 3D MODELS  %d/%d" % [done, maxi(1, total)])
-		_army_loading_overlay.set_progress(0.5 * float(done) / float(maxi(1, total)))
+	var panel := _progress_overlay()
+	if panel != null:
+		panel.set_label("LOADING 3D MODELS  %d/%d" % [done, maxi(1, total)])
+		panel.set_progress(0.5 * float(done) / float(maxi(1, total)))
 		return
 	if not _cache_progress_panel:
 		return
@@ -15889,9 +15897,16 @@ func _on_model_caching_progress(done: int, total: int) -> void:
 ## Per-unit spawn progress fills the SECOND half of the army loading bar (downloads, if
 ## any, filled the first half via _on_model_caching_progress).
 func _on_army_spawn_progress(done: int, total: int) -> void:
-	if is_instance_valid(_army_loading_overlay):
-		_army_loading_overlay.set_label("PLACING ARMY  %d/%d" % [done, maxi(1, total)])
-		_army_loading_overlay.set_progress(0.5 + 0.5 * float(done) / float(maxi(1, total)))
+	var panel := _progress_overlay()
+	if panel != null:
+		panel.set_label("PLACING ARMY  %d/%d" % [done, maxi(1, total)])
+		panel.set_progress(0.5 + 0.5 * float(done) / float(maxi(1, total)))
+
+
+func _progress_overlay() -> LoadingOverlay:
+	if is_instance_valid(_save_loading_overlay):
+		return _save_loading_overlay
+	return _army_panel.overlay if is_instance_valid(_army_panel.overlay) else null
 
 
 func _kill_cache_tween() -> void:
@@ -16426,13 +16441,13 @@ func _load_player_save(path: String) -> Error:
 		loading.fade_in = false
 		loading.layer += 1  # above the startup menu's transition overlay
 		add_child(loading)
-		_army_loading_overlay = loading
+		_save_loading_overlay = loading
 		prep.loading = loading
 		prep.ready = await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading, state)
 	var error: Error = await save_manager.load_game(path, prepare)
 	if prep.has("loading"):
-		if _army_loading_overlay == prep.loading:
-			_army_loading_overlay = null
+		if _save_loading_overlay == prep.loading:
+			_save_loading_overlay = null
 		prep.loading.queue_free()
 	if error == OK:
 		if not prep.get("ready", true):
@@ -16690,11 +16705,11 @@ func _load_pending_battle(path: String) -> void:
 			loading = LoadingOverlay.new()
 			loading.fade_in = false
 			add_child(loading)
-			_army_loading_overlay = loading
+			_save_loading_overlay = loading
 			if await ScenarioLoader.prepare_models(opr_army_manager.model_library, specs, loading, state):
 				break
 			# Release any pending catalogue update before retrying.
-			_army_loading_overlay = null
+			_save_loading_overlay = null
 			loading.queue_free()
 			var prompt := PromptCard.new("Miniatures unavailable",
 				"Check your connection and try again.", "Retry", "Main menu")
@@ -16708,7 +16723,7 @@ func _load_pending_battle(path: String) -> void:
 		return
 	var error: Error = await save_manager.load_game(path) if practice else await _load_player_save(path)
 	if loading != null:
-		_army_loading_overlay = null
+		_save_loading_overlay = null
 		loading.queue_free()
 	if error != OK:
 		push_error("Failed to load pending battle: %d" % error)
@@ -17004,12 +17019,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	print("[StateSync] Received game state from host: %d objects, %d game_units" % [obj_count, unit_count])
 
 	# Show the same loading overlay as a self-import while we rebuild the table + download models.
-	if not is_instance_valid(_army_loading_overlay):
-		_army_loading_overlay = LoadingOverlay.new()
-		_army_loading_overlay.compact = true
-		get_tree().root.add_child(_army_loading_overlay)
-		_army_loading_overlay.set_label("JOINING — LOADING TABLE")
-		_army_loading_overlay.set_indeterminate()
+	_army_panel.open(get_tree(), "join", "JOINING — LOADING TABLE")
 
 	# Tell other peers we are loading so their object move/edit input is gated while we rebuild
 	# the table (mirrors begin_restore/end_restore; cleared after end_restore below).
@@ -17113,9 +17123,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
 
-	if is_instance_valid(_army_loading_overlay):
-		_army_loading_overlay.complete_and_free()
-		_army_loading_overlay = null
+	_army_panel.done("join")
 
 	print("Synced %d objects from host (counter=%d)" % [loaded_count, object_manager._object_counter])
 
@@ -17315,11 +17323,8 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# Full-screen loading overlay for the whole import — visible above the (now hidden)
 	# import window and present even when the models are already cached. Model caching,
 	# if any, drives its bar (see _on_model_caching_progress); otherwise it creeps.
-	_army_loading_overlay = LoadingOverlay.new()
-	_army_loading_overlay.compact = true  # small centred window, not a full-screen black
-	get_tree().root.add_child(_army_loading_overlay)
-	_army_loading_overlay.set_label("LOADING ARMY")
-	_army_loading_overlay.set_indeterminate()
+	var panel_holder := "import:%d" % army.get_instance_id()
+	_army_panel.open(get_tree(), panel_holder, "LOADING ARMY")
 	# Tell other peers we are loading so their object move/edit input is gated meanwhile
 	# (mirrors begin_restore/end_restore; cleared on every exit below).
 	network_manager.broadcast_peer_busy(true)
@@ -17339,9 +17344,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	if held != opr_army_manager.get_game_units_for_player(player_id) or not _army_import_allowed(player_id):
 		save_manager.end_restore(import_gen)
 		network_manager.broadcast_peer_busy(false)
-		if is_instance_valid(_army_loading_overlay):
-			_army_loading_overlay.complete_and_free()
-			_army_loading_overlay = null
+		_army_panel.done(panel_holder)
 		return
 	# Solo (goal 001): remember the designation; the Solo panel + F11 read it. Re-importing the slot
 	# without the checkbox clears a stale designation.
@@ -17366,10 +17369,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	save_manager.end_restore(import_gen)
 	network_manager.broadcast_peer_busy(false)  # load done — release the other peer's gate
 	print("Spawned %d models for army '%s' on Player %d's tray" % [spawned.size(), army.name, player_id])
-
-	if is_instance_valid(_army_loading_overlay):
-		_army_loading_overlay.complete_and_free()
-		_army_loading_overlay = null
+	_army_panel.done(panel_holder)
 
 	# Auto-create buff tokens for the army's special rules (auras / re-rolls / +1-−1), synced.
 	_auto_create_buff_tokens(army)
@@ -17484,14 +17484,10 @@ func _broadcast_army_import(army: OPRApiClient.OPRArmy, spawned_models: Array[No
 func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) -> void:
 	_is_army_syncing = true  # pause our presence broadcasts while we build the incoming army (Fix A)
 	print("[ArmySync] Header: '%s' — expecting %d units (player_id=%d)" % [army_name, unit_count, player_id])
-	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": []}
+	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": [],
+		"peer": network_manager._get_sender()}
 	# Same overlay as a self-import, so receiving an army looks identical to loading one.
-	if not is_instance_valid(_army_loading_overlay):
-		_army_loading_overlay = LoadingOverlay.new()
-		_army_loading_overlay.compact = true
-		get_tree().root.add_child(_army_loading_overlay)
-		_army_loading_overlay.set_label("LOADING ARMY")
-		_army_loading_overlay.set_indeterminate()
+	_army_panel.open(get_tree(), "stream:%d" % player_id, "LOADING ARMY")
 	# Arm the inactivity timeout: if the host goes silent before the complete RPC, the guest
 	# must not wait on this overlay forever — it aborts and recovers (host can re-import).
 	_arm_import_await_timeout(player_id, _import_await_guard.bump(player_id))
@@ -17591,6 +17587,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary) -> 
 
 	# 2. Recheck after the download. Remote units have no local OPRArmy.
 	if save_manager.restore_superseded(restore_gen):
+		_stream_panel_done(player_id)
 		return
 	if _army_replace_locked(player_id):
 		_refuse_army_stream(restore_gen, peer, player_id, ARMY_LOCK_REASON)
@@ -17628,24 +17625,28 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary) -> 
 	save_manager._restore_regiments_after_load()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 
-	_finish_army_stream(restore_gen)
+	_finish_army_stream(restore_gen, player_id)
 	print("[ArmySync] Army built for player_id=%d (%d units)" % [player_id, units.size()])
 
 
 func _refuse_army_stream(restore_gen: int, peer: int, slot: int, reason: String) -> void:
 	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [peer, slot, reason])
 	_show_toast(reason)
-	_finish_army_stream(restore_gen)
+	_finish_army_stream(restore_gen, slot)
 
 
-func _finish_army_stream(restore_gen: int) -> void:
+func _finish_army_stream(restore_gen: int, slot: int) -> void:
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)
+	_stream_panel_done(slot)
+
+
+## The army for `slot` no longer loads - unless a new one for that seat is already on its way.
+func _stream_panel_done(slot: int) -> void:
 	if _incoming_armies.is_empty():
-		_is_army_syncing = false
-		if is_instance_valid(_army_loading_overlay):
-			_army_loading_overlay.complete_and_free()
-			_army_loading_overlay = null
+		_is_army_syncing = false  # nothing arrives any more: resume presence broadcasts (Fix A)
+	if not _incoming_armies.has(slot):
+		_army_panel.done("stream:%d" % slot)
 
 
 ## Arm (or re-arm) the guest's inactivity timeout for an in-flight remote army import. `gen` is
@@ -17677,14 +17678,30 @@ func _abort_import_await(player_id: int) -> void:
 	push_warning("[ArmySync] Import from player_id=%d timed out after %.0fs — aborting, session recoverable" % [player_id, IMPORT_AWAIT_TIMEOUT_SEC])
 	_import_await_guard.clear(player_id)
 	_incoming_armies.erase(player_id)
-	# Only settle the shared presence flag + overlay when no OTHER remote army is still buffering,
-	# so a concurrent second import keeps its "loading" indicator and presence suppression.
-	if _incoming_armies.is_empty():
-		_is_army_syncing = false  # resume presence broadcasts (Fix A) — nothing else is loading
-		if is_instance_valid(_army_loading_overlay):
-			_army_loading_overlay.complete_and_free()
-			_army_loading_overlay = null
+	_stream_panel_done(player_id)   # the panel stays for whatever else still loads
 	_show_toast("⚠ Army import from another player timed out — ask them to import again")
+
+
+## A player who left sends no more of their army. One frame later, as for the owner waiters: a peer that is back
+## by then never left.
+func _drop_streams_after_flush(peer_id: int) -> void:
+	await get_tree().process_frame
+	if not network_manager.connected_peers.has(peer_id):
+		_drop_streams(true, peer_id)
+
+
+## No more of these armies will come: those `peer` was sending, or all of them when our own link drops.
+## `say`: nothing else brings the army along, so the player is told.
+func _drop_streams(say: bool, peer := -1) -> void:
+	var dropped := false
+	for slot: int in _incoming_armies.keys():
+		if peer == -1 or _incoming_armies[slot].peer == peer:
+			_import_await_guard.clear(slot)
+			_incoming_armies.erase(slot)
+			_stream_panel_done(slot)
+			dropped = true
+	if dropped and say:
+		_show_toast("⚠ An army was cut off while arriving — ask them to import again")
 
 
 ## Receive remote camera position update

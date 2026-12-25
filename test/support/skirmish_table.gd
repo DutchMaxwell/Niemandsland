@@ -276,6 +276,15 @@ static func next_dice(main_node: Node, faces: Array) -> bool:
 	return false
 
 
+## From here on a die thrown outside instant mode (`SoloHarness.instant`) shows the next face of the tray's seed instead of
+## rolling: a suite that leaves instant mode for a question keeps its dice, whatever is thrown before or after the answer.
+static func seed_every_throw(main_node: Node) -> void:
+	var tray: DiceTray = main_node.dice_roller_control
+	tray.roll_started.connect(func() -> void:
+		if tray._rolling:
+			tray.show_faces.call_deferred(range(tray.dice_count).map(func(_i: int) -> int: return main_node._tray_rng.randi_range(1, 6))))
+
+
 ## The table size the setup screen hands `main` (feet), for suites that boot the main scene without a SkirmishTable.
 static func set_table_feet(main_node: Node, feet: Vector2) -> void:
 	main_node._set_table_size(feet)

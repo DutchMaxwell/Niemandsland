@@ -322,7 +322,7 @@ use super::*;
                     }
                     "impact" => {
                         stats[0].ctx.impact = 1;
-                        impact_phase(&stats, &mut st, 0, 1, &mut tray, &mut shot, epoch, 7.0, true);
+                        impact_phase(&stats, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
                     }
                     "self-destruct" => {
                         stats[0].ctx.self_destruct_rating = 1;

@@ -1082,6 +1082,9 @@ mod charger_step;
 #[path = "activation_other_moves_dangerous.rs"]
 mod other_moves_dangerous;
 
+#[path = "activation_landing_questions.rs"]
+mod landing_questions;
+
 #[path = "activation_strike_defenders.rs"]
 mod strike_defenders;
 

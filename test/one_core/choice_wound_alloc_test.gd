@@ -345,17 +345,18 @@ func _alive(target: GameUnit) -> Array:
 
 
 ## A human on THIS machine owns the target: each click only previews (no wound while the prompt waits), the clicked models
-## in order are the answer, and the core lands exactly those wounds (slot 2 three times: the automatic order kills slot 0).
+## in order are the answer, and the core lands exactly those wounds (slot 2 three times: the automatic order kills slot 0). The core
+## names the three wounds, so the prompt closes after the third click, also for saves that were thrown before this call.
 func test_a_local_owner_previews_each_click_and_the_core_lands_the_clicked_models(timeout := 120000) -> void:
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(1)
 	var target: GameUnit = sc["target"]
 	var seen: Array = []
-	_feed_clicks(target, [2, 2, 2, -1], seen)
+	_feed_clicks(target, [2, 2, 2, 1], seen)
 	var out := {}
 	_start(sc, out)
 	await _finish(sc, out)
-	assert_int(seen.size()).override_failure_message("the prompt did not take 3 clicks and a right-click: %s" % str(seen)).is_equal(4)
+	assert_int(seen.size()).override_failure_message("the prompt did not close after 3 clicks: %s" % str(seen)).is_equal(3)
 	for state in seen:
 		assert_array(state).override_failure_message("a click wounded a model before the core landed it: %s" % str(seen)).is_equal([3, 3, 3])
 	assert_array(_requests()).override_failure_message("a local owner was asked over the wire").is_empty()
@@ -505,8 +506,9 @@ func test_the_owners_machine_answers_the_request_with_the_slot_list(timeout := 1
 	assert_array(_wounds(wall)).override_failure_message("the owner's machine wounded its own model").is_equal([3, 3, 3])
 
 
-## The driver counts the saves the defender failed and hands the count to the remote owner's prompt (the request carries it).
-func test_the_remote_owner_is_told_how_many_saves_failed(timeout := 120000) -> void:
+## The core counts the wounds to place (after every ignore roll) and the driver hands its number to the remote owner's prompt: three saves
+## fail here, one wound is ignored.
+func test_the_remote_owner_is_told_how_many_wounds_to_place(timeout := 120000) -> void:
 	_session({GUEST_PEER: 2})
 	var shooter: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Gun", "models": 3, "x_in": 0.0}, true), {})
 	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Wall", "models": 3, "x_in": 12.0,
@@ -516,7 +518,7 @@ func test_the_remote_owner_is_told_how_many_saves_failed(timeout := 120000) -> v
 		{"step": "need_roll", "index": 0, "faces": 3, "kind": "defense", "count": 3, "target": 4, "owner": "Wall",
 			"owner_key": wall.unit_id, "lines": [], "landings": []},
 		{"step": "need_choice", "id": "wound_alloc:%s:%s:0" % [shooter.unit_id, wall.unit_id],
-			"options": ["slot:0", "slot:1", "slot:2"], "owner": wall.unit_id}]
+			"options": ["slot:0", "slot:1", "slot:2"], "owner": wall.unit_id, "wounds": 2}]
 	var sc := auto_free(FakeSolo.new()) as SoloController
 	sc.fake_core = core
 	_main.solo_controller = sc
@@ -525,20 +527,13 @@ func test_the_remote_owner_is_told_how_many_saves_failed(timeout := 120000) -> v
 		out["r"] = await CoreActivation.drive(_main, 1, shooter, [{"t": "begin"}], false)
 	run.call()
 	await _until(func() -> bool: return _requests().size() >= 1)
-	_main._rpc_roll_result(int((_requests()[0]["p"] as Dictionary)["req"]), [1, 2, 5])   # two saves fail, one is made
+	_main._rpc_roll_result(int((_requests()[0]["p"] as Dictionary)["req"]), [1, 2, 3])
 	await _until(func() -> bool: return _requests().size() >= 2)
 	var ask: Dictionary = ((_requests()[1]["p"] as Dictionary)["ask"] as Dictionary).get("choice", {})
 	assert_int(int(ask.get("wounds", -1))).override_failure_message("the choice ask: %s" % str(_requests())).is_equal(2)
 	_main._rpc_roll_result(int((_requests()[1]["p"] as Dictionary)["req"]), ["slot:0"])
 	await _until(func() -> bool: return out.has("r"))
 	assert_bool(out.has("r")).is_true()
-
-
-## The core's save rule, for the prompt's count only: a 6 saves, a 1 fails, the rest need the target.
-func test_failed_saves_follow_the_cores_rule() -> void:
-	assert_int(CoreActivation.failed_saves([1, 2, 3, 4, 5, 6], 4)).is_equal(3)
-	assert_int(CoreActivation.failed_saves([1, 2, 6, 6], 2)).is_equal(1)   # a 1 fails even on a 2+ save
-	assert_int(CoreActivation.failed_saves([5, 6, 6], 7)).is_equal(1)   # a 7+ save: only a 6 saves
 
 
 ## ---- D-PAR1 cast wound allocation (run_casts, run_ai cast + volley, off switch) ----
@@ -626,9 +621,9 @@ func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout :
 
 
 ## D-PAR1: `CoreActivation.run_ai` with `cast_door` opens BOTH `wound_alloc:<caster>:<target>:cast:0` (spell) AND
-## `wound_alloc:<unit>:<target>:0` (volley) for the same human Tough(3) defender, and clears `unsaved[defender]` between
-## them so the second prompt receives only the volley's failed saves (1), never cast + volley (3).
-func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved_counts(timeout := 120000) -> void:
+## `wound_alloc:<unit>:<target>:0` (volley) for the same human Tough(3) defender. Each prompt gets
+## its own landing's wounds: the volley's one, never cast + volley (3).
+func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_counts(timeout := 120000) -> void:
 	_session({GUEST_PEER: 1})
 	_net.my_slot = 2
 	_main.solo_ai_slots = {2: true}

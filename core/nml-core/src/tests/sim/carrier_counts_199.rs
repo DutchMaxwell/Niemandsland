@@ -29,7 +29,7 @@ fn charge(carriers: Option<usize>, fallen: usize, epoch: u32) -> Vec<String> {
     }
     let mut tray = Tray::supplied(Vec::new()); // no groups: every die a 1, and the lines are kept
     let mut shot = ShootResult::default();
-    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, epoch, 7.0, true);
+    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
     tray.all_lines().into_iter().map(|l| l.text).filter(|l| l.contains("Impact(")).map(|l| l.split(" →").next().unwrap_or_default().to_string()).collect()
 }
 

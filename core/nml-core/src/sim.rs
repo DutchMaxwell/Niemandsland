@@ -821,6 +821,7 @@ pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i6
     if !matters || !(deadly > 0 || (w > 0 && w < total_w)) {
         return None;
     }
+    tray.count_wounds(id, w + deadly);
     let picks = tray.wound_alloc(id, slots.clone(), state.key(ti))?;
     Some(AllocPicks { id: id.to_string(), picks: picks.into_iter(), slots, units, at, used: 0 })
 }
@@ -888,6 +889,16 @@ pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut
     tray.say(|| LogLine { rule: "wound_alloc", category: Category::Combat, side: state.player[ti],
         text: format!("{}: the owner allocates {} wound{}", state.key(ti), alloc.used, if alloc.used == 1 { "" } else { "s" }), detail: None });
     left
+}
+
+/// `land_picked_or_auto` for what one charge can land twice on a unit: both Impact pools, or a reaction to the Counter strikes and to
+/// the strike back. From 199 each landing has its own question (`Tray::landing_id`); before, the later one read the first answer. A
+/// regiment loses its models from the back row (AoF: Regiments p.9): the core opens no pick for it.
+fn land_own_question(state: &mut State, ti: usize, id: String, (w, exact): (i64, bool), seams: Seams, tray: &mut Tray, log: &mut Vec<String>) {
+    let own = w > 0 && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let ask = owner_asked(state, ti, seams) && crate::regiment::block(state, ti).is_none();
+    let id = if own { tray.landing_id(id, ask) } else { id };
+    land_picked_or_auto(state, ti, &id, (w, exact), seams, tray, log);
 }
 
 /// Opens wound allocation `id` for `w` pool wounds on `ti`; lands picked wounds first, then any remainder automatically.
@@ -11478,7 +11489,7 @@ fn strike_phase_closest(
         if unsaved > 0 {
             let before = chain_snapshot(next, si, tray);
             let ret_id = format!("wound_alloc:{}:{}:melee:retaliate", next.key(ti), next.key(si));
-            land_picked_or_auto(next, si, &ret_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
+            land_own_question(next, si, ret_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
             land_chain_report(statics, next, tray, si, before);
             growth_from_effect(statics, next, si, unsaved - landed, seams.rules_epoch, tray, shot);
             retaliated = unsaved; // _solo_retaliate_credit += rw (main.gd:6171)
@@ -11517,7 +11528,7 @@ fn strike_phase_closest(
         att_incoming += landed;
         let before = chain_snapshot(next, si, tray);
         let ds_id = format!("wound_alloc:{}:{}:melee:deathstrike", next.key(ti), next.key(si));
-        land_picked_or_auto(next, si, &ds_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
+        land_own_question(next, si, ds_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, si, before);
         growth_from_effect(statics, next, si, unsaved - landed, seams.rules_epoch, tray, shot);
     }
@@ -11635,11 +11646,11 @@ fn impact_phase(
     ti: usize,
     tray: &mut Tray,
     shot: &mut ShootResult,
-    rules_epoch: u32,
     charge_from_in: f64,
-    exact: bool,
+    game: Seams,
 ) -> i64 {
-    let seams = Seams { rules_epoch, tray_exact: exact, hero_attach: true, ..Seams::default() };
+    let Seams { rules_epoch, tray_exact: exact, human_seats, .. } = game;
+    let seams = Seams { rules_epoch, tray_exact: exact, human_seats, hero_attach: true, ..Seams::default() };
     let us = &statics[next.roster.profile[si]];
     let ut = &statics[next.roster.profile[ti]];
     let mut cut_by = ctx_of(ut, next, ti);
@@ -11761,7 +11772,7 @@ fn impact_phase(
         let w = shot.absorb(r);
         let before = chain_snapshot(next, at, tray);
         let imp_id = format!("wound_alloc:{}:{}:melee:impact", next.key(si), next.key(at));
-        land_picked_or_auto(next, at, &imp_id, (w, exact), seams, tray, &mut shot.log);
+        land_own_question(next, at, imp_id, (w, exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, at, before);
         growth_from_effect(statics, next, at, ignored, rules_epoch, tray, shot);
     }
@@ -12598,7 +12609,7 @@ fn tray_charge_closest(
     let mut scourge_on_charger = 0;
     let mut scourge_on_defender = 0;
     if impact_first && side_up(next, si, seams) && next.alive[ti] > 0 {
-        by_su += impact_phase(statics, next, si, ti, tray, shot, seams.rules_epoch, charge_from_in, seams.tray_exact);
+        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, seams);
     }
     let mut strikes_back = None;
     if counter_first && side_up(next, si, seams) && side_up(next, ti, seams) {
@@ -12618,7 +12629,7 @@ fn tray_charge_closest(
     // main.gd:8276's alive gate — a counter phase that wiped the charger
     // closes the card, nothing left to roll.
     if !impact_first && side_up(next, si, seams) && next.alive[ti] > 0 {
-        by_su += impact_phase(statics, next, si, ti, tray, shot, seams.rules_epoch, charge_from_in, seams.tray_exact);
+        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, seams);
     }
     // main.gd:8035 — the charger's Mark lands after Impact and before the
     // strikes, measured at 0" (the two units are in base contact).
