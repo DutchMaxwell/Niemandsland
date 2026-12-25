@@ -764,7 +764,7 @@ func test_core_wound_alloc_options_door_answers_hero_tough_and_fails_closed() ->
 	assert_int(h).is_greater(0)
 
 	# Hero-last + unlock after partial picks depleting host models
-	var o0: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch)
+	var o0: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_bool(bool(o0.get("ok", false))).is_true()
 	assert_array(Array(o0["legal"])).is_equal([0, 1])
 	assert_array(Array(o0["hero_blocked"])).is_equal([2])
@@ -772,36 +772,46 @@ func test_core_wound_alloc_options_door_answers_hero_tough_and_fails_closed() ->
 	assert_int(int(o0["total_remaining"])).is_equal(5)
 	assert_int(int(o0["tough_lead"])).is_equal(-1)
 
-	var o_unlock: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([0, 1]), AiActRecorder.rules_epoch)
+	var o_unlock: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([0, 1]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_array(Array(o_unlock["legal"])).is_equal([2])
 	assert_array(Array(o_unlock["hero_blocked"])).is_empty()
 	assert_array(Array(o_unlock["kills"])).is_empty()
 	assert_int(int(o_unlock["total_remaining"])).is_equal(3)
 
 	# Tough priority (epoch 137 vs pre-137) + dead skip
-	var ot1: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), AiActRecorder.rules_epoch)
+	var ot1: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_int(int(ot1["tough_lead"])).is_equal(2)
 	assert_array(Array(ot1["tough_blocked"])).is_equal([0, 1])
-	var ot_old: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 136)
+	var ot_old: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 136, PackedInt64Array())
 	assert_int(int(ot_old["tough_lead"])).is_equal(-1)
 	assert_array(Array(ot_old["tough_blocked"])).is_empty()
-	var ot_dead: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2, 2, 2, 2]), AiActRecorder.rules_epoch)
+	var ot_dead: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2, 2, 2, 2]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_array(Array(ot_dead["legal"])).is_equal([0, 1])
 	assert_int(int(ot_dead["tough_lead"])).is_equal(-1)
 
+	# From 199 the first pick places the question's Deadly wound whole; before, a pick was one wound.
+	var deadly := PackedInt64Array([3, 2])
+	var od: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 199, deadly)
+	assert_array(Array(od["remaining"])).is_equal([3, 3, 0])
+	assert_array(Array(od["tough_blocked"])).is_empty()
+	assert_int(int(od["deals"])).is_equal(2)
+	var od_old: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 198, deadly)
+	assert_array(Array(od_old["remaining"])).is_equal([3, 3, 2])
+	assert_int(int(od_old["deals"])).is_equal(1)
+
 	# Tied pre-wounded Tough models: cheaper kit (slot 1) leads, NOT lowest index (slot 0)
-	var o_tied: Dictionary = core.wound_alloc_options(h, tied.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch)
+	var o_tied: Dictionary = core.wound_alloc_options(h, tied.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_int(int(o_tied["tough_lead"])).override_failure_message("must follow chain_casualty_order, not lowest index").is_equal(1)
 	assert_array(Array(o_tied["tough_blocked"])).is_equal([0, 2])
 
 	# Fail-closed on unknown handle, unknown unit, or negative pick
-	var bad_h: Dictionary = core.wound_alloc_options(999999, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch)
+	var bad_h: Dictionary = core.wound_alloc_options(999999, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_bool(bad_h.is_empty()).is_true()
 	assert_str(str(core.last_error())).contains("not live")
-	var bad_u: Dictionary = core.wound_alloc_options(h, "no_such_unit", PackedInt64Array([]), AiActRecorder.rules_epoch)
+	var bad_u: Dictionary = core.wound_alloc_options(h, "no_such_unit", PackedInt64Array([]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_bool(bad_u.is_empty()).is_true()
 	assert_str(str(core.last_error())).contains("unknown unit")
-	var bad_p: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([-1]), AiActRecorder.rules_epoch)
+	var bad_p: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([-1]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_bool(bad_p.is_empty()).is_true()
 	assert_str(str(core.last_error())).contains("negative")
 

@@ -138,7 +138,7 @@ pub enum ActStep {
     /// `owner` is the roster key of the unit whose side answers. `lines` and `landings` are only those before
     /// the choice point (cumulative, like `NeedRoll`). `wounds` = how many an allocation the core opened itself places, else 0.
     /// Answer with `Input::Choice { id, option }`; `auto` = no answer to a question the core opened itself: its own pick stands.
-    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing> },
     /// Input `index` breaks an order rule; `reason` is the sentence the player sees.
     Refused { index: usize, reason: String },
     /// The activation was cancelled before its first die; the state is untouched
@@ -1784,7 +1784,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: i, reason: format!("the open choice is {want}, not {id}") };
         }
         if option.is_empty() {
-            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, lines: Vec::new(), landings: Vec::new() };
+            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new() };
         }
         let model = if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
             TakedownModel::Hero(*hero)
@@ -2056,8 +2056,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         return match ev {
             Pending::Refuse(index, reason) => ActStep::Refused { index, reason },
             Pending::Ask { id, options, owner, lines, landings } => {
-                let wounds = wound_choices.iter().find(|c| c.id == id).map_or(0, |c| c.wounds);
-                ActStep::NeedChoice { id, options, owner, wounds, lines: [moved, lines].concat(), landings }
+                let (wounds, deadly) = wound_choices.iter().find(|c| c.id == id).map_or((0, Vec::new()), |c| (c.wounds, c.deadly.clone()));
+                ActStep::NeedChoice { id, options, owner, wounds, deadly, lines: [moved, lines].concat(), landings }
             }
         };
     }
@@ -2147,7 +2147,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
     if let [_, _, Input::Choice { id, option }] = t {
         if *id == die {
             return if option.is_empty() && crate::sim::reckless_die_asked(statics, state, si, seams) {
-                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, lines: Vec::new(), landings: Vec::new() }
+                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new() }
             } else {
                 ActStep::Done { state: state.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false, speed_move: None }
             };
@@ -2200,7 +2200,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         Step::Done((next, shot, reanimation_skip), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
-                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, lines, landings },
+                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, deadly: Vec::new(), lines, landings },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
             _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false, speed_move: None },
@@ -3395,13 +3395,13 @@ mod tests {
         }
     }
 
-    /// The owner places a Deadly(2) volley's wounds too: a wound goes to the next pick and deals X there; a wound
-    /// the auto pick FORCES onto the already-wounded Tough model takes no pick. Two unsaved wounds, pick slot 0: slot 0 takes
+    /// The owner places a Deadly(2) volley's wounds too: a wound goes to the next pick and deals X there; the next one stays on the
+    /// already-wounded Tough model, whatever the pick names, and spends it (before 199 it spent none). Two unsaved wounds, pick slot 0: slot 0 takes
     /// 2 of its 3, then the forced second wound finishes it - slot 1 stands; the automatic landing spares the other model
     /// (from `EPOCH_183_CHAIN_CASUALTY_COUNT` the joined "bh" makes "b" a group of three, so the coherency pick takes slot 1).
     /// With no pool wound the ask still opens. RED: land Deadly by the automatic pick -> both runs equal.
     #[test]
-    fn a_deadly_volley_lands_on_the_owners_picks_and_forced_wounds_take_none() {
+    fn a_deadly_volley_lands_on_the_owners_picks_and_a_forced_wound_stays() {
         let (mut st, mut statics) = mixed_line();
         // Deadly reads the dynamic `Profile` of every roster entry (the fixture has one).
         st.profiles = Rc::new(crate::state::Profiles { list: vec![st.profiles.list[0].clone(); 4], index: Default::default() });
@@ -3416,7 +3416,11 @@ mod tests {
         let (at, wounds, lines) = end(Some("slot:0,slot:1"));
         assert_eq!((at.clone(), wounds), (vec![st.positions[2][1]], vec![3]), "slot 0 died, slot 1 stands untouched");
         assert_eq!(auto_at, vec![st.positions[2][0]], "the automatic landing (coherency pick, 183) kills slot 1");
-        assert!(lines.iter().any(|l| l.text == "b: the owner allocates 1 wound"), "the forced wound took no pick: {lines:?}");
+        assert!(lines.iter().any(|l| l.text == "b: the owner allocates 2 wounds"), "the forced wound spends its pick: {lines:?}");
+        let old = alloc_at(&st, &statics, "slot:0,slot:1", crate::acts::EPOCH_199_MARK_GRANTS - 1);
+        let ActStep::Done { state, lines, .. } = old else { panic!("{old:?}") };
+        assert_eq!((state.positions[2].clone(), state.wounds[2].clone()), (at, vec![3]));
+        assert!(lines.iter().any(|l| l.text == "b: the owner allocates 1 wound"), "below 199 it took no pick: {lines:?}");
     }
 
     /// A split volley has one choice per target group, the group's place in the plan in its id. Two mixed-kit
@@ -4688,7 +4692,7 @@ mod tests {
     }
 
     /// CC-6b: when the wound_alloc choice switch is ON, a damage spell opens `wound_alloc:<caster>:<target>:cast:<seq>` after
-    /// the saves and lands Deadly (with forced already-wounded Tough picks taking no pick) and plain wounds on the owner's picks.
+    /// the saves and lands Deadly (a second wound stays on the already-wounded Tough model) and plain wounds on the owner's picks.
     #[test]
     fn a_damage_spell_opens_and_honours_wound_alloc_for_plain_and_deadly() {
         let board = |rules: &[&str]| {
@@ -4727,7 +4731,7 @@ mod tests {
         assert_eq!((&picked_st.positions[2], &picked_st.wounds[2]), (&vec![start.positions[2][0]], &vec![3]), "picked kills slot 1, slot 0 untouched");
         assert!(lines.iter().any(|l| l.text == "Deadly(2): 2 unsaved \u{00d7}2, no carry-over \u{2192} 3 wounds dealt (Test Bolt)"), "{lines:?}");
         assert!(lines.iter().any(|l| l.text.starts_with("Deadly(2): 1 wound goes to the already-wounded Tough model first")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.text == "b: the owner allocates 1 wound"), "forced wound took no pick: {lines:?}");
+        assert!(lines.iter().any(|l| l.text == "b: the owner allocates 2 wounds"), "the forced wound spends its pick: {lines:?}");
 
         // Plain spell (non-Deadly): "slot:1,slot:1" wounds slot 1 (leaving slot 0 at 3, slot 1 at 1) instead of automatic slot 0.
         let (ActStep::Done { state: plain_picked, lines: plain_lines, .. }, _) = run(&[], Some("slot:1,slot:1")) else { panic!("plain picked") };
