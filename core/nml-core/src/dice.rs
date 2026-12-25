@@ -1340,6 +1340,19 @@ pub(crate) fn say_sturdy_replaces(tray: &mut Tray, def: &Ctx) {
     }
 }
 
+/// Name each active `Reckless Piercing` AP(+1) source (attacker buff and/or target backfire) before saves from 199.
+fn say_reckless_ap(tray: &mut Tray, att: &Ctx, owner: &str, def_owner: &str) {
+    if att.reckless_ap <= 0 || !rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return;
+    }
+    if att.reckless_ap_self {
+        say_rule(tray, "reckless_ap", att.side, || format!("Reckless Piercing: {owner} attacks with AP(+1)"));
+    }
+    if att.reckless_ap_target {
+        say_rule(tray, "reckless_ap", att.side, || format!("Reckless Piercing: attacks against {def_owner} get AP(+1)"));
+    }
+}
+
 /// The table's line for the Growth-marker AP a save batch carries (`say_growth_ap`, from `EPOCH_73_V36`), after the conditional AP
 /// lines: `<rule>: <striker> adds AP(+N) from its growth markers`, once per weapon profile that has hits to save.
 pub(crate) fn say_growth_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
@@ -1352,12 +1365,19 @@ pub(crate) fn say_growth_ap(tray: &mut Tray, att: &Ctx, owner: &str) {
 /// growth AP line: `<spell>: <striker> attacks with AP(+1|-1) (once)`, once per weapon profile that has hits to save.
 /// An Unstoppable weapon that ignores an AP penalty says that instead.
 fn say_spell_ap(tray: &mut Tray, p: &ShootProfile, att: &Ctx, owner: &str, aura: bool) {
-    let ignored = live_ap_mod(p, att, aura) != att.ap_mod;
+    let eff = live_ap_mod(p, att, aura);
+    let ignored = eff != att.ap_mod;
     if ignored {
         say_rule(tray, "unstoppable", att.side, || format!("Unstoppable: {} ignores AP({:+})", p.name, att.ap_minus));
     }
     if let Some((ap, _)) = crate::spell::utility_ap_once(att.spell_ap_name, u32::MAX).filter(|(ap, _)| *ap > 0 || !ignored) {
         say_rule(tray, "spell_ap", att.side, || format!("{}: {owner} attacks with AP({ap:+}) (once)", att.spell_ap_name));
+    }
+    if att.ap_mod_val != 0 && !att.ap_mod_name.is_empty()
+        && (att.ap_mod_val > 0 || !ignored)
+        && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+    {
+        say_rule(tray, "spell_ap", att.side, || format!("{}: {owner} attacks with AP({:+}) (once)", att.ap_mod_name, att.ap_mod_val));
     }
 }
 
@@ -3232,6 +3252,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             }
         }
         say_growth_ap(tray, att, sh.owner);
+        say_reckless_ap(tray, att, sh.owner, def_owner);
         say_spell_ap(tray, p, att, sh.owner, att.unstoppable_aura);
         let normal = hits - ap4;
         // SHO-18 (rules 3.6): a Shred ALIAS fires only from a shot over 9".
@@ -4141,16 +4162,16 @@ pub fn resolve_melee_leg_wipe(
                 crate::sim::trace_rule("thrust-in-melee", "Thrust in Melee", &format!(
                     "{}: Thrust adds its charge bonus to {}", sh.owner, p.name));
             }
+            let fatigued_199 = sh.att.fatigued
+                && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
             if charging && p.thrust_alias {
-                let line = format!(
-                    "Thrust in Melee: {} gets +1 to hit and AP(+1) with {} on the charge",
-                    sh.owner, p.name,
-                );
+                let what = if fatigued_199 { "AP(+1)" } else { "+1 to hit and AP(+1)" };
+                let line = format!("Thrust in Melee: {} gets {what} with {} on the charge", sh.owner, p.name);
                 out.log.push(line.clone());
                 say_rule(tray, "thrust", sh.att.side, || line);
             }
             if charging && p.thrust && !p.thrust_alias {
-                let line = "Thrust: +1 to hit, AP(+1) on the charge".to_string();
+                let line = if fatigued_199 { "Thrust: AP(+1) on the charge" } else { "Thrust: +1 to hit, AP(+1) on the charge" }.to_string();
                 if rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { out.log.push(line.clone()); }   // older records hold no such line
                 say_rule(tray, "thrust", sh.att.side, || line);
             }
@@ -4189,6 +4210,18 @@ pub fn resolve_melee_leg_wipe(
                 p, sh.att, def, charging, uf_hit, charge_from_in, screened_melee,
             );
             let (mut raw, mut target) = fold_hit(def.modifier_sum, raw0, 0);
+            let pre_versatile = target;
+            if sh.att.versatile_latched
+                && (sh.att.versatile_always
+                    || charging && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch)))
+                && (p.versatile_attack || sh.att.versatile_grant)
+            {
+                if !sh.att.fatigued {
+                    (raw, target) = fold_hit(def.modifier_sum, raw, sh.att.versatile_pick_hit);
+                }
+                versatile_ap = sh.att.versatile_pick_ap;
+            }
+            let shown_target = if rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { target } else { pre_versatile };
             // EPOCH 34 UNSTOPPABLE MARK — the melee clamp half's rules-must-log
             // line, the volley fold's twin (the weapon's own flag stays silent).
             if unstop_grant_clamped {
@@ -4207,7 +4240,9 @@ pub fn resolve_melee_leg_wipe(
                 let note = if sh.att.fatigued { String::new() } else {
                     melee_to_hit_note(sh.att, def, if screened_melee { def.stealth_alias_penalty } else { 0 }, charge_from_in, charging, lifted)
                 };
-                if !note.is_empty() { say_rule(tray, "to_hit", sh.att.side, || format!("To-hit vs {def_owner}: {note} → hits on {target}+")); }
+                if !note.is_empty() {
+                    say_rule(tray, "to_hit", sh.att.side, || format!("To-hit vs {def_owner}: {note} → hits on {shown_target}+"));
+                }
                 if lifted { to_hit_lifted |= bit; } else { to_hit_pen_said |= bit; }
             }
             if weapon_unstop {
@@ -4215,17 +4250,10 @@ pub fn resolve_melee_leg_wipe(
             }
             if p.reliable && !sh.att.fatigued && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
                 let q = if p.extra_attack_q > 0 { p.extra_attack_q } else { sh.att.quality };
-                if q > 2 && reliable_said & bit == 0 { reliable_said |= bit; say_rule(tray, "reliable", sh.att.side, || format!("Reliable: {} strikes at Quality {target}+", sh.owner)); }
-            }
-            if sh.att.versatile_latched
-                && (sh.att.versatile_always
-                    || charging && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch)))
-                && (p.versatile_attack || sh.att.versatile_grant)
-            {
-                if !sh.att.fatigued {
-                    (raw, target) = fold_hit(def.modifier_sum, raw, sh.att.versatile_pick_hit);
+                if q > 2 && reliable_said & bit == 0 {
+                    reliable_said |= bit;
+                    say_rule(tray, "reliable", sh.att.side, || format!("Reliable: {} strikes at Quality {shown_target}+", sh.owner));
                 }
-                versatile_ap = sh.att.versatile_pick_ap;
             }
             tray.owner_next(sh.att.unit);
             let faces = tray.roll(n as usize);
@@ -4480,10 +4508,24 @@ pub fn resolve_melee_leg_wipe(
                     }
                 }
                 if sh.att.pierce_assault_grant {
-                    ap += conditional_ap_bonus(&piercing_assault_grant_cond(), def.tough.max(1), def.defense, charging, 0.0, true);
+                    let d = conditional_ap_bonus(&piercing_assault_grant_cond(), def.tough.max(1), def.defense, charging, 0.0, true);
+                    ap += d;
+                    if d > 0 && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                        let name = if sh.att.pierce_assault_from.is_empty() { "Piercing Assault" } else { sh.att.pierce_assault_from };
+                        say_rule(tray, "cond_ap", sh.att.side, || format!("{name}: AP(+{d}) against {def_owner} on the charge"));
+                    }
                 }
             }
+            if sh.att.feat_ap_bonus > 0 && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                say_rule(tray, "cond_ap", sh.att.side, || format!("Piercing Feat: AP(+{}) against {def_owner}", sh.att.feat_ap_bonus));
+            }
+            if sh.att.pierce_melee_grant && sh.att.pierce_melee_from.is_empty()
+                && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            {
+                say_rule(tray, "mark", sh.att.side, || format!("Piercing Fighting Mark: friendly attackers get AP(+1) against {def_owner} (once)"));
+            }
             say_growth_ap(tray, sh.att, sh.owner);
+            say_reckless_ap(tray, sh.att, sh.owner, def_owner);
             say_spell_ap(tray, p, sh.att, sh.owner, false);
             // 1 = the base shred window — melee NEVER widens: the Shred
             // Boost's charge half needs a pre-charge gap this port never
