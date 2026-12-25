@@ -1213,6 +1213,69 @@ fn gate_caps(&self, trails: &[Vec<V2>], radii_m: &[f64], reach_in: f64) -> Vec<f
         .collect()
 }
 
+/// GF / AoF Core Rules v3.6.1 p. 1, Move (`EPOCH_199_MARK_GRANTS`): a unit that may pass over others (`through_units`) still ends
+/// a move without a charge 1" clear of them. When an end came newly inside a ring, that model takes the nearest clear spot; if the
+/// unit would come apart, the whole unit shifts together; without such a spot it stays where it stood. Every spot is one the move
+/// itself could reach, and `trails` keeps the way really taken.
+fn end_clear(&self, starts: &[V2], radii_m: &[f64], band_in: f64, trails: &mut [Vec<V2>], ends: &mut Vec<V2>) {
+    use super::end_clear::{clear, nearest_shift, spread, OUTSIDE_IN};
+    if self.allow_contact || !self.through_units() || crate::regiment::block(self.state, self.si).is_some()
+        || !rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || trails.len() != ends.len() {
+        return;
+    }
+    let (clearance, rings) = self.planner_spacing();
+    // The rings are as wide as the unit's largest base asks; a smaller one may stand this much further in.
+    let own = |i: usize| (radii_m[i] - self.own_r_m) / IN2M;
+    let inside: Vec<usize> = (0..ends.len()).filter(|&i| !clear(ends[i], starts[i], &rings, own(i) - super::legal::ENEMY_EPS_IN)).collect();
+    if inside.is_empty() {
+        return;
+    }
+    let (walls, ledges) = self.walls_and_ledges();
+    let radii_in: Vec<f64> = radii_m.iter().map(|r| r / IN2M).collect();
+    let shapes: Vec<_> = self.movers.iter().map(|m| self.state.base_shape(m.unit)).collect();
+    let flags = super::gate::GateFlags { shapes: &shapes, coherent_chain_in: self.state.book(self.si).chain_in_at(self.rules_epoch), ..Default::default() };
+    let (whole, had) = (super::gate::coherent_placement(ends, &radii_in, flags), spread(ends));
+    let slow = |way: &Vec<V2>, i: usize| !self.ignores_difficult && trails_cross_difficult(std::slice::from_ref(way), &radii_m[i..=i], self.t, self.rules_epoch);
+    // The way of model `i` to `q`: along its own way and off it, else straight there. Not longer than the move, its base off every
+    // wall, into no slow or Dangerous ground its own way kept out of.
+    let way_to = |i: usize, q: V2| [retrace_to(&trails[i], starts[i], q), vec![starts[i], q]].into_iter().find(|way| {
+        let climb: f64 = way.windows(2).map(|w| ledge_cost(w[0], w[1], &ledges)).sum();
+        g2::polyline_length(way) + climb <= band_in + OVERLAP_EPS_M / IN2M
+            && !way.windows(2).any(|leg| walls.iter().any(|w| super::cost::wall_blocks(leg[0], leg[1], w[0], w[1], clearance)))
+            && (band_in <= DIFFICULT_MOVE_CAP_IN || slow(&trails[i], i) || !slow(way, i))
+            && (self.crosses_dangerous(&trails[i], radii_m[i]) || !self.crosses_dangerous(way, radii_m[i]))
+    });
+    // May model `i` of the placement `at` end there?
+    let stands = |i: usize, at: &[V2]| {
+        let (q, world) = (at[i], self.t.from_inch(at[i], 0.0));
+        clear(q, starts[i], &rings, own(i) + OUTSIDE_IN)
+            && [(world[0], self.half[0]), (world[2], self.half[1])].iter().all(|&(c, half)| f64::from(c).abs() + radii_m[i] <= half)
+            && (0..at.len()).all(|j| j == i || g2::distance_to(q, at[j]) >= radii_in[i] + radii_in[j])
+            && !super::gate::rest_forbidden([f64::from(q[0]), f64::from(q[1])], radii_in[i], self.t)
+            && way_to(i, q).is_some()
+    };
+    // A unit that comes apart anyway is not pulled further apart.
+    let together = |at: &[V2]| if whole { super::gate::coherent_placement(at, &radii_in, flags) }
+        else { spread(at).iter().zip(had).all(|(now, had)| *now <= had + OVERLAP_EPS_M / IN2M) };
+    let all = |at: &[V2]| (0..at.len()).all(|i| stands(i, at)) && together(at);
+    let (a, b) = (super::centroid(starts), super::centroid(ends));
+    let way = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
+    let reach = way[0].hypot(way[1]);
+    let mut at = ends.clone();
+    let alone = inside.iter().all(|&i| {
+        let with = |q: V2| at.iter().enumerate().map(|(j, &p)| if j == i { q } else { p }).collect::<Vec<V2>>();
+        let spot = nearest_shift(&ends[i..=i], way, reach, |q| { let next = with(q[0]); stands(i, &next) && together(&next) });
+        let next = spot.map(|q| with(q[0]));
+        next.map(|n| at = n).is_some()
+    });
+    if !alone {
+        at = nearest_shift(ends, way, reach, all).unwrap_or_else(|| starts.to_vec());
+    }
+    let ways: Vec<Vec<V2>> = (0..at.len()).map(|i| if at[i] == ends[i] { trails[i].clone() } else { way_to(i, at[i]).unwrap_or_else(|| vec![starts[i]]) }).collect();
+    trails.clone_from_slice(&ways);
+    *ends = at;
+}
+
 /// `Move::external_discs` — every OTHER on-table unit's alive-model
 /// base, in the planner's inch frame. Excluded exactly as the GDScript does it:
 /// the moving unit and its attached heroes (coherency owns their spacing), any
@@ -1699,6 +1762,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
             }
         }
     }
+    self.end_clear(&starts, radii_m, budget_in, &mut trails, &mut planned);
     // Dangerous follows the CHOSEN route, before the final retrace, as on the table.
     if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) {
         dangerous = trails.iter().enumerate().map(|(i, leg)|
@@ -4152,6 +4216,26 @@ pub(crate) mod tests {
         };
         assert!(torn("gff"), "8 in of spread is torn under gff's 6 in chain");
         assert!(!torn("gf"), "8 in of spread is whole under gf's 9 in chain");
+    }
+
+    /// `end_clear` on a unit that ends apart (asked directly: the planner closes such a unit up or leaves it): the model that has
+    /// to give way does not end further from the other one than it would, though the nearest clear spot lies there.
+    #[test]
+    fn a_torn_unit_is_not_torn_further() {
+        let at = |x: f64, z: f64| [(x * IN2M) as f32, 0.0, (z * IN2M) as f32];
+        let st = units_state(vec![vec![at(0.0, 0.0), at(0.0, 8.0)], vec![at(6.0, 0.6)]], vec![vec![0.016; 2], vec![0.016]], vec![vec![]; 2]);
+        let (t, movers) = (board(vec![]), movers_of(&st, 0));
+        let pos: Vec<V3> = movers.iter().map(|m| pos_of(&st, *m)).collect();
+        let starts: Vec<V2> = pos.iter().map(|p| t.to_inch(*p)).collect();
+        let old: Vec<V2> = starts.iter().map(|s| [s[0] + 6.0, s[1]]).collect();
+        let (mut ends, mut trails) = (old.clone(), starts.iter().zip(&old).map(|(&a, &b)| vec![a, b]).collect::<Vec<_>>());
+        let mv = Move { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, state: &st, t: &t, si: 0, ci: None, movers, pos, goal: at(6.0, 4.0), own_r_m: 0.016,
+            avoid_dang: false, flying: true, traversal: false, ignores_difficult: true, half: [0.9144, 0.6096], fast_planner: true,
+            guard: 0, allow_contact: false, player: false };
+        mv.end_clear(&starts, &[0.016; 2], 12.0, &mut trails, &mut ends);
+        assert_ne!(ends[0], old[0], "it stood 0.6\" from the middle of another base");
+        assert!(g2::distance_to(ends[0], ends[1]) <= 8.02, "8\" apart before, {:.2}\" now", g2::distance_to(ends[0], ends[1]));
+        assert_eq!((ends[1], &trails[1]), (old[1], &vec![starts[1], old[1]]));
     }
 
     /// The defender's pile-in prefers the longest step that keeps it coherent for ITS chain. A charger 4" past the

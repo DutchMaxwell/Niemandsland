@@ -14,7 +14,7 @@ pub struct Illegal { pub unit: usize, pub model: usize, pub kind: &'static str, 
 /// `SoloController.OVERLAP_EPS_M`: sub-0.5 mm is noise. Base contact: `SeparationChecker.BASE_CONTACT_EPSILON_INCHES`.
 const OVERLAP_EPS_IN: f64 = 0.0005 / IN2M;
 const CONTACT_IN: f64 = 0.05;
-const ENEMY_EPS_IN: f64 = 0.01;
+pub(super) const ENEMY_EPS_IN: f64 = 0.01;
 /// `SoloController.WALL_REST_CLEARANCE_M` + `OVERLAP_EPS_M`: a base inside this of a wall or a block only touches it.
 const TOUCH_IN: f64 = 0.0025 / IN2M;
 /// A model this far above the table stands on something it climbed.
