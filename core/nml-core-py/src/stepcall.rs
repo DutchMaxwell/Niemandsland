@@ -209,8 +209,8 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         }),
         ActStep::Open => json!({"step": "open"}),
         // P4.0-5 / CC-9a: the same answer shape as the Godot seam's `need_choice`, with lines and landings before the choice.
-        ActStep::NeedChoice { id, options, owner, wounds, lines, landings } => json!({
-            "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds,
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings } => json!({
+            "step": "need_choice", "id": id, "options": options, "owner": owner, "wounds": wounds, "deadly": deadly,
             "lines": lines_of(&lines), "landings": landings_of(state, &landings),
         }),
         ActStep::Refused { index, reason } => refused(index, &reason),

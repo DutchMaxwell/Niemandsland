@@ -4188,9 +4188,10 @@ impl NmlCore {
     }
 
     /// Legal next wound-allocation slots after partial clicks (`sim::wound_alloc_options`) on captured board handle `h`,
-    /// reusing `hero_blocked_by_host` and `wounded_tough_lead`. `rules_epoch < 0` uses the header epoch; fails closed.
+    /// reusing `hero_blocked_by_host` and `wounded_tough_lead`. `rules_epoch < 0` uses the header epoch; fails closed. `deadly` = the
+    /// question's own list (`need_choice`), the first picks place it.
     #[func]
-    fn wound_alloc_options(&mut self, h: i64, unit: GString, picks: PackedInt64Array, rules_epoch: i64) -> VarDictionary {
+    fn wound_alloc_options(&mut self, h: i64, unit: GString, picks: PackedInt64Array, rules_epoch: i64, deadly: PackedInt64Array) -> VarDictionary {
         let Some(slot_idx) = self.index(h) else { return VarDictionary::new(); };
         let epoch = if rules_epoch < 0 { Ok(self.seams_for_step().rules_epoch) } else {
             u32::try_from(rules_epoch).map_err(|_| format!("invalid wound_alloc_options rules_epoch: {rules_epoch}"))
@@ -4202,7 +4203,7 @@ impl NmlCore {
         self.deploy_call("wound_alloc_options", || {
             let (ep, picks_u, st) = (epoch?, picks_res?, state.ok_or_else(|| format!("handle {h} is not live"))?);
             let &ti = st.roster.index.get(&unit_key).ok_or_else(|| format!("unknown unit \"{unit_key}\" in handle {h}"))?;
-            let out = nml_core::sim::wound_alloc_options(&st, ti, &picks_u, ep);
+            let out = nml_core::sim::wound_alloc_options(&st, ti, &picks_u, deadly.as_slice(), ep);
             let idx = |v: &[usize]| -> PackedInt64Array { v.iter().map(|&x| x as i64).collect() };
             let mut d = VarDictionary::new();
             d.set("ok", true);
@@ -4213,6 +4214,7 @@ impl NmlCore {
             d.set("total_remaining", out.total_remaining);
             d.set("tough_lead", out.tough_lead.map_or(-1i64, |i| i as i64));
             d.set("tough_blocked", &idx(&out.tough_blocked));
+            d.set("deals", out.deals);
             Ok(d)
         })
     }
