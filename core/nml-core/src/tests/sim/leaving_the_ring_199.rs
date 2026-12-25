@@ -1,6 +1,7 @@
 use super::*;
 use crate::acts::EPOCH_199_MARK_GRANTS as LIVE;
-use crate::mv::cost::{zone_stops, Zone};
+use crate::mv::cost::{step_blocked, zone_stops, StepOpts, Zone};
+use crate::mv::form::wall_zone_blocked;
 use crate::mv::geom2::point_seg_distance;
 use crate::mv::step::{tests::units_state, Landing, MoveRules};
 use crate::terrain::{CellParams, PlainTerrain, Terrain};
@@ -88,7 +89,14 @@ fn a_way_out_never_leads_through_the_enemy() {
 /// The ring itself, 2" round the centre. A start on it lies a hair inside, as the rounding leaves it.
 #[test]
 fn the_whole_leg_decides_whether_the_ring_stops_it() {
-    let stops = |whole_leg, from: [f32; 2], to: [f32; 2]| zone_stops(from, to, &Zone { c: [0.0, 0.0], r: 2.0, whole_leg });
+    let stops = |whole_leg, from: [f32; 2], to: [f32; 2]| {
+        let ring = [Zone { c: [0.0, 0.0], r: 2.0, whole_leg }];
+        let answer = zone_stops(from, to, &ring[0]);
+        // The search for the way and the placing of the formation ask the same question.
+        assert_eq!(step_blocked(from, to, &[], &StepOpts::new(0.0, &ring)), answer, "the way, {from:?} to {to:?}");
+        assert_eq!(wall_zone_blocked(from, to, &[], 0.0, &ring), answer, "the formation, {from:?} to {to:?}");
+        answer
+    };
     let (on, inside, outside) = ([1.99999, 0.0], [1.5, 0.0], [3.0, 0.0]);
     for from in [on, inside] {
         assert!(!stops(true, from, [5.0, 0.0]), "straight out of {from:?}");
