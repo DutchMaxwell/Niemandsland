@@ -16,9 +16,11 @@ const SEED := 9
 var _t: SkirmishTable
 var _a: GameUnit
 var _target: GameUnit
+var _mined := false   # Dangerous ground beside the Target; its test then rolls two 1s
 
 
 func after_test() -> void:
+	_mined = false
 	CoreActivation.finish_replace_pick(false)
 	CoreActivation.skip_push_pick()
 	if _t != null:
@@ -33,6 +35,17 @@ func _scene(seat: String) -> void:
 	_target = _t.unit("gff", 2, "Target", 6, 1, 0.0, 0.0)
 	_target.unit_properties["quality"] = 6
 	_target.unit_properties["defense"] = 6
+	if _mined:
+		var o: Node3D = _t.main.terrain_overlay
+		for z in [-1.5, 1.5, 4.5]:
+			o.grid_cells[o.world_to_cell(Vector3(1.5 * INCH, 0, z * INCH))] = TerrainRules.TerrainType.DANGEROUS
+
+
+## The next dice are the test's: they fall at once.
+func _test_dice() -> void:
+	if _mined:
+		SkirmishTable.next_dice(_t.main, [1, 1, 0])
+		SoloHarness.instant(_t.main, true)
 
 
 ## The shot, the push (1.9 in east) and the defender's answer: `place` = [] for "Place for me", else one gap (inches, south
@@ -67,10 +80,14 @@ func _push(seat: String, place: Array) -> bool:
 				(c as PromptCard).resolve(true)
 			elif title == "Place the rest":
 				asked = true
+				if gaps.is_empty():
+					_test_dice()
 				(c as PromptCard).resolve(not gaps.is_empty())
 		if not CoreActivation.push_pick.is_empty() and not spot_given:
 			spot_given = true
 			var m: ModelInstance = _target.get_alive_models()[0]
+			if seat == "S":
+				_test_dice()   # nobody is asked in between
 			await _t.drop(m, m.node.global_position + Vector3(1.9 * INCH, 0, 0), 1.9)
 		if not CoreActivation.replace_pick.is_empty() and not gaps.is_empty():
 			var alive := _target.get_alive_models()
@@ -79,6 +96,7 @@ func _push(seat: String, place: Array) -> bool:
 			await _t.drop(alive[1] as ModelInstance, at + Vector3(0, 0, 2 * r + float(gaps.pop_front()) * INCH), 2.0)
 			if _distance_in(2) > 1.0:
 				await _t.drop(alive[2] as ModelInstance, at - Vector3(0, 0, 2 * r + 0.5 * INCH), 2.0)
+			_test_dice()
 			CoreActivation.finish_replace_pick(true)
 		await _t.runner.simulate_frames(1)
 	_t.main.battle_log.entry_added.disconnect(batch)
@@ -128,3 +146,18 @@ func test_vs_the_ai_the_ai_defender_takes_the_core_placer_at_once(timeout := 180
 		assert_float(_distance_in(k)).override_failure_message("survivor %d within 1 in: %s" % [k, _t.lines]).is_less_equal(1.0 + 1e-3)
 	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("placed within 1 in of it"))) \
 		.override_failure_message("the placer's line: %s" % [_t.lines]).is_true()
+
+
+## Dangerous ground beside the Target: the pushed model moves over it, so its unit takes the test after the rest is placed. The
+## wounds hit the models on their new spots: as many are lost as the log tells. `place` [] = the core places the rest.
+func test_the_wounds_of_the_test_after_a_push_land(seat: String, place: Array, test_parameters := [
+		["H", [0.5]], ["H", []], ["S", []]]) -> void:
+	_mined = true
+	await _push(seat, place)
+	var told := 0
+	for l: String in _t.lines:
+		if l.begins_with("Target takes ") and l.ends_with("from dangerous terrain"):
+			told += int(l.trim_prefix("Target takes "))
+	assert_int(told).override_failure_message("the test wounds two: %s" % [_t.lines]).is_equal(2)
+	assert_int(_target.get_alive_count()).override_failure_message("%d wounds told, %d of 3 models stand: %s" % [told, _target.get_alive_count(), _t.lines]) \
+		.is_equal(3 - told)

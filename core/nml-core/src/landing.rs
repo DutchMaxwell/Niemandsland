@@ -48,3 +48,20 @@ pub fn landing_gaps(start: &crate::state::State, end: &crate::state::State, land
     }
     out
 }
+
+/// What a table that finds a model by its spot does with the landings: it holds every unit where the last move put it, and each
+/// wound has to name the spot of its model there. Returns how many wounds named one.
+#[cfg(test)]
+pub(crate) fn wounds_name_their_spots(start: &crate::state::State, landings: &[Landing]) -> usize {
+    let mut table: Vec<Vec<Option<[f64; 3]>>> = start.positions.iter().map(|u| u.iter().copied().map(Some).collect()).collect();
+    let mut named = 0;
+    for l in landings {
+        for (m, to) in table[l.unit].iter_mut().filter(|m| m.is_some()).zip(&l.moved_to) { *m = Some(*to); }
+        for m in &l.models {
+            assert_eq!(table[l.unit][m.slot], Some(m.at), "model {} of unit {}", m.slot, l.unit);
+            named += 1;
+            if m.dead { table[l.unit][m.slot] = None; }
+        }
+    }
+    named
+}
