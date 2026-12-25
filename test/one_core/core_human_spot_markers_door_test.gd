@@ -120,6 +120,7 @@ func test_a_player_picks_how_many_piercing_spotter_tokens_to_remove() -> void:
 		assert_array(CoreActivation.pending_choices(_main, att, _intent(units))).contains([id])
 		assert_str(CoreActivation.choice_purpose(id)).is_equal("Piercing Spotter markers")
 		var from: int = _main.battle_log.entries().size()
+		_main.seed_tray_rng(5)
 		var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att,
 			_intent(units) + [{"t": "choice", "id": id, "option": str(take)}], false)
 		assert_str(str(r["step"])).override_failure_message("%d: %s" % [take, r]).is_equal("done")
@@ -146,6 +147,7 @@ func test_a_player_decides_whether_a_tag_token_is_removed() -> void:
 			assert_array(CoreActivation.pending_choices(_main, att, _intent(pass_units))).contains([id])
 			assert_str(CoreActivation.choice_purpose(id)).is_equal("%s marker" % tag[2])
 			var from: int = _main.battle_log.entries().size()
+			_main.seed_tray_rng(5)
 			var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), att,
 				_intent(pass_units) + [{"t": "choice", "id": id, "option": str(take)}], false)
 			assert_str(str(r["step"])).override_failure_message("%s %d: %s" % [tag[2], take, r]).is_equal("done")
@@ -189,6 +191,7 @@ func test_a_player_decides_whether_a_tag_token_is_removed() -> void:
 		SoloHarness.auto_saves(_main)   # the human's saves roll without the "Incoming fire!" card
 		assert_bool(CoreActivation.pending_choices(_main, ai[0], _intent(ai)).any(func(x: String) -> bool: return x.begins_with("spot_markers:"))) \
 			.override_failure_message("the computer is not asked").is_false()
+		_main.seed_tray_rng(5)
 		var r_ai: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), ai[0], _intent(ai), false)
 		assert_str(str(r_ai["step"])).is_equal("done")
 		assert_int(int((ai[1] as GameUnit).unit_properties.get(tag[0], -1))).override_failure_message("the computer spends it").is_equal(1)
@@ -212,6 +215,7 @@ func test_a_melee_asks_the_human_owner_of_a_charge_and_of_a_strike_back() -> voi
 		assert_array(CoreActivation.pending_choices(_main, units[0], intent).filter(func(x: String) -> bool: return x.begins_with("spot_markers:"))) \
 			.contains_exactly_in_any_order([id, id + ":ap"])
 		var from: int = _main.battle_log.entries().size()
+		_main.seed_tray_rng(5)
 		var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), units[0],
 			intent + [{"t": "choice", "id": id, "option": "1"}, {"t": "choice", "id": id + ":ap", "option": "2"}], false)
 		assert_str(str(r["step"])).override_failure_message(str(r)).is_equal("done")
@@ -275,6 +279,7 @@ func _hero_alone(u: GameUnit) -> GameUnit:
 ## `id` is asked and answered with one token; how many of `pool` are left on each of `on`.
 func _left_after_one(actor: GameUnit, intent: Array, id: String, on: Array, pool: String) -> Array:
 	assert_array(CoreActivation.pending_choices(_main, actor, intent)).override_failure_message("the player is asked: %s" % id).contains([id])
+	_main.seed_tray_rng(5)
 	var r: Dictionary = await CoreActivation.drive(_main, CoreActivation.capture(_main), actor, intent + [{"t": "choice", "id": id, "option": "1"}], false)
 	assert_str(str(r["step"])).override_failure_message(str(r)).is_equal("done")
 	return on.map(func(u: GameUnit) -> int: return int(u.unit_properties.get(pool, 0)))
@@ -288,6 +293,7 @@ func test_the_other_players_table_hears_how_many_piercing_spotter_tokens_are_lef
 	var net: RecordingNet = auto_free(RecordingNet.new())   # the real sender with only the wire swapped out
 	net.army_manager = _main.opr_army_manager
 	_main.network_manager = net
+	_main.seed_tray_rng(5)
 	await CoreActivation.drive(_main, CoreActivation.capture(_main), units[0], _intent(units)
 		+ [{"t": "choice", "id": "spot_markers:%s:%s:ap" % [units[0].unit_id, foe.unit_id], "option": "2"}], false)
 	_main.network_manager = real
