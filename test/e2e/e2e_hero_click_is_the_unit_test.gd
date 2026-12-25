@@ -181,6 +181,7 @@ func test_a_hero_alone_closes_the_round_and_acts_in_the_next(label: String, test
 func test_a_living_unit_and_its_hero_have_one_activation(label: String, test_parameters := [["H1"], ["S1"], ["OG2"]]) -> void:
 	await _table(label, GF, "Prosecution Sisters")
 	if _base_seat(label) == "S":   # no reply turn: the computer's volley would sometimes kill the unit this case goes on with
+		_t.main.seed_tray_rng(7)   # seeded too: a luck red (10 Rifle dice and a Flamer, 1.40 %)
 		for u: GameUnit in _t.main.opr_army_manager.get_game_units_for_player(3 - _local(label)):
 			u.activate(2)
 	await _press_unit(_hero, "Activate")
