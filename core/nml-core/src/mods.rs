@@ -927,15 +927,17 @@ pub fn spend_once_owned(state: &mut State, i: usize, roles: &[Role], melee: bool
     // From 199 the roles that are read on the whole joined unit (`chain_grant`, `sync_lent`, `attackers_range`, `sim::granted_reach`) are
     // used up on its heroes too. Every other role is read on the acting member and its host only (`sum`), and stays theirs.
     let shared = rule_on(state.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    // A Hero left alone acts under his unit's name: from 199 that name spends what sits on him, whatever it reads.
+    let alone = (shared && state.alive[i] <= 0).then(|| state.attached[i].iter().copied().find(|&h| state.alive[h] > 0)).flatten();
     // CAST-O7: a record this activation's casts or pre-attack beats placed is marked spent here (`State::cast_buffs`, `State::beat_buffs`).
     let track = !state.cast_buffs.is_empty() || !state.beat_buffs.is_empty();
     for u in chain(state, i) {
-        let own = u == i || Some(u) == host;
+        let own = u == i || Some(u) == host || Some(u) == alone;
         let mut gone: Vec<LiveMod> = Vec::new();
         state.buffs[u].retain(|r| {
             let goes = |role: &Role| matches(r, *role, melee) && (own || shared && matches!(role, Role::Grant | Role::GrantVs | Role::Range | Role::RangeVs));
             // A record that belongs to one model is used up by that model alone, whatever the role.
-            let spend = r.once && (u == i || !r.model) && roles.iter().any(goes) && !keep(u, r);
+            let spend = r.once && (u == i || Some(u) == alone || !r.model) && roles.iter().any(goes) && !keep(u, r);
             if spend && track {
                 gone.push(r.clone());
             }

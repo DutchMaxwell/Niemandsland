@@ -2174,9 +2174,10 @@ pub(crate) fn tray_reanimation(
     statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams,
     tray: &mut Tray, shot: &mut ShootResult, board: Option<&Terrain>,
 ) -> Option<ReanimationSkip> {
-    let spec = statics[next.roster.profile[si]].reanimation.clone()?;
+    let at = rules_member(next, si, seams.rules_epoch); // a Hero left alone reanimates by his own rule
+    let spec = statics[next.roster.profile[at]].reanimation.clone()?;
     let spot_rule = rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH);
-    if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) || next.shaken[si] {
+    if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) || next.shaken[at] {
         return None; // below-7 replays byte-exact; the Shaken activation stays idle (main.gd:4731)
     }
     let owner = statics[next.roster.profile[si]].name.clone();
@@ -4840,8 +4841,9 @@ fn units_controlling(next: &State, side: i64, obj: V3) -> i64 {
 
 /// The unit's one Reckless Piercing die of this round is still to be rolled.
 fn reckless_die_open(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
-    rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) && state.alive[si] > 0 && state.reckless_rolled_round[si] != state.round
-        && !statics[state.roster.profile[si]].reckless_piercing.is_empty()
+    let at = rules_member(state, si, seams.rules_epoch);
+    rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) && state.alive[at] > 0 && state.reckless_rolled_round[si] != state.round
+        && !statics[state.roster.profile[at]].reckless_piercing.is_empty()
 }
 
 /// Whether "Activate" asks the owner about that die (from `EPOCH_199_MARK_GRANTS`).
@@ -4869,7 +4871,7 @@ pub(crate) fn tray_reckless_piercing(
 ) {
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && whole_unit_shaken_in(next, si, seams) { return; }
     if !reckless_die_open(statics, next, si, seams) { return; }
-    let spec = &statics[next.roster.profile[si]].reckless_piercing[0];
+    let spec = &statics[next.roster.profile[rules_member(next, si, seams.rules_epoch)]].reckless_piercing[0];
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
         && tray.strike_back(&format!("reckless_piercing:{}", next.key(si)), next.key(si)) == Some(false)
     {
@@ -10940,7 +10942,8 @@ fn strike_phase_closest(
     // theirs too; the Counter-only pre-phase leaves the one roll to the
     // strike-back that follows (the table's slot). Every skip is logged once.
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
-        let host_tired = next.fatigued[si] || next.shaken[si];
+        let at = standing_member(next, si, seams).unwrap_or(si);
+        let host_tired = next.fatigued[at] || next.shaken[at];
         for (mi, _, att) in parts.iter_mut() {
             let um = &statics[next.roster.profile[*mi]];
             if host_tired || set == StrikeSet::CounterOnly {
@@ -11605,7 +11608,11 @@ fn impact_phase(
     } else {
         (0, 0)
     };
-    let pools = crate::dice::impact_pools_with(&ctx_of_melee(us, next, si, rules_epoch), &cut_by, hero_dice);
+    // A Hero left alone charges under his unit's name: the Fatigue that counts is his (`standing_member`).
+    let mut charger = ctx_of_melee(us, next, si, rules_epoch);
+    let at = standing_member(next, si, seams).unwrap_or(si);
+    charger.fatigued = ctx_of_melee(&statics[next.roster.profile[at]], next, at, rules_epoch).fatigued;
+    let pools = crate::dice::impact_pools_with(&charger, &cut_by, hero_dice);
     // Rules 3.6 (`EPOCH_73_V36`) — Parry(X): each living carrier model (host
     // and joined heroes) contributes X dice against this Impact event.
     // `EPOCH_75_TABLE_FIXES` (maintainer ruling): Impact hits are never parried,
@@ -11701,15 +11708,16 @@ fn self_destruct_post_melee(
     if !rule_on(seams.rules_epoch, EPOCH_41_SELF_DESTRUCT_SURVIVORS) {
         return (false, false);
     }
-    let ut = &statics[next.roster.profile[ui]];
-    if ut.ctx.self_destruct_rating <= 0 {
+    let at = rules_member(next, ui, seams.rules_epoch); // a Hero left alone detonates by his own rating
+    let (ut, rating) = (&statics[next.roster.profile[ui]], statics[next.roster.profile[at]].ctx.self_destruct_rating);
+    if rating <= 0 {
         return (false, false);
     }
-    let alive = next.alive[ui];
+    let alive = next.alive[at];
     if alive <= 0 {
         return (false, false);
     }
-    let hits = ut.ctx.self_destruct_rating * alive;
+    let hits = rating * alive;
     let enemy = standing_member(next, enemy, seams).unwrap_or(enemy);
     let enemy_name = statics[next.roster.profile[enemy]].name.clone();
     shot.log.push(format!(
@@ -11721,7 +11729,7 @@ fn self_destruct_post_melee(
     ));
     let before_self = chain_snapshot(next, ui, tray);
     let enemy_alive_before = combined_alive(next, enemy, seams);
-    land_wounds(next, ui, 9999); // main.gd:17363 — "it is immediately killed", no saves
+    land_wounds(next, at, 9999); // main.gd:17363 — "it is immediately killed", no saves
     land_chain_report(statics, next, tray, ui, before_self);
     let mut credited = false;
     if next.alive[enemy] > 0 {

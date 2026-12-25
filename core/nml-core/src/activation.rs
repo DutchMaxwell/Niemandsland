@@ -2165,7 +2165,8 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
     let reached = std::cell::RefCell::new(None);
     let faces: Vec<Vec<u8>> = t.iter().filter_map(|x| if let Input::Faces(f) = x { Some(f.clone()) } else { None }).collect();
     let (name, side) = (statics[state.roster.profile[si]].name.as_str(), state.player[si]);
-    let carrier = statics[state.roster.profile[si]].reanimation.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_7_TABLE_RULES);
+    let at = crate::sim::rules_member(state, si, seams.rules_epoch); // a Hero left alone starts by his own Reanimation
+    let carrier = statics[state.roster.profile[at]].reanimation.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_7_TABLE_RULES);
     let resolve = |tray: &mut Tray| {
         let (mut next, mut shot) = (state.clone(), crate::dice::ShootResult::default());
         tray.set_zero_draws(rule_on(seams.rules_epoch, crate::acts::EPOCH_67_MARKERS_BURSTS));
@@ -2173,7 +2174,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         if let Some((_, a)) = &answer {
             tray.offer_free(id.clone(), a.clone());
         }
-        let reanimation_skip = if carrier && state.shaken[si] {
+        let reanimation_skip = if carrier && state.shaken[at] {
             let (_, missing, bar) = crate::sim::reanimation_gate(statics, state, si, seams);
             let skip = match bar.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)) {
                 Some(reason) => missing.then_some(reason),
