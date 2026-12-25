@@ -68,15 +68,27 @@ automatically for both sides: the core combat set (Deadly, Blast, Takedown, Coun
 Fear, Rending, Furious, Relentless …), the modifier families (Stealth / Evasive / Shielded /
 Fortified / Guarded, the conditional-AP family, the "X Aura" variants) and the behaviour rules
 (Aircraft, Strider / Flying terrain, Hit & Run, Retaliate, Strafing, Re-Deployment, Vanguard,
-Bounding, Teleport …). The last book-wide census
-(`core/nml-core-py/tools/rule_universe_census.py`, 2026-09-13) counted **446 of 452 rule names (98.7 %)**
-at every layer of that time (registry, table mechanics, Rust core, value encoder) on the 3.5 books. It
-predates the 3.6.1 army books and the move of every rule into the rules core (the table-side rule copies
-it counted are gone), so it is historical; two of the six names
-it missed (`Unique`, `Sniper REMOVE`) are not table primitives at all.
-**That census figure is GrimDark Future and Age of Fantasy only** — the census walks those two book
-families (`SYSTEMS = ("gf", "aof")`). The later occurrence counts (below) cover Firefight and Skirmish
-too; Age of Fantasy: Regiments has no book-wide count. The registry itself loads per system for all five.
+Bounding, Teleport …). The 3.6.1 UID-aware army-book occurrence census (book UID and
+faction/alias/common lookup; empty book shells and Regiments on 3.5.1 excluded), dated 2026-12-25
+at rules epoch 199 (occurrence walk over units, weapons, upgrades and transforms; book lookup at
+the live epoch), resolves every rule occurrence in the four 3.6.1 systems:
+
+| System | Books (populated / total) | Rule occurrences | Distinct applied rule names | Unmodeled occurrences |
+|---|---:|---:|---:|---:|
+| Grimdark Future | 48 / 49 | 25,144 | 340 | 0 |
+| Age of Fantasy | 40 / 41 | 11,818 | 315 | 0 |
+| Firefight | 54 / 56 | 17,773 | 315 | 0 |
+| Skirmish | 46 / 48 | 9,979 | 295 | 0 |
+
+Unmodeled rule names: none. Unmodeled utility spells: none. The spell maps are measured with the
+same census: GF 288 entries (192 distinct names), AoF 240 (185), GFF 324 (252) and AoFS 276 (244).
+Book resolution is not the same as list presence or real log evidence. In test play for this release,
+276 player games (69 per system; 72 of them on an earlier state of the code) and 40 computer games
+(20 Firefight, 20 Skirmish) were played;
+the 102 Firefight and Skirmish player games checked for play evidence (all with legal imported
+lists) all finished all four rounds, 1 was flagged for misleading wording on a correct refusal,
+and the 26 battle-log watcher hits included no new game fault. The registry itself loads per
+system for all five; Regiments (3.5.1) is outside this four-system claim.
 **Every applied rule writes its own battle-log line** (a silently-correct rule
 reads like a broken one), and any rule the automation does *not* cover is named per unit in the
 log. Measurement has a single truth: shooting gates, charge reach, melee reach, spell range and
@@ -98,7 +110,9 @@ the battle log names every applied rule as the book does. The player-facing list
 **Solo — the 0.3.15 wave** — the rules 3.6 port, in play. **A joined hero plays as the unit its host
 leaves behind**: when every host model is dead it saves with the Cover bonus, rolls its own Protection
 Feat, is seen and shot at from its own base and carries a charge on, and "most models" rules (Stealth,
-Fearless, Regeneration, Fortified, Guarded …) are judged on the models still alive. **Wounds count
+Fearless, Regeneration, Fortified, Guarded …) are judged on the models still alive. Since `0.3.17` it
+also acts with its own bonuses, Fatigue and printed rules, and what was printed on the fallen squad
+no longer applies (Age of Fantasy: Regiments excepted). **Wounds count
 once**: a charger's wounds from the strike-back and from Dangerous terrain enter the melee result
 exactly once, wounds that Regeneration cancels do not count, and Scourge's phantom wounds do.
 **Wound-ignore rules roll by name** (Regeneration and Protected each roll, the forms of one rule are one
@@ -158,9 +172,10 @@ may not hand off again, and the pair still owes the opponent exactly one activat
 
 **Buff-giver rules now work for you too** — the "once per activation, before attacking" buff family
 (*Precision Shooter Buff*, *Furious Buff*, *Entrenched Buff*, …) used to resolve for the AI only, so
-a human player's buff simply never happened. It now runs on both sides; your target is picked
-automatically for v1 and every application is named in the log. Skirmish books that print "pick up
-to 4 friendly units" now really pick up to four.
+a human player's buff simply never happened. It now runs on both sides; where there is a choice you
+pick the target on a card (**Pick** or **Automatic**; a once-per-game Tag or Target offers **Tag**,
+**Automatic** or **Keep for later**), and every application is named in the log. Skirmish books that
+print "pick up to 4 friendly units" now really pick up to four.
 **Delayed Action — passing a turn** — once per round, when the opponent has more units left to
 activate than you, this model's unit may pass instead of activating and may still be activated
 later. A carrier's radial menu gains a **Pass** entry: the turn goes to your opponent
@@ -398,10 +413,10 @@ This section expands on the [README overview](README.md#features).
 - **Measurement** — distance measuring in inches.
 - **Map layout editor** — top-down 3″ grid, terrain pieces (ruins / forest /
   container / dangerous), front-line + custom-polygon deployment zones, objectives,
-  auto-generate, 3D overlay, save/load layouts. (On an **Automatic** table — solo or an agreed
-  online room — terrain is rules-active: line of sight, cover, difficult / dangerous ground; on a
-  **Manual** table it stays visual — though since `0.3.12` the measure tool's own LOS verdict is
-  volumetric and height-aware in every mode.)
+  auto-generate, 3D overlay, save/load layouts. (On an **Automatic** table (solo, local hotseat or
+  an agreed online room) terrain is rules-active: line of sight, cover, difficult / dangerous
+  ground; on a **Manual** table it stays visual — though since `0.3.12` the measure tool's own LOS
+  verdict is volumetric and height-aware in every mode.)
 - **OPR units** — import Army Forge lists via the OPR API, per-model wounds, caster
   points, unit coherency check + visualizer, radial context menu, a bottom unit-card
   dock (the whole army as live stat cards) plus an in-game battle log (exportable to a
@@ -507,7 +522,7 @@ Sharing game records with the developer will only ever be opt-in and is off by d
 
 ## Tests
 
-gdUnit4: **9,771 test functions** across **1,571 suites** in `test/` and its subfolders (incl. `coherency_checker`,
+gdUnit4: **9,962 test functions** across **1,596 suites** in `test/` and its subfolders (incl. `coherency_checker`,
 `save_manager`, `startup_menu`, `internet_lobby`, `relay_multiplayer_peer`, `network_manager` /
 `network_version_handshake`, `dice_rules`, `player_identity`, the movement/spacing
 suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_ledger` /
@@ -515,7 +530,7 @@ suites `separation_checker` / `separation_resolver` / `separation_zone`, `move_l
 suites — `solo_controller`, `ai_decision` /
 `ai_targeting` / `ai_position` / `ai_round_planner` / `ai_spell`,
 `rules_registry`, `spells_registry`, `terrain_rules`, `sight_fan`, `transport_state` / `transport_embark`, `autosave_controller`). The
-**end-to-end layer** (`test/e2e/`, **498 suites**)
+**end-to-end layer** (`test/e2e/`, **522 suites**)
 boots the real `scenes/main.tscn` and drives the real menu / deployment-gate / click-ownership
 / battle-log-export / AI-path-label flows that unit tests skip. Python: the nml-core-py bindings
 suite (**174 pytest files**) and `relay/` (**107 test functions** across 4 pytest files, 83 in

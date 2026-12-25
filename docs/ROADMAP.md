@@ -22,29 +22,22 @@ planned and where ideas go. For what already works see
 
 ## 🔨 Now
 
-### 0.3.17 — Firefight and Skirmish
+### 0.3.18 — Age of Fantasy: Regiments
 
-We’re checking the new automatic rules for edition 3.6.1 before release. In solo play,
-you can pick the exact target of a Takedown Shot in Firefight or a Takedown Strike in
-Skirmish. See [the current build](#in-the-current-build) for more examples.
+Bring Regiments up to date with the army books. Use the formation’s facing to decide
+who can shoot and whether a charge reaches the front, flank or rear.
 
 ## 📋 Next
 
-### 0.3.18 — Age of Fantasy: Regiments
+### 0.3.19 — Create your table and choose your army colours
 
-Bring Regiments to edition 3.6.1. Use a regiment’s facing to decide which models can
-shoot at a target and whether a charge hits the front, flank or rear.
+- **Table creation.** Place terrain freely or use the 3-inch grid when building a battlefield.
+- **Your army colours.** Choose colours and badges for your army, starting with the Havoc Warriors.
+- **Miniatures.** Try making figures locally and compare them up close and at playing distance.
 
-### 0.3.19 — Table setup and miniatures
+### After that — solo play
 
-- **Terrain placement.** Let players choose between the 3-inch grid and free placement
-  of terrain pieces when creating a table.
-- **Build 3D miniatures locally.** Test a local workflow for making miniatures. Compare
-  the results with the current figures both up close and at playing distance.
-
-### After that — the solo opponent
-
-Freeze the rules and verify them before training the solo opponent, NACHTMAHR, again.
+Check the settled rules before the next round of improvements to NACHTMAHR.
 
 ## 🧊 Ideas (icebox — captured, not committed)
 
@@ -151,10 +144,9 @@ Freeze the rules and verify them before training the solo opponent, NACHTMAHR, a
 
 ## In the current build
 
-**`0.3.17.0-alpha` (unreleased)** brings more automatic spell and aura effects to Firefight and Skirmish.
-Choose allies before deployment, single out a joined Hero with Takedown and follow the solo opponent’s
-objective rolls in the battle log. Online Regiments games show both players where an automatic move ends
-([#5425](../../../pull/5425), [#5412](../../../pull/5412), [#5418](../../../pull/5418), [#5349](../../../pull/5349), [#5301](../../../pull/5301), [#5479](../../../pull/5479)).
+**0.3.17.0-alpha** brings automatic army rules to Firefight and Skirmish. Pick allies
+before deployment, single out a joined Hero with Takedown and follow NACHTMAHR’s
+objective rolls in the battle log. See the [release notes](../CHANGELOG.md) for details.
 
 ## ✅ Recently shipped
 

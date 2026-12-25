@@ -24,6 +24,19 @@ Bring your Army Forge list and play online, share a screen with a friend or take
 **Choose who handles the rules.** On an Automatic table the rules core resolves combat, spells and morale.
 The battle log shows which rules applied. On a Manual table you move the miniatures and make the calls yourself.
 
+**Measured rule coverage.** The computer knows every rule name printed in the four 3.6.1 army books; the
+table shows the counts. That does not mean every rule is free of faults: see the
+[known issues](docs/KNOWN_ISSUES.md).
+
+| System | Books (populated / total) | Rule occurrences | Distinct applied rule names | Unmodeled occurrences |
+|---|---:|---:|---:|---:|
+| Grimdark Future | 48 / 49 | 25,144 | 340 | 0 |
+| Age of Fantasy | 40 / 41 | 11,818 | 315 | 0 |
+| Firefight | 54 / 56 | 17,773 | 315 | 0 |
+| Skirmish | 46 / 48 | 9,979 | 295 | 0 |
+
+Age of Fantasy: Regiments (3.5.1) is not part of these counts.
+
 **Share a battlefield.** Fight through a ruined town in Age of Fantasy: Skirmish or climb the ladders of Tiefwerk in
 Grimdark Future: Firefight. Send a friend the board code for a rematch on the same terrain.
 
