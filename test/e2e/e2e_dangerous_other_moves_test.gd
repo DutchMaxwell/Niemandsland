@@ -117,14 +117,17 @@ func test_the_computers_step_after_a_shot_is_tested() -> void:
 
 
 ## The wounds of that test hit the models that stepped: what the log tells is what the table loses, and the step is made and tested
-## once. A row 1.5" apart steps 3", so its models end where their neighbours stood when the board was read; one 1.7" apart does not.
-func test_the_wounds_of_the_computers_step_after_a_shot_land(gap: float, tough: int, ones: int, hero: bool, test_parameters := [
-		[1.5, 3, 1, false], [1.5, 3, 5, false], [1.7, 3, 5, false], [1.5, 1, 3, false], [1.5, 1, 4, true]]) -> void:
+## once. A row 1.5" apart whose front stands at 15.5" steps 3", so its models end where their neighbours stood when the board was
+## read: there a wound that goes by the spot alone kills the wrong model, and the number of wounds is right all the same. `stand` =
+## the wounds each model has left, front first ([] = not compared).
+func test_the_wounds_of_the_computers_step_after_a_shot_land(front: float, gap: float, tough: int, ones: int, hero: bool, stand: Array, test_parameters := [
+		[15.5, 1.5, 3, 3, false, [0, 3, 3, 3]], [16.0, 1.5, 3, 1, false, []], [16.0, 1.5, 3, 5, false, []], [16.0, 1.7, 3, 5, false, []],
+		[16.0, 1.5, 1, 3, false, []], [16.0, 1.5, 1, 4, true, []]]) -> void:
 	await _table("S", "gf", [])
 	var raider := _t.unit("gf", 2, "Raider", 4, tough, 0.0, -20.0, RIFLE.merged({"count": 4}, true), ["Hit & Run"])
 	raider.unit_properties["faction_folder"] = "custodian_brothers"
 	for i in 4:
-		raider.models[i].node.global_position = Vector3(0.0, 0.0, (-16.0 - gap * i) * INCH)
+		raider.models[i].node.global_position = Vector3(0.0, 0.0, (-front - gap * i) * INCH)
 	var full := 4 * tough
 	var own: Array = raider.models
 	if hero:   # beside the row; the unit's wounds go to it last
@@ -155,6 +158,9 @@ func test_the_wounds_of_the_computers_step_after_a_shot_land(gap: float, tough: 
 			told += int(l.trim_prefix("Raider takes "))
 	for m: ModelInstance in own:
 		left += m.wounds_current if m.is_alive else 0
+	if not stand.is_empty():
+		assert_array(own.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)).override_failure_message(
+			"the wounds hit another model:\n" + _said()).is_equal(stand)
 	assert_int(told).override_failure_message("the dice hold no 1:\n" + _said()).is_greater_equal(ones)
 	assert_int(full - left).override_failure_message("%d wounds told, %d on the table:\n%s" % [told, full - left, _said()]).is_equal(told)
 	assert_int(int(raider.unit_properties.get("hit_and_run_round", 0))).override_failure_message("the step has no stamp").is_equal(int(_t.main.opr_army_manager.current_round))
