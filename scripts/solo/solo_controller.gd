@@ -4596,16 +4596,13 @@ func caster_conduit(unit: GameUnit) -> Dictionary:
 	var pid := int(unit.unit_properties.get("player_id", 0))
 	var own: GameUnit = unit.get_attached_to() if unit.is_attached() else unit
 	for cu: GameUnit in army_manager.get_game_units_for_player(pid):
-		var cu_unit: GameUnit = cu.get_attached_to() if cu.is_attached() else cu
 		for rule: Dictionary in RulesRegistry.unit_rules_of_primitive(cu, "Spell Conduit"):
 			sources.append({"rule": rule, "unit": cu})
 			rows.append({"caster": cu == unit, "alive": cu.get_alive_count(), "reserve": off_field(cu),
-				"gap_in": CoreActivation.melee_gap_in(cu, unit), "shaken": cu.is_shaken, "params": rule.get("params", {}),
-				"same": cu_unit == own})
+				"gap_in": CoreActivation.melee_gap_in(AuraPicks.origin(cu, "Spell Conduit"), unit), "shaken": cu.is_shaken, "params": rule.get("params", {}),
+				"same": (cu.get_attached_to() if cu.is_attached() else cu) == own})
 	var answer: Dictionary = CoreActivation.rules_core().table_conduit(rows, AiActRecorder.rules_epoch)
-	var shaken: Array = []
-	for index in answer.shaken:
-		shaken.append(sources[index])
+	var shaken := Array(answer.shaken).map(func(i: int): return sources[i])
 	if answer.source < 0:
 		return {"shaken": shaken}
 	var origin := sources[answer.source]
@@ -4871,14 +4868,12 @@ func _plan_member_cast(unit: GameUnit, member: GameUnit, hold_out: Array = []) -
 func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_slot: int) -> Array:
 	if is_passenger(unit):
 		return []
-	var target_spec: Dictionary = entry.get("target", {})
-	var friendly := str(target_spec.get("side", "enemy")) == "friendly"
-	var pool_slot: int = own_slot if friendly else other_slot
+	var friendly := str(entry.get("target", {}).get("side", "enemy")) == "friendly"
 	# Roster order: the caster's side, then the pool. Every friendly Spell Conduit bearer (army book)
 	# carries its own reach as conduit_in; the core picks the origins and walks the targets.
 	var units: Array = army_manager.get_game_units_for_player(own_slot)
-	if pool_slot != own_slot:
-		units.append_array(army_manager.get_game_units_for_player(pool_slot))
+	if not friendly and other_slot != own_slot:
+		units.append_array(army_manager.get_game_units_for_player(other_slot))
 	var stray := not units.has(unit)   # a caster outside the roster is an origin, never a target
 	if stray:
 		units.append(unit)
@@ -4889,13 +4884,17 @@ func spell_candidates(unit: GameUnit, entry: Dictionary, own_slot: int, other_sl
 			"reserve": off_field(u), "attached": u.is_attached(), "shaken": u.is_shaken,
 			"of": (u.get_attached_to() if u.is_attached() else u).get_instance_id()}
 		if AuraPicks.has_rule(u, "Spell Conduit") or not RulesRegistry.unit_rules_of_primitive(u, "Spell Conduit").is_empty():
+			var origin := AuraPicks.origin(u, "Spell Conduit")
+			if u != unit and origin != u:
+				row.source = origin
+				row.origin = CoreActivation._contact_rows(origin, {})
 			row.conduit_in = float(RulesRegistry.unit_param(u, "Spell Conduit", "range_in", SPELL_ACCUMULATOR_REACH_IN))
 			row.steady = bool(RulesRegistry.unit_param(u, "Spell Conduit", "requires_not_shaken", true))
 		rows.append(row)
 	var request := {"caster": units.find(unit), "own": own_slot, "other": other_slot, "friendly": friendly,
 		"range_in": float(entry.get("range_in", 0)), "needs_los": bool(entry.get("needs_los", false)),
 		"epoch": AiActRecorder.rules_epoch}
-	var sight := func(o: int, t: int) -> bool: return _has_los(units[o], units[t])
+	var sight := func(o: int, t: int) -> bool: return _has_los(rows[o].get("source", units[o]), units[t])
 	return Array(CoreActivation.rules_core().table_spell_targets(rows, request, sight)).map(func(i: int): return units[i])
 
 
@@ -5146,43 +5145,37 @@ func _aura_casters(slot: int, caster_unit: GameUnit, exclude: GameUnit, priced :
 	# Keep both appearances of an attached hero. The core deduplicates by instance after the
 	# host checks, so a destroyed host does not hide a surviving hero's own roster entry.
 	var rows: Array = []
-	for c in army_manager.get_game_units_for_player(slot):
-		var host := c as GameUnit
+	for host: GameUnit in army_manager.get_game_units_for_player(slot):
 		if host == null:
 			continue
 		var host_live := not host.is_destroyed()
 		var held := off_field(host)
-		for m in [host] + host.get_attached_heroes():
-			var member := m as GameUnit
+		for member: GameUnit in [host] + host.get_attached_heroes():
 			if member == null:
 				continue
 			var is_battery: bool = AuraPicks.has_rule(member, "Spell Accumulator") \
 					or not RulesRegistry.unit_rules_of_primitive(member, "Spell Accumulator").is_empty()
 			var id := member.get_instance_id()
 			var at: GameUnit = member if member.models.size() > 0 else host
-			var centre := unit_centre(at)
+			var battery := AuraPicks.origin(at, "Spell Accumulator") if is_battery else at
 			rows.append({"host": host, "unit": member, "id": id, "tokens": int(priced.get(id, member.casts_current)),
-				"d": MoveIntent.distance_inches(from, centre), "same": host == caster_unit, "at": at,
+				"d": MoveIntent.distance_inches(from, unit_centre(at)), "same": host == caster_unit, "at": at, "source": battery,
 				"of": (member.get_attached_to() if member.is_attached() else member).get_instance_id(),
-				"gap": CoreActivation.own_base_gap_in(caster_unit, member if member.models.size() > 0 else host),
+				"gap": CoreActivation.own_base_gap_in(caster_unit, at if member.is_caster() else battery),
 				"host_live": host_live, "held": held, "live": member.get_alive_count() > 0,
-				"caster": member.is_caster(), "battery": is_battery, "blocked": blocked.has(id)})
+				"caster": member.is_caster(), "battery": is_battery and (member.pool == null or member.is_caster()), "blocked": blocked.has(id)})
 			if member.pool != null:
-				rows.insert(-1, rows[-1].merged({"unit": member.pool, "id": member.pool.get_instance_id(), "caster": false,
+				rows.insert(-1, rows[-1].merged({"unit": member.pool, "id": member.pool.get_instance_id(), "caster": false, "battery": is_battery,
 					"tokens": int(priced.get(member.pool.get_instance_id(), member.pool.casts_current))}, true))
 	# A battery row carries its base gap to every caster row: the core decides who may spend its tokens.
 	for row: Dictionary in rows:
 		if row.battery:
 			row.near = PackedFloat64Array(rows.map(func(o: Dictionary) -> float:
-				return CoreActivation.own_base_gap_in(row.at, o.at) if o.caster else INF))
+				return CoreActivation.own_base_gap_in(row.source, o.at) if o.caster else INF))
 	var visible := func(i: int) -> bool: return _has_los(caster_unit, rows[i].host)
 	var indices: PackedInt64Array = AiEv.core.spell_lenders(rows,
 		exclude.get_instance_id() if exclude != null else 0, aura_in, AiActRecorder.rules_epoch, visible)
-	var out: Array = []
-	for i in indices:
-		var row: Dictionary = rows[i]
-		out.append({"unit": row.unit, "tokens": row.tokens, "d": row.d})
-	return out
+	return Array(indices).map(func(i: int): return {"unit": rows[i].unit, "tokens": rows[i].tokens, "d": rows[i].d})
 
 
 ## Sum of the ranked targets' EVs (multi-target spells add up — each picked unit takes the effect).
@@ -8115,8 +8108,7 @@ const RULE_INFILTRATE := "Infiltrate"
 
 
 ## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}], as the rules core
-## projects it (`arrival_projection_of`). NOTE: an upgrade is recorded per UNIT (item grants carry no model index), so
-## every model of a carrier projects the circle; for the usual single-model beacon carrier that is exact.
+## projects it (`arrival_projection_of`).
 func beacon_points(slot: int) -> Array:
 	return arrival_projection_of(slot)["beacons"]
 
@@ -8127,35 +8119,27 @@ func beacon_points(slot: int) -> Array:
 ## arrival may use)}. The table packs each unit's state, its alive models and its arrival rings; the core decides who
 ## casts what.
 func arrival_projection_of(slot: int) -> Dictionary:
-	var out := {"enemies": [], "enemy_units": [], "beacons": []}
 	if army_manager == null:
-		return out
+		return {"enemies": [], "enemy_units": [], "beacons": []}
 	var units: Array = army_manager.get_game_units_for_player(slot)
 	var packed: Array = []
-	for u in units:
-		var gu := u as GameUnit
+	for gu: GameUnit in units:
 		var models: Array = []
 		var rings := {}
 		if gu != null:
-			for m in gu.get_alive_models():
-				var mi := m as ModelInstance
-				if mi != null and mi.node != null and is_instance_valid(mi.node):
-					models.append([Vector2(mi.node.global_position.x, mi.node.global_position.z), model_base_radius_m(mi)])
+			var beacon := AuraPicks.origin(gu, "Ambush Beacon")
+			for mi: ModelInstance in gu.get_alive_models():
+				if mi != null and is_instance_valid(mi.node):
+					models.append([Vector2(mi.node.global_position.x, mi.node.global_position.z), model_base_radius_m(mi), beacon.models.has(mi)])
 			rings = arrival_rings_of(gu)
 		packed.append({"alive": gu != null and gu.get_alive_count() > 0, "reserve": off_field(gu),
 			"embarked": gu != null and army_manager.transport_of(gu) != null, "repel_m": float(rings.get("repel_m", 0.0)),
 			"beacon_m": float(rings.get("beacon_m", 0.0)), "models": models})
-	if _claim_core == null:
-		_claim_core = ClassDB.instantiate("NmlCore")
-	var got: Dictionary = _claim_core.arrival_projection(packed)
-	out["enemies"] = got["enemies"]
-	for i in (got["enemy_units"] as PackedInt64Array):
-		(out["enemy_units"] as Array).append(units[i])
-	for b in got["beacons"]:
-		var bd := b as Dictionary
-		(out["beacons"] as Array).append({"pos": bd["pos"], "radius_m": bd["radius_m"],
-			"unit": (units[int(bd["unit"])] as GameUnit).get_name()})
-	return out
+	var got: Dictionary = CoreActivation.rules_core().arrival_projection(packed)
+	got.enemy_units = Array(got.enemy_units).map(func(i: int): return units[i])
+	for b: Dictionary in got.beacons:
+		b.unit = (units[b.unit] as GameUnit).get_name()
+	return got
 
 
 ## D7 (M5) — the Ambush Beacon reads of an arriving unit's model positions against `beacons` (beacon_points entries),

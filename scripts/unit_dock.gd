@@ -572,6 +572,9 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		if not nm.is_empty() and not granted_by_item.has(nm) and not seen_rules.has(nm):
 			seen_rules[nm] = true
 			data["rules_list"].append(nm)
+	# A spell's mark says nothing new while the bare name stands beside it.
+	data["rules_list"] = data["rules_list"].filter(func(nm: String) -> bool:
+		return not (nm.ends_with(" (spell)") and seen_rules.has(nm.trim_suffix(" (spell)"))))
 	# The upgrade ITEMS themselves (NML-969): an item only a SUBSET of the models bought (a Spotting
 	# Laser, a Weapon Team) never reaches special_rules — it lives in item_grants and on the carriers'
 	# per-model equipment. Its granted rule is hidden by the loop above, so without this the card showed
@@ -608,7 +611,7 @@ static func retired_card_lines(unit: GameUnit) -> Dictionary:
 	if not heroes.is_empty():
 		out["joined"] = "Joined Hero: " + ", ".join(heroes)
 	if unit.is_caster():
-		out["casts"] = "Casts %d/%d" % [unit.casts_current, GameUnit.CASTER_POINTS_CAP] + (" +%d to lend" % unit.pool.casts_current if unit.pool != null else "")
+		out["casts"] = "Casts %d/%d" % [unit.casts_current, GameUnit.CASTER_POINTS_CAP] + (" +%d to lend" % unit.pool.casts_current if unit.lends_tokens() else "")
 	var cur := 0
 	var most := 0
 	for m in unit.models:

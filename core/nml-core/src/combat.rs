@@ -1197,10 +1197,10 @@ pub fn impact_ev(att: &Ctx, def: &Ctx) -> f64 {
             .saturating_mul(def.counter_impact_per_model.unwrap_or(1))
     };
     let counter = counter_cut + brace;
-    let heavy_raw = att.heavy_impact * models;
+    let heavy_raw = att.heavy_impact * att.heavy_impact_bearers.unwrap_or(models);
     let heavy_cut = counter.min(heavy_raw);
     let heavy_dice = heavy_raw - heavy_cut;
-    let dice = impact_total_dice(att.impact, models, counter - heavy_cut);
+    let dice = impact_total_dice(att.impact, att.impact_bearers.unwrap_or(models), counter - heavy_cut);
     if dice + heavy_dice <= 0 {
         return 0.0;
     }

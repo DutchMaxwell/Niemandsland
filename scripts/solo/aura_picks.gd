@@ -374,14 +374,14 @@ static func _keep_plan(aura: String, ids: Array, members: Array) -> Dictionary:
 	return CoreActivation.rules_core().fallen_aura_keeps(AiActRecorder.rules_epoch, aura, rows, members)
 
 
-## Per member of the bearer's joined unit: how many live, its rules and, with `items`, the names an aura gave it, what each
-## item gives and per model that carried it whether it lives.
+## Per member of the bearer's joined unit: how many live and its rules, without the aura of a fallen carrier. With `items` all
+## its rules, the names an aura gave it, what each item gives and per model that carried it whether it lives.
 static func _members(bearer: GameUnit, items := false) -> Array:
 	var members := []
 	for item in [bearer] + bearer.get_attached_heroes():
 		var member := item as GameUnit
 		if member != null:
-			members.append([member.get_alive_count(), member.get_special_rules()] + ([member.unit_properties.get("aura_granted", []), _items(member)] if items else []))
+			members.append([member.get_alive_count(), member.get_special_rules() if items else kept_rules(member, false)] + ([member.unit_properties.get("aura_granted", []), _items(member)] if items else []))
 	return members
 
 
@@ -412,6 +412,20 @@ static func kit_of(kit: Dictionary, m: ModelInstance) -> Dictionary:
 	var out := kit if lent.is_empty() else kit.merged({"auras": lent})
 	var carries := carried_by(m)
 	return out if carries.is_empty() else out.merged({"carries": carries})
+
+
+## Geometry for measurement only. Keep the actual models, including fallen ones so a lost item has no living base.
+static func origin(u: GameUnit, rule: String) -> GameUnit:
+	if not u.unit_properties.get("game_system", "") in ["gf", "gff", "aof", "aofs"] or not u.unit_properties.has("item_grants"):
+		return u
+	var models := u.models.filter(func(m: ModelInstance) -> bool: return rule in carried_by(m))
+	if models.is_empty() or models.size() == u.models.size():
+		return u
+	var view := GameUnit.new()
+	view.models.assign(models)
+	view.set_meta(&"sight_source", u)
+	view.unit_properties = u.unit_properties.merged({"attached_heroes": []}, true)
+	return view
 
 
 ## The rules other than auras the items of model `m` give, without their ratings, read live off `item_grants` and the

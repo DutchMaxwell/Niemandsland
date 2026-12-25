@@ -229,6 +229,6 @@ fn a_block_still_picks_a_target_behind_it_for_rules_that_ask_sight_alone() {
     let sees = crate::sight::sight_matrix_at(&st, &open, ARC)[2];
     with_row(&mut st, sees);
     let spell = crate::rules::Spell { name: "Probe Bolt".into(), range_in: 18.0, needs_los: true, ..Default::default() };
-    if best_spell_target(&statics, &st, 0, &spell, &[true; 4], &[(0, 0)], ARC) != Some((2, 0)) { refused.push("spell"); }
+    if best_spell_target(&statics, &st, 0, &spell, &[true; 4], &[(0, 0)], (Seams { rules_epoch: ARC, ..Seams::default() }, None)) != Some((2, 0)) { refused.push("spell"); }
     assert!(refused.is_empty(), "refused behind the block: {refused:?}");
 }

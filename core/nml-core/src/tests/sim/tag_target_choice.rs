@@ -172,6 +172,21 @@ fn the_owner_picks_the_precision_target_units() {
     assert_eq!(reason, "Precision Target: a can tag at most 1 enemy unit");
 }
 
+/// From 199 with fewer tokens than enemies the question stands, and the owner's enemy is tagged, not the automatic one.
+#[test]
+fn the_owner_tags_another_enemy_than_the_automatic_pick() {
+    let epoch = crate::acts::EPOCH_199_MARK_GRANTS;
+    let (st, statics) = precision_target_line(1);
+    let tagged = |answer: Option<&str>| {
+        let ActStep::Done { state, .. } = run_at(epoch, &st, &statics, answer) else { panic!("{answer:?}: the Hold ends") };
+        (state.buffs[2].len(), state.buffs[3].len())
+    };
+    let ActStep::NeedChoice { options, .. } = run_at(epoch, &st, &statics, Some("")) else { panic!("the owner is asked") };
+    assert_eq!(options, ["max:1", "b", "bh"]);
+    assert_eq!(tagged(None), (1, 0), "automatic: b");
+    assert_eq!(tagged(Some("bh")), (0, 1), "the owner's: bh");
+}
+
 /// No answer (AI, recorded game) keeps the automatic Precision Target path: one token each on the top X.
 #[test]
 fn no_answer_keeps_the_automatic_precision_target_pick() {

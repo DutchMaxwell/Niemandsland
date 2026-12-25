@@ -1361,7 +1361,7 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], tried: &m
     }
     // GF v3.6.1 Spell Accumulator: only one that may lend to this caster pays a part of the price (the reach is `cast_payers`').
     if let Some((k, _)) = c.lent.iter().find(|(k, _)| crate::sim::payer_of(state, k).is_none_or(|(u, lent)|
-        lent != statics[state.roster.profile[u]].is_caster || !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
+        lent != crate::sim::own_tokens(statics, state, u) || !crate::sim::lends_price(statics, state, u, ci, rules_epoch))) {
         return Err(format!("cast {}: {k} may not lend {} spell tokens for {}", c.seq, caster.name, c.spell));
     }
     let purse = |key: &str| crate::sim::payer_of(state, key).map(|(i, lent)| if lent { state.units() + i } else { i });

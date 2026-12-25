@@ -4726,7 +4726,7 @@ pub fn impact_pools_with(att: &Ctx, def: &Ctx, hero_dice: (i64, i64)) -> [(i64, 
     let trace_counter = rule_on(att.rules_epoch, EPOCH_73_V36)
         && crate::mv::plain_memo::trace_rules_on();
     let models = att.models.max(0);
-    let heavy_raw = att.heavy_impact * models + hero_dice.1;
+    let heavy_raw = att.heavy_impact * att.heavy_impact_bearers.unwrap_or(models) + hero_dice.1;
     let counter_cut = def
         .counter_models
         .saturating_mul(def.counter_impact_per_model.unwrap_or(1));
@@ -4738,7 +4738,7 @@ pub fn impact_pools_with(att: &Ctx, def: &Ctx, hero_dice: (i64, i64)) -> [(i64, 
     }
     let heavy_cut = cut.min(heavy_raw);
     [
-        ((att.impact.max(0) * models + hero_dice.0 - (cut - heavy_cut).max(0)).max(0), 0),
+        ((att.impact.max(0) * att.impact_bearers.unwrap_or(models) + hero_dice.0 - (cut - heavy_cut).max(0)).max(0), 0),
         (heavy_raw - heavy_cut, HEAVY_IMPACT_AP),
     ]
 }

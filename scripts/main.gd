@@ -6403,8 +6403,10 @@ func _solo_joined_chain(tu: GameUnit) -> Array:
 const SOLO_SPELL_GRANT_SUFFIX := " (spell)"
 func _solo_apply_grant(tu: GameUnit, rec: Dictionary) -> void:
 	var members := {}
-	for u in _solo_joined_chain(tu):
-		members[u.get_instance_id()] = AuraPicks.kept_rules(u)
+	for u: GameUnit in _solo_joined_chain(tu):
+		# What an aura lent ends with its bearer: the spell writes its own mark beside it.
+		var lent: Array = u.unit_properties.get("aura_granted", []) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else []
+		members[u.get_instance_id()] = AuraPicks.kept_rules(u).filter(func(r: Variant) -> bool: return not lent.has(r))
 	var grant: Dictionary = CoreActivation.rules_core().spell_live_grant(rec, members)
 	if grant.is_empty():
 		return
@@ -6824,7 +6826,7 @@ func _solo_sighted_count(shooter: GameUnit, target: GameUnit, range_in: int, ign
 	if shooter == null or target == null:
 		return 0
 	var _prof_sight_t0 := PhaseTimer.start()   # NML-1072: LOS/sight computation
-	var view: Object = blockers if blockers != null or ignore_los else _solo_los_blockers(shooter, target)
+	var view: Object = blockers if blockers != null or ignore_los else _solo_los_blockers(shooter.get_meta(&"sight_source", shooter), target)
 	if view == null:
 		view = ClassDB.instantiate("NmlSight")   # no board, or sight waived: nothing hides anything
 	var got: PackedFloat64Array = view.sighted(_solo_sight_rows(shooter), _solo_sight_rows(target), float(range_in),

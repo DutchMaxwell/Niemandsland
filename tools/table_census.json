@@ -1620,7 +1620,7 @@
       "tree": "_side_ev boost_value_of grant_facet official_pick_order plan_boost spell_damage_ev spell_modifier_delta"
     },
     "scripts/solo/battle_sim.gd": {
-      "erlkoenig": "_attached_hero_rules _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _los_key _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _stamp_los _unit_profile _vec3_of capture carries_command cast_phase_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_to_plain unit_profile_dyn",
+      "erlkoenig": "_attached_hero_rules _bearer_rows _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _los_key _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _stamp_los _unit_profile _vec3_of capture carries_command cast_phase_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_to_plain unit_profile_dyn",
       "table_live": "arrival_profile profile_enabled"
     }
   }

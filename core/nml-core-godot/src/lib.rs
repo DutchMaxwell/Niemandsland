@@ -142,6 +142,8 @@ struct RosterCache {
     statics: Option<Rc<Vec<UnitStatic>>>,
     /// The header epoch the statics were built at (step 42e).
     epoch: u32,
+    /// Who bears what per unit (`nml_core::losses`): the entries for a loss were built from it.
+    rows: Vec<Vec<nml_core::losses::Row>>,
 }
 
 /// The per-GAME closure the SEARCH needs on top of a single state — the exact
@@ -3548,7 +3550,7 @@ impl NmlCore {
             let models = d.get("models").and_then(|m| m.try_to::<VarArray>().ok()).map(|ms| ms.iter_shared().filter_map(|m| {
                 let m = m.try_to::<VarArray>().ok()?;
                 let p = m.get(0)?.try_to::<Vector2>().ok()?;
-                Some(((f64::from(p.x), f64::from(p.y)), num(m.get(1))?))
+                Some(((f64::from(p.x), f64::from(p.y)), num(m.get(1))?, m.get(2).is_none_or(|v| plain::flag(&v))))
             }).collect()).unwrap_or_default();
             nml_core::deployment::FieldUnit {
                 alive: flag(&d, "alive"),
@@ -4022,6 +4024,8 @@ impl NmlCore {
                 attached: plain::flag(&d.get("attached").unwrap_or_default()),
                 conduit_in: d.get("conduit_in").map(|v| plain::num(&v)),
                 bases: contact_bases(&bases, plain::int(&request.get("epoch").unwrap_or_default())),
+                origin: d.get("origin").and_then(|v| v.try_to::<PackedFloat64Array>().ok())
+                    .map(|b| contact_bases(&b, plain::int(&request.get("epoch").unwrap_or_default()))),
                 unit: plain::int(&d.get("of").unwrap_or_default()),
                 shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
                 conduit_needs_steady: d.get("steady").map(|v| plain::flag(&v)).unwrap_or(true),
@@ -6679,7 +6683,8 @@ impl NmlCore {
         // models - but its profile changes, and the next capture must read that one.
         let (mut profiles, roster) = plain::build_roster(plain)?;
         let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
-        if self.cache.statics.is_some() && self.cache.keys == keys && self.cache.epoch == epoch
+        let rows: Vec<_> = plain::dyn_profiles(plain).into_iter().map(|d| d.map_or_else(Vec::new, |d| d.joined)).collect();
+        if self.cache.statics.is_some() && self.cache.keys == keys && self.cache.epoch == epoch && self.cache.rows == rows
             && self.cache.profiles.as_ref().is_some_and(|p| p.list.starts_with(&profiles.list)) {
             return Ok(());
         }
@@ -6688,10 +6693,12 @@ impl NmlCore {
             self.reg = Some(Registries::new(&root));
         }
         let reg = self.reg.as_mut().unwrap();
+        rows.iter().for_each(|r| nml_core::losses::enter(&mut profiles, reg, epoch, r));
         profiles.lend(&nml_core::mods::lent_by_spells(reg, &profiles, epoch));
         let statics: Vec<UnitStatic> = profiles.list.iter().map(|p| UnitStatic::build_for(reg, p, epoch)).collect();
         self.cache.keys = keys.to_vec();
         self.cache.epoch = epoch;
+        self.cache.rows = rows;
         self.cache.profiles = Some(Rc::new(profiles));
         self.cache.roster = Some(Rc::new(roster));
         self.cache.statics = Some(Rc::new(statics));

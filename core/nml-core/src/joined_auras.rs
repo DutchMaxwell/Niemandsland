@@ -11,10 +11,6 @@ use crate::unit::aura_gives;
 /// Counted by the models that had it when the game began (GF / AoF / GFF / AoFS army books 3.6.1), so it outlives them.
 const COUNTED_AT_THE_START: &str = "Vengeance";
 
-/// Each brings tokens of its own, and the two pools of a unit are told apart by both names (GF / AoF army books 3.6.1: one unit
-/// can buy each for another model). A unit with both keeps both until the second model has fallen, too.
-const TOKEN_RULES: [&str; 2] = ["Caster", "Spell Accumulator"];
-
 /// The rules an item gives its unit, and per model that carried it whether it lives.
 #[derive(Clone, Default)]
 pub struct AuraItem {
@@ -39,15 +35,6 @@ impl Member {
         items.peek().is_some() && items.all(|i| !i.carriers.is_empty() && !i.carriers.contains(&true))
     }
 
-    /// The other rule that brings tokens still stands beside `rule` (`TOKEN_RULES`).
-    fn other_tokens_stand(&self, rule: &str) -> bool {
-        let base = crate::rules::base_rule_name(rule);
-        TOKEN_RULES.contains(&base.as_str()) && self.rules.iter().any(|r| {
-            let other = crate::rules::base_rule_name(r);
-            other != base && TOKEN_RULES.contains(&other.as_str()) && !self.carrier_fell(r.trim())
-        })
-    }
-
     fn bears(&self, aura: &str) -> bool {
         self.alive && self.rules.iter().any(|r| r.trim() == aura) && !self.carrier_fell(aura)
     }
@@ -68,14 +55,16 @@ pub fn joined_aura_rules(
     let borne: Vec<&str> = members.iter().flat_map(|m| m.rules.iter().map(|r| r.trim()).filter(|r| r.ends_with(" Aura") && m.bears(r))).collect();
     // The Hero that is left is the unit (GF / AoF Core Rules v3.6.1 p. 2), but the questions go to the squad (member 0): it has what the Hero prints.
     let left = members.iter().filter(|m| m.alive && !reader.alive).flat_map(|m| m.rules.iter().filter(|r| !m.lent.contains(r)).cloned());
+    // Firefight and Skirmish: the unit loses what the aura of its own fallen carrier gave it.
+    let fallen: Vec<String> = reader.rules.iter().filter(|r| reader.carrier_fell(r.trim())).filter_map(|r| aura_gives(map, faction, r.trim())).collect();
     let given: Vec<String> = borne.iter().filter_map(|aura| aura_gives(map, faction, aura)).chain(left).collect();
     own.iter().map(|r| {
         let (name, lent) = (r.trim(), reader.lent.contains(r));
         let ends = if lent || name.ends_with(" Aura") {
-            joins && (lent && !given.contains(r) || name.ends_with(" Aura") && !borne.contains(&name) && (!reader.alive || reader.carrier_fell(name)))
+            lent && !given.contains(r) && (joins || fallen.contains(r))
+                || name.ends_with(" Aura") && !borne.contains(&name) && (joins && !reader.alive || reader.carrier_fell(name))
         } else {
             reader.carrier_fell(name) && !given.contains(r) && crate::rules::base_rule_name(name) != COUNTED_AT_THE_START
-                && !reader.other_tokens_stand(name)
         };
         if ends {
             crate::sim::trace_rule("joined-aura", r, "ends with its last bearer");
