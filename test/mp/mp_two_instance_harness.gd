@@ -81,6 +81,7 @@ var _failure := ""
 var _room_code := ""
 var _los_result: Dictionary = {"visible": false, "label_visible": false, "text": ""}
 var _remote_save_wounds := -1   # result of the in-flight remote save batch (-1 = none yet)
+var _remote_save_faces := -1   # how many dice that batch ended with (0 = it ended without any)
 var _interference_spent := -1   # #1882: result of the in-flight interference ask (-1 = none yet)
 var _last_refusal := ""         # 3.6: the last off-turn refusal text, for the alternation gate
 var _left: Dictionary = {}      # bugs 9+10: what the scene after End Battle inherits (host)
@@ -672,6 +673,11 @@ func _setup_fixture() -> bool:
 			if unit == null:
 				return false
 			_main.opr_army_manager.game_units[unit.unit_id] = unit
+			# The two units of the remote save attack must survive a guest's rebuild (the link cut attacks again after
+			# it); the rebuild keys on the production group.
+			if str(spec[0]) in [SPELL_UNIT, SAVE_DEFENDER_UNIT]:
+				for m in unit.models:
+					(m as ModelInstance).node.add_to_group("opr_unit")
 		var growth := _unit(GROWTH_UNIT)
 		growth.unit_properties["game_system"] = "gf"
 		growth.unit_properties["faction_folder"] = "alien_hives"
@@ -925,6 +931,8 @@ func _unit(unit_id: String) -> GameUnit:
 func _run_remote_save_attack() -> void:
 	var attacker: GameUnit = _unit(AI_STRIKER_UNIT) if _role == "host" else _unit(SAVE_DEFENDER_UNIT)
 	var defender: GameUnit = _unit(SAVE_DEFENDER_UNIT) if _role == "host" else _unit(SPELL_UNIT)
+	_remote_save_wounds = -1
+	_remote_save_faces = -1
 	# The owner-roll seam the core doors use for another human's saves (the table save batch is gone).
 	var faces: Array = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
 		{"what": "defense saves vs %s" % SAVE_WEAPON, "striker": attacker.get_name(), "weapon": SAVE_WEAPON,
@@ -934,6 +942,7 @@ func _run_remote_save_attack() -> void:
 		if int(f) < 4:
 			wounds += 1
 	_remote_save_wounds = wounds
+	_remote_save_faces = faces.size()
 
 
 ## MP1: the resolver's side spends the Protection Feat of `unit` the way a core volley does (its `feats_used` landed by
@@ -1409,6 +1418,7 @@ func _snapshot() -> Dictionary:
 		"los": _los_result.duplicate(true),
 		"ai_slots": [],
 		"remote_save_wounds": _remote_save_wounds,
+		"remote_save_faces": _remote_save_faces,
 		"interference_spent": _interference_spent,
 		"interference_open": _interference_card() != null,
 		"save_prompt_visible": false,
