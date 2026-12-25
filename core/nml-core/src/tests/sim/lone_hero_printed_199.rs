@@ -260,3 +260,32 @@ fn log_a_lone_hero_shoots_under_the_name_of_its_unit() {
     let said: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).filter(|t| t.ends_with("fires at b")).collect();
     assert_eq!(said, ["a fires at b"]);
 }
+
+/// Instinctive binds the member that stands: the lone Hero by his own, no more by the squad's that fell. "b" stands 6" away, "bh" 14".
+#[test]
+fn attack_a_lone_hero_is_bound_by_his_own_instinctive() {
+    let bound = |epoch: u32, (system, faction): (&str, &str), squad: &[&str], hero: &[&str], left: usize| {
+        let (mut st, statics) = table(system, faction, squad, hero, left, 6.0);
+        (st.positions[3], st.alive[3], st.wounds[3]) = (vec![[st.positions[1][0][0] - 14.0 * IN2M, 0.0, 0.0]], 1, vec![1]);
+        (Rc::make_mut(&mut st.radii)[3], st.player[3]) = (vec![IN2M], st.player[2]);
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+        let refused = instinctive_target_refusal(&statics, &st, None, 0, HOLD, 3, seams).is_some();
+        let owed = instinctive_mandatory_attack(&statics, &st, None, 0, seams).is_some();
+        let told = instinctive_declined_line(&statics, &st, None, 0, seams);
+        assert!(told.is_none_or(|t| t.contains("Instinctive: a ended")), "the line names the unit");
+        assert_eq!(refused, instinctive_has_valid(&statics, &st, None, 0, false, seams), "one answer at every door");
+        assert_eq!(refused, owed, "one answer at every door");
+        let charge = instinctive_target_refusal(&statics, &st, None, 0, CHARGE, 3, seams).is_some();
+        assert_eq!(refused, charge, "a charge past the closest enemy as a shot");
+        refused
+    };
+    let rule = &["Instinctive"][..];
+    for book in [("gf", "goblin_reclaimers"), ("aof", "goblins")] {
+        assert!(bound(E, book, &[], rule, 0), "{book:?}: his own rule");
+        assert!(!bound(E, book, rule, &[], 0), "{book:?}: the fallen squad's rule");
+        assert!(bound(E, book, rule, &[], 1), "{book:?}: one living model of the squad");
+        assert!(!bound(E, book, &[], rule, 1), "{book:?}: beside a living squad the unit's rule counts, as before");
+        assert!(!bound(E - 1, book, &[], rule, 0), "{book:?}: no gate below 199");
+    }
+    assert!(!bound(E, ("aofr", "goblins"), &[], rule, 0), "AoF: Regiments as before");
+}

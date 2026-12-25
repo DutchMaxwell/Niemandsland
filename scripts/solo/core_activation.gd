@@ -5078,7 +5078,7 @@ static func forget_drop(unit: GameUnit, drop_id: int) -> void:
 
 
 static func has_instinctive(unit: GameUnit) -> bool:
-	return unit != null and RulesRegistry.unit_rule_active(unit, "Instinctive")
+	return unit != null and RulesRegistry.unit_rule_active(rules_holder(unit), "Instinctive")
 
 
 static func instinctive_check(sc, unit: GameUnit, kind: int, targets := PackedStringArray(), start := 0) -> Dictionary:
@@ -6077,7 +6077,7 @@ static func indirect_waives(unit: GameUnit, held: bool, chain := false) -> bool:
 	if unit == null:
 		return false
 	var profiles: Array = []
-	for m in [unit] + (unit.get_attached_heroes() if chain else []):
+	for m in [rules_holder(unit)] + (unit.get_attached_heroes() if chain else []):   # a fallen squad fires no gun
 		var p := BattleSim._unit_profile(m as GameUnit)
 		p["special_rules"] = AuraPicks.live_rules(m as GameUnit, (m as GameUnit).get_special_rules())   # the live reading (unit_profile_dyn)
 		profiles.append(p)
@@ -6268,7 +6268,7 @@ static func climb_on() -> bool:
 static func teleport_rule_name(unit: GameUnit) -> String:
 	if unit == null:
 		return ""
-	return str(_boardless_core().teleport_rule_name(_boardless_profile(unit), AiActRecorder.rules_epoch))
+	return str(_boardless_core().teleport_rule_name(_boardless_profile(rules_holder(unit)), AiActRecorder.rules_epoch))
 
 
 ## Whether the once-per-game Shot Modifier / Piercing Assault `entry` is spent on `unit` (`NmlCore.shot_feat_spent`,
