@@ -398,3 +398,21 @@ func test_a_shaken_hero_notes_a_drag_and_the_unit_stays_shaken(timeout := 600000
 	assert_int(warned.size()).override_failure_message("no drag warning: %s" % [lines]).is_equal(1)
 	assert_bool(stayed).override_failure_message("the dragged unit recovered: %s" % [lines]).is_true()
 	assert_int(recovered).override_failure_message("the dragged unit recovered: %s" % [lines]).is_equal(0)
+
+
+## A table whose Start Game nobody pressed opens no activation. Ending a Shaken unit there asked the open activation
+## where the unit started and stopped with a script error. RED: start_rows reads a session that does not exist.
+@warning_ignore('unused_parameter')
+func test_a_shaken_unit_ends_before_the_game_is_started(timeout := 600000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	var unit := _unit(1, "Squad", -10.0, [])
+	var other := _unit(1, "Other", -5.0, [])   # one unit still to act: the round does not end and clear the mark
+	unit.is_shaken = true
+	await _main.radial_menu_controller.card_toggle_activation(unit)
+	var asked: bool = CoreActivation.moved_while_shaken(_main, unit)
+	var ended := unit.is_activated
+	await _free([unit, other])
+	assert_bool(ended).override_failure_message("the End did not go through").is_true()
+	assert_bool(asked).override_failure_message("a unit that never moved counts as moved").is_false()

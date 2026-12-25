@@ -1366,6 +1366,11 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	if not await main._solo_ask("Place the rest", "%s's model %d was pushed.\nPlace the other models within 1 in of it?" % [gu.get_name(), slot + 1],
 			"I place", "Place for me"):
 		return "auto"
+	gu = main.opr_army_manager.get_game_unit_by_id(gu.unit_id)   # the table may have been rebuilt behind the dialog
+	alive = gu.get_alive_models() if gu != null else []
+	if slot >= alive.size():
+		return "auto"
+	pushed = alive[slot]
 	var ring: MeshInstance3D = main._solo_spawn_picked_ring(pushed.node.global_position)
 	var r := SoloController.model_base_radius_m(pushed) + 0.0254
 	(ring.mesh as TorusMesh).inner_radius = r - 0.003
@@ -6902,9 +6907,9 @@ static func has_moved(main, gu: GameUnit, rows: Array = []) -> bool:
 ## Step 32: the living models of `gu`'s activation (a joined hero's too) with where it started them,
 ## [[node, position, facing], ...]; `start_own` holds those models in the order of start_pos, set at the Start.
 static func start_rows(gu: GameUnit) -> Array:
-	var s: Dictionary = _sessions[gu.unit_id]
+	var s: Dictionary = _sessions.get(gu.unit_id, {})   # no open activation (the game not started): no starts
 	var out: Array = []
-	for i in (s["start_own"] as Array).size():
+	for i in (s.get("start_own", []) as Array).size():
 		var m: ModelInstance = s["start_own"][i]
 		if m.is_alive and m.node != null and is_instance_valid(m.node):
 			out.append([m.node, s["start_pos"][i], float(s["start_rot"][i])])

@@ -197,25 +197,15 @@ func test_a_released_choice_is_silent(how: String, test_parameters := BOTH) -> v
 
 
 ## The host comes back after an outage and sends the same table again: it is not replaced, so the question the other
-## table still waits on stays open and its answer still counts.
-func test_a_rejoin_of_the_host_keeps_the_waiting_requests() -> void:
+## table still waits on stays open.
+func test_a_rejoin_of_the_host_keeps_the_other_tables_question() -> void:
 	await _table("O")
 	_t.seat_guest(30.0)
 	ReplacedTable.receive_rules_proposal(_t.main, 2)
-	var picked := [null]
-	(func() -> void: picked[0] = await SoloHarness.owner_choice(_t.main, _unit("Foe"), "wound_alloc:a:b:0", ["x", "y"], {})).call()
 	await get_tree().process_frame
-	var asked: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")
-	assert_int(asked.size()).override_failure_message("the guest is asked").is_equal(1)
 	await _drop("rejoin")
 	assert_int(_t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion()).size()) \
 		.override_failure_message("the other table's question is gone:\n" + _said()).is_equal(1)
-	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_cancelled")) \
-		.override_failure_message("the waiting request was cancelled").is_empty()
-	_t.answer_owner(int((asked[0]["p"] as Dictionary)["req"]), ["y"])
-	for _i in 60:
-		await get_tree().process_frame
-	assert_str(str(picked[0])).override_failure_message("the answer after the rejoin is lost:\n" + _said()).is_equal("y")
 
 
 ## An incoming save has no model rings. A rejoin keeps it open, but even a replacement
@@ -286,6 +276,8 @@ func _ask_the_guest(asks: String, result: Array) -> void:
 	if asks == "roll":
 		var owner := OwnerResend.new(_t.main)
 		result[0] = await owner.owner_roll(_unit("Foe"), 3, 4, "defense", "defense", {"what": "3 saves"})
+	elif asks == "place":
+		result[0] = await OwnerResend.new(_t.main).owner_spots(_unit("Foe"), [])
 	else:
 		result[0] = await SoloHarness.owner_choice(_t.main, _unit("Foe"), "wound_alloc:a:b:0", ["x", "y"], {})
 
@@ -341,15 +333,21 @@ func test_a_request_that_waits_for_a_seat_ends_with_its_table(asks: String, seat
 	_assert_silent(result, said)
 
 
-## The control: laid again after the host's rejoin the table is the same one, and the waiting rule gets its answer.
-func test_a_rejoin_keeps_the_waiting_request(asks: String, test_parameters := [["roll"], ["choice"]]) -> void:
+## What this table itself asked ends when the host's rejoin rebuilds it: the action that asked is over. The other table is
+## told, and a late answer counts for nothing. RED: the request waited on for its whole two minutes and then threw the dice
+## of the old action, two rounds later, into the one that was running.
+func test_a_rejoin_ends_what_this_table_asked(asks: String, test_parameters := [["roll"], ["choice"], ["place"]]) -> void:
 	await _table("O")
 	_t.seat_guest(30.0)
 	var result := [null]
 	_ask_the_guest(asks, result)
 	await get_tree().process_frame
-	ReplacedTable.lay_the_same_table(_t.main)
+	assert_int(_asked().size()).override_failure_message("the other table is asked").is_equal(1)
+	var said := _t.lines.size()
+	await _drop("rejoin")
+	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_cancelled").size()) \
+		.override_failure_message("the other table still shows the question").is_equal(1)
 	_t.answer_owner(int((_asked()[0]["p"] as Dictionary)["req"]), [6, 6, 6] if asks == "roll" else ["y"])
 	for _i in 30:
 		await get_tree().process_frame
-	assert_str(str(result[0])).override_failure_message("the answer is lost:\n" + _said()).is_equal("[6, 6, 6]" if asks == "roll" else "y")
+	_assert_silent(result, said)

@@ -948,7 +948,9 @@ class Run:
         """Step 23 / test 5 on the laptop: the host's link is cut for LINK_CUT_S (the Windows host's
         WLAN off), then restored. Proven here, on the production code path: the host comes back with
         the SAME transport id (the early rejoin retries a dead socket, #1866), and the owner roll the
-        guest is waiting for ends well before the 120 s bound (the peer_disconnected release, #1867)."""
+        guest is waiting for ends well before the 120 s bound: the guest's rebuild from the host's table
+        ends the action that asked, so its card on the host closes and no dice come. The guest then
+        attacks again and that one is answered."""
         self.command_both("setup")
         states = self.wait_condition(
             "fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values())
@@ -991,51 +993,57 @@ class Run:
         time.sleep(LINK_CUT_S)
         self.proxy.restore()
         states = self.wait_condition(
-            "the host rejoined with the owner prompt still open",
+            "the host rejoined",
             lambda s: ("relay_reconnected" in [e.get("e") for e in s["host"].get("link_events", [])]
                        or "host_rejoined" in [e.get("e") for e in s["host"].get("link_events", [])])
             # A host that rejoined still holds the guest's old seat until the relay flushes it: only the guest's new
             # handshake says that the session stands again.
             and ("relay_reconnected" in [e.get("e") for e in s["host"].get("link_events", [])]
                  or self.host_handshakes() > handshakes)
-            and s["host"].get("session_ready") and s["guest"].get("session_ready")
-            and s["host"].get("save_prompt_visible") is True
-            and s["guest"].get("remote_save_wounds", -1) == -1,
+            and s["host"].get("session_ready") and s["guest"].get("session_ready"),
             timeout=LINK_CUT_WAIT_S,
-            diagnostic=lambda s: "host events=%r prompt=%r guest wounds=%r ready=%r" % (
+            diagnostic=lambda s: "host events=%r ready=%r" % (
                 [e.get("e") for e in s["host"].get("link_events", [])],
-                s["host"].get("save_prompt_visible"),
-                s["guest"].get("remote_save_wounds"),
                 {r: s[r].get("session_ready") for r in ("host", "guest")}),
         )
-        # The rejoined host sends its table. Answer only once the guest has rebuilt from it, so this order is the one
-        # every run takes: a rejoin is not a replaced table, the guest keeps waiting for the answer.
+        # The rejoined host sends its table, and the guest rebuilds from it.
         deadline = time.monotonic() + LINK_CUT_WAIT_S
         while self.guest_state_syncs() <= syncs:
             if time.monotonic() > deadline:
                 raise HarnessFailure("link-cut: the guest never received the rejoined host's table")
             time.sleep(0.2)
         time.sleep(STATE_SYNC_SETTLE_S)
+        # The rebuild reset the guest's action, so what it asked ends with it: the card on the host closes and the
+        # guest's wait ends without dice (an answer now would belong to a volley that never goes on).
         states = self.wait_condition(
-            "the owner prompt still open after the guest rebuilt its table",
-            lambda s: s["host"].get("save_prompt_visible") is True and s["guest"].get("remote_save_wounds", -1) == -1,
-            diagnostic=lambda s: "host prompt=%r guest wounds=%r" % (
-                s["host"].get("save_prompt_visible"), s["guest"].get("remote_save_wounds")),
+            "the rebuild ended the guest's wait and closed the host's card",
+            lambda s: s["host"].get("save_prompt_visible") is False
+            and s["guest"].get("remote_save_faces", -1) == 0,
+            timeout=LINK_CUT_WAIT_S,
+            diagnostic=lambda s: "host prompt=%r guest faces=%r wounds=%r" % (
+                s["host"].get("save_prompt_visible"), s["guest"].get("remote_save_faces"),
+                s["guest"].get("remote_save_wounds")),
         )
-        # The owner is BACK, so the request must NOT have been dropped: the host still owes the
-        # roll and answers it now (test 5: "the roll was not made afterwards"). A release without
-        # an answer is only right when the owner is gone for good (_on_relay_reconnect_failed),
-        # covered by e2e_owner_roll_seam_test.
+        elapsed = time.monotonic() - started
+        # The owner is BACK, so the next attack asks them again and the host's faces arrive (test 5: "the roll was
+        # not made afterwards"), covered for a dropped owner by e2e_owner_roll_seam_test.
+        self.command("guest", "remote_save_attack")
+        self.wait_condition(
+            "the host owes the roll of the next attack",
+            lambda s: s["host"].get("save_prompt_visible") is True
+            and s["guest"].get("remote_save_faces", 0) == -1,
+            diagnostic=lambda s: "host prompt=%r guest faces=%r" % (
+                s["host"].get("save_prompt_visible"), s["guest"].get("remote_save_faces")),
+        )
         self.command("host", "confirm_save")
         states = self.wait_condition(
             "the host's faces reach the waiting guest after the rejoin",
-            lambda s: s["guest"].get("remote_save_wounds", -1) >= 0
+            lambda s: s["guest"].get("remote_save_faces", -1) == 3
             and not s["guest"].get("failed") and not s["host"].get("failed"),
             timeout=LINK_CUT_WAIT_S,
-            diagnostic=lambda s: "guest wounds=%r failed=%r" % (
-                s["guest"].get("remote_save_wounds"), s["guest"].get("failed")),
+            diagnostic=lambda s: "guest faces=%r wounds=%r failed=%r" % (
+                s["guest"].get("remote_save_faces"), s["guest"].get("remote_save_wounds"), s["guest"].get("failed")),
         )
-        elapsed = time.monotonic() - started
         time.sleep(1.0)
         after = self.stable_states()
         events = {role: [e.get("e") for e in after[role].get("link_events", [])]
@@ -1063,8 +1071,8 @@ class Run:
         # Not the unit map: the fixture's plain miniatures lose their GameUnit link on the rejoin's
         # full-state rebuild (slot-3 AI unit absent on the guest) — a harness seam, logged in the PR.
         self.checkpoint("after_link_cut", after, compare_units=False)
-        print(f"[mp2] PASS link-cut: host back with id {ids['host']}, the cut request was answered "
-              f"after {elapsed:.1f}s, events {events['host']}")
+        print(f"[mp2] PASS link-cut: host back with id {ids['host']}, the cut request ended with the rebuild "
+              f"after {elapsed:.1f}s and the next one was answered, events {events['host']}")
 
     def guest_owed_cut_scenario(self) -> None:
         """#1882: the HOST waits on the GUEST (interference for a cast) and then the HOST's link is

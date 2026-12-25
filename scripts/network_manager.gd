@@ -175,6 +175,24 @@ var peer: ENetMultiplayerPeer = null
 var is_host: bool = false
 var connected_peers: Array[int] = []
 
+## What changes the table, or asks about a unit on it. A guest that is rebuilding its table from the host's state holds
+## these back, in the order they arrived: they were sent after that state was written, and what they name is not there yet.
+const HELD_WHILE_REBUILDING: Array[String] = [
+	"sync_model_wounds", "sync_regiment_wounds", "sync_unit_casts", "sync_unit_activation", "sync_round_advance",
+	"sync_model_marker", "sync_unit_marker", "sync_model_marker_value", "sync_unit_marker_value", "sync_spell_mods",
+	"sync_token_define", "sync_token_edit", "sync_objective_owner", "_rpc_set_game_phase", "sync_turn_state",
+	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
+	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
+	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
+	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "spawn_object_networked",
+	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
+	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
+	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
+	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "sync_ai_slots",
+	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks"]
+var table_rebuilding := Callable()   # set by main: true while a restore of this table is in flight
+var _held_frames: Array = []   # [from_peer, envelope]
+
 ## Peers (by id) that announced a matching version. Host-only.
 var validated_peers: Dictionary = {}
 var _rejoined_peers: Dictionary = {}   # peer id -> true when its token already held a seat (a rejoin, not a new player)
@@ -239,6 +257,9 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	while not _held_frames.is_empty() and not _table_is_rebuilding():   # one at a time: one of them may start a rebuild
+		var held: Array = _held_frames.pop_front()
+		_deliver(held[0], held[1])
 	var mp = multiplayer.multiplayer_peer
 	if not mp or not mp is MultiplayerPeer or mp is OfflineMultiplayerPeer:
 		return   # the engine's default offline peer reports CONNECTED — nothing to watch in singleplayer
@@ -616,6 +637,34 @@ func _command_allowed(method: String, from_peer: int) -> bool:
 	return false
 
 
+func _table_is_rebuilding() -> bool:
+	return table_rebuilding.is_valid() and bool(table_rebuilding.call())
+
+
+## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
+## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it.
+func drop_held_frames(keep_armies := false) -> void:
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID \
+			and f[1].get("t") == "rpc" and str(f[1]["p"].get("m", "")).begins_with("sync_army_"))
+
+
+func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
+	if is_host or not HELD_WHILE_REBUILDING.has(what) or (_held_frames.is_empty() and not _table_is_rebuilding()):
+		return false
+	_held_frames.append([from_peer, env])
+	return true
+
+
+func _deliver(from_peer: int, env: Dictionary) -> void:
+	if str(env.get("t", "")) != "rpc":
+		command_received.emit(str(env.get("t", "")), env.get("p", null), from_peer)
+		return
+	var payload: Dictionary = env.get("p", {})
+	_command_sender = from_peer
+	callv(str(payload.get("m", "")), payload.get("a", []))
+	_command_sender = 0
+
+
 func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 	var env: Dictionary = MPCommand.decode(data)
 	if env.is_empty():
@@ -627,10 +676,8 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 		var method: String = str(payload.get("m", ""))
 		if not _command_allowed(method, from_peer):
 			return
-		if method != "" and has_method(method):
-			_command_sender = from_peer
-			callv(method, payload.get("a", []))
-			_command_sender = 0
+		if method != "" and has_method(method) and not _hold(from_peer, method, env):
+			_deliver(from_peer, env)
 		return
 	# Built-in connectivity self-test (Phase 1 proof that the channel round-trips alongside @rpc;
 	# harmless in production — a ping just gets a pong).
@@ -644,7 +691,10 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 	if HOST_ONLY_COMMAND_TYPES.has(type) and from_peer != HOST_PEER_ID:
 		push_warning("[Network] Dropped host-only command '%s' from peer %d" % [type, from_peer])
 		return
-	command_received.emit(type, env.get("p", null), from_peer)
+	if type == "sync_game_state":
+		drop_held_frames(true)   # held for an overtaken rebuild: older than the state that arrives now
+	if not _hold(from_peer, type, env):
+		_deliver(from_peer, env)
 
 
 func announce_version_to_host() -> void:

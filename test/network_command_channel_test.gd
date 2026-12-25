@@ -20,6 +20,112 @@ func _rpc_frame(method: String, args: Array) -> PackedByteArray:
 	return MPCommand.encode("rpc", 1, {"m": method, "a": args})
 
 
+# ===== a guest that is rebuilding its table holds what changes it =====
+
+## A guest's manager with one unit of one model, and a switch for "the table is being rebuilt".
+func _guest_with_unit(rebuilding: Array) -> Array:
+	var nm := _make_manager()
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var unit := GameUnit.new()
+	unit.unit_id = "u1"
+	var model := ModelInstance.new()
+	model.unit = unit
+	model.wounds_max = 3
+	model.wounds_current = 3
+	unit.models.append(model)
+	army.game_units["u1"] = unit
+	nm.army_manager = army
+	nm.table_rebuilding = func() -> bool: return rebuilding[0]
+	return [nm, model]
+
+
+func test_wounds_that_arrive_during_a_rebuild_are_applied_after_it_in_order() -> void:
+	var rebuilding := [true]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	nm._on_raw_command(HOST, _rpc_frame("sync_model_wounds", ["u1", 0, 2, true]))
+	nm._process(0.0)
+	assert_int(model.wounds_current).override_failure_message("applied to a half-built table").is_equal(3)
+	rebuilding[0] = false
+	nm._on_raw_command(HOST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))   # arrives before the held one ran
+	nm._process(0.0)
+	assert_int(model.wounds_current).override_failure_message("the held frame was lost or laid over the newer").is_equal(1)
+
+
+func test_frames_held_for_an_overtaken_rebuild_are_dropped_with_the_next_state() -> void:
+	var rebuilding := [true]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	nm._on_raw_command(HOST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
+	nm._on_raw_command(HOST, MPCommand.encode("sync_game_state", 2, {"state": {}}))
+	rebuilding[0] = false
+	nm._process(0.0)
+	assert_int(model.wounds_current).override_failure_message("an older frame was laid over the newer state").is_equal(3)
+
+
+func test_a_question_waits_behind_the_casualties_sent_before_it() -> void:
+	var rebuilding := [true]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var seen: Array = []
+	nm.command_received.connect(func(type: String, _p: Variant, _f: int) -> void: seen.append([type, model.wounds_current]))
+	nm._on_raw_command(HOST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
+	nm._on_raw_command(HOST, MPCommand.encode("request_roll", 2, {"req": 1}))
+	assert_array(seen).override_failure_message("asked about a half-built table").is_empty()
+	rebuilding[0] = false
+	nm._process(0.0)
+	assert_array(seen).override_failure_message("the question overtook the casualties").is_equal([["request_roll", 1]])
+
+
+func test_the_phase_waits_too_and_a_stranger_cannot_empty_the_queue() -> void:
+	var rebuilding := [true]
+	var made := _guest_with_unit(rebuilding)
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	var phases: Array = []
+	nm.remote_game_phase_changed.connect(func(phase: int) -> void: phases.append(phase))
+	nm._on_raw_command(HOST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
+	nm._on_raw_command(HOST, _rpc_frame("_rpc_set_game_phase", [1]))
+	nm._on_raw_command(GUEST, MPCommand.encode("sync_game_state", 3, {"state": {}}))
+	assert_array(phases).override_failure_message("the older phase of the state would be laid over it").is_empty()
+	rebuilding[0] = false
+	nm._process(0.0)
+	assert_array(phases).is_equal([1])
+	assert_int(model.wounds_current).override_failure_message("another guest's frame emptied the queue").is_equal(1)
+
+
+## Commands of their own that name a unit or carry table state wait like the rest.
+func test_every_command_that_names_table_state_waits() -> void:
+	for type: String in ["request_ambush_turn", "second_wind_request", "second_wind_close", "second_wind_spent",
+			"activation_check", "activation_mismatch", "correct_unit_activated", "sync_ai_slots", "redeploy_step",
+			"ambush_placing", "aura_ready", "aura_picks"]:
+		var rebuilding := [true]
+		var nm: Node = _guest_with_unit(rebuilding)[0]
+		var seen: Array = []
+		nm.command_received.connect(func(t: String, _p: Variant, _f: int) -> void: seen.append(t))
+		nm._on_raw_command(HOST, MPCommand.encode(type, 1, {}))
+		assert_array(seen).override_failure_message("%s ran on a half-built table" % type).is_empty()
+		rebuilding[0] = false
+		nm._process(0.0)
+		assert_array(seen).override_failure_message("%s was lost" % type).is_equal([type])
+
+
+func test_a_newer_state_keeps_only_another_guests_army_on_its_way() -> void:
+	var rebuilding := [true]
+	var nm: Node = _guest_with_unit(rebuilding)[0]
+	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [3, "Other", 1]))
+	nm._on_raw_command(HOST, _rpc_frame("sync_army_header", [1, "Host", 1]))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
+	nm._on_raw_command(HOST, MPCommand.encode("sync_game_state", 2, {"state": {}}))
+	assert_array(nm._held_frames.map(func(f: Array) -> Array: return [f[0], f[1]["p"]["m"]])) \
+		.is_equal([[GUEST, "sync_army_header"]])
+	nm.drop_held_frames()   # this table's own link drop
+	assert_array(nm._held_frames).is_empty()
+
+
 # ===== unlisted methods (inherited engine methods included) never run =====
 
 func test_unlisted_engine_method_set_is_refused() -> void:
