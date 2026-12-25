@@ -437,8 +437,8 @@ static func shaken_spell_lenders(sc: SoloController, slot: int) -> Array:
 
 
 ## Extended Buff Range (Human Defense Force / Human Empire 3.6.1 army books): the friendly units `caster`'s unit relays the
-## rule to, the rules core's answer (`NmlCore.ebr_relayed`): both ends carry it, the relay has its Hero (in the unit, or
-## within 6" in the skirmish books), and the closest-base gap is within the target's 24" (GF/AoF Advanced Rulebook v3.6.0
+## rule to, the rules core's answer (`NmlCore.ebr_relayed`): both ends carry it, the relay has its Hero (in the unit; in the
+## skirmish books any carrier within 6" of the casting Hero relays), and the closest-base gap is within the target's 24" (GF/AoF Advanced Rulebook v3.6.0
 ## p.5 Measuring Distances). Maps the keys back to the table's GameUnits, decides nothing. Table order.
 static func ebr_relayed(sc: SoloController, caster: GameUnit) -> Array:
 	var out: Array = []
