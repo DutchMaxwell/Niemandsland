@@ -6,16 +6,16 @@ use crate::terrain::{CellParams, PlainTerrain, Terrain};
 // GF / AoF / GFF / AoFS Core Rules v3.6.1 p. 1, Move, and Flying: a unit that may pass over other units still keeps 1" to them
 // where it ends a move without a charge, friend or enemy. Up to 198 only the bases were kept from overlapping.
 
-fn table() -> Terrain {
+pub(super) fn table() -> Terrain {
     ground(vec![], vec![])
 }
 
 /// Dangerous pieces (centre and half size) and walls (both ends), inches from the centre.
-fn ground(mines: Vec<[f64; 4]>, walls: Vec<[[f64; 2]; 2]>) -> Terrain {
+pub(super) fn ground(mines: Vec<[f64; 4]>, walls: Vec<[[f64; 2]; 2]>) -> Terrain {
     pieces(crate::terrain::DANGEROUS, mines, walls)
 }
 
-fn pieces(kind: i32, mines: Vec<[f64; 4]>, walls: Vec<[[f64; 2]; 2]>) -> Terrain {
+pub(super) fn pieces(kind: i32, mines: Vec<[f64; 4]>, walls: Vec<[[f64; 2]; 2]>) -> Terrain {
     let m = |v: f64| v * IN2M;
     Terrain::build(&PlainTerrain {
         sandbox: mines.iter().map(|o| crate::terrain::Obb { c: [m(o[0]), m(o[1])], he: [m(o[2]), m(o[3])], yaw: 0.0,
