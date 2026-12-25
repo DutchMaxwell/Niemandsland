@@ -2649,7 +2649,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		_rule_note(report, "Flying: moves through friendly and enemy units", true)   # invisible move-through — travels
 	# Rules 3.6 (EPOCH_73_V36): Artillery is no longer held to Hold actions — a moved gun says why it could.
 	if bool(report["moved"]) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and unit.has_special_rule("Artillery"):
+			and holder.has_special_rule("Artillery"):
 		_rule_note(report, "Artillery: moves like any unit under rules 3.6", true)
 	# Pre-volley permission only. The core asks for sight and grants only when the settled gap allows a shot.
 	var fire: Dictionary = CoreActivation.rules_core().post_move_fire(intent,

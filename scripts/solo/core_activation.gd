@@ -789,7 +789,8 @@ static func feat_probes(main, unit: GameUnit, transcript: Array) -> Array:
 					for atk in ["breath", "storm", "surprise", "self_destruct", "hazardous", "dangerous", "shoot", "melee", "retaliate", "deathstrike", "crossing_attack", "crossing_strike", "retreating_strike"]:
 						ask.call(key, atk, ["protection"])
 				if e.has("charge"):
-					for key in [unit.unit_id, e.charge]:
+					var charged = main.opr_army_manager.game_units.get(str(e.charge))
+					for key in [unit.unit_id, rules_holder(charged).unit_id if charged is GameUnit else e.charge]:
 						ask.call(key, "melee", ["precision", "piercing", "takedown_strike"])
 				elif e.has("shoot"):
 					ask.call(unit.unit_id, "shoot", ["precision", "piercing", "takedown_shot"])
@@ -843,6 +844,8 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 				if not main._solo_is_ai_unit(cg):
 					for ph in ["impact", "strike", "retaliate", "deathstrike", "selfdestruct"]:
 						ids.append("wound_alloc:%s:%s:melee:%s" % [unit.unit_id, cg.unit_id, ph])
+					for ph in ["retaliate", "deathstrike", "selfdestruct"] if rules_holder(unit) != unit else []:   # a lone Hero's own
+						ids.append("wound_alloc:%s:%s:melee:%s" % [rules_holder(unit).unit_id, cg.unit_id, ph])
 				if not main._solo_is_ai_unit(unit):
 					for ph in ["counter", "back", "retaliate", "deathstrike", "selfdestruct"]:
 						ids.append("wound_alloc:%s:%s:melee:%s" % [cg.unit_id, unit.unit_id, ph])
@@ -1266,7 +1269,8 @@ static func mind_control_probes(main, unit: GameUnit, transcript: Array) -> Arra
 			var caster = main.opr_army_manager.game_units.get(str(c.get("caster", "")))
 			if caster is GameUnit and not main._solo_is_ai_unit(caster):
 				for tid in c.get("targets", []):
-					add.call((caster as GameUnit).unit_id, str(tid))
+					var at = main.opr_army_manager.game_units.get(str(tid))
+					add.call((caster as GameUnit).unit_id, rules_holder(at).unit_id if at is GameUnit else str(tid))
 	if has_intent and unit != null and not main._solo_is_ai_unit(unit):
 		var side := int(unit.unit_properties.get("player_id", 0))
 		for b in [unit] + unit.get_attached_heroes():
@@ -6084,14 +6088,19 @@ static func indirect_waives(unit: GameUnit, held: bool, chain := false) -> bool:
 	return bool(_boardless_core().indirect_waiver(profiles, held, AiActRecorder.rules_epoch))
 
 
+## The spell records that speak for `unit`: its own, and from 199 those on the Hero who is all that is left of it.
+static func _unit_records(unit: GameUnit) -> Array:
+	var hero := rules_holder(unit)
+	return unit.unit_properties.get("spell_records", []) + (hero.unit_properties.get("spell_records", []) if hero != unit else [])
+
+
 ## DOOR-I, a spell's Indirect: `unit`'s own token ("Indirect when Shooting") or `target`'s Indirect Mark, which belongs
 ## to whoever shoots at it. Either may be null. The records a shot may use are the rules core's (`AiSpell.mods_for`,
 ## `mods::table_matches`: a melee- or charging-scoped grant does not apply to a shot), their granted base names too
 ## (`NmlCore.spell_granted_rules`, `mods::table_granted_rules`).
 static func indirect_granted(unit: GameUnit, target: GameUnit) -> bool:
-	var own: Array = AiSpell.mods_for(unit.unit_properties.get("spell_records", []), "grant", false) if unit != null else []
-	var vs: Array = AiSpell.mods_for(target.unit_properties.get("spell_records", []), "grant_vs", false) \
-		if target != null and target != unit else []
+	var own: Array = AiSpell.mods_for(_unit_records(unit), "grant", false) if unit != null else []
+	var vs: Array = AiSpell.mods_for(_unit_records(target), "grant_vs", false) if target != null and target != unit else []
 	return AiEv.core.spell_granted_rules(own, vs, true).has("Indirect")
 
 
