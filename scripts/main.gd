@@ -1610,10 +1610,10 @@ func _solo_rapid_ambush_round_one(open := {}) -> void:
 const AMBUSH_REDEPLOY_CARD := "Ambush Re-Deployment"
 
 
-## Ambush Re-Deployment (army-book upgrade — official text: "Once per game, when a unit where all
-## models have this rule ends its activation, you may immediately remove it from the table (dropping
-## any objectives it might hold within 1\"), and deploy it as if it had Ambush at the beginning of the
-## next round."): the END-OF-ACTIVATION door, open to both sides. The AI decides by its documented
+## Ambush Re-Deployment (army-book upgrade): once per game, when every model in a unit carries this
+## rule and the unit ends its activation, its owner may immediately take it off the table (dropping
+## any objective it might hold within 1") and deploy it as if it had Ambush at the start of the next
+## round. This is the END-OF-ACTIVATION door, open to both sides. The AI decides by its documented
 ## heuristic (SoloController.ambush_redeploy_ai_wants: leave when under pressure and not sitting on a
 ## marker); the human is ASKED, because the rule is a "may". Returns true when the unit left the table.
 func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
@@ -1673,9 +1673,9 @@ func _solo_ambush_redeploy_execute(gu: GameUnit) -> bool:
 	return true
 
 
-# === Wave 4 — Coordinate ("At the end of this unit's activation, another friendly unit within 12"
-# that hasn't activated yet may be activated immediately. May not be used if this unit was activated
-# via Coordinate.") =============================================================================
+# === Wave 4 — Coordinate (at the end of this unit's activation, another friendly unit within 12"
+# that has not activated yet may activate immediately; a unit activated via Coordinate cannot pass
+# it on) =============================================================================
 #
 # SECOND user of the extra-activation seam Second Wind opened, but at a different moment: Second
 # Wind buys its activation when the ROUND would end, Coordinate hands one off at the end of the
@@ -7653,9 +7653,9 @@ func _solo_log_dangerous_wounds(unit: GameUnit, wounds: int) -> void:
 			unit.get_name(), wounds, ("" if wounds == 1 else "s")], true)
 
 
-## NML-954 — the destroyed-transport spill's DICE half. GF v3.5.1 Transport: "When a transport is
-## destroyed, units inside must take a dangerous terrain test, are Shaken, and must be placed fully
-## within 6\" of the transport before it's removed." Shaken and the 6" placement are carried out by
+## NML-954 — the destroyed-transport spill's DICE half. GF v3.5.1 Transport: when a transport dies,
+## the units inside roll a dangerous terrain test, turn Shaken, and must be set fully inside 6" of
+## it before it is taken off the table. Shaken and the 6" placement are carried out by
 ## OPRArmyManager._spill_destroyed_transport; the TEST was left to the player's hand — which is the
 ## same deal every other dangerous terrain test in the game gives you, and the battle-log line asks
 ## for it. But NACHTMAHR has no hand: an AI-owned unit rolled NOTHING, so for that side the rule's
@@ -11352,8 +11352,8 @@ func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int, mode:
 	return spent
 
 
-## Spotter UX (maintainer 31.07.): Precision Spotter is a RADIAL action with the player's own target pick (book 3.6: "pick
-## one enemy unit within 30\" and in line of sight of this model and roll one die, on a 4+ place a marker on it"). The rules
+## Spotter UX (maintainer 31.07.): Precision Spotter is a RADIAL action with the player's own target pick
+## (book 3.6: once per activation, before attacking, one enemy within 30" in this model's line of sight; roll one die, 4+ places a marker on it). The rules
 ## core rings its candidates (`CoreActivation.spot_targets`) and rolls the 4+ when the activation's action resolves.
 func solo_begin_spot(unit: GameUnit) -> void:
 	if unit == null:
@@ -11909,8 +11909,8 @@ func _reinforcement_human_ghost(original: GameUnit, radii: Array, trect: Rect2, 
 
 
 ## Round-start Shaken recovery — wave-4 Battleborn (army-book rule, Battle Brothers) and the quick-win
-## Steadfast, whose official texts are byte-identical: "If a unit where most models have this rule is
-## Shaken at the beginning of the round, roll one die. On a 4+, it stops being Shaken." At round start
+## Steadfast, whose official wording is byte-identical: if most models in a unit carry this rule and
+## the unit is Shaken at the start of a round, roll one die; 4+ stops it being Shaken. At round start
 ## every Shaken unit with such a rule rolls one die on its OWNER's tray and recovers at the
 ## (registry-tuned) target, NOT spending its activation. Step 2.6b: the human side rolls too, through
 ## the `_owner_roll` seam, and gets the same result line — the old human reminder is gone. This changes

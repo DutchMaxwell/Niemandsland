@@ -190,9 +190,9 @@ const MELEE_ENGAGE_IN := 1.0
 const KITE_RANGE_MARGIN_IN := 0.25
 const IN_THE_WAY_IN := 6.0          # OPR: an enemy within 6" of the unit→objective line is "in the way" (p.58)
 const NO_OBJECTIVE := Vector3(INF, INF, INF)   # _nearest_uncontrolled_objective sentinel: no uncontrolled objective
-## Difficult-terrain move cap (GF Advanced Rules v3.5.1 p.11): "If any model in a unit moves in or
-## through difficult terrain at any point of its move, then all models in the unit may not move more
-## than 6” for that movement." — a 6" CAP on the whole move, NOT a halving.
+## Difficult-terrain move cap (GF Advanced Rules v3.5.1 p.11): when any model in a unit enters or
+## crosses difficult terrain during its move, the whole unit's move is capped at 6” — a cap on the
+## movement, NOT a halving.
 const DIFFICULT_MOVE_CAP_IN := 6.0
 ## Unit spacing (GF/AoF Advanced Rules v3.5.1 p.7 "General Movement": "Models may never be within 1” of
 ## models from OTHER UNITS, unless they are taking a Charge action, and may never move through other
@@ -932,9 +932,9 @@ func activation_payoff(unit: GameUnit) -> float:
 
 # === Wave 4 — Coordinate (army-book upgrade, HDF / Human Empire, all five systems) ===============
 #
-# Official text: "At the end of this unit's activation, another friendly unit within 12" that
-# hasn't activated yet may be activated immediately. May not be used if this unit was activated
-# via Coordinate."
+# The rule in our words: when this unit's activation ends, another friendly unit within 12" that is
+# still unactivated may activate right away; a bearer that was itself activated via Coordinate cannot
+# use it.
 #
 # MAINTAINER RULINGS baked in here:
 #   • a bearer that DIED during its own activation hands nothing off (no ghost order),
@@ -1054,9 +1054,9 @@ func coordinate_hand_off(offered: Array, unit: GameUnit, ai: bool) -> Dictionary
 
 # === Wave 4 — Extended Buff Range (army-book upgrade, HDF / Human Empire, all five systems) =====
 #
-# GF / AoF / AoFR: "If this unit is within 24" of another friendly unit with this rule that has a
-# Hero in it, then that Hero may use special rules that allow it to pick friendly units within 12"
-# (except for spells) on this unit as if it was in range."
+# GF / AoF / AoFR: while this unit sits inside 24" of another friendly unit that carries this rule
+# and has a Hero in it, that Hero may apply special rules that select friendly units within 12"
+# (spells excluded) to this unit as though it stood in range.
 # GFF / AoFS print the same rule with "that is within 6" of a friendly Hero" instead — a data
 # difference (params.hero_link_in), not a second code path.
 #
@@ -1837,9 +1837,9 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# 3): a wide/offset unit whose centres are >12" apart can still have bases inside the 12" charge band —
 	# and must never DECLARE a charge whose true gap exceeds the band (GF/AoF v3.5.1 p.8).
 	var charge_gap := CoreActivation.melee_gap_in(unit, target_unit)
-	# Versatile Reach (wahl-effect wave — official text: "When this unit is activated, pick one effect:
-	# until the end of the activation all models with this rule in it either get +4\" range when
-	# shooting, or move +2\" when charging."): the AI picks the CHARGE mode exactly when the +2" turns
+	# Versatile Reach (wahl-effect wave): on activation the unit picks one effect for the rest of that
+	# activation: every model in it with this rule either gets +4" shooting range or moves +2" when
+	# charging. The AI picks the CHARGE mode exactly when the +2" turns
 	# its target's charge from out-of-reach into reachable (the one case where the choice flips the
 	# decision — documented heuristic); otherwise the +4" range mode, which every shot of the unit has anyway.
 	if RulesRegistry.unit_rule_active(unit, "Versatile Reach"):
@@ -2888,8 +2888,8 @@ func _book_attack_claims(unit: GameUnit, report: Dictionary) -> void:
 ## after the move like any advancing unit (targets get their range against IT reduced, not the reverse).
 ## The open choice — WHICH straight lane — is filled by the EV metric: the heading whose endpoint offers
 ## the best expected volley (a strafing run), with "stay away from the edges" as the no-shot fallback.
-## REGROUP action (GF / AoF 3.6 p.7): "If a model is not in coherency with its unit at the beginning of its activation,
-## then you must use an action so that the model gets back into coherency." The gather is the rules core's
+## REGROUP action (GF / AoF 3.6 p.7): a model out of coherency with its unit when the activation starts forces an
+## action to bring it back into coherency. The gather is the rules core's
 ## (`NmlCore.unit_move` on the torn unit asked to stay put, rules epoch 133: the straggler pull capped by the action's band
 ## and the Difficult 6", short of an enemy's 1", as close as possible); which action carries it is the AI's pick
 ## (`_regroup_pick`: an Advance, or a Rush when the Advance gather stays torn). It lands through the move door's writer
@@ -5690,17 +5690,17 @@ static func unit_gone(unit: GameUnit) -> bool:
 
 
 # === Reanimation (army-book, Robot Legions 3.5.2) ===========================================
-# Official text: "When a unit where all models have this rule is activated, roll as many dice as the
-# max. number of models/wounds it could restore. For each 5+ you may restore one model/wound. Note
-# that new models may only be restored if they can be placed in coherency with non-restored models."
+# The rule in our words: when a unit whose models all carry this rule activates, roll one die for
+# each model/wound it could restore at most; each 5+ lets you restore one model or wound. Fresh
+# models may only come back where they fit in coherency with models that were not restored.
 
 
 # === Reinforcement (army-book, v3.5.3 — byte-identical in all 12 books that field it) ===========
-# "When a unit where all models have this rule is Shaken or fully destroyed, you may remove it from
-# the table as destroyed and place a new copy of it fully within 12" of any table edge at the
-# beginning of the next round after Ambushers have been deployed. Units that deploy via Reinforcement
-# can't seize or contest objectives on the round they deploy, and this rule doesn't apply to the new
-# copy of the unit."
+# In v3.5.3, when a unit whose models all carry this rule is Shaken or fully destroyed, its owner may
+# remove it from the table as destroyed and place a fresh copy fully within 12" of any table edge
+# at the start of the following round, after Ambushers deploy. A copy that arrives this way
+# cannot seize or contest objectives in its arrival round, and the rule does not carry over to the
+# new copy.
 #
 # Maintainer readings pinned here so they are not re-litigated at each call site:
 #  - "IS Shaken", not "becomes Shaken": the offer stands for as long as the unit is Shaken.
@@ -6709,8 +6709,8 @@ static func opening_growth_after_arrivals() -> bool:
 # be decided without touching the tree is here, pure and unit-testable.
 #
 # THE USER. Delayed Action, word-identical in all 21 army books that carry it:
-#   "Once per round, if your opponent has more units left to activate than you, then this model's
-#    unit may pass its turn instead of activating (may still be activated later)."
+#   Once per round, this model's unit may pass its turn instead of activating when the opponent has
+#   more units left to activate than you do; the unit may still activate later.
 #
 # MAINTAINER RULINGS baked in below:
 #   1. "units left to activate" = units left ON THE TABLE. A unit still held in Ambush reserve does
@@ -7850,9 +7850,9 @@ var _redeploy_done: bool:
 
 
 ## Re-Deployment at the game-start transition, decided by the rules core (`NmlCore.deploy_redeploy`; 3.6.1 army books:
-## "After all other units are deployed (excluding units that were set aside), you may remove up to two friendly units
-## from the table and deploy them again. Players alternate in placing Re-Deployment units, starting with the player
-## that activates next."). An AI side holding the rule (a carrier, or a hero joined to one) re-places up to two of its
+## once all other units are deployed (not those set aside), its owner may take up to two friendly
+## units off the table and deploy them again; Re-Deployment placements alternate, starting with
+## the side that activates next. An AI side holding the rule (a carrier, or a hero joined to one) re-places up to two of its
 ## units on the table; the core says which, in which order (`first_side` 1|2 = the side that activates next) and where.
 ## A human side moves nothing here (main logs what the player may do). Host only online. Returns [{unit, gain_in}].
 ## Packs each row's geometry, its recorded zone (when stored) and the unit's profile only: `regiment` is the movement-tray
@@ -7939,8 +7939,8 @@ static func _vanguard_note(unit: GameUnit) -> String:
 	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
 
 
-## Hit & Run (army-book, grill round 2 cut C — official text: "Once per round, units where all models
-## have this rule may move by up to 3\" after shooting or being in melee."): the AI's post-attack step,
+## Hit & Run (army-book, grill round 2 cut C — 3.6.1: once per round a model may move up to 3" after
+## shooting or fighting in melee; our gate needs every model in the unit to carry it): the AI's post-attack step,
 ## EV-scored through the SAME position machinery as normal moves (the grill decision) at a 3" band —
 ## the cover/objective/threat channels pick the spot; the fallback steps straight away from the nearest
 ## enemy (kiting). Once per ROUND (unit_properties["hit_and_run_round"], consumed only when it actually
@@ -7990,9 +7990,9 @@ var last_hit_and_run_note: String = ""
 
 
 # === Teleport / Ethereal — the before-attack reposition (design #816, PR 1, table side) =========
-# Official text (Teleport): "Once per activation, before attacking, you may place this model
-# anywhere fully within 3\" of its position when using Advance/Charge actions, or fully within
-# 6\" ... when using Rush actions." Common shape (design §1): dice-free discretionary
+# Teleport (book 3.6.1): once per activation, before it attacks, its owner may place the model
+# anywhere fully within 3" of its position when using an Advance or Charge, or fully within 6" of its
+# position when using a Rush; the move is optional. Common shape (design §1): dice-free discretionary
 # reposition, ONCE per activation, AFTER the move/charge and BEFORE the strike; the anchor is
 # the POST-MOVE position (coordinator decision on §5). The cap is keyed by NAME: every other
 # Teleport-primitive name (Ethereal) is flat 6" — its params carry 0.0 bonuses that must never
@@ -8336,9 +8336,9 @@ func human_reserve_ready(round_number: int) -> int:
 
 
 # --- Ambush Re-Deployment --------------------------------------------------------------------
-# Official text: "Once per game, when a unit where all models have this rule ends its activation, you
-# may immediately remove it from the table (dropping any objectives it might hold within 1"), and
-# deploy it as if it had Ambush at the beginning of the next round."
+# The rule in our words: once per game, at the end of a unit's activation where every model has this
+# rule, its owner may immediately take it off the table (dropping any objective it holds within 1")
+# and deploy it as though it had Ambush at the start of the next round.
 
 ## The AI's threat band for the withdraw decision: an enemy this close can charge it next round.
 const AMBUSH_REDEPLOY_THREAT_IN := 12.0
