@@ -37,8 +37,7 @@ func test_the_computers_charged_model_steps_as_the_log_says(sys: String, rule: S
 		await get_tree().process_frame
 	var said := "\n".join(_t.lines)
 	assert_bool(runner.is_activated).override_failure_message("the activation does not end:\n" + said).is_true()
-	# Harassing is the same step under another name; the log calls both Hit & Run.
-	assert_int(_t.count("Hit & Run: Guard steps up to 3\" out of the melee")).override_failure_message(said).is_equal(1)
+	assert_int(_t.count(rule + ": Guard steps up to 3\" out of the melee")).override_failure_message(said).is_equal(1)
 	# Away from the Runner, as far again as the two stood apart: 1" between the bases and the bases themselves.
 	var moved := (guard.models[0].node.global_position - stood) / INCH
 	assert_float(moved.x).override_failure_message("the log tells of a step, the model moved %s\":\n%s" % [moved, said]).is_equal_approx(1.0 + BASE_IN, 0.05)
