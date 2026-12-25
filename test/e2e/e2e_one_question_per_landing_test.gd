@@ -340,6 +340,6 @@ func test_the_asked_player_places_deadly_wounds_on_their_own_machine(tough: int,
 	await _answer(_guard, on)
 	assert_array(_marks()).override_failure_message("the marks: %s" % [_marks()]).is_equal(marks)
 	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
-	assert_int(sent.size()).override_failure_message(_said()).is_equal(1)
-	assert_array(sent[0]["p"]["faces"]).override_failure_message(_said()).is_equal([",".join(on.map(func(i: int) -> String: return "slot:%d" % i))])
+	assert_array(sent.map(func(f: Dictionary) -> Array: return f["p"]["faces"])).override_failure_message("the answer: %s\n%s" % [sent, _said()]).is_equal(
+		[[",".join(on.map(func(i: int) -> String: return "slot:%d" % i))]])
 	assert_int(_t.count("Guard: not that model")).override_failure_message(_said()).is_equal(0)
