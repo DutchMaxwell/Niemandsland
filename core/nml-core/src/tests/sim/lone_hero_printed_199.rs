@@ -343,3 +343,111 @@ fn log_a_lone_heros_impact_names_his_own_rating() {
     }
     assert_eq!(said(E, "aofr", 0), "a: Impact(1) rolls 4 dice → 0 hits", "AoF: Regiments as before");
 }
+
+/// A once-bonus on the lone Hero's own entry is used up by what his unit does under its name, whatever it reads.
+#[test]
+fn once_a_lone_heros_bonus_is_spent_by_his_units_name() {
+    use crate::mods::{spend_once, LiveMod, Role};
+    let row = |model| LiveMod { hit_mod: 1, casting_mod: 1, morale_mod: 1, ap_mod: 1, def_mod: 1, defense_mod: 1, move_mod: 1, range_in: 6,
+        grants_rule: Rc::from(""), scope: Rc::from(""), model, attackers: false, once: true, game: false, name: Rc::from("Bonus") };
+    let left_on_hero = |epoch: u32, left: usize, role: Role, model: bool| {
+        let (mut st, _) = table("gf", "blessed_sisters", &[], &["Hero"], left, 2.0);
+        st.command_epoch = epoch;
+        st.buffs[1].push(row(model));
+        spend_once(&mut st, 0, &[role], false);
+        st.buffs[1].len()
+    };
+    for role in [Role::AttackerOwn, Role::Casting, Role::Morale, Role::Speed, Role::Defense] {
+        assert_eq!(left_on_hero(E, 0, role, false), 0, "{role:?}: alone, he acts under the unit's name");
+        assert_eq!(left_on_hero(E, 0, role, true), 0, "{role:?}: a record of his model too");
+        assert_eq!(left_on_hero(E, 1, role, false), 1, "{role:?}: beside his living squad, as before");
+        assert_eq!(left_on_hero(E - 1, 0, role, false), 1, "{role:?}: below 199 as recorded");
+    }
+}
+
+/// The bonus he picks for himself before attacking is gone after that fight.
+#[test]
+fn melee_a_lone_heros_own_once_bonus_is_gone_after_the_fight() {
+    let (st, text) = activate_at(E, "gf", "blessed_sisters", &[], &["Hero", "Precision Fighter Buff"], 0, (CHARGE, 2.0, 7));
+    assert!(text.contains("\"attack 3 "), "the pick: his strike at 3+, not 4+: {text}");
+    assert!(!st.buffs[1].iter().any(|m| &*m.name == "Precision Fighter Buff"), "{:?}", st.buffs[1]);
+}
+
+/// A lone Hero who struck back carries the mark himself; charging under his unit's name he is Fatigued all the same.
+#[test]
+fn melee_a_fatigued_lone_hero_rolls_no_impact_and_no_ravage() {
+    let said = |epoch: u32, faction: &str, rule: &str, left: usize, tired: bool| {
+        let (mut st, statics) = table("gf", faction, &[], &["Hero", rule], left, 2.0);
+        (st.fatigued[1], st.fatigued[0]) = (tired, tired && left > 0);
+        play(epoch, &(st, statics), CHARGE, 7).1
+    };
+    let impact = |t: String| t.contains("\"attack 2 ");
+    assert!(impact(said(E, "ratmen_clans", "Heavy Impact(3)", 0, false)), "fresh: the Impact dice");
+    assert!(!impact(said(E, "ratmen_clans", "Heavy Impact(3)", 0, true)), "Fatigued alone");
+    assert!(!impact(said(E, "ratmen_clans", "Heavy Impact(3)", 1, true)), "Fatigued beside his squad");
+    let no_ravage = |t: String| t.contains("is Fatigued - no Ravage");
+    assert!(no_ravage(said(E, "alien_hives", "Ravage(3)", 0, true)), "Fatigued alone");
+    assert!(!no_ravage(said(E, "alien_hives", "Ravage(3)", 0, false)), "fresh");
+    // Banked Regenerative Strength dice: a Fatigued Hero rolls none.
+    let banked = |tired: bool| {
+        let (mut st, mut statics) = table("gf", "alien_hives", &[], &["Hero"], 0, 2.0);
+        statics[1].growth = vec![crate::unit::GrowthRule {
+            name: "Regenerative Strength".into(), on_ignore_wound: true, max_markers: 4, attacks_per_marker: 1, ..Default::default()
+        }];
+        st.growth_regenerative_strength[1] = 1;
+        st.fatigued[1] = tired;
+        play(E, &(st, statics), CHARGE, 7).1.contains("is Fatigued - no token dice")
+    };
+    assert!(banked(true), "Fatigued alone: no banked dice");
+    assert!(!banked(false), "fresh");
+}
+
+/// Reanimation, Reckless Piercing and Self-Destruct of the lone Hero himself happen; what only his fallen squad prints does not.
+#[test]
+fn a_lone_heros_own_reanimation_reckless_piercing_and_self_destruct_happen() {
+    let said = |epoch: u32, system: &str, faction: &str, squad: &[&str], hero: &[&str], left: usize, kind: i64| {
+        let (mut st, statics) = table(system, faction, squad, hero, left, 2.0);
+        (st.wounds[1], st.round) = (vec![3], 2);
+        play(epoch, &(st, statics), kind, 7).1
+    };
+    for (system, faction, rule, line, kind) in [("gf", "robot_legions", "Reanimation", "Reanimation:", HOLD),
+        ("aof", "daemons_of_war", "Reckless Piercing", "Reckless Piercing:", HOLD),
+        ("gf", "ratmen_clans", "Self-Destruct(3)", "Self-Destruct:", CHARGE)] {
+        let has = |epoch, squad: &[&str], hero: &[&str], left| said(epoch, system, faction, squad, hero, left, kind).contains(line);
+        assert!(has(E, &[], &["Hero", rule], 0), "{rule}: his own, alone");
+        assert!(!has(E, &[rule], &["Hero"], 0), "{rule}: the fallen squad's answers no more");
+        assert!(!has(E - 1, &[], &["Hero", rule], 0), "{rule}: below 199 as recorded");
+    }
+    // A Shaken Hero rolls no Reanimation on this path either.
+    let (mut st, statics) = table("gf", "robot_legions", &[], &["Hero", "Reanimation"], 0, 2.0);
+    (st.wounds[1], st.round, st.shaken[1]) = (vec![3], 2, true);
+    assert!(!play(E, &(st, statics), HOLD, 7).1.contains("Reanimation:"), "Shaken Hero");
+}
+
+/// Self-Destruct takes the Hero himself: he is the model that survived the melee.
+#[test]
+fn melee_a_lone_heros_self_destruct_kills_him() {
+    let (st, text) = activate_at(E, "gf", "ratmen_clans", &[], &["Hero", "Self-Destruct(3)"], 0, (CHARGE, 2.0, 7));
+    assert!(text.contains("Self-Destruct:"), "{text}");
+    assert_eq!(st.alive[1], 0, "{text}");
+}
+
+/// The table pays the start of an activation through its own door: a lone Hero's Reanimation is asked there too, and a
+/// Shaken Hero says why it is not.
+#[test]
+fn a_lone_heros_reanimation_rolls_at_the_activation_start() {
+    use crate::activation::{step_activation, ActStep, Input};
+    let start = |epoch: u32, shaken: bool| {
+        let (mut st, statics) = table("gf", "robot_legions", &[], &["Hero", "Reanimation"], 0, 8.0);
+        (st.wounds[1], st.round, st.shaken[1], st.command_epoch) = (vec![3], 2, shaken, epoch);
+        let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Seams::default() };
+        match step_activation(&statics, &st, "a", &board(), seams, &[Input::Begin, Input::Start], true) {
+            ActStep::NeedRoll { count, .. } => format!("rolls {count}"),
+            ActStep::Done { reanimation_skip, .. } => format!("done {}", reanimation_skip.is_some()),
+            _ => "other".into(),
+        }
+    };
+    assert_eq!(start(E, false), "rolls 3");
+    assert_eq!(start(E, true), "done true", "Shaken");
+    assert_eq!(start(E - 1, false), "done false", "below 199 as recorded");
+}
