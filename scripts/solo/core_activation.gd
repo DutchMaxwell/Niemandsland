@@ -1398,7 +1398,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	var alive := gu.get_alive_models_with_attached()
 	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
 	replace_pick = {"unit": gu, "band": band, "out": []}
-	var msg := ("Consolidation: drag %s back 1\" (Enter to confirm, Esc for auto)" % gu.get_name()) if (hints.size() > 1 and str(hints[1]) == "pullback") else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
+	var msg := ("Consolidation: drag %s back to 1\" from the enemy. Enter to confirm, Esc for auto." % gu.get_name()) if (hints.size() > 1 and str(hints[1]) == "pullback") else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
 	var step := hints.size() >= 3 and str(hints[1]) == "step"
 	if step:
 		var strike := " End within %s\" of an enemy to use Retreating Strike." % hints[3] if hints.size() >= 4 else ""
@@ -4490,7 +4490,7 @@ static func rolled_inches(gu: GameUnit, ring := false) -> float:
 ## and is on the move path; else {}: every other unit keeps the table's bands.
 static func bands(main, gu: GameUnit) -> Dictionary:
 	if not replace_pick.is_empty() and replace_pick.has("band") and replacing(gu):
-		var b := int(replace_pick["band"])
+		var b := float(replace_pick["band"])   # a way back after a melee can be a fraction, like 1.19 in
 		return {"advance": b, "rush": b, "charge": b}
 	if last_move_open(gu):
 		var own := int(_last_move(gu)["in"])

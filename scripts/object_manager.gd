@@ -968,8 +968,8 @@ func _compute_movement_cap_meters() -> float:
 	if _is_reserve_placement(models[0]):
 		return 0.0
 	var bands: Dictionary = _human_bands(models[0])
-	var inches: int = _cap_band_inches(bands)
-	return float(inches) / METERS_TO_INCHES
+	var inches: float = _cap_band_inches(bands)
+	return inches / METERS_TO_INCHES
 
 
 ## The STRICT "dry brush" arc cap (metres) for this drag, or 0 when not enforced. Enforced when
@@ -989,30 +989,30 @@ func _compute_strict_cap_meters() -> float:
 	if node == null or _is_reserve_placement(node):
 		return 0.0
 	var bands: Dictionary = _human_bands(node)
-	var inches: int = _cap_band_inches(bands)
+	var inches: float = _cap_band_inches(bands)
 	# MOVE_GAPS D1 (maintainer, 12.11.): a group drag is capped by its SLOWEST model, so a joined
 	# hero slower than its host (or a host slower than its hero) never moves past its own band.
 	for obj in _drag_start_positions:
 		if obj != node and is_instance_valid(obj) and obj.is_in_group("miniature") \
 				and UnitUtils.get_game_unit(obj) != null:
-			inches = mini(inches, _cap_band_inches(_human_bands(obj)))
-	if inches <= 0:
+			inches = minf(inches, _cap_band_inches(_human_bands(obj)))
+	if inches <= 0.0:
 		return 0.0
-	return float(inches) / METERS_TO_INCHES
+	return inches / METERS_TO_INCHES
 
 
 ## The band distance (inches) the strict cap uses for the currently-selected action: the Advance
 ## band for ADVANCE, the selected RUSH or CHARGE band, or their maximum for OFF.
-func _cap_band_inches(bands: Dictionary) -> int:
+func _cap_band_inches(bands: Dictionary) -> float:
 	if _movement_cap == MovementCap.ADVANCE:
-		return int(bands.get("advance", 6))
-	var rush := int(bands.get("rush", 12))
-	var charge := int(bands.get("charge", rush))
+		return float(bands.get("advance", 6))
+	var rush := float(bands.get("rush", 12))
+	var charge := float(bands.get("charge", rush))
 	if _movement_cap == MovementCap.RUSH:
 		return rush
 	if _movement_cap == MovementCap.CHARGE:
 		return charge
-	return maxi(rush, charge)
+	return maxf(rush, charge)
 
 
 ## Dragging a unit that is still in AMBUSH RESERVE onto the table is DEPLOYMENT, not a move — the
