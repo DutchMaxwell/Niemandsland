@@ -74,6 +74,7 @@ fn a_players_step_out_of_a_melee_is_tested() {
     let (state, lines) = done(end);
     assert_eq!(state.wounds[2].iter().sum::<i64>(), 4);
     assert!(lines.iter().any(|l| l.starts_with("Hit & Run: Defender steps")), "{lines:?}");
+    assert!(lines.iter().any(|l| l == "Defender takes 2 wounds from dangerous terrain"), "{lines:?}");
     assert_eq!(tests(&run(&g, &ground, &[(7.1, 0.0)], 0).1), [6], "one model that crosses is enough");
     assert!(tests(&run(&g, &ground, &[(6.0, -0.9)], 0).1).is_empty(), "clear ground");
     // The second model stands in the mines and stays there: nobody moved across them.
@@ -83,6 +84,42 @@ fn a_players_step_out_of_a_melee_is_tested() {
     let mut flies = game(6.0, 2);
     Rc::get_mut(&mut flies.0.profiles).unwrap().list[2].special_rules = vec!["Flying".into()];
     assert!(tests(&run(&flies, &ground, &[(8.9, 0.0), (8.1, 0.86)], 0).1).is_empty(), "Flying ignores the ground");
+}
+
+/// A move the table made and reports, the state holding its end: the way counts, not the place. The wounds are told once.
+#[test]
+fn a_move_the_table_reports_is_tested() {
+    use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+    let (st, stats) = game(6.0, 0);
+    let x0 = st.positions[0][0][0] / IN2M;
+    let ground = strip(x0 - 2.0, x0 - 1.0);
+    let walk = |epoch: u32, way: &[f64], rule: &str, faces: &[Vec<u8>]| {
+        let mut after = st.clone();
+        after.positions[0][0][0] = way.last().unwrap() * IN2M;
+        let mut list = after.profiles.list.clone();
+        list[after.roster.profile[0]].special_rules = vec![rule.into()];
+        after.profiles = Rc::new(crate::state::Profiles { list, index: after.profiles.index.clone() });
+        let trail = if way.len() > 1 { way.iter().map(|x| [x * IN2M, 0.0]).collect() } else { vec![] };
+        let args = DangerousArgs { stepped: Some((vec![[way[0] * IN2M, 0.0, 0.0]], vec![trail])), land: true, ..Default::default() };
+        let seams = Seams { rules_epoch: epoch, ..melee_seams() };
+        step_dangerous(&stats, &after, "a", &ground, &args, seams, faces, "auto")
+    };
+    let dice = |epoch: u32, way: &[f64], rule: &str| match walk(epoch, way, rule, &[]) {
+        DangerousStep::NeedRoll { faces, .. } => faces,
+        DangerousStep::Done { .. } => 0,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(dice(199, &[x0, x0 - 3.0], "Hero"), 30, "over the mines, a die per wound");
+    assert_eq!(dice(199, &[x0, x0 - 1.5], "Hero"), 30, "into them");
+    assert_eq!(dice(199, &[x0 - 1.5, x0], "Hero"), 30, "out of them");
+    assert_eq!(dice(199, &[x0 - 1.5], "Hero"), 0, "it stayed where it was");
+    assert_eq!(dice(199, &[x0, x0 + 3.0], "Hero"), 0, "clear ground");
+    assert_eq!(dice(199, &[x0, x0 - 3.0], "Flying"), 0, "Flying ignores the ground");
+    assert_eq!(dice(198, &[x0, x0 - 3.0], "Hero"), 0, "an older game");
+    let faces: Vec<u8> = (0..30).map(|k| if k < 2 { 1 } else { 6 }).collect();
+    let DangerousStep::Done { state, lines, .. } = walk(199, &[x0, x0 - 3.0], "Hero", &[faces]) else { panic!("not over") };
+    assert_eq!(state.wounds[0], [28]);
+    assert_eq!(lines.iter().filter(|l| l.text.ends_with(" takes 2 wounds from dangerous terrain")).count(), 1, "{lines:?}");
 }
 
 /// The player of the unit places the wounds.

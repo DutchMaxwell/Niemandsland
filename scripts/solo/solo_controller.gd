@@ -5971,7 +5971,7 @@ func _rest_walls() -> Array:
 
 ## The log line of a Dangerous test asks once whether `unit`'s last move took it only for Unstable ruins (and forgets it).
 func take_unstable_cause(unit: GameUnit) -> bool:
-	var hit := unit != null and last_dangerous_unstable_unit == unit
+	var hit := unit != null and last_dangerous_unstable_unit != null and last_dangerous_unstable_unit in [unit, unit.get_attached_to()]
 	last_dangerous_unstable_unit = null
 	return hit
 

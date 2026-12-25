@@ -100,7 +100,9 @@
         ]
       }
     ],
-    "lines": [],
+    "lines": [
+      "Walker takes 1 wound from dangerous terrain"
+    ],
     "rolls": [
       [
         "dangerous",

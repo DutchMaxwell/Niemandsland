@@ -6272,9 +6272,11 @@ fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, shot: &mut Sho
         tray.say(|| LogLine { rule: "pivot", category: Category::Movement, side, detail: None, text });
     }
 }
-/// `tray_hit_and_run_said` for a caller that logs no line of the move itself (`hit_and_run_step`, the table's own door).
-fn tray_hit_and_run(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, after_shoot: bool) -> bool {
-    tray_hit_and_run_said(statics, next, si, seams, cover, after_shoot, &mut late_move::Walked::default())
+/// `tray_hit_and_run_said` for a caller that logs no line of the move itself (`hit_and_run_step`, the table's own door): `None` = no
+/// step, else the dice of its Dangerous terrain test.
+fn tray_hit_and_run(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, after_shoot: bool) -> Option<i64> {
+    let mut said = late_move::Walked::default();
+    tray_hit_and_run_said(statics, next, si, seams, cover, after_shoot, &mut said).then_some(said.dice)
 }
 /// Returns whether the unit actually moved — the caller logs the battle-log
 /// line on it (main.gd:1089) — and adds the move's own lines to `said`.
@@ -6472,6 +6474,8 @@ pub struct HitAndRunAnswer {
     pub move_in: f32,
     /// (unit index, end positions in alive order) for each unit the step moved.
     pub units: Vec<(usize, Vec<[f64; 3]>)>,
+    /// The dice of the step's Dangerous terrain test, 0 = none.
+    pub dice: i64,
 }
 
 // Harassing and the two Hit & Run halves say "after shooting" or "being in melee". An all-miss volley counts.
@@ -6544,19 +6548,19 @@ fn tray_dash(
     Some((spec.name.clone(), reach_in, owes))
 }
 
-/// Answer of `dash_step` for the AI end-of-activation Dash door (`EPOCH_198_GRANT_SCOPE`, 198).
-pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)> }
+/// Answer of `dash_step` for the AI end-of-activation Dash door (`EPOCH_198_GRANT_SCOPE`, 198). `dice` = its Dangerous terrain test.
+pub struct DashAnswer { pub moved: bool, pub rule: String, pub inches: f64, pub units: Vec<(usize, Vec<[f64; 3]>)>, pub dice: i64 }
 
 /// Pure end-of-activation Dash step on a clone (`EPOCH_198_GRANT_SCOPE`, 198).
 pub fn dash_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, rng: &mut GodotRng) -> Option<DashAnswer> {
     if si >= state.units() { return None; }
     let mut next = state.clone();
-    let Some((rule, inches, _)) = tray_dash(statics, &mut next, si, seams, cover, Some(rng), None) else {
-        return Some(DashAnswer { moved: false, rule: String::new(), inches: 0.0, units: Vec::new() });
+    let Some((rule, inches, dice)) = tray_dash(statics, &mut next, si, seams, cover, Some(rng), None) else {
+        return Some(DashAnswer { moved: false, rule: String::new(), inches: 0.0, units: Vec::new(), dice: 0 });
     };
     let units = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| next.alive[h] > 0))
         .filter(|&u| next.positions[u] != state.positions[u]).map(|u| (u, next.positions[u].clone())).collect();
-    Some(DashAnswer { moved: true, rule, inches, units })
+    Some(DashAnswer { moved: true, rule, inches, units, dice })
 }
 
 pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, cover: Cover, after_shoot: bool, attacked: bool) -> Option<HitAndRunAnswer> {
@@ -6567,7 +6571,8 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
     let mixed = hit_and_run_mixed(statics, state, si, after_shoot, seams.rules_epoch);
     let mut next = state.clone();
     let refusal = missing_attack(us, after_shoot, attacked, seams.rules_epoch);
-    let moved = refusal.is_none() && tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot);
+    let dice = refusal.is_none().then(|| tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot)).flatten();
+    let moved = dice.is_some();
     let (rule, move_in) = if us.hit_and_run_rule.is_empty() {
         ("Hit & Run".to_string(), HIT_AND_RUN_MOVE_IN)
     } else {
@@ -6581,7 +6586,7 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
             }
         }
     }
-    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units })
+    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units, dice: dice.unwrap_or(0) })
 }
 
 fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Seams) -> bool {
@@ -17509,6 +17514,8 @@ fn resolve_with(
         if let Some((tray, shot)) = dice.as_mut() {
             let n = dangerous_dice(statics, state, &next, si, seams, landing.as_ref(), cover, shot, false);
             if n > 0 {
+                let named = standing_member(&next, si, seams).unwrap_or(si); // a Hero whose unit fell goes by his own name
+                tray.owner_next(Some(named));
                 tray.name_next("dangerous"); // the table's kind (`resolve_with`): its dice line counts the 1s
                 let faces = tray.roll(n as usize);
                 let caused = dangerous_wounds(&faces);
@@ -17520,6 +17527,7 @@ fn resolve_with(
                     owner: statics[pi_s].name.clone(),
                 });
                 let (w, _) = dangerous_regeneration(statics, &mut next, si, caused, cover, seams, tray, shot);
+                crate::dangerous::say_wounds(tray, next.player[si], &statics[next.roster.profile[named]].name, w);
                 if w > 0 {
                     // main.gd:1042-1043 — the snapshot for that later test, taken
                     // BEFORE these wounds land.

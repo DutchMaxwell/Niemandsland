@@ -1454,20 +1454,23 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 			and CoreActivation.hit_and_run(solo_controller, unit, true, bool(report.get("volley_fired", false))):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" after its attack" % [solo_controller._hit_and_run_pick(unit, bool(report.get("can_shoot", false))), unit.get_name()], true)
+		await CoreActivation.late_ground_test(self, unit, report, CoreActivation.step_dice)
 	elif shoot_leg and not SoloController.unit_gone(unit) and battle_log != null \
 			and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
 		battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
 	var dashed := {} if SoloController.unit_gone(unit) else CoreActivation.dash_step(solo_controller, unit)
 	if not dashed.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" and moves at the end of its activation" % [str(dashed["rule"]), unit.get_name(), float(dashed["inches"])], true)
+	await CoreActivation.late_ground_test(self, unit, report, int(dashed.get("dice", 0)))
+	if table != _table_generation: return unit
 	# END-of-activation morale from DANGEROUS-terrain wounds (GF/AoF v3.5.1 p.10/p.12 — field-test finding
 	# 7): tested only NOW, AFTER the unit has acted, so dangerous damage never stops it shooting. A CHARGE
 	# resolves through the melee comparison instead ("units in melee don't take morale tests from wounds at
 	# the end of an activation"), so it is excluded here. It fires on wounds that leave the unit at ≤half.
-	if dangerous_models > 0 and not SoloController.unit_gone(unit) and not bool(report.get("core_took_dangerous", false)) \
-			and int(report.get("action", 0)) != AiDecision.Action.CHARGE:
-		await CoreActivation.run_wound_morale(self, unit, alive_before_dangerous, wounds_before_dangerous,
-			{"cause": "Dangerous terrain"})
+	var own: bool = dangerous_models > 0 and not bool(report.get("core_took_dangerous", false))   # else only a later move's wounds
+	var had: Array = [alive_before_dangerous, wounds_before_dangerous] if own else report.get("late_before", [])
+	if not had.is_empty() and not SoloController.unit_gone(unit) and int(report.get("action", 0)) != AiDecision.Action.CHARGE:
+		await CoreActivation.run_wound_morale(self, unit, had[0], had[1], {"cause": "Dangerous terrain"})
 	# Below rules 3.6 the Spotter is the activation's END beat. The core's call fires it for a taken bearer and lands
 	# `spotted_round`; a bearer the core did not spot (one it does not know as a Spotter) is held (OD-B1).
 	if unit != null and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 and bool(report.get("core_took_beats", false)) \
@@ -7644,13 +7647,6 @@ func _solo_log_dangerous_test(unit: GameUnit, dice: int) -> void:
 	if unstable:
 		line = "%s moved over 6\" through Unstable ruins: one Dangerous terrain test for the whole unit (%d dice)"
 	_log_rule_event(BattleLog.Category.COMBAT, line % [unit.get_name(), dice], true)
-
-
-## The sentence after a Dangerous terrain test that wounded the unit (see _solo_log_dangerous_test).
-func _solo_log_dangerous_wounds(unit: GameUnit, wounds: int) -> void:
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "%s takes %d wound%s from dangerous terrain" % [
-			unit.get_name(), wounds, ("" if wounds == 1 else "s")], true)
 
 
 ## NML-954 — the destroyed-transport spill's DICE half. GF v3.5.1 Transport: when a transport dies,

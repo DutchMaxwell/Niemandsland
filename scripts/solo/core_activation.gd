@@ -1808,8 +1808,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			await main._solo_ask_saves(unit, roller, _shot_weapon(unit, lines), int(r["faces"]), int(r["target"]), 0)
 		if kind == "dangerous":
 			# #3858: the core rolls a Dangerous test with no sentence (P4.D-19); the table names the test the core asked for, with
-			# its dice count, before the dice line. A later move's test may be another unit's; a lone Hero rolls for its host.
-			main._solo_log_dangerous_test(unit if unit.get_attached_heroes().has(roller) else roller, int(r["faces"]))
+			# its dice count, before the dice line. A later move's test may be another unit's; a Hero whose unit fell is named himself.
+			main._solo_log_dangerous_test(roller, int(r["faces"]))
 		var leg_before: String = main._solo_leg
 		if not mapped.is_empty():
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
@@ -2610,9 +2610,8 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	if cast_taken:
 		t.append_array(cast_inputs(report))   # CC-12: the planned casts, after the intent and before the first faces
 	# Step 42b: the table's presentation of the volley (_present); its stage opens before the core's first line.
-	# P4.D-19: the core prints no sentence for the Dangerous test (its first throw): the table's own two stand in for it, in
-	# the table's words and places - the test line before the roll (`drive`), the wound line right after it - and the staged volley
-	# does not take that throw for its first hit roll. `reported` is the table's dice count; a first throw of another
+	# P4.D-19: the core prints no sentence that opens the Dangerous test (its first throw): the table's own stands in for it,
+	# before the roll (`drive`) - and the staged volley does not take that throw for its first hit roll. `reported` is the table's dice count; a first throw of another
 	# size or target means the core did not roll the test the table reported (a defect, reported; it then shows as a hit roll).
 	var dice := reported if owns_dangerous else 0
 	var st := {"n": 0, "open": false, "result": false, "hits": 0, "landed": 0, "announce": [], "first": dice > 0, "test": false,
@@ -2641,9 +2640,6 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 		if st["test"] and (ev == "throw" or ev == "thrown"):
 			if ev == "thrown":
 				st["test"] = false
-				var wounds := faces.filter(func(f: Variant) -> bool: return int(f) == 1).size()
-				if wounds > 0:
-					main._solo_log_dangerous_wounds(unit, wounds)
 			return
 		if shows:
 			var g: Dictionary = parts[at[0]]
@@ -5395,6 +5391,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		human_charges += 1
 		last_target = target
 		_note_resolved(main, attacker)
+		(_sessions.get(attacker.unit_id, {}) as Dictionary)["fought"] = true
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
@@ -5558,7 +5555,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace"):
 		return fall_lock(main, gu)
 	if last_move_open(gu):   # its joined Hero has no End of its own
-		return _close_last_move(main, gu) if _sessions.has(gu.unit_id) else last_move_only(main, gu)
+		return await _close_last_move(main, gu) if _sessions.has(gu.unit_id) else last_move_only(main, gu)
 	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or SoloController.combined_alive(gu) == 0:
 		return false
 	if last_target != null or table_struck(gu):
@@ -5692,7 +5689,9 @@ static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, wh
 static func _close_last_move(main, gu: GameUnit) -> bool:
 	var last := _last_move(gu)
 	var walked := _walked_in(main, gu)
-	(_sessions[gu.unit_id] as Dictionary).erase("last_move")
+	var s: Dictionary = _sessions[gu.unit_id]
+	var way := _last_way(main, gu)
+	s.erase("last_move")
 	if last["step"]:
 		var marked := int(gu.unit_properties.get("hit_and_run_round", -1))
 		gu.unit_properties["hit_and_run_round"] = last["was"]   # the core rules on the step as if its first drop were still to come
@@ -5702,7 +5701,43 @@ static func _close_last_move(main, gu: GameUnit) -> bool:
 		if not a.is_empty():
 			main._log_rule_event(BattleLog.Category.MOVEMENT, str(a["log"]))
 			main._solo_spend_once_kind(gu, ["offered"])
-	return last["step"] and _open_dash(main, gu)
+	s["ground_rolling"] = true   # a second End waits for the dice
+	await late_ground_test(main, gu, s, 0, {"from_terrain": true, "stepped": way})
+	s.erase("ground_rolling")
+	if not is_same(s, _sessions.get(gu.unit_id)) or SoloController.unit_gone(gu):
+		return false
+	if last["step"] and _open_dash(main, gu):
+		return true
+	if s.has("late_before") and not s.has("fought"):   # Core Rules v3.6.1, Morale: never after a melee
+		await run_wound_morale(main, gu, s["late_before"][0], s["late_before"][1])
+	return false
+
+
+## The Dangerous terrain test of a move after the activation's own one (a step after an attack, Dash). `notes` keeps what the unit
+## had before the first wounds of such a test, for the morale test at the end of the activation.
+static func late_ground_test(main, gu: GameUnit, notes: Dictionary, dice: int, opts := {}) -> void:
+	var had := [SoloController.combined_alive(gu), main._solo_unit_wounds_now(gu)]
+	var r := await run_dangerous(main, gu, dice, opts)
+	if int(r.get("wounds_landed", 0)) > 0 and not notes.has("late_before"):
+		notes["late_before"] = had
+
+
+## The `placed` input of `gu`'s open last move for its Dangerous terrain test: where each model stood before it and its path, none
+## for a model that stayed.
+static func _last_way(main, gu: GameUnit) -> Dictionary:
+	var last := _last_move(gu)
+	var entries: Array = main.move_trails.ledger.entries.slice(int(last["mark"])) if main.move_trails != null else []
+	var at := []
+	var trails := []
+	for m: ModelInstance in gu.get_alive_models_with_attached():
+		var id := int(m.node.get_meta("network_id", 0))
+		var to := Vector2(m.node.global_position.x, m.node.global_position.z)
+		var from: Vector2 = last["from"].get(id, to)
+		var path := _unbroken(entries.filter(func(e: Dictionary) -> bool: return int(e["model"]) == id).map(
+			func(e: Dictionary) -> PackedVector2Array: return e["points"]), from, to)
+		at.append(Vector3(from.x, m.node.global_position.y, from.y))
+		trails.append(path if not path.is_empty() or from.distance_to(to) <= STOOD_IN / METERS_TO_INCHES else PackedVector2Array([from, to]))
+	return {"t": "placed", "positions": at, "trails": trails}
 
 
 ## End-of-activation Dash for a human unit (`EPOCH_198_GRANT_SCOPE` 198), once per round.
@@ -5770,12 +5805,17 @@ static func regroup(main, gu: GameUnit, fell: ModelInstance) -> bool:
 	return true
 
 
+## The dice of the Dangerous terrain test the last `hit_and_run` owes.
+static var step_dice := 0
+
+
 ## T19 — the core's own post-attack Hit & Run step for `gu` on the board as it stands: the family / matching-half gate, the
 ## UX-19 mixed refusal, the once-per-round stamp and the move are the core's (`sim.rs` `tray_hit_and_run`). The step's
 ## positions land with the table's own writer; the refusal line goes to `SoloController.last_hit_and_run_note`. True = the
 ## unit stepped. `after_shoot` = the trigger leg (true after a volley, false after melee).
 static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, attacked := true) -> bool:
 	sc.last_hit_and_run_note = ""
+	step_dice = 0
 	var h := capture_sc(sc)
 	if h == 0:
 		return false
@@ -5811,6 +5851,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 	var round_no := int(sc._current_round())
 	sc._sync_unit_latch(gu, "hit_and_run_round", round_no)
 	sc._sync_unit_latch(gu, "moved_round", round_no)
+	step_dice = int(r.get("dice", 0))
 	return true
 
 
@@ -7448,7 +7489,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch, "land": true,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit).is_empty(),
-		"walked": opts.get("walked", {}),
+		"walked": opts.get("walked", {}), "stepped": opts.get("stepped", {}),
 	}, main._roller_label(unit), opts.get("session", {})))
 	if str(r.get("step", "")) == "done":
 		dangerous_core_runs += 1
