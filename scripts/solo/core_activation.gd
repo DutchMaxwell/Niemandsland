@@ -3604,11 +3604,13 @@ static func _model_at(start_models: Array, gu: GameUnit, at: Vector3) -> ModelIn
 
 ## The drop door gives the core the spot a player let the model go at; after that the table moves a base that overlaps another
 ## one clear of it. A wound of the acting unit or its joined hero then lands where nobody stands: the slot names the model, in the
-## list the session captured (the living list moves up when a model falls). null: no such model, or it is dead.
-static func _shifted_model(main, active: GameUnit, gu: GameUnit, slot: int) -> ModelInstance:
-	if not _sessions.has(active.unit_id) or main._solo_combat_unit(gu) != main._solo_combat_unit(active):
+## list the session captured (the living list moves up when a model falls). A computer's unit has no session, its call's own
+## `start_models` are that list: the core reads a walk of at most `DROP_FLOOR_IN` as a Hold and keeps the unit on its start.
+## null: no such model, or it is dead.
+static func _shifted_model(main, active: GameUnit, gu: GameUnit, slot: int, start_models: Array) -> ModelInstance:
+	if main._solo_combat_unit(gu) != main._solo_combat_unit(active):
 		return null
-	var captured := _models_by_slot(_sessions[active.unit_id]["start_models"], gu)
+	var captured := _models_by_slot((_sessions.get(active.unit_id, {}) as Dictionary).get("start_models", start_models), gu)
 	if slot < 0 or slot >= captured.size() or not (captured[slot] as ModelInstance).is_alive:
 		return null
 	return captured[slot]
@@ -3654,7 +3656,7 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			var m: ModelInstance = _model_at(start_models, lgu, lm["at"]) if lgu != null else null
 			if _charge_landing and slot >= 0 and slot < by_slot.size():
 				m = by_slot[slot]   # P4.D-48: the core moved the model first; its slot names it
-			var shifted: ModelInstance = _shifted_model(main, active, lgu, slot) if m == null and lgu != null else null
+			var shifted: ModelInstance = _shifted_model(main, active, lgu, slot, start_models) if m == null and lgu != null else null
 			if m == null and shifted == null:
 				push_error("CoreActivation.land_step: no model of %s at %s" % [entry["unit"], lm["at"]])
 				continue
