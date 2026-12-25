@@ -6855,6 +6855,14 @@ fn spend_second_wind(next: &mut State, i: usize, epoch: u32) {
     next.second_wind_used[i] = spend.used;
     next.activated[i] = spend.activated;
     next.fatigued[i] = spend.fatigued;
+    // The joined Hero stops being Fatigued with his unit: a melee marks him too (`set_melee_fatigue`). A Hero left alone is
+    // offered as himself, so the walk starts at his unit. Below `EPOCH_199_MARK_GRANTS` only `i`, as recorded.
+    if rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let unit = next.attached_to[i].unwrap_or(i);
+        for u in std::iter::once(unit).chain(next.attached[unit].clone()) {
+            next.fatigued[u] = spend.fatigued;
+        }
+    }
     clear_spells_tried(next, i, true);
     if second_wind_opens_locks(epoch) {
         for u in std::iter::once(i).chain(next.attached[i].clone()) {
