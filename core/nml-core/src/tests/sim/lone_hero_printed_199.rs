@@ -6,10 +6,19 @@ use crate::acts::EPOCH_199_MARK_GRANTS as E;
 use crate::state::Weapon;
 
 fn unit(system: &str, faction: &str, name: &str, rules: &[&str], models: usize, tough: i64) -> (UnitStatic, Profile) {
+    armed(system, faction, name, rules, models, tough, &[&[]])
+}
+
+/// One melee weapon per entry, each with those weapon rules.
+type Blades = [&'static [&'static str]];
+
+/// The same unit with these melee weapons.
+fn armed(system: &str, faction: &str, name: &str, rules: &[&str], models: usize, tough: i64, melee: &Blades) -> (UnitStatic, Profile) {
     let weapon = |name: &str, range| Weapon { name: name.into(), range, attacks: 3, count: models as i64, ap: 0, rules: vec![] };
+    let blades = melee.iter().enumerate().map(|(i, r)| Weapon { rules: r.iter().map(|s| s.to_string()).collect(), ..weapon(["CCW", "Dagger"][i], 0.0) });
     let p = Profile {
         cost: 0, unit_id: name.into(), name: name.into(), quality: 4, defense: 4, tough, wounds_max: vec![tough; models], model_count: models as i64,
-        weapons: vec![weapon("Rifle", 24.0), weapon("CCW", 0.0)], special_rules: rules.iter().map(|s| s.to_string()).collect(),
+        weapons: std::iter::once(weapon("Rifle", 24.0)).chain(blades).collect(), special_rules: rules.iter().map(|s| s.to_string()).collect(),
         command_picks: Vec::new(), aura_picks: Default::default(), caster_value: 0, base_radius: 0.0, base_shape: String::new(),
         base_w_mm: 0.0, base_d_mm: 0.0, game_system: system.into(), faction_folder: faction.into(), item_grants: vec![],
         attached_hero_rules: vec![], move_bands: MoveBands { advance: 6.0, rush: 12.0, ..Default::default() },
@@ -259,4 +268,78 @@ fn log_a_lone_hero_shoots_under_the_name_of_its_unit() {
         &mut crate::rng::GodotRng::new(3), &mut tray).unwrap();
     let said: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).filter(|t| t.ends_with("fires at b")).collect();
     assert_eq!(said, ["a fires at b"]);
+}
+
+/// Instinctive binds the member that stands: the lone Hero by his own, no more by the squad's that fell. "b" stands 6" away, "bh" 14".
+#[test]
+fn attack_a_lone_hero_is_bound_by_his_own_instinctive() {
+    let bound = |epoch: u32, (system, faction): (&str, &str), squad: &[&str], hero: &[&str], left: usize| {
+        let (mut st, statics) = table(system, faction, squad, hero, left, 6.0);
+        (st.positions[3], st.alive[3], st.wounds[3]) = (vec![[st.positions[1][0][0] - 14.0 * IN2M, 0.0, 0.0]], 1, vec![1]);
+        (Rc::make_mut(&mut st.radii)[3], st.player[3]) = (vec![IN2M], st.player[2]);
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+        let refused = instinctive_target_refusal(&statics, &st, None, 0, HOLD, 3, seams).is_some();
+        let owed = instinctive_mandatory_attack(&statics, &st, None, 0, seams).is_some();
+        let told = instinctive_declined_line(&statics, &st, None, 0, seams);
+        assert!(told.is_none_or(|t| t.contains("Instinctive: a ended")), "the line names the unit");
+        assert_eq!(refused, instinctive_has_valid(&statics, &st, None, 0, false, seams), "one answer at every door");
+        assert_eq!(refused, owed, "one answer at every door");
+        let charge = instinctive_target_refusal(&statics, &st, None, 0, CHARGE, 3, seams).is_some();
+        assert_eq!(refused, charge, "a charge past the closest enemy as a shot");
+        refused
+    };
+    let rule = &["Instinctive"][..];
+    for book in [("gf", "goblin_reclaimers"), ("aof", "goblins")] {
+        assert!(bound(E, book, &[], rule, 0), "{book:?}: his own rule");
+        assert!(!bound(E, book, rule, &[], 0), "{book:?}: the fallen squad's rule");
+        assert!(bound(E, book, rule, &[], 1), "{book:?}: one living model of the squad");
+        assert!(!bound(E, book, &[], rule, 1), "{book:?}: beside a living squad the unit's rule counts, as before");
+        assert!(!bound(E - 1, book, &[], rule, 0), "{book:?}: no gate below 199");
+    }
+    assert!(!bound(E, ("aofr", "goblins"), &[], rule, 0), "AoF: Regiments as before");
+}
+
+/// Unwieldy sits on a melee weapon: a lone Hero strikes last on his charge for his own, no more for one that fell with his squad.
+#[test]
+fn melee_a_lone_hero_strikes_last_for_his_own_unwieldy_weapon() {
+    let said = |epoch: u32, (system, faction): (&str, &str), squad: &Blades, hero: &Blades, left: usize| {
+        let (mut st, mut statics) = table(system, faction, &[], &["Hero"], left, 2.0);
+        let members = [armed(system, faction, "a", &[], 2, 1, squad), armed(system, faction, "ah", &["Hero"], 1, 6, hero)];
+        let mut list = st.profiles.list.clone();
+        for (at, (us, p)) in members.into_iter().enumerate() {
+            (statics[at], list[at]) = (us, p);
+        }
+        st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+        let text = play(epoch, &(st, statics), CHARGE, 7).1;
+        (text.contains("Unwieldy: a strikes last on the charge"), text.contains("Unwieldy: a has it on some weapons only"))
+    };
+    let (plain, heavy, both): (&Blades, &Blades, &Blades) = (&[&[]], &[&["Unwieldy"]], &[&["Unwieldy"], &[]]);
+    for book in [("gf", "battle_brothers"), ("aof", "chivalrous_kingdoms")] {
+        assert_eq!(said(E, book, heavy, plain, 0), (false, false), "{book:?}: the fallen squad's weapon");
+        assert_eq!(said(E, book, plain, heavy, 0), (true, false), "{book:?}: his own weapon");
+        assert_eq!(said(E, book, both, plain, 0), (false, false), "{book:?}: one weapon of two, the fallen squad's");
+        assert_eq!(said(E, book, plain, both, 0), (false, true), "{book:?}: one weapon of two, his own");
+        assert_eq!(said(E, book, heavy, plain, 1), (true, false), "{book:?}: one living model of the squad");
+        assert_eq!(said(E - 1, book, heavy, plain, 0), (true, false), "{book:?}: below 199 as recorded");
+    }
+    assert_eq!(said(E, ("aofr", "chivalrous_kingdoms"), heavy, plain, 0), (true, false), "AoF: Regiments as before");
+}
+
+/// The Impact line names the rating the dice came from: a lone Hero's own, not the one his fallen squad prints.
+#[test]
+fn log_a_lone_heros_impact_names_his_own_rating() {
+    let said = |epoch: u32, system: &str, left: usize| {
+        let (st, statics) = table(system, "chivalrous_kingdoms", &["Impact(1)"], &["Hero", "Impact(4)"], left, 2.0);
+        let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, movement: true, hero_counts_in_size: true, ..Seams::default() };
+        let mut tray = Tray::supplied(vec![vec![1; 4 + left]]);
+        let action = Action { kind: CHARGE, charge: Some("b".into()), ..buff_action(None) };
+        let _ = resolve_stochastic_tray_on_board(&statics, &st, &action, &board(), seams, &mut crate::rng::GodotRng::new(3), &mut tray);
+        tray.all_lines().into_iter().map(|l| l.text).find(|t| t.contains(": Impact(")).unwrap_or_default()
+    };
+    for system in ["gf", "aof"] {
+        assert_eq!(said(E, system, 0), "a: Impact(4) rolls 4 dice → 0 hits", "{system}: the Hero alone");
+        assert_eq!(said(E, system, 1), "a: Impact(1) rolls 5 dice → 0 hits", "{system}: one living model of the squad");
+        assert_eq!(said(E - 1, system, 0), "a: Impact(1) rolls 4 dice → 0 hits", "{system}: below 199 as recorded");
+    }
+    assert_eq!(said(E, "aofr", 0), "a: Impact(1) rolls 4 dice → 0 hits", "AoF: Regiments as before");
 }

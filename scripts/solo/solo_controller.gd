@@ -5579,11 +5579,11 @@ static func sim_move_bands(unit: GameUnit, movement: MovementRangeController = n
 
 
 static func musician_move_bonus_in(unit: GameUnit) -> float:
+	unit = CoreActivation.rules_holder(unit)
 	var system := RulesRegistry.system_of_unit(unit)
 	# Live rosters can carry Array[String]. The binding accepts an untyped array including dictionary entries.
 	var rules: Array = []
-	if unit != null:
-		rules.assign(unit.get_special_rules())
+	rules.assign(unit.get_special_rules() if unit != null else [])
 	return float(CoreActivation.rules_core().musician_bearer_bonus_in(rules,
 		RulesRegistry.map_for(system).is_empty(), RulesRegistry.lookup(system, RulesRegistry.faction_of_unit(unit), "Musician")))
 
@@ -8652,7 +8652,7 @@ static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
 ## The Ambush Re-Deployment query of `gu` for the core doors: its profile with its living heroes' rules, alive, the use
 ## spent, in reserve, attached.
 static func _ambush_redeploy_query(gu: GameUnit) -> Array:
-	var profile := BattleSim._unit_profile(gu)
+	var profile := BattleSim._unit_profile(CoreActivation.rules_holder(gu))
 	var heroes: Array = []
 	for h in gu.get_attached_heroes():
 		var hero := h as GameUnit

@@ -5603,7 +5603,8 @@ fn precision_markers_spend(
 /// (`acts::rule_on`, frozen at `EPOCH_5_TABLE_RULES`) — a live "Unwieldy"
 /// grant on the charger's chain.
 fn charger_strikes_last(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
-    statics[state.roster.profile[si]].ctx.unwieldy
+    let at = rules_member(state, si, seams.rules_epoch); // a Hero left alone strikes in his own order
+    statics[state.roster.profile[at]].ctx.unwieldy
         || (rule_on(seams.rules_epoch, EPOCH_5_TABLE_RULES) && mods::granted(state, si, "Unwieldy"))
 }
 
@@ -6040,8 +6041,9 @@ fn nearest_valid_for(
 pub fn instinctive_has_valid(
     statics: &[UnitStatic], state: &State, board: Option<&Terrain>, si: usize, charge: bool, seams: Seams,
 ) -> bool {
-    instinctive_active(statics, state, si, seams.rules_epoch)
-        && nearest_valid_for(statics, state, board, si, charge, seams).is_some()
+    let at = rules_member(state, si, seams.rules_epoch);
+    instinctive_active(statics, state, at, seams.rules_epoch)
+        && nearest_valid_for(statics, state, board, at, charge, seams).is_some()
 }
 
 /// `EPOCH_199_MARK_GRANTS` (199): refuses a shot/charge outside the 0.5" tie band of the closest valid target.
@@ -6049,9 +6051,10 @@ pub fn instinctive_target_refusal(
     statics: &[UnitStatic], state: &State, board: Option<&Terrain>,
     si: usize, kind: i64, ti: usize, seams: Seams,
 ) -> Option<String> {
-    if !instinctive_active(statics, state, si, seams.rules_epoch) { return None; }
-    let (near, nd) = nearest_valid_for(statics, state, board, si, kind == CHARGE, seams)?;
-    if near == ti || nd >= range_gap_in(state, &state.positions[si], si, ti) - CLOSEST_TIE_BAND_IN {
+    let at = rules_member(state, si, seams.rules_epoch); // a Hero left alone is bound by his own rule, under his unit's name
+    if !instinctive_active(statics, state, at, seams.rules_epoch) { return None; }
+    let (near, nd) = nearest_valid_for(statics, state, board, at, kind == CHARGE, seams)?;
+    if near == ti || nd >= range_gap_in(state, &state.positions[at], at, ti) - CLOSEST_TIE_BAND_IN {
         return None;
     }
     let verb = if kind == CHARGE { "charge" } else { "shoot" };
@@ -6065,6 +6068,7 @@ pub fn instinctive_target_refusal(
 pub fn instinctive_mandatory_attack(
     statics: &[UnitStatic], state: &State, board: Option<&Terrain>, si: usize, seams: Seams,
 ) -> Option<(i64, usize)> {
+    let si = rules_member(state, si, seams.rules_epoch);
     if !instinctive_active(statics, state, si, seams.rules_epoch) { return None; }
     let shot = nearest_valid_for(statics, state, board, si, false, seams);
     let can_ch = !statics[state.roster.profile[si]].melee.is_empty()
@@ -11567,7 +11571,8 @@ fn impact_phase(
     let rating_of = |host: i64, of: fn(&Ctx) -> i64| if host > 0 || hero_dice == (0, 0) { host } else {
         next.attached[si].iter().filter(|&&h| next.alive[h] > 0).map(|&h| of(&statics[next.roster.profile[h]].ctx)).max().unwrap_or(0)
     };
-    let meta = [("Impact", rating_of(us.ctx.impact, |c| c.impact)), ("Heavy Impact", rating_of(us.ctx.heavy_impact, |c| c.heavy_impact))];
+    let own = &statics[next.roster.profile[rules_member(next, si, rules_epoch)]].ctx; // a fallen squad rolls none of them
+    let meta = [("Impact", rating_of(own.impact, |c| c.impact)), ("Heavy Impact", rating_of(own.heavy_impact, |c| c.heavy_impact))];
     let mut caused = 0;
     for (i, (dice, ap)) in pools.into_iter().enumerate() {
         let Some(at) = standing_member(next, ti, seams).filter(|_| dice > 0) else {
@@ -12465,7 +12470,7 @@ fn tray_charge_closest(
     if charger_last && rule_on(seams.rules_epoch, EPOCH_73_V36) {
         shot.log.push(format!("Unwieldy: {} strikes last on the charge", charger_static.name));
         say_melee(tray, next.player[si], format!("Unwieldy: {} strikes last on the charge", charger_static.name));
-    } else if charger_static.ctx.unwieldy_mixed {
+    } else if statics[next.roster.profile[rules_member(next, si, seams.rules_epoch)]].ctx.unwieldy_mixed {
         shot.log.push(format!("Unwieldy: {} has it on some weapons only - normal strike order (per-weapon order not modelled)", charger_static.name));
         say_melee(tray, next.player[si], format!("Unwieldy: {} has it on some weapons only - normal strike order (per-weapon order not modelled)", charger_static.name));
     }
@@ -17809,7 +17814,7 @@ fn resolve_with(
                     let line = format!("Quick Throw: {} fires at {} out of sight without holding",
                         statics[pi_s].name, statics[next.roster.profile[ti]].name);
                     say_rule(tray, "quick_throw", next.player[si], || line.clone());
-                    shot.log.push(line);
+                    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { shot.log.push(line); }   // older records hold no such line
                 }
             }
             if mark_indirect && !(next.sees(si, &shoot_key) && los_clear(&next, si, ti)) {

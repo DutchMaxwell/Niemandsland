@@ -4282,7 +4282,7 @@ func core_activation_ended(gu: GameUnit, ended: bool) -> void:
 	var target: GameUnit = CoreActivation.last_target
 	CoreActivation.last_target = null
 	if gu != null and ended:   # step 52c: `ended`, as a round end may have refreshed the flag
-		gu.unit_properties.erase("teleport_activation")
+		CoreActivation.rules_holder(gu).unit_properties.erase("teleport_activation")
 		CoreActivation.announce(self, gu, target)
 
 
@@ -11948,6 +11948,7 @@ func _solo_battleborn_recovery() -> void:
 ## Supply the live book rows and the same joined view as the other most-models checks.
 ## The core returns the rule and target together, or an empty offer.
 func _solo_round_start_recovery_rule(gu: GameUnit) -> Dictionary:
+	gu = CoreActivation.rules_holder(gu)
 	var view := AiEv.rules_view(gu, _solo_takedown_solo.is_empty() or gu != _solo_takedown_solo.get("unit"))
 	var system := RulesRegistry.system_of_unit(gu)
 	var faction := RulesRegistry.faction_of_unit(gu)
@@ -20544,7 +20545,7 @@ func _solo_growth_round_start(opening := false) -> void:
 ## Shared table writer for Teleport / Ethereal stamps, used by `_solo_apply_teleport` and `CoreActivation._land_teleport`.
 func _solo_stamp_teleport(unit: GameUnit, to: Vector2) -> void:
 	unit.unit_properties["teleport_used_this_activation"] = true
-	unit.unit_properties["teleport_activation"] = AiActRecorder.activation_serial
+	CoreActivation.rules_holder(unit).unit_properties["teleport_activation"] = AiActRecorder.activation_serial   # whose bands pay for it
 	unit.unit_properties["teleport_to"] = to
 
 
