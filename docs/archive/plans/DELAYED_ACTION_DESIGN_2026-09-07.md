@@ -6,11 +6,11 @@ Pass-Turn primitive it is mapped to (private research index, kept outside this r
 
 ## 1. What the rule does on the table
 
-Book text, word-identical in all 11 snapshot books that carry it (6 gf, 5 aof), at book level in each book's
-`specialRules[]`:
+The rule in our words (the text is the same in all 11 snapshot books that carry it: 6 gf, 5 aof; at book level in each
+book's `specialRules[]`):
 
-> "Once per round, if your opponent has more units left to activate than you, then this model's unit
-> may pass its turn instead of activating (may still be activated later)."
+> once per round, if the opponent has more units left to activate than you, this model's unit may
+> pass its turn instead of activating, and may still be activated later.
 
 Four clauses, all four already enforced on the table: once per round **per carrier unit** (`DELAYED_ACTION_STAMP`,
 `solo_controller.gd:7950`), **strictly** more (`delayed_action_surplus`, `:7959` — antisymmetric, so two carriers

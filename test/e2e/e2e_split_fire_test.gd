@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## E2E — #226 SPLIT FIRE (GF v3.5.1 p.8: "Each group may be fired at a different target,
-## however you may fire only at up to two different targets"): the declared split resolves
+## E2E — #226 SPLIT FIRE (GF v3.5.1 p.8: each weapon group may target a different unit,
+## but no more than two different targets are allowed): the declared split resolves
 ## each weapon group at ITS target and completes the activation exactly once. Drives the
 ## real volley resolvers on main.tscn (the dialog itself is player-side; headless bypasses).
 

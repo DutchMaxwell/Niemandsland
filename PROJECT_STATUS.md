@@ -161,9 +161,9 @@ may not hand off again, and the pair still owes the opponent exactly one activat
 a human player's buff simply never happened. It now runs on both sides; your target is picked
 automatically for v1 and every application is named in the log. Skirmish books that print "pick up
 to 4 friendly units" now really pick up to four.
-**Delayed Action — passing a turn** — *"Once per round, if your opponent has more units left to
-activate than you, then this model's unit may pass its turn instead of activating (may still be
-activated later)."* A carrier's radial menu gains a **Pass** entry: the turn goes to your opponent
+**Delayed Action — passing a turn** — once per round, when the opponent has more units left to
+activate than you, this model's unit may pass instead of activating and may still be activated
+later. A carrier's radial menu gains a **Pass** entry: the turn goes to your opponent
 and the unit stays available for later in the same round. The entry is offered whenever the unit
 carries the rule and, when the condition does not hold, refused *with the counts it measured*
 rather than quietly hidden. Units waiting in Ambush reserve are off the table and do not count as

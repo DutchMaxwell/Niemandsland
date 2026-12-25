@@ -384,9 +384,9 @@ func test_move_bands_clamps_at_zero() -> void:
 
 
 # === NML-1121: ghostly_undead/shadow_stalkers "Ethereal" — registry primitive "Teleport" now
-# carries advance_mod/rush_mod -6/-6 (Army Forge v3.5.3 text: "Once per activation, before
-# attacking, place this model anywhere fully within 6\" of its position. This model moves -6\"
-# when using Advance, and -6\" when using Rush/Charge."), and "Teleport" joined the registry
+# carries advance_mod/rush_mod -6/-6 (Army Forge v3.5.3 text: once per activation, before
+# attacking, place this model wholly within 6\" of where it stands; it moves -6\" on Advance
+# and -6\" on Rush/Charge), and "Teleport" joined the registry
 # pass's primitive allowlist (movement_range_controller.gd:179) so it can be read at all. ===
 
 func test_move_bands_ethereal_registry_only() -> void:

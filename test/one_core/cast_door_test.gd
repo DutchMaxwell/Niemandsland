@@ -307,8 +307,8 @@ func test_a_utility_spell_is_taken_by_the_door(timeout := 600000) -> void:
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("a probe refused: %s" % str(CoreActivation.cast_probe_reasons)).is_equal(0)
 
 
-## Deep Hypnosis (GF Soul-Snatcher Cults v3.6.1: "... which must take a Morale Test. If failed you may move it by up to 6" in a
-## straight line in any direction"): from the core's morale-test spells epoch a hit forces the test on the table's foe - a
+## Deep Hypnosis (GF Soul-Snatcher Cults v3.6.1: the target must take a Morale Test; if it fails, you
+## may move it up to 6" in a straight line in any direction): from the core's morale-test spells epoch a hit forces the test on the table's foe - a
 ## failed one leaves it Shaken and pushes it 6" away from the caster, a passed one leaves it standing - and the battle log names
 ## the test and its result. Below the epoch (the recorder's live one) a hit lands no test, no Shaken, no move.
 func test_deep_hypnosis_forces_a_morale_test_from_the_morale_test_spells_epoch(timeout := 900000) -> void:
