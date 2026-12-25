@@ -47,6 +47,7 @@ fn preview_and_landing_agree_after_every_click_on_random_boards() {
         let st = alloc_state(["gf", "aof"][board % 2], host, heroes);
         let deadly: Vec<i64> = (0..1 + below(4)).map(|_| [0, 1, 3, 3, 6][below(5)]).collect();
         let pool = below(4);
+        assert_eq!(land(&st, &deadly, pool, &[], NEW), land(&st, &deadly, pool, &[], NEW - 1), "board {board}: left to the game");
         let mut picks: Vec<usize> = Vec::new();
         for k in 0..deadly.len() + pool {
             let opts = wound_alloc_options(&st, 0, &picks, &deadly, NEW);
