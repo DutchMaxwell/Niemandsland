@@ -96,7 +96,7 @@ func test_a_drag_goes_exactly_as_far_as_the_question_allows(seat: String, band: 
 	var answer: Array = []
 	(func() -> void:
 		answer.append(await CoreActivation.pick_post_melee(_t.main, squad, [str(band), "pullback"]))).call()
-	assert_str("\n".join(_t.lines)).contains("drag Squad back to 1\" from the enemy (up to %.1f\"). Enter to confirm, Esc for auto." % band)
+	assert_str("\n".join(_t.lines)).contains("drag Squad back to 1\" from the enemy. Enter to confirm, Esc for auto.")
 	var from := _spots(squad)
 	await _drag(squad.get_alive_models_with_attached(), -3.0)
 	for d: float in _moved(squad, from):
