@@ -175,7 +175,7 @@ func test_usable_base_value() -> void:
 
 ## The Vampiric Undead Butcher Titan (AoF) has no Army Forge base (3.5.3: round "" / square ""). Keyword-less at
 ## Tough(18) the fallback read it as a VEHICLE: a 105x170 oval that scaled the stitched corpse giant to ~211 mm. It gets
-## the rulebook's GIANT base (AoF Advanced Rules v3.5.1 p.4: 100 mm tall, 120 mm oval), 120x92 like
+## the rulebook's GIANT base (AoF Advanced Rules v3.5.1 p.4: giants are 100 mm tall on 120 mm oval bases), 120x92 like
 ## every AoF titan with a listed base.
 func test_fallback_butcher_titan_gets_rulebook_giant_oval() -> void:
 	var unit := OPRApiClient.OPRUnit.new()

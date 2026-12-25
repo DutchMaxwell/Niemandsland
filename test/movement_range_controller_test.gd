@@ -334,8 +334,8 @@ func test_move_bands_free_text_rule_grant_no_longer_moves_the_bands() -> void:
 
 
 # === NML-1123: a band aura and the bare rule it grants are ONE rule, counted once ===
-# AoF/GF Advanced Rules v3.5.1 p.13, Rules Priority & Stacking Effects: the band aura and the
-# bare rule it grants are one rule, counted once.
+# AoF/GF Advanced Rules v3.5.1 p.13, Rules Priority & Stacking Effects: repeated instances of one
+# rule do not stack (unless it has (X) or says otherwise), so the band aura and its base count as one.
 # Fast / Rapid Charge carry no (X). The aura expansion
 # (OPRArmyManager.expand_auras_of) stamps the bare base onto the unit, so the unit holds both names.
 

@@ -189,9 +189,9 @@ func test_online_guest_seat_the_pick_is_the_cores(timeout := 120000) -> void:
 	await _online(2)
 
 
-## Piercing Spotter (army book, GF High Elf Fleets 3.5.3, no page): the core rolls the 4+ marker
-## die against a target within 30" in sight, and friendly attacks may spend markers for +AP(X). It rolls
-## before the
+## Piercing Spotter (army book, GF High Elf Fleets 3.5.3, no page): once per activation the core rolls
+## one die against a target within 30" in sight, a 4+ places its marker; friendly attacks may spend
+## markers for +AP(X). It rolls before the
 ## bearer's own attacks; the check's dice-less replay has no face for it, yet the marker only moves AP, never which weapon
 ## fires, so the check must still answer. RED on main: the click is refused ("the rules core could not check this target").
 func test_a_piercing_spotter_bearer_may_shoot_its_pick(timeout := 120000) -> void:

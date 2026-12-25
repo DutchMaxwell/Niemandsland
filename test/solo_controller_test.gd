@@ -1590,8 +1590,8 @@ func test_vanguard_pushes_forward_out_of_the_deploy_zone() -> void:
 	assert_bool(c.z < 0.3 - 0.01).is_true()   # left the zone toward the enemy side (9" = 0.2286 m)
 
 
-## EPOCH_16 Vanguard free placement (sweeps A/C — one defect under three names): the rule gives a
-## free choice within 9" after deployment, so
+## EPOCH_16 Vanguard free placement (sweeps A/C — one defect under three names): after deployment the
+## model may be placed anywhere fully within 9" of its position, so
 ## with a legal spot toward a BACKWARD objective (behind the zone, off the forward line) the free
 ## choice must be able to take it — the old directional push shoves the unit toward the table
 ## centre instead and can never step sideways or backwards.
@@ -2372,8 +2372,8 @@ func test_spell_conduit_extends_the_cast_origin() -> void:
 
 
 # === Reanimation (army-book, Robot Legions 3.5.2) — the pure halves =========================
-# Reanimation: at activation the core rolls up to the unit's maximum models/wounds, each 5+ restoring
-# one model/wound. The rule reaches the table only through the hero upgrade "Reanimation Aura"
+# Reanimation: at activation the core rolls as many dice as the unit's maximum models/wounds, each 5+
+# may restore one model/wound. The rule reaches the table only through the hero upgrade "Reanimation Aura"
 # (grants Reanimation to the model and its unit).
 
 
