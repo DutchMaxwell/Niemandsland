@@ -1408,6 +1408,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	if not is_same(replace_pick.get("out"), out):
 		return ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
+	main.undo_manager.expire_move_takebacks()   # the answer stands: the core goes on from it, so Ctrl+Z cannot take its drag back
 	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
@@ -3629,8 +3630,9 @@ static func _models_by_slot(start_models: Array, gu: GameUnit) -> Array:
 
 
 ## Lands one step's landings on the table (O4 b): a wound shows at once on the wound marker, the dead leave right
-## after the saves. Every need_roll repeats the earlier landings (the list only ever grows at its end); `done` skips what
-## this activation already landed.
+## after the saves. Every need_roll repeats the earlier landings; `done` skips what this activation already landed. The list grows
+## at its end, but for a move after the melee left to the core: the spot shown for the question is gone, and the spot after the
+## move has its number. So a move counts as landed by its number and its spots.
 ## P4.0-2: what is remembered is the landing, `(event index, unit, slot)` -> the model it landed on, not the model: a model
 ## wounded by one landing and wounded or killed by a later one takes both.
 ## P4.0-1: each landed model also carries the core's `(unit, slot)`. For now the position still decides which model it is
@@ -3642,7 +3644,7 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 		var lgu: GameUnit = main.opr_army_manager.game_units.get(str(entry["unit"]))
 		var by_slot: Array = _models_by_slot(start_models, lgu) if lgu != null else []
 		if lgu != null and not (entry.get("moved_to", []) as Array).is_empty():
-			var key := "%d:%s:move" % [event, entry["unit"]]
+			var key := "%d:%s:move:%s" % [event, entry["unit"], entry["moved_to"]]
 			if lgu == active and not done.has(key):   # 27c: the active unit's own move is a fall's - the model the core moved
 				done["moved_self"] = _moved_model(start_models, lgu, entry["moved_to"])
 			_land_push(main, lgu, entry["moved_to"], start_models, done, key)

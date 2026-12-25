@@ -43,15 +43,20 @@ func _table(seat: String, sys: String, rules: Array, faction: String) -> void:
 	_enemy(sys)
 
 
-func _enemy(sys: String) -> void:
-	_guard = _t.unit(sys, 2, "Guard", 1, 18, 0.0, 0.0)
+func _enemy(sys: String, tough := 18, weapon := {}) -> void:
+	_guard = _t.unit(sys, 2, "Guard", 1, tough, 0.0, 0.0, weapon)
 	_far = _t.unit(sys, 2, "Far", 1, 1, 16.0, 20.0, BLADE)
 
 
-## The questions of other rules (a push in the skirmish games) are answered with no.
+## The questions of other rules (a push in the skirmish games) are answered with no, only a strike back with yes.
 func _decline(node: Node) -> void:
 	if node is PromptCard:
-		node.call_deferred("resolve", false)
+		_reply.call_deferred(node)
+
+
+func _reply(card: PromptCard) -> void:
+	if card.find_children("*", "CheckBox", true, false).is_empty():   # a list of targets waits for its test
+		card.resolve(card.find_children("*", "Button", true, false).any(func(b: Button) -> bool: return b.text == "Strike back"))
 
 
 func _said() -> String:
@@ -79,6 +84,12 @@ func _key(code: Key) -> void:
 
 ## The drag into contact and the click on the enemy; the move back after the fight is left to the game.
 func _charge() -> void:
+	await _fight()
+	_key(KEY_ESCAPE)
+
+
+## The same up to the question for the move after the fight.
+func _fight() -> void:
 	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
 	var all := _runner.get_alive_models_with_attached()
 	await _t.walk(_runner, -BASE_IN - _x(), 0.0, CoreActivation.CAP_CHARGE, all)
@@ -88,7 +99,6 @@ func _charge() -> void:
 	_t.main.seed_tray_rng(1)
 	_t.aim(_runner, _guard, true)
 	await _until("no move back after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows("Consolidation: drag"))
-	_key(KEY_ESCAPE)
 
 
 func _asked(rule: String, inches: int) -> void:
@@ -156,21 +166,27 @@ func test_an_auto_charge_asks_for_the_step() -> void:
 	assert_float(from - _x()).override_failure_message(_said()).is_equal_approx(2.0, 0.05)
 
 
-func test_an_imported_unit() -> void:
-	await _boot("H")
-	assert_bool(_t.main.set_table_system("gf", "P1")).is_true()
+## The Prosecution Sisters of an imported list and their joined Hero with `rules`, 6" from the Guard.
+func _import(seat: String, rules: Array, tough := 18, weapon := {}) -> void:
+	await _boot(seat)
+	if seat != "G":   # a guest takes the host's
+		assert_bool(_t.main.set_table_system("gf", "P1")).is_true()
 	await _t.import_list(FIXTURE, 1)
 	await _t.runner.simulate_frames(4)
 	var all: Array = _t.main.opr_army_manager.game_units.values()
 	_runner = all.filter(func(g: GameUnit) -> bool: return g.get_name() == "Prosecution Sisters")[0]
 	for u: GameUnit in [_runner] + _runner.get_attached_heroes():   # the whole joined unit
-		u.unit_properties["special_rules"] = (u.unit_properties.get("special_rules", []) as Array) + ["Hit & Run"]
+		u.unit_properties["special_rules"] = (u.unit_properties.get("special_rules", []) as Array) + rules
 	for g: GameUnit in all:
 		var mine: bool = g == _runner or g.get_attached_to() == _runner
 		for j in g.models.size():
 			(g.models[j] as ModelInstance).node.global_position = Vector3((-6.0 - BASE_IN if mine else -30.0) * INCH, 0.0,
 				(j * 1.6 - (2.0 if mine and g != _runner else 0.0) + (0.0 if mine else 3.0 * all.find(g))) * INCH)
-	_enemy("gf")
+	_enemy("gf", tough, weapon)
+
+
+func test_an_imported_unit() -> void:
+	await _import("H", ["Hit & Run"])
 	await _charge()
 	await _asked("Hit & Run", 3)
 	var hero := (_runner.get_attached_heroes()[0].models[0] as ModelInstance).node
@@ -181,6 +197,123 @@ func test_an_imported_unit() -> void:
 	assert_float(from[0] - _x()).override_failure_message(_said()).is_equal_approx(2.0, 0.05)
 	assert_float(from[1] - hero.global_position.x / INCH).override_failure_message("the joined Hero stays behind").is_equal_approx(2.0, 0.05)
 	assert_bool(_spent()).is_true()
+
+
+func _spots() -> Array:
+	return _runner.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector2:
+		return Vector2(m.node.global_position.x, m.node.global_position.z) / INCH)
+
+
+## Every model of the joined unit stands `inches` from its spot in `from`, or at least that far with `or_more`.
+func _all_went(from: Array, inches: float, what: String, or_more := false) -> void:
+	var now := _spots()
+	for i in now.size():
+		var far: float = (now[i] as Vector2).distance_to(from[i])
+		assert_bool(far >= inches if or_more else absf(far - inches) < 0.05).override_failure_message(
+			"%s: model %d went %.2f\", not %.1f\":\n%s" % [what, i, far, inches, _said()]).is_true()
+
+
+func _drag(inches: float) -> void:
+	await _t.walk(_runner, -inches, 0.0, int(_t.main.object_manager._movement_cap), _runner.get_alive_models_with_attached())
+
+
+## The enemy is destroyed and the unit is asked for its move of up to 3": it drags `drag_in` and confirms, or with 0 leaves it to the
+## game (Esc). Returns the spots the models stand on when the step is asked: they show that move already.
+func _move_after_the_kill(drag_in: float) -> Array:
+	await _until("no move after the fight", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows("Consolidation: drag"))
+	await _t.runner.simulate_frames(2)   # the card of the strike back still takes the keys in the frame it closes
+	var melee := _spots()
+	if drag_in > 0.0:
+		await _drag(drag_in)
+	_key(KEY_ENTER if drag_in > 0.0 else KEY_ESCAPE)
+	await _until("the step is not asked", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows(STEP))
+	assert_int(_t.count("Prosecution Sisters consolidates up to 3\"")).override_failure_message(_said()).is_equal(1)
+	_all_went(melee, 2.0, "the move after the fight is not on the table", true)
+	return _spots()
+
+
+func test_the_step_starts_where_the_move_after_a_kill_ended(seat: String, drag_in: float, test_parameters := [
+		["H", 0.0], ["S", 0.0], ["O", 0.0], ["G", 0.0], ["H", 2.8]]) -> void:
+	await _import(seat, ["Hit & Run"], 1)
+	await _fight()
+	var from := await _move_after_the_kill(drag_in)
+	await _drag(2.5)
+	_key(KEY_ENTER)
+	await _over(seat)
+	_all_went(from, 2.5, "the step")
+	assert_int(_t.count("Hit & Run: Prosecution Sisters steps up to 3\"")).override_failure_message(_said()).is_equal(1)
+
+
+func test_who_stays_after_a_kill_does_not_jump() -> void:
+	await _import("H", ["Hit & Run"], 1)
+	await _fight()
+	var from := await _move_after_the_kill(0.0)
+	_key(KEY_ESCAPE)
+	await _over("H")
+	_all_went(from, 0.0, "who stays")
+
+
+## The Guard charges the Runner and is destroyed by the strike back. The Runner has walked 2" in its own activation (`walked`), or
+## has not activated yet.
+func _be_charged(walked: bool) -> void:
+	await _import("H", ["Hit & Run"], 1, BLADE)
+	var first: GameUnit = _runner if walked else _t.main.opr_army_manager.game_units.values().filter(func(g: GameUnit) -> bool:
+		return g != _runner and not g.is_attached() and g.unit_properties.get("player_id") == 1)[0]
+	assert_bool(await _t.start(first)).override_failure_message(_said()).is_true()
+	if walked:
+		await _t.walk(_runner, -2.0, 0.0, CoreActivation.CAP_ADVANCE, _runner.get_alive_models_with_attached())
+	await _t.end(first)
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	await _t.walk(_guard, -8.0 if walked else -6.0, 0.0, CoreActivation.CAP_CHARGE)
+	_t.main.seed_tray_rng(1)
+	_t.aim(_guard, _runner, true)
+
+
+## Nothing takes from the charged unit's step, neither its own walk nor the move after the fight, and the step takes nothing from its
+## activation later in the round.
+func test_a_charged_unit_has_its_whole_step(walked: bool, drag_in: float, test_parameters := [[true, 0.0], [true, 2.8], [false, 2.8]]) -> void:
+	await _be_charged(walked)
+	var from := await _move_after_the_kill(drag_in)
+	assert_str(_t.ring(_runner.models[0])).contains("Advance 3\"")
+	await _drag(2.5)
+	_key(KEY_ENTER)
+	await _until("the activation does not end", func() -> bool: return _guard.is_activated and not CoreActivation.replacing(_runner))
+	_all_went(from, 2.5, "the step")
+	assert_str(_t.ring(_runner.models[0])).contains("Advance 6\"")
+
+
+## Once the move after the fight is answered the step counts from it: Ctrl+Z does not take it back.
+func test_the_answered_move_is_not_taken_back(charged: bool, test_parameters := [[false], [true]]) -> void:
+	if charged:
+		await _be_charged(true)
+	else:
+		await _import("H", ["Hit & Run"], 1)
+		await _fight()
+	var from := await _move_after_the_kill(2.8)
+	var undo := InputEventKey.new()
+	undo.keycode = KEY_Z
+	undo.ctrl_pressed = true
+	undo.pressed = true
+	_t.main.get_viewport().push_input(undo)
+	await _t.runner.simulate_frames(5)
+	_all_went(from, 0.0, "Ctrl+Z")
+	_key(KEY_ESCAPE)
+	await _until("the step is not answered", func() -> bool: return _t.count("Hit & Run: Prosecution Sisters stays put") == 1)
+
+
+## Retreating Strike after the move that follows a kill: who is in reach is asked where that move ended.
+func test_the_strike_is_chosen_where_the_move_ended() -> void:
+	await _table("H", "aof", ["Retreating Strike(6)"], "dark_elves")
+	_guard.models[0].wounds_current = 1
+	for z: float in [-3.0, 3.0]:
+		_t.unit("aof", 2, "Near %d" % int(z), 1, 9, -2.0, z, BLADE)
+	await _fight()
+	var melee := _spots()
+	_key(KEY_ESCAPE)
+	var boxes := func() -> Array: return _t.main.find_children("*", "CheckBox", true, false).filter(func(b: CheckBox) -> bool:
+		return b.is_visible_in_tree() and b.text.begins_with("Near"))
+	await _until("no target is asked", func() -> bool: return boxes.call().size() == 2)
+	_all_went(melee, 1.0, "the move after the fight is not on the table", true)
 
 
 ## The step and Dash are two rules: Dash comes at the End of the activation, after the step.

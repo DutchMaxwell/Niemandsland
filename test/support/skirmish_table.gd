@@ -46,6 +46,9 @@ class WireNet extends "res://scripts/network_manager.gd":
 		pass
 	func push_busy_state_to_peer(_peer_id: int) -> void:
 		pass
+	func broadcast_army_batched(_units: Array[Dictionary], _objects: Array[Array], _player: int, _name: String,
+			_rules: Dictionary) -> void:   # the real one waits on the tree's timer between its frames
+		pass
 	func disconnect_game() -> void:   # the real one needs the tree's multiplayer API; the room is gone all the same
 		active = false
 		is_host = false
@@ -378,6 +381,15 @@ func cap_inches(m: ModelInstance, cap: int) -> float:
 	var inches: float = om._compute_movement_cap_meters() / INCH
 	om._deselect_all()
 	return snappedf(inches, 0.01)
+
+
+## What the range ring of `m` says (key M): its bands in inches.
+func ring(m: ModelInstance) -> String:
+	var rings: Node = main.movement_range_controller
+	rings.toggle([m.node])
+	var said := ", ".join(rings.find_children("*Label", "Label3D", true, false).map(func(l: Label3D) -> String: return l.text))
+	rings.clear(m.node)
+	return said
 
 
 ## A player's shot of `att` at `target` through the table's human attack door.
