@@ -5631,7 +5631,8 @@ fn precision_markers_spend(
 /// (`acts::rule_on`, frozen at `EPOCH_5_TABLE_RULES`) — a live "Unwieldy"
 /// grant on the charger's chain.
 fn charger_strikes_last(statics: &[UnitStatic], state: &State, si: usize, seams: Seams) -> bool {
-    statics[state.roster.profile[si]].ctx.unwieldy
+    let at = rules_member(state, si, seams.rules_epoch); // a Hero left alone strikes in his own order
+    statics[state.roster.profile[at]].ctx.unwieldy
         || (rule_on(seams.rules_epoch, EPOCH_5_TABLE_RULES) && mods::granted(state, si, "Unwieldy"))
 }
 
@@ -11598,7 +11599,8 @@ fn impact_phase(
     let rating_of = |host: i64, of: fn(&Ctx) -> i64| if host > 0 || hero_dice == (0, 0) { host } else {
         next.attached[si].iter().filter(|&&h| next.alive[h] > 0).map(|&h| of(&statics[next.roster.profile[h]].ctx)).max().unwrap_or(0)
     };
-    let meta = [("Impact", rating_of(us.ctx.impact, |c| c.impact)), ("Heavy Impact", rating_of(us.ctx.heavy_impact, |c| c.heavy_impact))];
+    let own = &statics[next.roster.profile[rules_member(next, si, rules_epoch)]].ctx; // a fallen squad rolls none of them
+    let meta = [("Impact", rating_of(own.impact, |c| c.impact)), ("Heavy Impact", rating_of(own.heavy_impact, |c| c.heavy_impact))];
     let mut caused = 0;
     for (i, (dice, ap)) in pools.into_iter().enumerate() {
         let Some(at) = standing_member(next, ti, seams).filter(|_| dice > 0) else {
@@ -12496,7 +12498,7 @@ fn tray_charge_closest(
     if charger_last && rule_on(seams.rules_epoch, EPOCH_73_V36) {
         shot.log.push(format!("Unwieldy: {} strikes last on the charge", charger_static.name));
         say_melee(tray, next.player[si], format!("Unwieldy: {} strikes last on the charge", charger_static.name));
-    } else if charger_static.ctx.unwieldy_mixed {
+    } else if statics[next.roster.profile[rules_member(next, si, seams.rules_epoch)]].ctx.unwieldy_mixed {
         shot.log.push(format!("Unwieldy: {} has it on some weapons only - normal strike order (per-weapon order not modelled)", charger_static.name));
         say_melee(tray, next.player[si], format!("Unwieldy: {} has it on some weapons only - normal strike order (per-weapon order not modelled)", charger_static.name));
     }
