@@ -17809,7 +17809,7 @@ fn resolve_with(
                     let line = format!("Quick Throw: {} fires at {} out of sight without holding",
                         statics[pi_s].name, statics[next.roster.profile[ti]].name);
                     say_rule(tray, "quick_throw", next.player[si], || line.clone());
-                    shot.log.push(line);
+                    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { shot.log.push(line); }   // older records hold no such line
                 }
             }
             if mark_indirect && !(next.sees(si, &shoot_key) && los_clear(&next, si, ti)) {

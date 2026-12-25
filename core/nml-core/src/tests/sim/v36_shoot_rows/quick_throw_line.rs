@@ -18,7 +18,7 @@ fn quick_mortar(system: &str, faction: &str, epoch: u32) -> Vec<ShootProfile> {
     UnitStatic::build_for(&mut reg, p, epoch).shoot
 }
 
-fn quick_line(system: &str, faction: &str, kind: i64, in_sight: bool, indirect: bool) -> (Vec<String>, Vec<String>) {
+fn quick_line(system: &str, faction: &str, kind: i64, in_sight: bool, indirect: bool, epoch: u32) -> (Vec<String>, Vec<String>) {
     let (mut st, mut statics) = buff_line();
     st.player = vec![1, 1, 0, 0];
     st.profiles = Rc::new(Profiles { list: vec![st.profiles.list[0].clone(); 4], index: HashMap::new() });
@@ -29,8 +29,8 @@ fn quick_line(system: &str, faction: &str, kind: i64, in_sight: bool, indirect: 
     (statics[0].name, statics[2].name) = ("Att".into(), "Def".into());
     statics[0].model_count = 1;
     statics[0].wounds_max = vec![1];
-    statics[0].ctx.rules_epoch = crate::acts::CURRENT_RULES_EPOCH;
-    statics[0].shoot = quick_mortar(system, faction, crate::acts::CURRENT_RULES_EPOCH);
+    statics[0].ctx.rules_epoch = epoch;
+    statics[0].shoot = quick_mortar(system, faction, epoch);
     if !indirect {
         statics[0].shoot[0].indirect = false;
     }
@@ -44,14 +44,14 @@ fn quick_line(system: &str, faction: &str, kind: i64, in_sight: bool, indirect: 
     if kind == ADVANCE {
         act.dest = Some([-IN2M, 0.0, 0.0]);
     }
-    let seams = Seams { sighting: true, moved_shoot: true, rules_epoch: crate::acts::CURRENT_RULES_EPOCH, tray_exact: true, ..Default::default() };
+    let seams = Seams { sighting: true, moved_shoot: true, rules_epoch: epoch, tray_exact: true, ..Default::default() };
     let mut tray = Tray::supplied(vec![vec![1]]);
     let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &act, &Terrain::absent(), seams, &mut GodotRng::new(0), &mut tray).unwrap();
     (tray.all_lines().into_iter().map(|l| l.text).collect(), shot.log)
 }
 
 fn assert_quick_line(system: &str, faction: &str) {
-    let (lines, log) = quick_line(system, faction, ADVANCE, false, true);
+    let (lines, log) = quick_line(system, faction, ADVANCE, false, true, crate::acts::CURRENT_RULES_EPOCH);
     let want = "Quick Throw: Att fires at Def out of sight without holding";
     assert_eq!(lines.iter().filter(|l| *l == want).count(), 1, "{lines:?}");
     let said = lines.iter().position(|l| l == want).unwrap_or_else(|| panic!("no Quick Throw line: {lines:?}"));
@@ -78,9 +78,23 @@ fn quick_throw_stays_silent_in_sight_holding_and_without_indirect() {
         (HOLD, false, true, "unit held"),
         (ADVANCE, true, false, "weapon without Indirect"),
     ] {
-        let (lines, log) = quick_line("gff", "ratmen_clans", kind, in_sight, indirect);
+        let (lines, log) = quick_line("gff", "ratmen_clans", kind, in_sight, indirect, crate::acts::CURRENT_RULES_EPOCH);
         assert!(lines.iter().any(|l| l == "Att fires at Def"), "{label}: the control shot fires: {lines:?}");
         assert!(!lines.iter().any(|l| l == want), "{label}: no Quick Throw line: {lines:?}");
         assert!(!log.iter().any(|l| l == want), "{label}: no recorded Quick Throw line: {log:?}");
+    }
+}
+
+/// A game recorded below epoch 199 fires the same shot and replays with the log it was recorded with, without this line; the
+/// table's battle log has it at every epoch.
+#[test]
+fn quick_throw_is_not_added_to_a_record_below_199() {
+    let want = "Quick Throw: Att fires at Def out of sight without holding";
+    for (system, faction) in [("gff", "ratmen_clans"), ("aofs", "ratmen")] {
+        for epoch in [181, crate::acts::EPOCH_199_MARK_GRANTS - 1] {
+            let (lines, log) = quick_line(system, faction, ADVANCE, false, true, epoch);
+            assert_eq!(lines.iter().filter(|l| *l == want).count(), 1, "{system} {epoch}: {lines:?}");
+            assert!(!log.iter().any(|l| l == want), "{system} {epoch}: {log:?}");
+        }
     }
 }
