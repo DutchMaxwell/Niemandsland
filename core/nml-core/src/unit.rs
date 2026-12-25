@@ -747,6 +747,8 @@ pub struct Ctx {
     pub pierce_melee_from: &'static str,
     /// A live `grants_rule: "Piercing Assault"` — AP(+1) while charging.
     pub pierce_assault_grant: bool,
+    /// Rule name behind `pierce_assault_grant` (`EPOCH_199_MARK_GRANTS`, tray only).
+    pub pierce_assault_from: &'static str,
     // --- EPOCH 44 SURGE MARK (sweep C row `Surge Mark`). ---
     /// A live `grants_rule: "Surge"` from the Surge Mark itself (`tray_vs_marks`
     /// places it at the attack seam, the exchange spends it): the two Surge
@@ -805,6 +807,8 @@ pub struct Ctx {
     pub growth_hit_name: &'static str,
     /// `EPOCH_186_TRAY_AP_ONCE`: the own-weapon AP spell whose once-record this attack reads (`dice::say_spell_ap`), "" = none.
     pub spell_ap_name: &'static str,
+    pub ap_mod_name: &'static str,
+    pub ap_mod_val: i64,
     pub growth_fortify_name: &'static str,
     /// Door lines: the growth ladder's Defense parts as the table's Pierce line lists them (`<rule> +<bonus>`, joined with ", ";
     /// `dice::say_pierce`), stamped by `sim::ctx_live` beside `growth_def_mod` ("" = none). Interned.
@@ -881,6 +885,8 @@ pub struct Ctx {
     /// backfire stamp. Set at the two attack seams (sim.rs), folded in both
     /// AP merges (dice.rs volley + melee), gated epoch 7.
     pub reckless_ap: i64,
+    pub reckless_ap_self: bool,
+    pub reckless_ap_target: bool,
     /// FEAT PR 3 — the once-per-game latch feats' ONE-ACTIVATION windows,
     /// set by the resolve seams (volley / strike) while the bearer's #827
     /// `feats_used` latch is still open, folded by the dice seams exactly
@@ -5066,6 +5072,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         pierce_melee_grant: false,
         pierce_melee_from: "",
         pierce_assault_grant: false,
+        pierce_assault_from: "",
         surge_mark_grant: false,
         indirect_mark: false,
         indirect_own: false,
@@ -5078,6 +5085,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         growth_ap_name: "",
         growth_hit_name: "",
         spell_ap_name: "",
+        ap_mod_name: "",
+        ap_mod_val: 0,
         growth_fortify_name: "",
         growth_def_parts: "",
         defense_mod_parts: "",
@@ -5093,6 +5102,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         ambush_arrival_ap: 0,
         tag_ap_mod: 0,
         reckless_ap: 0,
+        reckless_ap_self: false,
+        reckless_ap_target: false,
         feat_hit_bonus: 0,
         feat_ap_bonus: 0,
     }

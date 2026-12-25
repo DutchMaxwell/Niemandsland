@@ -3146,6 +3146,9 @@ pub(crate) fn tray_strafing(
         // The table passes `moved=true` for the strafe volley (main.gd:3007) —
         // the Indirect moved-penalty fold reads it.
         let mut att = ctx_live_vs(ctx_of(um, next, b), statics, next, b, target, false, seams.rules_epoch);
+        if tray.feed().is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            stamp_live_ap_names(next, b, false, &mut att);
+        }
         att.moved_this_round = true;
         att.strafe_volley = !reach_gate;
         att.side = next.player[b];
@@ -10786,6 +10789,27 @@ fn melee_members<'a>(statics: &'a [UnitStatic], next: &State, parts: &'a [(usize
     }).collect()
 }
 
+/// `EPOCH_199_MARK_GRANTS` (tray-only, never called during search): stamp live AP rule names.
+fn stamp_live_ap_names(state: &State, i: usize, melee: bool, att: &mut Ctx) {
+    if let Some(r) = [Some(i), state.attached_to[i]].into_iter().flatten()
+        .flat_map(|u| &state.buffs[u])
+        .find(|r| mods::matches(r, mods::Role::Ap, melee) && r.ap_mod != 0
+            && crate::spell::utility_ap_name(&r.name).is_empty())
+    {
+        att.ap_mod_name = crate::rules::intern(&r.name);
+        att.ap_mod_val = r.ap_mod;
+    }
+    if melee && att.pierce_assault_grant && att.pierce_assault_from.is_empty() {
+        let chain = std::iter::once(i).chain(state.attached_to[i])
+            .chain(state.attached[i].iter().copied());
+        if let Some(r) = chain.flat_map(|u| &state.buffs[u]).find(|r| {
+            !r.attackers && matches!(crate::rules::base_rule_name(&r.grants_rule).as_str(), "Piercing Assault" | "Piercing Charge")
+        }) {
+            att.pierce_assault_from = crate::rules::intern(&r.name);
+        }
+    }
+}
+
 /// `strike_phase` with the charge's "closest valid target" verdict (ruling R1), judged by the caller on the pre-move board.
 #[allow(clippy::too_many_arguments)]
 fn strike_phase_closest(
@@ -10933,8 +10957,12 @@ fn strike_phase_closest(
         // Reckless Piercing (epoch 7, main.gd:6017): the chain's buff stamp
         // and the TARGET's backfire stamp both ride the +AP fold —
         // `att.reckless_ap`'s net read.
-        att.reckless_ap = (next.reckless_ap_round[*mi] == next.round) as i64
-            + (next.reckless_backfire_round[ti] == next.round) as i64;
+        att.reckless_ap_self = next.reckless_ap_round[*mi] == next.round;
+        att.reckless_ap_target = next.reckless_backfire_round[ti] == next.round;
+        att.reckless_ap = i64::from(att.reckless_ap_self) + i64::from(att.reckless_ap_target);
+        if tray.feed().is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            stamp_live_ap_names(next, *mi, true, att);
+        }
         if rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) {
             let uf = &statics[next.roster.profile[*mi]];
             if uf.piercing_feat_ap > 0 && spend_attack_feat(statics, next, None, (si, *mi), Feat::Piercing, sc, seams.rules_epoch, tray, shot) {
@@ -18254,8 +18282,14 @@ fn resolve_with(
                                 // Reckless Piercing (epoch 7, `resolve_with`):
                                 // the chain's buff stamp and the TARGET's
                                 // backfire stamp — the net in `att.reckless_ap`.
-                                att.reckless_ap = (next.reckless_ap_round[*mi] == next.round) as i64
-                                    + (next.reckless_backfire_round[g.ti] == next.round) as i64;
+                                att.reckless_ap_self = next.reckless_ap_round[*mi] == next.round;
+                                att.reckless_ap_target = next.reckless_backfire_round[g.ti] == next.round;
+                                att.reckless_ap = i64::from(att.reckless_ap_self) + i64::from(att.reckless_ap_target);
+                                if tray.feed().is_some()
+                                    && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+                                {
+                                    stamp_live_ap_names(&next, *mi, false, att);
+                                }
                                 // EPOCH_38_WATCHBORN_LATCH — the FIRST eligible volley decides.
                                 if rule_on(seams.rules_epoch, EPOCH_38_WATCHBORN_LATCH)
                                     && att.versatile_gate_open(g.mod_d, crate::combat::LONG_RANGE_IN)
