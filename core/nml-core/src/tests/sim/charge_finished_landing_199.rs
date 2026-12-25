@@ -12,7 +12,7 @@ use crate::state::ProfileCache;
 use crate::terrain::{CellParams, PlainTerrain, Terrain, CONTAINER, DANGEROUS, RUINS};
 use serde_json::json;
 
-const R_IN: f64 = 0.63;
+pub(super) const R_IN: f64 = 0.63;
 const BAND_IN: f64 = 12.0;
 
 fn profile(id: &str, models: usize) -> String {
@@ -23,7 +23,7 @@ fn profile(id: &str, models: usize) -> String {
 }
 
 /// The charger `a` and the target `b` at these spots (table-centred inches), 32 mm bases, one wound and one Blade a model.
-fn scene(a: &[[f64; 2]], b: [f64; 2]) -> (State, Vec<UnitStatic>) {
+pub(super) fn scene(a: &[[f64; 2]], b: [f64; 2]) -> (State, Vec<UnitStatic>) {
     let head = format!(r#"{{"kind":"header","knobs":{{}},"profiles":{{{},{}}}}}"#, profile("a", a.len()), profile("b", 1));
     let unit = |player: i64, at: &[[f64; 2]]| {
         let pos: Vec<[f64; 3]> = at.iter().map(|p| [p[0] * IN2M, 0.0, p[1] * IN2M]).collect();
@@ -43,7 +43,7 @@ fn scene(a: &[[f64; 2]], b: [f64; 2]) -> (State, Vec<UnitStatic>) {
 }
 
 /// Painted 3" cells `[cx, cz, kind]`; cell 15 starts at 0", 16 at 3".
-fn board(cells: &[[i32; 3]]) -> Terrain {
+pub(super) fn board(cells: &[[i32; 3]]) -> Terrain {
     Terrain::build(&PlainTerrain {
         cells: cells.iter().map(|c| c.map(f64::from)).collect(),
         cell_params: CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
@@ -55,13 +55,13 @@ fn board(cells: &[[i32; 3]]) -> Terrain {
 const BLOCKED: [[f64; 2]; 3] = [[-2.0, 0.0], [-0.7, 0.0], [0.6, 0.0]];
 const TARGET: [f64; 2] = [0.6, 13.0];
 
-fn declared(a: &[[f64; 2]], b: [f64; 2], t: &Terrain, epoch: u32) -> bool {
+pub(super) fn declared(a: &[[f64; 2]], b: [f64; 2], t: &Terrain, epoch: u32) -> bool {
     MoveRules { rules_epoch: epoch }.charge_reach(&scene(a, b).0, t, 0, 1, BAND_IN, true).expect("a board").reaches
 }
 
 /// The whole act, once per seed: (the dice of each Dangerous test before the melee, a loss by it, the melee was fought, the
 /// log). The step back after the melee is a move of its own with a test of its own, so it is not counted.
-fn played(a: &[[f64; 2]], b: [f64; 2], t: &Terrain, epoch: u32) -> Vec<(Vec<i64>, bool, bool, Vec<String>)> {
+pub(super) fn played(a: &[[f64; 2]], b: [f64; 2], t: &Terrain, epoch: u32) -> Vec<(Vec<i64>, bool, bool, Vec<String>)> {
     let (st, statics) = scene(a, b);
     let action = Action { kind: CHARGE, unit: "a".into(), dest: None, shoot: None, charge: Some("b".into()), patient: false,
         split: None, traced: None, teleport: None };

@@ -2164,6 +2164,7 @@ mod a_flight_ends_clear_199;
 mod a_move_on_foot_ends_clear_199;
 mod charge_close_in_ground_199;
 mod charge_finished_landing_199;
+mod charge_through_ground_199;
 mod leaving_the_ring_199;
 mod blast_remainder_choice;
 mod blast_spill_owner_choice;

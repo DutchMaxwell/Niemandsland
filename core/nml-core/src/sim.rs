@@ -18783,6 +18783,22 @@ fn resolve_with(
     let mut fought: Option<usize> = None; // the unit this charge fought (`EPOCH_117_DEFENDER_STEP`)
     if kind == CHARGE {
         if let Some(ti) = ci {
+            let mr = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
+            use crate::mv::close_route::Toll;
+            let toll = landing.as_ref().map_or(Toll::Free, |l| l.toll());
+            // From `EPOCH_199_MARK_GRANTS`: after a loss on the way each survivor closes in from its OWN start, within the charge's
+            // band (GF / AoF 3.6.1 Charge Moves), before the unit is asked whether it touches the target. The test is taken, so it
+            // may cross all such ground.
+            let left = landing.as_ref().filter(|_| seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
+                .and_then(|l| l.origins_left(state, &next, si));
+            let closed_left = match (left, charge_arcs.as_mut(), cover) {
+                (Some(from), Some((arcs, band)), Cover::Board(t)) => {
+                    *arcs = vec![*band; from.len()];
+                    let paid = if toll > Toll::Free { Toll::Dangerous } else { toll };
+                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), *band, true, paid))
+                }
+                _ => None,
+            };
             // D5-4: over `_moving_models` on BOTH sides once `hero_attach`
             // is on — the table's own list, not the two hosts'.
             let engage_gap_in = engage_gap_in(&next, si, ti, seams);
@@ -18842,9 +18858,7 @@ fn resolve_with(
                     // The charge close-in (GF / AoF 3.6 Charge Moves): every charging model not yet in base contact spends its own
                     // leftover to reach contact, or as close as possible, keeping coherency - before the defender piles in.
                     if let (Some((arcs, band)), Cover::Board(t)) = (charge_arcs.as_ref(), cover) {
-                        let n = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
-                            .charge_close_in_state(&mut next, state, t, si, ti, arcs, *band, seams.hero_attach,
-                                landing.as_ref().map_or(crate::mv::close_route::Toll::Free, |l| l.toll()))
+                        let n = closed_left.unwrap_or_else(|| mr.charge_close_in_state(&mut next, state, t, si, ti, arcs, *band, seams.hero_attach, toll))
                             .max(landing.as_ref().map_or(0, |l| l.notes.closed_in));
                         if n > 0 {
                             let line = format!("{sname}: {n} model{} close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)",
