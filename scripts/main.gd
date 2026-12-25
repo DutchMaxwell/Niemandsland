@@ -6565,8 +6565,9 @@ func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = 
 		var uu := u as GameUnit
 		if uu != null:
 			_solo_spend_once_mods(uu, roles, false, keep_spell, false, [], move_kind)
-	for hero in member.get_attached_heroes():   # a rule on a joined hero's record is the whole unit's
-		_solo_spend_once_mods(hero, roles.filter(func(r: String) -> bool: return r == "offered" or r.begins_with("rule:")), false)
+	var holder := CoreActivation.rules_holder(member)   # the squad fallen, the Hero is the unit: his record is spent with every role
+	for hero in member.get_attached_heroes():   # else only a rule on a joined hero's record is the whole unit's
+		_solo_spend_once_mods(hero, roles if hero == holder else roles.filter(func(r: String) -> bool: return r == "offered" or r.begins_with("rule:")), false, keep_spell, false, [], move_kind)
 
 
 ## Ask the rules core (`NmlCore.round_begin`) which live spell records expire at the round change.
@@ -10904,7 +10905,7 @@ func _solo_has_los(a: GameUnit, b: GameUnit) -> bool:
 		SoloController.combined_alive(a), SoloController.combined_alive(b), SoloController.is_aircraft(b)))
 
 
-## The unit's weapons incl. attached heroes' (range ring + validation read the combined reach).
+## The unit's weapons incl. attached heroes' (range ring + validation read the combined reach); nobody left, no gun.
 func _solo_all_weapons(unit: GameUnit) -> Array:
 	var weapons: Array = []
 	var members: Array = [unit]
@@ -10912,7 +10913,7 @@ func _solo_all_weapons(unit: GameUnit) -> Array:
 		members = members + unit.get_attached_heroes()
 	for m in members:
 		var member := m as GameUnit
-		if member != null and member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
+		if member != null and not member.is_destroyed() and member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
 			weapons = weapons + (member.source_data as OPRApiClient.OPRUnit).weapons
 	return weapons
 

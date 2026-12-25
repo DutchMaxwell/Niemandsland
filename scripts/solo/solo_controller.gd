@@ -2632,19 +2632,20 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	report["moved"] = bool(CoreActivation.rules_core().intent_moved(action, PackedVector3Array(chain_before),
 		PackedVector3Array(chain_positions(unit))))
 	# Rules-must-log (DAT-16a): the AI's committed move names the move-band rules that widened it.
+	var holder := CoreActivation.rules_holder(unit)   # the squad fallen, the move is the Hero's: his rules are named
 	if bool(report["moved"]):
-		var widened := MovementRangeController.move_band_rule_names_for_props(unit.unit_properties)
+		var widened := MovementRangeController.move_band_rule_names_for_props(holder.unit_properties)
 		if not widened.is_empty():
 			_rule_note(report, "%s: move bands widened by %s" % [unit.get_name(), ", ".join(widened)], true)
 	# Traversal (army-book: "May move through friendly and enemy units"): the move itself crossed bases
 	# the planner/gate would otherwise have routed around or clamped — that is invisible to the opponent,
 	# so it travels. Terrain and the rest-position spacing rule are both still enforced (unlike Flying),
 	# which is a local clarification, not a hidden decision — those two notes stay local.
-	if is_traversal(unit) and bool(report["moved"]):
+	if is_traversal(holder) and bool(report["moved"]):
 		_rule_note(report, "Traversal: moves through friendly and enemy units", true)   # invisible move-through — travels
 		_rule_note(report, "Traversal: terrain is NOT ignored (unlike Flying)", false)   # local clarification — no travel
 		_rule_note(report, "Traversal: may not end inside another unit — end stays clear", false)   # local clarification — no travel
-	if CoreActivation.flies_through_units(unit) and bool(report["moved"]):
+	if CoreActivation.flies_through_units(holder) and bool(report["moved"]):
 		_rule_note(report, "Flying: moves through friendly and enemy units", true)   # invisible move-through — travels
 	# Rules 3.6 (EPOCH_73_V36): Artillery is no longer held to Hold actions — a moved gun says why it could.
 	if bool(report["moved"]) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
