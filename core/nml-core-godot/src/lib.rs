@@ -508,14 +508,18 @@ impl NmlCore {
     fn pick_card(&mut self, h: i64, id: GString, options: VarArray) -> VarDictionary {
         let mut out = VarDictionary::new();
         let Some(i) = self.index(h) else { return out };
+        let seams = self.seams_for_step();
         let slot = self.slab[i].as_ref().unwrap();
         let first = options.get(0).map(|v| v.to_string()).unwrap_or_default();
+        let has_max = first.starts_with("max:");
         let max = first.strip_prefix("max:").and_then(|n| n.parse().ok()).unwrap_or(1);
-        let Some(c) = nml_core::sim::pick_card(&slot.statics, &slot.cap.state, &id.to_string(), max) else { return out };
+        let targets = options.len().saturating_sub(usize::from(has_max));
+        let Some(c) = nml_core::sim::pick_card_at(&slot.statics, &slot.cap.state, &id.to_string(), max, targets, seams.rules_epoch) else { return out };
         out.set("title", c.title.as_str());
         out.set("text", c.text.as_str());
         out.set("ok", c.ok);
         out.set("cancel", c.cancel);
+        if c.keep { out.set("keep", true); }
         out.set("name", c.name.as_str());
         out.set("max", c.max as i64);
         let mut notes = VarDictionary::new();

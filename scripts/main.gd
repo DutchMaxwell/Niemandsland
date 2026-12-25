@@ -7957,9 +7957,9 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			var option := str(answered[0]) if not answered.is_empty() else ""
 			if CoreActivation.answer_fits(id, options, option):
 				return option
-	if id.begins_with("feat:"):
+	if id.begins_with("feat:") or bool(ctx.get("keep", false)):
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no answer from %s - %s is kept for later" % [
-			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id)], true)
+			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id) if id.begins_with("feat:") else str(ctx.get("title", purpose))], true)
 		return "keep"
 	if id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
@@ -11199,7 +11199,11 @@ func _solo_ask_tag_target(bearer: GameUnit, options: Array, words: Dictionary) -
 	var bname := bearer.get_name() if bearer else "This unit"
 	var card := PromptCard.new(str(words["title"]), str(words["text"]).replace("{unit}", bname),
 		str(words["ok"]), str(words["cancel"]))
-	card.cancel_value = ""
+	var fallback := "keep" if bool(words.get("keep", false)) else ""
+	card.cancel_value = fallback
+	if fallback == "keep":
+		var ab := card.add_action("Automatic", "auto")
+		ab.get_parent().move_child(ab, 0)
 	var checks: Array = []
 	for tid in targets:
 		var u := opr_army_manager.get_game_unit_by_id(str(tid).get_slice("#", 0))   # "<unit>#<model>" for a model pick
@@ -11216,17 +11220,17 @@ func _solo_ask_tag_target(bearer: GameUnit, options: Array, words: Dictionary) -
 	card.ok_button.disabled = true
 	var owner_key := _bind_owner_cancel(func() -> void:
 		if is_instance_valid(card):
-			card.resolve(""))
-	var ans: Variant = await card.answer("")
+			card.resolve(fallback))
+	var ans: Variant = await card.answer(fallback)
 	if not owner_key.is_empty():
 		_solo_owner_cancel.erase(owner_key)
 	if not (ans is bool and ans):
-		return ""
+		return str(ans) if ans is String else fallback
 	var picked := PackedStringArray()
 	for cb: CheckBox in checks:
 		if cb.button_pressed:
 			picked.append(str(cb.get_meta("target_id")))
-	return ",".join(picked) if picked.size() >= 1 and picked.size() <= max_pick else ""
+	return ",".join(picked) if picked.size() >= 1 and picked.size() <= max_pick else fallback
 
 
 ## Step 29c (D-29-R1, "defender picks how"): the Blast hits split evenly; the owner picks which of its units take the extra

@@ -4272,7 +4272,7 @@ fn tray_vs_marks(
 mod before_attacking;
 mod carrier_origin;
 use carrier_origin::{rule_origin, spell_origin};
-pub use before_attacking::{open_pick_ids, option_note, pick_card, PickCard};
+pub use before_attacking::{open_pick_ids, option_note, pick_card, pick_card_at, PickCard};
 
 /// The table's consumption line for a Mark (`_solo_spend_records`): the exchange spent the record `tray_vs_marks` placed, said once, naming the
 /// MARKED unit. A record still on its holder (an exchange its role does not match) stays open for the next exchange of the activation.
@@ -5434,13 +5434,12 @@ fn tag_target_pick(
     let options: Vec<usize> = precision_candidates(next, bearer, probe, seams, board).into_iter().map(|(_, u)| u).collect();
     if options.is_empty() { return None; }
     let max_spread = if v36 { markers.max(1) as usize } else { 1 };
-    // From 199 no question without a choice: the only target (a stack), or no more targets than tags to place.
-    if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && (options.len() == 1 || (!stack && options.len() <= max_spread)) {
-        return auto();
-    }
     let hints = std::iter::once(format!("max:{max_spread}"))
         .chain(options.iter().map(|&u| next.roster.keys[u].clone())).collect();
     let Some(pick) = tray.reach_free_hinted(&id, &key, hints) else { return auto(); };
+    if pick == "keep" && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return None;
+    }
     if pick == "auto" {   // the card's Automatic
         return auto().map(|(hit, per, _)| (hit, per, " (automatic)"));
     }

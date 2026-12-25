@@ -141,9 +141,10 @@ fn piercing_tag_line(markers: i64) -> (State, Vec<UnitStatic>) {
 #[test]
 fn the_owner_picks_the_precision_target_units() {
     let (st, statics) = precision_target_line(2);
-    // From 199 two targets and two picks are no choice: nothing is asked, both are tagged.
-    let ActStep::Done { state, .. } = run_on(&st, &statics, Some("")) else { panic!("no question without a choice") };
-    assert_eq!((state.buffs[2].len(), state.buffs[3].len()), (1, 1));
+    // From 199 two targets and two picks still asks because the owner may keep the once-per-game rule for later.
+    let ActStep::NeedChoice { id, options, owner, .. } = run_on(&st, &statics, Some("")) else { panic!("asks at 199") };
+    assert_eq!((id.as_str(), options, owner.as_str()),
+        ("tag_target:a", vec!["max:2".to_string(), "b".into(), "bh".into()], "a"));
     // Below 199 the recorded question stays.
     let below = crate::acts::EPOCH_199_MARK_GRANTS - 1;
     let ActStep::NeedChoice { id, options, owner, .. } = run_at(below, &st, &statics, Some("")) else { panic!("the probe asks") };
@@ -286,4 +287,81 @@ fn the_piercing_target_line_says_who_chose() {
     let (st, statics) = precision_target_line(2);
     let below = crate::acts::EPOCH_199_MARK_GRANTS - 1;
     assert!(matches!(run_at(below, &st, &statics, Some("auto")), ActStep::Done { .. }), "a recorded question takes Automatic");
+}
+
+/// From 199, all four once-per-game tag/target rules ask even with one target or no more targets than tokens,
+/// accept `"keep"` without spending anything, open again in a later activation, and never open after being spent.
+/// Below 199, `"keep"` is refused; joined Heroes and lone Heroes keep and later spend under their own key.
+#[test]
+fn tag_and_target_cards_keep_for_later_from_199_only() {
+    let epoch = crate::acts::EPOCH_199_MARK_GRANTS;
+    let old = epoch - 1;
+    let cases: [(&str, (State, Vec<UnitStatic>)); 4] = [
+        ("Piercing Tag", super::tag_line("Piercing Tag", 2, 24.0)),
+        ("Piercing Target", super::tag_line("Piercing Target", 2, 18.0)),
+        ("Precision Tag", tag_line(2)),
+        ("Precision Target", precision_target_line(2)),
+    ];
+    for (rule, (mut st, statics)) in cases {
+        // Several targets (2 targets, max 2): asks at 199, keep spends nothing, next activation uses & spends.
+        let ActStep::NeedChoice { options, .. } = run_at(epoch, &st, &statics, Some("")) else { panic!("{rule} 2 targets must ask") };
+        assert_eq!(options, ["max:2", "b", "bh"], "{rule}");
+        let ActStep::Done { state: kept, lines, .. } = run_at(epoch, &st, &statics, Some("keep")) else { panic!("{rule} keep") };
+        assert!(lines.iter().all(|l| !l.text.starts_with(rule)), "{rule} keep logs no placement: {lines:?}");
+        assert!(!kept.piercing_tag_used[0] && kept.precision_used[0].is_empty(), "{rule} unspent after keep");
+        assert_eq!((kept.piercing_tag_markers[2], kept.piercing_tag_markers[3], kept.tag_markers[2], kept.tag_markers[3]), (0, 0, 0, 0));
+        assert_eq!((kept.buffs[2].len(), kept.buffs[3].len()), (0, 0));
+        // Still open in the next activation (round 2): asks again, picking "bh" spends it.
+        let mut next_round = kept.clone();
+        next_round.round += 1;
+        assert!(matches!(run_at(epoch, &next_round, &statics, Some("")), ActStep::NeedChoice { .. }), "{rule} asks again after keep");
+        let ActStep::Done { state: spent, .. } = run_at(epoch, &next_round, &statics, Some("bh")) else { panic!("{rule} spend") };
+        assert!(spent.piercing_tag_used[0] || spent.precision_used[0].iter().any(|r| r == rule), "{rule} spent");
+        // Never asks again once spent.
+        assert!(matches!(run_at(epoch, &spent, &statics, Some("")), ActStep::Done { .. }), "{rule} never asks after spend");
+
+        // One legal target only (move "bh" out of reach): still asks at 199, can keep or tag.
+        st.positions[3] = vec![[40.0 * IN2M, 0.0, 0.0]];
+        let ActStep::NeedChoice { options, .. } = run_at(epoch, &st, &statics, Some("")) else { panic!("{rule} 1 target must ask") };
+        assert_eq!(options, ["max:2", "b"], "{rule} 1 target");
+        let ActStep::Done { state: kept1, .. } = run_at(epoch, &st, &statics, Some("keep")) else { panic!("{rule} 1 target keep") };
+        assert!(!kept1.piercing_tag_used[0] && kept1.precision_used[0].is_empty(), "{rule} 1 target unspent");
+        let ActStep::Done { state: used1, .. } = run_at(epoch, &kept1, &statics, Some("b")) else { panic!("{rule} 1 target use") };
+        assert!(used1.piercing_tag_used[0] || used1.precision_used[0].iter().any(|r| r == rule), "{rule} 1 target spent");
+
+        // Below 199: "keep" is refused (except Piercing Target which does not ask below 199 at all).
+        if rule != "Piercing Target" {
+            assert!(matches!(run_at(old, &st, &statics, Some("keep")), ActStep::Refused { .. }), "{rule} @198 refuses keep");
+        }
+    }
+
+    // Joined Hero and Hero left alone as bearer: keeps in activation 1, spends in activation 2 under `tag_target:ah`.
+    let (mut st, mut statics) = super::tag_line("Piercing Tag", 2, 24.0);
+    statics[1].piercing_tags = std::mem::take(&mut statics[0].piercing_tags);
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    let run_hero = |s: &State, ans: &str| {
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
+        let t = vec![
+            Input::Begin,
+            Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
+            Input::Choice { id: "tag_target:ah".into(), option: ans.into() },
+        ];
+        step_activation(&statics, s, "a", &crate::terrain::Terrain::default(), seams, &t, false)
+    };
+    let ActStep::NeedChoice { id, owner, .. } = run_hero(&st, "") else { panic!("joined hero must ask") };
+    assert_eq!((id.as_str(), owner.as_str()), ("tag_target:ah", "ah"));
+    let ActStep::Done { state: mut after_keep, .. } = run_hero(&st, "keep") else { panic!("joined hero keep") };
+    assert!(!after_keep.piercing_tag_used[1]);
+    // Host falls -> Hero left alone still asks and spends on the next activation.
+    (after_keep.alive[0], after_keep.wounds[0], after_keep.positions[0]) = (0, vec![], vec![]);
+    after_keep.round += 1;
+    after_keep.activated[0] = false;
+    let step_q = run_hero(&after_keep, "");
+    let ActStep::NeedChoice { id, owner, options, .. } = step_q else { panic!("lone hero must ask: {step_q:?}") };
+    assert_eq!((id.as_str(), owner.as_str()), ("tag_target:ah", "ah"));
+    let target = options.iter().find(|o| !o.starts_with("max:")).expect("one target").clone();
+    let step_s = run_hero(&after_keep, &target);
+    let ActStep::Done { state: after_spend, .. } = step_s else { panic!("lone hero spend ({target}): {step_s:?}") };
+    assert!(after_spend.piercing_tag_used[1] && after_spend.piercing_tag_markers[after_spend.roster.index[&target]] == 2);
 }
