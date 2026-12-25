@@ -36,6 +36,7 @@ use super::cost::{
     trim_polyline_priced_strict, CellSet, Grid, Ledge, Wall, Zone, CLIMB_FREE_IN, LEDGE_CLIMB_MAX_IN, LEDGE_STOP_IN,
 };
 use super::tier::{tier_crossings, TierKind};
+use super::close_route::Toll;
 use super::entry::plan_unit_step_call;
 use super::geom2::{self as g2, V2};
 use super::io::{CallOpts, MoveCall};
@@ -76,9 +77,9 @@ const CHARGE_CAP_BISECT: usize = 12;
 const SNAP_OVERLAP_TOL_IN: f64 = 0.01;
 /// Rules 3.6: a ruin is Unstable for a model whose OWN move is longer than
 /// this (an Advance of 6" never triggers it).
-const UNSTABLE_MOVE_IN: f64 = 6.0;
+pub(super) const UNSTABLE_MOVE_IN: f64 = 6.0;
 /// f32 trail coordinates round: a move of exactly 6" must not read as longer.
-const UNSTABLE_SLACK_IN: f64 = 1e-3;
+pub(super) const UNSTABLE_SLACK_IN: f64 = 1e-3;
 /// The charge close-in, frozen in the EPOCH 113 BATCH (`acts::EPOCH_113_ZONE_LAYOUT`).
 pub const EPOCH_113_CHARGE_CLOSE_IN: u32 = 113;
 /// The revive coherency, frozen in the EPOCH 114 BATCH (`acts::EPOCH_114_ARRIVAL_LAYOUT`): a restored model's spot needs
@@ -179,6 +180,8 @@ pub struct MoveNotes {
     pub unstable: bool,
     /// AoF: Regiments: the battle-log lines of the rules a block's move applied (`mv::block`: its pivot).
     pub lines: Vec<String>,
+    /// Models the charge close-in moved to finish this landing (`MoveRules::close_charge`).
+    pub closed_in: usize,
 }
 
 /// #3090 `Move::danger_detour`'s clamp note.
@@ -209,6 +212,12 @@ pub struct ChargeReach {
 }
 
 impl Landing {
+/// What the close-in may cross after this landing: a test it owes already opens the ruins, Dangerous ground only when no
+/// other way is left (`MoveRules::close_charge`).
+pub(crate) fn toll(&self) -> Toll {
+    if self.notes.dangerous_dice > 0 { Toll::Unstable } else { Toll::Free }
+}
+
     /// GF v3.6.1 p.1, Dangerous Terrain. A stationary landing owes no crossing test.
     /// Use the final slots after the gate, snap and close-in. The table measures a 3D
     /// Vector3 length in f32 before comparing it to the half-millimetre tolerance.
@@ -252,8 +261,10 @@ impl Landing {
         Some(snap)
     }
 
-    /// #183: each mover's own published trail length (inches), 0 for a mover without one.
+    /// #183: each mover's own published trail length (inches), 0 for a mover without one. A landing the close-in finished has
+    /// spent the whole band: every model stands as close as that allows, and the trails do not know its last way.
     pub fn arcs(&self) -> Vec<f64> {
+        if self.notes.closed_in > 0 { return vec![self.budget_in; self.movers.len()]; }
         (0..self.movers.len()).map(|i| self.trails.get(i).map_or(0.0, |t| g2::polyline_length(t))).collect()
     }
 
@@ -2008,7 +2019,7 @@ pub(crate) fn snap_charge_state(self, state: &mut State, si: usize, ci: usize,
 /// lines up and each model moves from where it stands by its own leftover (`band_in - arcs[i]`). Returns the models moved.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &Terrain, si: usize, ti: usize, arcs: &[f64],
-    band_in: f64, hero_attach: bool) -> usize {
+    band_in: f64, hero_attach: bool, toll: Toll) -> usize {
     if !rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
     let (mut from, mut to, mut was) = (movers_of(state, si), movers_of(state, ti), movers_of(start, si));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); was.retain(|m| m.unit == si); }
@@ -2019,7 +2030,7 @@ pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &
         (from.iter().map(|m| state.positions[m.unit][m.model]).collect(),
             (0..from.len()).map(|i| (band_in - arcs.get(i).copied().unwrap_or(band_in)).max(0.0)).collect())
     };
-    self.charge_close_in_from(state, t, si, ti, origin, budget, band_in, hero_attach)
+    self.charge_close_in_from(state, t, si, ti, origin, budget, band_in, hero_attach, toll)
 }
 
 /// `charge_close_in_state` with the origins (WORLD metres, movers order) and the allowances (inches) given - what the table's
@@ -2027,7 +2038,7 @@ pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &
 /// less means the unit is already held to the Difficult cap). Returns the models moved.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usize, ti: usize, origin: Vec<[f64; 3]>,
-    budget: Vec<f64>, band_in: f64, hero_attach: bool) -> usize {
+    budget: Vec<f64>, band_in: f64, hero_attach: bool, toll: Toll) -> usize {
     if !rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
     if super::block::closes_as_block(state, si, self.rules_epoch) { return 0; }
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ti));
@@ -2040,6 +2051,7 @@ pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usi
         t, movers: from.iter().map(|m| (m.unit, m.model)).collect(), foes: to.iter().map(|m| (m.unit, m.model)).collect(),
         origin, budget, chain_in: state.book(si).chain_in_at(self.rules_epoch), flying,
         difficult_ok: ignores || band_in <= super::close_in::DIFFICULT_CAP_IN + 1e-6,
+        whole_base: rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), toll,
     }.run(state);
     if n > 0 { crate::sim::stamp_moved(state, si, hero_attach, self.rules_epoch); }
     n
@@ -2062,8 +2074,9 @@ pub(crate) fn pile_in_state(self, state: &mut State, t: &Terrain, si: usize, ti:
         return super::close_in::CloseIn {
             t, movers: dm.iter().map(|m| (m.unit, m.model)).collect(), foes: cm.iter().map(|m| (m.unit, m.model)).collect(),
             origin: dm.iter().map(|m| state.positions[m.unit][m.model]).collect(), budget: vec![PILE_IN_MAX_IN; dm.len()], chain_in: state.book(ti).chain_in_at(self.rules_epoch), flying,
-            // a 3" step never passes the 6" cap of Difficult ground
+            // a 3" step never passes the 6" of Difficult and Unstable ground
             difficult_ok: true,
+            whole_base: rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), toll: Toll::Unstable,
         }.run(state);
     }
     let inch = |p: V3| [p[0] / IN2M as f32, p[2] / IN2M as f32];
@@ -2156,6 +2169,57 @@ pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
         residual_in: if closest.is_finite() { closest } else { -1.0 },
         failed_clauses,
     })
+}
+
+/// From `EPOCH_199_MARK_GRANTS`: the landing a declared charge really takes. When the snap closes it and the judge agrees, it is
+/// `land` as solved. A snap that a friend blocks, or that ends on a forbidden spot, is replaced by the close-in, so the
+/// declaration, the search and the door read one landing. `None`: no legal way into contact, the charge is not declared.
+fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci: usize) -> Option<Landing> {
+    let (mut snapped, mut closed) = (land.clone(), land.clone());
+    let paid = snapped.snap_charge(state, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
+    if paid && self.charge_allowed(state, t, &snapped) { return Some(land.clone()); }
+    let done = self.close_charge(state, t, &mut closed, si, ci) && closed.snap_charge(state, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
+    done.then_some(closed)
+}
+
+/// Does the judge (`legal::move_new_illegal`) accept this charge landing?
+fn charge_allowed(self, state: &State, t: &Terrain, land: &Landing) -> bool {
+    super::legal::move_new_illegal(state, t, land, true, false, self.rules_epoch).1.is_empty()
+}
+
+/// The close-in on a charge's landing, on ground that costs nothing first; while the judge refuses the landing either way,
+/// again through ruins and then across Dangerous ground (from `EPOCH_199_MARK_GRANTS`), and the unit takes its one Dangerous
+/// test for this charge (GF / AoF 3.6.1). Counts the models moved in `notes.closed_in`; false = not taken, `land` as it was.
+pub fn close_charge(self, state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize) -> bool {
+    let (before, owed) = (land.end.clone(), land.toll());
+    for toll in [Toll::Free, Toll::Unstable, Toll::Dangerous].into_iter().filter(|x| *x >= owed) {
+        if toll > owed && (!rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || self.charge_allowed(state, t, land)) { break; }
+        let n = self.charge_close_in_at(state, t, land, si, ti, toll);
+        if self.charge_allowed(state, t, land) {
+            land.notes.closed_in = land.notes.closed_in.max(n);
+            if toll > owed {
+                land.dangerous.fill(true);
+                (land.notes.dangerous_models, land.notes.unstable) = (land.movers.len(), toll == Toll::Unstable);
+                land.notes.dangerous_dice = land.movers.iter().map(|m| state.wounds[m.unit].get(m.model).copied().unwrap_or(1).max(1)).sum();
+            }
+            return true;
+        }
+        land.end.clone_from(&before);
+    }
+    false
+}
+
+/// The close-in (`close_in::table_charge_close_in`) on `land`: the charger stands at the landing on a copy of `state`, each
+/// model starts from where it stood before the move with the charge's granted band, and the models it moves are written
+/// back into `land.end` (the published trails then end there too). Returns the models moved.
+fn charge_close_in_at(self, state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize, toll: Toll) -> usize {
+    let mut landed = state.clone();
+    for (m, p) in land.movers.iter().zip(&land.end) { landed.positions[m.unit][m.model] = geom::to_f64(*p); }
+    let origins: Vec<[f64; 3]> = land.movers.iter().map(|m| state.positions[m.unit][m.model]).collect();
+    let Some((n, out)) = super::close_in::table_charge_close_in(&landed, t, si, ti, &origins, land.budget_in, toll, self.rules_epoch)
+    else { return 0 };
+    for (m, p) in land.movers.iter().zip(land.end.iter_mut()) { *p = pos_of(&out, *m); }
+    n
 }
 
 /// `SoloController.unit_coherent_now` :10632 — is the unit's CURRENT configuration (its own models plus the attached
@@ -2263,7 +2327,7 @@ fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
         allow_contact: true,
         player: false,
     };
-    let land = ch.execute(band_in, avoid_diff, &radii_m);
+    let mut land = ch.execute(band_in, avoid_diff, &radii_m);
     let ext = if land.charge_cut { ch.external_discs() } else { Vec::new() };
     // #857. The table RE-GATES a charge whose executable corridor cannot reach
     // base contact within the band to a RUSH (`charge_illegal_why` :1473 ->
@@ -2311,6 +2375,11 @@ fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
             if over_rem { clauses.push("residual_over_remaining"); }
             if clauses.is_empty() { clauses.push("residual_over_remaining"); }
             failed = clauses.join(",");
+        } else if hero_attach && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            match self.landed_charge(state, t, &land, si, ci) {
+                Some(l) => land = l,
+                None => (short, failed) = (true, "no_way_into_contact".into()),
+            }
         }
     }
     Some((land, short, closest, failed))
