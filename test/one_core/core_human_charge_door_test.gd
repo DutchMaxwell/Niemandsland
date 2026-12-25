@@ -485,6 +485,8 @@ func test_end_during_pullback_keeps_the_charge_and_both_fatigue_flags() -> void:
 	var foe := _unit(2, "Wall", 1, 6.0, 1, 12)
 	var spare := _unit(1, "Second", 1, 12.0, 1, 12)
 	foe.is_activated = true
+	# Never acts: with a player unit still open the second charge does not end round 1, so no computer turn can run into free_units.
+	var rest := _unit(1, "Rest", 1, -24.0)
 	_start_charge(att)
 	assert_bool(bool(_place_charge(att, foe).get("ok", false))).is_true()
 	_main.seed_tray_rng(5)
@@ -535,7 +537,7 @@ func test_end_during_pullback_keeps_the_charge_and_both_fatigue_flags() -> void:
 		await SoloHarness.human_charge(_main, spare, foe)
 		assert_str(_between(_log_from(n), "Second strikes with Blade", "Wall strikes with Blade")).contains("(6+)\n")
 	await _runner.simulate_frames(2)
-	RosterSweep.free_units(_main, [att, foe, spare])
+	RosterSweep.free_units(_main, [att, foe, spare, rest])
 
 
 func test_loading_during_a_pullback_discards_the_old_positions() -> void:
