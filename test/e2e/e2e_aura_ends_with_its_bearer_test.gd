@@ -96,7 +96,8 @@ func test_the_dice_end_with_the_hero(stands: bool, test_parameters := [[true], [
 	var units := await _table("H", "gf", "alien_hives")
 	_lend(units, [], ["Regeneration Aura"])
 	_stand(units[1].models[0], stands)
-	var foe := _t.unit("gf", 2, "Wall", 5, 1, 12.0, 0.0, {"name": "Rifle", "range_in": 24, "attacks": 6, "count": 5, "rules": []})
+	# 120 dice: with 30 a volley with every hit saved happens (1 in 5599), and then no Regeneration die is rolled to read.
+	var foe := _t.unit("gf", 2, "Wall", 5, 1, 12.0, 0.0, {"name": "Rifle", "range_in": 24, "attacks": 24, "count": 5, "rules": []})
 	assert_bool(await _t.start(units[0])).is_true()
 	assert_bool(await _t.press(units[0], "End activation")).is_true()
 	assert_bool(await _t.start(foe)).override_failure_message(_log()).is_true()
