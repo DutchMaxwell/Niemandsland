@@ -15768,6 +15768,8 @@ func _on_relay_connection_lost() -> void:
 	# Clear our own busy flag so a drop mid-load doesn't leave us marked busy to a late joiner
 	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
 	network_manager.broadcast_peer_busy(false)
+	_army_panel.done("join")   # a re-sync opens it again; without a rejoin nobody else would close it
+	_drop_streams(network_manager.is_host)   # only the host's table is not pushed to it again
 	var role := "host" if network_manager.is_host else "guest"
 	push_warning("[Network] Connection lost — attempting to rejoin the room (%s)…" % role)
 	GameMenu.set_status(network_status_label, "Connection lost — reconnecting…", HouseStyle.TONE_WARN)
@@ -15807,6 +15809,7 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 ## Guest side: the host dropped but the room is preserved. Wait for it to return (the
 ## host reclaims peer id 1 and re-syncs) instead of treating it as a full disconnect.
 func _on_host_paused() -> void:
+	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
 	GameMenu.set_status(network_status_label, "Host disconnected — waiting for reconnect…", HouseStyle.TONE_WARN)
 
 
@@ -17635,13 +17638,13 @@ func _refuse_army_stream(restore_gen: int, peer: int, slot: int, reason: String)
 func _finish_army_stream(restore_gen: int, slot: int) -> void:
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)
-	if _incoming_armies.is_empty():
-		_is_army_syncing = false
 	_stream_panel_done(slot)
 
 
 ## The army for `slot` no longer loads - unless a new one for that seat is already on its way.
 func _stream_panel_done(slot: int) -> void:
+	if _incoming_armies.is_empty():
+		_is_army_syncing = false  # nothing arrives any more: resume presence broadcasts (Fix A)
 	if not _incoming_armies.has(slot):
 		_army_panel.done("stream:%d" % slot)
 
@@ -17675,11 +17678,7 @@ func _abort_import_await(player_id: int) -> void:
 	push_warning("[ArmySync] Import from player_id=%d timed out after %.0fs — aborting, session recoverable" % [player_id, IMPORT_AWAIT_TIMEOUT_SEC])
 	_import_await_guard.clear(player_id)
 	_incoming_armies.erase(player_id)
-	# Only settle the shared presence flag when no OTHER remote army is still buffering; the panel stays for
-	# whatever else still loads.
-	if _incoming_armies.is_empty():
-		_is_army_syncing = false  # resume presence broadcasts (Fix A) — nothing else is loading
-	_stream_panel_done(player_id)
+	_stream_panel_done(player_id)   # the panel stays for whatever else still loads
 	_show_toast("⚠ Army import from another player timed out — ask them to import again")
 
 
@@ -17687,14 +17686,22 @@ func _abort_import_await(player_id: int) -> void:
 ## by then never left.
 func _drop_streams_after_flush(peer_id: int) -> void:
 	await get_tree().process_frame
-	if network_manager.connected_peers.has(peer_id):
-		return
+	if not network_manager.connected_peers.has(peer_id):
+		_drop_streams(true, peer_id)
+
+
+## No more of these armies will come: those `peer` was sending, or all of them when our own link drops.
+## `say`: nothing else brings the army along, so the player is told.
+func _drop_streams(say: bool, peer := -1) -> void:
+	var dropped := false
 	for slot: int in _incoming_armies.keys():
-		if _incoming_armies[slot].peer == peer_id:
+		if peer == -1 or _incoming_armies[slot].peer == peer:
 			_import_await_guard.clear(slot)
 			_incoming_armies.erase(slot)
-			_is_army_syncing = not _incoming_armies.is_empty()
 			_stream_panel_done(slot)
+			dropped = true
+	if dropped and say:
+		_show_toast("⚠ An army was cut off while arriving — ask them to import again")
 
 
 ## Receive remote camera position update
