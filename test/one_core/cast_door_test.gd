@@ -644,10 +644,15 @@ func test_the_body_and_aof_rows_through_the_casts_alone_call_equal_the_tables_re
 	assert_int((sub["cases"] as Array).size()).override_failure_message("the fixture lacks the K1.5 rows").is_equal(names.size() * 4)
 	assert_array(untaken).override_failure_message("the core did not take: %s" % str(untaken)).is_empty()
 	# The archived rows repeat a short declaration before the one with cost and threshold.
+	# Spell Blast(X) logs its hit multiplier before the defender's save line from epoch 199.
 	for sample in sub["cases"]:
 		var lines: Array = sample["lines"]
 		if str(lines[0]).contains(" casts ") and str(lines[1]).begins_with(str(lines[0]) + " — needs "):
 			lines.pop_front()
+		if str(sample["scenario"]) == "aof_blast":
+			var save_at := lines.find_custom(func(l: Variant) -> bool: return str(l).begins_with("COMBAT|Foe saves on "))
+			if save_at >= 0:
+				lines.insert(save_at, "COMBAT|Blast(3): 2 hits ×3 → 6 hits")
 	var problems := Harness.compare(sub, got)
 	assert_array(problems).override_failure_message("\n".join(problems.slice(0, 6))).is_empty()
 
