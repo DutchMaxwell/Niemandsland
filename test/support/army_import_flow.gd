@@ -55,6 +55,16 @@ static func join(main: Node, state: Dictionary) -> void:
 	await main._rpc_sync_game_state(state)
 
 
+## The host's side of a join: the full state goes to `peer` over the table's network manager.
+static func send_state(main: Node, peer: int) -> void:
+	main._sync_state_to_peer(peer)
+
+
+## A carried relic as a load leaves it: at its bearer and hidden.
+static func show_carried(main: Node) -> void:
+	main._solo_rebind_carried_after_load()
+
+
 static func leave_table(main: Node) -> void:
 	main._exit_tree()
 

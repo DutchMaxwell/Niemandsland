@@ -17132,6 +17132,13 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if owed:
 		_ensure_solo_controller()   # a new controller starts without a debt
 	_solo_pending_replies = int(owed)   # the host's table plays the rest of what the computer owes
+	# What the state alone does not put on screen, as a load does it (_on_load_completed): the log's round, the carried
+	# relic at its bearer and the unit strip.
+	if battle_log != null and opr_army_manager != null:
+		battle_log.current_round = opr_army_manager.current_round
+	_solo_rebind_carried_after_load()
+	if unit_dock != null:
+		unit_dock.rebuild()
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
 
