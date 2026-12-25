@@ -7933,8 +7933,8 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## P4.0-6: the owner of a choice answers it, on the same "jeder selbst" seam as a roll. Our own unit (or
 ## an AI unit, whose pick the resolving machine makes) answers here; another human's unit is asked through
 ## `request_roll` with `ask.choice` and answers `roll_result` with its option id. No answer (vacant seat or
-## the timeout) leaves the core's automatic pick and says so in ONE battle-log line. The caller validates
-## the returned option against the core's options; "" always means "automatic".
+## the timeout) leaves the core's automatic pick (or `"keep"` for feats and once-per-game tag cards) and
+## says so in ONE battle-log line. The caller validates the returned option against the core's options.
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}) -> String:
 	if _solo_is_ai_unit(unit) or _solo_i_own_unit(unit):
 		return await _solo_choice_local(unit, id, options, wounds, ctx)

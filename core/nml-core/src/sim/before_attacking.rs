@@ -301,7 +301,7 @@ pub fn pick_card_at(
     let Some(rule) = third else {
         let from_199 = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
         let rule = open_tag(statics, state, bearer, true).unwrap_or("Precision Tag");
-        let text = match (rule, max > 1, targets == 1) {
+        let text = match (rule, max > 1, targets == 1 && from_199) {
             ("Precision Target" | "Piercing Target", true, false) => format!("{{unit}}'s {rule}: check up to {max} enemies (1 token each):"),
             ("Precision Target" | "Piercing Target", _, _) => format!("{{unit}}'s {rule}: check 1 enemy (1 token):"),
             (_, true, true) => format!("{{unit}}'s {rule}: check the enemy to stack {max}:"),

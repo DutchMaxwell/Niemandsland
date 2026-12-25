@@ -276,7 +276,10 @@ func test_online_host_keep_guest_close_and_guest_disconnect() -> void:
 	assert_int(int(host_u.unit_properties.get("tag_markers", 0))).is_equal(0)
 	assert_bool(_t.lines.any(func(l: String) -> bool: return l.contains("Precision Tag is kept for later"))).is_true()
 
-	# 3) Online guest is connected and closes the card (Keep for later) -> guest sends "keep" -> host keeps unspent.
+	# 3) Online guest is connected and closes the card (Keep for later) -> guest sends "keep" -> host keeps unspent
+	# without logging a false "no answer from" line.
+	var no_ans_before := _t.lines.filter(func(l: String) -> bool: return l.contains("no answer from")).size()
+	assert_int(no_ans_before).is_equal(1)
 	_t.net.peer_to_slot[42] = 2
 	_t.net.human_slots = [2]
 	_t.net.wire.clear()
@@ -295,9 +298,6 @@ func test_online_host_keep_guest_close_and_guest_disconnect() -> void:
 				var p: Dictionary = f["p"]
 				var ask: Dictionary = (p.get("ask", {}) as Dictionary).get("choice", {})
 				assert_bool(bool((ask.get("ctx", {}) as Dictionary).get("keep", false))).is_true()
-				# Simulate the guest's local card being closed (x / Keep for later): returns "keep".
-				var guest_ans: String = await _t.main._solo_ask_tag_target(guest_u, ask["options"], ask["ctx"]) \
-					if false else "keep"
 				# Verify real guest-side card close produces "keep":
 				var gcard_done := [""]
 				var ggo := func() -> void:
@@ -311,7 +311,7 @@ func test_online_host_keep_guest_close_and_guest_disconnect() -> void:
 				(gc.find_child("CloseButton", true, false) as Button).pressed.emit()
 				while gcard_done[0].is_empty() and Time.get_ticks_msec() - gt0 < 5000:
 					await get_tree().process_frame
-				guest_ans = gcard_done[0]
+				var guest_ans: String = gcard_done[0]
 				assert_str(guest_ans).is_equal("keep")
 				_t.main._on_network_command("roll_result", {"req": p["req"], "faces": [guest_ans]}, 42)
 		await get_tree().process_frame
@@ -319,6 +319,9 @@ func test_online_host_keep_guest_close_and_guest_disconnect() -> void:
 	assert_str(str(done[0].get("step", ""))).is_equal("done")
 	assert_bool(bool(guest_u.unit_properties.get("precision_tag_used", false))).is_false()
 	assert_int(int(host_u.unit_properties.get("tag_markers", 0))).is_equal(0)
+	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("no answer from")).size()) \
+		.override_failure_message("guest answered keep; must not log a second 'no answer from': %s" % [_t.lines]) \
+		.is_equal(no_ans_before)
 
 	# 4) Computer unit in an online room whose tag_target question is explicitly probed on drive():
 	# must take "auto" (place markers & spend), NEVER "keep".

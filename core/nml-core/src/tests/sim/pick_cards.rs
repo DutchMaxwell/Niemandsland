@@ -20,11 +20,13 @@ fn the_core_writes_the_card_and_names_the_open_ids() {
     assert_eq!(card(&statics, &st, "tag_target:a", 2).1, "{unit}'s Precision Tag: check 1 enemy to stack 2, or up to 2 for 1 each:");
     let one = pick_card_at(&statics, &st, "tag_target:a", 2, 1, EPOCH_199_MARK_GRANTS).expect("one target card");
     assert_eq!((one.text.as_str(), one.cancel, one.keep), ("{unit}'s Precision Tag: check the enemy to stack 2:", "Keep for later", true));
-    let old = pick_card_at(&statics, &st, "tag_target:a", 2, 2, EPOCH_199_MARK_GRANTS - 1).expect("198 card");
-    assert_eq!((old.title.as_str(), old.cancel, old.keep), ("Precision Tag", "Automatic", false));
+    let old = pick_card_at(&statics, &st, "tag_target:a", 2, 1, EPOCH_199_MARK_GRANTS - 1).expect("198 card");
+    assert_eq!((old.title.as_str(), old.text.as_str(), old.cancel, old.keep),
+        ("Precision Tag", "{unit}'s Precision Tag: check 1 enemy to stack 2, or up to 2 for 1 each:", "Automatic", false));
     statics[0].utility_buffs = vec![UtilityBuff { markers: 2, uses_per_game: 1, ..ub("Precision Target") }];
-    let old_pt = pick_card_at(&statics, &st, "tag_target:a", 2, 2, EPOCH_199_MARK_GRANTS - 1).expect("198 precision target");
-    assert_eq!((old_pt.title.as_str(), old_pt.cancel, old_pt.keep), ("Precision Target", "Automatic", false));
+    let old_pt = pick_card_at(&statics, &st, "tag_target:a", 2, 1, EPOCH_199_MARK_GRANTS - 1).expect("198 precision target");
+    assert_eq!((old_pt.title.as_str(), old_pt.text.as_str(), old_pt.cancel, old_pt.keep),
+        ("Precision Target", "{unit}'s Precision Target: check up to 2 enemies (1 token each):", "Automatic", false));
     let (pt_st, pt_statics) = super::tag_line("Piercing Target", 2, 18.0);
     let old_pierc = pick_card_at(&pt_statics, &pt_st, "tag_target:a", 2, 2, EPOCH_199_MARK_GRANTS - 1).expect("198 piercing target");
     assert_eq!((old_pierc.title.as_str(), old_pierc.cancel, old_pierc.keep), ("Piercing Target", "Automatic", false));
