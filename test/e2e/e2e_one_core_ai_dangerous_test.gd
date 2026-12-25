@@ -237,7 +237,8 @@ func test_a_test_paid_on_the_table_that_wipes_the_unit_stops_the_volley() -> voi
 func test_the_wounds_of_the_test_land_after_a_walk_of_any_length(shape: String, tough: int, dead: int, hero: bool, test_parameters := [
 		["one wound each", 1, 0, false], ["Tough(3)", 3, 0, false], ["after losses", 1, 2, false], ["with a joined Hero", 1, 3, true]]) -> void:
 	var act := func() -> Array:
-		var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": 5, "x_in": -10.0, "tough": tough}, true), {})
+		var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": 5, "x_in": -10.0, "tough": tough}, true),
+			{"name": "Blade", "range_in": 0, "attacks": 1, "count": 5, "rules": []})
 		if hero:
 			Harness._join_hero(_main, att, SIDE.merged({"player": 2, "name": "Boss", "models": 1, "x_in": -10.0, "tough": 3, "base_radius_in": 0.5,
 				"stand_x_in": -11.5, "stand_z_in": 0.0, "weapon": {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}}, true))
