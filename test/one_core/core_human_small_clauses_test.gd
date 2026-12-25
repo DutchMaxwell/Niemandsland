@@ -182,7 +182,8 @@ func _blind_mortar(epoch: int, mode: int, fires: bool, moved := false) -> void:
 	var foe := _unit(2, "Hidden", 1, 10.0, [{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}])
 	var o = _main.terrain_overlay
 	for i in range(-5, 6):
-		o.grid_cells[o.world_to_cell(Vector3(i * 0.01, 0, 0))] = o.TerrainType.CONTAINER
+		for side: float in [-0.01, 0.01]:   # the models stand on a grid line: the cells on both sides of it
+			o.grid_cells[o.world_to_cell(Vector3(i * 0.01, 0, side))] = o.TerrainType.CONTAINER
 	_main.object_manager.set_movement_cap(mode)
 	_main.object_manager._add_to_selection((att.models[0] as ModelInstance).node)
 	assert_bool(CoreActivation.open_session(_main, att)).is_true()
