@@ -140,21 +140,26 @@ func release(peer: int = 0) -> void:
 				_keep_if_unheard(int(req), waiter)
 
 
-## A cancel sent into a lost link is dropped by the relay: the card stays on the owner's screen and its answer would
-## count for nothing. Kept until that seat is back.
+## A cancel sent into a lost link is dropped by the relay: the card stays on the owner's screen and
+## its answer would count for nothing. Kept until that seat is back.
 func _keep_if_unheard(req: int, waiter: Dictionary) -> void:
 	var net: Variant = _net()
-	if net != null and net.is_multiplayer_active() and net.connected_peers.has(int(waiter.get("peer", 0))):
+	var peer := int(waiter.get("peer", 0))
+	if net != null and net.is_multiplayer_active() and net.connected_peers.has(peer):
 		return
 	var rq: Dictionary = waiter.get("payload", {})
 	var choice: Dictionary = (rq.get("ask", {}) as Dictionary).get("choice", {})
 	# Solo & Co-Op p.57, the core's answer when nobody gives one: the unit strikes back.
-	var pick := " - it strikes back" if str(choice.get("id", "")).begins_with("strike_back:") else ""
-	unheard.append({"req": req, "slot": int(waiter.get("slot", 0)), "line":
-		"%s: %s answered automatically while the link was down%s" % [rq.get("who", "A unit"), rq.get("purpose", ""), pick]})
+	var pick := (
+		" - it strikes back" if str(choice.get("id", "")).begins_with("strike_back:") else ""
+	)
+	var said := "%s: %s answered automatically while the link was down%s"
+	var line := said % [rq.get("who", "A unit"), rq.get("purpose", ""), pick]
+	unheard.append({"req": req, "slot": int(waiter.get("slot", 0)), "line": line})
 
 
-## The seat is back: close the card it was left with and say, on both tables, what happened meanwhile.
+## The seat is back: close the card it was left with and say, on both tables, what happened
+## meanwhile.
 func _cancel_again(net: Variant, peer_id: int, slot: int) -> void:
 	for entry: Dictionary in unheard.duplicate():
 		if int(entry["slot"]) != slot:
