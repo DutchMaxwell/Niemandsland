@@ -32,6 +32,11 @@ func owner_choice(unit: GameUnit, id: String, options: Array, purpose: String) -
 	return await _main._owner_choice(unit, id, options, purpose)
 
 
+## The owner is asked to place a new unit (`main._reinforcement_owner_spots`): the automatic spots when nobody answers.
+func owner_spots(unit: GameUnit, auto_spots: Array) -> Array:
+	return await _main._reinforcement_owner_spots(unit, [], auto_spots)
+
+
 ## The request ids still waiting for an owner's answer.
 func pending_ids() -> Array:
 	return _main._solo_remote_save_waiters.keys()
@@ -44,6 +49,11 @@ func is_pending(req: int) -> bool:
 ## The owner's machine receives the host's request (`main._rpc_request_roll`); await it for its whole answer.
 func owner_receives(request: Dictionary, from_peer: int) -> void:
 	await _main._rpc_request_roll(request, from_peer)
+
+
+## The command channel's router (`main._on_network_command`), as the network manager's signal reaches it.
+func route(type: String, payload: Variant, from_peer: int) -> void:
+	_main._on_network_command(type, payload, from_peer)
 
 
 ## The host's waiting driver receives the owner's reply (`main._rpc_roll_result`).

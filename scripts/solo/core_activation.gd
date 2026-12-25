@@ -1366,6 +1366,11 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	if not await main._solo_ask("Place the rest", "%s's model %d was pushed.\nPlace the other models within 1 in of it?" % [gu.get_name(), slot + 1],
 			"I place", "Place for me"):
 		return "auto"
+	gu = main.opr_army_manager.get_game_unit_by_id(gu.unit_id)   # the table may have been rebuilt behind the dialog
+	alive = gu.get_alive_models() if gu != null else []
+	if slot >= alive.size():
+		return "auto"
+	pushed = alive[slot]
 	var ring: MeshInstance3D = main._solo_spawn_picked_ring(pushed.node.global_position)
 	var r := SoloController.model_base_radius_m(pushed) + 0.0254
 	(ring.mesh as TorusMesh).inner_radius = r - 0.003
@@ -1620,7 +1625,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var enforce: bool = main.object_manager._strict_movement_enforced()
 	var printed := 0
-	var start_models := _start_models(main)
+	var start_models := _board_models(main, h, unit)
 	var landed := {}
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
@@ -3587,6 +3592,24 @@ static func _start_models(main) -> Array:
 		for m in (gu as GameUnit).get_alive_models():
 			if m.node != null and is_instance_valid(m.node):
 				out.append({"model": m, "at": m.node.global_position})
+	return out
+
+
+## `_start_models` with the places of the core's board `h`, the one this call was given: from the Start, or after a cast. Since
+## then a unit's player may have put it elsewhere, or hold it in the hand (online the other table sees each step of that drag),
+## and a landing names the place on the board. The table's own places stay for the acting unit with its joined Heroes, which walked
+## on purpose, and for a unit with another number of figures than on the board: one was taken off by hand, or it rides in a
+## transport or waits in reserve (no places there). Only the number is compared: one off and one back on is not noticed.
+static func _board_models(main, h: int, active: GameUnit) -> Array:
+	var out := _start_models(main)
+	var units: Dictionary = (main.solo_controller as SoloController)._core_node_ready().plain_of(h).get("units", {})
+	for gu: GameUnit in main.opr_army_manager.game_units.values():
+		var at: Array = (units.get(gu.unit_id, {}) as Dictionary).get("positions", [])
+		var rows := out.filter(func(e: Dictionary) -> bool: return (e["model"] as ModelInstance).unit == gu)
+		if main._solo_combat_unit(gu) == main._solo_combat_unit(active) or rows.size() != at.size():
+			continue
+		for i in at.size():
+			rows[i]["at"] = Vector3(at[i][0], at[i][1], at[i][2])
 	return out
 
 
@@ -6884,9 +6907,9 @@ static func has_moved(main, gu: GameUnit, rows: Array = []) -> bool:
 ## Step 32: the living models of `gu`'s activation (a joined hero's too) with where it started them,
 ## [[node, position, facing], ...]; `start_own` holds those models in the order of start_pos, set at the Start.
 static func start_rows(gu: GameUnit) -> Array:
-	var s: Dictionary = _sessions[gu.unit_id]
+	var s: Dictionary = _sessions.get(gu.unit_id, {})   # no open activation (the game not started): no starts
 	var out: Array = []
-	for i in (s["start_own"] as Array).size():
+	for i in (s.get("start_own", []) as Array).size():
 		var m: ModelInstance = s["start_own"][i]
 		if m.is_alive and m.node != null and is_instance_valid(m.node):
 			out.append([m.node, s["start_pos"][i], float(s["start_rot"][i])])

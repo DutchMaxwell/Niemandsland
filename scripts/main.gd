@@ -844,6 +844,7 @@ func _ready() -> void:
 
 	# Set army_manager reference on NetworkManager for unit state sync
 	network_manager.army_manager = opr_army_manager
+	network_manager.table_rebuilding = func() -> bool: return save_manager != null and save_manager.is_restore_in_flight()
 
 	# Initialize OPR Import Dialog
 	opr_import_dialog = OPRImportDialog.new()
@@ -8146,6 +8147,8 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT, "Answer sent again after the host's rejoin", true)
 		return
+	while _solo_owner_cancelled.has(key):   # asked again before the card a rebuild dropped has ended
+		await get_tree().process_frame
 	if req > 0 and _solo_owner_open.has(key):
 		return   # a duplicate must not open a second card
 	var unit := opr_army_manager.get_game_unit_by_id(str(rq.get("unit", "")))
@@ -11829,7 +11832,7 @@ func _reinforcement_owner_spots(original: GameUnit, data: Array, auto_spots: Arr
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for %s — places %s %s" % [
 			_solo_owner_name(original), "the returning" if key == "reinforce" else "the new unit of", original.get_name()], true)
-	var reply: Dictionary = await _owner_request(owner_peer, {"unit": original.unit_id, "kind": "place", "count": 0,
+	var reply: Dictionary = await _owner_request(owner_peer, {"unit": original.unit_id, "who": original.get_name(), "kind": "place", "count": 0,
 		"target": 0, "purpose": "Reinforcement placement" if key == "reinforce" else "New unit placement", "ask": {key: data}})
 	var faces: Array = reply.get("faces", [])
 	if bool(reply.get("done", false)) and faces == ["decline"]:
@@ -15767,6 +15770,7 @@ func _on_relay_connection_lost() -> void:
 	_is_reconnecting = true  # pause presence broadcasts until we're back (Fix A)
 	if save_manager:
 		save_manager.reset_restore_lock()  # a drop can strand an in-flight restore; don't deadlock the re-sync
+	network_manager.drop_held_frames()
 	# Clear our own busy flag so a drop mid-load doesn't leave us marked busy to a late joiner
 	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
 	network_manager.broadcast_peer_busy(false)
@@ -16494,9 +16498,9 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_vanguard.preview(null)   # Clear Table changes no phase, so the placement is renewed here too
 	_vanguard = VanguardPlacement.new(self)
 	if solo_controller != null: solo_controller._peeked_unit = null
-	if table_gone:   # not after the host's rejoin: there the same table stands and each still waits for the other
-		_table_generation += 1   # a turn or a waiting request that wakes later stops
-		_solo_round_flow = 0   # its round end or start counts for nothing on the next table
+	_table_generation += 1   # a turn or a waiting request that wakes later stops
+	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
+	if table_gone:   # not after the host's rejoin: there the same table stands and the other one still waits for this one
 		# A replacement can arrive without a separate cancellation. Never answer for the old table.
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
@@ -16983,16 +16987,20 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 ## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
 ## rejoin). Before the units go, no open question, pick or activation outlives them; an End that still waits for an answer
 ## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
-## questions and requests stand.
+## questions stand, what this table asked ends with its actions.
 func _end_play_on_replaced_table(table_gone := true) -> void:
 	_on_load_replacing_table(table_gone)
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()
+	# A pick on the table goes with these models (reset_all). For another table's question that is no answer: it asks again.
+	if not (_solo_model_pick.is_empty() and CoreActivation.push_pick.is_empty() and CoreActivation.replace_pick.is_empty()):
+		for key: String in _solo_owner_open.keys():
+			_cancel_remote_question(key)
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
 	_close_own_questions()
-	if table_gone: _owner_requests_instance().release(0)
+	_owner_requests_instance().release(0)   # also when the same table comes again: the action that asked is over
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
@@ -17081,6 +17089,9 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if synced_counter > 0:
 		object_manager._object_counter = synced_counter
 
+	# Joined Heroes are units again BEFORE the state: it sets the phase, and what runs on that change reads them (as in load_game).
+	save_manager._restore_hero_attachments_after_load()
+
 	# Restore game state (round, current player, game phase). The phase rides the same serializer, so
 	# a guest that joins/reconnects mid-play lands in PLAYING (trails live), not DEPLOYMENT.
 	save_manager._deserialize_game_state(state.get("game_state", {}))
@@ -17090,7 +17101,6 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	_sync_loaded_zone_check()
 
 	# Restore marker visualizations (fatigue, shaken, wounds) + AoF:R regiment trays.
-	save_manager._restore_hero_attachments_after_load()
 	save_manager._restore_markers_after_load()
 	save_manager._restore_regiments_after_load()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
@@ -17122,6 +17132,13 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if owed:
 		_ensure_solo_controller()   # a new controller starts without a debt
 	_solo_pending_replies = int(owed)   # the host's table plays the rest of what the computer owes
+	# What the state alone does not put on screen, as a load does it (_on_load_completed): the log's round, the carried
+	# relic at its bearer and the unit strip.
+	if battle_log != null and opr_army_manager != null:
+		battle_log.current_round = opr_army_manager.current_round
+	_solo_rebind_carried_after_load()
+	if unit_dock != null:
+		unit_dock.rebuild()
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
 
