@@ -1620,7 +1620,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var enforce: bool = main.object_manager._strict_movement_enforced()
 	var printed := 0
-	var start_models := _start_models(main)
+	var start_models := _board_models(main, h, unit)
 	var landed := {}
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
@@ -3587,6 +3587,24 @@ static func _start_models(main) -> Array:
 		for m in (gu as GameUnit).get_alive_models():
 			if m.node != null and is_instance_valid(m.node):
 				out.append({"model": m, "at": m.node.global_position})
+	return out
+
+
+## `_start_models` with the places of the core's board `h`, the one this call was given: from the Start, or after a cast. Since
+## then a unit's player may have put it elsewhere, or hold it in the hand (online the other table sees each step of that drag),
+## and a landing names the place on the board. The table's own places stay for the acting unit with its joined Heroes, which walked
+## on purpose, and for a unit with another number of figures than on the board: one was taken off by hand, or it rides in a
+## transport or waits in reserve (no places there). Only the number is compared: one off and one back on is not noticed.
+static func _board_models(main, h: int, active: GameUnit) -> Array:
+	var out := _start_models(main)
+	var units: Dictionary = (main.solo_controller as SoloController)._core_node_ready().plain_of(h).get("units", {})
+	for gu: GameUnit in main.opr_army_manager.game_units.values():
+		var at: Array = (units.get(gu.unit_id, {}) as Dictionary).get("positions", [])
+		var rows := out.filter(func(e: Dictionary) -> bool: return (e["model"] as ModelInstance).unit == gu)
+		if main._solo_combat_unit(gu) == main._solo_combat_unit(active) or rows.size() != at.size():
+			continue
+		for i in at.size():
+			rows[i]["at"] = Vector3(at[i][0], at[i][1], at[i][2])
 	return out
 
 
