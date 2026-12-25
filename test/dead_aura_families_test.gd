@@ -231,7 +231,7 @@ func test_effect_predator_shooter_no_longer_spawns_its_extra_attack_in_melee() -
 
 
 func test_effect_surge_when_shooting_leaves_melee_at_epoch_17_but_replays_below() -> void:
-	# Sweep B (STANDALONE_SWEEP_B_2026-09-14): the book prints "This model gets Surge when shooting",
+	# Sweep B (STANDALONE_SWEEP_B_2026-09-14): Surge applies only when shooting,
 	# yet the entry carried no scope, so the bonus also folded into every melee. From the scope epoch
 	# the shooting profile keeps the facet and the melee twin stays silent; below it the entry replays
 	# the unscooped walk every corpus was recorded with (the epoch-16 leg).
