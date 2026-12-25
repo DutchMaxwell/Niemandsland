@@ -1767,9 +1767,9 @@ A quiet follow-up to 0.3.13.0: save/load and multiplayer fixes from a code revie
   hand-off. The pair still owes the opponent exactly **one** activation — the alternation never
   slips. Hand-off, declined hand-off, stopped chain, dead bearer and "nobody in range" each get
   their own log line.
-- **Delayed Action — you can pass a turn now (army-book).** *"Once per round, if your opponent has
-  more units left to activate than you, then this model's unit may pass its turn instead of
-  activating (may still be activated later)."* With 73 occurrences across 21 books and all five
+- **Delayed Action — you can pass a turn now (army-book).** *A unit may skip its activation once per
+  round while its opponent still has more units waiting to activate than its owner does; it can
+  still activate later in the round.* With 73 occurrences across 21 books and all five
   game systems this was the largest rule the automation still left to you. A carrier's radial menu
   gains a **Pass** entry: the turn goes to your opponent and the unit stays available for later in
   the same round — nothing about it is marked spent. The entry is offered on every carrier and
