@@ -485,6 +485,8 @@ func test_end_during_pullback_keeps_the_charge_and_both_fatigue_flags() -> void:
 	var foe := _unit(2, "Wall", 1, 6.0, 1, 12)
 	var spare := _unit(1, "Second", 1, 12.0, 1, 12)
 	foe.is_activated = true
+	# Never acts: with a player unit still open the second charge does not end round 1, so no computer turn can run into free_units.
+	var rest := _unit(1, "Rest", 1, -24.0)
 	_start_charge(att)
 	assert_bool(bool(_place_charge(att, foe).get("ok", false))).is_true()
 	_main.seed_tray_rng(5)
@@ -535,7 +537,7 @@ func test_end_during_pullback_keeps_the_charge_and_both_fatigue_flags() -> void:
 		await SoloHarness.human_charge(_main, spare, foe)
 		assert_str(_between(_log_from(n), "Second strikes with Blade", "Wall strikes with Blade")).contains("(6+)\n")
 	await _runner.simulate_frames(2)
-	RosterSweep.free_units(_main, [att, foe, spare])
+	RosterSweep.free_units(_main, [att, foe, spare, rest])
 
 
 func test_loading_during_a_pullback_discards_the_old_positions() -> void:
@@ -1691,3 +1693,44 @@ func test_player_retreating_strike_reaches_another_enemy_after_consolidation() -
 
 func test_player_retreating_strike_online_charger_picks_after_consolidation() -> void:
 	await _own_retreating_strike(true, "online")
+
+
+## The host resolves the guest's charge: the guest's machine is asked for the step after the move back; no answer = the unit stays.
+func test_charger_step_online_is_asked_of_its_owner(answered: bool, test_parameters := [[true], [false]]) -> void:
+	_interactive_after_melee()
+	_main.solo_ai_slots = {}
+	var side := {"game_system": "gf", "faction_folder": "custodian_brothers"}
+	var att := _unit(1, "Att", 1, 0.0, 1, 30, side.merged({"rules": ["Hit & Run"]}))
+	var foe := _unit(2, "Def", 1, 6.0, 0, 30, side)
+	_unit(1, "Anchor", 1, -18.0, 0, 9, side)
+	foe.is_activated = true
+	_session({GUEST_PEER: 1}, 2)
+	var piece := (att.models[0] as ModelInstance).node
+	piece.global_position.x = (foe.models[0] as ModelInstance).node.global_position.x \
+		- SoloController.model_base_radius_m(att.models[0]) - SoloController.model_base_radius_m(foe.models[0])
+	var contact := piece.global_position.x
+	_main.seed_tray_rng(7)
+	var n: int = _main.battle_log.entries().size()
+	var done: Array = []
+	(func() -> void:
+		await SoloHarness.human_charge(_main, att, foe, false)
+		done.append(true)).call()
+	var seen := 0
+	var remote: Array = []
+	var deadline := Time.get_ticks_msec() + 30000
+	while done.is_empty() and Time.get_ticks_msec() < deadline:
+		if not answered and remote == ["move"]:
+			SoloHarness.set_owner_timeout(_main, 0.25)
+		seen = _answer_retreat_requests(seen, att, remote, not answered)
+		if CoreActivation.replacing(att):
+			if remote == ["move", "step"]:
+				piece.global_position += Vector3.LEFT * 2.0 * IN2M
+			CoreActivation.finish_replace_pick(remote == ["move", "step"])
+		await get_tree().process_frame
+	await _runner.simulate_frames(3)
+	var text := _log_from(n)
+	assert_array(done).override_failure_message(text).is_equal([true])
+	assert_array(remote).override_failure_message(text).is_equal(["move", "step"])
+	assert_float((contact - piece.global_position.x) / IN2M).override_failure_message(text).is_equal_approx(3.0 if answered else 1.0, 0.05)
+	assert_int(text.count("Hit & Run: Att steps up to 3\"")).override_failure_message(text).is_equal(1 if answered else 0)
+	assert_bool(int(att.unit_properties.get("hit_and_run_round", -1)) == 1).is_equal(answered)

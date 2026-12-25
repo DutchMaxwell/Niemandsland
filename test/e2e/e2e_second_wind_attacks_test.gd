@@ -37,19 +37,20 @@ func _card() -> PromptCard:
 
 ## The carrier (P1), a second unit of its side that still waits, and a target that has acted. "H": two players at one table;
 ## "S": against the computer. So P1 is on turn all the time and the round stays open.
-func _setup(seat: String, sys := "gff", rules := ["Inquisitorial Agent"], weapon := PISTOL) -> void:
+func _setup(seat: String, sys := "gff", rules := ["Inquisitorial Agent"], weapon := PISTOL, tough := TOUGH) -> void:
 	t = await SkirmishTable.boot(self, seat)
 	agent = t.unit(sys, 1, "Agent", 1, 3, -APART_IN / 2.0, 0, weapon, rules)
 	agent.unit_properties["faction_folder"] = "human_inquisition"
 	agent.unit_properties["quality"] = 2
 	t.unit(sys, 1, "Waiting", 1, 3, -16, 10)
-	foe = t.unit(sys, 2, "Enemy", 1, TOUGH, APART_IN / 2.0, 0)
+	foe = t.unit(sys, 2, "Enemy", 1, tough, APART_IN / 2.0, 0)
 	foe.unit_properties["defense"] = 6
 	foe.is_activated = true
 
 
 func _hits() -> int:
-	return TOUGH - (foe.models[0] as ModelInstance).wounds_current
+	var m := foe.models[0] as ModelInstance
+	return m.wounds_max - m.wounds_current
 
 
 ## The carrier fires at the target; true when the shot lands.
@@ -173,9 +174,10 @@ func test_an_unmarked_unit_does_not_shoot_again(second_wind: bool, test_paramete
 
 
 ## A real melee Fatigues the unit and its joined Hero. The ring's Second Wind ends it for both: at the next charge the Hero
-## strikes at his own Quality again (3+), not on unmodified 6s only.
+## strikes at his own Quality again (3+), not on unmodified 6s only. Two charges of two 12-attack blades cause at most 48
+## wounds, so the target (Tough 100) is never at half and cannot rout between them; it has no melee weapon to strike back.
 func test_the_joined_hero_rests_with_his_unit_after_a_melee() -> void:
-	await _setup("H", "gff", ["Inquisitorial Agent"], BLADE)
+	await _setup("H", "gff", ["Inquisitorial Agent"], BLADE, 100)
 	var hero := t.unit("gff", 1, "Inquisitor", 1, 3, -APART_IN / 2.0, 1.3, BLADE, ["Hero", "Inquisitorial Agent"])
 	hero.unit_properties["faction_folder"] = "human_inquisition"
 	hero.unit_properties["quality"] = 3
