@@ -228,7 +228,7 @@ pub fn step_dangerous(
         }
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
-            let picked = open_alloc_id(&next, i, &alloc_id, (wounds, 0), tray);
+            let picked = open_alloc_id(&next, i, &alloc_id, (wounds, &[]), tray);
             if let Some(c) = tray.feed().and_then(|f| f.wound_choices.iter().find(|c| c.id == alloc_id && c.reached.is_some())) {
                 if let Some(bad) = &c.bad { pending = Some(Pending::Bad(bad.clone())); }
                 else if c.answer.is_none() {

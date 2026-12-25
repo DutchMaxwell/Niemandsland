@@ -117,7 +117,9 @@ fn a_wound_question_counts_what_is_left_after_the_ignore_rolls() {
             _ => vec![6; n],
         };
         let step = drive_charge(&units, &st, &flat_board(), vec![Begin, charge_intent("b"), pick(id, "")], dice);
-        let ActStep::NeedChoice { id: asked, wounds, .. } = step else { panic!("{plain} plain, {deadly} Deadly: {step:?}") };
+        let ActStep::NeedChoice { id: asked, wounds, deadly: lots, .. } = step else { panic!("{plain} plain, {deadly} Deadly: {step:?}") };
         assert_eq!((asked.as_str(), wounds), (id, want), "{plain} plain, {deadly} Deadly, Regeneration {regenerates}");
+        // The question names the damage of each Deadly wound, less what its own ignore dice took.
+        assert_eq!(lots, vec![3 - regenerates as i64; deadly as usize], "{plain} plain, {deadly} Deadly, Regeneration {regenerates}");
     }
 }
