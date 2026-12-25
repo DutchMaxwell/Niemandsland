@@ -178,6 +178,7 @@ pub fn morale_step_of(state: &State, step: MoraleStep) -> VarDictionary {
 }
 
 pub fn dangerous_args_of(opts: &VarDictionary) -> (DangerousArgs, Option<u32>) {
+    let placed = |k: &str| opts.get(k).and_then(|v| actcall::input_of(&v)).and_then(|p| match p { Input::Placed { at, trails, .. } => Some((at, trails)), _ => None });
     let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
     (DangerousArgs {
         protection: opts.get("protection").map(|v| plain::text(&v)),
@@ -186,7 +187,7 @@ pub fn dangerous_args_of(opts: &VarDictionary) -> (DangerousArgs, Option<u32>) {
         check_morale: flag("check_morale", false), skip_hero: !flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
         land: flag("land", false), morale_alloc: morale_alloc_of(opts),
         // `walked` = the session's `placed` input: the move this test is owed for.
-        walked: opts.get("walked").and_then(|v| actcall::input_of(&v)).and_then(|p| match p { Input::Placed { at, trails, .. } => Some((at, trails)), _ => None }),
+        walked: placed("walked"), stepped: placed("stepped"),
     }, opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok()))
 }
 

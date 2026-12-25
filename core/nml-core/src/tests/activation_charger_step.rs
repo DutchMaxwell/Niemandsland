@@ -102,9 +102,9 @@ fn the_whole_joined_unit_steps_or_nobody() {
     let mut game = charger("Hit & Run");
     game.0.positions[1] = vec![[0.0, 0.0, -1.5 * IN2M]];
     (game.0.attached, game.0.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
-    for player in [true, false] { // the computer's unit keeps its own path, which adds no line for the table here
+    for player in [true, false] {
         let (_, lines) = done(charge_at(199, player, 6, &game, &[(ID, "")]));
-        assert_eq!(lines.iter().filter(|l| l.text.starts_with("Hit & Run") && l.text.contains("not every model")).count(), usize::from(player), "player {player}: {lines:?}");
+        assert_eq!(lines.iter().filter(|l| l.text.starts_with("Hit & Run") && l.text.contains("not every model")).count(), 1, "player {player}: {lines:?}");
     }
     game.1[1].hit_and_run_active = true;
     let ActStep::NeedChoice { landings, .. } = charge_at(199, true, 6, &game, &[(ID, "")]) else { panic!("no question") };

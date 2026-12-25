@@ -574,10 +574,10 @@ func test_frozen_golden_dangerous_cases_match_through_core(timeout := 120000) ->
 			"%s state mismatch:\n  got : %s\n  want: %s" % [cname, got_st, want_st]).is_equal(want_st)
 		var expected: Array = want["lines"].duplicate()
 		if cname == "human_auto_mixed_tough":
-			# End asks for an open allocation and logs the dice and owner choice without the two table subtotals.
+			# End asks for an open allocation, without the table's subtotal; the core tells the wounds before their owner places them.
 			expected[3] = str(expected[3]).replace("allocate 1 wound", "allocate the wounds")
 			expected.erase("1|Walkers takes 1 wound (2/2)")
-			expected.erase("1|Walkers takes 1 wound from dangerous terrain")
+			expected.insert(3, expected.pop_at(expected.find("1|Walkers takes 1 wound from dangerous terrain")))
 		if cname == "shaken_idle_autofail":
 			# Live AI omits the wound subtotal and announces the loss after automatic morale failure.
 			expected.erase("1|ShakenSquad takes 1 wound (2/6)")

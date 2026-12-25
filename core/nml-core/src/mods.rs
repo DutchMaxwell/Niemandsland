@@ -794,10 +794,11 @@ pub fn granted_for_phase(state: &State, i: usize, rule: &str, melee: bool) -> bo
 /// Name of the first live record granting `rule` on `i`'s joined chain for this phase (`EPOCH_199_MARK_GRANTS`, tray only).
 pub fn grant_name_for_phase<'a>(state: &'a State, i: usize, rule: &str, melee: bool, attackers: bool) -> Option<&'a str> {
     let chain = std::iter::once(i).chain(state.attached_to[i]).chain(state.attached[i].iter().copied());
-    chain.flat_map(|u| &state.buffs[u]).find(|r| {
-        r.attackers == attackers && !r.grants_rule.is_empty() && base_rule_is(&r.grants_rule, rule)
+    chain.flat_map(|u| state.buffs[u].iter().map(move |r| (u, r))).find(|&(u, r)| {
+        r.attackers == attackers && !(r.model && u != i) && !r.grants_rule.is_empty()
+            && base_rule_is(&r.grants_rule, rule)
             && (attackers || r.scope.as_ref() != "shooting") && scope_matches_phase(&r.scope, melee)
-    }).map(|r| r.name.as_ref())
+    }).map(|(_, r)| r.name.as_ref())
 }
 
 /// `EPOCH_198_GRANT_SCOPE` (198): phase-aware `granted_vs`. Same phase-scope rule as `granted_for_phase`.
