@@ -1,7 +1,7 @@
 //! The rule facts the AI's spell value estimate reads, answered by the core for the table (`NmlCore.spell_facets`,
 //! `spell_effective_ap`, `spell_bane_window`): the AP and the Bane window a damage spell's tokens open against one
-//! defender. GF 3.6.1 p.2: the core returns the AP(X) reduction and the Bane re-roll window
-//! (ignores Regeneration, target re-rolls unmodified 6s on Defense) for a damage spell.
+//! defender. GF 3.6.1 p.2: AP(X) lowers the target's Defense rolls by X when blocking hits from this weapon;
+//! Bane ignores Regeneration and makes the target re-roll unmodified 6s when attacking.
 
 use nml_core::acts::EPOCH_73_V36;
 use nml_core::spell::{bane_window, effective_ap, spell_facets};

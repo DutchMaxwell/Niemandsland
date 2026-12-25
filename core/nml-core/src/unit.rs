@@ -1716,7 +1716,7 @@ pub struct UnitStatic {
     /// the unit's Strafing weapon profiles, UNMERGED, fired ONLY through the
     /// move-through trigger (`sim::tray_strafing`). The normal volley never
     /// sees them: `profiles_in_range`'s Strafing filter (ai_shooting.gd:20-21)
-/// IS `weapon_only` (Strafing: this weapon fires only this way).
+    /// IS `weapon_only` (Strafing: this weapon fires only this way).
     pub strafe_shoot: Vec<ShootProfile>,
     /// The stamp a weapon of this unit would carry if it had Indirect (the system's "Indirect" entry), for Ancestral
     /// Guidance's granted Indirect (`EPOCH_170_MARKED_TARGET_SPELLS`).
@@ -1758,8 +1758,8 @@ pub struct UnitStatic {
     /// `caster_tokens::lends_value`, from `EPOCH_199_MARK_GRANTS`.
     pub lends_per_round: i64,
     /// Wave 4 follow-up (port-spell-accumulator) — the unit carries the
-/// battery rule (another friendly caster within 12" may spend this model's accumulator
-/// tokens), read BY
+    /// battery rule (another friendly caster within 12" may spend this model's accumulator
+    /// tokens), read BY
     /// NAME behind the frozen `EPOCH_7_TABLE_RULES`. The static half of the
     /// read only: the banking itself is `casts_per_round` (the loader maps
     /// `Spell Accumulator(X)` onto `caster_value` exactly like the table's
@@ -7679,10 +7679,8 @@ fn stamp_conditional_ap(
 ///     arithmetic delta; the arm NAMES that stamped spec so the strike logs
 ///     it (rules-must-log). Naming, never a second spec: two would double.
 ///   * "Piercing Warrior" (wave 4, rules-wave4-renames — gf/havoc_brothers,
-///     aof/havoc_dwarves, aof/havoc_warriors): Havocbound's entry shape, AP(+1) on shots over 9" or on
-///     the charge, and the same entry shape keeps the same condition:
-///     the entry's own field:
-///     (`condition: ranged_over_or_charge`, inert on the shared match) —
+///     aof/havoc_dwarves, aof/havoc_warriors): Havocbound's printed shape, AP(+1) on shots over 9" or
+///     on the charge; its own `condition: ranged_over_or_charge` is inert on the shared match —
 ///     so the same two printed legs, on_charge plus ranged_over at the
 ///     entry's own over_in, on both arrays (the epoch-6 Havocbound arm's
 ///     mechanism, born at 7 for this spelling). No Boost couples to it:

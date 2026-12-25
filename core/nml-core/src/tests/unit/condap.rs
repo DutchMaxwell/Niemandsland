@@ -218,9 +218,9 @@ use super::*;
     }
 
     /// "Ranged Slayer" (gf/dao_union, aof/chivalrous_kingdoms,
-/// aof/duchies_of_vinci): the entry grants AP(+2) on shots over 9" against a
-/// Tough(3)+ majority target — Slayer's printed shape
-/// with the charge leg
+    /// aof/duchies_of_vinci): the entry grants AP(+2) on shots over 9" against a
+    /// Tough(3)+ majority target — Slayer's printed shape
+    /// with the charge leg
     /// deleted. The named arm stamps a vs_tough_ge spec gated
     /// `ranged_over` (shooting-only, never the charge leg), so the far
     /// volley fires and the close volley and the strike stay shut. PRESENT

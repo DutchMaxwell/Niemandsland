@@ -619,7 +619,7 @@ pub const EPOCH_78_FLIER_CUT: u32 = 78;
 /// or below replay byte-exact. Every call site reads THIS constant, not `79`. The recorder mirror stamps 79 with it.
 pub const EPOCH_79_EV_MOVED_ROUND: u32 = 79;
 /// Cumbersome in the rollouts (ai_03b): the Rust rollout policy menu (`Policy::policy_candidates`) gives a Cumbersome
-/// unit only Hold or a plain Advance (GF 3.6 Cumbersome: the rollout menu closes Rush, Charge and shooting),
+/// unit only Hold or a plain Advance (GF 3.6 Cumbersome: Hold or Advance only, no shooting after a move; a unit that holds may shoot),
 /// as the hand menu and the table's rollout candidates already do. Records stamped 79 or below replay byte-exact.
 /// Every call site reads THIS constant, not `80`. The recorder mirror stamps 80 with it.
 pub const EPOCH_80_ROLLOUT_CUMBERSOME: u32 = 80;
@@ -1071,8 +1071,8 @@ pub const EPOCH_130_SPEED_FEAT_FAMILY: u32 = 130;
 pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
 /// EPOCH 132 (a GF Infiltrate Aura carrier arrives at Infiltrate's ring): `CURRENT_RULES_EPOCH` is bumped to 132 and the
 /// recorder mirror (`act_recorder.gd`) stamps 132 in the same change. Records stamped 131 or below replay byte-exact.
-/// - GF Dwarf Guilds 3.5.3 army book: Infiltrate Aura hands Infiltrate to the model and its unit, and the arrival ring
-///   reads Infiltrate's 3" gap rather than Ambush's 9". The gf map fields the aura as an
+/// - GF Dwarf Guilds 3.5.3 army book: the aura hands the bearer and its unit Infiltrate, so the drop uses a 3" gap
+///   rather than Ambush's 9". The gf map fields the aura as an
 ///   `Aura Channel` granting Infiltrate; the arrival ring (`deployment::arrival_rings`) read only the unit's own rule names,
 ///   so a profile carrying the aura entry without the import's granted base kept the plain Ambush 9". From 132 the ring
 ///   reads the unit's Aura Channel grants too (own, item-granted or a joined hero's: `unit::aura_channel_hits`): 3".
@@ -1080,10 +1080,10 @@ pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
 pub const EPOCH_132_INFILTRATE_AURA_RING: u32 = 132;
 /// EPOCH 133 (the Regroup gather is a legal action, as close as possible): `CURRENT_RULES_EPOCH` is bumped to 133 and the
 /// recorder mirror (`act_recorder.gd`) stamps 133 in the same change. Records stamped 132 or below replay byte-exact.
-/// - GF / AoF 3.6.0 Advanced Rulebook p.7 (coherency): a model out of coherency at activation start must
-///   spend an action to rejoin; the move gate clamps each base to the total move distance and keeps the
-///   1" chain / 9" spread where possible, refusing an end within 1" of another unit's models unless
-///   the action is a Charge.
+/// - GF / AoF 3.6.0 Advanced Rulebook p.7 (coherency): a model out of coherency with its unit at the start
+///   of its activation must spend an action to get back into coherency. On the same page, models stay in
+///   coherency or as close as possible, no part of a base moves further than the total movement distance,
+///   and models may never be within 1" of models from other units unless they are using a Charge action.
 /// - The Regroup leg of `mv::step` (a torn unit asked to stay put, G4-C7b) answers the gather for ONE given action band:
 ///   the straggler pull stays capped by that band (and by the p.12 Difficult 6"), a pull stops short of 1" of every enemy
 ///   base (`gate::GateFlags::regroup_enemies`), and the gate keeps that best effort instead of the whole-unit shorten

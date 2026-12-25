@@ -191,8 +191,8 @@ use super::*;
         crate::sim::cast_payers(statics, st, ci, 3, epoch(epoch_no))
     }
 
-/// GF / AoF / GFF / AoFS v3.6.1 Spell Accumulator: another friendly caster within 12" may spend this model's
-/// tokens as its own. Own tokens first; below 199 the caster pays alone.
+    /// GF / AoF / GFF / AoFS v3.6.1 Spell Accumulator: another friendly caster within 12" may spend this model's
+    /// tokens as its own. Own tokens first; below 199 the caster pays alone.
     #[test]
     fn the_price_takes_the_own_tokens_first_then_the_accumulator_from_199() {
         let (mut st, statics) = caster_and_battery();
@@ -223,8 +223,8 @@ use super::*;
         assert_eq!(payers(&st, &statics, 0, 199), Some(vec![(0, 0), (2, 2), (1, 1)]));
     }
 
-/// Who does not lend: a Shaken one (Shaken units cannot use Spell Accumulator), a dead one, one
-/// in reserve, one of the other side, one past 12", one joined to the caster's own unit.
+    /// Who does not lend: a Shaken one (Shaken units cannot use Spell Accumulator), a dead one, one
+    /// in reserve, one of the other side, one past 12", one joined to the caster's own unit.
     #[test]
     fn who_does_not_lend_for_the_price() {
         type Break = fn(&mut State);

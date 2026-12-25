@@ -77,7 +77,6 @@ use super::*;
     /// and Increased Shooting Range Mark's +6" combine, but the 6" floor
     /// belongs to the SHROUD's own penalty, not to the combined total —
     /// an add-then-clamp
-    /// SHROUD's own penalty, not to the combined total — an add-then-clamp
     /// reading would cut the mark's promised +6\" down to +3\" in the R=9
     /// case below, breaking the mark's own text. So `dice.rs` clamps the
     /// shroud first (`shrouded_reach`, floored against the raw printed

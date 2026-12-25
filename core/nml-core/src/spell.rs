@@ -595,7 +595,7 @@ pub enum UtilityArchetype {
     /// (host first, then living joined heroes in join order, floor 0); the
     /// target may not spend those `tokens` spell tokens to prevent the effect.
     TokenDrain { tokens: i64 },
-/// Pick up to two enemy units; friendly units get <grant> on their weapons (shooting) against them once
+    /// Pick up to two enemy units; friendly units get <grant> on their weapons (shooting) against them once
     /// — an attackers-side once-record on the picked unit, read by the next friendly volley against it and spent by that
     /// exchange (`EPOCH_170_MARKED_TARGET_SPELLS`).
     MarkVs { grant: &'static str },
@@ -678,13 +678,13 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
             Some(UtilityArchetype::TerrainHazard { dangerous: true })
         }
         "Terrifying Fury" | "Searing Heat" => Some(UtilityArchetype::FatigueOnFailedMorale),
-// Three friendly units within 12" get AP(+1) in melee once, or AP(1) when attacking once;
-// the committed map carries the book's own "Psy-Emowerment" spelling and the parser
-// accepts both spellings.
+        // Three friendly units within 12" get AP(+1) in melee once, or AP(1) when attacking once;
+        // the committed map carries the book's own "Psy-Emowerment" spelling and the parser
+        // accepts both spellings.
         "Elemental Form" => Some(UtilityArchetype::ApOwn { ap: 1, scope: "melee" }),
         "Psy-Emowerment" | "Psy-Empowerment" => Some(UtilityArchetype::ApOwn { ap: 1, scope: "" }),
-// Three enemy units within 18" lose AP(1) when shooting once — the Piercing Debuff shape.
-// Same `ApOwn` shape with a negative AP.
+        // Three enemy units within 18" lose AP(1) when shooting once — the Piercing Debuff shape.
+        // Same `ApOwn` shape with a negative AP.
         "Corrode Weapons" => Some(UtilityArchetype::ApOwn { ap: -1, scope: "shooting" }),
         // "... which must take a Morale Test. If failed you may move it by up
         // to 6" in a straight line in any direction." (GF Soul-Snatcher Cults,
@@ -692,8 +692,8 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
         "Deep Hypnosis" | "Seductive Invocation" => Some(UtilityArchetype::PushOnFailedMorale { move_in: 6 }),
         // GF / GFF / AoF / AoFS / AoFR (from PENDING_EPOCH_AOFR_SPELLS) v3.6.1: utility spells that drain 2 spell tokens.
         "Shifting Form" | "Aether-Cloud Rune" | "Burn the Heretic" => Some(UtilityArchetype::TokenDrain { tokens: 2 }),
-// GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: two enemy units within 18" in sight get a
-// once-record: friendly shooting against them gets AP(1) / Indirect.
+        // GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: two enemy units within 18" in sight get a
+        // once-record: friendly shooting against them gets AP(1) / Indirect.
         "Coordinated Aggression" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_SHOOTING }),
         "Ancestral Guidance" => Some(UtilityArchetype::MarkVs { grant: MARK_INDIRECT_WEAPONS }),
         // GF: Firefight v3.6.1 Berserker Clans: up to two enemy units in sight within 18"; the next friendly melee against

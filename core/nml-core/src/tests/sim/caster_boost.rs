@@ -358,8 +358,8 @@ use super::*;
         assert_eq!(spell_lenders(&[near, cell], &[], 0, 18.0, CLOSEST - 1, |_| true), [0]);
     }
 
-/// GF v3.6.1 Spell Accumulator: another friendly caster within 12" may spend this model's tokens as its own.
-/// From `EPOCH_165_SPELL_LENDER_UNITS` the table's battery row
+    /// GF v3.6.1 Spell Accumulator: another friendly caster within 12" may spend this model's tokens as its own.
+    /// From `EPOCH_165_SPELL_LENDER_UNITS` the table's battery row
     /// lends only through a caster of another unit within 12" of it (`near`) that is within the casting model's aura
     /// (its own `gap`, GF Core Rules v3.6.1 p.2 Caster). The epoch below keeps the battery's 12" to the casting unit.
     #[test]

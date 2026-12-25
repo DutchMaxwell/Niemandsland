@@ -1,11 +1,11 @@
 //! The unit-coherency report the table reads (`CoherencyChecker.check_unit_coherency`, coherency_checker.gd:85).
 //!
-//! GF/AoF v3.6.0 p.11 UNIT COHERENCY: the report links models into one 1"-9" chain (or nearest fit).
-//! p.12 CLIMBABLE TERRAIN: a pair whose standing heights differ by more than 1" links at 3"
-//! (short terrain up to 1" is ignored, p.12). The book's "cannot fit at the top" case is not modelled,
-//! so any different-elevation pair links at 3", as the table has always read it.
-//! Only the report's link/cap check lives here; the chain cap comes from the caller below.
-//! any pair at a different elevation links at 3", as the table has always read it.
+//! GF/AoF v3.6.0 p.11 UNIT COHERENCY: every model stays within 1" of at least one other model of the unit
+//! and within 9" of all of them, or as close as possible, so the unit forms an uninterrupted chain; models
+//! at different elevations follow p.12 CLIMBABLE TERRAIN: a pair whose standing heights differ by more than 1"
+//! (short terrain up to 1" is ignored, p.12) links at 3". The book grants the 3" when not all models fit at
+//! the top; that fit is not modelled, so every different-elevation pair links at 3", as the table has always
+//! read it.
 //!
 //! Distances are edge to edge in inches through the shared footprint measure (`geom::pair_gap_m`). An overlap reads
 //! as 0. The chain cap (`max_chain_in`) comes from the caller: `rules::Book::chain_in_at` for a skirmish book, 9"

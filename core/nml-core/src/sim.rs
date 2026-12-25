@@ -2602,7 +2602,6 @@ fn revive_spot_legal(board: Option<&Terrain>, next: &State, c: [f64; 2], r: f64)
 /// Surprise Attack at first activation: one target within 6" in sight, X dice, each 2+ an AP(1) hit;
 /// the gf/aof registry entry supplies the params. Fires at the activation trigger BEFORE the action,
 /// next to Reanimation.
-/// Fires at the activation trigger BEFORE the action, next to Reanimation.
 /// Below `EPOCH_67_MARKERS_BURSTS` (D19 a): FIRST-ACTIVATION latch, replay-
 /// stable form — no recorded per-unit activation counter exists and the
 /// table's burst arm was the audit-B open question, so the port fires only
@@ -10096,7 +10095,7 @@ pub struct ShotCandidate {
     pub indirect: bool,
 }
 
-/// GF/AoF 3.6.1 pp. 1-2 Shooting: one volley uses every ranged weapon the model can fire.
+/// GF/AoF 3.6.1 pp. 1-2 Shooting: one volley uses every ranged weapon a model in range with line of sight may fire.
 /// Why an armed unit has no shot, from the enemy rows the table observed. `reach_in` and `gap_in`
 /// are the core's reach and gap answers; `sight` is asked lazily only for a row in reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18823,7 +18822,7 @@ fn resolve_with(
         }
     }
 
-// --- PUSH (3.6 skirmish p.15): the attacker may push a Shaken target after attacking --- step 29d
+    // --- PUSH (3.6 skirmish p.15): the attacker may push a Shaken target after attacking --- step 29d
     // (D-29-R2): the attacker decides after the dice - per unit `push_holds` names, the choice `push:<attacker>:<target>`, at
     // most one push per attack; on yes one die (4+), then the spot `push_to:<attacker>:<target>` (`<slot>:<x>,<y>,<z>`).
     // A push decided up front (`Tray::offer_push`) is the same answer. No answer: no push, said once per unit.

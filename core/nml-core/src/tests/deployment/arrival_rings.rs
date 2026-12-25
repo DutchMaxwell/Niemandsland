@@ -38,7 +38,7 @@ fn a_plain_ambusher_keeps_nine_inches_and_projects_nothing() {
 fn an_infiltrator_keeps_its_registry_ring() {
     assert_eq!(rings("gf", "alien_hives", &["Infiltrate"], &[]).ring_m, 3.0 * IN2M);
     assert_eq!(rings("aof", "goblins", &["Infiltrate"], &[]).ring_m, 3.0 * IN2M);
-// Surprise Attack is read as Infiltrate; the Regiments entry carries its own 1".
+    // Surprise Attack is read as Infiltrate; the Regiments entry carries its own 1".
     assert_eq!(rings("aofr", "goblins", &["Surprise Attack"], &[]).ring_m, 1.0 * IN2M);
     assert_eq!(rings("gf", "elven_jesters", &["Infiltrating Precision Strike"], &[]).ring_m, 3.0 * IN2M);
 }

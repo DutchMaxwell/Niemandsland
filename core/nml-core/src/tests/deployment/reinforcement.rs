@@ -308,7 +308,7 @@ use super::*;
         assert!(crate::score::can_hold_marker(&st, i, 3), "and the lock lasts exactly one round");
     }
 
-/// 6. ONCE PER GAME. The copy drops Reinforcement (3.6.1 army book), so it cannot repeat the sacrifice.
+    /// 6. ONCE PER GAME. The copy drops Reinforcement (3.6.1 army book), so it cannot repeat the sacrifice.
     ///    — on the table the copy is a different GameUnit built from a rules list
     ///    with the name stripped; the core has ONE roster index for both, so
     ///    `reinforcement_used` is what carries the clause. RED: drop the flag and
