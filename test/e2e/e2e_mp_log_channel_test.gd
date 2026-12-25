@@ -440,7 +440,7 @@ func test_the_reinforcement_refusal_travels(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-## "Removed from the table as destroyed" plus the round the copy is due. The models die through the
+## The Reinforcement sacrifice removes the unit as destroyed; the line also names the round the copy is due. The models die through the
 ## casualty seam, which the peer does see — but which of the rule's two triggers fired, and that a
 ## fresh copy is coming in a named round, exists nowhere except this line.
 func test_the_sacrifice_line_travels(timeout := 120000) -> void:
@@ -494,7 +494,7 @@ func test_the_arrival_line_travels(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-## "This rule doesn't apply to the new copy" — the copy cannot sacrifice itself again. Nothing on the
+## The copy drops Reinforcement (3.6.1 army book), so it cannot sacrifice itself again. Nothing on the
 ## table shows a rule missing from a card, so this is the only place the peer can learn it is spent.
 func test_the_copy_loses_the_rule_line_travels(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 3)

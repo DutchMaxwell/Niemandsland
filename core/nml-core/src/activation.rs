@@ -905,16 +905,16 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 
 /// GF p.11: Difficult terrain caps the WHOLE unit once any model's path crosses it (or the unit carries the Difficult
 /// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres.
-fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>]) -> bool {
+fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
     let rules = &state.profile(si).special_rules;
-    !rules.iter().any(|r| r == "Flying" || r == "Strider") && meets_difficult(state, si, terrain, paths)
+    !rules.iter().any(|r| r == "Flying" || r == "Strider") && meets_difficult(state, si, terrain, paths, rules_epoch)
 }
 
 /// Would these paths be held to the cap with neither Flying nor Strider?
-fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>]) -> bool {
+fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
     let crosses = |t: &Vec<[f64; 2]>, r: &f64| {
         let leg: Vec<[f32; 2]> = t.iter().map(|p| terrain.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect();
-        leg_crosses(&leg, *r, terrain, is_difficult)
+        leg_crosses(&leg, *r, terrain, is_difficult, rules_epoch)
     };
     paths.iter().zip(&state.radii[si]).any(|(t, r)| crosses(t, r))
         || crate::mods::granted_terrain_debuff(state, si, crate::mods::DIFFICULT_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF)
@@ -930,7 +930,7 @@ pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, 
     let paths: Vec<Vec<[f64; 2]>> = state.positions[si].iter().zip(&drop.placed).enumerate()
         .map(|(i, (a, b))| walked_path([a[0], a[2]], [b[0], b[2]], drop.trails.get(i).filter(|t| t.len() >= 2)))
         .collect();
-    difficult_caps(state, si, terrain, &paths)
+    difficult_caps(state, si, terrain, &paths, seams.rules_epoch)
 }
 
 /// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
@@ -1106,9 +1106,9 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
-    walk.difficult = !aircraft && difficult_caps(state, si, terrain, &paths);
+    walk.difficult = !aircraft && difficult_caps(state, si, terrain, &paths, seams.rules_epoch);
     let strider = !flying && state.profile(si).special_rules.iter().any(|r| r == "Strider");
-    walk.strode = !aircraft && strider && meets_difficult(state, si, terrain, &paths);
+    walk.strode = !aircraft && strider && meets_difficult(state, si, terrain, &paths, seams.rules_epoch);
     Ok(Walked { x, dropped, flown, lines: jump_lines, flight_error })
 }
 

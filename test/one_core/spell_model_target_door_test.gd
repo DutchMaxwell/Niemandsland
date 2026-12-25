@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Model-targeted damage spells ("Pick one enemy model ..., resolved as if the target was a unit of [1]"):
+## Model-targeted damage spells: the core attacks one picked enemy model as a one-model unit:
 ## A human caster probes `takedown_model:<caster>:<target>:cast:<seq>`, opens the existing model-pick prompt,
 ## and resolves all hits on the picked model (including a joined Hero at its own Defense) with zero carry-over.
 ## An AI caster does not probe and resolves automatically. Online routes the choice to the caster's seat.

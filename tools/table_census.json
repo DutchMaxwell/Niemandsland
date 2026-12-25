@@ -591,7 +591,7 @@
         "scripts/movement_range_controller.gd:move_band_rule_names_for_props": "Returns the ordered names from the same raw movement query for the human and solo logs.",
         "scripts/movement_range_controller.gd:ui_bands_for_model": "Passes the model's bands and unit to the human preview for the drag cap.",
         "scripts/movement_range_controller.gd:_with_human_move_rules": "Forwards raw bands, the Musician bonus and maximum Bounding reach to NmlCore.human_preview_bands for the rings and drag cap.",
-        "scripts/object_manager.gd:_drag_touches_difficult": "Packs the dragged bases' shifted legs, the unit's rules and the terrain sampler for NmlCore.drag_difficult, and applies the core's answer.",
+        "scripts/object_manager.gd:_drag_touches_difficult": "Packs the dragged bases' shifted legs, the unit's rules and the overlay's board for NmlCore.drag_difficult, and applies the core's answer.",
         "scripts/main.gd:core_drag_difficult": "Forwards the open-session drag Difficult question to CoreActivation.drag_difficult; decides nothing.",
         "scripts/solo/core_activation.gd:drag_difficult": "Packs the open session positions and trails for NmlCore.move_difficult and returns the core answer."
       }

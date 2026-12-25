@@ -1,10 +1,10 @@
 extends GdUnitTestSuite
 ## D7 - the Ambush set-aside and the Rapid Ambush round-1 carriers come from the rules core.
-## - Set-aside (`NmlCore.deploy_side_units` "ambush_aside", core `deployment::ambush_set_aside`): GF v3.6 p.13 Ambush "May
-##   be set aside before deployment"; a joined hero deploys with its host; "Transports may deploy with units inside", so
+## - Set-aside (`NmlCore.deploy_side_units` "ambush_aside", core `deployment::ambush_set_aside`): GF v3.6 p.13 Ambush sets
+##   units aside before deployment; a joined hero deploys with its host; transport cargo deploys inside, so
 ##   cargo rides its transport. Witnessed against the two table filters it replaces, frozen.
-## - The Rapid Ambush flag (`NmlCore.reserve_claim` "rapid"): army books 3.6 "Counts as having Ambush, but may be deployed
-##   at the start of any round, including the first". Witnessed against the table's exact-name reader over every registry
+## - The Rapid Ambush flag (`NmlCore.reserve_claim` "rapid"): army books 3.6: counts as Ambush, and may be deployed
+##   at the start of any round, including the first. Witnessed against the table's exact-name reader over every registry
 ##   name of the family and every unit of the in-repo lists.
 ## - Who may land in round 1 (the waiting list and the hot-seat carriers) is the arrival window door's answer.
 

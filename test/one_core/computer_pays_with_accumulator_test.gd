@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## Spell Accumulator (GF / GFF / AoF / AoFS army books 3.6.1): "Casters from other friendly units within 12\" may spend this
-## model's accumulator tokens as if they were their own spell tokens." The computer's cast at the table pays its price as its
+## Spell Accumulator (GF / GFF / AoF / AoFS army books 3.6.1): another friendly caster within 12" may spend this
+## model's accumulator tokens as its own. The computer's cast at the table pays its price as its
 ## search does: its own tokens first, then the nearest accumulator (`NmlCore.cast_payers`). A whole computer turn on the real
 ## scene: the plan, the payment, the core's cast and its battle-log line.
 ## RED before: a computer caster without own tokens held ("no spell tokens left this round"), however many an accumulator had.

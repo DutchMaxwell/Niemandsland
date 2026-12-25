@@ -6885,7 +6885,7 @@ pub(crate) fn dangerous_dice(
         return 0;
     }
     // `base_in_terrain` on this board — both halves of the trigger use it.
-    let in_dang = |p: &[f64; 3], r: f64| base_in_terrain(geom::to_f32(*p), r, t, is_dangerous);
+    let in_dang = |p: &[f64; 3], r: f64| base_in_terrain(geom::to_f32(*p), crate::terrain::standing_radius(r, seams.rules_epoch), t, is_dangerous);
     // STANDALONE_SWEEP_A_2026-09-14, row `Dangerous Terrain Debuff` — the
     // FROZEN `EPOCH_27_TERRAIN_DEBUFF`: the granted "Dangerous Terrain" the
     // unit CARRIES is a hazard the cell consults never see. It rides the same
@@ -6924,7 +6924,7 @@ pub(crate) fn dangerous_dice(
                     let crossed = in_dang(&b, r)
                         || (route && state.positions[u].get(m).is_some_and(|a| {
                             let leg = [t.to_inch(geom::to_f32(*a)), t.to_inch(geom::to_f32(b))];
-                            crate::mv::step::leg_crosses(&leg, r, t, is_dangerous)
+                            crate::mv::step::leg_crosses(&leg, r, t, is_dangerous, seams.rules_epoch)
                         }));
                     movers.push((u, m, crossed));
                     if route {
@@ -16449,6 +16449,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                     next.radii[m.unit].get(m.model).copied().unwrap_or(DEFAULT_BASE_RADIUS_M),
                     t,
                     crate::terrain::is_dangerous,
+                    seams.rules_epoch,
                 )
             }).collect();
             crate::mv::step::Landing {

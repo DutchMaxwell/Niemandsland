@@ -1,13 +1,12 @@
 extends GdUnitTestSuite
 ## E2E — the wave-4 army-book rules, driven on the REAL main.tscn:
 ##
-##   • Extended Buff Range  "If this unit is within 24" of another friendly unit with this rule that
-##                           has a Hero in it, then that Hero may use special rules that allow it to
-##                           pick friendly units within 12" (except for spells) on this unit as if it
-##                           was in range."
-##   • Coordinate           "At the end of this unit's activation, another friendly unit within 12"
-##                           that hasn't activated yet may be activated immediately. May not be used
-##                           if this unit was activated via Coordinate."
+##   • Extended Buff Range  a unit within 24" of a friendly unit with this rule that has a Hero in
+##                           it may be picked by that Hero's rules that reach friendly units within 12"
+##                           (spells excepted).
+##   • Coordinate           at activation end another unactivated friendly unit within 12" may be
+##                           activated immediately; a Coordinate activation may not chain into another.
+##                           The hand-off is the last beat of the activation.
 ##
 ## MAINTAINER RULINGS under test: one living carrier model is enough to relay; a bearer that died
 ## during its own activation hands nothing off; reserve units are invisible to the hand-off; the

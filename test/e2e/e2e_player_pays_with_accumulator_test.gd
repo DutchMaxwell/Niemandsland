@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## Spell Accumulator (GF / GFF / AoF / AoFS army books 3.6.1): "Casters from other friendly units within 12\" may spend this
-## model's accumulator tokens as if they were their own spell tokens." A player's cast takes them for the price of the spell: own
+## Spell Accumulator (GF / GFF / AoF / AoFS army books 3.6.1): another friendly caster within 12" may spend this
+## model's accumulator tokens as its own. A player's cast takes them for the price of the spell: own
 ## tokens first, then the nearest accumulator, no second question, one battle-log line with both payers.
 ## Real: the main scene, the spell picker, the question before an attack, the table's cast, the core's resolution.
 ## RED before: the picker showed the spell disabled, and the cast said "not enough tokens".

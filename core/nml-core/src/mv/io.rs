@@ -207,6 +207,9 @@ pub struct CallOpts {
     /// `opts["climb_cost"]` (`EPOCH_74_CLIMB_COST`) — the trims after the priced walk pay the climb too (GF p.11).
     /// Absent in every earlier corpus, so old calls default false and replay byte-exact.
     pub climb_cost: bool,
+    /// `opts["exact_ways"]` (`EPOCH_199_MARK_GRANTS`) — the 6" Difficult cap measures the whole way instead of sampling it.
+    /// Absent in every earlier corpus, so old calls default false and replay byte-exact.
+    pub exact_ways: bool,
 }
 
 #[derive(Deserialize)]
@@ -253,6 +256,8 @@ struct PlainOpts {
     ledges: Vec<[f64; 5]>,
     #[serde(default)]
     climb_cost: bool,
+    #[serde(default)]
+    exact_ways: bool,
 }
 
 /// One `MoveRecorder.trace_model` entry — move_recorder.gd:198. A model's
@@ -490,6 +495,7 @@ fn call_of(pc: PlainCall, header: &MoveHeader, path: &str, ln: usize) -> Result<
         charge_slots: o.charge_slots.into_iter().map(v2).collect(),
         ledges: o.ledges.iter().map(|r| Ledge { a: v2([r[0], r[1]]), b: v2([r[2], r[3]]), dy_in: r[4] }).collect(),
         climb_cost: o.climb_cost,
+        exact_ways: o.exact_ways,
     };
     let trace = Trace {
         flow: pc

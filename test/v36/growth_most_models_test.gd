@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## "If most models in this unit have this rule, place one token on it" (Fortified Growth, GF / AoF Daemons of Plague 3.6.1), at the
+## Fortified Growth places one token only when a majority of the unit carries it (GF / AoF Daemons of Plague 3.6.1), at the
 ## round start of the real table: the joined Hero is one of the unit's living models, and half of them is not most.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")

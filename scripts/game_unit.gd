@@ -272,7 +272,7 @@ func is_attached() -> bool:
 # ===== Activation =====
 
 ## Activates this unit for the current round. `via_coordinate` stamps the Coordinate hand-off
-## marker (army-book "Coordinate": "May not be used if this unit was activated via Coordinate") —
+## marker (Coordinate: an activated-by-Coordinate unit cannot use it again) —
 ## see mark_activated_via_coordinate() for why the stamp may also land BEFORE the activation.
 func activate(round_number: int, via_coordinate: bool = false) -> void:
 	is_activated = true

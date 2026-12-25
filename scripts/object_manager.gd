@@ -3051,7 +3051,7 @@ func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vecto
 		var core := int(main.call("core_drag_difficult", gu, drag_paths(b, committed)))
 		if core >= 0:
 			return core == 1
-	if gu == null or terrain_overlay == null or not terrain_overlay.has_method("get_terrain_at_world_position"):
+	if gu == null or terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return false
 	var legs := PackedFloat64Array()
 	for obj in _drag_start_positions:
@@ -3068,7 +3068,7 @@ func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vecto
 	var rules: Array = []
 	rules.assign(AuraPicks.kept_rules(gu))
 	return bool(CoreActivation.rules_core().drag_difficult(rules, legs,
-		Callable(terrain_overlay, "get_terrain_at_world_position"), AiActRecorder.rules_epoch))
+		terrain_overlay.sight(), AiActRecorder.rules_epoch))
 
 
 ## Start measuring distance from a point on the table

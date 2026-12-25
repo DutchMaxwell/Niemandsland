@@ -43,7 +43,7 @@ func _legs(ax: float, az: float, bx: float, bz: float) -> PackedFloat64Array:
 func _door(rules: Array, legs: PackedFloat64Array) -> bool:
 	var o: Node3D = _t.main.terrain_overlay
 	return bool(CoreActivation.rules_core().drag_difficult(rules, legs,
-		Callable(o, "get_terrain_at_world_position"), AiActRecorder.rules_epoch))
+		o.sight(), AiActRecorder.rules_epoch))
 
 
 func _unit(name: String, x_in: float, rules: Array = []) -> GameUnit:
