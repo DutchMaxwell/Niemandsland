@@ -8,7 +8,7 @@ use super::charge_finished_landing_199::{board, declared, played, scene, R_IN};
 use super::*;
 use crate::acts::EPOCH_199_MARK_GRANTS as LIVE;
 use crate::mv::step::MoveRules;
-use crate::terrain::{DANGEROUS, FOREST};
+use crate::terrain::{CellParams, Obb, PlainTerrain, Terrain, CONTAINER, DANGEROUS, FOREST, RUINS};
 
 /// Three models abreast before the target, `gap` inches of open ground between the nearest bases.
 const LINE: [[f64; 2]; 3] = [[-1.3, 0.0], [0.0, 0.0], [1.3, 0.0]];
@@ -59,6 +59,14 @@ fn after_a_loss_the_survivors_reach_the_target_from_their_own_starts() {
     for (tests, _, fought, log) in acts { assert!(tests == [3] && fought, "{log:?}"); }
 }
 
+/// A ruin counts as Dangerous on a way of over 6" and is priced so: the plan led round it, past a container, and fell short.
+#[test]
+fn a_ruin_before_the_target_is_charged_through() {
+    let t = board(&[[15, 15, RUINS], [16, 15, RUINS], [14, 15, CONTAINER]]);
+    assert_eq!([LIVE - 1, LIVE].map(|e| declared(&[[0.0, 0.0]], [0.0, 9.25], &t, e)), [false, true]);
+    assert!(played(&[[0.0, 0.0]], [0.0, 9.25], &t, LIVE).iter().all(|a| a.0 == [1] && (a.1 || a.2)));
+}
+
 /// One Difficult cell and one Dangerous cell behind it: opening one kind alone still leads round the other. The way through both
 /// keeps the 6" and takes the test.
 #[test]
@@ -77,6 +85,41 @@ fn a_base_that_brushes_the_ground_on_its_way_is_within_reach() {
     let near = |z: f64| t.within_reach(&[at(-1.5, z)], &[at(9.03, z)], 5.95 * IN2M, [4.0 * IN2M, R_IN * IN2M], kind);
     assert!(t.way_crosses(at(-1.5, 6.9), at(4.4, 6.9), 4.0 * IN2M, kind), "the base brushes the cell");
     assert_eq!([6.9, 12.0].map(near), [true, false]);
+}
+
+/// The same for a free-placed piece: 16" long, turned to lie across the way.
+#[test]
+fn a_turned_piece_across_the_way_is_within_reach() {
+    let lying = |yaw: f64| Terrain::build(&PlainTerrain {
+        sandbox: vec![Obb { c: [0.0, 0.0], he: [8.0 * IN2M, 0.25 * IN2M], yaw, kind: DANGEROUS, slabs: Vec::new() }],
+        cell_params: CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+        ..Default::default()
+    });
+    let at = |x: f64| [(x * IN2M) as f32, 0.0, (7.5 * IN2M) as f32];
+    let (kind, r) = (crate::terrain::is_dangerous, R_IN * IN2M);
+    let seen = |yaw: f64| {
+        let t = lying(yaw);
+        (t.way_crosses(at(-3.0), at(1.74), r, kind), t.within_reach(&[at(-3.0)], &[at(3.0)], 4.8 * IN2M, [r, r], kind))
+    };
+    assert_eq!([std::f64::consts::FRAC_PI_2, 0.0].map(seen), [(true, true), (false, false)]);
+}
+
+/// One cell before the target: the first model dies in it, the others landed short of contact and get there from their own starts.
+#[test]
+fn a_survivor_that_landed_short_closes_in_after_the_loss() {
+    let acts = played(&[[0.0, 0.0], [-1.3, 0.0], [-2.6, 0.0]], [3.0, 11.75], &board(&[[15, 18, DANGEROUS]]), LIVE);
+    assert!(acts.iter().filter(|a| a.1).count() > 5, "seeds with a loss");
+    for (tests, _, fought, log) in acts { assert!(tests == [3] && fought, "{log:?}"); }
+}
+
+/// The first model starts 11.9" from the target, the second 12.2": when the first dies on the way, the second has neither its
+/// distance nor a second way from where it landed, and the charge falls short.
+#[test]
+fn a_survivor_out_of_its_own_reach_falls_short() {
+    let t = board(&belt(3, 26, DANGEROUS));
+    let acts = played(&[[0.0, 0.0], [-1.3, 0.0]], [3.0, 12.8], &t, LIVE);
+    assert!([true, false].iter().all(|l| acts.iter().filter(|a| a.1 == *l).count() > 5), "seeds with and without a loss");
+    for (tests, lost, fought, log) in acts { assert!(tests == [2] && fought != lost, "{log:?}"); }
 }
 
 /// Below `EPOCH_199_MARK_GRANTS` a test the unit owes opens no Dangerous ground to the close-in: the first of the three left standing

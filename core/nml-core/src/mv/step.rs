@@ -2264,19 +2264,15 @@ fn charge_allowed(self, state: &State, t: &Terrain, land: &Landing) -> bool {
     super::legal::move_new_illegal(state, t, land, true, false, self.rules_epoch).1.is_empty()
 }
 
-/// The close-in on a charge's landing, on ground that costs nothing first. From `EPOCH_199_MARK_GRANTS`, while no legal way
-/// brings it into contact, again through ruins and then across Dangerous ground, and the unit takes its one Dangerous test for
-/// this charge (GF / AoF 3.6.1); no such way either: as close as the free ground allows. Counts the models moved in
-/// `notes.closed_in`; false = not taken, `land` as it was.
+/// The close-in on a charge's landing, on ground that costs nothing first; while the judge refuses the landing either way,
+/// again through ruins and then across Dangerous ground (from `EPOCH_199_MARK_GRANTS`), and the unit takes its one Dangerous
+/// test for this charge (GF / AoF 3.6.1). Counts the models moved in `notes.closed_in`; false = not taken, `land` as it was.
 pub fn close_charge(self, state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize) -> bool {
-    let (live, before, owed) = (rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), land.end.clone(), land.toll());
-    let arrived = |l: &Landing| self.charge_allowed(state, t, l)
-        && (!live || l.clone().snap_charge(state, ti, self.rules_epoch).is_some_and(|s| s >= 0.0));
-    let mut free = None;
-    for toll in [Toll::Free, Toll::Unstable, Toll::Dangerous].into_iter().filter(|x| *x == owed || live && *x > owed) {
-        if toll > owed && arrived(land) { break; }
+    let (before, owed) = (land.end.clone(), land.toll());
+    for toll in [Toll::Free, Toll::Unstable, Toll::Dangerous].into_iter().filter(|x| *x >= owed) {
+        if toll > owed && (!rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || self.charge_allowed(state, t, land)) { break; }
         let n = self.charge_close_in_at(state, t, land, si, ti, toll);
-        if arrived(land) {
+        if self.charge_allowed(state, t, land) {
             land.notes.closed_in = land.notes.closed_in.max(n);
             if toll > owed {
                 land.dangerous.fill(true);
@@ -2285,12 +2281,9 @@ pub fn close_charge(self, state: &State, t: &Terrain, land: &mut Landing, si: us
             }
             return true;
         }
-        if toll == owed && self.charge_allowed(state, t, land) { free = Some((land.end.clone(), n)); }
         land.end.clone_from(&before);
     }
-    let Some((end, n)) = free else { return false };
-    (land.end, land.notes.closed_in) = (end, land.notes.closed_in.max(n));
-    true
+    false
 }
 
 /// The close-in (`close_in::table_charge_close_in`) on `land`: the charger stands at the landing on a copy of `state`, each
