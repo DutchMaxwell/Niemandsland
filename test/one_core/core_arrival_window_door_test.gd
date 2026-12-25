@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## D7 (M2): a held unit's arrival window comes from the rules core (NmlCore.arrival_window). GF Advanced Rulebook v3.6
-## p.13 (Ambush): "At the start of any round after the first"; army books 3.6: Rapid Ambush "may be deployed at the
-## start of any round, including the first"; Ambush Re-Deployment returns "at the beginning of the next round"; a
+## p.13 (Ambush): the window opens at any round start after round one; army books 3.6: Rapid Ambush opens at
+## any round start including the first; Ambush Re-Deployment returns at the next round start; a
 ## mission reserve arrives in the round its roll succeeded.
 
 

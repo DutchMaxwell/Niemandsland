@@ -274,7 +274,7 @@ func test_a_rejoining_guest_gets_the_roll_off_from_the_state_push(timeout := 120
 
 
 ## Hot-seat (no network, no AI seat): the book's roll-off decides who deploys first here too (GF / AoF Advanced 3.6.0
-## p.6 "The winning player first chooses one long table edge to deploy on"). Before, the table had no roll-off and
+## p.6: the roll-off winner picks the long table edge). Before, the table had no roll-off and
 ## counted the first placer as the winner. The table rolls itself, logs the one line and the winner deploys first.
 func test_hotseat_rolls_off_with_the_same_button(timeout := 120000) -> void:
 	_reg(1, "Rifles", -TRAY_P2)

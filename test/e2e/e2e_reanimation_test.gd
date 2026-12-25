@@ -1,9 +1,9 @@
 extends GdUnitTestSuite
-## E2E — Reanimation (army-book, Robot Legions 3.5.2: "When a unit where all models have this rule is
-## activated, roll as many dice as the max. number of models/wounds it could restore. For each 5+ you
-## may restore one model/wound. Note that new models may only be restored if they can be placed in
-## coherency with non-restored models."). The rule reaches the table only through the hero upgrade
-## "Reanimation Aura" ("This model and its unit get Reanimation").
+## E2E — Reanimation (army-book, Robot Legions 3.5.2): at activation the core rolls up to the unit's
+## maximum models/wounds, each 5+ restoring one, and a restored model must be placed in coherency.
+## The rule reaches the table only through the hero upgrade "Reanimation Aura" (grants Reanimation
+## to the model and its unit). The suite pins the roll, the round stamp, the Shaken refusal, the
+## aura ending with its carrier and the coherency gate that lets a success expire.
 ##
 ## The suite drives the REAL main.tscn flow: the activation trigger, the round stamp that keeps the
 ## human side's many activation doors to ONE roll, the Shaken refusal, the aura ending with its

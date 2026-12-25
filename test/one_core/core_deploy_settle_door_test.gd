@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 ## one-core-deploy 2.2: the deployment finish is decided by the rules core (NmlCore.deploy_settle). A player's units
 ## are fixed obstacles (the finish never moves them); an AI unit lands on the core's answer; a unit the core repair
 ## does not model yet (a unit under a zone shape) is held, counted, logged and left as placed; a regiment is a fixed tray. A host with a
-## joined hero is settled by the core as ONE unit (GF 3.6.0 core rules p.2 Hero: "may deploy as part of one multi-model
-## unit"; p.1: "Unit members must stay within 1\" of at least one other member, and within 9\" of all other members").
+## joined hero is settled by the core as ONE unit (GF 3.6.0 core rules p.2 Hero: joins one multi-model
+## unit; p.1: members stay within 1" of one other and within 9" of the rest).
 
 const ZONE := Rect2(Vector2(-0.6096, -0.6096), Vector2(1.2192, 0.3048))
 

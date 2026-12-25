@@ -137,7 +137,7 @@ func test_without_a_beacon_the_same_arrival_stays_outside_nine_inches() -> void:
 
 
 ## Maintainer ruling: "distance restrictions" is PLURAL — the beacon also beats an enemy's Repel
-## Ambushers ("Enemy units using Ambush must be set up over 12" away from this model's unit").
+## Ambushers (enemy Ambush units keep 12" from this model's unit).
 func test_the_beacon_beats_repel_ambushers_twelve_inches() -> void:
 	var solo = _main.solo_controller
 	var enemy := _reg(E2EBoot.make_unit(_main, 1, "Wardens", [Vector3.ZERO]))

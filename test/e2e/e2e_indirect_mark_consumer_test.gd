@@ -3,9 +3,9 @@ extends GdUnitTestSuite
 ## mark's "Indirect" grant the way the core does (volley sight seam + AI targeting gate:
 ## mods::granted_vs(state, ti, "Indirect"), gated EPOCH_6_TABLE_RULES).
 ##
-## Book (gf 1 book): "Once per activation, before attacking, pick one enemy unit within 18" in
-## line of sight, which friendly units get Indirect against once (next time the effect would
-## apply)." The pick already lands its once-record on the MARKED ENEMY (#845 option (b),
+## Book (gf 1 book): the pick marks one enemy unit within 18" in sight, and friendly units get
+## Indirect against it once (the next time the effect would apply). The pick already lands its
+## once-record on the MARKED ENEMY (#845 option (b),
 ## beneficiary "attackers", main.gd _solo_apply_vs_marks) — but nothing read it: "Indirect" was
 ## not in the core's granted rules and the targeting-time gates only read the shooter's own token
 ## (SoloController.granted_indirect_of). The marked enemy stayed untargetable without line of

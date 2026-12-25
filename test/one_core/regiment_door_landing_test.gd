@@ -2,11 +2,11 @@ extends GdUnitTestSuite
 ## The morale and Dangerous doors land an AoF:R regiment's wounds the way they land every other unit's: through the core's
 ## landings (`CoreActivation.land_step` -> `_land_regiment`, the regiment's pool). Before, the doors sent `land: false`
 ## for a regiment and the table put the wounds on the pool counter itself, so:
-## (a) Split, army books 3.6.1: "When this unit is fully destroyed, you may place a new unit of X fully within 6" of it
-##     before removing the last model." A Dangerous wipe of a Split regiment placed no new unit.
-## (b) No Retreat, army books 3.6.1: "roll as many dice as the number of wounds it would take to fully destroy it, and for
-##     each result of 1-3 the unit takes one wound". The wounds past the regiment's last model never reached its joined
-##     Hero (AoF:R advanced rules 3.5.1, Tough: "heroes must be assigned wounds last, even if already wounded"), so the
+## (a) Split, army books 3.6.1: a destroyed unit may place a new unit of X fully within 6" of it
+##     before the last model is removed. A Dangerous wipe of a Split regiment placed no new unit.
+## (b) No Retreat, army books 3.6.1: roll one die per wound needed to destroy the unit; each 1-3
+##     deals one wound. Wounds past the regiment's last model never reached its joined
+##     Hero (AoF:R advanced rules 3.5.1, Tough: heroes take wounds last, even if already wounded), so the
 ##     Hero stood alone after the unit died.
 ## Real: the main scene, NmlCore, the two doors, the regiment tray. Constructed: the units; the tray dice are seeded.
 

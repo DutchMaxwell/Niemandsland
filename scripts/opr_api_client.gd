@@ -927,7 +927,7 @@ const MONSTER_KEYWORDS: Array[String] = ["dragon", "beast", "monster", "wyrm", "
 ## the Tough fallback: [width_mm, depth_mm] of an OVAL (depth = the long / facing axis). Exact on purpose: a "titan"
 ## keyword would also reclassify the robot titans (Titan Lords, Vinci, Macaque, ...).
 ## "butcher titan" (Vampiric Undead, Army Forge 3.5.3: round "" / square ""): a stitched corpse GIANT. AoF Advanced
-## Rules v3.5.1 p.4 "Scale Conventions": "Giants: 100mm tall on 120mm oval bases"; the 92 mm short axis is the Army
+## Rules v3.5.1 p.4 Scale Conventions: the Giant base is 100 mm tall, 120x92 mm oval; the 92 mm short axis is the Army
 ## Forge oval every AoF titan with a listed base uses (120x92). Without this it read as a Tough(18) vehicle (105x170).
 const BIG_MODEL_NAME_BASES: Dictionary = {"butcher titan": [92, 120]}
 

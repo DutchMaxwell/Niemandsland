@@ -285,7 +285,7 @@ func test_the_offer_stands_for_as_long_as_the_unit_is_shaken() -> void:
 	await E2EBoot.settle(get_tree())
 
 
-## "You may remove it from the table as destroyed": the whole unit leaves at once, as the core's withdraw empties every
+## The Reinforcement sacrifice removes the whole unit as destroyed at once; the core's withdraw empties every
 ## slot (`withdraw_as_destroyed`). Nobody picks casualties, so the table ranks none: it parks the models in their own
 ## slot order. A row of three ranks its middle body last (outermost first), so a ranked removal parks slots 0, 2, 1.
 func test_the_sacrifice_ranks_no_casualties_it_parks_the_models_in_slot_order() -> void:

@@ -75,10 +75,10 @@ func test_indirect_may_target_without_los_plain_weapon_may_not() -> void:
 	assert_str(SoloHarness.target_check(_main, arty, target)).is_equal("")
 
 
-## The unit-level grant (army book, High Elves 3.5.3 "Indirect when Shooting": "This model gets Indirect when
-## shooting."; Mummified Undead "Indirect when Shooting Aura": "This model and its unit get Indirect when shooting.")
-## hands every ranged weapon of the bearer Indirect (GF v3.6.0 Advanced Rulebook p.14: "may target enemies that are
-## not in line of sight as if in line of sight"). The AI's target pick read only the weapons' own tags, so a plain
+## The unit-level grant (army book: High Elves 3.5.3 Indirect when Shooting, Mummified Undead Indirect when
+## Shooting Aura) hands every ranged weapon of the bearer Indirect (GF v3.6.0 Advanced Rulebook p.14: a
+## target needs no line of sight). The AI's target pick read only the weapons' own tags, so a plain
+## rifle under the grant still refused the hidden enemy while the volley profile (AiEv) and the core waived sight.
 ## rifle under the grant still refused the hidden enemy while the volley profile (AiEv) and the core waived sight.
 func _ruled_unit(pid: int, unit_name: String, rules: Array, faction: String) -> GameUnit:
 	var u := _armed_unit(pid, unit_name, Vector3(-0.3, 0, 0), ["AP(1)"])

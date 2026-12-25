@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## GF/AoF 3.6.1 pp. 1-2 Shooting: "Models in range and line of sight may fire all ranged weapons."
+## GF/AoF 3.6.1 pp. 1-2 Shooting: one volley uses every ranged weapon a model can fire in range and sight.
 ## The rules core decides why an armed unit has no shot and whether a unit is held this round;
 ## `SoloController._no_shot_reason` only words the answer, and `_held_now` / `main._solo_unit_held`
 ## ask the core instead of reading the round stamp themselves.

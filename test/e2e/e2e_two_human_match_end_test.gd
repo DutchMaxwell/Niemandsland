@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Two humans: "After 4 rounds have been played, the game ends" (GF / AoF Advanced Rules 3.6.1, Ending the Game). The table
+## Two humans: the game ends after 4 rounds (GF / AoF Advanced Rules 3.6.1, Ending the Game). The table
 ## that runs the round end shows the result; online the other table hears it, shows the same words and stops too. After it
 ## nobody opens a fifth round.
 ## Real: the main scene, the card's Activate, End and Activated chip, the round button with its question, the real receive

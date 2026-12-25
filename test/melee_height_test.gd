@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## OPR "Who Can Strike" (GF/AoF Advanced Rules v3.5.1 p.9): "All models that are within 2"
-## horizontally and 4" vertically of an enemy model from the target unit, may attack it."
+## OPR Who Can Strike (GF/AoF Advanced Rules v3.5.1 p.9): the melee reach is 2" across and 4" up
+## from a target model.
 ## Only the table-facing SoloController is covered here.
 
 const INCH: float = SoloController.INCHES_TO_METERS
