@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## Spell tokens are the rules core's (`NmlCore.caster_tokens`, core caster_tokens.rs; the core's own round start refills
-## through the same `refill`). GF / AoF Core Rules v3.6.1, Caster(X): "Gets X spell tokens at the start of each round, but
-## can't have more than 6 at once." Army books v3.6.1, Caster Group: X = "the total number of models with this rule in this
-## unit", and "the caster loses all unspent spell tokens at the end of the round". Spell Accumulator(X): X per round, at
+## through the same `refill`). GF / AoF Core Rules v3.6.1, Caster(X): gain X spell tokens at each round start, with a cap
+## of 6 held at once. Army books v3.6.1, Caster Group: X is the count of models in this unit carrying the rule, and all
+## unspent spell tokens are lost at round end. Spell Accumulator(X): X per round, at
 ## most 6. The table's GameUnit shows the core's numbers at the start, at every round-start refill and after a save/load.
 ## RED on main: the table parsed and refilled on its own, and a unit with both Caster(2) and Caster Group refilled to 2
 ## where the core's round start resets to the living models (3).

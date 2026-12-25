@@ -3,10 +3,11 @@ extends GdUnitTestSuite
 ## Ambush Re-Deployment return door (`NmlCore.ambush_redeploy_return_round`) against FROZEN copies of the table's own code
 ## (solo_controller.gd `reinforcement_refusal` with `reinforcement_chain` and `has_exact_rule`; `ambush_redeploy_withdraw`'s
 ## `round_no + 1` behind `ambush_redeploy_allowed`; origin/main 92cbeadbf). The witness outlives the table code.
-## Army books 3.6, Reinforcement: "When a unit where all models have this rule is Shaken or fully destroyed, you may remove
-## it from the table as destroyed and place a new copy of it [...] this rule doesn't apply to the new copy of the unit."
-## Ambush Re-Deployment: "Once per game, when a unit where all models have this rule ends its activation, you may
-## immediately remove it from the table [...] and deploy it as if it had Ambush at the beginning of the next round."
+## Army books 3.6, Reinforcement: when a unit whose models all carry the rule is Shaken or wiped out, you may take
+## it off the table as destroyed and place a fresh copy wholly within 9" of any table edge, over 9" from enemy units, at
+## the next round's start once Ambushers are down; the rule does not pass to the new copy.
+## Ambush Re-Deployment: once per game, when a unit whose models all carry the rule finishes its activation, you may
+## take it off the table there and then and deploy it like Ambush at the start of the next round.
 
 const OWN := [[], ["Reinforcement"], ["Reinforcement Aura"], [" Reinforcement "], ["Fearless", "Reinforcement"],
 	[{"name": "Reinforcement"}], [{"name": "Fearless"}]]
