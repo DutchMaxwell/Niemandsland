@@ -228,7 +228,7 @@ static func nearest_model_gap_in(unit: GameUnit, pos: Vector3) -> float:
 ## over `mods::spell_already_active`; GF/AoF 3.6.1 p.2 Caster "on 4+ resolve the spell's effect"; the same
 ## spell does not stack from epoch 95): a repeat has no benefit. Packs the records, decides nothing.
 static func spell_already_active(target: GameUnit, fields: Dictionary) -> bool:
-	var held: Array = target.unit_properties.get("spell_records", []) if target != null else []
+	var held: Array = _unit_records(target) if target != null else []
 	return bool(rules_core().spell_already_active(fields, held, AiActRecorder.rules_epoch))
 
 
@@ -6259,8 +6259,8 @@ static func spell_amplifier_mod(unit: GameUnit) -> int:
 static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
 	if unit == null:
 		return false
-	var own: Variant = unit.unit_properties.get("spell_records", [])
-	var vs: Variant = target.unit_properties.get("spell_records", []) if target != null and target != unit else []
+	var own: Variant = _unit_records(unit)
+	var vs: Variant = _unit_records(target) if target != null and target != unit else []
 	var heroes := unit.get_attached_heroes().filter(func(h: GameUnit) -> bool: return h.get_alive_count() > 0)
 	var profile := _boardless_profile(unit).merged({"own_dead": not unit.models.is_empty() and unit.is_destroyed(), "attached_hero_rules": heroes.map(func(h: GameUnit) -> Array: return _boardless_profile(h)["special_rules"])})
 	return bool(_boardless_core().quick_shot_allows(profile, own, vs, AiActRecorder.rules_epoch))
