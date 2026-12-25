@@ -275,7 +275,36 @@ func test_a_unit_that_went_aboard_stays_aboard() -> void:
 	assert_array(_at(other)).override_failure_message("the other unit of the drag comes back").is_equal(start)
 
 
-## The landing after a walk (Ethereal): the core holds the walk when it asks for the landing.
+## A landing asked before a shot (Teleport) confirms nothing yet: the attack is cancelled, and the walk still comes back.
+func test_a_cancelled_shot_after_a_landing_keeps_the_take_back(seat: String, how: String, test_parameters := [
+		["H", "skip"], ["H", "land"], ["S", "skip"]]) -> void:
+	await _table(seat)
+	var u := _t.unit("gff", 1, "Scout", 1, 1, 0.0, 0.0, GUN, ["Teleport"])
+	u.unit_properties["faction_folder"] = "wormhole_daemons_of_change"
+	_t.unit("gff", 2, "Guard", 1, 1, 14.0, 0.0)
+	await _t.runner.simulate_frames(5)
+	assert_bool(await _t.start(u)).is_true()
+	_t.main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE)
+	var start := _at(u)
+	await _drag(u.models, 3.0)
+	assert_array(_at(u)).is_not_equal(start)
+	(func() -> void: await _t.main.solo_begin_targeting(u, false)).call()
+	await _t.runner.simulate_frames(5)
+	assert_bool(_t.main.has_node("TeleportLanding")).override_failure_message("no landing was asked: %s" % [_t.lines.slice(-3)]).is_true()
+	await _nothing_back(u, "the landing is asked")
+	if how == "land":
+		var ghost := _t.main.get_node("TeleportLanding") as PlacementGhost
+		ghost._cursor += Vector3(2.0 * INCH, 0, 0)
+		ghost._finish(ghost.is_valid_now())
+	else:
+		SoloHarness.press_deploy_ui_button(_t.main, "Skip")
+	await _t.runner.simulate_frames(5)
+	await _key(KEY_ESCAPE)
+	await _key(KEY_Z, true)
+	assert_array(_at(u)).override_failure_message("nothing was shot, the walk comes back: %s" % [_t.lines.slice(-3)]).is_equal(start)
+
+
+## The landing asked at the End of an activation (Ethereal): Ctrl+Z waits for it, and the End holds the walk.
 func test_the_walk_before_a_landing_stands(seat: String, test_parameters := [["H"], ["S"]]) -> void:
 	await _table(seat)
 	var u := _t.unit("aof", 1, "Phantoms", 1, 1, -20.0, 0.0)
