@@ -2,7 +2,7 @@ use super::a_flight_ends_clear_199::{pieces, table};
 use super::a_move_on_foot_ends_clear_199::{stand, walk};
 use crate::acts::EPOCH_199_MARK_GRANTS as LIVE;
 
-// A move can be granted less than its band for two reasons: the Difficult cap (GF / AoF Core Rules v3.6.1 p. 2), and the whole unit
+// A move can be granted less than its band for two reasons: the Difficult cap (GF / AoF Core Rules v3.6.1 p. 1), and the whole unit
 // stopping sooner to keep its models together (Unit Coherency, p. 1). The core notes the second, so the log names the right one.
 
 /// Budget and note of an Advance (6") or Rush (12") of `own` towards the far side, others at `others`, with or without a wood.

@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## The battle log names the reason when an Auto move stops short of its band: the Difficult cap (GF / AoF Core Rules v3.6.1 p. 2),
+## The battle log names the reason when an Auto move stops short of its band: the Difficult cap (GF / AoF Core Rules v3.6.1 p. 1),
 ## or the whole unit stopping sooner to stay together (Unit Coherency, p. 1), or both. A unit of ten from a real GF list, imported
 ## through the table's own door, in the real main scene.
 

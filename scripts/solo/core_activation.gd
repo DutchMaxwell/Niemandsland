@@ -6747,7 +6747,7 @@ static func move_notes(who: String, n: Dictionary, band_in: float) -> Array:
 
 
 ## Why the core granted a move less than its band (inches), for the move record and the player's Auto line: the Difficult cap
-## (GF / AoF Core Rules v3.6.1 p. 2) when it took length off, Unit Coherency (p. 1) when the whole unit stops sooner to stay together.
+## (GF / AoF Core Rules v3.6.1 p. 1) when it took length off, Unit Coherency (p. 1) when the whole unit stops sooner to stay together.
 static func short_move_why(r: Dictionary, band_in: float) -> String:
 	var from: Variant = (r["notes"] as Dictionary).get("shortened_from")
 	var why: PackedStringArray = []
