@@ -647,6 +647,7 @@ fn spacing_zones(
             zones.push(Zone {
                 c: planner_point(pos_of(state, Mover { unit: gu, model: m }), t, rules_epoch),
                 r: (r + buffer_m + own_r_m) / IN2M,
+                whole_leg: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS),
             });
         }
     }

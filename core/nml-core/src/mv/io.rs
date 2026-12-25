@@ -479,7 +479,7 @@ fn call_of(pc: PlainCall, header: &MoveHeader, path: &str, ln: usize) -> Result<
     let opts = CallOpts {
         radii: o.radii,
         clearance: o.clearance,
-        zones: o.zones.iter().map(|z| Zone { c: v2(z.c), r: z.r }).collect(),
+        zones: o.zones.iter().map(|z| Zone { c: v2(z.c), r: z.r, whole_leg: o.exact_ways }).collect(),
         avoid_cells: cells_of(&o.avoid_cells),
         avoid_fine: cells_of(&o.avoid_fine),
         forbid_cells: cells_of(&o.forbid_cells),
