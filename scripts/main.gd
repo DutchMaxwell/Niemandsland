@@ -319,6 +319,7 @@ var _rules_proposal_timed_out := false       # the confirm card was closed by th
 var _rules_agreement_card: PromptCard = null # the open confirm card, so a timeout can close it
 var _rules_proposal_timer: Timer = null      # one 30 s timer, used by whichever side is waiting
 var _rules_start_asked := false              # the host's start question was shown once in this room
+var _states_arrived := 0   # the full states the host has sent this guest
 ## #1873: the host's agreed-level restore arrived while a full-state sync was still rebuilding; the
 ## sync's tail must not clamp the room back to Manual after it.
 var _rules_restored_in_sync := false
@@ -16996,6 +16997,7 @@ func _end_play_on_replaced_table(table_gone := true) -> void:
 	if not (_solo_model_pick.is_empty() and CoreActivation.push_pick.is_empty() and CoreActivation.replace_pick.is_empty()):
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
+	CoreActivation.note_cut(self, table_gone)
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
@@ -17015,6 +17017,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_on_version_rejected(host_version, my_version)
 		return
 
+	_states_arrived += 1
+	var arrival := _states_arrived
 	_rules_restored_in_sync = false   # #1873: per sync — a restore that lands below must survive the tail
 	var obj_count = state.get("objects", []).size()
 	var unit_count = state.get("game_units", []).size()
@@ -17157,6 +17161,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC   # agreed while the pushed state still said Manual
 	else:
 		_set_rules_manual_logged("the online room")
+	if arrival == _states_arrived:   # a newer state waits or builds: written before this way back, so that one ends with it
+		CoreActivation.restart_cut(self)
 	if state.has("match_over"):   # the match ended while this guest was away
 		_finish_match_once(str(state["match_over"]))
 

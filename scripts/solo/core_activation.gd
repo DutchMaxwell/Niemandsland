@@ -6890,6 +6890,49 @@ static func moved_while_shaken(main, gu: GameUnit) -> bool:
 	return has_moved(main, gu)
 
 
+## The activation a rejoin cut: its unit, the round, where Cancel would have put each model (by network id) and the move marks.
+static var _cut: Dictionary = {}
+
+
+## The host sends the same table again under an open activation: remember where it began. Another table (`gone`) forgets it.
+## A regiment stays where it walked to: the way back knows its models, not their tray.
+static func note_cut(main, gone: bool) -> void:
+	if gone:
+		_cut = {}
+		return
+	for id: String in _sessions:
+		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(id)
+		if gu == null or main.opr_army_manager.regiments.has(id):
+			continue
+		var rows := {}
+		for row in back_rows(gu):
+			rows[int(row[0].get_meta("network_id", 0))] = [row[1], row[2]]
+		_cut = {"unit": id, "round": main.opr_army_manager.current_round, "rows": rows,
+			"moved_before": _sessions[id]["moved_before"], "act_moved_before": _sessions[id]["act_moved_before"]}
+
+
+## The table stands again, with the cut activation's unit where it had walked to. As after a load it begins again at its
+## start: the walk is taken back at every table, before anybody can move onto that place. What it caused stays.
+static func restart_cut(main) -> void:
+	var s := _cut
+	_cut = {}
+	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(s.get("unit", "")))
+	var round_no: int = main.opr_army_manager.current_round
+	if gu == null or gu.is_activated or int(s["round"]) != round_no or int(gu.unit_properties.get("activation_started_round", -1)) != round_no \
+			or int(gu.unit_properties.get("shot_round", -1)) == round_no or gu.unit_properties.has("embarked_in"):
+		return   # also a Start the host never heard of (the unit has not begun), a shot that is over (`last_move_only`: End is left),
+			# and a unit aboard: its models lie on a tray
+	var here: Array = gu.get_alive_models_with_attached().filter(func(m: ModelInstance) -> bool:
+		return m.node != null and s["rows"].has(int(m.node.get_meta("network_id", 0))))
+	var from: Array = here.map(func(m: ModelInstance) -> Array: return s["rows"][int(m.node.get_meta("network_id", 0))])
+	_sessions[gu.unit_id] = s.merged({"start_own": here, "start_pos": from.map(func(r: Array) -> Vector3: return r[0]),
+		"start_rot": from.map(func(r: Array) -> float: return r[1]), "transcript": []})
+	if has_moved(main, gu):
+		reset_to_start(main, gu, "")
+	_sessions.erase(gu.unit_id)
+	main._log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % gu.get_name())
+
+
 ## Step 33: whether a model of `gu` moved this activation: more than the table's drop floor (0.1") from its start, or an
 ## entry of this round in the unit's ledger.
 static func has_moved(main, gu: GameUnit, rows: Array = []) -> bool:
