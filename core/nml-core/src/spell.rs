@@ -678,12 +678,12 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
             Some(UtilityArchetype::TerrainHazard { dangerous: true })
         }
         "Terrifying Fury" | "Searing Heat" => Some(UtilityArchetype::FatigueOnFailedMorale),
-        // Three friendly units within 12" get AP(+1) in melee once, or AP(1) when attacking once;
+        // Up to three friendly units within 18" get AP(+1) in melee once, or AP(1) when attacking once;
         // the committed map carries the book's own "Psy-Emowerment" spelling and the parser
         // accepts both spellings.
         "Elemental Form" => Some(UtilityArchetype::ApOwn { ap: 1, scope: "melee" }),
         "Psy-Emowerment" | "Psy-Empowerment" => Some(UtilityArchetype::ApOwn { ap: 1, scope: "" }),
-        // Three enemy units within 18" lose AP(1) when shooting once — the Piercing Debuff shape.
+        // Up to two enemy units within 18" lose AP(1) when shooting once — the Piercing Debuff shape.
         // Same `ApOwn` shape with a negative AP.
         "Corrode Weapons" => Some(UtilityArchetype::ApOwn { ap: -1, scope: "shooting" }),
         // "... which must take a Morale Test. If failed you may move it by up

@@ -73,8 +73,9 @@ use super::*;
 
     /// WAVE 3 — the merge composition between #692 (Ranged Shrouding) and
     /// #694 (Increased Shooting Range Mark), ruled by the maintainer: the
-    /// texts give no order: Ranged Shrouding's -6" (with a 6" floor)
-    /// and Increased Shooting Range Mark's +6" combine, but the 6" floor
+    /// texts give no order: this test's own Ranged Shrouding fixture uses -6"
+    /// (with a 6" floor), while the 3.6.1 data prints a 4" penalty, and
+    /// Increased Shooting Range Mark's +6" combines with it in the test: the 6" floor
     /// belongs to the SHROUD's own penalty, not to the combined total —
     /// an add-then-clamp
     /// reading would cut the mark's promised +6\" down to +3\" in the R=9
@@ -96,7 +97,7 @@ use super::*;
     #[test]
     fn ranged_shrouding_and_the_increased_shooting_range_mark_compose_clamp_then_add() {
         let (mut st, mut statics) = buff_line();
-        // `b` (unit 2) carries Ranged Shrouding at the official penalty/floor.
+        // `b` (unit 2) carries Ranged Shrouding with this fixture's own 6" penalty and 6" floor.
         statics[2].ctx.ranged_shrouding = true;
         statics[2].ctx.ranged_shroud_penalty_in = 6.0; // combat::SHROUD_RANGE_PENALTY_IN
         statics[2].ctx.ranged_shroud_floor_in = 6.0; // combat::SHROUD_FLOOR_IN
