@@ -416,7 +416,7 @@ pub struct LostAuraGrant {
 pub type AuraFallen = std::collections::BTreeMap<(String, String), Vec<String>>;
 
 /// Does a pick keep a fallen aura's grant? From `EPOCH_194_AURA_RESERVE_PICKS_KEEP` (GF: Firefight / AoF: Skirmish
-/// 3.6.1 army books: "If this model is killed, picked models that are deployed lose the rule"), a pick that is not on
+/// 3.6.1 army books: a killed bearer drops the rule from deployed picks), a pick that is not on
 /// the table when the bearer's chain falls keeps it; below, every pick loses it. The table asks the same answer.
 pub fn aura_pick_keeps(rules_epoch: u32, on_table: bool) -> bool {
     crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_194_AURA_RESERVE_PICKS_KEEP) && !on_table

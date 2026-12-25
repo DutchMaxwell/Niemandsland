@@ -2599,10 +2599,9 @@ fn revive_spot_legal(board: Option<&Terrain>, next: &State, c: [f64; 2], r: f64)
     }))
 }
 
-/// "The first time this unit is activated, pick one enemy unit within 6\" in
-/// line of sight, and roll X dice. For each 2+ it takes one hit with AP(1)"
-/// (army-book Surprise Attack; the gf/aof registry entry's own params).
-/// Fires at the activation trigger BEFORE the action, next to Reanimation.
+/// Surprise Attack at first activation: one target within 6" in sight, X dice, each 2+ an AP(1) hit;
+/// the gf/aof registry entry supplies the params. Fires at the activation trigger BEFORE the action,
+/// next to Reanimation.
 /// Below `EPOCH_67_MARKERS_BURSTS` (D19 a): FIRST-ACTIVATION latch, replay-
 /// stable form — no recorded per-unit activation counter exists and the
 /// table's burst arm was the audit-B open question, so the port fires only
@@ -7357,7 +7356,7 @@ fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
             c.regen_feat = 0;
         }
     }
-    // "Where most models have this rule" (GF / AoF 3.6.1) is asked of the living models, so losses can end both rules.
+    // The majority gate (GF / AoF 3.6.1) is asked of the living models for No Retreat and Melee Evasion, so losses can end both.
     if (c.no_retreat || c.melee_evasion) && rule_on(c.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         c.no_retreat &= !lost_majority(state, i, "No Retreat");
         c.melee_evasion &= !lost_majority(state, i, "Melee Evasion");
@@ -8591,7 +8590,7 @@ fn battery_pool(
     found.into_iter().map(|(u, _, t)| (u, t)).collect()
 }
 
-/// GF v3.6.1 Spell Accumulator ("Casters from other friendly units"): `u` is one that may pay a part of caster `ci`'s price:
+/// GF v3.6.1 Spell Accumulator: `u` may pay part of caster `ci`'s price when
 /// alive on the table, not Shaken, of `ci`'s side but not of its unit. A caster lends only its accumulator pool. From `EPOCH_199_MARK_GRANTS`.
 pub(crate) fn lends_price(statics: &[UnitStatic], state: &State, u: usize, ci: usize, epoch: u32) -> bool {
     let root = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
@@ -10100,7 +10099,7 @@ pub struct ShotCandidate {
     pub indirect: bool,
 }
 
-/// GF/AoF 3.6.1 pp. 1-2 Shooting: "Models in range and line of sight may fire all ranged weapons."
+/// GF/AoF 3.6.1 pp. 1-2 Shooting: one volley uses every ranged weapon a model in range with line of sight may fire.
 /// Why an armed unit has no shot, from the enemy rows the table observed. `reach_in` and `gap_in`
 /// are the core's reach and gap answers; `sight` is asked lazily only for a row in reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14158,7 +14157,7 @@ fn say_spell_defense(tray: &mut Tray, state: &State, ti: usize, ut: &UnitStatic,
     }
 }
 
-/// `EPOCH_199_MARK_GRANTS`: "Pick one enemy model ..., resolved as if the target was a unit of [1]".
+/// `EPOCH_199_MARK_GRANTS`: one enemy model is attacked as a one-model unit.
 fn pick_spell_model(state: &State, ci: usize, ti: usize, seq: i64, seams: Seams, tray: &mut Tray) -> Option<(usize, usize)> {
     let td_heroes: Vec<usize> = state.attached[ti].iter().copied()
         .filter(|&h| seams.hero_attach && state.alive[h] > 0 && !state.wounds[h].is_empty()).collect();
@@ -18829,7 +18828,7 @@ fn resolve_with(
         }
     }
 
-    // --- PUSH (3.6 skirmish p.15: "When a unit is Shaken after being attacked, the attacker may try to push it") --- step 29d
+    // --- PUSH (3.6 skirmish p.15): the attacker may push a Shaken target after attacking --- step 29d
     // (D-29-R2): the attacker decides after the dice - per unit `push_holds` names, the choice `push:<attacker>:<target>`, at
     // most one push per attack; on yes one die (4+), then the spot `push_to:<attacker>:<target>` (`<slot>:<x>,<y>,<z>`).
     // A push decided up front (`Tray::offer_push`) is the same answer. No answer: no push, said once per unit.

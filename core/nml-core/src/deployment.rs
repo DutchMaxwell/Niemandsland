@@ -726,7 +726,7 @@ pub struct SideUnit {
     pub alive: bool,
     /// A Hero joined to a unit: it deploys with its host, never as its own drop.
     pub attached: bool,
-    /// Inside a transport: "Transports may deploy with units inside", so the cargo rides, never its own drop.
+    /// Inside a transport: the cargo rides with its transport, never as its own drop (Transport).
     pub riding: bool,
     /// Cargo capacity in spaces (0 = not a transport).
     pub capacity: i64,
@@ -734,7 +734,7 @@ pub struct SideUnit {
     pub scout: bool,
     /// Already set aside in reserve (Ambush and the like): it arrives later, never in a deployment stage.
     pub reserved: bool,
-    /// D7 — the unit's Ambush reserve claim (`reserve_claim`): GF v3.6 p.13 Ambush "May be set aside before deployment".
+    /// D7 — the unit's Ambush reserve claim (`reserve_claim`): GF v3.6 p.13 Ambush sets it aside before deployment.
     pub ambush: bool,
     /// D7 — it stands on the table as deployed: a unit already placed was not set aside.
     pub deployed: bool,
@@ -768,10 +768,9 @@ pub fn scouts_set_aside(units: &[SideUnit]) -> Vec<usize> {
         .collect()
 }
 
-/// D7 — the units set aside in Ambush reserve before deployment (GF v3.6 p.13 Ambush: "May be set aside before
-/// deployment"), indices into `units` in list order: alive, the reserve claim, not joined to a host (it deploys with
-/// it), not riding a transport ("Transports may deploy with units inside": the cargo rides its transport, S1.5), not
-/// already held, not deployed.
+/// D7 — the units Ambush sets aside before deployment (GF v3.6 p.13), indices into `units` in list order:
+/// alive, the reserve claim, not joined to a host (it deploys with it), not riding a transport (cargo rides
+/// its transport, S1.5), not already held, not deployed.
 pub fn ambush_set_aside(units: &[SideUnit]) -> Vec<usize> {
     units.iter().enumerate()
         .filter(|(_, u)| u.alive && u.ambush && !u.attached && !u.riding && !u.reserved && !u.deployed)
@@ -5762,10 +5761,9 @@ pub enum OrderBreak {
     OutOfTurn { mine: u32, theirs: u32 },
 }
 
-/// Warn and allow (GF / AoF Advanced Rulebook 3.6.0 p.6: the roll-off winner "places one unit", then the opponent
-/// "places one unit ... Then the players continue alternating in placing one unit each, until all units have been
-/// deployed"; 3.6.1 army-book Scout: "After all other units are deployed, may be deployed"): why placing one more unit
-/// of `slot` breaks the order, or `None`. `mine` / `theirs` count the non-Scout units of `slot` / the other side on the
+/// Warn and allow: why placing one more unit of `slot` breaks the deployment order, or `None`. The roll-off
+/// winner and the opponent alternate one unit each (GF / AoF Advanced Rulebook 3.6.0 p.6); a Scout comes
+/// after all other units (3.6.1 army book). `mine` / `theirs` count the non-Scout units of `slot` / the other side on the
 /// table with this one; `first_slot` deployed first and may stand one unit ahead, the other side never, while the other
 /// side `other_waiting`; `waiting_non_scouts` counts the non-Scout units of both sides still to deploy.
 pub fn deploy_order_break(scout: bool, waiting_non_scouts: u32, slot: u8, first_slot: u8, mine: u32, theirs: u32, other_waiting: bool) -> Option<OrderBreak> {
@@ -5793,18 +5791,17 @@ pub struct GateUnit {
     pub attached: bool,
     /// Set aside as a mission reserve.
     pub reserve: bool,
-    /// Has Ambush: "May be set aside before deployment".
+    /// Has Ambush: set aside before deployment (Ambush).
     pub ambush: bool,
-    /// Inside a transport: "Transports may deploy with units inside".
+    /// Inside a transport: deploys with its transport (Transport).
     pub embarked: bool,
     /// Its models are still off the table (on the tray).
     pub off_table: bool,
 }
 
-/// The start gate (GF / AoF Advanced Rulebook 3.6.0 p.6: "Once all units have been deployed, the game begins with the
-/// first round"): the indices of `units` that still have to be placed before play may start. A unit set aside (Ambush,
-/// 3.6.1 army book "May be set aside before deployment"; a mission reserve), riding in a transport ("Transports may
-/// deploy with units inside"), joined to a host, or dead does not hold the start. Scouts are not exempt: their placement
+/// The start gate (GF / AoF Advanced Rulebook 3.6.0 p.6): the indices of `units` that still have to be placed
+/// before play may start. A unit set aside (Ambush, 3.6.1 army book; a mission reserve), riding a transport
+/// (Transport), joined to a host, or dead does not hold the start. Scouts are not exempt: their placement
 /// is part of deployment.
 pub fn deploy_start_refusal(units: &[GateUnit]) -> Vec<usize> {
     units.iter().enumerate()
@@ -5860,7 +5857,7 @@ impl SettleVerdict {
 /// D7 (M3) — whether a unit is set aside as an Ambush reserve, and the alias that put it there.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct ReserveClaim {
-    /// GF v3.6 Ambush: "May be set aside before deployment" — Ambush, Infiltrate, Rapid Ambush, or an alias whose
+    /// GF v3.6 Ambush sets a unit aside before deployment — Ambush, Infiltrate, Rapid Ambush, or an alias whose
     /// rules-map entry claims the family.
     pub reserve: bool,
     /// The first carried NON-literal alias that claims the family ("" = none), for the arrival's rules-must-log line.
@@ -6082,10 +6079,10 @@ pub struct ArrivalRings {
 /// D7 (M4) — the arrival rings of the unit `p` at `rules_epoch`, read off the rules registry the way the table reads
 /// them (ONE source: the Infiltrate alias set is the registry's, never a name list). Own and item-granted rules count.
 /// - Own ring: Infiltrate's when the unit carries Infiltrate itself or an alias that claims the family on the Infiltrate
-///   primitive (`reserve_claim`; Surprise Attack "Counts as having Infiltrate"), then the LARGEST `min_enemy_dist_in`
+///   primitive (`reserve_claim`; Surprise Attack reads as Infiltrate), then the LARGEST `min_enemy_dist_in`
 ///   over its rules riding that primitive (3" when none carries one, Regiments' Surprise Attack its own 1"); else 9".
 ///   From `EPOCH_132_INFILTRATE_AURA_RING` the unit's Aura Channel grants count as carried (GF Dwarf Guilds Infiltrate
-///   Aura: "This model and its unit get Infiltrate").
+///   Aura grants Infiltrate to the model and its unit).
 /// - Repel Ambushers: where the book fields it, its `min_dist_in` (12" when the entry carries none).
 /// - Ambush Beacon: its `beacon_in` (6" when the book does not field it).
 pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> ArrivalRings {

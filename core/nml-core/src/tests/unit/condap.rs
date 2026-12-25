@@ -161,7 +161,7 @@ use super::*;
     }
 
     /// "Rending in Melee" (gf, common — rebel_guerrillas prints its Aura):
-    /// "This model gets Rending in melee". The entry's own `melee_only` is
+    /// Rending applies in melee only. The entry's own `melee_only` is
     /// the live read: the blade rends (its 6s save at AP(+4)), the rifle no
     /// longer does. At 6 the flat prefix read stamps BOTH arrays (the
     /// pre-wave reading, byte-exact).
@@ -218,9 +218,9 @@ use super::*;
     }
 
     /// "Ranged Slayer" (gf/dao_union, aof/chivalrous_kingdoms,
-    /// aof/duchies_of_vinci): "When this model shoots at enemies over 9\"
-    /// away, its weapons get AP(+2) if most models in the target have
-    /// Tough(3) or higher" — Slayer's printed shape with the charge leg
+    /// aof/duchies_of_vinci): the entry grants AP(+2) on shots over 9" against a
+    /// Tough(3)+ majority target — Slayer's printed shape
+    /// with the charge leg
     /// deleted. The named arm stamps a vs_tough_ge spec gated
     /// `ranged_over` (shooting-only, never the charge leg), so the far
     /// volley fires and the close volley and the strike stay shut. PRESENT

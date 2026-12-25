@@ -451,11 +451,11 @@ pub struct ContactBase {
 }
 
 /// The nearest base-edge gap between two units in inches, and the height between that pair in inches. GF/AoF Advanced
-/// Rulebook v3.6.0 p.5: "When measuring the distance between two models you always measure from/to the closest point of
-/// their bases. When measuring the distance between two units you always measure from/to the closest model in each
-/// unit." p.9 Who Can Strike: "All models that are within 3" of an enemy model from the target unit (horizontally or
-/// vertically), may attack it." Each side is one unit's living models with its joined heroes' (the Hero rule: a joined
-/// Hero is part of the unit). `vertical_in` Some: only the pairs within that height count (the epoch's strike reach,
+/// Rulebook v3.6.0 p.5 measures models by closest base point and units by closest model pair;
+/// p.9 Who Can Strike reaches 3" horizontally or vertically from the target unit.
+/// Each side is one unit's living models with its joined heroes' (the Hero rule: a joined
+/// Hero is part of the unit).
+/// `vertical_in` Some: only the pairs within that height count (the epoch's strike reach,
 /// [`melee_reach_in`]); None: every pair (the 3.6 charge-from distance). Each pair is the shared footprint measure
 /// (`geom::footprint_gap_m`, an overlap reads negative); the first strictly nearer pair wins. No pair: `(INFINITY, 0.0)`.
 /// The table's former `SoloController.nearest_melee_pair_info`, pair for pair.

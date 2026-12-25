@@ -992,7 +992,7 @@ fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Opt
     Some(all)
 }
 
-/// "Units may enter/exit by using any move action": the exit was the move, so neither a second one nor a charge is left.
+/// Leaving a transport spends the unit's move action: no second move and no charge remain.
 fn exited_refusal(name: &str) -> String {
     format!("{name} left its transport - the exit was its Advance, it cannot move or charge.")
 }

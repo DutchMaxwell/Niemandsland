@@ -194,7 +194,7 @@ fn tests_dangerous(st: &State, t: &Terrain, dest: [f64; 2]) -> bool {
     advance_log(st, t, NEW, dest).iter().any(|l| l.starts_with("Dangerous terrain:"))
 }
 
-/// "Units with models moving across Dangerous terrain" (AoF Core Rules v3.6.1) reads the route walked. A deep block turns
+/// Dangerous terrain (AoF Core Rules v3.6.1) reads the route walked. A deep block turns
 /// 90 degrees and moves ahead: a piece beside its lane, on the straight line from a model's old place to its new one, is
 /// crossed by nobody.
 #[test]

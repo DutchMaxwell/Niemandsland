@@ -1,6 +1,6 @@
 //! Limited weapons: the once-per-game spend.
 //!
-//! GF / AoF 3.6.1 core rules p. 2, Special Rules: "Limited: May only be used once per game."
+//! GF / AoF 3.6.1 core rules p. 2, Special Rules (Limited): one use per game.
 //!
 //! A unit's ledger is the list of its Limited weapon names already fired, in spend order
 //! (`State::limited_used`, read from the table's `unit_properties["limited_used"]`). A weapon is

@@ -104,8 +104,8 @@ fn the_spotters_unrolled_dice_keep_the_shoot_check_exact() {
     assert!(!shots.is_empty() && shots.iter().all(|s| s.exact && s.attacks > 0), "{shots:?}");
 }
 
-/// The Piercing Spotter's twin (army book: "Once per activation, pick one enemy unit within 30" and in line of sight of this model
-/// and roll one die, on a 4+ place a marker on it"): its 4+ also comes before the volley (the pre-attack Piercing Tag slot), and its
+/// The Piercing Spotter's twin (army book): the core rolls its 4+ marker die against a target within 30" in sight,
+/// before the volley (the pre-attack Piercing Tag slot), and its
 /// marker only moves AP, never which weapon fires, so the record stays exact. The check fills the unrolled face neutrally and keeps
 /// the query exact.
 #[test]

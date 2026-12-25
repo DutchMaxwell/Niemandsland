@@ -1,8 +1,8 @@
 //! D7 (M4) — `arrival_rings`, the three rings an Ambush arrival measures. Book text: GF Advanced Rulebook v3.6 p.13
-//! (Ambush): "may be deployed anywhere over 9" away from enemy units". Army books 3.6: Infiltrate "may be deployed
-//! anywhere over 3" away from enemy units"; Surprise Attack "Counts as having Infiltrate"; Repel Ambushers "Enemy units
-//! using Ambush must be set up over 12" away from this model's unit"; Ambush Beacon "Friendly units using Ambush may
-//! ignore distance restrictions from enemies if they are deployed within 6" of this model".
+//! (Ambush): the arrival gap is 9" by default; army books 3.6: Infiltrate 3" (Surprise Attack counts as
+//! Infiltrate), Repel Ambushers 12" from this model's unit, and Ambush Beacon within 6" ignores enemy
+//! distance restrictions for friendly Ambush units. The core reads these from the registry and the
+//! tests below pin the resulting ring numbers and projections.
 
 use crate::acts::CURRENT_RULES_EPOCH;
 use crate::deployment::{arrival_rings, arrival_rings_joined, ArrivalRings, AMBUSH_MIN_ENEMY_DIST_M};
@@ -38,7 +38,7 @@ fn a_plain_ambusher_keeps_nine_inches_and_projects_nothing() {
 fn an_infiltrator_keeps_its_registry_ring() {
     assert_eq!(rings("gf", "alien_hives", &["Infiltrate"], &[]).ring_m, 3.0 * IN2M);
     assert_eq!(rings("aof", "goblins", &["Infiltrate"], &[]).ring_m, 3.0 * IN2M);
-    // Surprise Attack "Counts as having Infiltrate"; Regiments' entry carries its own 1".
+    // Surprise Attack is read as Infiltrate; the Regiments entry carries its own 1".
     assert_eq!(rings("aofr", "goblins", &["Surprise Attack"], &[]).ring_m, 1.0 * IN2M);
     assert_eq!(rings("gf", "elven_jesters", &["Infiltrating Precision Strike"], &[]).ring_m, 3.0 * IN2M);
 }

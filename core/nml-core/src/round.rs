@@ -338,7 +338,7 @@ pub struct GrowthCarrier {
     pub minority: bool,
 }
 
-/// The Growth Markers rules that open with "If most models in this unit have this rule" (GF / AoF army books 3.6.1), from
+/// The Growth Markers rules that gate on a majority of models carrying them (GF / AoF army books 3.6.1), from
 /// `EPOCH_199_MARK_GRANTS`. Precision and Piercing Growth and Frenzy have no such words: one carrier is enough.
 pub fn growth_needs_most(rule: &str, epoch: u32) -> bool {
     crate::acts::rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(rule, "Defensive Frenzy" | "Fortified Growth")
@@ -366,7 +366,7 @@ pub fn growth_round_award(
     })
 }
 
-/// Game length (GF Advanced Rulebook v3.6.0: "After 4 rounds have been played, the game ends"; a mission sets its own
+/// Game length (GF Advanced Rulebook v3.6.0: 4 rounds; a mission sets its own
 /// count): whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does.
 pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total

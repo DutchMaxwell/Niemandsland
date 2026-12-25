@@ -242,8 +242,8 @@ use crate::io;
 // The epoch below the bump is pinned by its frozen constant, so a renumber moves the old leg with it.
 use crate::acts::{EPOCH_129_NO_RETREAT_UNIT as BELOW, EPOCH_130_SPEED_FEAT_FAMILY as FAMILY};
 
-    // GFF / AoFS army books 3.6.1: "Speed Feat Aura: This model's unit and up to 2 friendly units picked before the start of
-    // the game get Speed Feat." (GF / AoF: "This model and its unit get Speed Feat.") The aura hands the unit THE Speed Feat.
+    // GFF / AoFS army books 3.6.1: Speed Feat Aura hands Speed Feat to this unit and up to 2 friendly units
+    // picked before the game (GF / AoF: just the model and its unit). The aura hands the unit THE Speed Feat.
     // The gff / aofs registries carry the aura as a once-per-game Quick of its own, so the table spent the feat under the
     // aura's name, and the core's latch (the feat's own name in `feats_used`) stayed open.
 

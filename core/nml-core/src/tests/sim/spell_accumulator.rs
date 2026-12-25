@@ -191,8 +191,8 @@ use super::*;
         crate::sim::cast_payers(statics, st, ci, 3, epoch(epoch_no))
     }
 
-    /// GF / AoF / GFF / AoFS v3.6.1 Spell Accumulator: "Casters from other friendly units within 12\" may spend this model's
-    /// accumulator tokens as if they were their own spell tokens." Own tokens first; below 199 the caster pays alone.
+    /// GF / AoF / GFF / AoFS v3.6.1 Spell Accumulator: another friendly caster within 12" may spend this model's
+    /// tokens as its own. Own tokens first; below 199 the caster pays alone.
     #[test]
     fn the_price_takes_the_own_tokens_first_then_the_accumulator_from_199() {
         let (mut st, statics) = caster_and_battery();
@@ -223,8 +223,8 @@ use super::*;
         assert_eq!(payers(&st, &statics, 0, 199), Some(vec![(0, 0), (2, 2), (1, 1)]));
     }
 
-    /// Who does not lend: a Shaken one ("Friendly casters may only use this rule if this unit isn't Shaken"), a dead one, one
-    /// in reserve, one of the other side, one past 12", one joined to the caster's own unit ("other friendly units").
+    /// Who does not lend: a Shaken one (Shaken units cannot use Spell Accumulator), a dead one, one
+    /// in reserve, one of the other side, one past 12", one joined to the caster's own unit.
     #[test]
     fn who_does_not_lend_for_the_price() {
         type Break = fn(&mut State);
@@ -341,7 +341,7 @@ use super::*;
         assert!(logged_events(&st, "Spell Accumulator"), "rules-must-log: {:?}", st.cast_events);
     }
 
-    /// Its own cast spends its spell tokens alone: "Casters from OTHER friendly units".
+    /// Its own cast spends its spell tokens alone: only casters from OTHER friendly units lend.
     #[test]
     fn its_own_cast_takes_no_accumulator_token() {
         let (mut st, statics) = caster_and_both();
