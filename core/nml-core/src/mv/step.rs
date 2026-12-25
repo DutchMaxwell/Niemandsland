@@ -4231,7 +4231,7 @@ pub(crate) mod tests {
         let (mut ends, mut trails) = (old.clone(), starts.iter().zip(&old).map(|(&a, &b)| vec![a, b]).collect::<Vec<_>>());
         let mv = Move { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, state: &st, t: &t, si: 0, ci: None, movers, pos, goal: at(6.0, 4.0), own_r_m: 0.016,
             avoid_dang: false, flying: true, traversal: false, ignores_difficult: true, half: [0.9144, 0.6096], fast_planner: true,
-            guard: 0, allow_contact: false, player: false };
+            guard: 0, allow_contact: false, player: false, open: [false; 2] };
         mv.end_clear(&starts, &[0.016; 2], 12.0, &mut trails, &mut ends);
         assert_ne!(ends[0], old[0], "it stood 0.6\" from the middle of another base");
         assert!(g2::distance_to(ends[0], ends[1]) <= 8.02, "8\" apart before, {:.2}\" now", g2::distance_to(ends[0], ends[1]));
