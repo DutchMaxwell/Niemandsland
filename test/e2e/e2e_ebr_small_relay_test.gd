@@ -68,7 +68,7 @@ func _apart(gap: float) -> float:
 
 
 ## The Hero "Leader" with the buff, "Relay" `relay_gap` from them and "Far" `far_gap` behind the relay. Three "Near" units
-## stand beside the Leader: the buff picks up to four, so the owner is asked whether or not "Far" is legal.
+## stand beside the Leader: the buff picks up to three, so the owner is asked whether or not "Far" is legal.
 func _three(sys: String, seat: String, player: int, relay_gap: float, far_gap: float, item := "Field Radio",
 		extra: Array = [], extra_spots: Dictionary = {}) -> Dictionary:
 	var entries := [_entry("Leader", 1, [_rule("Hero"), _rule("Tough", 9), _rule("Immobile")], {"Munitioner": BUFF}),
