@@ -65,6 +65,9 @@ pub struct DangerousArgs {
     /// The move this test is owed for (world metres): where each mover stands now (the host's models, or the whole chain host
     /// first) and the paths walked; the state still holds the start. `None` = a unit that stands. Read only with `dice` 0.
     pub walked: Option<Walked>,
+    /// A move after the activation's own one (a step after an attack, Dash), read only with `dice` 0: where each mover stood before
+    /// it and the path it took; the state holds its end. A mover that stayed put owes nothing.
+    pub stepped: Option<Walked>,
 }
 
 /// A placement: the movers' spots and their walked paths.
@@ -75,7 +78,7 @@ pub type Walked = (Vec<[f64; 3]>, Vec<Vec<[f64; 2]>>);
 fn owed_dice(statics: &[UnitStatic], state: &State, moved: &mut State, i: usize, args: &DangerousArgs, terrain: &Terrain, seams: Seams) -> Result<i64, String> {
     let count = |after: &State, land: Option<&crate::mv::step::Landing>|
         dangerous_dice(statics, state, after, i, seams, land, Cover::Board(terrain), &mut ShootResult::default(), false);
-    let Some((at, trails)) = &args.walked else { return Ok(count(state, None)) };
+    let Some((at, trails)) = args.stepped.as_ref().or(args.walked.as_ref()) else { return Ok(count(state, None)) };
     let chain = at.len() == crate::activation::placed_chain_len(state, i);
     if !chain && at.len() != state.positions[i].len() {
         return Err(format!("the placement has {} models, {} has {}", at.len(), statics[state.roster.profile[i]].name, state.positions[i].len()));
@@ -84,6 +87,12 @@ fn owed_dice(statics: &[UnitStatic], state: &State, moved: &mut State, i: usize,
     for u in std::iter::once(i).chain(state.attached[i].iter().copied().filter(|_| chain)) {
         let n = moved.positions[u].len();
         moved.positions[u] = spots.by_ref().take(n).collect();
+    }
+    if args.stepped.is_some() {
+        let land = crate::mv::step::placed_landing(state, i, terrain, trails, 0.0, seams.hero_attach, seams.rules_epoch);
+        let dice = sim::late_move::owed(statics, moved, state, i, seams, Some(&land), Cover::Board(terrain));
+        moved.clone_from(state);
+        return Ok(dice);
     }
     let land = (!trails.is_empty()).then(|| crate::mv::step::placed_landing(moved, i, terrain, trails, 0.0, seams.hero_attach, seams.rules_epoch));
     let dice = count(moved, land.as_ref());
@@ -145,6 +154,13 @@ pub(crate) fn parse_alloc(choice: &str, id: &str) -> Result<AllocIn, String> {
 
 fn combat_line(rule: &'static str, side: i64, text: String) -> LogLine { LogLine { rule, category: Category::Combat, side, text, detail: None } }
 
+/// The sentence after a Dangerous terrain test: the wounds the unit takes, those it ignored left out; none when it takes none.
+pub(crate) fn say_wounds(tray: &mut crate::dice::Tray, side: i64, name: &str, wounds: i64) {
+    if wounds > 0 {
+        tray.say(|| combat_line("dangerous_wounds", side, format!("{name} takes {wounds} wound{} from dangerous terrain", if wounds == 1 { "" } else { "s" })));
+    }
+}
+
 /// One step of a standalone Dangerous Terrain test (and optional Shaken-idle wound morale).
 #[allow(clippy::too_many_arguments)]
 pub fn step_dangerous(
@@ -169,7 +185,8 @@ pub fn step_dangerous(
         return DangerousStep::Done { state: Box::new(next), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, spent_regen_grant: false, regen_spent: None, morale: None, skip_great_banner: false };
     }
     let (skip_gb, us, side) = (sim::skip_great_banner(Some("Dangerous terrain"), seams.rules_epoch), &statics[state.roster.profile[i]], state.player[i]);
-    let name = us.name.clone();
+    // a Hero whose unit fell goes by his own name
+    let name = statics[state.roster.profile[sim::standing_member(state, i, seams).unwrap_or(i)]].name.clone();
     let mut protection = None;
     let step = step_with(supplied, |tray| {
         let mut shot = ShootResult::default();
@@ -224,7 +241,7 @@ pub fn step_dangerous(
                 if let Some(Err(why)) = pending_alloc(tray, &alloc_id) { pending = Some(Pending::Bad(why)); }
                 if left > 0 { land_pool_wounds(&mut next, i, left, seams.tray_exact, seams, &mut shot.log); }
                 land_chain_report(statics, &next, tray, i, before);
-                tray.say(|| combat_line("dangerous_wounds", side, format!("{name} takes {wounds} wound{} from dangerous terrain", if wounds == 1 { "" } else { "s" })));
+                say_wounds(tray, side, &name, wounds);
                 wounds_landed = (wounds_before - morale_wounds_left(&next, i, seams)).max(0);
                 let had_grant = [Some(i), next.attached_to[i]]
                     .into_iter()

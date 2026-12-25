@@ -476,6 +476,7 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     }
     d.set("rule", a.rule.as_str());
     d.set("move_in", a.move_in);
+    d.set("dice", a.dice);
     d.set("units", &units);
     d
 }
@@ -491,7 +492,7 @@ pub fn dash_step_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     }
     let mut d = VarDictionary::new();
     d.set("ok", true); d.set("moved", a.moved); d.set("rule", a.rule.as_str());
-    d.set("inches", a.inches); d.set("state", rng.state_i64()); d.set("units", &units);
+    d.set("inches", a.inches); d.set("dice", a.dice); d.set("state", rng.state_i64()); d.set("units", &units);
     d
 }
 

@@ -63,7 +63,12 @@ func _tested(unit: String, dice: int, after := 0) -> void:
 	var said := _t.lines.slice(after)
 	assert_array(said.filter(func(l: String) -> bool: return l.contains("Dangerous terrain test"))).override_failure_message(_said()) \
 		.is_equal([GROUND % [unit, dice]] if dice > 0 else [])
-	assert_int(said.filter(func(l: String) -> bool: return l.ends_with("(each 1)")).size()).override_failure_message(_said()).is_equal(mini(dice, 1))
+	var rolled := said.filter(func(l: String) -> bool: return l.ends_with("(each 1)"))
+	assert_int(rolled.size()).override_failure_message(_said()).is_equal(mini(dice, 1))
+	var ones := 0 if rolled.is_empty() else Array(str(rolled[0]).split(": ")[1].split(" → ")[0].split(" ")).count("1")
+	assert_int(ones).override_failure_message("the dice of this case hold a 1:\n" + _said()).is_greater(0 if dice > 0 else -1)
+	assert_array(said.filter(func(l: String) -> bool: return l.contains("from dangerous terrain"))).override_failure_message(_said()) \
+		.is_equal([] if ones == 0 else ["%s takes %d wound%s from dangerous terrain" % [unit, ones, "" if ones == 1 else "s"]])
 
 
 func _charge() -> void:
@@ -87,6 +92,7 @@ func test_the_players_step_after_a_charge_is_tested(seat: String, sys: String, d
 	await _until("no step", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows(rule + ": drag"))
 	await _t.walk(_runner, 0.0, dz, int(_t.main.object_manager._movement_cap))
 	SoloHarness.instant(_t.main, true)   # its dice fall at once
+	_t.main.seed_tray_rng(1)   # a 1 among them
 	_key(KEY_ENTER)
 	await _until("the activation does not end", func() -> bool: return _runner.is_activated)
 	_tested("Runner", dice)

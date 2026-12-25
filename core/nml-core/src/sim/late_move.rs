@@ -31,8 +31,9 @@ pub(super) fn take(statics: &[UnitStatic], next: &mut State, unit: usize, n: i64
     tray.name_next("dangerous"); // the table's kind: its dice line names the unit and counts the 1s
     let faces = tray.roll(n as usize);
     let caused = dangerous_wounds(&faces);
-    shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
+    shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name.clone() });
     let (w, _) = dangerous_regeneration(statics, next, unit, caused, cover, seams, tray, shot);
+    if now { crate::dangerous::say_wounds(tray, next.player[unit], &name, w); }
     if w > 0 {
         let before = chain_snapshot(next, unit, tray);
         if now {
