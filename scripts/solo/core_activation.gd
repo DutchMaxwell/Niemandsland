@@ -1366,6 +1366,11 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 	if not await main._solo_ask("Place the rest", "%s's model %d was pushed.\nPlace the other models within 1 in of it?" % [gu.get_name(), slot + 1],
 			"I place", "Place for me"):
 		return "auto"
+	gu = main.opr_army_manager.get_game_unit_by_id(gu.unit_id)   # the table may have been rebuilt behind the dialog
+	alive = gu.get_alive_models() if gu != null else []
+	if slot >= alive.size():
+		return "auto"
+	pushed = alive[slot]
 	var ring: MeshInstance3D = main._solo_spawn_picked_ring(pushed.node.global_position)
 	var r := SoloController.model_base_radius_m(pushed) + 0.0254
 	(ring.mesh as TorusMesh).inner_radius = r - 0.003

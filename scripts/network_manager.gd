@@ -186,7 +186,10 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
 	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "spawn_object_networked",
 	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
-	"request_roll", "request_cancelled"]   # commands of their own: a question waits behind the casualties sent before it
+	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
+	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
+	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "sync_ai_slots",
+	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks"]
 var table_rebuilding := Callable()   # set by main: true while a restore of this table is in flight
 var _held_frames: Array = []   # [from_peer, envelope]
 
@@ -638,9 +641,11 @@ func _table_is_rebuilding() -> bool:
 	return table_rebuilding.is_valid() and bool(table_rebuilding.call())
 
 
-## A link drop frees the restore lock while the table is half built: nothing held may run on it, the next state has it all.
-func drop_held_frames() -> void:
-	_held_frames.clear()
+## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
+## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it.
+func drop_held_frames(keep_armies := false) -> void:
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID \
+			and f[1].get("t") == "rpc" and str(f[1]["p"].get("m", "")).begins_with("sync_army_"))
 
 
 func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
@@ -687,7 +692,7 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 		push_warning("[Network] Dropped host-only command '%s' from peer %d" % [type, from_peer])
 		return
 	if type == "sync_game_state":
-		drop_held_frames()   # held for an overtaken rebuild: older than the state that arrives now
+		drop_held_frames(true)   # held for an overtaken rebuild: older than the state that arrives now
 	if not _hold(from_peer, type, env):
 		_deliver(from_peer, env)
 

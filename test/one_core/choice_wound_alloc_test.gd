@@ -621,6 +621,25 @@ func test_a_dialog_stays_through_a_resync_and_answers_once(timeout := 180000) ->
 	assert_array((_answers()[0]["p"] as Dictionary)["faces"]).is_equal(["unit"])
 
 
+## The "Place the rest" dialog stays through a rebuild, but the unit behind it is a new one: its figures are read again.
+## RED: a script error on the freed figure, and the player could not place.
+func test_place_the_rest_after_a_resync_places_on_the_rebuilt_table(timeout := 180000) -> void:
+	var asked := _guest_wound_question(13)
+	var rq: Dictionary = asked.rq
+	rq["ask"] = {"choice": {"id": "push_replace:%s" % asked.unit.unit_id, "options": ["pushed:0"]}}
+	var cards := func() -> Array:
+		return _main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion())
+	_asks(rq)
+	await _until(func() -> bool: return cards.call().size() == 1)
+	await ArmyImportFlow.join(_main, asked.state)
+	(cards.call()[0] as PromptCard).resolve(true)   # "I place"
+	await _until(func() -> bool: return not CoreActivation.replace_pick.is_empty() or not _answers().is_empty())
+	assert_bool(not CoreActivation.replace_pick.is_empty() and CoreActivation.replace_pick.get("unit") != asked.unit) \
+		.override_failure_message("the player cannot place on the rebuilt table").is_true()
+	CoreActivation.finish_replace_pick(false)
+	await _until(func() -> bool: return not _answers().is_empty())
+
+
 ## A tray roll is no card: the dice fall once, whatever the table does meanwhile.
 func test_a_tray_roll_during_a_resync_is_thrown_and_sent_once(timeout := 180000) -> void:
 	var asked := _guest_wound_question(11)

@@ -97,6 +97,35 @@ func test_the_phase_waits_too_and_a_stranger_cannot_empty_the_queue() -> void:
 	assert_int(model.wounds_current).override_failure_message("another guest's frame emptied the queue").is_equal(1)
 
 
+## Commands of their own that name a unit or carry table state wait like the rest.
+func test_every_command_that_names_table_state_waits() -> void:
+	for type: String in ["request_ambush_turn", "second_wind_request", "second_wind_close", "second_wind_spent",
+			"activation_check", "activation_mismatch", "correct_unit_activated", "sync_ai_slots", "redeploy_step",
+			"ambush_placing", "aura_ready", "aura_picks"]:
+		var rebuilding := [true]
+		var nm: Node = _guest_with_unit(rebuilding)[0]
+		var seen: Array = []
+		nm.command_received.connect(func(t: String, _p: Variant, _f: int) -> void: seen.append(t))
+		nm._on_raw_command(HOST, MPCommand.encode(type, 1, {}))
+		assert_array(seen).override_failure_message("%s ran on a half-built table" % type).is_empty()
+		rebuilding[0] = false
+		nm._process(0.0)
+		assert_array(seen).override_failure_message("%s was lost" % type).is_equal([type])
+
+
+func test_a_newer_state_keeps_only_another_guests_army_on_its_way() -> void:
+	var rebuilding := [true]
+	var nm: Node = _guest_with_unit(rebuilding)[0]
+	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [3, "Other", 1]))
+	nm._on_raw_command(HOST, _rpc_frame("sync_army_header", [1, "Host", 1]))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
+	nm._on_raw_command(HOST, MPCommand.encode("sync_game_state", 2, {"state": {}}))
+	assert_array(nm._held_frames.map(func(f: Array) -> Array: return [f[0], f[1]["p"]["m"]])) \
+		.is_equal([[GUEST, "sync_army_header"]])
+	nm.drop_held_frames()   # this table's own link drop
+	assert_array(nm._held_frames).is_empty()
+
+
 # ===== unlisted methods (inherited engine methods included) never run =====
 
 func test_unlisted_engine_method_set_is_refused() -> void:
