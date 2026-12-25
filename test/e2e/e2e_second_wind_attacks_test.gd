@@ -170,3 +170,41 @@ func test_an_unmarked_unit_does_not_shoot_again(second_wind: bool, test_paramete
 		t.main.solo_begin_second_wind(agent)
 		await t.runner.simulate_frames(20)
 		assert_object(_card()).override_failure_message("Second Wind is once per game").is_null()
+
+
+## A real melee Fatigues the unit and its joined Hero. The ring's Second Wind ends it for both: at the next charge the Hero
+## strikes at his own Quality again (3+), not on unmodified 6s only.
+func test_the_joined_hero_rests_with_his_unit_after_a_melee() -> void:
+	await _setup("H", "gff", ["Inquisitorial Agent"], BLADE)
+	var hero := t.unit("gff", 1, "Inquisitor", 1, 3, -APART_IN / 2.0, 1.3, BLADE, ["Hero", "Inquisitorial Agent"])
+	hero.unit_properties["faction_folder"] = "human_inquisition"
+	hero.unit_properties["quality"] = 3
+	EquipmentDistributor.attach_hero_to_unit(hero, agent)
+	await _charge()
+	assert_array([agent.is_fatigued, hero.is_fatigued]).override_failure_message("the melee tires both: %s" % [t.lines.slice(-6)]) \
+		.is_equal([true, true])
+	await _end()
+	await _take_second_wind()
+	assert_array([agent.is_fatigued, hero.is_fatigued]).is_equal([false, false])
+	var mark := t.lines.size()
+	await _charge()
+	var strikes: Array = t.lines.slice(mark).filter(func(l: String) -> bool: return l.ends_with("(3+)"))
+	assert_array(strikes).override_failure_message("the Hero's strike at 3+: %s" % [t.lines.slice(mark)]).is_not_empty()
+
+
+## Starts the unit, walks it up to the target and resolves the charge; the target's owner strikes back.
+func _charge() -> void:
+	assert_bool(await t.start(agent)).is_true()
+	var gap := foe.models[0].node.global_position.x - agent.models[0].node.global_position.x
+	var models := agent.get_alive_models()
+	for hero in agent.get_attached_heroes():
+		models.append_array(hero.get_alive_models())
+	await t.walk(agent, gap / SkirmishTable.INCH - BASE_IN, 0.0, CoreActivation.CAP_CHARGE, models)
+	var before := _hits()
+	SoloHarness.human_charge(t.main, agent, foe)
+	await _wait_until(func() -> bool:
+		if _card() != null:
+			_card().resolve(true)
+		return _hits() > before)
+	await t.runner.simulate_frames(30)
+	assert_int(_hits()).override_failure_message("no charge: %s" % [t.lines.slice(-6)]).is_greater(before)
