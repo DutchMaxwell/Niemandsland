@@ -1340,8 +1340,8 @@ pub(crate) fn say_sturdy_replaces(tray: &mut Tray, def: &Ctx) {
     }
 }
 
-/// Base defense lines (`Armor`/`Defense`, `Shielded`, growth, `Sturdy` replacement) for non-volley saves from 199.
-pub(crate) fn say_base_defense(tray: &mut Tray, def: &Ctx, name: &str) {
+/// Base defense lines (`Armor`/`Defense`, `Shielded`, growth, and `Sturdy` replacement when `guarded`) from 199.
+pub(crate) fn say_base_defense(tray: &mut Tray, def: &Ctx, name: &str, guarded: bool) {
     if tray.feed().is_none() || !rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return;
     }
@@ -1354,12 +1354,12 @@ pub(crate) fn say_base_defense(tray: &mut Tray, def: &Ctx, name: &str) {
             .collect();
         say_growth_defense(tray, def, name, &parts);
     }
-    say_sturdy_replaces(tray, def);
+    if guarded { say_sturdy_replaces(tray, def); }
 }
 
 /// Non-volley defense lines (base lines plus live defense token lines) emitted before save dice from 199.
-fn say_effect_defense(tray: &mut Tray, def: &Ctx, name: &str) {
-    say_base_defense(tray, def, name);
+fn say_effect_defense(tray: &mut Tray, def: &Ctx, name: &str, guarded: bool) {
+    say_base_defense(tray, def, name, guarded);
     if tray.feed().is_some() && rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         for l in defense_token_lines(def, name) {
             say_rule(tray, "defense_mod", def.side, || l);
@@ -3729,7 +3729,7 @@ pub(crate) fn retaliate_tracking(
         return (0, 0, false);
     }
     let save_def = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
-    say_effect_defense(tray, def, def_owner);
+    say_effect_defense(tray, def, def_owner, false);
     let mut sub = ShootResult::default();
     let unsaved =
         save_batch(&ShootProfile::default(), def, def_owner, hits, save_def, 0, false, false, 1, false, tray, &mut sub);
@@ -5127,7 +5127,7 @@ pub fn impact_saves_with_tray(
     };
     let exact = over9 && (matches!(charge, Some((_, true))) || epoch_gate);
     if over9 && !exact { out.mark("guarded_over9"); }
-    say_effect_defense(tray, def, def_owner);
+    say_effect_defense(tray, def, def_owner, true);
     if epoch_gate && !def.picks_defense() {
         let rule = if def.guarded_name.is_empty() { "Guarded" } else { def.guarded_name };
         out.log.push(format!("{rule}: {def_owner} {} — +1 Defense", def.guarded_why("charged", gate_in).replace('"', "in")));
@@ -5201,7 +5201,7 @@ pub fn resolve_breath_attack_with_tray(
     if hits <= 0 {
         return out;
     }
-    say_effect_defense(tray, def, def_owner);
+    say_effect_defense(tray, def, def_owner, false);
     let bare = ShootProfile { ap, ..Default::default() };
     let w = save_batch(&bare, def, def_owner, hits, shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), ap, false, false, 1, false, tray, &mut out);
     out.caused = w;
@@ -5243,13 +5243,11 @@ pub fn resolve_spell_hits_with_tray(
     let spell_target = if def.regen_target_spell > 0 { def.regen_target_spell } else { def.regen_target };
     let spell_def = Ctx { regen_target: spell_target, ..*def };
     let bypass = ignores_regen && spell_def.bypass_skips_ignore();
-    if bypass && w > 0 && spell_def.regeneration && spell_def.regen_target > 0
+    if tray.feed().is_some() && bypass && w > 0 && spell_def.regeneration && spell_def.regen_target > 0
         && rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
     {
-        if let Some(r) = rules.iter()
-            .map(|s| crate::rules::base_rule_name(s))
-            .find(|n| matches!(n.as_str(), "Bane" | "Rending" | "Unstoppable"))
-        {
+        let r = crate::spell::spell_facets(rules, def.rules_epoch).ignores_regen_rule;
+        if !r.is_empty() {
             say_rule(tray, "anti_regen", caster_side, || format!("{r}: Regeneration ignored"));
         }
     }
@@ -5277,7 +5275,7 @@ pub fn resolve_storm_hits_with_tray(
 ) -> ShootResult {
     let mut out = ShootResult::default();
     if hits <= 0 { return out; }
-    say_effect_defense(tray, def, def_owner);
+    say_effect_defense(tray, def, def_owner, false);
     let bare = ShootProfile { ap, bane, ..Default::default() };
     let w = save_batch(&bare, def, def_owner, hits, shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), ap, shred_grant, false, 1, false, tray, &mut out);
     out.caused = w;

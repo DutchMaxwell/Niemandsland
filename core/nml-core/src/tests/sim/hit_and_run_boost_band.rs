@@ -295,4 +295,16 @@ use super::*;
                 }
             }
         }
+        // Printed unit rule (`Guerrilla`) takes precedence over an item/loan grant (`Hit & Run`).
+        let (mut st, statics) = boost_line("gf", "rebel_guerrillas", &["Guerrilla"], new);
+        st.attached = Rc::new(vec![vec![]; 4]);
+        st.attached_to = Rc::new(vec![None; 4]);
+        let mut prof = boost_carrier("gf", "rebel_guerrillas", &["Guerrilla"]);
+        prof.item_grants.push("Hit & Run".into());
+        Rc::get_mut(&mut st.profiles).unwrap().list[0] = prof;
+        let (_, shot) = resolve_stochastic_tray_on_board(
+            &statics, &st, &buff_action(Some("b")), &terrain, Seams { rules_epoch: new, ..Seams::default() },
+            &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11),
+        ).unwrap();
+        assert!(shot.log.iter().any(|l| l.contains("Guerrilla: a steps up to 3\"")), "{:?}", shot.log);
     }

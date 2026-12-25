@@ -43,6 +43,7 @@ pub fn facets_of(d: &VarDictionary) -> Facets {
         surge: flag("surge"),
         on6_ap: int("on6_ap"),
         ignores_regen: flag("ignores_regen"),
+        ignores_regen_rule: "",
         ap_vs_tough3: int("ap_vs_tough3"),
         ap_vs_tough9: int("ap_vs_tough9"),
         ap_vs_def3: int("ap_vs_def3"),

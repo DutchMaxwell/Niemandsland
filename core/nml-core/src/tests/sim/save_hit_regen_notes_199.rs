@@ -86,6 +86,16 @@ fn non_volley_save_paths_name_defense_modifiers_from_199_only() {
             l_old.iter().all(|l| !l.contains("Armor(4)") && !l.contains("Shielded") && !l.contains("Defensive Growth") && !l.contains("Defense Buff")),
             "{label} @198 must stay silent: {l_old:?}",
         );
+
+        // Enhanced Sturdy replacement fires only where Guarded can count (Impact), not on Breath/Storm/Retaliate.
+        let mut sturdy_def = make_def(NEW, false);
+        sturdy_def.shielded_alias = crate::unit::ShieldedAlias::SturdyBoost;
+        sturdy_def.guarded_name = "Sturdy";
+        sturdy_def.sturdy_boost_gates_guarded = true;
+        let mut t_sturdy = Tray::supplied(vec![vec![1, 1]]);
+        run_fn(&sturdy_def, &mut t_sturdy);
+        let has_replaces = t_sturdy.all_lines().iter().any(|l| l.text.contains("replaces Sturdy"));
+        assert_eq!(has_replaces, want_guarded, "{label} Sturdy replacement: {:?}", t_sturdy.all_lines());
     }
 
     // Crossing Strike (tray_strafing) names Armor and Shielded from 199 only.
@@ -239,15 +249,29 @@ fn bane_and_rending_name_regeneration_bypass_from_199_only() {
         }
     }
 
-    // Spell Bane and Rending Regeneration bypass from 199 only, logged on the caster's side (0 != def.side 1).
+    // Spell Regeneration bypass names the token that set `Facets::ignores_regen` (Bane, Puncture, Disintegrate,
+    // Obliterate) from 199 only on caster_side; non-bypass tokens (Rending, Unstoppable) never hijack or print.
     let def_regen = |epoch: u32| Ctx { side: 1, defense: 4, regeneration: true, regen_named: true, regen_target: 5, rules_epoch: epoch, v36_rules: true, ..Default::default() };
-    for rule in ["Bane", "Rending"] {
+    for rule in ["Bane", "Puncture", "Disintegrate", "Obliterate"] {
         let want = format!("{rule}: Regeneration ignored");
+        let rules = vec![rule.into()];
+        let facets = crate::spell::spell_facets(&rules, NEW);
+        assert!(facets.ignores_regen && facets.ignores_regen_rule == rule, "{rule}: {facets:?}");
         let mut t_new = Tray::supplied(vec![vec![1]]);
-        crate::dice::resolve_spell_hits_with_tray(1, 0, 0, 0, 0, true, (rule == "Bane", 6), false, &[rule.into()], "Hex", 0, &def_regen(NEW), "Def", &mut t_new);
+        crate::dice::resolve_spell_hits_with_tray(1, 0, 0, 0, 0, facets.ignores_regen, (facets.bane, 6), false, &rules, "Hex", 0, &def_regen(NEW), "Def", &mut t_new);
         assert!(t_new.all_lines().iter().any(|l| l.text == want && l.side == 0), "spell {rule} @199 caster side 0: {:?}", t_new.all_lines());
         let mut t_old = Tray::supplied(vec![vec![1]]);
-        crate::dice::resolve_spell_hits_with_tray(1, 0, 0, 0, 0, true, (rule == "Bane", 6), false, &[rule.into()], "Hex", 0, &def_regen(OLD), "Def", &mut t_old);
+        crate::dice::resolve_spell_hits_with_tray(1, 0, 0, 0, 0, facets.ignores_regen, (facets.bane, 6), false, &rules, "Hex", 0, &def_regen(OLD), "Def", &mut t_old);
         assert!(t_old.all_lines().iter().all(|l| l.text != want), "spell {rule} @198: {:?}", t_old.all_lines());
+    }
+    let mixed = vec!["Rending".into(), "Bane".into()];
+    let mut t_mix = Tray::supplied(vec![vec![1]]);
+    crate::dice::resolve_spell_hits_with_tray(1, 0, 0, 0, 0, true, (true, 6), false, &mixed, "Hex", 0, &def_regen(NEW), "Def", &mut t_mix);
+    assert!(t_mix.all_lines().iter().any(|l| l.text == "Bane: Regeneration ignored"), "{:?}", t_mix.all_lines());
+    assert!(t_mix.all_lines().iter().all(|l| !l.text.contains("Rending:")), "{:?}", t_mix.all_lines());
+    for non_spell in ["Rending", "Unstoppable"] {
+        let mut t_no = Tray::supplied(vec![vec![1]]);
+        crate::dice::resolve_spell_hits_with_tray(1, 0, 0, 0, 0, true, (false, 6), false, &[non_spell.into()], "Hex", 0, &def_regen(NEW), "Def", &mut t_no);
+        assert!(t_no.all_lines().iter().all(|l| !l.text.contains("Regeneration ignored")), "{non_spell}: {:?}", t_no.all_lines());
     }
 }

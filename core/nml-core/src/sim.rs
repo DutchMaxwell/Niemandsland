@@ -3125,7 +3125,7 @@ pub(crate) fn tray_strafing(
     // same way the standard volley does (`stealth_alias_terrain_gate`), so
     // the def build carries the same terrain gate.
     stealth_alias_terrain_gate(statics, next, target, cover, &mut def);
-    crate::dice::say_base_defense(tray, &def, &ut.name);
+    crate::dice::say_base_defense(tray, &def, &ut.name, true);
     let (alive_before, wounds_before) = (morale_alive(next, target, seams), morale_wounds_left(next, target, seams));
     let target_alive_before = combined_alive(next, target, seams);
     // Per member (host first, then each alive attached hero): the Strafing
@@ -6592,11 +6592,11 @@ fn hit_and_run_name<'a>(state: &State, u: usize, rule: &'a str, epoch: u32) -> &
         return rule;
     }
     let p = state.profile(u);
-    ["Hit & Run", "Guerrilla", "Harassing"].into_iter().find(|r| {
-        crate::rules::has_special_rule(&p.special_rules, r)
-            || crate::rules::has_special_rule(&p.item_grants, r)
-            || crate::mods::granted_exact(state, u, r)
-    }).unwrap_or(rule)
+    let names = ["Hit & Run", "Guerrilla", "Harassing"];
+    names.into_iter().find(|r| crate::rules::has_special_rule(&p.special_rules, r))
+        .or_else(|| names.into_iter().find(|r| crate::rules::has_special_rule(&p.item_grants, r)
+            || crate::mods::granted_exact(state, u, r)))
+        .unwrap_or(rule)
 }
 
 /// A charged player's optional step is distinct from a winning defender's consolidation.
