@@ -159,6 +159,7 @@ func test_a_unit_placed_after_a_push_has_not_moved(seat: String, test_parameters
 	var ledger: MoveLedger = _t.main.move_trails.ledger
 	assert_int(ledger.entries_for_unit(_gun.unit_id).size()).override_failure_message("the drag was not taken:\n" + _log()).is_equal(1)
 	assert_bool(_gun.unit_properties.has("act_moved_round")).is_false()
+	assert_str(_t.ring(_gun.models[0])).override_failure_message("the placing takes from its reach").contains("Advance 6\"")
 	if seat in ["O", "G"]:
 		var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_move_trails")
 		assert_int(sent.size()).is_equal(1)

@@ -887,9 +887,11 @@ func _difficult_left() -> float:
 	return maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
 
 
+## Inches `node` has walked of the move it is on. A unit asked for a move after a melee, or to be placed, starts that move where it
+## stands: nothing it or its joined Hero walked before counts.
 func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 	var u := unit if unit != null else _activation_unit_of(node)
-	if u == null:
+	if u == null or CoreActivation.replacing(u):
 		return 0.0
 	var main := get_parent()
 	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id):

@@ -329,12 +329,13 @@ func record(owner: int, unit_key: String, unit_name: String, model_id: int,
 	return entry
 
 
-## Only the current trail counts. The historical ledger also contains earlier moves.
+## Only the current trail counts. The historical ledger also contains earlier moves. A drag that belongs to no round (a move after a
+## melee, a placing) is no part of the unit's own move.
 func travel_inches(owner: int, unit_key: String, model_id: int) -> float:
 	var units: Dictionary = _active.get(owner, {}).get("units", {})
 	var total := 0.0
 	for entry in units.get(unit_key, []):
-		if entry["model"] == model_id:
+		if entry["model"] == model_id and entry["round"] != NO_ROUND:
 			total += float(entry["inches"])
 	return total
 
