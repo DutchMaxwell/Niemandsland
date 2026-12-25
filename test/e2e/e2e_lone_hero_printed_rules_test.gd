@@ -418,6 +418,24 @@ func test_instinctive_judges_a_lone_hero_from_where_he_moved_to(aim_far: bool, t
 	assert_bool(said.contains("Instinctive +1")).override_failure_message(said).is_equal(not aim_far)
 
 
+## An End the core does not take over (a move under Charge, farther than a Rush goes): a lone Hero who prints Instinctive and
+## attacks nobody says so in one line; the fallen squad's Instinctive writes none.
+@warning_ignore("unused_parameter")
+func test_a_lone_hero_says_that_he_ends_without_his_instinctive_attack(squads: bool, heros: bool, alive: bool, said_it: bool,
+		test_parameters := [[false, true, false, true], [true, false, false, false], [true, false, true, true]]) -> void:
+	var units := await _table("aof", ["Instinctive"] if squads else [], ["Rapid Charge Aura"] + (["Instinctive"] if heros else []), alive,
+		"H", 1, "goblins")
+	_t.unit("aof", 2, "Foe", 1, 1, 6.0, -8.0)
+	assert_bool(await _t.start(units[1])).override_failure_message("\n".join(_t.lines)).is_true()
+	var all: Array = units[0].get_alive_models_with_attached()
+	await _t.walk(units[0], 15.0, 0.0, CoreActivation.CAP_CHARGE, all)
+	assert_float((units[1].models[0] as ModelInstance).node.global_position.x / INCH).is_equal_approx(4.0, 0.1)
+	await _t.end(units[0])
+	var said := _t.lines.filter(func(l: String) -> bool: return l.contains("ended its activation without attacking"))
+	prints("LONEHERO4 declined squad", squads, "hero", heros, "alive", alive, "|", " / ".join(_t.lines.slice(-4)))
+	assert_int(said.size()).override_failure_message("\n".join(_t.lines)).is_equal(1 if said_it else 0)
+
+
 ## Ambush Re-Deployment is offered at the player's End to the lone Hero who prints it: he leaves the table with his unit.
 @warning_ignore("unused_parameter")
 func test_ambush_redeployment_is_offered_to_who_prints_it(squads: bool, heros: bool, offered: bool, test_parameters := [
