@@ -2786,6 +2786,9 @@ func _embark_unit(context: Dictionary) -> void:
 		_transport_log("%s disembarked this round — it can't embark again (one move action per activation, %s)" % [str(unit.unit_properties.get("name", "unit")), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 		return
 	if army_manager.set_unit_embarked(unit, tr, true):
+		if undo_manager != null:   # aboard: Ctrl+Z cannot put the unit back on the table
+			for member: GameUnit in [unit] + unit.get_attached_heroes():
+				undo_manager.expire_move_takebacks(member.unit_id)
 		if network_manager:
 			network_manager.broadcast_unit_embark(unit.unit_id, tr.unit_id, true)
 		# Rules 3.6 (EPOCH_73_V36): the line names the 2" reach the offer was made on; a reserve load has none.
