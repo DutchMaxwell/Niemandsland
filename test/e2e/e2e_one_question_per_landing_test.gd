@@ -29,13 +29,14 @@ func after_test() -> void:
 
 
 ## `seat`: "H" two players at one table, "S" against the computer, "O" online, the guest owns the Guard. The dice lie at once, except
-## while a question about wounds may open.
+## while a question about wounds may open; every die comes from the tray's seed, then too.
 func _table(seat: String) -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	_t.need_epoch(199)
 	if seat == "O":
 		_t.seat_guest(30.0)
 	SoloHarness.instant(_t.main, true)
+	SkirmishTable.seed_every_throw(_t.main)
 	_t.main.battle_log.entry_added.connect(func(entry: Dictionary) -> void:
 		var line := str(entry["text"])
 		if line.contains("defend: ") or line.contains("defends: ") or line.contains("Regeneration") or line.contains("Protection Feat"):
