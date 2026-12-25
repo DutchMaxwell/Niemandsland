@@ -227,6 +227,27 @@ fn the_step_after_a_shot_is_tested_and_owes_morale() {
     assert!(tests(&run(198, 0).1).is_empty(), "older games play as they were recorded");
 }
 
+/// The step after a shot is told before the wounds of its test. The 3" step of a row 1.5" apart ends on spots its neighbours had.
+#[test]
+fn the_wounds_of_the_step_after_a_shot_name_the_new_spots() {
+    for (gap, onto_a_neighbour) in [(1.5, true), (1.7, false)] {
+        let mut g = game(12.0, 0); // the row points at the middle of "b", so the step goes along it
+        (g.0.positions[0], g.0.wounds[0], g.0.alive[0]) = ((0..4).map(|k| [-gap * f64::from(k) * IN2M, 0.0, 0.75 * IN2M]).collect(), vec![1; 4], 4);
+        (g.1[0].wounds_max, g.1[0].model_count, g.0.kits[0]) = (vec![1; 4], 4, Rc::new((1..5).map(|w| kit(w, 1)).collect()));
+        g.0.radii = Rc::new(vec![vec![0.5 * IN2M; 4], vec![0.5 * IN2M], vec![0.5 * IN2M; 2], vec![0.5 * IN2M]]);
+        let (end, rolled) = play(199, 0, &g, &strip(-24.0, 24.0), hold(Some("b")), 2);
+        assert_eq!(tests(&rolled), [4, 2], "the hold and the step, {gap} apart: {rolled:?}");
+        let ActStep::Done { landings, .. } = end else { panic!("not over: {end:?}") };
+        assert_eq!(crate::landing::wounds_name_their_spots(&g.0, &landings), 4, "{gap} apart");
+        let step = landings.iter().position(|l| !l.moved_to.is_empty()).expect("the step is told");
+        assert_eq!(landings.iter().filter(|l| !l.moved_to.is_empty()).count(), 1, "once");
+        let taken = landings[step..].iter().flat_map(|l| &l.models).filter(|m| {
+            g.0.positions[0].iter().enumerate().any(|(k, p)| k != m.slot && (p[0] - m.at[0]).hypot(p[2] - m.at[2]) < 0.001)
+        }).count();
+        assert_eq!(taken > 0, onto_a_neighbour, "{gap} apart: {landings:?}");
+    }
+}
+
 #[test]
 fn a_dash_is_tested() {
     let mut g = game(12.0, 2);
