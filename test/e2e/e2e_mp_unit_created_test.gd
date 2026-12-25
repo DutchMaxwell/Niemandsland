@@ -15,6 +15,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RecordingNet := preload("res://test/e2e/recording_net.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -423,13 +424,11 @@ func test_a_streamed_armys_spells_reach_the_other_table() -> void:
 	_main.opr_army_manager.clear_all()
 	_net.session_host = true
 	_net.my_slot = 1
-	_net.remote_army_header_received.connect(_main._on_remote_army_header)
-	_net.remote_army_unit_received.connect(_main._on_remote_army_unit)
-	_net.remote_army_complete_received.connect(_main._on_remote_army_complete)
+	ArmyImportFlow.wire_army_receivers(_main, _net)
 	for frame in frames:
 		_army_frame(42, frame.m, frame.a)
 	for i in 600:
-		if _main.opr_army_manager.get_game_unit_by_id(guest_unit.unit_id) != null and not _main._is_army_syncing:
+		if _main.opr_army_manager.get_game_unit_by_id(guest_unit.unit_id) != null and not ArmyImportFlow.army_syncing(_main):
 			break
 		await _runner.simulate_frames(1)
 	var landed: GameUnit = _main.opr_army_manager.get_game_unit_by_id(guest_unit.unit_id)
