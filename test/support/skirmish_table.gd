@@ -211,6 +211,7 @@ func import_list(path: String, player: int) -> OPRApiClient.OPRArmy:
 	army.player_id = player   # as the import dialog stamps it; the units take their player from the army
 	client.free()
 	await main._on_opr_army_imported(army, player, false)
+	main.opr_army_manager.settle_spawn_drop()   # they stand: a slow machine would still see them falling onto the tray
 	await E2EBoot.settle(_tree)
 	return army
 
@@ -224,6 +225,7 @@ func import_data(data: Dictionary, player: int, ai_controlled := false) -> OPRAp
 		return null
 	army.player_id = player
 	await main._on_opr_army_imported(army, player, ai_controlled)
+	main.opr_army_manager.settle_spawn_drop()   # they stand: a slow machine would still see them falling onto the tray
 	await E2EBoot.settle(_tree)
 	return army
 

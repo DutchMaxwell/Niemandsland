@@ -2013,9 +2013,9 @@ fn stamp_blast_models(def: &mut Ctx, state: &State, ti: usize, seams: Seams) {
 
 /// BLOCK B3 — the breath-weapon primitive on the tray path's pre-attack slot,
 /// right after Mend: `tray_breath_attack`. Book text
-/// (3.5.x, every Breath Attack carrier; the rule has no 3.6 entry, AoF Regiments still plays it): "Once per
-/// activation, before attacking, roll one die. On a 2+ one enemy unit within 6\" in line of sight takes 1 hit with
-/// Blast(3) and AP(1)." The one hit's Blast(3) is the up-to-3 hits below.
+/// (3.5.x, every Breath Attack carrier; the rule has no 3.6 entry, AoF Regiments still plays it): once per activation
+/// before attacking, the bearer rolls one die; on 2+ one enemy unit within 6" in line of sight suffers 1 hit with
+/// Blast(3) and AP(1). The one hit's Blast(3) is the up-to-3 hits below.
 /// One breath PER AI UNIT ACTIVATION however many bearers carry it (main.gd's
 /// own doc comment, :5263-5264) — the bearer check only asks whether ANY
 /// bearer is active, exactly like `tray_mend`'s.
@@ -2133,8 +2133,8 @@ pub(crate) fn tray_breath_attack(
 
 /// `tray_storm_attack`, called
 /// after Utility Buff in the table's own pre-attack order. Official text:
-/// "Once per game, when this model is activated, before attacking, roll 3
-/// dice. For each 2+ one enemy unit within 12\" takes 3 hits with <keyword>."
+/// once per game when the model activates, before attacking, roll 3 dice; each 2+ lets one enemy unit within 12" take
+/// 3 hits with <keyword>.
 ///
 /// The payload rides the four ported primitives' own mechanics
 /// (`unit::StormFacet`); the once-per-game state is `State.storm_used` (the
@@ -3042,10 +3042,9 @@ fn offer_strike_alloc(state: &State, ti: usize, id: &str, seams: Seams, tray: &m
     }
 }
 
-/// NML-002 STRAFING (14.09., sweep row `Strafing`, TABLE-ONLY): "Once per
-/// activation, when this model moves through enemy units, pick one of them and
-/// attack it with this weapon as if it was shooting. This weapon may only be
-/// used in this way." The table resolves it at main.gd:1092-1096
+/// NML-002 STRAFING (14.09., sweep row `Strafing`, TABLE-ONLY): once per activation, as the model passes through
+/// enemy units, its owner selects one and attacks it with this weapon as a shooting attack; the weapon can be used no
+/// other way. The table resolves it at main.gd:1092-1096
 /// (`_solo_apply_strafing` main.gd:2964-3007), AFTER Teleport and BEFORE the
 /// Crossing Attack in the pre-attack slot order; the registry carries
 /// `Strafing {move_through_attack: true, weapon_only: true}`. The core only
@@ -6661,6 +6660,14 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, unit: usize, seams: Se
 /// takes, with `after_shoot = false` (the full rule or the Fighter half). With `no_defender_step` the player moves
 /// the unit. From epoch 199 the owner can supply the step here, with or without a strike.
 fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
+    let owner = tray.no_defender_step();
+    step_after_melee(statics, next, (si, ti), seams, cover, (tray, shot), owner);
+}
+
+/// `defender_step` for either side of the melee: `ti` steps, `si` is its enemy, `owner` = its player moves it. From 199 a player's
+/// charger takes its step here too (`resolve_with`).
+fn step_after_melee(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover,
+                    (tray, shot): (&mut Tray, &mut ShootResult), owner: bool) {
     mark_near_terrain(statics, next, cover, seams); // for the Retreating Strike of the step
     let unit = ti;
     let Some(ti) = standing_member(next, unit, seams).filter(|&u| !step_taken(next, u, seams.rules_epoch)) else { return };
@@ -6678,7 +6685,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
         (format!("Hit & Run: {} stays put - not every model in the unit has the rule", ut.name), "hit_and_run_held")
     } else if !carries {
         return;
-    } else if tray.no_defender_step() {
+    } else if owner {
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
             if next.shaken[ti] || next.dormant[ti] { return; }
             if let Cover::Board(t) = cover {
@@ -9174,8 +9181,8 @@ fn survivor_attacks(p: &ShootProfile, alive: i64, model_count: i64, bearers_last
     }
 }
 
-/// Inventory C02 (GF/AoF v3.5.1 p.8: "All models in a unit with line of sight to the target, and that have a
-/// weapon that is within range of it, may fire at it") — rescale the attacks `profiles_of` just filled so a
+/// Inventory C02 (GF/AoF v3.5.1 p.8: every model in a unit that can see the target and has a weapon in range of it
+/// may fire at it) — rescale the attacks `profiles_of` just filled so a
 /// weapon counts only the models of `a_pos` whose OWN nearest distance to `b_pos` (centre measure, the same as
 /// `geom::dist_in`; `shave` is the inches an advance closes first) is within that weapon's range. A bonus shot
 /// (`extra_attack_q`) never scales with the unit. Callers reach this only with `fire_in_range_only` on.
@@ -19078,12 +19085,17 @@ fn resolve_with(
                 ));
             }
         }
+        // From 199 the player's charger is asked for the step the computer's takes above (AoF: Regiments: not yet).
+        let foe = fought.filter(|_| kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && next.profile(si).game_system != crate::regiment::REGIMENTS);
+        let asks = foe.zip(dice.as_mut()).filter(|(_, (tray, _))| tray.no_step()).map(|(foe, (tray, shot))|
+            step_after_melee(statics, &mut next, (foe, si), seams, cover, (tray, shot), true)).is_some();
         // A lent rule of that step is used up once the step is taken. After a volley its player's drag is judged by the unit's
-        // rules, so the rule stays until that offer ends; a drag out of a melee is not judged.
+        // rules, so the rule stays until that offer ends. After a melee the step above says so itself; before 199 the drag was free.
         let dragged = dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) && (fired || fought.is_some()) && next.alive[at] > 0 && !next.shaken[at];
         if step_open && dragged && shot_leg {
             lent::offer(statics, &mut next, at);
-        } else if step_open && (dragged || step_taken(&next, at, seams.rules_epoch)) {
+        } else if step_open && !asks && (dragged || step_taken(&next, at, seams.rules_epoch)) {
             lent::spend(statics, &mut next, at, Part::Step, !shot_leg);
         }
         // `EPOCH_117_DEFENDER_STEP`: "being in melee" covers the charged unit too - after the charger's own step.

@@ -2067,9 +2067,9 @@ use super::*;
     }
 
     /// "Ethereal" (aof ghostly_undead, Teleport primitive — rules-ethereal-bands,
-    /// epoch 25): "Once per activation, before attacking, place this model
-    /// anywhere fully within 6\" of its position. This model moves -6\" when
-    /// using Advance, and -6\" when using Rush/Charge." The band leg is
+    /// epoch 25): once per activation, before attacking, place this model
+    /// anywhere wholly within 6" of its position; it moves -6" on Advance and
+    /// -6" on Rush/Charge. The band leg is
     /// table-only today (the primitive pass
     /// movement_range_controller.gd:142-164, "Teleport" in the allowlist via
     /// NML-1121) while the core's `move_rule_mods_of` fold never spends the
