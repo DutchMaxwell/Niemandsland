@@ -176,6 +176,8 @@ pub struct PickCard {
     pub text: String,
     pub ok: &'static str,
     pub cancel: &'static str,
+    /// True when the once-per-game rule may be kept for a later activation (`Automatic` | `Keep for later` | `Tag`).
+    pub keep: bool,
     /// The short name the other table's waiting line uses.
     pub name: String,
     pub max: usize,
@@ -256,10 +258,18 @@ pub fn open_pick_ids(statics: &[UnitStatic], state: &State, si: usize, seams: Se
 
 /// The card of the choice `id`, `max` = how many the core's options allow; `None` for a choice the core writes no card for.
 pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) -> Option<PickCard> {
+    pick_card_at(statics, state, id, max, 2, crate::acts::CURRENT_RULES_EPOCH)
+}
+
+/// [`pick_card`] knowing the legal `targets` count and `rules_epoch`: from 199 once-per-game tag/target cards offer
+/// `Keep for later`, and a single legal target for a stack rule uses `"check the enemy to stack X:"`.
+pub fn pick_card_at(
+    statics: &[UnitStatic], state: &State, id: &str, max: usize, targets: usize, rules_epoch: u32,
+) -> Option<PickCard> {
     let mut parts = id.split(':');
     let (kind, key, third) = (parts.next()?, parts.next()?, parts.next());
     let card = |title: &str, text: String, ok, cancel| {
-        Some(PickCard { title: title.to_string(), text, ok, cancel, name: format!("{title} target"), max })
+        Some(PickCard { title: title.to_string(), text, ok, cancel, keep: false, name: format!("{title} target"), max })
     };
     if kind == "post_melee" && id.ends_with(":target") {
         return card("Retreating Strike", "{unit}'s Retreating Strike: check 1 enemy:".into(), "Strike", "Nearest");
@@ -289,14 +299,17 @@ pub fn pick_card(statics: &[UnitStatic], state: &State, id: &str, max: usize) ->
         return card(rule, text, "Pick", "Automatic");
     }
     let Some(rule) = third else {
+        let from_199 = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
         let rule = open_tag(statics, state, bearer, true).unwrap_or("Precision Tag");
-        let text = match (rule, max > 1) {
-            ("Precision Target" | "Piercing Target", true) => format!("{{unit}}'s {rule}: check up to {max} enemies (1 token each):"),
-            ("Precision Target" | "Piercing Target", false) => format!("{{unit}}'s {rule}: check 1 enemy (1 token):"),
-            (_, true) => format!("{{unit}}'s {rule}: check 1 enemy to stack {max}, or up to {max} for 1 each:"),
-            (_, false) => format!("{{unit}}'s {rule}: check 1 enemy:"),
+        let text = match (rule, max > 1, targets == 1 && from_199) {
+            ("Precision Target" | "Piercing Target", true, false) => format!("{{unit}}'s {rule}: check up to {max} enemies (1 token each):"),
+            ("Precision Target" | "Piercing Target", _, _) => format!("{{unit}}'s {rule}: check 1 enemy (1 token):"),
+            (_, true, true) => format!("{{unit}}'s {rule}: check the enemy to stack {max}:"),
+            (_, true, false) => format!("{{unit}}'s {rule}: check 1 enemy to stack {max}, or up to {max} for 1 each:"),
+            (_, false, _) => format!("{{unit}}'s {rule}: check 1 enemy:"),
         };
-        return card(rule, text, "Tag", "Automatic");
+        let cancel = if from_199 { "Keep for later" } else { "Automatic" };
+        return Some(PickCard { title: rule.to_string(), text, ok: "Tag", cancel, keep: from_199, name: format!("{rule} target"), max });
     };
     if SPOTTERS.contains(&rule) {
         return card(rule, format!("{{unit}}'s {rule}: check 1 enemy unit."), "Pick", "Automatic");
