@@ -335,8 +335,8 @@ pub(crate) fn rush_dominated(
         return false;
     }
     let probe_r = state.charge_probe_r[unit];
-    let capped = terrain::base_in_terrain(centre, probe_r, terrain, terrain::is_difficult)
-        || gate::crosses_difficult(centre, geom::to_f32(dest), probe_r, terrain);
+    let capped = terrain::base_in_terrain(centre, terrain::standing_radius(probe_r, rules_epoch), terrain, terrain::is_difficult)
+        || gate::crosses_difficult(centre, geom::to_f32(dest), probe_r, terrain, rules_epoch);
     capped && dist_in.min(gate::DIFFICULT_MOVE_CAP_IN) <= advance_in + 1e-6
 }
 

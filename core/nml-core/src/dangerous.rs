@@ -45,7 +45,7 @@ pub fn standing_dangerous(
     for model in members {
         remaining += model.wounds.max(1);
         let Some((at, radius)) = model.base else { continue };
-        if granted || crate::terrain::base_in_terrain_at(at, radius, crate::terrain::is_dangerous, &type_at) {
+        if granted || crate::terrain::base_in_terrain_at(at, crate::terrain::standing_radius(radius, epoch), crate::terrain::is_dangerous, &type_at) {
             exposed += 1;
             tough += model.tough.max(1);
         }

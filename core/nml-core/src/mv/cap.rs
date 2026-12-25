@@ -55,10 +55,15 @@ pub fn difficult_at_point(p: V2, grid: &Grid, radius_in: f64) -> bool {
 
 /// `MovementPlanner.trail_crosses_difficult_cells` — movement_planner.gd:864.
 /// `steps = max(1, ceil(leg / (CELL_IN * 0.5)))`, sampled at `s/steps` for
-/// `s` in `0..=steps`, i.e. BOTH endpoints of every leg included.
-pub fn trail_crosses_difficult_cells(leg: &[V2], grid: &Grid, radius_in: f64) -> bool {
+/// `s` in `0..=steps`, i.e. BOTH endpoints of every leg included. `exact_ways` measures the way (`terrain::way_meets_cells`).
+pub fn trail_crosses_difficult_cells(leg: &[V2], grid: &Grid, radius_in: f64, exact_ways: bool) -> bool {
     if grid.is_empty() {
         return false;
+    }
+    if exact_ways {
+        let cell = |p: V2| p.map(|v| f64::from(v) / CELL_IN);
+        let hit = |i, j| grid.get(&(i as i32, j as i32)).is_some_and(|&t| is_difficult(t));
+        return leg.windows(2).any(|w| crate::terrain::way_meets_cells(cell(w[0]), cell(w[1]), radius_in, hit));
     }
     for i in 1..leg.len() {
         let a = leg[i - 1];
@@ -92,6 +97,7 @@ pub fn cap_difficult_polylines(
     radii: &[f64],
     grid: &Grid,
     cap_in: f64,
+    exact_ways: bool,
 ) -> CapReport {
     let mut rep = CapReport::default();
     if cap_in <= 0.0 || grid.is_empty() {
@@ -102,7 +108,7 @@ pub fn cap_difficult_polylines(
             continue;
         }
         let r_in = radii.get(i).copied().unwrap_or(0.0);
-        if !trail_crosses_difficult_cells(&trails[i], grid, r_in) {
+        if !trail_crosses_difficult_cells(&trails[i], grid, r_in, exact_ways) {
             rep.over_but_clear += 1;
             continue;
         }
