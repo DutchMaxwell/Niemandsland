@@ -1907,6 +1907,9 @@ fn land_blast_spill(
             let mut def = with_modifier_sum(with_cond_ap_state(defense, statics, next, nj, seams), seams.rules_epoch);
             stamp_blast_models(&mut def, next, nj, seams);
             def.side = next.player[nj];
+            if !received {
+                crate::dice::say_base_defense(tray, &def, &un.name, !melee);
+            }
             let owner = statics[next.roster.profile[*mi]].name.as_str();
             let sh = [crate::dice::Shooter { profiles: std::slice::from_ref(&p), keep: &[0], attacks: &[1], att, owner }];
             let r = crate::dice::resolve_volley_with_pick_label(
@@ -3284,6 +3287,7 @@ pub(crate) fn tray_storm_attack(
             // H-7 (Plan H): the table's own line (`tray_storm_attack`) and, per success, the landing the step API hands the table.
             tray.say(|| LogLine { rule: "storm_attack", category: Category::Combat, side: next.player[b], detail: None,
                 text: format!("{}: {} unleashes the storm — {} of {} dice hit (once per game)", spec.name, owner, successes, spec.dice) });
+            let mut def_said: Vec<usize> = Vec::new();
             for _ in 0..successes {
                 targets.retain(|&ti| combined_alive(next, ti, seams) > 0);
                 // Best target per success, FIRST on a tie (the table's own
@@ -3319,7 +3323,11 @@ pub(crate) fn tray_storm_attack(
                     StormFacet::Ap1 => (1, false, false), StormFacet::Bane => (0, true, false),
                     StormFacet::Shred => (0, false, true), StormFacet::Surge => (0, false, false),
                 };
-                let out = crate::dice::resolve_storm_hits_with_tray(hits, ap, bane, shred, &def, &ut.name, tray);
+                let say_def = !def_said.contains(&best);
+                if say_def {
+                    def_said.push(best);
+                }
+                let out = crate::dice::resolve_storm_hits_say(hits, ap, bane, shred, &def, &ut.name, say_def, tray);
                 finish_effect_hit_defense(statics, next, best, out.caused, false, seams, &def, tray);
                 let ignored = out.ignored_wounds(seams.rules_epoch);
                 let landed = shot.absorb(out);
