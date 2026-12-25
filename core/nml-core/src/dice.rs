@@ -1391,6 +1391,8 @@ fn say_pierce(tray: &mut Tray, side: i64, weapon: &str, def: &Ctx, cover: bool) 
     }
 }
 
+fn unstop_mark_label(att: &Ctx) -> &'static str { if att.unstoppable_mark_from.is_empty() { "Unstoppable Mark" } else { att.unstoppable_mark_from } }
+
 /// The table's Regeneration-bypass naming (`say_regen_bypass`, asked once per weapon with hits), in its arm order: a Bane / Rending
 /// weapon answers silently; the printed Unstoppable says `Unstoppable: Regeneration ignored`; a registry bypass rule says its own name
 /// (`<rule>: Regeneration ignored`); the unit's own rules come next (`ShootProfile::regen_unit_arm`: Anti-Regen, Unstoppable when Shooting,
@@ -1430,7 +1432,8 @@ fn say_regen_bypass(tray: &mut Tray, side: i64, p: &ShootProfile, att: &Ctx, def
         }
     }
     if att.unstoppable_mark {
-        say_rule(tray, "anti_regen", side, || format!("Unstoppable Mark: {owner} — Regeneration is ignored (once)"));
+        let name = if rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { unstop_mark_label(att) } else { "Unstoppable Mark" };
+        say_rule(tray, "anti_regen", side, || format!("{name}: {owner} — Regeneration is ignored (once)"));
     } else if att.unstoppable_aura && p.range > 0 && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         say_rule(tray, "anti_regen", side, || "Unstoppable when Shooting Aura: Regeneration ignored".to_string());
     } else if att.v36_rules && p.range > 0 && p.rending {
@@ -2642,9 +2645,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             if att.unstoppable_mark {
                 out.log.push(format!(
                     "Unstoppable: {} — negative to-hit modifiers ignored (once)", sh.owner));
-                if !p.unstoppable && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-                    say_rule(tray, "unstoppable_fold", att.side, || "Unstoppable Mark: negative to-hit modifiers ignored (once)".into());
-                }
+                if !p.unstoppable && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { say_rule(tray, "unstoppable_fold", att.side, || format!("{}: negative to-hit modifiers ignored (once)", unstop_mark_label(att))); }
             }
             // EPOCH 37 UNSTOPPABLE AURA — rules-must-log, the clamp half: the
             // aura names itself the one time the clamp bites for it. The
@@ -2653,9 +2654,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             if att.unstoppable_aura {
                 out.log.push(format!(
                     "Unstoppable: {} — negative to-hit modifiers ignored (aura)", sh.owner));
-                if !p.unstoppable && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-                    say_rule(tray, "unstoppable_fold", att.side, || "Unstoppable when Shooting Aura: negative to-hit modifiers ignored".into());
-                }
+                if !p.unstoppable && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { say_rule(tray, "unstoppable_fold", att.side, || "Unstoppable when Shooting Aura: negative to-hit modifiers ignored".into()); }
             }
             m = own + plus;
         }
@@ -4095,7 +4094,7 @@ pub fn resolve_melee_leg_wipe(
     let mut gp_fired: Vec<(&str, i64)> = Vec::new();
     // Wave 4 — the evasive Boosts' once-per-melee rules-must-log flag.
     let mut evasive_boost_fired = false;
-    let mut reliable_said: u64 = 0;
+    let (mut reliable_said, mut to_hit_lifted, mut to_hit_pen_said) = (0u64, 0u64, 0u64);
     for sh in strikers {
         let gp = grounded_precision_mod(sh.att);
         if gp != 0 && gp_fired.iter().all(|(o, _)| *o != sh.owner) {
@@ -4155,9 +4154,7 @@ pub fn resolve_melee_leg_wipe(
                 if rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { out.log.push(line.clone()); }   // older records hold no such line
                 say_rule(tray, "thrust", sh.att.side, || line);
             }
-            if charging && !p.thrust && !p.thrust_alias && sh.att.thrust_grant
-                && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-            {
+            if charging && !p.thrust && !p.thrust_alias && sh.att.thrust_grant && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
                 let name = if sh.att.thrust_grant_name.is_empty() { "Thrust" } else { sh.att.thrust_grant_name };
                 let what = if sh.att.fatigued { "AP(+1)" } else { "+1 to hit and AP(+1)" };
                 say_rule(tray, "thrust", sh.att.side, || format!("{name}: {} gets {what} with {} on the charge", sh.owner, p.name));
@@ -4197,9 +4194,7 @@ pub fn resolve_melee_leg_wipe(
             if unstop_grant_clamped {
                 out.log.push(format!(
                     "Unstoppable: {} — negative to-hit modifiers ignored (once)", sh.owner));
-                if !p.unstoppable && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-                    say_rule(tray, "unstoppable_fold", sh.att.side, || "Unstoppable Mark: negative to-hit modifiers ignored (once)".into());
-                }
+                if !p.unstoppable && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { say_rule(tray, "unstoppable_fold", sh.att.side, || format!("{}: negative to-hit modifiers ignored (once)", unstop_mark_label(sh.att))); }
             }
             // Name the hit modifiers on each striker's first weapon when applicable. Separately report
             // a penalty removed by Unstoppable (GF Core Rules v3.6.1 p. 2, Unstoppable).
@@ -4207,24 +4202,20 @@ pub fn resolve_melee_leg_wipe(
             // These lines leave the target unchanged.
             let weapon_unstop = tray.feed().is_some() && p.unstoppable && !unstop_grant_clamped && !sh.att.fatigued
                 && melee_hit_target(&ShootProfile { unstoppable: false, ..p.clone() }, sh.att, def, charging, uf_hit, charge_from_in, screened_melee).0 > raw0;
-            if tray.feed().is_some() && k == 0 {
+            let (bit, lifted) = (1u64 << si.min(63), unstop_grant_clamped || weapon_unstop);
+            if tray.feed().is_some() && (k == 0 || (!lifted && to_hit_lifted & bit != 0 && to_hit_pen_said & bit == 0 && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS))) {
                 let note = if sh.att.fatigued { String::new() } else {
-                    melee_to_hit_note(sh.att, def, if screened_melee { def.stealth_alias_penalty } else { 0 }, charge_from_in, charging, unstop_grant_clamped || weapon_unstop)
+                    melee_to_hit_note(sh.att, def, if screened_melee { def.stealth_alias_penalty } else { 0 }, charge_from_in, charging, lifted)
                 };
-                if !note.is_empty() {
-                    say_rule(tray, "to_hit", sh.att.side, || format!("To-hit vs {def_owner}: {note} → hits on {target}+"));
-                }
+                if !note.is_empty() { say_rule(tray, "to_hit", sh.att.side, || format!("To-hit vs {def_owner}: {note} → hits on {target}+")); }
+                if lifted { to_hit_lifted |= bit; } else { to_hit_pen_said |= bit; }
             }
             if weapon_unstop {
                 say_rule(tray, "unstoppable", sh.att.side, || "Unstoppable: negative to-hit modifiers ignored".into());
             }
             if p.reliable && !sh.att.fatigued && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
                 let q = if p.extra_attack_q > 0 { p.extra_attack_q } else { sh.att.quality };
-                let bit = 1u64 << si.min(63);
-                if q > 2 && reliable_said & bit == 0 {
-                    reliable_said |= bit;
-                    say_rule(tray, "reliable", sh.att.side, || format!("Reliable: {} strikes at Quality {target}+", sh.owner));
-                }
+                if q > 2 && reliable_said & bit == 0 { reliable_said |= bit; say_rule(tray, "reliable", sh.att.side, || format!("Reliable: {} strikes at Quality {target}+", sh.owner)); }
             }
             if sh.att.versatile_latched
                 && (sh.att.versatile_always
@@ -4865,9 +4856,7 @@ fn hit_rule_note(h: &crate::unit::HitRule) -> String {
 fn push_live_hit_note(notes: &mut Vec<String>, raw: &str, drop_minus: bool) {
     if raw.is_empty() { return; }
     if !drop_minus { notes.push(raw.into()); return; }
-    for part in raw.split(", ") {
-        if !part.contains(" -") { notes.push(part.into()); }
-    }
+    notes.extend(raw.split(", ").filter(|p| !p.contains(" -")).map(String::from));
 }
 
 /// Name the defender's penalty first, then any Grounded Precision, Precision Feat and token

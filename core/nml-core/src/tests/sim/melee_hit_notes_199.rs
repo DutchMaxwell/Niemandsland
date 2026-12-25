@@ -87,11 +87,11 @@ fn run_melee(
 /// Melee and strike-back to-hit modifiers name the carried rule from epoch 199 only, stay silent below 199,
 /// stay silent when fatigued, and keep dice identical.
 #[test]
-fn melee_to_hit_notes_name_rows_1_to_6_from_199_only() {
+fn melee_to_hit_notes_name_carried_rules_from_199_only() {
     type Setup = Box<dyn Fn(&mut [UnitStatic], &mut State, u32)>;
     let cases: Vec<(&str, bool, Setup, &str, Option<&str>)> = vec![
         (
-            "row1 Good Fighter (charge)", true,
+            "Good Fighter (charge)", true,
             Box::new(|s, _, e| {
                 let mut reg = crate::rules::Registries::new(&repo_root());
                 s[0] = UnitStatic::build_for(&mut reg, &build_profile("aofs", "human_empire", 5, &["Good Fighter"], &[]), e);
@@ -99,7 +99,7 @@ fn melee_to_hit_notes_name_rows_1_to_6_from_199_only() {
             "Good Fighter +1", None,
         ),
         (
-            "row1 Good Fighter (strike-back)", false,
+            "Good Fighter (strike-back)", false,
             Box::new(|s, _, e| {
                 let mut reg = crate::rules::Registries::new(&repo_root());
                 s[0] = UnitStatic::build_for(&mut reg, &build_profile("aofs", "human_empire", 5, &["Good Fighter"], &[]), e);
@@ -107,7 +107,7 @@ fn melee_to_hit_notes_name_rows_1_to_6_from_199_only() {
             "Good Fighter +1", None,
         ),
         (
-            "row1 Precision Fighter (charge)", true,
+            "Precision Fighter (charge)", true,
             Box::new(|s, _, e| {
                 let mut reg = crate::rules::Registries::new(&repo_root());
                 s[0] = UnitStatic::build_for(&mut reg, &build_profile("gff", "jackals", 4, &["Precision Fighter"], &[]), e);
@@ -115,7 +115,7 @@ fn melee_to_hit_notes_name_rows_1_to_6_from_199_only() {
             "Precision Fighter +1", None,
         ),
         (
-            "row1 Precision Fighter Aura stands down base", true,
+            "Precision Fighter Aura stands down base", true,
             Box::new(|s, _, e| {
                 let mut reg = crate::rules::Registries::new(&repo_root());
                 s[0] = UnitStatic::build_for(&mut reg, &build_profile("gf", "eternal_dynasty", 4, &["Precision Fighter Aura", "Precision Fighter"], &[]), e);
@@ -123,7 +123,7 @@ fn melee_to_hit_notes_name_rows_1_to_6_from_199_only() {
             "Precision Fighter Aura +1", Some("Precision Fighter +1"),
         ),
         (
-            "row2 Precision Charge (charge)", true,
+            "Precision Charge (charge)", true,
             Box::new(|s, _, e| {
                 let mut reg = crate::rules::Registries::new(&repo_root());
                 s[0] = UnitStatic::build_for(&mut reg, &build_profile("aofs", "dwarves", 3, &["Precision Charge"], &[]), e);
@@ -131,7 +131,7 @@ fn melee_to_hit_notes_name_rows_1_to_6_from_199_only() {
             "Precision Charge +1", None,
         ),
         (
-            "row2 Precision Charge Aura (charge)", true,
+            "Precision Charge Aura (charge)", true,
             Box::new(|s, _, e| {
                 let mut reg = crate::rules::Registries::new(&repo_root());
                 s[0] = UnitStatic::build_for(&mut reg, &build_profile("aof", "dwarves", 3, &["Precision Charge Aura", "Precision Charge"], &[]), e);
@@ -139,35 +139,35 @@ fn melee_to_hit_notes_name_rows_1_to_6_from_199_only() {
             "Precision Charge Aura +1", Some("Precision Charge +1"),
         ),
         (
-            "row3 live hit_mod Precision Fighter Buff (strike-back)", false,
+            "live hit_mod Precision Fighter Buff (strike-back)", false,
             Box::new(|_, st, _| {
                 st.buffs[0].push(live_mod("Precision Fighter Buff", 1, "", "melee", false));
             }),
             "Precision Fighter Buff +1", None,
         ),
         (
-            "row3 live hit_mod Precision Debuff (charge)", true,
+            "live hit_mod Precision Debuff (charge)", true,
             Box::new(|_, st, _| {
                 st.buffs[0].push(live_mod("Precision Debuff", -1, "", "", false));
             }),
             "Precision Debuff -1", None,
         ),
         (
-            "row4 live vs_hit_mod Precision Fighting Mark (charge)", true,
+            "live vs_hit_mod Precision Fighting Mark (charge)", true,
             Box::new(|_, st, _| {
                 st.buffs[1].push(live_mod("Precision Fighting Mark", 1, "", "melee", true));
             }),
             "Precision Fighting Mark +1", None,
         ),
         (
-            "row4 live vs_hit_mod Vengeance (strike-back)", false,
+            "live vs_hit_mod Vengeance (strike-back)", false,
             Box::new(|_, st, _| {
                 st.vengeance_markers[1] = 2;
             }),
             "Vengeance +2", None,
         ),
         (
-            "row5 Instinctive (charge closest)", true,
+            "Instinctive (charge closest)", true,
             Box::new(|s, _, _| {
                 s[0].ctx.instinctive_hit_bonus = 1;
                 s[0].ctx.instinctive_name = "Instinctive";
@@ -175,7 +175,7 @@ fn melee_to_hit_notes_name_rows_1_to_6_from_199_only() {
             "Instinctive +1 (closest target)", None,
         ),
         (
-            "row6 Infiltrating Precision Strike (charge on arrival round)", true,
+            "Infiltrating Precision Strike (charge on arrival round)", true,
             Box::new(|s, st, _| {
                 s[0].infiltrating_precision_strike = true;
                 st.ambush_arrived_round[0] = st.round;
@@ -315,4 +315,61 @@ fn unstoppable_mark_and_aura_name_clamp_and_suppress_lifted_penalties_from_199()
     assert!(aura_regen_new.iter().any(|l| l == "Unstoppable when Shooting Aura: Regeneration ignored"), "{aura_regen_new:?}");
     let aura_regen_old = shoot(OLD, "shooting", "Unstoppable when Shooting Aura", false, 5);
     assert!(aura_regen_old.iter().all(|l| !l.contains("Unstoppable when Shooting Aura: Regeneration ignored")), "{aura_regen_old:?}");
+
+    // Spell loans name the actual lending spell (e.g. Wolf Sight on target in shooting, Drain Spirit on attacker in melee),
+    // both on the to-hit clamp and on the Regeneration bypass from 199.
+    let shoot_target_loan = |epoch: u32, loan_name: &str, scope: &str, stealth: bool, regen: i64| {
+        let (mut st, mut statics) = buff_line();
+        (statics[0].ctx.quality, statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (4, epoch, true);
+        statics[2].ctx.stealth = stealth;
+        statics[2].ctx.regeneration = regen > 0;
+        statics[2].ctx.regen_named = regen > 0;
+        statics[2].ctx.regen_target = regen;
+        st.positions[2] = vec![[18.0 * IN2M, 0.0, 0.0], [18.02 * IN2M, 0.0, 0.0], [18.04 * IN2M, 0.0, 0.0]];
+        st.buffs[2].push(live_mod(loan_name, 0, "Unstoppable", scope, true));
+        let action = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
+        let mut tray = Tray::supplied(vec![vec![6], vec![1], vec![1]]);
+        resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(),
+            Seams { rules_epoch: epoch, ..exact_seams() }, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+        tray.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>()
+    };
+    let sight_new = shoot_target_loan(NEW, "Wolf Sight", "shooting", true, 5);
+    assert!(sight_new.iter().any(|l| l == "Wolf Sight: negative to-hit modifiers ignored (once)"), "{sight_new:?}");
+    assert!(sight_new.iter().any(|l| l == "Wolf Sight: a — Regeneration is ignored (once)"), "{sight_new:?}");
+    let sight_old = shoot_target_loan(OLD, "Wolf Sight", "shooting", true, 5);
+    assert!(sight_old.iter().all(|l| !l.starts_with("Wolf Sight:")), "{sight_old:?}");
+
+    let (drain_new, _, _) = run_melee(NEW, true, false, |s, st| {
+        s[1].ctx.evasive = true;
+        (s[1].ctx.regeneration, s[1].ctx.regen_named, s[1].ctx.regen_target) = (true, true, 5);
+        st.buffs[0].push(live_mod("Drain Spirit", 0, "Unstoppable", "melee", false));
+    });
+    assert!(drain_new.iter().any(|l| l == "Drain Spirit: negative to-hit modifiers ignored (once)"), "{drain_new:?}");
+    assert!(drain_new.iter().any(|l| l == "Drain Spirit: Att — Regeneration is ignored (once)"), "{drain_new:?}");
+    let (drain_old, _, _) = run_melee(OLD, true, false, |s, st| {
+        s[1].ctx.evasive = true;
+        (s[1].ctx.regeneration, s[1].ctx.regen_named, s[1].ctx.regen_target) = (true, true, 5);
+        st.buffs[0].push(live_mod("Drain Spirit", 0, "Unstoppable", "melee", false));
+    });
+    assert!(drain_old.iter().all(|l| !l.starts_with("Drain Spirit:")), "{drain_old:?}");
+}
+
+/// Two melee weapons where only one carries Unstoppable: in both orders, the penalty the non-Unstoppable
+/// weapon takes is named in `To-hit vs` and the Unstoppable weapon's cleared penalty is named separately.
+#[test]
+fn melee_second_weapon_names_penalty_when_first_weapon_is_unstoppable() {
+    for unstop_first in [true, false] {
+        let (lines, _, _) = run_melee(NEW, true, false, |s, _| {
+            s[1].ctx.evasive = true;
+            let mut w1 = s[0].melee[0].clone();
+            let mut w2 = s[0].melee[0].clone();
+            w1.name = "Axe".into();
+            w2.name = "Sword".into();
+            w1.unstoppable = unstop_first;
+            w2.unstoppable = !unstop_first;
+            s[0].melee = vec![w1, w2];
+        });
+        assert!(lines.iter().any(|l| l == "To-hit vs Def: Evasive -1 → hits on 5+"), "unstop_first={unstop_first}: {lines:?}");
+        assert!(lines.iter().any(|l| l == "Unstoppable: negative to-hit modifiers ignored"), "unstop_first={unstop_first}: {lines:?}");
+    }
 }

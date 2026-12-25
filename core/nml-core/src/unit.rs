@@ -912,6 +912,8 @@ pub struct Ctx {
     pub melee_hit_notes: [(&'static str, i64, bool); 4],
     /// Live rule name granting Thrust in melee (`EPOCH_199_MARK_GRANTS`, stamped only when a tray writes).
     pub thrust_grant_name: &'static str,
+    /// Live rule/spell name lending Unstoppable (`EPOCH_199_MARK_GRANTS`, stamped only when a tray writes).
+    pub unstoppable_mark_from: &'static str,
     // --- Wave 3 — the Shot Modifier family's two RUNTIME-GATED shooting
     // members (main.gd:5761-5779's data-driven loop), stamped BY NAME in
     // `ctx_for` behind the EPOCH_6_TABLE_RULES gate (`shot_modifier_runtime_
@@ -5048,6 +5050,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         precision_fighter_base,
         melee_hit_notes,
         thrust_grant_name: "",
+        unstoppable_mark_from: "",
         unstoppable_grant: false,
         unstoppable_mark: false,
         unstoppable_aura: false,
