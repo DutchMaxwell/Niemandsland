@@ -1340,6 +1340,33 @@ pub(crate) fn say_sturdy_replaces(tray: &mut Tray, def: &Ctx) {
     }
 }
 
+/// Base defense lines (`Armor`/`Defense`, `Shielded`, growth, `Sturdy` replacement) for non-volley saves from 199.
+pub(crate) fn say_base_defense(tray: &mut Tray, def: &Ctx, name: &str) {
+    if tray.feed().is_none() || !rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return;
+    }
+    say_armor(tray, def, name);
+    say_shielded(tray, def, name);
+    if def.growth_def_mod != 0 && !def.growth_def_parts.is_empty() {
+        let parts: Vec<(String, i64)> = def.growth_def_parts.split(", ")
+            .filter_map(|p| p.rsplit_once(" +"))
+            .filter_map(|(n, v)| Some((n.into(), v.parse().ok()?)))
+            .collect();
+        say_growth_defense(tray, def, name, &parts);
+    }
+    say_sturdy_replaces(tray, def);
+}
+
+/// Non-volley defense lines (base lines plus live defense token lines) emitted before save dice from 199.
+fn say_effect_defense(tray: &mut Tray, def: &Ctx, name: &str) {
+    say_base_defense(tray, def, name);
+    if tray.feed().is_some() && rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        for l in defense_token_lines(def, name) {
+            say_rule(tray, "defense_mod", def.side, || l);
+        }
+    }
+}
+
 /// Name each active `Reckless Piercing` AP(+1) source (attacker buff and/or target backfire) before saves from 199.
 fn say_reckless_ap(tray: &mut Tray, att: &Ctx, owner: &str, def_owner: &str) {
     if att.reckless_ap <= 0 || !rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
@@ -1414,11 +1441,11 @@ fn say_pierce(tray: &mut Tray, side: i64, weapon: &str, def: &Ctx, cover: bool) 
 fn unstop_mark_label(att: &Ctx) -> &'static str { if att.unstoppable_mark_from.is_empty() { "Unstoppable Mark" } else { att.unstoppable_mark_from } }
 
 /// The table's Regeneration-bypass naming (`say_regen_bypass`, asked once per weapon with hits), in its arm order: a Bane / Rending
-/// weapon answers silently; the printed Unstoppable says `Unstoppable: Regeneration ignored`; a registry bypass rule says its own name
-/// (`<rule>: Regeneration ignored`); the unit's own rules come next (`ShootProfile::regen_unit_arm`: Anti-Regen, Unstoppable when Shooting,
-/// Bane when Shooting), the granted Unstoppable Mark says `Unstoppable Mark: <U> — Regeneration is ignored (once)`, and a unit-level Rending
-/// says `Rending (granted)`. From 73 only a target that really has a Regeneration roll to skip is told so (`say_regen_bypass`). The
-/// aura grant answers silently.
+/// weapon answers silently below `EPOCH_199_MARK_GRANTS` and says `<rule>: Regeneration ignored` from 199; the printed Unstoppable
+/// says `Unstoppable: Regeneration ignored`; a registry bypass rule says its own name (`<rule>: Regeneration ignored`); the unit's own
+/// rules come next (`ShootProfile::regen_unit_arm`: Anti-Regen, Unstoppable when Shooting, Bane when Shooting), the granted Unstoppable
+/// loan names its lender, the shooting aura says `Unstoppable when Shooting Aura: Regeneration ignored` from 199, and a unit-level
+/// Rending says `Rending (granted)`. From 73 only a target that really has a Regeneration roll to skip is told so (`say_regen_bypass`).
 /// `asked` = the table asked for this weapon at all (a Deadly or Takedown weapon only when it dealt wounds).
 fn say_regen_bypass(tray: &mut Tray, side: i64, p: &ShootProfile, att: &Ctx, def: &Ctx, owner: &str, asked: bool) {
     if !asked || tray.feed().is_none() || (att.v36_rules && !(def.regeneration && def.regen_target > 0 && def.bypass_skips_ignore())) {
@@ -1427,6 +1454,10 @@ fn say_regen_bypass(tray: &mut Tray, side: i64, p: &ShootProfile, att: &Ctx, def
     for r in &p.rules {
         let s = r.trim();
         if s.starts_with("Bane") || s.starts_with("Rending") {
+            if (p.bypass_regen || p.rending) && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                let rule = crate::rules::base_rule_name(s);
+                say_rule(tray, "anti_regen", side, || format!("{rule}: Regeneration ignored"));
+            }
             return;
         }
         if s.starts_with("Lacerate") {
@@ -1457,7 +1488,7 @@ fn say_regen_bypass(tray: &mut Tray, side: i64, p: &ShootProfile, att: &Ctx, def
     } else if att.unstoppable_aura && p.range > 0 && rule_on(att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         say_rule(tray, "anti_regen", side, || "Unstoppable when Shooting Aura: Regeneration ignored".to_string());
     } else if att.v36_rules && p.range > 0 && p.rending {
-        // the profile's `rending` flag past the weapon's own printed Rending (which answered silently above): a unit-level Rending rule
+        // the profile's `rending` flag past the weapon's own printed Rending (silent below 199, named above): a unit-level Rending rule
         // ("Rending when Shooting") - the table's flag arm names it granted. From 73, like the unit arms; the Unstoppable / Bane flag arms
         // are not said here.
         say_rule(tray, "anti_regen", side, || "Rending (granted): Regeneration ignored".to_string());
@@ -1522,7 +1553,7 @@ fn blast_give(mut out: Vec<i64>, caps: &[i64], mut left: i64, to: Option<&[usize
 }
 
 /// The table's `blast_log_text`: names Blast(X) and, when the model count clamps the multiplier, the cap.
-fn blast_log(x: i64, hits: i64, boosted: i64, models: i64, stale: bool) -> String {
+pub(crate) fn blast_log(x: i64, hits: i64, boosted: i64, models: i64, stale: bool) -> String {
     let mult = boosted / hits.max(1);
     let capped = if mult >= x { String::new() } else { format!(" (capped by {models} model{} in target)", if models == 1 { "" } else { "s" }) };
     // the table's note when casualties since the volley began made the cap's model count out of date (`blast_models > alive`)
@@ -1530,12 +1561,12 @@ fn blast_log(x: i64, hits: i64, boosted: i64, models: i64, stale: bool) -> Strin
     format!("Blast({x}): {hits} hit{} ×{mult}{capped} → {boosted} hits{note}", if hits == 1 { "" } else { "s" })
 }
 
+#[cfg(test)]
 fn surge_attack_hits(p: &ShootProfile, faces: &[u8], count_target: i64, owner: &str, tray: &mut Tray, rolls: &mut Vec<Roll>) -> i64 {
     surge_attack_say(p, faces, count_target, owner, tray, rolls, None)
 }
 
-/// `surge_attack_hits`, plus the `surge_attack_say` line when `say_side` is the shooter's seat (the volley and strike
-/// legs; the melee Bloodthirsty leg stays silent).
+/// Extra-attack-die form of unmodified 6s (`surge_attack_say`), emitting the tray line when `say_side` is `Some`.
 fn surge_attack_say(
     p: &ShootProfile,
     faces: &[u8],
@@ -3698,6 +3729,7 @@ pub(crate) fn retaliate_tracking(
         return (0, 0, false);
     }
     let save_def = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
+    say_effect_defense(tray, def, def_owner);
     let mut sub = ShootResult::default();
     let unsaved =
         save_batch(&ShootProfile::default(), def, def_owner, hits, save_def, 0, false, false, 1, false, tray, &mut sub);
@@ -4606,14 +4638,23 @@ pub fn resolve_melee_leg_wipe(
                     let mut bt_hits = faces_to_hits(&bt_faces, count_target as u8) as i64;
                     let bt_trig: &[u8] = if mute { &[] } else { &bt_faces };
                     if p.surge {
-                        bt_hits += sixes(bt_trig) * p.bonus_hits_per_six.max(1);
+                        let extra = sixes(bt_trig) * p.bonus_hits_per_six.max(1);
+                        bt_hits += extra;
+                        if extra > 0 && rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                            say_rule(tray, "surge", sh.att.side, || format!(
+                                "Surge: +{extra} hit{} (unmodified 6s)",
+                                if extra == 1 { "" } else { "s" },
+                            ));
+                        }
                         // The one real gap: the table's historic hit count (see `surge_gates`)
                         // also pays the sentinel window's 5s on these extra dice.
                         if p.surge_low < 6 && p.surge_over_in < 0.0 {
                             out.mark("surge_gates");
                         }
                     }
-                    bt_hits += surge_attack_hits(p, bt_trig, count_target, sh.owner, tray, &mut out.rolls);
+                    let bt_side = rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+                        .then_some(sh.att.side);
+                    bt_hits += surge_attack_say(p, bt_trig, count_target, sh.owner, tray, &mut out.rolls, bt_side);
                     // MEL-07d — the follow-up is its own strike: one more Parry event, same dice count.
                     bt_hits -= parry_event(def, def_owner, bt_hits, hits_first, tray, &mut out);
                     if bt_hits > 0 {
@@ -5086,9 +5127,18 @@ pub fn impact_saves_with_tray(
     };
     let exact = over9 && (matches!(charge, Some((_, true))) || epoch_gate);
     if over9 && !exact { out.mark("guarded_over9"); }
+    say_effect_defense(tray, def, def_owner);
     if epoch_gate && !def.picks_defense() {
         let rule = if def.guarded_name.is_empty() { "Guarded" } else { def.guarded_name };
         out.log.push(format!("{rule}: {def_owner} {} — +1 Defense", def.guarded_why("charged", gate_in).replace('"', "in")));
+    }
+    if exact && !def.picks_defense() && rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let rule = if def.guarded_name.is_empty() { "Guarded" } else { def.guarded_name };
+        let saves = guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), true, def.def_floor());
+        say_rule(tray, "guarded", def.side, || format!(
+            "{def_owner} ({rule}): {} — +1 Defense (saves on {}+)",
+            def.guarded_why("charged", gate_in), saves.clamp(BEST_HIT_TARGET, 6),
+        ));
     }
     let bare = ShootProfile { ap, ..Default::default() };
     let sd = guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), exact, def.def_floor());
@@ -5151,6 +5201,7 @@ pub fn resolve_breath_attack_with_tray(
     if hits <= 0 {
         return out;
     }
+    say_effect_defense(tray, def, def_owner);
     let bare = ShootProfile { ap, ..Default::default() };
     let w = save_batch(&bare, def, def_owner, hits, shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), ap, false, false, 1, false, tray, &mut out);
     out.caused = w;
@@ -5169,7 +5220,7 @@ pub fn resolve_breath_attack_with_tray(
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_spell_hits_with_tray(
     hits: i64, upgraded: i64, ap: i64, on6_ap: i64, deadly: i64, ignores_regen: bool,
-    bane: (bool, i64), shred: bool, rules: &[String], spell_name: &str, def: &Ctx, def_owner: &str, tray: &mut Tray,
+    bane: (bool, i64), shred: bool, rules: &[String], spell_name: &str, caster_side: i64, def: &Ctx, def_owner: &str, tray: &mut Tray,
 ) -> ShootResult {
     let mut out = ShootResult::default();
     if hits <= 0 {
@@ -5192,6 +5243,16 @@ pub fn resolve_spell_hits_with_tray(
     let spell_target = if def.regen_target_spell > 0 { def.regen_target_spell } else { def.regen_target };
     let spell_def = Ctx { regen_target: spell_target, ..*def };
     let bypass = ignores_regen && spell_def.bypass_skips_ignore();
+    if bypass && w > 0 && spell_def.regeneration && spell_def.regen_target > 0
+        && rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+    {
+        if let Some(r) = rules.iter()
+            .map(|s| crate::rules::base_rule_name(s))
+            .find(|n| matches!(n.as_str(), "Bane" | "Rending" | "Unstoppable"))
+        {
+            say_rule(tray, "anti_regen", caster_side, || format!("{r}: Regeneration ignored"));
+        }
+    }
     out.caused = w;
     if deadly > 0 {
         let first = out.deadly_groups.len();
@@ -5216,6 +5277,7 @@ pub fn resolve_storm_hits_with_tray(
 ) -> ShootResult {
     let mut out = ShootResult::default();
     if hits <= 0 { return out; }
+    say_effect_defense(tray, def, def_owner);
     let bare = ShootProfile { ap, bane, ..Default::default() };
     let w = save_batch(&bare, def, def_owner, hits, shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), ap, shred_grant, false, 1, false, tray, &mut out);
     out.caused = w;

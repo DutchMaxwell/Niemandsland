@@ -3125,6 +3125,7 @@ pub(crate) fn tray_strafing(
     // same way the standard volley does (`stealth_alias_terrain_gate`), so
     // the def build carries the same terrain gate.
     stealth_alias_terrain_gate(statics, next, target, cover, &mut def);
+    crate::dice::say_base_defense(tray, &def, &ut.name);
     let (alive_before, wounds_before) = (morale_alive(next, target, seams), morale_wounds_left(next, target, seams));
     let target_alive_before = combined_alive(next, target, seams);
     // Per member (host first, then each alive attached hero): the Strafing
@@ -3299,7 +3300,14 @@ pub(crate) fn tray_storm_attack(
                         kind: "attack", count: hits, target: 6,
                         faces: s_faces.clone(), owner: owner.clone(),
                     });
-                    hits += s_faces.iter().filter(|&&f| f == 6).count() as i64;
+                    let extra = s_faces.iter().filter(|&&f| f == 6).count() as i64;
+                    hits += extra;
+                    if extra > 0 && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+                        say_rule(tray, "surge", next.player[b], || format!(
+                            "Surge: +{extra} hit{} (unmodified 6s)",
+                            if extra == 1 { "" } else { "s" },
+                        ));
+                    }
                 }
                 mark_near_terrain(statics, next, cover, seams);
                 let ut = &statics[next.roster.profile[best]];
@@ -6550,13 +6558,14 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
     if si >= state.units() {
         return None;
     }
-    let us = &statics[state.roster.profile[standing_member(state, si, seams).unwrap_or(si)]];
+    let at = standing_member(state, si, seams).unwrap_or(si);
+    let us = &statics[state.roster.profile[at]];
     let mixed = hit_and_run_mixed(statics, state, si, after_shoot, seams.rules_epoch);
     let mut next = state.clone();
     let refusal = missing_attack(us, after_shoot, attacked, seams.rules_epoch);
     let moved = refusal.is_none() && tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot);
     let (rule, move_in) = if us.hit_and_run_rule.is_empty() {
-        ("Hit & Run".to_string(), HIT_AND_RUN_MOVE_IN)
+        (hit_and_run_name(state, at, "Hit & Run", seams.rules_epoch).to_string(), HIT_AND_RUN_MOVE_IN)
     } else {
         (us.hit_and_run_rule.clone(), us.hit_and_run_move_in)
     };
@@ -6577,6 +6586,19 @@ fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Se
     next.alive[unit] > 0 && (ready(unit) || (seams.hero_attach && next.attached[unit].iter().copied().any(ready)))
 }
 
+/// Name the carried Hit & Run alias (`Guerrilla` or `Harassing`) instead of generic `Hit & Run` from 199.
+fn hit_and_run_name<'a>(state: &State, u: usize, rule: &'a str, epoch: u32) -> &'a str {
+    if rule != "Hit & Run" || !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return rule;
+    }
+    let p = state.profile(u);
+    ["Hit & Run", "Guerrilla", "Harassing"].into_iter().find(|r| {
+        crate::rules::has_special_rule(&p.special_rules, r)
+            || crate::rules::has_special_rule(&p.item_grants, r)
+            || crate::mods::granted_exact(state, u, r)
+    }).unwrap_or(rule)
+}
+
 /// A charged player's optional step is distinct from a winning defender's consolidation.
 /// The owner supplies positions. Only a legal move can spend the step and trigger the strike.
 fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, usize), seams: Seams,
@@ -6587,12 +6609,7 @@ fn owner_retreat(statics: &[UnitStatic], next: &mut State, (si, unit): (usize, u
     let id = format!("post_melee:{key}:step");
     if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) { return false; }
     // The full step has three book names. Fighter and the six-inch boosts already carry their own.
-    let rule = if rule == "Hit & Run" {
-        let p = next.profile(ti);
-        ["Hit & Run", "Guerrilla", "Harassing"].into_iter().find(|r|
-            crate::rules::has_special_rule(&p.special_rules, r) || crate::rules::has_special_rule(&p.item_grants, r)
-                || crate::mods::granted_exact(next, ti, r)).unwrap_or(rule)
-    } else { rule };
+    let rule = hit_and_run_name(next, ti, rule, seams.rules_epoch);
     // Both sides may already have moved since pile-in. Show those bases before asking.
     land_melee_positions(next, si, tray);
     land_melee_positions(next, ti, tray);
@@ -6676,7 +6693,8 @@ fn step_after_melee(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, 
     let (rule, band) = if !ut.hit_and_run_rule.is_empty() {
         (ut.hit_and_run_rule.as_str(), ut.hit_and_run_move_in)
     } else {
-        (if ut.hit_and_run_active { "Hit & Run" } else { "Hit & Run Fighter" }, HIT_AND_RUN_MOVE_IN)
+        let base = if ut.hit_and_run_active { "Hit & Run" } else { "Hit & Run Fighter" };
+        (hit_and_run_name(next, ti, base, seams.rules_epoch), HIT_AND_RUN_MOVE_IN)
     };
     let mut said = Vec::new();
     // (line, its rule tag): "hit_and_run" = the step, "hit_and_run_owner" = its player moves it (the normal rule for a
@@ -14382,6 +14400,14 @@ fn tray_spell_damage(
         });
     }
     let mut total_hits = fixed.unwrap_or(spell.effect_hits + if facets.surge { trigger_sixes } else { 0 });
+    if fixed.is_none() && facets.surge && trigger_sixes > 0
+        && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+    {
+        say_rule(tray, "surge", caster_side, || format!(
+            "Surge: +{trigger_sixes} hit{} (unmodified 6s)",
+            if trigger_sixes == 1 { "" } else { "s" },
+        ));
+    }
     // CC-7b: Blast ×min(X, models) — a "model"-targeted spell resolves as a unit of 1 (no fan-out, main.gd:5804-5805).
     let fanout = if spell.target_kind == "model" {
         1
@@ -14404,7 +14430,16 @@ fn tray_spell_damage(
         spill = spread.iter().map(|n| n.0).zip(split[1..].iter().copied()).filter(|n| n.1 > 0).collect();
         total_hits = kept;
     } else if fixed.is_none() && facets.blast > 1 {
-        total_hits *= facets.blast.clamp(1, fanout.max(1));
+        let cap = fanout.max(1);
+        let boosted = total_hits * facets.blast.clamp(1, cap);
+        if total_hits > 0 && spell.target_kind != "model"
+            && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        {
+            say_rule(tray, "blast", caster_side, || {
+                crate::dice::blast_log(facets.blast, total_hits, boosted, cap, false)
+            });
+        }
+        total_hits = boosted;
     }
     say_spell_defense(tray, state, pu, up, &def, &sd, &spell.name, caster_side);
     let ap = crate::spell::effective_ap(&facets, &facet_def)
@@ -14420,7 +14455,7 @@ fn tray_spell_damage(
     }
     let draw0 = tray.feed().map_or(0, |f| f.draws());
     let mut out = crate::dice::resolve_spell_hits_with_tray(
-        total_hits, upgraded, ap, facets.on6_ap, facets.deadly, facets.ignores_regen, bane, facets.shred, &spell.weapon_rules, &spell.name, &def, &up.name, tray,
+        total_hits, upgraded, ap, facets.on6_ap, facets.deadly, facets.ignores_regen, bane, facets.shred, &spell.weapon_rules, &spell.name, caster_side, &def, &up.name, tray,
     );
     for r in &mut out.rolls {
         r.kind = if r.kind == "defense" { "spell_defense" } else { "spell_attack" };
@@ -19033,7 +19068,11 @@ fn resolve_with(
         let refusal = missing_attack(us, shot_leg, fired || fought.is_some(), seams.rules_epoch);
         let mut said = Vec::new();
         if let Some(why) = refusal.filter(|_| hnr_attacked && next.alive[at] > 0) {
-            let rule = if us.hit_and_run_rule.is_empty() { "Hit & Run" } else { &us.hit_and_run_rule };
+            let rule = if us.hit_and_run_rule.is_empty() {
+                hit_and_run_name(&next, at, "Hit & Run", seams.rules_epoch)
+            } else {
+                &us.hit_and_run_rule
+            };
             let text = format!("{rule}: {} stays put - {why}", us.name);
             if let Some((tray, shot)) = dice.as_mut() {
                 shot.log.push(text.clone());
@@ -19048,7 +19087,7 @@ fn resolve_with(
             // (rules-wave4-boostbases): a Boost carrier names its own spelling
             // and prints its own band; the base line stays byte-exact.
             let (rule, band) = if us.hit_and_run_rule.is_empty() {
-                ("Hit & Run".to_string(), HIT_AND_RUN_MOVE_IN.to_string())
+                (hit_and_run_name(&next, at, "Hit & Run", seams.rules_epoch).to_string(), HIT_AND_RUN_MOVE_IN.to_string())
             } else {
                 (us.hit_and_run_rule.clone(), us.hit_and_run_move_in.to_string())
             };

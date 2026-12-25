@@ -1,0 +1,253 @@
+//! Non-volley defense lines, spell Surge/Blast, Storm Surge, Bloodthirsty follow-up hits,
+//! and weapon/spell Bane & Rending Regeneration bypass name themselves from `EPOCH_199_MARK_GRANTS` only,
+//! keep dice/hits/saves identical, and stay silent below 199 or when a rule has no effect.
+use super::melee_landing_gaps::{exact_seams, two_unit_melee};
+use super::*;
+use crate::acts::EPOCH_199_MARK_GRANTS as NEW;
+use crate::rules::Spell;
+use crate::unit::{StormFacet, StormSpec};
+
+const OLD: u32 = NEW - 1;
+
+/// Non-volley/non-strike save paths (Impact, Breath, Storm, Retaliate, Crossing Strike) name Armor/Defense,
+/// Shielded, Defensive Growth, Guarded, and defense tokens from 199 only, and stay silent below 199.
+#[test]
+fn non_volley_save_paths_name_defense_modifiers_from_199_only() {
+    let make_def = |epoch: u32, armor_by_defense: bool| Ctx {
+        defense: 4,
+        armor_line: 4,
+        armor_by_defense,
+        shielded: true,
+        guarded: true,
+        guarded_name: "Guarded",
+        guarded_charge_over_in: 6.0,
+        round: 1,
+        growth_def_mod: 1,
+        growth_def_parts: "Defensive Growth +1",
+        defense_mod: -1,
+        defense_mod_parts: "Defense Buff\t+1",
+        rules_epoch: epoch,
+        v36_rules: true,
+        modifier_sum: true,
+        ..Default::default()
+    };
+
+    for (label, run_fn, want_guarded) in [
+        (
+            "Impact",
+            (|d: &Ctx, t: &mut Tray| {
+                crate::dice::impact_saves_with_tray(2, 0, d, "Def", Some((8.0, true)), t);
+            }) as fn(&Ctx, &mut Tray),
+            true,
+        ),
+        (
+            "Breath",
+            (|d: &Ctx, t: &mut Tray| {
+                crate::dice::resolve_breath_attack_with_tray(2, 0, d, "Def", t);
+            }) as fn(&Ctx, &mut Tray),
+            false,
+        ),
+        (
+            "Storm",
+            (|d: &Ctx, t: &mut Tray| {
+                crate::dice::resolve_storm_hits_with_tray(2, 0, false, false, d, "Def", t);
+            }) as fn(&Ctx, &mut Tray),
+            false,
+        ),
+        (
+            "Retaliate",
+            (|d: &Ctx, t: &mut Tray| {
+                let mut rolls = Vec::new();
+                crate::dice::retaliate_saves_with_tray(2, d, "Def", t, &mut rolls);
+            }) as fn(&Ctx, &mut Tray),
+            false,
+        ),
+    ] {
+        for (by_def, want_armor) in [
+            (false, "Def has Armor(4): counts as Defense 4+"),
+            (true, "Def has Defense(4): counts as Defense 4+"),
+        ] {
+            let mut t_new = Tray::supplied(vec![vec![1, 1]]);
+            run_fn(&make_def(NEW, by_def), &mut t_new);
+            let l_new: Vec<String> = t_new.all_lines().into_iter().map(|l| l.text).collect();
+            assert_eq!(l_new.iter().filter(|l| l.as_str() == want_armor).count(), 1, "{label} @199 {want_armor}: {l_new:?}");
+            assert!(l_new.iter().any(|l| l.starts_with("Def is Shielded:")), "{label} @199 missing Shielded: {l_new:?}");
+            assert!(l_new.iter().any(|l| l.starts_with("Def is Defensive Growth:")), "{label} @199 missing Growth: {l_new:?}");
+            assert!(l_new.iter().any(|l| l.starts_with("Def is Defense Buff:")), "{label} @199 missing Defense Buff: {l_new:?}");
+            if want_guarded {
+                assert!(l_new.iter().any(|l| l.starts_with("Def (Guarded):")), "{label} @199 missing Guarded: {l_new:?}");
+            }
+        }
+
+        let mut t_old = Tray::supplied(vec![vec![1, 1]]);
+        run_fn(&make_def(OLD, false), &mut t_old);
+        let l_old: Vec<String> = t_old.all_lines().into_iter().map(|l| l.text).collect();
+        assert!(
+            l_old.iter().all(|l| !l.contains("Armor(4)") && !l.contains("Shielded") && !l.contains("Defensive Growth") && !l.contains("Defense Buff")),
+            "{label} @198 must stay silent: {l_old:?}",
+        );
+    }
+
+    // Crossing Strike (tray_strafing) names Armor and Shielded from 199 only.
+    let run_crossing = |epoch: u32| {
+        let (mut st, mut statics) = buff_line();
+        (statics[0].ctx.quality, statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (4, epoch, true);
+        (statics[2].ctx.defense, statics[2].ctx.armor_line, statics[2].ctx.shielded) = (4, 4, true);
+        (statics[2].ctx.rules_epoch, statics[2].ctx.v36_rules) = (epoch, true);
+        let mut bomb = statics[0].shoot[0].clone();
+        bomb.name = "Bombs".into();
+        bomb.strafing = true;
+        statics[0].strafe_shoot = vec![bomb];
+        let before = st.clone();
+        st.positions[0] = vec![[20.0 * IN2M, 0.0, 0.0], [20.02 * IN2M, 0.0, 0.0]];
+        let mut tray = Tray::supplied(vec![vec![6], vec![1]]);
+        let mut shot = ShootResult::default();
+        tray_strafing(&statics, &before, &mut st, 0, Seams { rules_epoch: epoch, ..exact_seams() }, &mut tray, &mut shot, Cover::Recorded(None));
+        tray.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>()
+    };
+    let c_new = run_crossing(NEW);
+    assert!(c_new.iter().any(|l| l == "b has Armor(4): counts as Defense 4+"), "{c_new:?}");
+    assert!(c_new.iter().any(|l| l.starts_with("b is Shielded:")), "{c_new:?}");
+    let c_old = run_crossing(OLD);
+    assert!(c_old.iter().all(|l| !l.contains("Armor(4)") && !l.contains("Shielded")), "{c_old:?}");
+}
+
+/// Spell Surge, Spell Blast(X) without spread, StormFacet::Surge, and Bloodthirsty follow-up Surge/extra attacks
+/// name themselves from 199 only, stay silent below 199, and keep model-target Blast silent.
+#[test]
+fn spell_storm_and_bloodthirsty_hits_name_themselves_from_199_only() {
+    let run_spell = |epoch: u32, target_kind: &str, rules: &[&str], hits: i64, faces: Vec<Vec<u8>>| {
+        let (mut st, mut statics) = buff_line();
+        (statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (epoch, true);
+        (statics[2].ctx.rules_epoch, statics[2].ctx.v36_rules) = (epoch, true);
+        let spell = Spell {
+            name: "Hex".into(),
+            status: "ok".into(),
+            threshold: 4,
+            range_in: 18.0,
+            target_count: 1,
+            effect_kind: "damage".into(),
+            effect_hits: hits,
+            weapon_rules: rules.iter().map(|r| (*r).into()).collect(),
+            beneficiary: String::new(),
+            target_kind: target_kind.into(),
+            ..Default::default()
+        };
+        let mut tray = Tray::supplied(faces);
+        let mut shot = ShootResult::default();
+        tray_spell_damage(&statics, &mut st, 0, 0, 0, 2, 0, &spell, None, Cover::Recorded(None), Seams { rules_epoch: epoch, ..exact_seams() }, &mut tray, &mut shot);
+        tray.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>()
+    };
+
+    let s_surge_new = run_spell(NEW, "enemy", &["Surge"], 2, vec![vec![6, 2], vec![6, 6, 6]]);
+    assert!(s_surge_new.iter().any(|l| l == "Surge: +1 hit (unmodified 6s)"), "{s_surge_new:?}");
+    let s_surge_old = run_spell(OLD, "enemy", &["Surge"], 2, vec![vec![6, 2], vec![6, 6, 6]]);
+    assert!(s_surge_old.iter().all(|l| !l.starts_with("Surge:")), "{s_surge_old:?}");
+
+    let s_blast_new = run_spell(NEW, "enemy", &["Blast(3)"], 1, vec![vec![6, 6, 6]]);
+    assert!(s_blast_new.iter().any(|l| l == "Blast(3): 1 hit ×3 → 3 hits"), "{s_blast_new:?}");
+    let s_blast_old = run_spell(OLD, "enemy", &["Blast(3)"], 1, vec![vec![6, 6, 6]]);
+    assert!(s_blast_old.iter().all(|l| !l.starts_with("Blast(3):")), "{s_blast_old:?}");
+    let s_blast_model = run_spell(NEW, "model", &["Blast(3)"], 2, vec![vec![6, 6]]);
+    assert!(s_blast_model.iter().all(|l| !l.starts_with("Blast(3):")), "model target has no Blast fan-out: {s_blast_model:?}");
+
+    let run_storm = |epoch: u32| {
+        let (mut st, mut statics) = buff_line();
+        (statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (epoch, true);
+        (statics[2].ctx.rules_epoch, statics[2].ctx.v36_rules) = (epoch, true);
+        statics[0].storm.push(StormSpec { name: "Storm of Fire".into(), dice: 1, trigger: 2, range_in: 18.0, hits: 2, facet: StormFacet::Surge });
+        let mut tray = Tray::supplied(vec![vec![6], vec![6, 2], vec![6, 6, 6]]);
+        let mut shot = ShootResult::default();
+        tray_storm_attack(&statics, &mut st, 0, Seams { rules_epoch: epoch, ..exact_seams() }, &mut tray, &mut shot, Cover::Recorded(None));
+        tray.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>()
+    };
+    let st_new = run_storm(NEW);
+    assert!(st_new.iter().any(|l| l == "Surge: +1 hit (unmodified 6s)"), "{st_new:?}");
+    let st_old = run_storm(OLD);
+    assert!(st_old.iter().all(|l| !l.starts_with("Surge:")), "{st_old:?}");
+
+    let run_bt = |epoch: u32| {
+        let (mut statics, mut st) = two_unit_melee(1, 5, 1);
+        (statics[0].ctx.quality, statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (4, epoch, true);
+        (statics[1].ctx.defense, statics[1].ctx.rules_epoch, statics[1].ctx.v36_rules) = (4, epoch, true);
+        let p = &mut statics[0].melee[0];
+        p.attacks = 1;
+        p.bloodthirsty_rule = "Bloodthirsty Fighter".into();
+        p.surge = true;
+        p.surge_attack = true;
+        p.surge_attack_rule = "Bloodborn".into();
+        let mut tray = Tray::supplied(vec![vec![4], vec![1], vec![6], vec![4], vec![6, 6, 6]]);
+        let mut shot = ShootResult::default();
+        let cc = ChargeClosest::uniform(true);
+        strike_phase_closest(&statics, &mut st, 0, 1, true, 7.0, &cc, Seams { rules_epoch: epoch, ..exact_seams() }, &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
+        tray.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>()
+    };
+    let bt_new = run_bt(NEW);
+    assert!(bt_new.iter().any(|l| l == "Surge: +1 hit (unmodified 6s)"), "{bt_new:?}");
+    assert!(bt_new.iter().any(|l| l == "Bloodborn: 1 extra attack from unmodified 6s — 1 hit"), "{bt_new:?}");
+    let bt_old = run_bt(OLD);
+    assert!(bt_old.iter().all(|l| !l.starts_with("Surge:") && !l.starts_with("Bloodborn:")), "{bt_old:?}");
+}
+
+/// Weapon and spell Bane/Rending name their Regeneration bypass from 199 only (even with 0 sixes rolled),
+/// across two-weapon orders and with roll/wound parity against seeded resolution.
+#[test]
+fn bane_and_rending_name_regeneration_bypass_from_199_only() {
+    let run_two_weapon_shoot = |epoch: u32, rule: &str, is_bane: bool, bypass_first: bool| {
+        let make = || {
+            let (st, mut statics) = buff_line();
+            (statics[0].ctx.quality, statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (4, epoch, true);
+            (statics[2].ctx.defense, statics[2].ctx.rules_epoch, statics[2].ctx.v36_rules) = (4, epoch, true);
+            (statics[2].ctx.regeneration, statics[2].ctx.regen_named, statics[2].ctx.regen_target) = (true, true, 5);
+            let mut w1 = statics[0].shoot[0].clone();
+            let mut w2 = statics[0].shoot[0].clone();
+            w1.name = "First".into();
+            w2.name = "Second".into();
+            let target_w = if bypass_first { &mut w1 } else { &mut w2 };
+            target_w.rules = vec![rule.into()];
+            target_w.bane = is_bane;
+            target_w.bypass_regen = is_bane;
+            target_w.rending = !is_bane;
+            statics[0].shoot = vec![w1, w2];
+            (statics, st)
+        };
+        let action = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
+        let seams = Seams { rules_epoch: epoch, ..exact_seams() };
+        let board = crate::terrain::Terrain::default();
+        // Each weapon rolls [attack=4 (hit, zero sixes), save=1 (fail)], then plain weapon's 1 wound rolls Regeneration [1].
+        let (statics_t, st_t) = make();
+        let mut tray = Tray::supplied(vec![vec![4], vec![1], vec![4], vec![1], vec![1], vec![6]]);
+        let (next_t, _) = resolve_stochastic_tray_on_board(&statics_t, &st_t, &action, &board, seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+        // Parity check against seeded resolution.
+        let (statics_s, st_s) = make();
+        let (next_s, shot_s) = resolve_stochastic_tray_on_board(&statics_s, &st_s, &action, &board, seams, &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(19)).unwrap();
+        let (statics_p, st_p) = make();
+        let mut tray_p = Tray::supplied(shot_s.rolls.iter().map(|r| r.faces.clone()).collect());
+        let (next_p, shot_p) = resolve_stochastic_tray_on_board(&statics_p, &st_p, &action, &board, seams, &mut crate::rng::GodotRng::new(0), &mut tray_p).unwrap();
+        assert_eq!((shot_p.rolls, next_p.alive[2]), (shot_s.rolls, next_s.alive[2]), "parity");
+        assert_eq!(next_t.alive[2], 1, "both weapons should wound (1 bypassed, 1 failed regen)");
+        tray.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>()
+    };
+
+    for (rule, is_bane) in [("Bane", true), ("Rending", false)] {
+        let want = format!("{rule}: Regeneration ignored");
+        for bypass_first in [true, false] {
+            let l_new = run_two_weapon_shoot(NEW, rule, is_bane, bypass_first);
+            assert_eq!(l_new.iter().filter(|l| *l == &want).count(), 1, "{rule} bypass_first={bypass_first} @199: {l_new:?}");
+            let l_old = run_two_weapon_shoot(OLD, rule, is_bane, bypass_first);
+            assert!(l_old.iter().all(|l| l != &want), "{rule} @198 must stay silent: {l_old:?}");
+        }
+    }
+
+    // Spell Bane and Rending Regeneration bypass from 199 only, logged on the caster's side (0 != def.side 1).
+    let def_regen = |epoch: u32| Ctx { side: 1, defense: 4, regeneration: true, regen_named: true, regen_target: 5, rules_epoch: epoch, v36_rules: true, ..Default::default() };
+    for rule in ["Bane", "Rending"] {
+        let want = format!("{rule}: Regeneration ignored");
+        let mut t_new = Tray::supplied(vec![vec![1]]);
+        crate::dice::resolve_spell_hits_with_tray(1, 0, 0, 0, 0, true, (rule == "Bane", 6), false, &[rule.into()], "Hex", 0, &def_regen(NEW), "Def", &mut t_new);
+        assert!(t_new.all_lines().iter().any(|l| l.text == want && l.side == 0), "spell {rule} @199 caster side 0: {:?}", t_new.all_lines());
+        let mut t_old = Tray::supplied(vec![vec![1]]);
+        crate::dice::resolve_spell_hits_with_tray(1, 0, 0, 0, 0, true, (rule == "Bane", 6), false, &[rule.into()], "Hex", 0, &def_regen(OLD), "Def", &mut t_old);
+        assert!(t_old.all_lines().iter().all(|l| l.text != want), "spell {rule} @198: {:?}", t_old.all_lines());
+    }
+}

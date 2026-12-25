@@ -4324,10 +4324,14 @@ mod tests {
 
     /// Answers each roll `NeedRoll` asks with the next of `groups`; the final answer and the rolls asked as "kind|CxT+|owner".
     fn replay(statics: &[UnitStatic], st: &State, cast: CastInput, groups: &[Vec<u8>]) -> (ActStep, Vec<String>) {
+        replay_at(statics, st, cast, groups, seams())
+    }
+
+    fn replay_at(statics: &[UnitStatic], st: &State, cast: CastInput, groups: &[Vec<u8>], s: Seams) -> (ActStep, Vec<String>) {
         let mut t = vec![Begin, intent(HOLD, None), Input::Cast(cast)];
         let mut asked = Vec::new();
         for g in groups {
-            match step_activation(statics, st, "a", &Terrain::default(), seams(), &t, true) {
+            match step_activation(statics, st, "a", &Terrain::default(), s, &t, true) {
                 ActStep::NeedRoll { kind, count, target, owner, faces, .. } => {
                     assert_eq!(faces, g.len(), "{kind}: the golden's group has the faces the core asks");
                     asked.push(format!("{kind}|{count}x{target}+|{owner}"));
@@ -4336,7 +4340,7 @@ mod tests {
                 other => return (other, asked),
             }
         }
-        (step_activation(statics, st, "a", &Terrain::default(), seams(), &t, true), asked)
+        (step_activation(statics, st, "a", &Terrain::default(), s, &t, true), asked)
     }
 
     /// CC-6a/8a: the plain damage cases of CC-2's golden (`golden_cast_damage.json`, recorded from the table with the core off), replayed
@@ -4916,7 +4920,8 @@ mod tests {
             let (st, mut statics) = bolt_board(base_hits, &["Blast(3)"], 10);
             statics[0].spells[0].target_kind = "unit".into();
             statics[2].name = "Def".into();
-            let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], save_faces.clone()]);
+            let pre199 = Seams { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS - 1, ..seams() };
+            let (done, asked) = replay_at(&statics, &st, test_bolt(), &[vec![6], save_faces.clone()], pre199);
             let ActStep::Done { state, lines: got_lines, .. } = done else { panic!("seed {}: {done:?}", case["seed"]) };
             assert_eq!(asked, ["cast|1x2+|Mystic".into(), format!("spell_defense|{}x4+|Def", save_faces.len())]);
             let ours: Vec<String> = got_lines.iter().skip(2).map(|l| format!("COMBAT|{}", l.text)).collect();

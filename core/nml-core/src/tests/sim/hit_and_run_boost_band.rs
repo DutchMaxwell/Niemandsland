@@ -263,3 +263,36 @@ use super::*;
             < 1e-6, "solved {:?}", solved.positions[0]);
         assert_eq!(solved.hit_and_run_round[0], solved.round);
     }
+
+    /// Plain `Harassing` and `Guerrilla` (no Boost) keep `"Hit & Run: ... steps up to 3\""` at 198
+    /// and name the carried rule (`Harassing` / `Guerrilla`) from `EPOCH_199_MARK_GRANTS` in both log and tray.
+    #[test]
+    fn harassing_and_guerrilla_name_themselves_from_199_only() {
+        let terrain = crate::terrain::Terrain::default();
+        let new = crate::acts::EPOCH_199_MARK_GRANTS;
+        let old = new - 1;
+        for (faction, rule) in [("dark_elf_raiders", "Harassing"), ("rebel_guerrillas", "Guerrilla")] {
+            for (epoch, want) in [(old, "Hit & Run: a steps up to 3\""), (new, &format!("{rule}: a steps up to 3\""))] {
+                let (mut st, statics) = boost_line("gf", faction, &[rule], epoch);
+                st.attached = Rc::new(vec![vec![]; 4]);
+                st.attached_to = Rc::new(vec![None; 4]);
+                Rc::get_mut(&mut st.profiles).unwrap().list[0] = boost_carrier("gf", faction, &[rule]);
+                let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+                let mut seeded = Tray::seeded(11);
+                let (_, shot_s) = resolve_stochastic_tray_on_board(
+                    &statics, &st, &buff_action(Some("b")), &terrain, seams,
+                    &mut crate::rng::GodotRng::new(0), &mut seeded,
+                ).unwrap();
+                let mut tray = Tray::supplied(shot_s.rolls.iter().map(|r| r.faces.clone()).collect());
+                let (_, shot_t) = resolve_stochastic_tray_on_board(
+                    &statics, &st, &buff_action(Some("b")), &terrain, seams,
+                    &mut crate::rng::GodotRng::new(0), &mut tray,
+                ).unwrap();
+                assert!(shot_t.log.iter().any(|l| l.contains(want)), "{rule} @{epoch} log: {:?}", shot_t.log);
+                if epoch == new {
+                    let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
+                    assert!(lines.iter().any(|l| l.contains(want)), "{rule} @199 tray: {lines:?}");
+                }
+            }
+        }
+    }
