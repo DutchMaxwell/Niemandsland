@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## D3 Re-Deployment door: the AI's Re-Deployment at the game-start transition is decided by the rules core
-## (NmlCore.deploy_redeploy over deployment::redeployment_pass_from). 3.6.1 army books, Re-Deployment: "After all other
-## units are deployed (excluding units that were set aside), you may remove up to two friendly units from the table and
-## deploy them again. Players alternate in placing Re-Deployment units, starting with the player that activates next."
+## (NmlCore.deploy_redeploy over deployment::redeployment_pass_from). 3.6.1 army books, Re-Deployment: once all
+## other units are down (set-aside units do not count), you may pull up to two friendly units off the table and
+## deploy them again; players take turns placing such units, beginning with whoever activates next.
 ## Human 1, AI 2. The AI zone is the south strip; the marker sits just south of it.
 
 const ZONE := Rect2(Vector2(-0.9144, -0.6096), Vector2(1.8288, 0.3048))

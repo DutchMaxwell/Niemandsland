@@ -3566,9 +3566,9 @@ func _exit_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3, 
 	return out
 
 
-## NML-105 destruction spill — the STATE half (GF v3.5.1 Transport: "When a transport is
-## destroyed, units inside must take a dangerous terrain test, are Shaken, and must be placed
-## fully within 6\" of the transport before it's removed"). Every cargo unit disembarks at the
+## NML-105 destruction spill — the STATE half (GF v3.5.1 Transport: if a transport is
+## destroyed, its cargo takes a dangerous terrain test, becomes Shaken, and must sit
+## wholly within 6\" of the transport before removal). Every cargo unit disembarks at the
 ## transport's last TABLE spot (the placer reads the parked model's revive_transform) and its
 ## is_shaken flag is set; the radial controller rides transport_cargo_spilled for the marker,
 ## the MP broadcast and the battle-log line. The dangerous-terrain DICE stay YOUR hand in sandbox

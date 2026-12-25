@@ -4,8 +4,8 @@ extends GdUnitTestSuite
 ##
 ## THE RULE (word-identical in all 21 army books that carry it, 73 occurrences across all five game
 ## systems — the largest single open rule):
-##   "Once per round, if your opponent has more units left to activate than you, then this model's
-##    unit may pass its turn instead of activating (may still be activated later)."
+##   once per round, when the opponent has more units left to activate than you do, this model's
+##   unit may pass instead of activating and may still be activated later.
 ##
 ## WHY THIS SUITE EXISTS AT THE E2E LEVEL. The rule is the first thing in the game that advances the
 ## ALTERNATION without spending an activation, so every claim about it is a claim about main.gd's own

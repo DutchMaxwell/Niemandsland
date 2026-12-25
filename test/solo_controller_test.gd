@@ -2500,8 +2500,8 @@ func test_coordinate_marker_is_a_per_round_stamp() -> void:
 
 # === Wave 5 — "Pass Turn" primitive + Delayed Action =========================================
 #
-# "Once per round, if your opponent has more units left to activate than you, then this model's
-#  unit may pass its turn instead of activating (may still be activated later)."
+# once per round, when the opponent has more units left to activate than you, this model's unit
+# may pass instead of activating and may still be activated later.
 # (word-identical in all 21 army books that carry it; 73 occurrences across all five systems)
 
 
@@ -2641,9 +2641,9 @@ func test_delayed_action_worth_prefers_points_over_model_count() -> void:
 
 
 # === Reinforcement (army-book, v3.5.3) — the pure halves ======================================
-# "When a unit where all models have this rule is Shaken or fully destroyed, you may remove it
-# from the table as destroyed and place a new copy of it fully within 12" of any table edge at the
-# beginning of the next round after Ambushers have been deployed..." Mirrors the maintainer
+# when a unit whose models all carry this rule is Shaken or wiped out, you may take it off the
+# table as destroyed and put a fresh copy wholly within 12" of any table edge at the start of the
+# next round after Ambushers deploy. Mirrors the maintainer
 # readings pinned at the top of the SoloController block: IS Shaken (not becomes), the strip is
 # ANY edge including the enemy's, a joined hero without the rule blocks the whole chain, and
 # reinforcement_copy_rules is an exact-name strip (never a prefix match).

@@ -6,8 +6,8 @@ When both units survive melee, *Grimdark Future Core Rules v3.6.1* (p. 1, L73–
 *Age of Fantasy Core Rules v3.6.1* (p. 1; *Advanced Rulebook v3.6.1*, p. 137), and their skirmish editions (*GFF* /
 *AoFS* v3.6.1, p. 1) state:
 
-> "If either unit is destroyed, the other may move by up to 3", else chargers must move back and separate by 1" (if
-> possible)."
+> if one of the two units is destroyed, the other may move up to 3"; otherwise the charging unit must back away to
+> reach 1" separation where it can.
 
 The same sentence states a movement cap where one exists ("up to 3"" for a victorious consolidation), whereas the
 separation pullback carries no 1" travel ceiling — its target is achieving 1" base-edge separation.
