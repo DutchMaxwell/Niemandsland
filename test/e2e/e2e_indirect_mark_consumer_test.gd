@@ -46,7 +46,8 @@ func _wall_between(o: Node3D) -> void:
 	for i in range(31):
 		var t := float(i) / 30.0
 		var p := Vector3(-0.12, 0.0, 0.0).lerp(Vector3(0.12, 0.0, 0.0), t)
-		o.grid_cells[o.world_to_cell(p)] = o.TerrainType.CONTAINER
+		for side: float in [-0.01, 0.01]:   # the models stand on a grid line: the cells on both sides of it
+			o.grid_cells[o.world_to_cell(p + Vector3(0, 0, side))] = o.TerrainType.CONTAINER
 	o._sight_dirty = true
 
 

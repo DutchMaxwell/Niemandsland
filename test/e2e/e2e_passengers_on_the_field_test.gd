@@ -203,7 +203,8 @@ func test_sight_ignores_riders_but_checks_the_last_hero(slot: bool, test_paramet
 	assert_bool(sc.unit_los_checker.call(shooter, host)).is_true()
 	var overlay: Node3D = t.main.terrain_overlay
 	for i in range(-4, 5):
-		overlay.grid_cells[overlay.world_to_cell(Vector3(i * SkirmishTable.INCH, 0, 0))] = overlay.TerrainType.CONTAINER
+		for side: float in [-0.01, 0.01]:   # the models stand on a grid line: the cells on both sides of it
+			overlay.grid_cells[overlay.world_to_cell(Vector3(i * SkirmishTable.INCH, 0, side))] = overlay.TerrainType.CONTAINER
 	overlay._sight_dirty = true
 	assert_bool(sc.unit_los_checker.call(shooter, host)).is_false()
 	for stamp in [198, AiActRecorder.EPOCH_199_MARK_GRANTS]:
