@@ -1076,6 +1076,9 @@ fn player_retreat_charge_holding_after_a_win_does_not_spend_a_strike() {
     assert!(!lines.iter().any(|l| l.text.starts_with("Retreating Strike:")));
 }
 
+#[path = "activation_charger_step.rs"]
+mod charger_step;
+
 #[path = "activation_strike_defenders.rs"]
 mod strike_defenders;
 

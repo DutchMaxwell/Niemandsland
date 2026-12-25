@@ -587,3 +587,30 @@ fn the_charged_player_spends_a_lent_step_only_by_moving() {
         }
     }
 }
+
+#[test]
+fn the_charging_player_spends_a_lent_step_only_by_moving() {
+    let (stats, st) = table(("gf", "alien_hives"), &[], &[], NEW);
+    let (mut st, ground) = stand(&st, TURNS[1]);
+    place(&mut st, 0, grant("Hit & Run Fighter"));
+    let seams = crate::io::Seams { rules_epoch: NEW, tray_exact: true, movement: true, ..Default::default() };
+    let run = |answer: &str| {
+        let mut inputs = vec![Input::Begin, Input::Intent {
+            kind: CHARGE, shoot: None, split: None, charge: Some("b".into()),
+            no_step: true, no_defender_step: false, teleport: None,
+        }, Input::Choice { id: "post_melee:a:step".into(), option: answer.into() }];
+        loop {
+            match step_activation(&stats, &st, "a", &ground, seams, &inputs, true) {
+                ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces(vec![1; faces])),
+                end => return end,
+            }
+        }
+    };
+    let ActStep::NeedChoice { landings, .. } = run("") else { panic!("no question") };
+    let at = landings.iter().rev().find(|l| l.unit == 0 && !l.moved_to.is_empty()).unwrap().moved_to[0];
+    for (answer, stays) in [("stay".to_string(), true), (format!("0:{},0,{}", at[0] - IN2M, at[2]), false)] {
+        let ActStep::Done { state, lines, .. } = run(&answer) else { panic!("{answer} is refused") };
+        assert_eq!(lines.iter().filter(|l| l.text.starts_with("Hit & Run Fighter:")).count(), 1);
+        assert_eq!((state.hit_and_run_round[0] != st.round, !state.buffs[0].is_empty()), (stays, stays));
+    }
+}

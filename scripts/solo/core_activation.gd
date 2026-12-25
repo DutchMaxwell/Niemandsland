@@ -859,7 +859,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array, h := 0) -> 
 				if not main._solo_is_ai_unit(unit):
 					if _skip_post_melee != unit.unit_id:
 						ids.append("post_melee:%s" % unit.unit_id)
-					ids.append("post_melee:%s:target" % unit.unit_id)
+					ids += ["post_melee:%s:step" % unit.unit_id, "post_melee:%s:target" % unit.unit_id]
 				if not main._solo_is_ai_unit(cg):
 					ids.append("post_melee:%s" % cg.unit_id)
 					ids.append("post_melee:%s:step" % cg.unit_id)
