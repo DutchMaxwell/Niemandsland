@@ -311,7 +311,7 @@ fn a_projection_step_is_gated_by_walls_and_zones_only() {
     let walls: Vec<Wall> = vec![[[11.0, 0.0], [11.0, 20.0]]];
     assert!(wall_zone_blocked([10.0, 10.0], [12.0, 10.0], &walls, 0.0, &[]));
     assert!(!wall_zone_blocked([10.0, 10.0], [10.5, 10.0], &walls, 0.0, &[]));
-    let zones = vec![Zone { c: [12.0, 10.0], r: 1.0 }];
+    let zones = vec![Zone { c: [12.0, 10.0], r: 1.0, whole_leg: false }];
     assert!(wall_zone_blocked([10.0, 10.0], [11.5, 10.0], &[], 0.0, &zones));
     // Starting INSIDE a disc, only an outward step is legal.
     assert!(!wall_zone_blocked([11.5, 10.0], [10.0, 10.0], &[], 0.0, &zones));

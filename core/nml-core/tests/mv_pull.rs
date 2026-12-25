@@ -170,7 +170,7 @@ fn string_pull_keeps_the_unchecked_first_leg_even_when_it_is_blocked() {
     let walls: Vec<Wall> = Vec::new();
     let grid = Grid::default();
     let none = no_cells();
-    let zones = vec![Zone { c: [2.5, 0.9], r: 0.4 }];
+    let zones = vec![Zone { c: [2.5, 0.9], r: 0.4, whole_leg: false }];
     let o = opts(&zones, &none);
     let path: Vec<V2> = vec![[0.0, 0.0], [1.0, 1.0], [2.0, 0.0], [3.0, 1.0]];
     let taut = string_pull(&path, &walls, &grid, &o);
@@ -208,7 +208,7 @@ fn furthest_clear_bisects_fourteen_times_onto_the_free_side() {
     let walls: Vec<Wall> = Vec::new();
     let grid = Grid::default();
     let none = no_cells();
-    let zones = vec![Zone { c: [5.0, 0.0], r: 1.0 }];
+    let zones = vec![Zone { c: [5.0, 0.0], r: 1.0, whole_leg: false }];
     let o = opts(&zones, &none);
     let (a, b): (V2, V2) = ([0.0, 0.0], [10.0, 0.0]);
     // A clear segment is returned as-is, without a single bisection.
@@ -267,7 +267,7 @@ fn walk_offset_stops_at_the_furthest_clear_point_of_a_blocked_leg() {
     let walls: Vec<Wall> = Vec::new();
     let grid = Grid::default();
     let none = no_cells();
-    let zones = vec![Zone { c: [5.0, 0.0], r: 1.0 }];
+    let zones = vec![Zone { c: [5.0, 0.0], r: 1.0, whole_leg: false }];
     let o = opts(&zones, &none);
     let board: V2 = [10.0, 10.0];
     let taut: Vec<V2> = vec![[0.0, 0.0], [10.0, 0.0]];
