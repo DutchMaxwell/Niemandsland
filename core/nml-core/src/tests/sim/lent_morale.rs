@@ -142,6 +142,22 @@ fn the_recovery_die_uses_its_rule_up() {
     }
 }
 
+/// Below 199 the table offers the first rule of its list, not the better one.
+#[test]
+fn the_first_recovery_rule_counts_below_199() {
+    use crate::unit::{table_round_recovery, TableMember};
+    let book = ("aof", "chivalrous_kingdoms");
+    let (_, st) = table(book, &["Vale Oath"], &[], NEW);
+    let mut reg = super::lent_rules::registries();
+    let mut entry = |name: &str| reg.rules_for(book.0).lookup(book.1, name).cloned().unwrap_or_default();
+    let mut p = st.profile(0).clone();
+    p.special_rules.push("Enhanced Vale Oath (spell)".into());
+    let aliases: Vec<_> = ["Vale Oath", "Enhanced Vale Oath"].map(|n| (n.to_string(), entry(n))).into();
+    let (battleborn, steadfast, unit) = (entry("Battleborn"), entry("Steadfast"), TableMember { p, alive: 5 });
+    let name = |epoch| table_round_recovery(&unit, &[], epoch, false, &battleborn, &steadfast, &aliases).map(|o| o.0);
+    assert_eq!([name(NEW - 1).as_deref(), name(NEW).as_deref()], [Some("Vale Oath"), Some("Enhanced Vale Oath")]);
+}
+
 /// The table's own spend names the rule at every epoch: below 199 it uses nothing up.
 #[test]
 fn a_named_rule_is_used_up_from_199_only() {

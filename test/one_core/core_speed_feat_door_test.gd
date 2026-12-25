@@ -60,6 +60,18 @@ func test_the_spend_door_offers_the_feat_in_any_round() -> void:
 
 ## gff (the aura is a once-per-game Quick of its own): the human's one spend went out under the aura's name. From 130 it is
 ## the unit's one feat: the door has nothing left and the endgame band is the printed 6". At 129 the latch stayed open.
+## The closed feat says why. An older game knows one reason only, also for a unit that is Shaken.
+func test_the_reason_names_shaken_from_199_only(epoch: int, reason: String, test_parameters := [
+	[198, "has already activated this round"], [199, "must stay idle while Shaken"]
+]) -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var a := _bearer("gf", "orc_marauders", ["Speed Feat"])
+	a.is_activated = true
+	a.is_shaken = true
+	assert_dict(core.speed_feat_spend(_handle(core, a, 1, epoch), "a")).is_equal(
+		{"ok": true, "open": false, "name": "Speed Feat", "reason": reason})
+
+
 func test_a_spent_speed_feat_aura_closes_the_feat() -> void:
 	for epoch in [130, 129]:
 		var a := _bearer("gff", "orc_marauders", ["Speed Feat Aura"])

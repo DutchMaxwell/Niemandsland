@@ -298,7 +298,8 @@ fn check_reaction(attack: &str, self_destruct: bool) {
     for answer in REACTIONS {
         let (mut stats, mut st) = super::melee_landing_gaps::two_unit_melee(3, 3, 1);
         Rc::make_mut(&mut st.roster).index = [("a".into(), 0), ("b".into(), 1)].into_iter().collect();
-        stats[0].ctx.regen_feat = 5;
+        // as a built unit has it: below 199 this name is what says that the feat was rolled
+        (stats[0].ctx.regen_feat, stats[0].ctx.regen_pending_notes[3]) = (5, PROTECTION_FEAT);
         if attack == "retaliate" {
             stats[1].ctx.retaliate_hits_per_wound = 1;
         } else {
@@ -373,7 +374,7 @@ fn check_movement(attack: &str) {
     for answer in REACTIONS {
         let (mut st, mut stats) = super::kill_credit_199::two_unit_state();
         let seams = Seams { tray_exact: false, ..protection_seams(answer) };
-        stats[1].ctx.regen_feat = 5;
+        (stats[1].ctx.regen_feat, stats[1].ctx.regen_pending_notes[3]) = (5, PROTECTION_FEAT);
         stats[1].ctx.rules_epoch = seams.rules_epoch;
         let mut dice = vec![vec![6]];
         if attack == "crossing_strike" { dice.push(vec![1]); }

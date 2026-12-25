@@ -203,13 +203,13 @@ func test_the_move_allowance_of_an_unknown_unit_or_handle_is_empty_with_a_reason
 ## round 4 of 4) has a 6" Advance band, so 8" with the epoch and 6" without it.
 
 ## A fresh core with a game header stamped `epoch`, and a handle on "a" (a Speed Feat bearer, 3 models) and "b" (30" away).
-func _headed_handle(core: Object, epoch: int) -> int:
+func _headed_handle(core: Object, epoch: int, rules := ["Speed Feat"]) -> int:
 	var a := _unit(1, [Vector3.ZERO, Vector3(1.0 * IN2M, 0, 0), Vector3(2.0 * IN2M, 0, 0)], "a")
 	var b := _unit(2, [Vector3(30.0 * IN2M, 0, 0), Vector3(31.0 * IN2M, 0, 0), Vector3(32.0 * IN2M, 0, 0)], "b")
 	for u in [a, b]:   # the header's rules registry needs a system (e2e_core_ledger_seam_test.gd `_unit`)
 		(u as GameUnit).unit_properties["game_system"] = "gf"
 		(u as GameUnit).unit_properties["faction_folder"] = "orc_marauders"
-	a.unit_properties["special_rules"] = ["Speed Feat"]
+	a.unit_properties["special_rules"] = rules
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {"a": a, "b": b}
 	var state := BattleSim.capture(army, func() -> Array: return [], func(_i: int) -> int: return 0, 4, 4)
@@ -295,6 +295,20 @@ func test_an_enforced_drop_past_the_band_is_refused_with_the_sentence() -> void:
 	assert_bool(_core.check_move(_h, "a", _drop(2, 11.0), true)["ok"]).is_true()
 	assert_bool(_core.check_move(_h, "a", _drop(1, 11.0), true)["ok"]).is_false()
 	assert_str(str(_core.check_move(_h, "a", _drop(3, 13.0), true).get("reason", ""))).contains("the Charge allowance is 12.0")
+
+
+## An Aircraft flown over the table edge by the player is refused from 199. A recorded drop of an older game stands.
+func test_an_aircraft_over_the_edge_is_refused_from_199_only(epoch: int, ok: bool, test_parameters := [[198, true], [199, false]]) -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var h := _headed_handle(core, epoch, ["Aircraft"])
+	var drop := _drop(AiDecision.Action.ADVANCE, 30.0)
+	var rows := PackedFloat64Array()
+	for p: Vector3 in drop["positions"]:
+		rows.append_array([p.x, p.y, p.z, 0.0, 0.016, 0.0, 0.0, 0.0])
+	drop.merge({"aircraft_bases": rows, "half": Vector2(32.0, 24.0) * IN2M})   # the third model stands on the edge, 32 inches out
+	var r: Dictionary = core.check_move(h, "a", drop, true)
+	assert_bool(bool(r["ok"])).override_failure_message("epoch %d: %s" % [epoch, r]).is_equal(ok)
+	assert_str(str(r.get("reason", ""))).is_equal("" if ok else "Aircraft base crosses the table edge")
 
 
 func test_an_overrun_with_enforce_off_is_accepted_with_one_line() -> void:
