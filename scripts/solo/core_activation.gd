@@ -1753,8 +1753,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 						(landed.get_or_add("feat:" + member.unit_id, {}) as Dictionary)[rule] = true
 				if interference:
 					_land_interference(main, cx, transcript, id, int(option))
-			elif id not in requested and AiActRecorder.rules_epoch >= 199 and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense", "hero_morale"]:
+			elif (id not in requested or id.begins_with("wound_alloc:dangerous:")) and AiActRecorder.rules_epoch >= 199 \
+					and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense", "hero_morale"]:
 				# The core reopens its own questions on every replay, including the shot after a move.
+				if id in requested:   # offered here and reopened there; the core numbers these by the ones on record
+					transcript.append({"t": "choice", "id": id, "option": ""})
 				transcript.append({"t": "choice", "id": id, "option": "auto"})
 			elif interference or id.begins_with("tag_target:"):   # no answer is sent on: the log says automatic (or keep for human tag cards)
 				transcript.append({"t": "choice", "id": id, "option": "0" if interference else ("keep" if bool(words.get("keep", false)) and not main._solo_is_ai_unit(owner) else "auto")})   # O3: no answer is no interference
