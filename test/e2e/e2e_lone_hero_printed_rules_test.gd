@@ -11,10 +11,12 @@ const EPOCH := 199
 var _t: SkirmishTable
 var _epoch0 := 0
 var _was_enforced := false
+var _guns := {}   # entry id -> the rules of its rifle
 
 
 func before_test() -> void:
 	_epoch0 = AiActRecorder.rules_epoch
+	_guns = {}
 	_was_enforced = GraphicsSettings.enforce_movement_limit
 	GraphicsSettings.enforce_movement_limit = true
 
@@ -35,7 +37,7 @@ func _rule(text: String) -> Dictionary:
 
 
 func _entry(id: String, size: int, rules: Array) -> Dictionary:
-	var weapon := {"name": "Rifle", "type": "ArmyBookWeapon", "range": 24, "attacks": 1, "count": size, "specialRules": [],
+	var weapon := {"name": "Rifle", "type": "ArmyBookWeapon", "range": 24, "attacks": 1, "count": size, "specialRules": _guns.get(id, []).map(_rule),
 		"label": "Rifle"}
 	return {"id": id, "selectionId": id + "-0", "name": id, "customName": "", "size": size, "cost": 50, "quality": 4,
 		"defense": 4, "bases": {"round": "32", "square": "25"}, "rules": rules.map(_rule), "items": [], "weapons": [weapon],
@@ -254,3 +256,240 @@ func test_a_squad_that_stands_up_again_strides(squads: Array, want: float, test_
 	var from := node.global_position
 	await _t.walk(units[0], 10.0, 0.0, CoreActivation.CAP_RUSH, [up[0]])
 	assert_float(Vector2(node.global_position.x - from.x, node.global_position.z - from.z).length() / INCH).is_equal_approx(want, 0.05)
+
+
+## Runs a player's step that may open the landing picker. The ring's {rule offered, reach in inches}, {} without one; it is
+## answered at `to` inches along x from the Hero (0 = left out).
+func _landing(step: Callable, hero: GameUnit, to := 0.0) -> Dictionary:
+	var done := [false]
+	var run := func() -> void:
+		await step.call()
+		done[0] = true
+	run.call()
+	var out := {}
+	for i in 60:
+		var ghost := _t.main.get_node_or_null("TeleportLanding") as PlacementGhost
+		if ghost != null and not ghost.is_queued_for_deletion():
+			out = {"reach": snappedf(ghost._zone.m / INCH, 0.01)}
+			if to > 0.0:
+				ghost._cursor = (hero.models[0] as ModelInstance).node.global_position + Vector3(to * INCH, 0.0, 0.0)
+				assert_bool(ghost.is_valid_now()).override_failure_message("the spot is not legal").is_true()
+			ghost._finish(to > 0.0)
+		if done[0]:
+			break
+		await get_tree().process_frame
+	assert_bool(done[0]).override_failure_message("the step did not come back").is_true()
+	return out
+
+
+## Ethereal is offered at the start of the activation, Teleport at its end after an Advance: to the lone Hero who prints it, not
+## for the squad that fell.
+@warning_ignore("unused_parameter")
+func test_a_landing_is_offered_to_who_prints_it(system: String, faction: String, rule: String, squads: bool, heros: bool, alive: bool,
+		offered: bool, test_parameters := [
+		["aof", "ghostly_undead", "Ethereal", true, false, false, false], ["aof", "ghostly_undead", "Ethereal", false, true, false, true],
+		["aof", "ghostly_undead", "Ethereal", true, true, true, true], ["gf", "human_inquisition", "Teleport", true, false, false, false],
+		["gf", "human_inquisition", "Teleport", false, true, false, true], ["gf", "human_inquisition", "Teleport", true, true, true, true]]) -> void:
+	var units := await _table(system, [rule] if squads else [], [rule] if heros else [], alive, "H", 1, faction)
+	_t.unit(system, 2, "Foe", 3, 1, 20.0, 0.0)
+	var at_start := await _landing(_t.start.bind(units[1]), units[1])
+	assert_bool(CoreActivation.session_open(units[0].unit_id)).override_failure_message("\n".join(_t.lines)).is_true()
+	_t.main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE)
+	var at_end := await _landing(_t.end.bind(units[1]), units[1]) if rule == "Teleport" else {}
+	prints("LONEHERO3 landing", system, rule, "squad", squads, "hero", heros, "alive", alive, "start", at_start, "end", at_end)
+	assert_bool(not at_start.is_empty()).override_failure_message("\n".join(_t.lines)).is_equal(offered and rule == "Ethereal")
+	assert_bool(not at_end.is_empty()).override_failure_message("\n".join(_t.lines)).is_equal(offered and rule == "Teleport")
+
+
+## The landing takes the lone Hero along and Ethereal costs him the 6 inches of that activation; Teleport at the end stands.
+@warning_ignore("unused_parameter")
+func test_a_lone_heros_landing_moves_him_and_is_paid(system: String, faction: String, rule: String, reach: float, test_parameters := [
+		["aof", "ghostly_undead", "Ethereal", 6.0], ["gf", "human_inquisition", "Teleport", 3.0]]) -> void:
+	var units := await _table(system, [], [rule], false, "H", 1, faction)
+	_t.unit(system, 2, "Foe", 3, 1, 20.0, 0.0)
+	var model := units[1].models[0] as ModelInstance
+	var from := model.node.global_position.x
+	var early := rule == "Ethereal"
+	var first := await _landing(_t.start.bind(units[1]), units[1], reach - 0.5 if early else 0.0)
+	if early:
+		assert_dict(first).is_equal({"reach": reach})
+		assert_float(_t.cap_inches(model, CoreActivation.CAP_ADVANCE)).is_equal_approx(0.0, 0.05)
+		assert_float(_t.cap_inches(model, CoreActivation.CAP_RUSH)).is_equal_approx(6.0, 0.05)
+		await _t.walk(units[1], 5.0, 0.0, CoreActivation.CAP_RUSH)
+		await _t.end(units[1])
+		assert_float((model.node.global_position.x - from) / INCH).is_equal_approx(reach - 0.5 + 5.0, 0.1)
+		assert_float(_t.cap_inches(model, CoreActivation.CAP_ADVANCE)).override_failure_message("paid once").is_equal_approx(6.0, 0.05)
+	else:
+		_t.main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE)
+		assert_dict(await _landing(_t.end.bind(units[1]), units[1], reach - 0.5)).is_equal({"reach": reach})
+		assert_float((model.node.global_position.x - from) / INCH).is_equal_approx(reach - 0.5, 0.1)
+	assert_bool(units[0].is_activated).override_failure_message("\n".join(_t.lines)).is_true()
+	assert_bool("\n".join(_t.lines).contains(rule)).override_failure_message("\n".join(_t.lines)).is_true()
+
+
+## The note of a landing left over from an activation that never ended (a table saved in the middle of it) costs him nothing.
+func test_an_old_landing_costs_a_lone_hero_nothing() -> void:
+	var units := await _table("aof", [], ["Ethereal"], false, "H", 1, "ghostly_undead")
+	_t.unit("aof", 2, "Foe", 3, 1, 20.0, 0.0)
+	units[1].unit_properties["teleport_activation"] = AiActRecorder.activation_serial
+	assert_dict(await _landing(_t.start.bind(units[1]), units[1])).is_equal({"reach": 6.0})
+	assert_float(_t.cap_inches(units[1].models[0], CoreActivation.CAP_ADVANCE)).is_equal_approx(6.0, 0.05)
+
+
+## A lone Hero who has walked his whole Advance has no inches left to pay Ethereal with at the End; after a Rush's half he has.
+@warning_ignore("unused_parameter")
+func test_a_lone_hero_pays_for_a_late_ethereal_landing(cap: int, inches: float, offered: bool, test_parameters := [
+		[CoreActivation.CAP_ADVANCE, 6.0, false], [CoreActivation.CAP_RUSH, 5.0, true]]) -> void:
+	var units := await _table("aof", [], ["Ethereal"], false, "H", 1, "ghostly_undead")
+	_t.unit("aof", 2, "Foe", 3, 1, 20.0, 0.0)
+	await _landing(_t.start.bind(units[1]), units[1])
+	await _t.walk(units[1], inches, 0.0, cap)
+	var at_end := await _landing(_t.end.bind(units[1]), units[1])
+	assert_bool(not at_end.is_empty()).override_failure_message("\n".join(_t.lines)).is_equal(offered)
+
+
+## The recovery roll of a Shaken unit at the start of the round, also under a book's own name for it.
+@warning_ignore("unused_parameter")
+func test_the_recovery_roll_follows_who_prints_it(system: String, faction: String, rule: String, squads: bool, heros: bool, alive: bool,
+		rolls: bool, test_parameters := [
+		["gf", "titan_lords", "Honor Code", true, false, false, false], ["gf", "titan_lords", "Honor Code", false, true, false, true],
+		["gf", "titan_lords", "Honor Code", true, false, true, true], ["aof", "chivalrous_kingdoms", "Vale Oath", true, false, false, false],
+		["aof", "chivalrous_kingdoms", "Vale Oath", false, true, false, true], ["gf", "change_disciples", "Steadfast", true, false, false, false],
+		["gf", "change_disciples", "Steadfast", false, true, false, true], ["gf", "battle_brothers", "Battleborn", false, true, false, true]]) -> void:
+	var units := await _table(system, [rule] if squads else [], [rule] if heros else [], alive, "H", 1, faction)
+	for u in units:
+		u.is_shaken = true
+	assert_bool(SkirmishTable.next_dice(_t.main, [6])).is_true()
+	await ReplacedTable.battleborn_recovery(_t.main)
+	var said := "\n".join(_t.lines)
+	prints("LONEHERO3 recovery", system, rule, "squad", squads, "hero", heros, "alive", alive, "|", " / ".join(_t.lines.slice(-2)))
+	assert_bool(said.contains("%s: " % rule)).override_failure_message(said).is_equal(rolls)
+	for u in units:
+		assert_bool(u.is_shaken).override_failure_message(said).is_equal(not rolls)
+
+
+## The player's Auto Advance to a far point goes as far as the unit may: the Musician's inch is his who prints it.
+@warning_ignore("unused_parameter")
+func test_the_auto_advance_counts_the_musician_who_prints_it(system: String, squads: bool, heros: bool, alive: bool, want: float,
+		test_parameters := [["gf", true, false, false, 6.0], ["gf", false, true, false, 7.0], ["aof", true, false, false, 6.0],
+		["aof", false, true, false, 7.0], ["gf", true, true, true, 7.0]]) -> void:
+	var units := await _table(system, ["Musician"] if squads else [], ["Musician"] if heros else [], alive)
+	_t.unit(system, 2, "Foe", 3, 1, 28.0, 0.0)
+	if alive:   # he walks with his squad: side by side
+		for i in 3:
+			(units[0].models[i] as ModelInstance).node.global_position = Vector3(-11.0 * INCH, 0.0, 1.5 * (i + 1) * INCH)
+	var node: Node3D = (units[1].models[0] as ModelInstance).node
+	var from := Vector2(node.global_position.x, node.global_position.z)
+	assert_bool(await _t.start(units[1])).override_failure_message("\n".join(_t.lines)).is_true()
+	await _t.main.solo_begin_auto(units[0], AiDecision.Action.ADVANCE)
+	for click in 2:   # the first click shows where the models end, the second goes there
+		await SoloHarness.click_auto_point(_t.main, Vector3(9.0 * INCH, 0.0, node.global_position.z))
+		await E2EBoot.settle(get_tree())
+	var got := Vector2(node.global_position.x, node.global_position.z).distance_to(from) / INCH
+	prints("LONEHERO3 auto advance", system, "squad", squads, "hero", heros, "alive", alive, "got", snappedf(got, 0.01), "|", " / ".join(_t.lines.slice(-2)))
+	assert_float(got).override_failure_message("\n".join(_t.lines)).is_equal_approx(want, 0.15)
+
+
+## Instinctive binds the shot of the lone Hero who prints it to the closest enemy; the fallen squad's binds him no more.
+@warning_ignore("unused_parameter")
+func test_instinctive_binds_who_prints_it(system: String, faction: String, squads: bool, heros: bool, alive: bool, refused: bool,
+		test_parameters := [["gf", "goblin_reclaimers", true, false, false, false], ["gf", "goblin_reclaimers", false, true, false, true],
+		["aof", "goblins", false, true, false, true], ["gf", "goblin_reclaimers", true, true, true, true]]) -> void:
+	var units := await _table(system, ["Instinctive"] if squads else [], ["Instinctive"] if heros else [], alive, "H", 1, faction)
+	_t.unit(system, 2, "Near", 1, 1, -3.0, 0.0)
+	var far := _t.unit(system, 2, "Far", 1, 1, 3.0, 6.0)
+	assert_bool(await _t.start(units[1])).override_failure_message("\n".join(_t.lines)).is_true()
+	await _t.shoot(units[0], far)
+	var said := "\n".join(_t.lines)
+	prints("LONEHERO3 instinctive", system, "squad", squads, "hero", heros, "alive", alive, "|", " / ".join(_t.lines.slice(-3)))
+	assert_bool(said.contains("must shoot the closest")).override_failure_message(said).is_equal(refused)
+
+
+## With no enemy in reach at the start, the lone Hero's shot is judged from where his Advance took him.
+@warning_ignore("unused_parameter")
+func test_instinctive_judges_a_lone_hero_from_where_he_moved_to(aim_far: bool, test_parameters := [[true], [false]]) -> void:
+	var units := await _table("gf", [], ["Instinctive"], false, "H", 1, "goblin_reclaimers")
+	var foes: Array[GameUnit] = [_t.unit("gf", 2, "Near", 1, 1, 17.0, 0.0), _t.unit("gf", 2, "Far", 1, 1, 19.0, 0.0)]
+	assert_bool(await _t.start(units[1])).override_failure_message("\n".join(_t.lines)).is_true()
+	await _t.walk(units[1], 6.0, 0.0, CoreActivation.CAP_ADVANCE)
+	await _t.shoot(units[0], foes[1 if aim_far else 0])
+	var said := "\n".join(_t.lines)
+	assert_bool(said.contains("must shoot the closest")).override_failure_message(said).is_equal(aim_far)
+	assert_bool(said.contains("Instinctive +1")).override_failure_message(said).is_equal(not aim_far)
+
+
+## An End the core does not take over (a move under Charge, farther than a Rush goes): a lone Hero who prints Instinctive and
+## attacks nobody says so in one line; the fallen squad's Instinctive writes none.
+@warning_ignore("unused_parameter")
+func test_a_lone_hero_says_that_he_ends_without_his_instinctive_attack(squads: bool, heros: bool, alive: bool, said_it: bool,
+		test_parameters := [[false, true, false, true], [true, false, false, false], [true, false, true, true]]) -> void:
+	var units := await _table("aof", ["Instinctive"] if squads else [], ["Rapid Charge Aura"] + (["Instinctive"] if heros else []), alive,
+		"H", 1, "goblins")
+	_t.unit("aof", 2, "Foe", 1, 1, 6.0, -8.0)
+	assert_bool(await _t.start(units[1])).override_failure_message("\n".join(_t.lines)).is_true()
+	var all: Array = units[0].get_alive_models_with_attached()
+	await _t.walk(units[0], 15.0, 0.0, CoreActivation.CAP_CHARGE, all)
+	assert_float((units[1].models[0] as ModelInstance).node.global_position.x / INCH).is_equal_approx(4.0, 0.1)
+	await _t.end(units[0])
+	var said := _t.lines.filter(func(l: String) -> bool: return l.contains("ended its activation without attacking"))
+	prints("LONEHERO4 declined squad", squads, "hero", heros, "alive", alive, "|", " / ".join(_t.lines.slice(-4)))
+	assert_int(said.size()).override_failure_message("\n".join(_t.lines)).is_equal(1 if said_it else 0)
+
+
+## Ambush Re-Deployment is offered at the player's End to the lone Hero who prints it: he leaves the table with his unit.
+@warning_ignore("unused_parameter")
+func test_ambush_redeployment_is_offered_to_who_prints_it(squads: bool, heros: bool, offered: bool, test_parameters := [
+		[true, false, false], [false, true, true]]) -> void:
+	var units := await _table("gf", ["Ambush Re-Deployment"] if squads else [], ["Ambush Re-Deployment"] if heros else [], false, "H", 1, "elven_jesters")
+	_t.unit("gf", 2, "Foe", 3, 1, 20.0, 0.0)
+	assert_bool(await _t.start(units[1])).override_failure_message("\n".join(_t.lines)).is_true()
+	SoloHarness.instant(_t.main, false)   # an instant table answers no question
+	var state := {"asked": false, "done": false}
+	var run := func() -> void:
+		await _t.end(units[1])
+		state.done = true
+	run.call()
+	for i in 90:
+		state.asked = state.asked or _t.press_button("Withdraw")
+		if state.done:
+			break
+		await get_tree().process_frame
+	var said := "\n".join(_t.lines)
+	assert_bool(state.done).override_failure_message("the End did not come back").is_true()
+	assert_bool(state.asked).override_failure_message(said).is_equal(offered)
+	assert_bool(SoloController.waits_in_reserve(units[1])).override_failure_message(said).is_equal(offered)
+	assert_bool(said.contains("Ambush Re-Deployment: Squad leaves the table")).override_failure_message(said).is_equal(offered)
+
+
+## A drag that runs dry at the Advance distance names a lone Hero as an enemy in charge reach, as it names a squad.
+@warning_ignore("unused_parameter")
+func test_the_charge_hint_names_a_lone_hero(alive: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("gf", [], [], alive, "H", 2)
+	var runner := _t.unit("gf", 1, "Runner", 1, 1, -1.0, 0.0)
+	(runner.models[0] as ModelInstance).node.add_to_group("miniature")   # as a spawned model is: the drag's cap reads the group
+	assert_bool(await _t.start(runner)).override_failure_message("\n".join(_t.lines)).is_true()
+	await _t.walk(runner, -8.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(_t.toast_shows("To charge Squad")).is_true()
+
+
+## The Hold for an Indirect gun is offered while a model that carries one lives: not for the gun of a squad that fell.
+@warning_ignore("unused_parameter")
+func test_the_hold_for_an_indirect_gun_follows_who_carries_it(squads: bool, heros: bool, alive: bool, offered: bool, test_parameters := [
+		[true, false, false, false], [false, true, false, true], [true, false, true, true]]) -> void:
+	_guns = {"Squad": ["Indirect"] if squads else [], "Chief": ["Indirect"] if heros else []}
+	var units := await _table("gf", [], [], alive)
+	assert_bool(await _t.start(units[1])).override_failure_message("\n".join(_t.lines)).is_true()
+	assert_bool(CoreActivation.indirect_waives(units[0], true, true)).is_equal(offered)
+	assert_bool(CoreActivation.can_select_hold(units[0], _t.main)).is_equal(offered)
+
+
+## Below 199 and in AoF: Regiments the squad's list still answers.
+@warning_ignore("unused_parameter")
+func test_older_versions_and_regiments_keep_the_squads_answer(system: String, epoch: int, faction: String, rule: String, test_parameters := [
+		["gf", 198, "human_inquisition", "Teleport"], ["aofr", 199, "ghostly_undead", "Ethereal"], ["gf", 199, "human_inquisition", ""]]) -> void:
+	var units := await _table(system, ["Teleport", "Ethereal", "Musician"], [], false, "H", 1, faction)
+	_t.need_epoch(epoch)
+	var hint := ChargeHint.enemy_in_reach(_t.unit(system, 2, "Runner", 1, 1, -5.0, 0.0), units, 12.0)
+	assert_str(CoreActivation.teleport_rule_name(units[0])).is_equal(rule)
+	assert_float(SoloController.musician_move_bonus_in(units[0])).is_equal(1.0 if not rule.is_empty() else 0.0)
+	assert_object(hint).is_equal(null if not rule.is_empty() else units[0])

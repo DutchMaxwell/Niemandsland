@@ -29,7 +29,7 @@ static func enemy_in_reach(unit: GameUnit, all_units: Array, reach_in: float) ->
 	var best_gap := INF
 	for g in all_units:
 		var gu := g as GameUnit
-		if gu == null or gu == unit or gu.is_destroyed() or SoloController.off_field(gu):
+		if gu == null or gu == unit or CoreActivation.rules_holder(gu).is_destroyed() or SoloController.off_field(gu):
 			continue
 		var pid := int(gu.unit_properties.get("player_id", 0))
 		if pid <= 0 or pid == own or gu.is_attached():

@@ -1878,11 +1878,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     if let Some(si) = at.filter(|_| !casts_alone && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
         let board = terrain.is_valid().then_some(terrain);
-        let trial = placed.as_ref().map(|(p, _)| {
-            let mut tr = state.clone();
-            tr.positions[si] = p.iter().take(tr.positions[si].len()).copied().collect();
-            tr
-        });
+        let trial = placed.as_ref().map(|(p, _)| placed_state(state, si, p, seams));
         let check_st = if kind != CHARGE && !crate::sim::instinctive_has_valid(statics, state, board, si, false, seams) {
             trial.as_ref().unwrap_or(state)
         } else {
