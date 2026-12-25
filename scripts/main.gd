@@ -7842,7 +7842,7 @@ func _owner_requests_net() -> Variant:
 
 func _owner_requests_log(text: String) -> void:
 	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
+		_log_rule_event(BattleLog.Category.COMBAT, text, true)   # the other table reads it too
 
 
 func _owner_requests_instance() -> OwnerRequests:
@@ -7881,7 +7881,7 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — %s" % [owner_name, what], true)
 	if owner_peer == 0:
 		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
-	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": roll_kind,
+	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": roll_kind,
 		"count": count, "target": target, "purpose": purpose, "ask": ask})
 	if table != _table_generation: return []   # also an answer or a leave just before the table went
 	if not bool(reply.get("done", false)):
@@ -7950,7 +7950,7 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	if owner_peer != 0:
 		if id.begins_with("interference:") and battle_log != null:   # CC-14a: the table says whom it waits for
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
-		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": "choice",
+		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": "choice",
 			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}})
 		if table != _table_generation: return ""
 		if bool(reply.get("done", false)):

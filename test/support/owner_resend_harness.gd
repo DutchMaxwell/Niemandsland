@@ -27,6 +27,11 @@ func owner_roll(unit: GameUnit, count: int, target: int, kind: String, purpose: 
 	return await _main._owner_roll(unit, count, target, kind, purpose, ask)
 
 
+## One owner choice through the production seam (`main._owner_choice`): another human's unit is asked on its owner's machine.
+func owner_choice(unit: GameUnit, id: String, options: Array, purpose: String) -> String:
+	return await _main._owner_choice(unit, id, options, purpose)
+
+
 ## The request ids still waiting for an owner's answer.
 func pending_ids() -> Array:
 	return _main._solo_remote_save_waiters.keys()
