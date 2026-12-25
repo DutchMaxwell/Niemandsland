@@ -78,12 +78,7 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
                 }
             }
             if t.is_valid() {
-                // `gate::overlaps_block`'s reading (a base that only touches is left), but its roof exemption holds only for
-                // a model that stands raised (it climbed); a ground model with its centre over a container is inside it.
-                let (c, w) = (t.to_inch([p[0] as f32, 0.0, p[2] as f32]), [p[0] as f32, 0.0, p[2] as f32]);
-                let roof = p[1] > RAISED_M && t.type_at(w) == crate::terrain::CONTAINER;
-                if !airborne && (t.solid_at(p[0] / t.in2m(), p[2] / t.in2m())
-                    || !roof && gate::rest_forbidden([f64::from(c[0]), f64::from(c[1])], r / IN2M - TOUCH_IN, t)) {
+                if !airborne && rest_barred(t, *p, r / IN2M) {
                     out.push(Illegal { unit: u, model: k, kind: "forbidden_rest", other: None, by_in: 0.0 });
                 }
                 let over = (p[0].abs() + r - t.board_in()[0] * t.in2m() * 0.5).max(p[2].abs() + r - t.board_in()[1] * t.in2m() * 0.5);
@@ -167,6 +162,15 @@ pub fn move_illegal(before: &State, t: &Terrain, land: &super::step::Landing, ru
     let mut after = before.clone();
     land.place(&mut after);
     landing_illegal(before, &after, t, rules_epoch)
+}
+
+/// May a base of `r_in` inches not rest at `p` (world metres): in a house, on a wall or in a container? `gate::overlaps_block`'s
+/// reading (a base that only touches is left), but its roof exemption holds only for a model that stands raised (it climbed);
+/// a ground model with its centre over a container is inside it.
+pub(crate) fn rest_barred(t: &Terrain, p: [f64; 3], r_in: f64) -> bool {
+    let (c, w) = (t.to_inch([p[0] as f32, 0.0, p[2] as f32]), [p[0] as f32, 0.0, p[2] as f32]);
+    let roof = p[1] > RAISED_M && t.type_at(w) == crate::terrain::CONTAINER;
+    t.solid_at(p[0] / t.in2m(), p[2] / t.in2m()) || !roof && gate::rest_forbidden([f64::from(c[0]), f64::from(c[1])], r_in - TOUCH_IN, t)
 }
 
 /// What a solved move ADDS, as the move door judges it: `(kept, illegal)`. `kept` = breaks the board already carried where

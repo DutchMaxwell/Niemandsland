@@ -46,7 +46,7 @@ mod place_checks {
     fn close_as(st: &mut State, t: &Terrain, budget: f64, flying: bool) -> usize {
         let n = st.positions[0].len();
         CloseIn { t, movers: (0..n).map(|k| (0, k)).collect(), foes: (0..st.positions[1].len()).map(|k| (1, k)).collect(),
-            origin: st.positions[0].clone(), budget: vec![budget; n], chain_in: 9.0, flying, difficult_ok: false }.run(st)
+            origin: st.positions[0].clone(), budget: vec![budget; n], chain_in: 9.0, flying, difficult_ok: false, whole_base: true, toll: crate::mv::close_route::Toll::Free }.run(st)
     }
 
     fn gaps(st: &State) -> Vec<f64> {
