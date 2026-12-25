@@ -844,6 +844,7 @@ func _ready() -> void:
 
 	# Set army_manager reference on NetworkManager for unit state sync
 	network_manager.army_manager = opr_army_manager
+	network_manager.table_rebuilding = func() -> bool: return save_manager != null and save_manager.is_restore_in_flight()
 
 	# Initialize OPR Import Dialog
 	opr_import_dialog = OPRImportDialog.new()
@@ -8146,6 +8147,8 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT, "Answer sent again after the host's rejoin", true)
 		return
+	while _solo_owner_cancelled.has(key):   # asked again before the card a rebuild dropped has ended
+		await get_tree().process_frame
 	if req > 0 and _solo_owner_open.has(key):
 		return   # a duplicate must not open a second card
 	var unit := opr_army_manager.get_game_unit_by_id(str(rq.get("unit", "")))
@@ -15767,6 +15770,7 @@ func _on_relay_connection_lost() -> void:
 	_is_reconnecting = true  # pause presence broadcasts until we're back (Fix A)
 	if save_manager:
 		save_manager.reset_restore_lock()  # a drop can strand an in-flight restore; don't deadlock the re-sync
+	network_manager.drop_held_frames()
 	# Clear our own busy flag so a drop mid-load doesn't leave us marked busy to a late joiner
 	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
 	network_manager.broadcast_peer_busy(false)
@@ -16988,6 +16992,10 @@ func _end_play_on_replaced_table(table_gone := true) -> void:
 	_on_load_replacing_table(table_gone)
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()
+	# A pick on the table goes with these models (reset_all). For another table's question that is no answer: it asks again.
+	if not (_solo_model_pick.is_empty() and CoreActivation.push_pick.is_empty() and CoreActivation.replace_pick.is_empty()):
+		for key: String in _solo_owner_open.keys():
+			_cancel_remote_question(key)
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
@@ -17081,6 +17089,9 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if synced_counter > 0:
 		object_manager._object_counter = synced_counter
 
+	# Joined Heroes are units again BEFORE the state: it sets the phase, and what runs on that change reads them (as in load_game).
+	save_manager._restore_hero_attachments_after_load()
+
 	# Restore game state (round, current player, game phase). The phase rides the same serializer, so
 	# a guest that joins/reconnects mid-play lands in PLAYING (trails live), not DEPLOYMENT.
 	save_manager._deserialize_game_state(state.get("game_state", {}))
@@ -17090,7 +17101,6 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	_sync_loaded_zone_check()
 
 	# Restore marker visualizations (fatigue, shaken, wounds) + AoF:R regiment trays.
-	save_manager._restore_hero_attachments_after_load()
 	save_manager._restore_markers_after_load()
 	save_manager._restore_regiments_after_load()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in

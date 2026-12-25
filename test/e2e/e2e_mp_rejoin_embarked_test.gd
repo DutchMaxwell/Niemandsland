@@ -305,3 +305,25 @@ func test_guest_step_survives_a_full_rejoin() -> void:
 	var restored := _restored(id)
 	assert_object(restored).is_not_null()
 	assert_int(int(restored.unit_properties.get("hit_and_run_round", -1))).is_equal(1)
+
+
+# === A joined Hero comes back ========================================================================
+
+## A late or returning guest's table goes from deployment to play inside the sync. What runs on that change reads the
+## joined Heroes, which the payload carries as unit ids: they must be units again by then. RED: script errors.
+func test_a_joiner_of_a_started_game_has_the_joined_hero_as_a_unit(timeout := 180000) -> void:
+	var squad := _spawn_unit(1, "Squad", [_at(0.0), _at(1.0)])
+	var hero := _spawn_unit(1, "Captain", [_at(2.0)], ["Hero"])
+	hero.unit_properties["attached_to"] = squad
+	squad.unit_properties["attached_heroes"] = [hero]
+	var state := _host_state()
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT   # the joiner's own table before the sync
+
+	await _join_with(state)
+
+	var joined := _restored(squad.unit_id)
+	assert_int(_main.opr_army_manager.game_phase).override_failure_message("the joiner must be in play").is_equal(
+		OPRArmyManager.GamePhase.PLAYING)
+	assert_array(joined.get_attached_heroes()).override_failure_message("the Hero is not joined").contains_exactly(
+		[_restored(hero.unit_id)])
+

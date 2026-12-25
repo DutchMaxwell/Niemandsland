@@ -41,6 +41,11 @@ func owner_receives(request: Dictionary, from_peer: int) -> void:
 	await _main._rpc_request_roll(request, from_peer)
 
 
+## The command channel's router (`main._on_network_command`), as the network manager's signal reaches it.
+func route(type: String, payload: Variant, from_peer: int) -> void:
+	_main._on_network_command(type, payload, from_peer)
+
+
 ## The host's waiting driver receives the owner's reply (`main._rpc_roll_result`).
 func host_receives(req: int, faces: Array) -> void:
 	_main._rpc_roll_result(req, faces)

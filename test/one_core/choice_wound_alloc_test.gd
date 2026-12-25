@@ -12,6 +12,8 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const WoundPromptFacade := preload("res://test/support/wound_prompt_facade.gd")
+const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const GUEST_PEER := 42
 const ALLOC := "slot:2,slot:2,slot:2"   # p.15 Tough: the owner finishes the model it started on
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
@@ -94,6 +96,9 @@ var _main: Node
 var _root_before: Array
 var _real_net: Node
 var _net: FakeNet
+
+
+var _router: RefCounted   # keeps the guest's command route alive
 
 
 func before_test() -> void:
@@ -504,6 +509,196 @@ func test_the_owners_machine_answers_the_request_with_the_slot_list(timeout := 1
 	assert_int(results.size()).is_equal(1)
 	assert_array((results[0]["p"] as Dictionary)["faces"]).is_equal([ALLOC])
 	assert_array(_wounds(wall)).override_failure_message("the owner's machine wounded its own model").is_equal([3, 3, 3])
+
+
+## The host's link drops while this table's card is open: the host sends its table again and asks again with the same id. The
+## card goes with the old models and nobody has answered; the repeated question opens it on the rebuilt table. RED: the
+## card's closing went out as an empty answer (the automatic pick stood) and the repeated question was dropped as a double.
+func test_a_resync_leaves_the_card_unanswered_and_the_repeated_question_opens_it_again(timeout := 180000) -> void:
+	_session({GUEST_PEER: 1})
+	_wire_guest()
+	var wall := _wall_of_table_objects()
+	var id := wall.unit_id
+	var rq := {"req": 6, "rs": "s", "unit": id, "ask": {"choice": {"id": "wound_alloc:e2e_p1_Gun:%s:0" % id,
+		"options": ["slot:0", "slot:1", "slot:2"], "wounds": 3}}}
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	state["_host_version"] = _net.get_game_version()
+	var answers := func() -> Array:
+		return _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
+	_asks(rq)   # runs on: the card waits for a click
+	await _wait_for_card()
+	ArmyImportFlow.join(_main, state)   # runs on: this table is being rebuilt
+	_asks(rq)   # the repeated question arrives during the rebuild
+	var rebuilt: GameUnit = null
+	for i in 600:
+		rebuilt = _main.opr_army_manager.get_game_unit_by_id(id)
+		if rebuilt != null and rebuilt != wall and SoloHarness.model_pick_open(_main):
+			break
+		await get_tree().create_timer(0.05).timeout
+	assert_bool(rebuilt != null and rebuilt != wall and SoloHarness.model_pick_open(_main)).override_failure_message(
+		"the question did not open again on the rebuilt table").is_true()
+	assert_array(answers.call()).override_failure_message("the closed card went out as an answer").is_empty()
+	var clicks: Array = [2, 2, 2]
+	for i in 600:
+		if not answers.call().is_empty():
+			break
+		if not clicks.is_empty() and SoloHarness.wound_pick(_main, rebuilt, int(clicks[0])):
+			clicks.pop_front()
+		await get_tree().create_timer(0.05).timeout
+	assert_int(answers.call().size()).is_equal(1)
+	assert_array((answers.call()[0]["p"] as Dictionary)["faces"]).is_equal([ALLOC])
+	# An answer the player really gave is still replayed after a later rebuild, without a new card.
+	await ArmyImportFlow.join(_main, state)
+	_asks(rq)
+	await _until(func() -> bool: return answers.call().size() == 2)
+	assert_int(answers.call().size()).is_equal(2)
+	assert_array((answers.call()[1]["p"] as Dictionary)["faces"]).is_equal([ALLOC])
+	assert_bool(SoloHarness.model_pick_open(_main)).is_false()
+
+
+## This table's own link drops: the host answers for the absent player and asks nothing again. The card goes with the old
+## models and nothing is sent or stored for it.
+func test_a_resync_without_a_repeated_question_closes_the_card_and_sends_nothing(timeout := 180000) -> void:
+	var asked := _guest_wound_question(7)
+	_asks(asked.rq)
+	await _wait_for_card()
+	await ArmyImportFlow.join(_main, asked.state)
+	for i in 5:
+		await get_tree().process_frame
+	assert_bool(SoloHarness.model_pick_open(_main)).override_failure_message("the old card stayed").is_false()
+	assert_array(_answers()).override_failure_message("the closed card went out as an answer").is_empty()
+	_asks(asked.rq)   # nothing was stored: the question is new
+	await _wait_for_card()
+	assert_bool(SoloHarness.model_pick_open(_main)).override_failure_message("an empty answer was replayed").is_true()
+	assert_array(_answers()).is_empty()
+
+
+## A late joiner is asked while its table is still being built: the question waits for the unit instead of being dropped
+## as somebody else's.
+func test_a_question_that_arrives_during_the_join_waits_for_the_unit(timeout := 180000) -> void:
+	var asked := _guest_wound_question(8)
+	_main.opr_army_manager.game_units.clear()   # the joiner has no unit yet
+	ArmyImportFlow.join(_main, asked.state)
+	_asks(asked.rq)
+	await _wait_for_card()
+	assert_bool(SoloHarness.model_pick_open(_main)).override_failure_message("the question was dropped").is_true()
+
+
+## The other table clicks: a pushed model's spot is one too, and the rebuild drops it with the models. Same rule as the wounds.
+func test_a_resync_leaves_a_push_pick_unanswered_and_it_is_asked_again(timeout := 180000) -> void:
+	var asked := _guest_wound_question(9)
+	var rq: Dictionary = asked.rq
+	rq["ask"] = {"choice": {"id": "push_to:e2e_p1_Gun:%s" % asked.unit.unit_id, "options": []}}
+	_asks(rq)
+	await _until(func() -> bool: return not CoreActivation.push_pick.is_empty())
+	ArmyImportFlow.join(_main, asked.state)
+	_asks(rq)
+	await _until(func() -> bool:
+		return not CoreActivation.push_pick.is_empty() and CoreActivation.push_pick.get("target") != asked.unit)
+	assert_array(_answers()).override_failure_message("the dropped pick went out as an answer").is_empty()
+	assert_bool(CoreActivation.skip_push_pick()).override_failure_message("the pick did not open again").is_true()
+	await _until(func() -> bool: return not _answers().is_empty())
+	assert_array((_answers()[0]["p"] as Dictionary)["faces"]).is_equal(["skip"])
+
+
+## A dialog holds no model: it stays through the rebuild, the repeated question opens no second one, and it answers once.
+func test_a_dialog_stays_through_a_resync_and_answers_once(timeout := 180000) -> void:
+	var asked := _guest_wound_question(10)
+	var rq: Dictionary = asked.rq
+	rq["ask"] = {"choice": {"id": "hero_morale:%s" % asked.unit.unit_id, "options": ["unit", "hero"]}}
+	var cards := func() -> Array:
+		return _main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion())
+	_asks(rq)
+	await _until(func() -> bool: return cards.call().size() == 1)
+	ArmyImportFlow.join(_main, asked.state)
+	_asks(rq)
+	await _until(func() -> bool: return not _main.save_manager.is_restore_in_flight())
+	await get_tree().create_timer(0.2).timeout
+	assert_array(_answers()).is_empty()
+	assert_int(cards.call().size()).override_failure_message("the dialog went, or a second one opened").is_equal(1)
+	(cards.call()[0] as PromptCard).resolve(false)
+	await _until(func() -> bool: return not _answers().is_empty())
+	assert_array((_answers()[0]["p"] as Dictionary)["faces"]).is_equal(["unit"])
+
+
+## A tray roll is no card: the dice fall once, whatever the table does meanwhile.
+func test_a_tray_roll_during_a_resync_is_thrown_and_sent_once(timeout := 180000) -> void:
+	var asked := _guest_wound_question(11)
+	var rq: Dictionary = {"req": 11, "rs": "s", "unit": asked.unit.unit_id, "count": 3, "target": 4, "kind": "morale",
+		"purpose": "probe"}
+	_asks(rq)
+	ArmyImportFlow.join(_main, asked.state)
+	_asks(rq)
+	await _until(func() -> bool: return not _main.save_manager.is_restore_in_flight() and not _answers().is_empty())
+	await get_tree().create_timer(1.0).timeout
+	var faces := _answers().map(func(f: Dictionary) -> Array: return (f["p"] as Dictionary)["faces"])
+	assert_bool(not faces.is_empty() and faces[0].size() == 3 and faces.all(func(f: Array) -> bool: return f == faces[0])) \
+		.override_failure_message("thrown again or not at all: %s" % str(faces)).is_true()
+
+
+## A guest table with a Tough unit of its own, the host's wound question for it, and the state the host would send.
+func _guest_wound_question(req: int) -> Dictionary:
+	_session({GUEST_PEER: 1})
+	_wire_guest()
+	var wall := _wall_of_table_objects()
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	state["_host_version"] = _net.get_game_version()
+	return {"unit": wall, "state": state, "rq": {"req": req, "rs": "s", "unit": wall.unit_id, "ask": {"choice": {
+		"id": "wound_alloc:e2e_p1_Gun:%s:0" % wall.unit_id, "options": ["slot:0", "slot:1", "slot:2"], "wounds": 3}}}}
+
+
+## A second drop in the middle of a rebuild frees the restore lock on a half-built table: what was held is not run there.
+func test_a_link_drop_throws_away_what_was_held(timeout := 120000) -> void:
+	var asked := _guest_wound_question(12)
+	var rebuilding := [true]
+	_net.table_rebuilding = func() -> bool: return rebuilding[0]
+	_net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_model_wounds", "a": [asked.unit.unit_id, 0, 1, true]}))
+	ArmyImportFlow.link_lost(_main)
+	rebuilding[0] = false
+	await get_tree().create_timer(0.2).timeout
+	assert_array(_wounds(asked.unit)).is_equal([3, 3, 3])
+
+
+## This table as the guest's: seat 2, in the tree so it hands on what it held, its commands reaching main's router.
+func _wire_guest() -> void:
+	_net.my_slot = 2
+	_main.add_child(_net)
+	_net.table_rebuilding = _main.save_manager.is_restore_in_flight
+	_router = OwnerResendHarness.new(_main)
+	_net.command_received.connect(_router.route)
+
+
+## The host's question, as it comes over the command channel.
+func _asks(rq: Dictionary) -> void:
+	_net._on_raw_command(1, MPCommand.encode("request_roll", 1, rq))
+
+
+## Seat 2's three Tough(3) models as real table objects: only those are rebuilt from the state on the wire.
+func _wall_of_table_objects() -> GameUnit:
+	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Wall", "models": 3, "x_in": 12.0,
+		"tough": 3}, true), {})
+	for i in wall.models.size():
+		var m: ModelInstance = wall.models[i]
+		var node: Node3D = _main.opr_army_manager.create_model_from_properties(wall.unit_properties)
+		_main.object_manager.add_child(node)
+		node.global_position = m.node.global_position
+		node.set_meta("game_unit", wall)
+		node.set_meta("model_instance", m)
+		node.set_meta("model_index", i)
+		node.set_meta("network_id", 9100 + i)
+		m.node.queue_free()
+		m.node = node
+		m.model_index = i
+	return wall
+
+
+func _answers() -> Array:
+	return _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
+
+
+## A rebuild lays the battle map first.
+func _wait_for_card() -> void:
+	await _until(func() -> bool: return SoloHarness.model_pick_open(_main))
 
 
 ## The core counts the wounds to place (after every ignore roll) and the driver hands its number to the remote owner's prompt: three saves
