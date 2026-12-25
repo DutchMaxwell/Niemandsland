@@ -4,6 +4,9 @@ use super::*;
 use crate::acts::EPOCH_199_MARK_GRANTS as NEW;
 
 const BOTH: u32 = 1 << 1 | 1 << 2;
+const IMPACT: &str = "wound_alloc:a:b:melee:impact";
+const RETALIATE: &str = "wound_alloc:a:b:melee:retaliate";
+const DEATHSTRIKE: &str = "wound_alloc:a:b:melee:deathstrike";
 
 fn pick(id: &str, option: &str) -> Input {
     Choice { id: id.into(), option: option.into() }
@@ -14,66 +17,64 @@ fn killed(st: &State, u: usize, n: u16) -> Vec<u16> {
 }
 
 /// Eight models of `b`, all different, get two wounds twice from the charge of `a`; `answers` follow the charge.
-fn twice(what: &str, epoch: u32, seats: u32, answers: &[(&str, &str)]) -> (String, ActStep) {
+fn twice(id: &str, epoch: u32, seats: u32, answers: &[(&str, &str)]) -> ActStep {
     let mut counter = blade(2, 1);
     counter.counter = true;
     counter.counter_strikes_first = Some(true);
-    let reaction = what != "impact";
+    let reaction = id != IMPACT;
     let (st, mut units) = melee_line(6.0, if reaction { 6 } else { 2 }, 1, vec![], 8, 1, if reaction { vec![counter, blade(2, 1)] } else { vec![] });
     for u in &mut units { u.ctx.rules_epoch = epoch; }
-    match what {
-        "impact" => (units[0].ctx.impact, units[0].ctx.heavy_impact) = (1, 1),
-        "retaliate" => units[0].ctx.retaliate_hits_per_wound = 1,
+    match id {
+        IMPACT => (units[0].ctx.impact, units[0].ctx.heavy_impact) = (1, 1),
+        RETALIATE => units[0].ctx.retaliate_hits_per_wound = 1,
         _ => units[0].ctx.death_hits_per_kill = 1,
     }
-    let id = format!("wound_alloc:a:b:melee:{what}");
     let mut t = vec![Begin, charge_intent("b")];
     t.extend(answers.iter().map(|(n, option)| pick(&format!("{id}{n}"), option)));
-    let step = drive_charge_at(Seams { human_seats: seats, rules_epoch: epoch, ..melee_seams() }, &units, &st, &flat_board(), t, hit_fail_pass);
-    (id, step)
+    drive_charge_at(Seams { human_seats: seats, rules_epoch: epoch, ..melee_seams() }, &units, &st, &flat_board(), t, hit_fail_pass)
 }
 
 #[test]
 fn each_landing_of_one_charge_is_its_own_question_from_199() {
-    for what in ["impact", "retaliate", "deathstrike"] {
+    for id in [IMPACT, RETALIATE, DEATHSTRIKE] {
         // The table offers the plain id only. A question the player leaves to the game is not offered again: no entry at all.
         for first in [Some("slot:1,slot:2"), None] {
             let mut answers: Vec<(&str, &str)> = first.map(|o| ("", o)).into_iter().collect();
-            let (id, step) = twice(what, NEW, BOTH, &answers);
-            let ActStep::NeedChoice { id: asked, owner, options, wounds, .. } = step else { panic!("{what}, first {first:?}: {step:?}") };
-            assert_eq!((asked, owner.as_str(), wounds), (format!("{id}:1"), "b", 2), "{what}, first {first:?}");
+            let step = twice(id, NEW, BOTH, &answers);
+            let ActStep::NeedChoice { id: asked, owner, options, wounds, .. } = step else { panic!("{id}, first {first:?}: {step:?}") };
+            assert_eq!((asked, owner.as_str(), wounds), (format!("{id}:1"), "b", 2), "{id}, first {first:?}");
             let mut fallen: Vec<u16> = (0..8).filter(|s| !options.contains(&format!("slot:{s}"))).map(|s| s + 1).collect();
-            assert_eq!(fallen.len(), 2, "{what}, first {first:?}: only living models are offered, {options:?}");
-            assert!(first.is_none() || fallen == [2, 3], "{what}: {fallen:?}");
+            assert_eq!(fallen.len(), 2, "{id}, first {first:?}: only living models are offered, {options:?}");
+            assert!(first.is_none() || fallen == [2, 3], "{id}: {fallen:?}");
 
             answers.push((":1", "slot:3,slot:4"));
-            let (_, step) = twice(what, NEW, BOTH, &answers);
-            let ActStep::Done { state, .. } = step else { panic!("{what}, first {first:?}: {step:?}") };
+            let step = twice(id, NEW, BOTH, &answers);
+            let ActStep::Done { state, .. } = step else { panic!("{id}, first {first:?}: {step:?}") };
             fallen.extend([4, 5]);
             fallen.sort();
-            assert_eq!(killed(&state, 2, 8), fallen, "{what}, first {first:?}");
+            assert_eq!(killed(&state, 2, 8), fallen, "{id}, first {first:?}");
         }
     }
 }
 
 #[test]
 fn both_landings_left_to_the_game_fall_as_the_computers() {
-    for what in ["impact", "retaliate", "deathstrike"] {
-        let (_, left) = twice(what, NEW, BOTH, &[(":1", "auto")]);
-        let (_, computer) = twice(what, NEW, 0, &[]);
-        let (ActStep::Done { state: left, .. }, ActStep::Done { state: computer, .. }) = (left, computer) else { panic!("{what}: a question is open") };
-        assert_eq!(killed(&left, 2, 8).len(), 4, "{what}");
-        assert_eq!(left.kits[2], computer.kits[2], "{what}");
+    for id in [IMPACT, RETALIATE, DEATHSTRIKE] {
+        let left = twice(id, NEW, BOTH, &[(":1", "auto")]);
+        let computer = twice(id, NEW, 0, &[]);
+        let (ActStep::Done { state: left, .. }, ActStep::Done { state: computer, .. }) = (left, computer) else { panic!("{id}: a question is open") };
+        assert_eq!(killed(&left, 2, 8).len(), 4, "{id}");
+        assert_eq!(left.kits[2], computer.kits[2], "{id}");
     }
 }
 
 #[test]
 fn below_199_the_second_landing_reads_the_first_answer() {
-    for what in ["impact", "retaliate", "deathstrike"] {
-        let (id, step) = twice(what, NEW - 1, BOTH, &[("", "slot:1,slot:2")]);
-        let ActStep::Refused { reason, .. } = step else { panic!("{what}: {step:?}") };
+    for id in [IMPACT, RETALIATE, DEATHSTRIKE] {
+        let step = twice(id, NEW - 1, BOTH, &[("", "slot:1,slot:2")]);
+        let ActStep::Refused { reason, .. } = step else { panic!("{id}: {step:?}") };
         assert_eq!(reason, format!("slot:1 is not an option of {id}"));
-        assert!(matches!(twice(what, NEW - 1, BOTH, &[]).1, ActStep::Done { .. }), "{what}");
+        assert!(matches!(twice(id, NEW - 1, BOTH, &[]), ActStep::Done { .. }), "{id}");
     }
 }
 
