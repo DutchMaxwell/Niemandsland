@@ -185,6 +185,7 @@ fn spell_storm_and_bloodthirsty_hits_name_themselves_from_199_only() {
         p.bloodthirsty_rule = "Bloodthirsty Fighter".into();
         p.surge = true;
         p.surge_attack = true;
+        p.surge_attack_low = 6;
         p.surge_attack_rule = "Bloodborn".into();
         let mut tray = Tray::supplied(vec![vec![4], vec![1], vec![6], vec![4], vec![6, 6, 6]]);
         let mut shot = ShootResult::default();
@@ -274,4 +275,69 @@ fn bane_and_rending_name_regeneration_bypass_from_199_only() {
         crate::dice::resolve_spell_hits_with_tray(1, 0, 0, 0, 0, true, (false, 6), false, &[non_spell.into()], "Hex", 0, &def_regen(NEW), "Def", &mut t_no);
         assert!(t_no.all_lines().iter().all(|l| !l.text.contains("Regeneration ignored")), "{non_spell}: {:?}", t_no.all_lines());
     }
+}
+
+/// Storm prints defense lines once per attack and target (not per success), spilled Blast prints base defense lines
+/// once per neighbour (not per weapon), and widened extra-attack rules (`surge_attack_low 5`) say `5s and 6s` from 199.
+#[test]
+fn storm_once_per_target_blast_spill_base_defense_and_widened_extra_attacks_199() {
+    // (3) Storm: 2 successes hitting the same target print Armor/Shielded once, not twice.
+    let (mut st, mut statics) = buff_line();
+    (statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (NEW, true);
+    (statics[2].ctx.defense, statics[2].ctx.armor_line, statics[2].ctx.shielded) = (4, 4, true);
+    (statics[2].ctx.rules_epoch, statics[2].ctx.v36_rules) = (NEW, true);
+    statics[0].storm.push(StormSpec { name: "Storm".into(), dice: 2, trigger: 2, range_in: 18.0, hits: 1, facet: StormFacet::Ap1 });
+    let mut tray = Tray::supplied(vec![vec![6, 6], vec![6], vec![6]]);
+    let mut shot = ShootResult::default();
+    tray_storm_attack(&statics, &mut st, 0, Seams { rules_epoch: NEW, ..exact_seams() }, &mut tray, &mut shot, Cover::Recorded(None));
+    let storm_lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
+    assert_eq!(storm_lines.iter().filter(|l| l.as_str() == "b has Armor(4): counts as Defense 4+").count(), 1, "{storm_lines:?}");
+    assert_eq!(storm_lines.iter().filter(|l| l.starts_with("b is Shielded:")).count(), 1, "{storm_lines:?}");
+
+    // (4) Spilled Blast: two weapons spilling onto one neighbour print its base defense lines once from 199, silent at 198.
+    let run_spill = |epoch: u32| {
+        let (mut st, mut statics) = buff_line();
+        (statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (epoch, true);
+        (statics[2].ctx.defense, statics[2].ctx.armor_line, statics[2].ctx.shielded) = (4, 4, true);
+        (statics[2].ctx.rules_epoch, statics[2].ctx.v36_rules) = (epoch, true);
+        let mut w1 = statics[0].shoot[0].clone();
+        w1.name = "Cannon A".into();
+        let mut w2 = w1.clone();
+        w2.name = "Cannon B".into();
+        statics[0].shoot = vec![w1, w2];
+        let parts = vec![(0usize, Scratch { keep: vec![0, 1], attacks: vec![1, 1], ..Default::default() }, Ctx { side: 0, rules_epoch: epoch, v36_rules: true, ..Default::default() })];
+        let spill = vec![
+            crate::dice::BlastSpill { shooter: 0, profile: 0, hits: vec![1] },
+            crate::dice::BlastSpill { shooter: 0, profile: 1, hits: vec![1] },
+        ];
+        let mut t = Tray::supplied(vec![vec![6], vec![6]]);
+        let mut s = ShootResult::default();
+        land_blast_spill(&statics, &mut st, 0, &parts, &spill, &[2], (12.0, 12.0), false, 0, Seams { rules_epoch: epoch, ..exact_seams() }, &mut t, &mut s);
+        t.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>()
+    };
+    let sp_new = run_spill(NEW);
+    assert_eq!(sp_new.iter().filter(|l| l.as_str() == "b has Armor(4): counts as Defense 4+").count(), 1, "{sp_new:?}");
+    assert_eq!(sp_new.iter().filter(|l| l.starts_with("b is Shielded:")).count(), 1, "{sp_new:?}");
+    let sp_old = run_spill(OLD);
+    assert!(sp_old.iter().all(|l| !l.contains("Armor(4)") && !l.contains("Shielded")), "{sp_old:?}");
+
+    // (6) Extra attacks with `surge_attack_low 5` say "5s and 6s" from 199 when 5s count, and "6s" at 198 or Q6+.
+    let run_extra = |epoch: u32, quality: i64, low: i64| {
+        let (st, mut statics) = buff_line();
+        (statics[0].ctx.quality, statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (quality, epoch, true);
+        (statics[2].ctx.defense, statics[2].ctx.rules_epoch, statics[2].ctx.v36_rules) = (4, epoch, true);
+        statics[0].shoot[0].surge_attack = true;
+        statics[0].shoot[0].surge_attack_low = low;
+        statics[0].shoot[0].surge_attack_rule = "Primal".into();
+        let action = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
+        let mut t = Tray::supplied(vec![vec![5], vec![6], vec![6, 6]]);
+        resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), Seams { rules_epoch: epoch, ..exact_seams() }, &mut crate::rng::GodotRng::new(0), &mut t).unwrap();
+        t.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>()
+    };
+    let ex_new = run_extra(NEW, 4, 5);
+    assert!(ex_new.iter().any(|l| l == "Primal: 1 extra attack from unmodified 5s and 6s — 1 hit"), "{ex_new:?}");
+    let ex_old = run_extra(OLD, 4, 5);
+    assert!(ex_old.iter().any(|l| l == "Primal: 1 extra attack from unmodified 6s — 1 hit"), "{ex_old:?}");
+    let ex_q6 = run_extra(NEW, 6, 5);
+    assert!(ex_q6.iter().all(|l| !l.contains("5s and 6s")), "at Q6+ a 5 does not trigger: {ex_q6:?}");
 }

@@ -1566,7 +1566,7 @@ fn surge_attack_hits(p: &ShootProfile, faces: &[u8], count_target: i64, owner: &
     surge_attack_say(p, faces, count_target, owner, tray, rolls, None)
 }
 
-/// Extra-attack-die form of unmodified 6s (`surge_attack_say`), emitting the tray line when `say_side` is `Some`.
+/// Extra-attack-die form of unmodified 6s (or 5s and 6s when widened, from 199), emitting the tray line when `say` is `Some`.
 fn surge_attack_say(
     p: &ShootProfile,
     faces: &[u8],
@@ -1574,14 +1574,15 @@ fn surge_attack_say(
     owner: &str,
     tray: &mut Tray,
     rolls: &mut Vec<Roll>,
-    say_side: Option<i64>,
+    say: Option<(i64, u32)>,
 ) -> i64 {
     if !p.surge_attack {
         return 0;
     }
+    let fives = p.surge_attack_low < 6 && count_target <= 5;
     let mut xn = sixes(faces);
-    if p.surge_attack_low < 6 {
-        xn += faces.iter().filter(|&&f| f == 5 && count_target <= 5).count() as i64;
+    if fives {
+        xn += faces.iter().filter(|&&f| f == 5).count() as i64;
     }
     if xn <= 0 {
         return 0;
@@ -1595,9 +1596,10 @@ fn surge_attack_say(
         owner: owner.into(),
     });
     let hits = faces_to_hits(&extra_faces, count_target as u8) as i64;
-    if let Some(side) = say_side {
+    if let Some((side, epoch)) = say {
         let rule = if p.surge_attack_rule.is_empty() { "Extra attacks" } else { p.surge_attack_rule.as_str() };
-        say_rule(tray, "extra_attack", side, || format!("{rule}: {xn} extra attack{} from unmodified 6s — {hits} hit{}",
+        let on = if fives && rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { "5s and 6s" } else { "6s" };
+        say_rule(tray, "extra_attack", side, || format!("{rule}: {xn} extra attack{} from unmodified {on} — {hits} hit{}",
             if xn == 1 { "" } else { "s" }, if hits == 1 { "" } else { "s" }));
     }
     hits
@@ -1614,17 +1616,18 @@ fn primal_grant_reaches(p: &ShootProfile, rules_epoch: u32) -> bool {
 /// On a member that PRINTS the extra-die form the grant only LOWERS that form's threshold to 5s; only a member without the
 /// printed form rolls the grant's own group. Below 73 both groups roll (replay). Returns the extras' hits.
 #[allow(clippy::too_many_arguments)]
-fn primal_extras(p: &ShootProfile, grant: bool, v36: bool, faces: &[u8], count_target: i64, owner: &str, side: i64, tray: &mut Tray, out: &mut ShootResult) -> i64 {
+fn primal_extras(p: &ShootProfile, grant: bool, epoch: u32, faces: &[u8], count_target: i64, owner: &str, side: i64, tray: &mut Tray, out: &mut ShootResult) -> i64 {
+    let v36 = rule_on(epoch, EPOCH_73_V36);
     if !(grant && v36 && p.surge_attack) {
-        let hits = surge_attack_say(p, faces, count_target, owner, tray, &mut out.rolls, Some(side));
-        return hits + if grant { surge_attack_say(&primal_boost_grant_profile(), faces, count_target, owner, tray, &mut out.rolls, Some(side)) } else { 0 };
+        let hits = surge_attack_say(p, faces, count_target, owner, tray, &mut out.rolls, Some((side, epoch)));
+        return hits + if grant { surge_attack_say(&primal_boost_grant_profile(), faces, count_target, owner, tray, &mut out.rolls, Some((side, epoch))) } else { 0 };
     }
     if faces.iter().any(|&f| f == 6 || (f == 5 && count_target <= 5)) {
         let line = format!("Enhanced Primal: {owner} — one extra-attack roll on unmodified 5s and 6s (the grant widens the Primal, it adds no second roll)");
         say_rule(tray, "enhanced_primal", side, || line.clone()); // the step path's lines are the tray's
         out.log.push(line);
     }
-    surge_attack_say(&ShootProfile { surge_attack_low: p.surge_attack_low.min(5), ..p.clone() }, faces, count_target, owner, tray, &mut out.rolls, Some(side))
+    surge_attack_say(&ShootProfile { surge_attack_low: p.surge_attack_low.min(5), ..p.clone() }, faces, count_target, owner, tray, &mut out.rolls, Some((side, epoch)))
 }
 
 /// The widened window (wave 4, "Mischievous Boost"'s `reroll_save_low: 5`):
@@ -2955,7 +2958,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // Roll extra attacks separately after Surge (GF Blood Prime Brothers v3.6.1, Predator).
         // Block B6 gives the extra attack dice their own tray slot immediately after Surge's.
         // Wave 2 — a granted "Primal Boost", the same low-surge form (one group per member: `primal_extras`).
-        hits += primal_extras(p, att.surge_grant && primal_grant_reaches(p, att.rules_epoch), rule_on(att.rules_epoch, EPOCH_73_V36), &faces, count_target, sh.owner, att.side, tray, &mut out);
+        hits += primal_extras(p, att.surge_grant && primal_grant_reaches(p, att.rules_epoch), att.rules_epoch, &faces, count_target, sh.owner, att.side, tray, &mut out);
         // EPOCH 44 SURGE MARK — the mark's once-grant ("Surge", placed by
         // `tray_vs_marks` at the attack seam, spent with the exchange) reads
         // against the marked target ONLY: +1 hit per unmodified 6, the plain
@@ -4380,7 +4383,7 @@ pub fn resolve_melee_leg_wipe(
             // Block B6 — the extra-ATTACK-DIE Surge siblings (Predator Fighter
             // is melee-only, so this is the branch it actually fires on).
             // Wave 2 — a granted "Primal Boost", the same low-surge form (one group per member: `primal_extras`).
-            hits += primal_extras(p, sh.att.surge_grant && primal_grant_reaches(p, sh.att.rules_epoch), rule_on(sh.att.rules_epoch, EPOCH_73_V36), trig, count_target, sh.owner, sh.att.side, tray, &mut out);
+            hits += primal_extras(p, sh.att.surge_grant && primal_grant_reaches(p, sh.att.rules_epoch), sh.att.rules_epoch, trig, count_target, sh.owner, sh.att.side, tray, &mut out);
             // EPOCH 44 SURGE MARK — the strike fold's twin of the volley leg
             // above: the mark's once-grant adds +1 hit per unmodified 6
             // against the marked target only, named once when it fires.
@@ -4653,7 +4656,7 @@ pub fn resolve_melee_leg_wipe(
                         }
                     }
                     let bt_side = rule_on(sh.att.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
-                        .then_some(sh.att.side);
+                        .then_some((sh.att.side, sh.att.rules_epoch));
                     bt_hits += surge_attack_say(p, bt_trig, count_target, sh.owner, tray, &mut out.rolls, bt_side);
                     // MEL-07d — the follow-up is its own strike: one more Parry event, same dice count.
                     bt_hits -= parry_event(def, def_owner, bt_hits, hits_first, tray, &mut out);
@@ -5273,9 +5276,17 @@ pub fn resolve_spell_hits_with_tray(
 pub fn resolve_storm_hits_with_tray(
     hits: i64, ap: i64, bane: bool, shred_grant: bool, def: &Ctx, def_owner: &str, tray: &mut Tray,
 ) -> ShootResult {
+    resolve_storm_hits_say(hits, ap, bane, shred_grant, def, def_owner, true, tray)
+}
+
+/// Storm-hit save batch with caller-controlled defense line emission (once per storm attack and target).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_storm_hits_say(
+    hits: i64, ap: i64, bane: bool, shred_grant: bool, def: &Ctx, def_owner: &str, say_def: bool, tray: &mut Tray,
+) -> ShootResult {
     let mut out = ShootResult::default();
     if hits <= 0 { return out; }
-    say_effect_defense(tray, def, def_owner, false);
+    if say_def { say_effect_defense(tray, def, def_owner, false); }
     let bare = ShootProfile { ap, bane, ..Default::default() };
     let w = save_batch(&bare, def, def_owner, hits, shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), ap, shred_grant, false, 1, false, tray, &mut out);
     out.caused = w;
