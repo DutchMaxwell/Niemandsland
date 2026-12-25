@@ -6657,6 +6657,14 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, unit: usize, seams: Se
 /// takes, with `after_shoot = false` (the full rule or the Fighter half). With `no_defender_step` the player moves
 /// the unit. From epoch 199 the owner can supply the step here, with or without a strike.
 fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
+    let owner = tray.no_defender_step();
+    step_after_melee(statics, next, (si, ti), seams, cover, (tray, shot), owner);
+}
+
+/// `defender_step` for either side of the melee: `ti` steps, `si` is its enemy, `owner` = its player moves it. From 199 a player's
+/// charger takes its step here too (`resolve_with`).
+fn step_after_melee(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usize), seams: Seams, cover: Cover,
+                    (tray, shot): (&mut Tray, &mut ShootResult), owner: bool) {
     mark_near_terrain(statics, next, cover, seams); // for the Retreating Strike of the step
     let unit = ti;
     let Some(ti) = standing_member(next, unit, seams).filter(|&u| !step_taken(next, u, seams.rules_epoch)) else { return };
@@ -6674,7 +6682,7 @@ fn defender_step(statics: &[UnitStatic], next: &mut State, (si, ti): (usize, usi
         (format!("Hit & Run: {} stays put - not every model in the unit has the rule", ut.name), "hit_and_run_held")
     } else if !carries {
         return;
-    } else if tray.no_defender_step() {
+    } else if owner {
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && next.profile(ti).game_system != crate::regiment::REGIMENTS {
             if next.shaken[ti] || next.dormant[ti] { return; }
             if let Cover::Board(t) = cover {
@@ -19045,12 +19053,17 @@ fn resolve_with(
                 ));
             }
         }
+        // From 199 the player's charger is asked for the step the computer's takes above (AoF: Regiments: not yet).
+        let foe = fought.filter(|_| kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && next.profile(si).game_system != crate::regiment::REGIMENTS);
+        let asks = foe.zip(dice.as_mut()).filter(|(_, (tray, _))| tray.no_step()).map(|(foe, (tray, shot))|
+            step_after_melee(statics, &mut next, (foe, si), seams, cover, (tray, shot), true)).is_some();
         // A lent rule of that step is used up once the step is taken. After a volley its player's drag is judged by the unit's
-        // rules, so the rule stays until that offer ends; a drag out of a melee is not judged.
+        // rules, so the rule stays until that offer ends. After a melee the step above says so itself; before 199 the drag was free.
         let dragged = dice.as_ref().is_some_and(|(tray, _)| tray.no_step()) && (fired || fought.is_some()) && next.alive[at] > 0 && !next.shaken[at];
         if step_open && dragged && shot_leg {
             lent::offer(statics, &mut next, at);
-        } else if step_open && (dragged || step_taken(&next, at, seams.rules_epoch)) {
+        } else if step_open && !asks && (dragged || step_taken(&next, at, seams.rules_epoch)) {
             lent::spend(statics, &mut next, at, Part::Step, !shot_leg);
         }
         // `EPOCH_117_DEFENDER_STEP`: "being in melee" covers the charged unit too - after the charger's own step.
