@@ -213,13 +213,13 @@ func test_reach_hunt_human_cap_selects_rush_or_charge() -> void:
 	var manager: ObjectManager = _main.object_manager
 	var bands := {"advance": 6, "rush": 12, "charge": 14}
 	manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
-	assert_int(manager._cap_band_inches(bands)).is_equal(12)
+	assert_float(manager._cap_band_inches(bands)).is_equal(12.0)
 	var charge_mode := int(ObjectManager.MovementCap.get("CHARGE", -1))
 	assert_int(charge_mode).is_greater_equal(0)
 	manager.set_movement_cap(charge_mode)
-	assert_int(manager._cap_band_inches(bands)).is_equal(14)
+	assert_float(manager._cap_band_inches(bands)).is_equal(14.0)
 	manager.set_movement_cap(ObjectManager.MovementCap.OFF)
-	assert_int(manager._cap_band_inches(bands)).is_equal(14)
+	assert_float(manager._cap_band_inches(bands)).is_equal(14.0)
 
 
 func test_reach_hunt_range_bonus_reaches_the_real_volley() -> void:

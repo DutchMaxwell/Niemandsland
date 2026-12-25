@@ -17548,7 +17548,7 @@ func _army_stream_complete(buf: Dictionary) -> bool:
 ## All units received — build the whole army in ONE pass: rebuild the units, download every
 ## model with a single ensure_models call (feeds the loading bar like a self-import), spawn
 ## all model objects, then restore markers / heroes / regiment trays.
-func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary) -> void:
+func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spells: Array = []) -> void:
 	# The stream finished — cancel the inactivity timeout so it can't abort the build below.
 	_import_await_guard.clear(player_id)
 	var buf: Dictionary = _incoming_armies.get(player_id, {})
@@ -17615,6 +17615,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary) -> 
 	_note_remote_list_system(units, buf.army_name)
 	if _army_seat_taken(player_id):
 		opr_army_manager.retire_army(player_id)
+	opr_army_manager.merge_player_spells({player_id: spells.filter(func(s: Variant) -> bool: return s is Dictionary)})   # after the retire, which drops the seat's old list
 	opr_army_manager.armies[player_id] = null
 	opr_army_manager._create_army_tray(player_id, buf.army_name, OPRArmyManager.army_color(player_id, Color.GRAY))
 	_remote_army_names[player_id] = buf.army_name

@@ -19,6 +19,13 @@ static func receive(main: Node, title: String, net_id: int, expected := 1, missi
 	await main._on_remote_army_complete(2, {})
 
 
+## A recording net stands in for the table's own: its army frames reach the receivers main wires to the real one.
+static func wire_army_receivers(main: Node, net: Node) -> void:
+	net.remote_army_header_received.connect(main._on_remote_army_header)
+	net.remote_army_unit_received.connect(main._on_remote_army_unit)
+	net.remote_army_complete_received.connect(main._on_remote_army_complete)
+
+
 ## The roads that open and close the loading panel: the table's own handlers, under names a suite may use.
 static func army_header(main: Node, slot: int, title: String, count: int, from_peer := 0) -> void:
 	main.network_manager._command_sender = from_peer

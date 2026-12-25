@@ -2224,7 +2224,7 @@ func broadcast_object_visibility(object_id: int, is_visible: bool) -> void:
 ## Signals for batched army sync
 signal remote_army_header_received(player_id: int, army_name: String, unit_count: int)
 signal remote_army_unit_received(unit_data: Dictionary, objects_data: Array, player_id: int)
-signal remote_army_complete_received(player_id: int, rule_descriptions: Dictionary)
+signal remote_army_complete_received(player_id: int, rule_descriptions: Dictionary, spells: Array)
 
 ## Delay between unit batch RPCs to pace large armies gracefully (the relay limit is
 ## 2000 msg/s, so this is comfort-pacing, not a hard requirement). The sender pauses
@@ -2301,12 +2301,12 @@ func sync_army_unit(unit_data: Dictionary, objects_data: Array, player_id: int) 
 
 ## RPC: Army sync complete — all units sent
 @rpc("any_peer", "call_remote", "reliable")
-func sync_army_complete(player_id: int, rule_descriptions: Dictionary) -> void:
+func sync_army_complete(player_id: int, rule_descriptions: Dictionary, spells: Array = []) -> void:
 	var sender := _get_sender()
 	if not _accept_army_frame(sender, player_id):
 		return
-	print("[Network] Army complete from peer %d (player_id=%d, %d rule descriptions)" % [sender, player_id, rule_descriptions.size()])
-	remote_army_complete_received.emit(player_id, rule_descriptions)
+	print("[Network] Army complete from peer %d (player_id=%d, %d rule descriptions, %d spells)" % [sender, player_id, rule_descriptions.size(), spells.size()])
+	remote_army_complete_received.emit(player_id, rule_descriptions, spells)
 
 
 ## Broadcast army import in batches to all peers
@@ -2343,10 +2343,12 @@ func broadcast_army_batched(
 		var objs: Array = objects_per_unit[i] if i < objects_per_unit.size() else []
 		_remote_call("sync_army_unit", [units_data[i], objs, player_id], 0)
 
-	# 3. Complete — carries the army's rule descriptions so remote tooltips resolve.
+	# 3. Complete — carries the army's rule descriptions so remote tooltips resolve, and its spell list: only the
+	# importing table read the army book, and the other table's state and save must have it too.
 	await get_tree().create_timer(ARMY_BATCH_DELAY_MS / 1000.0).timeout
 	if _validate_rpc_ready("broadcast_army_complete"):
-		_remote_call("sync_army_complete", [player_id, rule_descriptions], 0)
+		var spells: Array = army_manager.get_all_player_spells().get(player_id, []) if army_manager != null else []
+		_remote_call("sync_army_complete", [player_id, rule_descriptions, spells], 0)
 
 
 # ===== Runtime Unit Creation (Reinforcement / Split / Spawn) =====
