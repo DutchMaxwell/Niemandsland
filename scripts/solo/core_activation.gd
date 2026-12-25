@@ -1806,10 +1806,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r["kind"]) == "defense" and roller != unit and not main._solo_is_ai_unit(roller) \
 				and main._solo_i_own_unit(roller):   # step 42 (O21): a local defender sees its saves coming, as on the table
 			await main._solo_ask_saves(unit, roller, _shot_weapon(unit, lines), int(r["faces"]), int(r["target"]), 0)
-		if kind == "dangerous" and not ai:
-			# #3858: the core rolls a player's Dangerous test with no sentence (P4.D-19); the table names the test the core
-			# asked for, with its dice count, before the dice line (`run_ai`'s beat writes the same line for the AI).
-			main._solo_log_dangerous_test(unit, int(r["faces"]))
+		if kind == "dangerous":
+			# #3858: the core rolls a Dangerous test with no sentence (P4.D-19); the table names the test the core asked for, with
+			# its dice count, before the dice line. A later move's test may be another unit's; a lone Hero rolls for its host.
+			main._solo_log_dangerous_test(unit if unit.get_attached_heroes().has(roller) else roller, int(r["faces"]))
 		var leg_before: String = main._solo_leg
 		if not mapped.is_empty():
 			main._solo_leg = str(mapped[1])   # AI-G4 H1a: dice.jsonl's `leg` of the roll
@@ -2611,7 +2611,7 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 		t.append_array(cast_inputs(report))   # CC-12: the planned casts, after the intent and before the first faces
 	# Step 42b: the table's presentation of the volley (_present); its stage opens before the core's first line.
 	# P4.D-19: the core prints no sentence for the Dangerous test (its first throw): the table's own two stand in for it, in
-	# the table's words and places - the test line before the roll, the wound line right after it - and the staged volley
+	# the table's words and places - the test line before the roll (`drive`), the wound line right after it - and the staged volley
 	# does not take that throw for its first hit roll. `reported` is the table's dice count; a first throw of another
 	# size or target means the core did not roll the test the table reported (a defect, reported; it then shows as a hit roll).
 	var dice := reported if owns_dangerous else 0
@@ -2636,9 +2636,7 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 		if ev == "throw" and st["first"]:
 			st["first"] = false
 			st["test"] = int(a["count"]) == dice and int(a["target"]) == DANGEROUS_TARGET
-			if st["test"]:
-				main._solo_log_dangerous_test(unit, dice)
-			else:
+			if not st["test"]:
 				_dangerous_mismatch(unit, dice, "its first throw is %s dice at %s+" % [a["count"], a["target"]])
 		if st["test"] and (ev == "throw" or ev == "thrown"):
 			if ev == "thrown":
