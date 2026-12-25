@@ -950,6 +950,21 @@ impl Terrain {
         NONE
     }
 
+    /// Can a way of `reach` metres from one of `from` to one of `to` (world metres) touch `class` ground, painted or free-placed?
+    /// Only the straight distances to the piece and on from it are read, so a yes is no promise, a no is one.
+    pub fn within_reach(&self, from: &[V3], to: &[V3], reach: f64, class: fn(i32) -> bool) -> bool {
+        let turned = |p: V3, by: f64| [f64::from(p[0]) * by.cos() - f64::from(p[2]) * by.sin(), f64::from(p[0]) * by.sin() + f64::from(p[2]) * by.cos()];
+        let near = |at: &dyn Fn(V3) -> [f64; 2], he: [f64; 2]| {
+            let least = |ps: &[V3]| ps.iter().map(|&p| { let q = at(p); (q[0].abs() - he[0]).max(0.0).hypot((q[1].abs() - he[1]).max(0.0)) }).fold(f64::INFINITY, f64::min);
+            least(from) + least(to) <= reach
+        };
+        self.cells.iter().any(|(&(i, j), &k)| class(k) && near(&|p| {
+            let q = turned(p, self.neg_rot);
+            [q[0] - (i as f64 + 0.5 - self.half_grid) * self.cell_m, q[1] - (j as f64 + 0.5 - self.half_grid) * self.cell_m]
+        }, [self.cell_m * 0.5; 2]))
+            || self.sandbox.iter().any(|s| class(s.kind) && near(&|p| turned([(f64::from(p[0]) - s.c[0]) as f32, 0.0, (f64::from(p[2]) - s.c[1]) as f32], s.yaw), s.he))
+    }
+
     /// GF / AoF Core Rules v3.6.1, Terrain: does a base of `radius` metres on the straight way `a` -> `b` (world metres)
     /// move through `class` ground, painted cells and free-placed (turned) pieces alike? Every door asks this one.
     pub fn way_crosses(&self, a: V3, b: V3, radius: f64, class: fn(i32) -> bool) -> bool {

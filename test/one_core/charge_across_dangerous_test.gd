@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
 ## A charge whose way into contact crosses Dangerous ground or a ruin (GF / AoF 3.6.1 core rules, terrain and charge moves):
 ## the unit may charge, takes ONE Dangerous test for it, as many dice as it has wounds left, and then fights. On the board OWED
-## the way of the landing crosses the ground already, for a player's automatic charge and for the computer's. On the board RUIN
+## the way of the landing crosses the ground already, for a player's automatic charge and for the computer's. On the board BELT
+## no way leads round it; below EPOCH_199_MARK_GRANTS nobody charges there. On the board RUIN
 ## the landing owes nothing and just the last way into contact crosses it; below EPOCH_199_MARK_GRANTS that charge falls
 ## short. Real: the main scene, NmlCore, the tray, the whole activation. Constructed: the units and the painted cells.
 
@@ -11,6 +12,8 @@ const TEST_LINE := "Dangerous terrain test for the whole unit"
 ## Inches: the chargers and the target (32 mm bases), and the 3" cells by their centre.
 const OWED := {"chargers": [Vector2(-1.3, 0), Vector2(-2.6, 0), Vector2(-3.9, 0)], "target": Vector2(-2.4, 11.4),
 	"dangerous": [Vector2(-1.5, 4.5)], "containers": []}
+const BELT := {"chargers": [Vector2(-1.3, 0), Vector2(-2.6, 0), Vector2(-3.9, 0)], "target": Vector2(-2.4, 11.4),
+	"dangerous": [], "belt_z": 4.5, "containers": []}   # a whole row of the table
 ## A ruin counts as Dangerous ground for a model whose whole way is over 6".
 const RUIN := {"chargers": [Vector2(0.2, 0), Vector2(-1.1, 0), Vector2(-2.4, 0)], "target": Vector2(-0.1, 13.0),
 	"dangerous": [], "ruins": [Vector2(-4.5, 7.5)], "containers": [Vector2(1.5, 4.5), Vector2(4.5, 4.5)]}
@@ -63,6 +66,8 @@ func _unit(pid: int, unit_name: String, at_in: Array, tough: int, attacks: int) 
 func test_a_charge_across_dangerous_ground_rolls_one_test_and_fights(epoch: int, player: bool, board: Dictionary, tests: int, melees: int,
 		test_parameters := [
 			[AiActRecorder.EPOCH_199_MARK_GRANTS, true, OWED, 1, 1], [AiActRecorder.EPOCH_199_MARK_GRANTS, false, OWED, 1, 1],
+			[AiActRecorder.EPOCH_199_MARK_GRANTS, true, BELT, 1, 1], [AiActRecorder.EPOCH_199_MARK_GRANTS, false, BELT, 1, 1],
+			[AiActRecorder.EPOCH_199_MARK_GRANTS - 1, true, BELT, 0, 0], [AiActRecorder.EPOCH_199_MARK_GRANTS - 1, false, BELT, 0, 0],
 			[AiActRecorder.EPOCH_199_MARK_GRANTS, true, RUIN, 1, 1], [AiActRecorder.EPOCH_199_MARK_GRANTS - 1, true, RUIN, 0, 0]]) -> void:
 	AiActRecorder.rules_epoch = epoch
 	if player:   # the charger is player 1
@@ -75,7 +80,8 @@ func test_a_charge_across_dangerous_ground_rolls_one_test_and_fights(epoch: int,
 	SoloHarness.lesson_paused(_main)
 	SoloHarness.hold_ai_reply(_main)
 	var o: Node3D = _main.terrain_overlay
-	for c: Vector2 in board["dangerous"]:
+	var row: Array = range(24).map(func(i: int) -> Vector2: return Vector2(3.0 * i - 34.5, board["belt_z"])) if board.has("belt_z") else []
+	for c: Vector2 in board["dangerous"] + row:
 		o.grid_cells[o.world_to_cell(Vector3(c.x, 0, c.y) * INCH)] = o.TerrainType.DANGEROUS
 	for c: Vector2 in board.get("ruins", []):
 		o.grid_cells[o.world_to_cell(Vector3(c.x, 0, c.y) * INCH)] = o.TerrainType.RUINS
