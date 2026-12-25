@@ -219,3 +219,34 @@ fn morale_test_spells_probe_and_move_by_owner_pick_while_unprobed_keeps_auto() {
         }
     }
 }
+
+/// The move across Dangerous ground (GF / AoF Core Rules v3.6.1 p. 1) owes the target its test, placed by the bearer's player or
+/// by the game; the unit is Shaken already, so its wounds owe no second Morale Test. A move over clear ground and an older game: none.
+#[test]
+fn the_moved_target_is_tested_on_dangerous_ground_and_takes_one_morale_test() {
+    let frame = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+    let mines = crate::terrain::Obb { c: [14.0 * IN2M, 0.0], he: [0.5 * IN2M, 24.0 * IN2M], yaw: 0.0, kind: crate::terrain::DANGEROUS, slabs: Vec::new() };
+    let board = Terrain::build(&crate::terrain::PlainTerrain { sandbox: vec![mines], cell_params: frame, ..Default::default() });
+    let (st, statics) = mc_fixture(false, 12.0);
+    let run = |epoch, answer: Option<&str>| {
+        let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, dangerous_end_morale: true, ..Seams::default() };
+        let (mut t, mut rolled) = (vec![Begin, hold_intent()], Vec::new());
+        t.extend(answer.map(|o| Choice { id: "mind_control:a:b".into(), option: o.into() }));
+        loop {
+            match step_activation(&statics, &st, "a", &board, seams, &t, true) {
+                ActStep::NeedRoll { faces, kind, .. } => {
+                    rolled.push((kind, faces));
+                    t.push(Faces(if kind == "dangerous" { vec![1, 6] } else { vec![1; faces] }));
+                }
+                ActStep::Done { state, .. } => return (rolled, state.alive[2], state.shaken[2]),
+                other => panic!("not over: {other:?}"),
+            }
+        }
+    };
+    let (east, west) = (spot(0, 15.5, -0.75), spot(0, 9.0, -0.75));
+    for answer in [Some(east.as_str()), None] {
+        assert_eq!(run(CURRENT_RULES_EPOCH, answer), (vec![("morale", 1), ("dangerous", 2)], 1, true), "{answer:?}");
+        assert_eq!(run(198, answer), (vec![("morale", 1)], 2, true), "{answer:?}");
+    }
+    assert_eq!(run(CURRENT_RULES_EPOCH, Some(&west)), (vec![("morale", 1)], 2, true), "clear ground");
+}

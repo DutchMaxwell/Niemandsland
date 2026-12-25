@@ -1079,6 +1079,9 @@ fn player_retreat_charge_holding_after_a_win_does_not_spend_a_strike() {
 #[path = "activation_charger_step.rs"]
 mod charger_step;
 
+#[path = "activation_other_moves_dangerous.rs"]
+mod other_moves_dangerous;
+
 #[path = "activation_strike_defenders.rs"]
 mod strike_defenders;
 

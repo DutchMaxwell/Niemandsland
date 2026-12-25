@@ -330,7 +330,7 @@ use super::*;
                     }
                     "terrain" => {
                         st.buffs[1].push(super::v361_buff_grants::grant("Regeneration"));
-                        roll_consolidate_dangerous(&stats, &mut st, 1, "Def".into(), 1, cover, seams, (&mut tray, &mut shot));
+                        late_move::take(&stats, &mut st, 1, 1, cover, seams, &mut tray, &mut shot);
                     }
                     "hazardous" => { hazardous_self_wounds(&stats, &mut st, 1, "Gun", 1, 1, cover, seams, &mut tray, &mut shot, &mut None); }
                     _ => {

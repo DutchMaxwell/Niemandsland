@@ -327,6 +327,7 @@ fn exact_zone_attempts(call: &MoveCall, header: &MoveHeader) -> Vec<(usize, Vec<
                 zones.push(Zone {
                     c,
                     r: (call.opts.radii[j] + call.opts.radii[idx] - CONTACT_SLIDE_EPS_IN).max(0.0),
+                    whole_leg: false,
                 });
             }
         }
