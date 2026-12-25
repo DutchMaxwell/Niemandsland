@@ -1,9 +1,10 @@
 extends GdUnitTestSuite
 ## A guest that comes back gets the host's full state. A load then puts three things on screen that the state alone does
 ## not: the unit strip, the battle log's round and the carried relic (hidden at its spot). The re-sync must do the same.
-## Drives the real main._sync_state_to_peer and main._rpc_sync_game_state over main.tscn.
+## Drives the real state send and receive over main.tscn.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const INCH := 0.0254
 
 var _runner: GdUnitSceneRunner
@@ -37,7 +38,7 @@ func test_a_restarted_guest_sees_what_a_load_would_show() -> void:
 		"units": [_unit("a", "Carriers"), _unit("b", "Others")]})
 	client.free()
 	army.player_id = 1
-	await _main._on_opr_army_imported(army, 1)
+	await ArmyImportFlow.accept(_main, army)
 	am.settle_spawn_drop()
 	await E2EBoot.settle(get_tree())
 	am.advance_round()
@@ -46,13 +47,13 @@ func test_a_restarted_guest_sees_what_a_load_would_show() -> void:
 	_main.map_layout_editor.mission_objectives = spots
 	_main.terrain_overlay.update_objectives([Vector3(-6 * INCH, 0, 2 * INCH)])
 	SoloController.mission_reset("end", {}, [{"carried_by": carrier.unit_id}])
-	_main._solo_rebind_carried_after_load()
+	ArmyImportFlow.show_carried(_main)
 	var real = _main.network_manager
 	var net := SkirmishTable.WireNet.new()
 	net.is_host = true
 	net.army_manager = am
 	_main.network_manager = net
-	_main._sync_state_to_peer(2)
+	ArmyImportFlow.send_state(_main, 2)
 	_main.network_manager = real
 	var state: Dictionary = bytes_to_var(var_to_bytes(net.wire.back()["p"]["state"]))
 	net.free()
@@ -62,7 +63,7 @@ func test_a_restarted_guest_sees_what_a_load_would_show() -> void:
 	_main.battle_log.current_round = 1
 	await _runner.simulate_frames(2)
 	assert_int(_main.unit_dock._cards.size()).is_equal(0)
-	await _main._rpc_sync_game_state(state)
+	await ArmyImportFlow.join(_main, state)
 	await E2EBoot.settle(get_tree())
 	assert_int(_main.unit_dock._cards.size()).override_failure_message("unit strip").is_equal(2)
 	assert_int(_main.battle_log.current_round).override_failure_message("log round").is_equal(2)
