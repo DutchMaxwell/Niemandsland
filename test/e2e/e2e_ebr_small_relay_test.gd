@@ -67,15 +67,17 @@ func _apart(gap: float) -> float:
 	return gap + 25.0 / 25.4
 
 
-## The Hero "Leader" with the buff (two picks), "Relay" `relay_gap` from them and "Far" `far_gap` behind the relay.
-## `hero_radio` gives the Leader the rule too.
+## The Hero "Leader" with the buff, "Relay" `relay_gap` from them and "Far" `far_gap` behind the relay. Three "Near" units
+## stand beside the Leader: the buff picks up to four, so the owner is asked whether or not "Far" is legal.
 func _three(sys: String, seat: String, player: int, relay_gap: float, far_gap: float, item := "Field Radio",
 		extra: Array = [], extra_spots: Dictionary = {}) -> Dictionary:
 	var entries := [_entry("Leader", 1, [_rule("Hero"), _rule("Tough", 9), _rule("Immobile")], {"Munitioner": BUFF}),
 		_entry("Far", 1, [_rule("Tough", 6)], {item: "Extended Buff Range"}),
-		_entry("Relay", 1, [_rule("Tough", 3)], {item: "Extended Buff Range"})] + extra
+		_entry("Relay", 1, [_rule("Tough", 3)], {item: "Extended Buff Range"}), _entry("Near1", 1, [_rule("Tough", 3)]),
+		_entry("Near2", 1, [_rule("Tough", 3)]), _entry("Near3", 1, [_rule("Tough", 3)])] + extra
 	var spots := {"Leader": Vector2(0.0, 0.0), "Relay": Vector2(_apart(relay_gap), 0.0),
-		"Far": Vector2(_apart(relay_gap) + _apart(far_gap), 0.0)}
+		"Far": Vector2(_apart(relay_gap) + _apart(far_gap), 0.0), "Near1": Vector2(0.0, _apart(2.0)),
+		"Near2": Vector2(0.0, -_apart(2.0)), "Near3": Vector2(-_apart(2.0), 0.0)}
 	spots.merge(extra_spots)
 	return await _table(sys, seat, player, entries, spots)
 
@@ -83,6 +85,7 @@ func _three(sys: String, seat: String, player: int, relay_gap: float, far_gap: f
 ## The Leader activates and ends on the card; the pick card gets `picks` checked. `_asked` holds the names it offered.
 func _end_activation(units: Dictionary, picks: Array) -> void:
 	assert_bool(await _t.start(units["Leader"])).override_failure_message(_said()).is_true()
+	SoloHarness.instant(_t.main, false)   # an instant table asks nobody
 	var done := [false]
 	(func() -> void:
 		await _t.end(units["Leader"])
@@ -140,7 +143,7 @@ func test_no_relay_out_of_reach(relay_gap: float, far_gap: float, other_hero: bo
 ## The computer's Hero picks the far unit too.
 func test_the_computer_picks_the_far_unit_through_a_relay() -> void:
 	var units := await _three("gff", "S", 2, 5.0, 23.0)
-	for name in ["Far", "Relay"]:
+	for name in ["Far", "Relay", "Near1", "Near2", "Near3"]:
 		(units[name] as GameUnit).is_activated = true
 	var acted: GameUnit = await _t.main._solo_activate_one_ai()
 	assert_object(acted).override_failure_message(_said()).is_same(units["Leader"])
