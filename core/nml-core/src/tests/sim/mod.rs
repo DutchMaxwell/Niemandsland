@@ -2160,6 +2160,7 @@ mod effect_hits_live_defense;
 mod lone_hero_printed_199;
 mod sight_line_measured_199;
 mod way_grazes_terrain_199;
+mod a_flight_ends_clear_199;
 mod leaving_the_ring_199;
 mod blast_remainder_choice;
 mod blast_spill_owner_choice;
