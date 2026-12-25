@@ -10,12 +10,18 @@ var _t: SkirmishTable
 var _squad: GameUnit
 var _leader: GameUnit
 var _foe: GameUnit
+var _epoch0 := 0
+
+
+func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
 
 
 func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	AiActRecorder.rules_epoch = _epoch0   # teardown skips it where the scene is already gone
 
 
 ## A squad with its Hero who carries the spell; `fallen`: the squad's only model is taken off the table first.

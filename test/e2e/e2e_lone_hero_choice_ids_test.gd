@@ -10,12 +10,14 @@ var _t: SkirmishTable
 var _squad: GameUnit
 var _leader: GameUnit
 var _foe: GameUnit
+var _epoch0 := 0
 var _asked: Array[String] = []   # the choice ids sent to the guest, the unit ids as names
 var _answered: Array[int] = []
 var _wounds_asked: Array[String] = []   # whose wound prompts opened on this table
 
 
 func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
 	_asked.clear()
 	_answered.clear()
 	_wounds_asked.clear()
@@ -25,6 +27,7 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	AiActRecorder.rules_epoch = _epoch0   # teardown skips it where the scene is already gone
 
 
 ## This table hosts and attacks with the Foe (player 1); the guest's unit is a squad with its Hero, or the Hero alone once
@@ -153,7 +156,8 @@ func test_a_lone_hero_may_hold_his_strike_back(seat: String, test_parameters := 
 
 ## The wounds of the Hero's strike back are the attacker's to allocate, as they are against a Hero of his own.
 func test_the_attacker_allocates_the_lone_heros_strike_back() -> void:
-	await _table("H", 199, true, {"blade": {"name": "Blade", "range_in": 0, "attacks": 16, "count": 1, "rules": []}})
+	# 40 thrown attacks leave the wound card out about once in 100 000 runs; three Tough(14) models outlast 40 wounds.
+	await _table("H", 199, true, {"blade": {"name": "Blade", "range_in": 0, "attacks": 40, "count": 1, "rules": []}, "tough": 14})
 	var off_batch := func(e: Dictionary) -> void:   # a wound card opens only off the batch table; thrown dice ignore the seed
 		if str(e["text"]).begins_with("Leader strikes back"):
 			SoloHarness.instant(_t.main, false)
