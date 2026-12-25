@@ -6771,7 +6771,8 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		var dist := MoveIntent.distance_inches(from, solo_controller.unit_centre(hu))
 		var holder: GameUnit = CoreActivation.chain_holder(hu)   # G4-T2: cover and Armor(X) read the member holding the models
 		var in_cover := holder != null and CoreActivation.unit_in_cover(holder, solo_controller)
-		var tough: int = maxi(int(core.rules_unit_rating(AiEv.rules_view(hu, false), "Tough")), 1)
+		var by := CoreActivation.rules_holder(hu)   # a Hero left alone is weighed by his own numbers
+		var tough: int = maxi(int(core.rules_unit_rating(AiEv.rules_view(by, false), "Tough")), 1)
 		var armor := int(core.rules_unit_rating(AiEv.rules_view(holder, false), "Armor")) if holder != null and RulesRegistry.unit_rule_active(holder, "Armor") else 0
 		# The official key's "nearest" compares in 1" bands (SoloController.TARGET_TIE_BAND_IN — tabletop
 		# measuring precision); a genuine tie is where the rules would roll a die, resolved by EV below.
@@ -6779,9 +6780,8 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 			"dist": floorf(dist / SoloController.TARGET_TIE_BAND_IN), "activated": hu.is_activated,
 			"in_cover": in_cover,
 			# Armor(X) counts as Defense X+ (wave 5) — the overlay key ranks the REAL save value.
-			"defense": int(core.combat_armored_defense(holder.get_defense(), armor)) if holder != null else 0, "is_hero": hu.is_hero(), "has_upgrade": false, "upgrade_cost": 0,
-			"single_tough": hu.models.size() == 1 and tough > 1, "has_tough": tough > 1,
-			"remaining_tough": hu.get_alive_count() * tough,
+			"defense": int(core.combat_armored_defense(holder.get_defense(), armor)) if holder != null else 0, "is_hero": by.is_hero(), "has_upgrade": false, "upgrade_cost": 0,
+			"single_tough": by.models.size() == 1 and tough > 1, "has_tough": tough > 1, "remaining_tough": by.get_alive_count() * tough,
 			# #339: the Blast overlay's currency — models the multiplier actually reaches.
 			"blast_pref": mini(maxi(int(profile.get("blast", 0)), 0), _solo_combined_alive(hu)),
 		})

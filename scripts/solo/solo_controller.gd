@@ -1575,11 +1575,12 @@ func _all_weapon_rules(unit: GameUnit) -> Array:
 ## tiers are not representable in this data (flagged in docs/archive/SOLO_AI_RULES_COVERAGE.md) → defaults.
 func _overlay_descriptor(td: Dictionary) -> Dictionary:
 	var hu := td["unit"] as GameUnit
-	var tough: int = maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(hu, false), "Tough"), 1)
-	var alive: int = maxi(hu.get_alive_count(), 1)
+	var by := CoreActivation.rules_holder(hu)
+	var tough: int = maxi(CoreActivation.rules_core().rules_unit_rating(AiEv.rules_view(by, false), "Tough"), 1)
+	var alive: int = maxi(by.get_alive_count(), 1)
 	return {"dist": float(td["d"]), "activated": bool(td.get("activated", false)),
-		"in_cover": CoreActivation.unit_in_cover(hu, self), "defense": hu.get_defense(),
-		"is_hero": hu.is_hero(), "has_upgrade": false, "upgrade_cost": 0,
+		"in_cover": CoreActivation.unit_in_cover(by, self), "defense": by.get_defense(),
+		"is_hero": by.is_hero(), "has_upgrade": false, "upgrade_cost": 0,
 		"single_tough": alive == 1 and tough > 1, "has_tough": tough > 1,
 		"remaining_tough": tough * alive,
 		# #339: the unit-level tie path has no single weapon profile, so the Blast
@@ -5599,10 +5600,11 @@ static func bounding_rule_names(unit: GameUnit) -> Array:
 		var rolled := str((unit.unit_properties.get("bounding_roll", {}) as Dictionary).get("rule", ""))
 		if not rolled.is_empty():   # a roll kept by an older save has no name
 			return [rolled]
-	if RulesRegistry.unit_rule_active(unit, "Bounding"):
+	var by := CoreActivation.rules_holder(unit)
+	if RulesRegistry.unit_rule_active(by, "Bounding"):
 		out.append("Bounding")
 		return out
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Bounding"):
+	for e in RulesRegistry.unit_rules_of_primitive(by, "Bounding"):
 		out.append(str((e as Dictionary).get("name", "")))
 	return out
 

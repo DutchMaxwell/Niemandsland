@@ -343,10 +343,10 @@ func test_end_after_a_hero_shot_opens_the_step() -> void:
 
 func test_end_opens_dash_while_only_the_hero_lives() -> void:
 	_t = await SkirmishTable.boot(self, "S")
-	var host := _t.unit("gf", 1, "Runner", 1, 9, 0.0, 0.0, {}, ["Dash"])
+	var host := _t.unit("gf", 1, "Runner", 1, 9, 0.0, 0.0)
 	host.unit_properties["faction_folder"] = "custodian_brothers"
 	host.unit_properties["quality"] = 2
-	var hero := _t.unit("gf", 1, "Runner Hero", 1, 9, 0.0, 2.0, {}, ["Hero"])
+	var hero := _t.unit("gf", 1, "Runner Hero", 1, 9, 0.0, 2.0, {}, ["Hero", "Dash"])   # his own rule: the dead squad's ends with it
 	hero.unit_properties["faction_folder"] = "custodian_brothers"
 	hero.unit_properties["quality"] = 2
 	_attach(host, hero)
@@ -356,7 +356,7 @@ func test_end_opens_dash_while_only_the_hero_lives() -> void:
 	assert_bool(await _t.press(host, "End activation")).is_true()
 	await _t.runner.simulate_frames(3)
 	assert_bool(CoreActivation.last_move_open(host)).override_failure_message("\n".join(_t.lines)).is_true()
-	assert_bool(_has("Dash: Runner rolled")).is_true()
+	assert_bool(_has("Dash: Runner Hero rolled")).is_true()
 
 
 var _offer_took := true

@@ -383,6 +383,15 @@ static func chain_holder(unit: GameUnit) -> GameUnit:
 	return unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
 
 
+## The member of `unit` whose printed rules answer for it now, the core's answer (`NmlCore.rules_holder`): from version 199 the
+## joined Hero once the squad's own models are gone (not in AoF: Regiments).
+static func rules_holder(unit: GameUnit) -> GameUnit:
+	if unit == null or unit.get_attached_heroes().is_empty():
+		return unit
+	var k := int(rules_core().rules_holder(AiEv.rules_view(unit), AiActRecorder.rules_epoch))
+	return unit if k == 0 else unit.get_attached_heroes().filter(func(h) -> bool: return h is GameUnit)[k - 1]
+
+
 ## Who pays each price in `costs` for a cast of `caster` as the table stands, the core's answer (`NmlCore.cast_payers`: its own
 ## tokens, then the Spell Accumulators): price -> [{unit, tokens}] in spend order, the caster first; [] = they hold too few.
 static func cast_payers(sc: SoloController, caster: GameUnit, costs: Array) -> Dictionary:
@@ -4464,7 +4473,7 @@ static func _roll_start_inches(main, gu: GameUnit, s: Dictionary) -> void:
 		main._sync_unit_property(gu, "bounding_roll", kept)
 		var dice := ("%dD3" % int(d["dice"]) if int(d["dice"]) > 1 else "D3") + ("+%d" % int(d["plus"]) if int(d["plus"]) > 0 else "")
 		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" of %s\" - every move band +%.0f\" this activation" % [
-			str(d["rule"]), gu.get_name(), kept["in"], dice, kept["in"]])
+			str(d["rule"]), rules_holder(gu).get_name(), kept["in"], dice, kept["in"]])
 	(s["transcript"][1] as Dictionary)["bounding_in"] = float(kept["in"])
 
 
@@ -5677,7 +5686,7 @@ static func _open_dash(main, gu: GameUnit) -> bool:
 	if d.is_empty():
 		return false
 	main._sync_unit_property(gu, "dash_round", round_no)
-	_begin_last_move(main, gu, float(d["inches"]), str(d["rule"]), "%s: %s rolled %.0f\"" % [d["rule"], gu.get_name(), d["inches"]])
+	_begin_last_move(main, gu, float(d["inches"]), str(d["rule"]), "%s: %s rolled %.0f\"" % [d["rule"], rules_holder(gu).get_name(), d["inches"]])
 	return true
 
 
@@ -6569,7 +6578,8 @@ static func owner_strafing_pick(main, gu: GameUnit, trails: Array) -> Dictionary
 
 ## The rule-reading part of a unit's profile, as the core's registry doors read it: rule names, item grants, system,
 ## faction.
-static func _rules_profile(gu: GameUnit) -> Dictionary:
+static func _rules_profile(unit: GameUnit) -> Dictionary:
+	var gu := rules_holder(unit)
 	var rules: Array = []
 	for r in AuraPicks.kept_rules(gu):
 		rules.append(str(r) if r is String else str((r as Dictionary).get("name", "")))

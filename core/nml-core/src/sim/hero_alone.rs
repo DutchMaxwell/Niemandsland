@@ -15,8 +15,9 @@ pub(crate) fn standing_member(state: &State, si: usize, seams: Seams) -> Option<
 /// The member whose printed rules unit `si` acts by: from `EPOCH_199_MARK_GRANTS` what a fallen squad prints no longer answers
 /// for its lone Hero (GF and AoF Core Rules v3.6.1 p. 2, Hero). AoF: Regiments keeps its reading.
 pub(crate) fn rules_member(state: &State, si: usize, rules_epoch: u32) -> usize {
-    let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
-    standing_member(state, si, seams).filter(|_| state.profile(si).game_system != crate::regiment::REGIMENTS).unwrap_or(si)
+    let heroes = &state.attached[si];
+    let k = crate::unit::rules_holder(&state.profile(si).game_system, state.alive[si], heroes.iter().map(|&h| state.alive[h]), rules_epoch);
+    if k == 0 { si } else { heroes[k - 1] }
 }
 
 /// The printed rules of that member.
