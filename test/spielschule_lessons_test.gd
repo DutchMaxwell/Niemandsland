@@ -82,8 +82,7 @@ func test_s02_has_three_steps() -> void:
 	var steps := SpielschuleLessons.steps_for("S-02")
 	assert_array(steps).has_size(3)
 	assert_str(steps[0].id).is_equal("terrain_piece")
-	assert_str(steps[0].text).contains("Place")
-	assert_str(steps[0].text).contains("drag")
+	assert_str(steps[0].text).is_equal("Turn on Terrain Mode and add at least three pieces of scenery, including a forest. For each piece, pick it from the shelf, click Place, then drag it into position.")
 
 
 func test_s03_has_four_steps() -> void:

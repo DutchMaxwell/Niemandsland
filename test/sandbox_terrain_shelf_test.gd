@@ -57,11 +57,9 @@ func test_shelf_hint_tells_the_truth() -> void:
 	var om := StubObjectManager.new()
 	auto_free(om)
 	var shelf := _shelf(om)
-	var texts: Array = []
+	var hint := ""
 	for l in shelf.find_children("*", "Label", true, false):
-		texts.append((l as Label).text)
-	# The click on the table comes back with its cure; until then the hint names Place and the drag.
-	var hint := " ".join(texts)
-	assert_str(hint).contains("Place")
-	assert_str(hint).not_contains("click on the table")
-	assert_str(hint).not_contains("Esc cancels")
+		if (l as Label).text.begins_with("Pick a piece"):
+			hint = (l as Label).text
+	assert_str(hint).override_failure_message("shelf hint says: %s" % hint) \
+		.is_equal("Pick a piece and click Place.\nDrag it into position. Hold R to rotate.")

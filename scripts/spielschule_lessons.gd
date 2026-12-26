@@ -24,7 +24,7 @@ const _S01_STEPS := [
 
 
 const _S02_STEPS := [
-	{"id": "terrain_piece", "text": "Turn on Terrain Mode and add at least three pieces of scenery, including a forest. For each piece, pick it from the shelf, click Place, then drag it from the table edge into position.",
+	{"id": "terrain_piece", "text": "Turn on Terrain Mode and add at least three pieces of scenery, including a forest. For each piece, pick it from the shelf, click Place, then drag it into position.",
 		"rule": "p.11", "all": [
 			{"check": "at_least", "args": {"key": "terrain_pieces", "n": 3}},
 			{"check": "at_least", "args": {"key": "forest_pieces", "n": 1}}]},

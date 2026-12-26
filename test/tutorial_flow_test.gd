@@ -176,7 +176,7 @@ func test_t09b_paint_step_names_the_paint_button() -> void:
 		.is_equal("Choose Paint and paint a Ruins or Forest region.")
 
 
-## The controls lessons say exactly what the player sees on screen (eleven approved sentences).
+## The controls lessons say exactly what the player sees on screen (eleven sentences).
 func test_controls_lesson_texts_are_exact() -> void:
 	var expected := {
 		"T-04": {
@@ -203,6 +203,7 @@ func test_controls_lesson_texts_are_exact() -> void:
 			"spacing": "Drag a model onto a nearby model from a different unit, even one of your own. Let go while the bases overlap and the game nudges them apart until they touch.",
 		},
 	}
+	var checked := 0
 	for lesson: Dictionary in Flow.build_tool_track():
 		var lesson_id := String(lesson.get("id", ""))
 		if not expected.has(lesson_id):
@@ -211,6 +212,8 @@ func test_controls_lesson_texts_are_exact() -> void:
 			var step_id := String(step.get("id", ""))
 			if not (expected[lesson_id] as Dictionary).has(step_id):
 				continue
+			checked += 1
 			assert_str(String(step.get("text", ""))).override_failure_message(
 				"%s/%s text" % [lesson_id, step_id]) \
 				.is_equal(String(expected[lesson_id][step_id]))
+	assert_int(checked).override_failure_message("expected eleven checked sentences, found %d" % checked).is_equal(11)
