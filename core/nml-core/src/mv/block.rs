@@ -17,7 +17,7 @@ use crate::geom::V3;
 use crate::io::Seams;
 use crate::regiment::{self, Arc, Block};
 use crate::regiment_move::{charge_end, check, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
-use crate::regiment_terrain::{block_terrain, may_stand, BlockWalk};
+use crate::regiment_terrain::{block_terrain, may_stand, may_sweep, BlockWalk};
 use crate::state::State;
 use crate::terrain::{self, Obb, Terrain};
 use crate::IN2M;
@@ -109,12 +109,17 @@ pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, ban
     let printed = state.profile(ci);
     let holds = [&printed.special_rules, &printed.item_grants].into_iter().any(|rules| crate::rules::has_special_rule(rules, "Immobile"));
     let (name, seams) = (&state.profile(si).name, Seams { rules_epoch, ..Seams::default() });
+    let flies = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Flying");
     let way = |mv: &BlockMove| {
         let walk = block_terrain(state, si, name, seams, t, mv)?;
         let far = if walk.difficult { "more than 6\" through Difficult terrain" } else { "beyond the Charge move with its climbs" };
-        within_band(&walk, band_in).then_some(()).ok_or_else(|| format!("{name}: {far}"))
+        within_band(&walk, band_in).then_some(()).ok_or_else(|| format!("{name}: {far}"))?;
+        // longer than Difficult ground allows: the closing slide may not enter any
+        let free = walk.difficult || walk.strode || flies(si);
+        Ok(!free && walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
     };
-    let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t) };
+    let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, flies(u), long, rules_epoch);
+    let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
     Some(charge_end(state, si, ci, name, band_in, holds, &ground).map(|end| {
         let hit = end.side.map(|side| ChargeHit { side, target: end.target });
         Landing { hit, ..land(state, t, si, &b, &end.approach, end.charger, band_in, rules_epoch) }
@@ -168,6 +173,14 @@ pub(crate) fn land(state: &State, t: &Terrain, si: usize, b: &Block, mv: &BlockM
     }).collect();
     let placed = stand(state, si, b, end);
     let mut land = walked_landing(&placed, si, t, &walked, band_in, true, rules_epoch);
+    // Dangerous ground touched by a charge's closing slide counts like the way before it; the slide costs no inches
+    if end != mv.path.to {
+        let slid: Vec<Vec<Vec<[f64; 2]>>> = places(state, si, b).iter().map(|&(_, l)| {
+            vec![[at(to.centre, end.facing_rad), at(end.centre, end.facing_rad)].map(|k| { let p = k.to_world(l); [p[0], p[2]] }).to_vec()]
+        }).collect();
+        let slide = walked_landing(&placed, si, t, &slid, band_in, true, rules_epoch);
+        land.dangerous.iter_mut().zip(slide.dangerous).for_each(|(d, s)| *d |= s);
+    }
     land.pose = placed.regiment[si].map(|p| (si, p));
     if mv.path.turn_rad != 0.0 {
         // `check` names the action in its line; `plain_move` does not know whether it runs an Advance or a Rush, so ours does not

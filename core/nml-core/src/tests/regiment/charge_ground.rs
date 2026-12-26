@@ -64,17 +64,29 @@ fn a_wall_with_no_way_round_refuses_the_charge_and_says_why() {
     assert!(charge(&st, &t).is_ok());
 }
 
+/// The target may not move: `st` with an Immobile unit 1. One that may move turns and slides instead, for the models a
+/// blocked charger is short of.
+pub(super) fn holding(st: &mut State) {
+    let (mut list, mut roster) = (st.profiles.list.clone(), (*st.roster).clone());
+    let mut still = list[roster.profile[1]].clone();
+    still.special_rules.push("Immobile".into());
+    roster.profile[1] = list.len();
+    list.push(still);
+    (st.profiles, st.roster) = (Rc::new(crate::state::Profiles { list, index: Default::default() }), Rc::new(roster));
+}
+
 /// RED: the closing shuffle ends inside the building beside the target's front. The charger closes up next to it.
 #[test]
 fn the_closing_shuffle_stops_beside_a_building() {
     let mut st = facing_off(10, 10, 5, [0.0, 12.0], 180.0);
     put(&mut st, 1, 10, 5, [2.0, 1.9], 0.0);
+    holding(&mut st);
     // tier cell (9, 9): x and z from 3" to 6"
     let land = charge(&st, &piece_board(0, &[], &[], &[153])).unwrap();
     let hit = land.hit.unwrap();
     assert_eq!((hit.side, hit.target), (Arc::Front, None));
     let right = land.end.iter().map(|p| f64::from(p[0]) / IN2M + BASE_IN / 2.0).fold(f64::NEG_INFINITY, f64::max);
-    assert!((2.5..=3.0 + TOUCH_IN).contains(&right), "the right end stands at {right}");
+    assert!((2.5..=3.0 + REST_TOUCH_IN).contains(&right), "the right end stands at {right}");
     let front = land.end.iter().map(|p| f64::from(p[2]) / IN2M - BASE_IN / 2.0).fold(f64::INFINITY, f64::min);
     assert!((front - (1.9 + BASE_IN)).abs() <= TOUCH_IN, "flush on the target's front: {front}");
 }
@@ -85,6 +97,7 @@ fn the_closing_shuffle_stops_beside_a_building() {
 fn the_closing_shuffle_never_steps_over_a_wall() {
     let mut st = facing_off(10, 10, 5, [1.5, 8.0], 180.0);
     put(&mut st, 1, 10, 5, [4.5, 0.0], 0.0);
+    holding(&mut st);
     let t = piece_board(0, &[], &[[[4.2 * IN2M, 1.2 * IN2M], [4.2 * IN2M, 6.0 * IN2M]]], &[]);
     let land = charge(&st, &t).unwrap();
     assert_eq!(land.hit.map(|h| (h.side, h.target)), Some((Arc::Front, None)));

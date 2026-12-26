@@ -8,7 +8,7 @@ use crate::regiment_move::{charge_pose, ChargeEnd, Ground, Pose};
 
 /// `regiment_move::charge_end` over open ground.
 fn charge_end(st: &State, charger: usize, target: usize, name: &str, band: f64, holds: bool, table: &Obb) -> Result<ChargeEnd, String> {
-    let ground = Ground { table: table.clone(), way: &|_| Ok(()), stands: &|_, _| true };
+    let ground = Ground { table: table.clone(), way: &|_| Ok(false), stands: &|_, _| true, sweeps: &|_, _, _| true };
     crate::regiment_move::charge_end(st, charger, target, name, band, holds, &ground)
 }
 use crate::terrain::Obb;
@@ -75,10 +75,10 @@ fn the_shuffle_stops_beside_another_unit() {
 }
 
 /// The target's rear stands half an inch from the table's edge, and one rank of five comes along the edge onto its left
-/// flank. The least shuffle would hang the rank over the edge, so it shuffles on until its end just reaches it, still
-/// with the most frontage. RED: the edge not read; no place tried that just reaches it.
+/// flank. Its closing turn would swing the rank over the edge, which no turn may (AoF: Regiments Advanced Rules v3.6.1,
+/// General Movement), so it stays as it came into contact, and the charge still lands. RED: the turn not read.
 #[test]
-fn the_shuffle_stops_at_the_table_edge() {
+fn the_closing_turn_never_swings_over_the_table_edge() {
     let (half, deep) = (2.5 * BASE_IN, 0.5 * BASE_IN);
     let edge_in = TABLE.he[1] / IN2M;
     let mut st = facing_off(10, 5, 5, [0.0, 0.0], 0.0);
@@ -89,10 +89,8 @@ fn the_shuffle_stops_at_the_table_edge() {
     put(&mut st, 0, 5, 5, [x, -edge_in + 1.3], -15.0);
     let end = charge_end(&st, 0, 1, "A", 12.0, true, &TABLE).unwrap();
     assert_eq!((end.side, end.target), (Some(Arc::FlankLeft), None), "{end:?}");
+    assert_eq!(end.charger, end.approach.path.to, "no closing turn over the edge");
     assert!(end.approach.rects.iter().all(|r| crate::regiment::obb_inside(r, &TABLE)), "the way itself stays on the table");
-    let [cx, _, cz] = end.charger.centre.map(|m| m / IN2M);
-    assert!((cx - half - deep).abs() < 1e-6 && (cz + edge_in - half).abs() < 1e-6, "its end on the edge: {end:?}");
-    assert_eq!(in_contact(&after(&st, &end), 1, 0), 2, "both ranks of the flank in contact");
 }
 
 /// A rank of five stands an inch before the target's front, so no block fits flush between them. The charger comes past

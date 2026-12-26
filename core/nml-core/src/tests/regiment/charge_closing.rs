@@ -104,7 +104,8 @@ fn with_hero(gap: f64) -> State {
 fn a_hero_beside_the_block_in_difficult_ground_holds_the_unit_to_six_inches() {
     let lanes: Vec<[f64; 2]> = [10.0, 13.0].iter().flat_map(|&i| [12.0, 13.0, 14.0].map(|j| [i, j])).collect();
     let t = piece_board(FOREST, &lanes, &[], &[]);
-    let why = charge(&with_hero(8.0), &t).unwrap_err();
+    // a free pivot swings a corner up to 2" ahead, so 10" of gap stay longer than 6" whatever way is taken
+    let why = charge(&with_hero(10.0), &t).unwrap_err();
     assert!(why.contains("Difficult terrain"), "{why}");
     assert!(charge(&with_hero(5.0), &t).is_ok());
 }

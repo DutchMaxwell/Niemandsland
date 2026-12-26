@@ -183,17 +183,24 @@ fn front_row(state: &State, u: usize, b: &Block) -> Vec<[f64; 3]> {
         .collect()
 }
 
-/// The facing of `target` that `charger` must charge and align with: the target arc holding most of the charger's
-/// front-row models at declaration; on a tie, the arc holding the centre point of that row (design L4; AoF: Regiments
-/// Advanced Rules v3.6.1, Charge Moves). A centre exactly on a corner ray belongs where `arc_of` puts it (L13). `None`
-/// unless both units are regiment blocks.
-pub fn charged_arc(state: &State, charger: usize, target: usize) -> Option<Arc> {
+/// The charger's front-row models and how many of them stand in each of the target's arcs (`ARCS` order).
+fn votes(state: &State, charger: usize, target: usize) -> Option<(Vec<[f64; 3]>, [usize; 4])> {
     let (cb, tb) = (block(state, charger)?, block(state, target)?);
     let row = front_row(state, charger, &cb);
     let mut counts = [0usize; 4];
     for &p in &row {
         counts[ARCS.iter().position(|&a| a == arc_of(&tb, p))?] += 1;
     }
+    Some((row, counts))
+}
+
+/// The facing of `target` that `charger` must charge and align with: the target arc holding most of the charger's
+/// front-row models at declaration; on a tie, the arc holding the centre point of that row (design L4; AoF: Regiments
+/// Advanced Rules v3.6.1, Charge Moves). A centre exactly on a corner ray belongs where `arc_of` puts it (L13). `None`
+/// unless both units are regiment blocks.
+pub fn charged_arc(state: &State, charger: usize, target: usize) -> Option<Arc> {
+    let tb = block(state, target)?;
+    let (row, counts) = votes(state, charger, target)?;
     let most = counts.iter().copied().max().filter(|&m| m > 0)?;
     let mut leaders = ARCS.iter().zip(counts).filter(|&(_, c)| c == most).map(|(&a, _)| a);
     match (leaders.next(), leaders.next()) {
@@ -310,36 +317,133 @@ pub(crate) fn turns_inside(state: &State, u: usize, centre: [f64; 3], from_rad: 
     })
 }
 
-/// The ground a block charges over, as its caller reads it (`mv::block::block_charge`): the table, whether an approach may
-/// be walked (`Err`: the player's reason), and whether a block may rest where a state stands it.
+/// The ground a block charges over, as its caller reads it (`mv::block::block_charge`): the table; whether an approach may
+/// be walked (`Ok`: and whether it is already longer than Difficult terrain allows, `Err`: the player's reason); whether a
+/// block may rest where a state stands it; and whether unit `u` may push its bases over `swept`, `long` as `way` answered.
 pub struct Ground<'a> {
     pub table: Obb,
-    pub way: &'a dyn Fn(&BlockMove) -> Result<(), String>,
+    pub way: &'a dyn Fn(&BlockMove) -> Result<bool, String>,
     pub stands: &'a dyn Fn(&State, usize) -> bool,
+    pub sweeps: &'a dyn Fn(&[Obb], usize, bool) -> bool,
 }
 
-/// May the block at `from`, turned and closed up, shuffle sideways to `to`? It never moves onto a place that is not `clear`
-/// (AoF: Regiments Advanced Rules v3.6.1, Impassable Terrain). Only the turn passes through things (Pivoting), so where
-/// that ends on one the shuffle may leave it. The steps are shorter than any base.
-fn shuffles(from: &Block, to: Pose, clear: &dyn Fn(Pose) -> bool) -> bool {
-    let there = Block { centre: to.centre, facing_rad: to.facing_rad, ..*from };
-    let side = there.to_local(from.centre)[0];
-    let steps = (side.abs() / PIVOT_STEP_M).ceil() as i32;
-    (0..steps).map(|k| Pose { centre: there.to_world([side * (1.0 - f64::from(k) / f64::from(steps)), 0.0]), ..to })
-        .skip_while(|&p| !clear(p)).all(clear)
+/// How a block closes up on a side: where it ends, how many models of its front row and how much of its frontage (in
+/// millionths of a metre) are in contact, and how far it slid (metres).
+#[derive(Clone, Copy, Debug)]
+struct Closing {
+    pose: Pose,
+    models: usize,
+    length: i64,
+    slid_m: f64,
 }
 
-/// The best flush pose (`flush_poses`) of block unit `u` in which every base it carries stands within the table, none on
-/// another unit, and the ground lets it rest and shuffle there.
-fn flush(state: &State, u: usize, shown: Arc, wall: &Obb, ground: &Ground) -> Option<Pose> {
-    let others: Vec<usize> = (0..state.units()).filter(|v| *v != u && !state.attached[u].contains(v) && state.alive[*v] > 0).collect();
-    let clear = |to: Pose| stood(state, u, to).is_some_and(|st| {
+impl Closing {
+    /// More models in contact beat fewer, then more frontage, then the shorter way.
+    fn beats(&self, other: &Self) -> bool {
+        (self.models, self.length) > (other.models, other.length) || (self.models, self.length) == (other.models, other.length) && self.slid_m < other.slid_m - EPS_M
+    }
+}
+
+/// The contact of block unit `u`, its `shown` side on `wall`, when its centre stands `x` along it: the models of the row
+/// that faces the wall, and the frontage.
+fn contact(state: &State, u: usize, shown: Arc, wall: &Obb) -> Option<impl Fn(f64) -> (usize, i64)> {
+    let (seen, [_, _, front]) = seen_from(state, u, shown)?;
+    let flank = matches!(shown, Arc::FlankLeft | Arc::FlankRight);
+    let row: Vec<(f64, f64)> = moved_bases(state, u).into_iter().filter_map(|(p, he)| {
+        let (l, [across, along]) = (seen.to_local(p), if flank { [he[1], he[0]] } else { he });
+        (l[1] + along >= front - SNAP_M).then_some((l[0], across))
+    }).collect();
+    let (half, reach) = (seen.half_extents[0], wall.he[0]);
+    let shared = move |centre: f64, half: f64| ((reach.min(centre + half) - (-reach).max(centre - half)) / 1e-6).round() as i64;
+    // the block faces the wall, so a place to its right lies to the wall's left
+    Some(move |x: f64| (row.iter().filter(|(l, h)| shared(x - l, *h) > 0).count(), shared(x, half)))
+}
+
+/// The living units a block unit `u` may not stand on or pass through.
+fn others(state: &State, u: usize) -> Vec<usize> {
+    (0..state.units()).filter(|v| *v != u && !state.attached[u].contains(v) && state.alive[*v] > 0).collect()
+}
+
+/// The best place for block unit `u` flush with its `shown` side on `wall`, however it gets there: every base on the table,
+/// none on another unit, and the ground lets it rest. `None`: there is none, or none within the looked-at places.
+fn best_place(state: &State, u: usize, shown: Arc, wall: &Obb, ground: &Ground) -> Option<(usize, i64)> {
+    let (others, score) = (others(state, u), contact(state, u, shown, wall)?);
+    let along = Block { centre: [0.0; 3], facing_rad: wall.yaw, ..block(state, u)? }.to_world([1.0, 0.0]);
+    let mut places: Vec<((usize, i64), Pose)> = flush_poses(state, u, shown, wall, &others, Some(&ground.table))?.into_iter()
+        .map(|p| (score((p.centre[0] - wall.c[0]) * along[0] + (p.centre[2] - wall.c[1]) * along[2]), p)).collect();
+    places.sort_by(|a, b| b.0.cmp(&a.0));
+    places.into_iter().find(|&(_, to)| stood(state, u, to).is_some_and(|st| {
         let rects: Vec<Obb> = moved_bases(&st, u).into_iter().map(|(p, he)| rect(p, he, to.facing_rad)).collect();
         rects.iter().all(|r| crate::regiment::obb_inside(r, &ground.table)) && others.iter().all(|&v| !crate::regiment::rects_hit(&rects, &st, v, OVERLAP_M))
             && (ground.stands)(&st, u)
+    })).map(|(s, _)| s)
+}
+
+/// The closing turn and slide of block unit `u`, standing where its approach ended, onto `wall`, a side of unit `onto`
+/// (AoF: Regiments Advanced Rules v3.6.1, Charge Moves). It turns about its centre, which may cross anything but the table
+/// edge; it closes up straight ahead of the side it shows; it slides along that side. Both are moves: no unit, no wall, no
+/// impassable ground, every base over its whole way; closing up may only leave the unit faced. The slide stops at the last
+/// legal place. `seen` keeps the stretches already walked along this wall. `None`: no contact this way.
+#[allow(clippy::too_many_arguments)]
+fn close_up(state: &State, u: usize, shown: Arc, wall: &Obb, onto: usize, long: bool, ground: &Ground, seen: &mut Vec<(bool, f64, f64)>) -> Option<Closing> {
+    let (others, from, score) = (others(state, u), block(state, u)?, contact(state, u, shown, wall)?);
+    let poses = flush_poses(state, u, shown, wall, &others, Some(&ground.table))?;
+    let first = *poses.first()?;
+    let (s, c) = (first.facing_rad - from.facing_rad).sin_cos();
+    if !turns_inside(state, u, from.centre, from.facing_rad, s.atan2(c), &ground.table) {
+        return None;
+    }
+    let start = Pose { centre: from.centre, facing_rad: first.facing_rad };
+    let turned = stood(state, u, start)?;
+    let around: Vec<([f64; 2], [f64; 2])> = moved_bases(&turned, u).into_iter().map(|(p, he)| ([p[0] - from.centre[0], p[2] - from.centre[2]], he)).collect();
+    // may the turned block be pushed from centre `a` to centre `b`, straight along one of its own axes?
+    let passes = |a: Pose, b: Pose, leaving: Option<usize>| {
+        let ((s, c), dx, dz) = (first.facing_rad.sin_cos(), b.centre[0] - a.centre[0], b.centre[2] - a.centre[2]);
+        let by = [(dx * c - dz * s).abs(), (dx * s + dz * c).abs()];
+        let swept: Vec<Obb> = around.iter().map(|&([x, z], he)| rect([a.centre[0] + x + dx / 2.0, 0.0, a.centre[2] + z + dz / 2.0], [he[0] + by[0] / 2.0, he[1] + by[1] / 2.0], first.facing_rad)).collect();
+        let free = |v: &usize| leaving == Some(*v) || leaving.is_some_and(|w| state.attached[w].contains(v)) || !crate::regiment::rects_hit(&swept, &turned, *v, OVERLAP_M);
+        swept.iter().all(|r| crate::regiment::obb_inside(r, &ground.table)) && others.iter().all(free) && (ground.sweeps)(&swept, u, long)
+    };
+    let along = Block { centre: [0.0; 3], facing_rad: wall.yaw, ..from }.to_world([1.0, 0.0]);
+    let x_of = |p: [f64; 3]| (p[0] - wall.c[0]) * along[0] + (p[2] - wall.c[1]) * along[2];
+    let x_first = x_of(first.centre);
+    let at = |x: f64| Pose { centre: [first.centre[0] + along[0] * (x - x_first), first.centre[1], first.centre[2] + along[2] * (x - x_first)], ..first };
+    let x0 = x_of(from.centre);
+    if !passes(start, at(x0), Some(onto)) {
+        return None;
+    }
+    let reach = |goal: f64| {
+        let mut ok = x0;
+        while (goal - ok).abs() > EPS_M {
+            let next = if (goal - ok).abs() <= PIVOT_STEP_M { goal } else { ok + PIVOT_STEP_M.copysign(goal - ok) };
+            if !passes(at(ok), at(next), None) {
+                // the last legal place: halve the step that failed
+                let (mut low, mut high) = (ok, next);
+                for _ in 0..8 {
+                    let mid = (low + high) / 2.0;
+                    if passes(at(low), at(mid), None) { low = mid } else { high = mid }
+                }
+                return low;
+            }
+            ok = next;
+        }
+        ok
+    };
+    let places: Vec<f64> = poses.iter().map(|p| x_of(p.centre)).collect();
+    // the stretch of the wall this start can slide on; two starts on one stretch share it
+    let known = seen.iter().find(|&&(l, low, high)| l == long && (low..=high).contains(&x0)).map(|&(_, low, high)| (low, high));
+    let (low, high) = known.unwrap_or_else(|| {
+        let found = (reach(places.iter().copied().fold(x0, f64::min)), reach(places.iter().copied().fold(x0, f64::max)));
+        seen.push((long, found.0, found.1));
+        found
     });
-    let from = block(state, u)?;
-    flush_poses(state, u, shown, wall, &others, Some(&ground.table))?.into_iter().find(|&to| clear(to) && shuffles(&from, to, &clear))
+    // the end of a stretch counts only where no exact place says the same: it reaches into its neighbour by the slack
+    let ends: Vec<f64> = [low, high].into_iter().filter(|end| places.iter().all(|x| (x - end).abs() > 2.0 * OVERLAP_M)).collect();
+    let mut reached: Vec<Closing> = places.into_iter().filter(|x| (low - OVERLAP_M..=high + EPS_M).contains(x)).chain(ends)
+        .map(|x| { let (models, length) = score(x); Closing { pose: at(x), models, length, slid_m: (x - x0).abs() } })
+        .filter(|c| c.length > 0).collect();
+    reached.sort_by(|a, b| if a.beats(b) { std::cmp::Ordering::Less } else if b.beats(a) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal });
+    reached.into_iter().find(|c| stood(state, u, c.pose).is_some_and(|st| (ground.stands)(&st, u)))
 }
 
 /// How a charge ends: the side it hit, the approach into contact, the charger's pose after it closed the gap and shuffled,
@@ -352,26 +456,83 @@ pub struct ChargeEnd {
     pub target: Option<Pose>,
 }
 
+/// Our search for a closing: the ways onto `side` in `charge_reach`'s order, each closed up by `close`, until one has the
+/// contact `enough`; else the best closing of all. Without `enough` the first way is all that is asked. Also the first way
+/// at all; `Err` is the player's reason when there is none.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn closing_ways(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: Band, ground: &Ground,
+    enough: Option<(usize, i64)>, close: &dyn Fn(&State, bool) -> Option<Closing>) -> Result<(BlockMove, Option<(BlockMove, Closing)>), String> {
+    let (first, best) = (std::cell::RefCell::new(None), std::cell::RefCell::new(None::<(BlockMove, Closing)>));
+    let taken = charge_reach(state, charger, target, side, name, band, &|mv| {
+        let long = (ground.way)(mv).map_err(Some)?;
+        first.borrow_mut().get_or_insert_with(|| mv.clone());
+        let Some(enough) = enough else { return Ok(()) };
+        if let Some(found) = stood(state, charger, mv.path.to).and_then(|there| close(&there, long)) {
+            let mut best = best.borrow_mut();
+            if best.as_ref().is_none_or(|(_, b)| found.beats(b)) {
+                *best = Some((mv.clone(), found));
+            }
+            if (found.models, found.length) >= enough {
+                return Ok(());
+            }
+        }
+        Err(None)
+    });
+    match (first.into_inner(), taken) {
+        (Some(first), _) => Ok((first, best.into_inner())),
+        (None, why) => Err(why.err().unwrap_or_default()),
+    }
+}
+
 /// The whole charge of block unit `charger` on `target` (AoF: Regiments Advanced Rules v3.6.1, Charge Moves; spec RG-15,
-/// RG-16): the approach onto the charged facing, then flush on it. Where another unit or the `ground` is in the way of
-/// every flush pose, the target realigns onto the charger instead (design L8), unless `target_holds` (Immobile, L9). A
-/// facing that allows neither gives way to the next one; if none allows it, the charger stays as it came into contact.
-/// `Err` when no facing can be reached: such a charge is not offered.
+/// RG-16): the approach, then flush. One order of answers: on the charged side every way for the charger alone; then the
+/// target realigns too (design L8), unless `target_holds` (Immobile, L9), when the charger alone gets no flush contact or
+/// its slide is blocked and the target brings more models into contact; then the other sides, most votes first; and with
+/// no flush pair anywhere the charger stays as it came into contact. `Err` when no side can be reached: not offered.
 pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band: impl Into<Band>, target_holds: bool, ground: &Ground) -> Result<ChargeEnd, String> {
-    let (band, first) = (band.into(), charged_arc(state, charger, target));
+    let band = band.into();
+    let first = charged_arc(state, charger, target);
+    let mut sides = vec![first];
+    if let Some((_, counts)) = votes(state, charger, target) {
+        let mut rest: Vec<(Arc, usize)> = ARCS.into_iter().zip(counts).filter(|&(a, _)| Some(a) != first).collect();
+        rest.sort_by(|a, b| b.1.cmp(&a.1));
+        sides.extend(rest.into_iter().map(|(a, _)| Some(a)));
+    }
     let (mut touched, mut why) = (None, None);
-    for side in std::iter::once(first).chain(ARCS.into_iter().filter(|_| first.is_some()).map(Some).filter(|&a| a != first)) {
-        let approach = match charge_reach(state, charger, target, side, name, band, ground.way) {
-            Ok(approach) => approach,
+    for side in sides {
+        let wall = side.and_then(|arc| side_rect(state, target, arc));
+        // alone first: stop at a closing as good as the best place along this side
+        let enough = wall.as_ref().and_then(|wall| best_place(state, charger, Arc::Front, wall, ground));
+        let stretches = std::cell::RefCell::new(Vec::new());
+        let alone = closing_ways(state, charger, target, side, name, band, ground, enough, &|there, long| {
+            close_up(there, charger, Arc::Front, wall.as_ref()?, target, long, ground, &mut stretches.borrow_mut())
+        });
+        let (way, alone) = match alone {
+            Ok(found) => found,
             Err(e) => { why.get_or_insert(e); continue }
         };
-        let end = ChargeEnd { side, charger: approach.path.to, target: None, approach };
-        let aligned = side.zip(stood(state, charger, end.charger)).and_then(|(arc, there)| {
-            let closed = flush(&there, charger, Arc::Front, &side_rect(&there, target, arc)?, ground).map(|charger| ChargeEnd { charger, ..end.clone() });
-            closed.or_else(|| flush(&there, target, arc, &side_rect(&there, charger, Arc::Front)?, ground).filter(|_| !target_holds).map(|t| ChargeEnd { target: Some(t), ..end.clone() }))
+        // every place along the side, blocked or not: fewer models than that and the target may have to turn
+        let all = side.zip(wall.as_ref()).and_then(|(_, wall)| {
+            let (score, half) = (contact(state, charger, Arc::Front, wall)?, block(state, charger)?.half_extents[0] + wall.he[0]);
+            (0..=(2.0 * half / PIVOT_STEP_M).ceil() as i32).map(|k| score(f64::from(k) * PIVOT_STEP_M - half)).max()
         });
-        if let Some(aligned) = aligned { return Ok(aligned); }
-        touched.get_or_insert(end);
+        let short = alone.as_ref().is_none_or(|(_, c)| all.is_some_and(|all| c.models < all.0));
+        let turned = side.filter(|_| short && !target_holds).and_then(|arc| {
+            let facing = side_rect(state, charger, Arc::Front)?;
+            let enough = contact(state, target, arc, &facing).map(|score| score(0.0));
+            let found = closing_ways(state, charger, target, side, name, band, ground, enough, &|there, _| {
+                close_up(there, target, arc, &side_rect(there, charger, Arc::Front)?, charger, false, ground, &mut Vec::new())
+            });
+            found.ok()?.1
+        });
+        let fewer = |c: &Closing| alone.as_ref().is_none_or(|(_, a)| c.models > a.models);
+        if let Some((approach, c)) = turned.filter(|(_, c)| fewer(c)) {
+            return Ok(ChargeEnd { side, charger: approach.path.to, target: Some(c.pose), approach });
+        }
+        if let Some((approach, c)) = alone {
+            return Ok(ChargeEnd { side, charger: c.pose, target: None, approach });
+        }
+        touched.get_or_insert(ChargeEnd { side, charger: way.path.to, target: None, approach: way });
     }
     touched.ok_or(why.unwrap_or_default())
 }
@@ -509,9 +670,10 @@ const AIMS: [f64; 7] = [0.0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75];
 /// `side`, the contact is on that side of the target's block (a corner belongs to both its sides); without it, or against
 /// a unit without a block, any contact counts. The simplest path wins: straight ahead, then a pivot on the spot, then a
 /// pivot further on; each pivot tries the aims, then every way that just passes a corner (a gap opens at one). `Err` is
-/// the player's reason, of the path that came furthest. Terrain is the caller's, as for `check`: a path `way` refuses is
-/// skipped and the search goes on.
-pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>, way: &dyn Fn(&BlockMove) -> Result<(), String>) -> Result<BlockMove, String> {
+/// the player's reason, of the path that came furthest. Terrain is the caller's, as for `check`: a path `take` refuses
+/// (`Some`: the ground's reason) or passes over (`None`) is skipped and the search goes on. It tries quarter inches and the
+/// angles named, not every angle.
+pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>, take: &dyn Fn(&BlockMove) -> Result<(), Option<String>>) -> Result<BlockMove, String> {
     use crate::regiment::{joined, obb_gap_m, rects_ahead_m, rects_gap_m, shapes};
     let band = band.into();
     let refuse = |r: Refusal| refusal_text(name, Mode::Charge, r);
@@ -569,9 +731,9 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
             if first_m + second_m > reach_m + EPS_M || edge.as_ref().is_some_and(|e| at(to).iter().all(|o| obb_gap_m(o, e) > SNAP_M)) { continue; }
             let clear = others.iter().all(|m| rects_ahead_m(&rects, m) + OVERLAP_M >= second_m);
             if let Some(found) = clear.then(|| check(state, charger, name, to, Mode::Charge, band).ok()).flatten() {
-                match way(&found) {
+                match take(&found) {
                     Ok(()) => return Ok(found),
-                    Err(why) => { ground_says.get_or_insert(why); }
+                    Err(why) => { if let Some(why) = why { ground_says.get_or_insert(why); } }
                 }
             }
             blocked.get_or_insert(to);

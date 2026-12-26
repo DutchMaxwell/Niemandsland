@@ -233,10 +233,12 @@ fn dangerous_ground_is_read_leg_by_leg() {
     assert!(crossed([2.5 * IN2M, 3.0 * IN2M], 0.5 * IN2M), "on the second leg");
 }
 
-/// Another unit stands where the shuffle would end: the block closes up right beside it, still flush.
+/// Another unit stands where the shuffle would end: the block closes up right beside it, still flush. The target is
+/// Immobile; one that may move turns and slides instead, for the model the charger is short of.
 #[test]
 fn a_unit_in_the_way_of_the_shuffle_stops_it() {
     let mut st = duel("aofr", 2.5, 8.0, 180.0);
+    super::charge_ground::holding(&mut st);
     let lone = -1.5 * IN2M;
     (st.positions[2], st.regiment[2]) = (vec![[lone, 0.0, 2.0 * HALF[1]]], None);
     st.alive[2] = 1;
