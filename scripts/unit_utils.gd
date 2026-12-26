@@ -129,7 +129,7 @@ static func get_combined_unit_models(obj: Node3D) -> Array[Node3D]:
 		host = attached_to
 	var result: Array[Node3D] = []
 	_append_unit_model_nodes(host, result)
-	for hero in host.unit_properties.get("attached_heroes", []):
+	for hero in host.get_attached_heroes():
 		if hero is GameUnit:
 			_append_unit_model_nodes(hero, result)
 	return result

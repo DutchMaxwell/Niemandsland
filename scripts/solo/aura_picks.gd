@@ -255,7 +255,7 @@ static func _joined_read(u: GameUnit, rules: Array, say: bool) -> Dictionary:
 	var items: Dictionary = u.unit_properties.get("item_grants", {}) if u != null else {}
 	# While a save loads the joined units are still ids: nobody has fallen yet.
 	if u == null or (granted.is_empty() and items.is_empty() and host.get_attached_heroes().is_empty()) \
-			or ([u.unit_properties.get("attached_to")] + u.get_attached_heroes()).any(func(x: Variant) -> bool: return x is String and x != ""):
+			or ([u.unit_properties.get("attached_to")] + u.unit_properties.get("attached_heroes", [])).any(func(x: Variant) -> bool: return x is String and x != ""):
 		return {"rules": rules, "lost": []}
 	var read := _last_answer(u, [host] + host.get_attached_heroes(), rules)
 	# A fallen squad is asked for its living Hero. Counted here: `SoloController.unit_gone` reads the rules, so it would come back here.
