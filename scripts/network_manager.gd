@@ -1211,6 +1211,11 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		var sender := _get_sender()
+		if sender != 0 and sender != HOST_PEER_ID:
+			var owner_slot := int((game_unit as GameUnit).unit_properties.get("player_id", 0))
+			if int(peer_to_slot.get(sender, 0)) != owner_slot:
+				return
 		game_unit.take_activation(activated, activation_round)
 		remote_activation_updated.emit(game_unit)
 

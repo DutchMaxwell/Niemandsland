@@ -51,7 +51,7 @@ func before_test() -> void:
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
 	SoloHarness.fast(_main)
-	_main._autosave_controller.set_lesson_paused(true)
+	SoloHarness.lesson_paused(_main, true)
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.solo_ai_slots = {}
 	_net = auto_free(WireNet.new())
@@ -65,6 +65,7 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
 	if _main != null:
+		_main.object_manager.host_free_move = false
 		_main.network_manager = _real_net
 		_main.radial_menu_controller.network_manager = _real_rmc_net
 		_main.object_manager._network_manager = _real_om_net
@@ -79,7 +80,7 @@ func _room(online: bool, my_slot: int, peer_to_slot: Dictionary) -> void:
 	_net.my_slot = my_slot
 	_net.is_host = online and my_slot == 1
 	_net.peer_to_slot = peer_to_slot.duplicate()
-	_main._apply_turn_token(my_slot)
+	SoloHarness.turn_token(_main, my_slot)
 
 
 func _plain(pid: int, uname: String, x_in: float) -> GameUnit:
@@ -94,8 +95,20 @@ func _plain(pid: int, uname: String, x_in: float) -> GameUnit:
 	return u
 
 
+func _wait_until(cond: Callable, ms := 5000) -> bool:
+	var until := Time.get_ticks_msec() + ms
+	while Time.get_ticks_msec() < until:
+		if cond.call():
+			return true
+		await get_tree().process_frame
+	return cond.call()
+
+
 func _present(gu: GameUnit) -> void:
 	_main.unit_dock.present_unit(gu)
+	await _wait_until(func() -> bool:
+		var cv := _main.unit_dock.get("_presented") as CardVisual
+		return _main.unit_dock.get_presented_unit() == gu and (cv == null or not cv.is_processing()))
 	await E2EBoot.settle(get_tree())
 
 
@@ -106,10 +119,99 @@ func _button(text: String = "Activate") -> Button:
 	return null
 
 
+func _click_control(c: Control) -> void:
+	if c == null:
+		return
+	var vp := _main.get_viewport()
+	var at := c.get_global_rect().get_center()
+	var w := c.get_window()
+	if w != null and w != vp:
+		at += Vector2(w.position)
+	E2EBoot.motion_canvas(vp, at)
+	await _runner.simulate_frames(1)
+	var under := vp.gui_get_hovered_control()
+	assert_bool(under == c or (under != null and c.is_ancestor_of(under))).override_failure_message(
+		"'%s' is covered at %s by %s" % [c.name, at, under.get_path() if under != null else "nothing"]).is_true()
+	E2EBoot.click_canvas(vp, at, true)
+	E2EBoot.click_canvas(vp, at, false)
+	await E2EBoot.settle(get_tree())
+
+
 func _press(text: String = "Activate") -> void:
 	var b := _button(text)
 	if b != null:
-		b.pressed.emit()
+		await _click_control(b)
+	else:
+		await E2EBoot.settle(get_tree())
+
+
+func _menu() -> RadialMenu:
+	return _main.radial_menu_controller.radial_menu
+
+
+func _nodes(u: GameUnit) -> Array:
+	var out: Array = []
+	for m in u.models:
+		out.append((m as ModelInstance).node)
+	return out
+
+
+func _open_radial(u: GameUnit) -> void:
+	_main.object_manager.context_menu_requested.emit(Vector2(960, 520), _nodes(u))
+	await _wait_until(func() -> bool:
+		var m := _menu()
+		if m == null or not m.is_open():
+			return false
+		var tw := m.get("_tween") as Tween
+		return tw == null or not tw.is_running())
+	await _runner.simulate_frames(2)
+
+
+func _radial_item(id: String) -> RadialMenu.RadialMenuItem:
+	for it in _menu()._items:
+		if (it as RadialMenu.RadialMenuItem).id == id:
+			return it
+	var tier = _menu().get("_tier")
+	for it in (tier if tier != null else []):
+		if (it as RadialMenu.RadialMenuItem).id == id:
+			return it
+	return null
+
+
+func _radial_reach(id: String) -> Vector2:
+	var m := _menu()
+	var tier = m.get("_tier")
+	if tier != null:
+		for k in (tier as Array).size():
+			if (tier[k] as RadialMenu.RadialMenuItem).id == id:
+				return m.get_global_transform_with_canvas() * (m.get("_pills")[k] as Rect2).get_center()
+	var n := m._items.size()
+	for i in n:
+		if (m._items[i] as RadialMenu.RadialMenuItem).id == id:
+			var a := -PI / 2.0 + i * TAU / n
+			var local := m._center_pos + Vector2(cos(a), sin(a)) * (m.menu_radius + m.center_radius) / 2.0
+			return m.get_global_transform_with_canvas() * local
+	return Vector2.INF
+
+
+func _click_radial(id: String) -> void:
+	var m := _menu()
+	if m == null or not m.is_open():
+		return
+	var tier = m.get("_tier")
+	if tier != null:
+		for it in (tier as Array):
+			if (it as RadialMenu.RadialMenuItem).id == id:
+				E2EBoot.motion_canvas(m.get_viewport(), _radial_reach("more"))
+				await _runner.simulate_frames(1)
+				break
+	var at := _radial_reach(id)
+	if at == Vector2.INF:
+		return
+	E2EBoot.motion_canvas(m.get_viewport(), at)
+	await _runner.simulate_frames(1)
+	E2EBoot.click_canvas(m.get_viewport(), at, true)
+	E2EBoot.click_canvas(m.get_viewport(), at, false)
 	await E2EBoot.settle(get_tree())
 
 
@@ -127,7 +229,7 @@ func test_guest_own_unit_still_offers_and_starts(timeout := 120000) -> void:
 	_room(true, 2, {1: 1, GUEST_PEER: 2})
 	_plain(1, "HostRifles", 0.0)
 	var mine := _plain(2, "GuestGuards", 12.0)
-	_main._apply_turn_token(2)
+	SoloHarness.turn_token(_main, 2)
 	await _present(mine)
 	assert_object(_button()).override_failure_message("guest's own unit lost its Activate button").is_not_null()
 	await _press()
@@ -138,7 +240,7 @@ func test_host_cannot_start_the_guests_unit(timeout := 120000) -> void:
 	_room(true, 1, {1: 1, GUEST_PEER: 2})
 	_plain(1, "HostRifles", 0.0)
 	var theirs := _plain(2, "GuestGuards", 12.0)
-	_main._apply_turn_token(2)
+	SoloHarness.turn_token(_main, 2)
 	await _present(theirs)
 	assert_object(_button()).override_failure_message("the host sees Activate on the guest's unit").is_null()
 	_net.wire.clear()
@@ -146,14 +248,14 @@ func test_host_cannot_start_the_guests_unit(timeout := 120000) -> void:
 	assert_bool(CoreActivation.session_open(theirs.unit_id)).override_failure_message("the guest's unit opened a session").is_false()
 	assert_bool(theirs.is_activated).override_failure_message("the host marked the guest's unit activated").is_false()
 	assert_int(_net.wire.size()).override_failure_message("the refused start sent frames: %s" % [_net.wire]).is_equal(0)
-	assert_int(_main._hotseat_side_on_turn()).override_failure_message("the refused start changed the turn").is_equal(2)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).override_failure_message("the refused start changed the turn").is_equal(2)
 
 
 func test_guest_cannot_start_the_hosts_unit(timeout := 120000) -> void:
 	_room(true, 2, {1: 1, GUEST_PEER: 2})
 	var theirs := _plain(1, "HostRifles", 0.0)
 	_plain(2, "GuestGuards", 12.0)
-	_main._apply_turn_token(1)
+	SoloHarness.turn_token(_main, 1)
 	await _present(theirs)
 	assert_object(_button()).override_failure_message("the guest sees Activate on the host's unit").is_null()
 	_net.wire.clear()
@@ -161,14 +263,14 @@ func test_guest_cannot_start_the_hosts_unit(timeout := 120000) -> void:
 	assert_bool(CoreActivation.session_open(theirs.unit_id)).override_failure_message("the host's unit opened a session").is_false()
 	assert_bool(theirs.is_activated).override_failure_message("the guest marked the host's unit activated").is_false()
 	assert_int(_net.wire.size()).override_failure_message("the refused start sent frames: %s" % [_net.wire]).is_equal(0)
-	assert_int(_main._hotseat_side_on_turn()).override_failure_message("the refused start changed the turn").is_equal(1)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).override_failure_message("the refused start changed the turn").is_equal(1)
 
 
 func test_hotseat_still_offers_both_sides(timeout := 120000) -> void:
 	_room(false, 1, {})
 	var p1 := _plain(1, "Rifles", 0.0)
 	var p2 := _plain(2, "Guards", 12.0)
-	_main._apply_turn_token(2)
+	SoloHarness.turn_token(_main, 2)
 	await _present(p2)
 	assert_object(_button()).override_failure_message("hot-seat P2 lost Activate").is_not_null()
 	await _press()
@@ -217,3 +319,165 @@ func test_the_activated_chip_still_corrects_the_other_players_unit(timeout := 12
 	await _present(theirs)
 	await _press("Activated")
 	assert_bool(theirs.is_activated).override_failure_message("the Activated chip no longer corrects the guest's unit").is_false()
+
+
+func test_the_wheel_greys_activate_on_the_other_players_unit(timeout := 120000) -> void:
+	_room(true, 1, {1: 1, GUEST_PEER: 2})
+	_plain(1, "HostRifles", 0.0)
+	var theirs := _plain(2, "GuestGuards", 12.0)
+	SoloHarness.turn_token(_main, 2)
+	await _open_radial(theirs)
+	var item := _radial_item("toggle_activate")
+	assert_object(item).override_failure_message("the wheel offers no Activate entry on the guest's unit").is_not_null()
+	if item == null:
+		return
+	_net.wire.clear()
+	await _click_radial("toggle_activate")
+	assert_bool(CoreActivation.session_open(theirs.unit_id)) \
+		.override_failure_message("the wheel started the guest's activation on the host's table").is_false()
+	assert_bool(theirs.is_activated) \
+		.override_failure_message("the wheel marked the guest's unit activated on the host's table").is_false()
+	assert_int(_net.wire.size()).override_failure_message("the refused wheel entry sent frames: %s" % [_net.wire]).is_equal(0)
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)).override_failure_message("the refused wheel entry changed the turn").is_equal(2)
+	assert_bool(item.enabled).override_failure_message("the wheel's Activate on the guest's unit is still enabled").is_false()
+	assert_str(item.tooltip).override_failure_message("the greyed Activate does not name the other player: %s" % item.tooltip) \
+		.is_equal("GuestGuards belongs to the other player")
+	_menu().close()
+
+
+func test_the_activated_chip_does_not_mark_the_other_players_unit(timeout := 120000) -> void:
+	_room(true, 1, {1: 1, GUEST_PEER: 2})
+	_plain(1, "HostRifles", 0.0)
+	var theirs := _plain(2, "GuestGuards", 12.0)
+	SoloHarness.turn_token(_main, 2)
+	await _present(theirs)
+	assert_object(_button("Activated")).override_failure_message("the guest's card lost its Activated chip").is_not_null()
+	_net.wire.clear()
+	await _press("Activated")
+	assert_bool(theirs.is_activated) \
+		.override_failure_message("the host marked the guest's unit activated through its chip").is_false()
+	assert_int(RoundHarness.hotseat_side_on_turn(_main)) \
+		.override_failure_message("the refused chip handed the turn on").is_equal(2)
+	assert_int(_net.wire.size()).override_failure_message("the refused chip sent frames: %s" % [_net.wire]).is_equal(0)
+
+
+func test_the_activated_chip_still_marks_the_owners_unit(timeout := 120000) -> void:
+	_room(true, 1, {1: 1, GUEST_PEER: 2})
+	var mine := _plain(1, "HostRifles", 0.0)
+	_plain(1, "HostSecond", 4.0)
+	_plain(2, "GuestGuards", 12.0)
+	SoloHarness.turn_token(_main, 1)
+	await _present(mine)
+	await _press("Activated")
+	assert_bool(CoreActivation.session_open(mine.unit_id) or mine.is_activated) \
+		.override_failure_message("the owner's Activated chip no longer starts or marks its own unit").is_true()
+
+
+func test_free_move_grants_no_activation_rights(timeout := 120000) -> void:
+	_room(true, 1, {1: 1, GUEST_PEER: 2})
+	_main.object_manager.host_free_move = true
+	_plain(1, "HostRifles", 0.0)
+	var theirs := _plain(2, "GuestGuards", 12.0)
+	SoloHarness.turn_token(_main, 2)
+	await _open_radial(theirs)
+	var item := _radial_item("toggle_activate")
+	assert_object(item).override_failure_message("free move removed the guest's Activate entry from the wheel").is_not_null()
+	if item == null:
+		return
+	_net.wire.clear()
+	await _click_radial("toggle_activate")
+	assert_bool(item.enabled).override_failure_message("free move unlocked the wheel's Activate on the guest's unit").is_false()
+	assert_str(item.tooltip).override_failure_message("free move changed the refusal reason: %s" % item.tooltip) \
+		.is_equal("GuestGuards belongs to the other player")
+	_menu().close()
+	await _main.radial_menu_controller.card_start_activation(theirs)
+	assert_bool(CoreActivation.session_open(theirs.unit_id)) \
+		.override_failure_message("free move let the host start the guest's activation").is_false()
+	assert_bool(theirs.is_activated) \
+		.override_failure_message("free move let the host mark the guest's unit").is_false()
+	assert_int(_net.wire.size()).override_failure_message("free move sent frames for the guest's unit: %s" % [_net.wire]).is_equal(0)
+
+
+func test_a_pending_slot_zero_grants_no_activation_rights(timeout := 120000) -> void:
+	_room(true, 0, {1: 1, GUEST_PEER: 2})
+	_net.is_host = false
+	var mine := _plain(1, "HostRifles", 0.0)
+	_plain(2, "GuestGuards", 12.0)
+	SoloHarness.turn_token(_main, 1)
+	await _open_radial(mine)
+	var item := _radial_item("toggle_activate")
+	assert_object(item).override_failure_message("a pending slot removed the unit's Activate entry from the wheel").is_not_null()
+	if item == null:
+		return
+	_net.wire.clear()
+	await _click_radial("toggle_activate")
+	assert_bool(item.enabled).override_failure_message("a pending slot unlocked the wheel's Activate").is_false()
+	assert_str(item.tooltip).override_failure_message("a pending slot changed the refusal reason: %s" % item.tooltip) \
+		.is_equal("HostRifles belongs to the other player")
+	_menu().close()
+	await _main.radial_menu_controller.card_start_activation(mine)
+	assert_bool(CoreActivation.session_open(mine.unit_id)) \
+		.override_failure_message("a pending slot let the unit start its activation").is_false()
+	assert_bool(mine.is_activated).override_failure_message("a pending slot let the unit be marked").is_false()
+	assert_int(_net.wire.size()).override_failure_message("a pending slot sent frames: %s" % [_net.wire]).is_equal(0)
+
+
+func _guest_truck_and_cargo() -> Array:
+	var truck := _plain(2, "GuestTruck", 0.0)
+	truck.unit_properties["special_rules"] = ["Transport(6)"]
+	var cargo := _plain(2, "GuestRiders", 0.04)
+	assert_bool(bool(_main.opr_army_manager.can_embark(cargo, truck).get("ok", false))) \
+		.override_failure_message("fixture: the guest's cargo cannot embark into its truck").is_true()
+	return [truck, cargo]
+
+
+func test_the_host_cannot_embark_the_guests_unit(timeout := 120000) -> void:
+	_room(true, 1, {1: 1, GUEST_PEER: 2})
+	_plain(1, "HostRifles", 12.0)
+	var tc := _guest_truck_and_cargo()
+	var truck: GameUnit = tc[0]
+	var cargo: GameUnit = tc[1]
+	SoloHarness.turn_token(_main, 2)
+	await _open_radial(cargo)
+	var item := _radial_item("embark_0")
+	assert_object(item).override_failure_message("the wheel offers no Embark entry on the guest's unit").is_not_null()
+	if item == null:
+		return
+	_net.wire.clear()
+	await _click_radial("embark_0")
+	assert_bool(item.enabled).override_failure_message("the wheel's Embark on the guest's unit is still enabled").is_false()
+	assert_str(item.tooltip).override_failure_message("the greyed Embark does not name the other player: %s" % item.tooltip) \
+		.is_equal("GuestRiders belongs to the other player")
+	_menu().close()
+	await _main.radial_menu_controller._embark_unit({"game_unit": cargo, "embark_target": truck})
+	assert_object(_main.opr_army_manager.transport_of(cargo)) \
+		.override_failure_message("the host embarked the guest's unit").is_null()
+	assert_bool(cargo.is_activated).override_failure_message("the host spent the guest's activation on embark").is_false()
+	assert_int(_net.wire.size()).override_failure_message("the refused embark sent frames: %s" % [_net.wire]).is_equal(0)
+
+
+func test_the_host_cannot_disembark_the_guests_unit(timeout := 120000) -> void:
+	_room(true, 1, {1: 1, GUEST_PEER: 2})
+	_plain(1, "HostRifles", 12.0)
+	var tc := _guest_truck_and_cargo()
+	var truck: GameUnit = tc[0]
+	var cargo: GameUnit = tc[1]
+	assert_bool(_main.opr_army_manager.set_unit_embarked(cargo, truck, true)) \
+		.override_failure_message("fixture: the guest's cargo could not board its truck").is_true()
+	SoloHarness.turn_token(_main, 2)
+	await _open_radial(cargo)
+	var item := _radial_item("disembark")
+	assert_object(item).override_failure_message("the wheel offers no Disembark entry on the guest's cargo").is_not_null()
+	if item == null:
+		return
+	_net.wire.clear()
+	await _click_radial("disembark")
+	assert_bool(item.enabled).override_failure_message("the wheel's Disembark on the guest's cargo is still enabled").is_false()
+	assert_str(item.tooltip).override_failure_message("the greyed Disembark does not name the other player: %s" % item.tooltip) \
+		.is_equal("GuestRiders belongs to the other player")
+	_menu().close()
+	await _main.radial_menu_controller._on_action_selected("disembark", {"disembark_unit": cargo})
+	assert_object(_main.opr_army_manager.transport_of(cargo)) \
+		.override_failure_message("the host disembarked the guest's cargo").is_equal(truck)
+	assert_bool(cargo.is_activated).override_failure_message("the host spent the guest's activation on disembark").is_false()
+	assert_int(_net.wire.size()).override_failure_message("the refused disembark sent frames: %s" % [_net.wire]).is_equal(0)

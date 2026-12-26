@@ -580,3 +580,107 @@ func test_a_refused_pass_asked_by_a_guest_shows_its_reason_on_both_screens(timeo
 	b["main"]._solo_ai_busy = false
 	await E2EBoot.settle(get_tree())
 	_close_tables()
+
+
+func _open_radial_for(main: Node, u: GameUnit) -> void:
+	var nodes: Array = []
+	for m in u.models:
+		var mi := m as ModelInstance
+		if mi.node == null or not is_instance_valid(mi.node):
+			continue
+		if not mi.node.has_meta("model_instance"):
+			mi.node.set_meta("model_instance", mi)
+			mi.node.set_meta("model_index", mi.model_index)
+		nodes.append(mi.node)
+	main.object_manager.context_menu_requested.emit(Vector2(960, 520), nodes)
+	await _wait(func() -> bool: return main.radial_menu_controller.radial_menu.is_open())
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _radial_reach(m: RadialMenu, id: String) -> Vector2:
+	var tier = m.get("_tier")
+	if tier != null:
+		for k in (tier as Array).size():
+			if (tier[k] as RadialMenu.RadialMenuItem).id == id:
+				return m.get_global_transform_with_canvas() * (m.get("_pills")[k] as Rect2).get_center()
+	var n := m._items.size()
+	for i in n:
+		if (m._items[i] as RadialMenu.RadialMenuItem).id == id:
+			var a := -PI / 2.0 + i * TAU / n
+			var local := m._center_pos + Vector2(cos(a), sin(a)) * (m.menu_radius + m.center_radius) / 2.0
+			return m.get_global_transform_with_canvas() * local
+	return Vector2.INF
+
+
+func _click_radial_item(main: Node, id: String) -> void:
+	var m: RadialMenu = main.radial_menu_controller.radial_menu
+	if m == null or not m.is_open():
+		return
+	var tier = m.get("_tier")
+	if tier != null:
+		for it in (tier as Array):
+			if (it as RadialMenu.RadialMenuItem).id == id:
+				E2EBoot.motion_canvas(m.get_viewport(), _radial_reach(m, "more"))
+				await get_tree().process_frame
+				break
+	var at := _radial_reach(m, id)
+	if at == Vector2.INF:
+		return
+	E2EBoot.motion_canvas(m.get_viewport(), at)
+	await get_tree().process_frame
+	E2EBoot.click_canvas(m.get_viewport(), at, true)
+	E2EBoot.click_canvas(m.get_viewport(), at, false)
+	await E2EBoot.settle(get_tree())
+
+
+func test_the_host_cannot_pass_a_guest_units_delayed_action(timeout := 120000) -> void:
+	var a := await _boot_table(1, true)
+	var b := await _boot_table(2, false)
+	_add_units(a)
+	_add_units(b)
+	for t in [a, b]:
+		var main: Node = t["main"]
+		main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+		main.opr_army_manager.current_round = 1
+		main._solo_ai_busy = true
+		main._solo_batch = true
+		main._solo_pending_replies = 0
+		t["units"]["Captain"].unit_properties["special_rules"] = ["Delayed Action"]
+		for name in ["Foe", "Raider"]:
+			t["units"][name].is_activated = true
+		for name in ["Captain", "AI Bearer", "Drone", "Brute"]:
+			t["units"][name].is_activated = false
+	a["fake"].sent.clear()
+	b["fake"].sent.clear()
+
+	var host: Node = a["main"]
+	var carrier: GameUnit = a["units"]["Captain"]
+	await _open_radial_for(host, carrier)
+	var menu: RadialMenu = host.radial_menu_controller.radial_menu
+	var item: RadialMenu.RadialMenuItem = null
+	for it in menu._items:
+		if (it as RadialMenu.RadialMenuItem).id == "solo_pass":
+			item = it
+	assert_object(item).override_failure_message("the host's wheel offers no Pass on the guest's Delayed Action unit").is_not_null()
+	if item == null:
+		menu.close()
+		return
+	await _click_radial_item(host, "solo_pass")
+	assert_bool(SoloController.delayed_action_used_this_round(carrier, 1)) \
+		.override_failure_message("the host passed the guest's Delayed Action unit").is_false()
+	assert_bool(SoloController.delayed_action_used_this_round(b["units"]["Captain"], 1)) \
+		.override_failure_message("the guest's table received a pass for its unit").is_false()
+	var host_text := _log_text(host)
+	assert_str(host_text).override_failure_message("the host logged a pass for the guest's unit:\n%s" % host_text) \
+		.not_contains("passes the turn")
+	assert_int(_rpc_frames(a, "sync_turn_state").size()) \
+		.override_failure_message("the refused pass broadcast a turn change: %s" % [_rpc_frames(a, "sync_turn_state")]).is_zero()
+	assert_bool(item.enabled).override_failure_message("the wheel's Pass on the guest's unit is still enabled").is_false()
+	assert_str(item.tooltip).override_failure_message("the greyed Pass does not name the other player: %s" % item.tooltip) \
+		.is_equal("Captain belongs to the other player")
+	menu.close()
+	a["main"]._solo_ai_busy = false
+	b["main"]._solo_ai_busy = false
+	await E2EBoot.settle(get_tree())
+	_close_tables()
