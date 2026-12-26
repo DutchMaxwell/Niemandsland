@@ -203,7 +203,7 @@ pub(crate) fn closing_toll(statics: &[UnitStatic], before: &State, next: &mut St
     if seams.no_dangerous {
         return;
     }
-    let slide = crate::mv::block::closing_landing(before, t, ti, &b, (hit.via, to), 0.0, seams.rules_epoch);
+    let slide = crate::mv::block::closing_landing(before, t, ti, &b, [crate::regiment_move::Pose::from(&b), hit.via, to], 0.0, seams.rules_epoch);
     let n = dangerous_dice(statics, before, next, ti, seams, Some(&slide), cover, shot, false);
     if n > 0 {
         let (ignored, _) = take_toll(statics, next, ti, n, cover, seams, tray, shot);

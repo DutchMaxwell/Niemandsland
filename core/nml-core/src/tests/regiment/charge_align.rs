@@ -159,21 +159,31 @@ fn fight_with(st: State, epoch: u32, rules: &[&str]) -> (State, Vec<String>) {
 }
 
 /// `fight_with` over ground `t`.
-fn fight_on(mut st: State, epoch: u32, rules: &[&str], t: &Terrain) -> (State, Vec<String>) {
-    const NAMES: [&str; 3] = ["a", "b", "c"];
+fn fight_on(st: State, epoch: u32, rules: &[&str], t: &Terrain) -> (State, Vec<String>) {
+    fight_as(st, epoch, rules, t, false)
+}
+
+/// As `fight_on`; with `hero` unit 3 stands in the fight too, joined to the target.
+fn fight_as(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool) -> (State, Vec<String>) {
+    const NAMES: [&str; 4] = ["a", "b", "c", "d"];
+    let n = if hero { 4 } else { 3 };
     let system = st.profiles.list[0].game_system.clone();
-    let models: Vec<usize> = st.positions[..3].iter().map(Vec::len).collect();
-    let list: Vec<Profile> = NAMES.iter().zip(&models).map(|(name, n)| serde_json::from_value(serde_json::json!({
+    let models: Vec<usize> = st.positions[..n].iter().map(Vec::len).collect();
+    let list: Vec<Profile> = NAMES[..n].iter().zip(&models).map(|(name, n)| serde_json::from_value(serde_json::json!({
         "unit_id": name, "name": name, "game_system": system, "quality": 4, "defense": 4, "tough": 1, "model_count": n,
         "wounds_max": vec![1; *n], "base_w_mm": 25.0, "base_d_mm": 25.0, "special_rules": if *name == "b" { rules } else { &[] },
         "weapons": [{"name": "Blade", "range": 0, "attacks": 1, "count": n}]
     })).unwrap()).collect();
     let (donor, _) = vr_charge_line(6.0);
-    let (positions, regiment) = (st.positions[..3].to_vec(), st.regiment[..3].to_vec());
+    let (positions, regiment) = (st.positions[..n].to_vec(), st.regiment[..n].to_vec());
     st = donor;
-    st.roster = Rc::new(Roster { keys: NAMES.map(String::from).to_vec(), index: NAMES.iter().enumerate().map(|(i, k)| (k.to_string(), i)).collect(), profile: vec![0, 1, 2] });
+    st.roster = Rc::new(Roster { keys: NAMES[..n].iter().map(|k| k.to_string()).collect(), index: NAMES[..n].iter().enumerate().map(|(i, k)| (k.to_string(), i)).collect(), profile: (0..n).collect() });
     st.profiles = Rc::new(Profiles { list: list.clone(), index: st.roster.index.clone() });
-    (st.player, st.attached, st.attached_to) = (vec![0, 1, 1], Rc::new(vec![vec![]; 3]), Rc::new(vec![None; 3]));
+    (st.player, st.attached, st.attached_to) = (vec![0, 1, 1, 1][..n].to_vec(), Rc::new(vec![vec![]; n]), Rc::new(vec![None; n]));
+    if hero {
+        Rc::make_mut(&mut st.attached)[1] = vec![3];
+        Rc::make_mut(&mut st.attached_to)[3] = Some(1);
+    }
     (st.positions, st.regiment, st.alive) = (positions, regiment, models.iter().map(|&n| n as _).collect());
     (st.wounds, st.radii) = (models.iter().map(|&n| vec![1; n]).collect(), Rc::new(models.iter().map(|&n| vec![BASE / 2.0; n]).collect()));
     let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
@@ -184,7 +194,13 @@ fn fight_on(mut st: State, epoch: u32, rules: &[&str], t: &Terrain) -> (State, V
     }];
     loop {
         match step_activation(&statics, &st, "a", t, seams, &inputs, true) {
-            ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces(vec![1; faces])),
+            ActStep::NeedRoll { faces, .. } => {
+                let mut rolled = vec![1; faces];
+                if hero && faces == 11 {
+                    rolled[10] = 6; // the test of the joined Hero passes, so he is left standing
+                }
+                inputs.push(Input::Faces(rolled));
+            }
             ActStep::Done { state, lines, .. } => return (state, lines.into_iter().map(|l| l.text).collect()),
             other => panic!("{other:?}"),
         }
@@ -262,6 +278,14 @@ fn a_target_that_slides_over_dangerous_ground_takes_its_test() {
     // beyond the target's right end, short of the charger
     let patch = super::block_move::dangerous_board([3.6 * IN2M, -0.4 * IN2M], [0.3 * IN2M, 0.4 * IN2M]);
     assert!(toll(&patch).iter().any(|l| l.starts_with("b takes")), "{:?}", toll(&patch));
+    let mut held = st.clone();
+    (held.positions[3], held.regiment[3], held.alive[3]) = (vec![[3.0 * BASE, 0.0, 0.5 * BASE]], None, 1);
+    // a target the test wipes out is neither struck nor strikes; a joined Hero who is left does both
+    let struck = |lines: &[String], who: &str| lines.iter().any(|l| l.starts_with(who));
+    let wiped = fight_on(st.clone(), NEW, &[], &patch).1;
+    assert!(!struck(&wiped, "a strikes") && !struck(&wiped, "b strikes"), "{wiped:?}");
+    let left = fight_as(held, NEW, &[], &patch, true).1;
+    assert!(struck(&left, "a strikes with Blade at d") && struck(&left, "d strikes with Blade at a"), "{left:?}");
 }
 
 /// A rank of five stands an inch before the target's front, so no block fits flush between them. The charger comes past it
