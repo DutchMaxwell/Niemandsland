@@ -317,6 +317,7 @@ var _rules_proposal_pending := false         # online: waiting for the other pla
 var _rules_agreement_mode := 0               # 0 idle, 1 proposing, 2 confirming (plan 3.0)
 var _rules_proposal_timed_out := false       # the confirm card was closed by the 30 s timer, not by a button
 var _rules_agreement_card: PromptCard = null # the open confirm card, so a timeout can close it
+var _rules_proposer_peer := 0                # who asked, while this table is confirming
 var _rules_proposal_timer: Timer = null      # one 30 s timer, used by whichever side is waiting
 var _rules_start_asked := false              # the host's start question was shown once in this room
 var _states_arrived := 0   # the full states the host has sent this guest
@@ -13596,6 +13597,7 @@ func _on_rules_proposal(from_peer: int) -> void:
 	if _rules_agreement_card != null and is_instance_valid(_rules_agreement_card):
 		return
 	_rules_agreement_mode = 2
+	_rules_proposer_peer = from_peer
 	_rules_proposal_timed_out = false
 	_start_rules_agreement_timer()   # the proposer's clock runs whether or not the card can show yet
 	await PromptCard.uncovered(get_tree())
@@ -13608,11 +13610,39 @@ func _on_rules_proposal(from_peer: int) -> void:
 	add_child(card)
 	_rules_agreement_card = card
 	var accept: Variant = await card.answer(false)
+	if _rules_agreement_card != card:
+		return   # the proposal ended while the card stood: nothing is answered
 	_rules_agreement_card = null
 	if _rules_proposal_timed_out:
 		_rules_proposal_timed_out = false
 		return
 	_on_rules_agreement_response(bool(accept), from_peer)
+
+
+## The other side can no longer answer or be answered: the proposal ends without an answer and the rules stay as they were.
+func _end_rules_proposal(why: String) -> void:
+	if _rules_agreement_mode == 0:
+		return
+	var card := _rules_agreement_card
+	_rules_agreement_card = null
+	_cancel_rules_proposal()
+	if card != null and is_instance_valid(card):
+		card.resolve(false)   # closes it; its waiter sees that the card is no longer the proposal's
+	_log_rules_line("%s — rules stay manual" % why)
+
+
+## `peer_id` has gone: the proposal it made, or ours when nobody is left to answer it.
+func _end_rules_proposal_after_flush(peer_id: int) -> void:
+	await get_tree().process_frame   # a rejoin in the same frame is no leave (#1882)
+	if network_manager == null or network_manager.connected_peers.has(peer_id):
+		return
+	if (_rules_agreement_mode == 2 and peer_id == _rules_proposer_peer) \
+			or (_rules_agreement_mode == 1 and network_manager.connected_peers.is_empty()):
+		_end_rules_proposal("The other player left before the rules question was answered")
+
+
+func _end_rules_proposal_with_the_connection() -> void:
+	_end_rules_proposal("The connection ended before the rules question was answered")
 
 
 ## The answer to a proposal: Agree applies Automatic here, logs the agreed line and tells the proposer;
@@ -15341,6 +15371,7 @@ func _on_net_join_confirmed() -> void:
 
 
 func _on_disconnect_pressed() -> void:
+	_end_rules_proposal_with_the_connection()
 	network_manager.disconnect_game()
 	_update_network_ui(false, false)
 	_reconnect_failure_shown = false
@@ -15373,6 +15404,7 @@ func _on_network_disconnected() -> void:
 		# Only an unanswered guest passes. A local prompt stays open and a received reply still counts.
 		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
+	_end_rules_proposal_with_the_connection()
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
 
@@ -15519,6 +15551,7 @@ func _on_player_left(peer_id: int) -> void:
 	# real departure, one frame later).
 	_release_owner_waiters_after_flush(peer_id)
 	_drop_streams_after_flush(peer_id)
+	_end_rules_proposal_after_flush(peer_id)
 	var player_count = network_manager.connected_peers.size()
 	if network_manager.is_host:
 		network_status_label.text = "Hosting (%d players)" % player_count
@@ -15765,6 +15798,7 @@ func _on_internet_failed(reason: String) -> void:
 
 
 func _on_internet_disconnected() -> void:
+	_end_rules_proposal_with_the_connection()
 	_update_network_ui(false, false)
 	if not _reconnect_failure_shown:
 		GameMenu.set_status(network_status_label, "Offline", HouseStyle.TONE_MUTED)
@@ -15784,6 +15818,7 @@ func _on_relay_connection_lost() -> void:
 	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
 	network_manager.broadcast_peer_busy(false)
 	_army_panel.done("join")   # a re-sync opens it again; without a rejoin nobody else would close it
+	_end_rules_proposal_with_the_connection()   # an answer sent now may never arrive
 	_drop_streams(network_manager.is_host)   # only the host's table is not pushed to it again
 	var role := "host" if network_manager.is_host else "guest"
 	push_warning("[Network] Connection lost — attempting to rejoin the room (%s)…" % role)

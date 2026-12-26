@@ -14,6 +14,7 @@ func open(tree: SceneTree, who: String, label: String) -> void:
 		return
 	overlay = LoadingOverlay.new()
 	overlay.compact = true   # a small centred window, not a full-screen black
+	overlay.add_to_group(PromptCard.COVERING)   # a question asked now waits until the panel is gone
 	tree.root.add_child(overlay)
 	overlay.set_label(label)
 	overlay.set_indeterminate()
