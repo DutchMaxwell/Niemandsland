@@ -9000,7 +9000,7 @@ fn modifier_delta_of(
         shoot_ev(&us.shoot, &sc.keep, &sc.attacks, &att2, &def2, dist_in)
             - shoot_ev(&us.shoot, &sc.keep, &sc.attacks, &att_base, &def_base, dist_in)
     } else {
-        melee_profiles_of(us, state.alive[att_i], &mut sc);
+        expected_strikes(us, state, att_i, CURRENT_RULES_EPOCH, &mut sc);
         // No pre-charge gap here (`dist_in` is the ranged side's, and the table's `_side_ev` hands none): blind.
         melee_ev(&us.melee, &sc.attacks, &att2, &def2, charging, 0.0)
             - melee_ev(&us.melee, &sc.attacks, &att_base, &def_base, charging, 0.0)
@@ -9391,19 +9391,34 @@ pub fn melee_profiles_of(us: &UnitStatic, alive: i64, sc: &mut Scratch) {
     }
 }
 
+/// `melee_profiles_of` for an estimate: every living model of `unit` strikes, a block with its front rows and the weapons
+/// that stand there (`front_rows_strikers`), as the dice will.
+pub(crate) fn expected_strikes(us: &UnitStatic, state: &State, unit: usize, rules_epoch: u32, sc: &mut Scratch) {
+    let front = front_rows_strikers(state, unit, rules_epoch);
+    melee_profiles_of(us, front.unwrap_or(state.alive[unit]), sc);
+    if let Some(count) = front {
+        melee_bearers_rescale(us, state, unit, count, rules_epoch, sc);
+    }
+}
+
 /// MEL-PAR-F5 — the table's `SoloController.alive_bearers_of`: how many entries naming `weapon_name` the
 /// LIVING models' kits of `unit` hold (duplicates count, like the table's array). None when the state carries
 /// no kits aligned one per living model (no record key, a hand-built fixture, `kits_drop`): the caller keeps
 /// its pro-rata path. Shared with the shooting twin. 42d: Some(-1), the table's own -1, when no living kit names
 /// any weapon - the unit carries no per-model loadout, and the table keeps the unit's ratio (not zero bearers).
 pub(crate) fn living_bearers(state: &State, unit: usize, weapon_name: &str) -> Option<i64> {
+    bearers_among(state, unit, weapon_name, usize::MAX)
+}
+
+/// `living_bearers` among the unit's `first` living models only.
+fn bearers_among(state: &State, unit: usize, weapon_name: &str, first: usize) -> Option<i64> {
     let kits = state.kits.get(unit).filter(|k| !k.is_empty() && k.len() as i64 == state.alive[unit])?;
     if kits.iter().all(|k| k.weapons.is_empty()) {
         return Some(-1);
     }
     let names = state.kit_names.get(unit)?;
     let named = |w: &&u16| names.get(**w as usize).is_some_and(|n| n == weapon_name);
-    Some(kits.iter().flat_map(|k| k.weapons.iter()).filter(named).count() as i64)
+    Some(kits.iter().take(first).flat_map(|k| k.weapons.iter()).filter(named).count() as i64)
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`) — the first living model of `unit` whose kit carries `weapon`,
@@ -9543,14 +9558,16 @@ fn land_hazardous_self(
 /// MEL-PAR-F5 (`EPOCH_73_V36`) — a dead model's melee weapon is gone. The core (`melee_bearer_attacks`) rolls a
 /// weapon carried by fewer models than the unit holds as `per-copy x min(living bearers, strikers)`, also with
 /// partial contact (G4-C8a: it never learns WHICH models touch either, and `count` is a real count since the
-/// base-edge measure). None = keep the pro-rata number (gate off, a bonus attack, a weapon every model
-/// carries, or no aligned kits).
+/// base-edge measure). A block is the exception: its models stand in their own order, so its first `count` models are its
+/// front rows and only their weapons strike (AoF: Regiments Advanced Rules v3.6.1 p.11, Determine Attacks). None = keep
+/// the pro-rata number (gate off, a bonus attack, a weapon every model carries, or no aligned kits).
 fn melee_bearer_attacks(p: &ShootProfile, model_count: i64, state: &State, unit: usize, count: i64, rules_epoch: u32) -> Option<i64> {
     let copies = p.count.max(1);
     if !rule_on(rules_epoch, crate::acts::EPOCH_73_V36) || p.extra_attack_q > 0 || copies >= model_count {
         return None;
     }
-    living_bearers(state, unit, &p.name).filter(|&b| b >= 0).map(|b| (p.attacks / copies).max(0) * b.min(count))
+    let first = if strikes_in_rows(state, unit, rules_epoch) { count.max(0) as usize } else { usize::MAX };
+    bearers_among(state, unit, &p.name, first).filter(|&b| b >= 0).map(|b| (p.attacks / copies).max(0) * b.min(count))
 }
 
 /// `melee_bearer_attacks` over a `melee_profiles_of` fill (`sc.attacks` still index-parallel to `us.melee`).
@@ -10630,7 +10647,12 @@ fn expected_melee_morale(
 /// AoF: Regiments Advanced Rules v3.6.1, Who Can Strike (`PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE`): a block's member strikes
 /// with its models in the two front rows, not with every model in reach; `None` = count as before.
 pub(crate) fn front_rows_strikers(state: &State, m: usize, rules_epoch: u32) -> Option<i64> {
-    crate::regiment::front_rows_count(state, m).filter(|_| rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE))
+    strikes_in_rows(state, m, rules_epoch).then(|| crate::regiment::front_rows_count(state, m)).flatten()
+}
+
+/// Does `front_rows_strikers` count member `m`?
+fn strikes_in_rows(state: &State, m: usize, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE) && crate::regiment::block_of(state, m).is_some()
 }
 
 /// "Who Can Strike" at `EPOCH_73_V36`, the twin of `SoloController.striking_models_for`
@@ -10997,7 +11019,7 @@ fn strike_phase_closest(
     // Rules-must-log: a regiment's member that strikes with its front rows only says how many (once, not for the Counter pre-phase).
     if set != StrikeSet::CounterOnly {
         for (mi, sc, _) in parts.iter() {
-            if front_rows_strikers(next, *mi, seams.rules_epoch).is_some_and(|n| n < next.alive[*mi]) {
+            if sc.strikers < next.alive[*mi] && strikes_in_rows(next, *mi, seams.rules_epoch) {
                 let line = format!("Front rows: {} of {} {} models strike", sc.strikers, next.alive[*mi], statics[next.roster.profile[*mi]].name);
                 say_melee(tray, next.player[*mi], line.clone());
                 shot.log.push(line);
@@ -11049,7 +11071,7 @@ fn strike_phase_closest(
     // G4-C8a names "Who Can Strike" in `shot.log` only when `strikers < alive`. The tray gets the same count without the heading.
     // A block that strikes with its front rows has its own line above; the reach did not decide its count.
     let who_can_strike: Vec<(i64, String)> = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
-        parts.iter().filter(|(mi, sc, _)| sc.strikers < next.alive[*mi] && front_rows_strikers(next, *mi, seams.rules_epoch).is_none()).map(|(mi, sc, _)| {
+        parts.iter().filter(|(mi, sc, _)| sc.strikers < next.alive[*mi] && !strikes_in_rows(next, *mi, seams.rules_epoch)).map(|(mi, sc, _)| {
             let line = format!("{}: {} of {} models are within {}\" and strike", statics[next.roster.profile[*mi]].name,
                 sc.strikers, next.alive[*mi], crate::combat::melee_reach_in(seams.rules_epoch).0 as i64);
             shot.log.push(format!("Who Can Strike: {line}"));
@@ -14761,7 +14783,7 @@ pub fn melee_threat_at_epoch(statics: &[UnitStatic], state: &State, si: usize, t
         ctx_live(ctx_of_melee(us, state, si, rules_epoch), statics, state, si, true, rules_epoch);
     let def = with_cond_ap_state(ctx_live(ctx_of(ut, state, ti), statics, state, ti, true, rules_epoch), statics, state, ti, Seams { rules_epoch, ..Seams::default() });
     let mut sc = Scratch::default();
-    melee_profiles_of(us, state.alive[si], &mut sc);
+    expected_strikes(us, state, si, rules_epoch, &mut sc);
     let gap = charge_estimate_gap_in(rules_epoch, || {
         modifier_distance_in(state, si, ti, Seams { rules_epoch, ..Seams::default() })
     });
