@@ -62,6 +62,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Difficult terrain and charges.** On a charge longer than 6″, NACHTMAHR or Auto move can take the last step into Difficult Terrain. We saw this in none of the 1,426 charges played. **0.3.18**
 - **Auto move that stays put.** The battle log says “advances” even when an Auto move ends where it began. On rare occasions it also repeats the distances from the previous move. **0.3.18**
 - **Spell window after loading.** If you load a saved game with the spell window open, it stays open. Close it before you continue. **0.3.18**
+- **Stand-ins after loading.** If you load a saved game with a unit that has no miniature yet, the game says “Check your connection and reload.” Your save is complete, and the unit still uses its stand-in. You can ignore that advice and keep playing. **0.3.18**
 - **Setting up again.** If you place a unit twice and undo the second placement with Ctrl+Z, the game still measures Vanguard’s 9″ from the second spot.
   **Workaround.** Set the unit down once more by hand.
 - **Protection Feat on the way back.** If you use Protection Feat while charging across Dangerous terrain, it can also count for the Dangerous Terrain test on the 1″ move back. **0.3.18**
