@@ -218,3 +218,20 @@ func test_delete_action_undo_skips_a_model_whose_figure_is_gone() -> void:
 	assert_bool(second.is_alive).is_true()
 	assert_bool(live.visible).is_true()
 	assert_bool(live.get_meta("deleted", true)).is_false()
+
+
+func test_delete_action_undo_restores_model_without_a_figure() -> void:
+	var model := ModelInstance.new()
+	model.wounds_max = 1
+	model.wounds_current = 1
+	model.is_alive = true
+	var models: Array[ModelInstance] = [model]
+	var prev_wounds: Array[int] = [1]
+	var prev_alive: Array[bool] = [true]
+	var no_nodes: Array[Node3D] = []
+	var action := UndoManager.DeleteAction.new(models, prev_wounds, prev_alive, no_nodes, null)
+	action.redo()
+	assert_bool(model.is_alive).is_false()
+	action.undo()
+	assert_bool(model.is_alive).is_true()
+	assert_int(model.wounds_current).is_equal(1)
