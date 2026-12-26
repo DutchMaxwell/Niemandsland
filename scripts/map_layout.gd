@@ -2212,9 +2212,9 @@ func _paint_at_position(screen_pos: Vector2) -> void:
 ## loaded_map) as well as the derived one, so the next _rebuild_derived() keeps it. `size_feet` = the table it was made for.
 func apply_synced_layout(cells: Dictionary, walls: Array, objects: Array, rotation_degrees: float, size_feet := table_size_feet) -> void:
 	table_size_feet = size_feet
+	is_painting = false   # a stroke still held belongs to the map that goes: it ends here, without an undo step
 	placed_pieces.clear()
-	_selected_piece_id = -1
-	loaded_map = {} if cells.is_empty() else {"cells": cells.duplicate(true), "objects": objects.duplicate(true)}
+	loaded_map = {} if cells.is_empty() and walls.is_empty() else {"cells": cells.duplicate(true), "objects": objects.duplicate(true)}
 	free_cells = cells.duplicate(true)
 	free_walls.assign(walls.duplicate(true))
 	_undo_stack.clear()

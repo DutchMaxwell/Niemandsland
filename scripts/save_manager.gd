@@ -199,6 +199,7 @@ func _serialize_table() -> Dictionary:
 				"offset_x": obj.get("offset", Vector2(0.5, 0.5)).x,
 				"offset_y": obj.get("offset", Vector2(0.5, 0.5)).y,
 				"object_type": obj.get("object_type", "tree"),
+				"angle_deg": obj.get("angle_deg", 0.0),
 			})
 		data["placed_objects"] = objects
 
@@ -695,6 +696,7 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 				"cell": Vector2i(int(o.get("cell_x", 0)), int(o.get("cell_y", 0))),
 				"offset": Vector2(float(o.get("offset_x", 0.5)), float(o.get("offset_y", 0.5))),
 				"object_type": str(o.get("object_type", "tree")),
+				"angle_deg": float(o.get("angle_deg", 0.0)),
 			})
 
 	# Apply to map_layout_editor (stores raw data in 1" / cell coordinates)

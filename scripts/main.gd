@@ -16362,6 +16362,7 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 					"cell": Vector2i(int(o.get("cell_x", 0)), int(o.get("cell_y", 0))),
 					"offset": Vector2(float(o.get("offset_x", 0.5)), float(o.get("offset_y", 0.5))),
 					"object_type": str(o.get("object_type", "tree")),
+					"angle_deg": float(o.get("angle_deg", 0.0)),
 				})
 		if terrain_overlay and terrain_overlay.has_method("update_placed_objects"):
 			terrain_overlay.update_placed_objects(placed_objects, table_sz, rot)
@@ -18179,6 +18180,7 @@ func _on_map_layout_closed() -> void:
 				"offset_x": obj.get("offset", Vector2(0.5, 0.5)).x,
 				"offset_y": obj.get("offset", Vector2(0.5, 0.5)).y,
 				"object_type": obj.get("object_type", "tree"),
+				"angle_deg": obj.get("angle_deg", 0.0),
 			})
 
 		_broadcast_table_settings_update("terrain_layout", {

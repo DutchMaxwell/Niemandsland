@@ -59,3 +59,28 @@ func test_synced_trees_survive_a_rebuild_and_go_with_their_terrain() -> void:
 	ed.apply_synced_layout({Vector2i(5, 4): ed.TerrainType.FOREST}, [], [], 0.0)
 	ed._rebuild_derived()
 	assert_array(ed.placed_objects).override_failure_message("a tree of the map before this one").is_empty()
+
+
+## Another table size wipes the host's map with its trees: the same terrain painted later grows none of them.
+func test_a_new_table_size_drops_the_synced_trees() -> void:
+	var ed: Control = SCENE.instantiate()
+	add_child(ed)
+	auto_free(ed)
+	var tree := {"object_key": "tree", "object_type": "tree", "cell": Vector2i(9, 9), "offset": Vector2(0.3, 0.7)}
+	ed.apply_synced_layout({Vector2i(9, 9): ed.TerrainType.FOREST}, [], [tree], 0.0)
+	ed.set_table_size(Vector2(4, 4))
+	assert_dict(ed.grid_cells).is_empty()
+	ed.free_cells[Vector2i(9, 9)] = ed.TerrainType.FOREST
+	ed._rebuild_derived()
+	assert_array(ed.placed_objects).is_empty()
+
+
+## A map of walls alone is a map too: Auto-Generate replaces it.
+func test_auto_generate_replaces_a_synced_map_of_walls() -> void:
+	var ed: Control = SCENE.instantiate()
+	add_child(ed)
+	auto_free(ed)
+	var wall := {"edge_cell": Vector2i(0, 0), "edge_side": 0, "wall_key": "w", "length_inches": 3.0, "sub_position": 0}
+	ed.apply_synced_layout({}, [wall], [], 0.0)
+	ed._on_autogen_pressed()
+	assert_array(ed.wall_segments.filter(func(w: Dictionary) -> bool: return w.wall_key == "w")).is_empty()

@@ -12,6 +12,22 @@ const MAP_FILE := "user://test_loaded_map.json"
 const RUINS := 1
 const FOREST := 2
 
+
+## The real network manager as the host of a room; what it would send is kept.
+class Room extends "res://scripts/network_manager.gd":
+	var sent: Array = []
+	func is_multiplayer_active() -> bool:
+		return true
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return true
+	func _remote_call(method: String, args: Array, _target_peer: int = 0) -> void:
+		sent.append([method, bytes_to_var(var_to_bytes(args))])
+	func get_my_peer_id() -> int:
+		return 1
+	func get_my_player_slot() -> int:
+		return 1
+
+
 var _root_before: Array
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -67,15 +83,20 @@ func _spot(cell: Vector2i, edge := Vector2.ZERO) -> Vector2:
 	return (_ed.grid_container as Control).get_global_transform_with_canvas() * local
 
 
-func _click(cell: Vector2i, edge := Vector2.ZERO) -> void:
-	var at := _spot(cell, edge)
-	var move := InputEventMouseMotion.new()   # without a screen the grid asks the engine's Input where the mouse is
+## Moves the mouse; without a screen the grid asks the engine's Input where it is.
+func _point_at(at: Vector2) -> void:
+	var move := InputEventMouseMotion.new()
 	move.position = _main.get_viewport().get_screen_transform() * at
 	move.global_position = move.position
 	Input.parse_input_event(move)
 	Input.flush_buffered_events()
-	assert_that(_ed._get_cell_at_screen_pos(at)).override_failure_message("the mouse is not over the cell").is_equal(cell)
 	Boot.motion_canvas(_main.get_viewport(), at)
+
+
+func _click(cell: Vector2i, edge := Vector2.ZERO) -> void:
+	var at := _spot(cell, edge)
+	_point_at(at)
+	assert_that(_ed._get_cell_at_screen_pos(at)).override_failure_message("the mouse is not over the cell").is_equal(cell)
 	Boot.click_canvas(_main.get_viewport(), at, true)
 	Boot.click_canvas(_main.get_viewport(), at, false)
 	await get_tree().process_frame
@@ -173,6 +194,53 @@ func test_an_object_goes_with_the_terrain_under_it(kind: String, terrain: String
 	assert_str(_map()).is_equal(loaded)
 
 
+## The corners of the blockers on the 3D table, in millimetres: the rectangle that stops moves and sight.
+func _corners() -> Array:
+	var rows: Array = _main.terrain_overlay._blocker_edges.map(func(edge: Array) -> Vector2i: return Vector2i((edge[0] * 1000.0).round()))
+	rows.sort()
+	return rows
+
+
+## A blocker turned with R stands the same after a load, on the other player's table and after the next stroke there. Before,
+## its turn was neither saved nor sent: it lay across, and moves and sight were measured against another rectangle.
+func test_a_turned_blocker_keeps_its_turn(way: String, test_parameters := [["saved and loaded"], ["sent to the other player"]]) -> void:
+	await _open()
+	_press("ModePlaceButton")
+	_ed.selected_prefab_key = "blocker_6x3"
+	await _click(Vector2i(14, 10))
+	var across := _corners()
+	_press("↶ Undo")
+	var turn := InputEventKey.new()
+	turn.keycode = KEY_R
+	turn.pressed = true
+	_main.get_viewport().push_input(turn)
+	await _click(Vector2i(14, 10))
+	var placed := _corners()
+	assert_int(placed.size()).is_equal(4)
+	assert_array(placed).override_failure_message("R did not turn it").is_not_equal(across)
+	if way == "saved and loaded":
+		_press("Close")
+		assert_int(_main.save_manager.save_game(PLAIN)).is_equal(OK)
+		await _load(BOARD)
+		await _load(PLAIN)
+	else:
+		var net: Node = _main.network_manager
+		var room: Room = auto_free(Room.new())
+		room.army_manager = _main.opr_army_manager
+		_main.network_manager = room
+		_press("Close")
+		_main.network_manager = net
+		var maps := room.sent.filter(func(s: Array) -> bool: return s[0] == "sync_table_settings" and s[1][0].has("terrain_layout"))
+		assert_int(maps.size()).is_equal(1)
+		await _load(BOARD)
+		net.remote_table_settings_changed.emit(maps[0][1][0])
+		await Boot.settle(get_tree())
+	assert_array(_corners()).override_failure_message("it lies across: %s, placed as %s" % [_corners(), placed]).is_equal(placed)
+	await _open()
+	await _paint("Forest", Vector2i(8, 12))
+	assert_array(_corners()).is_equal(placed)
+
+
 ## A container covers two cells and is stored at the first: painting over the second takes it as well.
 func test_a_container_goes_with_its_second_cell() -> void:
 	await _load(BOARD)
@@ -235,6 +303,13 @@ func test_clear_save_and_load_of_a_map_file() -> void:
 	var cells: Dictionary = _ed.grid_cells.duplicate()
 	var walls := _walls()
 	_ed.save_file_dialog.file_selected.emit(MAP_FILE)
+	_ed.load_file_dialog.file_selected.emit(MAP_FILE)   # straight over the loaded table
+	_press("ConfirmLoadButton")
+	assert_dict(_ed.grid_cells).is_equal(cells)
+	assert_array(_walls()).is_equal(walls)
+	assert_array(_objects()).override_failure_message("a map file has no trees: these are the replaced map's").is_empty()
+	_press("↶ Undo")
+	assert_str(_map()).is_equal(loaded)
 	_press("Clear terrain")
 	assert_object(_ed.get_node_or_null("ClearConfirm")).override_failure_message("Clear terrain does not ask").is_not_null()
 	if _ed.get_node_or_null("ClearConfirm") == null:
@@ -272,6 +347,29 @@ func test_a_game_without_terrain_leaves_an_empty_map(before: String, test_parame
 	assert_array([_ed.wall_segments.size(), _objects().size()]).is_equal([0, 0])
 	_press("↶ Undo")
 	assert_str(_map()).is_empty()
+
+
+## The host's map arrives while the guest holds a stroke: the stroke ends there. Its undo step was the map that is gone, and
+## closing the editor would have sent that one back to the host.
+func test_a_held_stroke_does_not_bring_the_replaced_map_back() -> void:
+	await _load(BOARD)
+	await _open()
+	_press("ModePaintButton")
+	_press("Ruins")
+	var at := _spot(_free_cell())
+	_point_at(at)
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	assert_int(_ed.grid_cells.size()).is_equal(108)
+	_main.network_manager.remote_table_settings_changed.emit({"terrain_layout": {"table_size": [6, 4], "grid_rotation": 0.0,
+		"grid_cells": {"9,9": 2}, "wall_segments": [], "placed_objects": []}})
+	_point_at(_spot(Vector2i(20, 10)))   # the mouse moves on, the button still down
+	Boot.click_canvas(_main.get_viewport(), _spot(Vector2i(20, 10)), false)
+	assert_bool((_ed._undo_btn as Button).disabled).override_failure_message("the replaced map is an undo step").is_true()
+	_press("↶ Undo")
+	assert_dict(_ed.grid_cells).is_equal({Vector2i(9, 9): FOREST})
+	await _paint("Ruins", Vector2i(20, 10))
+	_press("↶ Undo")
+	assert_dict(_ed.grid_cells).is_equal({Vector2i(9, 9): FOREST})
 
 
 ## Auto-Generate makes a new map: the loaded one goes, and Undo brings it back.
