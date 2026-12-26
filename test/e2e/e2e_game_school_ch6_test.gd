@@ -141,7 +141,7 @@ func test_s06_a_wiped_squad_is_told_and_offered_a_new_try(timeout := 60000) -> v
 	if retry == null:
 		return
 	assert_bool(retry.is_visible_in_tree()).is_true()
-	assert_str((card.find_child("StepText", true, false) as Label).text).contains("wiped out")
+	assert_str((card.find_child("StepText", true, false) as Label).text).contains("wiped out").contains("starts the lesson over")
 	assert_bool((card.find_child("ContinueButton", true, false) as Button).visible).is_false()
 	assert_bool((card.find_child("ChapterListButton", true, false) as Button).visible).is_true()
 	assert_bool(card.get_signal_connection_list("retry_pressed").is_empty()).override_failure_message("Try again leads nowhere").is_false()

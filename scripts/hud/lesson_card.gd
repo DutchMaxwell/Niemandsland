@@ -131,7 +131,7 @@ func show_skipped() -> void:
 
 ## The chapter's squad is gone: no further step, only a new try or the chapter list.
 func show_lost() -> void:
-	_show_result(chapter_title, "Your squad was wiped out, so this lesson cannot go on. Try the chapter again.")
+	_show_result(chapter_title, "Your squad was wiped out, so this lesson cannot go on. Try again starts the lesson over.")
 	_stay.hide()
 	_retry.show()
 
