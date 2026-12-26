@@ -439,7 +439,7 @@ fn close_up(state: &State, u: usize, shown: Arc, wall: &Obb, onto: usize, long: 
     });
     // the end of a stretch counts only where no exact place says the same: it reaches into its neighbour by the slack
     let ends: Vec<f64> = [low, high].into_iter().filter(|end| places.iter().all(|x| (x - end).abs() > 2.0 * OVERLAP_M)).collect();
-    let mut reached: Vec<Closing> = places.into_iter().filter(|x| (low - OVERLAP_M..=high + EPS_M).contains(x)).chain(ends)
+    let mut reached: Vec<Closing> = places.into_iter().filter(|x| (low - EPS_M..=high + EPS_M).contains(x)).chain(ends)
         .map(|x| { let (models, length) = score(x); Closing { pose: at(x), models, length, slid_m: (x - x0).abs() } })
         .filter(|c| c.length > 0).collect();
     reached.sort_by(|a, b| if a.beats(b) { std::cmp::Ordering::Less } else if b.beats(a) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal });
