@@ -145,25 +145,46 @@ func test_the_library_and_the_tree_pass_dress_what_they_collect() -> void:
 	TreePass._sources.erase("late_materials")
 
 
-## Continue, a new table or another biome frees the menu's stage while a worker still parses its tree.
+## Continue, a new table or another biome frees the menu's stage while a worker still parses its tree. This tree is tiny: a
+## busy computer may finish and collect it before the first look here, so the job is held at its pack() until the stage is gone.
 func test_a_menu_stage_freed_while_its_worker_runs_leaves_nothing_behind() -> void:
 	var starts := {"res://scripts/visual/reference_biome_forest.gd": "_load_hero", "res://scripts/visual/reference_props.gd": "_oak_on_worker"}
 	for script: String in starts:
 		assert_dict(LateMaterials._kept).is_empty()
 		var stage: Node3D = load(script).new()
 		add_child(stage)
+		LateMaterials._packing.lock()
 		stage.call(starts[script], _path)
 		var until := Time.get_ticks_msec() + 10000
 		while LateMaterials._kept.is_empty() and Time.get_ticks_msec() < until:
 			RenderingServer.force_sync()
 		assert_dict(LateMaterials._kept).override_failure_message("the worker gave no material").is_not_empty()
 		stage.free()
+		LateMaterials._packing.unlock()
 		for frame in 300:
 			if LateMaterials._kept.is_empty():
 				break
 			await get_tree().process_frame
 		assert_dict(LateMaterials._kept).override_failure_message(script + ": the task of a freed stage is never collected").is_empty()
 		assert_dict(LateMaterials._waiting).is_empty()
+
+
+class UnpackedJob extends SourceJob:
+	func _parse(_from: String) -> Node:
+		var root := Node3D.new()
+		var trunk := MeshInstance3D.new()
+		trunk.mesh = BoxMesh.new()
+		root.add_child(trunk)
+		return root
+
+	func _pack(root: Node) -> PackedScene:
+		root.free()
+		return null
+
+
+## A tree the engine refuses to pack: no oaks, so the old trees stay, and nobody instantiates a null.
+func test_an_oak_that_does_not_pack_is_no_oak() -> void:
+	assert_dict(UnpackedJob.new()._oak_sources()).is_empty()
 
 
 ## The worker runs no method of a node: the node can be gone before the method ends.
@@ -189,7 +210,7 @@ func test_a_kit_mesh_whose_task_is_not_settled_is_dressed_for_the_next_who_takes
 	kit.local_dir = _path.get_base_dir()
 	var module := _path.get_file().get_basename()
 	var stale := _run_on_worker(func() -> void: kit.mesh_or(module))
-	var held: Mesh = BoardgenKit._meshes[_path]
+	var held: Mesh = BoardgenKit._meshes.fetch(_path, func() -> Mesh: return null)
 	assert_object(held.surface_get_material(0)).is_null()
 	var next := _run_on_worker(func() -> void: kit.mesh_or(module))
 	LateMaterials.settle(next)
@@ -199,7 +220,7 @@ func test_a_kit_mesh_whose_task_is_not_settled_is_dressed_for_the_next_who_takes
 	assert_object(held.surface_get_material(0)).override_failure_message("the real board is bare").is_same(BoardgenKit.material())
 	LateMaterials.settle(stale)
 	assert_object(held.surface_get_material(0)).is_same(BoardgenKit.material())
-	BoardgenKit._meshes.erase(_path)
+	BoardgenKit._meshes.forget(_path)
 
 
 func test_a_board_built_by_a_worker_wears_the_same_materials_as_one_built_here() -> void:

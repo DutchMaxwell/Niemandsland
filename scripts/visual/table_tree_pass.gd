@@ -335,7 +335,7 @@ class SourceJob extends RefCounted:
 			texture.remove_meta(Canopy.CPU_IMAGE_META)
 		root.free()
 		props.free()
-		if bounds.is_empty() or bounds[0].size.y <= 0.0:
+		if bounds.is_empty() or bounds[0].size.y <= 0.0 or scenes.has(null):
 			return {}
 		return {"oak_scenes": scenes, "oak_bounds": bounds}
 
