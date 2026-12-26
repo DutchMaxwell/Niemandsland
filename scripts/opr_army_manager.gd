@@ -2606,10 +2606,7 @@ func _load_model_scene(path: String) -> PackedScene:
 		return null
 	# pack() only stores descendants whose owner is the packed root.
 	_set_owner_recursive(scene_root, scene_root)
-	var packed := PackedScene.new()
-	var ok := packed.pack(scene_root)
-	scene_root.free()
-	return packed if ok == OK else null
+	return LateMaterials.packed(scene_root)
 
 
 func _set_owner_recursive(node: Node, scene_owner: Node) -> void:

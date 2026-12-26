@@ -1,0 +1,134 @@
+extends GdUnitTestSuite
+## Every way from the table back to the main menu, with code of the table still waiting for the next frame.
+##
+## A scene change takes the table out of the tree at once and frees it a little later in the same frame. Done in the
+## middle of the frame's signal (a question card answers there), every wait that began after the question opened, an
+## army that is just coming in for one, had its turn on a table without a tree. The exported game ends there.
+##
+## Real: scenes/main.tscn as the current scene, the real cards and their buttons, the real menu scene.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const MENU := "scenes/startup_menu.tscn"
+
+
+## Table code that waits frame by frame. It never asks for the tree itself: a red run counts, it does not crash.
+class LateWait extends Node:
+	var seen: Dictionary
+
+	func run() -> void:
+		var tree := get_tree()
+		while true:
+			await tree.process_frame
+			seen.turns += 1
+			_look()
+			_look.call_deferred()
+
+	func _look() -> void:
+		if not is_inside_tree():
+			seen.without_tree += 1
+
+
+var _main: Node
+var _root_before: Array
+var _scene_before: Node
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	UpdateChecker.set_enabled(false)   # the menu must not reach the network from a test
+	_root_before = E2EBoot.root_children(get_tree())
+	_scene_before = get_tree().current_scene
+	_main = load(E2EBoot.MAIN_SCENE).instantiate()
+	get_tree().root.add_child(_main)
+	get_tree().current_scene = _main   # as in the game: only the current scene is taken away
+	await E2EBoot.settle(get_tree())
+
+
+func after_test() -> void:
+	ProjectSettings.set_setting("niemandsland/open_game_school", false)
+	var scene := get_tree().current_scene
+	if scene != null and scene != _scene_before:
+		scene.queue_free()
+	await get_tree().process_frame
+	get_tree().current_scene = _scene_before
+	_main = null
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+
+
+func test_end_battle(timeout := 60000) -> void:
+	_main.end_battle_btn.pressed.emit()
+	await _leaves(func() -> void: _press("End Battle", "Yes, Exit"))
+
+
+func test_the_host_left(timeout := 60000) -> void:
+	_main.network_manager.command_received.emit("session_ended", {}, 1)
+	await _leaves(func() -> void: _press("Host left", "Back to menu"))
+
+
+## The chooser's Cancel is a button: it acts on input, before the physics step.
+func test_the_table_setup_is_cancelled(timeout := 60000) -> void:
+	await _leaves(RoundHarness.cancel_table_setup.bind(_main))
+
+
+func test_a_lesson_is_left(timeout := 60000) -> void:
+	await _leaves(RoundHarness.leave_lesson.bind(_main))
+
+
+## The autosave's five minutes are over in the table's last frame.
+func test_the_last_frame_writes_no_autosave(timeout := 60000) -> void:
+	var clock := SoloHarness.autosave(_main).find_children("*", "Timer", false, false)[0] as Timer
+	await _leaves_unsaved(clock.start.bind(0.001))
+
+
+## The computer ends the round after the answer, still in the same signal.
+func test_a_round_that_ends_in_the_last_frame_writes_no_autosave(timeout := 60000) -> void:
+	var next_round := func() -> void: _main.opr_army_manager.round_advanced.emit(2)
+	await _leaves_unsaved(func() -> void: get_tree().process_frame.connect(next_round, CONNECT_ONE_SHOT))
+
+
+func _leaves_unsaved(and_then: Callable) -> void:
+	var piece := Node3D.new()   # an empty table is never saved
+	piece.add_to_group("selectable")
+	_main.object_manager.add_child(piece)
+	var saved: Array = []
+	SoloHarness.autosave(_main).test_slot_dir = "user://"
+	SoloHarness.autosave(_main).autosaved.connect(func(path: String) -> void: saved.append(path))
+	_main.end_battle_btn.pressed.emit()
+	await _leaves(func() -> void:
+		_press("End Battle", "Yes, Exit")
+		and_then.call())
+	assert_array(saved).override_failure_message("the table was saved while it was left: %s" % [saved]).is_empty()
+
+
+## Starts a wait on the table, leaves by `leave` (called outside the frame's signal, as input is) and holds the wait's count.
+func _leaves(leave: Callable) -> void:
+	var seen := {"turns": 0, "without_tree": 0}
+	await E2EBoot.settle(get_tree())   # the question stands and waits
+	await get_tree().physics_frame   # outside the signal every open wait has had its turn, so this one comes after them
+	var late := LateWait.new()
+	late.seen = seen
+	_main.add_child(late)
+	late.run()
+	leave.call()
+	var deadline := Time.get_ticks_msec() + 30000
+	while not _in_the_menu() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(_in_the_menu()).override_failure_message("the main menu did not come").is_true()
+	assert_bool(is_instance_valid(_main)).override_failure_message("the table is still there").is_false()
+	assert_int(seen.turns).override_failure_message("the wait on the table never had a turn").is_greater(0)
+	assert_int(seen.without_tree).override_failure_message("code of the table went on after the table had left the tree").is_equal(0)
+
+
+func _in_the_menu() -> bool:
+	var scene := get_tree().current_scene
+	return scene != null and scene.scene_file_path.ends_with(MENU)
+
+
+func _press(title: String, text: String) -> void:
+	for card: Node in _main.get_children():
+		if card is PromptCard and card.title == title:
+			for button: Button in card.find_children("*", "Button", true, false):
+				if button.text == text:
+					button.pressed.emit()
+					return
+	fail("no button '%s' on a card '%s'" % [text, title])

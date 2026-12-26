@@ -23,6 +23,8 @@ const MAX_BOOT_FRAMES := 900
 const DROP_SETTLE_S := 4.0
 const LAYOUT_SEED := 20260710  # freeze the autogen result; bump to reroll the layout
 const FRONT_LINE_DEPLOYMENT := 1  # MapLayout.DeploymentType.FRONT_LINE (12" long edges)
+const OBJECTIVE_MARKERS_INCHES: Array[Vector2] = [
+	Vector2(24.0, 42.0), Vector2(45.0, 45.0), Vector2(63.0, 45.0)]
 # Deployment rows (6x4 ft table: x within ±0.915 m, z within ±0.61 m; 12" zone starts
 # at |z| >= 0.305). Player south, enemy north, two rows each.
 const P1_ROWS: Array = [[Vector3(-0.55, 0.0, 0.40), Vector3(0.0, 0.0, 0.40), Vector3(0.55, 0.0, 0.40)],
@@ -79,6 +81,7 @@ func _build() -> void:
 	seed(LAYOUT_SEED)
 	layout_editor._generate_terrain_layout()
 	layout_editor.deployment_type = FRONT_LINE_DEPLOYMENT
+	layout_editor.mission_objectives.assign(OBJECTIVE_MARKERS_INCHES)
 	layout_editor._rebuild_derived()
 	layout_editor._emit_layout_update()
 	layout_editor.deployment_type_changed.emit(FRONT_LINE_DEPLOYMENT)

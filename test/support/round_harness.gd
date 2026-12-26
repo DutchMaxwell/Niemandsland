@@ -19,6 +19,13 @@ static func ai_reply_played(main: Node, limit_ms := 20000) -> void:
 		await main.get_tree().process_frame
 
 
+## Whether the last notice on screen tells the player to wait for the computer. A case that
+## expects a refusal by a rule checks that it was not this one.
+static func ai_wait_shown(main: Node) -> bool:
+	var notice: Label = main._plain_toast as Label if is_instance_valid(main._plain_toast) else null
+	return notice != null and notice.text.begins_with("Wait for the computer")
+
+
 ## Remove any existing SoloController on `main` so a test starts with either a null controller or a
 ## fresh core instance whose `_core_header_done` is false.
 static func clear_controller(main: Node) -> void:
@@ -72,6 +79,18 @@ static func remote_round_advanced(main: Node) -> void:
 
 static func peer_session_ended(main: Node, peer: int) -> void:
 	main._on_peer_session_ended(peer)
+
+
+## The table setup's Cancel.
+static func cancel_table_setup(main: Node) -> void:
+	main._on_table_setup_cancelled()
+
+
+## The way out of a lesson, on a table that holds one.
+static func leave_lesson(main: Node) -> void:
+	main._scenario_loader = ScenarioLoader.new()
+	main._scenario_loader.setup(main.save_manager, null, null, main.opr_army_manager)
+	main._leave_lesson()
 
 
 static func turn_token(main: Node, slot: int) -> void:
