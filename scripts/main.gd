@@ -318,6 +318,7 @@ var _rules_agreement_mode := 0               # 0 idle, 1 proposing, 2 confirming
 var _rules_proposal_timed_out := false       # the confirm card was closed by the 30 s timer, not by a button
 var _rules_agreement_card: PromptCard = null # the open confirm card, so a timeout can close it
 var _rules_proposer_peer := 0                # who asked, while this table is confirming
+var _rules_proposal_serial := 0              # counts accepted proposals: a waiter of an older one must not ask
 var _rules_proposal_timer: Timer = null      # one 30 s timer, used by whichever side is waiting
 var _rules_start_asked := false              # the host's start question was shown once in this room
 var _states_arrived := 0   # the full states the host has sent this guest
@@ -13598,11 +13599,13 @@ func _on_rules_proposal(from_peer: int) -> void:
 		return
 	_rules_agreement_mode = 2
 	_rules_proposer_peer = from_peer
+	_rules_proposal_serial += 1
+	var serial := _rules_proposal_serial
 	_rules_proposal_timed_out = false
 	_start_rules_agreement_timer()   # the proposer's clock runs whether or not the card can show yet
 	await PromptCard.uncovered(get_tree())
-	if _rules_agreement_mode != 2 or is_instance_valid(_rules_agreement_card):
-		return   # dropped or timed out while it waited, or a later request has its card up
+	if serial != _rules_proposal_serial or _rules_agreement_mode != 2:
+		return   # dropped or timed out while it waited, or a later request has taken its place
 	var card := PromptCard.new("Turn on automatic rules?",
 		"%s asks to turn Rules automation on for both players. Both must agree." % _peer_display_name(from_peer),
 		"Agree", "Not now")
@@ -15860,6 +15863,7 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 ## host reclaims peer id 1 and re-syncs) instead of treating it as a full disconnect.
 func _on_host_paused() -> void:
 	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
+	_end_rules_proposal("The host's connection dropped before the rules question was answered")
 	GameMenu.set_status(network_status_label, "Host disconnected — waiting for reconnect…", HouseStyle.TONE_WARN)
 
 
