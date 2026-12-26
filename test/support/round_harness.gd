@@ -81,6 +81,18 @@ static func peer_session_ended(main: Node, peer: int) -> void:
 	main._on_peer_session_ended(peer)
 
 
+## The table setup's Cancel.
+static func cancel_table_setup(main: Node) -> void:
+	main._on_table_setup_cancelled()
+
+
+## The way out of a lesson, on a table that holds one.
+static func leave_lesson(main: Node) -> void:
+	main._scenario_loader = ScenarioLoader.new()
+	main._scenario_loader.setup(main.save_manager, null, null, main.opr_army_manager)
+	main._leave_lesson()
+
+
 static func turn_token(main: Node, slot: int) -> void:
 	main._on_turn_state_received(slot)
 

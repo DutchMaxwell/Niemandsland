@@ -84,7 +84,7 @@ static func _oak_on_worker(path: String) -> Dictionary:
 	var job = tree_pass.SourceJob.new()
 	job.biome = "grassland"
 	job.hero_path = path
-	var task := WorkerThreadPool.add_task(job.run,false,"reference oak")
+	var task := LateMaterials.start(job.run,"reference oak")
 	await LateMaterials.collect(task)
 	if job.result.is_empty():
 		return {}

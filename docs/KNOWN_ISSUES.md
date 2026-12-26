@@ -49,7 +49,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   Activate first to avoid moving twice with Charge, Advance & Shoot or Rush.
 - **Walls.** You can drag a model through a plain wall segment without a warning.
   The game checks solid building areas and cliffs.
-- **Manual dice.** The game gives no warning if you finish within 1″ of another unit.
+- **Manual dice.** If you leave a gap of less than 1″ between units, the table marks it and shows the distance, but the Battle Log does not mention it.
 - **Spotted.** When only a joined Hero survives, the marker stays on the unit card
   until the next attack against the Hero.
 - **Spell tokens.** When a model has both Caster and Spell Accumulator, NACHTMAHR can overlook
@@ -63,10 +63,17 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Auto move that stays put.** The battle log says “advances” even when an Auto move ends where it began. On rare occasions it also repeats the distances from the previous move. **0.3.18**
 - **Spell window after loading.** If you load a saved game with the spell window open, it stays open. Close it before you continue. **0.3.18**
 - **Stand-ins after loading.** If you load a saved game with a unit that has no miniature yet, the game says “Check your connection and reload.” Your save is complete, and the unit still uses its stand-in. You can ignore that advice and keep playing. **0.3.18**
-- **Quitting in the first few seconds.** With any start menu background except “Urban ruins”, the window may never close if you choose Quit while the trees are still loading. This can also happen while the first board preview loads in setup. Wait a few seconds for the background or preview to settle before quitting. If the game is stuck, use your system’s task manager to close it. **0.3.18**
 - **Lesson 6 with a large interface.** At 1.50x or higher, the lesson card can hide the minus and plus buttons and the points in CASTS. At 2.00x it can also cover half of each button marked minus or plus in WOUNDS. The buttons still work. For this lesson, set “UI Scale” to 1.00x in Settings, then click “Apply” and “Keep”. **0.3.18**
 - **Clearing the table during an army import.** Using “Clear Table” while the game is still setting up an army can leave some units behind. Online, either player can clear the table and you may each see different units. Wait for the import to finish, click “Clear Table” again, then import the army again. **0.3.18**
-- **Saving before the battle starts.** In guided solo play, save before “Start Deployment” or once round 1 begins. During deployment, CONTINUE keeps the mission but can forget a change of sides. It could forget that change in 0.3.16 too. You may need to roll again and pick roles. To swap the near and far edges, use “Flip Zone Colours” before “Start Deployment”. If you chose the left or right edge, choose it again after “Start Deployment”. **0.3.18**
+- **Saving before the battle starts.** In guided solo play, save before “Start Deployment” or once round 1 begins. During deployment, CONTINUE keeps the mission but can forget a change of sides. It could forget that change in 0.3.16 too. You may need to roll again and pick roles. To swap the near and far edges, use “Flip Zone Colours” before “Start Deployment”. If you chose the left or right edge, choose it again after “Start Deployment”.
+  After CONTINUE, use “Start Deployment” for round 1 Growth markers and Rapid Ambush arrivals.
+  “Start Game” skips both, along with any Re-Deployment move you haven’t made yet.
+  It gives you the first turn even if NACHTMAHR won the roll-off.
+  If NACHTMAHR should have gone first, give it a turn before you move anything.
+  Select one of your units, click “Activated” on its card, then click “End activation”.
+  Wait for NACHTMAHR to finish its turn, then click “Activated” again on the same unit so you can still use it.
+  This won’t bring back the skipped markers, arrivals or Re-Deployment move. **0.3.18**
+- **Questions in the map editor.** Clicking a button in “Clear terrain?” or “Load this map?” can also change the map behind the question. If you click “Cancel”, an extra piece or wall may stay on the map. Press Ctrl+Z to remove it. **0.3.18**
 - **Saving a map after loading a game.** “Save Terrain Layout” keeps all ground and walls, including those from the saved game. It keeps only the pieces you added after loading. Trees and blockers from the saved game are left out. Save the game to keep the whole map. **0.3.18**
 - **Unlocking a figure.** Once you lock a figure with L, you can’t click to select it, so pressing L again does nothing. This also happens in 0.3.16. Drag a box around just that figure and press L. **0.3.18**
 - **Pieces and effects after loading.** Copied figures come back as plain pawns, all pieces lose their locks and the trees in copied woods change places. Pinned rulers, blood, oil and fire from the previous table remain. This also happens in 0.3.16. Shift+K clears your pinned rulers. If you host, it clears everyone’s. **0.3.18**
@@ -83,6 +90,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 
 ### Online play
 
+- **Loading a game after clicking Ready.** If the host loads a saved game after you click “Ready”, your click still counts. When the other player clicks “Ready”, the battle starts even if one of your units is still on the tray. Click “Cancel Ready” before the host loads the game. **0.3.18**
 - **Army import hides a question.** If you host a game and the other player joins while you import an army, the question about rules automation opens behind the import window. Anything you type goes to that question. Use **From clipboard** to paste your link, or close the import window and answer the question first. **0.3.18**
 - **Activating the other player’s unit.** With “Rules automation” on, clicking “Activate” on the other player’s unit marks it as activated on both screens and passes the turn. The owner can click the “Activated” chip to remove the mark, but the turn stays with the player who received it. Activate only your own units. **0.3.18**
 - **Editing the map together.** Let only one player open the map editor at a time. If you both have it open, closing it can overwrite the other player’s changes. “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**
