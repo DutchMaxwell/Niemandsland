@@ -13,7 +13,7 @@ kept as written.
 
 ## [0.3.17.0-alpha] — 2026-12-26
 
-- **Firefight and Skirmish.** Automatic now handles all the army rules in both games. When a rule lets you pick between targets, the game asks you. See [known issues](https://github.com/DutchMaxwell/Niemandsland/blob/v0.3.17.0-alpha/docs/KNOWN_ISSUES.md) for the choices and effects that still have limits.
+- **Firefight and Skirmish.** Automatic now handles all the army rules in both games. When a rule lets you pick between targets, the game asks you. See the known issues below for the choices and effects that still have limits.
 - The downloadable game once again applies army rules that 0.3.16 skipped, including extra movement from **Bounding Aura** and attacks on arrival from reserve with **Surprise Attack**.
 - **Second Wind** clears Fatigue and gives your unit another full activation. It can move, shoot, charge or cast again.
 - If your army has **Re-Deployment**, reposition up to two units after both armies deploy. This works against NACHTMAHR, on a shared Automatic table and online.
