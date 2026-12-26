@@ -11,6 +11,7 @@ extends RefCounted
 static var _lock := Mutex.new()
 static var _waiting := {}   # task id -> {Object -> {surface index or property name -> Material}}
 static var _kept := {}   # task id -> Array of every material the task gave
+static var _packing := Mutex.new()
 
 
 ## `material` on surface `key` of the mesh `on`, or on the property `key` (material, material_override) of `on`: at once
@@ -54,6 +55,19 @@ static func generate_scene(document: GLTFDocument, state: GLTFState) -> Node:
 	for entry: GLTFMesh in state.get_meshes():
 		built(entry.mesh)
 	return document.generate_scene(state)
+
+
+## `root` and the children it owns as a scene, for any thread; `root` is freed. Null when the engine refuses it.
+## One thread at a time, the main thread too: PackedScene.pack() reads the engine's table of default values, and the first
+## node of a class writes it, without a lock (4.6, 4.7). Two threads there at once end the game without a log line. A worker
+## never packs a node whose shader has an `instance uniform`: the engine would write into that worker's stack later.
+static func packed(root: Node) -> PackedScene:
+	var scene := PackedScene.new()
+	_packing.lock()
+	var result := scene.pack(root)
+	_packing.unlock()
+	root.free()
+	return scene if result == OK else null
 
 
 ## Main thread: puts on what the finished worker task `task_id` left.

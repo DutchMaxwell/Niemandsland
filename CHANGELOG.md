@@ -137,6 +137,7 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 #### Fixed
 
 - Clicking CONTINUE before the forest behind the start menu was ready could freeze the loading screen at 1 %. This didn’t happen with “Urban ruins”, which has no forest. The game could also close without warning if you left the menu or changed backgrounds while the forest was loading. The same could happen when the game prepared trees in several places at once while loading a table. All three problems also occurred in 0.3.16 and are now fixed. (#5857)
+- The game could also close by itself, without a message, a few seconds after the start. This happened very rarely, when it prepared several trees at once. (#5859)
 
 The downloadable version of 0.3.16 skipped some rules and left others out of its estimates. Both problems are fixed. (#5576)
 

@@ -424,10 +424,7 @@ class SourceJob extends RefCounted:
 
 	func _pack(root: Node) -> PackedScene:
 		_own(root, root)
-		var packed := PackedScene.new()
-		packed.pack(root)
-		root.free()
-		return packed
+		return LateMaterials.packed(root)
 
 	func _own(node: Node, owner_node: Node) -> void:
 		for child in node.get_children():
