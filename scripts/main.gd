@@ -7994,6 +7994,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": "choice",
 			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}})
 		if table != _table_generation: return ""
+		if bool(reply.get("done", false)) and id.begins_with("blast_split:") and (reply.get("faces", []) as Array).is_empty():
+			return ""
 		if bool(reply.get("done", false)):
 			var answered: Array = reply.get("faces", [])
 			var option := str(answered[0]) if not answered.is_empty() else ""
