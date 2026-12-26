@@ -7885,7 +7885,7 @@ func _owner_requests_net() -> Variant:
 
 func _owner_requests_log(text: String) -> void:
 	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
+		_log_rule_event(BattleLog.Category.COMBAT, text, true)   # the other table reads it too
 
 
 func _owner_requests_instance() -> OwnerRequests:
@@ -7924,7 +7924,7 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — %s" % [owner_name, what], true)
 	if owner_peer == 0:
 		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
-	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": roll_kind,
+	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": roll_kind,
 		"count": count, "target": target, "purpose": purpose, "ask": ask})
 	if table != _table_generation: return []   # also an answer or a leave just before the table went
 	if not bool(reply.get("done", false)):
@@ -7993,7 +7993,7 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	if owner_peer != 0:
 		if id.begins_with("interference:") and battle_log != null:   # CC-14a: the table says whom it waits for
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
-		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": "choice",
+		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": "choice",
 			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}})
 		if table != _table_generation: return ""
 		if bool(reply.get("done", false)):
@@ -11874,7 +11874,7 @@ func _reinforcement_owner_spots(original: GameUnit, data: Array, auto_spots: Arr
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for %s — places %s %s" % [
 			_solo_owner_name(original), "the returning" if key == "reinforce" else "the new unit of", original.get_name()], true)
-	var reply: Dictionary = await _owner_request(owner_peer, {"unit": original.unit_id, "kind": "place", "count": 0,
+	var reply: Dictionary = await _owner_request(owner_peer, {"unit": original.unit_id, "who": original.get_name(), "kind": "place", "count": 0,
 		"target": 0, "purpose": "Reinforcement placement" if key == "reinforce" else "New unit placement", "ask": {key: data}})
 	var faces: Array = reply.get("faces", [])
 	if bool(reply.get("done", false)) and faces == ["decline"]:
@@ -15590,6 +15590,7 @@ func _on_player_left(peer_id: int) -> void:
 func _on_internet_room_ready(code: String) -> void:
 	_update_network_ui(true, true)
 	_rules_start_asked = false          # new room — the start question must be asked again
+	_owner_requests_instance().unheard.clear()   # nothing kept for the last room's guest is owed to this one
 	var display_code = InternetLobby._format_code(code)
 	GameMenu.set_status(network_status_label, "Online: %s" % display_code, HouseStyle.TONE_OK)
 	# Copy code to clipboard for easy sharing
@@ -17068,6 +17069,7 @@ func _end_play_on_replaced_table(table_gone := true) -> void:
 		unit.deactivate()
 	_close_own_questions()
 	_owner_requests_instance().release(0)   # also when the same table comes again: the action that asked is over
+	_owner_requests_instance().unheard.clear()   # and nobody has to be told later what a replaced table decided
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)

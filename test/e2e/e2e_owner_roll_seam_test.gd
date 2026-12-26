@@ -52,9 +52,11 @@ func _fake_session(peer_to_slot: Dictionary, names: Dictionary) -> void:
 		+ "func get_my_player_slot() -> int:\n\treturn 1\n" \
 		+ "func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:\n" \
 		+ "\tsent.append([type, payload, target_peer])\n\treturn true\n" \
-		+ "func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = \"\") -> void:\n" \
-		+ "\tpass\n" \
+		+ "var told: Array = []\n" \
+		+ "func broadcast_log_event(_category: int, text: String, _ai: bool = false, _detail: String = \"\") -> void:\n" \
+		+ "\ttold.append(text)\n" \
 		+ "func push_roster_to_peer(_peer_id: int) -> void:\n\tpass\n" \
+		+ "func seed_host_identity() -> void:\n\tpass\n" \
 		+ "func push_slot_table_to_peer(_peer_id: int) -> void:\n\tpass\n" \
 		+ "func push_busy_state_to_peer(_peer_id: int) -> void:\n\tpass\n" \
 		+ "func sync_rulers_to_peer(_peer_id: int) -> void:\n\tpass\n"
@@ -714,6 +716,83 @@ func test_releasing_a_pending_request_sends_request_cancelled(timeout := 120000)
 		assert_int(int(c[2])).override_failure_message("addressed to the released owner").is_equal(GUEST_PEER)
 		assert_int(int((c[1] as Dictionary).get("req", 0))).is_equal(req)
 		assert_str(str((c[1] as Dictionary).get("rs", ""))).is_equal(rs)
+	_end_session()
+
+
+## The strike-back question of the guest's unit, pending at the host.
+func _start_strike_back_question() -> int:
+	var unit := _unit(2, "Guard")
+	var before: Array = _rejoin.pending_ids()
+	_rejoin.owner_choice(unit, "strike_back:a:%s" % unit.unit_id, ["strike", "hold"], "strike-back choice")
+	for _i in 20:
+		await get_tree().process_frame
+		for req in _rejoin.pending_ids():
+			if not before.has(req):
+				return int(req)
+	return 0
+
+
+## The cancel of a released question is lost with the owner's link, so its card stayed open and its answer counted for
+## nothing: the host says it again once that seat is back, and names on both tables what was picked meanwhile.
+func test_a_question_released_for_an_absent_owner_is_cancelled_again_after_the_rejoin(timeout := 120000) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(5.0)
+	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
+	var req := await _start_strike_back_question()
+	assert_int(req).is_greater(0)
+	_net.connected_peers.clear()
+	_rejoin.release(GUEST_PEER)
+	await _settle_requests()
+	var back := GUEST_PEER + 1
+	await _rejoin_into_slot(back, 2)
+	var again := _cancellations().filter(func(c: Array) -> bool: return int(c[2]) == back)
+	assert_int(again.size()).override_failure_message(
+		"the returning owner must be told once that the question is over").is_equal(1)
+	if not again.is_empty():
+		assert_int(int((again[0][1] as Dictionary).get("req", 0))).is_equal(req)
+	var line := "Guard: strike-back choice answered automatically while the link was down - it strikes back"
+	assert_str(_log_text()).contains(line)
+	assert_array(_net.told).contains([line])
+	await _rejoin_into_slot(back + 1, 2)
+	assert_int(_cancellations().filter(func(c: Array) -> bool: return int(c[2]) == back + 1).size()).override_failure_message(
+		"it is said once, not again at every join").is_equal(0)
+	_end_session()
+
+
+## A kept cancel belongs to its table and its room: once either is gone, a later join hears nothing about it.
+func test_a_kept_cancel_does_not_outlive_its_table_or_room(gone: String,
+		test_parameters := [["table_replaced"], ["new_room"]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(5.0)
+	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
+	var req := await _start_strike_back_question()
+	assert_int(req).is_greater(0)
+	_net.connected_peers.clear()
+	_rejoin.release(GUEST_PEER)
+	await _settle_requests()
+	var sent_before := _cancellations().size()
+	if gone == "table_replaced":
+		_rejoin.replace_table()
+	else:
+		_rejoin.open_new_room()
+	await _rejoin_into_slot(GUEST_PEER + 1, 2)
+	assert_int(_cancellations().size()).override_failure_message(
+		"a cancel from the last %s was said again" % ("table" if gone == "table_replaced" else "room")).is_equal(sent_before)
+	assert_str(_log_text()).not_contains("while the link was down")
+	_end_session()
+
+
+## A question released while its owner is there (the table was replaced) is cancelled at once: a later join repeats nothing.
+func test_a_question_released_with_its_owner_present_is_not_repeated(timeout := 120000) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(5.0)
+	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
+	await _start_strike_back_question()
+	_rejoin.release(0)
+	await _settle_requests()
+	await _rejoin_into_slot(GUEST_PEER + 1, 2)
+	assert_int(_cancellations().size()).is_equal(1)
+	assert_str(_log_text()).not_contains("while the link was down")
 	_end_session()
 
 
