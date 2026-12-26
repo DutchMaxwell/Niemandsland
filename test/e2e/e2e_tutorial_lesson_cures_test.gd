@@ -653,3 +653,191 @@ func test_after_the_track_finished_the_same_import_is_locked_again() -> void:
 	assert_array(lines).override_failure_message("the refused import wrote: %s" % str(lines)) \
 		.contains(["Armies are locked once deployment starts. Start a new game to change armies."])
 	assert_bool(main.opr_army_manager.armies.has(1)).is_false()
+
+
+## ===== The lesson card steps aside while a menu or a window is open =====
+
+func _director_at_t06_step(step_id: String) -> TutorialDirector:
+	var director := _new_director()
+	director.begin(null, "T-06")
+	await Boot.settle(get_tree())
+	var guard := 0
+	while String(director.flow.current_step().get("id", "")) != step_id and guard < 20:
+		director._force_complete_current_step()
+		guard += 1
+	assert_str(String(director.flow.current_step().get("id", ""))) \
+		.override_failure_message("fixture: T-06 did not reach step '%s'" % step_id).is_equal(step_id)
+	return director
+
+
+func _center_director_target(director: TutorialDirector, zoom: float = 1.5) -> void:
+	var nodes: Array = director._target_nodes
+	assert_array(nodes).override_failure_message("fixture: the director resolved no target nodes").is_not_empty()
+	if nodes.is_empty():
+		return
+	var sum := Vector3.ZERO
+	for node in nodes:
+		if is_instance_valid(node):
+			sum += (node as Node3D).global_position
+	main.camera_pivot.set_zoom(zoom)
+	main.camera_pivot.focus_on(sum / float(nodes.size()))
+	await Boot.settle(get_tree())
+
+
+func _click_control_settle(control: Control) -> void:
+	_click_control(control)
+	await _runner.simulate_frames(3)
+
+
+func _panel_rect(dialog: Node) -> Rect2:
+	var panel := dialog.find_child("Panel", true, false) as Control
+	return panel.get_global_rect() if panel != null else Rect2()
+
+
+func _coach_of(director: TutorialDirector) -> TutorialCoachMark:
+	return director.get_node_or_null("TutorialCoachMark") as TutorialCoachMark
+
+
+func _right_click_lit_model(director: TutorialDirector) -> ModelInstance:
+	for node in director._target_nodes:
+		if not is_instance_valid(node) or _model_point(node) == Vector2.INF:
+			continue
+		if await _right_click_model_node(node):
+			for model in director._target_unit.models:
+				if (model as ModelInstance).node == node:
+					return model as ModelInstance
+	return null
+
+
+func _master_brother_model() -> ModelInstance:
+	for unit in main.opr_army_manager.get_game_units_for_player(1):
+		if String(unit.unit_properties.get("name", "")) == "Master Brother":
+			return unit.models[0] as ModelInstance
+	return null
+
+
+func _closest_distance(rect: Rect2, point: Vector2) -> float:
+	var closest := Vector2(
+		clampf(point.x, rect.position.x, rect.end.x),
+		clampf(point.y, rect.position.y, rect.end.y))
+	return closest.distance_to(point)
+
+
+func test_token_window_is_clickable_and_the_card_steps_aside(timeout := 120000) -> void:
+	await _load_board()
+	var director := await _director_at_t06_step("token")
+	await _center_director_target(director, 0.15)
+	var target := await _right_click_lit_model(director)
+	assert_object(target).override_failure_message("fixture: no model inside the lit frame opened a radial menu").is_not_null()
+	if target == null:
+		return
+	var menu: RadialMenu = main.radial_menu_controller.radial_menu
+	assert_bool(await _pick(menu, "add_marker")) \
+		.override_failure_message("the model menu has no Token entry: %s" % str(_menu_ids(menu))).is_true()
+	await Boot.settle(get_tree())
+	var dialog: MarkerDialog = main.radial_menu_controller.marker_dialog
+	assert_bool(dialog.visible).override_failure_message("the Token entry did not open the MARKERS window").is_true()
+	if not dialog.visible:
+		return
+	var coach := _coach_of(director)
+	var card := coach._card.get_global_rect()
+	assert_bool(card.intersects(_panel_rect(dialog))) \
+		.override_failure_message("the card overlaps the MARKERS window: card=%s panel=%s" % [str(card), str(_panel_rect(dialog))]) \
+		.is_false()
+	assert_bool(coach._dim.visible).override_failure_message("the dimming stays over the MARKERS window").is_false()
+
+	await _click_control_settle(dialog.custom_input)
+	dialog.custom_input.text = "Havoc"
+	await _click_control_settle(dialog.add_custom_button)
+	assert_bool(target.markers.has("Havoc")) \
+		.override_failure_message("Add was blocked; the marker was not added").is_true()
+	await _click_control_settle(dialog.close_button)
+	assert_bool(dialog.visible).override_failure_message("Close was blocked; the MARKERS window stayed open").is_false()
+
+
+func test_wounds_step_takes_a_wound_closes_by_mouse_and_returns_the_card(timeout := 120000) -> void:
+	await _load_board()
+	var director := await _director_at_t06_step("wounds")
+	await _center_director_target(director)
+	var model := _master_brother_model()
+	assert_object(model).override_failure_message("fixture: the tutorial board has no Master Brother").is_not_null()
+	if model == null:
+		return
+	if _model_point(model.node) == Vector2.INF:
+		main.camera_pivot.focus_on(model.node.global_position)
+		await Boot.settle(get_tree())
+	assert_bool(await _right_click_model_node(model.node)) \
+		.override_failure_message("right-clicking the Master Brother opened no radial menu").is_true()
+	var menu: RadialMenu = main.radial_menu_controller.radial_menu
+	assert_bool(_menu_ids(menu).has("wounds")) \
+		.override_failure_message("the Master Brother menu has no Wounds entry: %s" % str(_menu_ids(menu))).is_true()
+	assert_bool(await _pick(menu, "wounds")).is_true()
+	await Boot.settle(get_tree())
+	var dialog: WoundsDialog = main.radial_menu_controller.wounds_dialog
+	assert_bool(dialog.visible).override_failure_message("the Wounds entry did not open the WOUNDS window").is_true()
+	if not dialog.visible:
+		return
+	var coach := _coach_of(director)
+	var card := coach._card.get_global_rect()
+	assert_bool(card.intersects(_panel_rect(dialog))) \
+		.override_failure_message("the card overlaps the WOUNDS window: card=%s panel=%s" % [str(card), str(_panel_rect(dialog))]) \
+		.is_false()
+	assert_bool(coach._dim.visible).override_failure_message("the dimming stays over the WOUNDS window").is_false()
+	var before := model.wounds_current
+	await _click_control_settle(dialog.minus_button)
+	assert_int(model.wounds_current).override_failure_message("Minus was blocked; no wound was taken").is_equal(before - 1)
+	await _click_control_settle(dialog.close_button)
+	assert_bool(dialog.visible).override_failure_message("CLOSE was blocked; the WOUNDS window stayed open").is_false()
+	await Boot.settle(get_tree())
+	assert_str(String(director.flow.current_step().get("id", ""))) \
+		.override_failure_message("taking a wound did not move T-06 to its casts step").is_equal("casts")
+	assert_bool(coach._dim.visible).override_failure_message("the dimming did not return after the window closed").is_true()
+	assert_bool(coach._has_target).override_failure_message("the card did not return to the unit after the window closed").is_true()
+
+
+func test_the_card_overlaps_no_radial_menu_entry(timeout := 120000) -> void:
+	await _load_board()
+	var director := await _director_at_t06_step("token")
+	await _center_director_target(director)
+	var target := await _right_click_lit_model(director)
+	assert_object(target).override_failure_message("fixture: no model inside the lit frame opened a radial menu").is_not_null()
+	if target == null:
+		return
+	var menu: RadialMenu = main.radial_menu_controller.radial_menu
+	assert_bool(menu.is_open()).override_failure_message("the radial menu did not open").is_true()
+	await Boot.settle(get_tree())
+	var coach := _coach_of(director)
+	var card := coach._card.get_global_rect()
+	var center_canvas: Vector2 = menu.get_global_transform_with_canvas() * menu._center_pos
+	var distance := _closest_distance(card, center_canvas)
+	assert_float(distance).override_failure_message(
+		"the card overlaps the radial menu: card=%s center=%s distance=%.1f radius=%.1f" \
+		% [str(card), str(center_canvas), distance, menu.menu_radius + 10.0]) \
+		.is_greater(menu.menu_radius + 10.0)
+	assert_bool(coach._dim.visible).override_failure_message("the dimming stays over the radial menu").is_false()
+
+
+func test_a_button_under_the_card_gets_the_click(timeout := 120000) -> void:
+	await _load_board()
+	var director := await _director_at_t06_step("token")
+	await _center_director_target(director)
+	var coach := _coach_of(director)
+	var card := coach._card.get_global_rect()
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+	main.add_child(layer)
+	auto_free(layer)
+	var button := Button.new()
+	button.position = card.position
+	button.size = card.size
+	layer.add_child(button)
+	var presses := [0]
+	button.pressed.connect(func() -> void: presses[0] += 1)
+	await _runner.simulate_frames(2)
+	var vp := main.get_viewport()
+	var at := card.get_center()
+	Boot.motion_canvas(vp, at)
+	Boot.click_canvas(vp, at, true)
+	Boot.click_canvas(vp, at, false)
+	await _runner.simulate_frames(3)
+	assert_int(presses[0]).override_failure_message("the card's box swallowed the click on the button beneath it").is_equal(1)
