@@ -133,11 +133,11 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
         let walk = block_terrain(state, si, name, seams, t, mv)?;
         let far = if walk.difficult { "more than 6\" through Difficult terrain" } else { "beyond the Charge move with its climbs" };
         within_band(&walk, band_in).then_some(()).ok_or_else(|| format!("{name}: {far}"))?;
-        // longer than Difficult ground allows: the closing slide may not enter any
-        let free = std::iter::once(si).chain(state.attached[si].iter().copied()).all(|u| flies(u) || strides(u));
-        Ok(!free && walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
+        // longer than Difficult ground allows: no base held to that cap may enter any on the closing slide
+        Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
     };
-    let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, flies(u), long, rules_epoch);
+    // each base by its own unit's rules (Flying, ADV p.14; Strider)
+    let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, flies(u), long && !strides(u), rules_epoch);
     let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
     Some(ask(&ground, name, holds).map(|end| {
         let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
@@ -145,12 +145,13 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
     }))
 }
 
-/// The closing move of block `b` (unit `u`, standing where `state` has it) as its models walk it: turned to `end`'s facing
-/// about its centre, which nobody walks, then in to the contact line at `via` and along it to `end`.
-pub(crate) fn closing_landing(state: &State, t: &Terrain, u: usize, b: &Block, (via, end): (Pose, Pose), band_in: f64, rules_epoch: u32) -> Landing {
+/// The closing move of block `b` (unit `u`, standing where `state` has it) as its models walk it from `from`, where its
+/// approach ended: turned to `end`'s facing about its centre, which nobody walks, then in to the contact line at `via` and
+/// along it to `end`.
+pub(crate) fn closing_landing(state: &State, t: &Terrain, u: usize, b: &Block, [from, via, end]: [Pose; 3], band_in: f64, rules_epoch: u32) -> Landing {
     let at = |centre| Block { centre, facing_rad: end.facing_rad, ..*b };
     let legs: Vec<Vec<Vec<[f64; 2]>>> = places(state, u, b).iter().map(|&(_, l)| {
-        vec![[at(b.centre), at(via.centre), at(end.centre)].map(|k| { let p = k.to_world(l); [p[0], p[2]] }).to_vec()]
+        vec![[at(from.centre), at(via.centre), at(end.centre)].map(|k| { let p = k.to_world(l); [p[0], p[2]] }).to_vec()]
     }).collect();
     walked_landing(&stand(state, u, b, end), u, t, &legs, band_in, true, rules_epoch)
 }
@@ -204,7 +205,7 @@ pub(crate) fn land(state: &State, t: &Terrain, si: usize, b: &Block, mv: &BlockM
     let mut land = walked_landing(&placed, si, t, &walked, band_in, true, rules_epoch);
     // Dangerous ground touched by a charge's closing slide counts like the way before it; the slide costs no inches
     if end != mv.path.to {
-        let slide = closing_landing(state, t, si, b, (via, end), band_in, rules_epoch);
+        let slide = closing_landing(state, t, si, b, [to, via, end], band_in, rules_epoch);
         land.dangerous.iter_mut().zip(slide.dangerous).for_each(|(d, s)| *d |= s);
     }
     land.pose = placed.regiment[si].map(|p| (si, p));

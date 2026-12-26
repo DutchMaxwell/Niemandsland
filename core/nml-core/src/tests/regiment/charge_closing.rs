@@ -3,7 +3,7 @@
 //! slide crosses no wall, no building and no unit; one member in Difficult terrain holds the whole unit to 6". Inches;
 //! 25 mm bases, five wide, the target faces +z unless a case moves it.
 use super::block_move::piece_board;
-use super::charge_ground::{charge, EDGE_IN};
+use super::charge_ground::{charge, holding, EDGE_IN};
 use super::charge_reach::{facing_off, put, BASE_IN, BASE_M};
 use super::*;
 use crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN as NEW;
@@ -215,14 +215,15 @@ fn striding(st: &mut State) {
 }
 
 /// RED: a unit with Strider was held in front of Difficult ground after a long way, because it had met none before, and
-/// went round through it instead. A joined Hero without Strider holds the whole unit as before.
+/// went round through it instead. A joined Hero without Strider that would enter it holds the whole unit as before.
 #[test]
 fn a_strider_slides_into_difficult_ground_after_a_long_way() {
     let land = |strider: bool, hero: bool| {
         let mut st = facing_off(10, 10, 5, [1.5, 8.0 + 2.0 * BASE_IN], 180.0);
         put(&mut st, 1, 10, 5, [4.5, 0.0], 0.0);
         if hero {
-            put(&mut st, 2, 1, 1, [-1.7, 8.0 + 1.5 * BASE_IN], 180.0);
+            // on the side the slide goes: every base asks its own unit
+            put(&mut st, 2, 1, 1, [1.5 + 3.0 * BASE_IN, 8.0 + 1.5 * BASE_IN], 180.0);
             (st.attached, st.attached_to) = (Rc::new(vec![vec![2], vec![], vec![], vec![]]), Rc::new(vec![None, None, Some(0), None]));
         }
         if strider {
@@ -236,4 +237,57 @@ fn a_strider_slides_into_difficult_ground_after_a_long_way() {
     assert!(right_edge(&alone) > 6.5, "the right end stands at {}", right_edge(&alone));
     let (held, plain) = (land(true, true), land(false, true));
     assert_eq!((&held.end, &held.trails), (&plain.end, &plain.trails));
+}
+
+/// RED: the closing's first leg ran from where the charge had begun, straight across the corner the pivot goes round.
+#[test]
+fn the_closing_starts_where_the_approach_ended() {
+    let mut st = facing_off(10, 1, 1, [0.0, 0.0], 0.0);
+    st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
+    put(&mut st, 1, 10, 5, [20.0, 20.0], 0.0);
+    let b = crate::regiment::block(&st, 0).unwrap();
+    let at = |x: f64, z: f64| Pose { centre: [x * IN2M, 0.0, z * IN2M], facing_rad: std::f64::consts::FRAC_PI_2 };
+    // 4" ahead, a pivot, 4" to the side
+    let mv = check(&st, 0, "a", at(4.0, 4.0), Mode::Charge, 12.0).unwrap();
+    let tested = |x: f64, z: f64| {
+        let t = super::block_move::dangerous_board([x * IN2M, z * IN2M], [0.3 * IN2M; 2]);
+        crate::mv::block::land(&st, &t, 0, &b, &mv, (at(4.0, 4.0), at(4.0, 4.25)), 12.0, NEW).dangerous.iter().any(|&d| d)
+    };
+    assert!(tested(0.0, 2.0), "on the way");
+    assert!(!tested(2.0, 2.0), "in the corner the block went round");
+}
+
+/// RED: the closing slide asked only the block's own unit. Every base asks its own (ADV p.14, Flying): a walking Hero is
+/// not carried into Difficult ground or through a wall by a flying block, and a flying Hero is not held by a walking one.
+#[test]
+fn every_base_of_the_slide_asks_its_own_unit() {
+    let land = |hero_flies: bool, t: &Terrain| {
+        let mut st = facing_off(10, 10, 5, [1.5, 10.0 + 2.0 * BASE_IN], 180.0);
+        put(&mut st, 1, 10, 5, [4.5, 0.0], 0.0);
+        holding(&mut st);
+        // the Hero stands right beside the block, on the side the slide goes
+        put(&mut st, 2, 1, 1, [1.5 + 3.0 * BASE_IN, 10.0 + 1.5 * BASE_IN], 180.0);
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![2], vec![], vec![], vec![]]), Rc::new(vec![None, None, Some(0), None]));
+        flying(&mut st, if hero_flies { 2 } else { 0 });
+        charge(&st, t).unwrap()
+    };
+    let hero_edge = |l: &Landing| f64::from(l.end[10][0]) / IN2M + BASE_IN / 2.0;
+    let forest = piece_board(FOREST, &[[14.0, 12.0], [14.0, 13.0]], &[], &[]);
+    let wall = metres([[6.0, -1.0], [6.0, 3.0]]);
+    let (walking_hero, flying_hero) = (land(false, &forest), land(true, &forest));
+    assert!(hero_edge(&walking_hero) <= 6.02, "the Hero on foot in the forest at {}", hero_edge(&walking_hero));
+    assert!(hero_edge(&flying_hero) > 6.5, "the flying Hero at {}", hero_edge(&flying_hero));
+    // a wall: a flying block passes it, the Hero on foot beside it does not
+    let behind = land(false, &wall);
+    assert!(hero_edge(&behind) <= 6.02, "the Hero on foot through the wall at {}", hero_edge(&behind));
+}
+
+/// Unit `u` gets Flying, the others do not.
+fn flying(st: &mut State, u: usize) {
+    let (mut list, mut roster) = (st.profiles.list.clone(), (*st.roster).clone());
+    let mut flies = list[roster.profile[u]].clone();
+    flies.special_rules.push("Flying".into());
+    roster.profile[u] = list.len();
+    list.push(flies);
+    (st.profiles, st.roster) = (Rc::new(crate::state::Profiles { list, index: Default::default() }), Rc::new(roster));
 }

@@ -306,6 +306,10 @@ its whole way; a slide SHALL stop at the last legal place and never fail the cha
 the declared facing for the charger alone, there with the target's turn and slide, the other sides likewise, most votes
 (RG-15) first, then as close as possible on the declared facing. More models in contact beat fewer.
 
+#### Scenario: A way the search does not find
+- **WHEN** the only way threads narrow gaps between the set places and angles the search tries
+- **THEN** the charge may be refused, and the refusal says that no way was found
+
 #### Scenario: A wall with a way around it
 - **WHEN** a wall stands in the straight way to the declared facing and one pivot leads past it within the charge distance
 - **THEN** the charge is offered and takes that way
