@@ -15,6 +15,7 @@ const KitScript := preload("res://scripts/boardgen_kit.gd")
 ## what a scene load brings along.
 const STARTERS := {
 	"res://scripts/boardgen_greybox.gd": ["var task := LateMaterials.start(node.build.bind(layout), \"setup preview board\")"],
+	"res://scripts/late_materials.gd": ["var task_id := WorkerThreadPool.add_task(work, false, description)"],   # start() itself
 	"res://scripts/setup_layout_step.gd": ["ResourceLoader.load_threaded_request(MAIN_SCRIPT)"],   # main.gd, a script
 	# main.tscn behind the loading picture. Its one material is the sky's; nothing else makes or frees a sky meanwhile.
 	"res://scripts/startup_menu.gd": ["if ResourceLoader.load_threaded_request(GAME_SCENE) != OK:"],
