@@ -580,6 +580,7 @@ func _ready() -> void:
 	# Debanding dithers the final frame, smoothing the dark space gradient so it shows
 	# no banding "segments".
 	get_viewport().use_debanding = true
+	SoloController.ai_deploy_edge = ""   # a new table: the last game's edge must not travel into this one's save
 
 	# Spawn PR 1/2 (design docs/archive/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the recorder
 	# resolves a Spawn rule's NAMED unit at EXPORT time through the table's book
@@ -16592,6 +16593,7 @@ func _on_load_completed(object_count: int) -> void:
 	# PLAYING with trails live; a setup save resumes in DEPLOYMENT).
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	_solo_restore_drawn_sides()
 	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
@@ -18636,10 +18638,22 @@ func _init_deployment_zones_ui() -> void:
 	GameMenu.section(deployment_panel)
 
 
-## File loads and full peer restores set visibility on the overlay. Mirror it without a local toggle.
+## A file carries the computer's edge, not the drawn axis and zone colours: a game loaded during deployment against the
+## computer draws them from that edge, as the pick did. A file without the edge gets a new table's sides.
+func _solo_restore_drawn_sides() -> void:
+	if terrain_overlay == null or solo_ai_slots.size() != 1 or not opr_army_manager.is_deployment_phase():
+		return
+	var edge := SoloController.ai_deploy_edge
+	terrain_overlay.set_deployment_axis("z" if edge.is_empty() else SoloController.edge_axis(edge))
+	terrain_overlay.set_deployment_colors_flipped(not edge.is_empty() and (_solo_ai_slot() == 2) != edge.begins_with("pos_"))
+
+
+## File loads and full peer restores set the drawn zones on the overlay. Mirror them without a local toggle.
 func _sync_loaded_zone_check() -> void:
 	if deployment_zone_check and terrain_overlay:
 		deployment_zone_check.set_pressed_no_signal(terrain_overlay.deployment_zones_visible)
+	if deployment_flip_check and terrain_overlay:
+		deployment_flip_check.set_pressed_no_signal(terrain_overlay.deployment_colors_flipped)
 
 
 ## Handle deployment zone visibility toggle
