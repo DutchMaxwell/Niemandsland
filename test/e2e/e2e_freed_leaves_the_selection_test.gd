@@ -84,25 +84,61 @@ func test_markers_laid_anew_leave_the_selection(timeout := 120000) -> void:
 	assert_array(_selected()).override_failure_message("a replaced mission marker stays selected").contains_exactly([stays])
 
 
-## The mouse button holds a mission marker while the other table's map arrives and lays every marker anew: the release
-## finds nothing that was freed, the drag is over, and a figure held along with it is back where it started.
-func test_the_markers_are_laid_anew_while_one_is_held(held: String, test_parameters := [["alone"], ["with a figure"]]) -> void:
-	_t = await SkirmishTable.boot(self, "O")
-	await _game("gf")
-	var table: ObjectManager = _t.main.object_manager
-	var figure := _figure("Runners")
-	var was := figure.global_position
-	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL   # any figure may be lifted
+## The mouse button holds a mission marker, still or moved, while the other table's map arrives and lays every marker
+## anew: the release finds nothing that was freed, and a figure held along with it is back where it started, set down.
+func test_the_markers_are_laid_anew_while_one_is_held(held: String, moved: bool,
+		test_parameters := [["alone", false], ["alone", true], ["with a figure", false], ["with a figure", true]]) -> void:
+	await _liftable_table()
 	_t.net.is_host = false
 	_t.main._on_remote_table_settings_changed({"objectives": [[0.1, 0.0, 0.1, 0]]})
 	var marker: Node3D = _t.main.terrain_overlay.objective_meshes[0]
-	_select([marker, figure] if held == "with a figure" else [marker])
-	table._start_dragging(Vector2(400, 300))
-	assert_object(table._drag_anchor_object).override_failure_message("fixture: the marker is not held").is_same(marker)
+	var figure := _figure("Runners")
+	var was := figure.global_position
+	_hold([marker, figure] if held == "with a figure" else [marker], moved)
 	_t.main._on_remote_table_settings_changed({"objectives": [[0.2, 0.0, 0.1, 0]]})
 	await E2EBoot.settle(get_tree())
 	assert_bool(is_instance_valid(marker)).override_failure_message("fixture: the marker was not laid anew").is_false()
-	table._stop_dragging()
-	assert_bool(table._is_dragging).override_failure_message("the release did not end the drag").is_false()
+	_release_and_check(figure, was)
+
+
+## With free movement on, this table holds a figure of the other player while that player's new list retires the army.
+func test_an_army_is_replaced_while_one_of_its_figures_is_held(moved: bool, test_parameters := [[false], [true]]) -> void:
+	await _liftable_table()
+	_t.main.object_manager.host_free_move = true
+	var theirs := _figure("Foes")
+	var figure := _figure("Runners")
+	var was := figure.global_position
+	_hold([theirs, figure], moved)
+	_t.main.opr_army_manager.retire_army(2)
+	await E2EBoot.settle(get_tree())
+	assert_bool(is_instance_valid(theirs)).override_failure_message("fixture: the army still stands").is_false()
+	assert_array(_selected()).override_failure_message("a retired figure stays selected").contains_exactly([figure])
+	_release_and_check(figure, was)
+
+
+func _liftable_table() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	await _game("gf")
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL   # any figure may be lifted
+
+
+## Presses on `things` (the first one is the one the drag hangs on) and, if `moved`, takes them across the table.
+func _hold(things: Array, moved: bool) -> void:
+	var table: ObjectManager = _t.main.object_manager
+	_select(things)
+	table._start_dragging(Vector2(400, 300))
+	assert_object(table._drag_anchor_object).override_failure_message("fixture: the first thing is not held") \
+		.is_same(things[0])
+	if moved:
+		var from: Vector3 = (things[0] as Node3D).global_position
+		table._update_drag(Vector2(700, 500))
+		assert_bool((things[0] as Node3D).global_position.distance_to(from) > 0.05) \
+			.override_failure_message("fixture: nothing moved").is_true()
+
+
+func _release_and_check(figure: Node3D, was: Vector3) -> void:
+	_t.main.object_manager._stop_dragging()
+	assert_bool(_t.main.object_manager._is_dragging).override_failure_message("the release did not end the drag").is_false()
 	assert_vector(figure.global_position).override_failure_message("a figure held along did not go back") \
 		.is_equal_approx(was, Vector3.ONE * 0.001)
+	assert_bool(figure.has_meta("drag_lift")).override_failure_message("the figure still counts as lifted").is_false()
