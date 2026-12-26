@@ -18,6 +18,11 @@ same pull request; do not invent a synonym for a term that already exists.
 | sheet | A framed overlay that holds menu pages, such as Settings: modal over a scrim in the menu, see-through at the table. | "popup", "dialog window" |
 | menu page | One screen of the main menu: the main menu itself, a route such as Help, the lesson page, Play online, Load, each step of the table setup, Credits and Quit. | "screen", "view" |
 | activation | One unit's turn step: its action (Hold, Advance, Rush, Charge), movement, shooting or melee and the rolls that follow. | "move" for the whole step |
+| unit owner | The player whose seat a unit belongs to: they alone activate it, place it and answer for it. In a room with two allied people it is not the same as the side. | "player" for a side |
+| side | Everybody who wins and loses together: each player in a game of two people, all people of the room in a game against NACHTMAHR. A rule about friendly and enemy units goes by side. | "team", "faction" |
+| side on turn | The side that has to begin the next activation. Any owner on that side may begin it. | "active player" |
+| owed answer | One activation or pass that NACHTMAHR still has to make for an End of the people's side. The host counts it. | "debt", "pending reply" |
+| technical hold | A short time in which nobody can begin a step of play, because another step is still running. It says nothing about whether a move is legal. | "lock", "blocked by the rules" |
 | volley | All shooting of one unit in one activation against its target(s), resolved as one batch of rolls. | "attack" for shooting only |
 | held volley | A volley the rules core cannot resolve and the table no longer resolves: it is not fired, and one battle-log line names the unit and the reason. | "skipped shot", "dropped volley" |
 | rules epoch | The integer `CURRENT_RULES_EPOCH`: every change of a rule outcome is gated behind the epoch it ships in, so old replays and recordings stay reproducible. See ADR 0002. | "rules version" |
