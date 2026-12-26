@@ -447,7 +447,7 @@ func form_regiment(game_unit) -> Regiment:
 	if game_unit == null:
 		return null
 	var props: Dictionary = game_unit.unit_properties
-	if not props.get("regiment_mode", false):
+	if not props.get("regiment_mode", false) or game_unit.is_attached():
 		return null
 	var members := RegimentTray.collect_members(game_unit)
 	var nodes: Array = members.nodes
@@ -465,6 +465,8 @@ func form_regiment(game_unit) -> Regiment:
 	if core != null and core.has_method("regiment_frontage"):
 		frontage = int(core.call("regiment_frontage", nodes.size()))
 	tray.form(nodes, footprints, frontage, game_unit.models.size())
+	# Attachments are resolved before formation, in either list order. Only the host owns a tray.
+	tray.seat_with_heroes(core, game_unit, game_unit.get_attached_heroes(), AiActRecorder.rules_epoch, members)
 
 	var regiment := Regiment.new(game_unit, tray, frontage)
 	tray.set_meta("regiment", regiment)
