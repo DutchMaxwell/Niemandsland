@@ -165,7 +165,7 @@ fn the_first_cast_attempt_locks_the_bearer_even_when_it_fails() {
     assert_eq!(bearer(&st, 0, E), Some(2), "the designated bearer stays");
     assert!(committed(&st, 0, E), "the failed attempt still locks the bearer");
     assert_eq!(st.casts[0], 3, "the cast was paid from the one pool");
-    assert!(tray.all_lines().iter().any(|l| l.rule == "cast" && l.text.contains("Caster Group") && l.text.contains("locked")));
+    assert!(tray.all_lines().iter().any(|l| l.rule == "cast" && l.text == "Caster Group: model 3 of Cultists is the caster for the rest of the game."));
 }
 
 #[test]
@@ -179,4 +179,34 @@ fn the_skirmish_books_keep_the_unit_level_caster_group() {
         assert_eq!(loaded.casts[0], 1, "{system}: Caster(1) income unchanged");
         assert!(!commit(&mut loaded, 0, E), "{system}: no bearer to lock");
     }
+}
+
+#[test]
+fn an_explicitly_cleared_bearer_stays_cleared() {
+    let st = board("gf");
+    let mut plain = plain_of(&st);
+    plain["units"]["a"]["caster_bearer"] = serde_json::json!(-1);
+    let mut cache = ProfileCache::new(profiles("gf"));
+    let mut roster = None;
+    let mut loaded = state_from_json_with_epoch(&plain.to_string(), &mut cache, &mut roster, E).expect("state");
+    assert_eq!(bearer(&loaded, 0, E), None, "an explicit clear is not replaced by the default");
+    sync(&mut loaded, 0, E);
+    assert_eq!(bearer(&loaded, 0, E), None, "a cleared choice stays cleared across a sync");
+}
+
+#[test]
+fn a_joined_hero_without_the_rule_never_takes_the_pool_or_bearer() {
+    let mut st = board("gf");
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    st.casts[1] = 2;
+    for _ in 0..4 {
+        crate::sim::land_wounds_with(&mut st, 0, 1, true, E);
+    }
+    assert_eq!(st.alive[0], 0);
+    assert_eq!(st.alive[1], 1, "the joined Hero still stands");
+    assert_eq!(bearer(&st, 0, E), None, "the host has no carrier left");
+    assert_eq!(st.casts[0], 0, "the group's pool retires with its last carrier");
+    assert_eq!(bearer(&st, 1, E), None, "the Hero is not the group's bearer");
+    assert_eq!(st.casts[1], 2, "the Hero's own tokens stay apart from the group's pool");
 }

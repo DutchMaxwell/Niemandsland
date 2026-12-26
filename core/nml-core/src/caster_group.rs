@@ -1,11 +1,13 @@
 //! Caster Group (GF / AoF army books v3.6.1): one living model of a Caster Group unit is its caster bearer. The unit
-//! keeps one spell-token pool (`State::casts`), which moves with the bearer and retires with the last one; the first
-//! cast attempt locks the bearer for the game. The skirmish books' Caster Group (Caster(1), accumulating pool) stays on
+//! keeps one spell-token pool (`State::casts`), which moves with the bearer and retires with the last one; this group's
+//! first cast attempt locks the bearer for the game. The skirmish books' Caster Group (Caster(1), accumulating pool) stays on
 //! the unit-level reading and never takes a bearer. Gated by `PENDING_EPOCH_CASTER_GROUP`.
 
 use crate::acts::{rule_on, PENDING_EPOCH_CASTER_GROUP};
 use crate::rules::{book, has_special_rule};
 use crate::state::{Profile, State};
+
+pub(crate) const CLEARED: usize = usize::MAX;
 
 /// Whether `profile` is a Caster Group unit this rule reads: `gf` or `aof` only, from the pending epoch on.
 pub fn eligible(profile: &Profile, rules_epoch: u32) -> bool {
@@ -51,11 +53,11 @@ pub fn sync(state: &mut State, unit: usize, rules_epoch: u32) {
         }
         return;
     }
-    let cur = state.caster_bearer[unit].filter(|&slot| alive_slot(state, unit, slot));
+    let cur = state.caster_bearer[unit].filter(|&slot| slot == CLEARED || alive_slot(state, unit, slot));
     state.caster_bearer[unit] = cur.or_else(|| (0..state.positions[unit].len()).find(|&slot| alive_slot(state, unit, slot)));
 }
 
-/// Lock the bearer on the first committed cast attempt of the game (the cast die is rolled), even if it fails.
+/// Lock the bearer on this group's first committed cast attempt (its cast die is rolled), even if it fails.
 /// Returns true only on the attempt that sets the flag.
 pub fn commit(state: &mut State, unit: usize, rules_epoch: u32) -> bool {
     if !unit_eligible(state, unit, rules_epoch) {
@@ -81,14 +83,14 @@ pub fn committed(state: &State, unit: usize, rules_epoch: u32) -> bool {
 /// Shift the bearer past a model removed from `unit` at `removed`; a bearer removed there is left for `sync` to replace.
 pub fn compact(state: &mut State, unit: usize, removed: usize) {
     if let Some(entry) = state.caster_bearer.get_mut(unit) {
-        *entry = entry.and_then(|s| if s == removed { None } else { Some(s - usize::from(s > removed)) });
+        *entry = entry.and_then(|s| if s == CLEARED { Some(s) } else if s == removed { None } else { Some(s - usize::from(s > removed)) });
     }
 }
 
 /// Shift the bearer past a model restored at the front of `unit` (slot 0): the same living model stays the bearer.
 pub fn inserted_front(state: &mut State, unit: usize) {
     if let Some(Some(slot)) = state.caster_bearer.get_mut(unit) {
-        *slot += 1;
+        *slot += usize::from(*slot != CLEARED);
     }
 }
 

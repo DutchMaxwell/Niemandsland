@@ -14066,7 +14066,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     }
     if crate::caster_group::commit(state, ci, seams.rules_epoch) {
         if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
-            cast_say(tray, side, format!("Caster Group: {} is locked as the caster of {} — first cast committed", b + 1, caster));
+            cast_say(tray, side, format!("Caster Group: model {} of {} is the caster for the rest of the game.", b + 1, caster));
         }
     }
     tray.owner_next(Some(ci));

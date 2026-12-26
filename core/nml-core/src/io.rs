@@ -224,11 +224,11 @@ pub(crate) struct PlainUnit {
     /// `cmd_bearer`.
     #[serde(default)]
     cmd_musician: Option<i64>,
-    /// Caster Group (pending epoch 246): the bearer's current slot, -1 = none; absent = never set (the core names the
-    /// default bearer for an eligible new game).
+    /// Caster Group (pending epoch 246): the bearer's current slot, -1 = cleared/none; absent = never set (the core names
+    /// the default bearer for an eligible new game).
     #[serde(default)]
     caster_bearer: Option<i64>,
-    /// Caster Group: true once the first cast attempt committed the bearer; absent = false.
+    /// Caster Group: true once this group's first cast attempt committed the bearer; absent = false.
     #[serde(default)]
     caster_committed: bool,
     /// `State::carried_rules`; absent = counted off the kits (a game's first state), none without kits.
@@ -1359,7 +1359,11 @@ pub(crate) fn state_of(
             Some(b) if b < 0 => None,
             Some(b) => Some(b as usize),
         });
-        st.caster_bearer.push(u.caster_bearer.filter(|&b| b >= 0).map(|b| b as usize));
+        st.caster_bearer.push(match u.caster_bearer {
+            Some(b) if b < 0 => Some(crate::caster_group::CLEARED),
+            Some(b) => Some(b as usize),
+            None => None,
+        });
         st.caster_committed.push(u.caster_committed);
         st.regiment.push(match (u.facing, u.anchor, u.frontage) {
             (Some(facing_rad), Some(anchor), Some(frontage)) if frontage > 0 => Some(crate::state::RegimentPose {
@@ -1772,7 +1776,7 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         }
         if crate::caster_group::unit_eligible(st, i, st.command_epoch) {
             if let Some(entry) = st.caster_bearer.get(i) {
-                u.insert("caster_bearer".into(), entry.map_or(-1, |b| b as i64).into());
+                u.insert("caster_bearer".into(), entry.filter(|&b| b != crate::caster_group::CLEARED).map_or(-1, |b| b as i64).into());
             }
             if st.caster_committed.get(i).copied().unwrap_or(false) {
                 u.insert("caster_committed".into(), true.into());

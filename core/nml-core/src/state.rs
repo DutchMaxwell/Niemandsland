@@ -652,7 +652,7 @@ pub struct State {
     /// Caster Group (pending epoch 246): per unit, the CURRENT slot of the model that carries the unit's Caster rule,
     /// `None` once the last bearer falls; EMPTY = no unit carries one (every record before it).
     pub caster_bearer: Vec<Option<usize>>,
-    /// Caster Group: per unit, true once the first cast attempt has locked its bearer for the game.
+    /// Caster Group: per unit, true once this group's first cast attempt has locked its bearer for the game.
     pub caster_committed: Vec<bool>,
     /// (slot, rule) for every rule a model lends through an item: its auras (names ending " Aura", from the kit's `auras`)
     /// and the other rules its item gives (the kit's `carries`). Shifts with `kit_remove`.
@@ -1092,8 +1092,8 @@ impl State {
                 *b = None;
             }
         }
-        crate::mods::sync_lent(self, u);
-        crate::caster_group::sync(self, u, self.command_epoch);   // from here on every reader takes the rules that are left to the joined unit
+        crate::mods::sync_lent(self, u);   // from here on every reader takes the rules that are left to the joined unit
+        crate::caster_group::sync(self, u, self.command_epoch);
     }
 
     /// Did `u` arrive from reserve this round? GF and AoF Core Rules v3.6.1 p. 2, Hero: a joined Hero arrives with its unit, and only
