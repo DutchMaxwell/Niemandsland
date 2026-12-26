@@ -5793,9 +5793,10 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var held := not bool(report.get("moved", false))
 	var indirect_held := CoreActivation.indirect_hold(int(report.get("action", -1)), held)
 	var granted := CoreActivation.indirect_uses_declaration() and CoreActivation.indirect_granted(unit, null)
+	var indirect_note := ""
 	if not indirect_held and not granted and battle_log != null and CoreActivation.indirect_waives(unit, true, true) \
 			and not CoreActivation.indirect_waives(unit, false, true):
-		_solo_volley_note(report, "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name())
+		indirect_note = "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name()
 	# Split fire: assign each shot the best target under its weapon overlay, then group shots by target.
 	# Target validity is PER MODEL (GF v3.5.1 p.8): the shot's MEMBER needs a model with range+LOS.
 	var groups: Dictionary = {}   # target unit_id -> {"target": GameUnit, "shots": Array}
@@ -5821,6 +5822,8 @@ func _run_ai_shooting(report: Dictionary) -> void:
 			order.append(tgt.unit_id)
 		(groups[tgt.unit_id]["shots"] as Array).append(shot)
 	if order.is_empty():
+		if not indirect_note.is_empty():
+			_solo_volley_note(report, indirect_note)
 		_solo_log_limited_spent(limited_notices)
 		# NML-1035: every weapon lost its target (out of range / no LOS) — without a
 		# line the whole activation is invisible (a HOLD with no tree target writes
@@ -5844,6 +5847,9 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		_solo_log_limited_spent(limited_notices)
 	if resolved:
 		return
+	if not indirect_note.is_empty():
+		_solo_volley_note(report, indirect_note)
+		_solo_flush_volley_note(report)
 	if _solo_activation_unit_gone(unit):   # the test just paid took the last model: no volley
 		return
 	var why: PackedStringArray = []   # P4.D-3 census: why this volley stays on the table beyond the units' own rules

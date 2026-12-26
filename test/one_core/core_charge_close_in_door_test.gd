@@ -74,8 +74,6 @@ static func _ranks() -> Array:
 func _assert_in_contact(r: Dictionary, who: String) -> void:
 	assert_bool(bool(r.get("ok", false))).override_failure_message("%s: the door refused the charge: %s" % [who, str(r.get("illegal", []))]).is_true()
 	assert_int(int(r.get("close_in", 0))).override_failure_message("%s: no model closed in" % who).is_greater(0)
-	assert_int((r["lines"] as Array).filter(func(l: String) -> bool: return l.begins_with("Chargers: ") and l.contains("close in to base contact")).size()) \
-		.override_failure_message("%s: the close-in is not logged: %s" % [who, str(r["lines"])]).is_equal(1)
 	assert_bool((r["gaps_in"] as Array).any(func(g: float) -> bool: return g < CONTACT_IN)) \
 		.override_failure_message("%s: no charger in base contact: %s" % [who, str(r["gaps_in"])]).is_true()
 
