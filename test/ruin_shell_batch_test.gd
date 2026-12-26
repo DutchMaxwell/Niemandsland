@@ -110,3 +110,12 @@ func test_a_face_without_a_base_keeps_its_material_and_uv() -> void:
 	var got: Array = meshes[0].mesh.surface_get_arrays(0)
 	assert_array(got[Mesh.ARRAY_TEX_UV]).is_equal(got[Mesh.ARRAY_TEX_UV2])
 	assert_int((got[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()).is_equal(8)
+
+
+## A mesh answers from the graphics card, and beside another program that keeps the card busy each answer waits. The faces
+## of a wall are plain rectangles: nothing here may ask a mesh for its own points. (Headless has no card to wait for, so
+## this reads the source; that the faces are the engine's own rectangles is the test above.)
+func test_a_face_is_laid_without_asking_a_mesh_for_its_points() -> void:
+	var source := (load(BATCH_PATH) as GDScript).source_code
+	for call_name in ["get_mesh_arrays", "surface_get_arrays", "get_faces", "create_trimesh_shape"]:
+		assert_str(source).not_contains(call_name)
