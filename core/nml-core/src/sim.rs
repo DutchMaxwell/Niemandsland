@@ -7466,7 +7466,20 @@ fn stamp_impact_models(mut c: Ctx, state: &State, i: usize, rules_epoch: u32) ->
 /// (`melee` only adds the fatigue flag, which no shooting call sets.)
 #[inline]
 pub fn ctx_of(us: &UnitStatic, state: &State, i: usize) -> Ctx {
-    ctx_snapshot(us.ctx, state, i)
+    brace_in_rows(ctx_snapshot(us.ctx, state, i), us, state, i)
+}
+
+/// AoF: Regiments `PENDING_EPOCH_AOFR_BRACE_FRONT` (Advanced Rules v3.6.1 p. 15, Brace): of a block only the living bearers in
+/// its two striking rows brace, and a Hero beside the block (`regiment::striking_rows_count`). The kits name who carries a Brace
+/// weapon; without them, and for a rule of the whole unit, every model of those rows counts up to the number of bearers.
+fn brace_in_rows(mut c: Ctx, us: &UnitStatic, state: &State, i: usize) -> Ctx {
+    if c.brace_models > 0 && rule_on(c.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BRACE_FRONT) {
+        if let Some(rows) = crate::regiment::striking_rows_count(state, i) {
+            let named: Option<i64> = us.brace_weapons.iter().map(|w| bearers_among(state, i, w, rows as usize).filter(|&n| n >= 0)).sum();
+            c.brace_models = named.filter(|_| !us.brace_weapons.is_empty()).unwrap_or(c.brace_models).min(rows);
+        }
+    }
+    c
 }
 
 fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
@@ -11742,6 +11755,7 @@ fn impact_phase(
     tray: &mut Tray,
     shot: &mut ShootResult,
     charge_from_in: f64,
+    charge: &ChargeClosest,
     game: Seams,
 ) -> i64 {
     let Seams { rules_epoch, tray_exact: exact, human_seats, .. } = game;
@@ -11779,10 +11793,13 @@ fn impact_phase(
         } else {
             best
         };
-        let braced = next.fatigued[ti];
+        let (tired, aside) = (next.fatigued[ti], charge.side.filter(|_| !charge.is_braced(rules_epoch)));
+        let braced = tired || aside.is_some();   // it cuts nothing
         if brace > 0 {
-            let line = if braced {
+            let line = if tired {
                 format!("{brace_rule}: no effect, {} is Fatigued", ut.name)
+            } else if let Some(side) = aside {
+                format!("{brace_rule}: no effect, {} was charged in the {}", ut.name, side.label())
             } else {
                 format!("{brace_rule}: {} takes {} Impact dice off {}", ut.name, brace, us.name)
             };
@@ -12742,7 +12759,7 @@ fn tray_charge_closest(
     let mut scourge_on_charger = 0;
     let mut scourge_on_defender = 0;
     if impact_first && side_up(next, si, seams) && next.alive[ti] > 0 {
-        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, seams);
+        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, charge_closest, seams);
     }
     let mut strikes_back = None;
     if counter_first && side_up(next, si, seams) && side_up(next, ti, seams) {
@@ -12762,7 +12779,7 @@ fn tray_charge_closest(
     // main.gd:8276's alive gate — a counter phase that wiped the charger
     // closes the card, nothing left to roll.
     if !impact_first && side_up(next, si, seams) && next.alive[ti] > 0 {
-        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, seams);
+        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, charge_closest, seams);
     }
     // main.gd:8035 — the charger's Mark lands after Impact and before the
     // strikes, measured at 0" (the two units are in base contact).

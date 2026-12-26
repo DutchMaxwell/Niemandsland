@@ -45,9 +45,18 @@ impl ChargeClosest {
         Self { side, ..self }
     }
 
+    pub(super) fn hits_front(&self) -> bool {
+        matches!(self.side, None | Some(Arc::Front))
+    }
+
     /// May the charged unit `def` roll its Parry dice against this charge?
     pub(super) fn is_parried(&self, def: &Ctx) -> bool {
-        !def.parry_front_only || matches!(self.side, None | Some(Arc::Front))
+        !def.parry_front_only || self.hits_front()
+    }
+
+    /// Does the Brace of the charged unit cut the Impact dice of this charge?
+    pub(super) fn is_braced(&self, rules_epoch: u32) -> bool {
+        self.hits_front() || !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BRACE_FRONT)
     }
 
     pub(super) fn for_member(&self, mi: usize) -> bool {
@@ -66,6 +75,9 @@ impl ChargeClosest {
         let mut def = with_cond_ap_state(ctx_of(&statics[next.roster.profile[ti]], next, ti), statics, next, ti, seams);
         if !self.is_parried(&def) {
             def.parry_dice = 0;
+        }
+        if !self.is_braced(seams.rules_epoch) {
+            def.brace_models = 0;
         }
         let split = !self.exceptions.is_empty() && seams.hero_attach && !seams.no_engage_fold;
         let mut price = |mi: usize| {

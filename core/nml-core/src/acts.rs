@@ -1537,7 +1537,8 @@ pub const PENDING_EPOCH_AOFR_FULL_ROWS: u32 = 208;
 pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
 /// Pending (AoF: Regiments): impact hits come from a regiment's two front rows (`sim::stamp_impact_models`).
 pub const PENDING_EPOCH_AOFR_IMPACT_ROWS: u32 = 210;
-/// Reserved (AoF: Regiments): a regiment braces against a charge to its front. Nothing reads it yet.
+/// Pending (AoF: Regiments): only the bearers in a regiment's two striking rows brace, and only against a charge into its
+/// front (`sim::brace_in_rows`, `ChargeClosest::hits_front`).
 pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
 /// Pending (AoF: Regiments): Parry rolls only against a unit that charges into the front (`Ctx::parry_front_only`, from the
 /// `front_only` of the rule's row). Below 212 a Parry weapon rolls against every strike.

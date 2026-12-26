@@ -1729,6 +1729,8 @@ pub struct UnitStatic {
     /// a Parry WEAPON brings X dice per model that carries it (`count`, capped at the living models),
     /// not per model of the unit. Empty below 75 and when the unit rule supplies Parry (every model).
     pub parry_weapons: Vec<(i64, i64)>,
+    /// The names of the unit's Brace weapons; empty when the Brace is a rule of the whole unit (`sim::brace_in_rows`).
+    pub brace_weapons: Vec<String>,
     /// Merged + stamped RANGED profiles, unfiltered (range > 0, any distance).
     pub shoot: Vec<ShootProfile>,
     /// Merged + stamped MELEE profiles (range 0) — `AiShooting.melee_profiles`
@@ -9821,6 +9823,7 @@ impl UnitStatic {
             lent_uses: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS).then(|| reg.lent_uses(&p.game_system, &p.faction_folder)),
             brace_rule: brace_of(reg, p, rules_epoch).map(|b| b.0).unwrap_or_default(),
             parry_weapons: parry_weapons_of(reg, p, rules_epoch),
+            brace_weapons: p.weapons.iter().filter(|w| weapon_has(w, "Brace")).map(|w| w.name.clone()).collect(),
             fortified_alias_name: fa.alias_name,
             fortified_boost_name: fa.boost_name,
             morale_family: banner_family_name(reg, p, rules_epoch),
