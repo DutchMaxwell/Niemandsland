@@ -82,3 +82,19 @@ static func load_save(main: Node, path: String) -> Error:
 
 static func toast(main: Node) -> String:
 	return main._plain_toast.text if is_instance_valid(main._plain_toast) else ""
+
+
+## Use the same phase and Ready handlers as the table when a test records the command channel.
+static func wire_ready(main: Node, net: Node) -> void:
+	net.remote_game_phase_changed.connect(main._on_remote_game_phase_changed)
+	net.ready_state_changed.connect(main._on_ready_state_changed)
+	main._update_game_phase_ui()
+
+
+## Deliver only the Ready and phase messages. The army stream has its own receiver tests.
+static func relay_ready(sender: Node, receiver: Node) -> void:
+	var frames: Array = sender.wire.duplicate()
+	sender.wire.clear()
+	for frame in frames:
+		if frame.t == "rpc" and frame.p.m in ["_rpc_report_ready", "_rpc_set_game_phase"]:
+			receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p))

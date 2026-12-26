@@ -1,0 +1,398 @@
+extends GdUnitTestSuite
+## A block must exist before its first deployment or activation, even on the frame the army appears.
+
+const Boot := preload("res://test/e2e/e2e_boot.gd")
+const Import := preload("res://test/support/army_import_flow.gd")
+const SAVE_EMPTY := "user://test_regiment_empty.nml"
+
+var _before: Array
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _armies: OPRArmyManager
+var _published: Array
+var _returns: Array
+var _host: Guest
+var _guest: Guest
+var _starts: Array
+var _flips: Array
+var _votes: Array
+
+
+class Guest:
+	extends SkirmishTable.WireNet
+	var sent: Array[Dictionary] = []
+
+	func broadcast_army_batched(
+		units: Array[Dictionary],
+		_objects: Array[Array],
+		_player: int,
+		_name: String,
+		_rules: Dictionary
+	) -> void:
+		sent.append_array(units)
+
+
+func before_test() -> void:
+	Boot.arm_harness_mode()
+	_before = Boot.root_children(get_tree())
+	_runner = scene_runner(Boot.MAIN_SCENE)
+	_main = _runner.scene()
+	await Boot.settle(get_tree(), 6)
+	_armies = _main.opr_army_manager
+	_published = []
+	_returns = []
+	_armies.army_spawned.connect(
+		func(army, _models):
+			_published.append(
+				_armies.regiments.get(_armies.unit_to_game_unit[army.units[0]].unit_id)
+			)
+	)
+
+
+func after_test() -> void:
+	if FileAccess.file_exists(SAVE_EMPTY):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_EMPTY))
+	Boot.free_stray_root_nodes(get_tree(), _before)
+
+
+func _list() -> OPRApiClient.OPRArmy:
+	var army := _armies.api_client.build_army_offline(
+		{
+			"gameSystem": "aofr",
+			"name": "Patrol",
+			"units":
+			[
+				{
+					"id": "guards",
+					"selectionId": "a",
+					"name": "Guards",
+					"size": 10,
+					"bases": {"square": "25"},
+					"rules": ["Ambush"]
+				}
+			]
+		}
+	)
+	army.player_id = 1
+	return army
+
+
+func _click(button: Button) -> void:
+	var pressed := []
+	button.pressed.connect(func(): pressed.append(1), CONNECT_ONE_SHOT)
+	var at := button.get_global_rect().get_center()
+	Boot.motion_canvas(button.get_viewport(), at)
+	Boot.click_canvas(button.get_viewport(), at, true)
+	Boot.click_canvas(button.get_viewport(), at, false)
+	assert_int(pressed.size()).is_equal(1)
+
+
+func _start_button() -> Button:
+	var panel: ScrollContainer = _main.left_panel_scroll
+	if not panel.visible:
+		_click(_main.hamburger_button)
+		await get_tree().create_timer(0.35).timeout
+	var start := panel.find_child("StartGameButton", true, false) as Button
+	panel.ensure_control_visible(start)
+	await Boot.settle(get_tree(), 3)
+	assert_bool(start.is_visible_in_tree()).is_true()
+	return start
+
+
+## Ambush may stay off the table, so the real Start gate has no ordinary placements to wait for.
+func test_start_as_soon_as_the_import_finishes() -> void:
+	await _start_button()
+	var army := _list()
+	await Import.accept(_main, army)
+	var since := Time.get_ticks_msec()
+	var start := await _start_button()
+	assert_bool(_armies.is_deployment_phase()).is_true()
+	assert_array(Import.waiting(_main, 1)).is_empty()
+	_click(start)
+	var unit: GameUnit = _armies.unit_to_game_unit[army.units[0]]
+	var block: Regiment = _armies.regiments.get(unit.unit_id)
+	print(
+		(
+			"Start after %d ms, deployment=%s, block=%s"
+			% [Time.get_ticks_msec() - since, _armies.is_deployment_phase(), block != null]
+		)
+	)
+	assert_bool(_armies.is_deployment_phase()).is_false()
+	assert_int(_armies.current_round).is_equal(1)
+	assert_array(_published).is_equal([block])
+	assert_object(block).is_not_null()
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_bool(_armies.regiments.get(unit.unit_id) == block).is_true()
+
+
+func _spawn(army: OPRApiClient.OPRArmy) -> void:
+	_armies.armies[army.player_id] = army
+	var models := await _armies.spawn_army(army)
+	_returns.append(models.size())
+
+
+func _wait_for_drop(slot: int) -> void:
+	for frame in 90:
+		if _armies.army_trays.has(slot) and _armies.army_trays[slot].visible:
+			assert_float(_armies.army_trays[slot].position.y).is_greater(0.0)
+			return
+		await get_tree().process_frame
+	fail("No visible tray to settle")
+
+
+## The arena awaits spawn_army. A save or an actor can also demand a settled board mid-animation.
+func _dropping() -> GameUnit:
+	var army := _list()
+	_spawn(army)
+	await _wait_for_drop(1)
+	return _armies.unit_to_game_unit[army.units[0]]
+
+
+func test_forced_settle_publishes_once_and_never_reranks_a_moved_block() -> void:
+	var unit := await _dropping()
+	assert_array(_published).is_empty()
+	_armies.settle_spawn_drop()
+	_armies.settle_spawn_drop()
+	_armies.start_game()
+	assert_array(_returns).is_equal([10])
+	var block: Regiment = _armies.regiments.get(unit.unit_id)
+	assert_object(block).is_not_null()
+	if block == null:
+		return
+	assert_array(_published).is_equal([block])
+	var tray: RegimentTray = block.tray
+	tray.global_position = Vector3(0.1, 0, 0.1)
+	tray.rotate_y(0.4)
+	var model: Node3D = unit.models[0].node
+	var pose := model.global_transform
+	assert_float(pose.origin.y).is_equal(0.0)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_array(_published).is_equal([block])
+	assert_object(model.get_parent()).is_same(tray)
+	assert_bool(model.global_transform.is_equal_approx(pose)).is_true()
+
+
+func test_clear_cancels_the_visible_drop_without_publishing() -> void:
+	await _dropping()
+	_armies.clear_all()
+	assert_array(_returns).is_equal([0])
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_array(_published).is_empty()
+	assert_int(_armies.regiments.size()).is_zero()
+
+
+func test_load_cancels_the_drop_and_releases_the_waiter() -> void:
+	assert_int(_main.save_manager.save_game(SAVE_EMPTY)).is_equal(OK)
+	await _dropping()
+	assert_int(await _main.save_manager.load_game(SAVE_EMPTY)).is_equal(OK)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	assert_array(_published).is_empty()
+	assert_array(_returns).is_equal([0])
+	assert_int(_armies.regiments.size()).is_zero()
+
+
+func test_replace_while_dropping_only_publishes_the_new_army() -> void:
+	await _dropping()
+	_armies.retire_army(1)
+	var unit := await _dropping()
+	_armies.start_game()
+	assert_array(_returns).is_equal([0, 10])
+	assert_int(_armies.regiments.size()).is_equal(1)
+	assert_array(_published).is_equal([_armies.regiments.get(unit.unit_id)])
+
+
+func test_start_waits_for_the_build_and_clear_invalidates_it() -> void:
+	_armies.spawn_progress.connect(
+		func(_count, _total):
+			_armies.start_game()
+			_armies.clear_all(),
+		CONNECT_ONE_SHOT
+	)
+	_spawn(_list())
+	await Boot.settle(get_tree(), 4)
+	assert_bool(_armies.is_deployment_phase()).is_true()
+	assert_array(_returns).is_equal([0])
+	assert_array(_published).is_empty()
+	assert_int(_armies.regiments.size()).is_zero()
+
+
+func test_start_waits_for_import_then_finishes_a_visible_drop() -> void:
+	var start := await _start_button()
+	var army := _list()
+	Import.accept(_main, army)
+	_click(start)
+	assert_bool(_armies.is_deployment_phase()).is_true()
+	await _wait_for_drop(1)
+	assert_array(_published).is_empty()
+	start = await _start_button()
+	_click(start)
+	assert_bool(_armies.is_deployment_phase()).is_false()
+	assert_int(_armies.regiments.size()).is_equal(1)
+	assert_array(_published).is_equal(_armies.regiments.values())
+
+
+func test_guest_can_only_ready_and_publish_a_finished_block() -> void:
+	var original: Node = _main.network_manager
+	var net := Guest.new()
+	_main.add_child(net)
+	net.is_host = false
+	net.my_slot = 2
+	_main.network_manager = net
+	var start := await _start_button()
+	var army := _list()
+	army.player_id = 2
+	Import.accept(_main, army)
+	_click(start)
+	assert_bool(net.is_local_ready()).is_false()
+	await _wait_for_drop(2)
+	assert_array(_published).is_empty()
+	assert_array(net.sent).is_empty()
+	_click(await _start_button())
+	assert_bool(net.is_local_ready()).is_true()
+	assert_int(_armies.regiments.size()).is_equal(1)
+	assert_array(_published).is_equal(_armies.regiments.values())
+	assert_int(net.sent.size()).is_equal(1)
+	if net.sent.size() == 1:
+		assert_bool(net.sent[0].has("regiment")).is_true()
+	_main.network_manager = original
+
+
+## Two tables use the same phase handlers as a live game. Keep the second board in its
+## own world so it cannot intercept clicks on the importing player's table.
+func _seat_players(importing_host := true) -> void:
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.size = Vector2i(get_viewport().get_visible_rect().size)
+	_main.add_child(viewport)
+	var second := (load(Boot.MAIN_SCENE) as PackedScene).instantiate()
+	viewport.add_child(second)
+	await Boot.settle(get_tree(), 6)
+	_host = Guest.new()
+	_guest = Guest.new()
+	_host.is_host = true
+	_guest.is_host = false
+	_guest.my_slot = 2
+	_host.connected_peers.append(2)
+	_host.validated_peers[2] = true
+	_host.peer_to_slot[2] = 2
+	_host.slot_to_peer[2] = 2
+	for net in [_host, _guest]:
+		var table := _main if net.is_host == importing_host else second
+		table.add_child(net)
+		table.network_manager = net
+		net.army_manager = table.opr_army_manager
+		Import.wire_ready(table, net)
+	_flips = []
+	_host.army_manager.game_phase_changed.connect(func(phase): _flips.append([1, phase]))
+	_guest.army_manager.game_phase_changed.connect(func(phase): _flips.append([2, phase]))
+	_starts = []
+	_votes = []
+	_host.remote_game_phase_changed.connect(func(phase): _starts.append([1, phase]))
+	_guest.remote_game_phase_changed.connect(func(phase): _starts.append([2, phase]))
+
+
+func _vote_at_progress(_placed: int, _total: int) -> void:
+	_guest.set_local_ready(true)
+	Import.relay_ready(_guest, _host)
+	Import.relay_ready(_host, _guest)
+	_votes.append([_host.is_slot_ready(1), _host.is_slot_ready(2)])
+	print(
+		(
+			"Ready during build, votes=%s, starts=%s, host deploys=%s, guest deploys=%s"
+			% [
+				_votes,
+				_starts,
+				_armies.is_deployment_phase(),
+				_guest.army_manager.is_deployment_phase()
+			]
+		)
+	)
+	assert_array(_starts).is_empty()
+	assert_array(_flips).is_empty()
+	assert_bool(_armies.is_deployment_phase()).is_true()
+	assert_bool(_guest.army_manager.is_deployment_phase()).is_true()
+
+
+func _assert_both_play_once() -> void:
+	await Boot.settle(get_tree(), 3)
+	Import.relay_ready(_host, _guest)
+	var play := OPRArmyManager.GamePhase.PLAYING
+	assert_array(_starts).is_equal([[1, play], [2, play]])
+	assert_array(_flips).is_equal([[1, play], [2, play]])
+	assert_bool(_armies.is_deployment_phase()).is_false()
+	assert_bool(_guest.army_manager.is_deployment_phase()).is_false()
+	assert_int(_host.ready_count()).is_zero()
+	assert_int(_armies.regiments.size()).is_equal(1)
+
+
+func test_host_replacing_after_ready_needs_a_fresh_vote() -> void:
+	var original: Node = _main.network_manager
+	await _seat_players()
+	await Import.accept(_main, _list())
+	_click(await _start_button())
+	assert_bool(_host.is_slot_ready(1)).is_true()
+	_armies.spawn_progress.connect(_vote_at_progress, CONNECT_ONE_SHOT)
+	await Import.accept(_main, _list())
+	assert_array(_votes).is_equal([[false, true]])
+	assert_array(_starts).is_empty()
+	assert_array(_flips).is_empty()
+	assert_bool(_host.is_local_ready()).is_false()
+	if _armies.is_deployment_phase():
+		var button := await _start_button()
+		assert_str(button.text).is_equal("Ready")
+		_click(button)
+	await _assert_both_play_once()
+	_main.network_manager = original
+
+
+func test_votes_for_the_current_army_survive_until_the_block_is_built() -> void:
+	var original: Node = _main.network_manager
+	await _seat_players()
+	_click(await _start_button())
+	_armies.spawn_progress.connect(_vote_at_progress, CONNECT_ONE_SHOT)
+	await _spawn(_list())
+	assert_array(_votes).is_equal([[true, true]])
+	await _assert_both_play_once()
+	_main.network_manager = original
+
+
+func test_guest_changing_army_withdraws_ready_from_the_host() -> void:
+	var original: Node = _main.network_manager
+	await _seat_players(false)
+	_click(await _start_button())
+	Import.relay_ready(_guest, _host)
+	assert_bool(_host.is_slot_ready(2)).is_true()
+	var army := _list()
+	army.player_id = 2
+	Import.accept(_main, army)
+	Import.relay_ready(_guest, _host)
+	assert_bool(_guest.is_local_ready()).is_false()
+	assert_bool(_host.is_slot_ready(2)).is_false()
+	await _wait_for_drop(2)
+	_armies.settle_spawn_drop()
+	assert_str((await _start_button()).text).is_equal("Ready")
+	_main.network_manager = original
+
+
+func _withdraw_at_progress(placed: int, total: int) -> void:
+	_vote_at_progress(placed, total)
+	_guest.set_local_ready(false)
+	Import.relay_ready(_guest, _host)
+
+
+func test_guest_can_withdraw_while_both_votes_wait_for_the_block() -> void:
+	var original: Node = _main.network_manager
+	await _seat_players()
+	_click(await _start_button())
+	_armies.spawn_progress.connect(_withdraw_at_progress, CONNECT_ONE_SHOT)
+	await _spawn(_list())
+	await Boot.settle(get_tree(), 3)
+	Import.relay_ready(_host, _guest)
+	assert_array(_starts).is_empty()
+	assert_array(_flips).is_empty()
+	assert_bool(_host.is_slot_ready(1)).is_true()
+	assert_bool(_host.is_slot_ready(2)).is_false()
+	_guest.set_local_ready(true)
+	Import.relay_ready(_guest, _host)
+	await _assert_both_play_once()
+	_main.network_manager = original
