@@ -227,6 +227,7 @@ func test_a_turned_blocker_keeps_its_turn(way: String, test_parameters := [["sav
 		var net: Node = _main.network_manager
 		var room: Room = auto_free(Room.new())
 		room.army_manager = _main.opr_army_manager
+		room.is_host = true
 		_main.network_manager = room
 		_press("Close")
 		_main.network_manager = net

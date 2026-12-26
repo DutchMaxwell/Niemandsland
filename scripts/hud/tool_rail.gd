@@ -213,7 +213,7 @@ func _build_view() -> Control:
 
 func _build_terrain() -> Control:
 	var v := _panel(&"terrain")
-	_action(v, "Map layout…", HouseStyle.GLYPH_GO, func() -> void: _main.call(&"_on_map_layout_pressed"))
+	_action(v, "Map layout…", HouseStyle.GLYPH_GO, func() -> void: _main.call(&"_on_map_layout_button_pressed"))
 	_switch(v, "Terrain mode", func() -> Variant: return _main.get(&"_terrain_mode_btn"))
 	_action(v, "Clear table…", "", func() -> void: _main.call(&"_on_clear_all"))
 	_action(v, "Sort table…", "", func() -> void: _main.call(&"_on_sort_table"))

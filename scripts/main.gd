@@ -920,7 +920,7 @@ func _ready() -> void:
 		_show_toast("Click one of the markers"))
 	map_layout_editor.relic_drop_refused.connect(func() -> void:
 		_show_toast("Place the relic within %d\" of the carrier's base" % int(map_layout_editor.relic_drop_reach_in)))
-	map_layout_btn.pressed.connect(_on_map_layout_pressed)
+	map_layout_btn.pressed.connect(_on_map_layout_button_pressed)
 
 	# Initialize Terrain Overlay (on the 3D table)
 	var overlay_script = load("res://scripts/terrain_overlay.gd")
@@ -15624,7 +15624,7 @@ func _on_internet_connected(peer_id: int) -> void:
 	# (RC7). multiplayer.is_server() is backed by the relay peer (_my_peer_id == 1).
 	if network_manager:
 		network_manager.is_host = multiplayer.is_server()
-	_update_network_ui(true, false)
+	_update_network_ui(true, network_manager != null and network_manager.is_host)
 	GameMenu.set_status(network_status_label, "Online (Peer %d)" % peer_id, HouseStyle.TONE_OK)
 	# The guest keeps the room code visible too (it typed it once, then it was gone — no rejoin).
 	if internet_lobby != null and not internet_lobby.room_code.is_empty():
@@ -15907,6 +15907,7 @@ func _on_guest_reconnected() -> void:
 	GameMenu.set_status(network_status_label, "Reconnected", HouseStyle.TONE_OK)
 	if network_manager:
 		network_manager.is_host = multiplayer.is_server()
+		_apply_map_host_role(not network_manager.is_host)
 		# NOTE: the re-announce is driven by the room_joined -> internet_connected path on every
 		# (re)join (reliable over the command channel now), so we must NOT announce again here —
 		# a second announce makes the host re-validate + re-push full state twice per reconnect,
@@ -15920,6 +15921,7 @@ func _on_host_rejoined() -> void:
 	if network_manager:
 		# Restore the host role flag for role-gated logic (RC7).
 		network_manager.is_host = multiplayer.is_server()
+		_apply_map_host_role(not network_manager.is_host)
 		if multiplayer.is_server():
 			# We reclaimed peer id 1: restore our own slot-1 identity binding (RC8).
 			network_manager.seed_host_identity()
@@ -16440,7 +16442,7 @@ func _set_room_code_display(code: String) -> void:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Room code: %s" % InternetLobby._format_code(code))
 
 
-func _update_network_ui(connected: bool, _is_host: bool) -> void:
+func _update_network_ui(connected: bool, is_host: bool) -> void:
 	if not connected:
 		_set_room_code_display("")   # session over — hide the room-code readout
 	host_button.visible = !connected
@@ -16454,6 +16456,7 @@ func _update_network_ui(connected: bool, _is_host: bool) -> void:
 	# The Start-Game / Ready button label depends on MP state (single-player "Start Game" vs the MP
 	# ready toggle) — refresh it on every connect/disconnect.
 	_update_game_phase_ui()
+	_apply_map_host_role(connected and not is_host)
 
 
 ## ============================================================================
@@ -18204,7 +18207,7 @@ func _on_map_layout_closed() -> void:
 			terrain_overlay.update_objectives_keeping_owners(world_objectives)   # captured markers stay captured
 
 	# Broadcast terrain layout to remote clients when map editor closes
-	if network_manager.is_multiplayer_active() and map_layout_editor:
+	if network_manager.is_multiplayer_active() and network_manager.is_host and map_layout_editor:
 		var cells_serialized = {}
 		for cell_pos in map_layout_editor.grid_cells:
 			cells_serialized["%d,%d" % [cell_pos.x, cell_pos.y]] = map_layout_editor.grid_cells[cell_pos]
@@ -18243,6 +18246,46 @@ func _on_map_layout_closed() -> void:
 			"wall_segments": walls_serialized,
 			"placed_objects": objects_serialized,
 		})
+
+
+## The button opens the map for the host and offline; a guest gets a notice and no editor.
+func _on_map_layout_button_pressed() -> void:
+	if _is_guest_of_room():
+		_solo_show_toast("Only the host edits the map.")
+		return
+	_on_map_layout_pressed()
+
+
+func _is_guest_of_room() -> bool:
+	return network_manager != null and network_manager.is_multiplayer_active() and not network_manager.is_host
+
+
+func _set_map_layout_guest(guest: bool) -> void:
+	map_layout_btn.disabled = guest
+	map_layout_btn.tooltip_text = "Only the host edits the map." if guest else ""
+
+
+func _map_pick_open() -> bool:
+	return not (_solo_vip_pick.is_empty() and _solo_secret_pick.is_empty() and _solo_relic_drop_active.is_empty() \
+		and _solo_defender_markers_pick.is_empty())
+
+
+func _close_map_editor_for_guest() -> void:
+	if map_layout_editor == null or not map_layout_editor.visible or _map_pick_open():
+		return
+	for question: String in ["ClearConfirm", "LoadConfirm"]:
+		var node := map_layout_editor.get_node_or_null(question)
+		if node != null:
+			node.name = question + "Done"
+			node.queue_free()
+	map_layout_editor._on_close_pressed()
+	_solo_show_toast("Only the host edits the map.")
+
+
+func _apply_map_host_role(guest: bool) -> void:
+	_set_map_layout_guest(guest)
+	if guest:
+		_close_map_editor_for_guest()
 
 
 ## Handle deployment type change from Map Tool
