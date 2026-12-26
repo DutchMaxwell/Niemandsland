@@ -1353,7 +1353,7 @@ func sync_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}) -> v
 	var regiment = army_manager.regiments.get(unit_id)
 	if regiment == null or not is_instance_valid(regiment.tray):
 		return
-	army_manager.apply_regiment_wounds(regiment, wounds_taken, picked)
+	army_manager.apply_regiment_wounds(regiment, wounds_taken, picked, false)
 
 
 ## RPC: Sync model marker (add or remove). value >= 0 marks a counter and seeds it.

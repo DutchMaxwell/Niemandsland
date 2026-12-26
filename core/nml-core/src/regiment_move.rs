@@ -173,8 +173,7 @@ const FRONT_ROW_EPS_M: f64 = 1e-9;
 /// depth of the front edge. Read from the real positions, not the slot order, so a model that stepped out of its slot
 /// is counted where it stands.
 fn front_row(state: &State, u: usize, b: &Block) -> Vec<[f64; 3]> {
-    let ranks = state.positions[u].len().div_ceil(usize::from(b.frontage)).max(1);
-    let rank_depth = 2.0 * b.half_extents[1] / ranks as f64;
+    let rank_depth = crate::regiment::base_m(state, u).1;
     let heroes = state.attached.get(u).into_iter().flatten().filter_map(|&h| state.positions.get(h));
     std::iter::once(&state.positions[u])
         .chain(heroes)
@@ -692,6 +691,7 @@ mod tests {
         let mut list = st.profiles.list.clone();
         (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);
         st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+        (st.attached, st.attached_to) = (std::rc::Rc::new(vec![Vec::new(); 4]), std::rc::Rc::new(vec![None; 4]));
         let ranks = models.div_ceil(5) as f64;
         let (s, c) = deg.to_radians().sin_cos();
         let anchor = [x_in * IN2M + s * ranks * BASE / 2.0, 0.0, z_in * IN2M + c * ranks * BASE / 2.0];
@@ -747,12 +747,14 @@ mod tests {
         }
     }
 
-    /// A joined Hero moves with its host as part of the one frame and is placed after the host's models.
+    /// A joined Hero beside the block (its 2" base is no whole number of 25 mm bases) moves with its host as part of the one
+    /// frame and is placed after the host's models.
     #[test]
     fn a_joined_hero_moves_with_the_block() {
         let mut st = table(5, 0.0, 0.0, 0.0);
         put(&mut st, 1, -3.5, 0.0);
         st.attached = std::rc::Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+        crate::sim::tests::regiment::own_base(&mut st, &[1], 2.0 * IN2M);
         let m = go(&st, 0.0, 4.0, 0.0, Advance, 6.0).unwrap();
         assert_eq!(m.placed.len(), 6);
         assert!((m.placed[5][0] + 3.5 * IN2M).abs() < 1e-12 && (m.placed[5][2] - 4.0 * IN2M).abs() < 1e-12, "{:?}", m.placed[5]);
