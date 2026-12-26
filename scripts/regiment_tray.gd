@@ -183,34 +183,30 @@ func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int,
 	for h in heroes:
 		var own := collect_members(h)
 		riders.append_array(own.nodes)
-		for fp in own.footprints:
-			fps.append(fp)
+		fps.append_array(PackedVector2Array(own.footprints))
 	if members.nodes.is_empty() or riders.is_empty():
 		return false
-	var n: int = members.nodes.size()
-	var slots: PackedVector2Array = core.regiment_block_slots(members.footprints[0], n, fps,
-		frontage, rules_epoch)
-	var row := PackedVector2Array()
+	var host_slots: int = members.nodes.size()
+	var slots: PackedVector2Array = core.regiment_block_slots(members.footprints[0], host_slots,
+		fps, frontage, rules_epoch)
 	if slots.is_empty():
-		var spot := Vector2(global_position.x, global_position.z)
-		row = core.regiment_hero_spots(spot, riders.size())
-		if row.size() != riders.size():
-			return false
-	elif slots.size() == n + riders.size():
-		for i in n:
-			var m := members.nodes[i] as Node3D
-			m.position = Vector3(slots[i].x, m.position.y, slots[i].y)
-	else:
+		host_slots = 0
+		slots = core.regiment_hero_spots(Vector2(global_position.x, global_position.z), riders.size())
+	if slots.size() != host_slots + riders.size():
 		return false
+	for i in host_slots:
+		var m := members.nodes[i] as Node3D
+		m.position = Vector3(slots[i].x, m.position.y, slots[i].y)
 	for j in riders.size():
 		var rider := riders[j] as Node3D
 		if rider.get_parent() != self:
 			rider.reparent(self)
 		rider.set_meta(MEMBER_META, self)
-		if row.is_empty():
-			rider.position = Vector3(slots[n + j].x, rider.position.y, slots[n + j].y)
+		var spot := slots[host_slots + j]
+		if host_slots > 0:
+			rider.position = Vector3(spot.x, rider.position.y, spot.y)
 		else:
-			rider.global_position = Vector3(row[j].x, rider.global_position.y, row[j].y)
+			rider.global_position = Vector3(spot.x, rider.global_position.y, spot.y)
 	return true
 
 ## A landing (the core's move answer) set the members' world positions, but the members are
