@@ -5,7 +5,42 @@ extends GdUnitTestSuite
 ## three neutral markers writes only its usual line.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const BOARD := "res://assets/tutorial/tutorial_board.nml"
+
+
+class FakeNet extends "res://test/support/presence_stub_net.gd":
+	signal remote_army_header_received(player_id: int, army_name: String, unit_count: int)
+	signal remote_army_unit_received(unit_data: Dictionary, objects_data: Array, player_id: int)
+	signal remote_army_complete_received(player_id: int, rule_descriptions: Dictionary, spells: Array)
+	var active := true
+	var host := true
+	var my_slot := 1
+	var is_host := true
+
+	func is_multiplayer_active() -> bool:
+		return active
+
+	func _is_session_host() -> bool:
+		return host
+
+	func may_create_units_for_slot(_slot: int) -> bool:
+		return true
+
+	func slot_has_human_peer(_slot: int) -> bool:
+		return false
+
+	func get_my_peer_id() -> int:
+		return 1
+
+	func get_my_player_slot() -> int:
+		return my_slot
+
+	func _get_sender() -> int:
+		return 0
+
+	func broadcast_peer_busy(_busy: bool) -> void:
+		pass
 
 var _root_before: Array
 var _runner: GdUnitSceneRunner
@@ -68,6 +103,10 @@ func _new_director() -> TutorialDirector:
 	main.add_child(director)
 	director.setup(_director_refs())
 	return director
+
+
+func _set_tutorial_table(on: bool) -> void:
+	main.set("_tutorial_table", on)
 
 
 func _assert_director_seam_arities(director: TutorialDirector) -> void:
@@ -368,6 +407,7 @@ func _skip_lesson(director: TutorialDirector) -> void:
 
 func _start_at_lesson8() -> TutorialDirector:
 	SoloHarness.tutorial_mode(main, true)
+	_set_tutorial_table(true)
 	var progress := _fresh_progress()
 	var director := _new_director()
 	director.begin(progress)
@@ -625,6 +665,7 @@ func test_lesson8_keep_leaves_the_old_army_and_a_second_try_with_replace_works()
 func test_after_the_track_finished_the_same_import_is_locked_again() -> void:
 	await _load_board()
 	SoloHarness.tutorial_mode(main, true)
+	_set_tutorial_table(true)
 	if not await _activate_p1_through_radial():
 		assert_bool(false).override_failure_message("activating a player 1 unit through the radial menu failed").is_true()
 		return
@@ -653,6 +694,100 @@ func test_after_the_track_finished_the_same_import_is_locked_again() -> void:
 	assert_array(lines).override_failure_message("the refused import wrote: %s" % str(lines)) \
 		.contains(["Armies are locked once deployment starts. Start a new game to change armies."])
 	assert_bool(main.opr_army_manager.armies.has(1)).is_false()
+
+
+func _open_import_dialog_standalone() -> OPRImportDialog:
+	var dialog := main.opr_import_dialog as OPRImportDialog
+	if not main.left_panel_scroll.visible:
+		_click_control(main.hamburger_button)
+		await _wait_until(func() -> bool: return main.left_panel_scroll.visible, 4000)
+	main.left_panel_scroll.ensure_control_visible(main.import_opr_btn)
+	await _runner.simulate_frames(2)
+	_click_control(main.import_opr_btn)
+	await _wait_until(func() -> bool: return dialog.visible, 4000)
+	return dialog
+
+
+func _import_refused_by_lock(old_ids: Array) -> void:
+	var dialog := await _open_import_dialog_standalone()
+	assert_bool(dialog.visible).override_failure_message("fixture: import dialog did not open").is_true()
+	if not dialog.visible:
+		return
+	var before: int = main.battle_log.entries().size()
+	_give_parsed_list(dialog)
+	_click_control(dialog.import_btn)
+	await Boot.settle(get_tree())
+	for _i in 10:
+		await _runner.simulate_frames(2)
+	for node in get_tree().root.get_children():
+		assert_bool(node is PromptCard and (node as PromptCard).title == "Replace the army?") \
+			.override_failure_message("a locked import still asked Replace").is_false()
+	var lines: Array[String] = []
+	var entries: Array = main.battle_log.entries()
+	for i in range(before, entries.size()):
+		lines.append(str((entries[i] as Dictionary).get("text", "")))
+	assert_array(lines).override_failure_message("the refused import wrote: %s" % str(lines)) \
+		.contains(["Armies are locked once deployment starts. Start a new game to change armies."])
+	var now_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	assert_array(now_ids).override_failure_message("the locked import changed player 1's units").is_equal(old_ids)
+
+
+func test_loading_an_own_save_ends_the_tutorial_army_exception_and_locks_the_import() -> void:
+	await _load_board()
+	if not await _activate_p1_through_radial():
+		assert_bool(false).override_failure_message("activating a player 1 unit through the radial menu failed").is_true()
+		return
+	SoloHarness.tutorial_mode(main, true)
+	_set_tutorial_table(true)
+	var own_save := "user://test_tutorial_own_save.nml"
+	assert_int(main.save_manager.save_game(own_save)).override_failure_message("fixture: own save failed").is_equal(OK)
+	await SoloHarness.load_file(main, own_save)
+	await Boot.settle(get_tree())
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(own_save))
+	var old_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	assert_bool(main.opr_army_manager.is_deployment_phase()).override_failure_message(
+		"fixture: the loaded own save left the table in deployment").is_false()
+	await _import_refused_by_lock(old_ids)
+
+
+func test_an_active_network_session_locks_the_tutorial_table_import_as_host() -> void:
+	await _load_board()
+	if not await _activate_p1_through_radial():
+		assert_bool(false).override_failure_message("activating a player 1 unit through the radial menu failed").is_true()
+		return
+	SoloHarness.tutorial_mode(main, true)
+	_set_tutorial_table(true)
+	var old_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	var fake := auto_free(FakeNet.new()) as FakeNet
+	main.network_manager = fake
+	await _import_refused_by_lock(old_ids)
+
+
+func test_an_active_network_session_locks_the_tutorial_table_for_a_remote_army_stream() -> void:
+	await _load_board()
+	if not await _activate_p1_through_radial():
+		assert_bool(false).override_failure_message("activating a player 1 unit through the radial menu failed").is_true()
+		return
+	SoloHarness.tutorial_mode(main, true)
+	_set_tutorial_table(true)
+	var fake := auto_free(FakeNet.new()) as FakeNet
+	main.network_manager = fake
+	ArmyImportFlow.wire_army_receivers(main, fake)
+	var old_ids: Array = main.opr_army_manager.get_game_units_for_player(2).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	assert_array(old_ids).override_failure_message("fixture: player 2 has no army on the tutorial board").is_not_empty()
+	await ArmyImportFlow.receive(main, "Incoming", 2000001)
+	await Boot.settle(get_tree())
+	assert_str(ArmyImportFlow.toast(main)).override_failure_message("the refused remote stream showed no lock line") \
+		.contains("Armies are locked once deployment starts. Start a new game to change armies.")
+	var now_ids: Array = main.opr_army_manager.get_game_units_for_player(2).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	assert_array(now_ids).override_failure_message("the locked remote stream changed player 2's army").is_equal(old_ids)
+	assert_object(main.opr_army_manager.get_game_unit_by_id("Incoming")) \
+		.override_failure_message("the locked remote stream built its unit").is_null()
 
 
 ## ===== The lesson card steps aside while a menu or a window is open =====
@@ -687,6 +822,19 @@ func _center_director_target(director: TutorialDirector, zoom: float = 1.5) -> v
 func _click_control_settle(control: Control) -> void:
 	_click_control(control)
 	await _runner.simulate_frames(3)
+
+
+func _type_into_line_edit(control: LineEdit, text: String) -> void:
+	await _click_control_settle(control)
+	for ch in text:
+		for down in [true, false]:
+			var ev := InputEventKey.new()
+			ev.keycode = OS.find_keycode_from_string(ch.to_upper())
+			ev.unicode = ch.unicode_at(0)
+			ev.shift_pressed = ch != ch.to_lower()
+			ev.pressed = down
+			main.get_viewport().push_input(ev)
+		await _runner.simulate_frames(1)
 
 
 func _panel_rect(dialog: Node) -> Rect2:
@@ -746,10 +894,26 @@ func test_token_window_is_clickable_and_the_card_steps_aside(timeout := 120000) 
 		.is_false()
 	assert_bool(coach._dim.visible).override_failure_message("the dimming stays over the MARKERS window").is_false()
 
-	await _click_control_settle(dialog.custom_input)
-	dialog.custom_input.text = "Havoc"
+	await _type_into_line_edit(dialog.custom_input, "Havoc")
+	assert_str(dialog.custom_input.text).override_failure_message("typing in the token field did not land").is_equal("Havoc")
+	await _click_control_settle(dialog.close_button)
+	assert_bool(dialog.visible).override_failure_message("Close was blocked; the MARKERS window stayed open").is_false()
+	assert_str(String(director.flow.current_step().get("id", ""))) \
+		.override_failure_message("closing MARKERS without Add advanced the token step").is_equal("token")
+	assert_bool(target.markers.has("Havoc")).override_failure_message("closing without Add added the marker").is_false()
+	await _center_director_target(director, 0.15)
+	var again := await _right_click_lit_model(director)
+	assert_object(again).override_failure_message("fixture: the second right click opened no radial menu").is_not_null()
+	if again == null:
+		return
+	assert_bool(await _pick(menu, "add_marker")).override_failure_message("the second menu has no Token entry").is_true()
+	await Boot.settle(get_tree())
+	assert_bool(dialog.visible).override_failure_message("the second Token entry did not open the MARKERS window").is_true()
+	if not dialog.visible:
+		return
+	await _type_into_line_edit(dialog.custom_input, "Havoc")
 	await _click_control_settle(dialog.add_custom_button)
-	assert_bool(target.markers.has("Havoc")) \
+	assert_bool(again.markers.has("Havoc")) \
 		.override_failure_message("Add was blocked; the marker was not added").is_true()
 	await _click_control_settle(dialog.close_button)
 	assert_bool(dialog.visible).override_failure_message("Close was blocked; the MARKERS window stayed open").is_false()

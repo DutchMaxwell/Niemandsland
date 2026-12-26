@@ -162,6 +162,10 @@ func test_the_board_builder_writes_the_same_three_markers() -> void:
 	var built: Array = []
 	for v in (configured if configured is Array else []):
 		built.append(Vector2((v as Vector2).x, (v as Vector2).y))
+	var board_markers := _markers(_board())
+	assert_int(board_markers.size()) \
+		.override_failure_message("the tutorial board carries no objective markers") \
+		.is_equal(3)
 	assert_array(built) \
 		.override_failure_message("the board builder's objective list is missing or differs from the board") \
-		.is_equal(_markers(_board()))
+		.is_equal(board_markers)
