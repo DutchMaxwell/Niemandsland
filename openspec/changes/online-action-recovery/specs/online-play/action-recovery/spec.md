@@ -40,17 +40,13 @@ Re-Deployment with the Ready that closes it.
 ### Requirement: The host grants every activation
 On an online table that automates the rules, an activation SHALL begin only after the host has granted it, and at most
 one activation SHALL be open in the room. The host SHALL grant it to the player who owns the unit when that player's
-side is on turn. Inside a granted activation the acting player's table alone SHALL order its actions and SHALL run one
-at a time. While an activation is open, the others keep camera, battle log, measuring, chat and the answers they are
-asked for.
+side is on turn. When it refuses because another unit is being played, the player SHALL read "Wait. <player> is
+playing <unit>." While an activation is open, the others keep camera, battle log, measuring, chat and the answers they
+are asked for.
 
 #### Scenario: Two starts at the same moment
 - **WHEN** two players of the same side press Activate at the same moment
 - **THEN** the unit whose request the host recorded first becomes active, and the other player reads which unit is being played
-
-#### Scenario: A shot and a cast at the same moment
-- **WHEN** a player starts a cast while their unit's shot is still being resolved
-- **THEN** the cast does not begin and no spell point is spent
 
 #### Scenario: Somebody else's unit
 - **WHEN** a player presses a start or End control of a unit that belongs to the other player
@@ -59,6 +55,51 @@ asked for.
 #### Scenario: A rule break is not a technical hold
 - **WHEN** the player whose activation is open ends a walk that breaks a rule the game only warns about
 - **THEN** the warning is shown and the walk stands, as on a table without a connection
+
+### Requirement: A busy host is not a lost host
+While the connection stands, a start that the host has not answered SHALL wait and SHALL NOT begin the way back. A
+table SHALL have at most one start waiting, and after one second its player SHALL read "Waiting for the host". The
+host SHALL judge the start by the table, the seat, the turn and the unit as they are when it looks at it. When the
+connection is lost first, a start that was not granted SHALL be void, and a granted one SHALL be settled.
+
+#### Scenario: The host builds an army
+- **WHEN** a guest presses Activate and the host's table stands still for ten seconds while an army arrives
+- **THEN** the guest reads that they wait for the host, nothing moves meanwhile, and the unit becomes active once the host answers
+
+#### Scenario: The turn has changed meanwhile
+- **WHEN** a guest's start reaches the host after the turn has gone to the other side
+- **THEN** it is refused with a notice, and nothing begins
+
+#### Scenario: Only the grant was lost
+- **WHEN** the host has granted a start and the connection is lost before the guest hears it
+- **THEN** the activation is settled like every open one: nothing has landed, and the unit may be activated again
+
+### Requirement: An activation is owned from its first wait to its last placement
+The grant SHALL be asked for before the activation throws or spends anything, and it SHALL be given back only after
+the last test, step back and placement that belong to it. A test, an arrival or a choice between two activations SHALL
+have one owner and one end in the same way. Inside a granted activation the acting player's table alone SHALL order
+its actions and SHALL run one at a time.
+
+#### Scenario: A rule at the start of the activation
+- **WHEN** a guest activates a unit with a once-per-game rule for the start of its activation, and the connection is lost before the grant
+- **THEN** no die of that rule is thrown and the use is not spent
+
+#### Scenario: The step back after a melee
+- **WHEN** a melee is over, the attacker still has to place its step back, and another player presses Activate
+- **THEN** nothing begins until the step back is recorded
+
+#### Scenario: A shot and a cast at the same moment
+- **WHEN** a player starts a cast while their unit's shot is still being resolved
+- **THEN** the cast does not begin and no spell point is spent
+
+### Requirement: The host checks who sends a step
+The host SHALL apply a result, a mark or an End only when it comes from the seat that holds the grant and belongs to
+the step that is open. On a table played by hand there is no grant; there the host SHALL apply an activated mark or an
+End only from the player who owns the unit. Moving another player's figures by hand SHALL stay as it is today.
+
+#### Scenario: A mark from the wrong player
+- **WHEN** a mark that ends the host's unit arrives from a guest, on a table with or without rules automation
+- **THEN** the unit stays as it was, and the turn does not move
 
 ### Requirement: Exactly one release for each activation
 The host SHALL close each activation exactly once: by its End, by Cancel before anything landed, by settling it after
@@ -75,52 +116,120 @@ leave the turn with the same player.
 - **THEN** the active unit stays active
 
 ### Requirement: An End that the host did not hear is told again
-A guest's table SHALL keep its End until the host has confirmed it. After a return to the same table it SHALL report
-an End that was not confirmed, once, together with where the unit's models stand. When the activation is still open
-and the models stand there at the host too, the host SHALL record the End.
+A guest's table SHALL keep its End until the host has confirmed it, also while it builds the host's table. After a
+return to the same table it SHALL report that End once, with the count of releases the activation had made. When the
+activation is still open at the host with the same count, the host SHALL record the End.
 
 #### Scenario: End is pressed into a silent connection
 - **WHEN** a guest walks 5 of 6 inches, presses End while the connection is already silent, and returns
 - **THEN** the unit is activated on both screens where it stands, the turn has moved on once, and it cannot walk again
 
+#### Scenario: Back at the same place
+- **WHEN** a guest walks 3 inches away and 3 inches back, the second walk and the End are lost, and the guest returns
+- **THEN** the End is dropped although the unit stands where the guest last saw it, because the host counts one release fewer
+
 ### Requirement: A reported End counts at most once
-When the host has not recorded the unit's last walk, a reported End SHALL be dropped and the activation SHALL go back
-to its start. When the activation is already closed at the host, a reported End SHALL change nothing.
+When the activation is already closed at the host, a reported End SHALL change nothing. When the count of releases
+differs, the End SHALL be dropped and the host SHALL settle the activation as if no End had been reported.
 
 #### Scenario: Only the confirmation was lost
 - **WHEN** the host has recorded the End, its confirmation is lost, and the guest returns
 - **THEN** the unit is activated on both screens and the turn has moved on once
 
-#### Scenario: The last walk was lost too
-- **WHEN** a guest walks and presses End while the connection is already silent, and the host recorded neither
-- **THEN** after the return the unit stands where its activation began, is not activated, and the same player may activate it
+#### Scenario: The last walk was lost too, after an attack
+- **WHEN** a guest's unit has shot, makes a last step that the host never hears of, and the End is lost as well
+- **THEN** the losses of the shot stay, the unit stands where the host last recorded it, its activation ends, and it cannot shoot again
 
 ### Requirement: The host settles an interrupted activation once
-When the player whose activation is open loses the connection, the host alone SHALL settle that activation from its
-own record, once: when the returned player's table stands, or when the return window of 25 seconds is over, whichever
-comes first. Until then nobody SHALL begin another activation, and the host's screen SHALL say whom the table waits
-for.
+When a connection is lost while a guest's activation is open, the host alone SHALL settle it from its own record,
+once: when that guest's table stands again, or 25 seconds after the first loss the host has seen. That time SHALL NOT
+start again. A report that reaches the host together with the end of the time SHALL count. Until then nobody SHALL
+begin another activation, and the host's screen SHALL say whom the table waits for.
 
 #### Scenario: The guest closes the game
 - **WHEN** a guest closes the game during their unit's activation, starts it again and joins with the room code after ten seconds
 - **THEN** the unit has been settled in the same way as after a lost connection
 
-#### Scenario: The guest comes back after the window
+#### Scenario: The guest comes back after the time is over
 - **WHEN** a guest returns 60 seconds after losing the connection
 - **THEN** they receive the table with the activation already settled, and an End that their table still kept changes nothing
 
-### Requirement: Something of the attack has landed
-When the attack of the interrupted activation has landed an effect, or has ended without one, what has landed SHALL
-stay, the rest SHALL NOT be resolved, and the activation SHALL end. The attacker's losses from striking back SHALL
-count as an effect of the attack. Wounds from terrain on the attacker's own walk SHALL NOT.
+#### Scenario: Both connections, one after the other
+- **WHEN** the guest's connection is lost, ten seconds later the host's as well, and the host is back 28 seconds after the first loss while another guest has kept the room open
+- **THEN** the host settles the activation before anybody can play on, and no new time begins
 
-#### Scenario: Half an attack
-- **WHEN** a guest's attack has killed three models at the host, two more wounds are not placed yet, and the connection is lost
-- **THEN** the three models stay dead, no further wound is placed, the unit is activated, the turn moves on once, and the unit cannot attack again
+### Requirement: The relay decides whether the room lives
+A room SHALL be over for everybody whom the relay tells so, whatever time is left elsewhere, and for a participant
+whose attempts to return have ended. Every wait, question, grant and hand-over SHALL then end on that table at once.
+The host's own table SHALL settle what was open without waiting any longer; a guest's copy SHALL settle nothing. Each
+participant SHALL be told that the room is over and SHALL keep the table they see.
 
-#### Scenario: Only the walk hurt
-- **WHEN** a guest's unit loses a model to dangerous terrain on its charge move and the connection is lost before any blow has landed
-- **THEN** the model stays dead, the unit stands at its start, and it may be activated
+#### Scenario: The room closes before the time is over
+- **WHEN** the acting guest is lost, two seconds later the host as well, and the relay closes the room before the host is back
+- **THEN** a second guest reads that the host did not return, no control waits for an answer, and their copy shows what the host had recorded and sent
+
+#### Scenario: The host is alone afterwards
+- **WHEN** the room is over while a guest's activation is open at the host
+- **THEN** the host's table settles it at once, and the host can save the game and open it again
+
+### Requirement: A room that the relay has forgotten is the same room
+When the relay no longer knows the room and has told nobody that it is over, for example because every connection was
+lost at once, the host SHALL be able to open it again with the same code, as today. It SHALL have the same identity
+and the same table number, and for everybody who was in it this SHALL count as a return.
+
+#### Scenario: Both connections at the same moment
+- **WHEN** host and guest lose the connection in the same second, nobody is left in the room, and both are back after ten seconds
+- **THEN** the guest has their seat, their rulers and the End their table kept, and an open activation is settled once
+
+### Requirement: What has landed stays, the rest of the attack is not made
+When an effect of the interrupted attack has landed or its result is recorded, and the attacker is the one whose
+connection was lost, what has landed SHALL stay. Hits the host has recorded SHALL be blocked and their wounds placed.
+What the attacker has not thrown or chosen SHALL NOT be thrown or chosen by anybody. Losses of the attacker from blows
+struck at it SHALL count as an effect; wounds from terrain on its own walk SHALL NOT.
+
+#### Scenario: Half a volley
+- **WHEN** two of three weapons of a guest's unit have killed three models at the host, and the connection is lost before the third is thrown
+- **THEN** the three models stay dead, the third weapon is not thrown, the unit is activated, the turn moves on once, and the unit cannot attack again
+
+### Requirement: The host ends a cut melee like every other one
+After such a cut in a melee the host's table SHALL do what the melee still owes, in the order of the rules and once,
+before the turn moves on: the strike back, who won, Morale, Fatigue and the step back to one inch or the winner's
+move. Dice and choices SHALL be asked from their owner when that player's table stands, and SHALL be automatic
+otherwise. A strike back that had begun SHALL be finished in the same way.
+
+#### Scenario: Pulling the plug before the strike back
+- **WHEN** a guest charges, the host has recorded three losses, and the guest's connection is lost before the defender could strike back
+- **THEN** the host's player is asked for the strike back and throws it, the winner is found, a loser takes its Morale Test, units that struck are fatigued, and the units stand one inch apart
+
+#### Scenario: Cut during the strike back
+- **WHEN** the guest's connection is lost after the first wounds of the strike back have landed on their unit
+- **THEN** the strike back is finished, and the guest's unit takes the Morale Test if it has lost
+
+#### Scenario: The attacker is back before the melee is closed
+- **WHEN** the attacking guest returns after ten seconds with blows not yet thrown
+- **THEN** these blows are not made, but the guest throws the blocks and the Morale Test of their own unit
+
+### Requirement: Morale that is owed is tested
+Settling an activation SHALL include the Morale Tests that are owed for wounds which have landed, on both sides, each
+once. This SHALL also hold for a unit that goes back to its start with losses from terrain.
+
+#### Scenario: Shot down to half
+- **WHEN** a guest's volley has brought the target to half its size and the connection is lost before the target's test
+- **THEN** the target takes its Morale Test once before the turn moves on
+
+#### Scenario: Losses from terrain only
+- **WHEN** a guest's unit loses half its models to dangerous terrain on its charge move and the connection is lost before any blow has landed
+- **THEN** the models stay dead, the unit takes its Morale Test, stands at its start, and may be activated
+
+### Requirement: Nobody loses an attack to somebody else's connection
+When the host's connection was lost and the attacking guest's was not, the attack SHALL go on after the host's return:
+the host's table SHALL finish it from its record, and SHALL ask the attacker for the dice and choices that are still
+open. When that guest's table does not stand when the time of 25 seconds is over, the attack SHALL be settled as after
+the guest's own loss.
+
+#### Scenario: The defender's connection is lost
+- **WHEN** a guest's unit has killed one model of the host's unit and the host's connection is lost for ten seconds
+- **THEN** the guest throws the remaining blows after the return, and the attack ends once, with every blow made
 
 ### Requirement: Nothing of an attack has landed
 When neither an End nor an effect or result of an attack is recorded, the unit SHALL go back to where the activation
@@ -145,14 +254,26 @@ by its player.
 
 ### Requirement: One order for every way back
 A returning player SHALL get the game back in this order: their old seat after the version check; the host's table
-with its number; their own table reports that it stands, with an End that was not confirmed; the host settles the open
-activation; questions answered without them close and open ones are asked again; play opens. Each step SHALL begin
-only when the one before is done. A question that comes up on the way back SHALL wait for their table, within its own
-time limit.
+with its number; their own table reports that it stands, with an End or an answer that was not confirmed; the host
+settles the open activation; questions answered without them close and open ones are asked again; play opens. Each
+step SHALL begin only when the one before is done.
 
 #### Scenario: A question was open
 - **WHEN** a guest returns while a question of an attack that the host still runs waits for them
 - **THEN** the question opens after their table stands, on a unit they can click
+
+### Requirement: The seat belongs to the player
+A returning player SHALL get their old seat because the host recognises their game installation, also when their
+number at the relay has changed. Knowing the room code alone SHALL NOT give anybody a seat that belongs to somebody
+else.
+
+#### Scenario: Back after 23 seconds
+- **WHEN** a guest returns after the relay has given up their old number
+- **THEN** they have their own seat, their own units and the End their table kept
+
+#### Scenario: Somebody else with the code
+- **WHEN** another person joins with the room code while a guest's connection is lost
+- **THEN** they do not get that guest's seat or units
 
 ### Requirement: A returning player's table is read-only until play opens
 From the lost connection until play opens the player SHALL see that the table is reconnecting, loading or waiting, and
@@ -176,46 +297,67 @@ dropped only when the table number has changed.
 - **WHEN** a guest loses the connection in the middle of an attack, the host loads another game, and the guest returns
 - **THEN** the guest sees the loaded game, the old attack is gone without a trace, and an End kept for the old table is dropped
 
+### Requirement: The way back shows nothing new
+Settling, a full table, a question that is asked again and their lines in the battle log SHALL show a player nothing
+that a table without a lost connection would not have shown them. A private choice SHALL get a public line that does
+not say what was chosen. The host's program may hold what a player hides; the host's player SHALL NOT read it earlier
+than today.
+
+#### Scenario: A hidden marker
+- **WHEN** a guest returns to a game in which the host has placed a marker whose meaning is still secret
+- **THEN** neither the marker, nor a card, nor the log on the guest's screen says what it is
+
 ### Requirement: A second loss during the way back changes nothing
 When the connection is lost again before play opens, the way back SHALL begin again with the version check. The host's
-record and an activation that is not settled SHALL stay as they were, the return window SHALL NOT start again, and
-messages of the broken attempt SHALL NOT take part in the next one.
+record and an activation that is not settled SHALL stay as they were, the time SHALL go on, and messages of the broken
+attempt SHALL NOT take part in the next one.
 
 #### Scenario: Lost twice
-- **WHEN** a guest returns, loses the connection while the table is being built, and returns again within the window
+- **WHEN** a guest returns, loses the connection while the table is being built, and returns again within the time
 - **THEN** the open activation is settled exactly once
 
+#### Scenario: A late report of the first attempt
+- **WHEN** the report that the first attempt's table stands arrives while the second attempt is still being built
+- **THEN** play does not open
+
 ### Requirement: The host's own actions survive a lost connection
-An action that the host's table runs SHALL go on when any connection is lost. Its question to a player whose
+An action that the host's table runs SHALL go on when any connection is lost. Its open question to a guest whose
 connection is lost SHALL be answered by the automatic choice at once. When the host's own connection is lost, its open
-question SHALL wait for the host's return and be asked again as the same question; an answer that was given meanwhile
-SHALL count, once.
+question SHALL wait for the host's return and be asked again as the same question.
 
 #### Scenario: The guest drops while asked for defence dice
 - **WHEN** the host's unit attacks, the guest is asked for the defence roll, and the guest's connection is lost
 - **THEN** the dice are thrown automatically at the host, both logs name that, and the attack is finished once
 
+### Requirement: An answer given into a lost connection is told again
+A guest's table SHALL keep an answer together with its question until the host has confirmed it, and SHALL report it
+after the return, like an End. The host SHALL check it against the table as it stands then. It SHALL count once when
+the question is still open, and SHALL do nothing when the question has been answered, cancelled or replaced.
+
 #### Scenario: The host drops while the guest answers
-- **WHEN** the host's connection is lost while the guest answers a question, and the host returns within its window
+- **WHEN** the host's connection is lost while the guest answers a question, and the host returns
 - **THEN** the guest's answer counts and the guest is not asked a second time
+
+#### Scenario: The automatic choice was first
+- **WHEN** a guest's answer is lost with the guest's connection, the automatic choice is made, and the guest returns
+- **THEN** the automatic choice stands, and the guest's log says what was chosen
 
 ### Requirement: A guest's own action stops with the host's connection
 When the host's connection is lost, a guest's table SHALL begin nothing new and land nothing more. When the host
-returns, the guest SHALL take the whole way back, and the host settles the guest's open activation. When the host does
-not return within its window of 20 seconds, the room is over: the guest's copy SHALL become a table of its own on
-which the guest may stay, and it SHALL never be merged into a later room.
+returns, the guest SHALL take the whole way back. When the host does not return, the guest SHALL be able to stay at
+their copy, look at it and save it, and it SHALL never be merged into a later room.
 
 #### Scenario: The host is away for ten seconds
-- **WHEN** a guest's unit is attacking and the host's connection is lost for ten seconds
-- **THEN** after the return both screens show the same wounds, and the attack is settled as after a guest's own loss
+- **WHEN** a guest's unit is walking and the host's connection is lost for ten seconds
+- **THEN** after the return the unit stands at its start on both screens, is not activated, and the guest may activate it
 
 #### Scenario: The host does not return
 - **WHEN** the host closes the game without leaving the room and does not come back
 - **THEN** the guest is told that the host did not return and may stay at the table or go back to the menu
 
 ### Requirement: An answer belongs to one question
-Every question to another player SHALL have its own identity. An answer, a cancellation and a time limit SHALL act on
-that question only, and the first answer SHALL count.
+Every question to another player, and every proposal to them, SHALL have its own identity. An answer, a cancellation
+and a time limit SHALL act on that question only, and the first answer SHALL count.
 
 #### Scenario: Yes to an old proposal
 - **WHEN** a proposal for rules automation has run out, a second one is open, and the yes to the first one arrives
@@ -223,42 +365,53 @@ that question only, and the first answer SHALL count.
 
 ### Requirement: A question without an answer ends by itself
 A question of play SHALL be answered by the automatic choice after 120 seconds, and a proposal of rules automation by
-No after 30 seconds. The card SHALL then close, both battle logs SHALL name the choice for a question of play, and a
+No after 30 seconds. While the table that asked has no connection the time SHALL stand still, and it SHALL go on with
+what was left. At its end the card SHALL close, both battle logs SHALL name the choice for a question of play, and a
 later answer SHALL do nothing.
 
 #### Scenario: A guest who never answers
 - **WHEN** a guest leaves a wound question open for 120 seconds
 - **THEN** the automatic choice places the wounds, the card closes, and a click on the old card's models selects them again
 
-#### Scenario: The card of a question that is over
-- **WHEN** the automatic choice was made while a guest was away, and the guest returns with the card still on the screen
-- **THEN** the card closes, and the guest's log says what was chosen
+#### Scenario: The host drops in the last seconds
+- **WHEN** the host's connection is lost when a question to the guest has five seconds left, and the host returns
+- **THEN** the guest has five seconds once their table stands, not 120
 
 ### Requirement: A question ends with the activation it belongs to
 When the connection of the guest whose activation asked a question is lost, or the table number rises, the question
-SHALL close at the asked player at once, and an answer given to it SHALL do nothing.
+SHALL close at the asked player at once, and an answer given to it afterwards SHALL do nothing. What the settling of
+that activation still owes SHALL be asked anew by the host's table.
 
 #### Scenario: The attacker is gone
 - **WHEN** a guest's attack asks the host to place wounds and the guest's connection is lost before the host has answered
-- **THEN** the host's card closes, no wound of that question is placed, and the host sees whom the table waits for
+- **THEN** the host's card closes, the host sees whom the table waits for, and the card opens again when the attack is settled
 
 ### Requirement: A lost connection leaves no half placement
-When a player's connection is lost during a drag, the host SHALL put the dragged models back to where the drag began.
-During Re-Deployment the host SHALL put a unit whose Ready was not recorded back to its old place, and the allowance
-SHALL be unspent.
+When a player's connection is lost during a drag, the host SHALL drop the preview: the models stand where the host
+last recorded them, with the distance that was left then. During Re-Deployment the host SHALL put a unit whose Ready
+was not recorded back to its old place, and the allowance SHALL be unspent.
 
-#### Scenario: Lost during a drag
-- **WHEN** a guest drags a model 3 inches and loses the connection before releasing it
-- **THEN** both screens show the model where the drag began, and the unit has its full distance
+#### Scenario: Lost during a second drag
+- **WHEN** a guest has walked 2 inches, drags 3 inches more and loses the connection before releasing
+- **THEN** the drag alone is gone, and no inch of the first walk comes back by it
+
+#### Scenario: Pushed while it is held
+- **WHEN** an enemy rule has moved a figure that a player is dragging, and the connection is lost
+- **THEN** the figure stands where the rule has put it
 
 #### Scenario: Lost during Re-Deployment
 - **WHEN** a guest re-deploys a unit and loses the connection before pressing Ready
 - **THEN** the unit stands at its old place and the guest may still re-deploy it
 
 ### Requirement: No save holds half a step
-A save of an online game SHALL hold the game either as it was when the open activation began, or with that activation
-over.
+A file saved by hand during an activation SHALL hold the game as it was when that activation began. An autosave SHALL
+wait until nothing is open, including what is owed after an End, and SHALL be dropped when the table is replaced
+before that. A return SHALL never bring a table back to what a file holds.
 
 #### Scenario: Saving during an attack
 - **WHEN** the host saves while an attack is being resolved and loads that file later
-- **THEN** the loaded game shows the attack either not begun or ended with everything that had landed, never a part that can be made again
+- **THEN** the loaded game shows the attack not begun, never a part that can be made again
+
+#### Scenario: An autosave of a table that is gone
+- **WHEN** an autosave waits for the end of an attack and the host loads another game
+- **THEN** no file is written for the old table

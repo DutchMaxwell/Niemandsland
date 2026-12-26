@@ -18,16 +18,19 @@ is written for it.
 ## What Changes
 - **The host's record is the game.** A step stands when the host has recorded it. Until then the acting player sees it
   as running, and a lost connection takes it back.
-- **One table number.** The host numbers the table. A load, a load of the same save, Clear Table and a new room each
-  raise the number; a lost connection and a return never do. Every message about the table carries the number, and a
-  message with an old number does nothing.
-- **Ready belongs to one table number and one army.** A new number or a changed army takes the vote back and asks
+- **One table number.** The host numbers the table inside a room that has an identity of its own. A load, a load of
+  the same save and Clear Table each raise the number; a lost connection and a return never do. Every message about
+  the table carries the number, and a message with an old number does nothing.
+- **Clear Table by a guest goes through the host**, so every screen gets the same empty table with the same number.
+- **Ready belongs to one table, one army and one player.** A new number or a changed army takes the vote back and asks
   again. The host starts the battle only when its own table can go into play.
 - **One activation at a time.** The host grants every activation. Two starts at the same moment give one activation
-  and one refusal that says why.
+  and one refusal that says why. A host that is busy is waited for; that is not a lost connection.
 - **One way back.** A returning player gets the host's table in one fixed order and may touch nothing until the host
   has settled the activation that was open. The host settles it once: it goes back to its start, or it ends.
-- **An End that was not heard is told again**, once, and counts once.
+- **A cut attack ends by the rules.** The player whose connection is lost loses the rest of their own attack. The
+  other player loses nothing: what has landed stays, the strike back is made, the winner is found, Morale is tested.
+- **An End and an answer that were not heard are told again**, and count once.
 
 ## Capabilities
 
@@ -43,34 +46,39 @@ None. The living specs do not describe online rooms yet.
 ## Non-goals
 - Who plays the computer when two people play against it together. That is the change `allied-computer-turn`, which
   builds on this one.
-- The host does not take over the resolving of a guest's actions. The acting player's table still throws and resolves.
+- The host does not take over the resolving of a guest's actions while the guest is connected. It finishes an attack
+  only after a lost connection has cut it.
 - No play without the host, and no hand-over of the host's role to a guest.
+- No protection against a changed game program at the host. It holds the whole table, as today.
 - No joining of two different game versions, and no change to the version check at the door.
-- No rules outcome changes, so no rules epoch. No new save format: the number is not saved.
+- No rules outcome of a recorded game changes, so no rules epoch. No new save format: the number is not saved.
 - Regiment blocks need their own messages for their tray; their return follows this text once those exist.
 - On a table played by hand nothing is granted or reserved. Table number, Ready votes and the way back apply there
-  too.
+  too, and only the owner of a unit marks it as activated.
 
 ## Impact
 Every online room: the message envelope, the full table a guest receives, Ready, Clear Table and Load in a room, the
-start and the end of an activation, open questions, and saving while an action runs. Solo and shared-screen games keep
-their behaviour. Players notice it as: no second walk, no second attack, no battle that starts without them.
+start and the end of an activation, open questions, and saving while an action runs. The rules core gets one new input
+for an attack that is cut off. Solo and shared-screen games keep their behaviour. Players notice it as: no second
+walk, no second attack, no gain from a lost connection, no battle that starts without them.
+
+A return to the same table also ends what the returning player had not finished: their undo history, their selection
+and a drag. That is so today and stays.
 
 ## Open for the maintainer
-These need a decision, because a player reads or feels them. The specs below do not decide them; until they are
-decided the behaviour of today stays.
+These need a decision, because a player feels them. The specs are written for the recommended answer to the first and
+the third; the second and the fourth stay as they are today until they are decided.
 
 1. **New dice after a lost connection.** An attack that was cut off before anything landed starts again, with new
-   dice. Recommendation: allow it, because both battle logs name the restart. Keeping the old dice would bind the
-   player to an attack they may no longer want to make.
+   dice. Recommendation: allow it, and let both battle logs name the restart. Against it: who sees a bad throw and
+   pulls the plug before the first wound gets a new one. The alternative is that an attack counts from its first
+   recorded die and ends with it; it needs no extra work.
 2. **Start of the battle while a player is away.** Today a player whose connection is lost is not counted, so the
-   host's Ready alone can start the battle. Recommendation: wait for the return window (25 seconds) first, then count
-   the players who are there.
-3. **The line for an attack that was cut off after something landed.** Recommendation: "<unit>: the connection was
-   lost during this attack. What has landed stays, the rest is not resolved, and the activation ends."
-4. **A slow answer to a start.** Between the press and the host's grant a guest waits for one message there and back.
-   Recommendation: show the existing words "Waiting for the host" only when it takes longer than one second.
-5. **Two short notices.** Recommendation for a start that the host refuses: "Wait. <player> is playing <unit>." For a
-   Ready vote that was taken back: "The table has changed. Press Ready again."
-6. **A player who does not come back.** Today the table waits without a limit while it is their turn. Recommendation:
-   keep that in a game of two people; the host can save and leave at any time.
+   host's Ready alone can start the battle. Recommendation: wait 25 seconds for them first, then count the players who
+   are there.
+3. **A cut attack.** In one sentence: "If your connection is lost in the middle of your attack, what has hit stays,
+   the rest of your attack is gone, and everything else goes on by the rules." The line in both logs: "<unit>: the
+   connection was lost during this attack. What has landed stays, the rest of the attack is not made."
+4. **The guest's copy when the host does not come back.** Today it goes on as a table of its own; against NACHTMAHR it
+   would play the computer itself. Recommendation, with and without a computer: the copy can be looked at and saved,
+   and the game goes on when somebody opens it as host.
