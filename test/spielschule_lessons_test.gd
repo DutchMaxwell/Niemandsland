@@ -79,7 +79,10 @@ func test_aof_scout_instructions() -> void:
 
 
 func test_s02_has_three_steps() -> void:
-	assert_array(SpielschuleLessons.steps_for("S-02")).has_size(3)
+	var steps := SpielschuleLessons.steps_for("S-02")
+	assert_array(steps).has_size(3)
+	assert_str(steps[0].id).is_equal("terrain_piece")
+	assert_str(steps[0].text).is_equal("Turn on Terrain Mode and add at least three pieces of scenery, including a forest. For each piece, pick it from the shelf, click Place, then drag it into position.")
 
 
 func test_s03_has_four_steps() -> void:
@@ -194,6 +197,46 @@ func test_melee_wrap_up_explains_separation_and_the_optional_survivor_move() -> 
 	assert_str(last.text).contains("chargers move back until the squads are 1\" apart, if possible")
 	assert_str(last.text).contains("survivor may move up to 3\"")
 	assert_str(last.text).contains("Battle Log")
+
+
+func test_melee_fight_step_names_the_last_move_keys() -> void:
+	var text := ""
+	for step in SpielschuleLessons.steps_for("S-06"):
+		if str(step.get("id", "")) == "fight":
+			text = str(step.get("text", ""))
+	assert_str(text).contains("Enter")
+	assert_str(text).contains("Esc")
+
+
+func test_s03_deploy_step_names_the_blue_strip() -> void:
+	var text := ""
+	for step in SpielschuleLessons.steps_for("S-03"):
+		if str(step.get("id", "")) == "deploy":
+			text = str(step.get("text", ""))
+	assert_str(text).contains("blue")
+	assert_str(text).not_contains("your side")
+
+
+func test_spell_cast_step_names_advanced_sight_and_the_archivist_has_two_tokens() -> void:
+	var text := ""
+	for step in SpielschuleLessons.steps_for("S-SPELL"):
+		if str(step.get("id", "")) == "cast":
+			text = str(step.get("text", ""))
+	assert_str(text).contains("Advanced Sight")
+	var scenario: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
+		Spielschule.chapter("S-SPELL").scenario))
+	var archivist: GameUnit = null
+	for entry in scenario.get("game_units", []):
+		if str((entry as Dictionary).get("unit_properties", {}).get("lesson_tag", "")) == "alpha":
+			archivist = GameUnit.from_dict(entry)
+	assert_object(archivist).is_not_null()
+	assert_int(archivist.casts_current).is_equal(2)
+	var sight := {}
+	for sp in SpellsRegistry.spells_for_unit(archivist):
+		if str((sp as Dictionary).get("name", "")) == "Advanced Sight":
+			sight = sp
+	assert_dict(sight).is_not_empty()
+	assert_int(int(sight.get("threshold", 0))).is_equal(2)
 
 
 func test_s06_has_six_steps_and_holds_the_ai() -> void:

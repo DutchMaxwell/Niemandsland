@@ -116,6 +116,7 @@ func _build() -> void:
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE  # text never blocks input
 	HouseStyle.apply(_card)
 	var vbox := VBoxContainer.new()
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the card's box lets clicks reach what is beneath it
 	vbox.add_theme_constant_override("separation", HouseStyle.GAP_CONTROL)
 	_card.add_child(vbox)
 	_progress_label = HouseStyle.label("", HouseStyle.NOTE)

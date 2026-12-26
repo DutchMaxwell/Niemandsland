@@ -57,7 +57,9 @@ func test_shelf_hint_tells_the_truth() -> void:
 	var om := StubObjectManager.new()
 	auto_free(om)
 	var shelf := _shelf(om)
-	var texts: Array = []
+	var hint := ""
 	for l in shelf.find_children("*", "Label", true, false):
-		texts.append((l as Label).text)
-	assert_str(" ".join(texts)).contains("Esc cancels")  # R12: click-to-place is real now
+		if (l as Label).text.begins_with("Pick a piece"):
+			hint = (l as Label).text
+	assert_str(hint).override_failure_message("shelf hint says: %s" % hint) \
+		.is_equal("Pick a piece and click Place.\nDrag it into position. Hold R to rotate.")

@@ -236,6 +236,7 @@ var battle_log: BattleLog = null              # narrative event log (collector)
 var battle_log_panel: BattleLogPanel = null   # collapsible HUD panel (top-centre, collapsed by default)
 var game_record_collector: GameRecordCollector = null   # in-memory opt-in game record (PR B1, local only)
 var _tutorial_mode: bool = false              # guided tutorial: set from the startup-menu flag, drives _start_tutorial
+var _tutorial_table: bool = false             # the table is the lessons' own bundled board
 var _tutorial_director: TutorialDirector = null
 var _tutorial_start_lesson: String = ""       # chapter-picker lesson id ("" = assessment/resume flow)
 var _tutorial_board_pending: bool = false     # the bundled tutorial board was queued on the pending-load path
@@ -1022,6 +1023,7 @@ func _ready() -> void:
 				and FileAccess.file_exists(TutorialDirector.BOARD_PATH):
 			ProjectSettings.set_setting("niemandsland/pending_load_path", TutorialDirector.BOARD_PATH)
 			_tutorial_board_pending = true
+			_tutorial_table = true
 			# Race-free load gate: the director must only start once the board finished
 			# deserializing (units exist), success or failure alike.
 			save_manager.load_completed.connect(
@@ -13214,6 +13216,7 @@ func _on_clear_all() -> void:
 
 func _do_clear_all() -> void:
 	await TableLeaving.finish(self)
+	_tutorial_table = false
 	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
 	object_manager.clear_all_objects()
 	if terrain_overlay != null:
@@ -16471,13 +16474,15 @@ func _on_load_file_selected(path: String) -> void:
 		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
 		_apply_fps_counter_visibility()
-	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
-	# game, whether or not the tutorial goes on, so it gets its autosave back.
-	if _tutorial_mode and _autosave_controller != null and path != TutorialDirector.BOARD_PATH:
-		_autosave_controller.set_lesson_paused(false)
 	var error := await _load_player_save(path)
 	if error != OK:
 		push_error("Failed to load game: %d" % error)
+	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
+	# game, whether or not the tutorial goes on, so it gets its autosave back.
+	if error == OK and _tutorial_mode and path != TutorialDirector.BOARD_PATH:
+		_tutorial_table = false
+		if _autosave_controller != null:
+			_autosave_controller.set_lesson_paused(false)
 
 
 const SAVE_MODEL_NOTICE := "Miniatures unavailable. Using stand-ins. Check your connection and reload."
@@ -17094,6 +17099,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 
 	_end_play_on_replaced_table(bool(state.get("table_replaced", false)))   # the host's load; a join or rejoin sends the same
 	_ambush_placing = int(state.get("ambush_placing", 0))
+	# The table is the host's now, not the lessons' own board.
+	_tutorial_table = false
 	# Clear current objects (broadcast=false to avoid clearing host's objects)
 	object_manager.clear_all_objects(false)
 
@@ -17339,6 +17346,8 @@ func _army_seat_taken(slot: int) -> bool:
 
 
 func _army_replace_locked(slot: int) -> bool:
+	if _tutorial_table and _tutorial_mode and (network_manager == null or not network_manager.is_multiplayer_active()):
+		return false
 	var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
 	return _army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase())
 
