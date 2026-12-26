@@ -6,6 +6,7 @@
 use super::charge_finished_landing_199::{board, scene};
 use crate::acts::{PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT as NEW, PENDING_EPOCH_TURNED_OVAL_BASE as OLD};
 use crate::geom;
+use crate::mv::close_route::Toll;
 use crate::mv::step::{Landing, MoveRules, Mover};
 use crate::state::State;
 use crate::terrain::{base_in_terrain, is_difficult, Terrain, FOREST};
@@ -124,4 +125,57 @@ fn the_mover_over_the_cap_stays_and_the_other_closes_in_241() {
     assert!(pc.positions[0][0] != st.positions[0][0] && pc.positions[0][1] == st.positions[0][1], "A moves, B stays: {:?}", pc.positions[0]);
     assert!(l2.end[0] != l1.end[0] && l2.end[1] == l1.end[1], "the door moves A and leaves B: {:?}", l2.end);
     assert!(in_difficult(&st, &t, pc.positions[0][0]), "A's last step still enters the forest");
+}
+
+/// A snap that took one model into Difficult ground caps the whole unit: the other mover's close-in starts from where
+/// it stood before the charge and may walk at most 6", even on clear ground.
+#[test]
+fn after_a_snap_into_difficult_ground_every_mover_is_held_to_the_cap_241() {
+    let t = board(&[[15, 17, FOREST]]);
+    let (st, _) = scene(&[[0.81, 5.3], [1.5, -2.0]], TARGET);
+    let rules = MoveRules { rules_epoch: NEW };
+    let arcs = [4.5, 3.0];
+    let mut next = st.clone();
+    let snap = rules.snap_charge_state_per_model(&mut next, &t, 0, 1, &arcs, BAND, true).expect("snap");
+    assert!(snap.0 > 0.0, "the picked model snaps into the forest: {snap:?}");
+    assert!(in_difficult(&next, &t, next.positions[0][0]), "fixture: A stands in Difficult ground after the snap");
+    assert!(!in_difficult(&next, &t, next.positions[0][1]), "fixture: B stands on clear ground");
+    rules.charge_close_in_state(&mut next, &st, &t, 0, 1, &arcs, BAND, true, Toll::Free);
+    let way_b = moved_in(st.positions[0][1], next.positions[0][1]);
+    assert!(way_b <= 6.0 + 0.01, "the cap belongs to the unit: B walked {way_b} in");
+}
+
+/// A crossing follower is optional: the snap first drops followers that would enter Difficult ground, one by one, and
+/// keeps the picked model's clear step; it refuses only when the picked model itself crosses.
+#[test]
+fn a_crossing_follower_is_dropped_before_refusing_the_picked_mover_241() {
+    let t = board(&[[15, 17, FOREST]]);
+    let (st, _) = scene(&[[1.5, 5.0], [0.2, 5.2]], TARGET);
+    let rules = MoveRules { rules_epoch: NEW };
+    let arcs = [5.8, 5.0];
+    let mut next = st.clone();
+    let snap = rules.snap_charge_state_per_model(&mut next, &t, 0, 1, &arcs, BAND, true);
+    assert!(snap.is_some_and(|s| s.0 > 0.0), "only the follower crosses: {snap:?}");
+    assert_ne!(next.positions[0][0], st.positions[0][0], "the picked mover A moves on clear ground");
+    assert_eq!(next.positions[0][1], st.positions[0][1], "the crossing follower B stays");
+}
+
+/// `close_charge` is also the fallback close-in of `landed_charge` (where the close-in comes before the snap): once the
+/// landing's snap has put one mover in Difficult ground, the other mover's close-in is capped to 6" too.
+#[test]
+fn close_charge_caps_the_other_mover_after_a_snap_into_difficult_ground_241() {
+    let t = board(&[[15, 17, FOREST]]);
+    let (st, _) = scene(&[[0.81, 5.3], [1.5, -2.0]], TARGET);
+    let rules = MoveRules { rules_epoch: NEW };
+    let snapped = [[0.909, 5.487], [1.599, -1.813]];
+    let end = snapped.iter().map(|p| geom::to_f32([p[0] * IN2M, 0.0, p[1] * IN2M])).collect();
+    let mut land = Landing { sidestep_spent: false, shorten_covered: true,
+        movers: vec![Mover { unit: 0, model: 0 }, Mover { unit: 0, model: 1 }], end,
+        budget_in: BAND, arc_in: 4.5, climb_in: 0.0, dangerous: vec![false; 2],
+        trails: vec![vec![[0.0, 0.0], [4.5, 0.0]], vec![[0.0, 0.0], [3.0, 0.0]]],
+        call: None, charge_cut: false, notes: Default::default(), pose: None, hit: None };
+    assert!(in_difficult(&st, &t, geom::to_f64(land.end[0])), "fixture: the snapped A stands in Difficult ground");
+    assert!(rules.close_charge(&st, &t, &mut land, 0, 1), "the close-in is legal");
+    let way_b = moved_in(st.positions[0][1], geom::to_f64(land.end[1]));
+    assert!(way_b <= 6.0 + 0.01, "the cap belongs to the unit in close_charge too: B walked {way_b} in");
 }
