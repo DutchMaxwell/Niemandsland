@@ -42,7 +42,12 @@ MIRROR_HOLD_RE = re.compile(r"MIRROR HOLD:\s*\S")
 FILE_CURRENT_RE = re.compile(r"^\s*pub const CURRENT_RULES_EPOCH\s*:\s*u32\s*=\s*(\d+)\s*;", re.M)
 FILE_AOFR_START_RE = re.compile(r"^\s*pub const AOFR_EPOCH_BLOCK_START\s*:\s*u32\s*=\s*(\d+)\s*;", re.M)
 FILE_PENDING_RE = re.compile(r"^\s*pub const (PENDING_EPOCH_[A-Z0-9_]+)\s*:\s*u32\s*=\s*(\d+)\s*;", re.M)
+FILE_FROZEN_RE = re.compile(r"^\s*pub const (EPOCH_(\d+)_[A-Z0-9_]+)\s*:\s*u32\s*=\s*(\d+)\s*;", re.M)
+RECORDER_RE = re.compile(r"^\s*static var rules_epoch\s*:\s*int\s*=\s*(\d+)", re.M)
 AOFR_BLOCK_END = 239
+#: Every assigned Regiments epoch number (219-221 and later additions). Update this
+#: inventory with the Rust `regiments_epoch_block.rs` inventory when a new number lands.
+AOFR_ASSIGNED_EPOCHS = tuple(range(200, 222))
 
 
 def check_pending_registry(repo_root: Path):
@@ -58,8 +63,6 @@ def check_pending_registry(repo_root: Path):
     aofr_m = FILE_AOFR_START_RE.search(acts_text)
     aofr_start = int(aofr_m.group(1)) if aofr_m else 200
     fails = []
-    if current_epoch >= aofr_start:
-        fails.append(f"pending registry: CURRENT_RULES_EPOCH ({current_epoch}) >= AOFR_EPOCH_BLOCK_START ({aofr_start})")
     sources = [("core/nml-core/src/acts.rs", acts_text)]
     pdir = repo_root / "core/nml-core/src/pending"
     if pdir.is_dir():
@@ -74,6 +77,8 @@ def check_pending_registry(repo_root: Path):
             in_block, is_aofr = aofr_start <= num <= AOFR_BLOCK_END, name.startswith("PENDING_EPOCH_AOFR_")
             if in_block != is_aofr:
                 fails.append(f"pending registry: {name} = {num} ({rel}) violates reserved AoF: Regiments block ({aofr_start}-{AOFR_BLOCK_END})")
+            if is_aofr and num not in AOFR_ASSIGNED_EPOCHS:
+                fails.append(f"pending registry: {name} = {num} ({rel}) is not in the assigned Regiments inventory")
             if num in by_num:
                 fails.append(f"pending registry: duplicate pending epoch number {num}: {by_num[num][0]} ({by_num[num][1]}) and {name} ({rel})")
             else:
@@ -82,6 +87,50 @@ def check_pending_registry(repo_root: Path):
                 fails.append(f"pending registry: duplicate pending epoch name {name}: {by_name[name][0]} ({by_name[name][1]}) and {num} ({rel})")
             else:
                 by_name[name] = (num, rel)
+
+    if current_epoch < aofr_start:
+        if current_epoch >= 200:
+            fails.append(f"pending registry: CURRENT_RULES_EPOCH ({current_epoch}) is not below 200 until release")
+        return fails
+
+    # Completed reservation (release has moved CURRENT_RULES_EPOCH past the block):
+    # every assigned Regiments constant is frozen at its own number, no pending
+    # Regiments entry remains, all other pending entries stay above current, and
+    # the recorder mirror matches the live epoch.
+    frozen_by_num = {}
+    for rel, text in sources:
+        for m in FILE_FROZEN_RE.finditer(text):
+            name, num, value = m.group(1), int(m.group(2)), int(m.group(3))
+            if aofr_start <= num <= AOFR_BLOCK_END:
+                if num not in AOFR_ASSIGNED_EPOCHS:
+                    fails.append(f"pending registry: {name} = {num} ({rel}) is not in the assigned Regiments inventory")
+                if num in frozen_by_num:
+                    fails.append(f"pending registry: duplicate frozen epoch number {num}: {frozen_by_num[num][0]} ({frozen_by_num[num][1]}) and {name} ({rel})")
+                else:
+                    frozen_by_num[num] = (name, value, rel)
+            if value != num:
+                fails.append(f"pending registry: {name} = {value} ({rel}) is not frozen at its number {num}")
+    for n in AOFR_ASSIGNED_EPOCHS:
+        if n not in frozen_by_num:
+            fails.append(f"pending registry: missing assigned Regiments constant EPOCH_{n}_*")
+        else:
+            name, value, rel = frozen_by_num[n]
+            if value != n:
+                fails.append(f"pending registry: {name} = {value} ({rel}) is not frozen at its number {n}")
+    for rel, text in sources:
+        for m in FILE_PENDING_RE.finditer(text):
+            name, num = m.group(1), int(m.group(2))
+            if name.startswith("PENDING_EPOCH_AOFR_"):
+                fails.append(f"pending registry: {name} = {num} ({rel}) remains after the completed reservation")
+    recorder_path = repo_root / "scripts/solo/act_recorder.gd"
+    if not recorder_path.is_file():
+        fails.append("pending registry: scripts/solo/act_recorder.gd is missing")
+    else:
+        rec_m = RECORDER_RE.search(recorder_path.read_text(encoding="utf-8", errors="replace"))
+        if not rec_m:
+            fails.append("pending registry: scripts/solo/act_recorder.gd has no rules_epoch mirror")
+        elif int(rec_m.group(1)) != current_epoch:
+            fails.append(f"pending registry: recorder mirror rules_epoch {rec_m.group(1)} is stale, CURRENT_RULES_EPOCH is {current_epoch}")
     return fails
 
 
