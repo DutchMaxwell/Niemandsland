@@ -488,11 +488,13 @@ func to_dict() -> Dictionary:
 	# after load (see SaveManager._restore_hero_attachments_after_load).
 	var props := unit_properties.duplicate(true)
 	var attached_to = props.get("attached_to")
-	props["attached_to"] = attached_to.unit_id if attached_to is GameUnit else ""
+	props["attached_to"] = attached_to.unit_id if attached_to is GameUnit else (attached_to if attached_to is String else "")
 	var hero_ids: Array = []
 	for hero in props.get("attached_heroes", []):
 		if hero is GameUnit:
 			hero_ids.append(hero.unit_id)
+		elif hero is String:
+			hero_ids.append(hero)
 	props["attached_heroes"] = hero_ids
 
 	var data = {

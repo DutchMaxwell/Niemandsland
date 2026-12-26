@@ -1352,11 +1352,13 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 		elif army_manager != null:
 			army_manager.set_loose_model_dead(model.node, pid, true, model.unit.unit_id if model.unit != null else "")
 		model_deleted.emit(model)
-	# Show model if revived
+	# Show model if revived — only a model that was parked before the change may return to the table;
+	# a wound step on a living model must not announce a revival or close a landing ring.
 	elif new_wounds > 0:
 		if in_regiment:
 			OPRArmyManager.set_model_alive_state(model.node, true)
-		elif army_manager != null:
+		elif army_manager != null and model.node != null and is_instance_valid(model.node) \
+				and bool(model.node.get_meta("deleted", false)):
 			army_manager.set_loose_model_dead(model.node, pid, false)
 		# (Token park/revive cleanup runs off the set_loose_model_dead choke-point signal — J9.)
 
@@ -1568,7 +1570,7 @@ func _update_activated_markers(unit: GameUnit) -> void:
 	var token_node = _get_unit_token_node(unit)
 	if not token_node:
 		return
-	_update_token(token_node, unit, "ActivatedMarker", unit.is_activated)
+	_update_token(token_node, unit, "ActivatedMarker", unit.is_activated and not _hero_marker_suppressed(unit))
 
 
 ## Updates the regiment pooled-wound marker for a unit. The token sits on the unit

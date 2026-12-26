@@ -454,10 +454,13 @@ class DeleteAction extends UndoableAction:
 		for model in _models:
 			model.is_alive = false
 			model.wounds_current = 0
-			_set_node_hidden(model.node, true)
+			if is_instance_valid(model.node):
+				_set_node_hidden(model.node, true)
 			if _net != null:
 				_net.broadcast_model_wounds(model)
 		for node in _nodes:
+			if not is_instance_valid(node):
+				continue
 			_set_node_hidden(node, true)
 			_broadcast_node_visibility(node, false)
 
@@ -468,11 +471,14 @@ class DeleteAction extends UndoableAction:
 			model.is_alive = _prev_alive[i]
 			model.wounds_current = _prev_wounds[i]
 			var revived: bool = model.is_alive and model.wounds_current > 0
-			_set_node_hidden(model.node, not revived)
-			_remove_stain(model.node)
+			if is_instance_valid(model.node):
+				_set_node_hidden(model.node, not revived)
+				_remove_stain(model.node)
 			if _net != null:
 				_net.broadcast_model_wounds(model)
 		for node in _nodes:
+			if not is_instance_valid(node):
+				continue
 			_set_node_hidden(node, false)
 			_broadcast_node_visibility(node, true)
 
