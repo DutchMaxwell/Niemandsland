@@ -266,11 +266,11 @@ func test_the_drag_the_computers_turn_asks_for_is_taken() -> void:
 	var alpha := units[0]
 	alpha.unit_properties["faction_folder"] = "custodian_brothers"
 	alpha.unit_properties["special_rules"] = ["Hit & Run"]
-	# Seeded dice up to the result of the melee: Alpha passes its morale test. Then the table waits for its player.
+	# Seeded dice up to the robot's way back: Alpha passes its morale test. Then the table waits for its player.
 	SoloHarness.instant(_t.main)
 	_t.main.seed_tray_rng(1)
 	_t.main.battle_log.entry_added.connect(func(e: Dictionary) -> void:
-		if str(e.text).begins_with("Melee result:"):
+		if str(e.text).begins_with("Consolidation:"):
 			SoloHarness.instant(_t.main, false))
 	await _t.start(alpha)
 	_t.end(alpha)
