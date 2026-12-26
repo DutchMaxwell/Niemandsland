@@ -1,6 +1,7 @@
 //! GF / AoF army books 3.6.1: "<X> Aura" gives X to its bearer and the bearer's unit. In a book that knows the rule under the
 //! aura's name only, the other members of a joined unit read the bare name the import gave them under it
-//! (`joined_auras::joined_aura_rules`), from 199 (`EPOCH_199_MARK_GRANTS`) and while a bearer lives.
+//! (`joined_auras::joined_aura_rules`), from 199 (`EPOCH_199_MARK_GRANTS`), in AoF: Regiments from its pending gate, and while
+//! a bearer lives.
 use super::*;
 use crate::acts::EPOCH_199_MARK_GRANTS as E;
 use crate::joined_auras::{joined_aura_rules, AuraItem, Member};
@@ -61,12 +62,18 @@ fn a_member_reads_the_aura_where_the_book_has_no_row_for_the_rule() {
     let count = |aura: &str, system: &str| rows.iter().filter(|r| r.0 == system && r.2 == aura).count();
     let four = ["Precision Shooter Aura", "Rapid Charge Aura", "Increased Shooting Range Aura", "Thrust in Melee Aura"];
     assert_eq!(four.map(|a| (count(a, "gf"), count(a, "aof"))), [(2, 1), (2, 2), (3, 2), (0, 2)], "{rows:?}");
+    let new = crate::acts::PENDING_EPOCH_AOFR_JOINED_AURA;
     for (system, faction, aura) in &rows {
         let bare = aura.strip_suffix(" Aura").unwrap();
-        let want = if *system == "aofr" { bare } else { aura };
-        assert_eq!(read(system, faction, aura, true, E), want, "{system} {faction}");
-        assert_eq!(read(system, faction, aura, false, E), if *system == "aofr" { bare } else { "" }, "{system} {faction}: the bearer has fallen");
+        let old = |epoch: u32| *system == "aofr" && epoch < new;
+        let want = |epoch: u32| if old(epoch) { bare } else { aura };
+        let dead = |epoch: u32| if old(epoch) { bare } else { "" };
+        for epoch in [E, new] {
+            assert_eq!(read(system, faction, aura, true, epoch), want(epoch), "{system} {faction} at {epoch}");
+            assert_eq!(read(system, faction, aura, false, epoch), dead(epoch), "{system} {faction} at {epoch}: the bearer has fallen");
+        }
         assert_eq!(read(system, faction, aura, true, E - 1), bare, "{system} {faction}: a recorded game keeps its reading");
+        assert_eq!(read(system, faction, aura, true, new - 1), want(new - 1), "{system} {faction}: one below the gate");
     }
 }
 
@@ -106,15 +113,19 @@ fn the_reading_reaches_the_dice_once() {
 }
 
 /// Every aura row of the two games, both names in the book or one, or a rule of another name: the unit has the rule while its Hero stands and not after.
-/// Below 199, in AoF: Regiments and where no Hero joins the rule stays, as it always did.
+/// Below 199, in AoF: Regiments below its pending gate and where no Hero joins the rule stays, as it always did.
 #[test]
 fn every_aura_ends_with_its_bearer() {
-    for (system, epoch, ends) in [("gf", E, true), ("aof", E, true), ("gf", E - 1, false), ("aofr", E, false), ("gff", E, false)] {
+    let new = crate::acts::PENDING_EPOCH_AOFR_JOINED_AURA;
+    for (system, epoch, ends) in [("gf", E, true), ("aof", E, true), ("gf", E - 1, false), ("aofr", E, false),
+        ("aofr", new - 1, false), ("aofr", new, true), ("gff", E, false)]
+    {
         let path = format!("{}/../../assets/solo/rules_mechanics_{system}.json", env!("CARGO_MANIFEST_DIR"));
         let maps: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let mut seen = 0;
         for (faction, map) in maps["factions"].as_object().unwrap() {
             for (aura, row) in map.as_object().unwrap().iter().filter(|(a, _)| a.ends_with(" Aura")) {
+                let row = if row["next"]["since_epoch"].as_u64().is_some_and(|s| epoch >= s as u32) { &row["next"] } else { row };
                 let channel = row["params"]["grants"].as_str().filter(|_| row["primitive"] == "Aura Channel");
                 let bare = channel.unwrap_or(aura.strip_suffix(" Aura").unwrap());
                 assert!([bare, aura].contains(&read_as(system, faction, aura, bare, true, epoch).as_str()), "{system} {faction} {aura}");
@@ -211,6 +222,8 @@ fn a_carried_rule_ends_with_its_model() {
         assert!(read(system, E, true, "Vengeance", vec![item("Vengeance", &[false])]), "{system}: counted at the start");
     }
     assert!(read("aofr", E, true, "Fear(1)", vec![item("Fear(1)", &[false])]), "AoF: Regiments keeps its reading");
+    assert!(read("aofr", crate::acts::PENDING_EPOCH_AOFR_JOINED_AURA - 1, true, "Fear(1)", vec![item("Fear(1)", &[false])]), "one below the gate");
+    assert!(!read("aofr", crate::acts::PENDING_EPOCH_AOFR_JOINED_AURA, true, "Fear(1)", vec![item("Fear(1)", &[false])]), "from the gate the item's rule ends with its carrier");
     // Caster and Spell Accumulator from two models of one unit: each rule, and its pool of tokens, ends with its own model.
     let both = names(&["Caster(1)", "Spell Accumulator(1)", "Fear(1)"]);
     for (wizard, boon, left) in [(true, false, 0..1), (false, true, 1..2), (false, false, 0..0), (true, true, 0..2)] {

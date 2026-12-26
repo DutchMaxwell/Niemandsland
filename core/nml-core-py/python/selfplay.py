@@ -1571,9 +1571,11 @@ def _arrive_reserves(plain, reads, board, objectives, opener: int, round_no: int
             if int(ou["player"]) == side and reads[k]["beacon"]
             for p in ou["positions"]
         ]
+        reach_m = None if key in held else (float(r.get("edge_band_m", 0.0)) or None)
         spot = nml_core.arrive_one(
             zone, objs, occ_in, enemies, ring, r["radius"], r["footprint"],
             r["base_r"], r["flying"], board, [] if key in held else beacons, zones=shape, rules_epoch=rules_epoch,
+            reach_m=reach_m,
         )
         if spot is None:
             continue

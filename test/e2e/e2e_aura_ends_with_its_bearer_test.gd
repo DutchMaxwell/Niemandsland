@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## member of the unit loses X with the last living bearer: the joined Hero, or the one model that carries the banner.
 
 const EPOCH := 199
+const AOFR_JOINED_AURA := 222   # PENDING_EPOCH_AOFR_JOINED_AURA (core/nml-core/src/acts.rs)
 const CHARGE := CoreActivation.CAP_CHARGE
 const LOSS := "Warriors loses Rapid Charge - the aura's bearer has fallen"
 
@@ -81,6 +82,23 @@ func test_the_charge_ends_with_the_hero(seat: String, system: String, faction: S
 	assert_int(_t.count(LOSS)).override_failure_message(_log()).is_equal(1)
 	_stand(units[1].models[0], true)
 	assert_float(_charge(units[0])).is_equal(16.0)
+
+
+## AoF: Regiments 3.6.1 (`PENDING_EPOCH_AOFR_JOINED_AURA`): the Hero's aura reaches its regiment under the book's long
+## name and ends with the Hero.
+func test_a_regiments_hero_aura_reaches_its_unit_and_ends_with_him() -> void:
+	var units := await _table("H", "aofr", "saurians", AOFR_JOINED_AURA)
+	_lend(units, [], ["Rapid Charge Aura"])
+	assert_float(_charge(units[0])).is_equal(16.0)
+	_stand(units[1].models[0], false)
+	assert_float(_charge(units[0])).is_equal(12.0)
+	assert_int(_t.count(LOSS)).override_failure_message(_log()).is_equal(1)
+
+
+func test_a_regiments_hero_aura_keeps_the_old_reading_below_the_gate() -> void:
+	var units := await _table("H", "aofr", "saurians", AOFR_JOINED_AURA - 1)
+	_lend(units, [], ["Rapid Charge Aura"])
+	assert_float(_charge(units[0])).is_equal(12.0)
 
 
 func test_the_range_ends_with_the_hero() -> void:

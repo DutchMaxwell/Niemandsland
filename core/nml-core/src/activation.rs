@@ -972,12 +972,16 @@ pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams
     check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
 }
 
-/// From 199 in GF and AoF a joined Hero moves with his unit (Core Rules v3.6.1 p. 2, Hero). Where a placement of `models`
+/// From 199 a joined Hero moves with his unit in the books that join them (GF, AoF; AoF: Regiments from
+/// `PENDING_EPOCH_AOFR_JOINED_AURA`; Core Rules v3.6.1 p. 2, Hero). Where a placement of `models`
 /// models carries the Heroes after the unit's own, this is the board with them counted as the unit's models, so each of them
 /// is measured like every other. His own move rules are a later step: he has the unit's allowance.
 fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Option<State> {
     let own = state.positions[si].len();
-    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || !matches!(state.profile(si).game_system.as_str(), "gf" | "aof")
+    let system = state.profile(si).game_system.as_str();
+    let joins = state.book(si).hero_aura_at(rules_epoch).joins
+        && (system != crate::regiment::REGIMENTS || rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_JOINED_AURA));
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || !joins
         || own == 0 || models <= own || models != placed_chain_len(state, si) {
         return None;
     }

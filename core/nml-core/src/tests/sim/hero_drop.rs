@@ -177,3 +177,14 @@ fn a_stationary_advance_gets_ranged_slayer_only_if_the_hero_also_stood_still() {
         assert_eq!(save(EPOCH_199_MARK_GRANTS, 0.0), 6, "{system}: Hold grants AP(+2)");
     }
 }
+
+/// AoF: Regiments (`PENDING_EPOCH_AOFR_JOINED_AURA`): a joined Hero moves with his unit from the new epoch; below it the
+/// old answer stays.
+#[test]
+fn a_regiments_joined_hero_moves_with_his_unit_from_the_new_epoch() {
+    let open = Terrain::default();
+    let new = crate::acts::PENDING_EPOCH_AOFR_JOINED_AURA;
+    assert!(refused("aofr", new, ADVANCE, 0.0, 9.0, &open), "the Hero alone ran 9 inches on an Advance");
+    assert!(!refused("aofr", new, ADVANCE, 0.0, 6.0, &open), "6 inches is his unit's Advance");
+    assert!(!refused("aofr", new - 1, ADVANCE, 0.0, 9.0, &open), "below the gate the drop answers as before");
+}

@@ -1192,6 +1192,8 @@ impl Core {
     /// * `ring_m` — `deployment::arrival_rings`:
     ///   the infiltrator's registry-scoped ring, else the plain 9" Ambush one.
     /// * `repel_m` — `deployment::arrival_rings`, `0.0` without the rule.
+    /// * `edge_band_m` — the unit's own edge reach in metres from
+    ///   `deployment::arrival_rings`, `0.0` when it has none.
     /// * `beacon` — an "Ambush Beacon" carrier's models project the 6" waiver
     ///   circle (`deployment::arrival_rings`); own rule line or item grant, like `unit_carries_rule`.
     /// * `earliest` — `ambush_earliest_round`: 1 with Rapid
@@ -1217,6 +1219,7 @@ impl Core {
             let mut m = Map::new();
             m.insert("ring_m".into(), rings.ring_m.into());
             m.insert("repel_m".into(), rings.repel_m.into());
+            m.insert("edge_band_m".into(), rings.edge_band_m.into());
             m.insert("beacon".into(), (rings.beacon_m > 0.0).into());
             // A non-carrier still reports the 6" default circle, as before.
             m.insert(
@@ -3081,18 +3084,24 @@ fn no_terrain() -> Terrain {
 /// `deploy_footprint_radius`, computed by the caller, so the gate and the
 /// trainer hand in the same number.
 ///
-/// `board`, `beacons` and `edge_band_m` are appended, never inserted, so the
-/// nine positional arguments `deployment_gate.py --arrival` passes keep meaning
-/// what they meant. `edge_band_m` is the wave-4 arrival ZONE selector: `None`
-/// keeps `zone` a plain rectangle (every caller to date), a depth in metres
-/// makes it the table's 12" edge band, where the unit must stand fully within
-/// that many metres of some table edge (`deployment::ArrivalZone`).
+/// `board`, `beacons`, `edge_band_m`, `zones`, `rules_epoch` and `reach_m` are
+/// appended, never inserted, so the nine positional arguments
+/// `deployment_gate.py --arrival` passes keep meaning what they meant.
+/// `edge_band_m` is the wave-4
+/// arrival ZONE selector: `None` keeps `zone` a plain rectangle (every caller
+/// to date), a depth in metres makes it the table's 12" edge band, where the
+/// unit must stand fully within that many metres of some table edge
+/// (`deployment::ArrivalZone`). `reach_m` is the separate unit edge reach in
+/// metres: it narrows a plain rectangle through `deployment::edge_band_zone`
+/// to `EdgeReach`, where every base stands on the table and one base reaches
+/// into the band; an already-shaped zone, including `edge_band_m`'s whole
+/// strip, is left unchanged.
 /// `occupied` is BORROWED-and-returned rather than mutated in place:
 /// the Rust side books the chosen spot into it (the table does that inside
 /// `_finish_reserve_arrival`), and the caller reads the booking back off the
 /// returned list so the next unit of the same alternating round sees it.
 #[pyfunction]
-#[pyo3(signature = (zone, objectives, occupied, enemies, own_ring_m, radius, footprint, base_r, flying, board=None, beacons=None, edge_band_m=None, zones=None, rules_epoch=None))]
+#[pyo3(signature = (zone, objectives, occupied, enemies, own_ring_m, radius, footprint, base_r, flying, board=None, beacons=None, edge_band_m=None, zones=None, rules_epoch=None, reach_m=None))]
 #[allow(clippy::too_many_arguments)]
 fn arrive_one(
     py: Python<'_>,
@@ -3110,6 +3119,7 @@ fn arrive_one(
     edge_band_m: Option<f64>,
     zones: Option<&Bound<'_, PyAny>>,
     rules_epoch: Option<u32>,
+    reach_m: Option<f64>,
 ) -> PyResult<Py<PyAny>> {
     let shape = zones.map(zone_shape).transpose()?;
     let z: [f64; 4] = json_of(zone, "zone")?;
@@ -3133,6 +3143,10 @@ fn arrive_one(
     let zone = match edge_band_m {
         Some(band_m) => deployment::ArrivalZone::EdgeStrip { table: rect, band_m },
         None => deployment::ArrivalZone::Rect(rect),
+    };
+    let zone = match reach_m {
+        Some(reach_m) => deployment::edge_band_zone(&zone, reach_m),
+        None => zone,
     };
     let spot = deployment::arrive_one_in(
         &zone,

@@ -229,3 +229,24 @@ fn a_marker_is_held_within_3_of_its_centre_from_the_base_edge() {
     assert!(gap <= crate::OBJECTIVE_CONTROL_IN + crate::CONTROL_EPS);
 }
 
+/// AoF: Regiments 3.6.1 (`PENDING_EPOCH_AOFR_JOINED_AURA`): a joined Hero's aura reaches its regiment under the aura's
+/// name where the book knows the rule only there, and ends with its last bearer; below the gate the old reading stays.
+#[test]
+fn a_joined_hero_aura_reaches_its_regiment_from_the_new_epoch() {
+    use crate::acts::{EPOCH_199_MARK_GRANTS, PENDING_EPOCH_AOFR_JOINED_AURA as NEW};
+    use crate::joined_auras::{joined_aura_rules, Member};
+    let names = |rules: &[&str]| rules.iter().map(|r| r.to_string()).collect::<Vec<_>>();
+    let read = |alive: bool, epoch: u32| {
+        let own = names(&["Tough(3)", "Rapid Charge"]);
+        let members = [
+            Member { alive: true, rules: own.clone(), lent: names(&["Rapid Charge"]), ..Default::default() },
+            Member { alive, rules: names(&["Hero", "Rapid Charge Aura", "Rapid Charge"]), lent: names(&["Rapid Charge"]), ..Default::default() },
+        ];
+        joined_aura_rules(&mut registries(), "aofr", "goblins", &own, 0, &members, epoch)
+            .into_iter().flatten().collect::<Vec<_>>()
+    };
+    assert_eq!(read(true, NEW), names(&["Tough(3)", "Rapid Charge Aura"]), "a living bearer gives the long name");
+    assert_eq!(read(false, NEW), names(&["Tough(3)"]), "the bearer's fall takes the rule along");
+    assert_eq!(read(true, NEW - 1), names(&["Tough(3)", "Rapid Charge"]), "a recorded game keeps its reading");
+    assert_eq!(read(true, EPOCH_199_MARK_GRANTS), names(&["Tough(3)", "Rapid Charge"]));
+}

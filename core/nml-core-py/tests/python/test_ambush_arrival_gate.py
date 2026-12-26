@@ -11,6 +11,9 @@ which is the state it was written for. Tests that need a controlled twin keep mo
 import json
 import os
 import sys
+from pathlib import Path
+
+import nml_core
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
 import deployment_gate as gate  # noqa: E402
@@ -124,3 +127,55 @@ def test_arrival_mismatch_regresses_the_floor(tmp_path, monkeypatch, capsys):
     assert "0 exact | 0 within | 1 mismatch | 0 held" in out
     assert "floor REGRESSION" in out
     assert code == 1
+
+
+# === K15a: the Python arrival reads and the edge-reach zone =====================================
+
+IN2M = 0.0254
+REPO = Path(__file__).resolve().parents[4]
+
+
+def _arrival_unit(system, rules, epoch):
+    unit = {
+        "unit_id": "u", "name": "u", "quality": 4, "defense": 4, "tough": 1,
+        "wounds_max": [1], "model_count": 1, "base_radius": 0.02,
+        "game_system": system, "faction_folder": "dwarves", "special_rules": rules,
+        "weapons": [], "move_bands": {"advance": 6.0, "rush": 12.0},
+    }
+    core = nml_core.load(str(REPO))
+    core.set_header({"profiles": {"u": unit}, "knobs": {
+        "horizon": 1, "rule_vocab_version": nml_core.RULE_VOCAB_VERSION, "rules_epoch": epoch,
+    }})
+    return core
+
+
+def test_arrival_reads_returns_the_edge_band_at_the_original_stamp():
+    def band(system, rules, epoch):
+        return _arrival_unit(system, rules, epoch).arrival_reads()["u"].get("edge_band_m")
+
+    assert abs(band("aofr", ["Infiltrate"], 220) - 6.0 * IN2M) < 1e-9
+    assert band("aofr", ["Infiltrate"], 219) == 0.0
+    assert abs(band("aofr", ["Ambush"], 204) - 1.0 * IN2M) < 1e-9
+    assert band("aofr", ["Ambush"], 203) == 0.0
+    assert band("aof", ["Infiltrate"], 220) == 0.0
+
+
+def test_a_deep_unit_arrives_with_edge_reach_but_not_as_a_whole_strip():
+    table = [-36.0 * IN2M, -24.0 * IN2M, 72.0 * IN2M, 48.0 * IN2M]
+    base_r = 0.0125
+    footprint = [[(i - 2) * 0.025, (j - 1.5) * 0.025] for j in range(4) for i in range(5)]
+    band = 1.0 * IN2M
+    args = (table, [[0.0, 0.0]], [], [], 0.0, 0.14, footprint, base_r, False)
+
+    strip = nml_core.arrive_one(*args, edge_band_m=band)
+    reach = nml_core.arrive_one(*args, reach_m=band)
+
+    assert strip is None, "a five-file four-rank block does not fit wholly inside the 1 inch strip"
+    assert reach is not None, "a deep block whose front file reaches the band still arrives"
+    x, z = reach
+    gaps = [
+        min(36.0 * IN2M - abs(x + dx), 24.0 * IN2M - abs(z + dz)) - base_r
+        for dx, dz in footprint
+    ]
+    assert min(gaps) >= -1e-9, "every base stands on the table"
+    assert min(gaps) <= band + 1e-6, "one base reaches into the band"
