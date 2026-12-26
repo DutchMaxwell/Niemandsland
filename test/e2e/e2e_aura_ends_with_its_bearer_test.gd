@@ -96,11 +96,16 @@ func test_the_dice_end_with_the_hero(stands: bool, test_parameters := [[true], [
 	var units := await _table("H", "gf", "alien_hives")
 	_lend(units, [], ["Regeneration Aura"])
 	_stand(units[1].models[0], stands)
-	# 120 dice: with 30 a volley with every hit saved happens (1 in 5599), and then no Regeneration die is rolled to read.
-	var foe := _t.unit("gf", 2, "Wall", 5, 1, 12.0, 0.0, {"name": "Rifle", "range_in": 24, "attacks": 24, "count": 5, "rules": []})
+	# Scripted volley: three hits at Quality 2 (any face but 1) and three saves of 1 give three wounds, so a
+	# model falls whatever the owner picks (Tough 1 squad, Tough 3 Hero); no Regeneration die without the aura.
+	var foe := _t.unit("gf", 2, "Wall", 1, 1, 12.0, 0.0,
+		{"name": "Rifle", "range_in": 24, "attacks": 3, "count": 1, "rules": []})
+	foe.unit_properties["quality"] = 2
 	assert_bool(await _t.start(units[0])).is_true()
 	assert_bool(await _t.press(units[0], "End activation")).is_true()
 	assert_bool(await _t.start(foe)).override_failure_message(_log()).is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 1, 1, 1])).override_failure_message(
+		"no seed rolls the volley").is_true()
 	await _t.shoot(foe, units[0])
 	assert_bool(_log().contains("regeneration dice")).override_failure_message(_log()).is_equal(stands)
 

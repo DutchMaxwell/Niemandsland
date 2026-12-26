@@ -14,10 +14,10 @@ var epoch := AiActRecorder.rules_epoch
 
 
 func after_test() -> void:
-	AiActRecorder.rules_epoch = epoch
 	if t != null:
 		t.teardown()
 		t = null
+	AiActRecorder.rules_epoch = epoch
 
 
 func _load(slot: bool) -> void:
