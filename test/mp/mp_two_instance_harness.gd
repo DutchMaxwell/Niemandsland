@@ -97,6 +97,7 @@ var _auto_goal := Vector3.ZERO     # 1.8f: the table point the guest's Advance a
 var _protect_done: Dictionary = {}  # MP1: unit id -> wounds left after its once-per-game ignore roll
 var _tray_rolls: Array = []       # 3.5: every roll this tray showed, "local: <purpose>" / "remote: <purpose>"
 var _oc_received: Dictionary = {}   # step 54: digest-check command types this table received, type -> count
+var _reg_received: Dictionary = {}   # All regiment RPCs since joining, including any from a restore.
 var _wa_armed := false              # P4.D-25: the guest's batch dice are switched off once its defence roll is in
 var _wa_prompt := {"opened": 0, "clicks": 0}   # P4.D-25: the guest's wound prompt: opened, scripted clicks fed
 var _saved_choice_timeout := 0.0
@@ -139,6 +140,19 @@ func _ready() -> void:
 	call_deferred("_wire_signals")
 
 
+func _watch_regiment_messages(lobby) -> void:
+	if _args.has("regiment-wounds") and not lobby.relay_peer.command_received.is_connected(_count_regiment):
+		lobby.relay_peer.command_received.connect(_count_regiment)
+
+
+func _count_regiment(_from: int, data: PackedByteArray) -> void:
+	var envelope := MPCommand.decode(data)
+	if envelope.get("t") == "rpc":
+		var method := str(envelope.p.get("m", ""))
+		if method.begins_with("sync_regiment_"):
+			_reg_received[method] = int(_reg_received.get(method, 0)) + 1
+
+
 func _wire_signals() -> void:
 	get_tree().current_scene = _main
 	var lobby = _main.get("internet_lobby") if _main != null else null
@@ -147,9 +161,11 @@ func _wire_signals() -> void:
 		return
 	lobby.room_code_ready.connect(func(code: String) -> void:
 		_room_code = code
+		_watch_regiment_messages(lobby)
 		_log("CODE %s" % code))
 	lobby.internet_connected.connect(func(_peer_id: int) -> void:
 		_room_code = str(lobby.room_code)
+		_watch_regiment_messages(lobby)
 		_log("joined room %s" % _room_code))
 	lobby.internet_connection_failed.connect(func(reason: String) -> void:
 		_fail("connection failed: %s" % reason))
@@ -248,7 +264,8 @@ func _poll_command() -> void:
 func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	var ok := true
 	var error := ""
-	if action not in ["quit", "snapshot", "leave_to_menu"] and not _session_ready():
+	var before_join: bool = action == "setup" and _role == "host" and _args.get("regiment-wounds") == "late"
+	if action not in ["quit", "snapshot", "leave_to_menu"] and not before_join and not _session_ready():
 		ok = false
 		error = "session is not ready"
 	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "set_game_system", "lay_board", "roll_off"] and not _fixture_ready \
@@ -585,7 +602,12 @@ func _setup_fixture() -> bool:
 		[GUEST_CASTER_UNIT, 2, "Guest Witch", Vector3(0.02, 0.0, -0.05)],
 	]
 	var net_id := 9100
-	if _args.has("feat-marks"):
+	if _args.has("regiment-wounds"):
+		if not _setup_regiment():
+			return false
+		for model in _unit(REG_UNIT).models:
+			(model as ModelInstance).node.add_to_group("opr_unit")   # Included in the host's full state.
+	elif _args.has("feat-marks"):
 		net_id = 9300
 		for spec in FEAT_SPECS:
 			var bearer := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id, 2)
@@ -1472,8 +1494,12 @@ func _snapshot() -> Dictionary:
 		state.occupied_slots = slots
 		for peer_id in nm.peer_to_slot:
 			state.peers[str(peer_id)] = int(nm.peer_to_slot[peer_id])
-	# MP1: a rejoined feat-marks / redeploy-setup guest never runs setup; its units come from the host's full state.
-	if _fixture_ready or _args.has("feat-marks") or _args.has("redeploy-setup"):
+	if _args.has("regiment-wounds"):
+		state["reg_received"] = _reg_received.duplicate()
+		state["watching"] = lobby != null and lobby.relay_peer != null and lobby.relay_peer.command_received.is_connected(_count_regiment)
+		state["last_seq"] = _last_seq
+	# A late or rejoined guest gets its units from the host's full state without running setup.
+	if _fixture_ready or _args.has("feat-marks") or _args.has("redeploy-setup") or _args.has("regiment-wounds"):
 		var ai_slots: Array = []
 		for slot in _main.solo_ai_slots:
 			ai_slots.append(int(slot))
@@ -1521,6 +1547,8 @@ func _snapshot() -> Dictionary:
 			}
 			var reg: Regiment = _main.opr_army_manager.regiments.get(unit_id)
 			if reg != null:   # M4b: the tray [x, z, yaw] and the members [x, z] in member network-id order, 0.1 mm
+				state.units[str(unit_id)]["wounds_taken"] = reg.wounds_taken
+				state.units[str(unit_id)]["frontage"] = reg.frontage
 				var t: Vector3 = reg.tray.global_position
 				state.units[str(unit_id)]["tray"] = [snappedf(t.x, 0.0001), snappedf(t.z, 0.0001),
 					snappedf(reg.tray.global_rotation.y, 0.0001)]
