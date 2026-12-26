@@ -504,6 +504,7 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 - If you have an activation open, F11 waits until you finish it. (#5851)
 - The game no longer closes if something you selected or are dragging disappears or is replaced. You can safely activate a unit after clearing a Regiments table, deleting a regiment or loading a save. You can also let go of something the other player just removed. (#5848)
 - Pressing F11 while a saved game is still loading no longer closes the game. (#5850)
+- If NACHTMAHR keeps playing or an army arrives while the **End Battle** question is open, **Yes, Exit** now returns you to the main menu instead of closing the game. (#5861)
 - After you load a saved game or join as a guest, you can paint terrain, place a piece or erase part of the map without losing the rest. Undo restores the previous layout, even after “Clear terrain”. Saving the game keeps the whole map. In 0.3.16, the first brushstroke after loading a saved game could wipe the rest of the map. (#5856)
 - If your table isn’t 6 × 4 ft, a guest can now open the map editor without clearing the host’s map. (#5856)
 - A blocker you turn with R keeps its angle after loading and on the other player’s table. The game uses that angle to check movement and line of sight. For saves made before 0.3.17, choose the same blocker from the list in the map editor. Turn it with R, place it directly over the old one and save the game. (#5856)
