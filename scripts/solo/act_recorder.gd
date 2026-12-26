@@ -891,7 +891,7 @@ static func _spawn_profiles(state: Dictionary) -> Dictionary:
 ## silent name-match fallback is the #823 fidelity break.
 static func _spawn_rule_strings(carrier: GameUnit) -> Array:
 	var seen := {}
-	for value: GameUnit in [carrier] + (carrier.unit_properties.get("attached_heroes", []) as Array):
+	for value: GameUnit in [carrier] + carrier.get_attached_heroes():
 		if value == null or bool(value.unit_properties.get("ambush_reserve", false)):
 			continue
 		for model in value.get_alive_models():

@@ -1149,6 +1149,8 @@ func _dismiss_transition_overlay() -> void:
 ## _on_solo_human_activated). The AI army is whichever slot is marked in solo_ai_slots (import checkbox /
 ## Solo panel); with no designation the F11 press designates player 2 explicitly (plan 2.2: no implicit AI).
 func _run_solo_ai_turn() -> void:
+	if save_manager != null and save_manager.is_restore_in_flight():   # half a table stands while a game loads
+		return
 	# F11 is a FOURTH door into play, and it is player-facing — the import dialog and the Solo panel both
 	# advertise it. Ungated it was the worst of them: _solo_ensure_playing_phase() below deploys the AI's
 	# remainder and flips to PLAYING, and then the whole AI side runs at once against a human army that
