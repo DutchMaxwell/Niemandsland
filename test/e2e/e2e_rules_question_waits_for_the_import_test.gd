@@ -1,7 +1,9 @@
 extends GdUnitTestSuite
-## A question card stands below the army import. While the import is open it would open unseen behind it and take every key,
-## so the rules question waits until the import is closed: the host's start question and the guest's confirm card.
-## Real: the main scene, the import sheet's own link field, key events through the viewport. The other table is a wire stub.
+## A question card stands below the army import and below the "LOADING ARMY" panel. It would open unseen behind them and take
+## every key, so the rules question waits until they are gone: the host's start question and the guest's confirm card.
+## A proposal whose other side leaves (or whose session ends) is over: no card, no answer, the rules stay as they were.
+## Real: the main scene, the import sheet's own link field, the import door, key events through the viewport. The other
+## table is a wire stub.
 
 const SHEET_TEXT := KEY_A
 
@@ -19,12 +21,22 @@ func after_test() -> void:
 	_t = null
 
 
-## This table in an online room whose other player is seated, Manual, with the army import open and its link field focused.
-func _room_with_the_import_open() -> LineEdit:
+## This table in an online room whose other player is seated, Manual.
+func _room() -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
-	var peers: Array[int] = [2]
+	_seat([2])
+
+
+func _seat(ids: Array) -> void:
+	var peers: Array[int] = []
+	peers.assign(ids)
 	_t.net.connected_peers = peers
+
+
+## The same room with the army import open and its link field focused.
+func _room_with_the_import_open() -> LineEdit:
+	await _room()
 	_t.main.opr_import_dialog.show()
 	await _t.runner.simulate_frames(4)
 	var link: LineEdit = _t.main.opr_import_dialog.share_link_input
@@ -87,3 +99,88 @@ func test_the_guests_confirm_card_waits_for_the_import(timeout := 120000) -> voi
 	_t.main.opr_import_dialog.hide()
 	await _t.runner.simulate_frames(6)
 	assert_int(_cards("Turn on automatic rules?").size()).override_failure_message("the question did not follow the closed import").is_equal(1)
+
+
+func _log_count(part: String) -> int:
+	return (_t.main.battle_log.entries() as Array).filter(func(e: Dictionary) -> bool: return str(e["text"]).contains(part)).size()
+
+
+## Nothing was answered and nothing changed, with one line that says why.
+func _assert_the_proposal_is_over(why: String) -> void:
+	assert_array(_cards("Turn on automatic rules?")).override_failure_message("the card of a proposal that is over stands").is_empty()
+	assert_int(_sent("confirm_rules_automation") + _sent("decline_rules_automation")).is_equal(0)
+	assert_int(_t.main.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+	assert_int(_log_count(why + " — rules stay manual")).override_failure_message("no line says why the question is gone").is_equal(1)
+
+
+func test_a_proposer_who_leaves_takes_the_waiting_question_along(timeout := 120000) -> void:
+	await _room_with_the_import_open()
+	_t.main._on_network_command("propose_rules_automation", {}, 2)
+	await _t.runner.simulate_frames(6)
+	_seat([])
+	_t.main._on_player_left(2)
+	await _t.runner.simulate_frames(6)
+	_t.main.opr_import_dialog.hide()
+	await _t.runner.simulate_frames(6)
+	_assert_the_proposal_is_over("The other player left before the rules question was answered")
+
+
+func test_a_proposer_who_leaves_closes_the_open_card(timeout := 120000) -> void:
+	await _room()
+	_t.main._on_network_command("propose_rules_automation", {}, 2)
+	await _t.runner.simulate_frames(6)
+	assert_int(_cards("Turn on automatic rules?").size()).is_equal(1)
+	_seat([])
+	_t.main._on_player_left(2)
+	await _t.runner.simulate_frames(60)   # the card fades out
+	await _type(KEY_ENTER)
+	_assert_the_proposal_is_over("The other player left before the rules question was answered")
+
+
+func test_a_rejoin_in_the_same_frame_keeps_the_question(timeout := 120000) -> void:
+	await _room()
+	_t.main._on_network_command("propose_rules_automation", {}, 2)
+	await _t.runner.simulate_frames(6)
+	_t.main._on_player_left(2)   # the peer is still seated one frame later: no leave (#1882)
+	await _t.runner.simulate_frames(20)
+	assert_int(_cards("Turn on automatic rules?").size()).override_failure_message("a rejoin closed the question").is_equal(1)
+
+
+func test_the_proposer_stops_waiting_when_the_host_is_gone(timeout := 120000) -> void:
+	await _room()
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	assert_bool(_t.main.propose_rules_automation()).is_true()
+	_seat([])
+	_t.main._on_network_disconnected()
+	await _t.runner.simulate_frames(6)
+	assert_bool(_t.main._rules_proposal_pending).override_failure_message("still waiting for a host that is gone").is_false()
+	assert_int(_log_count("The connection ended before the rules question was answered — rules stay manual")).is_equal(1)
+	_t.main._on_network_command("confirm_rules_automation", {}, 1)   # a late frame changes nothing
+	await _t.runner.simulate_frames(6)
+	assert_int(_t.main.opr_army_manager.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+
+
+## The real import door with its own panel; the table's restore lock holds it there (the test downloads no models).
+func test_the_question_waits_while_an_army_loads(timeout := 120000) -> void:
+	await _room()
+	var restore: int = await _t.main.save_manager.begin_restore()
+	var army := OPRApiClient.OPRArmy.new()
+	army.name = "Loading list"
+	army.game_system_abbrev = "gff"
+	army.player_id = 1
+	_t.main.opr_army_manager.table_system = ""
+	_t.main._on_opr_army_imported(army, 1)
+	await _t.runner.simulate_frames(6)
+	assert_bool(is_instance_valid(_t.main._army_panel.overlay)).override_failure_message("the import did not open its panel").is_true()
+	_t.main._on_network_command("propose_rules_automation", {}, 2)
+	await _t.runner.simulate_frames(6)
+	assert_array(_cards("Turn on automatic rules?")).override_failure_message("a card opened under LOADING ARMY").is_empty()
+	await _type(KEY_ENTER)
+	assert_int(_sent("confirm_rules_automation")).override_failure_message("Enter answered a question nobody saw").is_equal(0)
+	_t.main.save_manager.end_restore(restore)
+	var until := Time.get_ticks_msec() + 20000
+	while is_instance_valid(_t.main._army_panel.overlay) and Time.get_ticks_msec() < until:
+		await _t.runner.simulate_frames(10)
+	await _t.runner.simulate_frames(10)
+	assert_int(_cards("Turn on automatic rules?").size()).override_failure_message("the question did not follow the panel").is_equal(1)
