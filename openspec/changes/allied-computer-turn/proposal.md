@@ -13,14 +13,14 @@ the computer's answer to it. So the computer is played by one table now and by t
 
 ## What Changes
 - **The host's table alone plays the computer**: its deployment, its activations, its last units of a round.
-- **One answer for one End.** The host writes the owed answer down together with the End it records. No second message
-  can be lost, and nothing is answered twice.
+- **One answer for one End.** The host writes the owed answer down together with the End it records, also when a lost
+  connection has ended the activation. No second message can be lost, and nothing is answered twice.
 - **Three words for three things.** The owner commands a unit. The side is friend or enemy: all people of the room are
   one side, the computer is the other. The side on turn says who activates next.
 - **Everybody waits while the computer plays.** This is a technical hold. Looking, measuring, chat and answers stay
   open.
 - **Coordinate is one step for two units.** Bearer and receiver owe one answer, also when the connection is lost in
-  between.
+  between. The receiver may be an ally's unit; its owner plays it.
 - Both battle logs show every line of the computer's turn once.
 
 ## Capabilities
@@ -46,18 +46,21 @@ Online rooms with a computer seat: turn order, the computer's answers, the end o
 the one-inch distance, Next round, Coordinate and Delayed Action, saving and loading. Regiments are not playable
 online yet and follow later.
 
-## Open for the maintainer
-A player reads or feels these. The specs below do not decide them.
+What two allied players notice, because friend and enemy go by side as the rules for team games say:
+- an aura or a spell for friendly units reaches the partner's units, and the partner's transport can be boarded;
+- an objective that both hold is held once, by the side, and both share the score;
+- partners stand close to each other without a warning, and one of them can hand on to a unit of the other;
+- nobody undoes, deletes or presses Next round while the computer plays, as in a game of one person today.
 
-1. **What the guest sees while the computer plays.** Recommendation: the same large "NACHTMAHR dreams…" as at the
-   host, and on a press the existing notice "Wait for the computer to finish its activation." No new words.
-2. **A partner who left the room on purpose.** Today their army stays and the table waits for them. Recommendation:
+## Open for the maintainer
+A player feels these. The specs do not decide them; until they are decided the behaviour of today stays.
+
+1. **A partner who left the room on purpose.** Today their army stays and the table waits for them. Recommendation:
    their units are passed over, round by round, until they return, so the host can finish the game. A lost connection
    keeps counting as present.
-3. **A partner whose connection stays lost.** The host can play all of their own units; then the round waits.
-   Recommendation: the host may end the round with Next round, and the question names how many units of the partner
+2. **A partner whose connection stays lost.** The host can play all of their own units; then the round waits.
+   Recommendation: the host may end the round with Next round, and the question names the units of the partner that
    have not acted.
-4. **The guest's copy when the host does not come back.** Today their table would play the computer itself.
-   Recommendation: the copy can be looked at and saved, and it goes on when the guest opens it as host.
-5. **Coordinate to a partner's unit.** Today a player can hand on only to their own units. Recommendation: allow it
-   once friend and enemy go by side; the owner of the receiver then plays it.
+
+What the guest's copy can do when the host does not come back is asked in `online-action-recovery`, once for games
+with and without a computer.
