@@ -177,10 +177,8 @@ func get_model_scene(variant: String) -> PackedScene:
 		return null
 	_fix_runtime_materials(scene_root)
 	_set_owner_recursive(scene_root, scene_root)
-	var packed := PackedScene.new()
-	var ok := packed.pack(scene_root)
-	scene_root.free()
-	if ok != OK:
+	var packed := LateMaterials.packed(scene_root)
+	if packed == null:
 		return null
 	_model_scene_cache[path] = packed
 	return packed
@@ -212,7 +210,7 @@ func prepare_models(theme_prefix: String = "") -> bool:
 		if not _model_jobs.has(path):
 			var job := ModelJob.new(path)
 			if not _parse_on_main_thread:
-				job.task_id = WorkerThreadPool.add_task(job.run, false, "tree model " + theme_prefix + variant)
+				job.task_id = LateMaterials.start(job.run, "tree model " + theme_prefix + variant)
 			_model_jobs[path] = job
 		paths.append(path)
 	for path in paths:
@@ -332,10 +330,7 @@ class ModelJob extends RefCounted:
 			return
 		TreesLibrary._fix_runtime_materials(root, images)
 		TreesLibrary._set_owner_recursive(root, root)
-		var packed := PackedScene.new()
-		if packed.pack(root) == OK:
-			scene = packed
-		root.free()
+		scene = LateMaterials.packed(root)
 
 	## texture -> Image decoded from the GLB's own bytes, keyed by the texture object the materials use.
 	static func _cpu_images(state: GLTFState) -> Dictionary:

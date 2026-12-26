@@ -144,7 +144,7 @@ func _prepare(biome: String) -> void:
 			if not path.is_empty():
 				job.natives[prefix + variant] = [path, library._model_scene_cache.get(path)]
 	_preparing.erase(biome)
-	job.task_id = WorkerThreadPool.add_task(job.run, false, "table trees " + biome)
+	job.task_id = LateMaterials.start(job.run, "table trees " + biome)
 	_jobs[biome] = job
 
 
@@ -424,10 +424,7 @@ class SourceJob extends RefCounted:
 
 	func _pack(root: Node) -> PackedScene:
 		_own(root, root)
-		var packed := PackedScene.new()
-		packed.pack(root)
-		root.free()
-		return packed
+		return LateMaterials.packed(root)
 
 	func _own(node: Node, owner_node: Node) -> void:
 		for child in node.get_children():

@@ -13757,7 +13757,20 @@ func _on_end_battle_pressed() -> void:
 ## Confirmed: End Battle and return to Main Menu
 func _on_end_battle_confirmed() -> void:
 	_end_online_session()
-	get_tree().change_scene_to_file("res://scenes/startup_menu.tscn")
+	_change_to_main_menu()
+
+
+## The one way from the table to the main menu. A scene change takes the table out of the tree at once and frees it later in
+## the same frame. Done in the middle of process_frame (a card answers there), the waits still to come in that signal go on
+## without a tree, and the exported game ends. Queued from process_frame, it runs after all of them and before the next;
+## queued twice, it also runs after the calls they defer. Until then no autosave: a guest who leaves is no guest any more, and
+## the host's table would go into their own slots.
+func _change_to_main_menu() -> void:
+	if _autosave_controller != null:
+		_autosave_controller.set_lesson_paused(true)
+	await get_tree().process_frame
+	var leave := func() -> void: get_tree().change_scene_to_file.call_deferred("res://scenes/startup_menu.tscn")
+	leave.call_deferred()
 
 
 ## Bugs 9+10: every way off an online table ends the session first: tell the others ("session_ended"),
@@ -13813,7 +13826,7 @@ func _on_peer_session_ended(from_peer: int) -> void:
 	var card := PromptCard.new("Host left", text + ".", "Back to menu", "Stay")
 	add_child(card)
 	if await card.answer(false):
-		get_tree().change_scene_to_file("res://scenes/startup_menu.tscn")
+		_change_to_main_menu()
 
 
 ## Display distance while dragging or measuring
@@ -15229,7 +15242,7 @@ func _prompt_table_size() -> void:
 func _on_table_setup_cancelled() -> void:
 	# Direct-to-Main entry fallback: unwind any live session before returning.
 	_end_online_session()
-	get_tree().change_scene_to_file("res://scenes/startup_menu.tscn")
+	_change_to_main_menu()
 
 
 func _on_table_size_chosen(size_feet: Vector2, dialog: Window = null, biome_name: String = "") -> void:
@@ -18046,7 +18059,7 @@ func _leave_lesson() -> void:
 	await _scenario_loader.end_lesson()
 	ProjectSettings.set_setting("niemandsland/open_game_school", true)
 	_end_online_session()
-	get_tree().change_scene_to_file("res://scenes/startup_menu.tscn")
+	_change_to_main_menu()
 
 
 ## A lesson step's action button: import a bundled practice army so an offline player can continue.

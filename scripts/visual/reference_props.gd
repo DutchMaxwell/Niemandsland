@@ -68,9 +68,7 @@ func _load_asset(kind: String) -> Dictionary:
 			root.free()
 			return {}
 		_own(root,root)
-		var rock_packed := PackedScene.new()
-		rock_packed.pack(root)
-		root.free()
+		var rock_packed := LateMaterials.packed(root)
 		print("REFERENCE_TRELLIS_READY ",kind)
 		return {"scene":rock_packed,"bounds":rock_bounds}
 	root.free()
@@ -86,7 +84,7 @@ static func _oak_on_worker(path: String) -> Dictionary:
 	var job = tree_pass.SourceJob.new()
 	job.biome = "grassland"
 	job.hero_path = path
-	var task := WorkerThreadPool.add_task(job.run,false,"reference oak")
+	var task := LateMaterials.start(job.run,"reference oak")
 	await LateMaterials.collect(task)
 	if job.result.is_empty():
 		return {}

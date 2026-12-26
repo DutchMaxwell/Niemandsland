@@ -14,9 +14,9 @@ Bring your Army Forge list and play online, share a screen with a friend or take
      (§ Release checklist). -->
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Godot](https://img.shields.io/badge/Godot-4.6-blue.svg)](https://godotengine.org/)
-[![Status](https://img.shields.io/badge/Status-0.3.16.0--alpha-orange.svg)](../../releases)
+[![Status](https://img.shields.io/badge/Status-0.3.17.0--alpha-orange.svg)](../../releases)
 
-> **Status: public alpha (`0.3.16.0`).** Niemandsland is an independent fan project with open-source code
+> **Status: public alpha (`0.3.17.0`).** Niemandsland is an independent fan project with open-source code
 > under the MIT license. It has no affiliation with OnePageRules.
 
 ## Features

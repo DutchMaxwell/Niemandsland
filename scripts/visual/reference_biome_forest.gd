@@ -61,7 +61,7 @@ func prepare(biome: String) -> void:
 ## does) so the main menu stays responsive meanwhile. Static: the menu can free this node while the worker parses.
 static func _load_hero(path: String) -> PackedScene:
 	var parsed := {}
-	var task := WorkerThreadPool.add_task(func() -> void: parsed["hero"] = _parse_hero(path),false,"reference forest")
+	var task := LateMaterials.start(func() -> void: parsed["hero"] = _parse_hero(path),"reference forest")
 	await LateMaterials.collect(task)
 	return parsed.get("hero")
 
@@ -76,10 +76,7 @@ static func _parse_hero(path: String) -> PackedScene:
 	if root == null:
 		return null
 	_own(root,root)
-	var packed := PackedScene.new()
-	packed.pack(root)
-	root.free()
-	return packed
+	return LateMaterials.packed(root)
 
 
 func apply(main: Node,presentation: Node3D) -> void:
@@ -155,9 +152,7 @@ func _instance(source_index: int,variant: int,height: float,base_y: float) -> No
 		# Cacti stay rigid. Wood sways above the fixed trunk and carries sparse snow.
 		_shade(root,variant,(winter or use_hero or _biome == "alien_jungle") and _biome != "volcanic_ash",0.90 if winter and use_hero else 0.0)
 		_own(root,root)
-		var packed := PackedScene.new()
-		packed.pack(root)
-		root.free()
+		var packed := LateMaterials.packed(root)
 		_templates[key] = {"scene":packed,"bounds":bounds}
 	var data: Dictionary = _templates[key]
 	var bounds: AABB = data.bounds
