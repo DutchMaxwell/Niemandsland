@@ -1,13 +1,15 @@
 extends GdUnitTestSuite
-## E2E — a replaced table leaves none of the old table's session marks behind.
+## E2E — a replaced table leaves none of the old table's session marks behind, while a rejoin to the
+## same table keeps them.
 ##
 ## THE DEFECT. Pinned rulers (emptied today only by K / Shift+K), battlefield stains (blood and oil)
 ## and their fires, and the fire-light budget (`_fire_lights_used`) outlived a save load and Clear
 ## Table: the old table's marks stayed on the new one. None of them is stored in a save, so every
-## path that replaces the table can drop them together.
+## path that replaces the table can drop them together. A rejoin sends the same table again and must
+## keep them; a first join from an own table replaces it and must drop them.
 ##
-## Real: the booted main.tscn, its real save manager, the replaced-table facade (Clear Table and the
-## host's table arriving at a guest), the real pinned rulers and battlefield stains.
+## Real: the booted main.tscn, its real save manager, the replaced-table facade (Clear Table, the
+## host's loaded table, a rejoin, a first join), the real pinned rulers and battlefield stains.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
@@ -113,8 +115,40 @@ func test_clear_table_clears_the_old_tables_marks(timeout := 120000) -> void:
 	_assert_clean("Clear Table")
 
 
-func test_the_guest_clears_its_marks_when_the_hosts_table_arrives(timeout := 120000) -> void:
+func test_the_guest_clears_its_marks_when_the_hosts_loaded_table_arrives(timeout := 120000) -> void:
 	_marks()
-	await ReplacedTable.receive_table(_main, true)
+	await ReplacedTable.receive_table(_main, true)   # table_replaced = true: the host's load
 	await E2EBoot.settle(get_tree())
-	_assert_clean("the host's table arriving")
+	_assert_clean("the host's loaded table arriving")
+
+
+func test_a_rejoining_guest_keeps_its_marks_on_the_same_table(timeout := 120000) -> void:
+	_marks()
+	# Burn the whole fire-light budget of the LOW tier (4 lights) so a reset would be observable.
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.LOW
+	for i in 6:
+		_main.battlefield_stains.add_stain(Vector3(0.2 + 0.01 * i, 0.0, -0.2), 0.03, true, 20 + i)
+	var stains := _stain_nodes()
+	var fires := _fires().size()
+	var lit := _fires_with_a_light()
+	assert_int(lit).override_failure_message("fixture: no fire received a light").is_equal(4)
+
+	await ReplacedTable.receive_table(_main, false)   # table_replaced absent: the same table again
+	await E2EBoot.settle(get_tree())
+	assert_int(_main.pinned_rulers.ruler_count()) \
+		.override_failure_message("a rejoin dropped the pinned ruler").is_equal(1)
+	assert_int(_stain_nodes()).override_failure_message("a rejoin dropped stain/fire nodes").is_equal(stains)
+	assert_int(_fires().size()).override_failure_message("a rejoin dropped fires").is_equal(fires)
+	assert_int(_fires_with_a_light()).override_failure_message("a rejoin changed the lit fires").is_equal(lit)
+
+	# The light budget is unchanged: with LOW's 4 lights already spent, one more burning vehicle gets none.
+	_main.battlefield_stains.add_stain(Vector3(0.0, 0.0, 0.0), 0.03, true, 9)
+	assert_int(_fires_with_a_light()) \
+		.override_failure_message("a rejoin reset the fire-light budget").is_equal(lit)
+
+
+func test_a_first_join_from_an_own_table_clears_its_marks(timeout := 120000) -> void:
+	_marks()
+	await ReplacedTable.join_from_own_table(_main)
+	await E2EBoot.settle(get_tree())
+	_assert_clean("a first join from an own table")
