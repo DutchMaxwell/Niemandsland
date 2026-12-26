@@ -52,7 +52,8 @@ on two tables over a real relay unless it says otherwise. Tasks marked *parallel
   the time is over.
 - [ ] 3.5 Settling, second part: the host's table closes a cut attack. Depends on 3.2, 3.3 and 3.4. Proof: cut between
   two wounds, before the strike back, during it, after it before the Morale Test, and when the attack only missed;
-  each with the attacker away, back in time, and with only the host's connection lost.
+  each with the attacker away, back in time, and with only the host's connection lost. In the last two every open
+  weapon is thrown once and no recorded one again. Lost a second time after 30 seconds: the rest falls away at once.
 - [ ] 3.6 The End and an answer are confirmed, kept and reported once. Depends on 3.4 and 2.5. *Parallel* to 3.5.
   Proof: the End lost, the confirmation lost, the last walk and the End lost, a walk back to the same point; an answer
   given into the lost connection; a question with five seconds left.

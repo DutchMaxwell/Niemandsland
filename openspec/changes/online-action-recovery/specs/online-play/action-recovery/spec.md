@@ -181,20 +181,36 @@ and the same table number, and for everybody who was in it this SHALL count as a
 - **WHEN** host and guest lose the connection in the same second, nobody is left in the room, and both are back after ten seconds
 - **THEN** the guest has their seat, their rulers and the End their table kept, and an open activation is settled once
 
-### Requirement: What has landed stays, the rest of the attack is not made
-When an effect of the interrupted attack has landed or its result is recorded, and the attacker is the one whose
-connection was lost, what has landed SHALL stay. Hits the host has recorded SHALL be blocked and their wounds placed.
-What the attacker has not thrown or chosen SHALL NOT be thrown or chosen by anybody. Losses of the attacker from blows
-struck at it SHALL count as an effect; wounds from terrain on its own walk SHALL NOT.
+### Requirement: What has landed stays
+When an effect of an interrupted attack has landed or its result is recorded, that SHALL stay, whosever connection was
+lost. Hits the host has recorded SHALL be blocked and their wounds placed. Losses of the attacker from blows struck at
+it SHALL count as an effect; wounds from terrain on its own walk SHALL NOT.
 
-#### Scenario: Half a volley
-- **WHEN** two of three weapons of a guest's unit have killed three models at the host, and the connection is lost before the third is thrown
+#### Scenario: Hits without their blocks
+- **WHEN** the host has recorded four hits of a guest's attack and the guest's connection is lost before the blocks are thrown
+- **THEN** the owner of the target throws the four blocks, and the wounds are placed once
+
+### Requirement: Who is back finishes their attack
+The host's table SHALL finish such an attack from its record. It SHALL ask the attacker for every throw and choice of
+their attack that is still open once the attacker's table stands. When it does not stand at the end of the 25 seconds,
+those throws and choices SHALL NOT be made by anybody.
+
+#### Scenario: Half a volley, and the attacker stays away
+- **WHEN** two of three weapons of a guest's unit have killed three models at the host, the connection is lost before the third is thrown, and the guest is not back after 25 seconds
 - **THEN** the three models stay dead, the third weapon is not thrown, the unit is activated, the turn moves on once, and the unit cannot attack again
+
+#### Scenario: Half a volley, and the attacker is back
+- **WHEN** the same guest's table stands again after ten seconds
+- **THEN** the guest is asked for the third weapon and for nothing the host has recorded, and the attack ends once, with every weapon thrown
+
+#### Scenario: The defender's connection is lost
+- **WHEN** a guest's unit has killed one model of the host's unit and the host's connection is lost for ten seconds
+- **THEN** the guest throws the remaining blows after the return, and the attack ends once, with every blow made
 
 ### Requirement: The host ends a cut melee like every other one
 After such a cut in a melee the host's table SHALL do what the melee still owes, in the order of the rules and once,
 before the turn moves on: the strike back, who won, Morale, Fatigue and the step back to one inch or the winner's
-move. Dice and choices SHALL be asked from their owner when that player's table stands, and SHALL be automatic
+move. These dice and choices SHALL be asked from their owner when that player's table stands, and SHALL be automatic
 otherwise. A strike back that had begun SHALL be finished in the same way.
 
 #### Scenario: Pulling the plug before the strike back
@@ -207,7 +223,11 @@ otherwise. A strike back that had begun SHALL be finished in the same way.
 
 #### Scenario: The attacker is back before the melee is closed
 - **WHEN** the attacking guest returns after ten seconds with blows not yet thrown
-- **THEN** these blows are not made, but the guest throws the blocks and the Morale Test of their own unit
+- **THEN** the guest is asked for these blows first, then the host's player for the strike back, and the guest throws the blocks and the Morale Test of their own unit
+
+#### Scenario: The attacker is not back
+- **WHEN** the attacking guest is not back after 25 seconds, with blows not yet thrown
+- **THEN** these blows are not made, the host's player throws the strike back, and the blocks and the Morale Test of the guest's unit are thrown automatically
 
 ### Requirement: Morale that is owed is tested
 Settling an activation SHALL include the Morale Tests that are owed for wounds which have landed, on both sides, each
@@ -220,16 +240,6 @@ once. This SHALL also hold for a unit that goes back to its start with losses fr
 #### Scenario: Losses from terrain only
 - **WHEN** a guest's unit loses half its models to dangerous terrain on its charge move and the connection is lost before any blow has landed
 - **THEN** the models stay dead, the unit takes its Morale Test, stands at its start, and may be activated
-
-### Requirement: Nobody loses an attack to somebody else's connection
-When the host's connection was lost and the attacking guest's was not, the attack SHALL go on after the host's return:
-the host's table SHALL finish it from its record, and SHALL ask the attacker for the dice and choices that are still
-open. When that guest's table does not stand when the time of 25 seconds is over, the attack SHALL be settled as after
-the guest's own loss.
-
-#### Scenario: The defender's connection is lost
-- **WHEN** a guest's unit has killed one model of the host's unit and the host's connection is lost for ten seconds
-- **THEN** the guest throws the remaining blows after the return, and the attack ends once, with every blow made
 
 ### Requirement: Nothing of an attack has landed
 When neither an End nor an effect or result of an attack is recorded, the unit SHALL go back to where the activation
@@ -310,21 +320,26 @@ than today.
 ### Requirement: A second loss during the way back changes nothing
 When the connection is lost again before play opens, the way back SHALL begin again with the version check. The host's
 record and an activation that is not settled SHALL stay as they were, the time SHALL go on, and messages of the broken
-attempt SHALL NOT take part in the next one.
+attempt SHALL NOT take part in the next one. An attacker who is lost again while the host asks them for the rest of
+their attack SHALL have what is left of the same 25 seconds, and no new ones.
 
 #### Scenario: Lost twice
 - **WHEN** a guest returns, loses the connection while the table is being built, and returns again within the time
 - **THEN** the open activation is settled exactly once
+
+#### Scenario: Lost again with blows still open
+- **WHEN** a guest is back after ten seconds, throws one of two open weapons, and loses the connection again 30 seconds after the first loss
+- **THEN** the thrown weapon counts when the host has recorded it, the other one is not thrown, and the attack is closed without another wait
 
 #### Scenario: A late report of the first attempt
 - **WHEN** the report that the first attempt's table stands arrives while the second attempt is still being built
 - **THEN** play does not open
 
 ### Requirement: The host's own actions survive a lost connection
-An action that the host's table runs SHALL go on when any connection is lost. Its open question to a guest whose
-connection is lost SHALL be answered by the automatic choice at once. When the host's own connection is lost, its open
-question SHALL wait for the host's return and be asked again as the same question, with the dice that were thrown
-before it.
+An action of the host's player or of the computer SHALL go on when any connection is lost. Its open question to a
+guest whose connection is lost SHALL be answered by the automatic choice at once. When the host's own connection is
+lost, its open question SHALL wait for the host's return and be asked again as the same question, with the dice that
+were thrown before it.
 
 #### Scenario: The guest drops while asked for defence dice
 - **WHEN** the host's unit attacks, the guest is asked for the defence roll, and the guest's connection is lost

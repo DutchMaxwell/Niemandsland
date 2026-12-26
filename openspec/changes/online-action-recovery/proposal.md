@@ -28,8 +28,9 @@ is written for it.
   and one refusal that says why. A host that is busy is waited for; that is not a lost connection.
 - **One way back.** A returning player gets the host's table in one fixed order and may touch nothing until the host
   has settled the activation that was open. The host settles it once: it goes back to its start, or it ends.
-- **A cut attack ends by the rules.** The player whose connection is lost loses the rest of their own attack. The
-  other player loses nothing: what has landed stays, the strike back is made, the winner is found, Morale is tested.
+- **A cut attack ends by the rules.** What has landed stays. A player who is back within 25 seconds finishes their
+  attack; one who is not loses the rest of it and nothing else. The strike back is made, the winner is found, Morale
+  is tested, whosever connection was lost.
 - **An End and an answer that were not heard are told again**, and count once.
 
 ## Capabilities
@@ -70,15 +71,17 @@ These need a decision, because a player feels them. The specs are written for th
 the third; the second and the fourth stay as they are today until they are decided.
 
 1. **New dice after a lost connection.** An attack that was cut off before anything landed starts again, with new
-   dice. Recommendation: allow it, and let both battle logs name the restart. Against it: who sees a bad throw and
-   pulls the plug before the first wound gets a new one. The alternative is that an attack counts from its first
-   recorded die and ends with it; it needs no extra work.
+   dice. In the same way an attacker who is back in time throws a weapon again whose throw the host had not heard.
+   Recommendation: allow both, and let both battle logs name the cut. Against it: who sees a bad throw and pulls the
+   plug before the host has heard it gets a new one. The alternative is that an attack counts from its first recorded
+   die, and that an attacker whose connection was lost never throws the rest; it needs no extra work.
 2. **Start of the battle while a player is away.** Today a player whose connection is lost is not counted, so the
    host's Ready alone can start the battle. Recommendation: wait 25 seconds for them first, then count the players who
    are there.
-3. **A cut attack.** In one sentence: "If your connection is lost in the middle of your attack, what has hit stays,
-   the rest of your attack is gone, and everything else goes on by the rules." The line in both logs: "<unit>: the
-   connection was lost during this attack. What has landed stays, the rest of the attack is not made."
+3. **A cut attack.** In one sentence: "If you are not back within 25 seconds, what has hit stays, the rest of your
+   attack is gone, and everything else goes on by the rules." The line in both logs for that case: "<unit>: the
+   connection was lost during this attack. What has landed stays, the rest of the attack is not made." For a player
+   who is back in time: "<unit>: the connection was lost during this attack. The attack goes on."
 4. **The guest's copy when the host does not come back.** Today it goes on as a table of its own; against NACHTMAHR it
    would play the computer itself. Recommendation, with and without a computer: the copy can be looked at and saved,
    and the game goes on when somebody opens it as host.

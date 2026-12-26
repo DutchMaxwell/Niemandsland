@@ -66,13 +66,13 @@ nothing.
 The host asks its record three questions, in this order.
 
 1. **Is an End reported that fits?** Same activation, same count of releases: record it. Done.
-2. **Has something of an attack landed, or is its result recorded?** Then the attack is closed: - The attacker's own
-   connection was lost: what they have not thrown or chosen is not made. This also holds when they are back in time. -
-   Only the host's connection was lost: the attacker is asked for what is open, and the attack is finished in full. -
-   Then everything an attack still owes, in the order of the rules: blocks and wounds for recorded hits, the strike
-   back, who won, the Morale Tests, Fatigue, the step back to one inch or the winner's move. Whoever is there is
-   asked; for everybody else and for the computer the automatic choice counts. - The activation ends like every other
-   one, and the turn moves on once.
+2. **Has something of an attack landed, or is its result recorded?** Then the host's table finishes the attack. One
+   rule holds for every cut, whosever connection was lost: whoever is there when the 25 seconds are over, or earlier
+   when their table stands, is asked for what is open. Whoever is not there by then loses only what they would still
+   have thrown or chosen in their own attack. Everything else an attack owes is done in the order of the rules: blocks
+   and wounds for recorded hits, the strike back, who won, the Morale Tests, Fatigue, the step back to one inch or the
+   winner's move. For somebody who is not there, and for the computer, the automatic choice counts in these. Then the
+   activation ends like every other one, and the turn moves on once.
 3. **Otherwise** the unit goes back to its start, not activated. A Morale Test that its losses from terrain owe is
    taken first.
 
@@ -84,10 +84,12 @@ gives them to its own core and goes on from there.
 
 - **Board and inputs** are sent by the acting player's table: the board once with the declaration, each input when it
   is made. The table already keeps both for every attack.
-- **What is missing in the core** is one new input: "the attacker stops here". From then on every throw the attacker
-  would still make to hit, Impact and extra blows included, counts as no attack. Everything after it runs as always.
-  It writes one line that names it. The rules belong there and not to the table, so this is a task of its own in the
-  core, before the closing is built. No recorded game holds that input, so no rules epoch.
+- **An attacker who is back** is asked for the next throw as in any other attack; the core needs nothing new for that.
+- **What is missing in the core** is one new input for the attacker who does not come back: "the attacker stops here".
+  From then on every throw the attacker would still make to hit, Impact and extra blows included, counts as no attack.
+  Everything after it runs as always. It writes one line that names it. The rules belong there and not to the table,
+  so this is a task of its own in the core, before the closing is built. No recorded game holds that input, so no
+  rules epoch.
 - **Morale Tests for wounds outside a melee** have their own door in the core already.
 - When the host's core does not arrive at the losses the host has recorded, the recorded losses stay, the attack ends
   without the rest, and the program log says so.
@@ -101,16 +103,17 @@ the turn on. (7) Play opens. Had release 1 been lost too, the host would count n
 go back to its start.
 
 **Half a melee.** (1) The guest charges; the host records three lost models. (2) The connection is lost; one weapon of
-the guest is not thrown yet. (3) The host keeps the activation open and reads whom it waits for. (4) The guest
-returns, or 25 seconds pass. (5) The host finds a landed effect. The last weapon is not thrown. The host's player is
-asked for the strike back and throws it. (6) The winner is found, the loser takes its Morale Test, both units are
-fatigued, the charger steps back to one inch. (7) The activation ends, one line in both logs names the cut, the turn
-moves on once.
+the guest is not thrown yet. (3) The host keeps the activation open and reads whom it waits for. (4) The guest is back
+after ten seconds and builds the table. (5) The host finds a landed effect and asks the guest for the last weapon. The
+host's player is asked for the strike back and throws it. (6) The winner is found, the loser takes its Morale Test,
+both units are fatigued, the charger steps back to one inch. (7) The activation ends, one line in both logs names the
+cut, the turn moves on once. Had the guest not been back when the 25 seconds were over, the last weapon would not be
+thrown in step 5; everything after it would be the same, with the guest's blocks and Morale Test thrown automatically.
 
 **The defender's connection.** (1) The guest's attack on the host's unit has landed one wound. (2) The host's
 connection is lost for ten seconds. (3) The host returns; the guest builds the table and reports that it stands. (4)
-The guest was never the reason, so nothing is taken from them: the host's table goes on from its record and asks the
-guest for the next throw. (5) The attack ends once.
+The same rule as in the walk before: the guest is there, so the host's table goes on from its record and asks them for
+the next throw. (5) The attack ends once.
 
 **Another table on return.** (1) The guest's attack runs on table 7. (2) The connection is lost. (3) The host loads a
 game: the number becomes 8, the open activation and its questions are void with table 7. (4) The guest returns and
@@ -163,8 +166,9 @@ relay, and then it is a loss like any other.
   Test would be lost, and whoever attacks could gain by pulling the plug.
 - **Back to the moment before the charge.** Losses that both players have seen would vanish, and a bad throw could be
   thrown again.
-- **The attacker finishes the attack after their return.** Then the time a player is away decides how much of an
-  attack is made. One rule for the cut is easier to understand and cannot be used.
+- **An attacker whose own connection was lost loses the rest, also when they are back in time.** It protects against
+  pulling the plug after a bad throw that the host has not heard yet, and it punishes every short loss. The danger is
+  the one of the first question in the proposal, new dice after a cut, and is decided there for both cases.
 - **A number from the clock, or one that belongs to the saved file.** A clock can be set back; loading the same file
   twice would give the same number.
 - **A guest clears their own table and tells the others**, as today. The host then counts a clear that the guest and a
