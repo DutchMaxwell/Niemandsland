@@ -128,6 +128,7 @@ fn a_flush_pose_makes_room_for_joined_heroes() {
     let mut st = facing_off(10, 10, 5, [10.0, 0.0], 270.0);
     (st.attached, st.attached_to) = (Rc::new(vec![vec![3], vec![2], vec![], vec![]]), Rc::new(vec![None, None, Some(1), Some(0)]));
     let r = st.radii[2][0];
+    super::own_base(&mut st, &[2, 3], 2.0 * r); // no whole number of 25 mm bases: neither Hero stands in a row
     let (a, t) = (block(&st, 0).unwrap(), block(&st, 1).unwrap());
     (st.positions[2], st.alive[2]) = (vec![t.to_world([t.half_extents[0] + r, 0.0])], 1);
     (st.positions[3], st.alive[3]) = (vec![a.to_world([0.0, a.half_extents[1] + 0.5 * IN2M - r])], 1);
