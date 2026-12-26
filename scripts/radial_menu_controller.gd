@@ -1568,7 +1568,7 @@ func _update_activated_markers(unit: GameUnit) -> void:
 	var token_node = _get_unit_token_node(unit)
 	if not token_node:
 		return
-	_update_token(token_node, unit, "ActivatedMarker", unit.is_activated)
+	_update_token(token_node, unit, "ActivatedMarker", unit.is_activated and not _hero_marker_suppressed(unit))
 
 
 ## Updates the regiment pooled-wound marker for a unit. The token sits on the unit
