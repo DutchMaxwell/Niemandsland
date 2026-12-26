@@ -83,7 +83,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Destroyed charge target.** If NACHTMAHR destroys its charge target with a spell, the battle log says the charge fell infinitely short. Only the message is wrong.
 - **Dice tray hints.** When you hover over a dice tray button, the hint cites the Grimdark Future core rules. In Firefight, Skirmish, Age of Fantasy and Regiments, only the book’s name is wrong. The rule is correct and your rolls are unaffected. **0.3.18**
 - **Regiment movement tray.** When you cancel an activation, the models return to their starting positions but the tray stays at the end of the move. **0.3.18**
-- **Regiments: moving and shooting.** In Age of Fantasy: Regiments, after you drag a regiment the game can refuse a shot even though the target is in range. 0.3.16 has this fault too. **0.3.18**
+- **Regiments: moving and shooting.** In Age of Fantasy: Regiments, after you drag a regiment the game can refuse a shot even though the target is in range. A joined Hero stays behind when you drag the regiment. 0.3.16 has both faults too. **0.3.18**
 - **Coordinate against NACHTMAHR.** Answer the Coordinate question before you activate another unit. If you leave it open and choose while NACHTMAHR responds to that activation, one of its units may act before the unit you chose. **0.3.18**
 
 ### Online play
