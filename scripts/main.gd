@@ -16367,7 +16367,7 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 			terrain_overlay.update_placed_objects(placed_objects, table_sz, rot)
 		# Also update the local map_layout_editor - through its source model, so a rebuild keeps the terrain
 		if map_layout_editor:
-			map_layout_editor.apply_synced_layout(grid_cells, wall_segments, placed_objects, rot)
+			map_layout_editor.apply_synced_layout(grid_cells, wall_segments, placed_objects, rot, table_sz)
 
 		print("[Settings] Terrain layout received: %d cells, %d walls, %d objects" % [
 			grid_cells.size(), wall_segments.size(), placed_objects.size()])

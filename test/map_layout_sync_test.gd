@@ -40,3 +40,22 @@ func test_synced_layout_is_replaced_by_the_next_sync_not_merged() -> void:
 	ed._rebuild_derived()
 	assert_bool(ed.grid_cells.has(Vector2i(1, 1))).is_false()
 	assert_bool(ed.grid_cells.has(Vector2i(2, 2))).is_true()
+
+
+## The host's trees come with the map: they stay through a rebuild while the terrain under them does, and go with it.
+func test_synced_trees_survive_a_rebuild_and_go_with_their_terrain() -> void:
+	var ed: Control = SCENE.instantiate()
+	add_child(ed)
+	auto_free(ed)
+	var trees: Array[Dictionary] = []
+	for x: int in [4, 5]:
+		trees.append({"object_key": "tree", "object_type": "tree", "cell": Vector2i(x, 4), "offset": Vector2(0.3, 0.7)})
+	ed.apply_synced_layout({Vector2i(4, 4): ed.TerrainType.FOREST, Vector2i(5, 4): ed.TerrainType.FOREST}, [], trees, 0.0)
+	ed._rebuild_derived()
+	assert_array(ed.placed_objects).is_equal(trees)
+	ed.free_cells[Vector2i(4, 4)] = ed.TerrainType.RUINS
+	ed._rebuild_derived()
+	assert_array(ed.placed_objects).override_failure_message("a tree stands on the ruins").is_equal([trees[1]])
+	ed.apply_synced_layout({Vector2i(5, 4): ed.TerrainType.FOREST}, [], [], 0.0)
+	ed._rebuild_derived()
+	assert_array(ed.placed_objects).override_failure_message("a tree of the map before this one").is_empty()

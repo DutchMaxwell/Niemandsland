@@ -150,6 +150,9 @@ var _next_piece_id := 1
 var free_cells: Dictionary = {}
 ## Manually placed wall segments (PLACE_WALLS mode)
 var free_walls: Array[Dictionary] = []
+## The map of a saved game or of the host, as it came: {cells, objects}. Its cells and walls are free ones from then on; its
+## trees, containers and markers have no piece that makes them, so they stand while the terrain under them is this one.
+var loaded_map := {}
 
 ## Undo / redo snapshot stacks of {pieces, free_cells, free_walls}
 var _undo_stack: Array[Dictionary] = []
@@ -1069,11 +1072,27 @@ func _rebuild_derived() -> void:
 		rng.seed = piece.get("seed", piece["id"])
 		for obj: Dictionary in TerrainPrefabs.decoration_for(key, origin, rng, rot, flip):
 			placed_objects.append(obj)
+	placed_objects.append_array(loaded_map.get("objects", []).filter(_loaded_object_stands))
 
 	_update_stats()
 	if grid_container:
 		grid_container.queue_redraw()
 	_emit_layout_update()
+
+
+## Whether the terrain under an object of the loaded map is still the loaded one, with no piece on it. A container is stored
+## at its first cell with its middle on the edge to the second one: both count.
+func _loaded_object_stands(obj: Dictionary) -> bool:
+	return [-0.01, 0.01].all(func(side: float) -> bool:
+		var cell: Vector2i = obj.cell + Vector2i((obj.offset + Vector2(side, side)).floor())
+		return free_cells.get(cell) == loaded_map.cells.get(cell) and _piece_index_at_cell(cell) < 0)
+
+
+## Drops the painted cells, the free walls and what a load brought.
+func _clear_free_terrain() -> void:
+	free_cells.clear()
+	free_walls.clear()
+	loaded_map = {}
 
 
 # ==============================================================================
@@ -1088,6 +1107,7 @@ func _snapshot() -> Dictionary:
 		"pieces": placed_pieces.duplicate(true),
 		"free_cells": free_cells.duplicate(true),
 		"free_walls": free_walls.duplicate(true),
+		"loaded_map": loaded_map,
 		"next_id": _next_piece_id,
 		"objectives": mission_objectives.duplicate(),
 	}
@@ -1104,6 +1124,7 @@ func _apply_snapshot(snap: Dictionary) -> void:
 	placed_pieces = (snap["pieces"] as Array).duplicate(true)
 	free_cells = (snap["free_cells"] as Dictionary).duplicate(true)
 	free_walls = (snap["free_walls"] as Array).duplicate(true)
+	loaded_map = snap["loaded_map"]
 	if snap.has("zone_p1"):
 		_apply_zone_snapshot(snap)
 	_next_piece_id = int(snap.get("next_id", _next_piece_id))
@@ -1264,8 +1285,7 @@ func _on_clear_pressed() -> void:
 func _clear_terrain() -> void:
 	_push_undo()
 	placed_pieces.clear()
-	free_cells.clear()
-	free_walls.clear()
+	_clear_free_terrain()
 	_selected_piece_id = -1
 	_rebuild_derived()
 	_update_modular_status()
@@ -1273,6 +1293,8 @@ func _clear_terrain() -> void:
 
 func _on_autogen_pressed() -> void:
 	_push_undo()
+	if not loaded_map.is_empty():
+		_clear_free_terrain()   # a new layout replaces the loaded one, as it replaces the placed pieces
 	_generate_terrain_layout()
 	_rebuild_derived()
 	_update_modular_status()
@@ -1510,8 +1532,7 @@ func set_table_size(size_feet: Vector2) -> void:
 		if not placed_pieces.is_empty() or not free_cells.is_empty() or not free_walls.is_empty():
 			push_warning("Table size changed - clearing terrain data (grid coordinates are now invalid)")
 			placed_pieces.clear()
-			free_cells.clear()
-			free_walls.clear()
+			_clear_free_terrain()
 			grid_cells.clear()
 			wall_segments.clear()
 			placed_objects.clear()
@@ -1933,6 +1954,7 @@ func _is_valid_cell(cell: Vector2i) -> bool:
 func _is_valid_inch_pos(inch_pos: Vector2) -> bool:
 	## Check if 1" coordinate (float) is within the table boundary
 	## When grid is rotated, we must check screen position against table bounds
+	if not inch_pos.is_finite(): return false   # a click before the grid has its size
 	var grid_rect = _get_zoomed_grid_rect()  # Use zoomed rect
 	var screen_pos = _inch_to_screen_pos(inch_pos)
 	# Add small tolerance for boundary snap points
@@ -2186,11 +2208,13 @@ func _paint_at_position(screen_pos: Vector2) -> void:
 		_rebuild_derived()
 
 
-## Adopt a layout received from the host. Writes the SOURCE model (free_cells / free_walls) as well as
-## the derived one, so the next _rebuild_derived() on this client keeps the synced terrain.
-## Decoration objects are not part of the source model and are kept only until the next rebuild.
-func apply_synced_layout(cells: Dictionary, walls: Array, objects: Array, rotation_degrees: float) -> void:
+## Adopt the map of a saved game or of the host in place of the editor's own. Writes the SOURCE model (free_cells / free_walls /
+## loaded_map) as well as the derived one, so the next _rebuild_derived() keeps it. `size_feet` = the table it was made for.
+func apply_synced_layout(cells: Dictionary, walls: Array, objects: Array, rotation_degrees: float, size_feet := table_size_feet) -> void:
+	table_size_feet = size_feet
 	placed_pieces.clear()
+	_selected_piece_id = -1
+	loaded_map = {} if cells.is_empty() else {"cells": cells.duplicate(true), "objects": objects.duplicate(true)}
 	free_cells = cells.duplicate(true)
 	free_walls.assign(walls.duplicate(true))
 	_undo_stack.clear()
@@ -2526,6 +2550,8 @@ func save_layout(file_path: String) -> void:
 			"wall_key": wall.get("wall_key", ""),
 			"length_inches": wall.get("length_inches", GRID_SIZE_INCHES),
 			"sub_position": wall.get("sub_position", 0),
+			"role": wall.get("role", "full"),
+			"taper_dir": wall.get("taper_dir", -1),
 		})
 
 	var json_string = JSON.stringify(data, "\t")
@@ -2619,8 +2645,7 @@ func load_layout(file_path: String) -> bool:
 
 	# --- Terrain source-of-truth: placed pieces + free cells + free walls ---
 	placed_pieces.clear()
-	free_cells.clear()
-	free_walls.clear()
+	_clear_free_terrain()
 	_next_piece_id = 1
 	_undo_stack.append(replaced)
 	if _undo_stack.size() > UNDO_LIMIT:
@@ -2657,6 +2682,8 @@ func load_layout(file_path: String) -> bool:
 			"wall_key": w.get("wall_key", ""),
 			"length_inches": float(w.get("length_inches", GRID_SIZE_INCHES)),
 			"sub_position": int(w.get("sub_position", 0)),
+			"role": str(w.get("role", "full")),
+			"taper_dir": int(w.get("taper_dir", -1)),
 		})
 
 	_rebuild_derived()
