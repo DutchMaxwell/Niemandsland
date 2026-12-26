@@ -11,7 +11,7 @@ kept as written.
 
 ## [Unreleased]
 
-## [0.3.17.0-alpha]
+## [0.3.17.0-alpha] — 2026-12-26
 
 - **Firefight and Skirmish.** Automatic now handles all the army rules in both games. When a rule lets you pick between targets, the game asks you. See [known issues](docs/KNOWN_ISSUES.md) for the choices and effects that still have limits.
 - The downloadable game once again applies army rules that 0.3.16 skipped, including extra movement from **Bounding Aura** and attacks on arrival from reserve with **Surprise Attack**.
