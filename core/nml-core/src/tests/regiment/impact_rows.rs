@@ -22,7 +22,7 @@ fn impact_dice(system: &str, epoch: u32, fatigued: bool) -> Vec<i64> {
     st.fatigued[0] = fatigued;
     let mut tray = Tray::seeded(27);
     let mut shot = ShootResult::default();
-    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, epoch, 7.0, true);
+    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
     shot.rolls.iter().filter(|r| r.kind == "attack" && r.target == 2).map(|r| r.count).collect()
 }
 
