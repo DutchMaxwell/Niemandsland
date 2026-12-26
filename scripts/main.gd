@@ -154,6 +154,7 @@ var _dice_count_value_label: Label = null
 var _current_roll_column: VBoxContainer = null
 var _movement_cap_buttons: Dictionary = {}  # MovementCap mode -> Button (the "Movement" cap row)
 var _refreshing_cap_row := false   # one-core P3 step 31: the row refresh is not re-entrant
+var _leaving_tree := false   # the table is in _exit_tree: no row refresh on the way out
 var _movement_cap_picked_for := ""   # the one selected unit the player last pressed a movement mode for ("" = none or several)
 
 # Success evaluation + rerolls (display-only aids; the rules live in DiceRules).
@@ -567,7 +568,9 @@ func _exit_tree() -> void:
 	if _owner_requests != null:
 		_owner_requests.close()
 	_army_panel.drop()
+	_leaving_tree = true
 	CoreActivation.reset_all(self)
+	_leaving_tree = false
 
 
 func _ready() -> void:
@@ -14084,6 +14087,8 @@ func _update_movement_cap_display() -> void:
 ## CoreActivation's open and close (the row cannot decide at build time: the AI seat exists only after _ready). The display
 ## update it calls calls it back: the guard stops that re-entry, so the pair can never recurse.
 func _refresh_movement_cap_row(_selected: Array = []) -> void:
+	if not is_inside_tree() or _leaving_tree:
+		return
 	var off = _movement_cap_buttons.get(ObjectManager.MovementCap.OFF)   # untyped: a freed button at quit
 	if _refreshing_cap_row or off == null or not is_instance_valid(off) or object_manager == null:
 		return
