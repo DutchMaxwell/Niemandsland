@@ -13762,10 +13762,12 @@ func _on_end_battle_confirmed() -> void:
 
 ## The one way from the table to the main menu. A scene change takes the table out of the tree at once and frees it later in
 ## the same frame. Done in the middle of process_frame (a card answers there), the waits still to come in that signal go on
-## without a tree, and the exported game ends. Queued from process_frame, it runs after all of them and before the next.
+## without a tree, and the exported game ends. Queued from process_frame, it runs after all of them and before the next;
+## queued twice, it also runs after the calls they defer.
 func _change_to_main_menu() -> void:
 	await get_tree().process_frame
-	get_tree().change_scene_to_file.call_deferred("res://scenes/startup_menu.tscn")
+	var leave := func() -> void: get_tree().change_scene_to_file.call_deferred("res://scenes/startup_menu.tscn")
+	leave.call_deferred()
 
 
 ## Bugs 9+10: every way off an online table ends the session first: tell the others ("session_ended"),

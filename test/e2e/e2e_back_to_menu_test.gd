@@ -20,8 +20,12 @@ class LateWait extends Node:
 		while true:
 			await tree.process_frame
 			seen.turns += 1
-			if not is_inside_tree():
-				seen.without_tree += 1
+			_look()
+			_look.call_deferred()
+
+	func _look() -> void:
+		if not is_inside_tree():
+			seen.without_tree += 1
 
 
 var _main: Node
@@ -68,6 +72,25 @@ func test_the_table_setup_is_cancelled(timeout := 60000) -> void:
 
 func test_a_lesson_is_left(timeout := 60000) -> void:
 	await _leaves(RoundHarness.leave_lesson.bind(_main))
+
+
+## A static function's wait is no part of the table: it wakes once more after the table is gone and has to end there.
+func test_a_strike_waiting_for_the_dice_ends_with_the_table(timeout := 60000) -> void:
+	SoloHarness.start(_main)
+	var figure := Node3D.new()
+	figure.set_meta("game_unit", GameUnit.new())
+	_main.add_child(figure)
+	var path := PackedVector2Array([Vector2.ZERO, Vector2(0.15, 0.0)])
+	var over := [false]
+	var strike := func() -> void:
+		await RoundHarness.strike_behind_the_dice(_main, [{"node": figure, "inches": 6.0, "path": path}])
+		over[0] = true
+	strike.call()
+	assert_bool(over[0]).override_failure_message("the strike did not wait for the dice").is_false()
+	_main.end_battle_btn.pressed.emit()
+	await _leaves(func() -> void: _press("End Battle", "Yes, Exit"))
+	await E2EBoot.settle(get_tree())
+	assert_bool(over[0]).override_failure_message("the strike went on with a table that is gone").is_true()
 
 
 ## Starts a wait on the table, leaves by `leave` (called outside the frame's signal, as input is) and holds the wait's count.
