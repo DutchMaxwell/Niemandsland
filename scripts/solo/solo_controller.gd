@@ -2560,6 +2560,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var charge_from := charge_from_in(unit, target, enemy_dist_in) if action == AiDecision.Action.CHARGE else enemy_dist_in
 	var tcentre := unit_centre(target) if target != null else unit_centre(unit)
 	_player_move = (source == "player")
+	last_charge_close_in = 0
 	var dang := 0
 	var move_inches := 0.0   # A4: what THIS move actually requested — not the raw band (the kite/
 			# arrival branches deliberately ask for less; only a further, gate-driven shortfall is a cap)
@@ -2608,6 +2609,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
 	report["dangerous_dice"] = last_dangerous_dice   # Bug 23: Tough-weighted (p.12 "as many dice as Tough")
+	report["close_in"] = last_charge_close_in
 	# Instrument the objective outcome (field-test finding 1: the harness logged enemy distance but NEVER the
 	# model-to-marker distance, so "did the AI actually contest?" was unmeasurable). Record the post-move gap
 	# from the unit's NEAREST model to its NEAREST marker and whether it now sits in seize range (≤3", p.2).
@@ -2702,8 +2704,8 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 
 ## Automodus step 1.2: the executor scratch fields a preview_intent run may touch, restored afterwards.
 const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_in", "last_dangerous_dice", "last_dangerous_unstable_unit",
-	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "board_clamp_notes", "_rest_walls_cache",
-	"_rest_walls_frame", "_move_extra", "_sidestep_budget"]
+	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "last_charge_close_in", "board_clamp_notes",
+	"_rest_walls_cache", "_rest_walls_frame", "_move_extra", "_sidestep_budget"]
 
 
 ## Automodus step 1.2 (#1828): the landing preview is the ONE executor in a sandbox, never a second
@@ -7209,6 +7211,8 @@ func charge_path_probe(unit: GameUnit, target: GameUnit, band_in: float) -> Dict
 ## The charge snap of the last move, in inches: the core move door (`NmlCore.unit_move`) snaps a charge into base
 ## contact itself (GF/AoF 3.6 Charge Moves) and reports `snap_in`; CoreActivation.unit_move stores it here.
 var last_core_snap_in := 0.0
+## The models the door's charge close-in moved on the last move (`close_in`); execute_intent reports it as `close_in`.
+var last_charge_close_in := 0
 
 
 ## Pure given the unit: its alive models' world positions (static so the MP hover LOS path in

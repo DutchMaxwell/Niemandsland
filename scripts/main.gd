@@ -9782,6 +9782,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	var movers := solo_controller._moving_models(unit) if end_rush else []
 	var before := solo_controller._positions_of(movers)
 	var report: Dictionary = solo_controller.execute_intent(intent, ActIntent.blank_report(unit))
+	var close_in_line: String = CoreActivation.charge_close_in_line(unit.get_name(), int(report.get("close_in", 0)))
 	if object_manager != null and verb in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH] and CoreActivation.session_open(unit.unit_id):
 		# The Auto verb is the unit's declared movement, so the rules core checks the Auto move and its shot at it.
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE if verb == AiDecision.Action.ADVANCE else ObjectManager.MovementCap.RUSH)
@@ -9845,12 +9846,16 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 			CoreActivation.table_paid_dangerous(unit)
 		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
 		if SoloController.unit_gone(unit):
+			if not close_in_line.is_empty():
+				_log_rule_event(BattleLog.Category.GENERAL, close_in_line, true)
 			return
 	if verb == AiDecision.Action.CHARGE:
 		var gap_in: float = CoreActivation.melee_gap_in(unit, target)
 		if gap_in <= SoloController.MELEE_ENGAGE_IN:
 			await _run_human_attack(unit, target, true, true)   # the core's charge, activation, AI reply
 			return
+		if not close_in_line.is_empty():
+			_log_rule_event(BattleLog.Category.GENERAL, close_in_line, true)
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT,
 				"Auto: %s's charge falls short (%.1f\")" % [unit.get_name(), gap_in], true)

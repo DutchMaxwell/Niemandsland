@@ -30,6 +30,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if is_instance_valid(_main):
+		CoreActivation.reset_all(_main)
 	AiActRecorder.rules_epoch = _saved_epoch
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -142,3 +144,89 @@ func test_a_declared_charge_lands_and_brings_one_dangerous_test(kind: int, playe
 	var r := CoreActivation.unit_move(sc, att, CoreActivation.CAP_CHARGE, Vector3.ZERO, foe, 12.0, player)
 	assert_bool(bool(r.get("ok", false))).override_failure_message("refused: %s" % str(r.get("illegal", []))).is_true()
 	assert_int(sc.last_dangerous_dice).is_equal(3)
+
+
+## A unit that can fight: `tough` wounds per model and `attacks` melee attacks (0 = no weapon).
+func _battle_unit(pid: int, unit_name: String, at_in: Array, tough: int, attacks: int) -> GameUnit:
+	var u := _unit(pid, unit_name, at_in)
+	u.unit_properties["tough"] = tough
+	for m: ModelInstance in u.models:
+		m.wounds_max = tough
+		m.wounds_current = tough
+	var opr := OPRApiClient.OPRUnit.new()
+	if attacks > 0:
+		var w := OPRApiClient.OPRWeapon.new()
+		w.name = "Blade"
+		w.range_value = 0
+		w.attacks = attacks
+		opr.weapons = [w]
+	u.source_type = "opr"
+	u.source_data = opr
+	return u
+
+
+## The player's Auto Charge through `_run_player_intent`, with `dice` seeded for the charge's Dangerous test.
+## Returns the battle-log lines the activation wrote.
+func _player_auto_charge(att: GameUnit, foe: GameUnit, dice: Array) -> Array:
+	SoloHarness.start(_main, [2], 1)
+	SoloHarness.fast(_main)
+	SoloHarness.auto_saves(_main)
+	SoloHarness.lesson_paused(_main)
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
+	var n: int = _main.battle_log.entries().size()
+	await _main.core_activation_start(att)
+	assert_bool(SkirmishTable.next_dice(_main, dice)).override_failure_message("no seed for %s" % [dice]).is_true()
+	await SoloHarness.auto_verb(_main, att, AiDecision.Action.CHARGE, foe)
+	await E2EBoot.settle(get_tree())
+	return _main.battle_log.entries().slice(n).map(func(e: Dictionary) -> String: return str(e["text"]))
+
+
+## The close-in sentence is written once over the whole charge: the player's Auto Charge closes in, takes its
+## Dangerous test and fights, and the melee's close-in line is the only one. (The assertion this suite lost.)
+func test_a_player_charge_that_fights_says_its_close_in_once(timeout := 120000) -> void:
+	var o: Node3D = _main.terrain_overlay
+	o.grid_cells[o.world_to_cell(Vector3(-1.5, 0, 4.5) * IN)] = o.TerrainType.DANGEROUS
+	var att := _battle_unit(1, "Chargers", [[-1.3, 0.0], [-2.6, 0.0], [-3.9, 0.0]], 1, 4)
+	var foe := _battle_unit(2, "Target", [[-2.4, 11.4]], 12, 0)
+	foe.is_activated = true
+	_unit(1, "Reserve", [[20.0, -20.0]])
+	var lines := await _player_auto_charge(att, foe, [6, 6, 6])
+	var said := "\n".join(lines)
+	assert_int(lines.filter(func(l: String) -> bool: return l.contains("close in to base contact")).size()) \
+		.override_failure_message(said).is_equal(1)
+	assert_str(said).override_failure_message(said).contains("Melee result: ")
+
+
+## A player's Auto Charge that closes in over Dangerous Terrain and loses all its models to the test says the
+## close-in once, not silence.
+func test_a_player_charge_that_dies_on_dangerous_after_closing_in_says_it_once(timeout := 120000) -> void:
+	var o: Node3D = _main.terrain_overlay
+	o.grid_cells[o.world_to_cell(Vector3(-1.5, 0, 4.5) * IN)] = o.TerrainType.DANGEROUS
+	var att := _battle_unit(1, "Chargers", [[-1.3, 0.0], [-2.6, 0.0], [-3.9, 0.0]], 1, 4)
+	var foe := _battle_unit(2, "Target", [[-2.4, 11.4]], 12, 0)
+	foe.is_activated = true
+	_unit(1, "Reserve", [[20.0, -20.0]])
+	var lines := await _player_auto_charge(att, foe, [1, 1, 1])
+	var said := "\n".join(lines)
+	assert_int(att.get_alive_count()).override_failure_message(said).is_equal(0)
+	assert_str(said).override_failure_message(said).contains("Dangerous terrain test for the whole unit")
+	assert_int(lines.filter(func(l: String) -> bool: return l.contains("close in to base contact")).size()) \
+		.override_failure_message(said).is_equal(1)
+
+
+## A player's Auto Charge that closes in and then falls short because the Dangerous test killed the front
+## model says the close-in once before the falls-short line.
+func test_a_player_charge_that_falls_short_says_its_close_in_once(timeout := 120000) -> void:
+	var o: Node3D = _main.terrain_overlay
+	o.grid_cells[o.world_to_cell(Vector3(-1.5, 0, 4.5) * IN)] = o.TerrainType.DANGEROUS
+	o.grid_cells[o.world_to_cell(Vector3(1.5, 0, 4.5) * IN)] = o.TerrainType.DANGEROUS
+	var att := _battle_unit(1, "Chargers", [[-1.3, 0.0], [-2.6, 0.0], [-2.6, -5.0], [-2.6, -7.0], [-2.6, -9.0]], 1, 4)
+	var foe := _battle_unit(2, "Target", [[-2.4, 11.4]], 12, 0)
+	foe.is_activated = true
+	_unit(1, "Reserve", [[20.0, -20.0]])
+	var lines := await _player_auto_charge(att, foe, [1, 1, 6, 6, 6])
+	var said := "\n".join(lines)
+	assert_int(att.get_alive_count()).override_failure_message(said).is_equal(3)
+	assert_str(said).override_failure_message(said).contains("charge falls short")
+	assert_int(lines.filter(func(l: String) -> bool: return l.contains("close in to base contact")).size()) \
+		.override_failure_message(said).is_equal(1)

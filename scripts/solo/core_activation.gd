@@ -6046,6 +6046,15 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 
 
+## The door's charge close-in sentence (GF / AoF 3.6 Charge Moves), worded as the melee's close-in line: for a charge
+## that closes in and ends before the melee. Empty when `closed` <= 0.
+static func charge_close_in_line(who: String, closed: int) -> String:
+	if closed <= 0:
+		return ""
+	return "%s: %d model%s close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)" % [
+		who, closed, "" if closed == 1 else "s"]
+
+
 ## Lands the core's legal answer `r` for `unit` (see `unit_move`); `record` false writes no `move` decision (the caller's
 ## own action record names the move). Returns the answer unchanged.
 static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in: float, goal: Vector3, player := false,
@@ -6062,6 +6071,7 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	sc.last_flow_order = []
 	sc.last_move_paths = []
 	sc.last_core_snap_in = 0.0
+	sc.last_charge_close_in = int(r.get("close_in", 0))
 	var n: Dictionary = r["notes"]
 	if not bool(r["moved"]):   # no placement or crossing test; a block may still have turned on the spot
 		if r.has("pose") and sc._preview_depth == 0:
