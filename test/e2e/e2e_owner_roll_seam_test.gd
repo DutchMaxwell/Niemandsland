@@ -24,6 +24,8 @@ var _seam_done := false
 
 
 func before_test() -> void:
+	# A named host, as on a machine with a saved player name: opening a room registers it on every such machine.
+	ProjectSettings.set_setting("niemandsland/player_name", "Ada")
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -35,6 +37,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	ProjectSettings.set_setting("niemandsland/player_name", "")
 	if _main != null:
 		_main.network_manager = _real_net
 	if _net != null:
@@ -59,7 +62,10 @@ func _fake_session(peer_to_slot: Dictionary, names: Dictionary) -> void:
 		+ "func seed_host_identity() -> void:\n\tpass\n" \
 		+ "func push_slot_table_to_peer(_peer_id: int) -> void:\n\tpass\n" \
 		+ "func push_busy_state_to_peer(_peer_id: int) -> void:\n\tpass\n" \
-		+ "func sync_rulers_to_peer(_peer_id: int) -> void:\n\tpass\n"
+		+ "func sync_rulers_to_peer(_peer_id: int) -> void:\n\tpass\n" \
+		# The real two ask the scene tree's `multiplayer`, which an off-tree double does not have (null).
+		+ "func set_host_name(player_name: String) -> void:\n\tplayer_names[1] = player_name\n" \
+		+ "func broadcast_player_name(_player_name: String) -> void:\n\tpass\n"
 	assert_int(src.reload()).is_equal(OK)
 	_net = src.new()
 	_net.peer_to_slot = peer_to_slot
@@ -775,6 +781,7 @@ func test_a_kept_cancel_does_not_outlive_its_table_or_room(gone: String,
 		_rejoin.replace_table()
 	else:
 		_rejoin.open_new_room()
+		assert_str(str(_net.player_names.get(1, ""))).override_failure_message("the new room registers the host by name").is_equal("Ada")
 	await _rejoin_into_slot(GUEST_PEER + 1, 2)
 	assert_int(_cancellations().size()).override_failure_message(
 		"a cancel from the last %s was said again" % ("table" if gone == "table_replaced" else "room")).is_equal(sent_before)
