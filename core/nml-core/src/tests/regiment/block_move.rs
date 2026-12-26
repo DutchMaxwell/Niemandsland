@@ -317,7 +317,7 @@ fn a_hero_beside_the_block_counts_with_his_printed_base() {
         (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![1], Vec::new(), Vec::new(), Vec::new()]), std::rc::Rc::new(vec![None, Some(0), None, None]));
         let frame = Block { centre: [x, 0.0, 0.0], facing_rad: 0.0, frontage: 5, start_frontage: 5, half_extents: [2.5 * SMALL, SMALL] };
         st.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [x, 0.0, SMALL], frontage: 5, start_models: 10 });
-        st.positions[0] = slot_offsets(&vec![[SMALL, SMALL]; 10], 5).into_iter().map(|l| frame.to_world(l)).collect();
+        st.positions[0] = slot_offsets(&[[SMALL, SMALL]; 10], 5).into_iter().map(|l| frame.to_world(l)).collect();
         st.positions[1] = vec![frame.to_world([2.5 * SMALL + hero_w / 2.0, SMALL - hero_d / 2.0])];
         let radii = std::rc::Rc::make_mut(&mut st.radii);
         (radii[0], radii[1], radii[2]) = (vec![SMALL / 2.0; 10], vec![(hero_w / 2.0).hypot(hero_d / 2.0)], vec![IN2M]);

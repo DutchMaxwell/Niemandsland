@@ -394,7 +394,7 @@ fn best_place(state: &State, u: usize, shown: Arc, wall: &Obb, ground: &Ground) 
     let along = Block { centre: [0.0; 3], facing_rad: wall.yaw, ..block(state, u)? }.to_world([1.0, 0.0]);
     let mut places: Vec<((usize, i64), Pose)> = flush_poses(state, u, shown, wall, &others, Some(&ground.table))?.into_iter()
         .map(|p| (score((p.centre[0] - wall.c[0]) * along[0] + (p.centre[2] - wall.c[1]) * along[2]), p)).collect();
-    places.sort_by(|a, b| b.0.cmp(&a.0));
+    places.sort_by_key(|p| std::cmp::Reverse(p.0));
     places.into_iter().find(|&(_, to)| stood(state, u, to).is_some_and(|st| {
         let rects: Vec<Obb> = moved_bases(&st, u).into_iter().map(|(p, he)| rect(p, he, to.facing_rad)).collect();
         rects.iter().all(|r| crate::regiment::obb_inside(r, &ground.table)) && others.iter().all(|&v| !crate::regiment::rects_hit(&rects, &st, v, OVERLAP_M))
@@ -521,7 +521,7 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
     let mut sides = vec![first];
     if let Some((_, counts)) = votes(state, charger, target) {
         let mut rest: Vec<(Arc, usize)> = ARCS.into_iter().zip(counts).filter(|&(a, _)| Some(a) != first).collect();
-        rest.sort_by(|a, b| b.1.cmp(&a.1));
+        rest.sort_by_key(|r| std::cmp::Reverse(r.1));
         sides.extend(rest.into_iter().map(|(a, _)| Some(a)));
     }
     let (mut touched, mut why) = (None, None);
