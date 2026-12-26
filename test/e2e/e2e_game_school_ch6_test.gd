@@ -128,14 +128,31 @@ func test_s06_six_steps_complete(timeout := 60000) -> void:
 	assert_int(_suppression_count()).is_equal(0)
 
 
-func test_s06_unlucky_melee_keeps_continue_available(timeout := 60000) -> void:
-	await _complete_s06(47)
-	assert_int(_suppression_count()).is_equal(1)
+## Tray seed 47 wipes Alpha Squad out in the fight.
+func test_s06_a_wiped_squad_is_told_and_offered_a_new_try(timeout := 60000) -> void:
+	var alpha := _find("alpha")
+	await _charge_and_fight(alpha, _find("target"), 47)
+	assert_int(alpha.get_alive_count()).override_failure_message("fixture: the seed no longer wipes the squad").is_equal(0)
+	await Boot.settle(get_tree())
 
-	# Once the chapter is complete, the same table can end normally.
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	var retry := card.find_child("RetryButton", true, false) as Button
+	assert_object(retry).override_failure_message("the card offers no new try").is_not_null()
+	if retry == null:
+		return
+	assert_bool(retry.is_visible_in_tree()).is_true()
+	assert_str((card.find_child("StepText", true, false) as Label).text).contains("wiped out")
+	assert_bool((card.find_child("ContinueButton", true, false) as Button).visible).is_false()
+	assert_bool((card.find_child("ChapterListButton", true, false) as Button).visible).is_true()
+	assert_bool(card.get_signal_connection_list("retry_pressed").is_empty()).override_failure_message("Try again leads nowhere").is_false()
+	var progress := SpielschuleProgress.new(TEST_CFG)
+	progress.load_from_disk()
+	assert_bool(progress.is_completed("S-06")).is_false()
+
+	# The table stays open behind the card, however many rounds it is asked to end.
 	await RoundHarness.end_solo_round(_main)
-	assert_bool(RoundHarness.is_game_finished(_main)).is_true()
-	assert_bool(_main.has_node("GameOverLayer")).is_true()
+	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
+	assert_bool(_main.has_node("GameOverLayer")).is_false()
 
 
 func test_charge_ruler_reads_above_the_bases_then_clears(timeout := 60000) -> void:
@@ -166,6 +183,12 @@ func _charge_into_contact(alpha: GameUnit, target: GameUnit) -> void:
 		_lesson.current_index(), str(_lesson._facts.snapshot().tags.get("alpha", {}).get("enemy_gap_in"))]).is_true()   # charge reached contact
 
 
+func _charge_and_fight(alpha: GameUnit, target: GameUnit, tray_seed: int) -> void:
+	await _charge_into_contact(alpha, target)
+	_main.seed_tray_rng(tray_seed)
+	await _main._run_human_attack(alpha, target, true)
+
+
 func _complete_s06(tray_seed: int) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
 	var alpha := _find("alpha")
@@ -173,16 +196,12 @@ func _complete_s06(tray_seed: int) -> void:
 	var target := _find("target")
 	assert_object(target).is_not_null()
 
-	await _charge_into_contact(alpha, target)
-	_main.seed_tray_rng(tray_seed)
-	await _main._run_human_attack(alpha, target, true)
+	await _charge_and_fight(alpha, target, tray_seed)
 
 	# The whole melee resolves inside that one call: pile-in, strike-back and consolidation all
 	# happened, so the last three steps (each "then press Continue") need three Continue presses.
 	# Each press waits (bounded) for the runner to leave the step, so no two land back-to-back.
 	assert_bool(await _wait_index(3)).is_true()   # the fight resolved, pile-in step is current
-	if tray_seed == 47:
-		assert_int(alpha.get_alive_count()).is_equal(0)
 	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
 	assert_bool(_main.has_node("GameOverLayer")).override_failure_message("Game over covers Continue at the pile-in step").is_false()
 	assert_bool(await _continue_and_wait(3)).is_true()   # pile-in read

@@ -18034,6 +18034,8 @@ func _start_lesson(_object_count: int) -> void:
 	card.skip_pressed.connect(runner.skip_step)
 	card.leave_pressed.connect(_leave_lesson)
 	card.stay_pressed.connect(func() -> void: card.hide())
+	card.retry_pressed.connect(_retry_lesson)
+	runner.chapter_lost.connect(card.show_lost)
 	runner.step_changed.connect(card.show_step)
 	runner.chapter_skipped.connect(card.show_skipped)
 	runner.chapter_completed.connect(func(id: String) -> void:
@@ -18047,6 +18049,17 @@ func _leave_lesson() -> void:
 	ProjectSettings.set_setting("niemandsland/open_game_school", true)
 	_end_online_session()
 	get_tree().change_scene_to_file("res://scenes/startup_menu.tscn")
+
+
+## The lesson card's "Try again": the same chapter on a fresh table, armed the way the start menu arms it.
+func _retry_lesson() -> void:
+	var chapter := _scenario_chapter
+	await _scenario_loader.end_lesson()
+	ProjectSettings.set_setting("niemandsland/scenario_mode", true)
+	ProjectSettings.set_setting("niemandsland/scenario_path", String(Spielschule.chapter(chapter).get("scenario", "")))
+	ProjectSettings.set_setting("niemandsland/scenario_chapter", chapter)
+	_end_online_session()
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
 ## A lesson step's action button: import a bundled practice army so an offline player can continue.
