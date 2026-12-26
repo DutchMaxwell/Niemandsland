@@ -835,6 +835,7 @@ func _ready() -> void:
 	opr_army_manager.armies_cleared.connect(_solo_drop_ai_queues)
 	opr_army_manager.armies_cleared.connect(_solo_drop_mission_state.bind("the table was cleared"))   # …nor its mission
 	opr_army_manager.armies_cleared.connect(func() -> void: _solo_game_finished = false)   # …nor its result (a guest's clear too)
+	opr_army_manager.armies_cleared.connect(_refresh_cited_hints)
 
 	# Set army_manager reference on SaveManager for GameUnit serialization
 	save_manager.army_manager = opr_army_manager
@@ -4689,7 +4690,7 @@ func _hint_cite() -> String:
 
 
 func _refresh_cited_hints() -> void:
-	CitedHints.refresh(get_tree(), _hint_cite())
+	CitedHints.refresh(self, _hint_cite())
 
 
 ## The table's game system: the value the table was set to, else the system of the first loaded list (lowest slot),
@@ -14259,8 +14260,8 @@ func _build_success_controls() -> void:
 	_modifier_value_label = HouseStyle.label("", HouseStyle.BODY)
 	_modifier_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_modifier_value_label.custom_minimum_size = Vector2(MODIFIER_VALUE_MIN_WIDTH, 0)
-	CitedHints.bind(_modifier_value_label, "Applied to every die. Natural 6 always succeeds," \
-		+ " natural 1 always fails (OPR Core Rules %s).", _hint_cite())
+	CitedHints.bind(_modifier_value_label, "When counting successes on your roll, a natural 6 always succeeds" \
+		+ " and a natural 1 always fails (OPR Core Rules %s).", _hint_cite())
 	var stepper := HouseStyle.stepper([-1, 1], _modifier_value_label, _on_modifier_delta_pressed, "Modifier", true)
 	var modifier_row := HouseStyle.field_row("Modifier", stepper)
 	modifier_row.name = "ModifierRow"
@@ -17270,6 +17271,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_solo_forget_drawn_sides()   # an earlier game's sides: the host's state says which there are now
 	save_manager._deserialize_game_state(state.get("game_state", {}))
 	_solo_restore_drawn_sides()
+	_refresh_cited_hints()
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	sync_scout_phase_overlay()
@@ -17829,6 +17831,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	save_manager._restore_markers_after_load()
 	save_manager._restore_regiments_after_load()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
+	_refresh_cited_hints()   # after the spawned models register their units, so the resolved system sees them
 
 	_finish_army_stream(restore_gen, player_id)
 	print("[ArmySync] Army built for player_id=%d (%d units)" % [player_id, units.size()])

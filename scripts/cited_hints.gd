@@ -13,6 +13,9 @@ static func bind(control: Control, text: String, cite: String) -> void:
 	control.tooltip_text = text % cite
 
 
-static func refresh(tree: SceneTree, cite: String) -> void:
-	for control: Control in tree.get_nodes_in_group(GROUP):
-		control.tooltip_text = str(control.get_meta(TEXT_META)) % cite
+static func refresh(table: Node, cite: String) -> void:
+	if table == null or not table.is_inside_tree():
+		return
+	for control: Control in table.get_tree().get_nodes_in_group(GROUP):
+		if table.is_ancestor_of(control):
+			control.tooltip_text = str(control.get_meta(TEXT_META)) % cite
