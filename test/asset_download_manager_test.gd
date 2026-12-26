@@ -138,8 +138,9 @@ func test_guard_is_released_when_a_downloading_manager_is_freed() -> void:
 	DirAccess.remove_absolute(path)  # cleanup
 
 
-## A scene change takes the old scene out of the tree at once and frees it later in the same frame. A manager that waits
-## for its turn there goes on without a tree: it gives up, claims nothing and asks for nothing.
+## A scene change takes the old scene out of the tree at once and frees it later in the same frame.
+## A manager that waits for its turn there goes on without a tree: it gives up, claims nothing and
+## asks for nothing.
 func test_a_wait_for_a_busy_file_ends_when_the_manager_leaves_the_tree() -> void:
 	var sha := "adm_left_single"
 	var stuck := StuckProbeManager.new()
@@ -151,7 +152,7 @@ func test_a_wait_for_a_busy_file_ends_when_the_manager_leaves_the_tree() -> void
 	_ensure_into(m, sha, results, "m")
 	await get_tree().process_frame
 	remove_child(m)
-	assert_bool(await _comes(results, "m")).override_failure_message("the wait never came back").is_true()
+	assert_bool(await _comes(results, "m")).override_failure_message("no answer").is_true()
 	assert_str(str(results.get("m", "-"))).is_empty()
 	assert_int(RaceProbeManager.performed).is_equal(0)
 
@@ -168,9 +169,10 @@ func test_a_manager_outside_the_tree_does_not_take_over_a_file_that_comes_free()
 	await get_tree().process_frame
 	remove_child(m)
 	stuck.free()
-	assert_bool(await _comes(results, "m")).override_failure_message("the wait never came back").is_true()
-	assert_int(RaceProbeManager.performed).override_failure_message("a request without a tree").is_equal(0)
-	assert_bool(AssetDownloadManager._in_flight.has(m.cache_path(sha))).override_failure_message("the file stays claimed").is_false()
+	assert_bool(await _comes(results, "m")).override_failure_message("no answer").is_true()
+	assert_int(RaceProbeManager.performed).is_equal(0)   # no request without a tree
+	var claimed := AssetDownloadManager._in_flight.has(m.cache_path(sha))
+	assert_bool(claimed).override_failure_message("the file stays claimed").is_false()
 
 
 ## The same for the pool of a batch, the loop before each file.
@@ -183,12 +185,14 @@ func test_a_batch_that_waits_for_a_busy_file_ends_when_the_manager_leaves_the_tr
 	await get_tree().process_frame
 	remove_child(m)
 	var came := await _comes(results, "file")
-	assert_bool(AssetDownloadManager._in_flight.erase(path)).override_failure_message("the other manager's claim is gone").is_true()
+	var still_theirs := AssetDownloadManager._in_flight.erase(path)
+	assert_bool(still_theirs).override_failure_message("the other claim is gone").is_true()
 	assert_bool(came).override_failure_message("the wait never came back").is_true()
 	assert_bool(results.get("file", true)).is_false()
 
 
-## A scene part added after its scene has left the tree: its manager never got ready and has no request node.
+## A scene part added after its scene has left the tree: its manager never got ready and has no
+## request node.
 func test_a_manager_that_never_was_in_the_tree_asks_for_nothing() -> void:
 	var m: AssetDownloadManager = auto_free(AssetDownloadManager.new())
 	var results := {}
@@ -198,11 +202,13 @@ func test_a_manager_that_never_was_in_the_tree_asks_for_nothing() -> void:
 	assert_bool(results.get("file", true)).is_false()
 
 
-## The menu's biome picture is still being prepared when the menu goes: no forest is added to a scene that has left.
+## The menu's biome picture is still being prepared when the menu goes: no forest is added to a
+## scene that has left.
 func test_a_biome_picture_that_left_the_tree_prepares_no_forest() -> void:
-	var rock: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/terrain/reference/hero/rock.json"))
+	var manifest := "res://assets/terrain/reference/hero/rock.json"
+	var rock: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(manifest))
 	var path := "user://reference_terrain_cache/%s.glb" % rock.sha256
-	AssetDownloadManager._in_flight[path] = true   # the rock is on its way: nothing here asks the network
+	AssetDownloadManager._in_flight[path] = true   # on its way: nothing here asks the network
 	var picture: Node3D = auto_free(preload("res://scripts/visual/grassland_reference.gd").new())
 	picture.biome = "frozen_tundra"
 	add_child(picture)
