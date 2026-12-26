@@ -13761,16 +13761,16 @@ func _on_end_battle_confirmed() -> void:
 	_change_to_main_menu()
 
 
-## The one way from the table to the main menu. A scene change takes the table out of the tree at once and frees it later in
+## The one way from the table to another scene, the main menu unless told otherwise. A scene change takes the table out of the tree at once and frees it later in
 ## the same frame. Done in the middle of process_frame (a card answers there), the waits still to come in that signal go on
 ## without a tree, and the exported game ends. Queued from process_frame, it runs after all of them and before the next;
 ## queued twice, it also runs after the calls they defer. Until then no autosave: a guest who leaves is no guest any more, and
 ## the host's table would go into their own slots.
-func _change_to_main_menu() -> void:
+func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 	if _autosave_controller != null:
 		_autosave_controller.set_lesson_paused(true)
 	await get_tree().process_frame
-	var leave := func() -> void: get_tree().change_scene_to_file.call_deferred("res://scenes/startup_menu.tscn")
+	var leave := func() -> void: get_tree().change_scene_to_file.call_deferred(scene)
 	leave.call_deferred()
 
 
@@ -18083,7 +18083,7 @@ func _retry_lesson() -> void:
 	ProjectSettings.set_setting("niemandsland/scenario_path", String(Spielschule.chapter(chapter).get("scenario", "")))
 	ProjectSettings.set_setting("niemandsland/scenario_chapter", chapter)
 	_end_online_session()
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	_change_to_main_menu("res://scenes/main.tscn")
 
 
 ## One way out of a lesson, chosen once: a second press, or a press on a card the lesson has left, does nothing.

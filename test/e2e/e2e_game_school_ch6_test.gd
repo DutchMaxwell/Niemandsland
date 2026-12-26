@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Flow := preload("res://test/e2e/school_flow.gd")
+const MenuWays := preload("res://test/e2e/e2e_back_to_menu_test.gd")
 const INCH := 0.0254
 const TEST_CFG := "user://test_game_school_ch6.cfg"
 const ORDINARY_SAVE := "user://test_ch6_ordinary.nml"
@@ -13,6 +14,7 @@ const FLAGS := ["niemandsland/scenario_mode", "niemandsland/scenario_path",
 
 var _saved: Dictionary = {}
 var _root_before: Array
+var _scene_before: Node
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _lesson: LessonRunner
@@ -20,7 +22,9 @@ var _pump: Timer
 
 
 func before_test() -> void:
+	UpdateChecker.set_enabled(false)   # the menu must not reach the network from a test
 	_root_before = Boot.root_children(get_tree())
+	_scene_before = get_tree().current_scene
 	for flag in FLAGS:
 		_saved[flag] = ProjectSettings.get_setting(flag)
 	if FileAccess.file_exists(TEST_CFG):
@@ -45,6 +49,7 @@ func after_test() -> void:
 	for path: String in [TEST_CFG, ORDINARY_SAVE]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	get_tree().current_scene = _scene_before
 	Boot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -195,6 +200,37 @@ func test_s06_one_way_out_is_taken_once(timeout := 60000) -> void:
 
 	assert_array(_new_scenes()).override_failure_message("Leave was chosen first: the menu, and nothing after it") \
 		.contains_exactly(["res://scenes/startup_menu.tscn"])
+
+
+## Try again takes the table away. Table code still waiting for the next frame must have had its turn first.
+func test_s06_try_again_opens_a_fresh_table_after_the_waits(timeout := 90000) -> void:
+	get_tree().current_scene = _main   # as in the game: only the current scene is taken away
+	await _lose_the_squad()
+	var old_table := _main.get_instance_id()
+	var seen := {"turns": 0, "without_tree": 0}
+	await get_tree().physics_frame
+	var late := MenuWays.LateWait.new()
+	late.seen = seen
+	_main.add_child(late)
+	late.run()
+	(_main.get_node("UI/LessonCard").find_child("RetryButton", true, false) as Button).pressed.emit()
+	var deadline := Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < deadline:
+		var scene := get_tree().current_scene
+		if scene != null and scene.get_instance_id() != old_table and scene.has_node("LessonRunner"):
+			break
+		await get_tree().process_frame
+
+	assert_int(seen.turns).override_failure_message("the wait on the table never had a turn").is_greater(0)
+	assert_int(seen.without_tree).override_failure_message("code of the table went on after the table had left the tree").is_equal(0)
+	_main = get_tree().current_scene
+	assert_bool(_main != null and _main.get_instance_id() != old_table and _main.has_node("LessonRunner")) \
+		.override_failure_message("no fresh lesson table came").is_true()
+	if _main == null or not _main.has_node("LessonRunner"):
+		return
+	_lesson = _main.get_node("LessonRunner") as LessonRunner
+	assert_int(_lesson.current_index()).is_equal(0)
+	assert_int(_find("alpha").get_alive_count()).override_failure_message("Alpha Squad is not back").is_greater(0)
 
 
 func _lose_the_squad() -> void:
