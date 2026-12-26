@@ -1313,6 +1313,7 @@ static func _whole_items(unit_data: Dictionary) -> Dictionary:
 func _apply_selected_upgrade_rules(unit, selected_upgrades: Array) -> void:
 	var role_counts: Dictionary = {}      # rule name -> number of models that carry it
 	var role_unit_wide: Dictionary = {}   # rule name -> true if any entry upgrades ALL models
+	var role_command: Dictionary = {}     # rule name -> true for a command-group upgrade
 	for su in selected_upgrades:
 		if not (su is Dictionary):
 			continue
@@ -1320,8 +1321,10 @@ func _apply_selected_upgrade_rules(unit, selected_upgrades: Array) -> void:
 		if not (option is Dictionary):
 			continue
 		var affects_all := false
+		var command_group := false
 		var upgrade = su.get("upgrade", {})
 		if upgrade is Dictionary:
+			command_group = bool(upgrade.get("isCommandGroup", false))
 			var affects = upgrade.get("affects", {})
 			if affects is Dictionary and str(affects.get("type", "")) == "all":
 				affects_all = true
@@ -1334,6 +1337,8 @@ func _apply_selected_upgrade_rules(unit, selected_upgrades: Array) -> void:
 			role_counts[full] = int(role_counts.get(full, 0)) + 1
 			if affects_all:
 				role_unit_wide[full] = true
+			if command_group or full in ["Sergeant", "Musician", "Banner"]:
+				role_command[full] = true
 	for full in role_counts:
 		var count: int = int(role_counts[full])
 		# Every role's bonus is listed on the unit card as a rule (name + effect on hover).
@@ -1343,7 +1348,10 @@ func _apply_selected_upgrade_rules(unit, selected_upgrades: Array) -> void:
 		# ring marks the bearer model. NOT added to `equipment` (which the card also renders) — that
 		# would duplicate the rule line. A whole-unit ("all models") gain stays card-only.
 		if unit.size > 1 and not bool(role_unit_wide.get(full, false)) and count < unit.size:
-			unit.equipment_items.append({"name": full, "count": count, "rules": []})
+			var entry := {"name": full, "count": count, "rules": []}
+			if bool(role_command.get(full, false)):
+				entry["command_group"] = true
+			unit.equipment_items.append(entry)
 
 
 ## The special-rule names an upgrade item GRANTS, read from both the "specialRules"
@@ -1957,6 +1965,7 @@ func _parse_unit_from_list(list_unit: Dictionary, book_data: Dictionary, game_sy
 
 	unit.id = unit_def_id
 	unit.selection_id = selection_id
+	unit.game_system = game_system_abbrev
 	unit.combined = list_unit.get("combined", false)
 	var join_target = list_unit.get("joinToUnit", null)
 	unit.join_to_unit = join_target if join_target is String else ""

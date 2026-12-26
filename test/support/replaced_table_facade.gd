@@ -82,6 +82,13 @@ static func receive_table(main: Node, replaced: bool) -> void:
 	await main._rpc_sync_game_state(state)
 
 
+## A guest's fresh Join from a table of its own: the host's first state replaces that table.
+static func join_from_own_table(main: Node) -> void:
+	if main.has_method("_join_a_new_table"):
+		main._join_a_new_table()
+	await receive_table(main, false)
+
+
 ## The two ways a host sends its table: after its load to all, or to one peer that joins or rejoins.
 static func send_table(main: Node, after_load: bool) -> void:
 	if after_load:
