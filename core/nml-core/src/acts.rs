@@ -1535,7 +1535,7 @@ pub const PENDING_EPOCH_AOFR_FULL_ROWS: u32 = 208;
 /// Pending (AoF: Regiments): a regiment charged in its flank tests morale at -1 after that melee, at -2 from the rear
 /// (`regiment::flanking_morale`). Below 209 the roll stays byte-identical.
 pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
-/// Reserved (AoF: Regiments): impact hits come from a regiment's front rows. Nothing reads it yet.
+/// Pending (AoF: Regiments): impact hits come from a regiment's two front rows (`sim::stamp_impact_models`).
 pub const PENDING_EPOCH_AOFR_IMPACT_ROWS: u32 = 210;
 /// Reserved (AoF: Regiments): a regiment braces against a charge to its front. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
