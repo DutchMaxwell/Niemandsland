@@ -172,3 +172,21 @@ func test_clear_empties_history() -> void:
 	mgr.clear()
 	assert_bool(mgr.can_undo()).is_false()
 	assert_bool(mgr.can_redo()).is_false()
+
+
+func test_delete_action_undo_skips_a_node_that_is_gone() -> void:
+	var gone := Node3D.new()
+	add_child(gone)
+	var live := _make_node()
+	live.visible = true
+	var no_models: Array[ModelInstance] = []
+	var no_wounds: Array[int] = []
+	var no_alive: Array[bool] = []
+	var nodes: Array[Node3D] = [gone, live]
+	var action := UndoManager.DeleteAction.new(no_models, no_wounds, no_alive, nodes, null)
+	action.redo()
+	assert_bool(live.visible).is_false()
+	gone.free()
+	action.undo()
+	assert_bool(live.visible).is_true()
+	assert_bool(live.get_meta("deleted", true)).is_false()

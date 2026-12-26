@@ -458,6 +458,8 @@ class DeleteAction extends UndoableAction:
 			if _net != null:
 				_net.broadcast_model_wounds(model)
 		for node in _nodes:
+			if not is_instance_valid(node):
+				continue
 			_set_node_hidden(node, true)
 			_broadcast_node_visibility(node, false)
 
@@ -473,6 +475,8 @@ class DeleteAction extends UndoableAction:
 			if _net != null:
 				_net.broadcast_model_wounds(model)
 		for node in _nodes:
+			if not is_instance_valid(node):
+				continue
 			_set_node_hidden(node, false)
 			_broadcast_node_visibility(node, true)
 
