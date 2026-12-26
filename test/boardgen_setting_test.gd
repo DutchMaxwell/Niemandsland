@@ -168,6 +168,28 @@ func test_the_setup_preview_lays_the_board_without_its_setting() -> void:
 	board.free()
 
 
+## Create pressed while the preview's board is built: the page goes, and who asked for the picture goes with it.
+func test_the_setup_preview_of_a_closed_page_asks_nobody_and_leaves_no_board() -> void:
+	var page := Node.new()
+	var table := StubTable.new()
+	page.add_child(table)
+	add_child(page)
+	var asked_after := [0]
+	var boards := Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+	var got: Array = []
+	var ask := func() -> bool:
+		asked_after[0] += 0 if is_instance_valid(table) else 1
+		return true
+	(func() -> void: got.append(await BoardgenGreybox.preview(table, str_to_var(FileAccess.get_file_as_string(FIXTURE)), "tiefwerk", ask, 10.0))).call()
+	page.free()
+	var until := Time.get_ticks_msec() + 20000
+	while got.is_empty() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_array(got).override_failure_message("the preview of a closed page laid a board, or never came to its end").is_equal([null])
+	assert_int(asked_after[0]).override_failure_message("the preview asked somebody who is gone with its page").is_equal(0)
+	assert_float(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)).override_failure_message("the board of a closed page stays").is_less_equal(boards)
+
+
 func test_neither_the_hall_nor_the_square_is_built_any_more() -> void:
 	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
 	assert_object(board.get_node_or_null("TableSetting/Backdrop")).override_failure_message("the hall is still built").is_null()
