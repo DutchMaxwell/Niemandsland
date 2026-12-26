@@ -42,6 +42,7 @@ The owner is the one who takes the next step. Everybody else waits, whatever arr
 | guest back, reports an answer | host | counts it when the question is still open | at once |
 | guest lost, nothing open, their turn | that guest | returns and plays; the host may save or leave | none, as today |
 | guest lost again on the way back | host | as for the first loss, the time goes on | rest of the 25 s |
+| a returned attacker, asked for the rest of their attack, is lost again | host | waits and asks them once more when they are back; when the time is over, closes the attack without these throws; never an automatic one | rest of the 25 s |
 | guest lost, activation of the host open | host | plays on | none |
 | guest lost during a drag or Re-Deployment | host | drops the preview | at once |
 | host lost, its own activation open | host | plays on, keeps its open question for the return | while the room lives |

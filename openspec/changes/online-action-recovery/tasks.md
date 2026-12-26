@@ -44,6 +44,7 @@ on two tables over a real relay unless it says otherwise. Tasks marked *parallel
 - [ ] 3.2 Rules core: the input "the attacker stops here", its line, both bindings. *Parallel* to everything before
   3.5. Proof in the core: a melee and a volley stopped after each of their throws; strike back, result, Morale Test,
   Fatigue and step back are the same as when the remaining weapons had missed; every recorded game replays unchanged.
+  The change `allied-computer-turn` uses the same input for an attack of the computer that fails.
 - [ ] 3.3 The board of a declared attack and its inputs reach the host's record. Depends on 3.1. First the size of
   that message is measured. Proof: the host's core gives the same losses from the record as the guest's table shows.
 - [ ] 3.4 Settling, first part: nothing landed goes back to the start, owed Morale Tests are taken; one time of 25
@@ -53,7 +54,9 @@ on two tables over a real relay unless it says otherwise. Tasks marked *parallel
 - [ ] 3.5 Settling, second part: the host's table closes a cut attack. Depends on 3.2, 3.3 and 3.4. Proof: cut between
   two wounds, before the strike back, during it, after it before the Morale Test, and when the attack only missed;
   each with the attacker away, back in time, and with only the host's connection lost. In the last two every open
-  weapon is thrown once and no recorded one again. Lost a second time after 30 seconds: the rest falls away at once.
+  weapon is thrown once and no recorded one again. Lost a second time after 18 seconds and back in time: asked once
+  more, no automatic throw, no weapon twice, and nobody can press Activate meanwhile. Lost a second time after 30
+  seconds: the rest falls away at once.
 - [ ] 3.6 The End and an answer are confirmed, kept and reported once. Depends on 3.4 and 2.5. *Parallel* to 3.5.
   Proof: the End lost, the confirmation lost, the last walk and the End lost, a walk back to the same point; an answer
   given into the lost connection; a question with five seconds left.
