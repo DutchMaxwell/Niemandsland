@@ -1,0 +1,124 @@
+extends GdUnitTestSuite
+## Ctrl+Z belongs to the table whose figures the action holds: a load, Clear Table or a new list for one seat must not let
+## the key take back a move of the old table. A new list for ONE seat keeps the other seat's history. Real: main scene,
+## the real drag, SaveManager load, the menu's Clear Table, the army import door and UndoManager.undo_for (the key's path).
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const SAVE := "user://undo_history_ends_with_table.nml"
+
+var _t: SkirmishTable
+
+
+func after_test() -> void:
+	if _t != null:
+		_t.teardown()
+	_t = null
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+
+
+func _figures_on_the_table() -> void:
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		for model: ModelInstance in unit.models:
+			model.node.reparent(_t.main.object_manager)
+			model.node.add_to_group("selectable")
+			model.node.add_to_group("opr_unit")
+
+
+func _unit(called: String) -> GameUnit:
+	for unit: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		if unit.get_name() == called:
+			return unit
+	return null
+
+
+func _node(unit: GameUnit) -> Node3D:
+	return (unit.models[0] as ModelInstance).node
+
+
+func _undo() -> String:
+	return _t.main.undo_manager.undo_for(_t.main.network_manager.get_my_peer_id())
+
+
+func _has_line(part: String) -> bool:
+	return _t.lines.any(func(line: Variant) -> bool: return str(line).contains(part))
+
+
+func _rotate(node: Node3D, radians: float) -> void:
+	var objects: ObjectManager = _t.main.object_manager
+	objects.select_objects([node])
+	objects.begin_rotation_capture()
+	node.rotation.y += radians
+	objects.commit_rotation_capture()
+
+
+func _list(title: String, unit_name: String) -> Dictionary:
+	return {"id": title, "name": title, "gameSystem": "gf", "specialRules": [],
+		"units": [{"id": unit_name, "selectionId": unit_name + "s", "name": unit_name, "size": 1, "cost": 100,
+			"quality": 4, "defense": 4, "rules": [], "items": [], "upgrades": [], "selectedUpgrades": [],
+			"weapons": [], "loadout": [{"type": "ArmyBookWeapon", "id": unit_name + "w", "name": "Rifle",
+				"range": 24, "attacks": 1, "count": 1, "specialRules": []}]}]}
+
+
+func test_ctrl_z_after_a_load_leaves_the_loaded_table_alone() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var mine := _t.unit("gf", 1, "Mine", 1, 12, 0.0, 0.0)
+	_t.unit("gf", 2, "Foe", 1, 12, 8.0, 0.0)
+	_figures_on_the_table()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	await _t.walk(mine, 3.0, 0.0, CoreActivation.CAP_ADVANCE)
+	var saved_at := _node(mine).global_position
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	await SoloHarness.load_file(_t.main, SAVE)
+	await E2EBoot.settle(get_tree())
+	var loaded := _unit("Mine")
+	assert_object(loaded).is_not_null()
+	assert_bool(_t.main.undo_manager.can_undo()).override_failure_message("the old table's history survived the load").is_false()
+	assert_str(_undo()).override_failure_message("Ctrl+Z took back a move of the old table").is_equal("")
+	assert_bool(_has_line("takes back its move")).override_failure_message("\n".join(_t.lines)).is_false()
+	assert_vector(_node(loaded).global_position).override_failure_message("the loaded unit's move was undone").is_equal_approx(saved_at, Vector3.ONE * 0.001)
+
+
+func test_ctrl_z_after_clear_table_and_a_new_list_leaves_the_new_table_alone() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var mine := _t.unit("gf", 1, "Mine", 1, 12, 0.0, 0.0)
+	_t.unit("gf", 2, "Foe", 1, 12, 8.0, 0.0)
+	_figures_on_the_table()
+	assert_bool(await _t.start(mine)).is_true()
+	await _t.walk(mine, 3.0, 0.0, CoreActivation.CAP_ADVANCE)
+	await ReplacedTable.clear_table(_t.main)
+	await E2EBoot.settle(get_tree())
+	await _t.import_data(_list("New", "NewMine"), 1)
+	var fresh := _unit("NewMine")
+	assert_object(fresh).override_failure_message("fixture: no model for the new list").is_not_null()
+	var fresh_at := _node(fresh).global_position
+	assert_bool(_t.main.undo_manager.can_undo()).override_failure_message("the cleared table's history survived the new list").is_false()
+	assert_str(_undo()).override_failure_message("Ctrl+Z took back a move of the cleared table").is_equal("")
+	assert_bool(_has_line("takes back its move")).override_failure_message("\n".join(_t.lines)).is_false()
+	assert_vector(_node(fresh).global_position).override_failure_message("the new list's figure moved").is_equal_approx(fresh_at, Vector3.ONE * 0.001)
+
+
+func test_replacing_one_list_keeps_the_other_seats_history() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	await _t.import_data(_list("One", "Mine"), 1)
+	await _t.import_data(_list("Two", "Foe"), 2)
+	await E2EBoot.settle(get_tree())
+	var mine := _unit("Mine")
+	var foe := _unit("Foe")
+	assert_object(mine).is_not_null()
+	assert_object(foe).is_not_null()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	_node(mine).global_position = Vector3.ZERO
+	_node(foe).global_position = Vector3(8.0 * 0.0254, 0.0, 0.0)
+	await _t.walk(mine, 3.0, 0.0, CoreActivation.CAP_ADVANCE)
+	var turned_from := _node(foe).rotation.y
+	_rotate(_node(foe), PI * 0.5)
+	var turned_to := _node(foe).rotation.y
+	await _t.import_data(_list("New", "NewMine"), 1)
+	await E2EBoot.settle(get_tree())
+	assert_str(_undo()).override_failure_message("the other seat's history was lost with the replaced list").is_equal("Rotate 1 object(s)")
+	assert_float(_node(foe).rotation.y).override_failure_message("the other seat's turn was not undone").is_equal_approx(turned_from, 0.0001)
+	assert_bool(turned_to != turned_from).override_failure_message("fixture: the foe did not turn").is_true()
+	assert_str(_undo()).override_failure_message("Ctrl+Z took back a move of the replaced list").is_equal("")
+	assert_bool(_has_line("takes back its move")).override_failure_message("\n".join(_t.lines)).is_false()

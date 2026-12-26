@@ -153,6 +153,16 @@ func expire_move_takebacks(unit_key: String = "") -> void:
 		_emit_changed()
 
 
+func drop_gone_actions() -> void:
+	var changed := false
+	for stack: Array[UndoableAction] in [_undo_stack, _redo_stack]:
+		for i in range(stack.size() - 1, -1, -1):
+			if stack[i].gone():
+				stack.remove_at(i)
+				changed = true
+	if changed:
+		_emit_changed()
+
 ## Clears the entire history. Call when the table is replaced (new game / load),
 ## since recorded node references would otherwise be stale.
 func clear() -> void:
@@ -194,6 +204,12 @@ class UndoableAction:
 	func discard() -> void:
 		pass
 
+	func gone() -> bool:
+		return false
+
+	func _is_gone(node: Variant) -> bool:
+		return not is_instance_valid(node) or (node is Node and (node as Node).is_queued_for_deletion())
+
 
 ## Moves a set of objects between recorded start and end positions.
 class MoveAction extends UndoableAction:
@@ -215,6 +231,7 @@ class MoveAction extends UndoableAction:
 
 	func redo() -> void:
 		_apply(_to)
+	func gone() -> bool: return _objects.any(_is_gone)
 
 	func _apply(positions: Array[Vector3]) -> void:
 		for i in _objects.size():
@@ -275,6 +292,7 @@ class MoveTakebackAction extends UndoableAction:
 		peer_id = owner_peer_id
 		redoable = false
 		description = "Take back move (%s)" % unit_name
+	func gone() -> bool: return _models.any(_is_gone)
 
 	func undo() -> void:
 		if _moved_unit != null and is_instance_valid(_moved_unit):
@@ -339,6 +357,7 @@ class RotateAction extends UndoableAction:
 
 	func redo() -> void:
 		_apply(_to)
+	func gone() -> bool: return _objects.any(_is_gone)
 
 	func _apply(rotations: Array[float]) -> void:
 		for i in _objects.size():
@@ -369,6 +388,7 @@ class FrontageAction extends UndoableAction:
 		_net = network_manager
 		peer_id = owner_peer_id
 		description = "Regiment frontage %d -> %d" % [from_frontage, to_frontage]
+	func gone() -> bool: return _is_gone(_tray)
 
 	func undo() -> void:
 		_apply(_from)
@@ -413,6 +433,7 @@ class RegimentWoundAction extends UndoableAction:
 		_net = network_manager
 		peer_id = owner_peer_id
 		description = "Regiment wounds %d -> %d" % [from_taken, to_taken]
+	func gone() -> bool: return _regiment == null or _is_gone(_regiment.tray)
 
 	func undo() -> void:
 		_apply(_from)
@@ -448,6 +469,7 @@ class DeleteAction extends UndoableAction:
 		_net = network_manager
 		peer_id = owner_peer_id
 		description = "Delete %d object(s)" % (models.size() + nodes.size())
+	func gone() -> bool: return _nodes.any(_is_gone) or _models.any(func(m: ModelInstance) -> bool: return m == null or _is_gone(m.node))
 
 	## Applies (or re-applies) the deletion.
 	func redo() -> void:

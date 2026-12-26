@@ -172,3 +172,49 @@ func test_clear_empties_history() -> void:
 	mgr.clear()
 	assert_bool(mgr.can_undo()).is_false()
 	assert_bool(mgr.can_redo()).is_false()
+
+
+func test_drop_gone_actions_removes_actions_whose_figures_are_gone_and_keeps_the_rest() -> void:
+	var mgr := _make_manager()
+	var live := _make_node()
+	var gone := Node3D.new()
+	add_child(gone)
+	var tray := RegimentTray.new()
+	var nodes: Array[Node3D] = [gone]
+	var froms: Array[Vector3] = [Vector3.ZERO]
+	var rotations: Array[float] = [0.0]
+	var model := ModelInstance.new()
+	model.node = gone
+	var models: Array[ModelInstance] = [model]
+	var alive: Array[bool] = [true]
+	var wounds: Array[int] = [1]
+	var no_models: Array[ModelInstance] = []
+	var no_alive: Array[bool] = []
+	var no_wounds: Array[int] = []
+	var no_nodes: Array[Node3D] = []
+	var regiment := Regiment.new(GameUnit.new(), tray)
+	mgr.push(UndoManager.MoveAction.new(nodes, froms, froms, null))
+	mgr.push(UndoManager.RotateAction.new(nodes, rotations, rotations, null))
+	mgr.push(UndoManager.MoveTakebackAction.new(nodes, froms, rotations, 1, "u", "Unit", 1, null, null, null))
+	mgr.push(UndoManager.FrontageAction.new(tray, GameUnit.new(), 1, 2, null))
+	mgr.push(UndoManager.RegimentWoundAction.new(regiment, 0, 1, null, null))
+	mgr.push(UndoManager.DeleteAction.new(models, wounds, alive, no_nodes, null))
+	mgr.push(UndoManager.DeleteAction.new(no_models, no_wounds, no_alive, nodes, null))
+	mgr.push(_move_action(live, Vector3.ZERO, Vector3.ONE))
+	gone.free()
+	tray.free()
+	mgr.drop_gone_actions()
+	assert_int(mgr._undo_stack.size()).is_equal(1)
+	assert_str(mgr.undo()).is_equal("Move 1 object(s)")
+	assert_bool(mgr.can_undo()).is_false()
+
+
+func test_drop_gone_actions_clears_a_gone_action_from_the_redo_stack_too() -> void:
+	var mgr := _make_manager()
+	var node := Node3D.new()
+	add_child(node)
+	mgr.push(UndoManager.MoveAction.new([node] as Array[Node3D], [Vector3.ZERO] as Array[Vector3], [Vector3.ONE] as Array[Vector3], null))
+	mgr.undo()
+	node.queue_free()
+	mgr.drop_gone_actions()
+	assert_bool(mgr.can_redo()).is_false()
