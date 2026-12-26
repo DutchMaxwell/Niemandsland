@@ -56,6 +56,7 @@ func _fake_session(peer_to_slot: Dictionary, names: Dictionary) -> void:
 		+ "func broadcast_log_event(_category: int, text: String, _ai: bool = false, _detail: String = \"\") -> void:\n" \
 		+ "\ttold.append(text)\n" \
 		+ "func push_roster_to_peer(_peer_id: int) -> void:\n\tpass\n" \
+		+ "func seed_host_identity() -> void:\n\tpass\n" \
 		+ "func push_slot_table_to_peer(_peer_id: int) -> void:\n\tpass\n" \
 		+ "func push_busy_state_to_peer(_peer_id: int) -> void:\n\tpass\n" \
 		+ "func sync_rulers_to_peer(_peer_id: int) -> void:\n\tpass\n"
@@ -755,6 +756,29 @@ func test_a_question_released_for_an_absent_owner_is_cancelled_again_after_the_r
 	await _rejoin_into_slot(back + 1, 2)
 	assert_int(_cancellations().filter(func(c: Array) -> bool: return int(c[2]) == back + 1).size()).override_failure_message(
 		"it is said once, not again at every join").is_equal(0)
+	_end_session()
+
+
+## A kept cancel belongs to its table and its room: once either is gone, a later join hears nothing about it.
+func test_a_kept_cancel_does_not_outlive_its_table_or_room(gone: String,
+		test_parameters := [["table_replaced"], ["new_room"]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(5.0)
+	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
+	var req := await _start_strike_back_question()
+	assert_int(req).is_greater(0)
+	_net.connected_peers.clear()
+	_rejoin.release(GUEST_PEER)
+	await _settle_requests()
+	var sent_before := _cancellations().size()
+	if gone == "table_replaced":
+		_rejoin.replace_table()
+	else:
+		_rejoin.open_new_room()
+	await _rejoin_into_slot(GUEST_PEER + 1, 2)
+	assert_int(_cancellations().size()).override_failure_message(
+		"a cancel from the last %s was said again" % ("table" if gone == "table_replaced" else "room")).is_equal(sent_before)
+	assert_str(_log_text()).not_contains("while the link was down")
 	_end_session()
 
 

@@ -32,6 +32,16 @@ func owner_choice(unit: GameUnit, id: String, options: Array, purpose: String) -
 	return await _main._owner_choice(unit, id, options, purpose)
 
 
+## The table is replaced (a load, Clear Table) through the production handler.
+func replace_table() -> void:
+	_main._end_play_on_replaced_table()
+
+
+## This table opens a new room, as the lobby reports it.
+func open_new_room(code: String = "ABCDEF") -> void:
+	_main.internet_lobby.room_code_ready.emit(code)
+
+
 ## The owner is asked to place a new unit (`main._reinforcement_owner_spots`): the automatic spots when nobody answers.
 func owner_spots(unit: GameUnit, auto_spots: Array) -> Array:
 	return await _main._reinforcement_owner_spots(unit, [], auto_spots)

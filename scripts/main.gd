@@ -15531,6 +15531,7 @@ func _on_player_left(peer_id: int) -> void:
 func _on_internet_room_ready(code: String) -> void:
 	_update_network_ui(true, true)
 	_rules_start_asked = false          # new room — the start question must be asked again
+	_owner_requests_instance().unheard.clear()   # nothing kept for the last room's guest is owed to this one
 	var display_code = InternetLobby._format_code(code)
 	GameMenu.set_status(network_status_label, "Online: %s" % display_code, HouseStyle.TONE_OK)
 	# Copy code to clipboard for easy sharing
@@ -17003,6 +17004,7 @@ func _end_play_on_replaced_table(table_gone := true) -> void:
 		unit.deactivate()
 	_close_own_questions()
 	_owner_requests_instance().release(0)   # also when the same table comes again: the action that asked is over
+	_owner_requests_instance().unheard.clear()   # and nobody has to be told later what a replaced table decided
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
