@@ -13,6 +13,35 @@ use crate::logline::LogLine;
 /// Our slack (metres): a base that only touches a wall does not cross it.
 const TOUCH_M: f64 = 0.0005;
 
+/// Our sample spacing over a base (metres): a quarter inch, finer than any cell or building.
+const SAMPLE_M: f64 = 0.25 * crate::IN2M;
+
+/// Is any point of `r`, shrunk by the touch slack, one that `on` names? Sampled on a grid, corners and edges included.
+fn any_point(r: &Obb, on: impl Fn([f64; 2]) -> bool) -> bool {
+    let he = r.he.map(|h| (h - TOUCH_M).max(0.0));
+    let [across, along] = he.map(|h| (2.0 * h / SAMPLE_M).ceil().max(1.0) as i32);
+    let (s, c) = r.yaw.sin_cos();
+    (0..=across).any(|i| (0..=along).any(|k| {
+        let (x, z) = (he[0] * (2.0 * f64::from(i) / f64::from(across) - 1.0), he[1] * (2.0 * f64::from(k) / f64::from(along) - 1.0));
+        on([r.c[0] + x * c + z * s, r.c[1] - x * s + z * c])
+    }))
+}
+
+/// May the bases `swept` (each grown by the straight way it covers) pass the ground there: no wall, no intact building,
+/// no container, and no Difficult terrain for a unit whose way before was already more than 6" (`long`)? A Flying unit
+/// passes over all of it. Units and the table edge are the caller's.
+pub(crate) fn may_sweep(terrain: &Terrain, swept: &[Obb], flying: bool, long: bool, rules_epoch: u32) -> bool {
+    if !terrain.is_valid() || flying {
+        return true;
+    }
+    let walls: Vec<[[f64; 2]; 2]> = crate::mv::step::walls_and_ledges_of(terrain, flying, rules_epoch).0.iter()
+        .map(|w| [w[0], w[1]].map(|p| { let v = terrain.from_inch(p, 0.0); [f64::from(v[0]), f64::from(v[2])] })).collect();
+    !swept.iter().any(|r| walls.iter().any(|&[a, b]| crosses_rect(r, a, b)) || any_point(r, |p| {
+        let kind = terrain.type_at([p[0] as f32, 0.0, p[1] as f32]);
+        terrain.solid_at(p[0] / terrain.in2m(), p[1] / terrain.in2m()) || crate::terrain::is_forbidden_rest(kind) || long && crate::terrain::is_difficult(kind)
+    }))
+}
+
 /// What a block's host walked over both legs (inches, climbs and drops included), whether Difficult terrain caps the whole
 /// move, whether only Strider keeps it out of that cap, and the lines its legs log.
 pub(crate) struct BlockWalk { pub walked_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub lines: Vec<LogLine> }

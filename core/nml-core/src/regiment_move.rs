@@ -291,6 +291,25 @@ pub(crate) fn stood(state: &State, u: usize, to: Pose) -> Option<State> {
     Some(st)
 }
 
+/// Does every base block unit `u` carries stay on `table` while the block turns by `turn_rad` about `centre` (world
+/// metres), starting at facing `from_rad`? A turn may cross units and terrain, never the table edge (AoF: Regiments
+/// Advanced Rules v3.6.1, Pivoting and General Movement). Each corner runs an arc: its two ends and every quarter of
+/// the circle it passes are checked.
+pub(crate) fn turns_inside(state: &State, u: usize, centre: [f64; 3], from_rad: f64, turn_rad: f64, table: &Obb) -> bool {
+    let Some(b) = block(state, u) else { return false };
+    let quarter = std::f64::consts::FRAC_PI_2;
+    moved_bases(state, u).into_iter().all(|(p, he)| {
+        let l = b.to_local(p);
+        [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)].into_iter().all(|(i, j)| {
+            let (x, z) = (l[0] + i * he[0], l[1] + j * he[1]);
+            let (radius, start) = (x.hypot(z), from_rad + x.atan2(z));
+            let (low, high) = (start.min(start + turn_rad), start.max(start + turn_rad));
+            let quarters = ((low / quarter).ceil() as i64..=(high / quarter).floor() as i64).map(|k| k as f64 * quarter);
+            [low, high].into_iter().chain(quarters).all(|a| crate::terrain::obb_holds_m(table.c, table.he, table.yaw, [centre[0] + radius * a.sin(), centre[2] + radius * a.cos()]))
+        })
+    })
+}
+
 /// The ground a block charges over, as its caller reads it (`mv::block::block_charge`): the table, whether an approach may
 /// be walked (`Err`: the player's reason), and whether a block may rest where a state stands it.
 pub struct Ground<'a> {
