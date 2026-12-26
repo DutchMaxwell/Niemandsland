@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## which main.gd handles by re-running sort_table(broadcast=false) on the receiving peer.
 
 const NetworkManagerScript = preload("res://scripts/network_manager.gd")
+const ObjectManagerScript = preload("res://scripts/object_manager.gd")
 
 
 func test_sync_sort_table_emits_remote_signal() -> void:
@@ -13,3 +14,21 @@ func test_sync_sort_table_emits_remote_signal() -> void:
 	nm.remote_sort_table_received.connect(func() -> void: hits[0] += 1)
 	nm.sync_sort_table()
 	assert_int(hits[0]).is_equal(1)
+
+
+func test_glide_tween_dies_with_the_figure_it_moves() -> void:
+	var om: Node3D = auto_free(ObjectManagerScript.new())
+	add_child(om)
+	var unit := GameUnit.new()
+	var model := ModelInstance.new()
+	var node := Node3D.new()
+	add_child(node)
+	model.node = node
+	model.import_position = Vector3(0.1, 0.0, 0.1)
+	unit.models.append(model)
+	var before: int = get_tree().get_processed_tweens().size()
+	om._animate_unit_to_import(unit)
+	assert_int(get_tree().get_processed_tweens().size()).is_equal(before + 1)
+	node.free()
+	await get_tree().process_frame
+	assert_int(get_tree().get_processed_tweens().size()).is_equal(before)
