@@ -46,7 +46,6 @@ pub mod policy;
 pub mod playout;
 pub mod playout_memo;
 pub mod regiment;
-#[cfg_attr(not(test), allow(dead_code))]   // no caller until the after-melee step is wired
 mod regiment_face;
 pub mod regiment_move;
 mod regiment_terrain;

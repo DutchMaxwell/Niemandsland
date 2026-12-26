@@ -13,7 +13,7 @@ mod charge_closest;
 pub(crate) mod late_move;
 mod hero_alone;
 mod melee_losses;
-#[cfg_attr(not(test), allow(dead_code))]   // the after-melee step has no caller yet
+mod owner_step;
 pub(crate) mod post_melee_block;
 mod split_ask;
 
@@ -16635,6 +16635,11 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             tray_retreating_strike(statics, next, winner, seams, tray, shot);
         }
     };
+    if !sep && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_POST_MELEE_PIVOT) {
+        if let Some(b) = crate::regiment::block(next, winner) {
+            return owner_step::take(statics, next, t, (winner, si), &b, (&pm_id, &wkey), (&wname, holds), seams, dice);
+        }
+    }
     let mut auto_pm = false;
     if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
