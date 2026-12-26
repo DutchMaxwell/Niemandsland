@@ -16641,7 +16641,10 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         }
     }
     let mut auto_pm = false;
-    if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
+    // AoF: Regiments v3.6.1 p.11: a block steps straight back (the winner's step returned above). Nothing to choose, so its owner is
+    // not asked.
+    let straight = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION) && crate::regiment::block(next, winner).is_some();
+    if let Some(ans) = dice.as_mut().filter(|_| !straight).and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
         if is_auto { auto_pm = true; return None; }
         // The defender already landed at pile-in, even when it now gets to consolidate.
