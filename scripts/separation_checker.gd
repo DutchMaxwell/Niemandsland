@@ -256,6 +256,8 @@ static func shape_for_model(model: ModelInstance) -> BaseShape:
 	if model == null or model.node == null or not is_instance_valid(model.node):
 		return null
 	var node := model.node
+	if not node.is_inside_tree():
+		return null
 	var center := Vector2(node.global_position.x, node.global_position.z)
 	var yaw := node.global_rotation.y
 

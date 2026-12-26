@@ -586,6 +586,7 @@ func _ready() -> void:
 	# Debanding dithers the final frame, smoothing the dark space gradient so it shows
 	# no banding "segments".
 	get_viewport().use_debanding = true
+	_solo_forget_drawn_sides()   # a new table: the last game's edge and sides must not travel into this one's save
 
 	# Spawn PR 1/2 (design docs/archive/plans/SPAWN_DESIGN_2026-09-08.md §3.1): the recorder
 	# resolves a Spawn rule's NAMED unit at EXPORT time through the table's book
@@ -4553,13 +4554,16 @@ func _on_solo_deploy_pressed() -> void:
 		_solo_show_toast("Deployment is over: the battle is running")
 		return
 	_ensure_solo_controller()
+	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
+	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
+		return   # deployment already running — the panel drives it
+	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`).
+	SoloController.ai_deploy_edge = ""
+	SoloController.deploy_sides = {}
 	if terrain_overlay != null:
 		terrain_overlay.set_deployment_axis("z")
 	var w: float = table.table_size.x * 0.3048
 	var d: float = table.table_size.y * 0.3048
-	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
-	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
-		return   # deployment already running — the panel drives it
 	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
 	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
 	_solo_apply_mission_if_chosen(seed_value)   # BEFORE objectives is read — an armed mission may have just placed them
@@ -4996,6 +5000,7 @@ func _solo_deploy_pick_edge(edge: String) -> void:
 ## Build the zones from the chosen AI edge, queue the AI army (main + scout queues), set the
 ## reserves aside on BOTH sides, and start the MAIN phase with the roll-off winner's placement.
 func _solo_deploy_begin_side(ai_edge: Variant) -> void:
+	_solo_note_drawn_sides()   # every pick ends here, the player's and NACHTMAHR's
 	var edge := ("neg_z" if bool(ai_edge) else "pos_z") if ai_edge is bool else str(ai_edge)
 	var ai_neg_z := edge == "neg_z"
 	var legal := false
@@ -16599,6 +16604,8 @@ func _on_save_completed(path: String) -> void:
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true) -> void:
+	if table_gone:
+		_solo_forget_drawn_sides()   # a load brings its own back; Clear Table starts with a new table's sides
 	_load_found_agreed_level = _online_turn_room()
 	if table_gone:   # the next game rolls off again, and it or the file names who is on turn
 		_forget_roll_off()
@@ -16662,6 +16669,7 @@ func _on_load_completed(object_count: int) -> void:
 	# PLAYING with trails live; a setup save resumes in DEPLOYMENT).
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
+	_solo_restore_drawn_sides()
 	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
@@ -17244,7 +17252,10 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 
 	# Restore game state (round, current player, game phase). The phase rides the same serializer, so
 	# a guest that joins/reconnects mid-play lands in PLAYING (trails live), not DEPLOYMENT.
+	if not SoloController.deploy_sides.is_empty():
+		_solo_forget_drawn_sides()   # an earlier game's sides: the host's state says which there are now
 	save_manager._deserialize_game_state(state.get("game_state", {}))
+	_solo_restore_drawn_sides()
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	sync_scout_phase_overlay()
@@ -18734,10 +18745,42 @@ func _init_deployment_zones_ui() -> void:
 	GameMenu.section(deployment_panel)
 
 
-## File loads and full peer restores set visibility on the overlay. Mirror it without a local toggle.
+## The sides now drawn are the picked ones: the save and the state push carry them.
+func _solo_note_drawn_sides() -> void:
+	if terrain_overlay != null:
+		SoloController.deploy_sides = {"axis": str(terrain_overlay.deployment_axis),
+			"flipped": bool(terrain_overlay.deployment_colors_flipped)}
+
+
+## A new or replaced table: the last game's edge and sides do not stay on it.
+func _solo_forget_drawn_sides() -> void:
+	SoloController.ai_deploy_edge = ""
+	SoloController.deploy_sides = {}
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_axis("z")
+		terrain_overlay.set_deployment_colors_flipped(false)
+	_sync_loaded_zone_check()
+
+
+## The picked sides on every screen: the file and the host's state push carry them. An older file has only the
+## computer's edge; the sides are read off it: seat 1 holds the near zone colour, any other seat the far one.
+func _solo_restore_drawn_sides() -> void:
+	var edge := SoloController.ai_deploy_edge
+	if SoloController.deploy_sides.is_empty() and not edge.is_empty() and solo_ai_slots.size() == 1:
+		SoloController.deploy_sides = {"axis": SoloController.edge_axis(edge),
+			"flipped": (_solo_ai_slot() != 1) != edge.begins_with("pos_")}
+	var sides := SoloController.deploy_sides
+	if terrain_overlay != null and not sides.is_empty():
+		terrain_overlay.set_deployment_axis(str(sides["axis"]))
+		terrain_overlay.set_deployment_colors_flipped(bool(sides["flipped"]))
+
+
+## File loads and full peer restores set the drawn zones on the overlay. Mirror them without a local toggle.
 func _sync_loaded_zone_check() -> void:
 	if deployment_zone_check and terrain_overlay:
 		deployment_zone_check.set_pressed_no_signal(terrain_overlay.deployment_zones_visible)
+	if deployment_flip_check and terrain_overlay:
+		deployment_flip_check.set_pressed_no_signal(terrain_overlay.deployment_colors_flipped)
 
 
 ## Handle deployment zone visibility toggle
