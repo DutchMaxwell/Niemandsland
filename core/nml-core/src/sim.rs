@@ -18907,7 +18907,7 @@ fn resolve_with(
                         turned.is_some().then(|| (ti, format!("Charge: {tname} turns to close up on {sname}")))];
                     let before = turned.map(|turned| std::mem::replace(&mut next, turned));
                     if let Some((tray, shot)) = dice.as_mut() {
-                        if hit.target.is_some() { land_melee_positions(&next, ti, tray); }
+                        if hit.target.is_some() { land_block(&next, ti, tray); }
                         for (u, line) in lines.into_iter().flatten() {
                             shot.log.push(line.clone());
                             say_melee(tray, next.player[u], line);
