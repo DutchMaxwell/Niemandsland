@@ -46,6 +46,7 @@ pub mod policy;
 pub mod playout;
 pub mod playout_memo;
 pub mod regiment;
+mod regiment_face;
 pub mod regiment_move;
 mod regiment_terrain;
 pub mod rng;

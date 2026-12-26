@@ -13,6 +13,8 @@ mod charge_closest;
 pub(crate) mod late_move;
 mod hero_alone;
 mod melee_losses;
+mod owner_step;
+pub(crate) mod post_melee_block;
 mod split_ask;
 
 pub(crate) use hero_alone::{acting_rules, ignores_difficult, rules_member, standing_member};
@@ -16633,6 +16635,11 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             tray_retreating_strike(statics, next, winner, seams, tray, shot);
         }
     };
+    if !sep && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_POST_MELEE_PIVOT) {
+        if let Some(b) = crate::regiment::block(next, winner) {
+            return owner_step::take(statics, next, t, (winner, si), &b, (&pm_id, &wkey), &wname, seams, dice);
+        }
+    }
     let mut auto_pm = false;
     if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
@@ -19349,7 +19356,7 @@ fn resolve_with(
     // --- Shaken recovery after an idle activation ---
     // The simulation keeps its recorded recovery: no flight counts here (a change would need a rules epoch).
     if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty(), false) {
-        crate::activation::shaken::recover(&mut next, si, &statics[pi_s], seams, dice);
+        crate::activation::shaken::recover(&mut next, si, &statics[pi_s], board_of(cover), seams, dice);
         next.shaken[si] = false;
         // The table's idle recovery mirrors the cleared flag onto the unit's joined heroes (`_solo_mirror_shaken`).
         if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
