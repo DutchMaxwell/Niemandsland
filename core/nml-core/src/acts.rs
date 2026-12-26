@@ -1546,7 +1546,8 @@ pub const PENDING_EPOCH_AOFR_PARRY_FRONT: u32 = 212;
 pub const PENDING_EPOCH_AOFR_POST_MELEE_PIVOT: u32 = 213;
 /// AoF: Regiments Advanced Rules v3.6.1 p.12. A Shaken regiment may turn during idle recovery.
 pub const PENDING_EPOCH_AOFR_SHAKEN_PIVOT: u32 = 214;
-/// Reserved (AoF: Regiments): regiments keep their separation from each other. Nothing reads it yet.
+/// Pending (AoF: Regiments): a charging block that parts from its enemy steps straight back with its facing kept
+/// (`sim::solve_post_melee_separation`), and its owner is not asked.
 pub const PENDING_EPOCH_AOFR_RIGID_SEPARATION: u32 = 215;
 /// Reserved (AoF: Regiments): the regiment rules follow the 3.6.1 edition. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_EDITION_361: u32 = 216;
