@@ -71,3 +71,51 @@ func test_stalled_catalogue_releases_the_lesson_for_retry(timeout := 60000) -> v
 	_prepare(lib, overlay, result)
 	assert_array(result).is_equal([false, true])
 	remove_child(overlay)
+
+
+# === "No miniature exists" is not "could not be fetched" (the real ModelLibrary, no stubs) ===
+
+const OVERRIDE := "user://manifest_override.json"
+## Nothing listens on the discard port: an entry pointing there is known to the catalogue and cannot be fetched.
+const UNFETCHABLE := '{"models":{"test/known":{"url":"http://127.0.0.1:9/known.glb","sha256":"%s","size":1}}}'
+
+var _skip_remote := ""
+
+
+func before_test() -> void:
+	_skip_remote = OS.get_environment("NML_SKIP_REMOTE_MANIFEST")
+	OS.set_environment("NML_SKIP_REMOTE_MANIFEST", "1")   # never the public catalogue from here
+
+
+func after_test() -> void:
+	OS.set_environment("NML_SKIP_REMOTE_MANIFEST", _skip_remote)
+	if FileAccess.file_exists(OVERRIDE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(OVERRIDE))
+
+
+## `catalogue` is what arrived from the live side; "" = nothing arrived (offline).
+func _ready_for(catalogue: String, unit_name: String) -> Array:
+	assert_bool(FileAccess.file_exists(OVERRIDE)).override_failure_message("a real override file is in the way").is_false()
+	if not catalogue.is_empty():
+		var f := FileAccess.open(OVERRIDE, FileAccess.WRITE)
+		f.store_string(catalogue)
+		f.close()
+	var lib: ModelLibrary = auto_free(ModelLibrary.new())
+	add_child(lib)
+	var overlay: LoadingOverlay = auto_free(LoadingOverlay.new())
+	add_child(overlay)
+	var ready: bool = await ScenarioLoader.prepare_models(lib, [{"faction": "test", "unit_name": unit_name}], overlay)
+	remove_child(overlay)
+	return [ready]
+
+
+func test_a_unit_without_a_miniature_in_the_live_catalogue_is_ready(timeout := 60000) -> void:
+	assert_array(await _ready_for(UNFETCHABLE % "10", "Nobody Sculpted Me")).is_equal([true])
+
+
+func test_a_miniature_that_cannot_be_fetched_is_not_ready(timeout := 60000) -> void:
+	assert_array(await _ready_for(UNFETCHABLE % "11", "Known")).is_equal([false])
+
+
+func test_without_a_live_catalogue_an_unknown_unit_is_not_ready(timeout := 60000) -> void:
+	assert_array(await _ready_for("", "Nobody Sculpted Me")).is_equal([false])
