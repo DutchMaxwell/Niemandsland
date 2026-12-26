@@ -13597,13 +13597,16 @@ func _on_rules_proposal(from_peer: int) -> void:
 		return
 	_rules_agreement_mode = 2
 	_rules_proposal_timed_out = false
+	_start_rules_agreement_timer()   # the proposer's clock runs whether or not the card can show yet
+	await PromptCard.uncovered(get_tree())
+	if _rules_agreement_mode != 2 or is_instance_valid(_rules_agreement_card):
+		return   # dropped or timed out while it waited, or a later request has its card up
 	var card := PromptCard.new("Turn on automatic rules?",
 		"%s asks to turn Rules automation on for both players. Both must agree." % _peer_display_name(from_peer),
 		"Agree", "Not now")
 	card.add_to_group(&"table_question")   # a replaced table takes its questions with it, unanswered
 	add_child(card)
 	_rules_agreement_card = card
-	_start_rules_agreement_timer()
 	var accept: Variant = await card.answer(false)
 	_rules_agreement_card = null
 	if _rules_proposal_timed_out:
@@ -15454,6 +15457,11 @@ func _rules_start_can_be_agreed() -> bool:
 ## Rules switch changes it later. A rejoin or reconnect finds the flag set and never asks again.
 func _ask_rules_start_question() -> void:
 	_rules_start_asked = true
+	await PromptCard.uncovered(get_tree())
+	if not _rules_start_can_be_agreed():   # the room changed while it waited
+		if network_manager.connected_peers.is_empty():
+			_rules_start_asked = false
+		return
 	var card := PromptCard.new("Play with rules automation?",
 		"The game can roll and apply the rules it models for both players. The other player has to agree too.",
 		"Yes", "Not now")
