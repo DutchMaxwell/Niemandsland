@@ -145,23 +145,40 @@ answer. When it goes back to its start, it SHALL owe none.
 - **WHEN** a guest's connection is lost while their unit walks and nothing has landed
 - **THEN** the unit goes back to its start, the computer does not act, and the people's side is still on turn
 
-### Requirement: A computer's activation that fails is settled once
-When the computer's own activation stops with a fault, the host SHALL settle it. When something of its attack has
-landed, the attack SHALL be closed by the rules without the open throws, and it SHALL count as the answer. Otherwise
-the unit SHALL go back to its start and the computer SHALL try once more; if that fails too, it SHALL pass. Both logs
-SHALL give the reason of the second try and of the pass, and nothing that landed SHALL be made again.
+### Requirement: A computer's attack that fails is closed like a cut one
+When the computer's own activation stops with a fault after an effect of its attack has landed or a result of it is
+recorded, the host SHALL close the attack as after a lost connection of an attacker who does not come back, and the
+activation SHALL count as the answer. Only throws to hit that the computer has not made SHALL fall away. Recorded hits
+SHALL be blocked, and all that the attack owes SHALL be done. This SHALL hold for a second try as well.
 
 #### Scenario: A fault after the first wound
-- **WHEN** a unit of the computer has killed one model and its activation stops with a fault
-- **THEN** that model stays dead, no blow is made twice, nothing is owed any more, and both people can act
+- **WHEN** a unit of the computer has killed one model in a melee and its activation stops with a fault
+- **THEN** that model stays dead, no blow is made twice, the strike back, the result and the Morale Test follow, and the computer owes nothing any more
+
+#### Scenario: A fault with blocks still open
+- **WHEN** the host has recorded four hits of the computer's volley on a guest's unit, and a fault comes before the blocks
+- **THEN** the guest throws the four blocks, the wounds are placed once, and the computer does not shoot again
+
+#### Scenario: A fault after a volley that missed
+- **WHEN** the host has recorded that every die of the computer's volley missed, and a fault comes before the End
+- **THEN** the unit is activated, that was the answer, and there is no second try
+
+### Requirement: A computer that could do nothing tries once more
+When neither an effect nor a result of an attack is recorded, the unit SHALL go back to its start, what is spent SHALL
+stay spent, and the computer SHALL try once more with a unit that can act. When that fails in the same way, it SHALL
+pass. Both logs SHALL give the reason of the second try and of the pass.
 
 #### Scenario: A fault before anything happened
 - **WHEN** the computer cannot begin the activation it has chosen, twice in a row
 - **THEN** it passes, both logs show the reason of the second try and of the pass, and the people's side is on turn
 
 #### Scenario: The second try succeeds
-- **WHEN** the first activation the computer has chosen fails before anything has landed, and the next one can be played
+- **WHEN** the first activation the computer has chosen fails before anything is recorded, and the next one can be played
 - **THEN** the computer's answer is that activation, and both logs show why there was a second try
+
+#### Scenario: The second try fails after a wound
+- **WHEN** the second try lands one wound and then stops with a fault
+- **THEN** its attack is closed with everything it owes, that was the answer, and the computer does not pass on top of it
 
 ### Requirement: The last units of a round
 When no unit of the people's side is left to act, the host's table SHALL play the remaining units of the computer one

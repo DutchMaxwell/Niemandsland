@@ -56,9 +56,12 @@ Letters mark alternatives: only one of them happens.
 ## When the computer's own activation fails
 | What has happened | What the host records | What is owed |
 | --- | --- | --- |
-| an effect has landed | the attack is closed by the rules without the open throws, the unit is activated | nothing, that was the answer |
-| nothing has landed, first time | the unit is back at its start, the reason of the second try in both logs | the same answer, tried once more |
-| nothing has landed, second time | a pass, with its reason in both logs | nothing |
+| an effect has landed or a result is recorded, a volley that missed included | the attack is closed like one whose attacker does not come back, with blocks, strike back and tests; the unit is activated | nothing, that was the answer |
+| neither, first time | the unit is back at its start, the reason of the second try in both logs | the same answer, tried once more |
+| neither, second time | a pass, with its reason in both logs | nothing |
+
+The first row holds for both tries. It uses the input of the rules core that `online-action-recovery` adds for an
+attacker who stays away: only throws to hit that were not made fall away, Impact and extra blows included.
 
 ## Module structure
 - **The computer's turn** (the co-op part of the table, one small module): asks "is an answer owed?", plays it, and

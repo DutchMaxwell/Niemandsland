@@ -18,8 +18,10 @@ beside each other.
   the End, and while the computer's unit walks: the unit shoots and ends, once; the same with the last three units of
   a round; after a failed return and after Disconnect no unit of the computer moves on the guest's table.
 - [ ] 1.4 The computer's activation that fails is settled once. Depends on 1.3 and on the settling of
-  `online-action-recovery`. Proof: a planted fault before the first wound, after it, and twice in a row; each second
-  try and each pass has its reason in both logs.
+  `online-action-recovery` with its core input for an attacker who stays away. Proof: a planted fault before anything
+  is recorded, after a volley that missed, with four hits before their blocks, after the first wound of a melee, twice
+  in a row, and after a wound of the second try. Each time one answer, every owed defence once, no pass on top; each
+  second try and each pass has its reason in both logs.
 - [ ] 1.5 The return during the computer's turn, settled activations of people as Ends, saves and old files. Depends
   on 1.3 and on that settling. Proof: return during the hold; a cut melee owes one answer and a cut walk none; a file
   without the marks of answered units; a file saved in the middle of the computer's activation.
@@ -42,9 +44,9 @@ beside each other.
 - [ ] 2.3 Units left to act counted by side; the round closed once and its opener named by the host. Depends on 2.1
   and 1.3. Proof: the guest has none left, the host two: the computer answers one for one; the last End told twice; a
   declined hand-over as the last step of a round.
-- [ ] 2.4 Deployment by turns for two sides, each placement by its owner. Depends on 2.1. Proof: both results of the
-  roll-off with two allies and the computer, which has seat 2 once and seat 3 once; every unit is placed once, by its
-  owner, and the deployment ends.
+- [ ] 2.4 Deployment by turns for two sides, each placement by its owner. Depends on 2.1. Proof: with two allies and
+  the computer, both results of the roll-off for each of the seats 2 and 3; the sides place in turns, every unit once
+  and by its owner, and the deployment ends.
 - [ ] 2.5 Reserves, objectives, moving and carried markers and the score by side. Depends on 2.1. *Parallel* to 2.4.
   Proof: both openers and swapped seats; one roll and one limit for the reserves of a side; each objective counted
   once; a choice about a marker is asked from the owner of its carrier.
