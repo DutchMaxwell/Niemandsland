@@ -80,6 +80,7 @@ const OVERRIDE := "user://manifest_override.json"
 const UNFETCHABLE := '{"models":{"test/known":{"url":"http://127.0.0.1:9/known.glb","sha256":"%s","size":1}}}'
 
 var _skip_remote := ""
+var _wrote_override := false
 
 
 func before_test() -> void:
@@ -89,15 +90,20 @@ func before_test() -> void:
 
 func after_test() -> void:
 	OS.set_environment("NML_SKIP_REMOTE_MANIFEST", _skip_remote)
-	if FileAccess.file_exists(OVERRIDE):
+	if _wrote_override:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(OVERRIDE))
+		_wrote_override = false
 
 
 ## `catalogue` is what arrived from the live side; "" = nothing arrived (offline).
 func _ready_for(catalogue: String, unit_name: String) -> Array:
-	assert_bool(FileAccess.file_exists(OVERRIDE)).override_failure_message("a real override file is in the way").is_false()
+	var in_the_way := FileAccess.file_exists(OVERRIDE)
+	assert_bool(in_the_way).override_failure_message("a real override file is in the way").is_false()
+	if in_the_way:
+		return []   # a file this suite did not write is neither overwritten nor removed
 	if not catalogue.is_empty():
 		var f := FileAccess.open(OVERRIDE, FileAccess.WRITE)
+		_wrote_override = true
 		f.store_string(catalogue)
 		f.close()
 	var lib: ModelLibrary = auto_free(ModelLibrary.new())
