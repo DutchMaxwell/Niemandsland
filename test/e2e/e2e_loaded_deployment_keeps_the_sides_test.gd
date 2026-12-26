@@ -4,6 +4,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Facade := preload("res://test/support/roll_off_facade.gd")
+const Sides := preload("res://test/support/deployment_sides_facade.gd")
 const Room := preload("res://test/support/skirmish_table.gd")
 const CONTROLLER := "res://scripts/solo/solo_controller.gd"
 const SAVE := "user://loaded_deployment_sides_test.nml"
@@ -52,7 +53,7 @@ func _statics() -> Object:
 ## The computer on `ai_slot`; the human picks a side as the roll-off winner does ("swap", or an edge name).
 func _pick(ai_slot: int, choice: String) -> void:
 	_main.terrain_overlay.set_deployment_colors_flipped(false)
-	_main._solo_deploy_fsm = {"phase": "side", "winner_is_ai": false, "w": 1.8, "d": 1.2, "objectives": [], "seed": 17}
+	Sides.set_fsm(_main, {"phase": "side", "winner_is_ai": false, "w": 1.8, "d": 1.2, "objectives": [], "seed": 17})
 	SoloHarness.start(_main, [ai_slot], 3 - ai_slot)
 	var roll := Facade.new(_main)
 	if choice == "swap":
@@ -82,7 +83,7 @@ func _open(path: String) -> void:
 func _draw_as_a_fresh_program() -> void:
 	_main.terrain_overlay.set_deployment_axis("z")
 	_main.terrain_overlay.set_deployment_colors_flipped(false)
-	_main._sync_loaded_zone_check()
+	Sides.check_loaded_zones(_main)
 	SoloController.ai_deploy_edge = ""
 	_statics().set("deploy_sides", {})
 
@@ -133,7 +134,7 @@ func _guest_receives(state: Dictionary, own_table := true) -> void:
 	_main.solo_ai_slots = {}
 	_net.is_host = false
 	_net.my_slot = 2
-	await _main._rpc_sync_game_state(state.duplicate(true))
+	await Sides.receive_state(_main, state.duplicate(true))
 	await _runner.simulate_frames(2)
 
 
@@ -159,8 +160,8 @@ func test_a_guest_who_joins_after_the_load_sees_the_hosts_sides(ai_slot: int, ch
 	_draw_as_a_fresh_program()
 	await _open(SAVE)
 	assert_array(_drawn()).override_failure_message("the host").is_equal([axis, true, true])
-	_main._solo_release_slot_to_human(2)
-	_main._sync_state_to_peer(2)
+	Sides.release_slot_to_human(_main, 2)
+	Sides.push_state_to(_main, 2)
 	var state := _pushed()
 	await _guest_receives(state)
 	assert_array(_drawn()).override_failure_message("the guest after the join").is_equal([axis, true, true])
@@ -181,7 +182,7 @@ func test_a_seated_guest_sees_the_sides_of_the_file_the_host_loads(timeout := 12
 
 func test_a_guest_with_sides_from_an_earlier_game_sees_the_rooms_sides(timeout := 120000) -> void:
 	_host_room()
-	_main._sync_state_to_peer(2)
+	Sides.push_state_to(_main, 2)
 	var state := _pushed()   # a room without a pick
 	_main.network_manager = _real_net
 	await _pick(2, "swap")   # this screen's own earlier game
@@ -194,9 +195,9 @@ func test_a_guest_with_sides_from_an_earlier_game_sees_the_rooms_sides(timeout :
 func test_a_swap_by_hand_before_the_roll_off_is_not_saved(timeout := 120000) -> void:
 	_main.table.setup_table(Vector2(6, 4))
 	SoloHarness.start(_main, [2], 1)
-	_main._on_deployment_flip_toggled(true)
-	await _main._on_solo_deploy_pressed()
-	assert_str(str(_main._solo_deploy_fsm.get("phase", ""))).is_equal("rolloff")
+	Sides.flip_zone_colours(_main, true)
+	await Sides.press_start_deployment(_main)
+	assert_str(str(Sides.fsm(_main).get("phase", ""))).is_equal("rolloff")
 	_save(SAVE)
 	_draw_as_a_fresh_program()
 	await _open(SAVE)
@@ -206,9 +207,9 @@ func test_a_swap_by_hand_before_the_roll_off_is_not_saved(timeout := 120000) -> 
 ## A new roll-off after a finished deployment forgets the last pick, the computer's edge with it.
 func test_a_new_roll_off_forgets_the_last_pick(timeout := 120000) -> void:
 	await _pick(2, "pos_x")
-	_main._solo_deploy_fsm = {"phase": "done"}
-	await _main._on_solo_deploy_pressed()
-	assert_str(str(_main._solo_deploy_fsm.get("phase", ""))).is_equal("rolloff")
+	Sides.set_fsm(_main, {"phase": "done"})
+	await Sides.press_start_deployment(_main)
+	assert_str(str(Sides.fsm(_main).get("phase", ""))).is_equal("rolloff")
 	_save(SAVE)
 	_draw_as_a_fresh_program()
 	await _open(SAVE)
@@ -218,8 +219,8 @@ func test_a_new_roll_off_forgets_the_last_pick(timeout := 120000) -> void:
 ## "Start Deployment" pressed while a deployment runs changes nothing, on screen or in the file.
 func test_start_deployment_again_keeps_the_picked_left_and_right(timeout := 120000) -> void:
 	await _pick(2, "pos_x")
-	_main._solo_deploy_fsm["phase"] = "main"
-	await _main._on_solo_deploy_pressed()
+	Sides.fsm(_main)["phase"] = "main"
+	await Sides.press_start_deployment(_main)
 	assert_array(_drawn().slice(0, 2)).override_failure_message("on screen").is_equal(["x", true])
 	_save(SAVE)
 	_draw_as_a_fresh_program()
@@ -232,7 +233,7 @@ func test_clear_table_gives_a_new_tables_sides(timeout := 120000) -> void:
 	_save(SAVE)
 	_draw_as_a_fresh_program()
 	await _open(SAVE)
-	await _main._do_clear_all()
+	await Sides.clear_table(_main)
 	await _runner.simulate_frames(2)
 	assert_array(_drawn()).is_equal(["z", false, false])
 	assert_str(SoloController.ai_deploy_edge).is_empty()
@@ -240,7 +241,7 @@ func test_clear_table_gives_a_new_tables_sides(timeout := 120000) -> void:
 
 func test_the_hand_switch_is_not_part_of_the_game(timeout := 120000) -> void:
 	await _pick(2, "swap")
-	_main._on_deployment_flip_toggled(false)
+	Sides.flip_zone_colours(_main, false)
 	_save(SAVE)
 	_draw_as_a_fresh_program()
 	await _open(SAVE)
