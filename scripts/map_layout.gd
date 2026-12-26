@@ -1157,7 +1157,7 @@ func _push_undo() -> void:
 	_update_undo_redo_buttons()
 
 
-## Remember the state at the start of a paint stroke; it becomes an undo step only if the stroke changed something.
+## Remember the state at the start of a paint stroke or vertex drag; it becomes an undo step only if it changed something.
 func _begin_stroke() -> void:
 	_stroke_snapshot = _snapshot()
 
@@ -1255,6 +1255,7 @@ func _on_clear_pressed() -> void:
 		return  # nothing to clear
 	if get_node_or_null("ClearConfirm") != null:
 		return
+	_finish_active_gesture()
 	var parts := HouseStyle.overlay_sheet("Clear terrain?", 420)
 	var root: Control = parts["root"]
 	root.name = "ClearConfirm"
@@ -1490,6 +1491,7 @@ func _on_load_file_selected(path: String) -> void:
 		if get_node_or_null("LoadConfirm") == null and not load_layout(path):
 			push_error("Failed to load layout")
 		return
+	_finish_active_gesture()
 	var parts := HouseStyle.overlay_sheet("Load this map?", 420)
 	var root: Control = parts["root"]
 	root.name = "LoadConfirm"
@@ -1968,6 +1970,31 @@ func _question_open() -> bool:
 	return get_node_or_null("ClearConfirm") != null or get_node_or_null("LoadConfirm") != null
 
 
+## End the running pointer gesture once when a question opens, keeping its one undo step.
+func _finish_active_gesture() -> void:
+	_is_panning = false
+	if is_painting:
+		_end_stroke()
+		is_painting = false
+	if _dragging_piece:
+		_dragging_piece = false
+		_drag_pushed = false
+	if _dragging_vertex:
+		_end_stroke()
+		_finish_vertex_drag()
+
+
+func _finish_vertex_drag() -> void:
+	_dragging_vertex = false
+	_dragging_player = 0
+	_dragging_index = -1
+	if _custom_zone_status_label:
+		_custom_zone_status_label.text = "P1: %d vertices | P2: %d vertices" % [
+			custom_zone_vertices_p1.size(), custom_zone_vertices_p2.size()
+		]
+	deployment_type_changed.emit(DeploymentType.CUSTOM)
+
+
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
@@ -2088,6 +2115,7 @@ func _input(event: InputEvent) -> void:
 						_dragging_vertex = true
 						_dragging_player = vertex_hit.player
 						_dragging_index = vertex_hit.index
+						_begin_stroke()
 						if _custom_zone_status_label:
 							_custom_zone_status_label.text = "Dragging P%d vertex %d..." % [
 								vertex_hit.player, vertex_hit.index + 1
@@ -2127,15 +2155,8 @@ func _input(event: InputEvent) -> void:
 			else:
 				# Mouse released
 				if _dragging_vertex:
-					_dragging_vertex = false
-					_dragging_player = 0
-					_dragging_index = -1
-					if _custom_zone_status_label:
-						_custom_zone_status_label.text = "P1: %d vertices | P2: %d vertices" % [
-							custom_zone_vertices_p1.size(), custom_zone_vertices_p2.size()
-						]
-					# Emit signal to update 3D terrain overlay
-					deployment_type_changed.emit(DeploymentType.CUSTOM)
+					_end_stroke()
+					_finish_vertex_drag()
 				if is_painting:
 					_end_stroke()
 				is_painting = false

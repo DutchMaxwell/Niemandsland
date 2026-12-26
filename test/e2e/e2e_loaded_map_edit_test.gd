@@ -117,6 +117,16 @@ func _click_at(at: Vector2) -> void:
 	await Boot.settle(get_tree(), 2)
 
 
+func _middle_button(at: Vector2, pressed: bool) -> void:
+	var vp := _main.get_viewport()
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_MIDDLE
+	ev.pressed = pressed
+	ev.position = vp.get_screen_transform() * at
+	ev.global_position = ev.position
+	vp.push_input(ev)
+
+
 ## Shifts the grid until the Cancel button's centre is near a free cell edge, so a Walls press would add a wall.
 func _aim_at_free_wall_edge(at: Vector2) -> void:
 	var base: Vector2 = _ed.pan_offset
@@ -510,3 +520,70 @@ func test_confirm_of_a_question_leaves_no_extra_piece_in_undo() -> void:
 	_table_shows_it()
 	await _click(_free_cell())
 	assert_int(_ed.placed_pieces.size()).override_failure_message("the map stays deaf after Confirm").is_equal(1)
+
+
+## An open question ends a held middle-button pan: after its release is lost under the question, moving the
+## mouse without a button must not slide the map.
+func test_a_held_pan_ends_when_a_question_opens(question: String, test_parameters := [["Clear"], ["Load"]]) -> void:
+	await _load(BOARD)
+	await _open()
+	if question == "Load":
+		_ed.save_file_dialog.file_selected.emit(MAP_FILE)
+	var vp := _main.get_viewport()
+	var from := _spot(Vector2i(12, 12))
+	var mid := from + Vector2(40.0, 20.0)
+	_point_at(from)
+	_middle_button(from, true)
+	Boot.motion_canvas(vp, mid)
+	var panned: Vector2 = _ed.pan_offset
+	assert_bool(panned != Vector2.ZERO).override_failure_message("fixture: the middle drag did not pan the map").is_true()
+	if question == "Clear":
+		_press("Clear terrain")
+	else:
+		_ed.load_file_dialog.file_selected.emit(MAP_FILE)
+	var sheet_name := "%sConfirm" % question
+	assert_object(_ed.get_node_or_null(sheet_name)).override_failure_message("%s does not ask" % question).is_not_null()
+	if _ed.get_node_or_null(sheet_name) == null:
+		return
+	await Boot.settle(get_tree(), 2)
+	var cancel := _button_centre("Cancel%sButton" % question)
+	_middle_button(cancel, false)
+	_press("Cancel%sButton" % question)
+	await Boot.settle(get_tree(), 2)
+	var closed_at: Vector2 = _ed.pan_offset
+	Boot.motion_canvas(vp, mid + Vector2(80.0, 30.0))
+	assert_that(_ed.pan_offset).override_failure_message("the map kept sliding after the question closed").is_equal(closed_at)
+
+
+## A held paint stroke ends with exactly one undo step when a question opens; the release under the question
+## must not leave the stroke running.
+func test_a_held_stroke_ends_with_one_undo_when_a_question_opens(question: String, test_parameters := [["Clear"], ["Load"]]) -> void:
+	await _load(BOARD)
+	await _open()
+	var loaded := _map()
+	if question == "Load":
+		_ed.save_file_dialog.file_selected.emit(MAP_FILE)
+	_press("ModePaintButton")
+	_press("Ruins")
+	var undo_before: int = _ed._undo_stack.size()
+	var at := _spot(_free_cell())
+	_point_at(at)
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	assert_bool(_ed.is_painting).override_failure_message("fixture: the press started no paint stroke").is_true()
+	if question == "Clear":
+		_press("Clear terrain")
+	else:
+		_ed.load_file_dialog.file_selected.emit(MAP_FILE)
+	var sheet_name := "%sConfirm" % question
+	assert_object(_ed.get_node_or_null(sheet_name)).override_failure_message("%s does not ask" % question).is_not_null()
+	if _ed.get_node_or_null(sheet_name) == null:
+		return
+	await Boot.settle(get_tree(), 2)
+	Boot.click_canvas(_main.get_viewport(), _button_centre("Cancel%sButton" % question), false)
+	_press("Cancel%sButton" % question)
+	await Boot.settle(get_tree(), 2)
+	assert_int(_ed._undo_stack.size()).override_failure_message("the stroke did not end with one undo step").is_equal(undo_before + 1)
+	assert_str(_map()).override_failure_message("Cancel did not keep the finished stroke").is_not_equal(loaded)
+	_press("↶ Undo")
+	assert_str(_map()).override_failure_message("one Undo did not take the whole stroke back").is_equal(loaded)
+	assert_int(_ed._undo_stack.size()).is_equal(undo_before)
