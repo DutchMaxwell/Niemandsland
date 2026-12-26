@@ -49,6 +49,9 @@ fn the_owner_turns_or_moves_the_block_or_leaves_it() {
         (pose(0.0, 2.0, 0.0), [0.0, 2.0, 0.0], "Consolidation: a moves 2.0\""),
         (pose(0.0, 0.0, 3.0), [0.0, 0.0, 3.0], "Consolidation: a moves 3.0\""),
         (pose(0.0, 0.0, 0.0), [0.0, 0.0, 0.0], STAYS),
+        // the last digits of a rounded answer are neither a turn nor a move
+        (pose(0.05, 2.0, 0.0), [0.0, 2.0, 0.0], "Consolidation: a moves 2.0\""),
+        (pose(90.0, 0.005, 0.0), [90.0, 0.0, 0.0], "Consolidation: a turns 90 degrees"),
     ] {
         let (st, said) = after(NEW, &[], answer.clone());
         assert_eq!(went(&st), want, "{answer:?}");
@@ -141,7 +144,8 @@ fn a_move_tests_dangerous_ground_and_a_turn_does_not() {
 /// An Immobile block neither turns nor moves after a melee, whoever plays it.
 #[test]
 fn an_immobile_block_of_the_computer_stays() {
-    let (st, _, said) = alone(&crate::mv::step::tests::board(vec![]), None, true, true);
+    let (st, shot, said) = alone(&crate::mv::step::tests::board(vec![]), None, true, true);
     assert_eq!(went(&st), [0.0; 3]);
     assert_eq!(said, ["Consolidation: a: Immobile - neither turns nor moves after a melee"]);
+    assert_eq!(shot.log, said, "the engine's log says the same");
 }
