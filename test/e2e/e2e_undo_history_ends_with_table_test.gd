@@ -46,11 +46,30 @@ func _has_line(part: String) -> bool:
 
 
 func _rotate(node: Node3D, radians: float) -> void:
+	_rotate_many([node], radians)
+
+
+func _rotate_many(nodes: Array[Node3D], radians: float) -> void:
 	var objects: ObjectManager = _t.main.object_manager
-	objects.select_objects([node])
+	objects.select_objects(nodes)
 	objects.begin_rotation_capture()
-	node.rotation.y += radians
+	for node in nodes:
+		node.rotation.y += radians
 	objects.commit_rotation_capture()
+
+
+func _drag_many(nodes: Array[Node3D], dx_in: float) -> void:
+	var om: ObjectManager = _t.main.object_manager
+	om.set_movement_cap(CoreActivation.CAP_ADVANCE)
+	om.select_objects(nodes)
+	var start: Vector3 = nodes[0].global_position
+	var cam := _t.main.get_viewport().get_camera_3d()
+	om._start_dragging(cam.unproject_position(Vector3(start.x, 0.0, start.z)))
+	om._update_drag(cam.unproject_position(Vector3(start.x + dx_in * 0.0254, 0.0, start.z)))
+	await _t.runner.simulate_frames(1)
+	om._stop_dragging()
+	await _t.runner.simulate_frames(3)
+	await get_tree().create_timer(0.3).timeout
 
 
 func _list(title: String, unit_name: String) -> Dictionary:
@@ -122,3 +141,67 @@ func test_replacing_one_list_keeps_the_other_seats_history() -> void:
 	assert_bool(turned_to != turned_from).override_failure_message("fixture: the foe did not turn").is_true()
 	assert_str(_undo()).override_failure_message("Ctrl+Z took back a move of the replaced list").is_equal("")
 	assert_bool(_has_line("takes back its move")).override_failure_message("\n".join(_t.lines)).is_false()
+
+
+func test_a_mixed_rotation_keeps_the_survivor_when_one_army_is_replaced() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	await _t.import_data(_list("One", "Mine"), 1)
+	await _t.import_data(_list("Two", "Foe"), 2)
+	await E2EBoot.settle(get_tree())
+	var mine := _unit("Mine")
+	var foe := _unit("Foe")
+	assert_object(mine).is_not_null()
+	assert_object(foe).is_not_null()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	_figures_on_the_table()
+	var mine_node := _node(mine)
+	var foe_node := _node(foe)
+	mine_node.global_position = Vector3.ZERO
+	foe_node.global_position = Vector3(8.0 * 0.0254, 0.0, 0.0)
+	var turned_from := foe_node.rotation.y
+	var nodes: Array[Node3D] = [mine_node, foe_node]
+	_rotate_many(nodes, PI * 0.5)
+	var turned_to := foe_node.rotation.y
+	assert_bool(turned_to != turned_from)\
+		.override_failure_message("fixture: the foe did not turn").is_true()
+	await _t.import_data(_list("New", "NewMine"), 1)
+	await E2EBoot.settle(get_tree())
+	assert_str(_undo())\
+		.override_failure_message("the mixed rotation was dropped with the replaced army")\
+		.is_equal("Rotate 2 object(s)")
+	assert_float(foe_node.rotation.y)\
+		.override_failure_message("the surviving figure's turn was not undone")\
+		.is_equal_approx(turned_from, 0.0001)
+	assert_bool(not is_instance_valid(mine_node) or mine_node.is_queued_for_deletion()) \
+		.override_failure_message("the replaced army's figure came back").is_true()
+
+
+func test_a_mixed_move_keeps_the_survivor_when_one_army_is_replaced() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	await _t.import_data(_list("One", "Mine"), 1)
+	await _t.import_data(_list("Two", "Foe"), 2)
+	await E2EBoot.settle(get_tree())
+	var mine := _unit("Mine")
+	var foe := _unit("Foe")
+	assert_object(mine).is_not_null()
+	assert_object(foe).is_not_null()
+	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	_figures_on_the_table()
+	var mine_node := _node(mine)
+	var foe_node := _node(foe)
+	mine_node.global_position = Vector3.ZERO
+	foe_node.global_position = Vector3(8.0 * 0.0254, 0.0, 0.0)
+	var foe_from := foe_node.global_position
+	var nodes: Array[Node3D] = [mine_node, foe_node]
+	await _drag_many(nodes, 3.0)
+	var foe_moved := foe_node.global_position.distance_to(foe_from)
+	assert_float(foe_moved)\
+		.override_failure_message("fixture: the foe did not move").is_greater(0.01)
+	await _t.import_data(_list("New", "NewMine"), 1)
+	await E2EBoot.settle(get_tree())
+	assert_str(_undo()).contains("Take back")
+	assert_vector(foe_node.global_position)\
+		.override_failure_message("the surviving figure's move was not undone")\
+		.is_equal_approx(foe_from, Vector3.ONE * 0.001)
+	assert_bool(not is_instance_valid(mine_node) or mine_node.is_queued_for_deletion()) \
+		.override_failure_message("the replaced army's figure came back").is_true()
