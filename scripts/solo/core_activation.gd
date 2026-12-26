@@ -6594,6 +6594,8 @@ static func human_strafing(main, moves: Array) -> void:
 			if not main.is_inside_tree():
 				return
 			await main.get_tree().process_frame
+			if not is_instance_valid(main):
+				return   # the battle was ended while the dice lay on the tray
 		var gu := unit as GameUnit
 		if is_core_unit(main, gu) and session_open(gu.unit_id):
 			if not table_struck(gu):
