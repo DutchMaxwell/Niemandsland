@@ -1687,8 +1687,11 @@ func get_objective_owners() -> Array[int]:
 
 ## Clear all objective meshes
 func _clear_objectives() -> void:
+	var picker: Node = get_node_or_null("/root/Main/ObjectManager") if is_inside_tree() else null
 	for mesh in objective_meshes:
 		if is_instance_valid(mesh):
+			if picker != null:
+				picker.deselect_object(mesh)
 			mesh.queue_free()
 	objective_meshes.clear()
 

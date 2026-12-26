@@ -1502,6 +1502,8 @@ func sync_unit_delete(unit_id: String) -> void:
 			model.is_alive = false
 			model.wounds_current = 0
 			if model.node and is_instance_valid(model.node):
+				if army_manager.object_manager != null:
+					army_manager.object_manager.deselect_object(model.node)
 				model.node.queue_free()
 		remote_unit_deleted.emit(game_unit)
 

@@ -2625,6 +2625,11 @@ func _hide_rotation_label() -> void:
 		_rotation_label.visible = false
 
 
+## Whoever frees a selectable thing calls this first: no freed node may stay selected.
+func deselect_object(obj: Node3D) -> void:
+	_remove_from_selection(obj)
+
+
 ## Public wrapper to clear the current selection (e.g., after deleting it).
 func deselect_all() -> void:
 	_deselect_all()
