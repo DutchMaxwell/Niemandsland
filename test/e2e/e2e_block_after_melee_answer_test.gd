@@ -1,0 +1,115 @@
+extends GdUnitTestSuite
+## After a melee a Regiments block is asked as ONE: the player drags its tray or turns it, and the answer carries the
+## block's new pose instead of one spot per model. The core decides whether that step is legal, not the table.
+## Real: main.tscn, a tray formed by the army manager, the object manager's drag, the card's question.
+
+const INCH := 0.0254
+const HINTS := ["3", "consolidate", "block"]
+
+var _t: SkirmishTable
+var _squad: GameUnit
+var _tray: RegimentTray
+var _answer: Array = []
+var _enforce := false
+
+
+func before_test() -> void:
+	_enforce = GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = true   # a player's table: the drag stops at what is allowed
+
+func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _enforce
+	CoreActivation.finish_replace_pick(false)
+	if _t != null:
+		_t.teardown()
+	_t = null
+
+
+func _ask(hints: Array = HINTS) -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_squad = _t.unit("aofr", 1, "Block", 10, 1, 0.0, 0.0)
+	for m: ModelInstance in _squad.models:
+		m.node.add_to_group("miniature")
+	_squad.unit_properties["regiment_mode"] = true
+	_tray = _t.main.opr_army_manager.form_regiment(_squad).tray as RegimentTray
+	await _t.runner.simulate_frames(4)
+	_answer = []
+	_keep(hints)   # runs on to its first wait
+	await _t.runner.simulate_frames(2)
+
+
+func _keep(hints: Array) -> void:
+	_answer.append(await CoreActivation.pick_post_melee(_t.main, _squad, hints))
+
+
+func _confirm(done := true) -> String:
+	CoreActivation.finish_replace_pick(done)
+	for i in 6:
+		await _t.runner.simulate_frames(1)
+	assert_int(_answer.size()).is_equal(1)
+	return str(_answer[0]) if not _answer.is_empty() else "?"
+
+
+## [facing rad, anchor x, anchor z] of a `pose:` answer.
+func _pose(answer: String) -> Array:
+	assert_str(answer).starts_with("pose:")
+	var parts := answer.trim_prefix("pose:").replace(";", ",").split(",")
+	return [float(parts[0]), float(parts[1]), float(parts[2])] if parts.size() == 3 else [0.0, 0.0, 0.0]
+
+
+func _stands() -> Array:
+	return [_tray.global_transform, _squad.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)]
+
+
+func _assert_unmoved(was: Array) -> void:
+	assert_bool(_tray.global_transform.is_equal_approx(was[0])).override_failure_message("the tray stayed moved").is_true()
+	for i in _squad.models.size():
+		var node: Node3D = (_squad.models[i] as ModelInstance).node
+		assert_bool(node.global_position.is_equal_approx(was[1][i])).override_failure_message("model %d stayed moved" % i).is_true()
+
+
+func test_a_dragged_block_answers_with_its_pose_and_goes_back() -> void:
+	await _ask()
+	var was := _stands()
+	var old := _tray.core_pose()
+	var om: Node3D = _t.main.object_manager
+	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
+	var at := _tray.global_position * Vector3(1, 0, 1)
+	om._deselect_all()
+	om._add_to_selection(_tray)
+	om._start_dragging(cam.unproject_position(at))
+	for i in 4:
+		om._update_drag(cam.unproject_position(at + Vector3(0, 0, 5) * INCH * (i + 1) / 4.0))
+		await _t.runner.simulate_frames(1)
+	om._stop_dragging()
+	await get_tree().create_timer(0.3).timeout
+	var pose := _pose(await _confirm())
+	var gone := Vector2(pose[1] - (old["anchor"] as Vector3).x, pose[2] - (old["anchor"] as Vector3).z) / INCH
+	assert_float(gone.length()).override_failure_message("moved %.2f in" % gone.length()).is_between(2.5, 3.01)
+	assert_float(pose[0]).is_equal_approx(float(old["facing"]), 0.001)
+	_assert_unmoved(was)
+
+
+func test_a_turned_block_answers_with_the_new_facing() -> void:
+	await _ask()
+	var was := _stands()
+	var old := _tray.core_pose()
+	_tray.rotation.y += PI * 0.5
+	var turned := _tray.core_pose()
+	var pose := _pose(await _confirm())
+	assert_float(angle_difference(float(old["facing"]), pose[0])).is_equal_approx(PI * 0.5, 0.001)
+	assert_float(pose[1]).is_equal_approx((turned["anchor"] as Vector3).x, 0.001)
+	assert_float(pose[2]).is_equal_approx((turned["anchor"] as Vector3).z, 0.001)
+	_assert_unmoved(was)
+
+
+func test_confirming_an_untouched_block_stays_and_esc_leaves_it_to_the_computer() -> void:
+	await _ask()
+	var old := _tray.core_pose()
+	var pose := _pose(await _confirm())
+	assert_float(pose[0]).is_equal_approx(float(old["facing"]), 0.001)
+	assert_float(pose[1]).is_equal_approx((old["anchor"] as Vector3).x, 0.001)
+	_t.teardown()
+	_t = null
+	await _ask()
+	assert_str(await _confirm(false)).is_equal("")
