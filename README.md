@@ -24,11 +24,11 @@ Bring your Army Forge list and play online, share a screen with a friend or take
 **Choose who handles the rules.** On an Automatic table the rules core resolves combat, spells and morale.
 The battle log shows which rules applied. On a Manual table you move the miniatures and make the calls yourself.
 
-**Measured rule coverage.** The computer knows every rule name printed in the four 3.6.1 army books; the
-table shows the counts. That does not mean every rule is free of faults: see the
+**Rule coverage.** The game recognises every rule name we found in the 3.6.1 army books
+for the four systems below. Some rules can still go wrong in play. See the
 [known issues](docs/KNOWN_ISSUES.md).
 
-| System | Books (populated / total) | Rule occurrences | Distinct applied rule names | Unmodeled occurrences |
+| System | Books with entries / total | Times rules appear | Different rule names applied | Unrecognised entries |
 |---|---:|---:|---:|---:|
 | Grimdark Future | 48 / 49 | 25,144 | 340 | 0 |
 | Age of Fantasy | 40 / 41 | 11,818 | 315 | 0 |

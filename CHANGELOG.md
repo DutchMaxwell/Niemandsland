@@ -17,7 +17,7 @@ kept as written.
 - The downloadable game once again applies army rules that 0.3.16 skipped, including extra movement from **Bounding Aura** and attacks on arrival from reserve with **Surprise Attack**.
 - **Second Wind** clears Fatigue and gives your unit another full activation. It can move, shoot, charge or cast again.
 - If your army has **Re-Deployment**, reposition up to two units after both armies deploy. This works against NACHTMAHR, on a shared Automatic table and online.
-- On a shared table or online, **Delayed Action** adds **Pass** to the unit menu on Automatic. Use it while the other side still has more units waiting than you. After your unit acts, **Coordinate** lets you choose which friendly unit goes next.
+- On a shared table or online, **Delayed Action** adds **Pass** to the unit menu on Automatic. Use it when your opponent has more units left to activate than you do. After your unit acts, **Coordinate** lets you choose which friendly unit goes next.
 
 ### Download
 
@@ -252,8 +252,9 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 - Buying equipment for half a Combined unit no longer gives it to both halves. Only the models that bought it get the extra Tough or weapons. (#5787)
 - Only living bearers contribute Impact or Heavy Impact from an item. Vengeance counts each starting bearer, even one who has fallen. (#5790)
 - Range and sight for Tags, Spotters, Buffs, Debuffs, Mend, Spell Drain, Spell Conduit, Spell Accumulator and Ambush Beacon now start at living bearers. Mend only offers patients they can reach. The caster’s unit no longer blocks its own conduit. A nearby Hero cannot put another model’s target within half range for Pierce or Smash. (#5772, #5797)
-- A lone surviving Hero also gets its own Bounding, Dash, Teleport and Ethereal offers, recovery roll, Musician bonus, Instinctive target, Ambush Re-Deployment, Indirect weapons and Unwieldy strike order. NACHTMAHR chooses targets by the Hero’s own Tough and Defense. (#5802, #5804, #5805)
-- A lone surviving Hero spends its own one-use bonuses, rolls no Impact while Fatigued and uses its own Reanimation, Reckless Piercing and Self-Destruct. (#5824, #5828, #5829)
+- When only the Hero survives, the game offers the Hero’s own Bounding, Dash, Teleport and Ethereal moves. The Hero uses its own recovery roll, Musician bonus, Instinctive target, Ambush Re-Deployment, Indirect weapons and Unwieldy strike order. (#5802, #5804, #5805)
+- NACHTMAHR now uses the surviving Hero’s Tough and Defense when choosing targets. (#5802, #5804, #5805)
+- A lone surviving Hero now spends its own one-use bonuses and uses its own Reanimation, Reckless Piercing and Self-Destruct. While Fatigued, the Hero rolls no Impact dice. (#5824, #5828, #5829)
 
 **Choosing targets and taking casualties**
 
@@ -284,9 +285,10 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 - Crossing Strike shares Blast hits with nearby enemies in Firefight and Skirmish. The defender can assign the odd hit and choose casualties in each mixed unit. (#5667)
 - You can choose Versatile Defense separately against a Crossing Strike and a shot on the same Advance. In Skirmish you can also choose casualties after the units separate for Retreating Strike. (#5667)
 - For Frenzy and Vengeance, destroying a unit counts even if the last wound comes from a spell, a nearby Blast or a special attack such as Crossing Attack. A joined Hero must fall too. Blowing yourself up with Self-Destruct gives the enemy no credit for your unit. (#5624)
-- When the game asks you to place a once-per-game Tag or Target, you can choose “Keep for later” and place it in a later round. (#5825)
-- When one attack lands wounds twice, for example Impact and Heavy Impact in the same charge, you place each set of wounds on its own, and no model too many falls. The card now counts only the wounds that are left after rolls like Regeneration. (#5838)
-- When several Deadly wounds hit a unit with Tough models, you place every one of them, not only the first. (#5839)
+- Choose “Keep for later” to save a once-per-game Tag or Target for a later round. (#5825)
+- If a charge inflicts wounds from both Impact and Heavy Impact, you now place each set separately. The game no longer removes too many models when one attack inflicts two sets of wounds. (#5838)
+- The card now shows only the wounds left after rolls such as Regeneration. (#5838)
+- If a unit with Tough models takes several Deadly wounds, you now place them all. You used to place only the first. (#5839)
 
 **Spells and temporary benefits**
 
@@ -450,15 +452,15 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 - Disembarking uses a speed spell you already had. Cast one after stepping out and the log tells you it applies to your next move. (#5678)
 - After you undo a move with Ctrl+Z, the game now measures spells, shots and the final move distance from where the model stands. It used to remember the move you took back. (#5683)
 - A move that only grazes Dangerous, Difficult or Unstable terrain now counts as crossing it. (#5806)
-- After your unit charges, the game now asks where it takes its Hit & Run step, also with Hit & Run Fighter, Harassing, Guerrilla or an Enhanced form. (#5807)
-- A unit’s later moves in an activation, such as a Hit & Run step, a Dash, a Mind Control move or a push, now take their Dangerous Terrain test too. (#5819, #5822)
-- When you declare a charge, the game carries it out and moves each model with its whole base round dangerous ground, containers and difficult ground where the charge distance allows. If no way round reaches the target, the charge goes through the dangerous or difficult ground, with the Dangerous Terrain test the rules ask for. (#5823, #5831)
-- A lone model that stands exactly 1″ from another unit no longer gets stuck when the computer or an Auto move moves it. (A player’s own drag never had the fault.) (#5818)
-- NACHTMAHR and Auto move no longer end a move without a charge closer than 1″ to another unit. Age of Fantasy: Regiments is not changed. (#5826, #5830)
-- After a melee, a charged unit has its full 3″ to consolidate, also when it or its joined Hero moved earlier in the round. (#5834)
-- After a melee you can drag your unit back the whole way, even when that is a fraction of an inch. The drag used to stop at a whole inch and the question came back. (#5840)
-- Ctrl+Z no longer takes back something the game has already gone on from: an answered move after a melee, a unit set up before the start or in the guided set-up, a unit gone aboard, or a pushed model. (#5834, #5835)
-- When an Auto move stops short, the battle log names the real reason: Difficult Terrain, keeping the unit together, or both. (#5833)
+- After a charge, the game now asks where you want to move with Hit & Run. This also works with Hit & Run Fighter, Harassing, Guerrilla and their Enhanced forms. (#5807)
+- Your unit now tests for Dangerous Terrain on later moves in the same activation too. These include a Hit & Run step, a Dash, a Mind Control move or a push. (#5819, #5822)
+- When you declare a charge, the game now moves each model so its whole base clears containers and avoids dangerous or difficult ground if it can still reach the target. If the only way to reach the target crosses dangerous or difficult ground, the charge goes through it. The unit tests for Dangerous Terrain where required. (#5823, #5831)
+- NACHTMAHR and Auto move can now move a lone model standing exactly 1″ from another unit. Dragging it by hand already worked. (#5818)
+- Unless charging, units moved by NACHTMAHR or Auto move now stop at least 1″ from other units. This change does not apply to Age of Fantasy: Regiments. (#5826, #5830)
+- A unit that was charged now gets the full 3″ to consolidate after melee, even if it or its joined Hero moved earlier in the round. (#5834)
+- After melee, you can now drag your unit back the full distance, down to the last fraction of an inch. The drag used to stop at a whole inch and the game asked you to move again. (#5840)
+- Before play or during guided set-up, you can still undo a placement with Ctrl+Z until you confirm it with Enter, “Unit placed” or Start. Ctrl+Z no longer undoes a confirmed placement, a confirmed move after melee, boarding a transport or a push. (#5834, #5835)
+- When an Auto move stops short, the battle log now tells you whether Difficult Terrain, keeping the unit together or both cut the move short. (#5833)
 
 **Online play and saved games**
 
@@ -483,15 +485,16 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 - Clear Table closes open questions and cancels unfinished picks. A late reply to a request for a new board or Automatic rules can no longer change the table you just loaded. (#5665)
 - Units waiting for placement from Split, Spawn or Reinforcement stay with their original game when you load another. (#5661)
 - Menus fit the window again after you resize it or change the interface scale. (#5612)
-- Importing both armies at the same time no longer leaves a loading panel in the middle of the table. If the link drops while an army arrives, the panel goes away and you are told to import again where needed. (#5837)
-- After a reconnect a guest’s casters still show their spell list on the unit card and in the casts window, and the host’s save keeps it. (#5842)
-- If the host’s connection drops while the guest places wounds, the question stays open and the casualties stand on both tables; a shot that waited for the other player’s dice no longer rolls into a later one. (#5843)
-- Joining late or again shows the full unit strip, keeps a carried relic with its bearer, and the battle log counts the right round. (#5843)
-- When the link drops while a guest is moving a unit, rejoining puts the unit back where its activation began, and the battle log says so. It can no longer walk its full distance twice. Age of Fantasy: Regiments excepted. (#5846)
+- Importing both armies at once no longer leaves the loading panel on the table. If the connection drops during import, the panel closes and the game tells you if you need to import again. (#5837)
+- After you reconnect as a guest, your casters’ spells still appear on the unit card and in the casts window. The host’s save keeps the spell list too. (#5842)
+- If the host loses the connection while the guest places wounds, the guest can finish placing them. Both players see the same casualties. (#5843)
+- A shot waiting for the other player’s dice no longer carries over to the next shot. (#5843)
+- When you join late or reconnect, you see the full unit strip, relics stay with their bearers and the battle log shows the right round. (#5843)
+- If a guest disconnects while moving a unit, the unit returns to where it began its activation when the guest rejoins. The battle log records the return. The unit can no longer move its full distance twice. This change does not apply to Age of Fantasy: Regiments. (#5846)
 
 **Other fixes**
 
-- The game no longer closes when something you have selected or are holding is deleted or replaced. This covers activating a unit after you clear a Regiments table, delete a regiment or load another save, and letting go of something the other player has just removed. (#5848)
+- The game no longer closes if something you selected or are dragging disappears or is replaced. You can safely activate a unit after clearing a Regiments table, deleting a regiment or loading a save. You can also let go of something the other player just removed. (#5848)
 - Pressing F11 while a saved game is still loading no longer closes the game. (#5850)
 - The opening “Rules you apply by hand” card and the battle log no longer ask you to apply an automatic aura twice. Examples include Bravery in Firefight and Shred when Shooting in Skirmish. (#5735)
 - The card accounts for a joined Hero sharing the unit’s aura. If you mix army books, it checks each unit against its own book. (#5735)
@@ -595,9 +598,10 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 - In Skirmish, the Human Empire and Treasure Hunters can mark up to three targets for melee with Precision Fighting Mark. (#5393)
 - With Quick Shot Mark, a friendly unit without Quick Shot can shoot the marked enemy once after a Rush. The log shows when the mark is spent. (#5372)
 - Increased Shooting Range Buff gives the chosen unit 6″ extra range for one shooting attack. In Firefight, Mega Corps’ Increased Shooting Range Mark gives that reach against the marked enemy. (#5372)
-- In Firefight and Skirmish, a Hero’s pick now also reaches further through any friendly unit with Extended Buff Range within 6″ of the Hero, not only through the Hero’s own unit. (#5810)
-- A line of sight that runs through the corner of a wood or a container is now always blocked. A line that only touches a corner or an edge stays clear. (#5812)
-- The battle log now names more of the rules it uses, among them Bane, Rending, Surge, Blast, Harassing, Guerrilla, Armor, Shielded and rules that change hit rolls or armour piercing, also outside a normal volley (Impact, spells, storms, hits back). It says when extra attacks come from 5s as well as 6s. (#5811, #5817, #5821, #5827)
+- In Firefight and Skirmish, any friendly unit with Extended Buff Range within 6″ of a Hero now extends the Hero’s choice of targets. Only the Hero’s own unit used to count. (#5810)
+- Even a line of sight that cuts across just the corner of a wood or container is now blocked. Touching an edge or corner still leaves the line clear. (#5812)
+- The battle log now names more rules, including Bane, Rending, Surge, Blast, Harassing, Guerrilla, Armor, Shielded and rules that change hit rolls or armour piercing. You also see which rules applied to Impact, spells, storms and hits back. (#5811, #5817, #5821, #5827)
+- When 5s as well as 6s give extra attacks, the battle log now says so. (#5811, #5817, #5821, #5827)
 
 </details>
 
