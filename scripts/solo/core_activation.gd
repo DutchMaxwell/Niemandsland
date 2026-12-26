@@ -7602,6 +7602,11 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 			sc.last_move_block = {"unit": unit, "starts": starts, "before": (reg.tray as RegimentTray).core_pose(), "pose": r.pose}
 	sc.last_core_snap_in = 0.0
 	sc.last_charge_close_in = int(r.get("close_in", 0))
+	sc.last_move_budget_in = 0.0
+	sc.last_move_climb_in = 0.0
+	sc.last_dangerous_dice = 0
+	sc.last_dangerous_unstable_unit = null
+	sc.last_move_toll_note = ""
 	var n: Dictionary = r["notes"]
 	if not bool(r["moved"]):   # no placement or crossing test; a block may still have turned on the spot
 		if r.has("pose") and sc._preview_depth == 0:

@@ -62,7 +62,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Dangerous terrain and Morale.** If your unit loses models to Dangerous terrain during its own move, it takes its Morale Test too early. It tests before the step after shooting or the Dash instead of at the end of its activation. If it fails, it loses its Dash. **0.3.18**
 - **Dangerous terrain and the path taken.** If the game nudges a model at the end of a move, the Dangerous Terrain test still follows the planned path. In 14,507 recorded moves, the game skipped five tests and rolled one it did not need. **0.3.18**
 - **Difficult terrain and charges.** On a charge longer than 6″, NACHTMAHR or Auto move can take the last step into Difficult Terrain. We saw this in none of the 1,426 charges played. **0.3.18**
-- **Auto move that stays put.** The battle log says “advances” even when an Auto move ends where it began. On rare occasions it also repeats the distances from the previous move. **0.3.18**
 - **Saving before the battle starts.** In guided solo play, save before “Start Deployment” or once round 1 begins. During deployment, CONTINUE keeps the mission and the sides as drawn, but you may need to roll again and pick roles. If you chose the left or right edge, choose it again after “Start Deployment”.
   After CONTINUE, use “Start Deployment” for round 1 Growth markers and Rapid Ambush arrivals.
   “Start Game” skips both, along with any Re-Deployment move you haven’t made yet.
