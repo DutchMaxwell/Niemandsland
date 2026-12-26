@@ -36,7 +36,7 @@ The owner is the one who takes the next step. Everybody else waits, whatever arr
 | End sent, connection stands | host | records it, confirms it, hands the turn on | none |
 | guest lost, their activation open | host | settles it when the guest's table stands or when the window is over | 25 s |
 | guest back, reports an End | host | records it or drops it | at once |
-| guest lost, nothing open, their turn | that guest | returns and plays; the host may save or leave | see open point 7 |
+| guest lost, nothing open, their turn | that guest | returns and plays; the host may save or leave | see open point 6 |
 | guest lost again on the way back | host | as for the first loss, the window goes on | rest of the 25 s |
 | guest lost, activation of the host open | host | plays on | none |
 | guest lost during a drag or Re-Deployment | host | puts the models back | at once |

@@ -60,19 +60,17 @@ their behaviour. Players notice it as: no second walk, no second attack, no batt
 These need a decision, because a player reads or feels them. The specs below do not decide them; until they are
 decided the behaviour of today stays.
 
-1. **A guest presses Load in an online room.** Today only their own table changes and the two screens differ.
-   Recommendation: refuse it with one short notice, "Only the host can load a game in an online room."
-2. **New dice after a lost connection.** An attack that was cut off before anything landed starts again, with new
+1. **New dice after a lost connection.** An attack that was cut off before anything landed starts again, with new
    dice. Recommendation: allow it, because both battle logs name the restart. Keeping the old dice would bind the
    player to an attack they may no longer want to make.
-3. **Start of the battle while a player is away.** Today a player whose connection is lost is not counted, so the
+2. **Start of the battle while a player is away.** Today a player whose connection is lost is not counted, so the
    host's Ready alone can start the battle. Recommendation: wait for the return window (25 seconds) first, then count
    the players who are there.
-4. **The line for an attack that was cut off after something landed.** Recommendation: "<unit>: the connection was
+3. **The line for an attack that was cut off after something landed.** Recommendation: "<unit>: the connection was
    lost during this attack. What has landed stays, the rest is not resolved, and the activation ends."
-5. **A slow answer to a start.** Between the press and the host's grant a guest waits for one message there and back.
+4. **A slow answer to a start.** Between the press and the host's grant a guest waits for one message there and back.
    Recommendation: show the existing words "Waiting for the host" only when it takes longer than one second.
-6. **Two short notices.** Recommendation for a start that the host refuses: "Wait. <player> is playing <unit>." For a
+5. **Two short notices.** Recommendation for a start that the host refuses: "Wait. <player> is playing <unit>." For a
    Ready vote that was taken back: "The table has changed. Press Ready again."
-7. **A player who does not come back.** Today the table waits without a limit while it is their turn. Recommendation:
+6. **A player who does not come back.** Today the table waits without a limit while it is their turn. Recommendation:
    keep that in a game of two people; the host can save and leave at any time.

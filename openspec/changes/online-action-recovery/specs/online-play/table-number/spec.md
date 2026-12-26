@@ -26,13 +26,17 @@ SHALL keep it from then on. A later return to the same table SHALL NOT count tha
 - **THEN** the new ruler is still there
 
 ### Requirement: A guest does not replace the table on their own
-In an online room a guest's Clear Table SHALL go to the host as a request. The host SHALL clear the table for
-everybody and raise the number once. While a guest is connected, nothing they press SHALL leave the two screens with
-different tables.
+In an online room a guest's Clear Table SHALL go to the host as a request. The host SHALL clear the table for everybody
+and raise the number once. A guest's Load SHALL be refused with a notice, as today. While a guest is connected, nothing
+they press SHALL leave the two screens with different tables.
 
 #### Scenario: A guest clears the table
 - **WHEN** a connected guest confirms Clear Table
 - **THEN** both screens show the same empty table with the same new number
+
+#### Scenario: A guest wants to load
+- **WHEN** a connected guest presses Load
+- **THEN** a notice says that only the host can load, and no file is asked for
 
 #### Scenario: Both clear at the same time
 - **WHEN** host and guest both confirm Clear Table before either sees the other's
