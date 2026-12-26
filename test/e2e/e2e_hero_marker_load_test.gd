@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## as a join and was assigned to a GameUnit variable.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
 const INCH := 0.0254
 
 var _runner: GdUnitSceneRunner
@@ -87,4 +88,55 @@ func test_a_loaded_joined_hero_names_a_live_host_and_shows_no_second_token() -> 
 	assert_bool(loaded_host.is_attached()).is_false()
 	assert_object(radial._get_unit_token_node(loaded_host).get_node_or_null("ShakenMarker")).override_failure_message("the loaded host lost its Shaken token").is_not_null()
 	assert_object(radial._get_unit_token_node(loaded_hero).get_node_or_null("ShakenMarker")).override_failure_message("the loaded joined hero shows a second Shaken token").is_null()
+	await E2EBoot.settle(get_tree())
+
+
+## A joined pair that has been activated, as a save or a state push carries it: [host unit_id, hero unit_id].
+func _activated_pair() -> Array:
+	var mgr = _main.opr_army_manager
+	var host: GameUnit = mgr.create_runtime_unit({"opr_unit": _profile("Battle Brothers", 2), "faction_folder": "ratmen_clans"}, 1,
+		[Vector3(0.25, 0.0, -0.35), Vector3(0.25 + 1.2 * INCH, 0.0, -0.35)], "spawn")
+	var hero: GameUnit = mgr.create_runtime_unit({"opr_unit": _profile("Captain", 1), "faction_folder": "ratmen_clans"}, 1,
+		[Vector3(0.25 + 2.4 * INCH, 0.0, -0.35)], "spawn")
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	host.activate(1)
+	assert_bool(hero.is_activated).override_failure_message("fixture: the joined hero activates with its unit").is_true()
+	await _runner.simulate_frames(2)
+	return [host.unit_id, hero.unit_id]
+
+
+func _assert_one_activated_token(ids: Array) -> void:
+	var mgr = _main.opr_army_manager
+	var radial = _main.radial_menu_controller
+	var host: GameUnit = mgr.get_game_unit_by_id(ids[0])
+	var hero: GameUnit = mgr.get_game_unit_by_id(ids[1])
+	assert_object(hero.get_attached_to()).is_same(host)
+	assert_bool(hero.is_activated).is_true()
+	assert_object(radial._get_unit_token_node(host).get_node_or_null("ActivatedMarker")).override_failure_message("the unit lost its Activated token").is_not_null()
+	assert_object(radial._get_unit_token_node(hero).get_node_or_null("ActivatedMarker")).override_failure_message("the joined hero shows a second Activated token").is_null()
+
+
+func test_a_loaded_activated_hero_shows_no_second_token() -> void:
+	var ids: Array = await _activated_pair()
+	var path := "user://e2e_hero_marker_activated_%d.nml" % Time.get_ticks_usec()
+	_tmp_saves.append(path)
+	assert_int(_main.save_manager.save_game(path)).is_equal(OK)
+	_main.opr_army_manager.clear_all()
+	await _runner.simulate_frames(2)
+	await _main.save_manager.load_game(path)
+	await _runner.simulate_frames(4)
+	_assert_one_activated_token(ids)
+	await E2EBoot.settle(get_tree())
+
+
+## A rejoin rebuilds the table from the host's pushed state, not through a load.
+func test_a_rejoined_activated_hero_shows_no_second_token() -> void:
+	var ids: Array = await _activated_pair()
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	state["_host_version"] = _main.network_manager.get_game_version()
+	_main.opr_army_manager.clear_all()
+	await _runner.simulate_frames(2)
+	await RollOffFacade.new(_main).adopt_state(state)
+	await _runner.simulate_frames(4)
+	_assert_one_activated_token(ids)
 	await E2EBoot.settle(get_tree())

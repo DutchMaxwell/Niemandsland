@@ -148,6 +148,7 @@ test/regiment_save_test.gd
 test/regiment_tray_test.gd
 test/regiment_wound_counter_test.gd
 test/regiment_wound_pool_test.gd
+test/regiment_wound_sync_test.gd
 test/relay_reconnect_retry_test.gd
 test/ruin_shell_walls_test.gd
 test/rule_description_sync_test.gd

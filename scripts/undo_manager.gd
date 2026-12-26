@@ -481,11 +481,12 @@ class DeleteAction extends UndoableAction:
 	## Applies (or re-applies) the deletion.
 	func redo() -> void:
 		for model in _models:
-			if model == null or _is_gone(model.node):
+			if model == null or (model.node != null and _is_gone(model.node)):
 				continue
 			model.is_alive = false
 			model.wounds_current = 0
-			_set_node_hidden(model.node, true)
+			if is_instance_valid(model.node):
+				_set_node_hidden(model.node, true)
 			if _net != null:
 				_net.broadcast_model_wounds(model)
 		for node in _nodes:
@@ -498,13 +499,14 @@ class DeleteAction extends UndoableAction:
 	func undo() -> void:
 		for i in _models.size():
 			var model: ModelInstance = _models[i]
-			if model == null or _is_gone(model.node):
+			if model == null or (model.node != null and _is_gone(model.node)):
 				continue
 			model.is_alive = _prev_alive[i]
 			model.wounds_current = _prev_wounds[i]
 			var revived: bool = model.is_alive and model.wounds_current > 0
-			_set_node_hidden(model.node, not revived)
-			_remove_stain(model.node)
+			if is_instance_valid(model.node):
+				_set_node_hidden(model.node, not revived)
+				_remove_stain(model.node)
 			if _net != null:
 				_net.broadcast_model_wounds(model)
 		for node in _nodes:
