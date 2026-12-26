@@ -18825,11 +18825,12 @@ fn resolve_with(
             // #183 (`EPOCH_77_CHARGE_CAP`, main.gd `snap_charge_per_model`): each model spends its OWN leftover; the
             // fight needs the picked model's snap to land (a negative snap is the falls-short).
             let per_model = charge_arcs.as_ref().filter(|_| rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP)
-                && seams.movement && !seams.plain_only).map(|(arcs, band)| {
+                && seams.movement && !seams.plain_only).and_then(|(arcs, band)| {
+                let Cover::Board(t) = cover else { return None };
                 let mut trial = next.clone();
                 let snap = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
-                    .snap_charge_state_per_model(&mut trial, si, ti, arcs, *band, seams.hero_attach);
-                (snap.filter(|s| s.0 >= 0.0).map(|s| (trial, s)), snap.map_or(0.0, |s| s.0))
+                    .snap_charge_state_per_model(&mut trial, t, si, ti, arcs, *band, seams.hero_attach);
+                Some((snap.filter(|s| s.0 >= 0.0).map(|s| (trial, s)), snap.map_or(0.0, |s| s.0)))
             });
             if engage_gap_in <= MELEE_ENGAGE_IN && per_model.as_ref().map_or(engage_gap_in <= BASE_CONTACT_EPSILON_IN
                     || engage_gap_in <= charge_remaining_in + BASE_CONTACT_EPSILON_IN, |t| t.0.is_some())

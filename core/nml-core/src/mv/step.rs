@@ -257,6 +257,16 @@ pub(crate) fn toll(&self) -> Toll {
 
     /// Post-charge snap result: None when the stage is not entered.
     pub fn snap_charge(&mut self, state: &State, target: usize, rules_epoch: u32) -> Option<f64> {
+        self.snap_charge_with(state, None, 0, target, rules_epoch)
+    }
+
+    /// From `PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT`: `snap_charge` with the board, so the last step into contact is held
+    /// to the 6" Difficult Terrain cap (`si` = the acting unit of `self.movers`).
+    pub fn snap_charge_on(&mut self, state: &State, t: &Terrain, si: usize, target: usize, rules_epoch: u32) -> Option<f64> {
+        self.snap_charge_with(state, Some(t), si, target, rules_epoch)
+    }
+
+    fn snap_charge_with(&mut self, state: &State, t: Option<&Terrain>, si: usize, target: usize, rules_epoch: u32) -> Option<f64> {
         if !rule_on(rules_epoch, EPOCH_6_TABLE_RULES) { return None; }
         if let Some((u, _)) = self.pose {
             let mut landed = state.clone();
@@ -265,7 +275,7 @@ pub(crate) fn toll(&self) -> Toll {
         }
         let pose = ChargePose { state, positions: &self.end };
         if rule_on(rules_epoch, EPOCH_77_CHARGE_CAP) { // #183: each model spends its OWN leftover (GF 3.6 p.9)
-            let (snap, delta, moving) = pose.snap_per_model(&self.movers, &movers_of(state, target), &self.arcs(), self.budget_in)?;
+            let (snap, delta, moving) = pose.snap_per_model(&self.movers, &movers_of(state, target), &self.arcs(), self.budget_in, t, si, rules_epoch)?;
             for (p, _) in self.end.iter_mut().zip(&moving).filter(|(_, m)| **m) { *p = geom::add(*p, delta); }
             return Some(snap);
         }
@@ -378,7 +388,9 @@ fn nearest(&self, from: &[Mover], to: &[Mover]) -> (f64, V2) {
 /// #183 `SoloController.snap_charge_per_model`: the picked model closes its residual, movers whose own leftover covers
 /// the snap go with it, one that would land on a staying or foreign base stays (fixed point, lowest index first).
 /// `(snap, delta, moving)`; snap < 0 = the residual when no model may close or the picked one must stay.
-fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band_in: f64) -> Option<(f64, V3, Vec<bool>)> {
+#[allow(clippy::too_many_arguments)]
+fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band_in: f64, t: Option<&Terrain>, acting: usize,
+    rules_epoch: u32) -> Option<(f64, V3, Vec<bool>)> {
     let (state, n, eps) = (self.state, from.len(), crate::sim::BASE_CONTACT_EPSILON_IN);
     let at = |i: usize| self.positions.get(i).copied().unwrap_or_else(|| pos_of(state, from[i]));
     let near: Vec<(f64, V2)> = (0..n).map(|i| ChargePose { state, positions: &[at(i)] }.nearest(&from[i..=i], to)).collect();
@@ -396,10 +408,18 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band_in: f6
         && !state.dormant[u] && !state.aircraft[u]).flat_map(|u| (0..state.positions[u].len()).map(move |model| Mover { unit: u, model })).collect();
     let overlap = |a: V3, ma: Mover, b: V3, mb: Mover| geom::pair_gap_m(a, radius_of(state, ma), state.base_shape(ma.unit),
         b, radius_of(state, mb), state.base_shape(mb.unit)) / IN2M < -SNAP_OVERLAP_TOL_IN;
+    let step_in = geom::length(delta) as f64 / IN2M;
     loop {
         let end = |i: usize, mv: &[bool]| if mv[i] { geom::add(at(i), delta) } else { at(i) };
-        let drop = (0..n).find(|&i| moving[i] && ((0..n).any(|j| !moving[j] && overlap(end(i, &moving), from[i], at(j), from[j]))
-            || ext.iter().any(|e| overlap(end(i, &moving), from[i], pos_of(state, *e), *e))));
+        let crosses = |i: usize, mv: &[bool]| mv[i] && t.is_some_and(|t| contact_over_difficult_cap(state, t, acting, from[i],
+            at(i), geom::add(at(i), delta), rules_epoch));
+        let touched = (0..n).any(|i| crosses(i, &moving));
+        let own_over = |i: usize| arcs.get(i).copied().unwrap_or(0.0) + step_in > DIFFICULT_MOVE_CAP_IN + eps;
+        let over = touched && (0..n).any(|j| if moving[j] { own_over(j) } else { arcs.get(j).copied().unwrap_or(0.0) > DIFFICULT_MOVE_CAP_IN + eps });
+        let over_cap = |i: usize| over && crosses(i, &moving);
+        let drop = (0..n).find(|&i| touched && moving[i] && own_over(i)).or_else(|| (0..n).find(|&i| moving[i] && (over_cap(i)
+            || (0..n).any(|j| !moving[j] && overlap(end(i, &moving), from[i], at(j), from[j]))
+            || ext.iter().any(|e| overlap(end(i, &moving), from[i], pos_of(state, *e), *e)))));
         match drop { None => break, Some(d) if d == p => return stay(-gap), Some(d) => moving[d] = false }
     }
     Some((gap, delta, moving))
@@ -2018,6 +2038,17 @@ pub(crate) fn leg_crosses(leg: &[V2], r: f64, t: &Terrain, class: fn(i32) -> boo
     false
 }
 
+/// From `PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT`: does the last step into contact `from` -> `to` (world metres) enter
+/// Difficult ground with the whole base while the unit (`over_cap`: the longest way of all its movers, their part of
+/// this step included) would pass the 6" cap? A unit that ignores Difficult ground (Strider or Flying,
+/// `sim::ignores_difficult`) is never held.
+fn contact_over_difficult_cap(state: &State, t: &Terrain, acting: usize, m: Mover, from: V3, to: V3,
+    rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT)
+        && !ignores_difficult(state, acting, rules_epoch)
+        && leg_crosses(&[t.to_inch(from), t.to_inch(to)], radius_of(state, m), t, terrain::is_difficult, rules_epoch)
+}
+
 /// `SoloController._charge_move` through `Move::execute`, for ONE
 /// charge. `None` = the port declines and the caller keeps its rigid move: no
 /// board, no models on one side, or a target with nothing left to charge.
@@ -2069,12 +2100,13 @@ impl MoveRules {
 /// Apply the same snap to the simulator's surviving models, after movement hazards.
 /// #183 (`EPOCH_77_CHARGE_CAP`): `snap_charge_state` with each mover's own trail length (`Landing::arcs`, movers order).
 /// Answers the snap and how many models stayed at their band (the table's `last_snap_stayed`).
-pub(crate) fn snap_charge_state_per_model(self, state: &mut State, si: usize, ci: usize, arcs: &[f64], band_in: f64,
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn snap_charge_state_per_model(self, state: &mut State, t: &Terrain, si: usize, ci: usize, arcs: &[f64], band_in: f64,
     hero_attach: bool) -> Option<(f64, usize)> {
     if let Some(snap) = super::block::block_snap(state, si, ci, self.rules_epoch) { return Some((snap, 0)); }
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ci));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ci); }
-    let (snap, delta, moving) = ChargePose { state, positions: &[] }.snap_per_model(&from, &to, arcs, band_in)?;
+    let (snap, delta, moving) = ChargePose { state, positions: &[] }.snap_per_model(&from, &to, arcs, band_in, Some(t), si, self.rules_epoch)?;
     for (m, _) in from.iter().zip(&moving).filter(|(_, mv)| **mv) {
         state.positions[m.unit][m.model] = geom::to_f64(geom::add(pos_of(state, *m), delta));
     }
@@ -2262,9 +2294,10 @@ pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
 /// declaration, the search and the door read one landing. `None`: no legal way into contact, the charge is not declared.
 fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci: usize) -> Option<Landing> {
     let (mut snapped, mut closed) = (land.clone(), land.clone());
-    let paid = snapped.snap_charge(state, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
+    let paid = snapped.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
     if paid && self.charge_allowed(state, t, &snapped) { return Some(land.clone()); }
-    let done = self.close_charge(state, t, &mut closed, si, ci) && closed.snap_charge(state, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
+    let done = self.close_charge(state, t, &mut closed, si, ci)
+        && closed.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
     done.then_some(closed)
 }
 

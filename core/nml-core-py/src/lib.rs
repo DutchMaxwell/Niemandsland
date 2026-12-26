@@ -1043,7 +1043,7 @@ impl Core {
             nmlcore::mv::FAST_PLANNER_GUARD,
         );
         let Some(mut l) = land else { return to_py(py, &Value::Null) };
-        let snap = l.snap_charge(st, ci, self.knobs.rules_epoch);
+        let snap = l.snap_charge_on(st, &self.terrain, si, ci, self.knobs.rules_epoch);
         let mut m = Map::new();
         m.insert("snap_in".into(), snap.map(Value::from).unwrap_or(Value::Null));
         m.insert(
