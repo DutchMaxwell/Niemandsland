@@ -40,3 +40,44 @@ def test_a_shell_without_units_is_left_out_and_named(tmp_path, capsys):
     (tmp_path / "b.json").write_text(json.dumps({"uid": "U2", "name": "Gangs", "units": []}), encoding="utf-8")
     assert sorted(abi.build_index({}, {"gff": str(tmp_path)})["gff"]) == ["U1"]
     assert "left out gff/U2 'Gangs'" in capsys.readouterr().err
+
+
+def test_system_six_daemon_spellings_resolve_both_ways_and_aggregates_do_not(tmp_path):
+    (tmp_path / "assets" / "solo").mkdir(parents=True)
+    subs = ("change", "lust", "plague", "war")
+    (tmp_path / "assets" / "solo" / "rules_mechanics_aofr.json").write_text(
+        json.dumps({"factions": {"rift_daemons_of_%s" % s: {} for s in subs}}), encoding="utf-8")
+    (tmp_path / "assets" / "solo" / "rules_mechanics_aof.json").write_text(
+        json.dumps({"factions": {"daemons_of_%s" % s: {} for s in subs}}), encoding="utf-8")
+    aofr_known = {"rift_daemons_of_%s" % s for s in subs}
+    aof_known = {"daemons_of_%s" % s for s in subs}
+    for sub in subs:
+        bare = "daemons_of_%s" % sub
+        prefixed = "rift_" + bare
+        assert abi.has_section("aofr", bare, aofr_known)
+        assert abi.has_section("aofr", prefixed, aofr_known)
+        assert abi.has_section("aof", prefixed, aof_known)
+        assert abi.has_section("aof", bare, aof_known)
+        assert not abi.has_section("aofr", "wormhole_" + bare, aofr_known)
+        assert not abi.has_section("aof", "wormhole_" + bare, aof_known)
+    for aggregate in ("daemons", "rift_daemons"):
+        assert not abi.has_section("aofr", aggregate, aofr_known)
+        assert not abi.has_section("aof", aggregate, aof_known)
+
+
+def test_known_only_drops_and_names_the_daemon_aggregates(tmp_path, capsys):
+    (tmp_path / "assets" / "solo").mkdir(parents=True)
+    (tmp_path / "assets" / "solo" / "rules_mechanics_aofr.json").write_text(
+        json.dumps({"factions": {"rift_daemons_of_change": {}, "rift_daemons_of_lust": {}}}), encoding="utf-8")
+    entry = {"book_name": "Daemons", "version": "3.6.1"}
+    index = {"aofr": {
+        "U1": {**entry, "faction_folder": "daemons_of_change"},
+        "U2": {**entry, "faction_folder": "rift_daemons_of_change"},
+        "U3": {**entry, "faction_folder": "rift_daemons"},
+        "U4": {**entry, "faction_folder": "daemons"},
+    }}
+    kept = abi.drop_unknown(index, str(tmp_path))
+    assert sorted(kept["aofr"]) == ["U1", "U2"]
+    err = capsys.readouterr().err
+    assert "left out aofr/U3 'rift_daemons'" in err
+    assert "left out aofr/U4 'daemons'" in err
