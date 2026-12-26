@@ -89,7 +89,7 @@ func _assert_director_seam_arities(director: TutorialDirector) -> void:
 						break
 				if signal_args < 0:
 					continue
-				var accepts := callable.get_argument_count() + callable.get_bound_arguments_count()
+				var accepts := callable.get_argument_count()
 				checked += 1
 				if accepts < signal_args:
 					bad.append("%s(%d args) -> %s(%d)" % [str(sig.get_name()), signal_args, callable.get_method(), accepts])
