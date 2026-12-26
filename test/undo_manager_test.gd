@@ -172,3 +172,66 @@ func test_clear_empties_history() -> void:
 	mgr.clear()
 	assert_bool(mgr.can_undo()).is_false()
 	assert_bool(mgr.can_redo()).is_false()
+
+
+func test_delete_action_undo_skips_a_node_that_is_gone() -> void:
+	var gone := Node3D.new()
+	add_child(gone)
+	var live := _make_node()
+	live.visible = true
+	var no_models: Array[ModelInstance] = []
+	var no_wounds: Array[int] = []
+	var no_alive: Array[bool] = []
+	var nodes: Array[Node3D] = [gone, live]
+	var action := UndoManager.DeleteAction.new(no_models, no_wounds, no_alive, nodes, null)
+	action.redo()
+	assert_bool(live.visible).is_false()
+	gone.free()
+	action.undo()
+	assert_bool(live.visible).is_true()
+	assert_bool(live.get_meta("deleted", true)).is_false()
+
+
+func test_delete_action_undo_skips_a_model_whose_figure_is_gone() -> void:
+	var gone := Node3D.new()
+	add_child(gone)
+	var live := _make_node()
+	var first := ModelInstance.new()
+	first.node = gone
+	first.wounds_max = 1
+	first.wounds_current = 1
+	first.is_alive = true
+	var second := ModelInstance.new()
+	second.node = live
+	second.wounds_max = 1
+	second.wounds_current = 1
+	second.is_alive = true
+	var models: Array[ModelInstance] = [first, second]
+	var prev_wounds: Array[int] = [1, 1]
+	var prev_alive: Array[bool] = [true, true]
+	var no_nodes: Array[Node3D] = []
+	var action := UndoManager.DeleteAction.new(models, prev_wounds, prev_alive, no_nodes, null)
+	action.redo()
+	assert_bool(live.visible).is_false()
+	gone.free()
+	action.undo()
+	assert_bool(second.is_alive).is_true()
+	assert_bool(live.visible).is_true()
+	assert_bool(live.get_meta("deleted", true)).is_false()
+
+
+func test_delete_action_undo_restores_model_without_a_figure() -> void:
+	var model := ModelInstance.new()
+	model.wounds_max = 1
+	model.wounds_current = 1
+	model.is_alive = true
+	var models: Array[ModelInstance] = [model]
+	var prev_wounds: Array[int] = [1]
+	var prev_alive: Array[bool] = [true]
+	var no_nodes: Array[Node3D] = []
+	var action := UndoManager.DeleteAction.new(models, prev_wounds, prev_alive, no_nodes, null)
+	action.redo()
+	assert_bool(model.is_alive).is_false()
+	action.undo()
+	assert_bool(model.is_alive).is_true()
+	assert_int(model.wounds_current).is_equal(1)
