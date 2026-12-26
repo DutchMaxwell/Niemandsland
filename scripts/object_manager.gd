@@ -2232,6 +2232,8 @@ func _cancel_drag() -> void:
 				restore_batch.append(obj.global_position.x)
 				restore_batch.append(obj.global_position.y)
 				restore_batch.append(obj.global_position.z)
+			if obj.has_meta("drag_lift"):   # set down: the height reading must not take the lift off again
+				obj.remove_meta("drag_lift")
 			# Re-enable physics for rigid bodies
 			if obj is RigidBody3D:
 				obj.freeze = false
