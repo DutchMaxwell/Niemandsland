@@ -3,27 +3,38 @@
 ## Why
 
 In Grimdark Future and Age of Fantasy a unit with Caster Group does not cast with the unit: its army book
-says to pick one model with the rule, and that model is the Caster with a rating equal to the unit's
-living models carrying the rule. Today the table and the rules core treat the whole unit as the caster.
-Two faults follow. Range is measured from the closest model while line of sight is checked from another,
-so a target no single model could reach and see can be cast at. And neither player can tell which model
-is the caster, so an opponent cannot target the bearer and the owner cannot choose one.
+says to pick one model with the rule, and that model is the Caster with a rating equal to the number of
+living models of the unit that carry the rule themselves. Today the table and the rules core treat the
+whole unit as the caster. Two faults follow. Range is measured from the closest model while line of sight
+is checked from another, so a target no single model could reach and see can be cast at. And neither
+player can tell which model is the caster, so an opponent cannot target the bearer and the owner cannot
+choose one.
 
 ## What Changes
 
-- A Caster Group unit of `gf` or `aof` names one living bearer model at deployment. Both seats see the
-  bearer on the unit card before any cast.
-- The owner may designate another living model of the unit until the first cast is committed. Cancelling a
-  designation or a failed cast leaves the current bearer unlocked.
-- The first committed cast attempt locks the bearer, even when the cast then fails. The lock lasts for the
-  game; a replacement after the bearer's death inherits it.
-- Range, line of sight, the Conduit origin and every native planning query use the bearer's own base. A
-  Conduit still originates its own cast from its own model.
-- On the bearer's death the default is chosen again immediately, even before the first cast, and the
-  remaining token pool moves once to the new bearer. The last bearer's death retires the pool.
+- A Caster Group unit of `gf` or `aof` names one living model of the unit that carries Caster Group itself
+  as its bearer at deployment. A joined Hero or any other model without the rule can never be the bearer,
+  also not as the last model alive. Both seats see the bearer on the unit card before any cast.
+- The rating X is the number of living carriers of the rule in the unit; it is not the six-token cap of
+  the core rules. Unspent tokens of the caster are lost at the end of the round. A Hero with its own
+  Caster(X) keeps its own spells and tokens, apart from the group's pool.
+- The owner may designate another living carrier of the rule until this group's first attempt is
+  committed. Cancelling a designation before this group's first die leaves the current bearer unlocked.
+- The first committed cast attempt of this group locks the bearer when its cast die is rolled, even when
+  the cast then fails. The lock lasts for the game; a failed roll locks the bearer too. When the bearer
+  dies, one replacement is chosen, also after the lock.
+- A direct cast measures range and line of sight from the bearer's own base. Spell Conduit is an army
+  book rule: a cast through a conduit requires the bearer within 12 inches of a model with Spell Conduit
+  in another friendly unit that is not Shaken; range and line of sight to the target are then both taken
+  from that model, the roll gets +1, and the bearer still pays.
+- On the bearer's death the default is chosen again immediately, even before this group's first attempt, and the
+  remaining token pool moves once to the new bearer. When no carrier of the rule lives, the pool is gone.
 - One token pool per unit, independent of the skirmish books' Caster(1) reading, which stays unchanged.
-- The default bearer at deployment and on each replacement is the living model of the unit that offers
+- The default bearer at deployment and on each replacement is the living carrier of the rule that offers
   the most legal spell-and-target pairs, then roster order.
+- A save from an older epoch without the fields recovers the default bearer only in a game whose rules
+  epoch knows the choice (246 and up); a choice cleared on purpose stays cleared; games below 246 read as
+  they did.
 
 Out of scope: Caster(X) units without Caster Group; the skirmish books' Caster Group reading; spells cast
 through Spell Accumulator tokens; any change to how a spell effect is resolved.
@@ -33,7 +44,7 @@ through Spell Accumulator tokens; any change to how a spell effect is resolved.
 ### New Capabilities
 
 - `rules/caster-group`: which model of a Caster Group unit is its caster, how that choice is shown,
-  changed, locked and replaced, and how range, sight, Conduit and tokens follow the bearer.
+  changed, locked and replaced, and how range, sight, Spell Conduit and tokens follow the bearer.
 
 ### Modified Capabilities
 
