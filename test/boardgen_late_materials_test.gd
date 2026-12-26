@@ -10,8 +10,9 @@ const SourceJob := TreePass.SourceJob
 const KitScript := preload("res://scripts/boardgen_kit.gd")
 
 ## Every place that starts work off the main thread. A new one: give its materials to LateMaterials.put(), build glTF
-## scenes with LateMaterials.generate_scene(), collect the task with LateMaterials.collect() or settle(), and let nothing
-## the task works on belong to a node that a scene can free. Then add it. The list does not see what a scene load brings along.
+## scenes with LateMaterials.generate_scene() and pack them with packed(), collect the task with LateMaterials.collect() or
+## settle(), and let nothing the task works on belong to a node that a scene can free. Then add it. The list does not see
+## what a scene load brings along.
 const STARTERS := {
 	"res://scripts/boardgen_greybox.gd": ["var task := WorkerThreadPool.add_task(node.build.bind(layout), false, \"setup preview board\")"],
 	"res://scripts/setup_layout_step.gd": ["ResourceLoader.load_threaded_request(MAIN_SCRIPT)"],   # main.gd, a script
@@ -247,6 +248,27 @@ func test_put_on_the_main_thread_sets_at_once_and_two_tasks_stay_apart() -> void
 	assert_object(other.material_override).is_same(b)
 	LateMaterials.settle(first)
 	assert_object(node.material_override).is_same(b)
+
+
+## PackedScene.pack() reads and fills an engine table that has no lock: every scene goes through LateMaterials.packed().
+func test_no_script_packs_a_scene_past_the_lock() -> void:
+	var past: Array[String] = []
+	for path in _scripts("res://scripts"):
+		if path != "res://scripts/late_materials.gd" and ".pack(" in FileAccess.get_file_as_string(path):
+			past.append(path)
+	assert_array(past).override_failure_message("pack() outside LateMaterials.packed(): %s" % [past]).is_empty()
+
+
+func test_two_threads_never_pack_at_once() -> void:
+	var out := {}
+	LateMaterials._packing.lock()
+	var task := WorkerThreadPool.add_task(func() -> void: out["scene"] = LateMaterials.packed(Node3D.new()))
+	OS.delay_msec(300)
+	var waited := not WorkerThreadPool.is_task_completed(task)
+	LateMaterials._packing.unlock()
+	WorkerThreadPool.wait_for_task_completion(task)
+	assert_bool(waited).override_failure_message("a worker packed while another thread held the lock").is_true()
+	assert_object(out.scene).is_instanceof(PackedScene)
 
 
 func test_no_work_starts_off_the_main_thread_that_this_list_does_not_know() -> void:

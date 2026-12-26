@@ -68,9 +68,7 @@ func _load_asset(kind: String) -> Dictionary:
 			root.free()
 			return {}
 		_own(root,root)
-		var rock_packed := PackedScene.new()
-		rock_packed.pack(root)
-		root.free()
+		var rock_packed := LateMaterials.packed(root)
 		print("REFERENCE_TRELLIS_READY ",kind)
 		return {"scene":rock_packed,"bounds":rock_bounds}
 	root.free()
