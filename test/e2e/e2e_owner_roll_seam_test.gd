@@ -955,3 +955,72 @@ func test_ending_an_online_session_releases_pending_owner_requests(timeout := 12
 		"_end_online_session() must release pending owner requests").is_true()
 	assert_bool(wire.waiters.is_empty()).is_true()
 	assert_bool(bool((out["reply"] as Dictionary).get("done", true))).is_false()
+
+
+func _choice_request(req: int, rs: String, unit: GameUnit, id: String) -> Dictionary:
+	return {"req": req, "rs": rs, "unit": unit.unit_id, "kind": "choice", "count": 0, "target": 0,
+		"purpose": "Protection Feat", "ask": {"choice": {"id": id, "options": ["use", "keep"],
+			"wounds": 0, "ctx": {}}}}
+
+
+## M18: two Protection Feat tests are separate occurrences. Even when a request id repeats, the answer stored for the
+## first test never replays for the second; a cancel for the second closes only its card, keeps the first answer and
+## stores no stale answer for the dropped test. One use is sent once, one receipt stays.
+func test_owner_answers_and_cancels_are_scoped_to_the_protection_occurrence(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Host"})
+	SoloHarness.instant(_main, false)
+	var unit := _unit(1, "Ghost")
+	var first_id := "feat:protection:dangerous:b"
+	var second_id := "feat:protection:dangerous:b#2"
+	var first := _choice_request(501, "occ", unit, first_id)
+	_main._rpc_request_roll(first, GUEST_PEER)
+	for _i in 6:
+		if not _cards("protection feat").is_empty():
+			break
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message("first test card opens").is_equal(1)
+	(_cards("protection feat")[0] as PromptCard).resolve(true)
+	for _i in 30:
+		if _results().size() >= 1:
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_array((_results()[0] as Array)[1].get("faces", [])).is_equal(["use"])
+	var second := _choice_request(501, "occ", unit, second_id)
+	_main._rpc_request_roll(second, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_results().size()).override_failure_message(
+		"the first saved answer must not replay for the second occurrence").is_equal(1)
+	assert_int(_cards("protection feat").size()).override_failure_message(
+		"the second occurrence asks its own card").is_equal(1)
+	_rejoin.cancel_on_wire(501, "occ", GUEST_PEER, second_id)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message(
+		"the cancel closes the second occurrence card").is_equal(0)
+	assert_int(_results().size()).override_failure_message(
+		"a cancelled second occurrence sends no answer").is_equal(1)
+	_main._rpc_request_roll(second, GUEST_PEER)
+	for _i in 6:
+		if not _cards("protection feat").is_empty():
+			break
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message(
+		"a dropped second occurrence asks again").is_equal(1)
+	(_cards("protection feat")[0] as PromptCard).resolve(false)
+	for _i in 30:
+		if _results().size() >= 2:
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_array((_results()[1] as Array)[1].get("faces", [])).is_equal(["keep"])
+	_main._rpc_request_roll(first, GUEST_PEER)
+	for _i in 30:
+		if _results().size() >= 3:
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_array((_results()[2] as Array)[1].get("faces", [])).override_failure_message(
+		"the first occurrence still replays its own saved use").is_equal(["use"])
+	_end_session()

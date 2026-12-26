@@ -9,6 +9,7 @@ extends Node3D
 # ==============================================================================
 # PRELOADS
 # ==============================================================================
+const ActivationJournal = preload("res://scripts/activation_journal.gd")
 const UnitBoundaryVisualizerScript = preload("res://scripts/unit_boundary_visualizer.gd")
 const RangeRingControllerScript = preload("res://scripts/range_ring_controller.gd")
 const MovementRangeControllerScript = preload("res://scripts/movement_range_controller.gd")
@@ -8185,7 +8186,7 @@ func _solo_pick_wound_slots(target: GameUnit, options: Array, wounds: int, deadl
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 	var req := int(rq.get("req", 0))
-	var key := "%s:%d" % [str(rq.get("rs", "")), req]
+	var key: String = ActivationJournal.request_key(str(rq.get("rs", "")), req, ActivationJournal.occurrence_of(rq))
 	if req > 0 and _solo_owner_answers.has(key):
 		# #1882 part 2: the host re-sent after its rejoin — replay the stored answer, no new card.
 		network_manager.send_command("roll_result", {"req": req, "faces": _solo_owner_answers[key]}, from_peer)
@@ -8257,10 +8258,12 @@ func _close_own_questions() -> void:
 
 ## #1886: resolver abandoned an owner request — close any open prompt for that id and keep any
 ## already-stored answer untouched.
-func _rpc_request_cancelled(req: int, rs: String) -> void:
+func _rpc_request_cancelled(req: int, rs: String, occurrence: String = "") -> void:
 	if req <= 0:
 		return
-	_cancel_remote_question("%s:%d" % [rs, req])
+	var keys: Array = _solo_owner_open.keys() + _solo_owner_cancel.keys()
+	for key in ActivationJournal.matching_keys(keys, rs, req, occurrence):
+		_cancel_remote_question(str(key))
 
 
 func _cancel_remote_question(key: String) -> void:
@@ -16847,7 +16850,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "roll_result" and payload is Dictionary:
 		_rpc_roll_result(int(payload.get("req", 0)), payload.get("faces", []))
 	elif type == "request_cancelled" and payload is Dictionary:
-		_rpc_request_cancelled(int(payload.get("req", 0)), str(payload.get("rs", "")))
+		_rpc_request_cancelled(int(payload.get("req", 0)), str(payload.get("rs", "")), str(payload.get("occ", "")))
 	elif type == "coordinate_activation" and payload is Dictionary:
 		_receive_coordinate(payload, _from_peer)
 	elif type == "redeploy_step" and payload is Dictionary:
