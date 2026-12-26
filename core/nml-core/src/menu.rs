@@ -24,7 +24,7 @@ use crate::acts::{rule_on, CURRENT_RULES_EPOCH, EPOCH_72_PLAYTEST_RULES, EPOCH_7
 use crate::combat::{charge_estimate_gap_in, melee_ev, profile_ev, shoot_ev, SIX_P};
 use crate::geom::{self, V3};
 use crate::sim::{
-    ctx_of, ctx_live, melee_profiles_of, profiles_of, teleport_probe, Scratch, ADVANCE, CHARGE,
+    ctx_of, ctx_live, expected_strikes, profiles_of, teleport_probe, Scratch, ADVANCE, CHARGE,
     HOLD, REPOSITION, RUSH,
 };
 use crate::rules::rule_name_matches;
@@ -637,7 +637,7 @@ pub fn best_charge(
     if us_static.melee.is_empty() {
         return None;
     }
-    melee_profiles_of(us_static, state.alive[i], sc);
+    expected_strikes(us_static, state, i, rules_epoch, sc);
     let our_sc_attacks = sc.attacks.clone();
     // MEL-02e: a Limited profile the unit already spent brings no strikes, so the charge
     // estimate skips it from `EPOCH_73_V36` (the table's `filter_limited`). Nothing left to
@@ -697,7 +697,7 @@ pub fn best_charge(
         if raw - danger_loss < FUTILE_CHARGE_EV {
             continue;
         }
-        melee_profiles_of(ut, state.alive[e], sc);
+        expected_strikes(ut, state, e, rules_epoch, sc);
         let (their_profiles, their_attacks) =
             crate::sim::ev_melee_set(&ut.melee, &sc.attacks, &state.limited_used[e], rules_epoch);
         let counter_strikes_first = counter_strikes_first(state, e, &their_profiles, rules_epoch);
@@ -830,7 +830,7 @@ pub fn nearest_chargeable(
     if us_static.melee.is_empty() {
         return None;
     }
-    melee_profiles_of(us_static, state.alive[i], sc);
+    expected_strikes(us_static, state, i, rules_epoch, sc);
     let our_attacks = sc.attacks.clone();
     let us = ctx_live(ctx_of(us_static, state, i), statics, state, i, true, rules_epoch);
     let path_ix = tuning.charge_needs_path.then(|| crate::sim::walled_reach_index_for_state(state, terrain, rules_epoch)).flatten();
