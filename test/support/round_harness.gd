@@ -93,6 +93,12 @@ static func leave_lesson(main: Node) -> void:
 	main._leave_lesson()
 
 
+## A player's move-through strike that has to wait for the dice on the tray.
+static func strike_behind_the_dice(main: Node, moves: Array) -> void:
+	main._solo_tray_busy = true
+	await CoreActivation.human_strafing(main, moves)
+
+
 static func turn_token(main: Node, slot: int) -> void:
 	main._on_turn_state_received(slot)
 
