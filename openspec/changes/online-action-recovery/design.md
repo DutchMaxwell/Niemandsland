@@ -49,11 +49,12 @@ The owner is the one who takes the next step. Everybody else waits, whatever arr
 | host lost, a guest's activation open | host | after its return: finishes the attack with the guest who is there, else settles it | 25 s from the first loss |
 | host back after that time | host | settles before play opens | at once |
 | the relay has closed the room, open activation at the host | host | settles it without waiting any longer | at once |
-| the relay has closed the room | each guest, for their own copy | stays at the table or leaves; nothing is settled there | none |
+| the relay has closed the room | each guest, for their own copy | looks at it, saves it or leaves; nothing is settled or played there | none |
 | the relay has forgotten the room, nobody was told | host | opens it again with the same code and the same number | its attempts to return |
 | host loads or clears while a guest is away | host | raises the number; everything open on the old table is void | at once |
 | guest confirms Clear Table | host's table | clears for everybody, or drops an old request | at once |
 | last Ready vote is in | host | starts the battle, waits for an arriving army, or takes a vote back | at once |
+| last Ready vote of the players there, another player's connection is lost | host | waits for that player, then counts the players who are there | 25 s from the loss |
 | number has risen in deployment | each player, for their own vote | Ready | none |
 | a full table without a number | the guest's table | asks for it again, stays read-only | none |
 | save by hand during an open activation | host | writes the state from its start | at once |
@@ -147,11 +148,12 @@ late message for table 7 changes nothing on either side.
   today: a private choice is told to its owner in full and to the others as "has chosen".
 
 ## Time limits
-Three clocks that must not be mixed up:
+Four clocks that must not be mixed up:
 - **The room**: the relay alone counts. While somebody is connected it keeps the room 20 s for its host and then tells
   everybody that it is over. When nobody is left it forgets the room at once and can tell nobody; then the host opens
   it again under the same code, as today, and that is a return.
 - **An open activation**: the host counts 25 s from the first loss it has seen, once.
+- **The start of the battle**: the host counts 25 s from the loss of a player with a seat, then it counts who is there.
 - **The attempts to return**: each table tries for 25 s, longer after an early start. That says nothing about the room
   or the activation.
 
@@ -169,7 +171,7 @@ relay, and then it is a loss like any other.
   thrown again.
 - **An attacker whose own connection was lost loses the rest, also when they are back in time.** It protects against
   pulling the plug after a bad throw that the host has not heard yet, and it punishes every short loss. The danger is
-  the one of the first question in the proposal, new dice after a cut, and is decided there for both cases.
+  the one of the first decision in the proposal, new dice after a cut, and is accepted there for both cases.
 - **A number from the clock, or one that belongs to the saved file.** A clock can be set back; loading the same file
   twice would give the same number.
 - **A guest clears their own table and tells the others**, as today. The host then counts a clear that the guest and a

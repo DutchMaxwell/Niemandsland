@@ -24,6 +24,10 @@ on two tables over a real relay unless it says otherwise. Tasks marked *parallel
   arrival question, roll-off, running banners. Depends on 1.3. Proof: load during each of them; no control of the old
   table is left.
 
+- [ ] 1.6 The start of the battle waits 25 seconds for a player whose connection is lost, then counts the players who
+  are there. Depends on 1.4. Proof: the host presses Ready ten seconds after the guest's loss, no battle starts; back
+  after 20 seconds, both Ready votes start it; not back after 25 seconds, it starts once.
+
 ## 2. One activation at a time
 - [ ] 2.1 The grant for Activate and End, asked before anything is thrown or spent, with one request waiting and the
   two notices. Depends on 1.3. Proof: two starts in the same moment give one activation; a host that stands still for
@@ -67,6 +71,10 @@ on two tables over a real relay unless it says otherwise. Tasks marked *parallel
 - [ ] 3.9 Read-only until play opens, in the fixed order; the seat follows the player. Depends on 3.5 and 3.6. Proof:
   drag, Activate and Clear Table pressed while the table is being built change nothing; a second loss on the way
   settles once; the return after the relay has given up the old number.
+
+- [ ] 3.10 The guest's copy after the host did not return: it can be looked at and saved, nothing is played in it, with
+  and without a computer. Depends on 3.9. Proof: Activate, a drag and Next round begin nothing there, no unit of the
+  computer moves; the saved file opened as host goes on, and another player joins it.
 
 ## 4. Saving and the whole walk
 - [ ] 4.1 Saving by hand and autosave during an open activation. Depends on 3.1. *Parallel* to the rest of 3. Proof:

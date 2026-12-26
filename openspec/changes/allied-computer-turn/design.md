@@ -45,7 +45,8 @@ Letters mark alternatives: only one of them happens.
 | 15 | host's table | plays the computer's unit; the guest is lost again while it walks |
 | 16 | host's table | plays on; a question to the guest is answered by the automatic choice; the unit shoots and ends; the guest finds it on return and touches nothing before their table stands |
 | 17 | host or guest | the people's side is on turn; one of them ends a unit; step 5 follows |
-| 17a | nobody who is there | only the lost guest has units left: the table waits and says for whom; see the open points |
+| 17a | nobody who is there | only the lost guest has units left: the table waits and says for whom; the host may end the round with Next round, and the question names these units |
+| 17b | host | the guest has left on purpose instead: their units are passed over until they return, nothing waits for them |
 | 18 | host's table | plays the next answer; the host's own connection is lost meanwhile; the unit plays on until a question to the guest needs an answer; the guest's table is still |
 | 19a | guest | the host is back; the guest's table builds the host's table; the same question opens with what was left of its time, or the answer the guest had given counts |
 | 19b | host | the relay has closed the room: everything open ends; the host's table settles what was open and stays the game; a guest's copy plays no computer |

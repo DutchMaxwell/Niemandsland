@@ -23,7 +23,8 @@ is written for it.
   the table carries the number, and a message with an old number does nothing.
 - **Clear Table by a guest goes through the host**, so every screen gets the same empty table with the same number.
 - **Ready belongs to one table, one army and one player.** A new number or a changed army takes the vote back and asks
-  again. The host starts the battle only when its own table can go into play.
+  again. The host starts the battle only when its own table can go into play, and waits 25 seconds for a player whose
+  connection is lost.
 - **One activation at a time.** The host grants every activation. Two starts at the same moment give one activation
   and one refusal that says why. A host that is busy is waited for; that is not a lost connection.
 - **One way back.** A returning player gets the host's table in one fixed order and may touch nothing until the host
@@ -32,6 +33,8 @@ is written for it.
   attack; one who is not loses the rest of it and nothing else. The strike back is made, the winner is found, Morale
   is tested, whosever connection was lost.
 - **An End and an answer that were not heard are told again**, and count once.
+- **A guest's copy is no second game.** When the host does not come back it can be looked at and saved, and the game
+  goes on when somebody opens that save as host.
 
 ## Capabilities
 
@@ -66,22 +69,16 @@ walk, no second attack, no gain from a lost connection, no battle that starts wi
 A return to the same table also ends what the returning player had not finished: their undo history, their selection
 and a drag. That is so today and stays.
 
-## Open for the maintainer
-These need a decision, because a player feels them. The specs are written for the recommended answer to the first and
-the third; the second and the fourth stay as they are today until they are decided.
+## Decided by the maintainer
+A player feels these. The specs hold them as requirements.
 
-1. **New dice after a lost connection.** An attack that was cut off before anything landed starts again, with new
+1. **New dice after a lost connection.** An attack that was cut off before anything had landed starts again, with new
    dice. In the same way an attacker who is back in time throws a weapon again whose throw the host had not heard.
-   Recommendation: allow both, and let both battle logs name the cut. Against it: who sees a bad throw and pulls the
-   plug before the host has heard it gets a new one. The alternative is that an attack counts from its first recorded
-   die, and that an attacker whose connection was lost never throws the rest; it needs no extra work.
-2. **Start of the battle while a player is away.** Today a player whose connection is lost is not counted, so the
-   host's Ready alone can start the battle. Recommendation: wait 25 seconds for them first, then count the players who
+   Both battle logs name the cut. Known and accepted: who sees a bad throw and pulls the plug before the host has
+   heard it gets a new one.
+2. **Start of the battle while a player is away.** The host waits 25 seconds for them, then it counts the players who
    are there.
-3. **A cut attack.** In one sentence: "If you are not back within 25 seconds, what has hit stays, the rest of your
-   attack is gone, and everything else goes on by the rules." The line in both logs for that case: "<unit>: the
-   connection was lost during this attack. What has landed stays, the rest of the attack is not made." For a player
-   who is back in time: "<unit>: the connection was lost during this attack. The attack goes on."
-4. **The guest's copy when the host does not come back.** Today it goes on as a table of its own; against NACHTMAHR it
-   would play the computer itself. Recommendation, with and without a computer: the copy can be looked at and saved,
-   and the game goes on when somebody opens it as host.
+3. **A cut attack.** If you are not back within 25 seconds, what has hit stays, the rest of your attack is gone, and
+   everything else goes on by the rules. Who is back in time finishes their attack.
+4. **The host does not come back.** The guest can look at their copy and save it, with and without a computer. The
+   game goes on when somebody opens that save as host.

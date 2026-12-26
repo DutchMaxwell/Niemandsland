@@ -198,6 +198,31 @@ player whose connection is lost SHALL count as units that still have to act.
 - **WHEN** the guest's connection is lost, two of their units have not acted, and the host has activated all of theirs
 - **THEN** the computer plays no unit in a row, and the host's screen says whom the table waits for
 
+### Requirement: A partner who left is passed over
+When a partner has left the room on purpose, their units SHALL be passed over, round by round, until that partner
+returns: they SHALL NOT count as units that still have to act, and passing them over SHALL owe the computer no answer.
+Their units SHALL stay on the table. A lost connection SHALL NOT count as leaving.
+
+#### Scenario: The host finishes alone
+- **WHEN** the partner has left the room with two units that have not acted, and the host has activated all of theirs
+- **THEN** the computer plays its last units, the round is closed once, and the next round does not wait for the partner's units
+
+#### Scenario: The partner returns
+- **WHEN** the partner who left joins again in a later round
+- **THEN** they have their units back, and from then on the round waits for those that have not acted
+
+### Requirement: The host may end a round without a lost partner
+While a partner's connection is lost and units of theirs have not acted, the host SHALL be able to end the round with
+Next round. The question before it SHALL name each of these units. Without that press the round SHALL wait.
+
+#### Scenario: The connection stays lost
+- **WHEN** the guest's connection stays lost, two of their units have not acted, and the host presses Next round
+- **THEN** the question names these two units, and the round is closed once when the host agrees
+
+#### Scenario: The host does not agree
+- **WHEN** the host closes that question without agreeing
+- **THEN** the round stays open, and the guest can still activate both units after the return
+
 ### Requirement: Everybody waits while the computer plays
 From the moment the host has recorded an End that owes an answer, a round's opening by the computer or its last units,
 until the last of these activations is recorded, no person SHALL begin or change a step of play: activate, move,

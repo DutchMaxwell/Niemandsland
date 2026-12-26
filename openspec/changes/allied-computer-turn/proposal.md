@@ -21,6 +21,8 @@ the computer's answer to it. So the computer is played by one table now and by t
   open.
 - **Coordinate is one step for two units.** Bearer and receiver owe one answer, also when the connection is lost in
   between. The receiver may be an ally's unit; its owner plays it.
+- **A partner who is gone does not stop the game.** The units of a partner who left are passed over until they return;
+  when a connection stays lost, the host may end the round with Next round.
 - Both battle logs show every line of the computer's turn once.
 
 ## Capabilities
@@ -52,15 +54,13 @@ What two allied players notice, because friend and enemy go by side as the rules
 - partners stand close to each other without a warning, and one of them can hand on to a unit of the other;
 - nobody undoes, deletes or presses Next round while the computer plays, as in a game of one person today.
 
-## Open for the maintainer
-A player feels these. The specs do not decide them; until they are decided the behaviour of today stays.
+## Decided by the maintainer
+A player feels these. The spec holds them as requirements.
 
-1. **A partner who left the room on purpose.** Today their army stays and the table waits for them. Recommendation:
-   their units are passed over, round by round, until they return, so the host can finish the game. A lost connection
-   keeps counting as present.
-2. **A partner whose connection stays lost.** The host can play all of their own units; then the round waits.
-   Recommendation: the host may end the round with Next round, and the question names the units of the partner that
-   have not acted.
+1. **A partner who left the room on purpose.** Their units are passed over, round by round, until they return, so the
+   host can finish the game. A lost connection keeps counting as present.
+2. **A partner whose connection stays lost.** The host may end the round with Next round, and the question names the
+   units of the partner that have not acted.
 
-What the guest's copy can do when the host does not come back is asked in `online-action-recovery`, once for games
+What the guest's copy can do when the host does not come back is decided in `online-action-recovery`, once for games
 with and without a computer.

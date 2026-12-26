@@ -243,12 +243,16 @@ once. This SHALL also hold for a unit that goes back to its start with losses fr
 
 ### Requirement: Nothing of an attack has landed
 When neither an End nor an effect or result of an attack is recorded, the unit SHALL go back to where the activation
-began and SHALL NOT count as activated. Spells that landed, once-per-game uses and wounds that landed before SHALL
-stay, and nothing that is spent SHALL come back.
+began and SHALL NOT count as activated. An attack it makes then SHALL be a new one, with new dice. Spells that landed,
+once-per-game uses and wounds that landed before SHALL stay, and nothing that is spent SHALL come back.
 
 #### Scenario: Cut off during the walk
 - **WHEN** a guest has walked 4 inches and loses the connection
 - **THEN** the unit stands at its start on both screens, is not activated, and may walk its full distance
+
+#### Scenario: Cut off before the first hit is recorded
+- **WHEN** a guest has thrown the dice of a shot, and the connection is lost before the host has recorded anything of it
+- **THEN** the unit stands at its start, may shoot again, and throws new dice
 
 #### Scenario: A spell first, then the walk
 - **WHEN** a guest's unit has cast a spell that landed, walks 3 inches, and the connection is lost
@@ -256,11 +260,19 @@ stay, and nothing that is spent SHALL come back.
 
 ### Requirement: Both players read how it was settled
 Both battle logs SHALL name the unit and whether its activation began again, ended with what had landed, or was ended
-by its player.
+by its player. When an attack was cut, they SHALL say whether it goes on or its rest is not made.
 
 #### Scenario: The log after the return
 - **WHEN** the host has settled a guest's activation after a return
 - **THEN** both battle logs show one line with the unit's name and the outcome
+
+#### Scenario: The attacker is back in time
+- **WHEN** an attack was cut and the attacker's table stands again within the 25 seconds
+- **THEN** both battle logs show "<unit>: the connection was lost during this attack. The attack goes on."
+
+#### Scenario: The attacker is not back in time
+- **WHEN** an attack was cut after something had landed, and the attacker is not back after 25 seconds
+- **THEN** both battle logs show "<unit>: the connection was lost during this attack. What has landed stays, the rest of the attack is not made."
 
 ### Requirement: One order for every way back
 A returning player SHALL get the game back in this order: their old seat after the version check; the host's table
@@ -365,7 +377,8 @@ the question is still open, and SHALL do nothing when the question has been answ
 ### Requirement: A guest's own action stops with the host's connection
 When the host's connection is lost, a guest's table SHALL begin nothing new and land nothing more. When the host
 returns, the guest SHALL take the whole way back. When the host does not return, the guest SHALL be able to stay at
-their copy, look at it and save it, and it SHALL never be merged into a later room.
+their copy, look at it and save it. Nothing SHALL be played on in that copy, neither by a person nor by the computer.
+The game SHALL go on when somebody opens that save as host. The copy SHALL never be merged into a later room.
 
 #### Scenario: The host is away for ten seconds
 - **WHEN** a guest's unit is walking and the host's connection is lost for ten seconds
@@ -373,7 +386,11 @@ their copy, look at it and save it, and it SHALL never be merged into a later ro
 
 #### Scenario: The host does not return
 - **WHEN** the host closes the game without leaving the room and does not come back
-- **THEN** the guest is told that the host did not return and may stay at the table or go back to the menu
+- **THEN** the guest is told that the host did not return, may look at the table, save it or go back to the menu, and cannot begin an activation
+
+#### Scenario: The guest's save is opened as host
+- **WHEN** the guest has saved their copy after the host did not return, and somebody opens that file as host
+- **THEN** the game goes on from there, and other players can join it
 
 ### Requirement: An answer belongs to one question
 Every question to another player, and every proposal to them, SHALL have its own identity. An answer, a cancellation

@@ -51,7 +51,12 @@ beside each other.
   Proof: both openers and swapped seats; one roll and one limit for the reserves of a side; each objective counted
   once; a choice about a marker is asked from the owner of its carrier.
 
-These five are switched on together: a table that asks by side in one place and by seat in another judges wrongly.
+- [ ] 2.6 A partner who is gone: units of one who left are passed over until they return; with a lost connection Next
+  round names the units that have not acted. Depends on 2.3. Proof: the guest leaves with two units left, the round
+  ends and the next one does not wait; they join again and act; the connection lost instead, the round waits, and Next
+  round names both units and closes the round once.
+
+Tasks 2.1 to 2.5 are switched on together: a table that asks by side in one place and by seat in another judges wrongly.
 
 ## 3. End to end
 - [ ] 3.1 One whole co-op game over the relay with the cuts of the design's table. Depends on all others. Proof: after

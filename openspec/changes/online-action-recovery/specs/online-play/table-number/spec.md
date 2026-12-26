@@ -130,6 +130,23 @@ arriving the host SHALL keep the votes and check again when it stands. After the
 - **WHEN** both votes are in and the host's table shows a unit on a tray that must be deployed
 - **THEN** the battle does not start, and the player who owns that unit is asked for Ready again
 
+### Requirement: The start waits for a player who is away
+While the connection of a player with a seat is lost, the host SHALL NOT start the battle until that player's table
+stands again or 25 seconds after the loss are over, and the host's screen SHALL say whom the start waits for. After
+that time the host SHALL count the votes, armies and trays of the players who are there.
+
+#### Scenario: The host is ready while the guest is away
+- **WHEN** the guest's connection is lost during deployment and the host presses Ready ten seconds later
+- **THEN** the battle does not start, and the host reads that the table waits for the guest
+
+#### Scenario: Back before the time is over
+- **WHEN** the same guest's table stands again after 20 seconds
+- **THEN** the battle starts only when the guest has pressed Ready too
+
+#### Scenario: Not back in time
+- **WHEN** the guest is still away 25 seconds after the loss, and every player who is there has pressed Ready
+- **THEN** the battle starts, once
+
 ### Requirement: Nothing is built or decided without a number
 A player with another game version or another rules version SHALL be refused at the door, as today. A full table that
 arrives without a number SHALL NOT be built: the guest's table SHALL ask the host for it again and SHALL stay
