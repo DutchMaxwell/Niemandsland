@@ -79,7 +79,10 @@ fn refuses_an_excessive_or_invalid_turn() {
 }
 
 #[test]
-fn immobile_refuses_the_order_and_recovers_without_turning() {
+fn immobile_does_not_stop_the_turn_on_the_spot() {
+    let (mobile, mobile_statics) = line("aofr");
+    let by_default = done(idle(&mobile, &mobile_statics, PIVOT, None)).0;
+    assert_ne!(by_default.regiment, mobile.regiment, "the computer turns this block");
     for source in ["flag", "printed", "grant"] {
         let (mut st, mut statics) = line("aofr");
         let profile = &mut Rc::get_mut(&mut st.profiles).unwrap().list[0];
@@ -88,11 +91,11 @@ fn immobile_refuses_the_order_and_recovers_without_turning() {
             "grant" => profile.item_grants.push("Immobile".into()),
             _ => statics[0].unmovable = true,
         }
-        assert!(matches!(idle(&st, &statics, PIVOT, Some("pivot:45")),
-            ActStep::Refused {index: 2, reason} if reason.contains("Immobile")));
-        let (after, lines) = done(idle(&st, &statics, PIVOT, None));
-        assert_eq!((after.regiment, after.positions), (st.regiment, st.positions));
-        assert!(!lines.iter().any(|l| l.rule == "shaken"));
+        let (ordered, _) = done(idle(&st, &statics, PIVOT, Some("pivot:45")));
+        assert_eq!(block(&ordered, 0).unwrap().facing_rad, 45.0_f64.to_radians(), "{source}");
+        assert_eq!(done(idle(&st, &statics, PIVOT, None)).0.regiment, by_default.regiment, "{source}");
+        let step = idle(&st, &statics, PIVOT, Some("pivot:91"));
+        assert!(matches!(&step, ActStep::Refused {index: 2, reason} if reason.contains("90")), "{source} {step:?}");
     }
 }
 

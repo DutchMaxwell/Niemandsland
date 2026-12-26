@@ -5,7 +5,6 @@ use crate::acts::PENDING_EPOCH_AOFR_SHAKEN_PIVOT;
 use crate::dice::ShootResult;
 use crate::regiment::{block, Block};
 use crate::regiment_move::MOVE_TURN_RAD;
-use crate::rules::has_special_rule;
 use crate::sim::post_melee_block::turned;
 use crate::terrain::Terrain;
 
@@ -43,17 +42,7 @@ pub(crate) fn recover(
     let id = pivot_id(owner);
     let answer = dice.as_mut().and_then(|(tray, _)| tray.reach_free(&id, owner));
     let answered = answer.is_some();
-    // Immobile (p.16) may restrict the unit to Hold without flagging forced movement.
-    let printed = state.profile(u);
-    if profile.unmovable
-        || has_special_rule(&printed.special_rules, "Immobile")
-        || has_special_rule(&printed.item_grants, "Immobile")
-    {
-        if let Some((tray, _)) = dice {
-            tray.refuse_free(&id, "Immobile prevents a Shaken pivot.".into());
-        }
-        return;
-    }
+    // Immobile (p.16) does not stop it: a turn on the spot is not movement, as on a Hold.
     let deg = if let Some(value) = answer {
         let limit = MOVE_TURN_RAD.to_degrees();
         let turn = value.strip_prefix("pivot:").and_then(|s| s.parse::<f64>().ok());
