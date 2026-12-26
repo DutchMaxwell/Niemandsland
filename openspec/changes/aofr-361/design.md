@@ -38,13 +38,16 @@ regiment's models; the rules core says block. Avoid "formation" for the block (i
 - L2 arcs from the corners (RG-02): 45-degree rays out of the four corners; left/right in the unit's own frame. ADV p.5,
   text and diagram. (A centre apex would make a model straight ahead of an end file "flank" for a 5x2 block.)
 - L3 front-arc shooting per model (RG-27), base-in-arc boundary inclusive. ADV pp.6, 9.
-- L4 charged facing by majority of the charger's front-row centres at declaration, tie by its front-row centre point
-  (RG-15). ADV p.10.
-- L5 a pivot ignores terrain and units while turning; the end pose must be legal (RG-09). ADV p.8.
+- L4 charged facing by the most base centres of the charger's front row at declaration (one row; the two striking rows are
+  for strikes), a tie of two or three arcs by the middle of the frame's front edge (RG-15). The tie-break is ours. ADV p.10.
+- L5 a pivot ignores terrain and units while turning; the end pose must be legal (RG-09). The table edge is neither terrain
+  nor a unit, and no part of a model may leave the table at any point, so a corner may not swing over it. ADV p.8.
 - L6 full rows = floor(E / F0) with fitting heroes (RG-04). ADV pp.6, 11.
-- L7 two front rows = slots 0..2F-1 after closing ranks (RG-05).
-- L8 the target realigns only when the charger alone cannot reach flush contact (RG-16). ADV p.10. The search tries the
-  declared facing first, then the other sides; terrain, the table edge and other units are asked for every way and place
+- L7 striking rows = slots 0..2F-1 after closing ranks (RG-05). A fitting Hero's base takes its slots before any other
+  model gets one; reading the first 2F entries of the list instead counts too many models.
+- L8 the target realigns when the charger alone cannot reach flush contact, or when the charger's slide is blocked and the
+  target's own slide brings more models into contact (RG-16). ADV p.10. The search and a player's drag share one order: every
+  way onto the declared facing first, then the other sides, most votes first; terrain, the table edge and other units are asked for every way and place
   it tries, not once for its answer, so an obstacle costs a way and not the charge.
 - L9 Immobile: Hold pivot only; never moved by alignment, consolidation or separation (RG-11).
 - L10 casualties: back row, the core picks among equal ranks (RG-28; ADR 0001 D-PAR1).
@@ -68,15 +71,24 @@ regiment's models; the rules core says block. Avoid "formation" for the block (i
   declared, because the book ties the missing strike back to the target's front facing (ADV p.10) and the alignment to the
   declared facing holds only where it is possible. The side is found once, when the charge has landed, and handed on as an
   argument inside that activation. It is not state: a replayed activation finds it again, and the next melee has its own.
+  The landing names it from epoch 205 on, whatever the later numbers say, and every rule that reads it asks its own number:
+  a game replayed at 207 or 208 has no strike back from the flank and no morale modifier.
 - L17 the Hero beside the block (RG-29b, RG-29c): the book takes it out of the melee result alone (ADV p.6), so it counts once
-  wherever the front rows are counted. One function answers for strikes, Impact and Brace (`regiment::front_rows_count`).
-- L18 losses (RG-05, RG-17): ranks close at once. Between two steps of one melee the rows, the fit of a Hero and the weapons
-  in the front rows are read again from the living models. Frontage at the start, anchor and facing never change by a loss.
+  wherever the striking rows are counted. One function answers for strikes, Impact and Brace (`regiment::striking_rows_count`).
+- L18 losses (RG-05, RG-17): ranks close at once. Between two steps of one melee the rows and the weapons in the striking
+  rows are read again from the living models. Frontage at the start, anchor, facing and the place of a Hero never change by
+  a loss: whether his base fits follows from the bases and the frontage at the start alone (RG-29).
 - L19 a block's models stand in the order of the unit's own list, first row first, and the back row dies first (RG-28); so
-  the first models of the list are the front rows, and their weapons are the weapons that strike (RG-17b). A unit whose
+  the first models of the list, after a fitting Hero's places, are the striking rows, and their weapons are the weapons that strike (RG-17b). A unit whose
   state carries no weapons per model keeps the unit's ratio. This holds only together with the order of a block at its
   start (RG-17c): an import that puts the rare weapons on the last models would leave them in the third row, where they
-  never strike and fall first. No player would place them there.
+  never strike and fall first. No player would place them there. The ratio is only for a state without weapons per model.
+- L20 bases of two sizes in one unit: in the 3.6.1 lists only a unit of one model changes its base by an upgrade, so within a
+  block only a joined Hero brings another size (RG-29). The state carries one base per unit.
+- L21 a valid charge without a way into contact (RG-15d): the book asks one model's reach at the declaration and lets the
+  unit end as close as possible. The core allows it to a player; the opponent need not choose it.
+- L22 the slide is a move (RG-16b, RG-16e): the freedom of a pivot does not cover it. It stops at the last legal place, reads
+  Difficult and Dangerous ground, and costs no distance.
 
 ### Maintainer decisions (answered 2026-12-21)
 
@@ -119,7 +131,8 @@ regiment's models; the rules core says block. Avoid "formation" for the block (i
 - Front = local +Z, the unit's own right = local -X. Rays start at the corners. A point on a border belongs to the front
   before the flank and to the flank before the rear.
 - The frame is for moves, turns and arcs, the real bases for distances and contact. A turn is about the frame's centre. A
-  test checks both straight legs and the end pose; what the turn sweeps is free.
+  test checks both straight legs, the end pose, and the table edge through the whole turn; terrain and units under the turn
+  are free.
 - Five files for 5, 10, 15 and 20 models, three for 3 and 6; a short last rank stands centred on the files (RG-01c).
 - Limits: one turn up to 90 degrees on Advance, Rush and Charge, up to 180 on Hold. The closing alignment of a charge is
   counted apart from the charge's own turn.

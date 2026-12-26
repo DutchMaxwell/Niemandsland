@@ -61,14 +61,16 @@ stated.
   After 1.2, 1.6, 2.1.
 - [ ] 3.2 A charging regiment aligns with the facing it charges; only reachable charges offered. Epoch
   `PENDING_EPOCH_AOFR_CHARGE_ALIGN` (205). After 3.1, 2.3. Critical path.
-- [ ] 3.3 Only the two front rows strike, a Hero beside the block once, with the weapons that stand there (RG-17, RG-17b, RG-29c).
+- [ ] 3.3 Only the striking rows strike, a Hero beside the block once, with the weapons that stand there; a Hero's fit is
+  decided once (RG-05, RG-17, RG-17b, RG-29, RG-29c).
   Epoch `PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE` (206). After 1.2, 3.2. Ships together with 3.19.
 - [ ] 3.4 No strike back from the flank or rear (RG-18). Epoch `PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK` (207). After 3.3, 3.6.
+  The charged side reaches it whatever 209 says.
 - [ ] 3.5 The melee result counts the enemy's full rows (RG-19). Epoch `PENDING_EPOCH_AOFR_FULL_ROWS` (208). After 1.2.
 - [ ] 3.6 Flank morale -1, rear -2; the first reader of the charged side (RG-15b, RG-15c, RG-20). Epoch
   `PENDING_EPOCH_AOFR_FLANK_MORALE` (209). After 3.2, 3.5; a placed charge counts as a front charge until 3.16.
-- [ ] 3.7 Impact rolls for the two front rows (RG-21). Epoch `PENDING_EPOCH_AOFR_IMPACT_ROWS` (210). After 1.2, 3.2, 3.3.
-- [ ] 3.8 Brace: front rows, front charge only (RG-22). Epoch `PENDING_EPOCH_AOFR_BRACE_FRONT` (211). After 3.6, 3.7, 3.10.
+- [ ] 3.7 Impact rolls for the striking rows (RG-21). Epoch `PENDING_EPOCH_AOFR_IMPACT_ROWS` (210). After 1.2, 3.2, 3.3.
+- [ ] 3.8 Brace: striking rows, front charge only (RG-22). Epoch `PENDING_EPOCH_AOFR_BRACE_FRONT` (211). After 3.6, 3.7, 3.10.
 - [ ] 3.9 Parry: front charge only (RG-23). Epoch `PENDING_EPOCH_AOFR_PARRY_FRONT` (212). After 3.6, 3.10.
 - [ ] 3.10 The aofr Counter, Brace and Parry rows carry the 3.6.1 encoding (data). After 5.1.
 - [ ] 3.11 Consolidation pivot or 3" (RG-24, RG-24b). Epoch `PENDING_EPOCH_AOFR_POST_MELEE_PIVOT` (213). After 2.2, 3.2.
@@ -76,8 +78,9 @@ stated.
 - [ ] 3.13 A separating charger moves straight back (RG-26). Epoch `PENDING_EPOCH_AOFR_RIGID_SEPARATION` (215). After 2.2.
 - [ ] 3.14 One PR per failing pin of 0.4-0.6, each with its own epoch from the spare numbers 218-239. (The consolidation Dangerous test found by
   0.4 is fixed in 0.3.16 under epoch 178 and is not part of this change.)
-- [ ] 3.15 A block's charge asks the ground and the table edge for every way and place it tries (RG-16b). Epoch 205, not yet
-  released. After 3.2. Parallel to 3.3.
+- [ ] 3.15 A block's charge asks the ground and the table edge for every way, slide and place it tries, and every way onto a
+  facing before the target turns (RG-15, RG-15d, RG-16, RG-16b, RG-16e); no turn swings a corner over the table edge
+  (RG-09). Epochs 205 and 201, not yet released. After 3.2. Parallel to 3.3.
 - [ ] 3.16 A charge a player places passes the same check and has the same charged side (RG-15b, RG-16c).
   Epoch 205. After 3.15.
 - [ ] 3.17 The inches a unit rolls before its move count for a block's move too, a placed charge included (RG-07). Epoch 201,

@@ -7,8 +7,9 @@ gated by its own pending rules epoch (design.md, Epochs) AND by the unit being a
 ### Requirement: (RG-01) A Regiments unit with a facing is a block in the rules core
 A unit of game system `aofr` whose plain state carries a facing SHALL be a regiment block in the rules core, with a
 centre, a facing angle, a frontage, a starting frontage and the half extents of its rectangle. A unit without a facing,
-or of any other game system, SHALL NOT be a block, and every Regiments rule below SHALL read nothing for it. The facing is
-the angle of the unit's front in the table plane (yaw = Godot `rotation.y`, front = local +Z, the unit's right = local -X).
+or of any other game system, SHALL NOT be a block, and every Regiments rule below SHALL read nothing for it. The facing
+is the angle of the unit's front in the table plane (yaw = Godot `rotation.y`, front = local +Z, the unit's right =
+local -X).
 
 #### Scenario: An old record has no facing
 - **WHEN** an `aofr` record made before this change, without facing fields, is replayed
@@ -40,8 +41,8 @@ surviving models.
 ### Requirement: (RG-01c) A short last rank stands in the files of the full ranks
 The models of a short last rank SHALL stand in the files of the full ranks, edge to edge and corner to corner with the
 rank in front (ADV p.6). They SHALL take the files centred on the frontage; when that centre falls between two files,
-the rank SHALL shift half a file toward the unit's own left. Casualties come off this rank (RG-28), so the anchor and the
-front ranks never move.
+the rank SHALL shift half a file toward the unit's own left. Casualties come off this rank (RG-28), so the anchor and
+the front ranks never move.
 
 #### Scenario: Two models behind five
 - **WHEN** a block 5 wide has 7 models
@@ -53,8 +54,9 @@ front ranks never move.
 
 ### Requirement: (RG-02) The four arcs are drawn from the block's corners
 A block SHALL have four arcs - front, left flank, right flank, rear - bounded by the block's edges and by rays at 45
-degrees out of its four corners (ADV p.5, text and facing diagram). A point on a ray out of a front corner
-SHALL count to the front arc; a point on a ray out of a rear corner SHALL count to the flank. Left and right SHALL be named in the unit's own frame.
+degrees out of its four corners (ADV p.5, text and facing diagram). A point on a ray out of a front corner SHALL count
+to the front arc; a point on a ray out of a rear corner SHALL count to the flank. Left and right SHALL be named in the
+unit's own frame.
 
 #### Scenario: A model straight ahead of an end file
 - **WHEN** an enemy model stands 2" straight ahead of the leftmost front model of a block 5 wide and 2 deep
@@ -96,19 +98,23 @@ fit SHALL add 0, or 1 once only the last row remains; a unit that started with o
 - **WHEN** a block that started 5 wide has a Hero beside it, and first 9 and later 4 of its own models are alive
 - **THEN** it has 1 full row with 9, where the Hero adds nothing, and 1 full row with 4, where the Hero makes the fifth
 
-### Requirement: (RG-05) The two front rows are the first two rows after closing ranks
-A block's front-row models SHALL be the models in layout slots 0 to 2 x frontage - 1 after casualties close the ranks; a
-joined hero whose base fits SHALL stand in the front row (ADV pp.6, 10). The rows SHALL be read from the living models at
-the moment a rule asks, never from the rows the block had when the melee began. A Hero beside the block stands in neither
-row; RG-29c says where it is counted with them.
+### Requirement: (RG-05) The striking rows are the first two rows after closing ranks
+A block's striking rows SHALL be the layout slots 0 to 2 x frontage - 1 after casualties close the ranks; its front row
+is the first of them alone. A Hero who fits (RG-29) SHALL take his places first and is one model however many places his
+base covers; the unit's own models fill the rest in their order (ADV pp.6, 10). The rows SHALL be read from the living
+models at the moment a rule asks. A Hero beside the block stands in neither row (RG-29c).
 
 #### Scenario: Fifteen models five wide
 - **WHEN** a block of 15 models stands 5 wide
-- **THEN** 10 models are front-row models
+- **THEN** 10 models stand in the striking rows and 5 of them in the front row
 
 #### Scenario: Losses are read at once
 - **WHEN** a block of 15 and a block of 10 models, both 5 wide, each lose 3 models
-- **THEN** the first still has 10 front-row models and the second has 7
+- **THEN** the first still has 10 models in its striking rows and the second has 7
+
+#### Scenario: A Hero on four places
+- **WHEN** a Hero whose base covers 2 x 2 of the block's bases stands with 6 of its models, 5 wide
+- **THEN** 6 models and the Hero strike, he votes once on the charged facing, and the enemy counts 2 full rows
 
 ### Requirement: (RG-06) A Hold may turn the block in place
 On a Hold action a block SHALL be allowed one pivot of up to 180 degrees about its centre and no translation (ADV p.8).
@@ -139,9 +145,9 @@ Fast (+2") and Slow (-2") (ADV pp.7-8, 15-17).
 - **THEN** the move is refused
 
 ### Requirement: (RG-08) A Rush and a Charge move ahead with one pivot of up to 90 degrees
-On a Rush a block SHALL move only ahead, up to its Rush band, with one pivot of up to 90 degrees. On a Charge it SHALL move
-ahead with one pivot of up to 90 degrees plus the alignment of RG-16; when the target becomes unreachable it may finish
-the move in the same direction (ADV pp.8, 10).
+On a Rush a block SHALL move only ahead, up to its Rush band, with one pivot of up to 90 degrees. On a Charge it SHALL
+move ahead with one pivot of up to 90 degrees plus the alignment of RG-16; when the target becomes unreachable it may
+finish the move in the same direction (ADV pp.8, 10).
 
 #### Scenario: A sideways Rush
 - **WHEN** a block on Rush moves 2" sideways
@@ -149,11 +155,17 @@ the move in the same direction (ADV pp.8, 10).
 
 ### Requirement: (RG-09) A pivot turns about the centre, costs no distance and ends on a legal place
 A pivot SHALL turn the block about its centre, cost no distance, and ignore terrain and units while turning; the pose it
-ends in SHALL be a legal standing place for every model (ADV p.8).
+ends in SHALL be a legal standing place for every model. The table edge is neither: no base, a Hero's beside the block
+included, SHALL leave the table at any moment of a turn (ADV p.8). This SHALL hold for every turn: on Hold, in a move,
+at the end of a charge, the target's too, after a melee and while Shaken.
 
 #### Scenario: A pivot through a wall
 - **WHEN** a block pivots 90 degrees past a wall corner and ends clear of it
 - **THEN** the pivot is legal and no terrain effect is applied for the turn
+
+#### Scenario: A corner swings over the table edge
+- **WHEN** a block of 10 on 25 mm bases, 5 wide, turns 90 degrees with its centre 2.5" from the table edge
+- **THEN** the pivot is refused with the table edge as its reason, though both poses lie on the table
 
 #### Scenario: A pivot into a unit
 - **WHEN** a pivot would end with a model overlapping another unit's base
@@ -176,7 +188,8 @@ keep their discs; no other game system changes.
 
 ### Requirement: (RG-11) Immobile and Cumbersome blocks
 An Immobile block SHALL only Hold and MAY use the Hold pivot; it SHALL never be translated or turned by alignment,
-consolidation or separation. A Cumbersome block SHALL only Hold or Advance and SHALL NOT shoot after it moved (ADV p.16).
+consolidation or separation. A Cumbersome block SHALL only Hold or Advance and SHALL NOT shoot after it moved (ADV
+p.16).
 
 #### Scenario: An Immobile block is charged
 - **WHEN** an Immobile block is charged in the flank
@@ -184,8 +197,8 @@ consolidation or separation. A Cumbersome block SHALL only Hold or Advance and S
 
 ### Requirement: (RG-12) A human's regiment move goes through the rules core
 In rules-automated play, a human's drag, pivot (R-hold) and charge of a regiment SHALL be checked by the rules core as a
-block move; an illegal move SHALL be refused with the core's reason. The pivot SHALL show a ring with a degree readout and
-SHALL stop at its limit with a red hard stop. In the sandbox the regiment SHALL move freely as today.
+block move; an illegal move SHALL be refused with the core's reason. The pivot SHALL show a ring with a degree readout
+and SHALL stop at its limit with a red hard stop. In the sandbox the regiment SHALL move freely as today.
 
 #### Scenario: Pivot past the Advance limit
 - **WHEN** a player holds R to turn a regiment on Advance by 120 degrees
@@ -225,73 +238,110 @@ arrive with its nearest edge at the table edge.
 - **THEN** the arrival is legal
 
 ### Requirement: (RG-15) The charged facing is decided at declaration
-The facing a charge hits SHALL be the target's arc that holds the majority of the charger's front-row base centres at
-declaration; on a tie, the arc holding the centre point of the charger's front row (ADV p.10). A Hero beside the charging
-block counts once, whatever the size of its base (RG-29c). The battle log SHALL name the facing: front, left flank, right
-flank or rear.
+The facing a charge hits SHALL be the target's arc that holds the most base centres of the charger's front row at
+declaration: the living models of that one row, a Hero who fits and a Hero beside the block, each once (ADV p.10). The
+second row SHALL NOT vote. On a tie of two or three arcs the arc holding the middle of the front edge of the charger's
+frame, without a Hero beside it, SHALL decide (our encoding). The battle log SHALL name the facing: front, left
+flank, right flank or rear.
 
 #### Scenario: A charge from the flank majority
-- **WHEN** 3 of the charger's 5 front-row centres lie in the target's left flank arc
+- **WHEN** 3 of the 5 centres of the charger's front row lie in the target's left flank arc
 - **THEN** the charge hits the left flank and the battle log says so
 
+#### Scenario: The second row does not vote
+- **WHEN** 3 of the 5 centres of the front row lie in the target's front arc and 4 of the 5 behind them in its left flank
+- **THEN** the charge hits the front
+
 ### Requirement: (RG-15b) After a charge the rules read the side the charger stands on
-The charged side SHALL be the side of the target's block the charger stands against when its charge has ended: the facing
-of RG-15 unless that one could not be reached or closed on (RG-16b). RG-18, RG-20, RG-22 and RG-23 SHALL read the charged
-side, never the facing named at declaration, for a charge the core searched and for one a player placed. The battle log
-SHALL name it, and the declared facing too when the two differ.
+The charged side SHALL be the side of the target's block the charger stands against when its charge has ended: the
+facing of RG-15 unless that one could not be reached or closed on (RG-16b). RG-18, RG-20, RG-22 and RG-23 SHALL read the
+charged side, never the facing named at declaration, for a charge the core searched and for one a player placed. The
+battle log SHALL name it, and the declared facing too when the two differ.
 
 #### Scenario: The front is taken
 - **WHEN** most of a charger's front row stands in the target's front arc, no place on that front is free, and the charger
   closes on the right flank
-- **THEN** the charged side is the right flank: the target does not strike back and tests morale at -1
+- **THEN** the charged side is the right flank: the target does not strike back, and its morale test after a loss is at -1
 
 #### Scenario: A player places a flank charge
 - **WHEN** a player drags a block flush against the left flank of an enemy block
 - **THEN** strike-back, morale, Brace and Parry answer as for the same charge made by the opponent
 
 ### Requirement: (RG-15c) The charged side lasts for one melee
-The charged side SHALL hold for the one melee that follows the charge and SHALL NOT be kept in the state; the next charge
-finds its own. A charge against a unit that is no block SHALL count as a front charge.
+The charged side SHALL hold for the one melee that follows the charge and SHALL NOT be kept in the state; the next
+charge finds its own. A block of one model has four sides like any other; a charge against a unit that is no block SHALL
+count as a front charge.
 
 #### Scenario: The side is not remembered
 - **WHEN** a block that was charged in the rear is charged in the front by another unit later in the round
-- **THEN** in the second melee it may strike back and tests morale without a modifier
+- **THEN** in the second melee it may strike back, and a flank or rear modifier does not apply to its morale test
+
+### Requirement: (RG-15d) A charge asks for one model in reach with a clear way
+A charge SHALL be valid when one model of the charger is within charge distance of one model of the target and has a
+clear way to it; no line of sight is asked (ADV p.10). A valid charge whose block finds no way into contact SHALL end as
+close as possible on the declared facing: it is still a charge, but no melee follows. The opponent need not choose such
+a charge (AI layer).
+
+#### Scenario: One model has a way, the block has none
+- **WHEN** only a gap as wide as one base leads from a block 5 wide to an enemy 6" ahead, and no pivot leads past it
+- **THEN** a player may declare the charge, the block ends as close as possible and no melee is fought
 
 ### Requirement: (RG-16) A charger aligns flush with the facing it charges
-A charging block SHALL end flush against the charged side, after its closing pivot and a sideways shuffle that maximises
-the models in contact; the target SHALL realign (pivot to close gaps, then shuffle) only when the charger alone cannot
-reach flush contact; when no legal flush pose exists the charger ends as close as possible (ADV p.10). No unreachable
-charge SHALL be offered.
+A charging block SHALL end flush against the charged side: a closing pivot, then a slide along that side to the most
+models in contact (ADV p.10). The target SHALL turn and slide too only when the charger alone gets no flush contact, or
+when the charger's slide is blocked and the target's own slide brings more models into contact. Both cost no distance.
+Where no flush contact exists the charger SHALL end as close as possible.
 
 #### Scenario: A front charge
 - **WHEN** a 5-wide block charges a 5-wide block's front
 - **THEN** both front edges are flush and 5 models of each are in contact
 
+#### Scenario: The target closes up
+- **WHEN** a unit beside the charger stops its slide with 3 models in contact, and the target could slide to bring 5 into it
+- **THEN** the target slides and 5 models are in contact
+
 ### Requirement: (RG-16b) A charge tries every legal way and place before it gives up
-A straight leg of the approach SHALL keep the terrain rules of RG-10, and the end pose of either block SHALL be legal for
-every real base: inside the table, clear of other units, off impassable ground. A way or place that fails SHALL NOT end
-the charge while another is left. The order is: another way or place on the declared facing, then the target's
-realignment there, then the other sides in the same order.
+Legs and slides are moves: every real base SHALL keep clear of units, walls, impassable ground and the table edge over
+its whole way; a slide SHALL stop at the last legal place and never fail the charge. The order SHALL be: every way onto
+the declared facing for the charger alone, there with the target's turn and slide, the other sides likewise, most votes
+(RG-15) first, then as close as possible on the declared facing. More models in contact beat fewer, then the shorter
+way.
 
 #### Scenario: A wall with a way around it
 - **WHEN** a wall stands in the straight way to the declared facing and one pivot leads past it within the charge distance
 - **THEN** the charge is offered and takes that way
 
+#### Scenario: The first way cannot close
+- **WHEN** a first way ends in contact but cannot stand flush, and a second way onto the same facing can
+- **THEN** the charger takes the second way and the target keeps its pose
+
+#### Scenario: A wall under the slide
+- **WHEN** the place with the most models in contact lies behind a wall that the slide would have to cross
+- **THEN** the slide stops in front of the wall and the charge stands
+
 #### Scenario: Impassable ground at the flush place
 - **WHEN** the only flush place on the front would put one base on impassable ground
-- **THEN** the charger does not stand there: the target realigns, or the charger closes on another side
+- **THEN** the charger does not stand there: the target realigns, the charger closes on another side, or, where nothing
+  closes, it ends as close as possible on the declared facing
 
 ### Requirement: (RG-16c) A player's charge passes the same check
-A charge a player places SHALL pass the check of RG-16 and RG-16b. A pose within 0.1" of one the check accepts SHALL be
-taken as that pose; any other SHALL be refused with the reason.
+A charge a player places SHALL pass the check of RG-15d, RG-16 and RG-16b. Every end that is as good by that order, on
+the same side with as many models in contact, SHALL be accepted, not only the one the search finds first. A placed pose
+counts as such an end when each corner of the block's frame lies within 0.1" of it; the block SHALL then stand in the
+exact pose. Any other SHALL be refused with its reason.
 
 #### Scenario: A player's charge that falls short
 - **WHEN** a player drops a charging block 0.5" short of every legal end pose
 - **THEN** the charge is refused with its reason and the block stands where it was before the drag
 
+#### Scenario: Another place as good as the first
+- **WHEN** a block 3 wide charges the front of a block 5 wide and the player drops it flush, half a base beside the place the
+  search names, with all 3 files in contact
+- **THEN** the charge is accepted where the player put it
+
 ### Requirement: (RG-16d) The target's turn reaches the tables and the log
-The end poses of both blocks SHALL reach the table, the target's too when it realigned. An Immobile target never realigns
-(RG-11); the battle log SHALL say so when that decided the end pose.
+The end poses of both blocks SHALL reach the table, the target's too when it realigned. An Immobile target never
+realigns (RG-11); the battle log SHALL say so when that decided the end pose.
 
 #### Scenario: The target has to turn
 - **WHEN** a charge ends with the target realigned
@@ -301,32 +351,47 @@ The end poses of both blocks SHALL reach the table, the target's too when it rea
 - **WHEN** only the target's realignment would close the gap and the target is Immobile
 - **THEN** the target keeps its pose and the battle log says why
 
-### Requirement: (RG-17) Only the two front rows strike
-In a melee only a block's living front-row models (RG-05) SHALL strike, a fitting hero included, and a Hero beside the
-block as one model more (RG-29c) (ADV pp.6, 10-11). The count SHALL be read when the side strikes, so a model lost earlier
-in the same melee strikes no more. The battle log SHALL name how many of the unit's models strike when not all do, without
-the line about reach. A unit that is no block SHALL keep the reach rule.
+### Requirement: (RG-16e) The ground under a slide counts
+A slide costs no distance but SHALL read its ground. Difficult ground that only the slide reaches SHALL be allowed when
+the way before it was 6" or less; otherwise the slide SHALL stop in front of it. Dangerous ground under the slide SHALL
+count for the unit's test like the way before it. One model in Difficult ground, a Hero beside the block included, SHALL
+limit the whole unit to 6" (ADV pp.13-14).
+
+#### Scenario: Difficult ground after a long way
+- **WHEN** a block comes into contact after 8" and its slide would enter a forest
+- **THEN** the slide stops in front of the forest
+
+#### Scenario: Only the Hero stands in the forest
+- **WHEN** a charge of 8" leads the Hero beside the block, and no other model, through Difficult ground
+- **THEN** that way is refused; one of 6" is legal
+
+### Requirement: (RG-17) Only the striking rows strike
+In a melee only the living models of a block's striking rows (RG-05) and a Hero beside it (RG-29c) SHALL strike, with
+all their melee weapons, at the one target, and only when it stands in the block's front arc (ADV pp.6, 10-11). A
+charger moves ahead into contact, so its target always does. The count SHALL be read when the side strikes. The battle
+log SHALL name how many models strike when not all do, without the line about reach. A unit that is no block SHALL keep
+the reach rule.
 
 #### Scenario: Fifteen models strike with ten
 - **WHEN** a 15-model block 5 wide fights in melee
-- **THEN** 10 models strike and the log says "Front rows: 10 of 15"
+- **THEN** 10 models strike and the log says "Striking rows: 10 of 15"
 
 #### Scenario: A loss in the first row
 - **WHEN** that block of 15 loses a model of its first row before it strikes
-- **THEN** its ranks close, 10 models strike and the log says "Front rows: 10 of 14"
+- **THEN** its ranks close, 10 models strike and the log says "Striking rows: 10 of 14"
 
 #### Scenario: Striking back after losses
 - **WHEN** a 10-model block 5 wide loses 3 models to the charger's strikes and strikes back
-- **THEN** 7 models strike and no line about the front rows is written
+- **THEN** 7 models strike and no line about the striking rows is written
 
 #### Scenario: A Hero in the row and a Hero beside it
-- **WHEN** a 10-model block 5 wide has a joined Hero, once on a base that fits and once on one that does not
-- **THEN** with the fitting base 9 models and the Hero strike, with the other base 10 models and the Hero
+- **WHEN** a 10-model block 5 wide has a joined Hero, once on a base like its own and once on one that does not fit
+- **THEN** with the first base 9 models and the Hero strike, with the other base 10 models and the Hero
 
-### Requirement: (RG-17b) The weapons of the front rows strike, by one count
-The weapons used in a melee SHALL be those of the models that strike by RG-17: a weapon that only models further back carry
-SHALL roll no dice (ADV p.11). The dice, the expected value the opponent plans with and the battle log SHALL use one and
-the same count.
+### Requirement: (RG-17b) The weapons of the striking rows strike, by one count
+The weapons used in a melee SHALL be those of the models that strike by RG-17: a weapon that only models further back
+carry SHALL roll no dice (ADV p.11). The dice, the expected value the opponent plans with and the battle log SHALL use
+one and the same count.
 
 #### Scenario: A weapon in the third row
 - **WHEN** a 15-model block 5 wide has 3 models with a great weapon and all 3 stand in its third row
@@ -337,27 +402,27 @@ the same count.
 - **THEN** its expected value counts the strikes of 10 models
 
 ### Requirement: (RG-17c) A block starts with its special models in front
-At the start of a game a block's models SHALL stand in this order, first row first: the command group, then the models
-that carry another weapon than the unit's own, then the rest. The order SHALL be the same for the table and for a unit
-built from a list, and SHALL NOT change who carries what. The book leaves the places to the owner; this order is our
-encoding of that choice. It SHALL apply to game system `aofr` only.
+At the start a block's models SHALL stand in this order, first row first: a Hero who fits, the command group, the models
+with another weapon than the unit's own (the set most models carry, on a tie the list's first), the rest; inside a group
+in list order. It SHALL be the same at the table and for a unit built from a list, and SHALL NOT change who carries
+what. The book leaves the places to the owner; this is our encoding, for game system `aofr` only.
 
 #### Scenario: Three great weapons in fifteen
 - **WHEN** a list gives 3 of 15 models a great weapon and the unit stands 5 wide
-- **THEN** the 3 great weapons stand in the two front rows, strike in melee, and are not the first to fall
+- **THEN** without a loss or a Hero the 3 great weapons and 7 other models strike, and the 3 are not the first to fall
 
 #### Scenario: Another game system
 - **WHEN** the same unit is imported for `aof`
 - **THEN** its models keep the order they have today
 
 ### Requirement: (RG-18) A block charged in the flank or rear does not strike back
-A block whose charged side (RG-15b) is a flank or the rear SHALL NOT strike back and SHALL gain no fatigue from striking
-back; its Counter first strike SHALL NOT apply (ADV pp.10-11, 16). Its owner SHALL NOT be asked. Charged in the front, the
-choice stays with the owner.
+A block whose charged side (RG-15b) is a flank or the rear SHALL NOT strike back, SHALL NOT strike first with Counter
+and SHALL gain no fatigue from this melee (ADV pp.10-11, 16). Its owner SHALL NOT be asked whether it strikes back;
+other questions stay. Charged in the front, the choice stays with the owner.
 
 #### Scenario: A flank charge
 - **WHEN** a block is charged in its right flank
-- **THEN** it deals 0 hits in that melee, its owner gets no question, and the battle log names why
+- **THEN** it makes no attack in that melee, its owner is not asked to strike back, and the battle log names why
 
 #### Scenario: Counter against a rear charge
 - **WHEN** a block with Counter is charged in the rear
@@ -377,9 +442,10 @@ the ENEMY's full rows (RG-04); the higher score loses, a tie means nobody tests,
 - **THEN** it can lose the melee
 
 ### Requirement: (RG-20) A flanked block tests morale at -1, at -2 from the rear
-A block that lost a melee in which its charged side (RG-15b) was a flank SHALL take its morale test at -1 to the roll, at
--2 when it was the rear; a natural 6 still passes and a natural 1 still fails (ADV p.12). Only the charged block takes the
-modifier; a charger that loses SHALL test without it.
+A block that lost a melee in which its charged side (RG-15b) was a flank SHALL take its morale test at -1 to the roll,
+at -2 when it was the rear; a natural 6 still passes and a natural 1 still fails (ADV p.12). Only the charged block
+takes this modifier; others, a Banner's too, add to it. A Shaken unit fails without a roll and a destroyed one does not
+test.
 
 #### Scenario: The same roll, front and flank
 - **WHEN** a Quality 4+ block rolls a 4 on its morale test
@@ -387,22 +453,23 @@ modifier; a charger that loses SHALL test without it.
 
 #### Scenario: The charger loses
 - **WHEN** a block charges an enemy's flank and loses the melee
-- **THEN** it takes its morale test without a modifier
+- **THEN** it takes its morale test without the flank modifier
 
-### Requirement: (RG-21) Impact rolls for the charger's two front rows
-A charging block's Impact SHALL roll only for its living front-row models and a Hero beside the block (RG-29c), the same
-models that strike by RG-17, and not when it is Fatigued (ADV p.16).
+### Requirement: (RG-21) Impact rolls for the charger's striking rows
+A charging block's Impact SHALL roll only for the living models of its striking rows and a Hero beside the block
+(RG-29c), the same models that strike by RG-17, and not when it is Fatigued (ADV p.16).
 
 #### Scenario: A fifteen-model Impact block
 - **WHEN** a 15-model block 5 wide with Impact(1) charges
 - **THEN** it rolls 10 Impact dice
 
-### Requirement: (RG-22) Brace counts the front rows against a front charge only
-Brace SHALL sum its rating over the living carriers in the block's front rows and a carrier beside the block (RG-29c), only
-when the charged side (RG-15b) is the front, and not when the block is Fatigued (ADV p.15). Different ratings SHALL add up.
+### Requirement: (RG-22) Brace counts the striking rows against a front charge only
+Brace SHALL sum its rating over the living carriers in the block's striking rows and a carrier beside the block
+(RG-29c), only when the charged side (RG-15b) is the front, and not when the block is Fatigued (ADV p.15). Different
+ratings SHALL add up, and the Impact dice SHALL NOT fall below zero.
 
 #### Scenario: Ten carriers against a big charger
-- **WHEN** a charger with Impact(12) hits the front of a block with ten living Brace(1) carriers in its two front rows
+- **WHEN** a charger with Impact(12) hits the front of a block with ten living Brace(1) carriers in its striking rows
 - **THEN** it rolls 2 Impact dice
 
 #### Scenario: A flank charge into Brace
@@ -410,53 +477,59 @@ when the charged side (RG-15b) is the front, and not when the block is Fatigued 
 - **THEN** no Impact dice are cut
 
 ### Requirement: (RG-23) Parry works against a front charge only
-Parry SHALL roll its dice only against hits from an enemy that charged the block in its front, the charged side of RG-15b
-(ADV p.16). A charger SHALL NOT use its own Parry against the target's strikes back. Where Parry cannot roll, no
-choice about it SHALL be offered.
+Parry SHALL roll only against hits from an enemy that charged the block in its front, the charged side of RG-15b: its
+rating for every living carrier in the WHOLE unit, not the striking rows alone, at most one die per hit, Fatigued or not
+(ADV p.16). A charger SHALL NOT use its own Parry against the target's strikes back. Where Parry cannot roll, no choice
+about it SHALL be offered.
 
 #### Scenario: A rear charge into Parry
 - **WHEN** a Parry block is charged in the rear
 - **THEN** it rolls no Parry dice
 
+#### Scenario: Carriers in the third row
+- **WHEN** a 15-model block 5 wide with Parry(1) on every model takes 12 hits from a charge into its front
+- **THEN** it rolls 12 Parry dice, though only 10 of its models stand in the striking rows
+
 ### Requirement: (RG-24) After a melee the survivor may pivot instead of moving 3"
 When one side of a melee is destroyed or routs, the other block SHALL either pivot up to 180 degrees or move up to 3" in
 any direction as a rigid block; an Immobile block does neither (ADV p.11). The choice SHALL go to the owner as an owner
-request; the casualty pick, Counter weapons, effect order and spell interference stay core-decided (ADR 0001). The opponent faces the nearest living enemy (AI
-layer).
+request; the casualty pick, Counter weapons, effect order and spell interference stay core-decided (ADR 0001). The
+opponent faces the nearest living enemy (AI layer).
 
 #### Scenario: The winner turns
 - **WHEN** a block destroys its opponent and its owner picks a pivot of 120 degrees
 - **THEN** it turns 120 degrees and the battle log names the consolidation pivot
 
 ### Requirement: (RG-24b) A consolidation answer is one legal pose of the whole block
-The answer SHALL be one turn or one move, never both, and may be none at all. It SHALL end on a legal place and carry the
-anchor, every model and a Hero beside the block together. Any other answer SHALL be refused with its reason.
+The answer SHALL be one turn or one move in one direction, never both, and may be none at all. A move SHALL pass no unit
+and no impassable ground, a turn follows RG-09, and both SHALL end on a legal place (ADV p.8). The anchor, every model
+and a Hero beside the block go together. Any other answer SHALL be refused with its reason.
 
 #### Scenario: An answer that breaks the block
 - **WHEN** an answer moves a single model, turns and moves, or moves the block 4"
 - **THEN** it is refused with its reason and the block stands where it was
 
 ### Requirement: (RG-25) A Shaken block may turn up to 90 degrees while it recovers
-A Shaken block that spends its activation recovering SHALL be allowed one pivot of up to 90 degrees and then stays idle (ADV p.12); the
-choice SHALL go to the owner as an owner request.
+A Shaken block that spends its activation recovering SHALL be allowed one pivot of up to 90 degrees and then stays idle
+(ADV p.12); the choice SHALL go to the owner as an owner request.
 
 #### Scenario: Recover and turn
 - **WHEN** a Shaken block recovers and its owner turns it 90 degrees
 - **THEN** it turns and stays idle, and the battle log names both
 
 ### Requirement: (RG-26) A separating charger moves straight back without turning
-When chargers separate after a melee, a block SHALL move straight back to 1" with its facing kept, or to the closest legal
-pose when blocked (ADV p.11).
+When chargers separate after a melee, a block SHALL move straight back to 1" with its facing kept, or to the closest
+legal pose when blocked (ADV p.11).
 
 #### Scenario: Separation keeps the facing
 - **WHEN** a charging block separates after an undecided melee
 - **THEN** its facing is unchanged and it stands 1" from the enemy
 
 ### Requirement: (RG-27) Only models with the target in their front arc shoot
-A block's model SHALL shoot only when some point of a target model's base lies inside that model's own 45-degree front arc
-from its own base corners (boundary inclusive); a target no model has in its arc SHALL NOT be offered; Indirect on Hold
-keeps its sight waiver; spells are not filtered (ADV pp.6, 9, 16). The battle log SHALL name how many models
-had the target in their front arc when not all did.
+A block's model SHALL shoot only when some point of a target model's base lies inside that model's own 45-degree front
+arc from its own base corners (boundary inclusive); a target no model has in its arc SHALL NOT be offered; Indirect on
+Hold keeps its sight waiver; spells are not filtered (ADV pp.6, 9, 16). The battle log SHALL name how many models had
+the target in their front arc when not all did.
 
 #### Scenario: A target behind the block
 - **WHEN** the only enemy stands wholly behind a block
@@ -475,41 +548,45 @@ ADR 0001 D-PAR1). A human pick is not part of this change.
 - **THEN** the 3 models come from the back row and the front row stays full
 
 ### Requirement: (RG-29) A fitting hero stands in the front row
-A joined hero whose base fits the block's front row SHALL stand in it and count as a front-row model and for full rows; a
-hero whose base does not fit stands beside the block (RG-29b) and counts per RG-29c (ADV p.6). A base fits when it covers a whole
-number of the block's own bases in both directions, is no wider than the starting frontage and stands in full ranks only.
-The fit SHALL be read from the living models, so a deep base can lose its place when the ranks behind it are gone.
+A joined Hero whose base fits SHALL stand in the first places of the front row, before every other model, and the places
+behind it that his base covers are his (ADV p.6). A base fits when it is a whole multiple of the unit's base in width
+and in depth and no wider than the frontage. The fit SHALL be decided once, when the block is formed; a loss SHALL never
+move him in or out. For full rows he counts as the models his base covers. A base that does not fit: RG-29b, RG-29c.
 
 #### Scenario: A hero on the same base
 - **WHEN** a hero on a 25 mm base joins a 25 mm block
-- **THEN** it stands in the front row and strikes as a front-row model
+- **THEN** it stands in the front row and strikes with it
 
-### Requirement: (RG-29b) A Hero whose base does not fit stands beside the front rank
-A joined Hero whose base does not fit SHALL stand beside the front rank, on the unit's own left, front edges level (ADV
+#### Scenario: A deep Hero after heavy losses
+- **WHEN** a block that started 5 wide with a Hero whose base covers 2 x 2 places is down to 2 other models
+- **THEN** the Hero still stands first in the front row and the 2 models stand beside him
+
+### Requirement: (RG-29b) A Hero whose base does not fit stands beside the front row
+A joined Hero whose base does not fit SHALL stand beside the front row, on the unit's own left, front edges level (ADV
 p.6; side and level are our encoding). It SHALL move and turn with the block. Its real base SHALL count for distances,
 contact and a legal place, but SHALL change neither the block's frame, its anchor nor its frontage.
 
 #### Scenario: The flank Hero is in the way
 - **WHEN** a block turns and only the base of the Hero beside it would end on another unit's base
 - **THEN** the turn is refused, and the block's frame is still 5 bases wide
-
 ### Requirement: (RG-29c) A Hero beside the block counts once
-A Hero beside the block SHALL count as one front-row model in all the block does: strikes (RG-17), Impact (RG-21), Brace
-(RG-22) and the majority that decides the charged facing (RG-15). For full rows it SHALL count nothing until only the last
+A Hero beside the block SHALL count as one more model in all the block does: strikes (RG-17), Impact (RG-21), Brace
+(RG-22) and the vote on the charged facing (RG-15). For full rows it SHALL count nothing until only the last
 row is left, and one model from then on (RG-04; ADV p.6).
 
 #### Scenario: One Hero through a whole charge
 - **WHEN** a 15-model block 5 wide with a Hero with Impact(3) beside it charges the front of an enemy block
-- **THEN** the Hero rolls its 3 Impact dice once, 10 models and the Hero strike, and the enemy's score gets 3 full rows
+- **THEN** without a loss the Hero rolls its 3 Impact dice once, 10 models and the Hero strike, and the enemy's score gets 3
+  full rows
 
 #### Scenario: A large base
 - **WHEN** a Hero on a 60 mm base stands beside a block of 25 mm bases that declares a charge
-- **THEN** the Hero counts once among the front-row models that decide the charged facing, as a Hero on 32 mm does
+- **THEN** the Hero counts once among the models that decide the charged facing, as a Hero on 32 mm does
 
 ### Requirement: (RG-30a) The shared 3.6.1 round and deployment rules hold for a Regiments unit
-The shared AoF 3.6.1 rules SHALL play for an `aofr` unit as for an `aof` unit: the side that finished first opens the next
-round (ADV p.8), Scouts deploy within 9" and over 9" from non-Scouts (ADV p.17), and Musician (+1"), Fast and
-Slow (+-2" / +-4") change the move bands. Pinned by task 0.4.
+The shared AoF 3.6.1 rules SHALL play for an `aofr` unit as for an `aof` unit: the side that finished first opens the
+next round (ADV p.8), Scouts deploy within 9" and over 9" from non-Scouts (ADV p.17), and Musician (+1"), Fast and Slow
+(+-2" / +-4") change the move bands. Pinned by task 0.4.
 
 #### Scenario: A Musician block
 - **WHEN** an `aofr` block with a Musician advances
@@ -525,26 +602,27 @@ p.14; the consolidation case is fixed in 0.3.16 under epoch 178); a move through
 - **THEN** it rolls 8 dice
 
 ### Requirement: (RG-30c) The shared 3.6.1 objective rules hold for a Regiments unit
-For an `aofr` unit a marker SHALL be held within 3" measured from the marker's centre to the closest point of a base (ADV
-pp.4-5, 7); a Shaken unit and a unit that arrived by Ambush this round SHALL NOT seize or contest (ADV pp.12, 15). Pinned by task 0.4.
+For an `aofr` unit a marker SHALL be held within 3" measured from the marker's centre to the closest point of a base
+(ADV pp.4-5, 7); a Shaken unit and a unit that arrived by Ambush this round SHALL NOT seize or contest (ADV pp.12, 15).
+Pinned by task 0.4.
 
 #### Scenario: A base edge at 3"
 - **WHEN** the closest point of a model's base is exactly 3" from a marker's centre and no enemy is within 3"
 - **THEN** the unit seizes the marker at the end of the round
 
 ### Requirement: (RG-31) Every Regiments rule writes a battle-log line
-Every Regiments rule the rules core applies (pivot, charged facing, front rows, no strike back, rows in the melee result,
-flank morale, Impact rows, Brace, Parry, consolidation pivot, Shaken pivot, separation, front-arc shooting, Ambush edge)
-SHALL write one battle-log line that names the rule, and every refusal SHALL name its reason.
+Every Regiments rule the rules core applies (pivot, charged facing, striking rows, no strike back, rows in the melee
+result, flank morale, Impact rows, Brace, Parry, consolidation pivot, Shaken pivot, separation, front-arc shooting,
+Ambush edge) SHALL write one battle-log line that names the rule, and every refusal SHALL name its reason.
 
 #### Scenario: A melee result line
 - **WHEN** a Regiments melee is resolved
 - **THEN** the log shows each side's wounds taken plus enemy rows, and who loses
 
 ### Requirement: (RG-32) Records and other game systems replay unchanged
-Every Regiments rule SHALL be gated by its own pending rules epoch AND by the unit being a block (RG-01). A record below an
-epoch SHALL replay byte-identically, and a `gf`, `gff`, `aof` or `aofs` game SHALL be identical at every Regiments epoch
-(ADR 0002).
+Every Regiments rule SHALL be gated by its own pending rules epoch AND by the unit being a block (RG-01). A record below
+an epoch SHALL replay byte-identically, and a `gf`, `gff`, `aof` or `aofs` game SHALL be identical at every Regiments
+epoch (ADR 0002).
 
 #### Scenario: A GF game across a Regiments epoch
 - **WHEN** a seeded GF game is played at a Regiments epoch and at the epoch before it
@@ -562,9 +640,9 @@ flanks and facing threats are later work.
 
 ### Requirement: (RG-34) Both tables agree on a regiment's facing
 In an online game both tables SHALL agree on each regiment's facing (in whole milli-degrees) and frontage; a mismatch
-SHALL be reported and healed by re-sending the tray, and a pivot SHALL travel to the other table when it is committed. The
-facing travels in the digest rows and the tray batches; a table of an older version is kept out by the existing version
-kick, and a game is saved at activation boundaries.
+SHALL be reported and healed by re-sending the tray, and a pivot SHALL travel to the other table when it is committed.
+The facing travels in the digest rows and the tray batches; a table of an older version is kept out by the existing
+version kick, and a game is saved at activation boundaries.
 
 #### Scenario: A pivot online
 - **WHEN** a player pivots a regiment and commits the move
