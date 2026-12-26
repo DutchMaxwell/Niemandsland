@@ -147,7 +147,12 @@ func mesh_or(module: String, fallback: Mesh = null) -> Mesh:
 		return fallback
 	if not _meshes.has(path):
 		_meshes[path] = _parse(path)
-	return _meshes[path] if _meshes[path] != null else fallback
+	var mesh: Mesh = _meshes[path]
+	if mesh == null:
+		return fallback
+	for s in mesh.get_surface_count():   # again for whoever takes it: a preview that built it may not be settled yet
+		LateMaterials.put(mesh, s, material())
+	return mesh
 
 
 ## The module's mesh with the materials it was authored with (for scans that carry their own textures), LODs generated,

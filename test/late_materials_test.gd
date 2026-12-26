@@ -151,6 +151,25 @@ func test_a_kit_module_built_by_a_worker_waits_too() -> void:
 	assert_float(((got[1] as Mesh).surface_get_material(0) as StandardMaterial3D).metallic).is_equal(1.0)
 
 
+## A preview that went stale builds on while the real board, or the next preview, takes the same meshes from the kit.
+func test_a_kit_mesh_whose_task_is_not_settled_is_dressed_for_the_next_who_takes_it() -> void:
+	var kit: BoardgenKit = auto_free(BoardgenKit.new())
+	kit.local_dir = _path.get_base_dir()
+	var module := _path.get_file().get_basename()
+	var stale := _run_on_worker(func() -> void: kit.mesh_or(module))
+	var held: Mesh = BoardgenKit._meshes[_path]
+	assert_object(held.surface_get_material(0)).is_null()
+	var next := _run_on_worker(func() -> void: kit.mesh_or(module))
+	LateMaterials.settle(next)
+	assert_object(held.surface_get_material(0)).override_failure_message("the next preview's board is bare").is_same(BoardgenKit.material())
+	held.surface_set_material(0, null)
+	assert_object(kit.mesh_or(module)).is_same(held)
+	assert_object(held.surface_get_material(0)).override_failure_message("the real board is bare").is_same(BoardgenKit.material())
+	LateMaterials.settle(stale)
+	assert_object(held.surface_get_material(0)).is_same(BoardgenKit.material())
+	BoardgenKit._meshes.erase(_path)
+
+
 func test_a_board_built_by_a_worker_wears_the_same_materials_as_one_built_here() -> void:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	for layout: Dictionary in [core.boardgen_layout(7), core.boardgen_layout_themed(7, "ruintown")]:
