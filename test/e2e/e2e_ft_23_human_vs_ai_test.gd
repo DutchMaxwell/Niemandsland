@@ -37,6 +37,7 @@ func _human_then_ai(sys: String, u: GameUnit, target: GameUnit, ai: Array) -> vo
 	while _ai_spent(ai) == spent and guard < 300:
 		await _t.runner.simulate_frames(3)
 		guard += 1
+	await RoundHarness.ai_reply_played(_t.main)
 	assert_bool(u.is_activated or _t.main.opr_army_manager.current_round == 2) \
 		.override_failure_message("%s: %s spent: %s" % [sys, u.get_name(), _t.lines]).is_true()
 	assert_int(CoreActivation.ai_runs - runs).override_failure_message("%s: one AI activation through the core: %s" % [sys, _t.lines]).is_equal(1)
