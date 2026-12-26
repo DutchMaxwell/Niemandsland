@@ -37,6 +37,7 @@ None. The living specs do not describe online rooms yet.
 ## Non-goals
 - The way back of a lost player, the grant of an activation and the table number are the change
   `online-action-recovery`. That change is merged and built first; this one only says what the computer adds to it.
+- No change to the one-inch distance: it holds between any two units, allies included, and its hint stays.
 - No change to how strong NACHTMAHR plays or how it decides.
 - No rule break is refused that the game only warns about today. A hold is not a judgement of a move.
 - Allies do not command each other's units.
@@ -45,13 +46,12 @@ None. The living specs do not describe online rooms yet.
 
 ## Impact
 Online rooms with a computer seat: turn order, the computer's answers, the end of a round, targets, auras, objectives,
-the one-inch distance, Next round, Coordinate and Delayed Action, saving and loading. Regiments are not playable
-online yet and follow later.
+Next round, Coordinate and Delayed Action, saving and loading. Regiments are not playable online yet and follow later.
 
 What two allied players notice, because friend and enemy go by side as the rules for team games say:
 - an aura or a spell for friendly units reaches the partner's units, and the partner's transport can be boarded;
 - an objective that both hold is held once, by the side, and both share the score;
-- partners stand close to each other without a warning, and one of them can hand on to a unit of the other;
+- one partner can hand on to a unit of the other;
 - nobody undoes, deletes or presses Next round while the computer plays, as in a game of one person today.
 
 ## Decided by the maintainer

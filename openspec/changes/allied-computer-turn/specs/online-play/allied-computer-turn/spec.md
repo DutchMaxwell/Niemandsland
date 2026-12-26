@@ -60,12 +60,12 @@ settling of an activation that a lost connection has interrupted.
 ### Requirement: Friend and enemy go by side
 All people of the room SHALL be one side and the computer the other, as in the rules for team games. The deployment
 zone and the objectives SHALL belong to the side. Whatever a rule says about friendly or enemy units SHALL go by side,
-not by owner: targets, auras and spells, transports, the one-inch distance, area effects and victory. Every other rule
-SHALL stay as it is.
+not by owner: targets, auras and spells, transports, area effects and victory. Every other rule SHALL stay as it is.
+The one-inch distance holds between any two units, so it SHALL hold between the units of two allies too.
 
 #### Scenario: Two allies near each other
 - **WHEN** a unit of the guest ends its walk half an inch from a unit of the host
-- **THEN** the unit is judged as standing beside a friendly unit, and there is no warning about an enemy within one inch
+- **THEN** the guest gets the same hint about the one-inch distance as beside any other unit
 
 #### Scenario: An objective held by an ally
 - **WHEN** a unit of the host and a unit of the guest both stand at an objective without a unit of the computer

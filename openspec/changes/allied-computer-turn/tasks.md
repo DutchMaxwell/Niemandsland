@@ -38,9 +38,10 @@ beside each other.
   built with it. *Parallel* to 1. Proof: a three-seat board gives the core two sides, with the computer in seat 1 and
   in seat 3; without the function the objective of two allies counts as contested; the file opened alone keeps the
   sides; a neutral marker stays neutral.
-- [ ] 2.2 Friend and enemy at the table: one-inch distance, targets, auras, spells, area effects, boarding a
-  transport. Depends on 2.1. Proof: two allies half an inch apart give no enemy warning; the same with a unit of the
-  computer does.
+- [ ] 2.2 Friend and enemy at the table: targets, auras, spells, area effects, boarding a transport. Depends on 2.1.
+  Proof: an ally's unit is no target and a unit of the computer is; an aura of one ally helps a unit of the other; one
+  ally's unit boards the other's transport; two allies half an inch apart still get the hint about the one-inch
+  distance.
 - [ ] 2.3 Units left to act counted by side; the round closed once and its opener named by the host. Depends on 2.1
   and 1.3. Proof: the guest has none left, the host two: the computer answers one for one; the last End told twice; a
   declined hand-over as the last step of a round.

@@ -13,7 +13,7 @@
 | Question | Answered by | Used for |
 | --- | --- | --- |
 | Who may press, move, choose, answer? | unit owner | Activate, drag, End, questions, Second Wind, once-per-game choices |
-| Friend or enemy? | side | targets, auras, spells, one-inch distance, objectives, area effects, victory, units left to act |
+| Friend or enemy? | side | targets, auras, spells, objectives, area effects, victory, units left to act |
 | Who begins the next activation? | side on turn, then the first grant | Activate, the computer's answer, end of the round |
 
 An ally's unit is therefore a friend that somebody else commands. No code may take one of the three from another.
