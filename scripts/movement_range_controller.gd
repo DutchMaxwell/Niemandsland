@@ -376,7 +376,7 @@ func _combined_unit_rule_descriptions(game_unit: GameUnit, own: Dictionary) -> D
 	var members: Array = []
 	if host != game_unit:
 		members.append(host)
-	for hero in host.unit_properties.get("attached_heroes", []):
+	for hero in host.get_attached_heroes():
 		if hero is GameUnit and hero != game_unit:
 			members.append(hero)
 	var member_data: Array = []
