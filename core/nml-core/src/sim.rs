@@ -17501,6 +17501,15 @@ fn resolve_with(
         let stamps: Vec<(usize, i64, i64)> = chain.iter().map(|&u| (u, next.moved_round[u], next.act_moved_round[u])).collect();
         let left_place = chain.iter().flat_map(|&u| next.positions[u].iter()).zip(p.iter())
             .any(|(a, b)| geom::length(geom::sub(geom::to_f32(*a), geom::to_f32(*b))) > 0.0005);
+        // From 205 a player's block charge lands as the search lands one (spec RG-16c): the end it was judged as, both
+        // legs walked, the side reached and the target's own turn.
+        let block_land = match (cover, ci, dice.as_ref().and_then(|d| d.0.placed_pose())) {
+            (Cover::Board(t), Some(ti), Some(pose)) if kind == CHARGE && crate::activation::judged_as_block_charge(&next, si, seams, t) => {
+                let band = crate::activation::block_charge_band_in(statics, &next, si, seams, t);
+                crate::mv::block::placed_charge(&next, t, si, ti, &pose, band, seams.rules_epoch).and_then(Result::ok)
+            }
+            _ => None,
+        };
         // S1: a placement past the host's models moves the joined heroes with it (host first, then each hero in
         // `attached` order); a host-only placement leaves them where they stood, as before.
         let host_n = next.positions[si].len();
@@ -17523,6 +17532,9 @@ fn resolve_with(
         let pose = dice.as_ref().and_then(|d| d.0.placed_pose());
         if let Some((pose, block)) = pose.zip(next.regiment.get_mut(si).and_then(Option::as_mut)) {
             (block.facing_rad, block.anchor) = (pose.facing_rad, [pose.anchor[0], block.anchor[1], pose.anchor[2]]);
+        }
+        if let Some(land) = block_land.as_ref() {
+            land.place(&mut next); // the exact pose of the end, not the drag's
         }
         moved = pose.is_none() || action.kind != HOLD;
         if moved {
@@ -17585,6 +17597,9 @@ fn resolve_with(
                 shot.log.push(format!("Terrain: {} climbs onto terrain (+{:.1}\" of its move)", statics[pi_s].name, land.climb_in));
             }
             landing = Some(land);
+        }
+        if block_land.is_some() {
+            landing = block_land;
         }
         if let Cover::Board(t) = cover {
             if t.is_valid() {

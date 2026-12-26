@@ -408,7 +408,8 @@ fn best_place(state: &State, u: usize, shown: Arc, wall: &Obb, ground: &Ground) 
 /// impassable ground, every base over its whole way; closing up may only leave the unit faced. The slide stops at the last
 /// legal place. `seen` keeps the stretches already walked along this wall. `None`: no contact this way.
 #[allow(clippy::too_many_arguments)]
-fn close_up(state: &State, u: usize, shown: Arc, wall: &Obb, onto: usize, long: bool, ground: &Ground, seen: &mut Vec<(bool, f64, f64)>) -> Option<Closing> {
+fn close_up(state: &State, u: usize, shown: Arc, wall: &Obb, onto: usize, long: bool, ground: &Ground, seen: &mut Vec<(bool, f64, f64)>,
+    wanted: Option<Pose>) -> Option<Closing> {
     let (others, from, score) = (others(state, u), block(state, u)?, contact(state, u, shown, wall)?);
     let poses = flush_poses(state, u, shown, wall, &others, Some(&ground.table))?;
     let first = *poses.first()?;
@@ -462,9 +463,14 @@ fn close_up(state: &State, u: usize, shown: Arc, wall: &Obb, onto: usize, long: 
     });
     // the end of a stretch counts only where no exact place says the same: it reaches into its neighbour by the slack
     let ends: Vec<f64> = [low, high].into_iter().filter(|end| places.iter().all(|x| (x - end).abs() > 2.0 * OVERLAP_M)).collect();
-    let mut reached: Vec<Closing> = places.into_iter().filter(|x| (low - EPS_M..=high + EPS_M).contains(x)).chain(ends)
-        .map(|x| { let (models, length) = score(x); Closing { pose: at(x), via: at(x0), models, length, slid_m: (x - x0).abs() } })
-        .filter(|c| c.length > 0).collect();
+    let close = |x: f64| { let (models, length) = score(x); Closing { pose: at(x), via: at(x0), models, length, slid_m: (x - x0).abs() } };
+    // a placed pose: its own place along the wall, if the slide reaches it and it stands there within the tolerance
+    let one = wanted.map(|w| close(x_of(w.centre).clamp(low, high))).filter(|c| wanted.is_some_and(|w| near(state, u, c.pose, w)));
+    let mut reached: Vec<Closing> = match wanted {
+        Some(_) => one.into_iter().collect(),
+        None => places.into_iter().filter(|x| (low - EPS_M..=high + EPS_M).contains(x)).chain(ends).map(close).collect(),
+    };
+    reached.retain(|c| c.length > 0);
     reached.sort_by(|a, b| if a.beats(b) { std::cmp::Ordering::Less } else if b.beats(a) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal });
     reached.into_iter().find(|c| stood(state, u, c.pose).is_some_and(|st| (ground.stands)(&st, u)))
 }
@@ -480,7 +486,22 @@ pub struct ChargeEnd {
     /// Where the closing block stands between its two legs, in to the contact line and then along it: the charger, or
     /// the target when `target` is set. The turn before the legs is walked by nobody.
     pub via: Pose,
+    /// The models of the closing block's row in contact, 0 where nobody closed up.
+    pub models: usize,
 }
+
+/// Do block `u`'s frames at `a` and `b` agree within `PLACED_TOL_IN` at every corner?
+fn near(state: &State, u: usize, a: Pose, b: Pose) -> bool {
+    let Some(frame) = block(state, u) else { return false };
+    let corner = |p: Pose, x: f64, z: f64| Block { centre: p.centre, facing_rad: p.facing_rad, ..frame }.to_world([x * frame.half_extents[0], z * frame.half_extents[1]]);
+    [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)].iter().all(|&(x, z)| {
+        let (p, q) = (corner(a, x, z), corner(b, x, z));
+        (p[0] - q[0]).hypot(p[2] - q[2]) <= PLACED_TOL_IN * IN2M + EPS_M
+    })
+}
+
+/// Our player tolerance for a placed charge (spec RG-16c): each corner of the block's frame within 0.1" of a legal end.
+const PLACED_TOL_IN: f64 = 0.1;
 
 /// Our search for a closing: the ways onto `side` in `charge_reach`'s order, each closed up by `close`, until one has the
 /// contact `enough`; else the best closing of all. Without `enough` the first way is all that is asked. Also the first way
@@ -531,7 +552,7 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
         let enough = wall.as_ref().and_then(|wall| best_place(state, charger, Arc::Front, wall, ground));
         let stretches = std::cell::RefCell::new(Vec::new());
         let alone = closing_ways(state, charger, target, side, name, band, ground, enough, &|there, long| {
-            close_up(there, charger, Arc::Front, wall.as_ref()?, target, long, ground, &mut stretches.borrow_mut())
+            close_up(there, charger, Arc::Front, wall.as_ref()?, target, long, ground, &mut stretches.borrow_mut(), None)
         });
         let (way, alone) = match alone {
             Ok(found) => found,
@@ -545,20 +566,56 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
             // what counts is how many models touch, wherever along the front they do
             let enough = most_contact(state, target, arc, &facing).map(|models| (models, 0));
             let found = closing_ways(state, charger, target, side, name, band, ground, enough, &|there, _| {
-                close_up(there, target, arc, &side_rect(there, charger, Arc::Front)?, charger, false, ground, &mut Vec::new())
+                close_up(there, target, arc, &side_rect(there, charger, Arc::Front)?, charger, false, ground, &mut Vec::new(), None)
             });
             found.ok()?.1
         });
         let fewer = |c: &Closing| alone.as_ref().is_none_or(|(_, a)| c.models > a.models);
         if let Some((approach, c)) = turned.filter(|(_, c)| fewer(c)) {
-            return Ok(ChargeEnd { side, charger: approach.path.to, target: Some(c.pose), via: c.via, approach });
+            return Ok(ChargeEnd { side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, approach });
         }
         if let Some((approach, c)) = alone {
-            return Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, approach });
+            return Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, approach });
         }
-        touched.get_or_insert(ChargeEnd { side, charger: way.path.to, target: None, via: way.path.to, approach: way });
+        touched.get_or_insert(ChargeEnd { side, charger: way.path.to, target: None, via: way.path.to, models: 0, approach: way });
     }
     touched.ok_or(why.unwrap_or_default())
+}
+
+/// A player's charge that ends where `charger` was `placed` (spec RG-16c; AoF: Regiments Advanced Rules v3.6.1, Charge
+/// Moves): the answer of `charge_end`, or any end as good, on the same side with as many models in contact, the target
+/// turning only where the answer turns it. Within the tolerance the block stands in the exact pose. `Err`: the reason.
+#[allow(clippy::too_many_arguments)]
+pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, band: impl Into<Band>, target_holds: bool,
+    ground: &Ground, placed: Pose) -> Result<ChargeEnd, String> {
+    let band = band.into();
+    let answer = charge_end(state, charger, target, name, band, target_holds, ground)?;
+    if near(state, charger, answer.charger, placed) {
+        return Ok(answer);
+    }
+    let wall = answer.side.and_then(|arc| side_rect(state, target, arc));
+    let stretches = std::cell::RefCell::new(Vec::new());
+    let found = closing_ways(state, charger, target, answer.side, name, band, ground, Some((answer.models, 0)), &|there, long| {
+        if answer.target.is_none() && answer.models > 0 {
+            return close_up(there, charger, Arc::Front, wall.as_ref()?, target, long, ground, &mut stretches.borrow_mut(), Some(placed))
+                .filter(|c| c.models >= answer.models);
+        }
+        // the charger stops where it came into contact; the target turns, or nobody closes up
+        let stop = Pose::from(&block(there, charger)?);
+        if !near(state, charger, stop, placed) {
+            return None;
+        }
+        if answer.target.is_none() {
+            return Some(Closing { pose: stop, via: stop, models: 0, length: 0, slid_m: 0.0 });
+        }
+        close_up(there, target, answer.side?, &side_rect(there, charger, Arc::Front)?, charger, false, ground, &mut Vec::new(), None)
+            .filter(|c| c.models >= answer.models)
+    })?;
+    let (approach, c) = found.1.ok_or_else(|| format!("{name}: a charge ends in contact, as many models as the block can bring there"))?;
+    Ok(match answer.target {
+        Some(_) => ChargeEnd { side: answer.side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, approach },
+        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: c.models, approach },
+    })
 }
 
 /// Our snap for a dragged end pose: the door's player slack, 0.01" (metres), for a leg and for the arc a corner turns.
