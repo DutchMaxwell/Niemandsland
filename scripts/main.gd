@@ -13435,7 +13435,7 @@ func set_rules_automation(level: int, who: String) -> bool:
 		return true
 	opr_army_manager.rules_automation = level
 	_log_rule_event(BattleLog.Category.GENERAL, "Rules automation: %s (changed by %s)" % [RulesAutomation.label(level), who])
-	_update_rules_chip()
+	_update_round_button()   # with the chip: Automatic holds the round, Manual frees it
 	_name_turn_on_automatic()
 	if level == RulesAutomation.Level.AUTOMATIC and _solo_hotseat_automatic() \
 			and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
@@ -13691,7 +13691,7 @@ func _apply_rules_automatic_agreed() -> void:
 	if opr_army_manager != null:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
-	_update_rules_chip()
+	_update_round_button()
 	_name_turn_on_automatic()
 
 
@@ -16895,7 +16895,7 @@ func _set_rules_manual_logged(who: String) -> bool:
 	opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Rules automation: Manual (changed by %s)" % who)
-	_update_rules_chip()
+	_update_round_button()
 	return true
 
 
