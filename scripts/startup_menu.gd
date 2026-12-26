@@ -701,7 +701,7 @@ func _transition_to_game() -> void:
 	var overlay := _add_loading_overlay()
 
 	if ResourceLoader.load_threaded_request(GAME_SCENE) != OK:
-		get_tree().change_scene_to_file(GAME_SCENE)  # fallback: no progress, but works
+		_leave_by(get_tree().change_scene_to_file.bind(GAME_SCENE))  # fallback: no progress, but works
 		return
 	var progress: Array = []
 	var loaded := 0.0
@@ -709,15 +709,21 @@ func _transition_to_game() -> void:
 		var status := ResourceLoader.load_threaded_get_status(GAME_SCENE, progress)
 		if status == ResourceLoader.THREAD_LOAD_LOADED:
 			overlay.set_progress(TableRevealGate.loading_progress(1.0))
-			get_tree().change_scene_to_packed(ResourceLoader.load_threaded_get(GAME_SCENE))
+			_leave_by(get_tree().change_scene_to_packed.bind(ResourceLoader.load_threaded_get(GAME_SCENE)))
 			return
 		if status != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			get_tree().change_scene_to_file(GAME_SCENE)  # failed/invalid -> fallback
+			_leave_by(get_tree().change_scene_to_file.bind(GAME_SCENE))  # failed/invalid -> fallback
 			return
 		if not progress.is_empty():
 			loaded = maxf(loaded, progress[0])
 		overlay.set_progress(TableRevealGate.loading_progress(loaded))
 		await get_tree().process_frame
+
+
+## Changes the scene after every wait of this frame's signal and after what those defer, as _change_to_main_menu() in main.gd
+## does the other way round: code of the menu never goes on without a tree.
+func _leave_by(change: Callable) -> void:
+	(func() -> void: change.call_deferred()).call_deferred()
 
 
 ## The hand-over's loading picture, opaque from its first frame: the menu is hidden in the same frame and the setup
