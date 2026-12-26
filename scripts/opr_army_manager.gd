@@ -513,7 +513,7 @@ func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, woun
 	regiments[game_unit.unit_id] = regiment
 	# The pooled-wound counter is the source of truth for regiment casualties: apply
 	# the saved value to sync model states + re-rank + show the counter label.
-	apply_regiment_wounds(regiment, wounds_taken, picked)
+	apply_regiment_wounds(regiment, wounds_taken, picked, false)
 	return regiment
 
 
@@ -868,12 +868,11 @@ static func _release_unit_anchor(occupied: Dictionary, anchors: Dictionary, unit
 		anchors.erase(unit_key)
 
 
-## Apply `wounds_taken` to a Tough(1) pooled regiment: mark casualties dead/alive, drive
-## the pooled counter (back rank dies first, AoF:R v3.5.1 p.9), re-rank the block,
-## refresh the counter label, and broadcast to peers. `regiment.wounds_taken` and
-## `unit_properties["regiment_wounds_taken"]` are set to `wounds_taken`. No undo
-## (callers wrap this in a RegimentWoundAction); no clamp (caller must clamp).
-func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null) -> void:
+## Clamp wounds to the pool, apply casualties (back rank first, AoF:R v3.5.1 p.9),
+## re-rank the block and refresh the counter. Callers handle undo.
+## Local edits broadcast once. Restoring a snapshot or receiving a peer's
+## counter and picks must pass false to avoid sending the state back.
+func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null, broadcast: bool = true) -> void:
 	if regiment == null or regiment.game_unit == null or not is_instance_valid(regiment.tray):
 		return
 	var gu := regiment.game_unit as GameUnit
@@ -908,7 +907,7 @@ func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null)
 	# wounds_taken count (counting UP). Hidden when taken == 0.
 	if radial_menu_controller != null and radial_menu_controller.has_method("update_regiment_wound_token"):
 		radial_menu_controller.update_regiment_wound_token(gu, taken)
-	if network_manager != null and network_manager.is_multiplayer_active():
+	if broadcast and network_manager != null and network_manager.is_multiplayer_active():
 		network_manager.broadcast_regiment_wounds(gu.unit_id, taken, regiment.picked)
 	if taken != taken_before:
 		regiment_wounds_applied.emit(gu.get_name(), taken - taken_before, pool - taken, pool)
@@ -1409,7 +1408,7 @@ func _unit_base_long_mm(unit: OPRApiClient.OPRUnit) -> int:
 ## dimensions of individual carriers for spawning, keyed by zero-based model index.
 func _model_base_longs(unit: OPRApiClient.OPRUnit, item_bases: Dictionary = {}) -> Array:
 	var loadout := EquipmentDistributor.build_loadout(unit)
-	var toughs := EquipmentDistributor.per_model_toughs(unit.size, loadout, unit.special_rules, item_bases)
+	var toughs := EquipmentDistributor.per_model_toughs(unit.size, loadout, unit.special_rules, item_bases, str(unit.game_system))
 	var unit_base_long := _unit_base_long_mm(unit)
 	var out: Array = []
 	for i in range(unit.size):
@@ -2521,6 +2520,7 @@ func retire_army(player_id: int) -> void:
 			unit_to_models.erase(unit)
 			unit_to_game_unit.erase(unit)
 	_session_spells.erase(player_id)
+	if undo_manager != null: undo_manager.drop_gone_actions()
 
 
 ## Clear all armies and spawned models
@@ -2649,7 +2649,7 @@ func _resolve_model_variant_name(base_name: String, labels: Array, faction_folde
 ## only when its complete composed model is present in the manifest.
 func _model_labels_for_unit(unit, faction_folder: String) -> Array:
 	var loadout := EquipmentDistributor.build_loadout(unit)
-	var labels := _labels_with_mount(EquipmentDistributor.per_model_labels(unit.size, loadout), unit.mount_name)
+	var labels := _labels_with_mount(EquipmentDistributor.per_model_labels(unit.size, loadout, str(unit.game_system)), unit.mount_name)
 	if model_library != null:
 		var items := EquipmentDistributor.universal_item_labels(unit)
 		for i in range(labels.size()):
