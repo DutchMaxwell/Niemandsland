@@ -610,13 +610,12 @@ fn refusal_text(name: &str, mode: Mode, r: Refusal) -> String {
     }
 }
 
-/// Every base a block move of `u` carries: the model's position and the base's half extents in the tray's frame. Our
-/// reading for a joined Hero's round base: the square around it, turned with the tray.
+/// Every base a block move of `u` carries: the model's position and the base's half extents in the tray's frame, each
+/// member on its printed base, a joined Hero too (a round one as the square around it, turned with the tray).
 fn moved_bases(state: &State, u: usize) -> Vec<([f64; 3], [f64; 2])> {
-    let (w, d) = crate::regiment::base_m(state, u);
     std::iter::once(u).chain(state.attached[u].iter().copied()).flat_map(|m| {
-        let he = if m == u { [w / 2.0, d / 2.0] } else { [state.radii[m].first().copied().unwrap_or(0.0); 2] };
-        state.positions[m].iter().map(move |&p| (p, he))
+        let (w, d) = crate::regiment::base_m(state, m);
+        state.positions[m].iter().map(move |&p| (p, [w / 2.0, d / 2.0]))
     }).collect()
 }
 
