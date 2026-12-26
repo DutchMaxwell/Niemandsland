@@ -205,6 +205,7 @@ func test_activate_during_a_result(seat: String, kind: String, test_parameters :
 	elif kind == "morale":
 		assert_int(CoreActivation.wound_morale_core_runs).is_greater(morale_before)
 	await _t.runner.simulate_frames(8)
+	await RoundHarness.ai_reply_played(_t.main)
 	_press(next, "Activate")
 	await _t.runner.simulate_frames(3)
 	assert_bool(CoreActivation.session_open(next.unit_id)).is_true()
