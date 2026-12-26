@@ -88,6 +88,7 @@ static func toast(main: Node) -> String:
 static func wire_ready(main: Node, net: Node) -> void:
 	net.remote_game_phase_changed.connect(main._on_remote_game_phase_changed)
 	net.ready_state_changed.connect(main._on_ready_state_changed)
+	net.remote_table_clearing.connect(main._end_play_on_replaced_table)
 	main._update_game_phase_ui()
 
 

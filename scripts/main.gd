@@ -17040,6 +17040,9 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 ## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
 ## questions stand, what this table asked ends with its actions.
 func _end_play_on_replaced_table(table_gone := true) -> void:
+	if table_gone and network_manager != null:
+		network_manager.reset_ready_state()
+		_update_game_phase_ui()
 	_on_load_replacing_table(table_gone)
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()

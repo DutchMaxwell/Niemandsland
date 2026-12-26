@@ -396,3 +396,41 @@ func test_guest_can_withdraw_while_both_votes_wait_for_the_block() -> void:
 	Import.relay_ready(_guest, _host)
 	await _assert_both_play_once()
 	_main.network_manager = original
+
+
+func _clear_at_progress(placed: int, total: int) -> void:
+	_vote_at_progress(placed, total)
+	await preload("res://test/support/replaced_table_facade.gd").clear_table(_main)
+	_guest.remote_table_clearing.emit()
+
+
+func test_clear_cancels_the_wait_for_ready_before_the_next_army() -> void:
+	var original: Node = _main.network_manager
+	await _seat_players()
+	_click(await _start_button())
+	_armies.spawn_progress.connect(_clear_at_progress, CONNECT_ONE_SHOT)
+	await _spawn(_list())
+	assert_array(_votes).is_equal([[true, true]])
+	assert_array(_returns).is_equal([0])
+	assert_array(_published).is_empty()
+	assert_int(_host.ready_count()).is_zero()
+	assert_bool(_guest.is_local_ready()).is_false()
+	# Publish another army without the import dialog withdrawing either player's vote.
+	await _spawn(_list())
+	await Boot.settle(get_tree(), 3)
+	Import.relay_ready(_host, _guest)
+	assert_array(_returns).is_equal([0, 10])
+	assert_int(_armies.regiments.size()).is_equal(1)
+	assert_array(_starts).is_empty()
+	assert_array(_flips).is_empty()
+	assert_bool(_armies.is_deployment_phase()).is_true()
+	assert_bool(_guest.army_manager.is_deployment_phase()).is_true()
+	assert_int(_host.ready_count()).is_zero()
+	if _armies.is_deployment_phase():
+		var ready := await _start_button()
+		assert_str(ready.text).is_equal("Ready")
+		_click(ready)
+		_guest.set_local_ready(true)
+		Import.relay_ready(_guest, _host)
+		await _assert_both_play_once()
+	_main.network_manager = original

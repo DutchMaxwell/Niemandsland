@@ -2180,8 +2180,10 @@ func _rpc_set_game_phase(phase: int) -> void:
 	remote_game_phase_changed.emit(phase)
 
 
-## Drop any ready state (called on disconnect/teardown so a re-hosted session starts clean).
+## Votes and a deferred start belong to this table. A clear, a load or teardown ends both.
 func reset_ready_state() -> void:
+	if is_instance_valid(army_manager) and army_manager.army_spawned.is_connected(_retry_ready_start):
+		army_manager.army_spawned.disconnect(_retry_ready_start)
 	_local_ready = false
 	_ready_by_slot.clear()
 
