@@ -517,6 +517,7 @@ func real_net() -> Node:
 	return _real_net if _real_net != null else main.network_manager
 
 
+## Restore a saved rules version after teardown(), never before: teardown writes back the version boot saw.
 func teardown() -> void:
 	# gdUnit frees a scene booted inside a test body before after_test: restore the static stores and
 	# the rules version even when the scene is gone. Only the tap and the swapped transport need it.

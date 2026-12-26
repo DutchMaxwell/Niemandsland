@@ -17,9 +17,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	AiActRecorder.rules_epoch = _epoch
 	if _t != null:
 		_t.teardown()
+	AiActRecorder.rules_epoch = _epoch
 	_t = null
 
 

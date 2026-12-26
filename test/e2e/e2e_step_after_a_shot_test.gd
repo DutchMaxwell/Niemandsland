@@ -25,10 +25,10 @@ func before_test() -> void:
 
 func after_test() -> void:
 	GraphicsSettings.enforce_movement_limit = _enforced
-	AiActRecorder.rules_epoch = _epoch
 	if _t != null:
 		_t.teardown()
 	_t = null
+	AiActRecorder.rules_epoch = _epoch
 	if FileAccess.file_exists(SAVE):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 

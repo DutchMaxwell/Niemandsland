@@ -15,9 +15,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	AiActRecorder.rules_epoch = _epoch   # the older-game case must not leave its version to the next suite
 	if _t != null:
 		_t.teardown()
+	AiActRecorder.rules_epoch = _epoch   # the older-game case must not leave its version to the next suite
 	_t = null
 
 
