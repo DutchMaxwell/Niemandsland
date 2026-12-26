@@ -1,0 +1,169 @@
+//! `PENDING_EPOCH_AOFR_CHARGE_ALIGN`: the closing turn and slide of a block's charge are moves as ruled (AoF: Regiments
+//! Advanced Rules v3.6.1, Charge Moves, Pivoting and Terrain). A turn may cross units and terrain, never the table edge; a
+//! slide crosses no wall, no building and no unit; one member in Difficult terrain holds the whole unit to 6". Inches;
+//! 25 mm bases, five wide, the target faces +z unless a case moves it.
+use super::block_move::piece_board;
+use super::charge_ground::{charge, EDGE_IN};
+use super::charge_reach::{facing_off, put, BASE_IN, BASE_M};
+use super::*;
+use crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN as NEW;
+use crate::io::Seams;
+use crate::mv::step::Landing;
+use crate::regiment_move::{check, Mode, Pose};
+use crate::regiment_terrain::{block_terrain, may_stand};
+use crate::terrain::{Terrain, DANGEROUS, FOREST};
+
+fn metres(wall: [[f64; 2]; 2]) -> Terrain {
+    piece_board(0, &[], &[wall.map(|p| p.map(|v| v * IN2M))], &[])
+}
+
+fn mean(points: &[[f64; 2]]) -> [f64; 2] {
+    points.iter().fold([0.0, 0.0], |m, p| [m[0] + p[0] / points.len() as f64, m[1] + p[1] / points.len() as f64])
+}
+
+/// Where the ten charging models stood when the approach ended: the last points of their trails, from the board's middle.
+fn approached(land: &Landing) -> [f64; 2] {
+    mean(&land.trails.iter().take(10).filter_map(|t| t.last()).map(|p| [f64::from(p[0]) - EDGE_IN, f64::from(p[1]) - EDGE_IN]).collect::<Vec<_>>())
+}
+
+/// Whether the closing move of a block from the centre `from` to the poses its models end in (`ends`, turned by `yaw`)
+/// meets `wall`: in from the turned place along `ahead` (the charger's facing), then along the contact edge. Measured here,
+/// apart from the code under test.
+fn closing_meets(from: [f64; 2], ends: &[[f64; 2]], yaw: f64, ahead: f64, wall: [[f64; 2]; 2]) -> bool {
+    let (to, half) = (mean(ends), BASE_IN / 2.0 - 0.05);
+    let edge = [ahead.cos(), -ahead.sin()];
+    let along = (to[0] - from[0]) * edge[0] + (to[1] - from[1]) * edge[1];
+    let turned = [to[0] - edge[0] * along, to[1] - edge[1] * along];
+    let (s, c) = yaw.sin_cos();
+    ends.iter().any(|e| [(from, turned), (turned, to)].iter().any(|&(a, b)| (0..=200).any(|n| {
+        let at = [0, 1].map(|i| e[i] - to[i] + a[i] + (b[i] - a[i]) * f64::from(n) / 200.0);
+        (0..=16).any(|m| {
+            let w = [0, 1].map(|i| wall[0][i] + (wall[1][i] - wall[0][i]) * f64::from(m) / 16.0 - at[i]);
+            (w[0] * c - w[1] * s).abs() < half && (w[0] * s + w[1] * c).abs() < half
+        })
+    })))
+}
+
+/// RED: the closing slide started inside a wall beside the approach and walked out of it.
+#[test]
+fn the_closing_slide_never_starts_inside_a_wall() {
+    let mut st = facing_off(10, 10, 5, [0.0, 6.0], 190.0);
+    put(&mut st, 1, 10, 5, [1.0, 0.0], 0.0);
+    let wall = [[-3.0, 1.05], [-3.0, 1.6]];
+    let land = charge(&st, &metres(wall)).unwrap();
+    let hit = land.hit.unwrap();
+    assert_eq!(hit.target, None);
+    let yaw = land.pose.unwrap().1.facing_rad;
+    let ends: Vec<[f64; 2]> = land.end.iter().take(10).map(|p| [f64::from(p[0]) / IN2M, f64::from(p[2]) / IN2M]).collect();
+    assert!(!closing_meets(approached(&land), &ends, yaw, yaw, wall), "slid through the wall: {:?} to {ends:?}", approached(&land));
+}
+
+/// RED: a target that shows its flank slid along the charger's front straight through a wall; its travel was read across
+/// the contact edge. Without the wall it turns as before.
+#[test]
+fn a_target_showing_its_flank_never_slides_through_a_wall() {
+    let mut st = facing_off(10, 10, 5, [8.0, -1.0], 270.0);
+    put(&mut st, 2, 1, 1, [3.0, 2.5], 0.0);
+    put(&mut st, 3, 1, 1, [3.0, -2.5], 0.0);
+    let turned = |t: &Terrain| {
+        let land = charge(&st, t).unwrap();
+        let to = land.hit.and_then(|h| h.target);
+        to.map(|to| (to, land.pose.unwrap().1.facing_rad))
+    };
+    assert!(turned(&piece_board(0, &[], &[], &[])).is_some(), "on open ground the target turns");
+    let wall = [[-1.5, 1.5], [-1.1, 1.5]];
+    if let Some((to, ahead)) = turned(&metres(wall)) {
+        let after = crate::regiment_move::stood(&st, 1, to).unwrap();
+        let ends: Vec<[f64; 2]> = after.positions[1].iter().map(|p| [p[0] / IN2M, p[2] / IN2M]).collect();
+        assert!(!closing_meets([0.0, 0.0], &ends, to.facing_rad, ahead, wall), "the target slid through the wall to {ends:?}");
+    }
+}
+
+/// RED: the first way ended where a wall stub keeps the block from closing up; another way ends on the near side of it.
+/// The charger takes that one, the target stays.
+#[test]
+fn another_way_is_taken_before_the_charger_settles_for_less_contact() {
+    let st = facing_off(10, 10, 5, [4.5, 8.0], 180.0);
+    let land = charge(&st, &metres([[1.9, 1.0], [1.9, 2.0]])).unwrap();
+    assert_eq!(land.hit.map(|h| h.target), Some(None));
+    let touching = land.end.iter().take(5).filter(|p| (f64::from(p[0]) / IN2M).abs() < 2.5 * BASE_IN + BASE_IN / 2.0 - 0.01).count();
+    assert_eq!(touching, 5, "{:?}", land.end);
+}
+
+fn with_hero(gap: f64) -> State {
+    let z = gap + 2.0 * BASE_IN;
+    let mut st = facing_off(10, 10, 5, [0.0, z], 180.0);
+    put(&mut st, 2, 1, 1, [3.2, z - BASE_IN / 2.0], 180.0);
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![2], vec![], vec![], vec![]]), Rc::new(vec![None, None, Some(0), None]));
+    st
+}
+
+/// RED: only the Hero beside the block walks through Difficult ground; the whole unit is held to 6". Forest stands on
+/// both sides of a 6" lane, so no way keeps all of them out of it.
+#[test]
+fn a_hero_beside_the_block_in_difficult_ground_holds_the_unit_to_six_inches() {
+    let lanes: Vec<[f64; 2]> = [10.0, 13.0].iter().flat_map(|&i| [12.0, 13.0, 14.0].map(|j| [i, j])).collect();
+    let t = piece_board(FOREST, &lanes, &[], &[]);
+    let why = charge(&with_hero(8.0), &t).unwrap_err();
+    assert!(why.contains("Difficult terrain"), "{why}");
+    assert!(charge(&with_hero(5.0), &t).is_ok());
+}
+
+/// A charger 3" left of its target closes up by sliding to the right; the ground of kind `kind` lies from x = 6" on.
+fn slides_right_onto(kind: i32, gap: f64) -> Landing {
+    let mut st = facing_off(10, 10, 5, [1.5, gap + 2.0 * BASE_IN], 180.0);
+    put(&mut st, 1, 10, 5, [4.5, 0.0], 0.0);
+    charge(&st, &piece_board(kind, &[[14.0, 12.0], [14.0, 13.0]], &[], &[])).unwrap()
+}
+
+fn right_edge(land: &Landing) -> f64 {
+    land.end.iter().map(|p| f64::from(p[0]) / IN2M + BASE_IN / 2.0).fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// RED: Difficult ground reached only by the slide. After a way of more than 6" the slide stops in front of it and the
+/// charge stands; after a shorter way it goes in.
+#[test]
+fn a_long_charge_does_not_slide_into_difficult_ground() {
+    let long = slides_right_onto(FOREST, 8.0);
+    assert!(long.hit.is_some(), "the charge does not fail over its slide");
+    assert!(right_edge(&long) <= 6.03, "the right end stands at {}", right_edge(&long));
+    assert!(right_edge(&slides_right_onto(FOREST, 5.0)) > 6.5);
+}
+
+/// RED: Dangerous ground touched by the slide counts for the unit's test, like the way before it.
+#[test]
+fn dangerous_ground_under_the_slide_is_tested() {
+    let land = slides_right_onto(DANGEROUS, 5.0);
+    assert!(right_edge(&land) > 6.5);
+    assert!(land.dangerous.iter().any(|&d| d), "{:?}", land.dangerous);
+}
+
+/// RED: 2.5" from the edge a block of five by two fits both ways round a quarter turn, and its corner reaches 2.65"
+/// during it.
+#[test]
+fn a_pivot_never_swings_a_corner_over_the_table_edge() {
+    let at = |x: f64| {
+        let mut st = facing_off(10, 10, 5, [x, 0.0], 0.0);
+        put(&mut st, 1, 10, 5, [0.0, -12.0], 0.0);
+        st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
+        let to = Pose { centre: [x * IN2M, 0.0, 0.0], facing_rad: 90.0_f64.to_radians() };
+        let mv = check(&st, 0, "a", to, Mode::Advance, 6.0).unwrap();
+        block_terrain(&st, 0, "a", Seams { rules_epoch: NEW, ..Seams::default() }, &piece_board(0, &[], &[], &[]), &mv).map(|_| ())
+    };
+    assert!(at(21.0).is_ok(), "{:?}", at(21.0));
+    let why = at(21.5).unwrap_err();
+    assert!(why.contains("leave the table"), "{why}");
+}
+
+/// RED: a base turned by 45 degrees reaches into a building with its corner only; the circle test stays clear of it.
+#[test]
+fn a_corner_alone_on_impassable_ground_is_no_place_to_stand() {
+    let t = piece_board(0, &[], &[], &[153]);
+    let stands = |x: f64| {
+        let mut st = facing_off(10, 1, 1, [x, 4.5], 45.0);
+        st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
+        may_stand(&st, 0, Seams { rules_epoch: NEW, ..Seams::default() }, &t)
+    };
+    assert!(stands(2.25));
+    assert!(!stands(2.4), "the corner is 0.1\" inside the building");
+}

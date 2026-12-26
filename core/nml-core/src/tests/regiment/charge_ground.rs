@@ -12,11 +12,11 @@ use crate::regiment::Arc;
 use crate::terrain::{Terrain, FOREST};
 
 /// Half the 4 ft board.
-const EDGE_IN: f64 = 24.0;
+pub(super) const EDGE_IN: f64 = 24.0;
 /// How far a resting base may reach into a wall's line and still only touch it (`mv::legal::TOUCH_IN`, 2.5 mm).
 const REST_TOUCH_IN: f64 = 0.0025 / IN2M;
 
-fn charge(st: &State, t: &Terrain) -> Result<Landing, String> {
+pub(super) fn charge(st: &State, t: &Terrain) -> Result<Landing, String> {
     let mut st = st.clone();
     st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
     block_charge(&st, t, 0, 1, 12.0, NEW).expect("a block")
