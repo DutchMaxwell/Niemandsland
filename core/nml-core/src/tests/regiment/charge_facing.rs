@@ -1,8 +1,8 @@
 //! Which facing a charge hits and the pose the charger ends in. Book: AoF: Regiments Advanced Rules
 //! v3.6.1, Charge Moves (ADV 737-748); design readings L4 (majority, a tie by the middle of the front edge) and L13 (on-ray).
 use super::*;
-use crate::regiment::{block, footprint, obb_gap_m, obbs_overlap, slot_offsets, Arc, Block};
-use crate::regiment_move::{charge_pose, charged_arc, Pose};
+use crate::regiment::{arc_of, block, footprint, obb_gap_m, obbs_overlap, slot_offsets, Arc, Block};
+use crate::regiment_move::{charge_pose, charged_arc, voters, Pose};
 use crate::state::RegimentPose;
 
 const BASE_M: f64 = 0.025; // a 25 mm square base
@@ -52,6 +52,21 @@ fn a_hero_beside_the_block_votes_once_however_deep_his_base_is() {
     let mut st = table(&[TARGET, (0, 4, 4, [0.080, 0.003], PI)]);
     join_hero(&mut st, [0.080 - 0.050 - 0.0375, 0.003 + 0.0375]);
     assert_eq!(charged_arc(&st, 0, 1), Some(Arc::Front));
+}
+
+/// A Hero in front can deepen the block's frame by a rank the other models do not fill. The front row stays one base
+/// deep: across the target's front corner its five models vote two to three, without the second rank. RED: the frame's
+/// depth shared out over the ranks of the other models (one and a half bases here), which lets ten vote five to five.
+#[test]
+fn the_front_row_is_one_base_deep_in_a_deeper_frame() {
+    let st = table(&[TARGET, (0, 10, 5, [0.090, 0.003], PI)]);
+    let mut deeper = block(&st, 0).unwrap();
+    deeper.half_extents[1] += BASE_M / 2.0; // three ranks behind the same front edge
+    deeper.centre = deeper.to_world([0.0, -BASE_M / 2.0]);
+    let tb = block(&st, 1).unwrap();
+    let arcs: Vec<Arc> = voters(&st, 0, &deeper).into_iter().map(|p| arc_of(&tb, p)).collect();
+    let count = |arc| arcs.iter().filter(|&&a| a == arc).count();
+    assert_eq!((arcs.len(), count(Arc::Front), count(Arc::FlankLeft)), (5, 2, 3));
 }
 
 /// A 5 x 1 charger 10" out on each side of the target, facing it: the whole front row is in that arc.

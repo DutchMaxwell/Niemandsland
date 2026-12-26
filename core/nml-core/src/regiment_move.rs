@@ -172,9 +172,8 @@ const FRONT_ROW_EPS_M: f64 = 1e-9;
 /// The base centres that vote on the charged side: unit `u`'s models in the block's front row (the one foremost row, not
 /// the two that strike), read from the real positions so a model that stepped out of its slot is counted where it
 /// stands, and each joined Hero once, wherever a wide base puts his centre.
-fn voters(state: &State, u: usize, b: &Block) -> Vec<[f64; 3]> {
-    let ranks = state.positions[u].len().div_ceil(usize::from(b.frontage)).max(1);
-    let rank_depth = 2.0 * b.half_extents[1] / ranks as f64;
+pub(crate) fn voters(state: &State, u: usize, b: &Block) -> Vec<[f64; 3]> {
+    let (_, rank_depth) = crate::regiment::base_m(state, u); // one base, however many ranks the frame holds
     let heroes = state.attached.get(u).into_iter().flatten().filter_map(|&h| state.positions.get(h)?.first());
     state.positions[u].iter().filter(|&&p| b.to_local(p)[1] >= b.half_extents[1] - rank_depth - FRONT_ROW_EPS_M)
         .chain(heroes).copied().collect()
