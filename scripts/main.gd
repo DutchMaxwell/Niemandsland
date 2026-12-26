@@ -17038,6 +17038,7 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 ## questions stand, what this table asked ends with its actions.
 func _end_play_on_replaced_table(table_gone := true) -> void:
 	_on_load_replacing_table(table_gone)
+	_clear_old_table_marks()
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()
 	# A pick on the table goes with these models (reset_all). For another table's question that is no answer: it asks again.
@@ -17050,6 +17051,16 @@ func _end_play_on_replaced_table(table_gone := true) -> void:
 		unit.deactivate()
 	_close_own_questions()
 	_owner_requests_instance().release(0)   # also when the same table comes again: the action that asked is over
+
+
+## A replaced table keeps none of the old table's session marks: pinned rulers, blood/oil stains and
+## their fires, and the fire-light budget. No save stores them, so every load, Clear Table and the
+## host's state sync drop them through this one call.
+func _clear_old_table_marks() -> void:
+	if pinned_rulers != null:
+		pinned_rulers.clear_all()
+	if battlefield_stains != null:
+		battlefield_stains.clear_all()
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
