@@ -4859,7 +4859,7 @@ pub fn impact_pools_with(att: &Ctx, def: &Ctx, hero_dice: (i64, i64)) -> [(i64, 
     // Impact event (arm `counter-in-melee`). The switch is read ONCE here.
     let trace_counter = rule_on(att.rules_epoch, EPOCH_73_V36)
         && crate::mv::plain_memo::trace_rules_on();
-    let models = att.models.max(0);
+    let models = att.impact_models.unwrap_or(att.models).max(0);
     let heavy_raw = att.heavy_impact * att.heavy_impact_bearers.unwrap_or(models) + hero_dice.1;
     let counter_cut = def
         .counter_models

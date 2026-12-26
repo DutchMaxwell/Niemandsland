@@ -7422,6 +7422,40 @@ fn lost_majority(state: &State, i: usize, rule: &str) -> bool {
         && !state.attached[i].iter().any(|&h| state.alive[h] > 0 && carries(h, &aura))
 }
 
+/// AoF: Regiments `PENDING_EPOCH_AOFR_IMPACT_ROWS`: a charging block's Impact rolls only for its living host models
+/// in its two striking rows (`regiment::striking_rows_count`; a Hero beside its block counts as 1). From the same epoch
+/// an item-carried Impact or Heavy Impact counts only its carriers in those rows (`carrier_slots` against
+/// `striking_rows_models`). Other systems, units without a block, and earlier epochs keep `None` = every living model.
+fn stamp_impact_models(mut c: Ctx, state: &State, i: usize, rules_epoch: u32) -> Ctx {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS) {
+        if let Some(models) = crate::regiment::striking_rows_count(state, i) {
+            c.impact_models = Some(models);
+            let rows = crate::regiment::striking_rows_models(state, i);
+            let item = |rule: &str| state.carried_at_start(i, rule) > 0 && state.kits.get(i).is_some_and(|k| !k.is_empty());
+            let carriers = |rule: &str| {
+                state.carrier_slots(i, rule).filter(|slot| rows.contains(&(i, *slot))).count() as i64
+            };
+            if item("Impact") {
+                c.impact_bearers = Some(carriers("Impact"));
+            }
+            if item("Heavy Impact") {
+                c.heavy_impact_bearers = Some(carriers("Heavy Impact"));
+            }
+        } else {
+            c.impact_models = None;
+        }
+    } else {
+        c.impact_models = None;
+        if c.impact_bearers.is_some() {
+            c.impact_bearers = Some(state.carrier_count(i, "Impact"));
+        }
+        if c.heavy_impact_bearers.is_some() {
+            c.heavy_impact_bearers = Some(state.carrier_count(i, "Heavy Impact"));
+        }
+    }
+    c
+}
+
 /// `ctx_of`, SHOOTING half: the static
 /// template with the snapshot's live `alive` and `in_cover` written over it.
 /// (`melee` only adds the fatigue flag, which no shooting call sets.)
@@ -7480,7 +7514,7 @@ fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
         c.no_retreat &= !lost_majority(state, i, "No Retreat");
         c.melee_evasion &= !lost_majority(state, i, "Melee Evasion");
     }
-    c
+    stamp_impact_models(c, state, i, c.rules_epoch)
 }
 
 /// NML block B2b — the live-buff fold on top of an already-built context. It
@@ -9164,7 +9198,7 @@ fn interference_pool(
 /// melee ctx carries `fatigued` (unmodified 6s to hit). A Shaken unit never
 /// charges, so on the charger's side the flag stays its own fatigue.
 fn ctx_of_melee(us: &UnitStatic, state: &State, i: usize, rules_epoch: u32) -> Ctx {
-    let mut c = ctx_of(us, state, i);
+    let mut c = stamp_impact_models(ctx_of(us, state, i), state, i, rules_epoch);
     // SHO-17 — the Guarded charge leg's shared 6" gate; 0.0 below the epoch keeps the old read.
     if rule_on(rules_epoch, EPOCH_73_V36) {
         c.guarded_charge_over_in = crate::combat::CHARGE_LONG_RANGE_IN;
@@ -11746,11 +11780,19 @@ fn impact_phase(
     }
     // `EPOCH_116_HERO_IMPACT` — Impact is rolled per model carrying it and a joined hero is a model of the unit: each
     // living hero joined to the charger adds its own Impact / Heavy Impact dice. Below the epoch only the host rolls.
+    // From `PENDING_EPOCH_AOFR_IMPACT_ROWS` a block's joined hero must stand in its two striking rows or beside it
+    // (`regiment::striking_rows_count`; a Hero that does not fit counts as 1).
+    let hero_in_front = |h: usize| {
+        !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS)
+            || crate::regiment::striking_rows_count(next, h).is_none_or(|n| n > 0)
+    };
     let hero_dice = if rule_on(rules_epoch, crate::acts::EPOCH_116_HERO_IMPACT) {
-        next.attached[si].iter().filter(|&&h| next.alive[h] > 0).fold((0, 0), |(p, hv), &h| {
-            let c = &statics[next.roster.profile[h]].ctx;
-            (p + c.impact.max(0) * next.alive[h], hv + c.heavy_impact.max(0) * next.alive[h])
-        })
+        next.attached[si].iter()
+            .filter(|&&h| next.alive[h] > 0 && hero_in_front(h))
+            .fold((0, 0), |(p, hv), &h| {
+                let c = &statics[next.roster.profile[h]].ctx;
+                (p + c.impact.max(0) * next.alive[h], hv + c.heavy_impact.max(0) * next.alive[h])
+            })
     } else {
         (0, 0)
     };
@@ -11782,12 +11824,20 @@ fn impact_phase(
         shot.impact_save = crate::dice::versatile_defense::pick(&melee_members(statics, next, &parts), &def, &ut.name,
             charge_from_in, true, &pools, None, tray, shot).map(|d| d.guarded);
     }
-    // The line names the host's rating; a host without the rule names its hero's (only reachable from `EPOCH_116_HERO_IMPACT`).
-    let rating_of = |host: i64, of: fn(&Ctx) -> i64| if host > 0 || hero_dice == (0, 0) { host } else {
-        next.attached[si].iter().filter(|&&h| next.alive[h] > 0).map(|&h| of(&statics[next.roster.profile[h]].ctx)).max().unwrap_or(0)
+    // The line names the host's rating when the host gives dice; otherwise the rating of the joined Hero that gives them
+    // (only reachable from `EPOCH_116_HERO_IMPACT`). A host whose item carriers all stand behind the striking rows gives none.
+    let host_models = |bearers: Option<i64>| bearers.unwrap_or(charger.impact_models.unwrap_or(charger.models)).max(0);
+    let rating_of = |host: i64, host_count: i64, of: fn(&Ctx) -> i64| {
+        let host_gives = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS) { host > 0 && host_count > 0 } else { host > 0 };
+        if host_gives || hero_dice == (0, 0) { host } else {
+            next.attached[si].iter().filter(|&&h| next.alive[h] > 0 && hero_in_front(h)).map(|&h| of(&statics[next.roster.profile[h]].ctx)).max().unwrap_or(0)
+        }
     };
     let own = &statics[next.roster.profile[rules_member(next, si, rules_epoch)]].ctx; // a fallen squad rolls none of them
-    let meta = [("Impact", rating_of(own.impact, |c| c.impact)), ("Heavy Impact", rating_of(own.heavy_impact, |c| c.heavy_impact))];
+    let meta = [
+        ("Impact", rating_of(own.impact, host_models(charger.impact_bearers), |c| c.impact)),
+        ("Heavy Impact", rating_of(own.heavy_impact, host_models(charger.heavy_impact_bearers), |c| c.heavy_impact)),
+    ];
     let mut caused = 0;
     for (i, (dice, ap)) in pools.into_iter().enumerate() {
         let Some(at) = standing_member(next, ti, seams).filter(|_| dice > 0) else {
