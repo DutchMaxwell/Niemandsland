@@ -672,6 +672,7 @@ func _ready() -> void:
 	network_manager.remote_table_clearing.connect(_end_play_on_replaced_table)
 	network_manager.command_received.connect(_on_network_command)
 	network_manager.peer_version_validated.connect(_on_peer_version_validated)
+	network_manager.guest_refused.connect(_on_guest_refused)
 	network_manager.version_rejected.connect(_on_version_rejected)
 	network_manager.peer_remapped.connect(_on_peer_remapped)
 	network_manager.slot_table_synced.connect(_on_slot_table_synced)
@@ -15551,6 +15552,25 @@ func _solo_release_slot_to_human(slot: int) -> void:
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"P%d is a human player now — NACHTMAHR releases the slot" % slot)
+
+
+## Host: a joining peer was refused; say why, without a name or seat (neither is certain yet).
+func _on_guest_refused(reason: String, guest_version: String, host_version: String) -> void:
+	var guest := _clean_refusal_version(guest_version)
+	if reason == "rules":
+		guest = guest if not guest.is_empty() else "unknown"
+		_solo_show_toast("A player could not join: their rules are %s, yours are %s. Both need the same version." % [guest, host_version], REFUSAL_TOAST_HIDE_S)
+	else:
+		_solo_show_toast("A player could not join: their game is %s, yours is %s. Both need the same version." % [guest, host_version], REFUSAL_TOAST_HIDE_S)
+
+
+func _clean_refusal_version(text: String) -> String:
+	var clean := ""
+	for i in text.length():
+		var code := text.unicode_at(i)
+		if code >= 32 and code != 127:
+			clean += text[i]
+	return clean.substr(0, 24)
 
 
 ## Client: the host refused us because our game versions differ. Leave the

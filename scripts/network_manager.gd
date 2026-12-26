@@ -14,6 +14,8 @@ signal command_received(type: String, payload: Variant, from_peer: int)
 ## Emitted on the host once a joining peer has announced a matching game version.
 ## main.gd gates the full-state sync on this so mismatched peers never receive state.
 signal peer_version_validated(peer_id: int)
+## Emitted on the host when a joining peer is refused for a game or rules version mismatch.
+signal guest_refused(reason: String, guest_version: String, host_version: String)
 ## Emitted on a client when the host rejected us for a version mismatch.
 signal version_rejected(host_version: String, my_version: String)
 ## Emitted on every peer when a returning identity token rebinds its canonical slot
@@ -760,6 +762,7 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	var host_version := get_game_version()
 	if client_version != host_version:
 		push_warning("[Network] Version mismatch: host=%s, peer %d=%s — rejecting" % [host_version, sender, client_version])
+		guest_refused.emit("game", client_version, host_version)
 		_remote_call("_rpc_reject_version", [host_version], sender)
 		# Let the reject RPC flush, then drop the peer host-side.
 		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender))
@@ -771,6 +774,7 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	if OPRApiClient._major_minor(client_rules) != OPRApiClient._major_minor(host_rules):
 		push_warning("[Network] Rules mismatch: host=%s, peer %d=%s — rejecting" % [
 			host_rules, sender, client_rules if not client_rules.is_empty() else "none"])
+		guest_refused.emit("rules", client_rules, host_rules)
 		_remote_call("_rpc_reject_rules_version", [host_version, host_rules, client_rules], sender)
 		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender))
 		return
