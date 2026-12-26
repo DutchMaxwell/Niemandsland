@@ -49,7 +49,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   Activate first to avoid moving twice with Charge, Advance & Shoot or Rush.
 - **Walls.** You can drag a model through a plain wall segment without a warning.
   The game checks solid building areas and cliffs.
-- **Manual dice.** The game gives no warning if you finish within 1″ of another unit.
+- **Manual dice.** If you leave a gap of less than 1″ between units, the table marks it and shows the distance, but the Battle Log does not mention it.
 - **Spotted.** When only a joined Hero survives, the marker stays on the unit card
   until the next attack against the Hero.
 - **Spell tokens.** When a model has both Caster and Spell Accumulator, NACHTMAHR can overlook
