@@ -8,43 +8,43 @@
   },
   "cards": [
     {
-      "id": "one_rules_engine",
+      "id": "firefight_skirmish",
       "image": "",
       "en": {
-        "title": "One rules engine for every mode",
-        "body": "Firefight and Skirmish now handle more rules at the table. The game applies spell effects, checks morale and keeps track of which bonuses still count. Older replays keep the rules they started with."
+        "title": "Firefight and Skirmish on Automatic",
+        "body": "Automatic now handles all the army rules in both games. Before you deploy, pick up to two allies for each eligible aura. You can share Ambush this way."
       }
     },
     {
-      "id": "aura_recipients",
+      "id": "redeployment",
       "image": "",
       "en": {
-        "title": "Choose who gets an aura",
-        "body": "Before you deploy in Firefight or Skirmish, pick up to two eligible units to share an aura with its bearer. If the bearer falls, a unit still in reserve keeps the bonus."
+        "title": "Rethink your deployment",
+        "body": "If your army has Re-Deployment, you can reposition up to two units after both armies deploy. Try it against NACHTMAHR or on an Automatic table with a friend, locally or online."
       }
     },
     {
-      "id": "takedown_hero",
+      "id": "delayed_action",
       "image": "",
       "en": {
-        "title": "Single out a Hero",
-        "body": "A Hero who joins a unit can still be the target of a Takedown. Pick the Hero when you use Takedown Shot or Takedown Strike against that unit."
+        "title": "Pass now and act later",
+        "body": "On a shared or online Automatic table, Delayed Action adds Pass to the unit menu. Use it when your opponent has more units left to activate than you do."
       }
     },
     {
-      "id": "spell_morale",
+      "id": "second_wind",
       "image": "",
       "en": {
-        "title": "Watch the spell take effect",
-        "body": "Terrifying Fury and Searing Heat make their targets test morale. The battle log tells you what happened so you can carry on with the turn."
+        "title": "Act again with Second Wind",
+        "body": "On Automatic, choose Second Wind from an eligible unit’s menu after it acts. The unit clears Fatigue and gets another full activation. It can move, shoot, charge or cast again."
       }
     },
     {
-      "id": "dash_timing",
+      "id": "nachtmahr_rolls",
       "image": "",
       "en": {
-        "title": "Dash at the end of the activation",
-        "body": "Finish your attacks first. Once per round, a unit with Dash can roll for an extra move when you end its activation."
+        "title": "While NACHTMAHR rolls the dice",
+        "body": "In solo play, the game now asks you to wait if you try to shoot, charge or cast while NACHTMAHR’s dice are rolling. Check the battle log to see how NACHTMAHR picks its next unit."
       }
     }
   ]

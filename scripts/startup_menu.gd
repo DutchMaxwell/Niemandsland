@@ -756,8 +756,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or _transitioning:
 		return
 	for child in get_children():
-		if child is Window and child.visible:
-			return
+		if (child is Window or child is CanvasLayer) and child.visible:
+			return   # an open window (Settings is a layer of its own) answers Esc itself
 	if event.keycode == KEY_ESCAPE:
 		if view.page_open != null:
 			view.close_page()

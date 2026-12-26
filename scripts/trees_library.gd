@@ -172,15 +172,13 @@ func get_model_scene(variant: String) -> PackedScene:
 	if doc.append_from_file(path, state) != OK:
 		push_warning("TreesLibrary: failed to parse tree GLB '%s' from %s" % [variant, path])
 		return null
-	var scene_root := doc.generate_scene(state)
+	var scene_root := LateMaterials.generate_scene(doc, state)
 	if scene_root == null:
 		return null
 	_fix_runtime_materials(scene_root)
 	_set_owner_recursive(scene_root, scene_root)
-	var packed := PackedScene.new()
-	var ok := packed.pack(scene_root)
-	scene_root.free()
-	if ok != OK:
+	var packed := LateMaterials.packed(scene_root)
+	if packed == null:
 		return null
 	_model_scene_cache[path] = packed
 	return packed
@@ -212,7 +210,7 @@ func prepare_models(theme_prefix: String = "") -> bool:
 		if not _model_jobs.has(path):
 			var job := ModelJob.new(path)
 			if not _parse_on_main_thread:
-				job.task_id = WorkerThreadPool.add_task(job.run, false, "tree model " + theme_prefix + variant)
+				job.task_id = LateMaterials.start(job.run, "tree model " + theme_prefix + variant)
 			_model_jobs[path] = job
 		paths.append(path)
 	for path in paths:
@@ -238,6 +236,7 @@ static func _finish_model_job(path: String) -> void:
 		job.run()  # headless (_parse_on_main_thread)
 	else:
 		WorkerThreadPool.wait_for_task_completion(job.task_id)
+		LateMaterials.settle(job.task_id)
 	_model_jobs.erase(path)
 	_model_scene_cache[path] = job.scene
 
@@ -263,7 +262,7 @@ static func _fix_runtime_materials(node: Node, cpu_images: Variant = null) -> vo
 		if mesh_instance.mesh == null:
 			continue
 		for surface_idx in range(mesh_instance.mesh.get_surface_count()):
-			var mat: Material = mesh_instance.mesh.surface_get_material(surface_idx)
+			var mat: Material = LateMaterials.surface(mesh_instance.mesh, surface_idx)
 			if not mat is StandardMaterial3D:
 				continue
 			var adjusted := mat.duplicate() as StandardMaterial3D
@@ -272,7 +271,7 @@ static func _fix_runtime_materials(node: Node, cpu_images: Variant = null) -> vo
 			adjusted.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 			adjusted.albedo_texture = _ensure_texture_mipmaps(adjusted.albedo_texture, cpu_images)
 			adjusted.normal_texture = _ensure_texture_mipmaps(adjusted.normal_texture, cpu_images)
-			mesh_instance.mesh.surface_set_material(surface_idx, adjusted)
+			LateMaterials.put(mesh_instance.mesh, surface_idx, adjusted)
 
 
 ## A worker never reads a texture back from the GPU: without a CPU copy the texture stays as it is.
@@ -326,15 +325,12 @@ class ModelJob extends RefCounted:
 		if doc.append_from_file(path, state) != OK:
 			return
 		var images := _cpu_images(state)
-		var root := doc.generate_scene(state)
+		var root := LateMaterials.generate_scene(doc, state)
 		if root == null:
 			return
 		TreesLibrary._fix_runtime_materials(root, images)
 		TreesLibrary._set_owner_recursive(root, root)
-		var packed := PackedScene.new()
-		if packed.pack(root) == OK:
-			scene = packed
-		root.free()
+		scene = LateMaterials.packed(root)
 
 	## texture -> Image decoded from the GLB's own bytes, keyed by the texture object the materials use.
 	static func _cpu_images(state: GLTFState) -> Dictionary:

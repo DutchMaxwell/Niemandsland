@@ -754,7 +754,7 @@ func build(layout: Dictionary, material: Material, prism_roofs := true, timber: 
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = meshes[type][1]
 		mmi.multimesh = mm
-		mmi.material_override = material
+		LateMaterials.put(mmi, &"material_override", material)
 		add_child(mmi)
 	if not skip.has("houses"):
 		_add_bodies(layout, material)
@@ -786,5 +786,5 @@ func _add_bodies(layout: Dictionary, material: Material) -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "Houses"
 	mmi.multimesh = mm
-	mmi.material_override = material
+	LateMaterials.put(mmi, &"material_override", material)
 	add_child(mmi)

@@ -122,5 +122,5 @@ func build(layout: Dictionary, kit: BoardgenKit = null) -> void:
 	mat.roughness = 0.6
 	mat.metallic = 0.4
 	var mesh := BoxMesh.new()
-	mesh.material = mat
+	LateMaterials.put(mesh, &"material", mat)
 	BoardgenKit.add_multimesh(self, "Rails", mesh, plan(layout))

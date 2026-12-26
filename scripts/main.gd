@@ -236,6 +236,7 @@ var battle_log: BattleLog = null              # narrative event log (collector)
 var battle_log_panel: BattleLogPanel = null   # collapsible HUD panel (top-centre, collapsed by default)
 var game_record_collector: GameRecordCollector = null   # in-memory opt-in game record (PR B1, local only)
 var _tutorial_mode: bool = false              # guided tutorial: set from the startup-menu flag, drives _start_tutorial
+var _tutorial_table: bool = false             # the table is the lessons' own bundled board
 var _tutorial_director: TutorialDirector = null
 var _tutorial_start_lesson: String = ""       # chapter-picker lesson id ("" = assessment/resume flow)
 var _tutorial_board_pending: bool = false     # the bundled tutorial board was queued on the pending-load path
@@ -1022,6 +1023,7 @@ func _ready() -> void:
 				and FileAccess.file_exists(TutorialDirector.BOARD_PATH):
 			ProjectSettings.set_setting("niemandsland/pending_load_path", TutorialDirector.BOARD_PATH)
 			_tutorial_board_pending = true
+			_tutorial_table = true
 			# Race-free load gate: the director must only start once the board finished
 			# deserializing (units exist), success or failure alike.
 			save_manager.load_completed.connect(
@@ -13217,6 +13219,7 @@ func _on_clear_all() -> void:
 
 func _do_clear_all() -> void:
 	await TableLeaving.finish(self)
+	_tutorial_table = false
 	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
 	object_manager.clear_all_objects()
 	if terrain_overlay != null:
@@ -13438,7 +13441,7 @@ func set_rules_automation(level: int, who: String) -> bool:
 		return true
 	opr_army_manager.rules_automation = level
 	_log_rule_event(BattleLog.Category.GENERAL, "Rules automation: %s (changed by %s)" % [RulesAutomation.label(level), who])
-	_update_rules_chip()
+	_update_round_button()   # with the chip: Automatic holds the round, Manual frees it
 	_name_turn_on_automatic()
 	if level == RulesAutomation.Level.AUTOMATIC and _solo_hotseat_automatic() \
 			and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
@@ -13694,7 +13697,7 @@ func _apply_rules_automatic_agreed() -> void:
 	if opr_army_manager != null:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
-	_update_rules_chip()
+	_update_round_button()
 	_name_turn_on_automatic()
 
 
@@ -13757,7 +13760,20 @@ func _on_end_battle_pressed() -> void:
 ## Confirmed: End Battle and return to Main Menu
 func _on_end_battle_confirmed() -> void:
 	_end_online_session()
-	get_tree().change_scene_to_file("res://scenes/startup_menu.tscn")
+	_change_to_main_menu()
+
+
+## The one way from the table to the main menu. A scene change takes the table out of the tree at once and frees it later in
+## the same frame. Done in the middle of process_frame (a card answers there), the waits still to come in that signal go on
+## without a tree, and the exported game ends. Queued from process_frame, it runs after all of them and before the next;
+## queued twice, it also runs after the calls they defer. Until then no autosave: a guest who leaves is no guest any more, and
+## the host's table would go into their own slots.
+func _change_to_main_menu() -> void:
+	if _autosave_controller != null:
+		_autosave_controller.set_lesson_paused(true)
+	await get_tree().process_frame
+	var leave := func() -> void: get_tree().change_scene_to_file.call_deferred("res://scenes/startup_menu.tscn")
+	leave.call_deferred()
 
 
 ## Bugs 9+10: every way off an online table ends the session first: tell the others ("session_ended"),
@@ -13813,7 +13829,7 @@ func _on_peer_session_ended(from_peer: int) -> void:
 	var card := PromptCard.new("Host left", text + ".", "Back to menu", "Stay")
 	add_child(card)
 	if await card.answer(false):
-		get_tree().change_scene_to_file("res://scenes/startup_menu.tscn")
+		_change_to_main_menu()
 
 
 ## Display distance while dragging or measuring
@@ -15229,7 +15245,7 @@ func _prompt_table_size() -> void:
 func _on_table_setup_cancelled() -> void:
 	# Direct-to-Main entry fallback: unwind any live session before returning.
 	_end_online_session()
-	get_tree().change_scene_to_file("res://scenes/startup_menu.tscn")
+	_change_to_main_menu()
 
 
 func _on_table_size_chosen(size_feet: Vector2, dialog: Window = null, biome_name: String = "") -> void:
@@ -16474,13 +16490,15 @@ func _on_load_file_selected(path: String) -> void:
 		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
 		_apply_fps_counter_visibility()
-	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
-	# game, whether or not the tutorial goes on, so it gets its autosave back.
-	if _tutorial_mode and _autosave_controller != null and path != TutorialDirector.BOARD_PATH:
-		_autosave_controller.set_lesson_paused(false)
 	var error := await _load_player_save(path)
 	if error != OK:
 		push_error("Failed to load game: %d" % error)
+	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
+	# game, whether or not the tutorial goes on, so it gets its autosave back.
+	if error == OK and _tutorial_mode and path != TutorialDirector.BOARD_PATH:
+		_tutorial_table = false
+		if _autosave_controller != null:
+			_autosave_controller.set_lesson_paused(false)
 
 
 const SAVE_MODEL_NOTICE := "Miniatures unavailable. Using stand-ins. Check your connection and reload."
@@ -16898,7 +16916,7 @@ func _set_rules_manual_logged(who: String) -> bool:
 	opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Rules automation: Manual (changed by %s)" % who)
-	_update_rules_chip()
+	_update_round_button()
 	return true
 
 
@@ -17100,6 +17118,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 
 	_end_play_on_replaced_table(bool(state.get("table_replaced", false)))   # the host's load; a join or rejoin sends the same
 	_ambush_placing = int(state.get("ambush_placing", 0))
+	# The table is the host's now, not the lessons' own board.
+	_tutorial_table = false
 	# Clear current objects (broadcast=false to avoid clearing host's objects)
 	object_manager.clear_all_objects(false)
 
@@ -17345,6 +17365,8 @@ func _army_seat_taken(slot: int) -> bool:
 
 
 func _army_replace_locked(slot: int) -> bool:
+	if _tutorial_table and _tutorial_mode and (network_manager == null or not network_manager.is_multiplayer_active()):
+		return false
 	var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
 	return _army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase())
 
@@ -18049,7 +18071,7 @@ func _leave_lesson() -> void:
 	await _scenario_loader.end_lesson()
 	ProjectSettings.set_setting("niemandsland/open_game_school", true)
 	_end_online_session()
-	get_tree().change_scene_to_file("res://scenes/startup_menu.tscn")
+	_change_to_main_menu()
 
 
 ## A lesson step's action button: import a bundled practice army so an offline player can continue.
