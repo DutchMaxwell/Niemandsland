@@ -183,6 +183,8 @@ func _download_to(http: HTTPRequest, url: String, sha256: String, path: String, 
 	if url.is_empty() or sha256.is_empty() or path.is_empty():
 		return false
 	while _in_flight.has(path):   # another pool or manager streams this file: wait, then take it cached
+		if not is_inside_tree():
+			return false   # its scene was changed meanwhile, as in ensure_batch_parallel()
 		await get_tree().process_frame
 	if FileAccess.file_exists(path):
 		return true
@@ -198,6 +200,8 @@ func _download_to(http: HTTPRequest, url: String, sha256: String, path: String, 
 func _download_to_claimed(http: HTTPRequest, url: String, sha256: String, path: String, retries: int) -> bool:
 	var tmp: String = path + ".part"
 	for _attempt in range(maxi(retries, 0) + 1):
+		if not is_inside_tree():
+			return false   # an HTTPRequest works only in the tree
 		http.download_file = tmp
 		if http.request(url, AssetCDN.headers()) != OK:   # honest product UA (bus 037)
 			await get_tree().process_frame
@@ -229,10 +233,12 @@ func _download(url: String, sha256: String) -> bool:
 	# coroutines run to their next await one at a time, so leaving the loop and
 	# claiming the key below is race-free.)
 	var key: String = cache_path(sha256)
-	while _request_active or _in_flight.has(key):
+	while is_inside_tree() and (_request_active or _in_flight.has(key)):
 		await get_tree().process_frame
 	if is_cached(sha256):
 		return true  # an identical queued request landed while we waited
+	if not is_inside_tree():
+		return false   # its scene was changed meanwhile, or it was never in one: no request node to ask with
 	_request_active = true
 	_in_flight[key] = true
 	_in_flight_key = key

@@ -64,6 +64,8 @@ func prepare() -> void:
 	_props = preload("res://scripts/visual/reference_props.gd").new()
 	add_child(_props)
 	await _props.prepare()
+	if not is_inside_tree():
+		return   # the menu went meanwhile
 	if biome in ["frozen_tundra","arid_desert","volcanic_ash","alien_jungle"]:
 		_biome_forest = preload("res://scripts/visual/reference_biome_forest.gd").new()
 		add_child(_biome_forest)
