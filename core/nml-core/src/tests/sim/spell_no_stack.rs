@@ -30,6 +30,22 @@ use crate::rules::Spell;
         assert_eq!(below.buffs[2].len(), 4, "below the pending epoch the old stacking replays byte-exact");
     }
 
+    /// A lent rule that only waits for its offered move (`State::step_offered`) is as good as used: the same spell cast again stands
+    /// beside it, once, and the delta names it.
+    #[test]
+    fn the_same_spell_stands_beside_a_record_whose_move_is_offered() {
+        let spell = Spell { name: "Cyborg Assault".into(), effect_kind: "buff".into(), threshold: 1, target_count: 1,
+            grants_rule: "Hit & Run Shooter".into(), ..Default::default() };
+        let cast = CastInput { spell: spell.name.clone(), once: true, base: 1, threshold: 1, ..Default::default() };
+        let (mut st, _) = buff_line();
+        tray_spell_effect(&mut st, &[2], &cast, &spell, crate::acts::EPOCH_199_MARK_GRANTS);
+        st.step_offered.push((2, st.buffs[2][0].clone(), false));
+        for _ in 0..2 {
+            tray_spell_effect(&mut st, &[2], &cast, &spell, crate::acts::EPOCH_199_MARK_GRANTS);
+        }
+        assert_eq!((st.buffs[2].len(), st.cast_buffs.len()), (2, 2), "the offered one and one new one: {:?}", st.buffs[2]);
+    }
+
     /// The table's cast (`tray_spell_effect`, the live path): from `EPOCH_170_MARKED_TARGET_SPELLS` a landed Coordinated Aggression /
     /// Ancestral Guidance leaves on each picked enemy unit the same attackers-side once-record the sim's cast leaves, and the delta names it; one
     /// below, the utility spell lands as before (announced, nothing on the board).
@@ -63,7 +79,7 @@ use crate::rules::Spell;
         assert_eq!(crate::spell::marked_target_grant("Psy-Empowerment", live), "");
         for name in ["Coordinated Aggression", "Ancestral Guidance"] {
             let grant = crate::spell::marked_target_grant(name, live);
-            let table = crate::io::PlainBuff { spell: name.into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0,
+            let table = crate::io::PlainBuff { offered: false, model: false, spell: name.into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0,
                 defense_mod: 0, range_in: 0, grants_rule: grant.into(), scope: "shooting".into(), beneficiary: "attackers".into(),
                 duration: "once".into() }.to_live_mod(live);
             let spell = Spell { name: name.into(), effect_kind: "utility".into(), threshold: 2, target_count: 1, ..Default::default() };

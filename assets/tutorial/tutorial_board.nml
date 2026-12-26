@@ -5372,7 +5372,23 @@
 			"9,21": 1
 		},
 		"grid_rotation": 0.0,
-		"mission_objectives": [],
+		"mission_objectives": [
+			{
+				"owner": 0,
+				"x": 24.0,
+				"y": 42.0
+			},
+			{
+				"owner": 0,
+				"x": 45.0,
+				"y": 45.0
+			},
+			{
+				"owner": 0,
+				"x": 63.0,
+				"y": 45.0
+			}
+		],
 		"overlay_mode": 0,
 		"paths": [],
 		"placed_objects": [

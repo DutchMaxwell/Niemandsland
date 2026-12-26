@@ -378,7 +378,8 @@ func _overlay_with_container_band() -> Node3D:
 	o.table_size_feet = _RULER_TABLE
 	for i in range(21):
 		var x: float = -0.20 + 0.20 * float(i) / 20.0
-		o.grid_cells[o.world_to_cell(Vector3(x, 0.0, 0.0))] = _OverlayScript.TerrainType.CONTAINER
+		for side: float in [-0.01, 0.01]:   # the models stand on a grid line: the cells on both sides of it
+			o.grid_cells[o.world_to_cell(Vector3(x, 0.0, side))] = _OverlayScript.TerrainType.CONTAINER
 	o._sight_dirty = true
 	return o
 

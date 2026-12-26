@@ -108,6 +108,29 @@ func test_one_click_spends_it_grows_the_rings_and_logs_the_ai_words() -> void:
 	assert_int(_feat_lines().size()).is_equal(1)
 
 
+## GF Orc Marauders / AoF Orcs v3.6.1, Speed Feat Aura: the aura hands the rule to its unit, the joined Hero with it. It is one
+## unit, so it is one spend per game, whichever wheel it is taken from, and both move farther.
+func test_a_unit_and_its_hero_spend_the_feat_once(from_hero: bool, test_parameters := [[true], [false]]) -> void:
+	var squad := _bearer(["Speed Feat Aura", "Speed Feat"])
+	var hero := E2EBoot.make_unit(_main, 1, "Boss", [Vector3(2.0 * INCH, 0, 0)])
+	for key: String in ["game_system", "faction_folder"]:
+		hero.unit_properties[key] = squad.unit_properties[key]
+	hero.unit_properties["special_rules"] = ["Hero", "Speed Feat"]
+	_main.opr_army_manager.game_units[hero.unit_id] = hero
+	EquipmentDistributor.attach_hero_to_unit(hero, squad)
+	await _start(squad)
+	for u: GameUnit in [squad, hero]:
+		assert_object(_offered(u)).override_failure_message("%s's wheel offers no feat" % u.get_name()).is_not_null()
+	var order: Array = [hero, squad] if from_hero else [squad, hero]
+	for u: GameUnit in order:   # the second click spends nothing more
+		_main.radial_menu_controller._on_action_selected("solo_speed_feat", {"game_unit": u})
+		await E2EBoot.settle(get_tree())
+	assert_array(_feat_lines()).contains_exactly(["Speed Feat: Boyz spends its once-per-game move bonus (+2\"/+4\")"])
+	for u: GameUnit in [squad, hero]:
+		assert_object(_offered(u)).override_failure_message("%s's wheel offers the spent feat again" % u.get_name()).is_null()
+		assert_dict(_bands(u)).override_failure_message(u.get_name()).contains_key_value("advance", 8).contains_key_value("rush", 16)
+
+
 func test_an_activated_bearer_keeps_its_feat_and_is_told_why() -> void:
 	var u := _bearer()
 	u.activate(1)

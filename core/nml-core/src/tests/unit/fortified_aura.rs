@@ -1,6 +1,7 @@
 use super::*;
 use crate::acts::EPOCH_54_DEFENSE_RATING;
 use crate::acts::EPOCH_55_FORTIFIED_AURA;
+use crate::acts::{EPOCH_198_GRANT_SCOPE, EPOCH_199_MARK_GRANTS};
 
 // --- Sweep F row `Fortified Aura` (epoch 55): the aofs/gff aura entry's
 // `lost_if_bearer_killed` / `max_picks` become READ data. ---
@@ -139,4 +140,55 @@ fn a_fourth_pick_is_refused_at_55() {
         !old_two.ctx.fortified && !old_three.ctx.fortified,
         "below the bump the fold is inert: the raw header replays ungranted"
     );
+}
+
+/// The ten books whose Fortified Aura picks (GF: Firefight / AoF: Skirmish v3.6.1); the rest spell it as an Aura Channel.
+const PICKING: [(&str, &[&str]); 2] = [
+    ("gff", &["blessed_sisters", "brute_coalitions", "dao_union", "infected_colonies", "mega_corps"]),
+    ("aofs", &["brute_clans", "duchies_of_vinci", "kingdom_of_angels", "mummified_undead", "ogres"]),
+];
+const CHANNEL: [(&str, &[&str]); 3] = [
+    ("gf", &["blessed_sisters", "dao_union", "infected_colonies"]),
+    ("aof", &["duchies_of_vinci", "kingdom_of_angels", "mummified_undead", "ogres"]),
+    ("aofr", &["duchies_of_vinci", "kingdom_of_angels", "mummified_undead", "ogres"]),
+];
+
+/// Whether a unit of its own (no joined Hero) with `rules` takes an AP(1) shot at AP(0): its Defense 4 saves on 4+, not on 5+.
+fn shrugs_ap(system: &str, faction: &str, rules: &str, epoch: u32) -> bool {
+    let head = SQUAD_HEAD.replace("aofs", system).replace("duchies_of_vinci", faction)
+        .replace(r#""special_rules":["Fortified"]"#, &format!(r#""special_rules":{rules}"#));
+    let (target, _) = fortified_volley(&squad_ctx(&head, "[]", epoch), 12.0);
+    assert!(target == 4 || target == 5, "{system} {faction} {rules}: saves on {target}+");
+    target == 4
+}
+
+/// In the picking books Fortified counts wherever it stands from 199: on a picked unit whose carrier lives elsewhere, and
+/// printed on a unit no aura reaches (the Iron Warrior of the Ogres). The carrier's own unit has it as before, a plain unit
+/// never, and a pick whose mark left with its fallen carrier is a plain unit again. RED before: the first two saved on 5+.
+#[test]
+fn a_picked_or_printed_fortified_counts_in_the_picking_books_from_199() {
+    for (system, faction) in PICKING.iter().flat_map(|(s, l)| l.iter().map(move |f| (*s, *f))) {
+        for (rules, below, from) in [
+            (r#"["Fortified (aura)"]"#, false, true),
+            (r#"["Fortified"]"#, false, true),
+            (r#"["Fortified Aura"]"#, true, true),
+            (r#"["Fortified Aura","Fortified"]"#, true, true),
+            ("[]", false, false),
+        ] {
+            assert_eq!(shrugs_ap(system, faction, rules, EPOCH_198_GRANT_SCOPE), below, "{system} {faction} {rules} at 198");
+            assert_eq!(shrugs_ap(system, faction, rules, EPOCH_199_MARK_GRANTS), from, "{system} {faction} {rules} at 199");
+        }
+    }
+}
+
+/// GF, AoF and AoF: Regiments grant it by the Aura Channel, where Heroes join: nothing moves at 199.
+#[test]
+fn the_channel_books_read_fortified_the_same_at_198_and_199() {
+    for (system, faction) in CHANNEL.iter().flat_map(|(s, l)| l.iter().map(move |f| (*s, *f))) {
+        for (rules, on) in [(r#"["Fortified"]"#, true), (r#"["Fortified Aura"]"#, true), ("[]", false)] {
+            for epoch in [EPOCH_198_GRANT_SCOPE, EPOCH_199_MARK_GRANTS] {
+                assert_eq!(shrugs_ap(system, faction, rules, epoch), on, "{system} {faction} {rules} at {epoch}");
+            }
+        }
+    }
 }

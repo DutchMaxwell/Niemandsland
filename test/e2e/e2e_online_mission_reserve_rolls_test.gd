@@ -1,9 +1,9 @@
 extends GdUnitTestSuite
 ## DEFECT online-mission-reserve-rolls (lead RULING Q4 choice (ii): a roles mission is a game rule, two humans may play it
-## online). GF Advanced Rulebook v3.6.0 p.26, The Rescue: "At the beginning of each round after the first, the players
-## must roll one die for each unit in reserves, and on a 4+ may place it within 12" of any table edge, over 12" away
-## from enemy units and the objective marker." Last Stand: "if at the beginning of a round the attacker has no units on
-## the table, then any remaining reserves are destroyed."
+## online). GF Advanced Rulebook v3.6.0 p.26, The Rescue: from round 2 on, at each round's start the players roll one
+## die per reserve unit; on a 4+ it may be placed within 12" of any table edge, over 12" from enemy units and the
+## objective marker. Last Stand: at a round's start, if the attacker has no unit on the table, every remaining
+## reserve is destroyed.
 ##
 ## Solo and hot-seat roll the mission reserves at the round start (`_solo_mission_reserve_rolls`: core doors
 ## mission_reserve_round + mission_arrivals). The online host's round-start driver `_online_ambush_arrivals` never did,

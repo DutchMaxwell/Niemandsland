@@ -294,7 +294,7 @@ use super::*;
 
     /// TEST WAVE (part 2, chunk 3 of 4; D-PROOF) — "Slayer Mark" through the
     /// REAL registry: aofs/hidden_syndicates' own entry is a `vs_target` mark
-    /// (beneficiary "attackers", grants "Slayer", 18", `needs_los`, up to 4
+    /// (beneficiary "attackers", grants "Slayer", 18", `needs_los`, up to 3
     /// targets), so the ATTACK seam records the once-grant on the striker's
     /// ledger — the numbers pinned here are the entry's own, read by the
     /// exact name at `CURRENT_RULES_EPOCH`.
@@ -325,7 +325,7 @@ use super::*;
         assert!(ub.vs_target, "the attack-seam kind");
         assert!(ub.needs_los, "the printed in-line-of-sight gate");
         assert_eq!(ub.range_in, 18.0, "the printed 18\" pick range");
-        assert_eq!(ub.max_targets, 4, "the aofs block's own max_targets");
+        assert_eq!(ub.max_targets, 3, "the aofs block's own max_targets");
         assert_eq!(ub.grants_rule, "Slayer", "the entry's own grant");
         assert_eq!(ub.beneficiary, "attackers", "the attackers-side beneficiary");
         // The mark fires from `EPOCH_9_MARK_FAMILY` and stays silent below it
@@ -336,10 +336,10 @@ use super::*;
         assert_eq!(next8.vs_mark_round[0], -1, "#870's grant must not fire at rules_epoch 8");
         // At the current epoch the once-grant rides the exchange and is spent
         // by it — the same consumption the Unstoppable mark pins.
-        let (next, _) = run_buff_epoch(
+        let (next, shot) = run_buff_epoch(
             &st, &statics, &buff_action(Some("b")), 13, crate::acts::CURRENT_RULES_EPOCH,
         );
-        assert_eq!(next.vs_mark_round[0], st.round, "the mark fired this round");
+        assert!(shot.log.iter().any(|l| l.starts_with("Slayer Mark: ")), "{:?}", shot.log);
         assert!(
             next.buffs.iter().all(|v| v.is_empty()),
             "the exchange spends the once-grant: {:?}",

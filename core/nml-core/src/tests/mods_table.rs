@@ -19,7 +19,7 @@ fn live(r: &TableMod) -> LiveMod {
         range_in: r.range_in,
         grants_rule: Rc::from(r.grants_rule.as_str()),
         scope: Rc::from(r.scope.as_str()),
-        attackers: r.attackers,
+        model: false, attackers: r.attackers,
         once: true,
         game: false,
         name: Rc::from("x"),
@@ -373,4 +373,16 @@ fn every_play_time_grant_is_asked_by_a_play_path() {
     for name in PLAY_TIME_GRANTS {
         assert!(asked.iter().any(|a| a == name), "{name} is listed, but no play path asks for it; asked: {asked:?}");
     }
+}
+
+#[test]
+fn the_end_stamp_only_spends_a_speed_debuff_when_the_core_did_not_resolve_the_move() {
+    let speed = |spell: &str| TableMod { spell: spell.into(), duration: "once".into(), advance_in: 2, ..Default::default() };
+    let mut penalty = speed(SPEED_DEBUFF);
+    penalty.advance_in = -2;
+    penalty.rush_in = -4;
+    let rows = [penalty, speed("Haste"), speed("Late")];
+    let spend = |role: &str| spend_once_ids(&rows, &[role.into()], false, "Late", false, &[], 199);
+    assert_eq!(spend("speed"), [0, 1]);
+    assert_eq!(spend("speed_after_core"), [1]);
 }

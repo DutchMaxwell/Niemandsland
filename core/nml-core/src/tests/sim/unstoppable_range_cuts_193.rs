@@ -219,7 +219,7 @@ fn live_unstoppable_shooting_grants_ignore_aircraft_and_shrouding_cuts_from_193(
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from("Unstoppable"),
         scope: Rc::from(scope),
-        attackers,
+        model: false, attackers,
         once,
         game: false,
         name: Rc::from(name),

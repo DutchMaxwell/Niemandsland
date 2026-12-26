@@ -5,9 +5,9 @@ extends GdUnitTestSuite
 ## - `main.gd:_solo_ambush_enemy_positions` (the per-model enemy rings of an AI Ambush arrival),
 ## - `solo_controller.gd:beacon_points` (the Ambush Beacon circles of a friendly arrival),
 ## - `main.gd:_solo_warn_ambush_proximity`'s enemy filter, beacon waiver and 12" beacon notice.
-## Book text: GF v3.6 p.13 Ambush "may be deployed anywhere over 9" away from enemy units"; army books 3.6 Repel
-## Ambushers "Enemy units using Ambush must be set up over 12" away from this model's unit", Ambush Beacon "Friendly
-## units using Ambush may ignore distance restrictions from enemies if they are deployed within 6" of this model".
+## Book text: GF v3.6 p.13 Ambush arrives over 9" from enemy units; army books 3.6 Repel Ambushers keep
+## enemy Ambush units 12" from this model's unit, and an Ambush Beacon within 6" drops enemy distance
+## restrictions for friendly Ambush units.
 
 const IN := 0.0254
 

@@ -98,7 +98,8 @@ fn enhanced_changebound_keeps_the_base_over_nine_inch_window_at_95() {
     let at12 = incoming(&on, 12.0, 8);
     assert_eq!(at12.rolls[0].target, 5, "past 9\": Quality 4+ reads 5+ (the -1)");
 
-    let base = boost_unit("change_disciples", &["Changebound"], 8);
+    let base = UnitStatic::build_for(&mut Registries::new(&repo_root()),
+        &boost_carrier("change_disciples", &["Changebound"], 8), crate::acts::EPOCH_95_PARITY_BATCH);
     assert_eq!(base.ctx.stealth_alias_over_in, 9.0, "the base alone: the same window");
     assert_eq!(base.ctx.stealth_alias_penalty, 1);
     assert_eq!(incoming(&base, 6.0, 8).rolls[0].target, 4, "without the Boost the 6\" read is identical");
@@ -219,7 +220,7 @@ fn enhanced_hive_bond_lifts_the_banner_bonus_to_two() {
 
 /// "Mischievous Boost" (gf/goblin_reclaimers): the Bane family's widened
 /// save re-roll window — the entry's own `reroll_save_low: 5` + `over_in: 9`
-/// behind the `upgrades` coupling ("If this model has Mischievous"), stamped
+/// behind the `upgrades` coupling (needs Mischievous), stamped
 /// on the SHOOT array by `stamp_bane_boost`'s epoch-6 arm. Seed 27's
 /// sixty-four attack faces draw 30 hits whose save batch carries three 5s
 /// and six 6s: all nine re-roll at 12", only the sixes at exactly 9", and
@@ -229,7 +230,12 @@ fn enhanced_hive_bond_lifts_the_banner_bonus_to_two() {
 /// log line by the exact name.
 #[test]
 fn enhanced_mischievous_stamps_the_widened_bane_window_by_name() {
-    let on = boost_unit("goblin_reclaimers", &["Mischievous", "Enhanced Mischievous"], 64);
+    let now = boost_unit("goblin_reclaimers", &["Mischievous", "Enhanced Mischievous"], 64);
+    assert_eq!(now.shoot[0].bane_over_in, -1.0, "EPOCH_199_MARK_GRANTS: no distance condition (army books 3.6.1)");
+    // Below 199 the Boost window replays.
+    let mut reg = Registries::new(&repo_root());
+    let on = UnitStatic::build_for(&mut reg, &boost_carrier("goblin_reclaimers", &["Mischievous", "Enhanced Mischievous"], 64),
+        crate::acts::EPOCH_199_MARK_GRANTS - 1);
     assert!(on.shoot[0].bane, "the base alias banes at every epoch");
     assert_eq!(on.shoot[0].bane_low, 5, "the widened window's 5");
     assert_eq!(on.shoot[0].bane_over_in, 9.0, "strictly past 9\"");

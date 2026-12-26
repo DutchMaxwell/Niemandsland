@@ -29,6 +29,15 @@ fn kind(system: &str, faction: &str, rules: &[&str], grants: &[&str]) -> DeployU
 }
 
 #[test]
+fn book_199_hired_guards_offer_vanguard_placement() {
+    let at = |epoch| kind_at("aofs", "hired_guards", &["Vanguard"], &[], epoch);
+    assert!(!at(198).vanguard);
+    let kind = at(199);
+    assert!(kind.vanguard);
+    assert_eq!(kind.place_in_in, 9.0);
+}
+
+#[test]
 fn a_plain_unit_is_nothing_special() {
     let want = DeployUnitKind { ignores_terrain: false, vanguard: false, place_in_in: 9.0, skirmish: false };
     assert_eq!(kind("gf", "dark_brothers", &["Fearless"], &[]), want);
@@ -63,4 +72,13 @@ fn skirmish_is_a_book_chain_of_six_inches_or_less() {
     assert!(kind_at("gff", "dark_brothers", &[], &[], EPOCH_98_FIREFIGHT_CHAIN - 1).skirmish, "the recorded 6\" below 98");
     assert!(!kind("gf", "dark_brothers", &[], &[]).skirmish);
     assert!(!kind("aofr", "orcs", &[], &[]).skirmish);
+}
+
+#[test]
+fn book_199_security_forces_offer_vanguard_placement() {
+    let at = |epoch| kind_at("gff", "security_forces", &["Vanguard"], &[], epoch);
+    assert!(!at(198).vanguard);
+    let kind = at(199);
+    assert!(kind.vanguard);
+    assert_eq!(kind.place_in_in, 9.0);
 }

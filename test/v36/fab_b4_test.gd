@@ -152,17 +152,19 @@ func test_a_defender_with_a_melee_weapon_is_still_fatigued_at_epoch_73() -> void
 ## not in the models' spots. `from_in` < 0 records no move (the unit did not drag).
 func _dragged_warding_charge(epoch: int, from_in: float) -> String:
 	AiActRecorder.rules_epoch = epoch
-	var charger := _unit(1, "Charger", 8.5, 20)   # where the drag ended: ~0.2" off the Wardens' base
+	var charger := _unit(1, "Charger", from_in if from_in >= 0.0 else 8.5, 20)
 	var target := _unit(2, "Wardens", 10.0, 0, ["Warding"], 6, 30, "knight_brothers")
+	_main.seed_tray_rng(7)
+	await E2EBoot.start_activation(_main, charger)   # the explicit activation a player opens first
 	if from_in >= 0.0:
-		(charger.models[0] as ModelInstance).node.set_meta("network_id", 7)
+		var node: Node3D = (charger.models[0] as ModelInstance).node
+		node.set_meta("network_id", 7)
+		node.global_position.x = 8.5 * INCH   # where the drag ends: ~0.2" off the Wardens' base
 		_main.move_trails.ledger.record(1, charger.unit_id, "Charger", 7,
 			PackedVector2Array([Vector2(from_in * INCH, 0.0), Vector2(8.5 * INCH, 0.0)]),
 			_main.opr_army_manager.current_round)
 	assert_str(_main._solo_validate_target(charger, target, true)) \
 		.override_failure_message("the dragged charger must be a legal manual pick").is_equal("")
-	_main.seed_tray_rng(7)
-	await E2EBoot.start_activation(_main, charger)   # the explicit activation a player opens first
 	await _main._solo_split_or_attack(charger, target, true)
 	var text := _log_text()
 	await E2EBoot.settle(get_tree())

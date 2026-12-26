@@ -1,10 +1,9 @@
 //! D7 (M3, M6) — `reserve_claim`, the one Ambush reserve claim, and `may_ambush_redeploy`.
-//! Book text: GF Advanced Rulebook v3.6 (Ambush): "May be set aside before deployment. At the start of any round after
-//! the first, may be deployed anywhere over 9" away from enemy units." Army books 3.6: Rapid Ambush "Counts as having
-//! Ambush, but may be deployed at the start of any round, including the first"; Surprise Attack "Counts as having
-//! Infiltrate"; Ambush Re-Deployment "Once per game, when a unit where all models have this rule ends its activation,
-//! you may immediately remove it from the table [...] and deploy it as if it had Ambush at the beginning of the next
-//! round" (the unit itself deploys normally).
+//! Book text: GF Advanced Rulebook v3.6 (Ambush): a unit may be set aside before deployment and deployed at the start
+//! of any round after the first anywhere more than 9" from enemy units. Army books 3.6: Rapid Ambush counts as Ambush
+//! but may deploy at the start of any round, including the first; Surprise Attack counts as Infiltrate; Ambush
+//! Re-Deployment, once per game, when a unit whose models all carry the rule ends its activation, lets its owner remove
+//! it immediately and deploy it as if it had Ambush at the start of the next round (the unit itself deploys normally).
 
 use crate::acts::CURRENT_RULES_EPOCH;
 use crate::deployment::{may_ambush_redeploy, reserve_claim, ReserveClaim};
@@ -120,9 +119,8 @@ fn an_ambush_redeploy_withdrawal_returns_next_round() {
     assert_eq!(due(&profile("gf", "elven_jesters", &[R], &[], &[&["Hero"]]), true, false, false, false, 4), 0);
 }
 
-/// D7 (D4): the Reinforcement judge. Army books 3.6: "When a unit where all models have this rule is Shaken or fully
-/// destroyed, you may remove it from the table as destroyed and place a new copy of it [...] this rule doesn't apply to
-/// the new copy of the unit."
+/// D7 (D4): the Reinforcement judge. Army books 3.6: a Shaken or fully destroyed unit whose models all carry the rule
+/// may be removed as destroyed and replaced by a new copy; the rule does not apply to the new copy.
 #[test]
 fn the_reinforcement_judge_names_the_first_unmet_condition() {
     use crate::deployment::{reinforcement_refusal as judge, ReinforcementRefusal as R};

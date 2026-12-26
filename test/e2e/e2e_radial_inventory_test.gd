@@ -298,6 +298,7 @@ func _walk(u: GameUnit, ids: Array) -> Array:
 		elif not _did(id, u, _log_since(before)):
 			misses.append("%s: '%s' reached, its handler left no trace (log: %s)" % [u.get_name(), id, _log_since(before).strip_edges()])
 		await _reset(u)
+		await RoundHarness.ai_reply_played(_main)   # an entry that ends the activation: the next click waits for the reply
 	return misses
 
 

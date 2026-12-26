@@ -1,10 +1,10 @@
 //! R-1 (`EPOCH_124_SHRED_STACKS`): a weapon's own Shred and a differently named unit-level extra-wound rule (Warbound, a
-//! gf war_disciples Shred alias) are two rules. The book (GF Advanced Rulebook 3.6.0, "Rules priority & stacking
-//! effects": "Effects from multiple instances of the same special rule or spell don't stack") keeps only the SAME rule
+//! gf war_disciples Shred alias) are two rules. GF Advanced Rulebook 3.6.0 (Rules priority & stacking
+//! effects) keeps only the SAME rule
 //! from stacking, so from epoch 124 each unmodified 1 deals both extra wounds. Below it they paid as ONE roll (pinned,
 //! replays byte-exact).
 use super::super::*;
-use crate::acts::{EPOCH_123_PLACE_NO_STACK, EPOCH_124_SHRED_STACKS, EPOCH_73_V36};
+use crate::acts::{EPOCH_123_PLACE_NO_STACK, EPOCH_124_SHRED_STACKS, EPOCH_199_MARK_GRANTS, EPOCH_73_V36};
 
 const R1_HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
   "warbound_shred":{"unit_id":"warbound_shred","name":"Warbound Shred","quality":4,"defense":3,"tough":1,
@@ -74,4 +74,36 @@ fn from_124_a_weapons_shred_and_a_warbound_unit_both_pay() {
         extra += s - p;
     }
     assert!(extra > 0, "the fixture rolls unmodified 1s");
+}
+
+/// The Shred lines of one attack by the Warbound carrier with a Shred weapon, four hits against the saves 1 1 5 5, and its wounds.
+/// `closest`: the attack is at the closest valid target; `charging`: `None` = a 10" shot, else the melee strike's side.
+fn shred_lines(closest: bool, charging: Option<bool>) -> (i64, Vec<String>) {
+    let blade = R1_HEADER.replacen(r#""weapons":["#, r#""weapons":[{"name":"Blade","range":0,"attacks":4,"count":1,"ap":0,"rules":["Shred"]},"#, 1);
+    let header = read_act_header(&blade).expect("header");
+    let us = UnitStatic::build_for(&mut Registries::new(&repo_root()), header.profiles.get("warbound_shred").expect("carrier"), EPOCH_199_MARK_GRANTS);
+    let att = Ctx { target_closest: closest, ..us.ctx };
+    let mut tray = Tray::supplied(vec![vec![6; 4], vec![1, 1, 5, 5]]);
+    let weapon = [if charging.is_some() { us.melee[0].clone() } else { us.shoot[0].clone() }];
+    let striker = [striker(&weapon, &[0], &[4], &att)];
+    let wounds = match charging {
+        None => resolve_volley_with_tray(&striker, &defender(4, 9), "Target", 10.0, 10.0, true, true, true, true, &mut tray).wounds,
+        Some(c) => resolve_melee_with_tray(&striker, &defender(4, 9), "Target", c, true, true, &mut tray).wounds,
+    };
+    let lines = tray.all_lines().into_iter().map(|l| l.text).filter(|l| l.contains("Defense rolls of 1")).collect();
+    (wounds, lines)
+}
+
+/// Each Shred line names the rule that paid. Warbound counts only against the closest valid target and never on a strike back
+/// (War Disciples v3.6.1); without it the weapon's own Shred still pays, under its own name. RED before: that line said "Warbound".
+#[test]
+fn the_line_names_the_shred_rule_that_paid() {
+    let own = "Shred: 2 Defense rolls of 1 → +2 wounds";
+    for (closest, charging) in [(false, None), (false, Some(true)), (true, Some(false))] {
+        assert_eq!(shred_lines(closest, charging), (4, vec![own.to_string()]), "closest {closest}, charging {charging:?}");
+    }
+    for charging in [None, Some(true)] {
+        assert_eq!(shred_lines(true, charging), (6, vec!["Warbound: 2 Defense rolls of 1 → +2 wounds".to_string(),
+            format!("{own} (the weapon's own Shred, beside Warbound)")]), "charging {charging:?}");
+    }
 }

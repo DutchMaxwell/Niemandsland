@@ -61,6 +61,8 @@ pub struct LiveMod {
     /// `beneficiary == "attackers"` — the modifier belongs to whoever attacks
     /// the bearer, and never joins the bearer's own net (main.gd:3652).
     pub attackers: bool,
+    /// Picked for this one model (`EPOCH_199_MARK_GRANTS`): no other model of its chain reads or spends it.
+    pub model: bool,
     /// `duration == "once"` — spent by the first exchange that could have used
     /// it (`_solo_consume_once_mods` main.gd:3823).
     pub once: bool,
@@ -73,6 +75,23 @@ pub struct LiveMod {
     /// fields. The parameter census excludes this label.
     /// SEAM 4 step 2 uses this name only for attribution in the Defense path. No Defense calculation consumes it.
     pub name: Rc<str>,
+}
+
+// GF Dwarf Guilds and AoF Dwarves 3.6.1, Speed Debuff. Inches on the next move of a lone model.
+pub(crate) const SPEED_DEBUFF: &str = "Speed Debuff";
+pub(crate) const SPEED_DEBUFF_ADVANCE_IN: i64 = -2;
+pub(crate) const SPEED_DEBUFF_RUSH_IN: i64 = -4;
+
+impl LiveMod {
+    /// Older records and joined targets carry a Slow grant instead.
+    pub(crate) fn speed_debuff(&self) -> bool {
+        self.once && self.grants_rule.is_empty() && &*self.name == SPEED_DEBUFF
+    }
+
+    /// Table records already include both changes in their bands, so their zero stays zero.
+    pub(crate) fn move_in(&self, rush: bool) -> i64 {
+        if rush && self.move_mod != 0 && self.speed_debuff() { SPEED_DEBUFF_RUSH_IN } else { self.move_mod }
+    }
 }
 
 /// `AiSpell.mods_for`'s `role` argument (ai_spell.gd:346-355). The "range"
@@ -94,7 +113,13 @@ pub enum Role {
     Ap,
     Defense,
     Speed,
+    /// End on the table after the core resolved the activation. Only the core knows which move was made.
+    SpeedAfterCore,
     Range,
+    /// The attackers records' reach: the picked unit's, read by whoever shoots it.
+    RangeVs,
+    /// A lent rule for a move the core offered its player after a volley, `TableMod::offered`: the table asks when the offer ends.
+    Offered,
 }
 
 /// `AiSpell.mods_for` ai_spell.gd:364-400, one record.
@@ -118,9 +143,12 @@ pub fn matches(r: &LiveMod, role: Role, melee: bool) -> bool {
         // `beneficiary`). The Utility-Buff call site hard-codes
         // `beneficiary: ""` (main.gd:16541) so the two readings cannot
         // diverge in practice; match the GDScript anyway.
-        Role::Speed => r.move_mod != 0,
+        Role::Speed => r.move_mod != 0 || r.speed_debuff(),
         // Mirrors `AiSpell.mods_for`'s "range" arm (ai_spell.gd:496-498): no `attackers` filter, scope-filtered above.
+        // `EPOCH_199_MARK_GRANTS` drops the attackers records at the read and the spend (`RangeVs` carries them).
         Role::Range => r.range_in != 0,
+        Role::RangeVs => r.attackers && r.range_in != 0,
+        Role::Offered | Role::SpeedAfterCore => false,
     }
 }
 
@@ -145,6 +173,8 @@ pub struct TableMod {
     pub duration: String,
     /// `used` — from `EPOCH_73_V36` an unused once Regeneration grant is kept by the spend pick.
     pub used: bool,
+    /// `offered` — the core named the record in a delta's `buffs_offered`.
+    pub offered: bool,
 }
 
 /// A mechanical table record keeps the full beneficiary and duration strings
@@ -267,8 +297,8 @@ pub struct TableNet {
 
 /// The net of `records` (each the table record's mechanical fields and the complete record): per role, every record
 /// either attack type reads (`table_matches`, melee or not), and the same effect once. GF Advanced Rulebook v3.6.0,
-/// Rules Priority & Stacking Effects: "Effects from multiple instances of the same special rule or spell don't stack,
-/// unless it is a rule with (X) in its name" - no spell record carries an (X) name, so an identical record
+/// Rules Priority & Stacking Effects: repeated instances of one special rule or spell do not stack unless the rule's
+/// name carries (X); no spell record has such a name, so an identical record
 /// (`same_spell_record`, the placement's own test) counts once.
 pub fn table_net(records: &[(TableMod, serde_json::Map<String, serde_json::Value>)]) -> TableNet {
     let read = |role: Role, f: &dyn Fn(&TableMod) -> i64| -> i64 {
@@ -287,7 +317,7 @@ pub fn table_net(records: &[(TableMod, serde_json::Map<String, serde_json::Value
         hit: read(Role::AttackerOwn, &|m| m.hit_mod),
         def: read(Role::Defense, &|m| m.def_mod),
         morale: read(Role::Morale, &|m| m.morale_mod),
-        range_in: read(Role::Range, &|m| m.range_in),
+        range_in: read(Role::Range, &|m| if m.attackers { 0 } else { m.range_in }),
         advance: read(Role::Speed, &|m| m.advance_in),
         rush: read(Role::Speed, &|m| m.rush_in),
     }
@@ -303,8 +333,10 @@ pub fn table_role(name: &str) -> Option<Role> {
         "morale" => Role::Morale,
         "range" => Role::Range,
         "speed" => Role::Speed,
+        "speed_after_core" => Role::SpeedAfterCore,
         "grant" => Role::Grant,
         "grant_vs" => Role::GrantVs,
+        "offered" => Role::Offered,
         _ => return None,
     })
 }
@@ -329,10 +361,14 @@ pub fn table_matches(r: &TableMod, role: Role, melee: bool, spell: bool) -> bool
         Role::Casting => r.casting_mod != 0,
         Role::Morale => r.morale_mod != 0,
         Role::Range => r.range_in != 0,
-        Role::Speed => r.advance_in != 0 || r.rush_in != 0,
+        Role::RangeVs => r.attackers && r.range_in != 0,
+        // The round stamp also counts extra steps and earlier activations. buffs_spent owns Speed Debuff.
+        Role::Speed | Role::SpeedAfterCore => (r.advance_in != 0 || r.rush_in != 0)
+            && (role == Role::Speed || r.spell != SPEED_DEBUFF),
         Role::Grant => !r.attackers && !r.grants_rule.is_empty(),
         Role::GrantVs => r.attackers && !r.grants_rule.is_empty(),
         Role::Ap => false,
+        Role::Offered => r.offered,
     }
 }
 
@@ -476,10 +512,16 @@ pub fn spend_once_ids(
     only: &[TableMod], epoch: u32,
 ) -> Vec<usize> {
     let mut spent: Vec<usize> = Vec::new();
-    for name in roles {
-        let Some(role) = table_role(name) else { continue };
+    // `EPOCH_199_MARK_GRANTS`: a range record on a picked unit waits for the volley at it - its own shot ("range") keeps it,
+    // and the attacked side, the one asking for "grant_vs", spends it with the volley.
+    let picked_only = rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let attacked_side = picked_only && !melee && roles.iter().any(|n| n == "grant_vs");
+    let extra = attacked_side.then_some((None, Some(Role::RangeVs)));
+    for (rule, role) in roles.iter().map(|n| (n.strip_prefix(crate::lent::RULE_ROLE).filter(|_| picked_only), table_role(n))).chain(extra) {
         let matching: Vec<usize> = records.iter().enumerate()
-            .filter(|(_, r)| table_matches(r, role, melee, false)).map(|(i, _)| i).collect();
+            .filter(|(_, r)| rule.is_some_and(|n| !r.attackers && r.grants_rule == n)
+                || role.is_some_and(|x| table_matches(r, x, melee, false) && !(picked_only && x == Role::Range && r.attackers)))
+            .map(|(i, _)| i).collect();
         if matching.is_empty() { continue; }
         let rows: Vec<_> = matching.iter()
             .map(|&i| (records[i].grants_rule.clone(), records[i].duration.clone())).collect();
@@ -537,7 +579,8 @@ pub fn spell_stamps(members: &[Vec<TableMod>]) -> SpellStamps {
             advance = advance.wrapping_add(r.advance_in);
             rush = rush.wrapping_add(r.rush_in);
         }
-        if table_matches(r, Role::Range, false, false) {
+        // An attackers record lengthens the shot AT its unit, never the unit's own preview.
+        if table_matches(r, Role::Range, false, false) && !r.attackers {
             range = range.wrapping_add(r.range_in);
         }
     }
@@ -748,6 +791,16 @@ pub fn granted_for_phase(state: &State, i: usize, rule: &str, melee: bool) -> bo
     chain_grant_where(state, i, rule, false, |s| scope_matches_phase(s, melee))
 }
 
+/// Name of the first live record granting `rule` on `i`'s joined chain for this phase (`EPOCH_199_MARK_GRANTS`, tray only).
+pub fn grant_name_for_phase<'a>(state: &'a State, i: usize, rule: &str, melee: bool, attackers: bool) -> Option<&'a str> {
+    let chain = std::iter::once(i).chain(state.attached_to[i]).chain(state.attached[i].iter().copied());
+    chain.flat_map(|u| state.buffs[u].iter().map(move |r| (u, r))).find(|&(u, r)| {
+        r.attackers == attackers && !(r.model && u != i) && !r.grants_rule.is_empty()
+            && base_rule_is(&r.grants_rule, rule)
+            && (attackers || r.scope.as_ref() != "shooting") && scope_matches_phase(&r.scope, melee)
+    }).map(|(_, r)| r.name.as_ref())
+}
+
 /// `EPOCH_198_GRANT_SCOPE` (198): phase-aware `granted_vs`. Same phase-scope rule as `granted_for_phase`.
 pub fn granted_vs_for_phase(state: &State, target: usize, rule: &str, melee: bool) -> bool {
     chain_grant_where(state, target, rule, true, |s| scope_matches_phase(s, melee))
@@ -779,6 +832,20 @@ fn chain_grant_where(
                 && scope_ok(&r.scope)
         })
     })
+}
+
+/// `EPOCH_199_MARK_GRANTS`: the reach the spells hand whoever shoots `target` (the attackers records on its joined chain), and
+/// the first such record's name.
+pub fn attackers_range(state: &State, target: usize) -> (f64, &str) {
+    let chain = std::iter::once(target).chain(state.attached_to[target]).chain(state.attached[target].iter().copied());
+    chain.flat_map(|u| &state.buffs[u]).filter(|r| matches(r, Role::RangeVs, false))
+        .fold((0.0, ""), |(sum, name), r| (sum + r.range_in as f64, if name.is_empty() { &r.name } else { name }))
+}
+
+/// An own-side record the rule `name` put on `i`'s joined chain.
+pub fn lent_by(state: &State, i: usize, name: &str) -> bool {
+    let mut chain = std::iter::once(i).chain(state.attached_to[i]).chain(state.attached[i].iter().copied());
+    chain.any(|u| state.buffs[u].iter().any(|r| !r.attackers && &*r.name == name))
 }
 
 /// `EPOCH_96_PARITY_BATCH`: an attackers-side record on the TARGET's joined chain that a mark of exactly this NAME placed (its
@@ -852,13 +919,26 @@ pub fn spend_once(state: &mut State, i: usize, roles: &[Role], melee: bool) {
 pub fn spend_once_except(
     state: &mut State, i: usize, roles: &[Role], melee: bool, keep: impl Fn(&LiveMod) -> bool,
 ) {
+    spend_once_owned(state, i, roles, melee, |_, r| keep(r));
+}
+
+/// `spend_once_except` whose predicate is also told which unit carries the record.
+pub fn spend_once_owned(state: &mut State, i: usize, roles: &[Role], melee: bool, keep: impl Fn(usize, &LiveMod) -> bool) {
     let host = state.attached_to[i];
+    // From 199 the roles that are read on the whole joined unit (`chain_grant`, `sync_lent`, `attackers_range`, `sim::granted_reach`) are
+    // used up on its heroes too. Every other role is read on the acting member and its host only (`sum`), and stays theirs.
+    let shared = rule_on(state.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    // A Hero left alone acts under his unit's name: from 199 that name spends what sits on him, whatever it reads.
+    let alone = (shared && state.alive[i] <= 0).then(|| state.attached[i].iter().copied().find(|&h| state.alive[h] > 0)).flatten();
     // CAST-O7: a record this activation's casts or pre-attack beats placed is marked spent here (`State::cast_buffs`, `State::beat_buffs`).
     let track = !state.cast_buffs.is_empty() || !state.beat_buffs.is_empty();
-    for u in [Some(i), host].into_iter().flatten() {
+    for u in chain(state, i) {
+        let own = u == i || Some(u) == host || Some(u) == alone;
         let mut gone: Vec<LiveMod> = Vec::new();
         state.buffs[u].retain(|r| {
-            let spend = r.once && roles.iter().any(|&role| matches(r, role, melee)) && !keep(r);
+            let goes = |role: &Role| matches(r, *role, melee) && (own || shared && matches!(role, Role::Grant | Role::GrantVs | Role::Range | Role::RangeVs));
+            // A record that belongs to one model is used up by that model alone, whatever the role.
+            let spend = r.once && (u == i || Some(u) == alone || !r.model) && roles.iter().any(goes) && !keep(u, r);
             if spend && track {
                 gone.push(r.clone());
             }
@@ -871,6 +951,67 @@ pub fn spend_once_except(
                 e.2 = true;
             }
         }
+    }
+    sync_lent(state, i);
+}
+
+/// The rules a game can lend a unit, one sorted list per army book (`Profiles::lend`): what the casters among `profiles` can
+/// cast and what the printed Buffs of its units give. A rule lent for shooting or for melee only stays with its readers, and so
+/// do one lent to whoever attacks the unit and one that changes the inches of a move: the board's bands and
+/// `sim::solo_move_grant_mods` read those. `sync_lent` finds no entry for a rule that is not in here. Empty below 199.
+pub fn lent_by_spells(reg: &mut crate::Registries, profiles: &crate::state::Profiles, rules_epoch: u32) -> Vec<Vec<String>> {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        return Vec::new();
+    }
+    reg.set_rules_epoch(rules_epoch); // `RulesMap::lookup` answers with the row of the game's epoch
+    let caster = |p: &crate::state::Profile| ["Caster", "Caster Group"].iter().any(|r| crate::rules::has_special_rule(&p.special_rules, r));
+    let mut books: std::collections::BTreeMap<(&String, &String), std::collections::BTreeSet<String>> = Default::default();
+    for p in &profiles.list {
+        let mut lent = crate::unit::buff_lends(reg, p, rules_epoch);
+        if caster(p) {
+            lent.extend(reg.spells_for(&p.game_system, &p.faction_folder).iter()
+                .filter(|s| s.beneficiary != "attackers" && s.scope.is_empty() && !s.grants_rule.is_empty())
+                .map(|s| s.grants_rule.clone()));
+        }
+        books.entry((&p.game_system, &p.faction_folder)).or_default()
+            .extend(lent.iter().map(|g| crate::rules::movement_rule_base_name(g).to_string()));
+    }
+    for ((system, faction), lent) in &mut books {
+        let book = reg.rules_for(system);
+        lent.retain(|rule| rule != "Swift" && book.lookup(faction, rule).is_none_or(|e| e.move_band_mods() == (0.0, 0.0)));
+    }
+    books.into_values().filter(|r| !r.is_empty()).map(|r| r.into_iter().collect()).collect()
+}
+
+/// Puts a record on unit `i` in play. A rule it lends is the unit's own from here on.
+pub fn place(state: &mut State, i: usize, record: LiveMod) {
+    state.buffs[i].push(record);
+    sync_lent(state, i);
+}
+
+/// The unit `i` belongs to, then its joined heroes.
+pub fn chain(state: &State, i: usize) -> Vec<usize> {
+    let host = state.attached_to[i].unwrap_or(i);
+    std::iter::once(host).chain(state.attached[host].iter().copied()).collect()
+}
+
+/// Moves `i`, its host and the joined heroes to the entries that carry exactly the rules their records lend now
+/// (`Profiles::lend`). Called where such a record comes or goes; a table without lent entries is left alone.
+pub fn sync_lent(state: &mut State, i: usize) {
+    if !state.profiles.has_lent_entries() {
+        return;
+    }
+    let chain = chain(state, i);
+    let rules: std::collections::BTreeSet<&str> = chain.iter().flat_map(|&u| &state.buffs[u])
+        .filter(|r| !r.attackers && r.scope.is_empty() && !r.grants_rule.is_empty())
+        .map(|r| crate::rules::movement_rule_base_name(&r.grants_rule)).collect();
+    let entry = |u: usize| {
+        let left = crate::losses::entry(state, u, &chain)?;
+        Some((u, rules.iter().fold(left, |e, rule| state.profiles.lent_entry(e, rule).unwrap_or(e))))
+    };
+    let entries: Vec<(usize, usize)> = chain.iter().filter_map(|&u| entry(u)).filter(|&(u, e)| state.roster.profile[u] != e).collect();
+    for (u, e) in entries {
+        Rc::make_mut(&mut state.roster).profile[u] = e;
     }
 }
 

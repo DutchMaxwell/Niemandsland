@@ -102,7 +102,7 @@ func test_an_infiltrate_arrival_5_in_off_is_not_warned(timeout := 120000) -> voi
 		.override_failure_message("Infiltrate owes 3 in, 5 in is legal - no warning: %s" % [_t.lines]).is_equal(0)
 
 
-## Army books 3.6, Repel Ambushers: "Enemy units using Ambush must be set up over 12\" away from this model's unit." An
+## Army books 3.6, Repel Ambushers: enemy Ambush units keep 12" from this model's unit. An
 ## Ambush arrival 10 in off a Repel Ambushers unit breaks it: warned and allowed (maintainer ruling 29.11.), naming 12 in
 ## and the rule (the old check only knew 9 in and stayed silent).
 func test_an_arrival_10_in_off_repel_ambushers_is_warned_with_12_in(timeout := 120000) -> void:

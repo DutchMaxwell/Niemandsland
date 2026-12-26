@@ -11,6 +11,7 @@ var _unit: GameUnit = null
 
 ## Faction spell list, built lazily on first open (below the per-round line).
 var _spells_label: RichTextLabel = null
+var _spells_scroll: ScrollContainer = null   # its frame: a list taller than the screen allows scrolls in here
 
 ## UI references (assigned in _ready or via create_simple)
 @onready var title_label: Label = $Panel/Margin/VBox/TitleLabel
@@ -77,13 +78,19 @@ func _populate_spells() -> void:
 		_spells_label.fit_content = true
 		_spells_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_spells_label.custom_minimum_size = Vector2(300, 0)
-		vbox.add_child(_spells_label)
-		vbox.move_child(_spells_label, per_round_label.get_index() + 1)
+		_spells_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_spells_label.minimum_size_changed.connect(_fit_spells)
+		_spells_scroll = ScrollContainer.new()
+		_spells_scroll.name = "Spells"
+		_spells_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_spells_scroll.add_child(_spells_label)
+		vbox.add_child(_spells_scroll)
+		vbox.move_child(_spells_scroll, per_round_label.get_index() + 1)
 	var spells := _resolve_spells()
+	_spells_scroll.visible = not spells.is_empty()
+	_spells_scroll.scroll_vertical = 0
 	if spells.is_empty():
-		_spells_label.visible = false
 		return
-	_spells_label.visible = true
 	var am = get_node_or_null("/root/Main/OPRArmyManager")
 	var parts := PackedStringArray(["[b]SPELLS[/b]"])
 	for sp in spells:
@@ -101,6 +108,12 @@ func _populate_spells() -> void:
 					entry += "\n[color=#%s]► [b]%s[/b]: %s[/color]" % [HouseStyle.MUTED.to_html(false), str(r), desc]
 		parts.append(entry)
 	_spells_label.text = "\n\n".join(parts)
+
+
+## The list is as tall as its text, up to the room the window's other rows leave on the screen (at any size and UI scale).
+func _fit_spells() -> void:
+	_spells_scroll.custom_minimum_size.y = _spells_label.get_combined_minimum_size().y
+	MenuFit.cap(get_node("Panel") as Control, Vector2(MenuFit.MARGIN, HouseStyle.H_ACTION), _spells_scroll)
 
 
 ## The current unit's faction spell list, via the OPR army manager (real-game tree path).

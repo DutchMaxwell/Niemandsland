@@ -291,7 +291,7 @@ func _assert_round(seat: String, round_no: int, got: Dictionary) -> void:
 	if seat == "online":
 		want["rpc_owners"] = [[0, 1], [1, 0]]
 		want["rpc_advance"] = [] if last else [[]]
-		want["rpc_turn"] = [] if last else [[1]]
+		want["rpc_turn"] = [] if last else [[0], [1]]
 	for key in want:
 		assert_that(got[key]).override_failure_message("%s r%d %s: got %s, expected %s" % [
 			seat, round_no, key, got[key], want[key]]).is_equal(want[key])
@@ -362,7 +362,7 @@ func test_online_automatic_host_round_end_routes_through_core_and_broadcasts(tim
 	assert_array(fresh["owners"]).is_equal([1, 0])
 	assert_array(fresh["rpc_owners"]).is_equal([[0, 1], [1, 0]])
 	assert_int((fresh["rpc_advance"] as Array).size()).is_equal(1)
-	assert_array(fresh["rpc_turn"]).is_equal([[1]])
+	assert_array(fresh["rpc_turn"]).is_equal([[0], [1]])
 	assert_int(_count_lines(fresh["lines"], "Round 2 begins")).is_equal(1)
 
 	for round_no in [1, 4]:

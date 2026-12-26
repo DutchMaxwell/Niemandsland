@@ -87,7 +87,7 @@ func build(layout: Dictionary) -> void:
 		_plume_mat.set_shader_parameter(key, STEAM[key])
 	var box := BoxMesh.new()
 	box.size = PLUME_IN * INCHES_TO_METERS
-	box.material = _plume_mat
+	LateMaterials.put(box, &"material", _plume_mat)
 	for i in list.size():
 		var v: Dictionary = list[i]
 		var d: Vector2i = v["d"]
@@ -119,7 +119,7 @@ func build(layout: Dictionary) -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "Hoods"
 	mmi.multimesh = hoods
-	mmi.material_override = hood_mat
+	LateMaterials.put(mmi, &"material_override", hood_mat)
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 

@@ -1,6 +1,6 @@
 class_name CommandPicks
 extends RefCounted
-## PICK-CHOICE (D-PICK, maintainer 27.11.): during deployment the owner of an AoF: Skirmish command-group unit picks the
+## PICK-CHOICE (D-PICK, maintainer 27.11.): during deployment the owner of a Firefight or Skirmish command-group unit picks the
 ## two friendly units its Banner / Musician reaches. A pick lands through the unit-property sync (the other table sees it)
 ## with one log line; battle start locks it (CR3 then fills only units the owner left without picks). Which units the
 ## command reaches in play is the core's (`command_picks` rides the profile); here are only the owner's two clicks.
@@ -55,7 +55,7 @@ static func refusal(main, owner_unit: GameUnit, rule := "") -> String:
 			owner_unit != null and rule.is_empty() and BattleSim.carries_command(owner_unit), aura, deploying,
 			present and main._solo_is_ai_unit(owner_unit), present and main._solo_i_own_unit(owner_unit))
 	match why:
-		"command": return "only an AoF: Skirmish command group picks the units its command reaches"
+		"command": return "only a Firefight or Skirmish command group can pick friendly units"
 		"aura": return "%s does not pick the units it reaches" % rule
 		"phase": return "command picks are chosen at deployment and stay for the battle"
 		"owner": return "only %s's owner picks its command" % owner_unit.get_name()

@@ -227,6 +227,23 @@ func test_joined_hero_becomes_activatable_once_its_host_is_wiped() -> void:
 	assert_object(solo.activate_next_ai_unit()).is_equal(hero)
 
 
+## A Hero that is all that is left of its unit waits with it when the unit goes back to reserve (Ambush Re-Deployment).
+func test_a_lone_hero_does_not_act_while_its_unit_is_in_reserve() -> void:
+	var host := _unit(2, [Vector3(3, 0, 3)])
+	var hero := _unit(2, [Vector3(3, 0, 3.1)])
+	hero.unit_id = "hero_p2"
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	host.models[0].is_alive = false
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {host.unit_id: host, hero.unit_id: hero}
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	assert_array(solo.eligible_ai_units()).is_equal([hero])
+	host.unit_properties["ambush_reserve"] = true
+	assert_array(solo.eligible_ai_units()).is_empty()
+
+
 ## Field-test finding 5: a reserve Ambush unit is NOT activatable while held, and arriving from Ambush does
 ## NOT consume its activation — it is eligible to act that same round (GF/AoF v3.5.1 p.13).
 func test_ambush_reserve_unit_is_ineligible_until_it_arrives_then_can_act() -> void:
@@ -1573,8 +1590,8 @@ func test_vanguard_pushes_forward_out_of_the_deploy_zone() -> void:
 	assert_bool(c.z < 0.3 - 0.01).is_true()   # left the zone toward the enemy side (9" = 0.2286 m)
 
 
-## EPOCH_16 Vanguard free placement (sweeps A/C — one defect under three names): the printed text is
-## "After this model is deployed, it may be placed anywhere fully within 9\" of its position", so
+## EPOCH_16 Vanguard free placement (sweeps A/C — one defect under three names): after deployment the
+## model may be placed anywhere fully within 9" of its position, so
 ## with a legal spot toward a BACKWARD objective (behind the zone, off the forward line) the free
 ## choice must be able to take it — the old directional push shoves the unit toward the table
 ## centre instead and can never step sideways or backwards.
@@ -2355,9 +2372,9 @@ func test_spell_conduit_extends_the_cast_origin() -> void:
 
 
 # === Reanimation (army-book, Robot Legions 3.5.2) — the pure halves =========================
-# "When a unit where all models have this rule is activated, roll as many dice as the max. number of
-# models/wounds it could restore. For each 5+ you may restore one model/wound." The rule reaches the
-# table only through the hero upgrade "Reanimation Aura" ("This model and its unit get Reanimation").
+# Reanimation: at activation the core rolls as many dice as the unit's maximum models/wounds, each 5+
+# may restore one model/wound. The rule reaches the table only through the hero upgrade "Reanimation Aura"
+# (grants Reanimation to the model and its unit).
 
 
 ## A unit whose models carry the given [max, current] wound pairs; current <= 0 means the model is dead.
@@ -2422,6 +2439,11 @@ func test_coordinate_refusal_names_the_reason() -> void:
 	assert_str(SoloController.coordinate_refusal(true, false, 0)).is_equal("none")
 	# A dead bearer outranks everything else — nothing hands off from a wiped unit.
 	assert_str(SoloController.coordinate_refusal(false, true, 0)).is_equal("dead")
+	# From 199 a Shaken bearer is not offered Coordinate; dead and chain still outrank it.
+	assert_str(SoloController.coordinate_refusal(true, false, 2, true)).is_equal("shaken")
+	assert_str(SoloController.coordinate_refusal(true, false, 0, true)).is_equal("shaken")
+	assert_str(SoloController.coordinate_refusal(true, true, 2, true)).is_equal("chain")
+	assert_str(SoloController.coordinate_refusal(false, false, 2, true)).is_equal("dead")
 
 
 ## The live candidate filter: same side, not yet activated, not attached, not in reserve, and the
@@ -2478,8 +2500,8 @@ func test_coordinate_marker_is_a_per_round_stamp() -> void:
 
 # === Wave 5 — "Pass Turn" primitive + Delayed Action =========================================
 #
-# "Once per round, if your opponent has more units left to activate than you, then this model's
-#  unit may pass its turn instead of activating (may still be activated later)."
+# once per round, when the opponent has more units left to activate than you, this model's unit
+# may pass instead of activating and may still be activated later.
 # (word-identical in all 21 army books that carry it; 73 occurrences across all five systems)
 
 
@@ -2619,9 +2641,9 @@ func test_delayed_action_worth_prefers_points_over_model_count() -> void:
 
 
 # === Reinforcement (army-book, v3.5.3) — the pure halves ======================================
-# "When a unit where all models have this rule is Shaken or fully destroyed, you may remove it
-# from the table as destroyed and place a new copy of it fully within 12" of any table edge at the
-# beginning of the next round after Ambushers have been deployed..." Mirrors the maintainer
+# when a unit whose models all carry this rule is Shaken or wiped out, you may take it off the
+# table as destroyed and put a fresh copy wholly within 12" of any table edge at the start of the
+# next round after Ambushers deploy. Mirrors the maintainer
 # readings pinned at the top of the SoloController block: IS Shaken (not becomes), the strip is
 # ANY edge including the enemy's, a joined hero without the rule blocks the whole chain, and
 # reinforcement_copy_rules is an exact-name strip (never a prefix match).
@@ -2940,6 +2962,34 @@ func test_812_rush_with_no_target_in_range_after_the_move_stays_a_rush() -> void
 	assert_object(moved2).is_equal(ai)
 	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.RUSH)
 	assert_bool(bool(solo.last_report["shoot"])).is_false()
+
+
+## A joined unit whose Hero alone has Quick Shot is demoted too: after a Rush only the Hero could fire.
+func test_a_capped_rush_is_demoted_when_only_the_joined_hero_has_quick_shot() -> void:
+	var human := _unit(1, [Vector3(0, 0, 0.5)])
+	var ai := _hybrid_shooter(2, [Vector3(0, 0, 0)])
+	var hero := _hybrid_shooter(2, [Vector3(0.03, 0, 0)])
+	hero.unit_id = "p2_hero"
+	hero.unit_properties["special_rules"] = ["Hero", "Quick Shot"]
+	for u: GameUnit in [ai, hero]:
+		u.unit_properties["game_system"] = "gf"
+		u.unit_properties["faction_folder"] = "goblin_reclaimers"
+	ai.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = ai
+	assert_bool(CoreActivation.quick_shot(ai, human)).is_true()
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {human.unit_id: human, ai.unit_id: ai, hero.unit_id: hero}
+	army.current_round = 1
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	_difficult_ring(solo)
+	var objective := Vector3(0, 0, 0.254)
+	solo.objectives_provider = func() -> Array: return [objective]
+	solo.objective_owner_of = func(_i: int) -> int: return 0
+	assert_object(solo.activate_next_ai_unit()).is_equal(ai)
+	assert_int(int(solo.last_report["action"])).is_equal(AiDecision.Action.ADVANCE)
+	assert_bool(bool(solo.last_report["shoot"])).is_true()
 
 
 # === Lane hold (battle log 2026-09-21): a ranged line never rushes a firing lane two moves cannot reach ===

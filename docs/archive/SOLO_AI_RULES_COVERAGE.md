@@ -278,9 +278,9 @@ fairness oracle byte-identical) and cited against the PDFs:
    terrain, and the footprint check samples the unit's diagonal corners (not just cardinals). Blocking
    terrain is rejected for the whole footprint; the section-centre placement is a true last resort only when
    no legal cell exists anywhere.
-5. **Ambush = deployment, not activation** (GF/AoF v3.5.1 p.13 — "May be set aside before deployment. At
-   the start of any round after the first, may be deployed anywhere over 9" away from enemy units … Units
-   that deploy via Ambush can't seize or contest objectives on the round they deploy."): reserve units are
+5. **Ambush = deployment, not activation** (GF/AoF v3.5.1 p.13 — may be set aside before deployment, then
+   from round 2 on deployed at any round's start over 9" from enemy units; units arriving this way cannot
+   seize or contest objectives in their arrival round): reserve units are
    now flagged off-table and are NOT activatable while held (they used to be eligible in round 1); arriving
    clears the flag WITHOUT marking the unit activated (it may still act that round) and stamps the arrival
    round so `seize_objectives` skips it for objective seize/contest that round. Arrival is retried at the
@@ -308,8 +308,8 @@ both combat directions, human prompts show the modified values, the EV picks it 
 |---|---|---|---|
 | **Destructive** (weapon; Robot Legions, Mummified) | "On unmodified results of 6 to hit, those hits get AP(+4)." (= Rending's AP(+4), but NO Regeneration bypass) | `AiShooting._profile` flag → `main._solo_resolve_saves` AP(+4)-on-6 sub-batch (shared `rending_ap_hits`); `AiEv.profile_ev` | `test_destructive_flag_is_parsed_onto_the_profile`, `test_destructive_raises_ev_like_rending_via_ap4_on_sixes` |
 | **Self-Repair** (unit; Robot Legions) | A unit where all models have this rule rolls one die per wound taken; each 6+ ignores that wound (Regeneration-family, 6+, all models) | `main._solo_regen_target`/`_solo_apply_regeneration`; `AiEv._regen_target`/`profile_ev`/`impact_ev` | `test_self_repair_regen_target_is_six_and_devalues_shooting` |
-| **Battleborn** (unit; Battle Brothers) | "If a unit where all models have this rule is Shaken at the beginning of the round, roll one die. On a 4+, it stops being Shaken." | `AiCombatMath.battleborn_recovers`; `main._solo_battleborn_recovery` (round start, AI rolls, human reminded) | `test_battleborn_recovers_on_4plus` |
-| **Unpredictable Fighter** (unit; Mummified) | "When in melee, roll one die … on a 1-3 they get AP(+1), and on a 4-6 they get +1 to hit rolls instead." | the rules core's melee resolution (`core/nml-core/src/dice.rs`, one roll per melee, both directions; the table helper `AiCombatMath.unpredictable_fighter_effect` is deleted) | the core's melee tests |
+| **Battleborn** (unit; Battle Brothers) | If every model in the unit carries the rule and the unit is Shaken at a round's start, roll one die; a 4+ ends Shaken. | `AiCombatMath.battleborn_recovers`; `main._solo_battleborn_recovery` (round start, AI rolls, human reminded) | `test_battleborn_recovers_on_4plus` |
+| **Unpredictable Fighter** (unit; Mummified) | In melee, roll one die: 1-3 gives AP(+1), 4-6 gives +1 to hit rolls instead. | the rules core's melee resolution (`core/nml-core/src/dice.rs`, one roll per melee, both directions; the table helper `AiCombatMath.unpredictable_fighter_effect` is deleted) | the core's melee tests |
 | **Royal Legion** (unit; Mummified) | "This model gets +4" range when shooting and moves +2" when using Charge actions." | +4" range: `SoloController.shooting_range_bonus` → AI shoot decision + reach, human validate + preview. +2" Charge: `MovementRangeController.move_bands_for_props` (Rush/Charge band) | `test_royal_legion_shooting_range_bonus`, `test_move_bands_royal_legion_charge_bonus_only` |
 
 **Left un-automated (justified, one sentence each):**
@@ -348,9 +348,9 @@ pinned with a gdUnit test.
    model by its real base radius (`SeparationChecker` shape truth), so EVERY base — not just the centre —
    must clear blocking terrain (`AiDeployment._blocked_at` footprint path). Test:
    `test_blocked_at_checks_every_model_of_a_footprint`, `test_best_spot_rejects_footprint_corner_in_blocking_terrain`.
-2 & 6 & 11. **Line of sight is now GEOMETRIC and PER MODEL** (GF/AoF v3.5.1 p.5 "Models can't see through
-   solid obstacles, including the perimeter of other units (friendly or enemy), but they can always see
-   through friendly models from their own unit."; p.8 "Who Can Shoot" is per model). The AI's shooting
+2 & 6 & 11. **Line of sight is now GEOMETRIC and PER MODEL** (GF/AoF v3.5.1 p.5: solid obstacles block
+   sight, as does the perimeter of any other unit, friendly or enemy, though models always see through
+   friendly models of their own unit; p.8 "Who Can Shoot" is per model). The AI's shooting
    target selection AND resolution AND the human's `n/m sight` display all run one truth,
    `main._solo_true_los_callable`, which blocks a shooter-model→target-model line on (a) blocking terrain
    zones (grid), (b) **wall segments** (`get_wall_segments_world`, previously ignored — the cause of the AI
@@ -1042,10 +1042,10 @@ carry `primitive: "Ambush"` plus their own params — `beacon_in`, `arrive_from_
    Scout phase, so it can never buy an extra slot in the deployment alternation. It stays voluntary: a
    carrier with no legal landing spot simply waits, and says so. `ambush_arrived_round` is stamped for a
    round-1 arrival too, so the no-seizing clause holds.
-3. **Ambush Re-Deployment** — *"Once per game, when a unit where all models have this rule ends its
-   activation, you may immediately remove it from the table … and deploy it as if it had Ambush at the
-   beginning of the next round."* Both directions are new: the **withdrawal** hangs on the end of the
-   activation (`_solo_try_ambush_redeploy`, AI and human), the **return** is an exact date
+3. **Ambush Re-Deployment** — once per game, when a unit whose models all have this rule finishes its
+   activation, you may remove it from the table at once (any objective it holds within 1" is dropped)
+   and deploy it as if it had Ambush at the beginning of the next round. Both directions are new: the
+   **withdrawal** hangs on the end of the activation (`_solo_try_ambush_redeploy`, AI and human), the **return** is an exact date
    (`ambush_return_round`, honoured by `may_arrive_this_round` — that round, not earlier, not later). The
    "all models" quantifier includes joined heroes: a hero without the rule locks the unit out. AI heuristic
    (documented, deliberately simple, in the decision log): leave when under pressure — Shaken, or an enemy
@@ -1068,11 +1068,11 @@ reader → the detection cases fail.
 
 ## Delayed Action — wave 5, and the "Pass Turn" primitive (2026-08-01)
 
-Official text, **word-identical in all 21 army books that carry it** (73 occurrences across all five game
+The rule in our words (the text is the same in all 21 army books that carry it; 73 occurrences across all five game
 systems — the largest single rule the automation still left to the player):
 
-> *"Once per round, if your opponent has more units left to activate than you, then this model's unit may
-> pass its turn instead of activating (may still be activated later)."*
+> once per round, if the opponent has more units left to activate than you, this model's unit may pass
+> its turn instead of activating, and may still be activated later.
 
 **The primitive, not the rule, is the deliverable.** Until now an activation could only ever be *spent*
 (`GameUnit.activate()`), so "pass your turn but keep the unit" had no seam at all. The registry entry
@@ -1143,13 +1143,13 @@ its on-the-table ROT flip); the radial offers the entry and an activated unit is
 
 ## Reinforcement — army-book rule, and the runtime unit factory (2026-08-01)
 
-Official text, **byte-identical in all 12 army books that carry it** (Ratmen Clans, Soul Snatcher Cults,
+The rule in our words (the text is the same in all 12 army books that carry it: Ratmen Clans, Soul Snatcher Cults,
 Worker Unions, Volcanic Dwarves, Merchant Unions — across GF/GFF/AoF/AoFS/AoFR):
 
-> *"When a unit where all models have this rule is Shaken or fully destroyed, you may remove it from the
-> table as destroyed and place a new copy of it fully within 12" of any table edge at the beginning of the
-> next round after Ambushers have been deployed. Units that deploy via Reinforcement can't seize or contest
-> objectives on the round they deploy, and this rule doesn't apply to the new copy of the unit."*
+> when a unit whose models all carry this rule is Shaken or wiped out, you may remove it from the
+> table as destroyed and put a fresh copy wholly within 12" of any table edge at the start of the
+> next round after Ambushers deploy. A unit arriving via Reinforcement cannot seize or contest
+> objectives in its arrival round, and this rule does not apply to the new copy.
 
 The registry entry carries `primitive: "Reinforcement"` with
 `params {trigger: shaken_or_destroyed, redeploy: table_edge, within_in: 12,

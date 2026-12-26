@@ -18,7 +18,7 @@ use super::*;
             move_mod: 0, range_in: 0,
             grants_rule: Rc::from(rule),
             scope: Rc::from(""),
-            attackers: false,
+            model: false, attackers: false,
             once: false,
             game: false,
             name: Rc::from(""),
@@ -196,13 +196,13 @@ use super::*;
             let mut row = grant_row("Evasive");
             row.once = true;
             st.buffs[0] = vec![row];
-            crate::sim::spend_exchange_wounded(&mut st, 0, 2, true, false, false, epoch);
+            super::spend_exchange_wounded(&mut st, 0, 2, true, false, false, epoch);
             assert_eq!(
                 crate::mods::granted(&st, 0, "Evasive"), kept_by_own_strike,
                 "epoch {epoch}: the bearer's own strike keeps an attacked-only grant only from 73"
             );
             if kept_by_own_strike {
-                crate::sim::spend_exchange_wounded(&mut st, 2, 0, true, false, false, epoch);
+                super::spend_exchange_wounded(&mut st, 2, 0, true, false, false, epoch);
                 assert!(!crate::mods::granted(&st, 0, "Evasive"), "the exchange that attacks the bearer spends it");
             }
         }
@@ -302,10 +302,10 @@ use super::*;
             ..Default::default()
         });
         let (a, b) = (crate::geom::centre(&st.positions[0]), crate::geom::centre(&st.positions[2]));
-        assert!(crate::gate::reach_capped(&st, &t, 0, 10.0, a, b), "every corridor ends in the forest");
+        assert!(crate::gate::reach_capped(&st, &t, 0, 10.0, a, b, crate::acts::CURRENT_RULES_EPOCH), "every corridor ends in the forest");
         assert!(!crate::gate::difficult_capped(&st, &t, 0, 8.0, a, b, crate::acts::CURRENT_RULES_EPOCH, true),
             "the charge cap probes to the contact point");
-        assert!(!crate::gate::reach_capped(&st, &t, 0, 5.0, a, b), "within 6\"");
+        assert!(!crate::gate::reach_capped(&st, &t, 0, 5.0, a, b, crate::acts::CURRENT_RULES_EPOCH), "within 6\"");
         st.charge_no_difficult[0] = true;
-        assert!(!crate::gate::reach_capped(&st, &t, 0, 10.0, a, b), "Strider / Flying");
+        assert!(!crate::gate::reach_capped(&st, &t, 0, 10.0, a, b, crate::acts::CURRENT_RULES_EPOCH), "Strider / Flying");
     }

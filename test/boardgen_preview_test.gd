@@ -36,8 +36,11 @@ func test_a_board_built_on_a_worker_thread_is_laid_on_the_table() -> void:
 		await get_tree().process_frame
 		waited += 1
 	WorkerThreadPool.wait_for_task_completion(task)
+	LateMaterials.settle(task)
 	var table: Node3D = auto_free(Node3D.new())
 	add_child(table)
 	var laid: Node = greybox.call("attach_built", table, node)
 	assert_object(laid).is_same(node)
-	assert_object(table.get_node_or_null("BoardgenGreybox/Surfaces")).is_not_null()
+	var surfaces := table.get_node_or_null("BoardgenGreybox/Surfaces") as GeometryInstance3D
+	assert_object(surfaces).is_not_null()
+	assert_object(surfaces.material_override if surfaces != null else null).override_failure_message("the laid board is bare").is_not_null()

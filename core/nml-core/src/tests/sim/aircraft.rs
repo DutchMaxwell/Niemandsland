@@ -172,3 +172,34 @@ use crate::rules::Registries;
             assert_eq!(rolled, allowed, "epoch {epoch}: 17.5\" base gap (18.5\" centre)");
         }
     }
+
+    #[test]
+    fn aircraft_without_a_full_lane_takes_the_first_longest_run_at_199() {
+        let board = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
+            cell_params: crate::terrain::CellParams {
+                table_size_feet: [4.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M,
+            },
+            ..Default::default()
+        });
+        let (mut st, statics) = buff_line();
+        st.aircraft[0] = true;
+        st.attached = Rc::new(vec![vec![]; 4]);
+        st.attached_to = Rc::new(vec![None; 4]);
+        st.positions[0] = vec![[-0.06, 0.0, 0.0], [0.06, 0.0, 0.0]];
+        st.alive[0] = 2;
+        st.radii = Rc::new(vec![vec![0.05; 2], vec![], vec![], vec![]]);
+        let run = |epoch| crate::sim::aircraft_delta(&statics, &st, 0, &board, false, epoch);
+        assert_eq!(run(198), None);
+        let d = run(199).expect("a short flight beats standing still");
+        for axis in [0, 2] {
+            assert!((d[axis] - (0.6096 - 0.05 - 0.06)).abs() < 1e-6, "{d:?}");
+        }
+        let action = Action { kind: ADVANCE, ..buff_action(None) };
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &board,
+            Seams { rules_epoch: 199, ..Seams::default() },
+            &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+        assert!((after.positions[0][1][0] + 0.05 - 0.6096).abs() < 1e-6);
+        let flights: Vec<_> = shot.log.iter().filter(|s| s.starts_with("Aircraft:")).collect();
+        assert_eq!(flights.len(), 1);
+        assert!(flights[0].contains("27.82\" straight to the table edge"), "{flights:?}");
+    }

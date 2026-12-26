@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## loop is slow (a model-loading stall), and a dead connection still fails instead of hanging.
 ## HTTPRequest is non-threaded, so it reads once per frame; the old client read 64 KiB per frame
 ## under a TOTAL timeout (15 s manifest, 120 s GLB) and lost both races on loaded machines.
-## Transfers come from a local `python3 -m http.server`, stopped by its own pid.
+## Transfers come from a local `python3 -m http.server`, stopped by its own pid; a taken port gets another try.
 
 const SERVE_DIR: String = "user://dlfix_throughput_test"
 
@@ -39,13 +39,26 @@ func _slow_down(ms: int) -> void:
 	add_child(_slow)
 
 
-## Serves SERVE_DIR on a localhost port; the base URL, or "" if the server never came up.
+## Serves SERVE_DIR on a localhost port; the base URL, or "" if the server never came up. A guessed port may be
+## taken (the system hands out ports of this range too), so up to three are tried.
 func _start_server() -> String:
-	var port := 20000 + randi() % 20000
+	for _try in 3:
+		var url := _serve_on(20000 + randi() % 20000)
+		if not url.is_empty():
+			return url
+	return ""
+
+
+## The base URL of a server on `port`; "" when the port is taken or the server does not answer (its process is ended).
+func _serve_on(port: int) -> String:
+	var probe := TCPServer.new()
+	if probe.listen(port, "127.0.0.1") != OK:
+		return ""   # someone else's: it would answer the connect below in our server's place
+	probe.stop()
 	_server_pid = OS.create_process("python3", ["-m", "http.server", str(port), "--bind", "127.0.0.1",
 		"--directory", ProjectSettings.globalize_path(SERVE_DIR)])
 	var deadline := Time.get_ticks_msec() + 10000
-	while _server_pid > 0 and Time.get_ticks_msec() < deadline:
+	while _server_pid > 0 and OS.is_process_running(_server_pid) and Time.get_ticks_msec() < deadline:
 		var tcp := StreamPeerTCP.new()
 		tcp.connect_to_host("127.0.0.1", port)
 		for _i in range(20):
@@ -55,7 +68,25 @@ func _start_server() -> String:
 				return "http://127.0.0.1:%d" % port
 			OS.delay_msec(10)
 		OS.delay_msec(100)
+	if _server_pid > 0:
+		OS.kill(_server_pid)
+		_server_pid = -1
 	return ""
+
+
+## A port the helper might guess is taken: the server still comes up, on a port of its own.
+func test_the_server_comes_up_beside_a_taken_port() -> void:
+	_write_blob("probe.glb", 1)
+	var taken := TCPServer.new()
+	seed(4242)
+	var port := 20000 + randi() % 20000
+	assert_int(taken.listen(port, "127.0.0.1")).is_equal(OK)
+	seed(4242)   # a helper that draws its port draws the same number
+	var base := _start_server()
+	taken.stop()
+	randomize()
+	assert_str(base).override_failure_message("python3 http.server did not start").is_not_empty()
+	assert_bool(base.ends_with(":%d" % port)).override_failure_message("the occupied port was taken for the server: " + base).is_false()
 
 
 ## Writes `mib` MiB to SERVE_DIR/name; returns its sha256.

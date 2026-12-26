@@ -145,6 +145,7 @@ fn weapon(profile: &Fields, def: &Ctx, dist_in: f64, rules_epoch: u32, cond_ap: 
     let melee = range <= 0;
     let shred = flag(profile, "shred");
     let shred_alias = shred && flag(profile, "shred_alias");
+    let shred_aura = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && flag(profile, "shred_aura");
     let bane = flag(profile, "bane");
     let (bane_condition, bane_threshold) = match profile.get("bane_condition") {
         Some(Value::Object(m)) => {
@@ -192,11 +193,13 @@ fn weapon(profile: &Fields, def: &Ctx, dist_in: f64, rules_epoch: u32, cond_ap: 
         bypass_regen,
         surge: flag(profile, "surge"),
         // The table marks an alias-family Surge with `surge_alias`; the engine names the alias rule.
-        surge_alias_rule: if flag(profile, "surge_alias") { "Surge".to_string() } else { String::new() },
+        surge_alias_rule: if flag(profile, "surge_alias") { "alias".to_string() } else { String::new() },
+        surge_own: flag(profile, "surge_own"),
         surge_over_in: num(profile, "surge_over_in", 0.0),
         alias_gate: rule_on(rules_epoch, EPOCH_73_V36),
         // The table marks an alias-family Shred on top of `shred`; the engine keeps the two apart.
-        shred: shred && !shred_alias,
+        shred: shred && (!shred_alias || shred_aura),
+        shred_aura,
         shred_alias,
         on6_ap: int(profile, "on6_ap", 0),
         sergeant_attacks: int(profile, "sergeant_attacks", 0),
@@ -212,10 +215,11 @@ fn weapon(profile: &Fields, def: &Ctx, dist_in: f64, rules_epoch: u32, cond_ap: 
 fn attack_of(profile: &Fields, att: &Fields, def: &Fields, dist_in: f64, charging: bool, rules_epoch: u32)
         -> (ShootProfile, i64, Ctx, Ctx) {
     let melee = int(profile, "range", 0) <= 0;
-    let a = attacker(att, profile, rules_epoch);
+    let mut a = attacker(att, profile, rules_epoch);
     let d = defender(def, dist_in, melee, charging, rules_epoch);
     let cond_ap = cond_ap_resolved(profile, def, &d, dist_in, charging);
     let p = weapon(profile, &d, dist_in, rules_epoch, cond_ap);
+    if p.shred_aura { a.target_closest = flag(def, "attacker_closest"); }
     (p, int(profile, "attacks", 0).max(0), a, d)
 }
 

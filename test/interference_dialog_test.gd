@@ -21,5 +21,6 @@ func test_boost_preview_improves_target() -> void:
 # ===== Spotter UX (maintainer 31.07.) — the spot mode's preview line =====
 
 func test_spot_preview_names_the_hit_bonus() -> void:
-	assert_str(InterferenceDialog.format_preview_spot(2)).is_equal("+2 to hit on this volley")
+	assert_str(InterferenceDialog.format_preview_spot(2)).is_equal("+2 to hit on this attack")
 	assert_str(InterferenceDialog.format_preview_spot(0)).contains("markers stay")
+	assert_str(InterferenceDialog.format_preview_spot(2, "AP(+%d)")).is_equal("AP(+2) on this attack")

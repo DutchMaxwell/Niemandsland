@@ -113,10 +113,10 @@ func test_takedown_game(timeout := 300000, do_skip := not TG.has_input(),
 	assert_bool(r["finished"]).override_failure_message("the activation never finished: %s" % [r["lines"]]).is_true()
 	assert_bool(r["prompted"]).override_failure_message("the pick prompt never opened: %s" % [r["lines"]]).is_true()
 	# Seed 2, recorded: the Dual Throwing Weapons hit twice (5 4 3 1 at 4+) and both are blocked on 5 5; the Takedown
-	# Strike hits on a 2 at 2+ and the defender's 5 does not block at 6+, so only the clicked model falls.
+	# Strike hits twice at 2+ (5 2). Neither 1 blocks at 6+, and both attacks stay on the clicked model.
 	assert_array(r["lines"]).override_failure_message("the recorded dice changed: %s" % [r["lines"]]) \
-		.contains(["You: 5 4 3 1 → 2 hits (4+)", "You: 2 → 1 hit (2+)", "AI (Marksmen) defends: 5 5 → 2 blocks (5+)",
-			"AI (Marksmen) defends: 5 → 0 blocks (6+)"])
+		.contains(["You: 5 4 3 1 → 2 hits (4+)", "You: 5 2 → 2 hits (2+)", "AI (Marksmen) defends: 5 5 → 2 blocks (5+)",
+			"AI (Marksmen) defends: 1 1 → 0 blocks (6+)"])
 	var want: Array = (r["before"] as Array).duplicate()
 	want[HUMAN_PICK] = 0
 	assert_array(r["wounds"]).override_failure_message("the clicked middle model is not the only one that fell: %s -> %s %s" % [

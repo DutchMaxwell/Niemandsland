@@ -26,6 +26,13 @@ pub struct NmlSight {
     keys: Vec<i64>,
 }
 
+impl NmlSight {
+    /// The board under the sight zones, for a question about the ground.
+    pub(crate) fn terrain(&self) -> &Terrain {
+        &self.terrain
+    }
+}
+
 fn shape_of(w_mm: f64, d_mm: f64) -> BaseShape {
     if w_mm > 0.0 && d_mm > 0.0 && w_mm != d_mm {
         BaseShape::Oval { w_mm, d_mm, yaw: 0.0 }

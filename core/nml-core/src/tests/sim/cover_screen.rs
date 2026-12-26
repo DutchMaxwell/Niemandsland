@@ -104,8 +104,8 @@ fn shipped_stamp(system: &str, epoch: u32) -> crate::unit::IndirectStamp {
     crate::unit::UnitStatic::build_for(&mut reg, header.profiles.get("p").expect("p"), epoch).indirect_stamp
 }
 
-/// GF / AoF Core Rules v3.6.1, Indirect: "When using Hold actions and shooting, may target enemies that are not in line of
-/// sight as if in line of sight, and ignores Cover from Sight Blockers." The shipped catalogues stamp exactly that on a
+/// GF / AoF Core Rules v3.6.1, Indirect: on a Hold action, a shot may target enemies out of line of sight as if in
+/// line of sight and ignores cover from sight blockers. The shipped catalogues stamp exactly that on a
 /// weapon that gets Indirect: both waivers need Hold, the sight waiver is on.
 #[test]
 fn the_shipped_indirect_stamp_needs_hold_for_both_waivers() {
@@ -128,7 +128,7 @@ fn container_volley_marked(
     if let Some((spell, grant)) = mark {
         st.buffs[2].push(crate::mods::LiveMod {
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-            grants_rule: Rc::from(grant), scope: Rc::from("shooting"), attackers: true, once: true, game: false,
+            grants_rule: Rc::from(grant), scope: Rc::from("shooting"), model: false, attackers: true, once: true, game: false,
             name: Rc::from(spell),
         });
     }
@@ -286,9 +286,9 @@ fn coordinated_aggression_hands_the_next_volley_ap_one() {
     assert!(!before_said.iter().any(|l| l.contains("Coordinated Aggression")), "{before_said:?}");
 }
 
-/// AoF v3.6.1 Dragon Empire, Ancestral Guidance ("... which friendly units get Indirect on their weapons against once"),
-/// read with GF v3.6.1 Indirect ("When using Hold actions and shooting, may target enemies that are not in line of sight as
-/// if in line of sight, and ignores Cover from Sight Blockers"): from `EPOCH_170_MARKED_TARGET_SPELLS` a plain rifle fires
+/// AoF v3.6.1 Dragon Empire, Ancestral Guidance (friendly weapons gain Indirect against the marked unit once), read with
+/// GF v3.6.1 Indirect (on a Hold action, a shot may target enemies out of line of sight as if in line of sight and
+/// ignores cover from sight blockers): from `EPOCH_170_MARKED_TARGET_SPELLS` a plain rifle fires
 /// at the marked unit exactly as a native Indirect weapon of the unit — held, it shoots a unit no model sees and ignores
 /// the sight blocker's cover; moved, neither, and no to-hit penalty (3.6.1 prints none) — and the log names the spell.
 /// One below, the rifle fires as a rifle.
@@ -332,8 +332,8 @@ fn ancestral_guidance_makes_the_next_volley_indirect() {
 }
 
 /// GF v3.6.1 Robot Legions, Triangulation Bots (and Indirect Mark, Nature's Guidance: the same "Indirect" record), read with
-/// GF v3.6.1 Indirect ("When using Hold actions and shooting, may target enemies that are not in line of sight as if in line
-/// of sight, and ignores Cover from Sight Blockers"): from `EPOCH_173_INDIRECT_MARK_HOLD` a plain rifle fires at the marked
+/// GF v3.6.1 Indirect (on a Hold action, a shot may target enemies out of line of sight as if in line of sight and
+/// ignores cover from sight blockers): from `EPOCH_173_INDIRECT_MARK_HOLD` a plain rifle fires at the marked
 /// unit exactly as a native Indirect weapon of the unit — held, it shoots a unit no model sees and ignores the sight
 /// blocker's cover; moved, neither — and the log names the spell. One below, the mark waives both for a moved volley too.
 #[test]

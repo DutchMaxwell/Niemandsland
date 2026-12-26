@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## Limited (GF / AoF 3.6.1 core rules p. 2, Special Rules: "Limited: May only be used once per game.")
+## Limited (GF / AoF 3.6.1 core rules p. 2, Special Rules: one use per game.)
 ## The once-per-game spend is a rules-core fact: the unit's ledger (`unit_properties["limited_used"]`,
 ## the list the core resolves with) is the only record, and every table caller asks the core whether
 ## a Limited profile is spent and what the ledger reads after a spend. The AI's choices (which

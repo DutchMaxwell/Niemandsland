@@ -161,7 +161,7 @@ use super::*;
     }
 
     /// "Rending in Melee" (gf, common — rebel_guerrillas prints its Aura):
-    /// "This model gets Rending in melee". The entry's own `melee_only` is
+    /// Rending applies in melee only. The entry's own `melee_only` is
     /// the live read: the blade rends (its 6s save at AP(+4)), the rifle no
     /// longer does. At 6 the flat prefix read stamps BOTH arrays (the
     /// pre-wave reading, byte-exact).
@@ -191,9 +191,9 @@ use super::*;
         assert!(!plain.melee[0].rending && !plain.shoot[0].rending, "no rule, no rending");
     }
 
-    /// "Melee Slayer" (gf/blood_prime_brothers): "When this model charges,
-    /// its weapons get AP(+2) if most models in the target have Tough(3) or
-    /// higher". The ARITHMETIC is live at every epoch off the generic pass
+    /// "Melee Slayer" (gf/blood_prime_brothers): on the charge, its weapons gain
+    /// AP(+2) if most models in the target have Tough(3) or higher. The ARITHMETIC
+    /// is live at every epoch off the generic pass
     /// (charge_only + vs_tough_ge, fired with the real `charging`) — the
     /// wave adds the NAME: the strike logs it at 7, stays silent at 6.
     #[test]
@@ -218,9 +218,8 @@ use super::*;
     }
 
     /// "Ranged Slayer" (gf/dao_union, aof/chivalrous_kingdoms,
-    /// aof/duchies_of_vinci): "When this model shoots at enemies over 9\"
-    /// away, its weapons get AP(+2) if most models in the target have
-    /// Tough(3) or higher" — Slayer's printed shape with the charge leg
+    /// aof/duchies_of_vinci): the entry grants AP(+2) to shots from more than 9" away
+    /// at a target with a Tough(3)+ majority — Slayer's printed shape with the charge leg
     /// deleted. The named arm stamps a vs_tough_ge spec gated
     /// `ranged_over` (shooting-only, never the charge leg), so the far
     /// volley fires and the close volley and the strike stay shut. PRESENT

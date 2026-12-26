@@ -233,3 +233,42 @@ func test_missing_profile_and_cancel_leave_no_new_unit() -> void:
 	assert_that(ArrivalFacade.creation("spawn", true, 0, true, points, 1)).is_equal({})
 	assert_that(ArrivalFacade.creation("spawn", true, 3, false, points, 1)).is_equal({})
 	assert_that(ArrivalFacade.creation("spawn", false, 3, true, points, 1)).is_equal({})
+
+
+func test_guest_spawn_offer_and_success_survive_rejoin(coop: bool, test_parameters := [[false], [true]]) -> void:
+	var carrier := _carrier()
+	var manager: OPRArmyManager = _main.opr_army_manager
+	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
+	net.army_manager = manager
+	var original: Node = _main.network_manager
+	_main.network_manager = net
+	if not coop:
+		_main.solo_ai_slots = {}
+		manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var key := "0:Spawn(Hatchlings [3])"
+	var scene := manager.object_manager
+	for round_no in [1, 2]:
+		manager.current_round = round_no
+		net.is_host = false
+		manager.object_manager = null if round_no == 1 else scene
+		await _main.begin_activation(carrier)
+		manager.object_manager = scene
+		assert_dict(carrier.unit_properties.spawn_offered_round).is_equal({key: round_no})
+		assert_dict(carrier.unit_properties.spawn_spent).is_equal({} if round_no == 1 else {key: true})
+		var sent := net.replay_on_host(carrier, ["spawn_offered_round", "spawn_spent"])
+		assert_array(sent).contains(["spawn_offered_round"])
+		if round_no == 2:
+			assert_array(sent).contains(["spawn_spent"])
+		var state: Dictionary = JSON.parse_string(JSON.stringify(_main.save_manager.serialize_game_state()))
+		for row in state.game_units:
+			if row.unit_id == carrier.unit_id:
+				carrier.unit_properties = GameUnit.from_dict(row).unit_properties
+		net.is_host = false
+		manager.object_manager = null if round_no == 1 else scene
+		await _main.begin_activation(carrier)
+		manager.object_manager = scene
+		assert_int(_spawned().size()).is_equal(round_no - 1)
+	manager.current_round = 3
+	await _main.begin_activation(carrier)
+	assert_int(_spawned().size()).is_equal(1)
+	_main.network_manager = original

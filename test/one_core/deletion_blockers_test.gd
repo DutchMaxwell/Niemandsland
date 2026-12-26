@@ -1056,14 +1056,17 @@ func test_movement_queries_keep_one_core_fold_without_a_table_loop_or_board_capt
 
 
 ## move1 door: the Bounding family's worst-case activation move is the core's member pick (`NmlCore.bounding_place`, read by
-## `CoreActivation.bounding_worst_reach_in`); the table's walk is gone, and the human's rings and the capture's worst-case
-## advance ask the core. RED: bring `static func bounding_worst_reach_in(` back to solo_controller.gd, or read it there.
+## `CoreActivation.bounding_worst_reach_in`); the table's walk is gone, and the human's rings ask the core through
+## `CoreActivation.rolled_inches` (the open activation's roll, before its start the worst case).
+## RED: bring `static func bounding_worst_reach_in(` back to solo_controller.gd, or read it there.
 func test_the_table_bounding_worst_reach_is_gone() -> void:
 	var src := _source(CONTROLLER)
 	assert_str(_span(src, "static func bounding_worst_reach_in(")).override_failure_message(
 		"bounding_worst_reach_in still in solo_controller.gd").is_empty()
 	assert_str(_span(_source("res://scripts/movement_range_controller.gd"), "static func _with_human_move_rules(")).contains(
-		"CoreActivation.bounding_worst_reach_in(")
+		"CoreActivation.rolled_inches(unit, true)")
+	assert_str(_span(_source("res://scripts/solo/core_activation.gd"), "static func rolled_inches(")).contains(
+		"bounding_worst_reach_in(gu)")
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_bool(core != null and core.has_method("bounding_place")).override_failure_message(
 		"NmlCore.bounding_place is missing").is_true()
@@ -1523,7 +1526,7 @@ func test_the_round_flow_asks_the_core() -> void:
 		assert_bool(body.contains("current_round >=") or body.contains("round_no >= _solo_total_rounds()")) \
 			.override_failure_message("%s keeps its own game end" % fn).is_false()
 	for caller in ["func _solo_end_round(", "func _on_load_completed("]:
-		assert_bool(_span(mn, caller).contains("await _solo_start_round_and_open()")) \
+		assert_bool(_span(mn, caller).contains("await TableLeaving.counted(self, _solo_start_round_and_open")) \
 			.override_failure_message("%s bypasses the awaited solo round start" % caller).is_true()
 	assert_bool(_span(mn, "func _solo_start_round_and_open(").contains("\"first_turn\"")) \
 		.override_failure_message("the solo round start does not ask first_turn").is_true()
@@ -1532,7 +1535,9 @@ func test_the_round_flow_asks_the_core() -> void:
 	var walk := _span(mn, "func _solo_mobile_marker_round_start(")
 	assert_bool(walk.contains("\"marker_walks\"")).override_failure_message("the marker walk does not ask the core").is_true()
 	assert_bool(walk.contains("!= defender")).override_failure_message("the table's own marker filter is back").is_false()
-	var turn := _span(_source("res://scripts/two_human_turn.gd"), "func start_round(")
+	var turns := _source("res://scripts/two_human_turn.gd")
+	assert_bool(_span(turns, "func start_round(").contains("name_side(")).override_failure_message("the hot-seat start names the side itself").is_true()
+	var turn := _span(turns, "func name_side(")   # also asked when a running game becomes Automatic
 	assert_bool(turn.contains("\"first_turn\"")).override_failure_message("the hot-seat start does not ask the core").is_true()
 	assert_bool(turn.contains("> 0 else NONE")).override_failure_message("the table's own first turn is back").is_false()
 	assert_bool(bool(core.call("final_round", 4, 4)) and not bool(core.call("final_round", 3, 4))).is_true()

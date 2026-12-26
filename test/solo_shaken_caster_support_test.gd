@@ -130,7 +130,7 @@ func _pool_at(solo: SoloController, slot: int, unit: GameUnit, member: GameUnit,
 	return names
 
 
-## GF v3.6.1 Spell Accumulator: "Casters from other friendly units within 12\" may spend this model's accumulator tokens".
+## GF v3.6.1 Spell Accumulator: another friendly caster within 12" may spend this model's tokens.
 ## An enemy caster 5" from the battery: with no caster on the battery's side the battery opposes nothing from
 ## EPOCH_165_SPELL_LENDER_UNITS (the epoch below let it); a friendly caster 10" from it spends its tokens.
 func test_a_battery_opposes_an_enemy_cast_only_through_a_friendly_caster() -> void:

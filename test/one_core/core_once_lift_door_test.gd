@@ -1,11 +1,6 @@
 extends GdUnitTestSuite
-## PLAN H / landing lane: Furious Buff and the Shred / Quick Shot / Increased Shooting Range Marks leave the `pre_attack_beat_twice` group by name (`lifted_names` in
-## assets/solo/core_slice_deny.json) now that the door's landing spends the once-records the table's beat placed (core_once_landing_door_test.gd). One REAL AI activation per seed
-## (`_solo_activate_one_ai`: the table's beat block runs, then the door takes the activation) with the COMMITTED slice, door on against door off, two placements (a foe 14 in away: the AI
-## advances; 7 in: it holds): the same dice, the same end state (records included), the same battle-log lines, and the door really ran the core (`CoreActivation.ai_runs`).
-## The Slayer Mark (core gap, epoch 94) and the Indirect Mark (the moved-Indirect to-hit note) are not here: each is lifted by the PR that closes its own gap.
-## RED: take a name out of `lifted_names` -> the slice refuses the bearer and the core never runs (`ran` 0).
-## PLAN_FIRST_DELETION 34 FT-C7: the table arm left before step 31 (the AI table resolver retires); door values are pinned as literals read on main 97fa324e9.
+## A real AI volley on the committed slice, both after advancing and while holding.
+## Pin the number of log entries and dice records per rule and require the core to run in every seed.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
@@ -18,14 +13,9 @@ const NAMES := [["Furious Buff", "gf", "alien_hives"], ["Shred Mark", "gf", "cus
 	["Increased Shooting Range Mark", "gf", "eternal_dynasty"]]
 ## [half gap, friend distance] in inches.
 const PLACEMENTS := [[7.0, 3.0], [3.5, 1.5]]
-## Per rule, per placement, per seed: door battle-log lines containing the rule name, and door dice records (read on main).
-## SPEC_BEATS DOOR-1: the names pin is 2 (the record's ACTIVE line + the pick line, both said by the core, = the door-off table run);
-## main showed 3 because the table beat and the core both resolved the beat.
-# Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
-const WANT_NAMED := {"Furious Buff": [[2, 2, 2, 2, 2, 2, 2, 2], [2, 2, 2, 2, 2, 2, 2, 2]],
-	"Shred Mark": [[2, 2, 2, 2, 2, 2, 2, 2], [2, 2, 2, 2, 2, 2, 2, 2]],
-	"Quick Shot Mark": [[2, 2, 2, 2, 2, 2, 2, 2], [2, 2, 2, 2, 2, 2, 2, 2]],
-	"Increased Shooting Range Mark": [[2, 2, 2, 2, 2, 2, 2, 2], [2, 2, 2, 2, 2, 2, 2, 2]]}
+## The core names each Mark at placement, on ACTIVE and on consumption. Furious Buff waits for melee.
+# Snapshot pin: read from the rules core, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
+const WANT_NAMED := {"Furious Buff": 2, "Shred Mark": 3, "Quick Shot Mark": 3, "Increased Shooting Range Mark": 3}
 # Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
 const WANT_ROLLS := {"Furious Buff": [[2, 2, 2, 2, 2, 2, 2, 2], [2, 2, 2, 2, 2, 2, 2, 2]],
 	"Shred Mark": [[2, 2, 2, 2, 2, 2, 2, 2], [2, 2, 2, 2, 2, 2, 2, 2]],
@@ -135,8 +125,8 @@ func test_the_lifted_beat_names_resolve_alike_through_the_door() -> void:
 				var rolls := _sig(on["rolls"]).size()
 				if not bool(on["takes"]):
 					unequal.append("seed %d at %s: the slice refuses the bearer" % [s, placement])
-				elif named != int(WANT_NAMED[row[0]][pi][s]):
-					unequal.append("seed %d at %s: named %d times, want %d" % [s, placement, named, WANT_NAMED[row[0]][pi][s]])
+				elif named != int(WANT_NAMED[row[0]]):
+					unequal.append("seed %d at %s: named %d times, want %d" % [s, placement, named, WANT_NAMED[row[0]]])
 				elif rolls != int(WANT_ROLLS[row[0]][pi][s]):
 					unequal.append("seed %d at %s: %d rolls, want %d" % [s, placement, rolls, WANT_ROLLS[row[0]][pi][s]])
 		assert_array(unequal).override_failure_message("%s: %d unequal, e.g. %s" % [row[0], unequal.size(), unequal.slice(0, 2)]).is_empty()

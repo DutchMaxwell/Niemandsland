@@ -228,3 +228,31 @@ use super::*;
         assert_eq!(shot.rolls.len(), 3);
         assert_eq!(shot.rolls[2].faces, vec![6]);
     }
+
+    /// A player's test before a cast that follows its move (`DangerousArgs::walked`): the walked path is read, not the start and
+    /// not the end alone; the answer's board keeps the start, one model less per loss. RED: count the start (`walked` dropped).
+    #[test]
+    fn the_test_a_walked_move_owes_counts_its_path_and_keeps_the_start() {
+        let (mut st, statics) = buff_line();
+        st.positions[0] = vec![[0.0, 0.0, 0.0], [0.02 * IN2M, 0.0, 0.0]];
+        let start = st.positions[0].clone();
+        let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
+        let far: Vec<[f64; 3]> = start.iter().map(|p| [p[0] + 14.0 * IN2M, 0.0, 0.0]).collect();
+        let straight: Vec<Vec<[f64; 2]>> = start.iter().zip(&far).map(|(a, b)| vec![[a[0], a[2]], [b[0], b[2]]]).collect();
+        let round: Vec<Vec<[f64; 2]>> = start.iter().zip(&far)
+            .map(|(a, b)| vec![[a[0], a[2]], [a[0], 20.0 * IN2M], [b[0], 20.0 * IN2M], [b[0], b[2]]]).collect();
+        let step = |walked: Option<crate::dangerous::Walked>, faces: &[Vec<u8>]| crate::dangerous::step_dangerous(&statics, &st, "a", &dangerous_bar_board(),
+            &crate::dangerous::DangerousArgs { walked, ..Default::default() }, seams, faces, "");
+        let asked = |walked| match step(walked, &[]) {
+            crate::dangerous::DangerousStep::NeedRoll { kind: "dangerous", count, .. } => count,
+            crate::dangerous::DangerousStep::Done { .. } => 0,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(asked(None), 0, "the start is clear ground");
+        assert_eq!(asked(Some((far.clone(), round))), 0, "a way round the cells owes nothing");
+        assert_eq!(asked(Some((far.clone(), straight.clone()))), 2, "across them: one die per wound left");
+        let crate::dangerous::DangerousStep::Done { state, landings, wounds_landed, .. } = step(Some((far.clone(), straight.clone())), &[vec![1, 6]]) else { panic!("done") };
+        assert_eq!((state.alive[0], wounds_landed, landings.len()), (1, 1, 1));
+        assert!(start.contains(&state.positions[0][0]), "the later shot or End still sees the whole move: {:?}", state.positions[0]);
+        assert!(matches!(step(Some((far[..1].to_vec(), straight)), &[]), crate::dangerous::DangerousStep::Refused(_)), "a placement of the wrong size");
+    }

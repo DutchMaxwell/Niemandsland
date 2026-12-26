@@ -77,6 +77,10 @@ pub struct UnitSpec {
     pub skirmish: bool,
     #[serde(default)]
     pub re_deploy: bool,
+    /// Re-Deployment: this unit was already deployed again (a one-at-a-time caller says so): not picked again, and it
+    /// counts against its side's cap.
+    #[serde(default)]
+    pub re_deployed: bool,
     /// The registry entry's own `max_units` — `RulesRegistry.unit_param(gu,
     /// "Re-Deployment", "max_units", 2)` (solo_controller.gd:9778) via
     /// list_to_profile.py's `_rules_of_primitive`, the same read the
@@ -221,9 +225,8 @@ pub fn roll_off_traced(rng: &mut GodotRng) -> RollOff {
 }
 
 /// Who wins one pair of roll-off dice: side 1 rolled `a`, side 2 rolled `b`. GF / AoF Advanced Rulebook v3.6.0 p.4,
-/// ROLL-OFFS: "all players involved in the roll-off must roll one die, and then compare their results. The player with
-/// the highest result wins the roll-off, and in the event of a tie the players must re-roll until there is a winner."
-/// 1 or 2 for the higher die; 0 when the pair names no winner (a tie, which re-rolls, or a value that is no die result).
+/// ROLL-OFFS: every player in the roll-off rolls one die and the highest wins; a tie forces new rolls until one side
+/// wins. 1 or 2 for the higher die; 0 when the pair names no winner (a tie, which re-rolls, or a value that is no die result).
 /// [`roll_off_traced`] judges every pair it draws with it, and the online guest judges the host's wire result with it.
 pub fn roll_off_winner(a: i64, b: i64) -> i64 {
     if !(1..=6).contains(&a) || !(1..=6).contains(&b) || a == b {
@@ -722,7 +725,7 @@ pub struct SideUnit {
     pub alive: bool,
     /// A Hero joined to a unit: it deploys with its host, never as its own drop.
     pub attached: bool,
-    /// Inside a transport: "Transports may deploy with units inside", so the cargo rides, never its own drop.
+    /// Inside a transport: the cargo rides with its transport, never as its own drop (Transport).
     pub riding: bool,
     /// Cargo capacity in spaces (0 = not a transport).
     pub capacity: i64,
@@ -730,7 +733,7 @@ pub struct SideUnit {
     pub scout: bool,
     /// Already set aside in reserve (Ambush and the like): it arrives later, never in a deployment stage.
     pub reserved: bool,
-    /// D7 — the unit's Ambush reserve claim (`reserve_claim`): GF v3.6 p.13 Ambush "May be set aside before deployment".
+    /// D7 — the unit's Ambush reserve claim (`reserve_claim`): GF v3.6 p.13 Ambush sets it aside before deployment.
     pub ambush: bool,
     /// D7 — it stands on the table as deployed: a unit already placed was not set aside.
     pub deployed: bool,
@@ -764,10 +767,9 @@ pub fn scouts_set_aside(units: &[SideUnit]) -> Vec<usize> {
         .collect()
 }
 
-/// D7 — the units set aside in Ambush reserve before deployment (GF v3.6 p.13 Ambush: "May be set aside before
-/// deployment"), indices into `units` in list order: alive, the reserve claim, not joined to a host (it deploys with
-/// it), not riding a transport ("Transports may deploy with units inside": the cargo rides its transport, S1.5), not
-/// already held, not deployed.
+/// D7 — the units Ambush sets aside before deployment (GF v3.6 p.13), indices into `units` in list order:
+/// alive, the reserve claim, not joined to a host (it deploys with it), not riding a transport (cargo rides
+/// its transport, S1.5), not already held, not deployed.
 pub fn ambush_set_aside(units: &[SideUnit]) -> Vec<usize> {
     units.iter().enumerate()
         .filter(|(_, u)| u.alive && u.ambush && !u.attached && !u.riding && !u.reserved && !u.deployed)
@@ -3118,9 +3120,9 @@ pub fn deploy_interleaved_gated(
 
 // ==== Re-Deployment (STANDALONE_SWEEP, epoch 33) ====
 //
-// GF v3.5.1 p.15: "After all other units are deployed (excluding units that
-// were set aside), you may remove up to two friendly units from the table and
-// deploy them again." The table executes it at the game-start transition —
+// GF v3.5.1 p.15: after all other units are deployed, apart from units set
+// aside, the owner may take up to two friendly units off the table and deploy
+// them again. The table executes it at the game-start transition —
 // `redeployment_pass()` (solo_controller.gd:9762-9816), invoked from
 // main.gd:1165-1174 — right after the opponent's final setup is down, exactly
 // the moment this twin's caller reaches once BOTH sides are deployed. The
@@ -3187,6 +3189,32 @@ pub fn redeployment_pass(
 /// The book's rule text, the trace line's `rule` from `EPOCH_122_REDEPLOY_BOOK`.
 pub const REDEPLOY_BOOK_RULE_TEXT: &str = "Re-Deployment: after all other units are deployed, remove up to two friendly units and deploy them again; players alternate, starting with the player that activates next";
 
+/// Re-Deployment with players (3.6.1 army books, "Players alternate in placing Re-Deployment units, starting with the
+/// player that activates next"): the sides still to answer, one entry per unit they may move. `carriers` are
+/// `(side, max_units)` rows; a side's cap is its first carrier's (a second carrier adds nothing); side `first` opens.
+/// `used` holds one entry per unit already deployed again (it takes that side's next turn), `passed` the sides that
+/// passed (they have no turn left).
+pub fn redeploy_turns(carriers: &[(i64, i64)], first: i64, used: &[i64], passed: &[i64]) -> Vec<i64> {
+    let cap = |side| carriers.iter().find(|c| c.0 == side).map_or(0, |c| c.1.max(0));
+    let order = if first == 2 { [2, 1] } else { [1, 2] };
+    let mut turns: Vec<i64> = (0..cap(1).max(cap(2))).flat_map(|i| order.into_iter().filter(move |&s| cap(s) > i)).collect();
+    for side in used {
+        if let Some(i) = turns.iter().position(|t| t == side) { turns.remove(i); }
+    }
+    turns.retain(|t| !passed.contains(t));
+    turns
+}
+
+/// What the side on turn moved before it asked to start again: one unit not yet deployed again is its placement
+/// (`Ok(Some)`), nothing is no answer (`Ok(None)`); two units, or one already deployed again, are refused.
+pub fn redeploy_move<'a>(moved: &'a [String], done: &[String]) -> Result<Option<&'a str>, &'static str> {
+    match moved {
+        [] => Ok(None),
+        [one] if !done.contains(one) => Ok(Some(one)),
+        _ => Err("move ONE unit that has not been deployed again"),
+    }
+}
+
 /// Which units of a side may be removed and deployed again (3.6.1 army books, Re-Deployment: "you may remove up to two
 /// friendly units from the table"): every living unit of the side standing on the table (placed, not set aside), in
 /// list order, when the side holds the rule; empty otherwise. A unit holds the rule when it or a hero joined to it
@@ -3195,7 +3223,7 @@ pub fn redeploy_eligible(specs: &[UnitSpec], side: &SideDeploy) -> Vec<usize> {
     if redeploy_cap(specs) == 0 { return Vec::new(); }
     specs.iter().enumerate().filter_map(|(i, s)| {
         let placed = side.placements.iter().any(|p| p.key == s.key);
-        (s.model_count > 0 && !s.ambush && placed).then_some(i)
+        (s.model_count > 0 && !s.ambush && !s.re_deployed && placed).then_some(i)
     }).collect()
 }
 
@@ -3302,11 +3330,11 @@ pub fn redeploy_side_zone(specs: &[UnitSpec], side: &SideDeploy, row_zones: &[Op
 pub fn redeployment_pass_from_row_zones(
     specs1: &[UnitSpec], specs2: &[UnitSpec], side1: &mut SideDeploy, side2: &mut SideDeploy,
     row_zones1: &[Option<Rect>], row_zones2: &[Option<Rect>], fallback1: Rect, fallback2: Rect,
-    objectives: &[(f64, f64)], board: &Terrain, first_side: usize, rules_epoch: u32,
+    objectives: &[(f64, f64)], board: &Terrain, first_side: usize, rules_epoch: u32, limit: usize,
 ) -> RedeployPass {
     let zone1 = redeploy_side_zone(specs1, side1, row_zones1, fallback1);
     let zone2 = redeploy_side_zone(specs2, side2, row_zones2, fallback2);
-    redeployment_pass_from(specs1, specs2, side1, side2, &zone1, &zone2, objectives, board, first_side, rules_epoch)
+    redeployment_pass_limited(specs1, specs2, side1, side2, &zone1, &zone2, objectives, board, first_side, rules_epoch, limit)
 }
 
 /// [`redeployment_pass`] with the side that activates next (`first_side` 0 = side 1, 1 = side 2). From
@@ -3320,6 +3348,16 @@ pub fn redeployment_pass_from_row_zones(
 pub fn redeployment_pass_from(
     specs1: &[UnitSpec], specs2: &[UnitSpec], side1: &mut SideDeploy, side2: &mut SideDeploy,
     zone1: &Rect, zone2: &Rect, objectives: &[(f64, f64)], board: &Terrain, first_side: usize, rules_epoch: u32,
+) -> RedeployPass {
+    redeployment_pass_limited(specs1, specs2, side1, side2, zone1, zone2, objectives, board, first_side, rules_epoch, usize::MAX)
+}
+
+/// [`redeployment_pass_from`] that re-places at most `limit` units in this call: the table's alternation with a player
+/// asks for one at a time, marking what already moved (`UnitSpec::re_deployed`).
+#[allow(clippy::too_many_arguments)]
+fn redeployment_pass_limited(
+    specs1: &[UnitSpec], specs2: &[UnitSpec], side1: &mut SideDeploy, side2: &mut SideDeploy,
+    zone1: &Rect, zone2: &Rect, objectives: &[(f64, f64)], board: &Terrain, first_side: usize, rules_epoch: u32, limit: usize,
 ) -> RedeployPass {
     let mut out = RedeployPass::default();
     if !rule_on(rules_epoch, EPOCH_33_REDEPLOYMENT) { return out; } // below: the choice stays table-side
@@ -3342,9 +3380,11 @@ pub fn redeployment_pass_from(
     }
     if rule_on(rules_epoch, EPOCH_122_REDEPLOY_BOOK) {
         let mut pool = [redeploy_eligible(specs[0], sides[0]), redeploy_eligible(specs[1], sides[1])];
-        let mut left = [0, 1].map(|side| if pool[side].is_empty() { 0 } else { redeploy_cap(specs[side]) });
+        let mut left = [0, 1].map(|side| if pool[side].is_empty() { 0 } else {
+            redeploy_cap(specs[side]).saturating_sub(specs[side].iter().filter(|s| s.re_deployed).count())
+        });
         let mut turn = first_side.min(1);
-        while left[0] > 0 || left[1] > 0 {
+        while (left[0] > 0 || left[1] > 0) && out.re_placed.len() < limit {
             if left[turn] > 0 {
                 let mut best: Option<(usize, (f64, f64), f64)> = None;
                 for &ci in &pool[turn] {
@@ -3565,11 +3605,12 @@ fn coherency_linked(a: &SettleShape, b: &SettleShape) -> bool {
 
 /// Per-model settle geometry for one spec, expanded in `_deploy_models` order
 /// (:10239-10245 — host models first, then each attached hero's).
-pub fn settle_shape_geoms(spec: &UnitSpec) -> Vec<SettleShapeGeom> {
+pub fn settle_shape_geoms(spec: &UnitSpec, rules_epoch: u32) -> Vec<SettleShapeGeom> {
     let mut out = Vec::new();
+    let turn = f64::from(crate::geom::base_turn(spec.facing_rad as f32, rules_epoch));
     for g in &spec.model_shapes {
         for _ in 0..g.n {
-            out.push(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, spec.facing_rad));
+            out.push(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, turn));
         }
     }
     out
@@ -3648,14 +3689,14 @@ impl SettleShape {
 
 /// `SeparationChecker._support_extent` (:307-319) — distance (metres) from the
 /// shape's centre to its boundary along unit-direction `dir`: round exact;
-/// oval the ellipse support, `dir.rotated(-yaw)` computed in f32 (Vector2 is
+/// oval the ellipse support, `dir.rotated(yaw)` computed in f32 (Vector2 is
 /// real_t — the angle narrows BEFORE the f32 sin/cos), then the formula in f64
 /// with the table's left-to-right product order.
 fn support_extent(shape: &SettleShape, dir: [f32; 2]) -> f64 {
     if !shape.oval {
         return shape.radius;
     }
-    let ang = -shape.yaw;
+    let ang = shape.yaw;
     let (sn, c) = (ang.sin(), ang.cos());
     let lx = (dir[0] * c - dir[1] * sn) as f64;
     let ly = (dir[0] * sn + dir[1] * c) as f64;
@@ -4185,7 +4226,7 @@ pub fn settle_units_at(specs: &[UnitSpec], sd: &SideDeploy, zone: &Rect, rules_e
         .map(|(si, s)| {
             let pi = place_at[&s.key];
             let p = &sd.placements[pi];
-            let geoms = settle_shape_geoms(&specs[si]);
+            let geoms = settle_shape_geoms(&specs[si], rules_epoch);
             assert_eq!(
                 geoms.len(), p.models.len(),
                 "unit {}: model_shapes sum {} != model_count {}",
@@ -5375,8 +5416,8 @@ pub struct MissionSide {
     /// reserve) is not "on the table" (Last Stand: "if at the beginning of a round the attacker has no units on the
     /// table"; lead ruling 10.12. Q1: book literal).
     pub on_table: usize,
-    /// Last Stand: "if at the beginning of a round the attacker has no units on the table, then any remaining reserves
-    /// are destroyed" (`mission_reserves_lost`, over every unit held in reserve).
+    /// Last Stand: the attacker starts a round without a unit on the table, so every unit it still holds in reserve is
+    /// lost (`mission_reserves_lost` applies to the whole unfielded pool).
     pub lost: bool,
     /// The units destroyed by that loss: every alive unit held in reserve, mission reserves and ordinary Ambush
     /// reserves alike ("any remaining reserves"; lead ruling 10.12., consistent with Q1). Empty without a loss.
@@ -5561,8 +5602,8 @@ impl JudgedBase {
         crate::terrain::obb_edges_m(o.c, o.he, o.yaw).iter().map(|(p, _)| JudgedBase { pos: (p[0], p[1]), radius: 0.0, square: false, ..*self }).collect()
     }
 
-    /// Base edge to base edge, inches.
-    fn gap_in(&self, other: &JudgedBase) -> f64 {
+    /// Base edge to base edge, inches; two loose bases turned as `rules_epoch` reads them, a square one against anything as it stands.
+    fn gap_in(&self, other: &JudgedBase, rules_epoch: u32) -> f64 {
         use crate::regiment::{obb_disc_gap_m, obb_gap_m, obb_oval_gap_m};
         match (self.square, other.square) {
             (true, true) => obb_gap_m(&self.rect(), &other.rect()) / crate::IN2M,
@@ -5570,15 +5611,29 @@ impl JudgedBase {
                 obb_oval_gap_m(&self.rect(), [other.pos.0, other.pos.1], [other.semi_x, other.semi_z], f64::from(other.yaw)) / crate::IN2M
             }
             (true, false) => obb_disc_gap_m(&self.rect(), [other.pos.0, other.pos.1], other.radius) / crate::IN2M,
-            (false, true) => other.gap_in(self),
-            (false, false) => edge_distance_in(&self.shape(), &other.shape()),
+            (false, true) => other.gap_in(self, rules_epoch),
+            (false, false) => edge_distance_in(&self.shape(rules_epoch), &other.shape(rules_epoch)),
         }
     }
 
-    fn shape(&self) -> SettleShape {
+    fn shape(&self, rules_epoch: u32) -> SettleShape {
         SettleShape {
             center: [self.pos.0 as f32, self.pos.1 as f32], y_in: 0.0, oval: self.oval, radius: self.radius,
-            semi_x: self.semi_x, semi_z: self.semi_z, yaw: self.yaw,
+            semi_x: self.semi_x, semi_z: self.semi_z, yaw: crate::geom::base_turn(self.yaw, rules_epoch),
+        }
+    }
+
+    /// Axis-aligned half extents of the true base shape, metres.
+    fn edge_extent_m(&self) -> (f64, f64) {
+        if self.square {
+            let (s, c) = f64::from(self.yaw).sin_cos();
+            (c.abs() * self.semi_x + s.abs() * self.semi_z, s.abs() * self.semi_x + c.abs() * self.semi_z)
+        } else if self.oval {
+            let (s, c) = f64::from(self.yaw).sin_cos();
+            (((self.semi_x * c).powi(2) + (self.semi_z * s).powi(2)).sqrt(),
+             ((self.semi_x * s).powi(2) + (self.semi_z * c).powi(2)).sqrt())
+        } else {
+            (self.radius, self.radius)
         }
     }
 }
@@ -5611,7 +5666,8 @@ pub enum DeployBreak {
 /// `PENDING_EPOCH_AOFR_BLOCK_DEPLOY`.
 pub fn block_too_close(block: &[JudgedBase], others: &[JudgedBase]) -> Option<DeployBreak> {
     const KEEP_OFF_IN: f64 = 1.0;
-    let gaps = others.iter().enumerate().flat_map(|(other, o)| block.iter().map(move |m| (m.gap_in(o), other)));
+    // a joined Hero's loose base is measured as it stands too, like the block's own bases
+    let gaps = others.iter().enumerate().flat_map(|(other, o)| block.iter().map(move |m| (m.gap_in(o, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE), other)));
     gaps.filter(|g| g.0.is_finite()).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|g| g.0 < KEEP_OFF_IN - 1e-6).map(|(gap_in, other)| DeployBreak::TooClose { gap_in, other })
 }
 
@@ -5624,7 +5680,7 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
         let mut best: Option<(f64, usize)> = None;
         for m in unit {
             for (k, e) in enemies.iter().enumerate() {
-                let gap = m.gap_in(e);
+                let gap = m.gap_in(e, rules_epoch);
                 if best.is_none_or(|(g, _)| gap < g) {
                     best = Some((gap, k));
                 }
@@ -5670,6 +5726,31 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
     }
 }
 
+/// Why a player's Vanguard placement breaks its rule (`vanguard_place_break`), in inches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VanguardBreak {
+    /// A base reaches `far_in` from where its model was deployed, past the rule's `limit_in`.
+    TooFar { far_in: f64, limit_in: f64 },
+    /// A base stands `gap_in` from base `enemy`; the rule asks for more than `limit_in`.
+    EnemyGap { gap_in: f64, enemy: usize, limit_in: f64 },
+}
+
+/// GF / AoF army books v3.6.1, Vanguard (Union Assault, Fanatic, Drakesworn read the same): a deployed unit may be placed
+/// anywhere fully within `reach_in` of its position, over 9" from enemy units without the rule. `from` is where each model of
+/// `unit` was deployed, so several drags are one displacement; `enemies` are the bases that count (`scout_gap_foes`). Neither
+/// the zone nor a mission's gates bind it, as in the opponent's own `vanguard_free_place`.
+pub fn vanguard_place_break(unit: &[JudgedBase], from: &[(f64, f64)], enemies: &[JudgedBase], reach_in: f64, rules_epoch: u32) -> Option<VanguardBreak> {
+    let far_in = unit.iter().zip(from)
+        .flat_map(|(m, f)| m.outline().into_iter().map(|b| (v2_dist(b.pos, *f) + b.radius) / crate::IN2M))
+        .fold(0.0, f64::max);
+    if far_in > reach_in + 1e-6 {
+        return Some(VanguardBreak::TooFar { far_in, limit_in: reach_in });
+    }
+    let gaps = enemies.iter().enumerate().flat_map(|(enemy, e)| unit.iter().map(move |m| (m.gap_in(e, rules_epoch), enemy)));
+    gaps.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|g| g.0 <= VANGUARD_GAP_IN)
+        .map(|(gap_in, enemy)| VanguardBreak::EnemyGap { gap_in, enemy, limit_in: VANGUARD_GAP_IN })
+}
+
 /// Why a hand-placed unit breaks the deployment ORDER (`deploy_order_break`, warn and allow).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderBreak {
@@ -5679,10 +5760,9 @@ pub enum OrderBreak {
     OutOfTurn { mine: u32, theirs: u32 },
 }
 
-/// Warn and allow (GF / AoF Advanced Rulebook 3.6.0 p.6: the roll-off winner "places one unit", then the opponent
-/// "places one unit ... Then the players continue alternating in placing one unit each, until all units have been
-/// deployed"; 3.6.1 army-book Scout: "After all other units are deployed, may be deployed"): why placing one more unit
-/// of `slot` breaks the order, or `None`. `mine` / `theirs` count the non-Scout units of `slot` / the other side on the
+/// Warn and allow: why placing one more unit of `slot` breaks the deployment order, or `None`. The roll-off
+/// winner and the opponent alternate one unit each (GF / AoF Advanced Rulebook 3.6.0 p.6); a Scout comes
+/// after all other units (3.6.1 army book). `mine` / `theirs` count the non-Scout units of `slot` / the other side on the
 /// table with this one; `first_slot` deployed first and may stand one unit ahead, the other side never, while the other
 /// side `other_waiting`; `waiting_non_scouts` counts the non-Scout units of both sides still to deploy.
 pub fn deploy_order_break(scout: bool, waiting_non_scouts: u32, slot: u8, first_slot: u8, mine: u32, theirs: u32, other_waiting: bool) -> Option<OrderBreak> {
@@ -5710,18 +5790,17 @@ pub struct GateUnit {
     pub attached: bool,
     /// Set aside as a mission reserve.
     pub reserve: bool,
-    /// Has Ambush: "May be set aside before deployment".
+    /// Has Ambush: set aside before deployment (Ambush).
     pub ambush: bool,
-    /// Inside a transport: "Transports may deploy with units inside".
+    /// Inside a transport: deploys with its transport (Transport).
     pub embarked: bool,
     /// Its models are still off the table (on the tray).
     pub off_table: bool,
 }
 
-/// The start gate (GF / AoF Advanced Rulebook 3.6.0 p.6: "Once all units have been deployed, the game begins with the
-/// first round"): the indices of `units` that still have to be placed before play may start. A unit set aside (Ambush,
-/// 3.6.1 army book "May be set aside before deployment"; a mission reserve), riding in a transport ("Transports may
-/// deploy with units inside"), joined to a host, or dead does not hold the start. Scouts are not exempt: their placement
+/// The start gate (GF / AoF Advanced Rulebook 3.6.0 p.6): the indices of `units` that still have to be placed
+/// before play may start. A unit set aside (Ambush, 3.6.1 army book; a mission reserve), riding a transport
+/// (Transport), joined to a host, or dead does not hold the start. Scouts are not exempt: their placement
 /// is part of deployment.
 pub fn deploy_start_refusal(units: &[GateUnit]) -> Vec<usize> {
     units.iter().enumerate()
@@ -5777,7 +5856,7 @@ impl SettleVerdict {
 /// D7 (M3) — whether a unit is set aside as an Ambush reserve, and the alias that put it there.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct ReserveClaim {
-    /// GF v3.6 Ambush: "May be set aside before deployment" — Ambush, Infiltrate, Rapid Ambush, or an alias whose
+    /// GF v3.6 Ambush sets a unit aside before deployment — Ambush, Infiltrate, Rapid Ambush, or an alias whose
     /// rules-map entry claims the family.
     pub reserve: bool,
     /// The first carried NON-literal alias that claims the family ("" = none), for the arrival's rules-must-log line.
@@ -5834,8 +5913,8 @@ pub fn reserve_claim(reg: &mut crate::rules::Registries, p: &crate::state::Profi
     c
 }
 
-/// D7 (M6) — whether a unit may use Ambush Re-Deployment now. Army books 3.6: "Once per game, when a unit where all
-/// models have this rule ends its activation, you may immediately remove it from the table". The rule must be on the
+/// D7 (M6) — whether a unit may use Ambush Re-Deployment now. Army books 3.6: once per game, when a unit whose models
+/// all carry this rule ends its activation, its owner may immediately remove it from the table. The rule must be on the
 /// unit (own or item-granted) and on every living joined hero (`attached_hero_rules`); an attached hero has no
 /// activation of its own; a unit already off the table or with the use spent cannot.
 pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool) -> bool {
@@ -5847,9 +5926,9 @@ pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, i
 }
 
 /// D7 (D4) — the round an Ambush Re-Deployment withdrawal returns in, or 0 when the unit may not use the rule now
-/// (`may_ambush_redeploy`). Army books 3.6: "Once per game, when a unit where all models have this rule ends its
-/// activation, you may immediately remove it from the table [...] and deploy it as if it had Ambush at the beginning of
-/// the next round": `round + 1`. The withdrawal itself spends the once-per-game use.
+/// (`may_ambush_redeploy`). Army books 3.6: once per game, when a unit whose models all carry this rule ends its
+/// activation, its owner may immediately remove it from the table and deploy it as if it had Ambush at the next round's
+/// start: `round + 1`. The withdrawal itself spends the once-per-game use.
 pub fn ambush_redeploy_return_round(
     p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool, round: i64,
 ) -> i64 {
@@ -5882,9 +5961,9 @@ pub enum ReinforcementRefusal {
     NotShakenNorDestroyed,
 }
 
-/// D7 (D4) — the Reinforcement judge for a unit whose owner asks to use it. Army books 3.6, Reinforcement: "When a unit
-/// where all models have this rule is Shaken or fully destroyed, you may remove it from the table as destroyed and place a
-/// new copy of it [...] this rule doesn't apply to the new copy of the unit." `own` = the unit's rule lines, `heroes` =
+/// D7 (D4) — the Reinforcement judge for a unit whose owner asks to use it. Army books 3.6, Reinforcement: when every
+/// model in a unit carries this rule and the unit is Shaken or fully destroyed, the owner may remove it as destroyed
+/// and place a new copy; this rule doesn't apply to the new copy. `own` = the unit's rule lines, `heroes` =
 /// each joined hero's rule lines (a joined hero is one of the unit's models); the name must match exactly ("Reinforcement
 /// Aura" is not the rule). `due` = its copy is already on the way, `spent` = the use is gone. The first failing check
 /// is the reason; `None` = the rule may fire.
@@ -5919,9 +5998,9 @@ pub struct ReinforcementZone {
     pub arrival_round: i64,
 }
 
-/// D7-R12/R10 — the Reinforcement landing zone of the unit `stat` removed in `round`. Army books 3.6.1: "At the beginning
-/// of the next round [...] you may place a new copy of it fully within 9" of any table edge, over 9" away from enemy
-/// units." The round-start arrival (`rollout::reinforcement_arrivals`) reads the same answer.
+/// D7-R12/R10 — the Reinforcement landing zone of the unit `stat` removed in `round`. Army books 3.6.1: at the next
+/// round's start, after Ambushers deploy, the owner may place a new copy wholly within 9" of a table edge and more than
+/// 9" from enemy units. The round-start arrival (`rollout::reinforcement_arrivals`) reads the same answer.
 pub fn reinforcement_zone(stat: &crate::unit::UnitStatic, round: i64, rules_epoch: u32) -> ReinforcementZone {
     ReinforcementZone {
         edge_m: stat.reinforcement.within_in * crate::IN2M,
@@ -5999,10 +6078,10 @@ pub struct ArrivalRings {
 /// D7 (M4) — the arrival rings of the unit `p` at `rules_epoch`, read off the rules registry the way the table reads
 /// them (ONE source: the Infiltrate alias set is the registry's, never a name list). Own and item-granted rules count.
 /// - Own ring: Infiltrate's when the unit carries Infiltrate itself or an alias that claims the family on the Infiltrate
-///   primitive (`reserve_claim`; Surprise Attack "Counts as having Infiltrate"), then the LARGEST `min_enemy_dist_in`
+///   primitive (`reserve_claim`; Surprise Attack reads as Infiltrate), then the LARGEST `min_enemy_dist_in`
 ///   over its rules riding that primitive (3" when none carries one, Regiments' Surprise Attack its own 1"); else 9".
 ///   From `EPOCH_132_INFILTRATE_AURA_RING` the unit's Aura Channel grants count as carried (GF Dwarf Guilds Infiltrate
-///   Aura: "This model and its unit get Infiltrate").
+///   Aura grants Infiltrate to the model and its unit).
 /// - Repel Ambushers: where the book fields it, its `min_dist_in` (12" when the entry carries none).
 /// - Ambush Beacon: its `beacon_in` (6" when the book does not field it).
 pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> ArrivalRings {
@@ -6018,8 +6097,8 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
             }
         }
     }
-    let infiltrator =
-        has_special_rule(&own.special_rules, "Infiltrate") || reserve_claim(reg, &own, rules_epoch).infiltrate_alias;
+    let claim = reserve_claim(reg, &own, rules_epoch);
+    let infiltrator = has_special_rule(&own.special_rules, "Infiltrate") || claim.infiltrate_alias;
     let names_of = |q: &crate::state::Profile| {
         let mut names: Vec<String> = Vec::new();
         for raw in q.special_rules.iter().chain(q.item_grants.iter()) {
@@ -6043,11 +6122,18 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         AMBUSH_MIN_ENEMY_DIST_M
     };
     // AoF: Regiments 3.6.1 Infiltrate "within 6\" of any table edge": the widest `edge_band_in` its Infiltrate rows read.
-    let edge_band_m = if infiltrator && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
-        own_names.iter()
-            .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
-            .map(|e| e.param_f("edge_band_in", 0.0))
-            .fold(0.0, f64::max) * crate::IN2M
+    // AoF: Regiments 3.6.1 Ambush "within 1\" of any table edge": the book's band for a non-Infiltrate reserve claim.
+    let edge_band_m = if infiltrator {
+        if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE) {
+            own_names.iter()
+                .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
+                .map(|e| e.param_f("edge_band_in", 0.0))
+                .fold(0.0, f64::max) * crate::IN2M
+        } else {
+            0.0
+        }
+    } else if claim.reserve {
+        crate::rules::book(&p.game_system).ambush_edge_band_at(rules_epoch).unwrap_or(0.0) * crate::IN2M
     } else {
         0.0
     };
@@ -6063,6 +6149,20 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         },
         edge_band_m,
     }
+}
+
+/// The rings of a unit on the table, read with the unit it has joined or that has joined it. GF / AoF army books 3.6.1,
+/// Repel Ambushers, runs from the bearer's whole unit: from `EPOCH_199_MARK_GRANTS` one living bearer, the host or a
+/// joined Hero (`attached_hero_rules` holds living ones only), gives it to every base. `host`: the living unit `p` joined.
+pub fn arrival_rings_joined(reg: &mut crate::rules::Registries, p: &crate::state::Profile,
+    host: Option<&crate::state::Profile>, rules_epoch: u32) -> ArrivalRings {
+    let mut rings = arrival_rings(reg, p, rules_epoch);
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let mut unit = host.unwrap_or(p).clone();
+        unit.special_rules.extend(unit.attached_hero_rules.concat());
+        rings.repel_m = rings.repel_m.max(arrival_rings(reg, &unit, rules_epoch).repel_m);
+    }
+    rings
 }
 
 /// How the deployment doors treat one unit (`deploy_unit_kind`), read off its rules and its book.
@@ -6137,6 +6237,31 @@ pub fn arrival_breach(own_in: f64, enemies: &[(f64, f64)]) -> Option<ArrivalBrea
     worst
 }
 
+/// D7 (M7) — the edge band breach of a human Ambush arrival, inches: `bases` are the judged bases of the unit and its
+/// joined Heroes, `board_w_in` / `board_d_in` the table (centred on the origin), `band_in` the rule's allowed band. The
+/// closest base edge is measured from the true base shape (round, oval or yawed square), not its circumscribing radius.
+/// AoF: Regiments Advanced Rules 3.6.1 Ambush "may be deployed within 1\" of any table edge".
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct ArrivalEdgeBreach {
+    pub gap_in: f64,
+    pub band_in: f64,
+}
+
+/// Whether a human arrival's closest base edge stands outside its edge band; `None` = no band, a non-finite base, or
+/// within the band. Warned and allowed (maintainer ruling 29.11.): this judges, it never refuses.
+pub fn arrival_edge_breach(bases: &[JudgedBase], board_w_in: f64, board_d_in: f64, band_in: f64) -> Option<ArrivalEdgeBreach> {
+    if !band_in.is_finite() || band_in <= 0.0 || !board_w_in.is_finite() || !board_d_in.is_finite()
+        || board_w_in <= 0.0 || board_d_in <= 0.0 {
+        return None;
+    }
+    let (half_w, half_d) = (board_w_in / 2.0 * crate::IN2M, board_d_in / 2.0 * crate::IN2M);
+    let gap_in = bases.iter().filter(|b| b.pos.0.is_finite() && b.pos.1.is_finite()).map(|b| {
+        let (ex, ez) = b.edge_extent_m();
+        (half_w - b.pos.0.abs() - ex).min(half_d - b.pos.1.abs() - ez) / crate::IN2M
+    }).fold(f64::INFINITY, f64::min);
+    (gap_in.is_finite() && (gap_in < -1e-6 || gap_in > band_in + 1e-6)).then_some(ArrivalEdgeBreach { gap_in, band_in })
+}
+
 /// D7 (M5) — one model's nearest friendly beacon (`SoloController.beacon_cover`).
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct BeaconRead {
@@ -6207,7 +6332,7 @@ pub struct FieldUnit {
     pub embarked: bool,
     pub repel_m: f64,
     pub beacon_m: f64,
-    pub models: Vec<((f64, f64), f64)>,
+    pub models: Vec<((f64, f64), f64, bool)>, // centre and pad in metres, projects the beacon
 }
 
 /// D7 (M4) — what one side's units project onto an Ambush arrival.
@@ -6217,7 +6342,7 @@ pub struct ArrivalProjection {
     pub enemies: Vec<ArrivalEnemy>,
     /// The units that cast those rings (indices into the units handed in), for the human arrival warning.
     pub enemy_units: Vec<usize>,
-    /// The waiver circles a FRIENDLY arrival may use, one per model, with its unit's index.
+    /// The waiver circles a friendly arrival may use, one per beacon bearer, with its unit index.
     pub beacons: Vec<(ArrivalBeacon, usize)>,
 }
 
@@ -6226,8 +6351,7 @@ pub struct ArrivalProjection {
 /// inside a transport cast nothing (an embarked unit is in its transport, not on the table: its transport's own
 /// models ring for it; its models park on the owner's tray; ruling 10.12.). Every other alive unit rings each of
 /// its models: pad = the model's base radius (closest point to closest point), min distance = its unit's Repel
-/// Ambushers ("Enemy units using Ambush must be set up over 12" away from this model's unit"; 0 = none). An Ambush
-/// Beacon carrier ("within 6" of this model") on the table projects its circle from each model.
+/// Ambushers distance (0 if absent). Only beacon bearers project a friendly arrival circle.
 pub fn arrival_projection(units: &[FieldUnit]) -> ArrivalProjection {
     let mut out = ArrivalProjection::default();
     for (i, u) in units.iter().enumerate() {
@@ -6235,9 +6359,9 @@ pub fn arrival_projection(units: &[FieldUnit]) -> ArrivalProjection {
             continue;
         }
         out.enemy_units.push(i);
-        out.enemies.extend(u.models.iter().map(|&(pos, pad_m)| ArrivalEnemy { pos, min_dist_m: u.repel_m, pad_m }));
+        out.enemies.extend(u.models.iter().map(|&(pos, pad_m, _)| ArrivalEnemy { pos, min_dist_m: u.repel_m, pad_m }));
         if u.beacon_m > 0.0 {
-            out.beacons.extend(u.models.iter().map(|&(pos, _)| (ArrivalBeacon { pos, radius_m: u.beacon_m }, i)));
+            out.beacons.extend(u.models.iter().filter(|m| m.2).map(|&(pos, _, _)| (ArrivalBeacon { pos, radius_m: u.beacon_m }, i)));
         }
     }
     out

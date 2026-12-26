@@ -8,7 +8,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
 const TG := preload("res://test/support/takedown_game_table.gd")
-const SEED := 7          # every dice stream starts here in before_test, whatever earlier suites left behind
+const SEED := 39         # every dice stream starts here in before_test, whatever earlier suites left behind
 const RANGE_IN := 12.0   # carrier to target, inside the 36" rifle and clear of the 1" melee gap
 ## The shooter of both positive tests: the probe list's Takedown carrier (the red leg used the carrier-free control).
 const SHOOTER_LIST := "carrier_list"
@@ -91,12 +91,12 @@ func test_takedown_game(timeout := 300000, do_skip := not TG.has_input(),
 	assert_bool(r["finished"]).override_failure_message("the activation never finished: %s" % [r["lines"]]).is_true()
 	assert_bool(r["prompted"]).override_failure_message("the pick prompt never opened: %s" % [r["lines"]]).is_true()
 	var last: int = (r["wounds"] as Array).size() - 1
-	# Seed 7, recorded: the Takedown attack hits on a 6, the defender rolls a 2 (no block) and the clicked last model
-	# dies; the rifle's own hit (a 5) is blocked on a 6, so every bystander keeps all its wounds.
+	# Seed 39: of the two Takedown dice (5 1), only the 5 hits. The defender rolls a 2 and the clicked last model
+	# dies; the rifle's own hit (a 4) is blocked on a 6, so every bystander keeps all its wounds.
 	assert_array(r["wounds"]).override_failure_message("the clicked last model is not the only one wounded: %s -> %s %s" % [
 		r["before"], r["wounds"], r["lines"]]).is_equal((r["before"] as Array).slice(0, last) + [0])
 	assert_array(r["lines"]).override_failure_message("the recorded dice changed: %s" % [r["lines"]]) \
-		.contains(["You: 6 → 1 hit (3+)", "You: 5 → 1 hit (3+)"])
+		.contains(["You: 5 1 → 1 hit (3+)", "You: 4 → 1 hit (3+)"])
 	assert_str("\n".join(r["lines"])).contains("defends: 2 → 0 blocks (6+)").contains("defends: 6 → 1 block (6+)")
 	assert_array(TG.takedown_lines(r["lines"]).filter(func(l: String) -> bool: return l.ends_with("is killed"))) \
 		.override_failure_message("no named Takedown kill line: %s" % [r["lines"]]).is_not_empty()

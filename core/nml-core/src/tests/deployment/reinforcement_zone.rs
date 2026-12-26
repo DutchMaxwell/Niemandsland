@@ -1,7 +1,7 @@
 //! D7-R12/R10 + R8 — `reinforcement_zone` (where and when a Reinforcement copy lands) and `reinforcement_place_outcome`
-//! (the whole copy or the return is lost). Army books 3.6.1, Reinforcement: "At the beginning of the next round after a
-//! unit where all models have this rule is destroyed, after Ambushers have been deployed, you may place a new copy of it
-//! fully within 9" of any table edge, over 9" away from enemy units."
+//! (the whole copy or the return is lost). Army books 3.6.1, Reinforcement: at the start of the next round after a unit
+//! whose models all carry this rule is destroyed, and after Ambushers deploy, the owner may place a new copy wholly
+//! within 9" of a table edge and more than 9" from enemy units.
 
 use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_73_V36};
 use crate::deployment::{reinforcement_place_outcome, reinforcement_zone, ReinforcementPlace, AMBUSH_MIN_ENEMY_DIST_M};

@@ -212,6 +212,16 @@
 			"faction_folder": "halflings",
 			"version": "3.6.1"
 		},
+		"4SBY8ONErd3HUxle": {
+			"book_name": "Treasure Hunters",
+			"faction_folder": "treasure_hunters",
+			"version": "3.6.1"
+		},
+		"4ZMoS6P-3zRZUl51": {
+			"book_name": "Shortling Alliances",
+			"faction_folder": "shortling_alliances",
+			"version": "3.6.1"
+		},
 		"8siLk9I6-H8lk78b": {
 			"book_name": "Havoc Dwarves",
 			"faction_folder": "havoc_dwarves",
@@ -227,6 +237,11 @@
 			"faction_folder": "sky_city_dwarves",
 			"version": "3.6.1"
 		},
+		"Bsir5TSffxMozeGY": {
+			"book_name": "Trade Federations",
+			"faction_folder": "trade_federations",
+			"version": "3.6.1"
+		},
 		"BubhE1kUpgYbqZvW": {
 			"book_name": "Saurians",
 			"faction_folder": "saurians",
@@ -235,6 +250,11 @@
 		"CNOmkR5Q2C7Dc4Nm": {
 			"book_name": "Change Disciples",
 			"faction_folder": "change_disciples",
+			"version": "3.6.1"
+		},
+		"CuyCCyZTIHo5rc0Z": {
+			"book_name": "Daemons of Lust",
+			"faction_folder": "daemons_of_lust",
 			"version": "3.6.1"
 		},
 		"FF4UemWHh60T1VRq": {
@@ -267,6 +287,11 @@
 			"faction_folder": "havoc_warriors",
 			"version": "3.6.1"
 		},
+		"Q59-nh6A1AhRBrLR": {
+			"book_name": "Daemons of War",
+			"faction_folder": "daemons_of_war",
+			"version": "3.6.1"
+		},
 		"RJDq2ZD7wjlAcUVB": {
 			"book_name": "Dwarves",
 			"faction_folder": "dwarves",
@@ -275,6 +300,11 @@
 		"RgHxqAlAXnUuF3ty": {
 			"book_name": "Kingdom of Angels",
 			"faction_folder": "kingdom_of_angels",
+			"version": "3.6.1"
+		},
+		"T0CE9PUv4YDjbrjJ": {
+			"book_name": "Crazed Zealots",
+			"faction_folder": "crazed_zealots",
 			"version": "3.6.1"
 		},
 		"TciwNI3AOMXAM-dr": {
@@ -287,9 +317,24 @@
 			"faction_folder": "war_disciples",
 			"version": "3.6.1"
 		},
+		"TngTE5FtTZNKEHuG": {
+			"book_name": "Hidden Syndicates",
+			"faction_folder": "hidden_syndicates",
+			"version": "3.6.1"
+		},
 		"VU1EFPa2uODffW8D": {
 			"book_name": "Duchies of Vinci",
 			"faction_folder": "duchies_of_vinci",
+			"version": "3.6.1"
+		},
+		"ZORJcHSuqj4T4QP3": {
+			"book_name": "Furious Tribes",
+			"faction_folder": "furious_tribes",
+			"version": "3.6.1"
+		},
+		"_6i8hfKF0YvVL2K4": {
+			"book_name": "Hired Guards",
+			"faction_folder": "hired_guards",
 			"version": "3.6.1"
 		},
 		"a_HXTYv06IFtSs9G": {
@@ -297,9 +342,19 @@
 			"faction_folder": "ossified_undead",
 			"version": "3.6.1"
 		},
+		"bNSIMUiXr93FhqJE": {
+			"book_name": "Outskirt Raiders",
+			"faction_folder": "outskirt_raiders",
+			"version": "3.6.1"
+		},
 		"bPAtRGFrpFfyAjLW": {
 			"book_name": "High Elves",
 			"faction_folder": "high_elves",
+			"version": "3.6.1"
+		},
+		"cF1dpwd4bhYsNhsf": {
+			"book_name": "Brute Clans",
+			"faction_folder": "brute_clans",
 			"version": "3.6.1"
 		},
 		"gHTrjw-g76vfGCSt": {
@@ -312,6 +367,11 @@
 			"faction_folder": "human_empire",
 			"version": "3.6.1"
 		},
+		"kQRIk8Zu_bQ58pnB": {
+			"book_name": "Merchant Unions",
+			"faction_folder": "merchant_unions",
+			"version": "3.6.1"
+		},
 		"lpRj9EBwROpO1um7": {
 			"book_name": "Ogres",
 			"faction_folder": "ogres",
@@ -320,6 +380,11 @@
 		"mdT4HVzHUmxGevc_": {
 			"book_name": "Ghostly Undead",
 			"faction_folder": "ghostly_undead",
+			"version": "3.6.1"
+		},
+		"n_YscnPzKx93ekFl": {
+			"book_name": "Mercenaries",
+			"faction_folder": "mercenaries",
 			"version": "3.6.1"
 		},
 		"q9BQlBp583ZuuOnQ": {
@@ -350,6 +415,16 @@
 		"upWNWC9UIXtQP2o_": {
 			"book_name": "Plague Disciples",
 			"faction_folder": "plague_disciples",
+			"version": "3.6.1"
+		},
+		"vJuokTQpJWj3_MrJ": {
+			"book_name": "Daemons of Plague",
+			"faction_folder": "daemons_of_plague",
+			"version": "3.6.1"
+		},
+		"yxVDySKYQYRhdEgA": {
+			"book_name": "Daemons of Change",
+			"faction_folder": "daemons_of_change",
 			"version": "3.6.1"
 		},
 		"zZ3RNHVtFJIZqzzN": {
@@ -601,6 +676,11 @@
 		}
 	},
 	"gff": {
+		"04z57ua0bwth37zh": {
+			"book_name": "Daemons of Change",
+			"faction_folder": "daemons_of_change",
+			"version": "3.6.1"
+		},
 		"1wj1ysgxpuuz9bc7": {
 			"book_name": "Orc Marauders",
 			"faction_folder": "orc_marauders",
@@ -651,9 +731,49 @@
 			"faction_folder": "blessed_sisters",
 			"version": "3.6.1"
 		},
+		"8P8zHTe_MQtawcCN": {
+			"book_name": "Psycho Cults",
+			"faction_folder": "psycho_cults",
+			"version": "3.6.1"
+		},
+		"9qvy1oufoangt2gl": {
+			"book_name": "Daemons of Lust",
+			"faction_folder": "daemons_of_lust",
+			"version": "3.6.1"
+		},
 		"BKi_hJaJflN8ZorH": {
 			"book_name": "Jackals",
 			"faction_folder": "jackals",
+			"version": "3.6.1"
+		},
+		"G5uvPlnfxPg3EcYG": {
+			"book_name": "Shortling Federations",
+			"faction_folder": "shortling_federations",
+			"version": "3.6.1"
+		},
+		"NiptqIlNnPHx7x-X": {
+			"book_name": "Berserker Clans",
+			"faction_folder": "berserker_clans",
+			"version": "3.6.1"
+		},
+		"U6hwlur14RpnInZr": {
+			"book_name": "Saurian Starhosts",
+			"faction_folder": "saurian_starhosts",
+			"version": "3.6.1"
+		},
+		"_5ObRZWuPMwProbC": {
+			"book_name": "City Runners",
+			"faction_folder": "city_runners",
+			"version": "3.6.1"
+		},
+		"bF00yJmGNJ7VxfkN": {
+			"book_name": "Badland Nomads",
+			"faction_folder": "badland_nomads",
+			"version": "3.6.1"
+		},
+		"cV1jqgtZj8sf57ld": {
+			"book_name": "Mercenaries",
+			"faction_folder": "mercenaries",
 			"version": "3.6.1"
 		},
 		"dnthspt7c0klhmt8": {
@@ -681,6 +801,11 @@
 			"faction_folder": "dwarf_guilds",
 			"version": "3.6.1"
 		},
+		"fmuqw5lr5l6dq0mq": {
+			"book_name": "Daemons of Plague",
+			"faction_folder": "daemons_of_plague",
+			"version": "3.6.1"
+		},
 		"gk7me4sgn9s740kw": {
 			"book_name": "Dark Prime Brothers",
 			"faction_folder": "dark_prime_brothers",
@@ -706,9 +831,19 @@
 			"faction_folder": "goblin_reclaimers",
 			"version": "3.6.1"
 		},
+		"mI0ZlbFpoT0VqC3M": {
+			"book_name": "Brute Coalitions",
+			"faction_folder": "brute_coalitions",
+			"version": "3.6.1"
+		},
 		"nyh41t82jugcdq8m": {
 			"book_name": "Elven Jesters",
 			"faction_folder": "elven_jesters",
+			"version": "3.6.1"
+		},
+		"o4D-c-28lvmybgc5": {
+			"book_name": "Shadow Leagues",
+			"faction_folder": "shadow_leagues",
 			"version": "3.6.1"
 		},
 		"oqnnu0gk8q6hyyny": {
@@ -716,9 +851,19 @@
 			"faction_folder": "prime_brothers",
 			"version": "3.6.1"
 		},
+		"prsajf5ot936qznk": {
+			"book_name": "Daemons of War",
+			"faction_folder": "daemons_of_war",
+			"version": "3.6.1"
+		},
 		"q11la9v8h1heu9ja": {
 			"book_name": "Dark Elf Raiders",
 			"faction_folder": "dark_elf_raiders",
+			"version": "3.6.1"
+		},
+		"qLonG2G2KzkRQoGf": {
+			"book_name": "Mega-Corps",
+			"faction_folder": "mega_corps",
 			"version": "3.6.1"
 		},
 		"r6hr29338u4micfw": {
@@ -734,6 +879,16 @@
 		"rvvb3kdn2x2pqkki": {
 			"book_name": "Watch Brothers",
 			"faction_folder": "watch_brothers",
+			"version": "3.6.1"
+		},
+		"tH3gqRwsigE87z5H": {
+			"book_name": "Worker Unions",
+			"faction_folder": "worker_unions",
+			"version": "3.6.1"
+		},
+		"ukrBO4ITaKUpUFeO": {
+			"book_name": "Security Forces",
+			"faction_folder": "security_forces",
 			"version": "3.6.1"
 		},
 		"vux1Y5vvULmaxZ8P": {
@@ -779,6 +934,11 @@
 		"z8205ez2boggzs22": {
 			"book_name": "DAO Union",
 			"faction_folder": "dao_union",
+			"version": "3.6.1"
+		},
+		"zpaY1LFqVk-ZJdvW": {
+			"book_name": "Voidspace Stalkers",
+			"faction_folder": "voidspace_stalkers",
 			"version": "3.6.1"
 		},
 		"zz3kp5ry7ks6mxcx": {

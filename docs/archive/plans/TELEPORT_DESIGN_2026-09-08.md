@@ -8,11 +8,11 @@ recorded teleport decision and a placement policy seam exist. This note designs 
 
 ## 1. The rule texts and their common shape
 
-| name | text (verbatim, snapshot books) | registry params |
+| name | rule in our words (the text is the same in all snapshot books) | registry params |
 |---|---|---|
-| Teleport | "Once per activation, before attacking, you may place this model anywhere fully within 3\" of its position when using Advance/Charge actions, or fully within 6\" of its position when using Rush actions." | `advance_bonus_in: 3.0, rush_bonus_in: 6.0` (primitive: `Teleport`) |
+| Teleport | once per activation, before attacking, the model may be placed anywhere wholly within 3\" of where it stands on Advance/Charge, or within 6\" of it on Rush. | `advance_bonus_in: 3.0, rush_bonus_in: 6.0` (primitive: `Teleport`) |
 | Teleport Aura | "This model and its unit get Teleport." — a pure grant | `grants: "Teleport"` (primitive: `Aura Channel`) |
-| Ethereal | "Once per activation, before attacking, place this model anywhere fully within 6\" of its position. This model moves -6\" when using Advance, and -6\" when using Rush/Charge." | `advance_bonus_in: 0.0, rush_bonus_in: 0.0, advance_mod: -6, rush_mod: -6` (primitive: `Teleport`) |
+| Ethereal | Once per activation, before attacking, place the model anywhere wholly within 6\" of where it stands; it moves -6\" on Advance and -6\" on Rush/Charge. | `advance_bonus_in: 0.0, rush_bonus_in: 0.0, advance_mod: -6, rush_mod: -6` (primitive: `Teleport`) |
 
 Common shape — the primitive is a **discretionary reposition**:
 

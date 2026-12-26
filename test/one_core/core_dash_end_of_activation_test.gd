@@ -86,7 +86,7 @@ func test_human_dash_opens_existing_drag_window_on_end_and_closes_on_second_end(
 
 	var stay_open: bool = await CoreActivation.end(_main, gu)
 	assert_bool(stay_open).is_true()
-	assert_bool(CoreActivation.dash_open(gu.unit_id)).is_true()
+	assert_bool(CoreActivation.last_move_open(gu)).is_true()
 	assert_int(int(gu.unit_properties.get("dash_round", -1))).is_equal(1)
 	var b: Dictionary = CoreActivation.bands(_main, gu)
 	assert_bool(int(b.get("advance", 0)) >= 2 and int(b.get("advance", 0)) <= 4).is_true()
@@ -96,13 +96,13 @@ func test_human_dash_opens_existing_drag_window_on_end_and_closes_on_second_end(
 
 	var second_end: bool = await CoreActivation.end(_main, gu)
 	assert_bool(second_end).is_false()
-	assert_bool(CoreActivation.dash_open(gu.unit_id)).is_false()
+	assert_bool(CoreActivation.last_move_open(gu)).is_false()
 	# Once per round (`per_round: true`): a second activation in the same round does not re-open Dash.
 	CoreActivation.close_session(_main, gu.unit_id)
 	assert_bool(CoreActivation.open_session(_main, gu)).is_true()
 	CoreActivation.last_target = _foe
 	assert_bool(await CoreActivation.end(_main, gu)).is_false()
-	assert_bool(CoreActivation.dash_open(gu.unit_id)).is_false()
+	assert_bool(CoreActivation.last_move_open(gu)).is_false()
 
 
 func test_shaken_human_dash_unit_recovers_without_opening_dash_at_198() -> void:
@@ -120,7 +120,7 @@ func test_shaken_human_dash_unit_recovers_without_opening_dash_at_198() -> void:
 	assert_bool(CoreActivation.open_session(_main, gu)).is_true()
 	var stay_open: bool = await CoreActivation.end(_main, gu)
 	assert_bool(stay_open).is_false()
-	assert_bool(CoreActivation.dash_open(gu.unit_id)).is_false()
+	assert_bool(CoreActivation.last_move_open(gu)).is_false()
 	assert_int(int(gu.unit_properties.get("dash_round", -1))).is_equal(-1)
 
 
@@ -140,7 +140,7 @@ func test_immobile_human_dash_unit_does_not_open_dash_at_198() -> void:
 	CoreActivation.last_target = _foe
 	var stay_open: bool = await CoreActivation.end(_main, gu)
 	assert_bool(stay_open).is_false()
-	assert_bool(CoreActivation.dash_open(gu.unit_id)).is_false()
+	assert_bool(CoreActivation.last_move_open(gu)).is_false()
 	assert_int(int(gu.unit_properties.get("dash_round", -1))).is_equal(-1)
 
 

@@ -390,6 +390,12 @@ fn moved_bases(state: &State, u: usize) -> Vec<([f64; 3], [f64; 2])> {
     }).collect()
 }
 
+/// Block `u` where its models stand: every base of the unit and its joined Heroes, turned with the tray.
+pub(crate) fn standing_rects(state: &State, u: usize) -> Vec<Obb> {
+    let Some(yaw) = block(state, u).map(|b| b.facing_rad) else { return Vec::new() };
+    moved_bases(state, u).into_iter().map(|(p, he)| Obb { c: [p[0], p[2]], he, yaw, kind: crate::terrain::NONE, slabs: Vec::new() }).collect()
+}
+
 /// The block move of regiment unit `u` (named `name`) to the end pose `to`, by `mode` within `band`: the path through
 /// `snap` and `decompose`, every model moved as one rigid frame, no base swept THROUGH another unit's models on a leg
 /// (Charge too; the pivot ignores units and terrain), and the end clear of every other unit, at least 1" away unless

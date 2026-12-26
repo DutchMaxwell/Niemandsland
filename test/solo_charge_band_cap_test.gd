@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## #183 (EPOCH_77_CHARGE_CAP): no charging model walks past its band (arc cap), and each model pays its own snap
-## (GF 3.6 p.9 "Charging MODELS must move by up to 12\""). Formations: 35x60 mm ovals, nearest edge 1.5" from a
+## (GF 3.6 p.9: a charge moves a model up to 12"). Formations: 35x60 mm ovals, nearest edge 1.5" from a
 ## 40 mm target with two more enemy bases 2.2" to its sides, so the trailing routes wrap far around.
 
 const IN2M := 0.0254

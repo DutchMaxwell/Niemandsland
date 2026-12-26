@@ -2,6 +2,7 @@
 //! words go in as a plain dictionary, the answer comes out as one. Neither call hands Seams to the core.
 use crate::{actcall, plain};
 use godot::prelude::*;
+use nml_core::activation::Input;
 use nml_core::dangerous::{DangerousArgs, DangerousStep, WoundMoraleArgs};
 use nml_core::dice::Morale;
 use nml_core::effect::{EffectHitsArgs, EffectStep, SurpriseStep};
@@ -177,12 +178,16 @@ pub fn morale_step_of(state: &State, step: MoraleStep) -> VarDictionary {
 }
 
 pub fn dangerous_args_of(opts: &VarDictionary) -> (DangerousArgs, Option<u32>) {
+    let placed = |k: &str| opts.get(k).and_then(|v| actcall::input_of(&v)).and_then(|p| match p { Input::Placed { at, trails, .. } => Some((at, trails)), _ => None });
     let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
     (DangerousArgs {
+        protection: opts.get("protection").map(|v| plain::text(&v)),
         dice: opts.get("dice").map_or(0, |v| plain::int(&v)), unstable: flag("unstable", false), wreck: flag("wreck", false),
         cite: opts.get("cite").map_or_else(String::new, |v| plain::text(&v)), human_owner: flag("human_owner", false),
         check_morale: flag("check_morale", false), skip_hero: !flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
         land: flag("land", false), morale_alloc: morale_alloc_of(opts),
+        // `walked` = the session's `placed` input: the move this test is owed for.
+        walked: placed("walked"), stepped: placed("stepped"),
     }, opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok()))
 }
 
@@ -242,8 +247,9 @@ pub fn effect_args_of(opts: &VarDictionary) -> (EffectHitsArgs, Option<u32>) {
     let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
     let epoch = opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok());
     let human_owner = flag("human_owner", false);
+    let protection = opts.get("protection").map(|v| plain::text(&v));
     if text("source", "") == "trap" {
-        return (EffectHitsArgs::mission_trap(human_owner), epoch);
+        return (EffectHitsArgs { protection, ..EffectHitsArgs::mission_trap(human_owner) }, epoch);
     }
     (
         EffectHitsArgs {
@@ -253,6 +259,7 @@ pub fn effect_args_of(opts: &VarDictionary) -> (EffectHitsArgs, Option<u32>) {
             hits: int("hits", 0),
             ap: int("ap", 0),
             melee_defense: flag("melee_defense", true),
+            protection,
             human_owner,
         },
         epoch,
@@ -305,8 +312,9 @@ pub fn surprise_step_of(state: &State, statics: &[nml_core::unit::UnitStatic], r
             d.set("count", count); d.set("target", target); d.set("owner", owner.as_str()); d.set("owner_key", owner_key.as_str());
             d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
         }
-        SurpriseStep::NeedChoice { id, options, owner, lines, landings } => {
+        SurpriseStep::NeedChoice { id, options, owner, wounds, lines, landings } => {
             d.set("step", "need_choice"); d.set("id", id.as_str()); d.set("options", &options_of(&options)); d.set("owner", owner.as_str());
+            d.set("wounds", wounds);
             d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
         }
         SurpriseStep::Done { state: next, landings, lines, latched } => {

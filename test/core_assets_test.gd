@@ -43,6 +43,25 @@ func test_stage_copies_every_file_byte_for_byte_and_is_idempotent() -> void:
 	assert_int(CoreAssets.stage(DIR)).is_equal(0)
 
 
+## The same version exported twice with a one-digit change keeps the size: the staged copy must follow the build.
+func test_stage_replaces_a_stale_copy_of_the_same_size() -> void:
+	CoreAssets.stage(DIR)
+	var rel: String = CoreAssets.FILES[0]
+	var stale := FileAccess.get_file_as_bytes(DIR + rel)
+	stale[stale.size() - 2] = 0 if stale[stale.size() - 2] != 0 else 1
+	var f := FileAccess.open(DIR + rel, FileAccess.WRITE)
+	f.store_buffer(stale)
+	f.close()
+	assert_int(CoreAssets.stage(DIR)).override_failure_message("the stale copy was kept").is_equal(1)
+	assert_bool(FileAccess.get_file_as_bytes(DIR + rel) == FileAccess.get_file_as_bytes("res://" + rel)).is_true()
+
+
+## The binding asks this script by path and method name (`lib.rs staged_root`): a rename must fail here.
+func test_the_core_can_ask_for_the_root_by_path() -> void:
+	var script: Object = load("res://scripts/solo/core_assets.gd")
+	assert_str(str(script.call("root"))).is_equal(CoreAssets.root())
+
+
 func test_stage_dir_is_versioned_and_root_is_a_directory() -> void:
 	var ver := str(ProjectSettings.get_setting("application/config/version", "0.0.0"))
 	assert_str(CoreAssets.stage_dir()).is_equal("user://nml_core/%s/" % ver)

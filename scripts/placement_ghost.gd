@@ -113,21 +113,12 @@ func begin(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2,
 		cyl.bottom_radius = cyl.top_radius
 		cyl.height = 0.004
 		disc.mesh = cyl
-		disc.material_override = _mat(Color(0.3, 1.0, 0.4, 0.45))
+		disc.material_override = _mat(placement_color(true))
 		add_child(disc)
 		_discs.append(disc)
 	match String(_zone.get("kind", "")):
 		"circle":
-			# The rule zone as a flat ring around the transport (the base-edge 6" boundary).
-			var zone_c := _zone["c"] as Vector3
-			var zone_m := float(_zone["m"])
-			var ring := MeshInstance3D.new()
-			var torus := TorusMesh.new()
-			torus.inner_radius = maxf(zone_m - 0.004, 0.001)
-			torus.outer_radius = zone_m
-			ring.mesh = torus
-			ring.material_override = _mat(Color(0.4, 0.9, 1.0, 0.5))
-			ring.position = Vector3(zone_c.x, GHOST_Y, zone_c.z)
+			var ring := range_ring(_zone["c"], float(_zone["m"]))
 			add_child(ring)
 			_zone_visuals.append(ring)
 		"edge_strip":
@@ -157,7 +148,23 @@ func begin(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2,
 	_refresh()
 
 
-func _mat(c: Color) -> StandardMaterial3D:
+## A tabletop range in metres, centred on the given world position.
+static func range_ring(center: Vector3, radius_m: float) -> MeshInstance3D:
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = maxf(radius_m - 0.004, 0.001)
+	torus.outer_radius = radius_m
+	ring.mesh = torus
+	ring.material_override = _mat(Color(0.4, 0.9, 1.0, 0.5))
+	ring.position = Vector3(center.x, GHOST_Y, center.z)
+	return ring
+
+
+static func placement_color(ok: bool) -> Color:
+	return Color(0.3, 1.0, 0.4, 0.45) if ok else Color(1.0, 0.25, 0.2, 0.5)
+
+
+static func _mat(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -210,7 +217,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _refresh() -> void:
 	var ok := is_valid_now()
-	var col := Color(0.3, 1.0, 0.4, 0.45) if ok else Color(1.0, 0.25, 0.2, 0.5)
+	var col := placement_color(ok)
 	var pts := placement_positions()
 	for i in _discs.size():
 		var disc := _discs[i] as MeshInstance3D
@@ -218,6 +225,11 @@ func _refresh() -> void:
 		if i < pts.size():
 			var p := pts[i] as Vector3
 			disc.position = Vector3(p.x, GHOST_Y, p.z)
+
+
+## The same way out as Esc.
+func cancel() -> void:
+	_finish(false)
 
 
 func _finish(committed: bool) -> void:

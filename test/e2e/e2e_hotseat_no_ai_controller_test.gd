@@ -88,6 +88,7 @@ func test_the_next_round_button_stays_on_the_hotseat_branch(timeout := 120000) -
 	_register(2, "Raiders", Vector3(0.3, 0.0, 0.0))
 	_hotseat_automatic()
 	SoloHarness.controller(_main)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	var before: int = _main.opr_army_manager.current_round
 	await _main._do_next_round()
 	assert_int(_main.opr_army_manager.current_round).is_equal(before + 1)

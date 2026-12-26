@@ -129,6 +129,110 @@ use super::*;
         );
     }
 
+    /// From 199 the relay link reaches any living model of the receiving unit: its host 24.25" from the relay, its joined
+    /// Hero 23.75". Below 199, and with the Hero dead, the host alone is measured.
+    #[test]
+    fn the_relay_link_reaches_a_joined_hero() {
+        let buffed = |rules_epoch: u32, hero_alive: i64| {
+            let (mut st, statics) = ebr_line(rules_epoch, true, true);
+            st.positions[2] = vec![[26.25 * IN2M, 0.0, 0.0]];
+            st.positions[3] = vec![[25.75 * IN2M, 0.0, 0.0]];
+            st.radii = Rc::new(vec![vec![IN2M], vec![], vec![IN2M], vec![IN2M]]);
+            st.wounds[3] = vec![1];
+            st.alive[3] = hero_alive;
+            st.attached = Rc::new(vec![vec![], vec![], vec![3], vec![]]);
+            st.attached_to = Rc::new(vec![None, None, None, Some(2)]);
+            let action = Action {
+                kind: HOLD, unit: "a".into(), dest: None, shoot: None,
+                charge: None, patient: false, split: None, traced: None, teleport: None, };
+            let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+            let next = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+                &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11)).unwrap().0;
+            next.buffs[2].len()
+        };
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        assert_eq!((buffed(now, 1), buffed(now - 1, 1), buffed(now, 0)), (1, 0, 0));
+    }
+
+    /// From 199 the rule goes with its bearers: a Hero whose unit is dead reaches the carrier 16" away only if it has the
+    /// rule itself. In an older record a Hero alone picked nobody.
+    #[test]
+    fn a_dead_unit_relays_no_more_for_its_hero() {
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        let buffed = |rules_epoch: u32, unit_alive: i64, own_rule: bool| {
+            let (mut st, mut statics) = ebr_line(rules_epoch, true, true);
+            (statics[1].is_hero, statics[1].wounds_max) = (true, vec![1]);
+            statics[1].utility_buffs = std::mem::take(&mut statics[0].utility_buffs);
+            statics[1].ebr = if own_rule { statics[2].ebr.clone() } else { None };
+            statics[0].is_hero = false;
+            st.alive = vec![unit_alive, 1, 1, 0];
+            if unit_alive == 0 {
+                (st.wounds[0], st.positions[0]) = (vec![], vec![]);
+            }
+            (st.wounds[1], st.positions[1]) = (vec![1], vec![[0.0; 3]]);
+            st.radii = Rc::new(vec![vec![IN2M; unit_alive as usize], vec![IN2M], vec![IN2M], vec![]]);
+            st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+            st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+            let action = Action {
+                kind: HOLD, unit: "a".into(), dest: None, shoot: None,
+                charge: None, patient: false, split: None, traced: None, teleport: None, };
+            let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+            let next = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+                &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11)).unwrap().0;
+            assert_eq!(ebr_relayed(&statics, &st, 1, seams).contains(&2), unit_alive > 0 || own_rule);
+            next.buffs[2].len()
+        };
+        assert_eq!((buffed(now, 1, false), buffed(now, 0, false), buffed(now, 0, true)), (1, 0, 1));
+        assert_eq!(buffed(now - 1, 0, false), 0, "an older record");
+    }
+
+    /// The control from the other end: only the RELAY's joined Hero is within the 24" link (23.75"; the relay's host
+    /// 24.25"). Without that Hero, and below 199, the link does not reach.
+    #[test]
+    fn the_relay_link_is_measured_from_the_relays_hero_too() {
+        let buffed = |rules_epoch: u32, hero_alive: i64| {
+            let (mut st, statics) = ebr_line(rules_epoch, true, true);
+            st.positions[2] = vec![[26.25 * IN2M, 0.0, 0.0]];
+            st.positions[1] = vec![[0.5 * IN2M, 0.0, 0.0]];
+            st.radii = Rc::new(vec![vec![IN2M], vec![IN2M], vec![IN2M], vec![]]);
+            st.wounds[1] = vec![1];
+            st.alive[1] = hero_alive;
+            st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+            st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+            let action = Action {
+                kind: HOLD, unit: "a".into(), dest: None, shoot: None,
+                charge: None, patient: false, split: None, traced: None, teleport: None, };
+            let seams = Seams { rules_epoch, hero_attach: true, ..Seams::default() };
+            let next = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+                &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(11)).unwrap().0;
+            next.buffs[2].len()
+        };
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        assert_eq!((buffed(now, 1), buffed(now - 1, 1), buffed(now, 0)), (1, 0, 0));
+    }
+
+    /// From 199 the log names the rule when a pick only works through it: the carrier at 16" gets its line, one within
+    /// the printed 12" gets none, and neither does the game recorded one epoch below.
+    #[test]
+    fn a_relayed_pick_names_extended_buff_range() {
+        let said = |rules_epoch: u32, at_in: f64| {
+            let (mut st, statics) = ebr_line(rules_epoch, true, true);
+            st.positions[2] = vec![[at_in * IN2M, 0.0, 0.0]];
+            let action = Action {
+                kind: HOLD, unit: "a".into(), dest: None, shoot: None,
+                charge: None, patient: false, split: None, traced: None, teleport: None, };
+            let (seams, mut tray) = (Seams { rules_epoch, ..Seams::default() }, Tray::supplied(Vec::new()));
+            let next = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+                &mut crate::rng::GodotRng::new(0), &mut tray).unwrap().0;
+            assert_eq!(next.buffs[2].len(), 1, "the buff lands either way, at {at_in}\"");
+            tray.all_lines().into_iter().map(|l| l.text).filter(|t| t.starts_with("Extended Buff Range:")).collect::<Vec<_>>()
+        };
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        assert_eq!(said(now, 16.0), ["Extended Buff Range: a picks b beyond 12\" with Enhanced Hold the Line Buff"]);
+        assert_eq!(said(now, 8.0), Vec::<String>::new());
+        assert_eq!(said(now - 1, 16.0), Vec::<String>::new());
+    }
+
     /// The both-ends gate: the TARGET must carry the rule itself ("another
     /// friendly unit WITH THIS RULE") -- without the target's own entry the
     /// relayed pick is refused (main.gd:16531-16532).
@@ -208,4 +312,105 @@ use super::*;
         let (st, mut statics) = ebr_line(7, true, true);
         statics[0].is_hero = false;
         assert!(ebr_relayed(&statics, &st, 0, seams).is_empty(), "no Hero in the relay unit");
+    }
+
+    // ------------------- the Firefight / Skirmish wording: the relay is its own unit --
+
+    /// Four friendly single models on 1" bases: the picking Hero (0, no carrier), a relay (1), a target (2) and a second
+    /// Hero (3, no carrier). `relay_gap` / `target_gap` are the base-to-base inches Hero→relay and relay→target.
+    fn small_line(relay_gap: f64, target_gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
+        let (mut st, mut statics) = ebr_line(epoch, true, true);
+        let link = Some(crate::unit::EbrStamp { relay_range_in: 24.0, hero_link_in: 6.0 });
+        statics[0].ebr = None;
+        statics[1] = UnitStatic { name: "relay".into(), ebr: link.clone(), ..statics[2].clone() };
+        statics[2].ebr = link;
+        statics[3] = UnitStatic { name: "other".into(), is_hero: true, ..statics[1].clone() };
+        statics[3].ebr = None;
+        st.alive = vec![1; 4];
+        st.wounds = vec![vec![1]; 4];
+        let relay_x = (relay_gap + 1.0) * IN2M;
+        st.positions[0] = vec![[0.0, 0.0, 0.0]];
+        st.positions[1] = vec![[relay_x, 0.0, 0.0]];
+        st.positions[2] = vec![[relay_x + (target_gap + 1.0) * IN2M, 0.0, 0.0]];
+        st.positions[3] = vec![[0.0, 0.0, 40.0 * IN2M]];
+        st.radii = Rc::new(vec![vec![0.5 * IN2M]; 4]);
+        (st, statics)
+    }
+
+    fn reaches(st: &State, statics: &[UnitStatic], epoch: u32) -> bool {
+        let all = UtilityBuff { max_targets: 4, ..statics[0].utility_buffs[0].clone() };
+        utility_targets(statics, st, 0, &all, Seams { rules_epoch: epoch, ..Seams::default() }, None).contains(&2)
+    }
+
+    /// Firefight / Skirmish army books 3.6.1: any friendly carrier within 6" of the picking Hero relays to a carrier
+    /// within 24" of it. The Hero needs not carry the rule.
+    #[test]
+    fn a_skirmish_relay_is_any_carrier_near_the_picking_hero() {
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        let (st, statics) = small_line(5.0, 23.0, now);
+        assert!(reaches(&st, &statics, now), "relay 5\" from the Hero, target 23\" from the relay");
+        assert_eq!(ebr_relayed(&statics, &st, 0, Seams { rules_epoch: now, ..Seams::default() }), vec![2], "the cast note");
+        assert!(!reaches(&st, &statics, now - 1), "a game recorded below keeps its pick");
+        for (relay_gap, target_gap, why) in [(6.1, 23.0, "relay 6.1\" from the Hero"), (5.0, 24.1, "target 24.1\" from the relay")] {
+            let (st, statics) = small_line(relay_gap, target_gap, now);
+            assert!(!reaches(&st, &statics, now), "{why}");
+        }
+    }
+
+    /// Only the PICKING Hero's distance counts, only a Hero picks, and only a unit on the table relays.
+    #[test]
+    fn a_skirmish_relay_needs_the_picker_and_a_unit_on_the_table() {
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        let (mut st, statics) = small_line(6.1, 23.0, now);
+        st.positions[3] = vec![[st.positions[1][0][0], 0.0, 2.0 * IN2M]];
+        assert!(!reaches(&st, &statics, now), "another Hero beside the relay does not help the picking one");
+        let (st, mut statics) = small_line(5.0, 23.0, now);
+        statics[0].is_hero = false;
+        assert!(!reaches(&st, &statics, now), "the rule lets a Hero pick, not another unit");
+        for case in ["fallen", "dormant", "embarked", "no rule"] {
+            let (mut st, mut statics) = small_line(5.0, 23.0, now);
+            st.command_epoch = now;
+            match case {
+                "fallen" => st.alive[1] = 0,
+                "dormant" => st.dormant[1] = true,
+                "embarked" => st.positions[1] = vec![],
+                _ => statics[1].ebr = None,
+            }
+            assert!(!reaches(&st, &statics, now), "{case}: no relay");
+        }
+    }
+
+    /// GF and AoF are unchanged: the carrier near the Hero is no relay, only the unit the Hero is in.
+    #[test]
+    fn a_gf_relay_is_still_the_heros_own_unit() {
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        let (st, mut statics) = small_line(5.0, 23.0, now);
+        for u in [1, 2] {
+            statics[u].ebr = Some(crate::unit::EbrStamp { relay_range_in: 24.0, hero_link_in: 0.0 });
+        }
+        assert!(!reaches(&st, &statics, now));
+        let (st, mut statics) = small_line(5.0, 13.0, now);
+        for u in [0, 2] {
+            statics[u].ebr = Some(crate::unit::EbrStamp { relay_range_in: 24.0, hero_link_in: 0.0 });
+        }
+        assert!(reaches(&st, &statics, now), "the Hero's own carrying unit relays");
+    }
+
+    /// The log names the unit that relayed; below the gate the game keeps its lines.
+    #[test]
+    fn a_skirmish_relayed_pick_names_the_relay_unit() {
+        let said = |epoch: u32| {
+            let (st, mut statics) = small_line(5.0, 13.0, epoch);
+            statics[0].utility_buffs[0].max_targets = 4;
+            let action = Action {
+                kind: HOLD, unit: "a".into(), dest: None, shoot: None,
+                charge: None, patient: false, split: None, traced: None, teleport: None, };
+            let (seams, mut tray) = (Seams { rules_epoch: epoch, ..Seams::default() }, Tray::supplied(Vec::new()));
+            resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams,
+                &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+            tray.all_lines().into_iter().map(|l| l.text).filter(|t| t.starts_with("Extended Buff Range:")).collect::<Vec<_>>()
+        };
+        let now = crate::acts::CURRENT_RULES_EPOCH;
+        assert_eq!(said(now), ["Extended Buff Range: a picks b beyond 12\" with Enhanced Hold the Line Buff, relayed by relay"]);
+        assert_eq!(said(now - 1), Vec::<String>::new());
     }

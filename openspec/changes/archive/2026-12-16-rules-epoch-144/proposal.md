@@ -9,11 +9,11 @@ Whole-side core deployment (`deployment::place_turn`) filters enemy bases by thr
    *Ambush*, *VIP Escort*, and *The Rescue*): units deploy `"over 12\" away from enemy units"` with no Scout or
    Vanguard exemption (`BaseFilter::All`).
 2. **Scout** (*Grimdark Future Advanced Rulebook v3.6.0*, p. 14 L819–825; *Age of Fantasy Advanced Rulebook v3.6.0*,
-   p. 14 L854–859): `"May be set aside before deployment. After all other units are deployed, may be deployed anywhere
-   fully within 9\" of their deployment zone, over 9\" away from non-Scout enemy units."` (`BaseFilter::NonScout`).
+   p. 14 L854–859): may be set aside before deployment; once all other units are down, it may be deployed
+   anywhere wholly within 9\" of its deployment zone and over 9\" from non-Scout enemy units. (`BaseFilter::NonScout`).
 3. **Vanguard** (v3.6.1 army books — e.g. *Battle Brothers*, *Eternal Wardens*, *Rebel Guerrillas*, *Saurians*,
-   *Daemons of Change*): `"After this model is deployed, it may be placed anywhere fully within 9\" of its position,
-   over 9\" away from non-Vanguard enemy units."` (`BaseFilter::NonVanguard`).
+   *Daemons of Change*): after this model is deployed, it may be placed anywhere wholly within 9\" of its position and
+   over 9\" from non-Vanguard enemy units. (`BaseFilter::NonVanguard`).
 
 The live AI deployment door (`NmlCore.deploy_place` -> `deployment::deploy_turn_for_enemies` /
 `deploy_turn_enemy_bases`) currently applies only the Scout-vs-Scout exemption (`!(spec.scout && e.scout)`), inherited

@@ -264,7 +264,7 @@ use crate::rules::{Spell, SpellModifier};
         assert_eq!(st.casts[3], 2, "older records keep the 18.5\" centre: {:?}", st.casts);
     }
 
-    /// GF v3.6.1 Spell Accumulator: only "Casters from other friendly units within 12\"" spend a battery's tokens. From
+    /// GF v3.6.1 Spell Accumulator: only another friendly caster within 12" may spend a battery's tokens. From
     /// `EPOCH_165_SPELL_LENDER_UNITS` an enemy battery 9" from the caster with no caster of its own side keeps its
     /// tokens; an enemy caster 3" from it and 12" from the casting model spends them against the cast. The epoch below
     /// let the battery oppose alone.

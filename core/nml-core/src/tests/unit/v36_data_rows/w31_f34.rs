@@ -95,7 +95,8 @@ fn the_human_empire_versatile_warrior_aura_row_is_replay_neutral() {
         let header = read_act_header(&HEADER.replace("\"game_system\":\"gf\"", "\"game_system\":\"aof\"")
             .replace("\"faction_folder\":\"robot_legions\"", "\"faction_folder\":\"human_empire\"")
             .replace(from, to)).expect("HEADER parses");
-        UnitStatic::build_for(&mut Registries::new(root), header.profiles.get("carrier").expect("carrier"), epoch)
+        // `lent_uses` is a table of the whole book, and the row is one more line in it; the unit itself must read the same.
+        UnitStatic { lent_uses: None, ..UnitStatic::build_for(&mut Registries::new(root), header.profiles.get("carrier").expect("carrier"), epoch) }
     };
     for carry in [printed, joined] {
         let differ: Vec<u32> = (0..=crate::acts::CURRENT_RULES_EPOCH)

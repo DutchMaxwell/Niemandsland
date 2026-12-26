@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## One-core activation start (Reanimation) witness and door suite.
 ## Compares `CoreActivation.run_start` against the frozen 17-case table golden recorded on origin/main
 ## (`test/fixtures/one_core/golden_reanimation_table.json`) under D-PAR1, and pins interactive click
-## allocation (solo + hotseat + online/batch/both-AI gates), Activate lifecycle (refused check_begin,
+## allocation (solo + hotseat + online sync, batch/both-AI gates), Activate lifecycle (refused check_begin,
 ## Cancel lock, Cancel snapshot clear, re-Activate after damage, Surprise + Reanimation human volley,
 ## Auto shoot paid-merge), and online restored-position / AoF:R regiment tray sync.
 ##
@@ -381,7 +381,9 @@ func test_frozen_table_golden_matches_core_start(timeout := 180000) -> void:
 		elif cname == "joined_hero_lacks_rule" or cname == "shaken_with_joined_hero_lacking_rule":
 			assert_bool(got_lines.any(func(s: String) -> bool: return s.contains("a joined model lacks the rule"))).is_true()
 		elif cname == "aura_bearer_fallen":
-			assert_bool(got_lines.any(func(s: String) -> bool: return s.contains("Aura bearer has fallen"))).is_true()
+			# From epoch 199 the unit has lost the lent rule before its start, and that line gives the reason.
+			assert_int(got_lines.filter(func(s: String) -> bool: return s.ends_with(" loses Reanimation - the aura's bearer has fallen")).size()) \
+				.override_failure_message("%s: %s" % [cname, got_lines]).is_equal(1)
 		var core: Object = _main.solo_controller._core_node_ready()
 		assert_int(int(core.live_handles())).override_failure_message("%s leaked core handle" % cname).is_equal(0)
 	await E2EBoot.settle(get_tree())
@@ -470,7 +472,7 @@ func test_a_joined_carrier_can_request_a_check_but_cannot_grant_a_roll_alone() -
 	assert_str(Witness._rng_state(_main)).is_equal(before)
 
 
-func test_interactive_click_allocation_solo_hotseat_and_online_gate(timeout := 120000) -> void:
+func test_interactive_click_allocation_solo_hotseat_and_online_sync(timeout := 120000) -> void:
 	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
 		return
 	assert_bool(CoreActivation.CHOICE_DEFAULT_ON.has("reanimation")).override_failure_message("reanimation not in CHOICE_DEFAULT_ON").is_true()
@@ -510,7 +512,7 @@ func test_interactive_click_allocation_solo_hotseat_and_online_gate(timeout := 1
 	_main.solo_ai_slots = {2: true}
 	var built_ai := _make_reanim_unit({"player": 2, "unit_name": "AiBots", "models": 4, "dead": 2})
 	assert_array(CoreActivation.pending_choices(_main, built_ai["unit"] as GameUnit, start_t)).is_empty()
-	# 4. Online room: host-automatic (never opens prompt), broadcasts wounds THEN move position for loose models,
+	# 4. One online candidate in batch needs no prompt. Send wounds before position for loose models,
 	# and broadcasts wounds ONLY (no broadcast_move) for AoF:R regiment tray members.
 	_clear_board()
 	SoloHarness.instant(_main)
@@ -594,6 +596,7 @@ func test_activate_lifecycle_cancel_lock_and_slice_widening(timeout := 120000) -
 	(u.models[3] as ModelInstance).wounds_current = 0
 	(u.models[3] as ModelInstance).is_alive = false
 	u.unit_properties.erase("reanimated_round")
+	u.unit_properties.erase("activation_started_round")
 	_seed_faces([6, 2])
 	assert_bool(await _main.core_activation_start(u)).is_true()
 	assert_int(u.get_alive_count()).is_equal(3)
@@ -626,6 +629,7 @@ func test_activate_lifecycle_cancel_lock_and_slice_widening(timeout := 120000) -
 	(u.models[3] as ModelInstance).wounds_current = 0
 	(u.models[3] as ModelInstance).is_alive = false
 	u.unit_properties.erase("reanimated_round")
+	u.unit_properties.erase("activation_started_round")
 	_seed_faces([6])
 	assert_bool(await _main.core_activation_start(u)).is_true()
 	var auto_ok: bool = await CoreActivation.human_shoot(_main, u, foe, Callable(), true)

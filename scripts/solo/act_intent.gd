@@ -30,6 +30,7 @@ static func make(unit: GameUnit, action: int, target: GameUnit, goal: Vector3, b
 		"enemy_dist_in": float(extra.get("enemy_dist_in", 0.0)),
 		"to_objective": bool(extra.get("to_objective", false)),
 		"to_flank": bool(extra.get("to_flank", false)),
+		"versatile_in": float(extra.get("versatile_in", 0.0)),  # Versatile Reach, a charge
 		"source": str(extra.get("source", "ai")),
 		"why": str(extra.get("why", "")),
 	}

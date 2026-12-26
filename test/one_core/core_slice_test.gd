@@ -281,10 +281,10 @@ func test_the_deny_switch_reads_the_measured_deny_list() -> void:
 	assert_str(str(CoreSlice.config()["mode"])).is_equal("deny")
 	# C-R1 (epochs 82 + 84) ported the wound-ignore rules by name and left the deny list. DLINES2 refused the families whose roll
 	# line the door did not write; the lines are said since trains 2 and 3, and D-PAR1 lifted the last line-only name (Grounded
-	# Protection) with the Takedown pair group. Tough stays taken. A shooting spell hit modifier is refused by STATE.
+	# Protection) with the Takedown pair group. Tough stays taken. Shooting hit modifiers stay taken too.
 	var marked := _unit([], [["AP(1)"]])
 	marked.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
-	assert_array(CoreSlice.refusals(marked)).override_failure_message("a shooting spell hit modifier is refused by state").is_equal(["spell_hit_mod"])
+	assert_array(CoreSlice.refusals(marked)).is_empty()
 	var grounded := _unit(["Grounded Protection"], [["AP(1)"]])
 	grounded.unit_properties["faction_folder"] = "soul_snatcher_cults"
 	assert_bool(CoreSlice.takes(grounded)).override_failure_message("Grounded Protection left the deny names (the core says its line)").is_true()
@@ -710,50 +710,23 @@ class _StubMain extends RefCounted:
 		return false
 
 
-## The dice-only pin (the production deny list minus its line refusals) still keeps the STATE refusals: the own Shred beside an
-## alias changes the target's wounds, so it stays refused under the pin. The last line-only rows left the file (D-PAR1), so the
-## production list and the pin agree on the names: Grounded Protection is taken. RED: drop the own-Shred predicate from the pin ->
-## the state refusal reads [].
-func test_the_dice_only_slice_keeps_the_state_refusals() -> void:
-	var grounded := _unit(["Grounded Protection"], [])
-	grounded.unit_properties["faction_folder"] = "soul_snatcher_cults"
-	SlicePin.dice_only()
-	assert_bool(CoreSlice.takes(grounded, true)).override_failure_message("Grounded Protection is taken: no line-only row stays").is_true()
-	var both := _unit(["Warbound"], [["Shred"]])
-	both.unit_properties["faction_folder"] = "war_disciples"
-	assert_bool(CoreSlice.takes(both)).override_failure_message("an own Shred beside an alias changes the state: still refused").is_false()
-	SlicePin.release_dice_only()
-	assert_bool(CoreSlice.takes(both)).override_failure_message("the production list keeps the state refusal").is_false()
-
-
-## DLINES3: a weapon's own Shred beside a unit-level Shred rule of another name is two rules in the table (R-1 A2) and one in the core: the target's
-## wounds differ (found by the Shred door test, 5 of 12 seeds), so the deny file refuses it by predicate. Controls: either alone, or the plain
-## unit-level Shred beside the weapon's (one group), stay taken; the dice-only pin keeps the refusal (a state difference, not a missing line).
-func test_an_own_shred_beside_an_alias_is_refused() -> void:
+## Grounded Protection is taken: no line-only refusal is left. A weapon's own Shred beside a unit rule of the Shred family under another
+## name is taken too, by a gun or a claw: the core pays both (EPOCH_124_SHRED_STACKS).
+func test_grounded_protection_and_an_own_shred_beside_an_alias_are_taken() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	CoreSlice.reset_cache()
+	var grounded := _unit(["Grounded Protection"], [])
+	grounded.unit_properties["faction_folder"] = "soul_snatcher_cults"
+	assert_array(CoreSlice.refusals(grounded, true)).is_empty()
 	var both := _unit(["Warbound"], [["Shred"]])
 	both.unit_properties["faction_folder"] = "war_disciples"
-	assert_array(CoreSlice.refusals(both)).is_equal(["own_shred_beside_alias"])
-	assert_bool(CoreSlice.takes(both, true)).override_failure_message("a target is not refused for what it would fire").is_true()
-	var alias_only := _unit(["Warbound"], [["AP(1)"]])
-	alias_only.unit_properties["faction_folder"] = "war_disciples"
-	assert_bool(CoreSlice.takes(alias_only)).is_true()
-	assert_bool(CoreSlice.takes(_unit([], [["Shred"]]))).is_true()
-	var same_group := _unit(["Shred"], [["Shred"]])
-	assert_bool(CoreSlice.takes(same_group)).override_failure_message("the plain unit-level Shred is the weapon's own group").is_true()
-	SlicePin.dice_only()
-	assert_array(CoreSlice.refusals(both)).override_failure_message("a state difference stays refused in the dice-only slice").is_equal(["own_shred_beside_alias"])
-	SlicePin.release_dice_only()
+	assert_array(CoreSlice.refusals(both)).is_empty()
 	OS.unset_environment("NML_CORE_SLICE")
 	CoreSlice.reset_cache()
 
 
-## DLINES train 4 (DS-GHITN part 3): refuse BY STATE (not by rule name) any activation whose ledger carries a shooting
-## spell-token hit modifier or Vengeance markers. Both ways: a plain unit (or a Vengeance carrier with 0 markers, or a unit
-## with a non-hit / melee-only / opposite-side spell record) stays taken; a live shooting hit spell or Vengeance markers > 0
-## is refused on the affected side (including through a joined hero).
-func test_state_refusals_for_spell_hit_modifiers_and_vengeance_markers() -> void:
+## The core resolves these modifiers, including when a joined hero carries the record.
+func test_shooting_hit_modifiers_and_vengeance_markers_are_taken() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	CoreSlice.reset_cache()
 	var shooter := _unit([], [["AP(1)"]])
@@ -769,31 +742,27 @@ func test_state_refusals_for_spell_hit_modifiers_and_vengeance_markers() -> void
 		{"spell": "Mark", "hit_mod": 1, "beneficiary": "attackers", "scope": "shooting"},
 	]
 	assert_array(CoreSlice.refusals(shooter)).override_failure_message("non-shooting / wrong-role spell must stay taken").is_empty()
-	# Live attacker_own shooting hit spell refuses the shooter, not a target.
 	shooter.unit_properties["spell_records"] = [{"spell": "Aim", "hit_mod": 1, "scope": "shooting"}]
-	assert_array(CoreSlice.refusals(shooter)).is_equal(["spell_hit_mod"])
+	assert_array(CoreSlice.refusals(shooter)).is_empty()
 	assert_array(CoreSlice.refusals(shooter, true)).override_failure_message("attacker_own spell does not apply to a target").is_empty()
-	# Live vs_target shooting hit spell refuses the target, not a shooter.
 	target.unit_properties["spell_records"] = [{"spell": "Eagle-Eyed Focus", "hit_mod": 1, "beneficiary": "attackers", "scope": "all"}]
-	assert_array(CoreSlice.refusals(target, true)).is_equal(["spell_hit_mod"])
+	assert_array(CoreSlice.refusals(target, true)).is_empty()
 	assert_array(CoreSlice.refusals(target)).override_failure_message("vs_target spell does not apply to a shooter").is_empty()
 	target.unit_properties.erase("spell_records")
-	# Vengeance markers refuse the target (> 0), not a shooter, and not when 0.
 	target.unit_properties["vengeance_markers"] = 2
-	assert_array(CoreSlice.refusals(target, true)).is_equal(["vengeance_markers"])
+	assert_array(CoreSlice.refusals(target, true)).is_empty()
 	assert_array(CoreSlice.refusals(target)).override_failure_message("Vengeance markers apply when attacked, not when shooting").is_empty()
 	target.unit_properties["vengeance_markers"] = 0
 	assert_array(CoreSlice.refusals(target, true)).is_empty()
-	# Joined hero: shooter's hero carrying attacker_own hit spell refuses host as shooter; hero's Vengeance refuses host as target.
 	var host := _unit([], [["AP(1)"]])
 	var hero := _unit(["Hero"], [])
 	EquipmentDistributor.attach_hero_to_unit(hero, host)
 	hero.unit_properties["spell_records"] = [{"spell": "Aim", "hit_mod": -1, "scope": "all"}]
-	assert_array(CoreSlice.refusals(host)).is_equal(["spell_hit_mod"])
+	assert_array(CoreSlice.refusals(host)).is_empty()
 	assert_array(CoreSlice.refusals(host, true)).is_empty()
 	hero.unit_properties.erase("spell_records")
 	hero.unit_properties["vengeance_markers"] = 1
-	assert_array(CoreSlice.refusals(host, true)).is_equal(["vengeance_markers"])
+	assert_array(CoreSlice.refusals(host, true)).is_empty()
 	assert_array(CoreSlice.refusals(host)).is_empty()
 	OS.unset_environment("NML_CORE_SLICE")
 	CoreSlice.reset_cache()
@@ -923,43 +892,6 @@ func test_a_takedown_shooter_against_an_item_carrier_is_taken_as_a_pair() -> voi
 	SlicePin.dice_only()
 	assert_array(CoreSlice.pair_refusals(sniper, carrier)).override_failure_message("a missing line is not a dice difference").is_empty()
 	SlicePin.release_dice_only()
-
-
-## H-14 (Plan H): Fortified Aura, Guardian Boost Aura and Gleaming Armour left the deny names (equal dice, state and lines with a LIVE bearer, 16 seeds in
-## `core_deny_lift_door_test.gd`). The one state left on the table is an aofs / gff aura-granted Fortified whose bearer has fallen: the table says
-## `<aura>: bearer killed -> benefit lost` (once, guarded across volleys) where the core writes no line, and for the alias walk (Guardian Boost) the core keeps
-## the benefit (defense 5+ against the table's 6+, probe 16 of 16), so the TARGET is refused by state and the dice-only pin keeps it (a state difference).
-## Controls: a live joined bearer, a unit that carries the aura itself, the gf / aof Aura Channel spelling (no loss rule) and a SHOOTER in that state stay taken.
-func test_a_fallen_fortified_aura_bearer_is_refused_as_a_target() -> void:
-	OS.set_environment("NML_CORE_SLICE", "deny")
-	CoreSlice.reset_cache()
-	for row in [["aofs", "duchies_of_vinci", "Fortified", "Fortified Aura"], ["gff", "custodian_brothers", "Guardian Boost", "Guardian Boost Aura"]]:
-		var squad := _ignorer([row[2]], row[1], row[0])
-		squad.unit_properties["aura_granted"] = [row[2]]
-		squad.models.append(ModelInstance.new())
-		var hero := _ignorer(["Hero", row[3], row[2]], row[1], row[0])
-		var bearer := ModelInstance.new()
-		hero.models.append(bearer)
-		EquipmentDistributor.attach_hero_to_unit(hero, squad)
-		assert_array(CoreSlice.refusals(squad, true)).override_failure_message("%s: a live bearer keeps the benefit on both sides" % row[3]).is_empty()
-		bearer.is_alive = false
-		assert_array(CoreSlice.refusals(squad, true)).override_failure_message("%s: the fallen bearer's loss line is the table's" % row[3]).is_equal(["fortified_aura_bearer_dead"])
-		assert_array(CoreSlice.refusals(squad)).override_failure_message("a shooter's own Fortified is not read").is_empty()
-		SlicePin.dice_only()
-		assert_array(CoreSlice.refusals(squad, true)).override_failure_message("the alias's dice differ: the dice-only slice keeps the refusal").is_equal(["fortified_aura_bearer_dead"])
-		SlicePin.release_dice_only()
-		bearer.is_alive = true
-		squad.unit_properties["aura_granted"] = []
-		var own := _ignorer([row[3], row[2]], row[1], row[0])
-		own.unit_properties["aura_granted"] = [row[2]]
-		own.models.append(ModelInstance.new())
-		assert_array(CoreSlice.refusals(own, true)).override_failure_message("a unit that carries the aura itself is its own bearer").is_empty()
-	var channel := _ignorer(["Fortified"], "mummified_undead", "aof")
-	channel.unit_properties["aura_granted"] = ["Fortified"]
-	channel.models.append(ModelInstance.new())
-	assert_array(CoreSlice.refusals(channel, true)).override_failure_message("the aof Aura Channel has no loss rule").is_empty()
-	OS.unset_environment("NML_CORE_SLICE")
-	CoreSlice.reset_cache()
 
 
 ## The lift the test above rests on can fail without editing the committed file: a COPY of the deny file with the three names put back refuses a bearer of each,

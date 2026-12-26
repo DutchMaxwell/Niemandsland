@@ -102,7 +102,7 @@ fn a_fixed_hits_weapon_rolls_only_the_saves() {
 #[test]
 fn d29_r1_the_whole_attack_splits_evenly_from_its_epoch() {
     use crate::acts::EPOCH_108_BLAST_EVEN as E;
-    use crate::dice::blast_split_at;
+    let blast_split_at = |hits, x, models, near: &[i64], epoch| crate::dice::blast_split_at(hits, x, models, near, epoch, &mut Tray::seeded(1));
     assert_eq!(blast_split_at(2, 3, 5, &[5], E), vec![3, 3]);
     assert_eq!(E, 108);
     assert_eq!(blast_split_at(2, 3, 5, &[5], crate::acts::EPOCH_107_RUIN_LEDGES), vec![4, 2], "a record at 107 replays as recorded");

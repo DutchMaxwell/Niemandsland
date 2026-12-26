@@ -395,9 +395,17 @@ pub fn stamp_profile_basics(
     }
     if unit.printed.iter().any(|r| r.trim() == "Ferocious") {
         for p in profiles.iter_mut() {
+            remember_own_surge(p, rules_epoch);
             p.set("surge", Value::Bool(true));
             p.set("surge_alias", Value::Bool(true));
         }
+    }
+}
+
+/// `EPOCH_199_MARK_GRANTS`: a weapon's own Surge is remembered before an alias stamps `surge_alias` over it, so both pay.
+fn remember_own_surge(p: &mut Fields, rules_epoch: u32) {
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && p.bool("surge", false) && !p.bool("surge_alias", false) {
+        p.set("surge_own", Value::Bool(true));
     }
 }
 
@@ -438,8 +446,12 @@ pub fn stamp_profile_surge(
                 p.set("surge_attack", Value::Bool(true));
                 p.set("surge_attack_rule", Value::String(name.clone()));
             } else {
+                remember_own_surge(p, rules_epoch);
                 p.set("surge", Value::Bool(true));
                 p.set("surge_alias", Value::Bool(true));
+                if name.starts_with("Surge") && p.bool("surge_own", false) {
+                    p.set("surge_own", Value::Bool(false));
+                }
                 p.set(
                     "bonus_hits_per_six",
                     Value::from(e.param_i("bonus_hits_per_six", 1)),
@@ -506,7 +518,11 @@ pub fn stamp_profile_tail(
             }
         }
     }
-    for (_, _, e) in rows(unit, "Shred", lookup) {
+    let shred = rows(unit, "Shred", lookup);
+    let pair = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && shred.iter().any(|(n, _, _)| n == "Warbound")
+        && shred.iter().any(|(n, _, _)| matches!(n.as_str(), "Shred when Shooting" | "Shred when Shooting Aura"));
+    for (_, _, e) in shred {
         for p in profiles.iter_mut() {
             if facet_applies(
                 e.param_b("melee_only"),
@@ -515,6 +531,9 @@ pub fn stamp_profile_tail(
             ) {
                 p.set("shred", Value::Bool(true));
                 p.set("shred_alias", Value::Bool(true));
+                if pair && p.int("range", 0) > 0 {
+                    p.set("shred_aura", Value::Bool(true));
+                }
             }
         }
     }
@@ -595,11 +614,13 @@ pub fn stamp_profile_tail(
         return;
     }
     let alive = f64::from(unit.alive.max(1) as i32);
-    for p in profiles.iter_mut() {
-        let attacks = p.int("attacks", 0);
-        if attacks <= 0 {
+    // The estimate only has the live count. A shared weapon can still show the original size.
+    let models = profiles.iter().map(|p| p.int("count", 1)).max().unwrap_or(1).max(unit.alive);
+    for (i, p) in profiles.iter_mut().filter(|p| p.int("attacks", 0) > 0).enumerate() {
+        if !crate::unit::sergeant_weapon(i, p.int("count", 1), models, rules_epoch) {
             continue;
         }
+        let attacks = p.int("attacks", 0);
         let share = ((attacks as f64 / alive).round() as i64).max(1);
         if v36 {
             let ap = lookup(sgt_rule).map_or(1, |e| e.param_i("ap_bonus", 1));
@@ -609,6 +630,5 @@ pub fn stamp_profile_tail(
         } else {
             p.set("sergeant_attacks", Value::from(share));
         }
-        break;
     }
 }

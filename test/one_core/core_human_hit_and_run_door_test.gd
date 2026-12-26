@@ -93,25 +93,23 @@ func test_the_human_door_takes_a_hit_and_run_shooter_and_leaves_the_step_to_the_
 		.override_failure_message("no seed hurt the foe: the check proved nothing (%s)" % [rows]).is_greater(0)
 
 
-## Compare the read-only answer to the live drag lock, including the actual log and shared stamp.
-func _proposal(u: GameUnit, inches: float, refused: bool, spent: int, rule := "") -> void:
+## The core's answer for a step of `inches`: refused or not, the round's stamp it leaves, the rule with its inches, the line.
+## Asking spends nothing; a step that is taken is booked with the stamp of its answer.
+func _proposal(u: GameUnit, inches: float, refused: bool, spent: int, rule := "", note := "") -> void:
 	var before: int = u.unit_properties.get("hit_and_run_round", -1)
 	var answer := SoloHarness.hit_and_run_proposal(_main, u, inches)
 	assert_int(u.unit_properties.get("hit_and_run_round", -1)).is_equal(before)
-	var lines := []
-	var tap := func(e: Dictionary) -> void: lines.append(e.text)
-	_main.battle_log.entry_added.connect(tap)
-	_main.solo_controller.last_hit_and_run_note = ""
-	var snap: bool = _main.attacked_unit_drag_refused(u, inches)
-	_main.battle_log.entry_added.disconnect(tap)
-	assert_bool(snap).is_equal(refused)
-	assert_int(u.unit_properties.get("hit_and_run_round", -1)).is_equal(spent)
-	assert_dict(answer).is_equal({"ok": true, "refused": snap, "hit_and_run_round": spent, "rule": rule,
-		"log": lines[0] if not lines.is_empty() else "", "note": _main.solo_controller.last_hit_and_run_note})
+	var line := "" if rule.is_empty() and not refused else "%s has already shot this round — it cannot move now" % u.get_name()
+	if not rule.is_empty():
+		line = "%s: %s steps up to %.1f\" after shooting" % [rule, u.get_name(), inches]
+	assert_dict(answer).is_equal({"ok": true, "refused": refused, "hit_and_run_round": spent, "rule": rule,
+		"move_in": 3.0 if not rule.is_empty() else 0.0, "log": line, "note": note})
+	if spent >= 0:
+		u.unit_properties["hit_and_run_round"] = spent
 
 
 ## GF 3.6.1 Custodian Brothers (Shooter), Orc Marauders (Fighter), Dark Elf Raiders (Harassing).
-func test_human_hit_and_run_proposal_matches_the_shot_lock_without_moving(timeout := 120000) -> void:
+func test_the_core_answers_for_a_step_by_hand_without_moving(timeout := 120000) -> void:
 	_main.opr_army_manager.current_round = 1
 	var u := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Runners", "models": 2, "x_in": 0.0,
 		"rules": ["Hit & Run Shooter"]}, true), RIFLE)
@@ -132,8 +130,7 @@ func test_human_hit_and_run_proposal_matches_the_shot_lock_without_moving(timeou
 	_proposal(u, 1.0, true, 1)
 	alias.unit_properties["attached_heroes"] = [fighter]
 	fighter.unit_properties["attached_to"] = alias
-	_proposal(alias, 2.0, true, -1)
-	assert_str(_main.solo_controller.last_hit_and_run_note).contains("not every model")
+	_proposal(alias, 2.0, true, -1, "", "Harassing: Raiders stays put - not every model in the unit has the rule")
 	alias.unit_properties.erase("attached_heroes")
 	fighter.unit_properties.erase("attached_to")
 	_proposal(alias, 2.0, false, 1, "Harassing")

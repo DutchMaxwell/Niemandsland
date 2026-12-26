@@ -48,6 +48,7 @@ FAST_LIMIT_S = 15.0
 # scenario must converge well inside the 120 s owner-request bound, so LINK_CUT_WAIT_S is the ceiling.
 LINK_CUT_S = 10.0
 LINK_CUT_WAIT_S = 40.0
+STATE_SYNC_SETTLE_S = 3.0   # the guest rebuilds after the frame arrived (restore lock, models)
 ## 29(b): how long the guest's link stays dead after the host is already back.
 REJOIN_RACE_GUEST_DELAY_S = 12.0
 ## MP1: the once-per-game Feat bearers of the feat-marks fixture -> the latch each one carries.
@@ -320,6 +321,7 @@ class Run:
         self.args = args
         self.run_dir = run_dir
         self.rules_online = False
+        self.second_wind = getattr(args, "second_wind_only", False)
         self.start_question = ""  # "yes" / "no": the host's rules-automation start question
         self.leave = ""  # "menu" = End Battle, "close" = the game window is closed
         self.silence = ""  # bug 4: "host" / "guest" = that peer's connection goes silent (stall proxy)
@@ -333,7 +335,11 @@ class Run:
         self.dangerous_alloc = False  # dangerous terrain wound_alloc remote peer pick + peer-drop mid-prompt fallback
         self.game_system = False  # game-system switch step 5: the table's system is host-owned and reaches a late joiner
         self.roll_off = False  # one-core-deploy/roll-off: each player presses for their own die, host draws from the core, both show it
+        self.vanguard = False  # a room still deploying: the guest drags its Vanguard unit on after deploying it
         self.mission_reserves = False  # a roles mission online: the host rolls the mission reserves, the guest places a winner
+        self.ambush_redeploy = False  # Ambush Re-Deployment online: the guest's card, the withdrawal and the return
+        self.redeploy_guest_only = False  # only the guest holds the rule, so it is asked before the host's gate ran
+        self.redeploy_setup = False  # Re-Deployment before the start online: the sides take turns across machines
         self.regiment = False  # M4b: a core landing of the host's regiment reaches the guest's tray and members
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
         self.proxy: StallProxy | None = None
@@ -439,6 +445,12 @@ class Run:
             cmd += ["--feat-marks"]
         if self.mission_reserves:
             cmd += ["--mission-reserves"]
+        if self.vanguard:
+            cmd += ["--vanguard"]
+        if self.ambush_redeploy:
+            cmd += ["--ambush-redeploy"]
+        if self.redeploy_setup:
+            cmd += ["--redeploy-setup"] + (["--redeploy-guest-only"] if self.redeploy_guest_only else [])
         if self.one_core or self.dangerous_alloc:
             cmd += ["--one-core"]
         if self.leave:
@@ -561,8 +573,39 @@ class Run:
             time.sleep(0.05)
         raise HarnessFailure("snapshots did not become quiescent within 5s")
 
+    def second_wind_scenario(self) -> None:
+        """Second Wind online: at the round's close the host is asked first, then the guest on its own screen; the guest's
+        choice is booked by the host and mirrored back, and the round goes on."""
+        carriers = ("mp2_sw_host", "mp2_sw_guest")
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        self.command_both("setup_second_wind")
+        self.wait_condition("both carriers on both tables", lambda s: all(self._unit(s, r, u) for r in s for u in carriers))
+        self.command("host", "second_wind_activate", {"unit": "mp2_sw_host", "slot": 1})
+        cards = lambda s: "cards=%r log=%r" % ({r: s[r].get("sw_card") for r in s}, s["host"].get("battle_log_tail", [])[-4:])
+        self.wait_condition("the host's seat is asked first",
+                            lambda s: "P1" in s["host"].get("sw_card", "") and not s["guest"].get("sw_card"), diagnostic=cards)
+        self.command("host", "second_wind_press", {"button": "Not this round"})
+        self.wait_condition("the guest is asked on its own screen",
+                            lambda s: "P2" in s["guest"].get("sw_card", ""), timeout=20, diagnostic=cards)
+        self.command("guest", "second_wind_press", {"button": "Retinue"})
+        states = self.wait_condition(
+            "the guest's carrier stands open and used on both tables, the round goes on",
+            lambda s: self.require_unit_value(s, "mp2_sw_guest", "activated", False)
+            and self.require_unit_value(s, "mp2_sw_guest", "second_wind_used", True)
+            and all(v.get("round") == 1 and v.get("turn") == 2 and not v.get("sw_card") for v in s.values()),
+            diagnostic=cards,
+        )
+        self.checkpoint("second-wind-taken", states)
+        print("[mp2] PASS second wind (host asked first, the guest took its second activation)")
+
     def scenario(self) -> None:
         self.scenario_deadline = time.monotonic() + self.args.timeout
+        if self.second_wind:
+            self.second_wind_scenario()
+            return
         if self.start_question:
             self._start_question_scenario()
             return
@@ -585,7 +628,10 @@ class Run:
             self.feat_marks_scenario()
             return
         if self.one_core:
-            self._one_core_scenario()
+            if getattr(self.args, "push_drag_only", None):
+                self._push_drag_scenario()
+            else:
+                self._one_core_scenario()
             return
         if self.dangerous_alloc:
             self._dangerous_alloc_scenario()
@@ -598,6 +644,15 @@ class Run:
             return
         if self.mission_reserves:
             self.mission_reserves_scenario()
+            return
+        if self.vanguard:
+            self.vanguard_scenario()
+            return
+        if self.ambush_redeploy:
+            self.ambush_redeploy_scenario()
+            return
+        if self.redeploy_setup:
+            self.redeploy_setup_scenario()
             return
         if self.regiment:
             self._regiment_landing_scenario()
@@ -883,11 +938,19 @@ class Run:
         atomic_json(self.run_dir / f"{name}-after.json", {"name": f"{name}-after", **after})
         print(f"[mp2] PASS {name} ({expect}): round on both peers after {latency:.1f}s, ids {ids} kept")
 
+    def host_handshakes(self) -> int:
+        return sum("passed handshake" in line for line in self.clients["host"].lines)
+
+    def guest_state_syncs(self) -> int:
+        return sum("Received game state from host" in line for line in self.clients["guest"].lines)
+
     def link_cut_scenario(self) -> None:
         """Step 23 / test 5 on the laptop: the host's link is cut for LINK_CUT_S (the Windows host's
         WLAN off), then restored. Proven here, on the production code path: the host comes back with
         the SAME transport id (the early rejoin retries a dead socket, #1866), and the owner roll the
-        guest is waiting for ends well before the 120 s bound (the peer_disconnected release, #1867)."""
+        guest is waiting for ends well before the 120 s bound: the guest's rebuild from the host's table
+        ends the action that asked, so its card on the host closes and no dice come. The guest then
+        attacks again and that one is answered."""
         self.command_both("setup")
         states = self.wait_condition(
             "fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values())
@@ -922,39 +985,65 @@ class Run:
         )
         self.checkpoint("link-cut-pending", states)
         assert self.proxy is not None
+        handshakes = self.host_handshakes()
+        syncs = self.guest_state_syncs()
         started = time.monotonic()
         self.proxy.cut(LINK_CUT_S)
         print(f"[mp2] link-cut: host link cut for {LINK_CUT_S:.0f}s")
         time.sleep(LINK_CUT_S)
         self.proxy.restore()
         states = self.wait_condition(
-            "the host rejoined with the owner prompt still open",
+            "the host rejoined",
             lambda s: ("relay_reconnected" in [e.get("e") for e in s["host"].get("link_events", [])]
                        or "host_rejoined" in [e.get("e") for e in s["host"].get("link_events", [])])
-            and s["host"].get("session_ready") and s["guest"].get("session_ready")
-            and s["host"].get("save_prompt_visible") is True
-            and s["guest"].get("remote_save_wounds", -1) == -1,
+            # A host that rejoined still holds the guest's old seat until the relay flushes it: only the guest's new
+            # handshake says that the session stands again.
+            and ("relay_reconnected" in [e.get("e") for e in s["host"].get("link_events", [])]
+                 or self.host_handshakes() > handshakes)
+            and s["host"].get("session_ready") and s["guest"].get("session_ready"),
             timeout=LINK_CUT_WAIT_S,
-            diagnostic=lambda s: "host events=%r prompt=%r guest wounds=%r ready=%r" % (
+            diagnostic=lambda s: "host events=%r ready=%r" % (
                 [e.get("e") for e in s["host"].get("link_events", [])],
-                s["host"].get("save_prompt_visible"),
-                s["guest"].get("remote_save_wounds"),
                 {r: s[r].get("session_ready") for r in ("host", "guest")}),
         )
-        # The owner is BACK, so the request must NOT have been dropped: the host still owes the
-        # roll and answers it now (test 5: "the roll was not made afterwards"). A release without
-        # an answer is only right when the owner is gone for good (_on_relay_reconnect_failed),
-        # covered by e2e_owner_roll_seam_test.
+        # The rejoined host sends its table, and the guest rebuilds from it.
+        deadline = time.monotonic() + LINK_CUT_WAIT_S
+        while self.guest_state_syncs() <= syncs:
+            if time.monotonic() > deadline:
+                raise HarnessFailure("link-cut: the guest never received the rejoined host's table")
+            time.sleep(0.2)
+        time.sleep(STATE_SYNC_SETTLE_S)
+        # The rebuild reset the guest's action, so what it asked ends with it: the card on the host closes and the
+        # guest's wait ends without dice (an answer now would belong to a volley that never goes on).
+        states = self.wait_condition(
+            "the rebuild ended the guest's wait and closed the host's card",
+            lambda s: s["host"].get("save_prompt_visible") is False
+            and s["guest"].get("remote_save_faces", -1) == 0,
+            timeout=LINK_CUT_WAIT_S,
+            diagnostic=lambda s: "host prompt=%r guest faces=%r wounds=%r" % (
+                s["host"].get("save_prompt_visible"), s["guest"].get("remote_save_faces"),
+                s["guest"].get("remote_save_wounds")),
+        )
+        elapsed = time.monotonic() - started
+        # The owner is BACK, so the next attack asks them again and the host's faces arrive (test 5: "the roll was
+        # not made afterwards"), covered for a dropped owner by e2e_owner_roll_seam_test.
+        self.command("guest", "remote_save_attack")
+        self.wait_condition(
+            "the host owes the roll of the next attack",
+            lambda s: s["host"].get("save_prompt_visible") is True
+            and s["guest"].get("remote_save_faces", 0) == -1,
+            diagnostic=lambda s: "host prompt=%r guest faces=%r" % (
+                s["host"].get("save_prompt_visible"), s["guest"].get("remote_save_faces")),
+        )
         self.command("host", "confirm_save")
         states = self.wait_condition(
             "the host's faces reach the waiting guest after the rejoin",
-            lambda s: s["guest"].get("remote_save_wounds", -1) >= 0
+            lambda s: s["guest"].get("remote_save_faces", -1) == 3
             and not s["guest"].get("failed") and not s["host"].get("failed"),
             timeout=LINK_CUT_WAIT_S,
-            diagnostic=lambda s: "guest wounds=%r failed=%r" % (
-                s["guest"].get("remote_save_wounds"), s["guest"].get("failed")),
+            diagnostic=lambda s: "guest faces=%r wounds=%r failed=%r" % (
+                s["guest"].get("remote_save_faces"), s["guest"].get("remote_save_wounds"), s["guest"].get("failed")),
         )
-        elapsed = time.monotonic() - started
         time.sleep(1.0)
         after = self.stable_states()
         events = {role: [e.get("e") for e in after[role].get("link_events", [])]
@@ -982,8 +1071,8 @@ class Run:
         # Not the unit map: the fixture's plain miniatures lose their GameUnit link on the rejoin's
         # full-state rebuild (slot-3 AI unit absent on the guest) — a harness seam, logged in the PR.
         self.checkpoint("after_link_cut", after, compare_units=False)
-        print(f"[mp2] PASS link-cut: host back with id {ids['host']}, the cut request was answered "
-              f"after {elapsed:.1f}s, events {events['host']}")
+        print(f"[mp2] PASS link-cut: host back with id {ids['host']}, the cut request ended with the rebuild "
+              f"after {elapsed:.1f}s and the next one was answered, events {events['host']}")
 
     def guest_owed_cut_scenario(self) -> None:
         """#1882: the HOST waits on the GUEST (interference for a cast) and then the HOST's link is
@@ -1322,6 +1411,158 @@ class Run:
         self.checkpoint("mission-reserves-landed", states)
         print(f"[mp2] PASS mission reserves (host rolled {rolls(states, 'host')}, the guest placed Reserve A)")
 
+    def redeploy_setup_scenario(self) -> None:
+        """Re-Deployment before the start, online: the guest waits for the host, each side answers on its own machine,
+        both see every answer, and only then do both players' starts begin the battle."""
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        lines = lambda s, role, needle: any(needle in line for line in s[role].get("battle_log_tail", []))
+        if self.redeploy_guest_only:
+            self._redeploy_guest_first(lines)
+            return
+        told = lambda role, words: self.wait_condition(f"the {role} is told: {words}",
+                                                       lambda s: words in s[role].get("toast", ""), timeout=120)
+        # The guest's army is still on its tray: the host is not asked yet, and nothing is lost by it.
+        for unit, z in (("mp2_rd_gc", -0.25), ("mp2_rd_gf", 0.0)):
+            self.command("guest", "drag_unit", {"unit": unit, "x": 1.3, "z": z})
+        self.command("host", "press_start")
+        told("host", "waiting for P2")
+        if self.states()["host"].get("redeploy_card"):
+            raise HarnessFailure("asked before the other army was on the table")
+        for unit, z in (("mp2_rd_gc", -0.25), ("mp2_rd_gf", 0.0)):
+            self.command("guest", "drag_unit", {"unit": unit, "x": 0.35, "z": z})
+        self.command("guest", "press_start")
+        self.command("host", "press_start")
+        self.wait_condition("the host's card only", lambda s: s["host"].get("redeploy_card") is True
+                            and s["guest"].get("redeploy_card") is False)
+        self.command("host", "answer_redeploy", {"yes": True})
+        self.command("host", "drag_unit", {"unit": "mp2_rd_hf", "x": -0.35, "z": 0.3})
+        self.command("host", "press_start")
+        self.wait_condition("the host's re-deployment on both logs",
+                            lambda s: lines(s, "host", "P1 removes Host Friend") and lines(s, "guest", "P1 removes Host Friend"))
+        told("guest", "your turn, press Ready")
+        # The guest leaves and joins again after the host's answer: it is asked, it does not wait for player 1 again.
+        room = self.states()["host"]["room"]
+        self.command("guest", "close_window")
+        old = self.clients["guest"]
+        old.proc.wait(timeout=15)
+        for suffix in (".state.json", ".ack.json", ".command.json"):
+            (self.run_dir / f"guest{suffix}").unlink(missing_ok=True)
+        old.close_log()
+        self.seq["guest"] = 0
+        self._start_client("guest", self.relay_url, str(room))
+        self.wait_condition("the guest is back at the table", lambda s: s["guest"].get("session_ready")
+                            and s["guest"].get("phase") == 0 and s["guest"].get("rules") == 1
+                            and "mp2_rd_gc" in s["guest"].get("units", {}), timeout=900)
+        time.sleep(3.0)  # the table push has to finish before the guest's Start
+        self.command("guest", "press_start")
+        self.wait_condition("the guest's card only", lambda s: s["guest"].get("redeploy_card") is True
+                            and s["host"].get("redeploy_card") is False)
+        # The guest drags its Ambush unit in from the tray: it was set aside, so nothing counts and it is asked again.
+        self.command("guest", "answer_redeploy", {"yes": True})
+        told("guest", "then press Ready")
+        self.command("guest", "drag_unit", {"unit": "mp2_rd_ga", "x": 0.35, "z": 0.3})
+        self.command("guest", "press_start")
+        self.wait_condition("the guest asked again", lambda s: s["guest"].get("redeploy_card") is True)
+        self.command("guest", "answer_redeploy", {"yes": False})
+        self.wait_condition("the pass on both logs", lambda s: lines(s, "host", "P2 passes") and lines(s, "guest", "P2 passes"))
+        if any(lines(self.states(), role, "removes Guest Lurker") for role in ("host", "guest")):
+            raise HarnessFailure("an Ambush unit from the tray counted as a Re-Deployment")
+        self.command("host", "press_start")
+        self.wait_condition("the host's second turn", lambda s: s["host"].get("redeploy_card") is True)
+        self.command("host", "answer_redeploy", {"yes": False})
+        self.wait_condition("both sides done", lambda s: lines(s, "guest", "P1 passes"))
+        told("guest", "done, press Ready")
+        self.command("host", "press_start")
+        self.command("guest", "press_start")
+        states = self.wait_condition("the battle begins on both", lambda s: all(v.get("phase") == 1 for v in s.values()),
+                                     diagnostic=lambda s: "phase=%r" % {r: s[r].get("phase") for r in s})
+        self.checkpoint("redeploy-setup-started", states)
+        print("[mp2] PASS re-deployment online (turns across two machines, the battle starts after both answered)")
+
+    def vanguard_scenario(self) -> None:
+        """A player's Vanguard placement online (GF / AoF army books v3.6.1): the guest deploys its unit, drags it 6" on past
+        its zone and presses Start. Both tables show it there and log the placement, neither calls it outside its zone.
+        Dragged 11" from its deployed spot, both tables log the warning."""
+        lines = lambda s, role: [t for t in s[role].get("battle_log_tail", []) if "Guest Raiders" in t]
+        at = lambda s, role: (self._unit(s, role, "mp2_vg_g").get("positions") or [[0, 0, 0]])[0]
+        said = lambda s: repr({r: (at(s, r), lines(s, r)) for r in s})
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        self.command("guest", "vanguard_drag", {"z_in": 14.0})
+        self.command("guest", "vanguard_drag", {"z_in": 8.0})
+        self.command("guest", "press_start")
+        states = self.wait_condition(
+            "the guest's placement stands and is named on both tables",
+            lambda s: at(s, "host") == at(s, "guest") and all(any("takes its free" in t for t in lines(s, r)) for r in s),
+            diagnostic=said)
+        if any("\u26a0" in t for r in states for t in lines(states, r)):
+            raise HarnessFailure(f"an allowed placement was called a break: {said(states)}")
+        self.checkpoint("vanguard-placed", states)
+        self.command("guest", "press_start")  # Ready taken back
+        self.command("guest", "vanguard_drag", {"z_in": 3.0})
+        self.command("guest", "press_start")
+        states = self.wait_condition(
+            "a placement too far from the deployed spot is named on both tables",
+            lambda s: all(any("\u26a0" in t and "from where it was deployed" in t for t in lines(s, r)) for r in s), diagnostic=said)
+        self.checkpoint("vanguard-too-far", states)
+        print(f"[mp2] PASS vanguard placement: {lines(states, 'host')}")
+
+    def _redeploy_guest_first(self, lines) -> None:
+        """The guest is asked before the host's gate set anything aside: its Ambush unit on the tray still counts for
+        nothing when it is dragged in."""
+        self.command("guest", "press_start")
+        self.wait_condition("the guest's card", lambda s: s["guest"].get("redeploy_card") is True)
+        self.command("guest", "answer_redeploy", {"yes": True})
+        self.command("guest", "drag_unit", {"unit": "mp2_rd_ga", "x": 0.35, "z": 0.3})
+        self.command("guest", "press_start")
+        self.wait_condition("the guest asked again", lambda s: s["guest"].get("redeploy_card") is True)
+        if any(lines(self.states(), role, "removes Guest Lurker") for role in ("host", "guest")):
+            raise HarnessFailure("an Ambush unit from the tray counted as a Re-Deployment")
+        self.command("guest", "answer_redeploy", {"yes": False})
+        self.wait_condition("the pass on both logs", lambda s: lines(s, "host", "P2 passes") and lines(s, "guest", "P2 passes"))
+        self.checkpoint("redeploy-guest-first", self.states())
+        print("[mp2] PASS the guest is asked first: a unit dragged in from the tray is no Re-Deployment")
+
+    def ambush_redeploy_scenario(self) -> None:
+        """Ambush Re-Deployment online: the guest's unit ends its activation, only the guest is asked, the withdrawal
+        reaches the host, the unit waits on its tray on both tables, and the next round asks the guest to place it again; it
+        stands on both tables."""
+        unit = "mp2_ar_guest"
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        self.command("host", "activate", {"unit": "mp2_ar_host", "slot": 1})
+        self.wait_condition("the turn handed to P2", lambda s: all(v.get("turn") == 2 for v in s.values()))
+        # The guest's activation is the round's last one: the question comes before the round moves on.
+        self.command("guest", "menu_activate", {"unit": unit})
+        self.wait_condition("the card on the owner's screen only",
+                            lambda s: s["guest"].get("ambush_card") is True and s["host"].get("ambush_card") is False,
+                            diagnostic=lambda s: "card=%r" % {r: s[r].get("ambush_card") for r in s})
+        self.command("guest", "answer_ambush_card")
+        self.wait_condition(
+            "the unit off both tables, round 2 and the guest asked to place it",
+            lambda s: self.require_unit_value(s, unit, "in_reserve", True)
+            and self._unit(s, "host", unit).get("positions") == self._unit(s, "guest", unit).get("positions")
+            and all(abs(p[0]) > 0.7 or abs(p[2]) > 0.7 for p in self._unit(s, "host", unit).get("positions") or [[0, 0, 0]])
+            and all(v.get("round") == 2 for v in s.values()) and s["guest"].get("reserve_prompt") is True,
+            diagnostic=lambda s: "round=%r prompt=%r unit=%r" % (
+                {r: s[r].get("round") for r in s}, s["guest"].get("reserve_prompt"), {r: self._unit(s, r, unit) for r in s}))
+        self.command("guest", "place_ambush_return")
+        states = self.wait_condition(
+            "the unit stands again on both tables",
+            lambda s: self.require_unit_value(s, unit, "in_reserve", False)
+            and self._unit(s, "host", unit).get("positions") == self._unit(s, "guest", unit).get("positions")
+            and s["guest"].get("reserve_prompt") is False,
+            diagnostic=lambda s: "unit=%r" % {r: self._unit(s, r, unit) for r in s})
+        self.checkpoint("ambush-redeploy-returned", states)
+        print("[mp2] PASS ambush re-deployment (owner asked, unit withdrawn and returned on both tables)")
+
     def generated_board_scenario(self) -> None:
         """GEN-12: the host lays a generated board (Tiefwerk, seed GEN_BOARD_SEED) through the release door; a guest that
         joins afterwards gets it through the join state (the save's table block). Both peers must name the same board
@@ -1580,6 +1821,12 @@ class Run:
             lambda s: all(v.get("round") == 2 for v in s.values()) and oc(s, "host", "checks_ok") == 1, diagnostic=diag))
         if any(oc(self.checkpoints[-1], r, "activation_mismatch") for r in ("host", "guest")):
             raise HarnessFailure(f"one-core: a mismatch on equal tables: {self.checkpoints[-1]['host']['one_core']}")
+        # the guest's unit rolled its Bounding inches at its start: one roll, the same number and the same line on both tables
+        rolls = [self._unit(self.checkpoints[-1], r, "mp2_oc_g1").get("bounding_roll") for r in ("host", "guest")]
+        said = [[t for t in self.checkpoints[-1][r].get("rolled_lines", []) if t.startswith("Wolfborn: ")] for r in ("host", "guest")]
+        if not rolls[0] or rolls[0] != rolls[1] or len(said[0]) != 1 or said[0] != said[1]:
+            raise HarnessFailure(f"one-core: the start roll differs: host {rolls[0]} {said[0]}, guest {rolls[1]} {said[1]}")
+        print(f"[mp2] PASS the guest's start roll reached the host: {said[0][0]}")
         turn = self.checkpoints[-1]["host"].get("turn")
         self.command("host", "plant_desync")
         self.command("guest", "resend_check")
@@ -1663,6 +1910,10 @@ class Run:
             lambda s: all(self._unit(s, r, gun) and self._unit(s, r, squad) for r in ("host", "guest")))
         self.command(defender, "answer_push_replace", {"plant_shift_in": float(getattr(self.args, "plant_push_shift", 0.0))})
         self.command(attacker, "one_core_push")
+        self.wait_condition(
+            f"the {defender} sees its own model lifted while the {attacker} drags it",
+            lambda s: any(len(p) >= 3 and p[1] > 0.04 for p in self._unit(s, defender, squad).get("positions", [])),
+            diagnostic=lambda s: "%s squad=%r" % (defender, self._unit(s, defender, squad).get("positions")))
         pr = lambda s: s[defender]["one_core"]["push_replace"]
 
         def on_spot(s: dict, role: str) -> bool:
@@ -1672,9 +1923,23 @@ class Run:
 
         self.checkpoint("one-core-push-replace", self.wait_condition(
             f"the {defender}'s dragged spot stands on both peers to 1 mm",
-            lambda s: pr(s).get("opened", 0) >= 1 and on_spot(s, "host") and on_spot(s, "guest"),
+            lambda s: pr(s).get("opened", 0) >= 1 and on_spot(s, "host") and on_spot(s, "guest")
+            and self._unit(s, "host", squad).get("positions") == self._unit(s, "guest", squad).get("positions"),
             diagnostic=lambda s: "defender=%s prompt=%r host=%r guest=%r" % (
                 defender, pr(s), self._unit(s, "host", squad).get("positions"), self._unit(s, "guest", squad).get("positions"))))
+
+    def _push_drag_scenario(self) -> None:
+        """The push phase alone, with `--push-drag-only host|guest` naming the side that attacks and drags the enemy model."""
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.checkpoint("push-drag-automatic", self.wait_condition(
+            "agreed Automatic room, P1 opens", lambda s: all(v.get("rules") == 1 and v.get("turn") == 1 for v in s.values())))
+        if self.args.push_drag_only == "guest":
+            self.command("host", "one_core_activate_move_end", {"unit": "mp2_oc_h1"})
+            self.checkpoint("push-drag-guest-turn", self.wait_condition(
+                "the guest's turn", lambda s: all(v.get("turn") == 2 for v in s.values())))
+        self._push_replace_phase()
 
     def _wound_alloc_phase(self) -> None:
         """P4.D-25 (the wound-allocation choice, the switch at its default - ON since P4.D-27): the host shoots the guest's three
@@ -1877,6 +2142,11 @@ def parse_args() -> argparse.Namespace:
         help="Run only one-core P3 step 54: the activation digest check, a planted desync and its correction.",
     )
     parser.add_argument(
+        "--push-drag-only",
+        choices=("host", "guest"),
+        help="Run only the push phase with this side attacking: its real drag of the enemy model, seen on both tables.",
+    )
+    parser.add_argument(
         "--dangerous-alloc-only",
         action="store_true",
         help="Run only the dangerous terrain remote wound_alloc and peer-drop mid-prompt fallback scenario.",
@@ -1908,9 +2178,29 @@ def parse_args() -> argparse.Namespace:
         help="Run only the roll-off scenario: each player presses for their own die, host draws from the core, both agree.",
     )
     parser.add_argument(
+        "--second-wind-only",
+        action="store_true",
+        help="Run only the Second Wind scenario: the round-close ask on both screens, the guest's choice mirrored.",
+    )
+    parser.add_argument(
         "--mission-reserves-only",
         action="store_true",
         help="Run only the roles-mission scenario: the host rolls the mission reserves, the guest places the winner.",
+    )
+    parser.add_argument(
+        "--redeploy-setup-only",
+        action="store_true",
+        help="Run only the Re-Deployment scenario before the start: the sides take turns across two machines.",
+    )
+    parser.add_argument(
+        "--vanguard-only",
+        action="store_true",
+        help="Run only the Vanguard scenario: the guest drags its unit on after deploying it, both tables read the answer.",
+    )
+    parser.add_argument(
+        "--ambush-redeploy-only",
+        action="store_true",
+        help="Run only the Ambush Re-Deployment scenario: the guest is asked, withdraws and places the unit again.",
     )
     parser.add_argument(
         "--game-system-only",
@@ -1961,7 +2251,8 @@ def main() -> int:
                  guest_answers_during_cut: bool = False, feat_marks: bool = False,
                  one_core: bool = False, game_system: bool = False, generated_board: str = "",
                  roll_off: bool = False, dangerous_alloc: bool = False, mission_reserves: bool = False,
-                 regiment: bool = False) -> list[dict]:
+                 regiment: bool = False, vanguard: bool = False, ambush_redeploy: bool = False,
+                 redeploy_setup: bool = False, redeploy_guest_only: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = Run(args, run_dir)
         run.rules_online = rules_online
@@ -1978,6 +2269,10 @@ def main() -> int:
         run.game_system = game_system
         run.roll_off = roll_off
         run.mission_reserves = mission_reserves
+        run.vanguard = vanguard
+        run.ambush_redeploy = ambush_redeploy
+        run.redeploy_setup = redeploy_setup
+        run.redeploy_guest_only = redeploy_guest_only
         run.generated_board = generated_board
         run.regiment = regiment
         try:
@@ -2006,6 +2301,10 @@ def main() -> int:
             run_once(root / "feat-marks-01", False, None, feat_marks=True)
             print("[mp2] RESULT PASS: feat marks")
             return 0
+        if args.push_drag_only:
+            run_once(root / "push-drag-01", False, None, one_core=True)
+            print(f"[mp2] RESULT PASS: push drag ({args.push_drag_only} attacks)")
+            return 0
         if args.one_core_only:
             run_once(root / "one-core-01", False, None, one_core=True)
             print("[mp2] RESULT PASS: one core")
@@ -2025,6 +2324,24 @@ def main() -> int:
         if args.mission_reserves_only:
             run_once(root / "mission-reserves-01", False, None, mission_reserves=True)
             print("[mp2] RESULT PASS: mission reserves")
+            return 0
+        if args.redeploy_setup_only:
+            run_once(root / "redeploy-setup-01", False, None, redeploy_setup=True)
+            run_once(root / "redeploy-guest-first-01", False, None, redeploy_setup=True, redeploy_guest_only=True)
+            print("[mp2] RESULT PASS: re-deployment online")
+            return 0
+        if args.vanguard_only:
+            run_once(root / "vanguard-01", False, None, vanguard=True)
+            print("[mp2] RESULT PASS: vanguard placement")
+            return 0
+        if args.ambush_redeploy_only:
+            run_once(root / "ambush-redeploy-01", False, None, ambush_redeploy=True)
+            print("[mp2] RESULT PASS: ambush re-deployment")
+            return 0
+        if args.second_wind_only:
+            for number in range(1, args.repeat + 1):
+                reference = run_once(root / f"second-wind-{number:02d}", False, reference)
+            print(f"[mp2] RESULT PASS: second wind ({args.repeat} run(s))")
             return 0
         if args.regiment_only:
             for number in range(1, args.repeat + 1):

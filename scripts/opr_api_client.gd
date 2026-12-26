@@ -698,7 +698,7 @@ func build_army_offline(data: Dictionary) -> OPRArmy:
 	_apply_book_index(army)
 	var bundles: bool = army.faction_folder in LOADOUT_BUNDLE_FACTIONS
 
-	for unit_data in units_data:
+	for unit_data in _mark_half_items(units_data):
 		var unit = _parse_tts_unit(unit_data, army.game_system_abbrev, bundles)
 		if unit:
 			army.units.append(unit)
@@ -927,7 +927,7 @@ const MONSTER_KEYWORDS: Array[String] = ["dragon", "beast", "monster", "wyrm", "
 ## the Tough fallback: [width_mm, depth_mm] of an OVAL (depth = the long / facing axis). Exact on purpose: a "titan"
 ## keyword would also reclassify the robot titans (Titan Lords, Vinci, Macaque, ...).
 ## "butcher titan" (Vampiric Undead, Army Forge 3.5.3: round "" / square ""): a stitched corpse GIANT. AoF Advanced
-## Rules v3.5.1 p.4 "Scale Conventions": "Giants: 100mm tall on 120mm oval bases"; the 92 mm short axis is the Army
+## Rules v3.5.1 p.4 Scale Conventions: giants are 100 mm tall and stand on a 120 mm oval base; the 92 mm short axis is the Army
 ## Forge oval every AoF titan with a listed base uses (120x92). Without this it read as a Tough(18) vehicle (105x170).
 const BIG_MODEL_NAME_BASES: Dictionary = {"butcher titan": [92, 120]}
 
@@ -1175,7 +1175,7 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 
 		var item_name: String = item.get("name", item.get("label", ""))
 		var item_count: int = _safe_int(item.get("count", unit.size), unit.size)
-		var per_model: bool = unit.size > 1 and item_count > 0 and item_count < unit.size
+		var per_model: bool = unit.size > 1 and item_count > 0 and (item_count < unit.size or item.has("one_half_only"))
 		var granted: Array[String] = _granted_rules_of_item(item)
 		# Remember which rules this item grants so the unit card can show the item with a hover
 		# cascade (Combat Shield -> Shielded) instead of flat siblings. Functional folding into
@@ -1272,6 +1272,34 @@ func _parse_tts_unit(data: Dictionary, game_system_abbrev: String = "", bundles:
 		_apply_tough_base_fallback(unit)
 
 	return unit
+
+
+## Combined halves are parsed one by one, so an item bought for all models of one half would count as the whole unit's,
+## or be lost beside the other half's share. Where the other half does not have it on all its models too, it is marked and
+## stays on its half's models. Returns a copy; the caller's list is not written to.
+static func _mark_half_items(units_data: Array) -> Array:
+	var rows := units_data.duplicate(true)
+	for second: Dictionary in rows:
+		var join: Variant = second.get("joinToUnit")
+		if not (second.get("combined", false) and join is String and join != ""):
+			continue
+		for first: Dictionary in rows.filter(func(u: Dictionary) -> bool: return u.get("combined", false) and str(u.get("selectionId", "")) == join):
+			var whole := [_whole_items(first), _whole_items(second)]
+			for pair in [[whole[0], whole[1]], [whole[1], whole[0]]]:
+				for item_name: String in pair[0]:
+					if not pair[1].has(item_name):
+						pair[0][item_name]["one_half_only"] = true
+	return rows
+
+
+## Item name -> the loadout entry that gives it to every model of this half (two or more models).
+static func _whole_items(unit_data: Dictionary) -> Dictionary:
+	var out := {}
+	var size := _safe_int(unit_data.get("size", 1), 1)
+	for item: Variant in unit_data.get("loadout", unit_data.get("equipment", [])) if size > 1 else []:
+		if item is Dictionary and _safe_int(item.get("count", size), size) >= size:
+			out[str(item.get("name", item.get("label", "")))] = item
+	return out
 
 
 ## Folds rule-only upgrade gains (ArmyBookRule entries on a selectedUpgrade option) into the unit.

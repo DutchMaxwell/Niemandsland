@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## D7: whose round-start arrival it is comes from the rules core (NmlCore.arrival_turn). GF Advanced Rulebook v3.6
-## p.13 (Ambush): "Players alternate in placing Ambush units, starting with the player that activates next." Army
-## books 3.6: Rapid Ambush "may be deployed at the start of any round, including the first"; Ambush Re-Deployment
-## returns "at the beginning of the next round". The table's solo, hot-seat and online loops carry out the answer.
+## p.13 (Ambush): the core alternates placement, starting with the side that activates next. Army
+## books 3.6: Rapid Ambush may deploy at any round start including the first; Ambush Re-Deployment
+## returns at the next round start. The table's solo, hot-seat and online loops carry out the answer.
 
 
 func _core() -> Object:

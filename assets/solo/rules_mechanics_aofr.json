@@ -8700,9 +8700,11 @@
     "rated": false,
     "book_version": "3.6.1",
     "params": {
+     "ignore_target": 6,
      "ignore_target_spell": 2,
-     "spell_only": true,
-     "all_models": true
+     "ignore_target_spell_v36": 2,
+     "all_models": true,
+     "no_gate_v36": true
     },
     "since_epoch": 216
    },
@@ -8739,7 +8741,7 @@
     "rated": false,
     "book_version": "3.6.1",
     "params": {
-     "grants_rule": "Versatile Attack",
+     "grants_rule": "Versatile Warrior",
      "target": "friendly",
      "max_targets": 1,
      "range_in": 12,
@@ -9502,18 +9504,18 @@
     "rated": false,
     "book_version": "3.6.1",
     "params": {
-     "range_bonus_in": 4,
-     "charge_mod": 2
+     "range_bonus_in": 8,
+     "charge_mod": 2,
+     "upgrades": "Royal Legion"
     },
     "since_epoch": 216
    },
    "Enhanced Royal Legion Aura": {
-    "primitive": "Royal Legion",
+    "primitive": "Aura Channel",
     "rated": false,
     "book_version": "3.6.1",
     "params": {
-     "range_bonus_in": 4,
-     "charge_mod": 2
+     "grants": "Enhanced Royal Legion"
     },
     "since_epoch": 216
    }

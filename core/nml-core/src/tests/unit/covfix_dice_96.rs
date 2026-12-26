@@ -97,8 +97,8 @@ mod pending_96 {
         assert_eq!(attack_rolls(&granted_volley(&plain, e)), 1, "96: no Primal, nothing to widen");
     }
 
-    /// Lead ruling 22.11. (AoF 3.6 Ogres / GF Alien Hives: "When attacking units where most models have Defense 5+ to Defense 6+, the
-    /// target must re-roll successful unmodified Defense results of 5-6"): the gate reads the target's PRINTED Defense. A printed 5+
+    /// Lead ruling 22.11. (AoF 3.6 Ogres / GF Alien Hives: when attacking a unit whose models mostly have Defense 5+ to 6+, the
+    /// target re-rolls successful unmodified Defense results of 5-6): the gate reads the target's PRINTED Defense. A printed 5+
     /// re-rolls its saved 5s AND 6s; a printed 4+ (the coverage fixture aof_146 / gf_571) re-rolls nothing. A pin of the ruling, not a fix.
     #[test]
     fn a_unit_borne_fragment_reads_the_printed_defense_from_96() {

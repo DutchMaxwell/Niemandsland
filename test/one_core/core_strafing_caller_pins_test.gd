@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## the drop, no second strike at End), an absent session (free roll at the drop, no die), bent executed legs
 ## (not the straight chord) and the exact 0.1" threshold.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const INCH := 0.0254
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -119,7 +120,7 @@ func test_a_supported_core_drop_defers_its_strike_to_end_through_the_real_caller
 func test_a_denied_crossed_target_strikes_once_at_the_drop_and_not_again_at_end() -> void:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Jet", "models": 3, "x_in": 0.0}), STRAFE_GUN)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "SpecialFoe", "models": 5, "x_in": 3.0}), {})
-	foe.unit_properties["vengeance_markers"] = 1
+	SlicePin.deny(foe)
 	var spare := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare", "models": 1, "x_in": 40.0}), {})
 	foe.is_activated = true
 	_wire_models(att, 1600)
@@ -146,7 +147,7 @@ func test_a_denied_crossed_target_strikes_once_at_the_drop_and_not_again_at_end(
 func test_a_denied_core_drop_routes_bent_executed_legs_to_the_receipt() -> void:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Bender", "models": 1, "x_in": 0.0}), STRAFE_GUN)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "SpecialFoe", "models": 1, "x_in": 2.0}), {})
-	foe.unit_properties["vengeance_markers"] = 1
+	SlicePin.deny(foe)
 	(foe.models[0] as ModelInstance).node.global_position = Vector3(2.0 * INCH, 0.0, 1.5 * INCH)
 	var spare := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare", "models": 1, "x_in": 40.0}), {})
 	foe.is_activated = true

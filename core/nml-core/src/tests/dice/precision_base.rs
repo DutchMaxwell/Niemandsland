@@ -3,7 +3,7 @@ use crate::acts::{EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 
 // ------ W31-F2: Precision Charge / Precision Fighter, the model-level BASES (rules 3.6) ------
 //
-// "This model gets +1 to hit rolls when charging" / "... in melee". The Aura forms already pay the
+// Precision Charge / Precision Fighter add +1 to hit on charge / in melee; aura forms already pay the
 // carrier; the import also copies the base name onto every member of the aura's unit. Units are built
 // the way the game builds them: a recorded header profile over the real mechanics maps.
 

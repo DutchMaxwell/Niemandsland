@@ -153,3 +153,98 @@ func test_activate_names_a_mission_reserve_by_its_kind() -> void:
 		.override_failure_message("refusal text: '%s'" % _log_text()) \
 		.is_true()
 	await E2EBoot.settle(get_tree())
+
+
+## A drop of `unit`'s models from the tray to the table, as the mouse reports it.
+func _drop(units: Array) -> void:
+	var moves: Array = []
+	for unit: GameUnit in units:
+		var node: Node3D = (unit.models[0] as ModelInstance).node
+		var from := node.global_position
+		var to := from + Vector3(-4.6, 0.0, 0.3)
+		node.global_position = to
+		moves.append({"node": node, "from": from, "to": to, "inches": from.distance_to(to) / 0.0254,
+			"path": PackedVector2Array([Vector2(from.x, from.z), Vector2(to.x, to.z)]), "arc_in": from.distance_to(to) / 0.0254,
+			"climb_in": 0.0, "max_step_in": 0.0, "radius_m": 0.016, "drop_id": 1, "from_raw": from, "from_rot": 0.0})
+	_main.object_manager.selection_dropped.emit(moves)
+	await _runner.simulate_frames(2)
+
+
+## GF and AoF Core Rules v3.6.1 p. 2, Hero: unit and Hero arrive as one. The prompt offers one unit, its Hero is placed with it
+## and not marched there, and afterwards both stand on the table.
+func test_a_unit_and_its_hero_arrive_as_one() -> void:
+	var held := _reserve_unit("Forge Spider")
+	var hero := E2EBoot.make_unit(_main, 1, "Captain", [Vector3(5.0, 0, 0.1)])
+	_main.opr_army_manager.game_units[hero.unit_id] = hero
+	EquipmentDistributor.attach_hero_to_unit(hero, held)
+	assert_array(Reserve.held_of(_main, 1)).is_equal([held])
+	Reserve.open_human_ambush_prompt(_main, 2, [held])
+	await _runner.simulate_frames(4)
+	assert_str(Reserve.prompt_text(_main)).not_contains("Captain")
+	await _drop([held, hero])
+	Reserve.confirm_placed(_main)
+	await _runner.simulate_frames(4)
+	assert_str(_log_text()).contains("You deploy Forge Spider from Ambush reserve")
+	assert_str(_log_text()).not_contains("Captain moves")
+	assert_bool(SoloController.off_field(held) or SoloController.off_field(hero)).is_false()
+	for unit: GameUnit in [held, hero]:
+		assert_int(_main.move_trails.ledger.entries_for_unit(unit.unit_id).size()).is_equal(0)
+		assert_bool(unit.unit_properties.has("moved_round") or unit.unit_properties.has("act_moved_round")) \
+			.override_failure_message("%s counts as moved: %s" % [unit.get_name(), unit.unit_properties]).is_false()
+	await E2EBoot.settle(get_tree())
+
+
+## A unit of one real miniature that the mouse can pick up.
+func _mini_unit(unit_name: String, at: Vector3) -> GameUnit:
+	var node: Node3D = _main.object_manager.spawn_miniature(at, false)
+	var u := E2EBoot.make_unit(_main, 1, unit_name, [])
+	var model := ModelInstance.new()
+	model.is_alive = true
+	model.unit = u
+	model.node = node
+	model.model_index = 0
+	u.models.append(model)
+	node.set_meta("game_unit", u)
+	node.set_meta("model_instance", model)
+	node.set_meta("model_index", 0)
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	return u
+
+
+## A drag with the left button: press on the model, move the pointer to `to` in steps, let go.
+func _mouse_drag(node: Node3D, to: Vector3) -> void:
+	var vp := _main.get_viewport()
+	var cam := vp.get_camera_3d()
+	var from_px := cam.unproject_position(node.global_position + Vector3(0.0, 0.016, 0.0))
+	var step := (cam.unproject_position(to) - from_px) / 10.0
+	assert_object(_main.object_manager._get_object_at_position(from_px)).override_failure_message("fixture: the mouse does not hit the model").is_same(node)
+	E2EBoot.motion_canvas(vp, from_px)
+	E2EBoot.click_canvas(vp, from_px, true)
+	assert_bool(_main.object_manager._is_dragging).override_failure_message("the press did not pick up the model:\n" + _log_text()).is_true()
+	for i in 10:
+		E2EBoot.motion_canvas(vp, from_px + step * (i + 1), step)
+		await _runner.simulate_frames(2)
+	E2EBoot.click_canvas(vp, from_px + step * 10.0, false)
+	await _runner.simulate_frames(4)
+
+
+## "Enforce Movement Limit" holds a move, not a placement from the tray: the unit's own model and its Hero's both come down
+## where the player puts them, 22" away.
+func test_the_movement_limit_does_not_hold_a_hero_on_the_tray(who: String, test_parameters := [["Forge Spider"], ["Captain"]]) -> void:
+	var strict := GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = true
+	var held := _mini_unit("Forge Spider", Vector3(1.0, 0.0, 0.0))
+	held.unit_properties["ambush_reserve"] = true
+	var hero := _mini_unit("Captain", Vector3(1.0, 0.0, 0.1))
+	EquipmentDistributor.attach_hero_to_unit(hero, held)
+	Reserve.open_human_ambush_prompt(_main, 2, [held])
+	await _runner.simulate_frames(4)
+	var node: Node3D = ((hero if who == "Captain" else held).models[0] as ModelInstance).node
+	var from := node.global_position
+	var to := Vector3(from.x - 22.0 * 0.0254, 0.0, from.z)
+	await _mouse_drag(node, to)
+	assert_float(Vector2(node.global_position.x - to.x, node.global_position.z - to.z).length() / 0.0254).override_failure_message(
+		"%s went %.1f\" of 22\"" % [who, from.distance_to(node.global_position) / 0.0254]).is_less(1.5)
+	GraphicsSettings.enforce_movement_limit = strict
+	Reserve.keep_waiting(_main)
+	await E2EBoot.settle(get_tree())

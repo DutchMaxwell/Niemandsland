@@ -50,6 +50,18 @@ func test_a_move_through_dangerous_terrain_rolls_one_die_per_wound_left(timeout 
 	assert_int(m.wounds_max - m.wounds_current).override_failure_message("each 1 a wound: %s" % [_t.lines]).is_equal(ones)
 
 
+## The base cuts the corner of the Dangerous cell early in a 6 in move and is clear of it at every point 1.2 in or 1.5 in apart
+## that the core looked at below 199. GF / AoF Core Rules v3.6.1, Dangerous Terrain: a model that moves across it owes the test.
+func test_a_move_that_only_cuts_a_corner_of_dangerous_terrain_is_tested(timeout := 120000) -> void:
+	_paint(-7.0, 1.0, TerrainRules.TerrainType.DANGEROUS)   # -9 to -6 in and 0 to 3 in
+	var u := _t.unit("gff", 1, "Walker", 1, 3, -6.218, -0.631)
+	assert_bool(await _t.start(u)).is_true()
+	await _t.walk(u, 4.24, 4.24, CoreActivation.CAP_ADVANCE)
+	await _t.end(u)
+	var dice: Array = _t.lines.filter(func(l: String) -> bool: return l.begins_with("P1: ") and l.ends_with("(each 1)"))
+	assert_int(dice.size()).override_failure_message("one Dangerous dice line: %s" % [_t.lines]).is_equal(1)
+
+
 ## #3858: the player's move names its Dangerous test (the table writes the line the core does not).
 func test_the_dangerous_test_is_named_in_the_log(timeout := 120000) -> void:
 	await _through_dangerous()

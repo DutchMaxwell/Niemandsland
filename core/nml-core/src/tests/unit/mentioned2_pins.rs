@@ -53,17 +53,23 @@ use super::*;
         assert_eq!(pre.shoot[0].surge_low, 6, "epoch 5: the aura gate is OFF, no expansion");
     }
 
-    /// "Lustbound Boost Aura" (aof/lust_disciples — primitive-NULL aura, the
-    /// Royal Legion fold's raw-name arm expands it to "Lustbound Boost"):
-    /// +8" shooting range, +4" charge — the base entry's own magnitudes
-    /// through the expansion; epoch 5 predates wave 3.
+    /// "Enhanced Lustbound Aura" (aof/lust_disciples — Aura Channel grants
+    /// "Enhanced Lustbound"): below 199 the base row is Royal Legion, so the
+    /// expansion stamps +8" shooting range, +4" charge; from 199 Enhanced
+    /// Lustbound is a Quick move row, so the aura stamps no reach or charge.
+    /// Epoch 5 predates wave 3.
     #[test]
-    fn an_enhanced_lustbound_aura_stamps_eight_range_and_four_charge_at_the_current_epoch() {
+    fn an_enhanced_lustbound_aura_drops_its_range_and_charge_at_199() {
         let epoch = crate::acts::CURRENT_RULES_EPOCH;
         assert_eq!(
-            royal_legion_halves("lustbound_boost_aura_unit", epoch),
+            royal_legion_halves("lustbound_boost_aura_unit", 198),
             (8.0, 4.0),
-            "the expansion's base magnitudes: +8\" range, +4\" charge"
+            "below 199 the expansion's base magnitudes: +8\" range, +4\" charge"
+        );
+        assert_eq!(
+            royal_legion_halves("lustbound_boost_aura_unit", epoch),
+            (0.0, 0.0),
+            "from 199 Enhanced Lustbound is a move row, not a reach/charge rule"
         );
         assert_eq!(
             royal_legion_halves("lustbound_boost_aura_unit", 5),
@@ -236,7 +242,9 @@ use super::*;
     /// the melee array stays empty (the charge leg is deleted).
     #[test]
     fn a_ranged_slayer_aura_stamps_ap_two_on_far_shots_only_at_the_current_epoch() {
-        let epoch = crate::acts::CURRENT_RULES_EPOCH;
+        let now = pin_unit("aof", "duchies_of_vinci", &["Ranged Slayer Aura"], crate::acts::CURRENT_RULES_EPOCH);
+        assert_eq!(now.shoot[0].cond_ap.first().expect("spec").gate, "hold_shot", "army books 3.6.1: a Hold shot");
+        let epoch = crate::acts::EPOCH_199_MARK_GRANTS - 1;   // below 199 the over-9 gate replays
         let us = pin_unit("aof", "duchies_of_vinci", &["Ranged Slayer Aura"], epoch);
         let c = us.shoot[0].cond_ap.first().expect("the granted base stamps the spec");
         assert_eq!(c.ap_bonus, 2, "AP(+2)");

@@ -154,6 +154,7 @@ class Board:
 	func statics_builds(): return 1
 	func capture_plain(_plain): return handle
 	func reach_board_adopt(_h): return false
+	func pick_ids(_h, _key): return PackedStringArray()
 	func step_surprise(_h, _key, _offers, _answers, _supplied): return {"step": "refused", "reason": "probe"}
 	func release(h): releases.append(h)
 

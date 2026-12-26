@@ -128,7 +128,7 @@ func test_card_refresh_waits_for_the_saved_hero_links(timeout := 90000) -> void:
 	var ticks: Array = []
 	var tick := func() -> void:
 		var loading := manager.get_game_unit_by_id(host.unit_id)
-		if not ticks.is_empty() or loading == null or not loading.get_attached_heroes().has(hero.unit_id):
+		if not ticks.is_empty() or loading == null or not loading.unit_properties.get("attached_heroes", []).has(hero.unit_id):
 			return
 		for child in _main.unit_dock.get_children():
 			if child is Timer and not child.one_shot:

@@ -230,7 +230,7 @@ func build(layout: Dictionary) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = key
 		mmi.multimesh = mm
-		mmi.material_override = _look_material() if key.ends_with("plain") else _material(true)
+		LateMaterials.put(mmi, &"material_override", _look_material() if key.ends_with("plain") else _material(true))
 		add_child(mmi)
 
 

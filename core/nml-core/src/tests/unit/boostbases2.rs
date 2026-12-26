@@ -172,7 +172,7 @@ use super::*;
 
     /// "Wave-Step Boost" (aof/deep_sea_elves): the placement rolls 2d3 instead
     /// of the base entry's single die, behind its own `upgrades` coupling
-    /// ("If this model has Wave-Step"). The core's own per-entry read of the
+    /// (the Wave-Step upgrade). The core's own per-entry read of the
     /// entry's `place_die` — `bounding_dice_count`, which the table asks — is the
     /// evidence-only `bounding` shape (PR #653): the placement itself reaches
     /// this core precomputed through the RECORDED `bounding_d3` faces. 0 at

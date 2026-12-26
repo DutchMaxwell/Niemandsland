@@ -2,12 +2,12 @@
 //! Reuses existing `sim` and `round` primitives with no second rules copy and no replay epoch bump.
 
 use crate::{
-    acts::{rule_on, EPOCH_73_V36}, dice::{Roll, ShootResult}, io::Seams, landing::Landing,
+    acts::{rule_on, EPOCH_184_TRAY_TERRAIN_MARK, EPOCH_73_V36}, dice::{Roll, ShootResult}, io::Seams, landing::Landing,
     logline::{Category, LogLine}, mods, round::{morale_face_spend, step_morale, MoraleArgs, MoraleStep},
     sim::{
         self, chain_snapshot, dangerous_dice, dangerous_wounds, hero_morale_available, land_chain_report,
         land_pool_picked, land_pool_wounds, morale_alive, morale_wounds_left, open_alloc_id,
-        shooting_morale_line, shooting_morale_trigger, tray_morale_step, Cover, MoraleRun, CITE, DANGEROUS_TARGET,
+        shooting_morale_line, shooting_morale_trigger, tray_morale_step, unit_shaken, Cover, MoraleRun, CITE, DANGEROUS_TARGET,
     },
     state::State, step::{step_with, Step}, terrain::Terrain, unit::UnitStatic,
 };
@@ -45,7 +45,7 @@ pub fn standing_dangerous(
     for model in members {
         remaining += model.wounds.max(1);
         let Some((at, radius)) = model.base else { continue };
-        if granted || crate::terrain::base_in_terrain_at(at, radius, crate::terrain::is_dangerous, &type_at) {
+        if granted || crate::terrain::base_in_terrain_at(at, crate::terrain::standing_radius(radius, epoch), crate::terrain::is_dangerous, &type_at) {
             exposed += 1;
             tough += model.tough.max(1);
         }
@@ -57,15 +57,57 @@ pub fn standing_dangerous(
 
 #[derive(Debug, Clone, Default)]
 pub struct DangerousArgs {
+    pub protection: Option<String>,
     pub dice: i64, pub unstable: bool, pub wreck: bool, pub cite: String,
     pub human_owner: bool, pub check_morale: bool, pub skip_hero: bool, pub ask_hero_morale: bool,
     /// `MoraleArgs::land` / `MoraleArgs::alloc` for the test the wounds trigger.
     pub land: bool, pub morale_alloc: String,
+    /// The move this test is owed for (world metres): where each mover stands now (the host's models, or the whole chain host
+    /// first) and the paths walked; the state still holds the start. `None` = a unit that stands. Read only with `dice` 0.
+    pub walked: Option<Walked>,
+    /// A move after the activation's own one (a step after an attack, Dash), read only with `dice` 0: where each mover stood before
+    /// it and the path it took; the state holds its end. A mover that stayed put owes nothing.
+    pub stepped: Option<Walked>,
+}
+
+/// A placement: the movers' spots and their walked paths.
+pub type Walked = (Vec<[f64; 3]>, Vec<Vec<[f64; 2]>>);
+
+/// The dice the activation's own test rolls, counted as the resolver counts them after a move (`dangerous_dice`): GF / AoF /
+/// GFF / AoFS Core Rules v3.6.1, Dangerous Terrain (models that move across it, or that activate in it).
+fn owed_dice(statics: &[UnitStatic], state: &State, moved: &mut State, i: usize, args: &DangerousArgs, terrain: &Terrain, seams: Seams) -> Result<i64, String> {
+    let count = |after: &State, land: Option<&crate::mv::step::Landing>|
+        dangerous_dice(statics, state, after, i, seams, land, Cover::Board(terrain), &mut ShootResult::default(), false);
+    let Some((at, trails)) = args.stepped.as_ref().or(args.walked.as_ref()) else { return Ok(count(state, None)) };
+    let chain = at.len() == crate::activation::placed_chain_len(state, i);
+    if !chain && at.len() != state.positions[i].len() {
+        return Err(format!("the placement has {} models, {} has {}", at.len(), statics[state.roster.profile[i]].name, state.positions[i].len()));
+    }
+    let mut spots = at.iter().copied();
+    for u in std::iter::once(i).chain(state.attached[i].iter().copied().filter(|_| chain)) {
+        let n = moved.positions[u].len();
+        moved.positions[u] = spots.by_ref().take(n).collect();
+    }
+    if args.stepped.is_some() {
+        let land = crate::mv::step::placed_landing(state, i, terrain, trails, 0.0, seams.hero_attach, seams.rules_epoch);
+        let dice = sim::late_move::owed(statics, moved, state, i, seams, Some(&land), Cover::Board(terrain));
+        moved.clone_from(state);
+        return Ok(dice);
+    }
+    let land = (!trails.is_empty()).then(|| crate::mv::step::placed_landing(moved, i, terrain, trails, 0.0, seams.hero_attach, seams.rules_epoch));
+    let dice = count(moved, land.as_ref());
+    // The test precedes the attack. Its saves need both the end positions and the activation's move.
+    if dice > 0 && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        sim::stamp_moved(moved, i, seams.hero_attach, seams.rules_epoch);
+    } else {
+        moved.clone_from(state);
+    }
+    Ok(dice)
 }
 
 #[derive(Debug)]
 pub enum DangerousStep {
-    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, spend_roles: &'static [&'static str], keep_spell: &'static str, lines: Vec<LogLine>, landings: Vec<Landing> },
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, spend_roles: Vec<String>, keep_spell: &'static str, lines: Vec<LogLine>, landings: Vec<Landing> },
     NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
     Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, wounds_landed: i64, spent_regen_grant: bool, regen_spent: Option<Vec<(usize, usize)>>, morale: Option<MoraleRun>, skip_great_banner: bool },
     Refused(String),
@@ -112,6 +154,13 @@ pub(crate) fn parse_alloc(choice: &str, id: &str) -> Result<AllocIn, String> {
 
 fn combat_line(rule: &'static str, side: i64, text: String) -> LogLine { LogLine { rule, category: Category::Combat, side, text, detail: None } }
 
+/// The sentence after a Dangerous terrain test: the wounds the unit takes, those it ignored left out; none when it takes none.
+pub(crate) fn say_wounds(tray: &mut crate::dice::Tray, side: i64, name: &str, wounds: i64) {
+    if wounds > 0 {
+        tray.say(|| combat_line("dangerous_wounds", side, format!("{name} takes {wounds} wound{} from dangerous terrain", if wounds == 1 { "" } else { "s" })));
+    }
+}
+
 /// One step of a standalone Dangerous Terrain test (and optional Shaken-idle wound morale).
 #[allow(clippy::too_many_arguments)]
 pub fn step_dangerous(
@@ -126,16 +175,21 @@ pub fn step_dangerous(
         Ok(a) => a,
         Err(r) => return DangerousStep::Refused(r),
     };
-    let dice = if args.dice > 0 { args.dice } else {
-        dangerous_dice(statics, state, state, i, seams, None, Cover::Board(terrain), &mut ShootResult::default(), false)
+    let owed = args.dice <= 0;
+    let mut next = state.clone();
+    let dice = match if owed { owed_dice(statics, state, &mut next, i, args, terrain, seams) } else { Ok(args.dice) } {
+        Ok(n) => n,
+        Err(why) => return DangerousStep::Refused(why),
     };
     if dice <= 0 {
-        return DangerousStep::Done { state: Box::new(state.clone()), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, spent_regen_grant: false, regen_spent: None, morale: None, skip_great_banner: false };
+        return DangerousStep::Done { state: Box::new(next), landings: Vec::new(), lines: Vec::new(), wounds_landed: 0, spent_regen_grant: false, regen_spent: None, morale: None, skip_great_banner: false };
     }
     let (skip_gb, us, side) = (sim::skip_great_banner(Some("Dangerous terrain"), seams.rules_epoch), &statics[state.roster.profile[i]], state.player[i]);
-    let name = us.name.clone();
+    // a Hero whose unit fell goes by his own name
+    let name = statics[state.roster.profile[sim::standing_member(state, i, seams).unwrap_or(i)]].name.clone();
+    let mut protection = None;
     let step = step_with(supplied, |tray| {
-        let (mut next, mut shot) = (state.clone(), ShootResult::default());
+        let mut shot = ShootResult::default();
         if args.human_owner {
             match &alloc_in {
                 AllocIn::Ask => tray.offer_wound_alloc(alloc_id.clone(), None),
@@ -155,14 +209,26 @@ pub fn step_dangerous(
         let (alive_before, wounds_before) = (morale_alive(&next, i, seams), morale_wounds_left(&next, i, seams));
         tray.name_next("dangerous"); tray.owner_next(Some(i));
         let faces = tray.roll(dice as usize);
-        let wounds = dangerous_wounds(&faces);
+        let caused = dangerous_wounds(&faces);
         shot.rolls.push(Roll { kind: "attack", count: dice, target: DANGEROUS_TARGET, faces, owner: name.clone() });
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
         let (mut wounds_landed, mut spent_regen_grant, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, false, None, None, None, None);
-        let (wounds, regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, wounds, seams.rules_epoch, tray, &mut shot);
+        sim::offer_protection(state, i, "dangerous", seams.rules_epoch, args.protection.as_deref(), tray);
+        let (wounds, mut regen_spent) = sim::dangerous_regeneration(statics, &mut next, i, caused, Cover::Board(terrain), seams, tray, &mut shot);
+        protection = tray.feed().and_then(|f| f.free_choices.first().cloned());
+        // Only the saves see the end of the move. Land casualties at the start so the
+        // following attack can replay the full move, preserving any grants just spent.
+        if owed && args.walked.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+            for u in std::iter::once(i).chain(state.attached[i].iter().copied()) {
+                next.positions[u].clone_from(&state.positions[u]);
+                next.moved_round[u] = state.moved_round[u];
+                next.act_moved_round[u] = state.act_moved_round[u];
+            }
+            next.near_terrain.clone_from(&state.near_terrain);
+        }
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
-            let picked = open_alloc_id(&next, i, &alloc_id, (wounds, 0), tray);
+            let picked = open_alloc_id(&next, i, &alloc_id, (wounds, &[]), tray);
             if let Some(c) = tray.feed().and_then(|f| f.wound_choices.iter().find(|c| c.id == alloc_id && c.reached.is_some())) {
                 if let Some(bad) = &c.bad { pending = Some(Pending::Bad(bad.clone())); }
                 else if c.answer.is_none() {
@@ -175,16 +241,16 @@ pub fn step_dangerous(
                 if let Some(Err(why)) = pending_alloc(tray, &alloc_id) { pending = Some(Pending::Bad(why)); }
                 if left > 0 { land_pool_wounds(&mut next, i, left, seams.tray_exact, seams, &mut shot.log); }
                 land_chain_report(statics, &next, tray, i, before);
-                tray.say(|| combat_line("dangerous_wounds", side, format!("{name} takes {wounds} wound{} from dangerous terrain", if wounds == 1 { "" } else { "s" })));
+                say_wounds(tray, side, &name, wounds);
                 wounds_landed = (wounds_before - morale_wounds_left(&next, i, seams)).max(0);
                 let had_grant = [Some(i), next.attached_to[i]]
                     .into_iter()
                     .flatten()
                     .any(|u| next.buffs[u].iter().any(mods::is_regen_grant));
                 spent_regen_grant = wounds_landed > 0 && had_grant;
-                if args.check_morale && next.alive[i] > 0 && shooting_morale_trigger(&next, statics, seams, us, i, alive_before, wounds_before) {
+                if args.check_morale && sim::standing_member(&next, i, seams).is_some() && shooting_morale_trigger(&next, statics, seams, us, i, alive_before, wounds_before) {
                     if let Some(t) = shooting_morale_line(&next, statics, seams, us, i, alive_before, wounds_before) { tray.say(|| combat_line("morale", side, t)); }
-                    if args.ask_hero_morale && hero_morale_available(statics, &next, i, seams) { hero_ask = Some((tray.all_lines(), tray.all_landings())); }
+                    if args.ask_hero_morale && !unit_shaken(&next, i, seams) && hero_morale_available(statics, &next, i, seams) { hero_ask = Some((tray.all_lines(), tray.all_landings())); }
                     else {
                         let margs = MoraleArgs { cause: Some("Dangerous terrain".into()), use_hero: !args.skip_hero, land: args.land,
                             human_owner: args.human_owner, alloc: args.morale_alloc.clone(), ..MoraleArgs::default() };
@@ -194,11 +260,35 @@ pub fn step_dangerous(
                 }
             }
         }
+        if !starved0 && pending.is_none() {
+            sim::growth_from_effect(statics, &mut next, i, caused - wounds, seams.rules_epoch, tray, &mut shot);
+        }
+        // The activation's own test spends the Dangerous once-mark, as the resolver's does; the table drops it with the grants.
+        if owed && rule_on(seams.rules_epoch, EPOCH_184_TRAY_TERRAIN_MARK) {
+            for u in [Some(i), state.attached_to[i]].into_iter().flatten() {
+                regen_spent.get_or_insert_default().extend(state.buffs[u].iter().enumerate()
+                    .filter(|(_, r)| mods::terrain_once_mark(r) && &*r.grants_rule == mods::DANGEROUS_TERRAIN_GRANT).map(|(k, _)| (u, k)));
+            }
+            sim::spend_terrain_marks(statics, &mut next, i, true, false, Some(tray));
+        }
         (next, shot, wounds, wounds_landed, spent_regen_grant, regen_spent, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
+    // Speculative dice beyond the supplied prefix cannot open a question.
+    if let Some(c) = protection.filter(|_| !matches!(step, Step::Refused { .. })) {
+        if let Some((_, owner)) = c.reached.filter(|(at, _)| *at <= supplied.len()) {
+            if let Some(bad) = c.bad {
+                return DangerousStep::Refused(bad);
+            }
+            if c.answer.is_none() {
+                return DangerousStep::NeedChoice {
+                    id: c.id, options: c.hints, owner, wounds: 0, lines: c.lines, landings: c.landings,
+                };
+            }
+        }
+    }
     match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } => {
-            let (spend_roles, keep_spell) = morale_face_spend(kind, skip_gb);
+            let (spend_roles, keep_spell) = morale_face_spend(statics, state, i, kind, skip_gb);
             DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, spend_roles, keep_spell, lines, landings }
         }
         Step::Refused { reason, .. } => DangerousStep::Refused(reason),
@@ -290,13 +380,13 @@ mod tests {
         let args = DangerousArgs { dice: 4, check_morale: true, ..Default::default() };
         match step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36), &[], "") {
             DangerousStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
-                assert_eq!((kind, spend_roles, keep_spell), ("dangerous", &[][..], ""))
+                assert_eq!((kind, spend_roles, keep_spell), ("dangerous", vec![], ""))
             }
             other => panic!("expected dangerous NeedRoll, got {other:?}"),
         }
         match step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36), &[vec![1, 1, 5, 6]], "") {
             DangerousStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
-                assert_eq!((kind, spend_roles, keep_spell), ("morale", &["morale"][..], "Great Banner"))
+                assert_eq!((kind, spend_roles, keep_spell), ("morale", vec!["morale".to_string()], "Great Banner"))
             }
             other => panic!("expected morale NeedRoll on the retry, got {other:?}"),
         }
@@ -459,6 +549,14 @@ mod tests {
             }
             other => panic!("expected hero_morale NeedChoice, got {other:?}"),
         }
+        let mut tired = st.clone();   // Shaken: it fails without a die, there is nothing to choose
+        tired.shaken[0] = true;
+        let step = step_wound_morale(&statics, &tired, "a", &hm, step_seams(EPOCH_73_V36), &[]);
+        assert!(matches!(step, Some(MoraleStep::Done { already_shaken: true, .. })), "{step:?}");
+        (tired.alive[0], tired.wounds[0]) = (2, vec![1, 1]);
+        let args = DangerousArgs { dice: 2, check_morale: true, ask_hero_morale: true, ..Default::default() };
+        let step = step_dangerous(&statics, &tired, "a", &t, &args, step_seams(EPOCH_73_V36), &[vec![1, 5]], "");
+        assert!(matches!(&step, DangerousStep::Done { morale: Some(m), .. } if m.already_shaken), "{step:?}");
         let hm_no = WoundMoraleArgs { alive_before: 5, wounds_before: 7, skip_hero: true, ..Default::default() };
         assert!(matches!(step_wound_morale(&statics, &st, "a", &hm_no, step_seams(EPOCH_73_V36), &[]), Some(MoraleStep::NeedRoll { target: 5, .. })));
         let hm_yes = WoundMoraleArgs { alive_before: 5, wounds_before: 7, ..Default::default() };
@@ -556,7 +654,7 @@ mod tests {
         st.buffs[i].push(LiveMod {
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
             range_in: 0, grants_rule: Rc::from("Regeneration"), scope: Rc::from(""),
-            attackers: false, once: true, game: false, name: Rc::from("Regen Blessing"),
+            model: false, attackers: false, once: true, game: false, name: Rc::from("Regen Blessing"),
         });
     }
 

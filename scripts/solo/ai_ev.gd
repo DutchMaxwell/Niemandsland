@@ -59,8 +59,8 @@ static func rules_view(unit: GameUnit, heroes: bool = true) -> Dictionary:
 	if heroes:
 		for h in unit.get_attached_heroes():
 			if h is GameUnit:
-				hs.append({"alive": h.get_alive_count(), "special_rules": h.get_special_rules()})
-	return {"alive": unit.get_alive_count(), "special_rules": unit.get_special_rules(), "heroes": hs}
+				hs.append({"alive": h.get_alive_count(), "special_rules": AuraPicks.kept_rules(h)})
+	return {"alive": unit.get_alive_count(), "special_rules": AuraPicks.kept_rules(unit), "heroes": hs, "game_system": RulesRegistry.system_of_unit(unit)}
 
 
 ## A1 (play test 29.10.2026): the profile prints Lacerate and no Bane. AiShooting folds Lacerate into the
@@ -178,7 +178,7 @@ static func _facts_member(u: GameUnit) -> Dictionary:
 				"rules": w.special_rules})
 	return {"unit_id": u.unit_id, "name": str(u.unit_properties.get("name", "")),
 		"alive": u.get_alive_count(), "quality": u.get_quality(), "defense": u.get_defense(),
-		"special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
+		"special_rules": AuraPicks.live_rules(u, u.get_special_rules()), "item_grants": BattleSim._granted_rules(u),
 		"game_system": RulesRegistry.system_of_unit(u), "faction_folder": RulesRegistry.faction_of_unit(u),
 		"weapons": weapons, "limited_used": u.unit_properties.get("limited_used", [])}
 

@@ -5,9 +5,9 @@ extends GdUnitTestSuite
 ## system, regiment) and the leg ("deploy" from `EPOCH_113_ZONE_LAYOUT`, "arrival" from `EPOCH_114_ARRIVAL_LAYOUT`, else
 ## the fixed grid) and stands the models on the answer. The parity sweep runs the door against the FROZEN table drop
 ## over systems x epochs x legs x model counts x base radii x spots; a planted fault proves the sweep can fail.
-## Book text: GF / AoF Advanced Rulebook v3.6.0 p.7 Unit Coherency "All models in a unit must always stay within 1" of
-## at least one other model, and must stay within 9" of all other models"; AoF: Skirmish Advanced Rules v3.6.0 p.7
-## "within 6" of all other models" - the footprint is shrunk under the unit's book chain so a fresh drop is coherent.
+## Book text: GF / AoF Advanced Rulebook v3.6.0 p.7 Unit Coherency: every model stays within 1" of at
+## least one other model and within 9" of all others; AoF: Skirmish v3.6.0 p.7 uses a 6" chain. The
+## footprint is shrunk under the unit's book chain so a fresh drop is coherent.
 
 const SYSTEMS := ["gf", "aof", "aofr", "aofs", "gff", ""]
 const EPOCHS := [97, 98, 112, 113, 114, 132]

@@ -3,10 +3,9 @@ use super::*;
 // ------------------------------------------------ Coordinate (wave 4) ---
 //
 // THE RULE, verbatim from the book (word-identical in both snapshot books that
-// carry it — GF Human Defense Force, AoF Human Empire): "At the end of this
-// unit's activation, another friendly unit within 12" that hasn't activated yet
-// may be activated immediately. May not be used if this unit was activated via
-// Coordinate."
+// carry it — GF Human Defense Force, AoF Human Empire): when this unit's
+// activation ends, another friendly unit within 12" that has not yet activated
+// may activate immediately. A unit activated through Coordinate cannot pass it on.
 //
 // THE FIXTURE. Player 1 fields the carrier `p1_0_a` at the origin, a friend
 // `p1_1_b` 0.2 m away (a 6.6" base-edge gap — inside the 12" reach) and a friend

@@ -131,7 +131,7 @@ func _add_smoke(layout: Dictionary, rng: RandomNumberGenerator) -> void:
 	_plume.set_shader_parameter("drift", Vector2(tale.r, tale.g) * PLUME_DRIFT)   # the story's wind
 	var box := BoxMesh.new()
 	box.size = PLUME_IN * INCHES_TO_METERS
-	box.material = _plume
+	LateMaterials.put(box, &"material", _plume)
 	for k in mini(spots.size(), MAX_SMOKE):
 		var v := MeshInstance3D.new()
 		v.name = "Smoke%d" % k
@@ -156,7 +156,7 @@ func _add_crows(layout: Dictionary, rng: RandomNumberGenerator, kit: BoardgenKit
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.06, 0.06, 0.065)
 		mat.roughness = 0.6
-		prism.material = mat
+		LateMaterials.put(prism, &"material", mat)
 		mesh = prism
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -222,7 +222,7 @@ func _add_rats(layout: Dictionary, rng: RandomNumberGenerator, kit: BoardgenKit 
 		capsule.height = 0.14 * INCHES_TO_METERS
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.16, 0.13, 0.11)
-		capsule.material = mat
+		LateMaterials.put(capsule, &"material", mat)
 		mesh = capsule
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D

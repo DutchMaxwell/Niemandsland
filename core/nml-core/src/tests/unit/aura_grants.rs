@@ -84,6 +84,29 @@ use super::*;
         ("Enhanced Warbound Aura", "aof", "daemons_of_war", "Enhanced Warbound", true),
     ];
 
+    #[test]
+    fn book_199_high_elf_item_grants_shred_only_when_shooting() {
+        let tpl = AMBUSH_FAMILY_HEADER.replace(RIFLE_ONLY, RIFLE_AND_BLADE);
+        let header = read_act_header(&tpl).expect("carrier header");
+        let mut p = header.profiles.get("carrier").expect("carrier").clone();
+        p.faction_folder = "high_elf_fleets".into();
+        p.item_grants = vec!["Shred when Shooting Aura".into()];
+        for epoch in [198, 199] {
+            let item = UnitStatic::build_for(&mut Registries::new(&repo_root()), &p, epoch);
+            assert_eq!(item.shoot[0].shred || item.shoot[0].shred_alias, epoch == 199);
+            assert!(!item.melee[0].shred && !item.melee[0].shred_alias);
+        }
+    }
+
+    #[test]
+    fn book_199_high_elf_printed_aura_already_works_when_shooting() {
+        for epoch in [198, 199] {
+            let printed = aura_carrier("gf", "high_elf_fleets", &["Shred when Shooting Aura"], epoch);
+            assert!(printed.shoot[0].shred || printed.shoot[0].shred_alias);
+            assert!(!printed.melee[0].shred && !printed.melee[0].shred_alias);
+        }
+    }
+
     /// One Rifle+Blade carrier in `system/faction` printing `rules`, built
     /// through the REAL registry at `epoch` — the aura row's unit under test.
     fn aura_carrier(system: &str, faction: &str, rules: &[&str], epoch: u32) -> UnitStatic {
@@ -140,9 +163,11 @@ use super::*;
             // (3a) Present inside: the granted base moves the statics —
             // the RED-proof leg (a dead grant channel leaves the carrier
             // byte-identical to the rule-less unit).
-            let plain = aura_carrier(system, faction, &[], crate::acts::CURRENT_RULES_EPOCH);
+            // An Enhanced stealth form gives nothing without its base (most models must have Changebound).
+            let needs: &[&str] = if aura == "Enhanced Changebound Aura" { &["Changebound"] } else { &[] };
+            let plain = aura_carrier(system, faction, needs, crate::acts::CURRENT_RULES_EPOCH);
             assert_ne!(
-                dbg_of(&granted),
+                dbg_of(&aura_carrier(system, faction, &[&[aura][..], needs].concat(), crate::acts::CURRENT_RULES_EPOCH)),
                 dbg_of(&plain),
                 "{aura}: the granted base must be observable on the carrier"
             );
@@ -223,10 +248,10 @@ use super::*;
         // Stealth Aura (aof/eternal_wardens): the Stealth-primitive alias —
         // hit_penalty 1 within over_in 9.
         let us = aura_carrier("aof", "eternal_wardens", &["Stealth Aura"], crate::acts::CURRENT_RULES_EPOCH);
-        assert_eq!(us.ctx.stealth_alias_penalty, 1, "Stealth Aura's hit_penalty");
-        assert_eq!(us.ctx.stealth_alias_over_in, 9.0, "Stealth Aura's over_in");
+        assert_eq!(us.ctx.hit_rules[0].penalty, 1, "Stealth Aura's hit_penalty");
+        assert_eq!(us.ctx.hit_rules[0].over_in, 9.0, "Stealth Aura's over_in");
         let bare = aura_carrier("aof", "eternal_wardens", &[], crate::acts::CURRENT_RULES_EPOCH);
-        assert_eq!(bare.ctx.stealth_alias_penalty, 0, "no entry, no alias penalty");
+        assert_eq!(bare.ctx.hit_rules[0].penalty, 0, "no entry, no penalty");
 
         // Precision Shooter Aura (aof/beastmen): the Shot Modifier family's
         // flat shooting +1 — the named carrier list in stamp_shot_modifier.
@@ -250,8 +275,9 @@ use super::*;
 
         // Thrust in Melee Aura (aof/goblins): the Utility-Buff record whose
         // grants_rule "Thrust" (melee scope, friendly, 0") — the entry's own
-        // record, read by the family's generic carrier walk.
-        let us = aura_carrier("aof", "goblins", &["Thrust in Melee Aura"], crate::acts::CURRENT_RULES_EPOCH);
+        // record, read by the family's generic carrier walk. From `EPOCH_199_MARK_GRANTS` the melee weapons carry it instead
+        // (`joined_aura_rules_199.rs`).
+        let us = aura_carrier("aof", "goblins", &["Thrust in Melee Aura"], crate::acts::EPOCH_199_MARK_GRANTS - 1);
         let rec = us
             .utility_buffs
             .iter()
@@ -308,4 +334,39 @@ use super::*;
             }
         }
         assert_eq!(GRANT_ROWS.len() + 8, 41, "the ledger's full auras family: 33 grant + 8 direct");
+    }
+
+    fn aof_item_aura(faction: &str, aura: &str, epoch: u32) -> UnitStatic {
+        let header = read_act_header(AMBUSH_FAMILY_HEADER).expect("carrier header");
+        let mut p = header.profiles.get("carrier").expect("carrier").clone();
+        p.game_system = "aof".into();
+        p.faction_folder = faction.into();
+        p.item_grants = vec![aura.into()];
+        UnitStatic::build_for(&mut Registries::new(&repo_root()), &p, epoch)
+    }
+
+    #[test]
+    fn book_199_vampiric_undead_gain_fearless_from_the_item() {
+        for epoch in [198, 199] {
+            let item = aof_item_aura("vampiric_undead", "Fearless Aura", epoch);
+            assert_eq!(item.ctx.fearless, epoch == 199);
+        }
+    }
+
+    #[test]
+    fn book_199_saurians_ignore_wounds_on_five_from_the_item() {
+        for (epoch, target) in [(198, 0), (199, 5)] {
+            let item = aof_item_aura("saurians", "Regeneration Aura", epoch);
+            assert_eq!(item.ctx.regen_target, target);
+        }
+    }
+
+    #[test]
+    fn book_199_aof_auras_already_work_as_printed_unit_rules() {
+        for epoch in [198, 199] {
+            let undead = aura_carrier("aof", "vampiric_undead", &["Fearless Aura"], epoch);
+            assert!(undead.ctx.fearless);
+            let saurians = aura_carrier("aof", "saurians", &["Regeneration Aura"], epoch);
+            assert_eq!(saurians.ctx.regen_target, 5);
+        }
     }

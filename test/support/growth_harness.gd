@@ -16,3 +16,9 @@ static func apply_shaken(main: Node, carrier: GameUnit, already_shaken: bool) ->
 
 static func sweep_opening(main: Node) -> void:
 	main._solo_growth_round_one()
+
+
+static func restore_match(main: Node, state: Dictionary) -> void:
+	var generation: int = await main.save_manager.begin_restore()
+	main.save_manager._deserialize_game_state(state)
+	main.save_manager.end_restore(generation)

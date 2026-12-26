@@ -1,4 +1,4 @@
-"""Ruling D16: the AoF: Skirmish command groups pick two friendly units once, at deployment end (selfplay writes them)."""
+"""Firefight and Skirmish command groups pick two friendly units at deployment end."""
 import nml_core
 from selfplay import _write_command_picks
 
@@ -21,3 +21,14 @@ def test_deployment_end_writes_the_picks_into_the_command_group_profile_only():
     assert units1[0]["command_picks"] == ["c", "b"]
     assert all("command_picks" not in u for u in units1[1:]), "no other profile changes"
     assert "command_picks" not in units2[0], "no friend placed: nothing to write"
+
+
+def test_firefight_deployment_only_writes_picks_from_199():
+    for rule in ("Banner", "Musician"):
+        units = [{"unit_id": key, "game_system": "gff", "special_rules": [rule] if key == "a" else []}
+                 for key in ("a", "b", "c", "d")]
+        pos = {u["unit_id"]: [[float(i), 0.0, 0.0]] for i, u in enumerate(units)}
+        _write_command_picks(units, [], pos, rules_epoch=198)
+        assert all("command_picks" not in u for u in units)
+        _write_command_picks(units, [], pos, rules_epoch=199)
+        assert units[0]["command_picks"] == ["b", "c"]

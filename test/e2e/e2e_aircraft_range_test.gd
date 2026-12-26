@@ -319,3 +319,28 @@ func test_aircraft_direct_permission_after_flight(epoch: int, gap: float, direct
 
 func test_aircraft_direct_permission_uses_edge_gap_at_the_live_epoch() -> void:
 	await test_aircraft_direct_permission_after_flight(AiActRecorder.rules_epoch, 17.5, true)
+
+
+func test_aircraft_drop_checks_the_turned_base_at_the_table_edge(
+	enforce: bool, test_parameters := [[true], [false]]
+) -> void:
+	var wing := _armed(1, "Wing", [Vector3(-0.15, 0, 0), Vector3.ZERO], [])
+	wing.unit_properties.merge({"special_rules": ["Aircraft"], "base_is_oval": true,
+		"base_width_mm": 120.0, "base_depth_mm": 92.0}, true)
+	_main.opr_army_manager.start_game()
+	var node: Node3D = wing.models[1].node
+	var first: Node3D = wing.models[0].node
+	var half: float = _main.solo_controller._table_half_extents().y
+	first.global_position.z = half - 0.3
+	node.global_position = Vector3(0, 0, half - 0.3)
+	assert_bool(await E2EBoot.start_activation(_main, wing)).is_true()
+	var saved := GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = enforce
+	first.global_position.z = half - 0.046
+	node.global_position.z = half - 0.046
+	assert_bool(CoreActivation.place(_main, wing, 1, {}).ok).is_true()
+	node.rotation.y = PI / 2
+	var drop := CoreActivation.place(_main, wing, 1, {})
+	GraphicsSettings.enforce_movement_limit = saved
+	assert_bool(drop.ok).is_false()
+	assert_str(drop.get("reason", "")).contains("table edge")

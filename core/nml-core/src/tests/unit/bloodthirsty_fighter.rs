@@ -2,10 +2,10 @@ use super::*;
 
     // --- Wave 4 follow-up (port-bloodthirsty-fighter, epoch 7) ---
     //
-    // "Bloodthirsty Fighter" (aof/war_disciples, primitive self): "For each
-    // unmodified roll of 1 that enemies roll when blocking hits from this
-    // model's weapons in melee, this model may roll +1 attack with that
-    // weapon. This rule doesn't apply to newly generated attacks."
+    // "Bloodthirsty Fighter" (aof/war_disciples, primitive self): each
+    // unmodified 1 an enemy rolls when blocking hits from this model's melee
+    // weapons lets this model roll +1 attack with that weapon; this rule
+    // doesn't apply to newly generated attacks.
     // Table: the save-ones count (now `dice::fresh_save_ones`),
     // the trigger in the strike loop (no-recursion reset
     // after the extra attacks). Core seam: the melee fold's own save batches (`dice::resolve_melee_leg_wipe`).

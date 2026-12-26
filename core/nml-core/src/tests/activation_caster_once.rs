@@ -291,3 +291,37 @@ fn finishing_activation_and_new_round_clear_tried_spells() {
     crate::round::begin_round(&statics, &mut next_round, Some(1));
     assert!(tried_spells(&next_round, "a", ON).is_empty(), "begin_round clears tried spells");
 }
+
+/// Casting Buff picks a model: both the host and its joined Hero cast, the +1 (4+ becomes 3+) lies on one of them. A die
+/// showing 3 fails for the other one and leaves the record; the picked model's 3 succeeds and uses it up. A grant for the
+/// whole unit, as the control, counts for both.
+#[test]
+fn a_model_casting_bonus_is_read_and_used_up_by_its_own_model() {
+    for (holder, model) in [(0, true), (1, true), (0, false)] {
+        let (mut st, mut statics) = scene("gf", "change_disciples", ON, true);
+        statics[0] = build(&caster_profile("gf", "change_disciples", "a", 3, &["Caster(3)"]), ON);
+        st.casts[0] = 6;
+        st.buffs[holder] = vec![crate::mods::LiveMod {
+            hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
+            grants_rule: Rc::from(""), scope: Rc::from(""), model, attackers: false, once: true, game: false,
+            name: Rc::from("Casting Buff"),
+        }];
+        let (owner, other) = if holder == 0 { ("a", "ah") } else { ("ah", "a") };
+        let cast = |st: &State, seq, caster: &str| {
+            let t = vec![Input::Begin, Input::Casts, cast_in(seq, caster, "Sky Blaze", 1)];
+            let ActStep::Done { state, lines, .. } = drive_cast(&statics, st, ON, t, 3) else { panic!("the cast completes") };
+            let roll = lines.iter().find(|l| l.text.contains("cast roll 3")).map(|l| l.text.clone()).unwrap_or_default();
+            (state, roll)
+        };
+        let (first, roll) = cast(&st, 0, other);
+        if model {
+            assert!(roll.ends_with("vs 4+ — FAILED"), "{owner}: {other} rolls without the bonus: {roll}");
+            assert_eq!(first.buffs[holder].len(), 1, "{owner}: the record stands");
+            let (second, roll) = cast(&first, 1, owner);
+            assert!(roll.ends_with("vs 3+ — SUCCESS"), "{owner} rolls with the bonus: {roll}");
+            assert!(second.buffs[holder].is_empty(), "{owner}: used up");
+        } else {
+            assert!(roll.ends_with("vs 3+ — SUCCESS"), "a unit grant counts for the joined Hero: {roll}");
+        }
+    }
+}

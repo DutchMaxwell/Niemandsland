@@ -184,4 +184,6 @@ static func effect_fields(spell_name: String, effect: Dictionary) -> Dictionary:
 		"beneficiary": str(effect.get("beneficiary", "")), "duration": str(effect.get("duration", "round"))}
 	if int(modifier.get("ap_mod", 0)) != 0:   # only the own-weapon AP once-record carries the key: older records compare unchanged
 		out["ap_mod"] = int(modifier["ap_mod"])
+	if bool(effect.get("model", false)):
+		out["model"] = true
 	return out

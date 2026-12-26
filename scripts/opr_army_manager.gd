@@ -2275,6 +2275,8 @@ func get_game_unit(opr_unit: OPRApiClient.OPRUnit) -> GameUnit:
 
 ## Get GameUnit by unit_id
 func get_game_unit_by_id(unit_id: String) -> GameUnit:
+	if unit_id.ends_with("+") and game_units.has(unit_id.trim_suffix("+")):
+		return (game_units[unit_id.trim_suffix("+")] as GameUnit).pool   # a caster's accumulator tokens
 	return game_units.get(unit_id, null)
 
 
@@ -2382,15 +2384,15 @@ static func expand_auras_of(units: Array, by_unit: Dictionary) -> void:
 
 
 ## Which carried "<X> Aura" rules grant which base, asked of the core per carrier (`NmlCore.ev_aura_grants`, the
-## read the aura pass above uses): {granted base name: [carrier, ...]} over the unit and its attached heroes. The solo
+## read the aura pass above uses): {granted base name: [carrier, ...]} over the unit, its host and its attached heroes. The solo
 ## note asks it, so a name that a modeled aura grants is not reported as unautomated. {} without the core.
 static func aura_grant_carriers(gu: GameUnit) -> Dictionary:
 	var out := {}
 	if gu == null or AiEv.core == null:
 		return out
-	var members: Array = [gu]
-	if gu.has_method("get_attached_heroes"):
-		members += gu.get_attached_heroes()
+	var host: Variant = gu.get_attached_to()   # a joined Hero has rules from the auras of the unit it stands in, too
+	var members: Array = [gu if host == null else host]
+	members += (members[0] as GameUnit).get_attached_heroes()
 	for m in members:
 		var member := m as GameUnit
 		if member == null:
@@ -2419,7 +2421,7 @@ var last_hero_join_refusals: Array = []
 
 ## The joined-Hero pass with its GameUnit lookup handed IN — same split as
 ## expand_auras_of above (NML-1105). The rules core judges every join (GF / AoF Advanced 3.6.0 p.14, AoF: Regiments
-## p.16: "Heroes with up to Tough(6) may deploy as part of one multi-model unit without another Hero"; the Skirmish
+## p.16: a Hero with up to Tough(6) may deploy as part of one multi-model unit without another Hero; the Skirmish
 ## books never join):
 ## a refused Hero stays its own unit, its list link is cleared, and the returned lines say why.
 static func attach_joined_heroes_of(units: Array, by_unit: Dictionary) -> Array:
@@ -2505,13 +2507,13 @@ func retire_army(player_id: int) -> void:
 		game_units.erase(gu.unit_id)
 		var regiment: Regiment = regiments.get(gu.unit_id)
 		if regiment != null and is_instance_valid(regiment.tray):
-			object_manager._remove_from_selection(regiment.tray)
+			object_manager.deselect_object(regiment.tray)
 			regiment.tray.queue_free()
 		regiments.erase(gu.unit_id)
 		for model in gu.models:
 			if is_instance_valid(model.node):
 				model_to_unit.erase(model.node)
-				object_manager._remove_from_selection(model.node)
+				object_manager.deselect_object(model.node)
 				model.node.queue_free()
 	var army: OPRApiClient.OPRArmy = armies.get(player_id)
 	if army != null:
@@ -2544,6 +2546,7 @@ func clear_all() -> void:
 	unit_to_models.clear()
 	unit_to_game_unit.clear()
 	game_units.clear()
+	regiments.clear()   # their trays go with the table's objects
 	army_trays.clear()
 	armies_cleared.emit()
 	_scene_cache.clear()  # release parsed PackedScenes; rebuilt lazily on next spawn
@@ -2604,10 +2607,7 @@ func _load_model_scene(path: String) -> PackedScene:
 		return null
 	# pack() only stores descendants whose owner is the packed root.
 	_set_owner_recursive(scene_root, scene_root)
-	var packed := PackedScene.new()
-	var ok := packed.pack(scene_root)
-	scene_root.free()
-	return packed if ok == OK else null
+	return LateMaterials.packed(scene_root)
 
 
 func _set_owner_recursive(node: Node, scene_owner: Node) -> void:
@@ -3265,6 +3265,12 @@ func transport_of(unit: GameUnit) -> GameUnit:
 	return get_game_unit_by_id(tid) if not tid.is_empty() else null
 
 
+## The transport `unit` sits in, by itself or as the Hero of the unit that boarded, or null.
+func ride_of(unit: GameUnit) -> GameUnit:
+	var own := transport_of(unit)
+	return own if own != null or unit == null else transport_of(unit.get_attached_to())
+
+
 ## The LIVE units embarked in `transport` (stale/destroyed ids are skipped, not repaired here).
 func cargo_units(transport: GameUnit) -> Array:
 	var out: Array = []
@@ -3272,7 +3278,7 @@ func cargo_units(transport: GameUnit) -> Array:
 		return out
 	for tid in transport.unit_properties.get("cargo_unit_ids", []):
 		var u := get_game_unit_by_id(str(tid))
-		if u != null and not u.is_destroyed():
+		if u != null and not SoloController.unit_gone(u):
 			out.append(u)
 	return out
 
@@ -3558,9 +3564,9 @@ func _exit_positions(transport: GameUnit, unit: GameUnit, exit_toward: Vector3, 
 	return out
 
 
-## NML-105 destruction spill — the STATE half (GF v3.5.1 Transport: "When a transport is
-## destroyed, units inside must take a dangerous terrain test, are Shaken, and must be placed
-## fully within 6\" of the transport before it's removed"). Every cargo unit disembarks at the
+## NML-105 destruction spill — the STATE half (GF v3.5.1 Transport: if a transport is
+## destroyed, its cargo takes a dangerous terrain test, becomes Shaken, and must sit
+## wholly within 6\" of the transport before removal). Every cargo unit disembarks at the
 ## transport's last TABLE spot (the placer reads the parked model's revive_transform) and its
 ## is_shaken flag is set; the radial controller rides transport_cargo_spilled for the marker,
 ## the MP broadcast and the battle-log line. The dangerous-terrain DICE stay YOUR hand in sandbox

@@ -120,27 +120,27 @@ fn step_morale_reports_the_face_spend_decision() {
     st.alive[0] = 4;
     let statics = static_of(4, 4, false, false);
     match step_morale(&statics, &st, "a", &MoraleArgs::default(), seams(), &[]) {
-        MoraleStep::NeedRoll { spend_roles, keep_spell, .. } => assert_eq!((spend_roles, keep_spell), (&["morale"][..], "")),
+        MoraleStep::NeedRoll { spend_roles, keep_spell, .. } => assert_eq!((spend_roles, keep_spell), (vec!["morale".to_string()], "")),
         other => panic!("expected morale NeedRoll, got {other:?}"),
     }
     let cause = MoraleArgs { cause: Some("Spell Drain".into()), ..Default::default() };
     match step_morale(&statics, &st, "a", &cause, seams(), &[]) {
         MoraleStep::NeedRoll { spend_roles, keep_spell, .. } => {
-            assert_eq!((spend_roles, keep_spell), (&["morale"][..], "Great Banner"))
+            assert_eq!((spend_roles, keep_spell), (vec!["morale".to_string()], "Great Banner"))
         }
         other => panic!("expected caused morale NeedRoll, got {other:?}"),
     }
     let fearless = static_of(5, 4, true, false);
     match step_morale(&fearless, &st, "a", &MoraleArgs::default(), seams(), &[vec![1]]) {
         MoraleStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
-            assert_eq!((kind, spend_roles, keep_spell), ("fearless", &[][..], ""))
+            assert_eq!((kind, spend_roles, keep_spell), ("fearless", vec![], ""))
         }
         other => panic!("expected fearless NeedRoll, got {other:?}"),
     }
     let no_retreat = static_of(5, 4, false, true);
     match step_morale(&no_retreat, &st, "a", &MoraleArgs::default(), seams(), &[vec![1]]) {
         MoraleStep::NeedRoll { kind, spend_roles, keep_spell, .. } => {
-            assert_eq!((kind, spend_roles, keep_spell), ("no_retreat", &[][..], ""))
+            assert_eq!((kind, spend_roles, keep_spell), ("no_retreat", vec![], ""))
         }
         other => panic!("expected no_retreat NeedRoll, got {other:?}"),
     }
@@ -155,7 +155,7 @@ fn step_morale_drops_banner_and_great_banner_on_named_cause() {
     st.buffs[0].push(crate::mods::LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 1, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
         range_in: 0, grants_rule: std::rc::Rc::from(""), scope: std::rc::Rc::from(""),
-        attackers: false, once: true, game: false, name: std::rc::Rc::from("Great Banner"),
+        model: false, attackers: false, once: true, game: false, name: std::rc::Rc::from("Great Banner"),
     });
     let statics = static_of(4, 4, false, false);
     // Without a cause, both +1 Banner and +1 Great Banner apply (Q4 -> target 2+).

@@ -16,18 +16,5 @@
     "Surprise Attack": "one-core-beats 3.4: the core takes a Surprise Attack chain and fires the burst in its one call, at the activation start (paid {surprise: false}); a refused call pays it on the table from the route start, and a charging or casting bearer stays on the table; the target owner places the burst's wounds (wound_alloc:<bearer>:<target>:surprise, D-PAR1); probes core_surprise_door_test.gd, core_surprise_alloc_door_test.gd and core_ledger_lift_door_test.gd (16 real AI activations door on against off: taken, the core ran, the burst named, no seed differs)",
     "Protection Feat": "The already-used line is the core's tray line, the spend line is said once by the door's `_land_feats` as before; probe core_protection_feat_lift_test.gd, 16 AI volleys door against table, fresh and spent: dice and rule state equal, each line said once by the core"
   },
-  "groups": {
-    "door_own_shred_beside_alias": {
-      "primitives": [],
-      "kind": "state_difference",
-      "why": "A weapon's own Shred beside a unit-level Shred rule of another name (Warbound, Destroyer, Infected, ...) is two rules in the table (R-1 A2: each pays its extra wounds, the alias gated by distance); the core pays the unmodified 1s once, so the target's wounds differ (5 of 12 seeds, dlines3 door test). Not a rule name: `CoreSlice` refuses it by predicate (`own_shred_beside_alias`), switched on by this group; a state difference, so the dice-only pin keeps it.",
-      "leaves_with": "the core paying the own part and the alias part apart (R-1 A2 on the step path)"
-    },
-    "door_omits_fortified_aura_loss_line": {
-      "primitives": [],
-      "kind": "state_difference",
-      "why": "An aofs / gff aura-granted Fortified (Fortified Aura, Guardian Boost Aura; Gleaming Armour carries Fortified Aura) is a Fortified-primitive entry with `lost_if_bearer_killed`: when the bearer (the unit or a joined hero) has fallen the table stands the benefit down and says `<aura>: bearer killed -> benefit lost` once, guarded across volleys. The core stands the bare Fortified down on the same dice but writes no line (probe 16 of 16, line only); for the alias walk (Guardian Boost) it keeps the benefit, so the dice differ (defense 5+ against the table's 6+, 16 of 16). Not a rule name: `CoreSlice` refuses a TARGET in that state (`fortified_aura_bearer_dead`), switched on by this group. A live bearer and the gf / aof Aura Channel spelling are equal and taken. Probed 20.11. (ds/h14_probe_fortified_aura.md).",
-      "leaves_with": "the core reading the alias loss and carrying the once-guard with its line (an epoch: the alias dice change)"
-    }
-  }
+  "groups": {}
 }

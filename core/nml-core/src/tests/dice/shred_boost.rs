@@ -82,7 +82,7 @@ use super::*;
         assert_eq!(at9.wounds, off.wounds, "exactly 9\" stays shut");
     }
 
-    /// The `upgrades` gate: "If this model has Warbound, …" — a Boost entry
+    /// The `upgrades` gate (needs Warbound): a Boost entry
     /// carried WITHOUT its base rule still shreds 1s (its own alias half,
     /// arm 6) but never widens: the same seed gives the bare carrier the
     /// base-window wounds while the full carrier takes the failing 2s too.

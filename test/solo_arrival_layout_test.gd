@@ -16,10 +16,10 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	AiActRecorder.rules_epoch = _epoch_before
 	if _t != null:
 		_t.teardown()
 	_t = null
+	AiActRecorder.rules_epoch = _epoch_before
 
 
 func _arrive(system: String, epoch: int) -> Array:

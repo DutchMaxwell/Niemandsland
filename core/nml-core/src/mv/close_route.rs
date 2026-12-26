@@ -6,6 +6,7 @@
 
 use super::form::{components_r, max_edge_spread_r};
 use super::geom2::{seg_seg_distance, V2};
+use super::step::{UNSTABLE_MOVE_IN, UNSTABLE_SLACK_IN};
 use crate::terrain::{self, Terrain};
 use crate::IN2M;
 
@@ -51,6 +52,17 @@ pub fn pseg(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     dist(p, [a[0] + ab[0] * t, a[1] + ab[1] * t])
 }
 
+/// What the unit's one Dangerous test (GF / AoF 3.6.1, Dangerous and Unstable Terrain) opens on a charge's way.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+pub enum Toll {
+    /// No test is taken: Dangerous ground is shut, and so is a ruin (Unstable) for a model whose whole way is over 6".
+    Free,
+    /// The test is taken: a ruin may be crossed on any way.
+    Unstable,
+    /// The test is taken for Dangerous ground too: neither stops a leg or an end.
+    Dangerous,
+}
+
 /// The ground one unit moves over: the board, and what the unit may cross.
 pub struct Ground<'a> {
     pub t: &'a Terrain,
@@ -58,6 +70,10 @@ pub struct Ground<'a> {
     pub flying: bool,
     /// The unit's move is already held to the 6" Difficult cap: Difficult ground may be entered.
     pub difficult_ok: bool,
+    /// From `EPOCH_199_MARK_GRANTS`: a leg is measured with the whole base (`Terrain::way_crosses`), as every other way is.
+    pub whole_base: bool,
+    /// The Dangerous test the unit takes on this way (a ruin is read from `whole_base` on).
+    pub toll: Toll,
 }
 
 impl Ground<'_> {
@@ -72,15 +88,21 @@ impl Ground<'_> {
     /// Not Dangerous ground, not a container, and Difficult ground only while the unit is held to its cap.
     pub fn ground_ok(&self, c: [f64; 2]) -> bool {
         let ty = self.t.type_at([(c[0] * IN2M) as f32, 0.0, (c[1] * IN2M) as f32]);
-        !(ty == terrain::DANGEROUS || ty == terrain::CONTAINER || (terrain::is_difficult(ty) && !self.difficult_ok))
+        !(ty == terrain::DANGEROUS && self.toll < Toll::Dangerous || ty == terrain::CONTAINER || (terrain::is_difficult(ty) && !self.difficult_ok))
     }
 
     /// A leg is clear: no wall within the radius, no disc crossed (a disc the start already touches - a packed formation -
-    /// does not block leaving it), and a walker's ground allowed every `TERRAIN_STEP_IN` along it.
+    /// does not block leaving it), and a walker's ground allowed along it: the whole base, or its centre every `TERRAIN_STEP_IN`.
     pub fn leg_clear(&self, a: [f64; 2], b: [f64; 2], r: f64, discs: &[Disc], walls: &[Seg]) -> bool {
         if walls.iter().any(|w| seg_seg_distance(v2(a), v2(b), v2(w[0]), v2(w[1])) < r + WALL_CLEAR_IN)
             || discs.iter().any(|o| dist(a, o.c) - o.r - r > -OVERLAP_TOL_IN && pseg(o.c, a, b) - o.r - r < -OVERLAP_TOL_IN) {
             return false;
+        }
+        if self.whole_base {
+            let world = |p: [f64; 2]| [(p[0] * IN2M) as f32, 0.0, (p[1] * IN2M) as f32];
+            let shut = |class| self.t.way_crosses(world(a), world(b), r * IN2M, class);
+            return self.flying || !(shut(|k| k == terrain::CONTAINER) || self.toll < Toll::Dangerous && shut(terrain::is_dangerous)
+                || self.toll == Toll::Free && shut(terrain::is_unstable) || !self.difficult_ok && shut(terrain::is_difficult));
         }
         let steps = (dist(a, b) / TERRAIN_STEP_IN).ceil().max(1.0) as usize;
         self.flying || (1..=steps).all(|k| {
@@ -89,10 +111,23 @@ impl Ground<'_> {
         })
     }
 
+    /// `route_on` for the mover's whole way: without a test a ruin is open to a way of up to 6" only, so that way is looked for
+    /// first, on a graph of its own.
+    #[allow(clippy::too_many_arguments)]
+    pub fn route_len(&self, [any, short]: &mut [Option<Router>; 2], p: [f64; 2], c: [f64; 2], r: f64, budget: f64, discs: &[Disc],
+        walls: &[Seg], half: [f64; 2]) -> Option<f64> {
+        let cap = UNSTABLE_MOVE_IN + UNSTABLE_SLACK_IN;
+        if self.whole_base && self.toll == Toll::Free && dist(p, c) <= cap {
+            let len = Ground { toll: Toll::Unstable, ..*self }.route_on(short, p, c, r, budget.min(cap), discs, walls, half);
+            if len.is_some() || budget <= cap { return len; }
+        }
+        self.route_on(any, p, c, r, budget, discs, walls, half)
+    }
+
     /// The route's length from `p` to `c`: straight when clear, else over the mover's waypoint graph (`router`, built on
     /// first use and kept: its discs and walls do not move); `None` when no route fits `budget`.
     #[allow(clippy::too_many_arguments)]
-    pub fn route_len(&self, router: &mut Option<Router>, p: [f64; 2], c: [f64; 2], r: f64, budget: f64, discs: &[Disc], walls: &[Seg],
+    fn route_on(&self, router: &mut Option<Router>, p: [f64; 2], c: [f64; 2], r: f64, budget: f64, discs: &[Disc], walls: &[Seg],
         half: [f64; 2]) -> Option<f64> {
         let straight = dist(p, c);
         if straight <= budget && self.leg_clear(p, c, r, discs, walls) { return Some(straight); }

@@ -328,6 +328,7 @@ pub fn plan_sequential_flow(
                 zones.push(Zone {
                     c: jc,
                     r: (radii[j] + radii[idx] - bend.contact_slide_eps_in).max(0.0),
+                    whole_leg: false,
                 });
             }
         }
@@ -344,6 +345,7 @@ pub fn plan_sequential_flow(
                     c: tb.0,
                     r: (tb.1 + radii.get(idx).copied().unwrap_or(0.0) - bend.contact_slide_eps_in)
                         .max(0.0),
+                    whole_leg: false,
                 });
             }
             let cstep = StepOpts {

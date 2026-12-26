@@ -36,7 +36,7 @@ const RING_MAX := 8
 # Maintainer D90 = b: Charge/Advance/Rush stay visible on the ring; Spot/Speed Feat/Pass move to the
 # second tier when the ring is full.
 const RING_VERBS := ["solo_shoot", "solo_fight", "solo_cast", "solo_auto_charge", "solo_auto_advance",
-	"solo_auto_rush", "toggle_activate", "solo_spot", "solo_speed_feat", "solo_pass"]
+	"solo_auto_rush", "toggle_activate", "solo_spot", "solo_speed_feat", "solo_pass", "solo_second_wind"]
 const TIER_ID := "more"                   # the wedge that opens the second tier; never sent down the action pipe
 
 
@@ -200,6 +200,8 @@ func _label_layout(font: Font) -> Array:
 		var label := _items[i].label
 		var head := label.get_slice(" (", 0).get_slice(" — ", 0)
 		var sp := head.find(" ", head.length() / 2 - 1)
+		if sp < 0:
+			sp = head.rfind(" ")   # the only space sits before the middle ("Undo activation")
 		var two := head.substr(0, sp) + "\n" + head.substr(sp + 1) if sp > 0 else head
 		var text := ""
 		var spot: Array = []
@@ -564,11 +566,13 @@ func is_open() -> bool:
 # ===== Context-Specific Menu Builders =====
 
 static func _activation_item(unit: GameUnit, icon: String) -> RadialMenuItem:
+	unit = CoreActivation.acting(unit)
 	# The controller checks the spent flag first. Otherwise this same wedge ends an open activation.
 	if not unit.is_activated and CoreActivation.session_open(unit.unit_id):
 		return RadialMenuItem.new("toggle_activate", "End activation", icon, true, "End activation")
 	var tip := "Mark unit as not activated" if unit.is_activated else "Mark unit as activated this round"
-	return RadialMenuItem.new("toggle_activate", "Activate", icon, true, tip)
+	# A spent unit's wedge takes the mark back; beside "Second Wind" it must not read as a second "Activate".
+	return RadialMenuItem.new("toggle_activate", "Undo activation" if unit.is_activated else "Activate", icon, true, tip)
 
 
 ## Creates menu items for a single model selection.
@@ -658,6 +662,12 @@ static func solo_combat_items(game_unit: GameUnit = null, auto_ok: bool = false,
 	return out
 
 
+## A spent Second Wind carrier's own entry (the solo list is hidden for a spent unit, so the controller adds this one).
+static func second_wind_item() -> RadialMenuItem:
+	return RadialMenuItem.new("solo_second_wind", "Second Wind", "↻", true,
+		"Second Wind: activate this unit again this round (once per game, at most a third of the carriers per round)")
+
+
 ## The member (unit itself or a joined hero) bearing Precision Spotter, or null.
 static func _spotter_member_of(game_unit: GameUnit) -> GameUnit:
 	var members: Array = [game_unit]
@@ -667,7 +677,7 @@ static func _spotter_member_of(game_unit: GameUnit) -> GameUnit:
 		var mu := m as GameUnit
 		if mu == null or mu.get_alive_count() <= 0:
 			continue
-		if mu.has_special_rule("Precision Spotter") \
+		if AuraPicks.has_rule(mu, "Precision Spotter", false) \
 				or not RulesRegistry.unit_rules_of_primitive(mu, "Precision Spotter").is_empty():
 			return mu
 	return null

@@ -6,12 +6,12 @@ Date: 2026-09-08. Scope: DESIGN only. Name covered: **Spell Conduit** —
 
 ## 1. The rule text and its shape
 
-Verbatim (one identical text in all 11 books that carry the name; dedup confirmed across both
+The rule in our words (the text is the same in all 11 books that carry the name; dedup confirmed across both
 army systems):
 
-> Casters within 12" that are from other friendly units may cast spells as if they were in this
-> model's position, and get +1 to casting rolls when doing so. Friendly casters may only use this
-> rule if this unit isn't Shaken.
+> A friendly caster from another unit within 12" may cast spells from this model's position, gaining
+> +1 to the casting roll when doing so. Friendly casters can use this rule only while this unit is
+> not Shaken.
 
 Registry params (both systems, book_version 3.5.3):
 `{range_in: 12, casting_mod: 1, requires_not_shaken: true}` — the name is its own primitive,

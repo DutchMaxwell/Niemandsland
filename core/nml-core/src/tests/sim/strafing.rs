@@ -15,7 +15,7 @@ use crate::rules::Registries;
     /// normal 2-attack gun and ONE 4-attack Strafing autocannon (range 24").
     /// `AiShooting.strafing_profiles` (ai_shooting.gd:30-39) is that weapon's
     /// ONLY firing path — `profiles_in_range` excludes it from every normal
-    /// volley ("This weapon may only be used in this way").
+    /// volley (Strafing: `weapon_only` fires only this way).
     fn strafe_carrier() -> UnitStatic {
         let p: Profile = serde_json::from_str(
             r#"{"unit_id": "a", "name": "Strafer", "model_count": 1,
@@ -141,7 +141,7 @@ use crate::rules::Registries;
         );
     }
 
-    /// `weapon_only` — "This weapon may only be used in this way": a normal
+    /// `weapon_only` — Strafing: the weapon fires only this way: a normal
     /// (recorded-key) volley fires the carrier's plain gun and NEVER the
     /// Strafing weapon. The import's own filter is
     /// `AiShooting.profiles_in_range` (ai_shooting.gd:20-21) mirrored at

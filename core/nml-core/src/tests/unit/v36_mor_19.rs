@@ -27,7 +27,7 @@ fn great_banner_line() -> (crate::state::State, Vec<UnitStatic>) {
         move_mod: 0, range_in: 0,
         grants_rule: Rc::from(""),
         scope: Rc::from(""),
-        attackers: false,
+        model: false, attackers: false,
         once: true,
         game: false,
         name: Rc::from("Great Banner"),

@@ -16,7 +16,7 @@ class Probe extends NmlCore:
 	var coherent := true
 	var asked: Array = []
 	@warning_ignore("native_method_override")
-	func nearest_contact_pair(a, b):
+	func nearest_contact_pair(a, b, _rules_epoch):
 		asked.append(["pair", a.size() / 8, b.size() / 8])
 		return pair
 	@warning_ignore("native_method_override")

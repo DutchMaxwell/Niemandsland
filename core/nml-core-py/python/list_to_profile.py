@@ -629,10 +629,17 @@ def _move_bands(
     12"/22", while an "X Aura" the aura expansion turned into a second, bare
     "X" DOES stack — the table counts both too (its description pass reads the
     aura's own text). A once-per-game feat (`uses_per_game`) never rides the
-    permanent bands."""
+    permanent bands.
+
+    From EPOCH_199_MARK_GRANTS the core folds them as it does for the table (`captured_move_bands`): the row of the edition
+    in force, an aura and the rule it gives counted once, and the Musician's inch. The copy below serves recorded games."""
     import nml_core
     if rules_epoch is None:
         rules_epoch = nml_core.CURRENT_RULES_EPOCH
+    if rules_epoch >= nml_core.EPOCH_199_MARK_GRANTS and not LEGACY_CORE_SELFPLAY:
+        now, fast, charge = nml_core.captured_move_bands(
+            str(REGISTRY_DIR.parents[1]), game_system, faction, [str(r) for r in special_rules], rules_epoch)
+        return {"advance": now, "rush": fast, **({"charge": charge} if charge != fast else {})}
     advance = OPR_ADVANCE_INCHES
     rush = OPR_RUSH_CHARGE_INCHES
     charge_extra = 0
@@ -1925,6 +1932,7 @@ def _split_child_template(
     count: int,
     faction: str,
     game_system: str,
+    rules_epoch: int | None = None,
 ) -> dict[str, Any]:
     """One child template: main.gd:_solo_create_rule_unit ->
     opr_api_client.gd:_parse_unit_from_list over the BOOK definition, with
@@ -1948,12 +1956,12 @@ def _split_child_template(
         # (main.gd:18145-18149).
         "base": _base_of(definition, game_system, rules),
     }
-    with _rules_alias_epoch(None):
-        return _unit_profile(u, faction, game_system)
+    with _rules_alias_epoch(rules_epoch):
+        return _unit_profile(u, faction, game_system, rules_epoch)
 
 
 def spawn_profiles_from_army_forge_json(
-    data: dict[str, Any], faction: str, player: int
+    data: dict[str, Any], faction: str, player: int, rules_epoch: int | None = None
 ) -> dict[str, dict[str, Any]]:
     """SPLIT step 2 — the header's `spawn_profiles` value for a FRESH sim:
     one child template per parametrised `Split(<name> [<n>])` string a fielded
@@ -1968,7 +1976,7 @@ def spawn_profiles_from_army_forge_json(
     runs (manifest base overrides, aura expansion), so the carrier keys and
     rule strings match `profiles_from_army_forge_json`'s exactly."""
     game_system = str(data.get("gameSystem", "gf"))
-    built = _units_from_list(data, player)
+    built = _units_from_list(data, player, rules_epoch)
     _apply_manifest_base_overrides(built, faction)
     _expand_auras(built)
     book: dict[str, Any] | None = None
@@ -1988,7 +1996,7 @@ def spawn_profiles_from_army_forge_json(
                     )
                 )
                 continue
-            out[key] = _split_child_template(definition, key, count, faction, game_system)
+            out[key] = _split_child_template(definition, key, count, faction, game_system, rules_epoch)
             print(
                 "list_to_profile: split child template %s shipped (%s x%d)"
                 % (key, unit_name, count)
@@ -1996,12 +2004,12 @@ def spawn_profiles_from_army_forge_json(
     return out
 
 
-def spawn_profiles_from_list(path: str | Path, player: int) -> dict[str, dict[str, Any]]:
+def spawn_profiles_from_list(path: str | Path, player: int, rules_epoch: int | None = None) -> dict[str, dict[str, Any]]:
     """The list-FILE entry point, `profiles_from_list`'s twin: an Army-Forge
     list JSON + its player seat -> the header's `spawn_profiles` map ({} when
     the list fields no Split carrier — no key, byte-identical headers)."""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     return spawn_profiles_from_army_forge_json(
-        data, _faction_from_path(path, str(data.get("gameSystem", ""))), player
+        data, _faction_from_path(path, str(data.get("gameSystem", ""))), player, rules_epoch
     )

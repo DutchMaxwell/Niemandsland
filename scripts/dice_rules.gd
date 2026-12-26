@@ -4,10 +4,10 @@ extends RefCounted
 ## aid: the tool counts successes and picks which dice a chosen reroll affects,
 ## the players decide whether a rule entitles them to it.
 ##
-## OPR GF/AoF Core Rules v3.5.1, p.1 "Quality Tests": "Roll one six-sided die,
-## and if you score the model's quality value or higher, then it counts as a
-## success." Defense rolls work the same way against the Defense value (p.1
-## "Shooting"). Pure/static so it is trivially testable, with no scene dependency.
+## OPR GF/AoF Core Rules v3.5.1, p.1 "Quality Tests": roll one D6 and count a
+## success on the model's Quality or higher. Defense rolls use the same
+## comparison against Defense (p.1 "Shooting"). Pure/static so it is trivially
+## testable, with no scene dependency.
 
 # === Constants ===
 

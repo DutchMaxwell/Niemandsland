@@ -11,7 +11,8 @@ var _base_target := 4
 var _boost := 0
 var _count_label: Label = null
 var _preview_label: Label = null
-var _mode := "interfere"   # "interfere" (against an enemy cast) | "boost" (the player's own cast)
+var _mode := "interfere"   # "interfere" (against an enemy cast) | "boost" (the player's own cast) | "spot" (markers)
+var _gain := "+%d to hit"   # what the removed markers give: Precision Spotter's hits, or Piercing Spotter's AP ("spot_ap")
 var _card: PromptCard = null
 
 
@@ -25,8 +26,8 @@ static func format_preview(base_target: int, boost: int, interference: int) -> S
 
 
 ## PURE: the spot-marker preview (Spotter UX, maintainer 31.07.) — markers removed = +X to hit.
-static func format_preview_spot(count: int) -> String:
-	return "+%d to hit on this volley" % count if count > 0 else "no bonus — markers stay on the target"
+static func format_preview_spot(count: int, gain: String = "+%d to hit") -> String:
+	return (gain + " on this attack") % count if count > 0 else "no bonus — markers stay on the target"
 
 
 ## PURE: the boost-side preview (spell wave F2) — the player's own cast improving with tokens.
@@ -43,7 +44,8 @@ static func format_preview_boost(base_target: int, interference: int, boost: int
 func ask(caster_name: String, spell_name: String, target_label: String,
 		base_target: int, boost: int, pool: int, mode: String = "interfere",
 		spell_effect: String = "") -> int:
-	_mode = mode
+	_mode = "spot" if mode == "spot_ap" else mode
+	_gain = "AP(+%d)" if mode == "spot_ap" else "+%d to hit"
 	_pool = maxi(0, pool)
 	_base_target = base_target
 	_boost = boost
@@ -62,9 +64,9 @@ func ask(caster_name: String, spell_name: String, target_label: String,
 			head, reach, _pool]
 	elif _mode == "spot":
 		# Spotter UX (maintainer 31.07.): removing the target's spot markers is the ATTACKER's
-		# choice, caster-points style — each removed marker is +1 to hit this volley.
-		info = "%s attacks %s.\nSpot markers on the target: %d — each removed marker gives +1 to hit this volley." % [
-			caster_name, target_label, _pool]
+		# choice, caster-points style — each removed marker is +1 to hit (or AP(+1)) this attack.
+		info = "%s attacks %s.\nSpot markers on the target: %d — each removed marker gives %s this attack." % [
+			caster_name, target_label, _pool, _gain % 1]
 	else:
 		var head := "%s casts %s at %s." % [caster_name, spell_name, target_label]
 		if not desc.is_empty():
@@ -108,7 +110,7 @@ func _set_count(v: int, card: PromptCard) -> void:
 		if _mode == "interfere":
 			_preview_label.text = format_preview(_base_target, _boost, _count)
 		elif _mode == "spot":
-			_preview_label.text = format_preview_spot(_count)
+			_preview_label.text = format_preview_spot(_count, _gain)
 		else:
 			_preview_label.text = format_preview_boost(_base_target, _boost, _count)
 	var ok := card.ok_button
@@ -116,6 +118,6 @@ func _set_count(v: int, card: PromptCard) -> void:
 		if _mode == "interfere":
 			ok.text = "Interfere (-%d)" % _count if _count > 0 else "Confirm (no tokens)"
 		elif _mode == "spot":
-			ok.text = "Remove %d (+%d to hit)" % [_count, _count] if _count > 0 else "Attack without markers"
+			ok.text = "Remove %d: %s" % [_count, _gain % _count] if _count > 0 else "Attack without markers"
 		else:
 			ok.text = "Boost (+%d)" % _count if _count > 0 else "Cast without boost"

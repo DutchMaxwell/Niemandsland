@@ -126,7 +126,7 @@ func _send_cancelled(req: int, target_peer: int) -> void:
 
 
 ## #1867: end pending owner requests at once when their owner is gone — a departed peer (its id)
-## or a failed rejoin (all). Callers read "done": false as the existing visible fallback.
+## or a lost link (all). Callers read "done": false as the existing visible fallback.
 func release(peer: int = 0) -> void:
 	for req in waiters:
 		var waiter: Dictionary = waiters[req]
@@ -178,7 +178,9 @@ func resend(peer_id: int) -> void:
 		return
 	for req in waiters:
 		var waiter: Dictionary = waiters[req]
-		if int(waiter.get("slot", 0)) != slot:
+		# Answered or released, only not yet noticed by its own wait: nothing is asked again.
+		var over: bool = bool(waiter.get("done", false)) or bool(waiter.get("aborted", false))
+		if over or int(waiter.get("slot", 0)) != slot:
 			continue
 		waiter["peer"] = peer_id
 		net.send_command("request_roll", waiter.get("payload", {}), peer_id)

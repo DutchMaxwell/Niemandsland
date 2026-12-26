@@ -254,6 +254,14 @@ func test_independent_passengers_wait_in_army_order_outside_the_automatic_pool()
 	assert_int(_sc.units_left_for(1)).is_equal(0)
 
 
+func test_a_second_players_passengers_still_owe_their_activation() -> void:
+	var ride := _unit(3, "ride", ["Transport(6)"])
+	assert_bool(_army.set_unit_embarked(_unit(3, "aboard"), ride, true)).is_true()
+	ride.is_activated = true
+	assert_int(_sc.ai_slot).is_equal(2)
+	assert_int(_sc.units_left_for(3)).is_equal(1)
+
+
 func test_passenger_ids_and_seat_total_share_one_ordered_answer() -> void:
 	var core := CoreActivation.rules_core()
 	var ids := PackedStringArray(["z", "ride", "a"])

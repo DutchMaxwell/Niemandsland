@@ -118,7 +118,8 @@ fn a_dangerous_test_rolls_the_whole_units_remaining_wounds() {
 
 /// ADV 1120-1128 and the Consolidation Moves section (a consolidation is a move like any other): from
 /// `EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT` (live in `CURRENT_RULES_EPOCH`) the consolidating unit takes the whole-unit test (8 dice for four
-/// Tough(2) models), in both game systems; below it the old per-model count stays byte-identical (4 dice).
+/// Tough(2) models), in both game systems; below it the old per-model count stays byte-identical (4 dice). From 199 only a
+/// model that moved counts.
 #[test]
 fn a_consolidation_dangerous_test_rolls_the_whole_units_remaining_wounds() {
     for system in ["aofr", "gf"] {
@@ -129,8 +130,12 @@ fn a_consolidation_dangerous_test_rolls_the_whole_units_remaining_wounds() {
             "{system}: below epoch 178 one die per affected model");
         assert_eq!(standing_dice_at(&st, &statics, &t, true, EPOCH_178_CONSOLIDATE_DANGEROUS_UNIT), 8,
             "{system}: from epoch 178 the whole unit's remaining wounds");
-        assert_eq!(standing_dice_at(&st, &statics, &t, true, CURRENT_RULES_EPOCH), 8,
-            "{system}: at live CURRENT_RULES_EPOCH the whole unit's remaining wounds");
+        let mut after = st.clone();
+        after.positions[0][0][0] += 0.5 * IN2M;
+        let moved = |next: &State| dangerous_dice(&statics, &st, next, 0, Seams { rules_epoch: CURRENT_RULES_EPOCH, hero_attach: true, ..Seams::default() }, None,
+            Cover::Board(&t), &mut crate::dice::ShootResult::default(), true);
+        assert_eq!((moved(&after), moved(&st)), (8, 0),
+            "{system}: at live CURRENT_RULES_EPOCH the whole unit's remaining wounds once one model moved, nothing for a unit that stays put");
     }
 }
 

@@ -342,7 +342,7 @@ use super::*;
             p.solid_cells = solid;
             crate::terrain::Terrain::build(&p)
         };
-        let probe = |t: &crate::terrain::Terrain, heroes: bool| crate::sim::teleport_probe(&st, 0, 3.0, Some(t), heroes, None);
+        let probe = |t: &crate::terrain::Terrain, heroes: bool| crate::sim::teleport_probe(&st, (0, 0), 3.0, Some(t), heroes, None);
         let p0 = probe(&board(vec![]), false).expect("the open board gives a landing");
         let xz = [p0[0] as f32, p0[1] as f32];
         // A 1.5 mm gap clears a solid edge (1 mm), but not that same provider wall (2 mm).
@@ -355,7 +355,7 @@ use super::*;
         let radius = gap - 0.0015;
         Rc::make_mut(&mut one.radii)[0] = vec![radius];
         let mut table = crate::sim::TeleportClearance { radius, walls, discs: vec![] };
-        let check = |s: &State, t: Option<&crate::sim::TeleportClearance>| crate::sim::teleport_probe(s, 0, 3.0, Some(&adjacent), false, t);
+        let check = |s: &State, t: Option<&crate::sim::TeleportClearance>| crate::sim::teleport_probe(s, (0, 0), 3.0, Some(&adjacent), false, t);
         assert_eq!(check(&one, None), Some(p0));
         assert_ne!(check(&one, Some(&table)), Some(p0));
         table.walls.clear();

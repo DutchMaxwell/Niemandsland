@@ -71,7 +71,7 @@ func test_rings_show_untargeted_bands_but_the_charge_gate_reads_the_foe() -> voi
 	assert_float(_sc.charge_from_in(u, _foe, 13.0)).is_equal(13.0)
 
 
-func test_grounded_speed_first_model_and_a_tied_board() -> void:
+func test_grounded_speed_below_76_and_a_tied_board() -> void:
 	var u := _unit([Vector3.ZERO, Vector3(12 * INCH, 0, 0)], ["Grounded Speed"], "volcanic_dwarves")
 	var terrain = _main.terrain_overlay
 	terrain.grid_cells = {terrain.world_to_cell(Vector3.ZERO): terrain.TerrainType.FOREST}
@@ -85,9 +85,9 @@ func test_grounded_speed_first_model_and_a_tied_board() -> void:
 	assert_int(SoloController.move_bands_for_unit(u, mrc).advance).is_equal(8)
 	AiActRecorder.rules_epoch = 76
 	assert_int(SoloController.move_bands_for_unit(u, mrc).advance).is_equal(int(b.advance))
-	# A model preview still samples the selected base alone.
-	assert_int(mrc.ui_bands_for_model(u.models[0].node).advance).is_equal(8)
-	assert_int(mrc.ui_bands_for_model(u.models[1].node).advance).is_equal(6)
+	# A model preview asks the whole unit: one of two is not most.
+	for m in u.models:
+		assert_int(mrc.ui_bands_for_model(m.node).advance).is_equal(6)
 
 
 func _gather(gap: float, rush: bool) -> void:

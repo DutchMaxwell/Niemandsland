@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## E2E — S1-01 (wave-2 audit): Thrust ("When charging, gets +1 to hit rolls and AP(+1) in melee",
+## E2E — S1-01 (wave-2 audit): Thrust (on the charge: +1 to hit and AP(+1) in melee,
 ## GF/AoF v3.5.1 p.14) applied its +1 to hit on EVERY melee strike. The strike phase handed the weapon's
 ## Thrust flag to AiCombatMath.thrust_to_hit as `is_charging`, so the strike-back of a charged unit
 ## (charging = false) hit one better than the book says — and the rule was never logged.

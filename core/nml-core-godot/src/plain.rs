@@ -29,7 +29,7 @@ use nml_core::{
 /// writes, minus the two this port does not model (see `DROPPED`). Bit `i` of a
 /// capture mask says "the plain form carried key `i`", so `plain_of` writes back
 /// exactly the key set that came in — `state_to_plain` is `if su.has(k)` too.
-pub const UNIT_KEYS: [&str; 27] = [
+pub const UNIT_KEYS: [&str; 28] = [
     "alive",
     "wounds",
     "radii",
@@ -66,6 +66,8 @@ pub const UNIT_KEYS: [&str; 27] = [
     "anchor",
     "frontage",
     "start_models",
+    // The accumulator pool of a caster that is a Spell Accumulator too: appended, no bit moves.
+    "lends",
 ];
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
@@ -256,6 +258,7 @@ pub fn table_mod(d: &VarDictionary) -> nml_core::mods::TableMod {
         attackers: dtext(d, "beneficiary") == "attackers",
         duration: dtext(d, "duration"),
         used: dflag(d, "used"),
+        offered: dflag(d, "offered"),
     }
 }
 
@@ -386,9 +389,17 @@ pub fn dyn_profiles(plain: &VarDictionary) -> Vec<Option<ProfileDyn>> {
                     .iter_shared()
                     .map(|v| strings(&any_array(&v)))
                     .collect(),
+                joined: darr(&d, "joined").iter_shared().map(|v| joined_row(&any_array(&v))).collect(),
             })
         })
         .collect()
+}
+
+/// One member of `ProfileDyn::joined` (`nml_core::losses::Row`): `[key, living models, rules, aura names, [[item rules, [lives]]]]`.
+fn joined_row(row: &VarArray) -> nml_core::losses::Row {
+    let at = |i: usize| any_array(&row.at(i));
+    let item = |i: VarArray| (strings(&any_array(&i.at(0))), any_array(&i.at(1)).iter_shared().map(|c| c.booleanize()).collect());
+    nml_core::losses::settled((text(&row.at(0)), int(&row.at(1)), strings(&at(2)), strings(&at(3)), at(4).iter_shared().map(|v| item(any_array(&v))).collect()))
 }
 
 /// What one `capture_plain` call produced, beyond the state itself.
@@ -578,11 +589,13 @@ pub fn build_state(
         shaken: Vec::with_capacity(n),
         fatigued: Vec::with_capacity(n),
         in_cover: Vec::with_capacity(n),
+        near_terrain: Vec::new(),
         aircraft: Vec::with_capacity(n),
         dormant: Vec::with_capacity(n),
         dormant_models: Vec::with_capacity(n),
         dormant_wounds: Vec::with_capacity(n),
         casts: Vec::with_capacity(n),
+        lends: Vec::with_capacity(n),
         morale_bonus: Vec::with_capacity(n),
         ambush_arrived_round: Vec::with_capacity(n),
         earliest_arrival_round: Vec::with_capacity(n),
@@ -592,8 +605,11 @@ pub fn build_state(
         radii: Rc::new(Vec::with_capacity(n)),
         kits: Vec::with_capacity(n),
         kit_names: Vec::with_capacity(n),
+        command_epoch: rules_epoch,
         cmd_bearer: Vec::with_capacity(n),
         cmd_musician: Vec::with_capacity(n),
+        bearers: Vec::with_capacity(n),
+        carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -606,7 +622,7 @@ pub fn build_state(
         charge_no_difficult: Vec::with_capacity(n),
         charge_probe_r: Vec::with_capacity(n),
         buffs: vec![Vec::new(); n],
-        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
+        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
         dash_round: vec![-1; n],
@@ -631,7 +647,7 @@ pub fn build_state(
         reinforcement_used: vec![false; n],
         second_wind_start: Default::default(),
         second_wind_round: -1,
-        second_wind_uses: 0,
+        second_wind_uses: Default::default(),
         sidestep_budget: nml_core::state::SidestepBudget {
             round: dint(&sub_dict(plain, "sidestep_budget"), "round", 0),
             used: dint(&sub_dict(plain, "sidestep_budget"), "used", 0),
@@ -642,6 +658,7 @@ pub fn build_state(
         piercing_tag_used: vec![false; n],
         piercing_tag_markers: vec![0; n],
         piercing_tag_persistent: vec![false; n],
+        piercing_spot_markers: vec![0; n],
         piercing_spot_round: vec![-1; n],
         spot_markers: vec![0; n], tag_markers: vec![0; n], spot_round: vec![-1; n], precision_used: Rc::new(vec![Vec::new(); n]),
         spells_tried: Rc::new(vec![Vec::new(); n]),
@@ -686,6 +703,7 @@ pub fn build_state(
         st.dormant_models.push(0);
         st.dormant_wounds.push(Vec::new());
         st.casts.push(dint(&u, "casts", 0));
+        st.lends.push(dint(&u, "lends", 0));
         st.morale_bonus.push(dint(&u, "morale_bonus", 0));
         st.ambush_arrived_round.push(dint(&u, "ambush_arrived_round", -1));
         st.earliest_arrival_round.push(dint(&u, "earliest_arrival_round", -1));
@@ -695,7 +713,11 @@ pub fn build_state(
         Rc::make_mut(&mut st.radii).push(darr(&u, "radii").iter_shared().map(|v| num(&v)).collect());
         // Tray-exact S2: the capture writes `kits` (aligned with positions); same refusal as io.rs.
         // From epoch 75 only (`seam_reads_kits`): an older record replays without them, as it was played.
-        let (kits, kit_names) = nml_core::io::carry_kits(st.kits.len(), raw_kits(&u), st.positions[st.kits.len()].len(), rules_epoch);
+        let (kits, kit_names) = nml_core::io::carry_kits(st.kits.len(), raw_kits(&u), st.model_slots(st.kits.len()), rules_epoch);
+        let auras = darr(&u, "kits").iter_shared().map(|k| { let k = k.try_to().unwrap_or_default(); [strings(&darr(&k, "auras")), strings(&darr(&k, "carries"))].concat() }).collect();
+        st.bearers.push(nml_core::io::bearers_of(&kits, auras));
+        let said = ddict(&u, "carried_rules").iter_shared().map(|(k, v)| (k.to_string(), int(&v))).collect();
+        st.carried_rules.push(nml_core::io::carried_of(said, &st.bearers[st.bearers.len() - 1]));
         st.kits.push(Rc::new(kits));
         st.kit_names.push(Rc::new(kit_names));
         // Ruling D16: absent = never set (a command group starts with its last slot), -1 = killed.
@@ -806,7 +828,16 @@ pub fn build_state(
     }
     // C-10: Second Wind's army-wide grants of the round (`SoloController._second_wind_round_uses`), the cap the core reads.
     let sw = sub_dict(plain, "second_wind");
-    (st.second_wind_round, st.second_wind_uses) = (dint(&sw, "round", st.second_wind_round), dint(&sw, "uses", st.second_wind_uses));
+    if !sw.is_empty() {
+        if nml_core::acts::rule_on(rules_epoch, nml_core::acts::EPOCH_199_MARK_GRANTS) {
+            for (player, uses) in sub_dict(&sw, "by_player").iter_shared() {
+                st.set_second_wind_uses(rules_epoch, int(&player), int(&uses));
+            }
+        } else {
+            st.set_second_wind_uses(rules_epoch, -1, dint(&sw, "uses", 0));
+        }
+        st.second_wind_round = dint(&sw, "round", st.second_wind_round);
+    }
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear();
     }
@@ -934,6 +965,9 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         if has("casts") {
             u.set("casts", st.casts[i]);
         }
+        if has("lends") {
+            u.set("lends", st.lends[i]);
+        }
         if has("mods") {
             u.set("mods", &mods_out(&st.mods[i]));
         }
@@ -964,6 +998,13 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         if has("cmd_musician") {
             u.set("cmd_musician", st.cmd_musician.get(i).copied().flatten().map_or(-1, |b| b as i64));
         }
+        if let Some(c) = st.carried_rules.get(i).filter(|c| !c.is_empty()) {
+            let mut d = VarDictionary::new();
+            for (rule, n) in c.iter() {
+                d.set(rule.as_str(), *n);
+            }
+            u.set("carried_rules", &d);
+        }
         if let Some(p) = st.regiment.get(i).copied().flatten() {
             u.set("facing", p.facing_rad);
             u.set("anchor", &vec3_out(&p.anchor));
@@ -972,7 +1013,7 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         }
         if has("kits") {
             let mut a = VarArray::new();
-            for (w, e, m) in nml_core::io::kits_back(&st.kits[i], &st.kit_names[i]) {
+            for (slot, (w, e, m)) in nml_core::io::kits_back(&st.kits[i], &st.kit_names[i]).into_iter().enumerate() {
                 let mut k = VarDictionary::new();
                 let mut ws = VarArray::new();
                 for n in &w {
@@ -981,6 +1022,11 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
                 k.set("weapons", &ws);
                 k.set("equipment", e as i64);
                 k.set("wounds_max", m);
+                for (key, names) in [("auras", nml_core::io::auras_at(st, i, slot)), ("carries", nml_core::io::carries_at(st, i, slot))] {
+                    if !names.is_empty() {
+                        k.set(key, &names.iter().map(|n| n.to_variant()).collect::<VarArray>());
+                    }
+                }
                 a.push(&k.to_variant());
             }
             u.set("kits", &a);
@@ -1550,6 +1596,7 @@ mod cmd_bearer_tests {
         assert_eq!(unit_mask(|k| k == "cmd_bearer", 0), 1u32 << 21);
         assert_eq!(unit_mask(|k| k != "cmd_bearer", 0) & (1u32 << 21), 0, "absent key, absent bit");
         assert_eq!(UNIT_KEYS[22], "cmd_musician", "KIT-BEARER-NAME: appended after cmd_bearer, no bit moves");
+        assert_eq!((UNIT_KEYS[7], UNIT_KEYS[26], UNIT_KEYS[27]), ("casts", "start_models", "lends"), "the second pool is appended");
         assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u32 << 22);
     }
 }

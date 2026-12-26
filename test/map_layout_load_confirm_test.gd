@@ -55,3 +55,16 @@ func test_r6_confirmed_load_keeps_the_old_map_as_an_undo_step() -> void:
 	_ed.undo()
 	assert_int(_ed.placed_pieces.size()).is_equal(1)
 	assert_bool(_ed.placed_pieces[0]["origin"] == Vector2i(12, 12)).override_failure_message("R6 — Undo did not bring the old map back").is_true()
+
+
+## A map file from before the walls kept their stepped ends loads as it did: the wall stands, full height.
+func test_an_older_map_file_still_loads_its_walls() -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FILE))
+	data["free_walls"] = [{"edge_cell_x": 14, "edge_cell_y": 9, "edge_side": 2, "wall_key": "__proc__", "length_inches": 3.0, "sub_position": 0}]
+	var file := FileAccess.open(FILE, FileAccess.WRITE)
+	file.store_string(JSON.stringify(data))
+	file.close()
+	assert_bool(_ed.load_layout(FILE)).is_true()
+	var wall: Array = _ed.wall_segments.filter(func(w: Dictionary) -> bool: return w.edge_cell == Vector2i(14, 9))
+	assert_int(wall.size()).is_equal(1)
+	assert_array([wall[0].edge_side, wall[0].role, wall[0].taper_dir]).is_equal([2, "full", -1])

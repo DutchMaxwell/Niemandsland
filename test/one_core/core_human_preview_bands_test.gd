@@ -12,6 +12,9 @@ class PreviewProbe extends RefCounted:
 	func printed_movement(system: String, names: PackedStringArray) -> Dictionary:
 		return real.printed_movement(system, names)
 
+	func rules_chain_holder(view: Dictionary, epoch: int) -> int:
+		return real.rules_chain_holder(view, epoch)
+
 	func registry_move_bands(names, _printed, _entries, _stamp, _serial, _epoch, _sa, _sr, _terrain, _prior) -> Dictionary:
 		calls.append(Array(names))
 		return {"bands": PackedInt64Array([8, 17, 13]), "applied": PackedStringArray(["Zulu", "Alpha"]), "band_trace": ""}

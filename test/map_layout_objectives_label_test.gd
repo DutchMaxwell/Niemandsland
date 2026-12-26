@@ -58,3 +58,28 @@ func test_a_table_size_change_that_clears_the_objectives_is_counted_by_the_tab()
 	assert_int(_ed.mission_objectives.size()).is_equal(0)
 	assert_str(_label()).override_failure_message("the objectives were cleared, the tab reads '%s'" % _label()) \
 		.is_equal("No objectives placed")
+
+
+func _click(ed: Control, at: Vector2) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = at
+	click.global_position = at
+	ed._input(click)
+
+
+## A slow first opening: the click on "Deploy Objectives" and the next one into the grid arrive before the grid has its size.
+## It has no place on the table then; before, it became an objective at infinity that was counted and saved but never seen.
+func test_a_click_before_the_grid_has_its_size_places_nothing() -> void:
+	var ed: Control = auto_free(SCENE.instantiate())
+	add_child(ed)   # no frame passes: the containers have not laid the grid out
+	assert_vector(ed.grid_container.size).is_equal(Vector2.ZERO)
+	ed._objectives_toggle_btn.button_pressed = true
+	_click(ed, Vector2(700, 500))
+	assert_array(ed.mission_objectives).override_failure_message("placed at %s" % [ed.mission_objectives]).is_empty()
+	assert_str(ed._objectives_status_label.text).is_equal("No objectives placed")
+	await get_tree().process_frame
+	_click(ed, ed.grid_container.get_global_rect().get_center())
+	assert_int(ed.mission_objectives.size()).is_equal(1)
+	assert_bool(ed._is_valid_inch_pos(ed.mission_objectives[0])).is_true()

@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## The Counter facts door (`CoreActivation.counter_facts`, the rules core's `unit::table_counter_facts`): every table
 ## caller asks it - the strike-back prompt, its log line, the AI's activation overlay and estimate. GF / AoF 3.6.1 p.2
-## Counter "May strike first with this weapon when charged, unless this unit is Fatigued"; p.1 Shaken "may strike back
-## counting as Fatigued". Constructed units, no board.
+## Counter: the model may strike first with this weapon when charged unless Fatigued; p.1 Shaken may
+## strike back counting as Fatigued. Constructed units, no board.
 
 var _epoch0: int
 

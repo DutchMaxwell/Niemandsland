@@ -90,7 +90,7 @@ fn mark_line(rule: &str, faction: &str, epoch: u32) -> (State, Vec<UnitStatic>) 
 }
 
 /// Furious Mark (gf rebel_guerrillas, `grants_rule: "Furious"`, vs_target):
-/// the charge seam places the mark, the marked exchange's melee strikes pay
+/// the bearer places the mark before charging, the marked exchange's melee strikes pay
 /// Furious's +1 hit per unmodified 6 (charge only), and the exchange spends
 /// the once-grant — seed 7's six CCW faces carry three unmodified 6s, so the
 /// marked charge out-defends the spent one by exactly 3 — while the
@@ -101,10 +101,10 @@ fn furious_mark_pays_the_extra_six_hits_once_on_the_marked_charge() {
     let e = CURRENT_RULES_EPOCH;
     let stamp = mark_carrier("Furious Mark", "rebel_guerrillas", e);
     assert_eq!(stamp.utility_buffs.len(), 1, "the mark reads as the vs_target Utility Buff");
-    assert!(stamp.utility_buffs[0].vs_target, "the mark rides the attack seam");
+    assert!(stamp.utility_buffs[0].vs_target, "the mark benefits attackers");
     assert_eq!(stamp.utility_buffs[0].grants_rule, "Furious", "the entry's grants_rule");
 
-    let (mut st, statics) = mark_line("Furious Mark", "rebel_guerrillas", e);
+    let (mut st, mut statics) = mark_line("Furious Mark", "rebel_guerrillas", e);
     st.positions[2] = vec![
         [2.5 * IN2M, 0.0, 0.0],
         [2.52 * IN2M, 0.0, 0.0],
@@ -122,7 +122,8 @@ fn furious_mark_pays_the_extra_six_hits_once_on_the_marked_charge() {
         teleport: None,
     };
     let (next1, s1) = run_marks_epoch(&st, &statics, &charge, 7, e);
-    assert_eq!(next1.vs_mark_round[0], st.round, "the charge seam placed the mark");
+    assert!(s1.log.iter().any(|l| l.starts_with("Furious Mark: ")), "{:?}", s1.log);
+    assert!(next1.buffs[2].is_empty(), "the exchange spends the Mark");
     let strike = s1
         .rolls
         .iter()
@@ -131,7 +132,9 @@ fn furious_mark_pays_the_extra_six_hits_once_on_the_marked_charge() {
     let sixes = strike.faces.iter().filter(|f| **f == 6).count() as i64;
     assert!(sixes >= 1, "fixture guard: the six CCW faces carry an unmodified 6");
     let v1 = defense_count(&s1);
-    let (next2, s2) = run_marks_epoch(&next1, &statics, &charge, 7, e);
+    // The second activation must measure the spent grant without placing a fresh Mark.
+    statics[0].utility_buffs.clear();
+    let (_, s2) = run_marks_epoch(&next1, &statics, &charge, 7, e);
     let v2 = defense_count(&s2);
 
     // The unmarked control: the same seed and the same two charges, no rule.
@@ -161,10 +164,6 @@ fn furious_mark_pays_the_extra_six_hits_once_on_the_marked_charge() {
         v1, plain1
     );
     assert_eq!(v2, plain2, "once: the spent exchange reads plain against the marked target");
-    assert_eq!(
-        next2.vs_mark_round[0], next1.vs_mark_round[0],
-        "once per round: the mark does not re-place"
-    );
 }
 
 /// Quick Shot Mark (gf wormhole_daemons_of_lust, `grants_rule: "Quick

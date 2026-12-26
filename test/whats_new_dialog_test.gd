@@ -58,7 +58,7 @@ func test_cards_use_house_style_and_stay_english_under_a_german_locale() -> void
 	assert_str(dialog.get_ok_button().text).is_equal("Close")
 	dialog.open(false, true)
 	assert_str(dialog.get_ok_button().text).is_equal("Back to the table")
-	assert_str(dialog._cards.get_child(0).get_child(0).get_child(0).text).is_equal("One rules engine for every mode")
+	assert_str(dialog._cards.get_child(0).get_child(0).get_child(0).text).is_equal("Firefight and Skirmish on Automatic")
 	for b: Node in dialog.find_children("*", "Button", true, false):
 		assert_bool((b as Button).text in ["English", "Deutsch"]).is_false()
 

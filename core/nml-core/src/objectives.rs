@@ -664,10 +664,9 @@ pub fn marker_positions(
 }
 
 /// `quarter_centres`, RULE_FIDELITY_AUDIT_2026-09-13 §2.11. The book (GF Advanced
-/// Rules v3.5.1 p.25 "Seize Ground", p.26 "Domination", identical wording) says
-/// "Divide the NON-DEPLOYMENT ZONE AREA of the table into 4 equal quarters, and
-/// place one marker at the center of each" — the band between the zones, not the
-/// whole table. front_line's zones end at z = ±12, so the band is z in [-12, 12]
+/// Rules v3.5.1 p.25 "Seize Ground", p.26 "Domination", identical wording) splits
+/// the table area outside the deployment zones into 4 equal quarters with one marker at each centre — the band
+/// between the zones, not the whole table. front_line's zones end at z = ±12, so the band is z in [-12, 12]
 /// and the centres are (±18, ±6); the old whole-table quarters (±18, ±12) sat
 /// exactly on each player's deployment line.
 fn quarter_band_centres(style: &Value, table_w_in: f64, table_d_in: f64) -> Vec<(f64, f64)> {

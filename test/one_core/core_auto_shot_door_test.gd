@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 ## start, in range after the 6" Advance).
 ## RED (on main): the Auto shot runs the GDScript table resolver ("N/M models with line of sight + range"), never the core.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const SIDE := {"quality": 3, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
@@ -86,19 +87,19 @@ func test_an_auto_advance_and_shoot_fires_through_the_core_from_the_end_position
 	assert_bool(CoreActivation.session_open(att.unit_id)).override_failure_message("the session stayed open").is_false()
 
 
-## The same Auto shot at a target the core refuses (Vengeance markers) is the free dice roll with its reason: no die is
+## The same Auto shot at a target the core refuses is the free dice roll with its reason: no die is
 ## rolled for the player (no hit roll line) and the activation completes.
 @warning_ignore('unused_parameter')
 func test_an_auto_shot_the_core_refuses_is_a_free_roll(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	var att := _shooter()
 	var foe := _foe(27.0)
-	foe.unit_properties["vengeance_markers"] = 1   # a target state the deny slice refuses
+	SlicePin.deny(foe)
 	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	var text := await _auto_advance(att, foe)
 	assert_str(text).override_failure_message("the table resolved the Auto shot:\n%s" % text).not_contains(TABLE_LINE)
 	assert_str(text).override_failure_message(text).contains("Gunners fires at Targets: the rules core cannot resolve this shot (") \
-		.contains("vengeance markers").contains("free roll: roll it in the dice tray and apply the wounds by hand")
+		.contains("Test Blocked").contains("free roll: roll it in the dice tray and apply the wounds by hand")
 	assert_str(text).override_failure_message("a hit die was rolled for the player:\n%s" % text).not_contains(" hits (3+)")
 	assert_int(foe.get_alive_count()).is_equal(5)
 	assert_str(text).override_failure_message("the activation did not complete:\n%s" % text).contains("Gunners activated (you)")

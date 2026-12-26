@@ -27,7 +27,7 @@ func test_the_cast_input_matches_the_core_shape_and_keys_by_unit_id() -> void:
 	var foe := _unit("e2")
 	var conduit := _unit("m3")
 	var relayed := _unit("e3")
-	var input := _cast(caster, [target], {"boost": 2, "boost_sources": [{"unit": helper, "tokens": 2}],
+	var input := _cast(caster, [target], {"threshold": 3, "lent": [{"unit": relayed, "tokens": 2}], "boost": 2, "boost_sources": [{"unit": helper, "tokens": 2}],
 		"interference": 1, "interference_sources": [{"unit": foe, "tokens": 1}],
 		"conduit": conduit, "conduit_shaken": [{"rule": {"name": "Spell Conduit"}, "unit": relayed}],
 		"pools": [[1, [{"unit": foe, "tokens": 2}, {"unit": relayed, "tokens": 1}]], [2, []]],
@@ -37,7 +37,7 @@ func test_the_cast_input_matches_the_core_shape_and_keys_by_unit_id() -> void:
 	if out.is_empty():
 		return
 	var c: Dictionary = out[0]
-	var want := ["t", "seq", "caster", "spell", "targets", "base", "threshold", "boost", "boost_sources",
+	var want := ["t", "seq", "caster", "spell", "targets", "base", "threshold", "lent", "boost", "boost_sources",
 		"interference", "interference_sources", "conduit", "conduit_shaken", "pools", "once", "open"]
 	var got := c.keys()
 	got.sort()
@@ -49,7 +49,8 @@ func test_the_cast_input_matches_the_core_shape_and_keys_by_unit_id() -> void:
 	assert_str(str(c.get("spell", ""))).is_equal("Arcane Blast")
 	assert_array(c.get("targets", [])).is_equal(["e1"])
 	assert_int(int(c.get("base", -1))).is_equal(4)
-	assert_int(int(c.get("threshold", -1))).is_equal(1)
+	assert_int(int(c.get("threshold", -1))).is_equal(3)
+	assert_array(c.get("lent", [])).is_equal([["e3", 2]])
 	assert_int(int(c.get("boost", -1))).is_equal(2)
 	assert_array(c.get("boost_sources", [])).is_equal([["m2", 2]])
 	assert_int(int(c.get("interference", -1))).is_equal(1)

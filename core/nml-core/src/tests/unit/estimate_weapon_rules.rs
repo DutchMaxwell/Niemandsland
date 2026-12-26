@@ -1,4 +1,4 @@
-use crate::acts::{EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
+use crate::acts::{EPOCH_198_GRANT_SCOPE, EPOCH_199_MARK_GRANTS, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 use crate::estimate::{
     alias_gate_fires, bane_applies, lacerate_only, over_in_gate, parry_cancels,
     stamp_map_cover_regen, stamp_profile_basics, stamp_profile_surge, stamp_profile_tail,
@@ -24,6 +24,24 @@ fn lookup_from(rows: &[(&str, Entry)]) -> impl FnMut(&str) -> Option<Entry> {
 fn unit(printed: &[&str], alive: i64) -> EstimateUnit {
     let printed: Vec<String> = printed.iter().map(|s| (*s).to_string()).collect();
     EstimateUnit { names: printed.clone(), printed, grants: vec![], alive, book_empty: false }
+}
+
+#[test]
+fn estimate_shred_when_shooting_always_fires_but_warbound_needs_the_closest_target() {
+    let hunters = unit(&["Warbound", "Shred when Shooting"], 1);
+    let mut read = lookup_from(&[
+        ("Warbound", entry("Shred", json!({"closest": true}))),
+        ("Shred when Shooting", entry("Shred", json!({"shooting_only": true}))),
+    ]);
+    let profile = fields(&[("range", json!(12)), ("attacks", json!(1))]);
+    let mut profiles = vec![profile.clone()];
+    stamp_profile_tail(&hunters, &mut profiles, 199, &mut read);
+    for closest in [false, true] {
+        let def = fields(&[("attacker_closest", json!(closest))]);
+        let ev = |p| crate::profile_ev::estimate_profile_ev(p, &fields(&[]), &def, 8.0, false, 199);
+        let bonus = ev(&profiles[0]) - ev(&profile);
+        assert!((bonus - (1.0 + f64::from(closest)) / 12.0).abs() < 1e-9, "{closest} {bonus}");
+    }
 }
 
 #[test]
@@ -283,5 +301,33 @@ fn stamp_profile_tail_matches_the_frozen_script_vectors() {
         stamp_profile_tail(&unit, &mut profiles, epoch, &mut read);
         let got: Vec<Value> = profiles.into_iter().map(|p| Value::Object(p.0.into_iter().collect())).collect();
         assert_eq!(Value::Array(got), v["result"], "{}", r["name"]);
+    }
+}
+
+/// Epoch 199: the table's estimate remembers a weapon's own Surge before Ferocious stamps `surge_alias` over it.
+#[test]
+fn the_weapons_own_surge_is_remembered_before_an_alias_stamps_over_it() {
+    let stamp = |surge: bool, epoch: u32| {
+        let mut profiles = vec![fields(&[("range", json!(24)), ("surge", json!(surge))])];
+        let mut read = lookup_from(&[]);
+        let ferocious = unit(&["Ferocious"], 1);
+        stamp_profile_basics(&ferocious, &mut profiles, epoch, true, &mut read);
+        stamp_profile_surge(&ferocious, &mut profiles, epoch, &mut read);
+        profiles[0].0.iter().any(|(k, v)| k == "surge_own" && v == &json!(true))
+    };
+    assert!(stamp(true, EPOCH_199_MARK_GRANTS), "the weapon's own Surge under Ferocious");
+    assert!(!stamp(false, EPOCH_199_MARK_GRANTS), "no Surge on the weapon, nothing to remember");
+    assert!(!stamp(true, EPOCH_198_GRANT_SCOPE), "recorded games stay");
+}
+
+#[test]
+fn sergeant_estimate_credits_the_mount_but_not_the_single_replacement_after_losses() {
+    for (epoch, expected) in [(198, None), (199, Some(json!(1)))] {
+        let mut read = lookup_from(&[("Sergeant", entry("Sergeant", json!({"ap_bonus":1})))]);
+        let mut profiles = [4, 5, 1].map(|n| fields(&[("count", json!(n)), ("attacks", json!(n * 2))]));
+        stamp_profile_tail(&unit(&["Sergeant"], 1), &mut profiles, epoch, &mut read);
+        assert_eq!(profiles[0].get("sergeant_ap"), Some(&json!(1)));
+        assert_eq!(profiles[1].get("sergeant_ap"), expected.as_ref());
+        assert!(!profiles[2].has("sergeant_ap"));
     }
 }

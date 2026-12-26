@@ -126,7 +126,7 @@ static func build(layout: Dictionary, green: Image, per_sq_in: float) -> Node3D:
 		var mi := MultiMeshInstance3D.new()
 		mi.name = "Grass%d" % q
 		mi.multimesh = mm
-		mi.material_override = mat
+		LateMaterials.put(mi, &"material_override", mat)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
 	return root

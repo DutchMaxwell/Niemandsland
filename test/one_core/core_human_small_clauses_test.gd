@@ -77,9 +77,12 @@ func _toasts(text: String) -> Array:
 	return _main.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.text == text)
 
 
-## A Charge selector is a melee action: the door refuses with one toast, no die is thrown and the session stays open.
+## Below epoch 199 a Charge selector is a melee action: the door refuses with one toast, no die is thrown and the session stays
+## open. From 199 the pick is no action yet (e2e_shot_after_charge_pick_test).
 @warning_ignore('unused_parameter')
 func test_a_charge_selector_is_refused_with_a_reason_and_nothing_rolls(timeout := 120000) -> void:
+	var saved_epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 198
 	var att := _unit(1, "Rifles", 5, 0.0, [{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []}])
 	var foe := _unit(2, "Foe", 5, 12.0, [{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []}])
 	_started(att, ObjectManager.MovementCap.CHARGE)
@@ -93,6 +96,7 @@ func test_a_charge_selector_is_refused_with_a_reason_and_nothing_rolls(timeout :
 	assert_bool(CoreActivation.last_target == foe).override_failure_message("last_target set by a refused shot").is_false()
 	assert_int(foe.get_alive_count()).is_equal(5)
 	CoreActivation.close_session(_main, att.unit_id)
+	AiActRecorder.rules_epoch = saved_epoch
 	_free([att, foe])
 
 
@@ -178,7 +182,8 @@ func _blind_mortar(epoch: int, mode: int, fires: bool, moved := false) -> void:
 	var foe := _unit(2, "Hidden", 1, 10.0, [{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}])
 	var o = _main.terrain_overlay
 	for i in range(-5, 6):
-		o.grid_cells[o.world_to_cell(Vector3(i * 0.01, 0, 0))] = o.TerrainType.CONTAINER
+		for side: float in [-0.01, 0.01]:   # the models stand on a grid line: the cells on both sides of it
+			o.grid_cells[o.world_to_cell(Vector3(i * 0.01, 0, side))] = o.TerrainType.CONTAINER
 	_main.object_manager.set_movement_cap(mode)
 	_main.object_manager._add_to_selection((att.models[0] as ModelInstance).node)
 	assert_bool(CoreActivation.open_session(_main, att)).is_true()

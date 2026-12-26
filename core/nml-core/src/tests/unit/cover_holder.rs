@@ -2,7 +2,7 @@
 //! asks through `NmlCore.cover_majority_in` / `rules_chain_holder` (GF/AoF Advanced Rulebook v3.6.0 p.12 Cover Terrain).
 use crate::acts::{EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
 use crate::terrain::{majority_in_cover, FOREST, NONE, RUINS};
-use crate::unit::chain_holder;
+use crate::unit::{chain_holder, rules_holder};
 
 /// Cover from x = 0 on: forest, ruins from x = 1 m on.
 fn board(p: [f32; 3]) -> i32 {
@@ -37,4 +37,30 @@ fn the_holder_is_the_host_until_its_models_are_gone() {
     assert_eq!(chain_holder(0, [0, 0], EPOCH_73_V36), None, "nobody left");
     assert_eq!(chain_holder(0, [], EPOCH_73_V36), None);
     assert_eq!(chain_holder(0, [1], EPOCH_72_PLAYTEST_RULES), Some(0), "below the epoch the host, always");
+}
+
+/// GF / AoF Core Rules v3.6.1 p. 2, Hero: the printed rules that answer for a joined unit are those of the member that holds its models.
+#[test]
+fn the_printed_rules_come_from_the_member_that_stands() {
+    let e = crate::acts::EPOCH_199_MARK_GRANTS;
+    for system in ["gf", "aof", "gff", "aofs"] {
+        assert_eq!(rules_holder(system, 1, [1, 1], e), 0, "{system}: one model of the squad lives");
+        assert_eq!(rules_holder(system, 0, [0, 1], e), 2, "{system}: the first living Hero");
+        assert_eq!(rules_holder(system, 0, [0, 0], e), 0, "{system}: nobody left");
+        assert_eq!(rules_holder(system, 0, [1], e - 1), 0, "{system}: below the epoch the host");
+    }
+    assert_eq!(rules_holder(crate::regiment::REGIMENTS, 0, [1], e), 0, "AoF: Regiments keeps the host");
+}
+
+/// Melee Shrouding is counted on the living models: with the squad gone its Hero alone answers. Right before and after.
+#[test]
+fn the_shrouding_of_a_fallen_squad_protects_its_hero_no_longer() {
+    use crate::unit::{captured_melee_shroud, TableMember};
+    let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    let member = |rules: &[&str], alive: i64| TableMember { alive, p: serde_json::from_value(serde_json::json!({
+        "unit_id": "u", "name": "U", "game_system": "gf", "faction_folder": "dark_brothers", "special_rules": rules })).unwrap() };
+    let mut on = |squad: &[&str], hero: &[&str], alive| captured_melee_shroud(&mut reg, &member(squad, alive), &[member(hero, 1)], 199).is_some();
+    let rule = &["Melee Shrouding"][..];
+    assert_eq!([on(rule, &["Hero"], 0), on(rule, &["Hero"], 3)], [false, true], "the squad prints it");
+    assert_eq!([on(&[], rule, 0), on(&[], rule, 3)], [true, false], "the Hero prints it");
 }

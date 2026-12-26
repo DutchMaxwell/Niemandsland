@@ -98,6 +98,7 @@ fn cast_of(d: &VarDictionary) -> Option<CastInput> {
         targets: texts_of(Some(d.get("targets")?))?,
         base: plain::int(&d.get("base")?),
         threshold: plain::int(&d.get("threshold")?),
+        lent: payers_of(d.get("lent"))?,
         boost: num("boost"),
         boost_sources: payers_of(d.get("boost_sources"))?,
         interference: num("interference"),
@@ -148,7 +149,7 @@ pub(crate) fn teleport_space(radius: f64, walls: VarArray, discs: VarArray) -> O
     Some(table)
 }
 
-fn input_of(v: &Variant) -> Option<Input> {
+pub(crate) fn input_of(v: &Variant) -> Option<Input> {
     let d = v.try_to::<VarDictionary>().ok()?;
     let field = |k: &str| d.get(k);
     Some(match plain::text(&field("t")?).as_str() {
@@ -158,6 +159,7 @@ fn input_of(v: &Variant) -> Option<Input> {
         // `{"t": "casts"}`: the activation's casts alone, right after `begin` (only casts, faces and choices may follow).
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
+        "exited" => Input::Exited,
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
@@ -192,16 +194,16 @@ fn input_of(v: &Variant) -> Option<Input> {
         "cast" => Input::Cast(cast_of(&d)?),
         // meleefix: `{"t": "consolidate", "unit", "planner", "task", "marker", "lane", "spread", "runners"}`; `unit` is required.
         "consolidate" => Input::Consolidate(consolidate_of(&d)?),
-        // D-PAR3 14a: `{"t": "paid", "start", "dangerous", "beats", "surprise", "pre_melee", "wounds_start"}`, each flag absent = false,
+        // D-PAR3 14a: `{"t": "paid", "start", "dangerous", "beats", "surprise", "pre_melee", "wounds_start", "bounding_in"}`, each flag absent = false,
         // `surprise` absent = `start`, `pre_melee` = [own unit, charge target] wounds, absent = [0, 0], `wounds_start` = the own
-        // unit's combined wounds at its activation start, absent = no snapshot.
+        // unit's combined wounds at its activation start, absent = no snapshot; `bounding_in` = the inches rolled there, absent = 0.
         "paid" => {
             let on = |k: &str| field(k).is_some_and(|v| plain::flag(&v));
             let surprise = field("surprise").map_or(on("start"), |v| plain::flag(&v));
             let pre: Vec<i64> = field("pre_melee").map_or(Vec::new(), |v| plain::any_array(&v).iter_shared().map(|w| plain::int(&w)).collect());
             let pre_melee = [pre.first().copied().unwrap_or(0), pre.get(1).copied().unwrap_or(0)];
             let wounds_start = field("wounds_start").map(|v| plain::int(&v));
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee, wounds_start }
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee, wounds_start, bounding_in: field("bounding_in").map_or(0.0, |v| plain::num(&v)) }
         }
         _ => return None,
     })
@@ -277,6 +279,7 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
         d.set("positions", &positions);
         d.set("fatigued", u.fatigued);
         d.set("casts", u.casts);
+        d.set("lends", u.lends);
         let mut stamps = VarDictionary::new();
         for (key, value) in &u.stamps {
             stamps.set(*key, *value);
@@ -312,11 +315,9 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
         d.set("piercing_tag_used", u.piercing_tag_used);
         d.set("piercing_tag_persistent", u.piercing_tag_persistent);
         d.set("surprise_attack_used", u.surprise_attack_used);
-        let mut spent = VarArray::new();
-        for (spell, scope) in &u.buffs_spent {
-            spent.push(&varray![spell.as_str(), scope.as_str()].to_variant());
+        for (key, records) in [("buffs_spent", &u.buffs_spent), ("buffs_offered", &u.buffs_offered)] {
+            d.set(key, &records.iter().map(|(spell, scope)| varray![spell.as_str(), scope.as_str()].to_variant()).collect::<VarArray>());
         }
-        d.set("buffs_spent", &spent);
         let mut gained = VarArray::new();
         for name in &u.buffs_gained {
             gained.push(&name.as_str().to_variant());
@@ -336,10 +337,14 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
             bd.set("morale_mod", b.morale_mod);
             bd.set("def_mod", b.def_mod);
             bd.set("move_mod", b.move_mod);
+            if b.rush_in != b.move_mod {
+                bd.set("rush_in", b.rush_in);
+            }
             bd.set("grants_rule", b.grants_rule.as_str());
             bd.set("scope", b.scope.as_str());
             bd.set("beneficiary", b.beneficiary.as_str());
             bd.set("duration", b.duration.as_str());
+            if b.model { bd.set("model", true); }
             beats.push(&bd.to_variant());
         }
         d.set("beat_buffs_left", &beats);
@@ -401,7 +406,7 @@ pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &
     let c = nml_core::activation::charge_vs(statics, state, si, ti, band_in, rules_epoch);
     let mut d = VarDictionary::new();
     d.set("ok", true);
-    for (k, v) in [("rapid_mark_in", c.rapid_mark), ("charge", c.charge), ("charge_band", c.charge_band)] {
+    for (k, v) in [("rapid_mark_in", c.rapid_mark), ("charge", c.charge), ("charge_band", c.charge_band), ("versatile_in", c.versatile)] {
         d.set(k, v);
     }
     let shroud: VarArray = c.shroud.into_iter().flatten().map(|v| v.to_variant()).collect();
@@ -421,8 +426,10 @@ pub fn speed_feat_spend_of(statics: &[UnitStatic], state: &State, unit: &str, ru
         d.set("advance_mod", spec.advance_mod);
         d.set("rush_mod", spec.rush_mod);
     } else if let Some(unspent) = nml_core::sim::unspent_speed_feat(statics, state, si, rules_epoch) {
+        let shaken = nml_core::acts::rule_on(rules_epoch, nml_core::acts::EPOCH_199_MARK_GRANTS)
+            && nml_core::sim::whole_unit_shaken(state, si, rules_epoch);
         d.set("name", unspent.name.as_str());
-        d.set("reason", "has already activated this round");
+        d.set("reason", if shaken { "must stay idle while Shaken" } else { "has already activated this round" });
     }
     d
 }
@@ -469,6 +476,7 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     }
     d.set("rule", a.rule.as_str());
     d.set("move_in", a.move_in);
+    d.set("dice", a.dice);
     d.set("units", &units);
     d
 }
@@ -484,7 +492,7 @@ pub fn dash_step_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     }
     let mut d = VarDictionary::new();
     d.set("ok", true); d.set("moved", a.moved); d.set("rule", a.rule.as_str());
-    d.set("inches", a.inches); d.set("state", rng.state_i64()); d.set("units", &units);
+    d.set("inches", a.inches); d.set("dice", a.dice); d.set("state", rng.state_i64()); d.set("units", &units);
     d
 }
 
@@ -494,7 +502,7 @@ pub fn close_in_of(state: &State, terrain: &Terrain, charger: &str, target: &str
     let Some(&c) = state.roster.index.get(charger) else { return not_ok(&format!("unknown unit {charger}")) };
     let Some(&t) = state.roster.index.get(target) else { return not_ok(&format!("unknown unit {target}")) };
     let o: Vec<[f64; 3]> = origins.as_slice().iter().map(|v| [f64::from(v.x), f64::from(v.y), f64::from(v.z)]).collect();
-    let Some((n, end)) = nml_core::mv::close_in::table_charge_close_in(state, terrain, c, t, &o, band_in, rules_epoch) else {
+    let Some((n, end)) = nml_core::mv::close_in::table_charge_close_in(state, terrain, c, t, &o, band_in, nml_core::mv::close_route::Toll::Free, rules_epoch) else {
         return not_ok("the origins do not line up with the charger's models");
     };
     units_moved(&end, c, n)
@@ -566,7 +574,7 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
     let trails = list("trails").iter_shared().map(trail).collect::<Option<Vec<_>>>();
     let pose = d.get("pose").map(|p| block_pose(p).ok_or("pose needs an anchor (Vector3) and a facing (float)")).transpose()?;
     match (placed, trails) {
-        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose }),
+        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or(0.0, |v| plain::num(&v)), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
         (None, _) => Err("positions are not all Vector3"),
         _ => Err("trails are not all Vector2"),
     }
@@ -575,8 +583,17 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
 /// `NmlCore.check_move`: `{"ok": true, "lines"}` or `{"ok": false, "reason"}` for one drop of `unit` (its start is `state`).
 pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, drop: &VarDictionary, enforce: bool) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
+    if state.aircraft[si] && nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::EPOCH_199_MARK_GRANTS) {
+        if let (Some(rows), Some(half)) = (drop.get("aircraft_bases"), drop.get("half")) {
+            let half = half.to::<Vector2>();
+            let bases = crate::contact_bases(&rows.to::<PackedFloat64Array>(), i64::from(seams.rules_epoch));
+            if !nml_core::mv::step::aircraft_on_board(&bases, [half.x as f64, half.y as f64]) {
+                return not_ok("Aircraft base crosses the table edge");
+            }
+        }
+    }
     let drop = match drop_of(drop) {
-        Ok(d) => d,
+        Ok(d) => match drop.get("target") { Some(t) => d.against(state, &t.to_string(), seams), None => d },
         Err(why) => return not_ok(why),
     };
     match check_move(statics, state, si, seams, terrain, &drop, enforce) {
@@ -592,13 +609,13 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
 
 /// `NmlCore.move_difficult`: `{"ok": true, "difficult": bool}` (does `check_move` hold this drop to the 6" Difficult cap?)
 /// or `{"ok": false, "reason"}`. `drop` as `check_move` takes it; its mode is not read.
-pub fn difficult_of(state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, epoch: u32) -> VarDictionary {
+pub fn difficult_of(state: &State, unit: &str, terrain: &Terrain, drop: &VarDictionary, seams: Seams) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok("unknown unit") };
     match drop_of(drop) {
         Ok(d) => {
             let mut out = VarDictionary::new();
             out.set("ok", true);
-            out.set("difficult", drop_difficult(state, si, terrain, &d, epoch));
+            out.set("difficult", drop_difficult(state, si, terrain, &d, seams));
             out
         }
         Err(why) => not_ok(why),
@@ -640,9 +657,11 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("landings", &landings_of(state, &landings));
         }
         ActStep::Open => out.set("step", "open"),
-        ActStep::NeedChoice { id, options, owner, lines, landings } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings } => {
             out.set("step", "need_choice");
             out.set("id", id.as_str());
+            out.set("wounds", wounds);
+            out.set("deadly", &deadly.iter().map(|x| x.to_variant()).collect::<VarArray>());
             let mut all = VarArray::new();
             for o in &options {
                 all.push(&o.as_str().to_variant());
@@ -657,8 +676,11 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("step", "cancelled");
             out.set("lines", &lines_of(&lines));
         }
-        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip, volley_fired } => {
+        ActStep::Done { state: s, lines, landings, unported, revived: ids, reanimation_skip, volley_fired, speed_move } => {
             out.set("step", "done");
+            if let Some(kind) = speed_move {
+                out.set("speed_move", kind);
+            }
             if nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::EPOCH_151_HIT_AND_RUN_ATTACK) {
                 out.set("volley_fired", volley_fired);
             }
@@ -680,6 +702,9 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
                 out.set("delta", &VarArray::new());
             } else {
                 out.set("delta", &pack_delta(step_delta(state, &s, unit, t), &s, statics, seams.rules_epoch));
+                if let Some(spell) = nml_core::activation::waiting_speed_spell(statics, state, &s, unit, t, seams.rules_epoch) {
+                    out.set("waits", spell.as_str());
+                }
             }
             out.set("illegal", &plain::variant_of(&legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))));
             next = Some(s);

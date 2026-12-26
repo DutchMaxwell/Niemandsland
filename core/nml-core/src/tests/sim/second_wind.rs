@@ -1,5 +1,97 @@
 use super::*;
 
+    fn second_wind_armies(epoch: u32, uses: [i64; 2]) -> (State, Vec<UnitStatic>) {
+        let keys: Vec<_> = (0..6).map(|i| format!("unit{i}")).collect();
+        let roster = Rc::new(Roster {
+            index: keys.iter().enumerate().map(|(i, k)| (k.clone(), i)).collect(),
+            keys, profile: vec![0; 6],
+        });
+        let mut record = serde_json::json!({"round": 1, "rounds_total": 4, "units": {}});
+        for (i, key) in roster.keys.iter().enumerate() {
+            record["units"][key] = serde_json::json!({
+                "player": 1 + i / 3, "alive": 1, "activated": true,
+                "ledger": {"second_wind_start": 3, "second_wind_uses": uses[i / 3]}
+            });
+        }
+        let plain = serde_json::from_str(&record.to_string()).unwrap();
+        let state = crate::io::state_of(plain, &four_unit_line().profiles, roster, epoch);
+        (state, vec![UnitStatic { second_wind_active: true, ..Default::default() }])
+    }
+
+    #[test]
+    fn second_wind_grants_each_army_its_own_third_from_199() {
+        for epoch in [198, 199] {
+            let (mut st, statics) = second_wind_armies(epoch, [0, 0]);
+            let first = second_wind_candidate(&statics, &st, 1, epoch).unwrap();
+            spend_second_wind(&mut st, first, epoch);
+            assert_eq!(second_wind_candidate(&statics, &st, 1, epoch), None);
+            let other = second_wind_candidate(&statics, &st, 2, epoch);
+            assert_eq!(other.is_some(), epoch == 199, "opponent at epoch {epoch}");
+            if let Some(i) = other {
+                spend_second_wind(&mut st, i, epoch);
+                assert_eq!(second_wind_candidate(&statics, &st, 2, epoch), None);
+                st.round += 1;
+                spend_second_wind(&mut st, 1, epoch);
+                assert!(second_wind_candidate(&statics, &st, 2, epoch).is_some());
+            }
+        }
+    }
+
+    // "Once per activation" rules (Spell Drain, the Marks) lock on the round in the core: a second activation in the
+    // same round opens that lock again, for the unit and its joined heroes. Below 199 the lock stays, as recorded.
+    #[test]
+    fn a_second_activation_opens_the_once_per_activation_lock_from_199() {
+        for epoch in [198, 199] {
+            let (mut st, _) = second_wind_armies(epoch, [0, 0]);
+            Rc::make_mut(&mut st.attached)[0] = vec![1];
+            st.vs_mark_round = vec![1; 6];
+            spend_second_wind(&mut st, 0, epoch);
+            let opened = if epoch == 199 { -1 } else { 1 };
+            assert_eq!(&st.vs_mark_round[..3], &[opened, opened, 1], "unit, joined hero, another unit at epoch {epoch}");
+        }
+    }
+
+    // The unit stops being Fatigued: a joined Hero is part of it, and a melee marks him with it. Below 199 the
+    // second activation leaves his mark, as recorded.
+    #[test]
+    fn a_second_activation_ends_the_fatigue_of_the_whole_joined_unit_from_199() {
+        for epoch in [198, 199] {
+            let (mut st, _) = second_wind_armies(epoch, [0, 0]);
+            Rc::make_mut(&mut st.attached)[0] = vec![1];
+            Rc::make_mut(&mut st.attached_to)[1] = Some(0);
+            st.fatigued = vec![true; 6];
+            spend_second_wind(&mut st, 0, epoch);
+            assert_eq!(&st.fatigued[..3], &[false, epoch < 199, true], "unit, joined Hero, another unit at epoch {epoch}");
+            spend_second_wind(&mut st, 3, epoch);
+            assert_eq!(&st.fatigued[3..], &[false, true, true], "a unit without a Hero, at epoch {epoch}");
+        }
+    }
+
+    // A Hero left alone is offered as himself; what is left of his unit stops being Fatigued with him.
+    #[test]
+    fn a_lone_heros_second_activation_ends_the_fatigue_of_both_entries() {
+        let (mut st, statics) = second_wind_armies(199, [0, 0]);
+        Rc::make_mut(&mut st.attached)[0] = vec![1];
+        Rc::make_mut(&mut st.attached_to)[1] = Some(0);
+        st.alive[0] = 0;
+        st.fatigued = vec![true; 6];
+        let pick = second_wind_candidate(&statics, &st, 1, 199);
+        assert_eq!(pick, Some(1), "the lone Hero");
+        spend_second_wind(&mut st, 1, 199);
+        assert_eq!(&st.fatigued[..3], &[false, false, true], "fallen squad, Hero, another unit");
+    }
+
+    #[test]
+    fn second_wind_replays_each_armys_recorded_uses() {
+        for uses in [[1, 0], [0, 1]] {
+            let (st, statics) = second_wind_armies(199, uses);
+            for (side, count) in uses.into_iter().enumerate() {
+                let pick = second_wind_candidate(&statics, &st, side as i64 + 1, 199);
+                assert_eq!(pick.is_some(), count == 0, "side {} with {uses:?}", side + 1);
+            }
+        }
+    }
+
     #[test]
     fn second_wind_rechecks_the_chosen_carrier_and_the_cap_at_commit() {
         let pool = SecondWindPool { starting: 4, carriers: 2, fraction: 3 };
@@ -26,7 +118,7 @@ use super::*;
         assert!(!next.activated[0], "Second Wind re-opens the bearer's own activation");
         assert!(!next.fatigued[0], "stops being fatigued when activated for the second time");
         assert!(next.second_wind_used[0]);
-        assert_eq!((next.second_wind_round, next.second_wind_uses), (next.round, 1));
+        assert_eq!((next.second_wind_round, next.second_wind_uses_at(0, 0)), (next.round, 1));
     }
 
     /// Negative: the round is NOT over yet ("b", alive, still un-activated) —
@@ -80,7 +172,7 @@ use super::*;
         st.activated[2] = true;
         let picked = second_wind_candidate(&statics, &st, st.player[0], 149).expect("a candidate exists");
         assert_eq!(picked, 2, "\"b\" (alive 3) outranks \"a\" (alive 2)");
-        spend_second_wind(&mut st, picked);
+        spend_second_wind(&mut st, picked, 149);
         assert!(
             second_wind_candidate(&statics, &st, st.player[0], 149).is_none(),
             "cap reached this round — \"a\" is still eligible and unused, but capped"
@@ -97,7 +189,7 @@ use super::*;
         statics[0].second_wind_active = true;
         statics[2].second_wind_active = true;
         st.activated[0] = true;
-        spend_second_wind(&mut st, 0); // round 0's one grant (cap = ceil(2/3) = 1)
+        spend_second_wind(&mut st, 0, 149); // round 0's one grant (cap = ceil(2/3) = 1)
         st.round += 1;
         st.activated[2] = true; // "b" enters round 1 already-activated, unused
         assert_eq!(second_wind_candidate(&statics, &st, st.player[0], 149), Some(2));
@@ -136,7 +228,7 @@ use super::*;
         assert!(!next.activated[0], "the agent re-opens its own activation");
         assert!(!next.fatigued[0], "the re-opened activation clears fatigue");
         assert!(next.second_wind_used[0]);
-        assert_eq!(next.second_wind_uses, 1, "uses_per_game 1: the first grant");
+        assert_eq!(next.second_wind_uses_at(0, 0), 1, "uses_per_game 1: the first grant");
         assert!(
             second_wind_candidate(&statics, &next, next.player[0], 149).is_none(),
             "once per GAME: the spent carrier is never picked again"
@@ -200,10 +292,10 @@ use super::*;
         st4.activated = vec![true, true, true, true];
         let picked = second_wind_candidate(&statics4, &st4, 0, 149)
             .expect("four carriers, cap 2: a candidate exists");
-        spend_second_wind(&mut st4, picked);
+        spend_second_wind(&mut st4, picked, 149);
         let picked2 = second_wind_candidate(&statics4, &st4, 0, 149)
             .expect("ceil(4 / 3) = 2: the second grant goes");
-        spend_second_wind(&mut st4, picked2);
+        spend_second_wind(&mut st4, picked2, 149);
         assert!(
             second_wind_candidate(&statics4, &st4, 0, 149).is_none(),
             "ceil(4 / 3) = 2 — the third grant is refused this round"
@@ -221,12 +313,12 @@ use super::*;
             st.alive = vec![1, 1, 1, 0];
             for s in &mut statics { s.second_wind_active = true; }
             crate::io::fold_ledger(&mut st, 0, &ledger, epoch, 1, false, -1);
-            assert_eq!(st.second_wind_uses, i64::from(epoch == 147));
-            if epoch == 146 { spend_second_wind(&mut st, 0); }
+            assert_eq!(st.second_wind_uses_at(epoch, 0), i64::from(epoch == 147));
+            if epoch == 146 { spend_second_wind(&mut st, 0, epoch); }
             let second = second_wind_candidate(&statics, &st, 0, epoch);
             assert_eq!(second, if epoch == 146 { None } else { Some(1) });
             if let Some(i) = second {
-                spend_second_wind(&mut st, i);
+                spend_second_wind(&mut st, i, epoch);
                 assert_eq!(second_wind_candidate(&statics, &st, 0, epoch), None);
             }
         }
@@ -247,7 +339,7 @@ use super::*;
             st.alive = vec![1, 1, 1, 0];
             for s in &mut statics { s.second_wind_active = true; }
             crate::io::fold_ledger(&mut st, 0, &ledger, rules_epoch, 1, false, -1);
-            if st.second_wind_uses == 0 { spend_second_wind(&mut st, 0); }
+            if st.second_wind_uses_at(rules_epoch, 0) == 0 { spend_second_wind(&mut st, 0, rules_epoch); }
             second_wind_candidate(&statics, &st, 0, rules_epoch)
         };
         assert!(crate::sim::tracks_second_wind_start(CURRENT_RULES_EPOCH), "a fresh game records the starting count");

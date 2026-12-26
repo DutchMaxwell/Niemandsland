@@ -55,19 +55,24 @@ seat throws it no burst, today and after this change, until the pre-attack-beats
 - **WHEN** a player activates a unit with Surprise Attack, with or without Reanimation, that the rules core resolves, for the first time at a solo or hotseat table and fires
 - **THEN** one Surprise Attack burst is thrown, before its volley, and none at its later activations
 
-### Requirement: The owner spends the successes at a solo or hotseat table
-At a solo or hotseat table, when the choice can matter (two or more candidates and fewer successes than they can take),
-the player who owns the unit SHALL be asked through the rules core which wounds to heal and which casualties to bring
-back, by clicking the offered rings; a right-click SHALL leave the rest to the core's automatic pick. AI units, both-AI
-and batch runs and online rooms SHALL NOT ask anybody; the core's automatic pick spends the successes.
+### Requirement: The owner spends the Reanimation successes
+At solo, hotseat and online tables, when two or more candidates together can take more successes than were
+rolled, the table SHALL ask only the human owner to choose wounds to heal or casualties to return through the
+rules core. A right-click, no reply, a lost link or a load SHALL leave any remaining successes to the automatic
+pick. Both peers SHALL show the same models at the same positions. AI units, both-AI games and batch runs
+SHALL resolve automatically.
 
 #### Scenario: A human allocates at a hotseat table
 - **WHEN** the second seat's unit with Reanimation rolls two successes and has three candidates
-- **THEN** that seat's player is asked, only the offered rings can be clicked, and a right-click spends what is left automatically
+- **THEN** that seat's player can click only offered rings and a right-click spends what is left automatically
 
 #### Scenario: An online room
-- **WHEN** a unit with Reanimation rolls successes in an online room
-- **THEN** nobody is asked, the core's automatic pick restores the models, and both machines show them at the same spots
+- **WHEN** the host's or guest's unit with Reanimation rolls one success and has three casualties
+- **THEN** only its owner can choose a ring and both players see the chosen model restored at the same spot
+
+#### Scenario: An online choice is interrupted
+- **WHEN** the owner does not answer, the connection drops or the table loads a game during the choice
+- **THEN** the rings close, the core spends any outstanding successes automatically and a late answer cannot change the loaded table
 
 ### Requirement: A human unit reanimates when it is activated
 At a human seat with the rules core, the start SHALL run when the owner presses Activate and the core accepts it,

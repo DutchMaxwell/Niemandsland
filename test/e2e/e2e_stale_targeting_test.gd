@@ -16,6 +16,7 @@ extends GdUnitTestSuite
 ## (_solo_pick_unit_at over a spawned miniature) and the SAME handler main._unhandled_input feeds
 ## (_solo_targeting_input). Boot pattern: e2e_auto_preview_test.gd, e2e_auto_charge_test.gd.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 
@@ -374,7 +375,6 @@ func _open_coordinate_offer() -> GameUnit:
 	bearer.unit_properties["special_rules"] = ["Coordinate"]
 	assert_bool(receiver.is_activated).is_false()
 	SoloHarness.instant(_main, false)
-	_main._solo_ai_busy = true
 	_main._solo_pending_replies = 0
 	await E2EBoot.start_activation(_main, bearer)   # the explicit activation a player opens first ...
 	await _main.radial_menu_controller.card_end_activation(bearer)   # ... and the End that offers the hand-off
@@ -412,6 +412,7 @@ func test_coordinate_offer_survives_a_re_toggle_and_decline_books_one_reply(time
 	assert_bool(bearer.is_activated).override_failure_message("fixture: the bearer is not activated").is_true()
 	await _toggle_off_and_on(bearer)
 	_assert_offer_open_and_undropped(bearer)
+	SoloHarness.hold_ai_reply(_main)   # the reply is counted, not played
 	var before: int = _main._solo_pending_replies
 	await _main._solo_coordinate_decline(bearer)
 	assert_int(_main._solo_pending_replies) \
@@ -429,6 +430,7 @@ func test_coordinate_offer_esc_after_a_re_toggle_books_one_reply(timeout := 1200
 		.override_failure_message("fixture: no Coordinate offer opened for the bearer") \
 		.is_true()
 	await _toggle_off_and_on(bearer)
+	SoloHarness.hold_ai_reply(_main)   # the reply is counted, not played
 	var before: int = _main._solo_pending_replies
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
@@ -455,7 +457,7 @@ func _attack_outcome(melee: bool, refuse: bool, manual: bool) -> void:
 	_main.solo_controller.ai_unit_activated.connect(func(u: GameUnit): replies.append(u.get_name()))
 	assert_bool(CoreActivation.session_open(unit.unit_id)).is_true()
 	if manual:
-		foe.unit_properties["vengeance_markers"] = 1
+		SlicePin.deny(foe)
 	if refuse:
 		_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
 	if melee:
@@ -476,8 +478,12 @@ func _attack_outcome(melee: bool, refuse: bool, manual: bool) -> void:
 	assert_array(replies).contains_exactly([] if refuse else ["Watchers"])
 
 
+## Below epoch 199; from there the unit shoots (e2e_shot_after_charge_pick_test).
 func test_shot_during_charge_stays_open() -> void:
+	var live := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 198
 	await _attack_outcome(false, true, false)
+	AiActRecorder.rules_epoch = live
 
 
 func test_manual_shot_spends_the_action() -> void:
@@ -539,7 +545,7 @@ func test_repeated_completion_after_strike_back_runs_only_the_remaining_tail() -
 	var tail := []
 	_main.radial_menu_controller.unit_activated.connect(func(u: GameUnit): human.append(u.get_name()))
 	_main.solo_controller.ai_unit_activated.connect(func(u: GameUnit): tail.append(u.get_name()))
-	SoloHarness.hold_ai_reply(_main)
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	await E2EBoot.start_activation(_main, charger)
 	await SoloHarness.human_charge(_main, charger, foe)
 	assert_str(_log_text()).contains("Guard strikes with CCW at Strikers")
@@ -639,7 +645,7 @@ func test_shaken_defender_still_strikes_back_on_sixes() -> void:
 	defender.is_shaken = true
 	attacker.source_data.weapons[0].attacks = 1
 	_main.seed_tray_rng(2)
-	SoloHarness.hold_ai_reply(_main)
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	await E2EBoot.start_activation(_main, attacker)
 	await SoloHarness.human_charge(_main, attacker, defender)
 	assert_str(_log_text()).contains("Shaken: Guard strikes back counting as fatigued (6+)")

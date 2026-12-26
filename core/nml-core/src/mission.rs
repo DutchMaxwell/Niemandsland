@@ -580,9 +580,10 @@ pub fn apply_reveal_step(
         let (faces, hits) = crate::effect::roll_hits(t, Some(us.rules_epoch));
         rolls.push(crate::dice::Roll { kind: "attack", count: faces.len() as i64, target: 1, faces, owner: us.name.to_string() });
         let def = crate::sim::ctx_of(us, state, unit);
-        let out = crate::dice::resolve_storm_hits_with_tray(hits, 0, false, false, &def, &us.name, t);
+        let mut out = crate::dice::resolve_storm_hits_with_tray(hits, 0, false, false, &def, &us.name, t);
         rolls.extend(out.rolls.iter().cloned());
         crate::sim::land_wounds(state, unit, out.wounds);
+        crate::sim::growth_from_effect(statics, state, unit, out.caused - out.wounds, us.rules_epoch, t, &mut out);
     }
     (events, rolls)
 }

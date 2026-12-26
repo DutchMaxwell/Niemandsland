@@ -41,7 +41,18 @@ pub fn step_with<T>(
     resolve: impl FnOnce(&mut Tray) -> T,
     rolls: impl Fn(&T) -> &[Roll],
 ) -> Step<T> {
-    let mut tray = Tray::supplied(supplied.to_vec());
+    step_with_check(supplied, false, resolve, rolls)
+}
+
+/// [`step_with`] with `check = true` for the read-only volley_shots query:
+/// missing face groups are answered with neutral faces and never starve.
+pub fn step_with_check<T>(
+    supplied: &[Vec<u8>],
+    check: bool,
+    resolve: impl FnOnce(&mut Tray) -> T,
+    rolls: impl Fn(&T) -> &[Roll],
+) -> Step<T> {
+    let mut tray = Tray::supplied_with(supplied.to_vec(), check);
     let out = resolve(&mut tray);
     let feed = tray.feed().expect("supplied tray");
     let records = rolls(&out).len();

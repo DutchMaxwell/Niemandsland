@@ -574,10 +574,9 @@ func test_frozen_golden_dangerous_cases_match_through_core(timeout := 120000) ->
 			"%s state mismatch:\n  got : %s\n  want: %s" % [cname, got_st, want_st]).is_equal(want_st)
 		var expected: Array = want["lines"].duplicate()
 		if cname == "human_auto_mixed_tough":
-			# End asks for an open allocation and logs the dice and owner choice without the two table subtotals.
-			expected[3] = str(expected[3]).replace("allocate 1 wound", "allocate the wounds")
+			# The core tells the wounds before their owner places them, without the table's subtotal.
 			expected.erase("1|Walkers takes 1 wound (2/2)")
-			expected.erase("1|Walkers takes 1 wound from dangerous terrain")
+			expected.insert(3, expected.pop_at(expected.find("1|Walkers takes 1 wound from dangerous terrain")))
 		if cname == "shaken_idle_autofail":
 			# Live AI omits the wound subtotal and announces the loss after automatic morale failure.
 			expected.erase("1|ShakenSquad takes 1 wound (2/6)")
@@ -1132,6 +1131,42 @@ func test_dangerous_regeneration_is_live_at_the_live_epoch(timeout := 120000) ->
 	await CoreActivation.run_dangerous(_main, u, 3, {"check_morale": true})
 	assert_int(u.get_alive_count()).override_failure_message("live epoch (%d) must roll Dangerous Regeneration" % live).is_equal(2)
 	assert_int(_ignored_terrain_lines()).is_equal(2)
+
+
+func _regenerating_rex(epoch: int) -> GameUnit:
+	_reset_board([2], epoch)
+	var rex := _make_unit(2, "Rex", 1, -3.0, {
+		"faction_folder": "alien_hives", "rules": ["Regenerative Strength", "Regeneration"],
+		"ledger": {"growth_regenerative_strength": 2},
+	})
+	_seed_faces([1, 6])  # Failed defense or terrain test, then a successful Regeneration roll.
+	return rex
+
+
+func test_regenerative_strength_standalone_hit() -> void:
+	for epoch in [198, 199]:
+		var rex := _regenerating_rex(epoch)
+		var hit := {"name": "Breath", "hits_dice": "", "hits": 1, "ap": 6}
+		assert_int(await CoreActivation.run_effect_hits(_main, rex, hit)).is_zero()
+		var lines := "\n".join(_log_lines())
+		assert_int(lines.count("Regenerative Strength: Rex banks 1")).override_failure_message(lines).is_equal(1 if epoch == 199 else 0)
+		assert_int(rex.unit_properties.growth_regenerative_strength).is_equal(3 if epoch == 199 else 2)
+
+
+func test_regenerative_strength_terrain_walk() -> void:
+	for epoch in [198, 199]:
+		var rex := _regenerating_rex(epoch)
+		_painted = DangerousHarness.paint_dangerous_cells(_main, [Vector3.ZERO])
+		var walked := {"t": "placed", "positions": [Vector3(3, 0, 0) * INCH],
+			"trails": [[Vector2(-3, 0) * INCH, Vector2.ZERO, Vector2(3, 0) * INCH]]}
+		var r := await CoreActivation.run_dangerous(_main, rex, 0, {"from_terrain": true, "walked": walked})
+		assert_str(r.get("step", "")).is_equal("done")
+		assert_int(_ignored_terrain_lines()).override_failure_message("\n".join(_log_lines())).is_equal(1)
+		var delta: Array = r.get("delta", [])
+		assert_int(delta.size()).is_equal(1 if epoch == 199 else 0)
+		if not delta.is_empty():
+			assert_dict(delta[0].growth_by_rule).is_equal({"Regenerative Strength": 3})
+		assert_int(rex.unit_properties.growth_regenerative_strength).is_equal(3 if epoch == 199 else 2)
 
 
 func test_dangerous_regeneration_mixed(timeout := 120000) -> void:

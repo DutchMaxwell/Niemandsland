@@ -2512,6 +2512,15 @@
      "hits_per_wound": "X"
     }
    },
+   "Shielded": {
+    "primitive": "Shielded",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "defense_bonus": 1
+    },
+    "since_epoch": 199
+   },
    "Shred": {
     "primitive": "Shred",
     "rated": false,
@@ -4075,6 +4084,16 @@
      "range_bonus_in": 8,
      "charge_mod": 4,
      "upgrades": "Lustbound"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Lustbound"
+     }
     }
    },
    "Melee Evasion": {
@@ -4376,6 +4395,16 @@
      "hit_bonus": 1,
      "melee_only": true
     }
+   },
+   "Hazardous": {
+    "primitive": "Hazardous",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap": 4,
+     "self_wound_on_natural_hit_1": true
+    },
+    "since_epoch": 199
    },
    "Infiltrate": {
     "primitive": "Infiltrate",
@@ -5421,6 +5450,16 @@
      "advance_mod": 4,
      "rush_mod": 4,
      "upgrades": "Highborn"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Royal Legion",
+     "book_version": "3.6.1",
+     "params": {
+      "range_bonus_in": 8,
+      "charge_mod": 2,
+      "upgrades": "Highborn"
+     }
     }
    },
    "Enhanced Highborn Aura": {
@@ -5908,6 +5947,18 @@
      "ignore_target_spell": 2,
      "spell_only": true,
      "all_models": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 2,
+      "ignore_target_spell_v36": 2,
+      "all_models": true,
+      "no_gate_v36": true
+     }
     }
    },
    "Enhanced Angelic Blessing Buff": {
@@ -6118,6 +6169,18 @@
      "max_targets": 1,
      "range_in": 12,
      "once": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Versatile Warrior",
+      "target": "friendly",
+      "max_targets": 1,
+      "range_in": 12,
+      "once": true
+     }
     }
    },
    "Warding": {
@@ -6202,6 +6265,16 @@
      "range_bonus_in": 8,
      "charge_mod": 4,
      "upgrades": "Lustbound"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Lustbound"
+     }
     }
    },
    "Enhanced Lustbound Aura": {
@@ -6581,6 +6654,16 @@
     "params": {
      "range_bonus_in": 4,
      "charge_mod": 2
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Royal Legion",
+     "book_version": "3.6.1",
+     "params": {
+      "range_bonus_in": 8,
+      "charge_mod": 2,
+      "upgrades": "Royal Legion"
+     }
     }
    },
    "Enhanced Royal Legion Aura": {
@@ -6590,6 +6673,14 @@
     "params": {
      "range_bonus_in": 4,
      "charge_mod": 2
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Aura Channel",
+     "book_version": "3.6.1",
+     "params": {
+      "grants": "Enhanced Royal Legion"
+     }
     }
    },
    "Scout Aura": {
@@ -7886,6 +7977,16 @@
      "advance_mod": 4,
      "rush_mod": 4,
      "upgrades": "Scurry"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Scurry"
+     }
     }
    },
    "Enhanced Scurry Aura": {
@@ -8038,6 +8139,15 @@
     "params": {
      "grants": "Indirect when Shooting"
     }
+   },
+   "Lacerate": {
+    "primitive": "Lacerate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bypass_regen": false
+    },
+    "since_epoch": 199
    },
    "Resistance": {
     "primitive": "Resistance",
@@ -8236,6 +8346,16 @@
      "range_bonus_in": 8,
      "charge_mod": 4,
      "upgrades": "Lustbound"
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Lustbound"
+     }
     }
    },
    "Enhanced Lustbound Aura": {
@@ -9067,6 +9187,15 @@
      "no_save": true
     }
    },
+   "Regeneration Aura": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 5
+    },
+    "since_epoch": 199
+   },
    "Rending in Melee Aura": {
     "primitive": "Aura Channel",
     "rated": false,
@@ -9816,6 +9945,15 @@
      "advance_mod": 2,
      "rush_mod": 4
     }
+   },
+   "Fearless Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Fearless"
+    },
+    "since_epoch": 199
    },
    "Fragment": {
     "primitive": "Bane",

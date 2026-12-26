@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 ## Surprise Attack, the HUMAN seat (STANDALONE_SWEEP_D_2026-09-14, row Surprise Attack — DIVERGES):
 ## the burst existed only inside the AI activation body (main.gd:1088 gates on _solo_is_ai_unit),
 ## so the human bearer's first activation never struck while the AI's identical bearer did. The
-## rule (gf + aof): "The first time this unit is activated, pick one enemy unit within 6" in line
-## of sight, and roll X dice. For each 2+ it takes one hit with AP(1)." The first-activation latch
+## rule (gf + aof): the first activation rolls X dice against a target within 6" in sight, each 2+
+## an AP(1) hit. The first-activation latch
 ## is the once-per-game `surprise_attack_used` stamp the AI path already writes (main.gd:17719/17733).
 ## The seam under test is the seat-agnostic bearer-latch probe the burst loop shares. Test-first:
 ## the probe arrives with the fix, so the suite guards with has_method (the #183

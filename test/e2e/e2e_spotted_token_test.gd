@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
-## The "Spotted" token from the player's side. Precision Spotter (army book, GF DAO Union 3.5.3, no page): "Once per activation,
-## pick one enemy unit within 30" and in line of sight of this model and roll one die, on a 4+ place a marker on it. Friendly
-## units may remove markers from their target before rolling to hit to get +X to hit rolls when attacking, where X is the number
-## of removed markers." The rules core places and spends every marker now; the token on the marked unit follows the count where
+## The "Spotted" token from the player's side. Precision Spotter (army book, GF DAO Union 3.5.3, no page): once per
+## activation, pick one enemy unit within 30" and in this model's line of sight, roll one die, and on a 4+ place a marker
+## on it. Friendly units may strip markers from their target before rolling to hit for +X to hit rolls when attacking,
+## X being how many markers were removed. The rules core places and spends every marker now; the token on the marked unit follows the count where
 ## the core's delta lands (`CoreActivation._land_pools`): on with the first marker, off with the last.
 ## RED on main: the AI Spotter's markers land as a count only, the player's unit shows no token (8 of 8 seeds measured).
 ## Real: the main scene, NmlCore, the AI activation as the solo loop runs it, the token library. Constructed: a 3-model DAO Union

@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 ## E2E — NML-945: a unit that LEFT THE TABLE has to leave it on every screen.
 ##
 ## THE DEFECT. Ambush Re-Deployment withdraws a unit for a round: _solo_ambush_redeploy_execute sets
-## the reserve flag and calls _solo_set_unit_visible(gu, false), which walks the unit's model nodes
-## and flips Node3D.visible. Both halves stayed on the client that did the arithmetic — there is no
+## the reserve flag and called _solo_set_unit_visible(gu, false), which walks the unit's model nodes
+## and flips Node3D.visible (a player's unit waits on its army tray since: ReserveTray). Both halves stayed on the client that did the arithmetic — there is no
 ## visibility message for unit models at all. sync_object_visibility does not cover this: it
 ## addresses ONE node by network_id among ObjectManager's DIRECT children (a regiment member lives
 ## under its tray and is unreachable there) and stamps the "deleted" meta, which is the delete/undo
@@ -99,6 +99,13 @@ func _visible_models(u: GameUnit) -> int:
 	return n
 
 
+## Whether any model of `u` stands on the table.
+func _on_table(u: GameUnit) -> bool:
+	var half: Vector2 = Vector2(_main.table.table_size.x, _main.table.table_size.y) * 0.1524
+	return u.models.any(func(mi: ModelInstance) -> bool:
+		return absf(mi.node.global_position.x) < half.x and absf(mi.node.global_position.z) < half.y)
+
+
 # === The sending half ==========================================================================
 
 func test_the_withdrawal_leaves_this_client(timeout := 120000) -> void:
@@ -107,17 +114,17 @@ func test_the_withdrawal_leaves_this_client(timeout := 120000) -> void:
 	assert_bool(_main._solo_ambush_redeploy_execute(u)) \
 		.override_failure_message("fixture check: the withdrawal must actually happen") \
 		.is_true()
-	assert_int(_visible_models(u)) \
-		.override_failure_message("fixture check: the withdrawal must hide the models locally") \
-		.is_equal(0)
+	assert_bool(_on_table(u)) \
+		.override_failure_message("fixture check: the withdrawal must take the models off the table locally") \
+		.is_false()
 	assert_int(_fake.sent.size()) \
 		.override_failure_message("the withdrawal never left this client — the opponent keeps a unit standing that is off the table here (sent: %s)" % str(_fake.sent)) \
 		.is_equal(1)
 	var msg: Dictionary = (_fake.sent[0] as Dictionary) if not _fake.sent.is_empty() else {}
 	assert_str(str(msg.get("unit_id", ""))).is_equal(u.unit_id)
-	assert_bool(bool(msg.get("visible", true))) \
-		.override_failure_message("the message does not say the unit left the table") \
-		.is_false()
+	assert_bool(bool(msg.get("visible", false))) \
+		.override_failure_message("the unit waits on its player's tray, where both players see it") \
+		.is_true()
 	assert_bool(bool(msg.get("reserve", false))) \
 		.override_failure_message("the reserve flag did not ride along — the peer would keep the unit in its target and activation pools even with the models hidden") \
 		.is_true()
@@ -143,16 +150,16 @@ func test_the_return_travels_too(timeout := 120000) -> void:
 		.is_false()
 
 
-func test_an_offline_game_hides_the_unit_and_sends_nothing(timeout := 120000) -> void:
+func test_an_offline_game_takes_the_unit_off_and_sends_nothing(timeout := 120000) -> void:
 	# Counter-proof: solo must behave exactly as before — no message, no error on a manager that
 	# refuses to send.
 	_fake.active = false
 	var u := _withdrawable()
 	_main.opr_army_manager.current_round = 2
 	assert_bool(_main._solo_ambush_redeploy_execute(u)).is_true()
-	assert_int(_visible_models(u)) \
-		.override_failure_message("the offline withdrawal stopped hiding the unit") \
-		.is_equal(0)
+	assert_bool(_on_table(u)) \
+		.override_failure_message("the offline withdrawal left the unit on the table") \
+		.is_false()
 	assert_array(_fake.sent) \
 		.override_failure_message("an offline game broadcast a visibility message") \
 		.is_empty()

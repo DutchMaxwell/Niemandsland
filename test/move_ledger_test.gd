@@ -486,3 +486,14 @@ func test_activation_ends_one_units_travel_and_round_advance_ends_everyones() ->
 	ledger.note_round_advance()
 	assert_float(ledger.travel_inches(1, "a", 1)).is_equal(0.0)
 	assert_float(ledger.travel_inches(2, "b", 1)).is_equal(0.0)
+
+
+## A placing, a move after a melee, and the moves of a first activation once a second one starts belong to no round.
+func test_a_drag_of_no_round_is_no_travel() -> void:
+	var ledger := MoveLedger.new()
+	_leg(ledger, 1, "a", 1)
+	ledger.note_commit(1, "a", 2)
+	ledger.record(1, "a", "a", 1, _line([Vector2.ZERO, Vector2.RIGHT * 3.0]), MoveLedger.NO_ROUND, 2)
+	assert_float(ledger.travel_inches(1, "a", 1)).is_equal_approx(1.0, 0.001)
+	ledger.close_moves("a")
+	assert_float(ledger.travel_inches(1, "a", 1)).is_equal(0.0)

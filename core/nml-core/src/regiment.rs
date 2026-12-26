@@ -392,6 +392,23 @@ pub fn front_rows_models(state: &State, u: usize) -> Vec<(usize, usize)> {
     out
 }
 
+/// The unit whose block `m` belongs to: its own, or the one it joined. `None` for a member of no block.
+pub(crate) fn block_of(state: &State, m: usize) -> Option<usize> {
+    let host = state.attached_to.get(m).copied().flatten().unwrap_or(m);
+    block(state, host).map(|_| host)
+}
+
+/// How many of unit `m`'s models strike as front-row models: those in the two front rows of its regiment
+/// (`front_rows_models`: its own block, or the one it joined), and a joined Hero standing beside the block (its base does
+/// not fit) as one, since only the melee result count leaves it out (Heroes & Units with Mixed Base Sizes). `None` for a
+/// member of no block.
+pub fn front_rows_count(state: &State, m: usize) -> Option<i64> {
+    let host = block_of(state, m)?;
+    let listed = front_rows_models(state, host).iter().filter(|&&(u, _)| u == m).count() as i64;
+    let beside = m != host && listed == 0 && !state.positions[m].is_empty();
+    Some(if beside { 1 } else { listed })
+}
+
 /// The block's frame as a rectangle (design L14): the move, pivot and arc frame, never a distance.
 pub fn footprint(b: &Block) -> Obb {
     Obb { c: [b.centre[0], b.centre[2]], he: b.half_extents, yaw: b.facing_rad, kind: crate::terrain::NONE, slabs: Vec::new() }

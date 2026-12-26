@@ -300,7 +300,7 @@ func test_embark_clears_the_cargos_own_ambush_reserve() -> void:
 
 func test_reserve_transport_is_offered_only_during_deployment() -> void:
 	# The radial's embark resolver: a transport waiting in Ambush reserve is loadable WITHOUT
-	# the 1" table reach while deploying ("Transports may deploy with units inside") — and
+	# the 1" table reach while deploying (Transport: cargo deploys inside) — and
 	# NOT in play, where a reserve-embark would be a free un-deploy teleport.
 	var apc := _unit("apc", 1, ["Transport(6)"])
 	apc.unit_properties["ambush_reserve"] = true

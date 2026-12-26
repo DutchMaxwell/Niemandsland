@@ -101,3 +101,17 @@ static func created_unit(unit: GameUnit) -> Dictionary:
 		points.append(model.import_position)
 	return {"positions": points, "origin": props.origin, "origin_round": props.origin_round,
 		"activated": unit.is_activated, "arrived": props.get("ambush_arrived_round", -1)}
+
+
+## Headless normally chooses the automatic spots. Exercise the player's ghost instead,
+## then give its result to the same copy factory that consumes the round-start spots.
+static func reinforcement_from_ghost(main: Node, unit: GameUnit) -> void:
+	var radii := []
+	for i in unit.models.size():
+		radii.append(reinforcement_model_radius(main, unit, i))
+	var margin_m := float(SoloController.reinforcement_zone_of(unit)["edge_m"])
+	var chosen: Array = await main._reinforcement_human_ghost(unit, radii, table_rect(main), margin_m,
+		reinforcement_blockers(main, unit), [])
+	if not chosen.is_empty():
+		var spots := chosen.map(func(p: Vector3) -> Vector2: return Vector2(p.x, p.z))
+		await main._reinforcement_arrive_one(unit, SoloController.reinforcement_due_round(unit), spots)

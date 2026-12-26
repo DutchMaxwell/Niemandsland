@@ -203,13 +203,13 @@ func test_the_move_allowance_of_an_unknown_unit_or_handle_is_empty_with_a_reason
 ## round 4 of 4) has a 6" Advance band, so 8" with the epoch and 6" without it.
 
 ## A fresh core with a game header stamped `epoch`, and a handle on "a" (a Speed Feat bearer, 3 models) and "b" (30" away).
-func _headed_handle(core: Object, epoch: int) -> int:
+func _headed_handle(core: Object, epoch: int, rules := ["Speed Feat"]) -> int:
 	var a := _unit(1, [Vector3.ZERO, Vector3(1.0 * IN2M, 0, 0), Vector3(2.0 * IN2M, 0, 0)], "a")
 	var b := _unit(2, [Vector3(30.0 * IN2M, 0, 0), Vector3(31.0 * IN2M, 0, 0), Vector3(32.0 * IN2M, 0, 0)], "b")
 	for u in [a, b]:   # the header's rules registry needs a system (e2e_core_ledger_seam_test.gd `_unit`)
 		(u as GameUnit).unit_properties["game_system"] = "gf"
 		(u as GameUnit).unit_properties["faction_folder"] = "orc_marauders"
-	a.unit_properties["special_rules"] = ["Speed Feat"]
+	a.unit_properties["special_rules"] = rules
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {"a": a, "b": b}
 	var state := BattleSim.capture(army, func() -> Array: return [], func(_i: int) -> int: return 0, 4, 4)
@@ -295,6 +295,20 @@ func test_an_enforced_drop_past_the_band_is_refused_with_the_sentence() -> void:
 	assert_bool(_core.check_move(_h, "a", _drop(2, 11.0), true)["ok"]).is_true()
 	assert_bool(_core.check_move(_h, "a", _drop(1, 11.0), true)["ok"]).is_false()
 	assert_str(str(_core.check_move(_h, "a", _drop(3, 13.0), true).get("reason", ""))).contains("the Charge allowance is 12.0")
+
+
+## An Aircraft flown over the table edge by the player is refused from 199. A recorded drop of an older game stands.
+func test_an_aircraft_over_the_edge_is_refused_from_199_only(epoch: int, ok: bool, test_parameters := [[198, true], [199, false]]) -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var h := _headed_handle(core, epoch, ["Aircraft"])
+	var drop := _drop(AiDecision.Action.ADVANCE, 30.0)
+	var rows := PackedFloat64Array()
+	for p: Vector3 in drop["positions"]:
+		rows.append_array([p.x, p.y, p.z, 0.0, 0.016, 0.0, 0.0, 0.0])
+	drop.merge({"aircraft_bases": rows, "half": Vector2(32.0, 24.0) * IN2M})   # the third model stands on the edge, 32 inches out
+	var r: Dictionary = core.check_move(h, "a", drop, true)
+	assert_bool(bool(r["ok"])).override_failure_message("epoch %d: %s" % [epoch, r]).is_equal(ok)
+	assert_str(str(r.get("reason", ""))).is_equal("" if ok else "Aircraft base crosses the table edge")
 
 
 func test_an_overrun_with_enforce_off_is_accepted_with_one_line() -> void:
@@ -876,3 +890,55 @@ func test_the_step_path_measures_range_by_the_base_edge_whatever_the_headers_kno
 	assert_str("%s %s" % [r.get("step"), r.get("kind")]).override_failure_message(
 		"the 12\" pistol must reach the 11.7\" base-edge gap: %s" % [r]).is_equal("need_roll attack")
 	assert_int(int(r.get("faces", 0))).is_equal(1)
+
+
+## A spell lends "a" the Enhanced form of its rule, and "a" shoots in the same activation: as many Defense dice as when the
+## rule is printed on it, more than without (the base rule asks for the closest enemy, and that is "c"). GF, GFF, AoF and AoFS army books 3.6.1; each attack die shows 1 to 6 in turn.
+@warning_ignore("unused_parameter")
+func test_a_rule_a_spell_lends_counts_in_the_volley_of_the_same_activation(sys: String, book: String, rule: String, spell: String,
+		test_parameters := [
+			["gf", "orc_marauders", "Ferocious", "Path of War"], ["gff", "orc_marauders", "Ferocious", "Path of War"],
+			["aof", "orcs", "Ferocious", "Way-Clan Chant"], ["aofs", "orcs", "Ferocious", "Way-Clan Chant"],
+			["gff", "berserker_clans", "Berserker", "Clan Power"]]) -> void:
+	var saves := func(rules: Array, cast: bool) -> int:
+		var core: Object = ClassDB.instantiate("NmlCore")
+		var h := _lent_handle(core, sys, book, rules)
+		var t: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": "b"}]
+		if cast:
+			t.append({"t": "cast", "seq": 0, "caster": "a", "spell": spell, "targets": ["a"], "base": 4, "threshold": 3, "once": true})
+		var defense := 0
+		var r: Dictionary = core.step_activation(h, "a", t, true)
+		while r["step"] == "need_roll" and t.size() < 20:
+			defense += int(r["faces"]) if r["kind"] == "defense" else 0
+			t.append({"t": "faces", "faces": range(int(r["faces"])).map(func(i: int) -> int:
+				return i % 6 + 1 if r["kind"] == "attack" else 6)})
+			r = core.step_activation(h, "a", t, true)
+		assert_str(r["step"]).override_failure_message(str(r)).is_equal("done")
+		return defense
+	var printed: int = saves.call([rule, "Enhanced " + rule, "Caster(3)"], false)
+	assert_int(printed).is_greater(saves.call([rule, "Caster(3)"], false))
+	assert_int(saves.call([rule, "Caster(3)"], true)).is_equal(printed)
+
+
+## "a" (12 shots, `rules`, three spell tokens), "b" 12" and "c" 6" away, all of the army `book` of the game `sys`, under the game's header.
+func _lent_handle(core: Object, sys: String, book: String, rules: Array) -> int:
+	var a := _unit(1, [Vector3.ZERO], "a")
+	var b := _unit(2, [Vector3(12.0 * IN2M, 0, 0)], "b")
+	var c := _unit(2, [Vector3(0, 0, 6.0 * IN2M)], "c")
+	for u: GameUnit in [a, b, c]:
+		u.unit_properties.merge({"game_system": sys, "faction_folder": book}, true)
+	a.unit_properties["special_rules"] = rules
+	a.casts_current = 3
+	var w := OPRApiClient.OPRWeapon.new()
+	w.name = "Rifle"
+	w.range_value = 24
+	w.attacks = 12
+	w.count = 1
+	a.source_type = "opr"
+	a.source_data = OPRApiClient.OPRUnit.new()
+	(a.source_data as OPRApiClient.OPRUnit).weapons.append(w)
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	army.game_units = {"a": a, "b": b, "c": c}
+	var state := BattleSim.capture(army, func() -> Array: return [], func(_i: int) -> int: return 0, 1, 4)
+	assert_bool(core.set_game_header(AiActRecorder._header_line(state, Callable()))).override_failure_message(str(core.last_error())).is_true()
+	return core.capture_plain(BattleSim.state_to_plain(state))

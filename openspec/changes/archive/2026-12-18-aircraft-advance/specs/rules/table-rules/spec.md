@@ -2,8 +2,8 @@
 
 ### Requirement: Aircraft Advance allowance
 
-Grimdark Future Core Rules v3.6.1 p.2, Aircraft: “May only use Advance actions, moving
-in a straight line, and adding 30” to its total move (even if Shaken).”
+Grimdark Future Core Rules v3.6.1 p.2, Aircraft: it may take only Advance actions, always in a
+straight line, and adds 30” to its move total even while Shaken.
 
 From rules epoch 152, a unit with Aircraft SHALL add 30 inches to its Advance allowance,
 including while Shaken. A legal flight SHALL leave any otherwise permitted volley available.

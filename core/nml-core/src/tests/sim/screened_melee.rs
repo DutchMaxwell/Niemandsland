@@ -3,9 +3,9 @@ use super::*;
     // ------------- sweep B 2026-09-14, row `Screened`: the CHARGE leg ---------
 
     // The book (gf/aof army-book data, originalName "Screened", aliased to the
-    // Stealth primitive with `applies_charged: true`): "When units where all
-    // models have this rule are shot or charged from over 9\" away, enemy
-    // units get -1 to hit rolls." The core folds the alias pair on the
+    // Stealth primitive with `applies_charged: true`): when a unit whose models
+    // all carry this rule is shot or charged from more than 9" away, the enemy
+    // suffers -1 to hit rolls. The core folds the alias pair on the
     // SHOOTING path only (dice.rs's volley, `stealth_alias_penalty`/
     // `stealth_alias_over_in`); `melee_hit_modifier` takes no stealth-alias
     // argument at all, so a charge launched from 10" rolls unpenalised hits in

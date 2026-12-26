@@ -3,16 +3,17 @@ extends GdUnitTestSuite
 ## rolled for the player (the dice tray is theirs), nobody is hurt by the engine, and the activation completes as after any
 ## attack. The GDScript table resolver no longer runs for a player's shot (the Auto verbs' shot keeps it until the Auto-verb step).
 ## Real: the main scene, NmlCore, the human session ("Activate"), `_run_human_attack` (Fire!) and
-## `_solo_split_commit` (the declared split's Fire!), the live deny slice.
-## Constructed: a 3-model rifle unit and a target carrying Vengeance markers (the shoot slice refuses that state) 10" away (a second one 14" away for the split).
+## `_solo_split_commit` (the declared split's Fire!), the deny slice.
+## Constructed: a 3-model rifle unit and a target carrying a denied test rule 10" away (a second one 14" away for the split).
 ## RED (on main): the table resolves the volley - the tray rolls dice, no free-roll line.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const SIDE := {"quality": 3, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
 	"faction_folder": "custodian_brothers", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 4, "count": 3, "rules": []}
-const REFUSED := "vengeance markers"
+const REFUSED := "Test Blocked"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -51,7 +52,7 @@ func _shooter() -> GameUnit:
 func _foe(unit_name: String, x_in: float) -> GameUnit:
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": unit_name, "models": 5, "x_in": x_in,
 		"faction_folder": "robot_legions", "rules": []}, true), {})
-	foe.unit_properties["vengeance_markers"] = 1
+	SlicePin.deny(foe)
 	foe.is_activated = true   # no AI reply
 	return foe
 

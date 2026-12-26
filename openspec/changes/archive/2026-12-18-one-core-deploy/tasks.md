@@ -186,8 +186,8 @@ existing deployment parity suites green with zero script errors.
 - [x] 12.1 refactor(deploy): the Reinforcement landing band, the enemy ring and the arrival round come from the door
   `NmlCore.reinforcement_zone` (`deployment::reinforcement_zone`, read off `UnitStatic.reinforcement`, the same answer
   the core's round-start arrival reads), and whether a placed copy arrives from `NmlCore.reinforcement_place_outcome`
-  (the whole copy or the return is lost, RULING 08.12.b). Army books 3.6.1: "At the beginning of the next round [...]
-  you may place a new copy of it fully within 9" of any table edge, over 9" away from enemy units." The table twins
+  (the whole copy or the return is lost, RULING 08.12.b). Army books 3.6.1: at the next round's start,
+  after Ambushers deploy, you may place a fresh copy wholly within 9" of any table edge, over 9" from enemy units. The table twins
   (`REINFORCEMENT_EDGE_IN`, `reinforcement_edge_m`, `reinforcement_enemy_ring_m`, `reinforcement_arrival_round`,
   `AMBUSH_MIN_ENEMY_DIST_M`) are gone. Every army-book carrier answers as before (9", 9" ring from epoch 73); a unit
   whose rules map has no Reinforcement entry is no carrier for the core (band 0), as its round-start arrival already

@@ -68,9 +68,7 @@ func _load_asset(kind: String) -> Dictionary:
 			root.free()
 			return {}
 		_own(root,root)
-		var rock_packed := PackedScene.new()
-		rock_packed.pack(root)
-		root.free()
+		var rock_packed := LateMaterials.packed(root)
 		print("REFERENCE_TRELLIS_READY ",kind)
 		return {"scene":rock_packed,"bounds":rock_bounds}
 	root.free()
@@ -79,16 +77,15 @@ func _load_asset(kind: String) -> Dictionary:
 
 ## The oak's parse and canopy dressing take seconds. The table tree pass's worker job builds the oak exactly as
 ## this reference did on the main thread; running it on the worker pool keeps the main menu responsive.
-func _oak_on_worker(path: String) -> Dictionary:
+## Static: the menu can free this node meanwhile, and the job has to outlive it.
+static func _oak_on_worker(path: String) -> Dictionary:
 	var tree_pass: GDScript = load("res://scripts/visual/table_tree_pass.gd")
 	ReferenceMaterials.texture(tree_pass.LEAF_TEXTURE)   # the canopy reads it from this cache: fill it here
 	var job = tree_pass.SourceJob.new()
 	job.biome = "grassland"
 	job.hero_path = path
-	var task := WorkerThreadPool.add_task(job.run,false,"reference oak")
-	while not WorkerThreadPool.is_task_completed(task) and is_inside_tree():
-		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
+	var task := LateMaterials.start(job.run,"reference oak")
+	await LateMaterials.collect(task)
 	if job.result.is_empty():
 		return {}
 	print("REFERENCE_TRELLIS_READY oak")

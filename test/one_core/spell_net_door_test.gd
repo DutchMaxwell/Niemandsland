@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## The net of a unit's live spell and token modifiers (the battle snapshot's `mods`) is the rules core's answer
-## (`NmlCore.spell_net`, `mods::table_net`). GF Advanced Rulebook v3.6.0, Rules Priority & Stacking Effects: "Effects
-## from multiple instances of the same special rule or spell don't stack, unless it is a rule with (X) in its name, or
-## unless it is specified otherwise." No spell record carries an (X) name, so the same effect counts once.
+## (`NmlCore.spell_net`, `mods::table_net`). GF Advanced Rulebook v3.6.0, Rules Priority & Stacking Effects: effects
+## of repeated copies of one special rule or spell do not stack unless the rule has (X) in its name or says otherwise.
+## No spell record carries an (X) name, so the same effect counts once.
 
 
 ## A probe core: plants the net and records every request.

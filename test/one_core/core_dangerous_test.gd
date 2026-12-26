@@ -256,7 +256,8 @@ func test_the_staged_door_writes_the_dangerous_sentences_once_and_equals_the_gol
 
 
 ## The table reported a test the core did not roll (it counts the unit's models standing in or crossing Dangerous
-## ground; the core reads the same board): counted, reported, no sentence written for a test nobody rolled.
+## ground; the core reads the same board): counted, reported, no sentence written for a test nobody rolled, and the core's own
+## number of dice in the sentence for one it did roll.
 ## (1) The unit stands in no Dangerous cell, no target: the core throws no die at all. (2) No Dangerous cell, a target:
 ## the first throw is the volley's hit roll. (3) It stands in the block but the report names two dice too many: the first
 ## throw is the test, of another size.
@@ -281,7 +282,12 @@ func test_a_test_the_core_did_not_roll_is_counted_not_written() -> void:
 		assert_bool(took).override_failure_message("the core did not take the activation").is_true()
 		assert_int(CoreActivation.dangerous_mismatches - before).override_failure_message(
 			"variant %s: the disagreement was not counted" % [variant]).is_equal(1)
-		assert_int(int(_tally(lines)["tests"])).override_failure_message("a sentence for a test nobody rolled").is_equal(0)
+		# Only in (3) the core rolled a test: its sentence names the dice the core rolled, not the table's count.
+		var rolled := "Dangerous terrain test for the whole unit (%d dice)" % dice
+		assert_int(int(_tally(lines)["tests"])).override_failure_message(
+			"variant %s, sentences for the test:\n%s" % [variant, "\n".join(lines)]).is_equal(1 if painted_block else 0)
+		assert_bool("\n".join(lines).contains(rolled)).override_failure_message(
+			"variant %s, looked for '%s':\n%s" % [variant, rolled, "\n".join(lines)]).is_equal(painted_block)
 		CoreActivation.dangerous_mismatches = before
 		Harness._unpaint_cover(_main, painted)
 		Harness._free_units(_main, [att, dfn])

@@ -148,8 +148,8 @@ fn tie_board() -> (Vec<Wall>, Grid, Vec<Zone>, V2, V2, V2) {
     let walls: Vec<Wall> = Vec::new();
     let grid: Grid = Grid::default();
     let zones = vec![
-        Zone { c: [3.0, 3.0], r: 0.4 },  // blocks the straight start→goal line
-        Zone { c: [1.5, 1.5], r: 0.3 },  // blocks the (1,1) diagonal successor
+        Zone { c: [3.0, 3.0], r: 0.4, whole_leg: false },  // blocks the straight start→goal line
+        Zone { c: [1.5, 1.5], r: 0.3, whole_leg: false },  // blocks the (1,1) diagonal successor
     ];
     (walls, grid, zones, [0.5, 0.5], [5.5, 5.5], board_extents(8.0, 0.0))
 }
@@ -267,7 +267,7 @@ fn theta_on_a_hand_built_3x3_grid_bends_around_the_middle_cell() {
     );
     assert_eq!(clear, vec![start, goal], "a clear straight shot never enters the loop");
 
-    let zones = vec![Zone { c: [1.5, 1.5], r: 0.6 }];
+    let zones = vec![Zone { c: [1.5, 1.5], r: 0.6, whole_leg: false }];
     let o = tie_opts(&zones, &fine);
     let path = theta_star_b(start, goal, &walls, &grid, board, &o, cfg);
     assert!(path.len() >= 3, "the path must bend, got {path:?}");
@@ -424,7 +424,7 @@ fn step_blocked_equals_the_unculled_scan() {
                 [a, [a[0] + (rnd() * 8.0 - 4.0) as f32, a[1] + (rnd() * 8.0 - 4.0) as f32]]
             })
             .collect();
-        let zones: Vec<Zone> = (0..6).map(|_| Zone { c: [(rnd() * 72.0) as f32, (rnd() * 48.0) as f32], r: 1.0 + rnd() * 4.0 }).collect();
+        let zones: Vec<Zone> = (0..6).map(|_| Zone { c: [(rnd() * 72.0) as f32, (rnd() * 48.0) as f32], r: 1.0 + rnd() * 4.0, whole_leg: false }).collect();
         let clearance = if round % 4 == 3 { 0.0 } else { 0.5 };
         let opts = StepOpts { ledges: &[], clearance, zones: &zones, avoid_cells: &empty, avoid_fine: &empty, dangerous_debuff: false, difficult_debuff: false, unstable_danger: false };
         for _ in 0..5000 {
@@ -464,7 +464,7 @@ fn the_wall_index_answers_exactly_like_the_scan() {
                 [a, [a[0] + (rnd() * 10.0 - 5.0) as f32, a[1] + (rnd() * 10.0 - 5.0) as f32]]
             })
             .collect();
-        let zones: Vec<Zone> = (0..3).map(|_| Zone { c: [(rnd() * 72.0) as f32, (rnd() * 48.0) as f32], r: 1.0 + rnd() * 3.0 }).collect();
+        let zones: Vec<Zone> = (0..3).map(|_| Zone { c: [(rnd() * 72.0) as f32, (rnd() * 48.0) as f32], r: 1.0 + rnd() * 3.0, whole_leg: false }).collect();
         let mut grid = Grid::default();
         for cx in 0..24 {
             for cz in 0..16 {

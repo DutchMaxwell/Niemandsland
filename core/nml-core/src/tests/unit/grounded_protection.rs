@@ -201,3 +201,51 @@ fn the_save_moment_verdict_is_said_before_the_ignore_roll() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].ends_with("— Grounded Protection: in the open -> no Regeneration"), "{lines:?}");
 }
+
+fn grounded_defender(epoch: u32, in_cover: bool) -> Ctx {
+    let us = gp_unit(epoch);
+    let st = state_of(in_cover);
+    crate::sim::ctx_live(crate::sim::ctx_of(&us, &st, 0), std::slice::from_ref(&us), &st, 0, false, epoch)
+}
+
+#[test]
+fn the_shooting_estimate_counts_grounded_protection_only_in_terrain() {
+    use crate::acts::{EPOCH_73_V36, EPOCH_181_JOINED_HERO_TARGET_HOST, EPOCH_198_GRANT_SCOPE, CURRENT_RULES_EPOCH};
+    let rifle = [ShootProfile { range: 24, ..Default::default() }];
+    for epoch in [EPOCH_73_V36, EPOCH_181_JOINED_HERO_TARGET_HOST, EPOCH_198_GRANT_SCOPE, CURRENT_RULES_EPOCH] {
+        let att = Ctx { quality: 4, models: 1, rules_epoch: epoch, ..Default::default() };
+        // Eight shots on 4+ against Defense 3+. Cover improves Defense and enables the 5+ ignore.
+        for (in_cover, expected) in [(true, 4.0 / 9.0), (false, 4.0 / 3.0)] {
+            let def = grounded_defender(epoch, in_cover);
+            let wounds = crate::combat::shoot_ev(&rifle, &[0], &[8], &att, &def, 12.0);
+            assert!((wounds - expected).abs() < 1e-9, "epoch {epoch}, cover {in_cover}: {wounds} vs {expected}");
+        }
+    }
+}
+
+#[test]
+fn open_ground_prices_deadly_melee_impact_and_ravage_like_a_bare_defender() {
+    use crate::combat::{impact_ev, melee_ev, ravage_ev};
+    let epoch = crate::acts::CURRENT_RULES_EPOCH;
+    let att = Ctx { quality: 4, models: 1, impact: 8, ravage: 8, rules_epoch: epoch, ..Default::default() };
+    let def = grounded_defender(epoch, false);
+    let sword = [ShootProfile { deadly: 3, ..Default::default() }];
+    let wounds = |d: &Ctx| [
+        melee_ev(&sword, &[8], &att, d, false, 0.0),
+        impact_ev(&att, d),
+        ravage_ev(&att, d),
+    ];
+    assert_eq!(wounds(&def), wounds(&Ctx { regeneration: false, ..def }));
+}
+
+#[test]
+fn spell_estimates_use_only_a_positive_spell_target_even_for_deadly() {
+    use crate::spell::{spell_damage_ev, Facets};
+    let def = grounded_defender(crate::acts::CURRENT_RULES_EPOCH, false);
+    for deadly in [0, 3] {
+        let wounds = |d: &Ctx| spell_damage_ev(4, d, &Facets { deadly, ..Default::default() });
+        let bare = wounds(&Ctx { regeneration: false, ..def });
+        assert!(wounds(&Ctx { regen_target_spell: 5, ..def }) < bare);
+        assert_eq!(wounds(&def), bare);
+    }
+}

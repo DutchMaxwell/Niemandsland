@@ -7,7 +7,7 @@
 //!
 //! INPUTS THAT FORM THE KEY (every one that `theta_core` reads, none is hashed alone - a hit needs full content equality):
 //!   * `start`, `goal` (f32 bit patterns)
-//!   * `opts.step.zones` (centre f32 bits + radius f64 bits, in order)            -> per entry
+//!   * `opts.step.zones` (centre f32 bits, radius f64 bits, whole leg, in order)            -> per entry
 //!   * the CONTEXT, interned once and shared by many entries (`Ctx`):
 //!     `walls` (f32 bits, in order), `board` (f32 bits), `grid` (cell -> type, as a set of pairs),
 //!     `opts.reach_closest`, `opts.step.{ledges, clearance, avoid_cells, avoid_fine, dangerous_debuff, difficult_debuff}`,
@@ -309,6 +309,7 @@ impl Memo {
         for zone in so.zones {
             z.push(bits2(zone.c));
             z.push(zone.r.to_bits());
+            z.push(u64::from(zone.whole_leg));
         }
         let (s, g) = ([start[0].to_bits(), start[1].to_bits()], [goal[0].to_bits(), goal[1].to_bits()]);
         let mut eh = mix(ctx.hash, bits2(start));
@@ -344,10 +345,11 @@ impl Memo {
             self.ctxs.entry(ctx.hash).or_default().push(Rc::clone(&ctx));
             self.st.ctxs = 1;
         }
-        let mut zw: Vec<u64> = Vec::with_capacity(zones.len() * 2);
+        let mut zw: Vec<u64> = Vec::with_capacity(zones.len() * 3);
         for z in zones {
             zw.push(bits2(z.c));
             zw.push(z.r.to_bits());
+            zw.push(u64::from(z.whole_leg));
         }
         let e = Entry {
             ctx,
@@ -554,7 +556,7 @@ mod tests {
         }
         let mut zones = Vec::new();
         for _ in 0..1 + r.below(3) {
-            zones.push(Zone { c: [mid[0] + r.f(-6.0, 6.0), mid[1] + r.f(-6.0, 6.0)], r: f64::from(r.f(1.5, 3.0)) });
+            zones.push(Zone { c: [mid[0] + r.f(-6.0, 6.0), mid[1] + r.f(-6.0, 6.0)], r: f64::from(r.f(1.5, 3.0)), whole_leg: false });
         }
         let mut ledges = Vec::new();
         if r.below(3) == 0 {
@@ -581,10 +583,10 @@ mod tests {
     }
 
     /// One big perturbation per key field. Index = field.
-    const FIELDS: [&str; 21] = [
+    const FIELDS: [&str; 23] = [
         "start", "goal", "walls", "grid", "board", "reach_closest", "clearance", "ledges", "zone_added", "zone_radius",
         "avoid_cells", "avoid_fine", "dangerous_debuff", "difficult_debuff", "fast_planner", "guard", "strict_open",
-        "diag_swap", "wall_endpoint", "reach_closest_pair", "ledge_dy_twin",
+        "diag_swap", "wall_endpoint", "reach_closest_pair", "ledge_dy_twin", "zone_whole_leg", "zone_whole_leg_twin",
     ];
 
     /// The goal walled in: the search cannot finish and ends through `reach_closest` (the only place the flag shows).
@@ -615,10 +617,10 @@ mod tests {
             5 => enclose_goal(&mut s, true),
             6 => s.clearance += 1.0,
             7 => s.ledges.push(Ledge { a: [mid[0], mid[1] - 8.0], b: [mid[0] + 1.0, mid[1] + 8.0], dy_in: 3.0 }),
-            8 => s.zones.push(Zone { c: mid, r: 3.5 }),
+            8 => s.zones.push(Zone { c: mid, r: 3.5, whole_leg: false }),
             9 => {
                 let k = r.below(s.zones.len() as u64) as usize;
-                s.zones[k] = Zone { c: mid, r: s.zones[k].r + 2.0 };
+                s.zones[k] = Zone { c: mid, r: s.zones[k].r + 2.0, whole_leg: s.zones[k].whole_leg };
             }
             10 => {
                 for k in 0..12 {
@@ -641,6 +643,12 @@ mod tests {
             }
             19 => enclose_goal(&mut s, false),
             20 => s.ledges.push(Ledge { a: [mid[0], mid[1] - 8.0], b: [mid[0] + 1.0, mid[1] + 8.0], dy_in: 0.2 }),
+            // The start stands inside a disc whose centre lies on the way to the goal.
+            21 | 22 => {
+                let (dx, dy) = (s.goal[0] - s.start[0], s.goal[1] - s.start[1]);
+                let c = [s.start[0] + dx / dx.hypot(dy), s.start[1] + dy / dx.hypot(dy)];
+                s.zones.push(Zone { c, r: 2.0, whole_leg: f == 21 });
+            }
             _ => {
                 if s.walls.is_empty() {
                     s.walls.push([[mid[0], mid[1] - 9.0], [mid[0], mid[1] + 9.0]]);
@@ -675,9 +683,10 @@ mod tests {
                 let other = match f {
                     5 => &outs[19],
                     7 => &outs[20],
+                    21 => &outs[22],
                     _ => &rb,
                 };
-                if f != 19 && f != 20 && outs[f] != *other {
+                if ![19, 20, 22].contains(&f) && outs[f] != *other {
                     changed[f] += 1;
                 }
             }
@@ -710,7 +719,7 @@ mod tests {
     #[test]
     fn a_memoised_search_answers_exactly_like_a_fresh_one_for_every_key_field() {
         let changed = differential(0x5eed, 60, u64::MAX);
-        for (f, c) in changed.iter().enumerate().filter(|(f, _)| *f != 19 && *f != 20 && *f != 17) {
+        for (f, c) in changed.iter().enumerate().filter(|(f, _)| ![17, 19, 20, 22].contains(f)) {
             assert!(*c >= 3, "perturbation of `{}` changed the answer in only {c} scenarios: the test cannot see this field", FIELDS[f]);
         }
     }

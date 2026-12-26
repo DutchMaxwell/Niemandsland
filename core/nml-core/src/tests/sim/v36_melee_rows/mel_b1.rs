@@ -1,8 +1,8 @@
 //! MELEE-B1 — two rules whose only test was the deleted table melee.
 //!
-//! 1. A joined hero's own Impact dice. Rules 3.6, Impact(X): "When charging, before either unit attacks, roll X dice,
-//!    unless this unit is Fatigued. For each 2+ the target takes 1 hit." Hero: "when a Hero joins a unit, they count as
-//!    part of that unit". Impact is a rule of each model that has it, so a joined hero with Impact rolls its own X dice
+//! 1. A joined hero's own Impact dice. Rules 3.6, Impact(X): on the charge, before either unit attacks, roll X dice
+//!    unless this unit is Fatigued; each 2+ lands 1 hit on the target. Hero: when a Hero joins a unit, it counts as
+//!    part of that unit. Impact belongs to each model that has it, so a joined hero with Impact rolls its own X dice
 //!    with the host's models (the table melee rolled them from rules 3.6 on).
 //! 2. Ravage rolls once per round across two melees of the same round, not only inside one.
 use super::super::*;

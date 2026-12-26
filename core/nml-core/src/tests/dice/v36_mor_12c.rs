@@ -145,3 +145,55 @@ fn epoch_72_keeps_great_sergeants_surge_window() {
     assert!(us.melee[0].surge, "the 5-6 window replays");
     assert_eq!(us.melee[0].surge_low, 5, "the printed 5-6 window replays");
 }
+
+fn mounted_sergeant(name: &str, faction: &str, models: i64, weapons: serde_json::Value, epoch: u32) -> UnitStatic {
+    let rule = if models == 1 { "Great Sergeant" } else { "Sergeant" };
+    let header = serde_json::json!({"kind":"header","knobs":{},"profiles":{"sgt":{
+        "unit_id":"sgt","name":name,"model_count":models,"game_system":"aof",
+        "faction_folder":faction,"special_rules":[rule],"weapons":weapons
+    }}});
+    let hdr = read_act_header(&header.to_string()).unwrap();
+    UnitStatic::build_for(&mut Registries::new(&repo_root()), hdr.profiles.get("sgt").unwrap(), epoch)
+}
+
+#[test]
+fn great_sergeant_saves_and_logs_both_weapons_of_a_lone_rider() {
+    for (name, faction, quality, ap, attacks, weapons) in [
+        ("Fang-Beast Rider", "ogres", 4, 0, [3, 2], serde_json::json!([
+            {"name":"Hand Weapon","attacks":3,"rules":["Parry(3)"]},
+            {"name":"Rough Claws","attacks":2,"rules":["Fragment"]}
+        ])),
+        ("Plague King Fly Rider", "plague_disciples", 3, 2, [3, 3], serde_json::json!([
+            {"name":"Great Weapon","attacks":3,"ap":2,"rules":["AP(2)"]},
+            {"name":"Heavy Stinger","attacks":3,"rules":["Bane"]}
+        ])),
+    ] {
+        for (epoch, targets, lines) in [(198, [4 + ap, 2], 1), (199, [4 + ap, 4], 2)] {
+            let us = mounted_sergeant(name, faction, 1, weapons.clone(), epoch);
+            let att = Ctx { quality, ..attacker(1) };
+            let n = attacks[1] as usize;
+            let mut tray = Tray::supplied(vec![vec![5; 3], vec![3; 3], vec![5; n], vec![3; n]]);
+            let r = resolve_melee_with_tray(
+                &[striker(&us.melee, &[0, 1], &attacks, &att)], &defender(2, 5), "Target",
+                false, true, true, &mut tray,
+            );
+            let saves: Vec<_> = r.rolls.iter().filter(|x| x.kind == "defense").map(|x| x.target).collect();
+            assert_eq!(saves, targets, "{name} at {epoch}: {:?}", r.log);
+            assert_eq!(r.log.iter().filter(|l| l.starts_with("Great Sergeant:") && l.ends_with("AP(+2)")).count(), lines);
+        }
+    }
+}
+
+#[test]
+fn sergeant_keeps_the_shared_mount_but_does_not_get_another_riders_replacement() {
+    let us = mounted_sergeant("Riders", "ogres", 5, serde_json::json!([
+        {"name":"Hand Weapon","attacks":1,"count":4},
+        {"name":"Heavy Claws","attacks":2,"count":5},
+        {"name":"Great Weapon","attacks":1,"count":1},
+        {"name":"Bow","range":18,"attacks":1,"count":5},
+        {"name":"Pistol","range":12,"attacks":1,"count":5}
+    ]), 199);
+    assert_eq!(us.melee.iter().map(|p| p.sergeant_ap).collect::<Vec<_>>(), [1, 1, 0]);
+    assert_eq!(sergeant_hits(&us.melee[1], 10, 10, &attacker(5)), 2);
+    assert_eq!(us.shoot.iter().map(|p| p.sergeant_ap).collect::<Vec<_>>(), [1, 1]);
+}

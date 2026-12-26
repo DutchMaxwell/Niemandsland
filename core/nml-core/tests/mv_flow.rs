@@ -310,7 +310,7 @@ fn pull_into_placed_stops_at_the_first_blocked_step() {
     // Another unit's disc sits on the lane at 5": the step INTO it is refused,
     // and the pull breaks rather than sliding around — the neighbour's own body
     // is deliberately not a zone, but everyone else's is.
-    let zones = vec![Zone { c: [5.0, 0.0], r: 0.6 }];
+    let zones = vec![Zone { c: [5.0, 0.0], r: 0.6, whole_leg: false }];
     let got = pull_into_placed(
         result[1], 1, &radii, &[0], &result, &walls, 0.0, &zones, empty_cells(), board,
     );

@@ -9,8 +9,8 @@ extends GdUnitTestSuite
 ## NEXT TO the real game instead of in it.
 ##
 ## THE RULE (word-identical in all 21 army books that carry it):
-##   "Once per round, if your opponent has more units left to activate than you, then this model's unit
-##    may pass its turn instead of activating (may still be activated later)."
+##   once per round, with the opponent holding more un-activated units than you, this model's unit
+##   may skip its activation as a pass and can still be activated later.
 ##
 ## WHAT IS REAL vs CONSTRUCTED. Real: `scenes/main.tscn` with its real `_ready()`, the real
 ## OPRArmyManager and phase machine, the real SoloController and its pass heuristic, the real both-AI

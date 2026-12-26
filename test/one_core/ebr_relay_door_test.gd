@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
-## Extended Buff Range (Human Defense Force 3.6.1 army book: "If this unit is within 24" of another friendly unit with
-## this rule that has a Hero in it, then that Hero may use special rules that allow it to pick friendly units within 12"
-## (except for spells) on this unit as if it was in range."). The cast door names the one thing the relay does not do:
+## Extended Buff Range (Human Defense Force 3.6.1 army book: a unit within 24" of another friendly unit carrying the rule
+## and containing a Hero lets that Hero use special rules that pick friendly units within 12" (spells excluded) on this unit
+## as if it were in range).
+## The cast door names the one thing the relay does not do:
 ## `main._solo_log_ebr_spell_exclusion` logs a relayed friend the spell cannot reach. WHO the relay reaches is the rules
 ## core's answer (`CoreActivation.ebr_relayed` -> `NmlCore.ebr_relayed`).
 ## Real: the main scene, NmlCore, the caller in main.gd. Constructed: a gf Human Defense Force Hero carrying the rule and

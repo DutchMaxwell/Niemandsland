@@ -38,7 +38,7 @@ fn witness(quality: i64, once_mod: bool) -> (crate::state::State, [UnitStatic; 1
             range_in: 0,
             grants_rule: std::rc::Rc::from(""),
             scope: std::rc::Rc::from(""),
-            attackers: false,
+            model: false, attackers: false,
             once: true,
             game: false,
             name: std::rc::Rc::from("Great Banner"),

@@ -302,6 +302,7 @@ func test_one_open_activation_locks_the_others_until_it_ends() -> void:
 	await _main._run_human_attack(_a, _foe, false)   # A's volley ends its activation
 	assert_bool(_a.is_activated).override_failure_message("the volley did not end A's activation").is_true()
 	assert_bool(CoreActivation.session_open(_a.unit_id)).is_false()
+	await RoundHarness.ai_reply_played(_main)
 	await _main.radial_menu_controller.card_start_activation(_b)
 	assert_bool(CoreActivation.session_open(_b.unit_id)).override_failure_message("B could not start after A ended").is_true()
 	await _drag(_b, 4.0)

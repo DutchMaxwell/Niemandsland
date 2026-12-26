@@ -129,8 +129,8 @@ fn re_position_artillery_sees_no_target_behind_the_wood_from_119() {
     assert!(has(&wood, EPOCH_117_DEFENDER_STEP), "below 119 the gate stays open");
 }
 
-/// "Models can't see through solid obstacles, including the perimeter of other units (friendly or enemy), but they can
-/// always see through friendly models from their own unit" (3.6.0, Line of Sight). One bearer model at x 0, a wide model
+/// 3.6.0, Line of Sight: solid obstacles, including the perimeter of other units (friendly or enemy), block sight, but
+/// a model can always see through friendly models of its own unit. One bearer model at x 0, a wide model
 /// at x 6" on the line to "b": as the bearer's own joined hero it never blocks; as another friendly unit it does.
 #[test]
 fn own_unit_models_never_block_a_rule_pick_other_units_do() {
@@ -149,8 +149,8 @@ fn own_unit_models_never_block_a_rule_pick_other_units_do() {
     assert!(!rule_sight(&st, Some(&open), 0, 2, s119), "another friendly unit on the line blocks it");
 }
 
-/// Gate sim.rs `tray_breath_attack` (3.5.x Breath Attack, AoF Regiments): "On a 2+ one enemy unit within 6\" in line of
-/// sight takes 1 hit with Blast(3) and AP(1)". The breather at x 4.5", its target at x 10" - the wood (x 6..9") between.
+/// Gate sim.rs `tray_breath_attack` (3.5.x Breath Attack, AoF Regiments): a 2+ breath on an enemy within 6" in
+/// sight, 1 hit with Blast(3) and AP(1). The breather at x 4.5", its target at x 10" - the wood (x 6..9") between.
 #[test]
 fn a_breath_attack_needs_sight_on_the_board_from_119() {
     let (wood, open) = (board(true), board(false));
@@ -204,12 +204,15 @@ fn a_block_still_picks_a_target_behind_it_for_rules_that_ask_sight_alone() {
     if nearest_precision_target(&st, 0, &spot, s, live()) != Some(2) { refused.push("Precision Spotter"); }
 
     statics[0].utility_buffs = vec![UtilityBuff {
-        vs_target: true, once: true, grants_rule: "Furious".into(), beneficiary: "attackers".into(), ..debuff
+        name: "Furious Mark".into(), vs_target: true, once: true, grants_rule: "Furious".into(),
+        beneficiary: "attackers".into(), ..debuff
     }];
     let mut next = st.clone();
     next.round = 1;
-    tray_vs_marks(&statics, &mut next, 0, 2, 12.0, s, &mut Tray::seeded(1), &mut ShootResult::default(), live());
-    if next.vs_mark_round[0] != 1 { refused.push("Mark"); }
+    before_attacking::tray_picks_before_attacking(
+        &statics, &mut next, 0, &[], s, Cover::Board(&open), &mut Tray::seeded(1), &mut ShootResult::default(),
+    );
+    if !next.buffs[2].iter().any(|r| &*r.name == "Furious Mark" && r.attackers) { refused.push("Mark"); }
 
     statics[0].surprise_attack = Some(SurpriseAttackSpec { dice: 2, range_in: 18.0, trigger: 2, ap: 1, needs_los: true });
     let (mut next, mut shot) = (st.clone(), ShootResult::default());
@@ -226,6 +229,6 @@ fn a_block_still_picks_a_target_behind_it_for_rules_that_ask_sight_alone() {
     let sees = crate::sight::sight_matrix_at(&st, &open, ARC)[2];
     with_row(&mut st, sees);
     let spell = crate::rules::Spell { name: "Probe Bolt".into(), range_in: 18.0, needs_los: true, ..Default::default() };
-    if best_spell_target(&statics, &st, 0, &spell, &[true; 4], &[(0, 0)], ARC) != Some((2, 0)) { refused.push("spell"); }
+    if best_spell_target(&statics, &st, 0, &spell, &[true; 4], &[(0, 0)], (Seams { rules_epoch: ARC, ..Seams::default() }, None)) != Some((2, 0)) { refused.push("spell"); }
     assert!(refused.is_empty(), "refused behind the block: {refused:?}");
 }

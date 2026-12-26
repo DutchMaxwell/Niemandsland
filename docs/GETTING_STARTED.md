@@ -49,7 +49,7 @@ The chapter earns a check mark only after the last step; you can replay it or le
 
 ### Trial by Fire — the other chapters
 
-The same menu entry lists eleven lessons in total, each on its own prepared table: First steps, Build the table, Bring your army, Activate & move, Shooting, Melee, Morale & shaken, Terrain, Spellcasting, Mission objectives, and a short game against NACHTMAHR. Play them in any order and replay them any time. A lesson always plays against the gentlest difficulty grade (Dämmerung) and never changes the grade you saved. The older **Learn the controls** entry is the classic 62-step tutorial.
+The same menu entry lists eleven lessons in total, each on its own prepared table: First steps, Build the table, Bring your army, Activate & move, Shooting, Melee, Morale & shaken, Terrain, Spellcasting, Mission objectives, and Assisted first game. Play them in any order and replay them any time. A lesson always plays against the gentlest difficulty grade (Dämmerung) and never changes the grade you saved. The older **Learn the controls** entry is the classic 62-step tutorial.
 
 ### Start a game
 
@@ -63,7 +63,7 @@ The game **autosaves** every 5 minutes and at every round change into three rota
 
 To play a full game against the built-in AI opponent:
 
-1. Give NACHTMAHR an army — either pick **Solo against NACHTMAHR** in step 04 of the table setup ("Who is at the table?") and let NACHTMAHR bring one of its own pre-built lists (pick a faction, 1000–3000 pts and the seat it plays; the list is fetched from the asset CDN, cached for offline play, and stands in its seat when the table opens), or **import a second list** at the table and tick **AI-controlled (Solo)**.
+1. Give NACHTMAHR an army — either pick **Solo against NACHTMAHR** in step 04 of the table setup ("Who is at the table?") and let NACHTMAHR bring one of its own pre-built lists (pick a faction, a points bracket and the seat it plays; the points options come from the selected game system; the list is fetched from the asset CDN, cached for offline play, and stands in its seat when the table opens), or **import a second list** at the table and tick **AI-controlled (Solo)**.
 2. Follow the **guided deployment**: a roll-off decides who picks a table edge and deploys first, then both sides place units alternately with explicit hand-over clicks (Scout, Ambush and Infiltrate reserves are handled for you).
 3. On **Start Game**, play alternates unit by unit. You act through the **radial menu** — **Shoot**, **Fight** or **Cast**, and you move by hand (or turn on **Settings → Gameplay → Assisted Move and Attack** — off by default — to add **Charge**, **Advance & Shoot** and **Rush** with a landing preview to the radial menu; online rooms must use Automatic rules) — with real dice in the tray for both sides; NACHTMAHR takes its own activations, and **every applied rule writes a battle-log line** so you can follow (and audit) each decision. The remaining uncovered special rules are a small residue; the battle log names any rule it applies (or asks for manual handling) per unit, so you can apply the rest by hand.
 
@@ -96,7 +96,7 @@ After an update the start menu shows a short **What's new** sheet once (English)
 | Rotate | `R` |
 | Delete | `Del` / `Backspace` |
 | Copy / Paste / Duplicate | `Ctrl`+`C` / `V` / `D` |
-| Take back the last finished move | `Ctrl`+`Z` (until dice roll / next activation) |
+| Take back the last finished move | `Ctrl`+`Z` (until dice roll / next activation / the answer or set-up it made is confirmed) |
 | Arrange selected (rows) | `1`–`9` |
 | Arrange selected (arrow) | `Shift`+`A` |
 

@@ -1687,8 +1687,11 @@ func get_objective_owners() -> Array[int]:
 
 ## Clear all objective meshes
 func _clear_objectives() -> void:
+	var picker: Node = get_node_or_null("/root/Main/ObjectManager") if is_inside_tree() else null
 	for mesh in objective_meshes:
 		if is_instance_valid(mesh):
+			if picker != null:
+				picker.deselect_object(mesh)
 			mesh.queue_free()
 	objective_meshes.clear()
 
@@ -4013,7 +4016,7 @@ static func exclusion_contour_for_shape(shape: SeparationChecker.BaseShape, gap_
 			for i in segs:
 				var angle := TAU * float(i) / float(segs)
 				var dir := Vector2(cos(angle), sin(angle))
-				var local := dir.rotated(-shape.yaw)
+				var local := dir.rotated(-shape.turn)
 				var denom := sqrt(bz * bz * local.x * local.x + ax * ax * local.y * local.y)
 				var extent := (ax * bz) / denom if denom > 1e-6 else (ax + bz) * 0.5
 				pts.append(shape.center + dir * (extent + gap_m))
@@ -4030,7 +4033,7 @@ static func exclusion_contour_for_shape(shape: SeparationChecker.BaseShape, gap_
 				for k in range(corner_segs + 1):
 					var angle := lerpf(float(corner[1]), float(corner[2]), float(k) / float(corner_segs))
 					var local_pt := base_corner + Vector2(cos(angle), sin(angle)) * gap_m
-					pts.append(shape.center + local_pt.rotated(shape.yaw))
+					pts.append(shape.center + local_pt.rotated(shape.turn))
 	return _ensure_ccw(pts)
 
 

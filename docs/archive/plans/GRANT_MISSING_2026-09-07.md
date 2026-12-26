@@ -48,9 +48,8 @@ each PR body).
 
 ## 3. DESIGN — Teleport Aura
 
-`Teleport` is not a band rule: "Once per activation, before attacking, you may place this model
-anywhere fully within 3" of its position when using Advance/Charge actions, or fully within 6"
-when using Rush actions." A bounded stamp of its `advance_bonus_in`/`rush_bonus_in` params would
+`Teleport` is not a band rule: once per activation, before attacking, the model may be placed
+anywhere wholly within 3" of where it stands on Advance/Charge, or within 6" on Rush. A bounded stamp of its `advance_bonus_in`/`rush_bonus_in` params would
 misstate a discretionary once-per-activation pick-up-and-place as a permanent band widening —
 the #489 over-credit shape. A live port needs a placement mechanic: a reposition action with an
 own-position anchor, a distance cap that depends on the move band chosen, and a once-per-

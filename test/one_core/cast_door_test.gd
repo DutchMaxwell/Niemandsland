@@ -307,8 +307,8 @@ func test_a_utility_spell_is_taken_by_the_door(timeout := 600000) -> void:
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("a probe refused: %s" % str(CoreActivation.cast_probe_reasons)).is_equal(0)
 
 
-## Deep Hypnosis (GF Soul-Snatcher Cults v3.6.1: "... which must take a Morale Test. If failed you may move it by up to 6" in a
-## straight line in any direction"): from the core's morale-test spells epoch a hit forces the test on the table's foe - a
+## Deep Hypnosis (GF Soul-Snatcher Cults v3.6.1: the target must take a Morale Test; if it fails, you
+## may move it up to 6" in a straight line in any direction): from the core's morale-test spells epoch a hit forces the test on the table's foe - a
 ## failed one leaves it Shaken and pushes it 6" away from the caster, a passed one leaves it standing - and the battle log names
 ## the test and its result. Below the epoch (the recorder's live one) a hit lands no test, no Shaken, no move.
 func test_deep_hypnosis_forces_a_morale_test_from_the_morale_test_spells_epoch(timeout := 900000) -> void:
@@ -644,10 +644,15 @@ func test_the_body_and_aof_rows_through_the_casts_alone_call_equal_the_tables_re
 	assert_int((sub["cases"] as Array).size()).override_failure_message("the fixture lacks the K1.5 rows").is_equal(names.size() * 4)
 	assert_array(untaken).override_failure_message("the core did not take: %s" % str(untaken)).is_empty()
 	# The archived rows repeat a short declaration before the one with cost and threshold.
+	# Spell Blast(X) logs its hit multiplier before the defender's save line from epoch 199.
 	for sample in sub["cases"]:
 		var lines: Array = sample["lines"]
 		if str(lines[0]).contains(" casts ") and str(lines[1]).begins_with(str(lines[0]) + " — needs "):
 			lines.pop_front()
+		if str(sample["scenario"]) == "aof_blast":
+			var save_at := lines.find_custom(func(l: Variant) -> bool: return str(l).begins_with("COMBAT|Foe saves on "))
+			if save_at >= 0:
+				lines.insert(save_at, "COMBAT|Blast(3): 2 hits ×3 → 6 hits")
 	var problems := Harness.compare(sub, got)
 	assert_array(problems).override_failure_message("\n".join(problems.slice(0, 6))).is_empty()
 
@@ -824,3 +829,19 @@ func test_the_indirect_note_is_written_once_after_casts_at_epoch_157() -> void:
 				s, texts.count(INDIRECT_NOTE), note_at, active_at, fires_at, str(texts)])
 	AiActRecorder.rules_epoch = saved
 	assert_array(bad).override_failure_message("\n".join(bad)).is_empty()
+
+
+## Casting Buff picks a model: the record the core leaves on the host counts for the host's cast alone, its joined caster
+## Hero keeps the plain target. The record goes the table's own way (the delta's `beat_buffs_left`) and is asked like a cast.
+func test_a_casting_buff_record_counts_for_its_own_model_alone() -> void:
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "lead", "name": "Elder"}, true), STAFF)
+	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
+		"rules": ["Hero", "Caster"]}, true), STAFF)
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	CoreActivation._land_beat_buffs(_main, host, {"beat_buffs_left": [
+		{"name": "Casting Buff", "casting_mod": 1, "duration": "once", "model": true}]})
+	var nets := [int(SoloController.caster_casting_net(host)["net"]), int(SoloController.caster_casting_net(hero)["net"])]
+	SoloHarness.set_spell_mods(_main, host, [])
+	Harness._free_units(_main, [host, hero])
+	assert_array(nets).override_failure_message("host, Hero: %s" % str(nets)).is_equal([1, 0])

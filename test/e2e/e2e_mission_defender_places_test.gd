@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## Smash & Grab (GF Advanced v3.6.0 p.26 / AoF v3.5.1 p.26: "The defender must set up a total of
-## D3+2 objective markers, and then secretly mark one of them as a trap, and one of them as a relic"):
+## Smash & Grab (GF Advanced v3.6.0 p.26 / AoF v3.5.1 p.26: the defender sets up D3+2 objective
+## markers in total, then secretly marks one as a trap and one as a relic):
 ## an AI defender drops hand-placed markers and places the seeded D3+2 core layout; a human defender
 ## is held to the rolled D3+2 count before secrets and deployment continue, with trap and relic on
 ## two different markers.

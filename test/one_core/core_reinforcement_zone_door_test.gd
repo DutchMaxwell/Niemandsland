@@ -2,9 +2,9 @@ extends GdUnitTestSuite
 ## D7-R12/R10 + R8 — the Reinforcement landing zone door (`NmlCore.reinforcement_zone`, core
 ## `deployment::reinforcement_zone`), the whole-copy judge (`NmlCore.reinforcement_place_outcome`) and the copy's rule strip
 ## (`NmlCore.reinforcement_copy_drop`) against FROZEN copies of the table readers they replace. Army books 3.6.1,
-## Reinforcement: "At the beginning of the next round [...] you may place a new copy of it fully within 9" of any table
-## edge, over 9" away from enemy units." RULING 08.12.b: "a new copy of it" is the whole unit; any placement short of it
-## loses the return. "This rule doesn't apply to the new copy of the unit": the copy drops the rule line and nothing else.
+## Reinforcement: at the next round's start a new copy may land fully within 9" of a table edge and
+## over 9" from enemy units. RULING 08.12.b: a new copy is the whole unit; any placement short of it
+## loses the return. The copy drops the Reinforcement line (3.6.1 army book) and nothing else.
 ## The sweep walks every in-repo rules map (gf, aof, aofr, aofs, gff) and every faction it names plus the army-book carrier
 ## list, with and without the rule, below and from the v3.6 epoch and at the live one.
 
@@ -84,7 +84,8 @@ func test_the_door_answers_every_army_book_carrier_as_the_table_did() -> void:
 						off_map.append("%s/%s" % [system, faction])
 	AiActRecorder.rules_epoch = keep
 	assert_array(diffs).override_failure_message("door vs frozen table:\n%s" % "\n".join(diffs.slice(0, 20))).is_empty()
-	assert_int(mapped).override_failure_message("the sweep met %d mapped carrier cases" % mapped).is_equal(12 * 2 * 3)
+	# Trade Federations add both carrier variants at epoch 199 only.
+	assert_int(mapped).override_failure_message("the sweep met %d mapped carrier cases" % mapped).is_equal(12 * 2 * 3 + 1 * 2)
 	assert_int(cases).is_greater(500)
 	# Every army-book carrier faction has a rules-map entry, so the off-map cases (the table's 9" fallback, the core's 0 =
 	# no carrier, which its round start already treated as never returning) hold no book carrier.
@@ -128,7 +129,7 @@ func test_the_whole_copy_or_the_return_is_lost() -> void:
 	assert_str(SoloController.reinforcement_place_outcome(5, 5)).is_equal("arrive")
 
 
-## "This rule doesn't apply to the new copy of the unit": the door names the INDICES of the original's rule lines the copy
+## The copy drops Reinforcement (3.6.1 army book): the door names the INDICES of the original's rule lines the copy
 ## drops, against a FROZEN copy of the table's exact-name strip (origin/main c31efff15, solo_controller.gd:5858-5868).
 func test_the_copy_drops_only_the_exact_rule_line() -> void:
 	var door_ok: bool = _core != null and _core.has_method("reinforcement_copy_drop")

@@ -51,7 +51,7 @@ use super::*;
     /// 0", target "b" (3 models, Defense 4) at 5", sighted on the plain
     /// rows (los all-clear). Every attack roll this volley draws IS the
     /// bonus: the bearer carries no other ranged weapon.
-    fn ts_line(rules_epoch: u32) -> (State, Vec<UnitStatic>) {
+    pub(super) fn ts_line(rules_epoch: u32) -> (State, Vec<UnitStatic>) {
         let (st, _) = storm_line("Takedown Shot", "ratmen_clans", rules_epoch);
         let bearer = ts_bearer_named(rules_epoch, "Takedown Shot");
         let mut b = UnitStatic { name: "b".into(), ..Default::default() };

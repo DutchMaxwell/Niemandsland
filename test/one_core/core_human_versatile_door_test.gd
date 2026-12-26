@@ -101,3 +101,62 @@ func test_the_core_rolls_the_mode_the_player_picked() -> void:
 				if (m as ModelInstance).node != null and is_instance_valid((m as ModelInstance).node):
 					(m as ModelInstance).node.free()
 		CoreActivation.reset_all(_main)
+
+
+func _joined(system: String, rule: String, player := 1) -> Array:
+	var side := SIDE.merged({"player": player, "game_system": system,
+		"faction_folder": "havoc_warriors" if system == "aof" else "machine_cults"}, true)
+	var group := ParityTable._make_unit(_main, side.merged({"name": "Guard", "models": 3, "x_in": 0.0}), {})
+	var hero := ParityTable._make_unit(_main, side.merged({"name": "Leader", "models": 1, "x_in": 1.5,
+		"rules": ["Hero", rule], "quality": 3}, true), RIFLE.merged({"name": "Carbine", "count": 1}, true))
+	EquipmentDistributor.attach_hero_to_unit(hero, group)
+	var foe := ParityTable._make_unit(_main, side.merged({"name": "Foe", "player": 3 - player, "models": 5, "x_in": 12.0}, true), {})
+	return [group, hero, foe]
+
+
+func test_expert_hero_gets_one_owner_pick_for_the_charge() -> void:
+	var pair := _joined("aof", "Versatile Expert")
+	var t: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": pair[2].unit_id}]
+	var id := "versatile_mode:%s" % pair[0].unit_id
+	var epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 198
+	assert_array(CoreActivation.pending_choices(_main, pair[0], t)).not_contains([id])
+	AiActRecorder.rules_epoch = epoch
+	assert_int(CoreActivation.pending_choices(_main, pair[0], t).count(id)).is_equal(1)
+	pair[0].unit_properties["special_rules"] = ["Versatile Warrior"]
+	assert_int(CoreActivation.pending_choices(_main, pair[0], t).count(id)).is_equal(1)
+	pair[0].unit_properties["special_rules"] = []
+	pair[1].models[0].is_alive = false
+	assert_array(CoreActivation.pending_choices(_main, pair[0], t)).not_contains([id])
+
+
+func test_the_ai_keeps_its_joined_warrior_pick() -> void:
+	var pair := _joined("gf", "Versatile Warrior", 2)
+	var t: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": pair[2].unit_id}]
+	assert_array(CoreActivation.pending_choices(_main, pair[0], t)).not_contains(["versatile_mode:%s" % pair[0].unit_id])
+
+
+func test_a_warrior_heros_weapon_is_named_and_the_owners_answer_lands_on_the_hero() -> void:
+	var pair := _joined("gf", "Versatile Warrior")
+	var t: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": pair[2].unit_id}]
+	_main.seed_tray_rng(5)
+	SoloHarness.instant(_main, false)
+	var out := {}
+	var play := func() -> void:
+		out.result = await CoreActivation.drive(_main, CoreActivation.capture(_main), pair[0], t, false)
+	play.call()
+	var cards := 0
+	for frame in 400:
+		for c in _main.get_children():
+			if c is PromptCard and c.title == "Versatile Attack" and not c.is_queued_for_deletion():
+				cards += 1
+				assert_bool(c.find_children("*", "Label", true, false).any(func(label): return "Carbine" in label.text)).is_true()
+				SoloHarness.instant(_main)
+				c.resolve("AP" in c.ok_button.text)
+		if out.has("result"):
+			break
+		await get_tree().process_frame
+	assert_int(cards).is_equal(1)
+	assert_str(str(out.get("result", {}).get("step", ""))).is_equal("done")
+	assert_dict(pair[1].unit_properties.get("versatile_pick", {})).is_equal({"hit_mod": 0, "ap": 1})
+	assert_dict(pair[0].unit_properties.get("versatile_pick", {})).is_empty()

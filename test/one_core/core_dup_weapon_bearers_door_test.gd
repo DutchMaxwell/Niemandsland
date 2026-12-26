@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## T-DUP-WEAPON-BEARERS on the AI door (OD-2 of PLAN_D_DELETE_NOW): a unit that lists one weapon twice (the Jesters' "Atom Pistol"
 ## x8 plain and x2 AP(1): one pistol per model, two entries because the profiles differ) fires ONE die per sighted bearer in
-## total. GF Advanced Rules v3.5.1 "Shooting, 1. Determine Attacks": the unit's attacks are the Attack values of the weapons of the
-## models that can shoot at the target, so 8 sighted pistols roll 8 dice, not 16. The core has done so since EPOCH_89_SHARED_BEARERS
+## total. GF Advanced Rules v3.5.1 Shooting, 1. Determine Attacks: one die per sighted bearer, so 8 sighted pistols
+## roll 8 dice, not 16. The core has done so since EPOCH_89_SHARED_BEARERS
 ## (the by-name count, 8 + 8 dice, replays below it). Real: the main scene, NmlCore, the AI body's volley call (`_run_ai_shooting`)
 ## on a captured board. The dice are the attack lines of the battle log ("AI (Jesters): 6 4 4 -> ..."), one per entry.
 

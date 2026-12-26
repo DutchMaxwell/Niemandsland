@@ -1,6 +1,6 @@
 //! `PENDING_EPOCH_AOFR_DEFENSE_ALIAS` (AoF: Regiments army books 3.6.1): the Regiments `Defense(X)` is the old Armor rule
-//! under a new name, "Counts as having Defense X+" (it keeps Armor's rule id), while every other system's `Defense(X)`
-//! stays the Shielded kind, "+X to Defense rolls". From the epoch an aofr carrier saves on X+ and the battle log names
+//! under a new name: the core reads it as Armor's rule id and sets the save to X+, while every other
+//! system's `Defense(X)` stays the Shielded kind (+X to Defense rolls). From the epoch an aofr carrier saves on X+ and the log names
 //! the rule `Defense`; one epoch below, and in AoF at the epoch, the old +X read stays byte-identical.
 use super::*;
 use crate::acts::PENDING_EPOCH_AOFR_DEFENSE_ALIAS as NEW;
@@ -28,7 +28,7 @@ fn armor_line(ctx: &Ctx) -> Vec<String> {
     tray.all_lines().into_iter().map(|l| l.text).collect()
 }
 
-/// AoFR army books 3.6.1, Defense: "Counts as having Defense X+." From the epoch the carrier saves on 3+ and the log says
+/// AoFR army books 3.6.1, Defense: sets the save to X+. From the epoch the carrier saves on 3+ and the log says
 /// so by the rule's own name; no Shielded +3 rides on top.
 #[test]
 fn an_aofr_defense_rule_sets_the_save_from_the_epoch() {
@@ -45,7 +45,7 @@ fn an_aofr_defense_rule_keeps_the_old_bonus_below_the_epoch() {
     assert!(armor_line(&old).is_empty());
 }
 
-/// AoF 3.6.1, Defense: "This model gets +X to Defense rolls." The sibling keeps the Shielded read at the epoch.
+/// AoF 3.6.1, Defense: adds +X to Defense rolls. The sibling keeps the Shielded read at the epoch.
 #[test]
 fn an_aof_defense_rule_stays_a_bonus_at_the_epoch() {
     for epoch in [OLD, NEW] {

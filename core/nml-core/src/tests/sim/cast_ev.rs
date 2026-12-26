@@ -132,6 +132,20 @@ use super::*;
         );
     }
 
+    /// RED: the search priced a -1 to hit on an Unstoppable attacker with a +1 as if it took the +1 away. It is worth nothing.
+    #[test]
+    fn a_to_hit_debuff_on_an_unstoppable_attacker_with_a_bonus_is_worth_nothing() {
+        for unstoppable in [true, false] {
+            let (mut st, mut statics) = board(vec![]);
+            (statics[0].ctx.rules_epoch, statics[0].ctx.v36_rules) = (crate::acts::CURRENT_RULES_EPOCH, true);
+            statics[0].shoot[0].unstoppable_ev = unstoppable;
+            push_precision_target(&mut st, 0, 1, "Blessing");
+            st.buffs[0][0].attackers = false;
+            let worth = modifier_delta_of(&statics, &st, 0, 2, -1, 0, true, 9.0, false);
+            assert_eq!(worth == 0.0, unstoppable, "Unstoppable {unstoppable}: {worth}");
+        }
+    }
+
     /// (a) A caster whose book holds ONE +1 def buff spell prices the cast
     /// non-zero AND plans a non-zero boost. On main both are 0 -> RED.
     #[test]

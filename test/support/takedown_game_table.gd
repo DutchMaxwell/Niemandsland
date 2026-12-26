@@ -81,10 +81,10 @@ static func wounds(u: GameUnit) -> Array:
 	return u.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
 
 
-## Drives `intent` for `unit`; on a human seat clicks `target`'s model `pick` once the prompt opens. `lines` is the
-## suite's battle-log tap. {prompted, finished, lines (this attack's), wounds (target's), open_after, stale}.
+## Drives `intent` for `unit`; a human answers the bonus card before clicking model `pick`. `lines` is the
+## suite's battle-log tap. {prompted, finished, lines (this attack's), wounds (target's), open_after, stale, steps}.
 static func drive(tree: SceneTree, main: Node, unit: GameUnit, target: GameUnit, intent: Array, ai: bool, pick: int,
-		lines: Array, choice_key: String) -> Dictionary:
+		lines: Array, choice_key: String, use_now := true) -> Dictionary:
 	var first := lines.size()
 	SoloHarness.instant(main, ai)   # a human pick waits for the click; the dice ride the seeded batch after it
 	var h := CoreActivation.capture(main)
@@ -95,16 +95,24 @@ static func drive(tree: SceneTree, main: Node, unit: GameUnit, target: GameUnit,
 		done[0] = await CoreActivation.drive(main, h, unit, intent, ai, on_throw)
 	go.call()
 	var prompted := false
+	var steps := []
 	var until := Time.get_ticks_msec() + PROMPT_BUDGET_MS
 	while Time.get_ticks_msec() < until and done[0] == null:
+		if not ai:
+			for card in main.get_children():
+				if card is PromptCard and not card.is_queued_for_deletion() and (
+						card.title.ends_with("Takedown Shot") or card.title.ends_with("Takedown Strike")):
+					steps.append("card")
+					card.animate = false
+					card.resolve(use_now)
 		if SoloHarness.model_pick_open(main):
 			prompted = true
-			if not ai:
-				SoloHarness.click_model_pick(main, target, pick)
+			if not ai and "pick" not in steps and SoloHarness.click_model_pick(main, target, pick):
+				steps.append("pick")
 		await tree.process_frame
-	return {"prompted": prompted, "finished": done[0] != null, "lines": lines.slice(first), "wounds": wounds(target),
+	return {"steps": steps, "prompted": prompted, "finished": done[0] != null, "lines": lines.slice(first), "wounds": wounds(target),
 		"open_after": SoloHarness.model_pick_open(main),
-		"stale": CoreActivation.pending_choices(main, unit, intent).has(choice_key)}
+		"stale": not choice_key.is_empty() and CoreActivation.pending_choices(main, unit, intent).has(choice_key)}
 
 
 ## The lines a Takedown attack names itself in ("Takedown (<rule>): ...").

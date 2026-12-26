@@ -122,10 +122,10 @@ func test_one_attacker_standing_keeps_the_reserves() -> void:
 	assert_bool(keep.is_destroyed()).is_false()
 
 
-## Lead ruling 10.12. Q1 (GF Advanced 3.6.0 p.26 Last Stand: "if at the beginning of a round the attacker has no units on
-## the table, then any remaining reserves are destroyed"): an ordinary Ambush unit still held off the table is not on
-## the table, so it does not keep the recycled copies - and it is one of the "remaining reserves", so it is destroyed
-## with them, each named in the log.
+## Lead ruling 10.12. Q1 (GF Advanced 3.6.0 p.26 Last Stand: at a round's start, if the attacker has
+## no unit on the table, every remaining reserve is destroyed): an ordinary Ambush unit still held
+## off the table is not on the table, so it does not keep the recycled copies - and it is one of
+## those remaining reserves, so it is destroyed with them, each named in the log.
 func test_a_held_ambush_unit_does_not_keep_the_reserves_and_is_lost_with_them() -> void:
 	var lurk := _on_table(2, "Lurkers", 1)
 	lurk.unit_properties["ambush_reserve"] = true   # set aside with Ambush, still waiting off the table

@@ -53,3 +53,24 @@ func test_expire_clears_takebacks_but_keeps_plain_moves() -> void:
 	assert_bool(um.can_undo()).is_true()
 	assert_str(um.undo_for(0)).contains("Move")
 	assert_str(um.undo_for(0)).is_equal("")
+
+func test_one_take_back_undoes_two_units_dragged_together() -> void:
+	var um: UndoManager = auto_free(UndoManager.new())
+	add_child(um)
+	var trails: MoveTrails = auto_free(MoveTrails.new())
+	add_child(trails)
+	trails.commit_trail(1, "u1", "Unit 1", 7,
+		PackedVector2Array([Vector2(0, 0), Vector2(1, 1)]), 0.02, 1, 100)
+	trails.commit_trail(1, "u2", "Unit 2", 8,
+		PackedVector2Array([Vector2(1, 0), Vector2(2, 1)]), 0.02, 1, 100)
+	var a := _node_at(Vector3(1, 0, 1), 0.5)
+	var b := _node_at(Vector3(2, 0, 2), 0.5)
+	um.push(UndoManager.MoveTakebackAction.new([a], [Vector3.ZERO], [0.0],
+		1, "u1", "Unit 1", 100, trails, null, null, 0))
+	um.push(UndoManager.MoveTakebackAction.new([b], [Vector3(1, 0, 0)], [0.0],
+		1, "u2", "Unit 2", 100, trails, null, null, 0))
+	assert_str(um.undo_for(0)).contains("Take back")
+	assert_vector(a.global_position).is_equal(Vector3.ZERO)
+	assert_vector(b.global_position).is_equal(Vector3(1, 0, 0))
+	assert_int(trails._trails.size()).is_equal(0)
+	assert_int(trails.ledger.entries.size()).is_equal(0)

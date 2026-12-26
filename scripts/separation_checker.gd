@@ -102,6 +102,8 @@ class BaseShape:
 	var radius: float = 0.0             # ROUND: base radius (metres)
 	var semi_x: float = 0.0            # OVAL/RECT: half-extent along local X (metres)
 	var semi_z: float = 0.0            # OVAL/RECT: half-extent along local Z (metres)
+	var turn: float:                    # `yaw` as the angle Vector2.rotated takes from the base to the table
+		get: return yaw * SeparationChecker.turn_sign()
 
 	## Round base of the given radius (metres).
 	static func make_round(center_xz: Vector2, radius_m: float) -> BaseShape:
@@ -276,6 +278,17 @@ static func shape_for_model(model: ModelInstance) -> BaseShape:
 
 # ===== Private Geometry =====
 
+static var _turn_signs := {}   # rules epoch -> the core's answer, asked once: a drag measures thousands of pairs a frame
+
+## Which way `BaseShape.turn` runs at the game's rules epoch, the rules core's answer (`NmlCore.base_turn`): -1 as the base
+## stands (Godot's rotation.y turns x toward -z, Vector2.rotated x toward +z), +1 the mirrored turn of older games.
+static func turn_sign() -> float:
+	var epoch: int = AiActRecorder.rules_epoch
+	if not _turn_signs.has(epoch):
+		_turn_signs[epoch] = -float(CoreActivation.rules_core().base_turn(1.0, epoch))
+	return _turn_signs[epoch]
+
+
 ## Edge-to-edge gap in METRES (negative when overlapping). Case split by base kinds:
 ##  - round-round: exact (centre distance minus both radii).
 ##  - any rect: exact closest-point geometry (rects have corners the centre-line
@@ -304,7 +317,7 @@ static func _support_extent(shape: BaseShape, dir: Vector2) -> float:
 		BaseShape.Kind.ROUND:
 			return shape.radius
 		BaseShape.Kind.OVAL:
-			var local := dir.rotated(-shape.yaw)
+			var local := dir.rotated(-shape.turn)
 			var a := shape.semi_x
 			var b := shape.semi_z
 			# Ellipse radius along local (lx,lz): (a*b) / sqrt(b^2 lx^2 + a^2 lz^2).
@@ -313,7 +326,7 @@ static func _support_extent(shape: BaseShape, dir: Vector2) -> float:
 				return (a + b) * 0.5
 			return (a * b) / denom
 		BaseShape.Kind.RECT:
-			var local2 := dir.rotated(-shape.yaw)
+			var local2 := dir.rotated(-shape.turn)
 			var lx := absf(local2.x)
 			var lz := absf(local2.y)
 			var tx := INF if lx < EPSILON_M else shape.semi_x / lx
@@ -363,11 +376,11 @@ static func _circle_boundary_point(circle: BaseShape, toward: Vector2) -> Vector
 
 ## Closest point (world XZ) on a rotated rectangle to an external point.
 static func _closest_point_on_rect(rect: BaseShape, point: Vector2) -> Vector2:
-	var local := (point - rect.center).rotated(-rect.yaw)
+	var local := (point - rect.center).rotated(-rect.turn)
 	var clamped := Vector2(
 		clampf(local.x, -rect.semi_x, rect.semi_x),
 		clampf(local.y, -rect.semi_z, rect.semi_z))
-	return rect.center + clamped.rotated(rect.yaw)
+	return rect.center + clamped.rotated(rect.turn)
 
 
 ## Exact edge-to-edge gap (metres) between two rotated rectangles. 0.0 when they
@@ -392,10 +405,10 @@ static func _rect_corners(rect: BaseShape) -> Array[Vector2]:
 	var sx := rect.semi_x
 	var sz := rect.semi_z
 	return [
-		rect.center + Vector2(sx, sz).rotated(rect.yaw),
-		rect.center + Vector2(-sx, sz).rotated(rect.yaw),
-		rect.center + Vector2(-sx, -sz).rotated(rect.yaw),
-		rect.center + Vector2(sx, -sz).rotated(rect.yaw),
+		rect.center + Vector2(sx, sz).rotated(rect.turn),
+		rect.center + Vector2(-sx, sz).rotated(rect.turn),
+		rect.center + Vector2(-sx, -sz).rotated(rect.turn),
+		rect.center + Vector2(sx, -sz).rotated(rect.turn),
 	]
 
 
@@ -403,10 +416,10 @@ static func _rect_corners(rect: BaseShape) -> Array[Vector2]:
 ## true when the rectangles overlap (no separating axis exists).
 static func _rects_overlap(a: BaseShape, b: BaseShape, ca: Array[Vector2], cb: Array[Vector2]) -> bool:
 	var axes: Array[Vector2] = [
-		Vector2(1.0, 0.0).rotated(a.yaw),
-		Vector2(0.0, 1.0).rotated(a.yaw),
-		Vector2(1.0, 0.0).rotated(b.yaw),
-		Vector2(0.0, 1.0).rotated(b.yaw),
+		Vector2(1.0, 0.0).rotated(a.turn),
+		Vector2(0.0, 1.0).rotated(a.turn),
+		Vector2(1.0, 0.0).rotated(b.turn),
+		Vector2(0.0, 1.0).rotated(b.turn),
 	]
 	for axis in axes:
 		var a_range := _project_range(ca, axis)

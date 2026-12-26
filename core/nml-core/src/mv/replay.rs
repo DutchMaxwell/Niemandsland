@@ -272,6 +272,7 @@ pub fn searches(call_idx: usize, call: &MoveCall, header: &MoveHeader) -> Vec<Re
                 zones.push(Zone {
                     c: rj,
                     r: (call.opts.radii[j] + call.opts.radii[idx] - CONTACT_SLIDE_EPS_IN).max(0.0),
+                    whole_leg: false,
                 });
             }
         }
@@ -288,6 +289,7 @@ pub fn searches(call_idx: usize, call: &MoveCall, header: &MoveHeader) -> Vec<Re
                     r: (tb.1 + call.opts.radii.get(idx).copied().unwrap_or(0.0)
                         - CONTACT_SLIDE_EPS_IN)
                         .max(0.0),
+                    whole_leg: false,
                 });
             }
             charge_append = Some(goal_pt);

@@ -353,7 +353,7 @@ mod charge_step {
 
     /// `stepped_paid` whose `Paid` also carries the charger's activation-start wounds (`wounds_start`).
     fn stepped_paid_from(st: &State, statics: &[UnitStatic], seed: i64, paid: Option<[i64; 2]>, wounds_start: Option<i64>) -> ActStep {
-        let lead: Vec<Input> = paid.map(|pre_melee| Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee, wounds_start }).into_iter().collect();
+        let lead: Vec<Input> = paid.map(|pre_melee| Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee, wounds_start, bounding_in: 0.0 }).into_iter().collect();
         let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false, no_defender_step: false, teleport: None };
         let (mut t, mut dice) = ([vec![Input::Begin], lead, vec![charge]].concat(), Tray::seeded(seed));
         dice.set_zero_draws(true);
@@ -510,5 +510,37 @@ mod charge_step {
             assert_eq!(lines.iter().filter(|l| l.contains("no strike back")).count(), 1, "seed {seed}: asked once");
             assert_eq!(done(stepped(&st, &statics, seed, &[back("strike")])).0, done(stepped(&st, &statics, seed, &[])).0, "seed {seed}");
         }
+    }
+
+    /// RED: a melee attack asks nothing. The charger's owner names the number for its strike, the defender's owner for the
+    /// strike-back; what is not removed stays.
+    #[test]
+    fn both_owners_pick_their_spotter_tokens_in_a_melee() {
+        let (mut st, statics) = scene(1, &[], 1);
+        (st.spot_markers[1], st.piercing_spot_markers[0]) = (3, 3);
+        let ids = ["spot_markers:p1_0_a:p2_0_b", "spot_markers:p2_0_b:p1_0_a:ap"];
+        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false, no_defender_step: false, teleport: None };
+        let mut t = vec![Input::Begin, charge];
+        t.extend(ids.map(|id| Input::Choice { id: id.into(), option: String::new() }));   // the probes
+        let mut asked = Vec::new();
+        for _ in 0..80 {
+            match step_activation(&statics, &st, "p1_0_a", &clear_board(), Seams { rules_epoch: crate::acts::EPOCH_199_MARK_GRANTS, ..seams() }, &t, false) {
+                ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![1; faces])),
+                ActStep::NeedChoice { id, options, .. } => {
+                    assert_eq!(options.len(), 4, "0 up to 3");
+                    let probe = t.iter().position(|i| matches!(i, Input::Choice { id: x, option } if *x == id && option.is_empty())).expect("a probed id");
+                    t.remove(probe);
+                    t.push(Input::Choice { id: id.clone(), option: "2".into() });
+                    asked.push(id);
+                }
+                ActStep::Done { state, .. } => {
+                    assert_eq!(asked, ids);
+                    assert_eq!((state.spot_markers[1], state.piercing_spot_markers[0]), (1, 1));
+                    return;
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        panic!("no end in 80 steps");
     }
 }

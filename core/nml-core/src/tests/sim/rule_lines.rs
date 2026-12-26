@@ -69,7 +69,7 @@ use super::volley_landings::volley_line;
     /// The extra-attack form of the unmodified-6 family (Bloodborn et al.) says its dice after the roll (`dice::surge_attack_say`).
     #[test]
     fn a_bloodborn_volley_says_its_extra_attacks() {
-        let lines = rule_lines(|_, s| { s[0].shoot[0].surge_attack = true; s[0].shoot[0].surge_attack_rule = "Bloodborn".into(); },
+        let lines = rule_lines(|_, s| { s[0].shoot[0].surge_attack = true; s[0].shoot[0].surge_attack_low = 6; s[0].shoot[0].surge_attack_rule = "Bloodborn".into(); },
             vec![vec![6, 6, 3, 1], vec![6, 1], vec![1; 4]]);
         let at = lines.iter().position(|l| l == "Bloodborn: 2 extra attacks from unmodified 6s — 1 hit").unwrap_or_else(|| panic!("{lines:?}"));
         assert_eq!(lines[at + 1], "Att fires Rifle at Def — 4 hits", "{lines:?}");

@@ -221,6 +221,8 @@ func _accept_allowed_changes(d: Dictionary, gu: GameUnit) -> void:
 
 
 func test_every_card_shows_exactly_what_it_showed_before(timeout := 300000) -> void:
+	# The reference cards show a solo table with the second army run by the AI.
+	_main.solo_ai_slots[2] = true
 	var units := _build_units()
 	var cards: Dictionary = await _read_all_cards(units)
 	if OS.get_environment("NML_RECORD_CARD_GOLDEN") == "1":
@@ -316,7 +318,8 @@ func test_no_card_text_is_trimmed_clipped_or_outside_its_card(timeout := 300000)
 		# Check all text against its full face, including the part reachable by scrolling.
 		var face := dock._presented_content
 		var scroll := face.get_parent() as ScrollContainer
-		assert_float(face.size.x).is_less_equal(dock._presented.size.x)
+		# Both widths carry the layout's rounding (up to 0.0005 px apart), a card too wide is off by whole pixels.
+		assert_float(face.size.x).is_less_equal(dock._presented.size.x + 0.01)
 		if face.size.y > dock._presented.size.y:
 			scroll.scroll_vertical = 10000
 			await _runner.simulate_frames(2)

@@ -393,7 +393,7 @@ func test_hero_morale_is_asked_once_and_the_answer_sticks(timeout := 120000) -> 
 	guards.unit_properties["attached_heroes"] = [hero]
 	hero.unit_properties["attached_to"] = guards
 	var id := "hero_morale:%s" % guards.unit_id
-	assert_array(CoreActivation.hero_morale_probes(_main, guards, [])).is_equal([id])
+	assert_array(CoreActivation.hero_morale_probes(_main, guards)).is_equal([id])
 	var out: Array = []
 	(func() -> void: out.append(await SoloHarness.choice_local(_main, guards, id, ["hero", "unit"]))).call()
 	var p := await _await_prompt("Hero morale")
@@ -402,7 +402,7 @@ func test_hero_morale_is_asked_once_and_the_answer_sticks(timeout := 120000) -> 
 	await _click(_button(p, "Use unit"))
 	assert_str(str(await _answer(out))).is_equal("unit")
 	guards.unit_properties["hero_tests_morale"] = false   # what the morale door writes for "unit"
-	assert_array(CoreActivation.hero_morale_probes(_main, guards, [])).override_failure_message("asked once per unit").is_empty()
+	assert_array(CoreActivation.hero_morale_probes(_main, guards)).override_failure_message("asked once per unit").is_empty()
 
 
 # === row 32: split fire =======================================================================
@@ -511,7 +511,7 @@ func test_spot_and_boost_modes_word_their_choices(timeout := 120000) -> void:
 	var p := await _await_prompt("Spotted target!")
 	assert_str(_text_of(p)).contains("Guards attacks Raiders.")
 	assert_str(_text_of(p)).contains("Spot markers on the target: 2")
-	_assert_controls(p, ["Remove 1 (+1 to hit)", "Leave markers"])
+	_assert_controls(p, ["Remove 1: +1 to hit", "Leave markers"])
 	assert_str(_text_of(p)).contains(InterferenceDialog.format_preview_spot(1))
 	await _click(_button(p, "−"))
 	await _click(_button(p, "Attack without markers"))

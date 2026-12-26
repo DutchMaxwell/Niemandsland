@@ -47,7 +47,7 @@ fn a_spell_without_the_clause_reaches_a_hidden_unit_at_epoch_73() {
     let (st, statics) = hidden_enemy_line();
     let entry = real_spell("gf", "dao_union", "Deadly Surge");
     assert_eq!(
-        best_spell_target(&statics, &st, 0, &entry, &no_sight(), &[(0, 0)], EPOCH_73_V36),
+        best_spell_target(&statics, &st, 0, &entry, &no_sight(), &[(0, 0)], (Seams { rules_epoch: EPOCH_73_V36, ..Seams::default() }, None)),
         Some((2, 0)),
         "Deadly Surge has no needs_los clause, so the wall-hidden unit in range is a legal target"
     );
@@ -58,7 +58,7 @@ fn a_spell_with_the_clause_still_refuses_a_hidden_unit_at_epoch_73() {
     let (st, statics) = hidden_enemy_line();
     let entry = real_spell("gf", "alien_hives", "Hive Shriek");
     assert_eq!(
-        best_spell_target(&statics, &st, 0, &entry, &no_sight(), &[(0, 0)], EPOCH_73_V36),
+        best_spell_target(&statics, &st, 0, &entry, &no_sight(), &[(0, 0)], (Seams { rules_epoch: EPOCH_73_V36, ..Seams::default() }, None)),
         None,
         "Hive Shriek carries needs_los: true, so the hidden unit stays untargetable"
     );
@@ -76,7 +76,7 @@ fn every_spell_needs_sight_at_epoch_72() {
             &entry,
             &no_sight(),
             &[(0, 0)],
-            EPOCH_72_PLAYTEST_RULES
+            (Seams { rules_epoch: EPOCH_72_PLAYTEST_RULES, ..Seams::default() }, None)
         ),
         None,
         "epoch 72 keeps today's rule: sight is required for every spell"

@@ -1,9 +1,9 @@
 extends GdUnitTestSuite
 ## E2E — Spotter UX (maintainer 31.07.): Precision Spotter is a radial action with the
-## player's own target pick (DAO Union 3.5.2: "Once per activation, pick one enemy unit
-## within 36" and in line of sight of this model and roll one die, on a 4+ place a marker
-## on it. Friendly units may remove markers from their target before rolling to hit to get
-## +X to hit rolls when attacking, where X is the number of removed [markers]"). Removal
+## player's own target pick (DAO Union 3.5.2: once per activation, pick one enemy unit
+## within 36" and in this model's line of sight, roll one die, and on a 4+ place a marker
+## on it. Friendly units may strip markers from their target before rolling to hit for
+## +X to hit rolls when attacking, X being the number removed). Removal
 ## is the attacker's CHOICE (caster-points style dialog); headless keeps take-all.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")

@@ -2,7 +2,7 @@
 //! (`ShootResult.log`, pushed as `out.log.push` / `shot.log.push`). A rule sentence added to the recorded log alone is invisible to a
 //! player: that is how the cover lines, Anti-Cover, the sight-blocker lift and Pierce shipped without a word (#3223 -> #3286).
 //!
-//! The guard reads the combat resolvers' source (`dice.rs`, `sim.rs`) and finds every `log.push(` site. A site is TWINNED when a tray
+//! The guard reads the combat resolvers' source (`dice.rs`, `sim.rs` and its `sim/` modules) and finds every `log.push(` site. A site is TWINNED when a tray
 //! say (`say_rule`, `tray.say`, `say_melee`, ...) stands within a few lines of it, or a `// tray twin: <rule>` comment on the push line
 //! (or the line above) names a tray rule that this file says. Every other site must be named in `UNTWINNED`
 //! with a reason class; a new un-twinned sentence fails here until it gets its tray twin (or an entry that says why it needs none).
@@ -12,7 +12,8 @@
 //! function (to-hit note, defense lines, announce lines), `silent` = the table has no such line (core narration), `other` = not
 //! compared against the table yet (movement-phase narration, spells, feats, melee legs). Keys are the first words of the sentence.
 
-const SOURCES: [(&str, &str); 2] = [("dice.rs", include_str!("../../dice.rs")), ("sim.rs", include_str!("../../sim.rs"))];
+const SOURCES: [(&str, &str); 3] = [("dice.rs", include_str!("../../dice.rs")), ("sim.rs", include_str!("../../sim.rs")),
+    ("sim/before_attacking.rs", include_str!("../../sim/before_attacking.rs"))];
 
 /// Tray-say spellings: a push with one of these within `BEFORE`/`AFTER` lines counts as twinned.
 const SAYS: [&str; 18] = [

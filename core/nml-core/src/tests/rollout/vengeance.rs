@@ -7,11 +7,10 @@ use crate::sim::{ctx_live, ctx_of, resolve_stochastic_tray_on_board, HOLD};
     // ------------------------------- Vengeance (wave 4 follow-up) ---
     //
     // THE RULE, verbatim and word-identical in all three carrier books
-    // (gf/eternal_dynasty, aof/dragon_empire, aof/halflings): "When this unit
-    // is fully destroyed, place as many Vengeance markers on the unit that
-    // destroyed it as models with this rule in this unit at the beginning of
-    // the game. Friendly units get +X to hit rolls when attacking that unit,
-    // where X is the number of markers on it."
+    // (gf/eternal_dynasty, aof/dragon_empire, aof/halflings): when this unit is
+    // fully destroyed, mark the unit that destroyed it with one Vengeance marker
+    // per model in this unit that had the rule at game start. Friendly units get
+    // +X to hit rolls when attacking that unit, where X is its marker count.
     //
     // THE FIXTURE. `p1_0_a` (one model, a 64-attack Rifle, Quality 4) sits
     // ~8" from `p2_0_b` — three models, each a "Vengeance" carrier resolved
@@ -100,6 +99,20 @@ use crate::sim::{ctx_live, ctx_of, resolve_stochastic_tray_on_board, HOLD};
             .vs_hit_mod
     }
 
+#[test]
+fn book_199_outskirt_raiders_mark_the_destroyer() {
+    let input = HEADER.replace("\"gf\"", "\"aofs\"").replace("eternal_dynasty", "outskirt_raiders");
+    let mut cache = ProfileCache::new(read_act_header(&input).unwrap().profiles);
+    let st = io::state_from_json(PLAIN, &mut cache, &mut None).unwrap();
+    for (epoch, markers) in [(198, 0), (199, 3)] {
+        let statics = statics_of(&st, epoch);
+        let (next, shot) = volley(&st, &statics, "p2_0_b", epoch);
+        assert_eq!(next.alive[idx(&next, "p2_0_b")], 0);
+        assert_eq!(vs_hit(&next, &statics, idx(&next, "p1_0_a"), epoch), markers);
+        assert_eq!(shot.log.iter().any(|l| l.contains("Vengeance")), markers > 0);
+    }
+}
+
     /// THE RED. The wipe banks the dead unit's START size (three carrier
     /// models = three markers) on the DESTROYER, and the very next attacker
     /// of the destroyer rides +3 to hit — read through the existing fold.
@@ -171,3 +184,17 @@ use crate::sim::{ctx_live, ctx_of, resolve_stochastic_tray_on_board, HOLD};
         assert_eq!(vs_hit(&st, &statics, b, CURRENT_RULES_EPOCH), 2,
             "every attacker of the marked unit rides +2 to hit, straight off the ledger");
     }
+
+#[test]
+fn book_199_badland_nomads_mark_the_destroyer() {
+    let input = HEADER.replace("\"gf\"", "\"gff\"").replace("eternal_dynasty", "badland_nomads");
+    let mut cache = ProfileCache::new(read_act_header(&input).unwrap().profiles);
+    let st = io::state_from_json(PLAIN, &mut cache, &mut None).unwrap();
+    for (epoch, markers) in [(198, 0), (199, 3)] {
+        let statics = statics_of(&st, epoch);
+        let (next, shot) = volley(&st, &statics, "p2_0_b", epoch);
+        assert_eq!(next.alive[idx(&next, "p2_0_b")], 0);
+        assert_eq!(vs_hit(&next, &statics, idx(&next, "p1_0_a"), epoch), markers);
+        assert_eq!(shot.log.iter().any(|l| l.contains("Vengeance")), markers > 0);
+    }
+}

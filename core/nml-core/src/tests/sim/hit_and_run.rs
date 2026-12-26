@@ -54,7 +54,7 @@ use super::*;
         statics[0].hit_and_run_active = true;
         let terrain = crate::terrain::Terrain::default();
         let mut direct = st.clone();
-        assert!(tray_hit_and_run(&statics, &mut direct, 0, Seams::default(), Cover::Board(&terrain), true));
+        assert!(tray_hit_and_run(&statics, &mut direct, 0, Seams::default(), Cover::Board(&terrain), true).is_some());
         let a = crate::sim::hit_and_run_step(&statics, &st, 0, Seams::default(), Cover::Board(&terrain), true, true).expect("a step");
         assert!(a.moved, "the door names the step the tray took");
         assert!(!a.mixed);
@@ -63,7 +63,7 @@ use super::*;
         assert_eq!(a.units, vec![(0, direct.positions[0].clone())]);
         let on = Seams { hero_attach: true, ..Seams::default() };
         let mut folded = st.clone();
-        assert!(tray_hit_and_run(&statics, &mut folded, 0, on, Cover::Board(&terrain), true));
+        assert!(tray_hit_and_run(&statics, &mut folded, 0, on, Cover::Board(&terrain), true).is_some());
         let b = crate::sim::hit_and_run_step(&statics, &st, 0, on, Cover::Board(&terrain), true, true).expect("a step");
         assert_eq!(b.units, vec![(0, folded.positions[0].clone()), (1, folded.positions[1].clone())]);
     }

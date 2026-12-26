@@ -1,0 +1,296 @@
+extends GdUnitTestSuite
+## A human drops a 32 mm base next to another one. The table snaps a near miss
+## to contact or pushes an overlap back out before it spends the move.
+
+const INCH := 0.0254
+const START := -10.0
+
+var _table: SkirmishTable
+var _unit: GameUnit
+var _foe: GameUnit
+var _enforce: bool
+
+
+func before_test() -> void:
+	_enforce = GraphicsSettings.enforce_movement_limit
+
+
+func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _enforce
+	if _table != null:
+		_table.teardown()
+
+
+func _start(gap: float, seat := "H", system := "gf", count := 1, rules := [], pitch := 1.8) -> void:
+	_table = await SkirmishTable.boot(self, seat)
+	if seat == "O":
+		_table.main.object_manager._network_manager = _table.net
+	GraphicsSettings.enforce_movement_limit = true
+	_unit = _table.unit(system, 1, "Scout", count, 3, START, 0.0, {}, rules)
+	if not rules.is_empty():
+		_unit.unit_properties["faction_folder"] = "custodian_brothers"
+	for i in count:
+		(_unit.models[i] as ModelInstance).node.global_position.z = (
+			(i - (count - 1) * 0.5) * pitch * INCH
+		)
+	_foe = _table.unit(system, 2, "Foe", 1, 3, START + gap + 0.032 / INCH, 0.0)
+	assert_bool(await _table.start(_unit)).is_true()
+
+
+func _x() -> float:
+	return (_unit.models[0] as ModelInstance).node.global_position.x / INCH
+
+
+func _placements() -> Array:
+	var tape: Array = CoreActivation._sessions[_unit.unit_id]["transcript"]
+	return tape.filter(func(e: Dictionary) -> bool: return e["t"] == "placed")
+
+
+func _check_placement() -> void:
+	var rows := _placements()
+	assert_int(rows.size()).is_equal(1)
+	var trail: PackedVector2Array = rows[0]["trails"][0]
+	assert_float(rows[0]["positions"][0].x / INCH).is_equal_approx(_x(), 0.001)
+	assert_float(trail[-1].x / INCH).is_equal_approx(_x(), 0.001)
+
+
+func test_contact_is_the_one_placement_on_the_wire_and_after_undo() -> void:
+	await _start(2.0, "O")
+	await _table.walk(_unit, 1.7, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 2.0, 0.01)
+	_check_placement()
+	var batches := _table.net.wire.filter(
+		func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "move_objects_batch_networked"
+	)
+	assert_bool(batches.is_empty()).is_false()
+	assert_float(batches[-1].p.a[0][1] / INCH).is_equal_approx(_x(), 0.001)
+	await _table.walk(_unit, -1.5, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 0.5, 0.02)
+	_table.main.undo_manager.undo_for(_table.net.get_my_peer_id())
+	assert_float(_x()).is_equal_approx(START + 2.0, 0.01)
+	_check_placement()
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_ending_a_group_move_keeps_the_middle_model_out_of_overlap() -> void:
+	await _start(1.5, "H", "gf", 3)
+	await _table.walk(_unit, 2.0, 0.0, CoreActivation.CAP_ADVANCE)
+	var settled := _unit.models.map(
+		func(m: ModelInstance) -> Vector3: return m.node.global_position
+	)
+	assert_float(settled[1].x / INCH).is_equal_approx(START + 1.5, 0.01)
+	assert_int(_placements().size()).is_equal(1)
+	for i in settled.size():
+		assert_vector(_placements()[0]["positions"][i]).is_equal_approx(
+			settled[i], Vector3.ONE * 0.0001
+		)
+	await _table.end(_unit)
+	for i in settled.size():
+		var at: Vector3 = (_unit.models[i] as ModelInstance).node.global_position
+		assert_vector(at).is_equal_approx(settled[i], Vector3.ONE * 0.0001)
+
+
+func test_snap_past_the_limit_tries_a_shorter_walk() -> void:
+	await _start(6.25, "S", "gff")
+	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_between(START + 5.735, START + 5.751)
+	_check_placement()
+	assert_str("\n".join(_table.lines)).not_contains("Drop refused.")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_no_shorter_landing_outside_the_snap_restores_the_drop() -> void:
+	await _start(6.25)
+	await _table.walk(_unit, 5.7, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 5.7, 0.01)
+	await _table.walk(_unit, 0.25, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 5.7, 0.01)
+	_check_placement()
+	assert_str("\n".join(_table.lines)).contains("Drop refused.")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_overlap_pushed_back_inside_the_floor_stays_a_hold_at_end() -> void:
+	await _start(0.03)
+	await _table.walk(_unit, 0.45, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START, 0.1)
+	assert_array(_placements()).is_empty()
+	assert_bool(_unit.unit_properties.has("moved_round")).is_false()
+	await _table.end(_unit)
+	assert_bool(SoloHarness.unit_held(_table.main, _unit)).is_true()
+	assert_float(_x()).is_equal_approx(START, 0.1)
+
+
+func test_rush_cannot_search_past_one_base_and_an_inch() -> void:
+	_table = await SkirmishTable.boot(self, "H")
+	GraphicsSettings.enforce_movement_limit = true
+	_unit = _table.unit("gf", 1, "Scout", 10, 3, START, 0.0)
+	for i in 10:
+		(_unit.models[i] as ModelInstance).node.global_position.z = (i - 4.5) * 1.8 * INCH
+	# The tank pushes the last base to 12.35 inches throughout the search window.
+	var tank := _table.unit("gf", 2, "Tank", 1, 3, START + 12.35 - 0.096 / INCH, 8.1)
+	tank.unit_properties["base_size_round"] = 160
+	var others := _table.unit("gf", 2, "Foe", 89, 3, 10.0, 0.0)
+	for i in 89:
+		(others.models[i] as ModelInstance).node.global_position = (
+			Vector3(8.0 + (i % 9) * 1.6, 0.0, -8.0 + floori(i / 9.0) * 1.6) * INCH
+		)
+	assert_bool(await _table.start(_unit)).is_true()
+	await _table.walk(_unit, 11.95, 0.0, CoreActivation.CAP_RUSH)
+	assert_float(_x()).is_equal_approx(START, 0.001)
+	assert_int(_placements().size()).is_equal(0)
+	assert_str("\n".join(_table.lines)).contains("Drop refused.")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_undo_shortened_landing_restores_the_whole_allowance() -> void:
+	await _start(6.25, "O")
+	await _table.walk(_unit, 5.95, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_between(START + 5.735, START + 5.751)
+	_check_placement()
+	var log_text := "\n".join(_table.lines)
+	assert_int(log_text.count("Move shortened.")).is_equal(1)
+	assert_str(log_text).contains('the Advance allowance is 6.0". Move shortened.')
+	_table.main.undo_manager.undo_for(_table.net.get_my_peer_id())
+	assert_float(_x()).is_equal_approx(START, 0.001)
+	assert_array(_placements()).is_empty()
+	await _table.walk(_unit, -6.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START - 6.0, 0.001)
+	_check_placement()
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func _click() -> void:
+	var moved: int = _unit.unit_properties.get("moved_round", -1)
+	var om: Node3D = _table.main.object_manager
+	var node: Node3D = (_unit.models[0] as ModelInstance).node
+	om._deselect_all()
+	om._add_to_selection(node)
+	var camera := _table.main.get_viewport().get_camera_3d() as Camera3D
+	om._start_dragging(camera.unproject_position(node.global_position))
+	om._stop_dragging()
+	await _table.runner.simulate_frames(3)
+	assert_float(_x()).is_equal_approx(START, 0.001)
+	if CoreActivation.session_open(_unit.unit_id):
+		assert_array(_placements()).is_empty()
+	assert_int(_unit.unit_properties.get("moved_round", -1)).is_equal(moved)
+
+
+func test_turn_with_r_during_a_grab_keeps_the_chosen_facing(
+	tray: bool, test_parameters := [[false], [true]]
+) -> void:
+	await _start(10.0, "O")
+	var om: Node3D = _table.main.object_manager
+	var node: Node3D = _unit.models[0].node
+	if tray:
+		var army = _table.main.opr_army_manager
+		node = army.restore_regiment(_unit, 1, node.global_position, 0.0).tray
+	var start := node.global_position
+	var initial := node.rotation.y
+	var camera := _table.main.get_viewport().get_camera_3d() as Camera3D
+	var motion := InputEventMouseMotion.new()
+	motion.position = camera.unproject_position(start + Vector3.RIGHT * 0.1)
+	_table.main.get_viewport().push_input(motion, true)
+	om._deselect_all()
+	om._add_to_selection(node)
+	om._start_dragging(camera.unproject_position(start))
+	assert_bool(node.has_meta("drag_lift")).is_true()
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.pressed = true
+	om._unhandled_input(key)
+	om._process(0.2)
+	key.pressed = false
+	om._unhandled_input(key)
+	var chosen := node.rotation.y
+	assert_float(absf(chosen - initial)).is_greater(0.001)
+	if tray:
+		node.global_position.z += 0.05 * INCH
+	om._stop_dragging()
+	await _table.runner.simulate_frames(3)
+	assert_vector(node.global_position).is_equal(start)
+	assert_float(node.rotation.y).is_equal(chosen)
+	assert_array(_placements()).is_empty()
+	var rotations := _table.net.wire.filter(
+		func(f: Dictionary) -> bool:
+			return f.t == "rpc" and f.p.m == "rotate_objects_batch_networked"
+	)
+	assert_array(rotations).is_not_empty()
+	if not rotations.is_empty():
+		assert_float(rotations[-1].p.a[0][1]).is_equal(chosen)
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_two_bases_nudged_into_a_third_return_to_their_pose(
+	inches: float, seat: String, test_parameters := [[0.05, "H"], [0.09, "O"]]
+) -> void:
+	await _start(10.0, seat, "gf", 3, [], 0.032 / INCH + 0.005)
+	var om: Node3D = _table.main.object_manager
+	var camera := _table.main.get_viewport().get_camera_3d() as Camera3D
+	var first: Node3D = _unit.models[0].node
+	var middle: Node3D = _unit.models[1].node
+	var last: Node3D = _unit.models[2].node
+	var starts := [first.global_position, middle.global_position]
+	var turns := [first.rotation.y, middle.rotation.y]
+	om._deselect_all()
+	om._add_to_selection(first)
+	om._add_to_selection(middle)
+	om._start_dragging(camera.unproject_position(first.global_position))
+	for node: Node3D in [first, middle]:
+		node.global_position.z += inches * INCH
+	assert_float(last.global_position.z - middle.global_position.z).is_less(0.032)
+	om._stop_dragging()
+	await _table.runner.simulate_frames(3)
+	assert_float(last.global_position.z - middle.global_position.z).is_greater(0.032)
+	assert_array([first.global_position, middle.global_position]).is_equal(starts)
+	assert_array([first.rotation.y, middle.rotation.y]).is_equal(turns)
+	if seat == "O":
+		var moves := _table.net.wire.filter(
+			func(f: Dictionary) -> bool:
+				return f.t == "rpc" and f.p.m == "move_objects_batch_networked"
+		)
+		assert_array(moves).is_not_empty()
+		if not moves.is_empty():
+			var batch: Array = moves[-1].p.a[0]
+			for i in 2:
+				var pos := 4 * i + 1
+				assert_vector(Vector3(batch[pos], batch[pos + 1], batch[pos + 2])).is_equal(
+					starts[i]
+				)
+	assert_array(_placements()).is_empty()
+	await _table.walk(_unit, 1.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float(_x()).is_equal_approx(START + 1.0, 0.001)
+	_check_placement()
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_click_beside_an_enemy_does_not_move_into_contact() -> void:
+	await _start(0.3)
+	await _click()
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_click_after_shooting_does_not_report_a_refused_move() -> void:
+	await _start(0.3)
+	_unit.unit_properties["shot_round"] = _table.main.opr_army_manager.current_round
+	await _click()
+	assert_str("\n".join(_table.lines)).not_contains("has already shot")
+	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func test_click_after_shooting_keeps_the_hit_and_run_step() -> void:
+	await _start(10.0, "H", "gf", 1, ["Hit & Run Shooter"])
+	var round_no: int = _table.main.opr_army_manager.current_round
+	_table.main.seed_tray_rng(1)
+	# Resolve the volley and keep the shooter's turn open for the step.
+	assert_bool(await CoreActivation.human_shoot(_table.main, _unit, _foe)).is_true()
+	assert_object(CoreActivation.last_target).is_same(_foe)
+	_unit.unit_properties["shot_round"] = round_no
+	await CoreActivation.end(_table.main, _unit)
+	(_foe.models[0] as ModelInstance).node.global_position.x = (START + 0.3) * INCH + 0.032
+	await _click()
+	assert_int(_unit.unit_properties.get("hit_and_run_round", -1)).is_equal(-1)
+	await _table.walk(_unit, -1.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_int(_unit.unit_properties.get("hit_and_run_round", -1)).is_equal(round_no)
+	assert_float(_x()).is_equal_approx(START - 1.0, 0.001)
+	CoreActivation.close_session(_table.main, _unit.unit_id)

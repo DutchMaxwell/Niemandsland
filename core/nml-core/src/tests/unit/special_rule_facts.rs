@@ -1,7 +1,7 @@
 //! The special-rule facts the table asks through `NmlCore.rules_chain_has`, `flies_through_units`,
 //! `teleport_rule_name`, `shot_feat_spent`, `aura_token_draw` and `climb_on`: the rule facts of GF / AoF Core
-//! Rules 3.6.1 p.2 (Flying "May move through units and terrain...", Caster(X) spell tokens, Limited "May only be
-//! used once per game") and the table's epoch forks (`EPOCH_70_TRAY_EXACT`, `EPOCH_75_TABLE_FIXES`, `EPOCH_73_V36`).
+//! Rules 3.6.1 p.2 (Flying, Caster(X), Limited) and the table's epoch forks
+//! (`EPOCH_70_TRAY_EXACT`, `EPOCH_75_TABLE_FIXES`, `EPOCH_73_V36`).
 use super::*;
 use crate::acts::{climb_on, EPOCH_70_TRAY_EXACT, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_75_TABLE_FIXES};
 use crate::spell::draw_aura_tokens;

@@ -145,7 +145,7 @@ use super::*;
         )
     }
 
-    // Machine Cults and Saurian Starhosts 3.6.1: "This model and its unit get Rending on its weapons when shooting."
+    // Machine Cults / Saurian Starhosts 3.6.1: the aura grants Rending on shooting weapons to model and unit.
     #[test]
     fn joined_rending_shooting_aura_names_the_grant_that_the_host_fires() {
         let epoch = crate::acts::CURRENT_RULES_EPOCH;
@@ -186,7 +186,7 @@ use super::*;
         }
     }
 
-    // Robot Legions 3.6.1: "This model and its unit get Unstoppable on its weapons when shooting."
+    // Robot Legions 3.6.1: the aura grants Unstoppable on shooting weapons to model and unit.
     #[test]
     fn joined_shooting_aura_reaches_its_host_without_a_range_pick() {
         let epoch = 148;

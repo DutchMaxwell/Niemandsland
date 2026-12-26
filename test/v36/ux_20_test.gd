@@ -178,6 +178,9 @@ class StandingProbe extends RefCounted:
 	func printed_rule_active(printed: bool, missing: bool, registered: bool) -> bool:
 		return real.printed_rule_active(printed, missing, registered)
 
+	func joined_aura_rules(system, faction, own, at, members, epoch) -> Dictionary:
+		return real.joined_aura_rules(system, faction, own, at, members, epoch)
+
 	func standing_dangerous(_rows, _flags, _epoch, _type_at) -> Dictionary:
 		calls += 1
 		return {"models": 0, "dice": 0}

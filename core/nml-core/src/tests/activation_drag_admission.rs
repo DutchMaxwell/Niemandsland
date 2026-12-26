@@ -62,3 +62,15 @@ fn drag_gate_reports_the_first_admission_reason() {
     let a = drag_admission(&x);
     assert_eq!((a.blocked, a.drag_reason), (true, "unopened"));
 }
+
+#[test]
+fn only_the_offered_reserve_can_land_before_the_turn_opens() {
+    let mut x = base();
+    x.on_turn = 0;
+    x.in_reserve = true;
+    x.arrival = true;
+    let a = drag_admission(&x);
+    assert_eq!((a.blocked, a.off_turn, a.off_reason), (false, false, "arrival"));
+    x.arrival = false;
+    assert!(drag_admission(&x).off_turn);
+}

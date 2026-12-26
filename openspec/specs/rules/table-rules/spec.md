@@ -330,8 +330,8 @@ accept that minimum separating distance even past 1".
 ### Requirement: Martial Prowess uses the starting army
 
 GF v3.6.1, Dark Elf Raiders and Human Inquisition, Martial Prowess (also Inquisitorial Agent in
-Human Inquisition): “Only up to one third of the units in the army with this rule at the beginning
-of the game (rounding up) may use it in a single round.”
+Human Inquisition): at most one third of the units that had this rule when the game began, rounded up,
+may use it in one round.
 
 From rules epoch 147, the army's per-round allowance SHALL use its starting number of qualifying
 units, including reserves. Losses, arrivals and reloading a save SHALL leave that allowance intact.
@@ -560,8 +560,8 @@ Examples use inches on level ground with reach R and all other prerequisites met
 
 ### Requirement: Aircraft Advance allowance
 
-Grimdark Future Core Rules v3.6.1 p.2, Aircraft: “May only use Advance actions, moving
-in a straight line, and adding 30” to its total move (even if Shaken).”
+Grimdark Future Core Rules v3.6.1 p.2, Aircraft: it may take only Advance actions, always in a
+straight line, and adds 30” to its move total even while Shaken.
 
 From rules epoch 152, a unit with Aircraft SHALL add 30 inches to its Advance allowance,
 including while Shaken. A legal flight SHALL leave any otherwise permitted volley available.

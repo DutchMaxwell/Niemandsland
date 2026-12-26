@@ -44,7 +44,7 @@ func build(layout: Dictionary) -> void:
 	_clearing = BoardgenFogClearing.new(board_in)
 	_mat.set_shader_parameter("clear_tex", _clearing.texture)
 	_mat.set_shader_parameter("board_size", board_in * INCHES_TO_METERS)
-	material_override = _mat
+	LateMaterials.put(self, &"material_override", _mat)
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 

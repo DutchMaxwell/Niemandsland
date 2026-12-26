@@ -14,8 +14,8 @@ use crate::logline::LogLine;
 const TOUCH_M: f64 = 0.0005;
 
 /// What a block's host walked over both legs (inches, climbs and drops included), whether Difficult terrain caps the whole
-/// move, and the lines its legs log.
-pub(crate) struct BlockWalk { pub walked_in: Vec<f64>, pub difficult: bool, pub lines: Vec<LogLine> }
+/// move, whether only Strider keeps it out of that cap, and the lines its legs log.
+pub(crate) struct BlockWalk { pub walked_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub lines: Vec<LogLine> }
 
 /// The terrain verdict of block move `mv` of unit `si` (named `name`); `Err` is the player's reason: no part of a model off the
 /// table, no model resting on impassable ground, no leg through a wall (the loose mover's walls and exemptions: a Flying
@@ -40,7 +40,7 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
             return refuse("a model would stand on impassable terrain or on a wall");
         }
     }
-    let mut out = BlockWalk { walked_in: vec![0.0; state.positions[si].len()], difficult: false, lines: Vec::new() };
+    let mut out = BlockWalk { walked_in: vec![0.0; state.positions[si].len()], difficult: false, strode: false, lines: Vec::new() };
     for (from, to) in [(state, stand(&mv.stages[0])), (&turned, end.clone())] {
         for &u in members.iter().filter(|&&u| from.positions[u] != to.positions[u]) {
             let (leg, mut walk) = (Drop { mode: ADVANCE, placed: to.positions[u].clone(), ..Default::default() }, Walk::default());
@@ -50,6 +50,7 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
             }
             out.lines.extend(walked.lines);
             out.difficult |= walk.difficult;
+            out.strode |= walk.strode;
             out.walked_in.iter_mut().zip(&walk.used_in).for_each(|(sum, leg)| *sum += leg);
         }
     }

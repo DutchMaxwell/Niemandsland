@@ -7,6 +7,7 @@ main scene and hands the log to this file. PASS needs all of:
   * one `NML_SHIP_PROBE {json}` marker whose legs are all true (class present, core enabled, the
     packed brain accepted, a real planner pick went through the core) and whose `os` / `arch` are
     the ones the caller expects — an x86_64 leg that silently ran the arm64 slice must not pass,
+  * every rule question answered the same by a core instance without a folder (tools/core_root_check.gd),
   * a `opponent: erlkoenig` line from main.gd and NO `opponent: tree` line,
   * none of the error markers the Linux export smoke step already treats as fatal.
 
@@ -46,6 +47,9 @@ def check(text, want_os, want_arch, exit_code=None):
             problems.append("probe leg core_calls = 0 — no activation went through the Rust core")
         if report and not SHA.match(str(report.get("brain_sha", ""))):
             problems.append(f"probe brain_sha = {report.get('brain_sha')!r}, expected the packed net's sha256")
+        if report and (int(report.get("rule_questions", 0)) <= 0 or report.get("rule_red") != []):
+            problems.append(f"rule files not found by a core instance without a folder: asked "
+                            f"{report.get('rule_questions')!r}, red {report.get('rule_red')!r}")
         if report and report.get("os") != want_os:
             problems.append(f"probe ran on os {report.get('os')!r}, expected {want_os!r}")
         if report and report.get("arch") != want_arch:

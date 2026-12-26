@@ -89,7 +89,7 @@ static var mission_id: String = ""
 ## frozen `EPOCH_16_FREE_PLACEMENT` (acts.rs); this mirror never re-dates itself.
 const EPOCH_16_FREE_PLACEMENT := 16
 ## The frozen gate of the Surge-when-Shooting SCOPE (epoch 17, the sweep B fix):
-## "This model gets Surge when shooting" — the bonus hits stay on the shooting
+## Surge when Shooting scope: the bonus hits stay on the shooting
 ## profiles, the melee twin stays silent. Below it the entry replays the
 ## unscooped walk every corpus was recorded with. The core's own gate reads the
 ## frozen `EPOCH_17_SURGE_SCOPE` (acts.rs); this mirror never re-dates itself.
@@ -110,7 +110,7 @@ const EPOCH_44_SURGE_MARK := 44
 ## this mirror never re-dates itself.
 const EPOCH_27_TERRAIN_DEBUFF := 27
 ## The frozen gate of the Unstoppable-in-Melee CLAMP (epoch 35, sweep C — row
-## `Unstoppable in Melee`): "This model gets Unstoppable in melee." ignores all
+## `Unstoppable in Melee`): the core ignores all
 ## negative to-hit modifiers on its MELEE attacks — the table's melee strike
 ## clamp reads the name exactly, while the volley clamps keep the plain weapon
 ## flag. Below it the name fires only its Regeneration half (its Lacerate
@@ -437,6 +437,8 @@ const EPOCH_161_FATIGUED_IMPACT_EV := 161
 ## Mirror of the core's `EPOCH_175_AOFS_DEPLOY_ANY_EDGE` (175): AoFS Advanced 3.6.1 lets the
 ## roll-off winner choose any one table edge. The table offers the four edges from this epoch on.
 const EPOCH_175_AOFS_DEPLOY_ANY_EDGE := 175
+## Second Wind uses are recorded separately for each army from this epoch.
+const EPOCH_199_MARK_GRANTS := 199
 ## Mirror of the core's `PENDING_EPOCH_AOFR_BLOCK_MOVE`: from it an AoF: Regiments square or rectangular base carries
 ## its own width and depth to the core (`BattleSim._unit_profile`, `SoloController._deploy_base_rows`).
 const EPOCH_AOFR_BLOCK_MOVE := 201
@@ -889,7 +891,7 @@ static func _spawn_profiles(state: Dictionary) -> Dictionary:
 ## silent name-match fallback is the #823 fidelity break.
 static func _spawn_rule_strings(carrier: GameUnit) -> Array:
 	var seen := {}
-	for value: GameUnit in [carrier] + (carrier.unit_properties.get("attached_heroes", []) as Array):
+	for value: GameUnit in [carrier] + carrier.get_attached_heroes():
 		if value == null or bool(value.unit_properties.get("ambush_reserve", false)):
 			continue
 		for model in value.get_alive_models():
@@ -1067,6 +1069,15 @@ static func _charge_illegal_matrix(state: Dictionary) -> Dictionary:
 	return out
 
 
+## Snapshot each army once. Earlier recordings repeated the computer's count on every unit.
+static func second_wind_counts(rule_state: Dictionary, round_no: int, computer: int) -> Dictionary:
+	var counts := {}
+	for slot in rule_state["second_wind_start"]:
+		var seat := int(slot) if rules_epoch >= EPOCH_199_MARK_GRANTS else computer
+		counts[slot] = SoloController.second_wind_uses(rule_state, round_no, seat, computer)
+	return counts
+
+
 ## NML-1073 M2-0d: the per-unit LIVE reads SoloController.charge_candidate_illegal makes
 ## (solo_controller.gd:1434-1447) that state_to_plain does not already carry, written into the
 ## PLAIN unit dicts so BattleSim.charge_illegal_plain can answer the gate for an ARBITRARY
@@ -1096,7 +1107,7 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 		pu["charge_probe_r"] = _move_base_radius_of(u)
 		# Live rosters carry Array[String]. The binding also accepts dictionary entries in an untyped array.
 		var rules: Array = []
-		rules.assign(u.get_special_rules())
+		rules.assign(AuraPicks.kept_rules(u))
 		pu["charge_no_difficult"] = CoreActivation.rules_core().charge_ignores_difficult(rules)
 		pu["prof"] = BattleSim.unit_profile_dyn(u)
 		var sh := _melee_shroud_params(u, pu["prof"]["item_grants"])
@@ -1106,7 +1117,7 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 		var slot := str(int(u.unit_properties.get("player_id", 0)))
 		if state.get("second_wind_start", {}).has(slot):
 			pu.ledger["second_wind_start"] = int(state.second_wind_start[slot])
-			pu.ledger["second_wind_uses"] = state.second_wind_uses
+			pu.ledger["second_wind_uses"] = state.second_wind_uses[slot]
 
 
 ## NML-1152 step 10: the per-unit LEDGERS the table keeps BETWEEN activations — absent from
@@ -1184,6 +1195,10 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	if ptm > 0:
 		ledger["piercing_tag_markers"] = ptm
 		ledger["piercing_tag_source"] = str(u.unit_properties.get("piercing_tag_source", ""))
+	# EPOCH_199_MARK_GRANTS: Piercing Spotter's own pool (an attack removes any number of these, one of the Tag's)
+	var psm := int(u.unit_properties.get("piercing_spot_markers", 0))
+	if psm > 0:
+		ledger["piercing_spot_markers"] = psm
 	# C-12: the bearer's once-per-game placement latch (main.gd _solo_apply_piercing_tag), the
 	# second_wind_used shape: without it the core places the tag again on every activation.
 	if bool(u.unit_properties.get("piercing_tag_used", false)):

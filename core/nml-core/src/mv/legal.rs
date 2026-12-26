@@ -14,7 +14,7 @@ pub struct Illegal { pub unit: usize, pub model: usize, pub kind: &'static str, 
 /// `SoloController.OVERLAP_EPS_M`: sub-0.5 mm is noise. Base contact: `SeparationChecker.BASE_CONTACT_EPSILON_INCHES`.
 const OVERLAP_EPS_IN: f64 = 0.0005 / IN2M;
 const CONTACT_IN: f64 = 0.05;
-const ENEMY_EPS_IN: f64 = 0.01;
+pub(super) const ENEMY_EPS_IN: f64 = 0.01;
 /// `SoloController.WALL_REST_CLEARANCE_M` + `OVERLAP_EPS_M`: a base inside this of a wall or a block only touches it.
 const TOUCH_IN: f64 = 0.0025 / IN2M;
 /// A model this far above the table stands on something it climbed.
@@ -78,12 +78,7 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
                 }
             }
             if t.is_valid() {
-                // `gate::overlaps_block`'s reading (a base that only touches is left), but its roof exemption holds only for
-                // a model that stands raised (it climbed); a ground model with its centre over a container is inside it.
-                let (c, w) = (t.to_inch([p[0] as f32, 0.0, p[2] as f32]), [p[0] as f32, 0.0, p[2] as f32]);
-                let roof = p[1] > RAISED_M && t.type_at(w) == crate::terrain::CONTAINER;
-                if !airborne && (t.solid_at(p[0] / t.in2m(), p[2] / t.in2m())
-                    || !roof && gate::rest_forbidden([f64::from(c[0]), f64::from(c[1])], r / IN2M - TOUCH_IN, t)) {
+                if !airborne && rest_barred(t, *p, r / IN2M) {
                     out.push(Illegal { unit: u, model: k, kind: "forbidden_rest", other: None, by_in: 0.0 });
                 }
                 let over = (p[0].abs() + r - t.board_in()[0] * t.in2m() * 0.5).max(p[2].abs() + r - t.board_in()[1] * t.in2m() * 0.5);
@@ -125,6 +120,24 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
     out
 }
 
+/// GF and AoF Core Rules v3.6.1, General Movement: a unit comes within 1" of another unit only when it charges. The
+/// nearest other unit, friend or enemy, that a model of `si` or its joined Heroes stands within 1" of at `after`, unless
+/// it stood that close to it at `before` and came no closer. Aircraft and Regiments blocks are not measured.
+pub(crate) fn crowded(before: &State, after: &State, si: usize, rules_epoch: u32) -> Option<usize> {
+    let loose = |u| crate::activation::aircraft_passage(before.aircraft[u], rules_epoch) || crate::regiment::block(before, u).is_some();
+    let me = host_of(before, si);
+    let gap = |st: &State, v: usize| formation_units(st, me)
+        .flat_map(|u| (0..st.positions[u].len()).map(move |k| (u, k)))
+        .flat_map(|(u, k)| formation_units(st, v).flat_map(move |w| (0..st.positions[w].len()).map(move |j| gap_in(st, u, k, w, j))))
+        .fold(f64::INFINITY, f64::min);
+    let near = 1.0 - ENEMY_EPS_IN;
+    (0..after.units()).filter(|&v| !loose(me) && v != me && host_of(after, v) == v && !loose(v))
+        .map(|v| (gap(after, v), gap(before, v), v))
+        .filter(|&(now, was, _)| now < near && (was >= near || now < was - ENEMY_EPS_IN))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, _, v)| v)
+}
+
 /// `distance`: every model of `u` that ended more than `allowance_in` from its spot in `from` (a move "up to X").
 pub fn beyond_allowance(st: &State, u: usize, from: &[[f64; 3]], allowance_in: f64) -> Vec<Illegal> {
     st.positions[u].iter().zip(from).enumerate().filter_map(|(k, (p, a))| {
@@ -149,6 +162,15 @@ pub fn move_illegal(before: &State, t: &Terrain, land: &super::step::Landing, ru
     let mut after = before.clone();
     land.place(&mut after);
     landing_illegal(before, &after, t, rules_epoch)
+}
+
+/// May a base of `r_in` inches not rest at `p` (world metres): in a house, on a wall or in a container? `gate::overlaps_block`'s
+/// reading (a base that only touches is left), but its roof exemption holds only for a model that stands raised (it climbed);
+/// a ground model with its centre over a container is inside it.
+pub(crate) fn rest_barred(t: &Terrain, p: [f64; 3], r_in: f64) -> bool {
+    let (c, w) = (t.to_inch([p[0] as f32, 0.0, p[2] as f32]), [p[0] as f32, 0.0, p[2] as f32]);
+    let roof = p[1] > RAISED_M && t.type_at(w) == crate::terrain::CONTAINER;
+    t.solid_at(p[0] / t.in2m(), p[2] / t.in2m()) || !roof && gate::rest_forbidden([f64::from(c[0]), f64::from(c[1])], r_in - TOUCH_IN, t)
 }
 
 /// What a solved move ADDS, as the move door judges it: `(kept, illegal)`. `kept` = breaks the board already carried where
