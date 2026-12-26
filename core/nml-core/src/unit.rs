@@ -194,6 +194,9 @@ pub struct Ctx {
     /// `EPOCH_199_MARK_GRANTS`: living-model majority Tough; 0 falls back to `tough`.
     pub majority_tough: i64,
     pub models: i64,
+    /// AoF: Regiments `PENDING_EPOCH_AOFR_IMPACT_ROWS`: the charger's living host models in its two striking rows,
+    /// stamped by `sim::ctx_of` / `ctx_of_melee` from `regiment::striking_rows_count`. `None` = all living models.
+    pub impact_models: Option<i64>,
     /// Rules 3.6 (SHO-09s): the target still has MORE THAN half its models left (a single-model
     /// unit: more than half its Tough). Stamped at the volley/melee seams from the morale lane's
     /// `below_half`; a ctx no seam stamped carries `false`, so every old answer stays put.
@@ -467,6 +470,9 @@ pub struct Ctx {
     /// strength, X per model that carries each (`UnitStatic::parry_weapons`). `combat::parry_cancels` caps the
     /// estimate's `parry_dice * models` with it. 0 below 75 and for the unit-rule form (every model has Parry).
     pub parry_carrier_dice: i64,
+    /// AoF: Regiments Advanced Rules v3.6.1 p. 16, Parry: only hits of an enemy charging this unit in its front are parried
+    /// (`front_only` of the rule's row, there from `PENDING_EPOCH_AOFR_PARRY_FRONT`). Stamped on every unit: a joined Hero may bear the rule.
+    pub parry_front_only: bool,
     /// Rules 3.6 (`EPOCH_73_V36`) — the models a Blast(X) multiplies onto: the host's living models PLUS
     /// its living joined heroes (the table's `_solo_combined_alive`), stamped by `sim::stamp_blast_models`
     /// on the shot's defender context. `models` stays the host's own count for every other reader.
@@ -1723,6 +1729,8 @@ pub struct UnitStatic {
     /// a Parry WEAPON brings X dice per model that carries it (`count`, capped at the living models),
     /// not per model of the unit. Empty below 75 and when the unit rule supplies Parry (every model).
     pub parry_weapons: Vec<(i64, i64)>,
+    /// The names of the unit's Brace weapons; empty when the Brace is a rule of the whole unit (`sim::brace_in_rows`).
+    pub brace_weapons: Vec<String>,
     /// Merged + stamped RANGED profiles, unfiltered (range > 0, any distance).
     pub shoot: Vec<ShootProfile>,
     /// Merged + stamped MELEE profiles (range 0) — `AiShooting.melee_profiles`
@@ -4824,6 +4832,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         tough: unit_rating(&p.special_rules, "Tough").max(1),
         majority_tough: 0,
         models: 1, // placeholder; `_ctx_of` always writes the snapshot's alive
+        impact_models: None,
         above_half_strength: false,
         shaken_or_fatigued: false,
         near_terrain: false,
@@ -5007,6 +5016,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         parry_dice,
         parry_dice_total: None,
         parry_carrier_dice: parry_weapons_of(reg, p, rules_epoch).iter().map(|&(x, carriers)| x * carriers).sum(),
+        parry_front_only: reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Parry").is_some_and(|e| e.param_b("front_only")),
         blast_models: None,
         regeneration: regen_targets.0 > 0,
         regen_target: regen_targets.0,
@@ -9813,6 +9823,7 @@ impl UnitStatic {
             lent_uses: rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS).then(|| reg.lent_uses(&p.game_system, &p.faction_folder)),
             brace_rule: brace_of(reg, p, rules_epoch).map(|b| b.0).unwrap_or_default(),
             parry_weapons: parry_weapons_of(reg, p, rules_epoch),
+            brace_weapons: p.weapons.iter().filter(|w| weapon_has(w, "Brace")).map(|w| w.name.clone()).collect(),
             fortified_alias_name: fa.alias_name,
             fortified_boost_name: fa.boost_name,
             morale_family: banner_family_name(reg, p, rules_epoch),
