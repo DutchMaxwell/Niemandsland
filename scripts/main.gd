@@ -16473,15 +16473,15 @@ func _on_load_file_selected(path: String) -> void:
 		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
 		_apply_fps_counter_visibility()
-	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
-	# game, whether or not the tutorial goes on, so it gets its autosave back.
-	if _tutorial_mode and path != TutorialDirector.BOARD_PATH:
-		_tutorial_table = false
-		if _autosave_controller != null:
-			_autosave_controller.set_lesson_paused(false)
 	var error := await _load_player_save(path)
 	if error != OK:
 		push_error("Failed to load game: %d" % error)
+	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
+	# game, whether or not the tutorial goes on, so it gets its autosave back.
+	if error == OK and _tutorial_mode and path != TutorialDirector.BOARD_PATH:
+		_tutorial_table = false
+		if _autosave_controller != null:
+			_autosave_controller.set_lesson_paused(false)
 
 
 const SAVE_MODEL_NOTICE := "Miniatures unavailable. Using stand-ins. Check your connection and reload."
@@ -17098,6 +17098,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 
 	_end_play_on_replaced_table(bool(state.get("table_replaced", false)))   # the host's load; a join or rejoin sends the same
 	_ambush_placing = int(state.get("ambush_placing", 0))
+	# The table is the host's now, not the lessons' own board.
+	_tutorial_table = false
 	# Clear current objects (broadcast=false to avoid clearing host's objects)
 	object_manager.clear_all_objects(false)
 

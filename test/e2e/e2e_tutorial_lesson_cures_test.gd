@@ -17,6 +17,9 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 	var host := true
 	var my_slot := 1
 	var is_host := true
+	var sent: Array = []
+	var connected_peers: Array = []
+	var player_names: Dictionary = {}
 
 	func is_multiplayer_active() -> bool:
 		return active
@@ -41,6 +44,15 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 
 	func broadcast_peer_busy(_busy: bool) -> void:
 		pass
+
+	func get_game_version() -> String:
+		return "e2e-test-version"
+
+	func send_command(command: String, data: Dictionary, _peer: int) -> void:
+		sent.append({"t": command, "p": data})
+
+	func slot_for_peer(peer: int) -> int:
+		return peer
 
 var _root_before: Array
 var _runner: GdUnitSceneRunner
@@ -750,6 +762,80 @@ func test_loading_an_own_save_ends_the_tutorial_army_exception_and_locks_the_imp
 	assert_bool(main.opr_army_manager.is_deployment_phase()).override_failure_message(
 		"fixture: the loaded own save left the table in deployment").is_false()
 	await _import_refused_by_lock(old_ids)
+
+
+func test_receiving_a_hosts_table_ends_the_tutorial_army_exception_for_good() -> void:
+	await _load_board()
+	if not await _activate_p1_through_radial():
+		assert_bool(false).override_failure_message("activating a player 1 unit through the radial menu failed").is_true()
+		return
+	SoloHarness.tutorial_mode(main, true)
+	_set_tutorial_table(true)
+	var fake := auto_free(FakeNet.new()) as FakeNet
+	main.network_manager = fake
+	ArmyImportFlow.send_state(main, 2)
+	var state: Dictionary = {}
+	for frame in fake.sent:
+		if str(frame.get("t", "")) == "sync_game_state":
+			state = bytes_to_var(var_to_bytes(frame["p"]["state"]))
+	assert_dict(state).override_failure_message("fixture: the host sent no table").is_not_empty()
+	if state.is_empty():
+		return
+	await ArmyImportFlow.join(main, state)
+	await Boot.settle(get_tree())
+	fake.active = false
+	var old_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	assert_array(old_ids).override_failure_message("fixture: the host's table has no player 1 army").is_not_empty()
+	assert_bool(main.opr_army_manager.is_deployment_phase()).override_failure_message(
+		"fixture: the host's table left the game in deployment").is_false()
+	await _import_refused_by_lock(old_ids)
+
+
+func test_a_refused_load_keeps_the_lesson_autosave_and_import_exception() -> void:
+	await _load_board()
+	if not await _activate_p1_through_radial():
+		assert_bool(false).override_failure_message("activating a player 1 unit through the radial menu failed").is_true()
+		return
+	SoloHarness.tutorial_mode(main, true)
+	_set_tutorial_table(true)
+	var autosave := SoloHarness.autosave(main)
+	autosave.set_lesson_paused(true)
+	var before_ids: Array = main.opr_army_manager.get_all_game_units().map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	assert_int(before_ids.size()).override_failure_message("fixture: the tutorial board did not hold 10 units").is_equal(10)
+	var refused := "user://test_tutorial_refused_save.nml"
+	var file := FileAccess.open(refused, FileAccess.WRITE)
+	assert_object(file).override_failure_message("fixture: could not write the refused save").is_not_null()
+	if file == null:
+		return
+	file.store_string(JSON.stringify({"version": "0.1"}))
+	file.close()
+	await SoloHarness.load_file(main, refused)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(refused))
+	await Boot.settle(get_tree())
+	var after_ids: Array = main.opr_army_manager.get_all_game_units().map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	assert_array(after_ids).override_failure_message("a refused load changed the tutorial table's units").is_equal(before_ids)
+	assert_bool(autosave._lesson_paused).override_failure_message("a refused load unpaused the lesson's autosave").is_true()
+	var old_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	var dialog := await _open_import_dialog_standalone()
+	var card := await _press_import(dialog)
+	assert_object(card).override_failure_message("a refused load ended the lesson's Replace exception").is_not_null()
+	if card == null:
+		return
+	_click_control(card.ok_button)
+	assert_bool(await _wait_until(func() -> bool:
+		return main.opr_army_manager.armies.has(1), 30000)) \
+		.override_failure_message("the Replace after a refused load did not import").is_true()
+	main.opr_army_manager.settle_spawn_drop()
+	await Boot.settle(get_tree())
+	var new_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	assert_array(new_ids).override_failure_message("the Replace after a refused load changed no units").is_not_empty()
+	for old_id in old_ids:
+		assert_array(new_ids).override_failure_message("an old unit survived the Replace: %s" % str(old_id)).not_contains([old_id])
 
 
 func test_an_active_network_session_locks_the_tutorial_table_import_as_host() -> void:

@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 ## in-game.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -94,6 +95,9 @@ func test_tutorial_entry_routes_to_the_bundled_board_and_logs_it(timeout := 6000
 	# board, not on no board / some other board.
 	assert_bool(_main._tutorial_board_pending) \
 		.override_failure_message("the boot did not route the pending load to the bundled tutorial board") \
+		.is_true()
+	assert_bool(ArmyImportFlow.tutorial_table(_main)) \
+		.override_failure_message("the boot did not mark the table as the lessons' own board") \
 		.is_true()
 
 	var log_text := ""
