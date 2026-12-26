@@ -52,21 +52,22 @@ func prepare(biome: String) -> void:
 	if cached.is_empty():
 		push_warning("Reference forest source unavailable; existing tree sources used.")
 		return
-	# The reconstructed tree is 100-270k triangles, seconds of parse: run it on the worker pool (as
-	# table_tree_pass.gd does) so the main menu stays responsive meanwhile.
-	var parsed := {}
-	var task := WorkerThreadPool.add_task(func() -> void: parsed["hero"] = _parse_hero(cached),false,"reference forest")
-	while not WorkerThreadPool.is_task_completed(task) and is_inside_tree():
-		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
-	LateMaterials.settle(task)
-	_hero = parsed.get("hero")
+	_hero = await _load_hero(cached)
 	if _hero != null:
 		print("REFERENCE_FOREST_SOURCE_READY ",kind)
 
 
+## The reconstructed tree is 100-270k triangles, seconds of parse: run it on the worker pool (as table_tree_pass.gd
+## does) so the main menu stays responsive meanwhile. Static: the menu can free this node while the worker parses.
+static func _load_hero(path: String) -> PackedScene:
+	var parsed := {}
+	var task := WorkerThreadPool.add_task(func() -> void: parsed["hero"] = _parse_hero(path),false,"reference forest")
+	await LateMaterials.collect(task)
+	return parsed.get("hero")
+
+
 ## Worker thread: touches no node inside the scene tree.
-func _parse_hero(path: String) -> PackedScene:
+static func _parse_hero(path: String) -> PackedScene:
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
 	if document.append_from_file(path,state) != OK:
@@ -326,7 +327,7 @@ func _hide_meshes(node: Node) -> void:
 		_hide_meshes(child)
 
 
-func _own(node: Node,root: Node) -> void:
+static func _own(node: Node,root: Node) -> void:
 	for child in node.get_children():
 		child.owner = root
 		_own(child,root)

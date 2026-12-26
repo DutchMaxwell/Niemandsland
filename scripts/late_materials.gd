@@ -71,6 +71,15 @@ static func settle(task_id: int) -> void:
 	kept.clear()
 
 
+## Main thread: waits for the pool task `task_id` while the game runs on, then settles it. A caller that a scene can free
+## meanwhile (the menu's stage) awaits it in a static function: what the task works on lives there and not on a node.
+static func collect(task_id: int) -> void:
+	while not WorkerThreadPool.is_task_completed(task_id):
+		await (Engine.get_main_loop() as SceneTree).process_frame
+	WorkerThreadPool.wait_for_task_completion(task_id)
+	settle(task_id)
+
+
 static func _set_now(on: Object, key: Variant, material: Material) -> void:
 	if key is int:
 		(on as Mesh).surface_set_material(key, material)

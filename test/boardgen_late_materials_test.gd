@@ -10,7 +10,8 @@ const SourceJob := TreePass.SourceJob
 const KitScript := preload("res://scripts/boardgen_kit.gd")
 
 ## Every place that starts work off the main thread. A new one: give its materials to LateMaterials.put(), build glTF
-## scenes with LateMaterials.generate_scene(), call LateMaterials.settle(task) where the task is collected, then add it.
+## scenes with LateMaterials.generate_scene(), collect the task with LateMaterials.collect() or settle(), and let nothing
+## the task works on belong to a node that a scene can free. Then add it. The list does not see what a scene load brings along.
 const STARTERS := {
 	"res://scripts/boardgen_greybox.gd": ["var task := WorkerThreadPool.add_task(node.build.bind(layout), false, \"setup preview board\")"],
 	"res://scripts/setup_layout_step.gd": ["ResourceLoader.load_threaded_request(MAIN_SCRIPT)"],   # main.gd, a script
@@ -19,11 +20,12 @@ const STARTERS := {
 	"res://scripts/table.gd": ["job.task = WorkerThreadPool.add_task(_battlemap_image_into.bind(path, job.out), false, \"battlemap \" + biome_name)"],   # an image
 	"res://scripts/table_preview_stage.gd": ["ResourceLoader.load_threaded_request(MAIN_SCRIPT)"],
 	"res://scripts/trees_library.gd": ["job.task_id = WorkerThreadPool.add_task(job.run, false, \"tree model \" + theme_prefix + variant)"],
-	"res://scripts/visual/reference_biome_forest.gd": ["var task := WorkerThreadPool.add_task(func() -> void: parsed[\"hero\"] = _parse_hero(cached),false,\"reference forest\")"],
+	"res://scripts/visual/reference_biome_forest.gd": ["var task := WorkerThreadPool.add_task(func() -> void: parsed[\"hero\"] = _parse_hero(path),false,\"reference forest\")"],
 	"res://scripts/visual/reference_props.gd": ["var task := WorkerThreadPool.add_task(job.run,false,\"reference oak\")"],
 	"res://scripts/visual/table_tree_pass.gd": ["job.task_id = WorkerThreadPool.add_task(job.run, false, \"table trees \" + biome)"]}
 const START_CALLS := ["WorkerThreadPool.add_task(", "WorkerThreadPool.add_group_task(", "load_threaded_request(", "Thread.new("]
-## What those tasks run, and the setters that would give a material its RID there.
+## What those tasks run (a script they call that is not listed here is not looked at), and the setters that would give a
+## material its RID there.
 const WORKER_CODE := ["res://scripts/trees_library.gd", "res://scripts/visual/table_tree_pass.gd",
 	"res://scripts/visual/reference_tree_lod.gd", "res://scripts/visual/reference_canopy.gd",
 	"res://scripts/visual/reference_biome_forest.gd:_parse_hero"]
@@ -141,6 +143,34 @@ func test_the_library_and_the_tree_pass_dress_what_they_collect() -> void:
 	TreePass._sources.erase("late_materials")
 
 
+## Continue, a new table or another biome frees the menu's stage while a worker still parses its tree.
+func test_a_menu_stage_freed_while_its_worker_runs_leaves_nothing_behind() -> void:
+	var starts := {"res://scripts/visual/reference_biome_forest.gd": "_load_hero", "res://scripts/visual/reference_props.gd": "_oak_on_worker"}
+	for script: String in starts:
+		assert_dict(LateMaterials._kept).is_empty()
+		var stage: Node3D = load(script).new()
+		add_child(stage)
+		stage.call(starts[script], _path)
+		var until := Time.get_ticks_msec() + 10000
+		while LateMaterials._kept.is_empty() and Time.get_ticks_msec() < until:
+			RenderingServer.force_sync()
+		assert_dict(LateMaterials._kept).override_failure_message("the worker gave no material").is_not_empty()
+		stage.free()
+		for frame in 300:
+			if LateMaterials._kept.is_empty():
+				break
+			await get_tree().process_frame
+		assert_dict(LateMaterials._kept).override_failure_message(script + ": the task of a freed stage is never collected").is_empty()
+		assert_dict(LateMaterials._waiting).is_empty()
+
+
+## The worker runs no method of a node: the node can be gone before the method ends.
+func test_the_menu_jobs_need_no_living_node() -> void:
+	for entry: Array in [["reference_biome_forest", ["_load_hero", "_parse_hero", "_own"]], ["reference_props", ["_oak_on_worker"]]]:
+		var fixed: Array = (load("res://scripts/visual/%s.gd" % entry[0]) as GDScript).get_script_method_list().filter(func(m: Dictionary) -> bool: return m.name in entry[1] and m.flags & METHOD_FLAG_STATIC != 0)
+		assert_int(fixed.size()).override_failure_message("%s: one of %s is not static" % entry).is_equal(entry[1].size())
+
+
 func test_a_kit_module_built_by_a_worker_waits_too() -> void:
 	var got := []
 	var task := _run_on_worker(func() -> void: got.append(KitScript._parse(_path)); got.append(KitScript._parse(_path, false)))
@@ -228,13 +258,17 @@ func test_no_work_starts_off_the_main_thread_that_this_list_does_not_know() -> v
 				found.get_or_add(path, []).append(code)
 	assert_dict(found).is_equal(STARTERS)
 	for path: String in STARTERS:
-		var text := FileAccess.get_file_as_string(path)
-		if text.contains("WorkerThreadPool.add_task(") and path != "res://scripts/table.gd":
-			assert_int(text.count("LateMaterials.settle(")).override_failure_message(path + " collects a task and settles nothing").is_equal(1)
+		if not "add_task(" in STARTERS[path][0] or path == "res://scripts/table.gd":
+			continue
+		var collected := 0
+		for line in FileAccess.get_file_as_string(path).split("\n"):
+			var code := line.get_slice("#", 0)
+			collected += code.count("LateMaterials.settle(") + code.count("LateMaterials.collect(")
+		assert_int(collected).override_failure_message(path + " starts a task and does not settle it").is_equal(1)
 
 
 func test_the_code_that_workers_run_sets_no_material_past_the_helper() -> void:
-	var raw := RegEx.create_from_string("\\.surface_set_material\\(|set_surface_override_material\\(|\\.set_material\\([a-z]|(^|[\\s.])(material|material_override|material_overlay|sky_material) = |\\.get_rid\\(|[a-z]\\.generate_scene\\(")
+	var raw := RegEx.create_from_string("\\.surface_set_material\\(|set_surface_override_material\\(|\\.set_material\\([a-z]|(^|[\\s.])(material|material_override|material_overlay|sky_material) ?= ?[^=]|\\.get_rid\\(|[a-z]\\.generate_scene\\(")
 	var files: Array = WORKER_CODE.duplicate()
 	for path in _scripts("res://scripts"):
 		if path.get_file().begins_with("boardgen_") and not path.get_file() in MAIN_THREAD_BOARD:

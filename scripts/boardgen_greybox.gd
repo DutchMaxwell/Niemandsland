@@ -111,10 +111,7 @@ static func preview(table: Node, layout: Dictionary, kit_theme: String, is_curre
 	BoardgenKit.graphics()   # found on the main thread, for the build on the worker thread
 	var node := BoardgenGreybox.new()
 	var task := WorkerThreadPool.add_task(node.build.bind(layout), false, "setup preview board")
-	while not WorkerThreadPool.is_task_completed(task):
-		await (Engine.get_main_loop() as SceneTree).process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
-	LateMaterials.settle(task)
+	await LateMaterials.collect(task)
 	if not is_current.call() or not is_instance_valid(table):
 		node.free()
 		return null
