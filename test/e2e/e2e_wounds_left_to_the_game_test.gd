@@ -53,7 +53,7 @@ func _table(seat: String, weapon: Dictionary, away: float, rules := ["Hit & Run"
 	_t.unit("gf", 1, "Spare", 1, 3, -16.0, 14.0)
 	_t.unit("gf", 2, "Far", 1, 1, 16.0, 20.0, {})
 	if seat == "S":
-		SoloHarness.hold_ai_reply_from(_t.main, _t.main.radial_menu_controller.activation_committed)   # each case ends with the activation: no computer's turn into the teardown
+		RoundHarness.hold_ai_reply_from(_t.main, _t.main.radial_menu_controller.activation_committed)   # each case ends with the activation: no computer's turn into the teardown
 
 
 func _mine(x_in: float, z_in: float) -> void:

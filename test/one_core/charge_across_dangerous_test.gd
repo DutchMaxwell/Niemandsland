@@ -79,7 +79,7 @@ func test_a_charge_across_dangerous_ground_rolls_one_test_and_fights(epoch: int,
 	SoloHarness.auto_saves(_main)
 	SoloHarness.lesson_paused(_main)
 	if player:
-		SoloHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
+		RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	else:
 		SoloHarness.hold_ai_reply(_main)
 	var o: Node3D = _main.terrain_overlay

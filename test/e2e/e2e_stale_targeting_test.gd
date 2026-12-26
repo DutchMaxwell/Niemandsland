@@ -545,7 +545,7 @@ func test_repeated_completion_after_strike_back_runs_only_the_remaining_tail() -
 	var tail := []
 	_main.radial_menu_controller.unit_activated.connect(func(u: GameUnit): human.append(u.get_name()))
 	_main.solo_controller.ai_unit_activated.connect(func(u: GameUnit): tail.append(u.get_name()))
-	SoloHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	await E2EBoot.start_activation(_main, charger)
 	await SoloHarness.human_charge(_main, charger, foe)
 	assert_str(_log_text()).contains("Guard strikes with CCW at Strikers")
@@ -645,7 +645,7 @@ func test_shaken_defender_still_strikes_back_on_sixes() -> void:
 	defender.is_shaken = true
 	attacker.source_data.weapons[0].attacks = 1
 	_main.seed_tray_rng(2)
-	SoloHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	await E2EBoot.start_activation(_main, attacker)
 	await SoloHarness.human_charge(_main, attacker, defender)
 	assert_str(_log_text()).contains("Shaken: Guard strikes back counting as fatigued (6+)")

@@ -268,7 +268,7 @@ func test_attack_picks_and_stamps_follow_the_actor(coop: bool, test_parameters :
 func test_shot_closes_the_other_players_move(coop: bool, test_parameters := [[false], [true]]) -> void:
 	await _online(coop)
 	if coop:
-		SoloHarness.hold_ai_reply_from(t.main, t.main.radial_menu_controller.activation_committed)
+		RoundHarness.hold_ai_reply_from(t.main, t.main.radial_menu_controller.activation_committed)
 	var u := t.unit("gff", 1, "Agent", 1, 3, -4, 0)
 	t.unit("gff", 1, "Waiting", 1, 3, -16, 10)
 	var foe := t.unit("gff", 2, "Enemy", 1, 18, 4, 0)

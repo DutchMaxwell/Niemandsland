@@ -117,7 +117,7 @@ func test_the_owner_picks_who_is_struck(seat: String, sys: String, pick: String,
 	var units := await _table(seat, sys, 1, ["Small", "Big"])
 	assert_bool(await _t.start(units["Lurker"])).override_failure_message(_said()).is_true()
 	if seat == "S":
-		SoloHarness.hold_ai_reply_from(_t.main, _t.main.radial_menu_controller.activation_committed)
+		RoundHarness.hold_ai_reply_from(_t.main, _t.main.radial_menu_controller.activation_committed)
 	await _play(func() -> void: await _t.end(units["Lurker"]), units, pick)
 	assert_array(_asked).override_failure_message(_said()).is_equal([["local", ["Small", "Big"], 0]])
 	if pick == "Small":

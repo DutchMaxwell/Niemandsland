@@ -69,7 +69,7 @@ func _foe(pos: Vector3) -> GameUnit:
 ## the table into the AI's turn after the shot.
 func _controller_without_reply() -> void:
 	SoloHarness.start(_main, [2], 1)
-	SoloHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)   # `_solo_pump` early-returns: the owed reply never runs
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)   # `_solo_pump` early-returns: the owed reply never runs
 
 
 func _log_text() -> String:

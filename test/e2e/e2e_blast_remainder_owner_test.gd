@@ -114,7 +114,7 @@ func _attack(seat: String, sys: String, kind: String, book: String, spell: Strin
 	assert_bool(await _t.start(charger)).override_failure_message(_said()).is_true()
 	await _t.walk(charger, 8.0, 0.0, CoreActivation.CAP_CHARGE)
 	if seat == "S":
-		SoloHarness.hold_ai_reply_from(_t.main, _t.main.radial_menu_controller.activation_committed)   # The next activation can end the round and clear the resolution.
+		RoundHarness.hold_ai_reply_from(_t.main, _t.main.radial_menu_controller.activation_committed)   # The next activation can end the round and clear the resolution.
 	assert_bool(SkirmishTable.next_dice(_t.main, [1, 6] if kind == "back" else [6])).is_true()
 	await _play(func() -> void: await _t.aim(charger, raider if kind == "back" else squad, true), charger, mates, pick)
 
