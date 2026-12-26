@@ -11,13 +11,13 @@
 //! Every host model lands in its slot of the end pose (`regiment::slot_offsets`), joined Heroes ride the rigid frame, and
 //! the landing carries the new pose. A model walks the straight legs only, each from where it stands after the pivot: a
 //! pivot costs no distance and ignores terrain, and a turn in place walks nothing. Dangerous ground is read through those
-//! legs (`walked_landing`); the plain move also refuses terrain, the Charge not yet.
+//! legs (`walked_landing`); the plain move and the Charge also refuse terrain.
 use super::step::{movers_of, placed_landing, walked_landing, Landing, Mover, DIFFICULT_MOVE_CAP_IN};
 use crate::geom::V3;
 use crate::io::Seams;
 use crate::regiment::{self, Arc, Block};
-use crate::regiment_move::{charge_end, check, BlockMove, Mode, Pose, MOVE_TURN_RAD};
-use crate::regiment_terrain::block_terrain;
+use crate::regiment_move::{charge_end, check, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
+use crate::regiment_terrain::{block_terrain, may_stand, BlockWalk};
 use crate::state::State;
 use crate::terrain::{self, Obb, Terrain};
 use crate::IN2M;
@@ -28,6 +28,12 @@ const SHORTEN_STEPS: usize = 8;
 const AT_GOAL_M: f64 = 1e-6;
 /// Float noise of the walked distance (inches).
 const WALK_NOISE_IN: f64 = 1e-3;
+
+/// Did the block walk no further than `band_in` inches, or than the cap where Difficult ground holds it up?
+fn within_band(walk: &BlockWalk, band_in: f64) -> bool {
+    let limit = if walk.difficult { band_in.min(DIFFICULT_MOVE_CAP_IN) } else { band_in };
+    walk.walked_in.iter().copied().fold(0.0, f64::max) <= limit + WALK_NOISE_IN
+}
 
 /// The block move of unit `si` toward `dest` (world metres) within `band_in` inches, or `None` without a block. A Hero
 /// joined to a regiment stands in its block (Heroes & Units with Mixed Base Sizes), so the block always carries its joined
@@ -57,15 +63,10 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
         let to = Pose { centre: [b.centre[0] + s * d, b.centre[1], b.centre[2] + c * d], facing_rad };
         let mv = check(state, si, name, to, Mode::Advance, band_in).ok()?;
         match block_terrain(state, si, name, seams, t, &mv) {
+            Ok(walk) if within_band(&walk, band_in) => Some(mv),
             Ok(walk) => {
-                let walked = walk.walked_in.iter().copied().fold(0.0, f64::max);
-                let limit = if walk.difficult { band_in.min(DIFFICULT_MOVE_CAP_IN) } else { band_in };
-                if walked <= limit + WALK_NOISE_IN {
-                    Some(mv)
-                } else {
-                    capped |= walk.difficult;
-                    None
-                }
+                capped |= walk.difficult;
+                None
             }
             Err(why) => {
                 stopped.get_or_insert(why);
@@ -100,13 +101,21 @@ pub struct ChargeHit {
 }
 
 /// The Charge of unit `si` at `ci` within `band_in` inches: `None` without a block, `Err` with the player's reason when no
-/// legal way comes into base contact. How it ends is `charge_end`'s answer; an Immobile target (p.16) is never moved.
+/// legal way comes into base contact. How it ends is `charge_end`'s answer on the ground the plain move reads too; an
+/// Immobile target (p.16) is never moved.
 pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_epoch: u32) -> Option<Result<Landing, String>> {
     let b = regiment::block(state, si)?;
     let table = Obb { c: [0.0; 2], he: t.board_in().map(|side| side * 0.5 * IN2M), yaw: 0.0, kind: terrain::NONE, slabs: Vec::new() };
     let printed = state.profile(ci);
     let holds = [&printed.special_rules, &printed.item_grants].into_iter().any(|rules| crate::rules::has_special_rule(rules, "Immobile"));
-    Some(charge_end(state, si, ci, &state.profile(si).name, band_in, holds, &table).map(|end| {
+    let (name, seams) = (&state.profile(si).name, Seams { rules_epoch, ..Seams::default() });
+    let way = |mv: &BlockMove| {
+        let walk = block_terrain(state, si, name, seams, t, mv)?;
+        let far = if walk.difficult { "more than 6\" through Difficult terrain" } else { "beyond the Charge move with its climbs" };
+        within_band(&walk, band_in).then_some(()).ok_or_else(|| format!("{name}: {far}"))
+    };
+    let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t) };
+    Some(charge_end(state, si, ci, name, band_in, holds, &ground).map(|end| {
         let hit = end.side.map(|side| ChargeHit { side, target: end.target });
         Landing { hit, ..land(state, t, si, &b, &end.approach, end.charger, band_in, rules_epoch) }
     }))

@@ -3,7 +3,12 @@
 //! target's block centre is the origin and it faces +z (its left is +x); 25 mm bases, so a rank of five is 4.92" wide.
 use super::*;
 use crate::regiment::{block, gap_in, obb_gap_m, slot_offsets, Arc, Block};
-use crate::regiment_move::{charge_reach, Band, BlockMove};
+use crate::regiment_move::{Band, BlockMove};
+
+/// `regiment_move::charge_reach` over open ground.
+pub(super) fn charge_reach(st: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>) -> Result<BlockMove, String> {
+    crate::regiment_move::charge_reach(st, charger, target, side, name, band, &|_| Ok(()))
+}
 use crate::state::RegimentPose;
 use crate::terrain::Obb;
 

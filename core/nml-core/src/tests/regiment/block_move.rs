@@ -244,7 +244,7 @@ fn the_step_after_an_attack_names_its_pivot_too() {
 
 /// The 4 ft board of 3" cells with `cells` of `kind` (cell `i` spans `3 (i - 12)` to `3 (i - 11)` inches) and `walls`.
 /// `solid` lists tier-grid cells (16 x 16 of 3", row-major, cell (8, 8) from the centre outward) as an intact building.
-fn piece_board(kind: i32, cells: &[[f64; 2]], walls: &[[[f64; 2]; 2]], solid: &[u16]) -> Terrain {
+pub(super) fn piece_board(kind: i32, cells: &[[f64; 2]], walls: &[[[f64; 2]; 2]], solid: &[u16]) -> Terrain {
     let typed: Vec<[f64; 3]> = cells.iter().map(|c| [c[0], c[1], f64::from(kind)]).collect();
     let mut plain: crate::terrain::PlainTerrain = serde_json::from_value(serde_json::json!({
         "cells": typed, "sandbox": [], "walls": walls,

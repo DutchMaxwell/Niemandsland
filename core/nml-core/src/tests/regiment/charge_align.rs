@@ -102,7 +102,7 @@ fn a_flank_majority_ends_flush_on_that_flank() {
     assert_eq!(row.iter().filter(|front| !**front).count(), 3, "the setup: three of five in the flank arc");
     // the shuffle starts where the block came into contact: there it covers the whole flank already, so only the closing
     // turn is left (p.10: once the target is reached, pivot, then shuffle for the most frontage)
-    let met = crate::regiment_move::charge_reach(&st, 0, 1, Some(crate::regiment::Arc::FlankLeft), "a", BAND).unwrap().path.to;
+    let met = super::charge_reach::charge_reach(&st, 0, 1, Some(crate::regiment::Arc::FlankLeft), "a", BAND).unwrap().path.to;
     assert!(met.centre[2].abs() < HALF[0] - HALF[1], "the whole flank is covered at contact: {met:?}");
     assert_flush(&st, &frame([HALF[0] + HALF[1], met.centre[2]], -90.0), "left flank");
 }

@@ -17,6 +17,12 @@ const TOUCH_M: f64 = 0.0005;
 /// move, whether only Strider keeps it out of that cap, and the lines its legs log.
 pub(crate) struct BlockWalk { pub walked_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub lines: Vec<LogLine> }
 
+/// May block unit `u` rest with its joined Heroes where `st` stands them: no base on impassable ground or on a wall?
+pub(crate) fn may_stand(st: &State, u: usize, seams: Seams, terrain: &Terrain) -> bool {
+    let members: Vec<usize> = std::iter::once(u).chain(st.attached[u].iter().copied()).collect();
+    !terrain.is_valid() || !crate::mv::legal::rest_illegal(st, terrain, &members, seams.rules_epoch).iter().any(|i| i.kind == "forbidden_rest")
+}
+
 /// The terrain verdict of block move `mv` of unit `si` (named `name`); `Err` is the player's reason: no part of a model off the
 /// table, no model resting on impassable ground, no leg through a wall (the loose mover's walls and exemptions: a Flying
 /// unit crosses them), and each model's leg through the drop check's own per-model gates (buildings, cliffs, climbs).
@@ -35,8 +41,7 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
         if !mv.rects.iter().all(|r| crate::regiment::obb_inside(r, &table)) {
             return refuse("no part of a model may ever leave the table");
         }
-        let stuck = |st: &State| crate::mv::legal::rest_illegal(st, terrain, &members, seams.rules_epoch).iter().any(|i| i.kind == "forbidden_rest");
-        if stuck(&end) || (mv.path.turn_rad != 0.0 && stuck(&turned)) {
+        if !may_stand(&end, si, seams, terrain) || (mv.path.turn_rad != 0.0 && !may_stand(&turned, si, seams, terrain)) {
             return refuse("a model would stand on impassable terrain or on a wall");
         }
     }

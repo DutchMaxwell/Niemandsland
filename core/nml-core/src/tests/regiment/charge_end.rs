@@ -4,7 +4,13 @@
 use super::charge_reach::{facing_off, put, BASE_IN, BASE_M, TOUCH_IN};
 use super::*;
 use crate::regiment::{block, gap_in, obb_gap_m, overlaps, Arc, Block};
-use crate::regiment_move::{charge_end, charge_pose, ChargeEnd, Pose};
+use crate::regiment_move::{charge_pose, ChargeEnd, Ground, Pose};
+
+/// `regiment_move::charge_end` over open ground.
+fn charge_end(st: &State, charger: usize, target: usize, name: &str, band: f64, holds: bool, table: &Obb) -> Result<ChargeEnd, String> {
+    let ground = Ground { table: table.clone(), way: &|_| Ok(()), stands: &|_, _| true };
+    crate::regiment_move::charge_end(st, charger, target, name, band, holds, &ground)
+}
 use crate::terrain::Obb;
 
 const OVERLAP_M: f64 = 0.0005;
