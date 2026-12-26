@@ -12,6 +12,13 @@ static func hold_ai_reply_from(main: Node, moment: Signal) -> void:
 	)
 
 
+## Waits, as a player does, until the AI seat has played its reply; `limit_ms` at the most.
+static func ai_reply_played(main: Node, limit_ms := 20000) -> void:
+	var start := Time.get_ticks_msec()
+	while main._solo_ai_busy and Time.get_ticks_msec() - start < limit_ms:
+		await main.get_tree().process_frame
+
+
 ## Remove any existing SoloController on `main` so a test starts with either a null controller or a
 ## fresh core instance whose `_core_header_done` is false.
 static func clear_controller(main: Node) -> void:
