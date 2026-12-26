@@ -136,6 +136,8 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 
 #### Fixed
 
+- Clicking CONTINUE before the forest behind the start menu was ready could freeze the loading screen at 1 %. This didn’t happen with “Urban ruins”, which has no forest. The game could also close without warning if you left the menu or changed backgrounds while the forest was loading. The same could happen when the game prepared trees in several places at once while loading a table. All three problems also occurred in 0.3.16 and are now fixed. (#5857)
+
 The downloadable version of 0.3.16 skipped some rules and left others out of its estimates. Both problems are fixed. (#5576)
 
 | Rule or family | What now works | For whom |
@@ -390,7 +392,7 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 - Heroes in reserve and passengers aboard a transport gain no Growth markers at the start of the round. They no longer count as units waiting to act. (#5739)
 - On an Automatic table with two players, locally or online, you can select Next Round when only a Hero with an Ambush unit or passengers in a reserve transport are left. (#5731)
 - Between two players, the deployment roll winner opens round one. A side with no units on the table is skipped. Switching from Manual to Automatic gives the turn to a side that can act, and the turn waits for the first Ambush arrivals. (#5744, #5774)
-- Loading a deployment save or joining during the roll keeps the dice and the winner. Changing rooms no longer leaves the first turn stuck. (#5774)
+- In a two-player game, loading a save made during deployment after the roll-off restores the dice and the winner. A guest who joins during the roll can follow it too. Changing rooms no longer leaves the first turn stuck. (#5774)
 - When two players switch back to Automatic after marking units Activated by hand, the player who acted last goes second now and next round. Undo the mark and the unit still owes an activation. (#5785)
 - You can start the battle even if the last miniatures are still settling on the table. (#5582)
 - Ambush and Mission Reserve models no longer snap back to the tray when you place them before the first activation. The second player can place Rapid Ambush units too. (#5684)
@@ -501,6 +503,13 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 - If you have an activation open, F11 waits until you finish it. (#5851)
 - The game no longer closes if something you selected or are dragging disappears or is replaced. You can safely activate a unit after clearing a Regiments table, deleting a regiment or loading a save. You can also let go of something the other player just removed. (#5848)
 - Pressing F11 while a saved game is still loading no longer closes the game. (#5850)
+- After you load a saved game or join as a guest, you can paint terrain, place a piece or erase part of the map without losing the rest. Undo restores the previous layout, even after “Clear terrain”. Saving the game keeps the whole map. In 0.3.16, the first brushstroke after loading a saved game could wipe the rest of the map. (#5856)
+- If your table isn’t 6 × 4 ft, a guest can now open the map editor without clearing the host’s map. (#5856)
+- A blocker you turn with R keeps its angle after loading and on the other player’s table. The game uses that angle to check movement and line of sight. For saves made before 0.3.17, choose the same blocker from the list in the map editor. Turn it with R, place it directly over the old one and save the game. (#5856)
+- Long spell lists now scroll in the caster points window so the minus, plus and CLOSE buttons stay on screen. (#5858)
+- “Next Round” no longer stays grey after you switch off “Rules automation”. (#5858)
+- Pressing Esc in the start menu’s Settings no longer asks if you want to quit the game. All three problems also occurred in 0.3.16. (#5858)
+- You can now finish all eleven lessons in “Learn the controls”. In 0.3.16 you could get stuck on unit cards (lesson 6), importing an army (lesson 8) or movement (lesson 11). The cards now show what to click, press or drag next. When you open a unit’s menu or the WOUNDS, CASTS or MARKERS window, the lesson card moves to the top so you can reach the button it points to. For lesson 8 you’ll need an Army Forge share link and an internet connection. (#5855)
 - The opening “Rules you apply by hand” card and the battle log no longer ask you to apply an automatic aura twice. Examples include Bravery in Firefight and Shred when Shooting in Skirmish. (#5735)
 - The card accounts for a joined Hero sharing the unit’s aura. If you mix army books, it checks each unit against its own book. (#5735)
 - Bounding, Wolfborn, Wave-Step and Rapid Blink show the extra inches rolled at activation in the movement ring. You and NACHTMAHR can charge or shoot after the longer move. Cancelling and restarting keeps the roll. (#5507, #5520)
