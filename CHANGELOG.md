@@ -510,6 +510,7 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 - Long spell lists now scroll in the caster points window so the minus, plus and CLOSE buttons stay on screen. (#5858)
 - “Next Round” no longer stays grey after you switch off “Rules automation”. (#5858)
 - Pressing Esc in the start menu’s Settings no longer asks if you want to quit the game. All three problems also occurred in 0.3.16. (#5858)
+- Quitting while the start menu, a saved game or a board preview is still loading its trees now closes the game. Before, it could freeze and never close. (#5862)
 - You can now finish all eleven lessons in “Learn the controls”. In 0.3.16 you could get stuck on unit cards (lesson 6), importing an army (lesson 8) or movement (lesson 11). The cards now show what to click, press or drag next. When you open a unit’s menu or the WOUNDS, CASTS or MARKERS window, the lesson card moves to the top so you can reach the button it points to. For lesson 8 you’ll need an Army Forge share link and an internet connection. (#5855)
 - The opening “Rules you apply by hand” card and the battle log no longer ask you to apply an automatic aura twice. Examples include Bravery in Firefight and Shred when Shooting in Skirmish. (#5735)
 - The card accounts for a joined Hero sharing the unit’s aura. If you mix army books, it checks each unit against its own book. (#5735)
