@@ -186,7 +186,7 @@ static func get_unique_units(selected: Array) -> Array[GameUnit]:
 	var result: Array[GameUnit] = []
 
 	for obj in selected:
-		if not obj is Node3D:
+		if not is_instance_valid(obj) or not obj is Node3D:   # a deleted block's figure can still be selected
 			continue
 
 		var game_unit = get_game_unit(obj)

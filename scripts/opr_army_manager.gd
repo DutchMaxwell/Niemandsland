@@ -2507,13 +2507,13 @@ func retire_army(player_id: int) -> void:
 		game_units.erase(gu.unit_id)
 		var regiment: Regiment = regiments.get(gu.unit_id)
 		if regiment != null and is_instance_valid(regiment.tray):
-			object_manager._remove_from_selection(regiment.tray)
+			object_manager.deselect_object(regiment.tray)
 			regiment.tray.queue_free()
 		regiments.erase(gu.unit_id)
 		for model in gu.models:
 			if is_instance_valid(model.node):
 				model_to_unit.erase(model.node)
-				object_manager._remove_from_selection(model.node)
+				object_manager.deselect_object(model.node)
 				model.node.queue_free()
 	var army: OPRApiClient.OPRArmy = armies.get(player_id)
 	if army != null:
@@ -2546,6 +2546,7 @@ func clear_all() -> void:
 	unit_to_models.clear()
 	unit_to_game_unit.clear()
 	game_units.clear()
+	regiments.clear()   # their trays go with the table's objects
 	army_trays.clear()
 	armies_cleared.emit()
 	_scene_cache.clear()  # release parsed PackedScenes; rebuilt lazily on next spawn

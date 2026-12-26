@@ -1061,6 +1061,8 @@ func _delete_unit(context: Dictionary) -> void:
 		model.is_alive = false
 		model.wounds_current = 0
 		if model.node and is_instance_valid(model.node):
+			if object_manager:
+				object_manager.deselect_object(model.node)
 			model.node.queue_free()
 
 	unit_deleted.emit(game_unit)

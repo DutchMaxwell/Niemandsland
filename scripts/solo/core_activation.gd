@@ -7092,7 +7092,7 @@ static func _journal_records(main) -> Dictionary:
 	var widths := {}
 	for id in main.opr_army_manager.regiments:
 		var reg: Regiment = main.opr_army_manager.regiments[id]
-		if reg != null and reg.tray is RegimentTray and is_instance_valid(reg.tray):
+		if reg != null and is_instance_valid(reg.tray) and reg.tray is RegimentTray:   # a freed tray asked for its type ends an exported game
 			widths[id] = (reg.tray as RegimentTray).frontage
 	return {"mods": mods, "all": all, "widths": widths}
 
