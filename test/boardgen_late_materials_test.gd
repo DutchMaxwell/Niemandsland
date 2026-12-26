@@ -145,19 +145,22 @@ func test_the_library_and_the_tree_pass_dress_what_they_collect() -> void:
 	TreePass._sources.erase("late_materials")
 
 
-## Continue, a new table or another biome frees the menu's stage while a worker still parses its tree.
+## Continue, a new table or another biome frees the menu's stage while a worker still parses its tree. This tree is tiny: a
+## busy computer may finish and collect it before the first look here, so the job is held at its pack() until the stage is gone.
 func test_a_menu_stage_freed_while_its_worker_runs_leaves_nothing_behind() -> void:
 	var starts := {"res://scripts/visual/reference_biome_forest.gd": "_load_hero", "res://scripts/visual/reference_props.gd": "_oak_on_worker"}
 	for script: String in starts:
 		assert_dict(LateMaterials._kept).is_empty()
 		var stage: Node3D = load(script).new()
 		add_child(stage)
+		LateMaterials._packing.lock()
 		stage.call(starts[script], _path)
 		var until := Time.get_ticks_msec() + 10000
 		while LateMaterials._kept.is_empty() and Time.get_ticks_msec() < until:
 			RenderingServer.force_sync()
 		assert_dict(LateMaterials._kept).override_failure_message("the worker gave no material").is_not_empty()
 		stage.free()
+		LateMaterials._packing.unlock()
 		for frame in 300:
 			if LateMaterials._kept.is_empty():
 				break
