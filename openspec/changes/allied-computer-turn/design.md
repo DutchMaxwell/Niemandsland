@@ -56,8 +56,8 @@ Letters mark alternatives: only one of them happens.
 ## When the computer's own activation fails
 | What has happened | What the host records | What is owed |
 | --- | --- | --- |
-| an effect has landed | the attack is closed by the rules, the unit is activated | nothing, that was the answer |
-| nothing has landed, first time | the unit is back at its start | the same answer, tried once more |
+| an effect has landed | the attack is closed by the rules without the open throws, the unit is activated | nothing, that was the answer |
+| nothing has landed, first time | the unit is back at its start, the reason of the second try in both logs | the same answer, tried once more |
 | nothing has landed, second time | a pass, with its reason in both logs | nothing |
 
 ## Module structure

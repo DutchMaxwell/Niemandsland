@@ -85,6 +85,10 @@ seat, and nothing SHALL be guessed from who is present.
 - **WHEN** the computer has seat 1 and two people have seats 2 and 3
 - **THEN** the two people are one side, and each objective is counted once for the side that holds it
 
+#### Scenario: Deployment with the computer on the third seat
+- **WHEN** two people have seats 1 and 2, the computer has seat 3, and either side wins the roll-off for deployment
+- **THEN** the winner chooses, the two sides place their units in turns, and the deployment comes to its end as with the computer on seat 2
+
 #### Scenario: Opened alone
 - **WHEN** a co-op game is saved, and the host opens it before the partner has joined
 - **THEN** the partner's units are still friends of the host's units, and the score has not changed
@@ -142,10 +146,10 @@ answer. When it goes back to its start, it SHALL owe none.
 - **THEN** the unit goes back to its start, the computer does not act, and the people's side is still on turn
 
 ### Requirement: A computer's activation that fails is settled once
-When the computer's own activation stops with a fault, the host SHALL settle it like an interrupted one. When
-something of its attack has landed, the attack SHALL be closed by the rules, and the activation SHALL count as the
-answer. When nothing has landed, the unit SHALL go back to its start and the computer SHALL try once more with a unit
-that can act; if that fails too, it SHALL pass. Both logs SHALL name it, and nothing that landed SHALL be made again.
+When the computer's own activation stops with a fault, the host SHALL settle it. When something of its attack has
+landed, the attack SHALL be closed by the rules without the open throws, and it SHALL count as the answer. Otherwise
+the unit SHALL go back to its start and the computer SHALL try once more; if that fails too, it SHALL pass. Both logs
+SHALL give the reason of the second try and of the pass, and nothing that landed SHALL be made again.
 
 #### Scenario: A fault after the first wound
 - **WHEN** a unit of the computer has killed one model and its activation stops with a fault
@@ -153,7 +157,11 @@ that can act; if that fails too, it SHALL pass. Both logs SHALL name it, and not
 
 #### Scenario: A fault before anything happened
 - **WHEN** the computer cannot begin the activation it has chosen, twice in a row
-- **THEN** it passes, both logs say so, and the people's side is on turn
+- **THEN** it passes, both logs show the reason of the second try and of the pass, and the people's side is on turn
+
+#### Scenario: The second try succeeds
+- **WHEN** the first activation the computer has chosen fails before anything has landed, and the next one can be played
+- **THEN** the computer's answer is that activation, and both logs show why there was a second try
 
 ### Requirement: The last units of a round
 When no unit of the people's side is left to act, the host's table SHALL play the remaining units of the computer one
