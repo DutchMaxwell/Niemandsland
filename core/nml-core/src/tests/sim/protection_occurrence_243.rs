@@ -9,7 +9,18 @@ const OLD: u32 = NEW - 1;
 const PROTECT: &str = "feat:protection:dangerous:b";
 
 fn carrier() -> (State, Vec<UnitStatic>) {
+    carrier_key("b")
+}
+
+fn carrier_key(key: &str) -> (State, Vec<UnitStatic>) {
     let (mut st, mut stats) = buff_line();
+    let r = &*st.roster;
+    let keys: Vec<String> = r.keys.iter().enumerate().map(|(i, k)| if i == 2 { key.to_string() } else { k.clone() }).collect();
+    st.roster = Rc::new(crate::state::Roster {
+        index: keys.iter().enumerate().map(|(i, k)| (k.clone(), i)).collect(),
+        keys,
+        profile: r.profile.clone(),
+    });
     let mut list = st.profiles.list.clone();
     let b = &mut list[2];
     b.game_system = "aof".into();
@@ -120,4 +131,19 @@ fn a_retry_derives_the_same_occurrence_ids_and_answers_243() {
         (a, b, shot.rolls.iter().map(|r| r.target).collect::<Vec<_>>(), st.feats_used[2].clone(), choices)
     };
     assert_eq!(run(), run());
+}
+
+#[test]
+fn a_carrier_key_ending_in_a_hash_suffix_spends_its_own_feat_243() {
+    for epoch in [NEW, OLD] {
+        let (mut st, stats) = carrier_key("b#2");
+        let mut tray = Tray::supplied(vec![vec![5]]);
+        tray.offer_free("feat:protection:dangerous:b#2".into(), Some("use".into()));
+        let mut shot = ShootResult::default();
+        let left = dangerous(&mut st, &stats, epoch, &mut tray, &mut shot);
+        assert_eq!(left, 0, "epoch {epoch}");
+        assert_eq!(shot.rolls.iter().filter(|r| r.target == 5).count(), 1, "epoch {epoch}");
+        assert_eq!(st.feats_used[2], [PROTECTION_FEAT], "epoch {epoch}");
+        assert_eq!(tray.feed().unwrap().free_choices[0].reached.as_ref().map(|(_, k)| k.as_str()), Some("b#2"), "epoch {epoch}");
+    }
 }

@@ -15,6 +15,10 @@ struct SeenTest {
 }
 
 impl ProtectionTests {
+    fn owner_of(&self, id: &str) -> Option<&str> {
+        self.seen.iter().rev().find(|t| t.id == id).map(|t| t.owner.as_str())
+    }
+
     fn begin(&mut self, attack: &str, owner: &str, fresh: bool) -> (String, bool) {
         if !fresh {
             if let Some(t) = self.seen.iter().rev().find(|t| t.attack == attack && t.owner == owner) {
@@ -56,25 +60,23 @@ pub(crate) fn occurrence(tray: &mut Tray, state: &State, host: usize, attack: &s
     (id, reused)
 }
 
-fn owner_of_id(id: &str) -> Option<&str> {
+fn owner_of_id_below_243(id: &str) -> Option<&str> {
     let rest = id.strip_prefix("feat:protection:")?;
     let (_, owner) = rest.split_once(':')?;
-    Some(match owner.rsplit_once('#') {
-        Some((base, n)) if !base.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => base,
-        _ => owner,
-    })
+    Some(owner)
 }
 
 /// Reach the exact Protection Feat choice at `index` (the old or a suffixed occurrence id) and log the answer once.
 pub(crate) fn feat_choice_at(tray: &mut Tray, index: usize, name: &str, side: i64) -> Option<bool> {
-    let (id, answer, reached) = {
-        let c = tray.feed()?.free_choices.get(index)?;
-        (c.id.clone(), c.answer.clone(), c.reached.is_some())
+    let (id, answer, reached, seen_owner) = {
+        let feed = tray.feed()?;
+        let c = feed.free_choices.get(index)?;
+        (c.id.clone(), c.answer.clone(), c.reached.is_some(), feed.protection_tests.owner_of(&c.id).map(str::to_owned))
     };
     if reached {
         return Some(answer.as_deref() == Some("use"));
     }
-    let owner = owner_of_id(&id)?;
+    let owner = seen_owner.as_deref().or_else(|| owner_of_id_below_243(&id))?;
     let Some(answer) = tray.reach_free_hinted(&id, owner, vec!["use".into(), "keep".into()]) else {
         return Some(false);
     };
