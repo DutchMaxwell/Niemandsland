@@ -153,6 +153,16 @@ func expire_move_takebacks(unit_key: String = "") -> void:
 		_emit_changed()
 
 
+func drop_gone_actions() -> void:
+	var changed := false
+	for stack: Array[UndoableAction] in [_undo_stack, _redo_stack]:
+		for i in range(stack.size() - 1, -1, -1):
+			if stack[i].gone():
+				stack.remove_at(i)
+				changed = true
+	if changed:
+		_emit_changed()
+
 ## Clears the entire history. Call when the table is replaced (new game / load),
 ## since recorded node references would otherwise be stale.
 func clear() -> void:
@@ -194,6 +204,12 @@ class UndoableAction:
 	func discard() -> void:
 		pass
 
+	func gone() -> bool:
+		return false
+
+	func _is_gone(node: Variant) -> bool:
+		return not is_instance_valid(node) or (node is Node and (node as Node).is_queued_for_deletion())
+
 
 ## Moves a set of objects between recorded start and end positions.
 class MoveAction extends UndoableAction:
@@ -215,11 +231,12 @@ class MoveAction extends UndoableAction:
 
 	func redo() -> void:
 		_apply(_to)
+	func gone() -> bool: return _objects.all(_is_gone)
 
 	func _apply(positions: Array[Vector3]) -> void:
 		for i in _objects.size():
 			var obj: Node3D = _objects[i]
-			if not is_instance_valid(obj):
+			if _is_gone(obj):
 				continue
 			obj.global_position = positions[i]
 			if obj is RigidBody3D:
@@ -275,6 +292,7 @@ class MoveTakebackAction extends UndoableAction:
 		peer_id = owner_peer_id
 		redoable = false
 		description = "Take back move (%s)" % unit_name
+	func gone() -> bool: return _models.all(_is_gone)
 
 	func undo() -> void:
 		if _moved_unit != null and is_instance_valid(_moved_unit):
@@ -292,7 +310,7 @@ class MoveTakebackAction extends UndoableAction:
 				_net.broadcast_unit_property(_moved_unit, "act_moved_round", _previous_act_moved_round if _had_act_moved_round else null)
 		for i in _models.size():
 			var obj: Node3D = _models[i]
-			if not is_instance_valid(obj):
+			if _is_gone(obj):
 				continue
 			obj.global_position = _from_pos[i]
 			obj.rotation.y = _from_rot[i]
@@ -339,11 +357,12 @@ class RotateAction extends UndoableAction:
 
 	func redo() -> void:
 		_apply(_to)
+	func gone() -> bool: return _objects.all(_is_gone)
 
 	func _apply(rotations: Array[float]) -> void:
 		for i in _objects.size():
 			var obj: Node3D = _objects[i]
-			if not is_instance_valid(obj):
+			if _is_gone(obj):
 				continue
 			obj.rotation.y = rotations[i]
 			if _net != null and _net.is_multiplayer_active() and obj.has_meta("network_id"):
@@ -369,6 +388,7 @@ class FrontageAction extends UndoableAction:
 		_net = network_manager
 		peer_id = owner_peer_id
 		description = "Regiment frontage %d -> %d" % [from_frontage, to_frontage]
+	func gone() -> bool: return _is_gone(_tray)
 
 	func undo() -> void:
 		_apply(_from)
@@ -377,7 +397,7 @@ class FrontageAction extends UndoableAction:
 		_apply(_to)
 
 	func _apply(frontage: int) -> void:
-		if not is_instance_valid(_tray) or _game_unit == null:
+		if _is_gone(_tray) or _game_unit == null:
 			return
 		var members := RegimentTray.collect_members(_game_unit)
 		if members.nodes.is_empty():
@@ -413,6 +433,7 @@ class RegimentWoundAction extends UndoableAction:
 		_net = network_manager
 		peer_id = owner_peer_id
 		description = "Regiment wounds %d -> %d" % [from_taken, to_taken]
+	func gone() -> bool: return _regiment == null or _is_gone(_regiment.tray)
 
 	func undo() -> void:
 		_apply(_from)
@@ -421,7 +442,7 @@ class RegimentWoundAction extends UndoableAction:
 		_apply(_to)
 
 	func _apply(wounds_taken: int) -> void:
-		if _regiment == null or not is_instance_valid(_regiment.tray):
+		if _regiment == null or _is_gone(_regiment.tray):
 			return
 		if _army_manager and _army_manager.has_method("apply_regiment_wounds"):
 			_army_manager.apply_regiment_wounds(_regiment, wounds_taken)
@@ -448,10 +469,20 @@ class DeleteAction extends UndoableAction:
 		_net = network_manager
 		peer_id = owner_peer_id
 		description = "Delete %d object(s)" % (models.size() + nodes.size())
+	func gone() -> bool:
+		for node in _nodes:
+			if not _is_gone(node):
+				return false
+		for model in _models:
+			if model != null and not _is_gone(model.node):
+				return false
+		return true
 
 	## Applies (or re-applies) the deletion.
 	func redo() -> void:
 		for model in _models:
+			if model == null or (model.node != null and _is_gone(model.node)):
+				continue
 			model.is_alive = false
 			model.wounds_current = 0
 			if is_instance_valid(model.node):
@@ -459,7 +490,7 @@ class DeleteAction extends UndoableAction:
 			if _net != null:
 				_net.broadcast_model_wounds(model)
 		for node in _nodes:
-			if not is_instance_valid(node):
+			if _is_gone(node):
 				continue
 			_set_node_hidden(node, true)
 			_broadcast_node_visibility(node, false)
@@ -468,6 +499,8 @@ class DeleteAction extends UndoableAction:
 	func undo() -> void:
 		for i in _models.size():
 			var model: ModelInstance = _models[i]
+			if model == null or (model.node != null and _is_gone(model.node)):
+				continue
 			model.is_alive = _prev_alive[i]
 			model.wounds_current = _prev_wounds[i]
 			var revived: bool = model.is_alive and model.wounds_current > 0
@@ -477,7 +510,7 @@ class DeleteAction extends UndoableAction:
 			if _net != null:
 				_net.broadcast_model_wounds(model)
 		for node in _nodes:
-			if not is_instance_valid(node):
+			if _is_gone(node):
 				continue
 			_set_node_hidden(node, false)
 			_broadcast_node_visibility(node, true)

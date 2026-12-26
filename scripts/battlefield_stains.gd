@@ -70,6 +70,14 @@ static func uses_oil(is_vehicle: bool, system: String) -> bool:
 	return is_vehicle and GameSystem.offers("stain", OIL_PANEL, system)
 
 
+## Remove every stain and fire and give the next table the full fire-light budget.
+func clear_all() -> void:
+	for child in get_children():
+		if child == _hazards:
+			continue
+		child.queue_free()
+	_fire_lights_used = 0
+
 ## Leave a stain where a model was removed. `world_pos` is the table position, `base_radius_m`
 ## its base radius (the pool matches the base), `is_vehicle` picks oil+fire vs blood, and
 ## `seed_val` makes the orientation + fire scatter deterministic (multiplayer/replay safe).

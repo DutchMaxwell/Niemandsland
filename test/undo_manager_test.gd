@@ -174,6 +174,190 @@ func test_clear_empties_history() -> void:
 	assert_bool(mgr.can_redo()).is_false()
 
 
+func test_drop_gone_actions_removes_actions_whose_figures_are_gone_and_keeps_the_rest() -> void:
+	var mgr := _make_manager()
+	var live := _make_node()
+	var gone := Node3D.new()
+	add_child(gone)
+	var tray := RegimentTray.new()
+	var nodes: Array[Node3D] = [gone]
+	var froms: Array[Vector3] = [Vector3.ZERO]
+	var rotations: Array[float] = [0.0]
+	var model := ModelInstance.new()
+	model.node = gone
+	var models: Array[ModelInstance] = [model]
+	var alive: Array[bool] = [true]
+	var wounds: Array[int] = [1]
+	var no_models: Array[ModelInstance] = []
+	var no_alive: Array[bool] = []
+	var no_wounds: Array[int] = []
+	var no_nodes: Array[Node3D] = []
+	var regiment := Regiment.new(GameUnit.new(), tray)
+	mgr.push(UndoManager.MoveAction.new(nodes, froms, froms, null))
+	mgr.push(UndoManager.RotateAction.new(nodes, rotations, rotations, null))
+	mgr.push(
+		UndoManager.MoveTakebackAction.new(
+			nodes, froms, rotations, 1, "u", "Unit", 1, null, null, null
+		)
+	)
+	mgr.push(UndoManager.FrontageAction.new(tray, GameUnit.new(), 1, 2, null))
+	mgr.push(UndoManager.RegimentWoundAction.new(regiment, 0, 1, null, null))
+	mgr.push(UndoManager.DeleteAction.new(models, wounds, alive, no_nodes, null))
+	mgr.push(UndoManager.DeleteAction.new(no_models, no_wounds, no_alive, nodes, null))
+	mgr.push(_move_action(live, Vector3.ZERO, Vector3.ONE))
+	gone.free()
+	tray.free()
+	mgr.drop_gone_actions()
+	assert_int(mgr._undo_stack.size()).is_equal(1)
+	assert_str(mgr.undo()).is_equal("Move 1 object(s)")
+	assert_bool(mgr.can_undo()).is_false()
+
+
+func test_drop_gone_actions_clears_a_gone_action_from_the_redo_stack_too() -> void:
+	var mgr := _make_manager()
+	var node := Node3D.new()
+	add_child(node)
+	mgr.push(
+		UndoManager.MoveAction.new(
+			[node] as Array[Node3D],
+			[Vector3.ZERO] as Array[Vector3],
+			[Vector3.ONE] as Array[Vector3],
+			null
+		)
+	)
+	mgr.undo()
+	node.queue_free()
+	mgr.drop_gone_actions()
+	assert_bool(mgr.can_redo()).is_false()
+
+
+func test_drop_gone_actions_keeps_a_mixed_move_and_skips_the_queued_member() -> void:
+	var mgr := _make_manager()
+	var live := _make_node()
+	var queued := Node3D.new()
+	add_child(queued)
+	live.global_position = Vector3(1.0, 0.0, 1.0)
+	queued.global_position = Vector3(9.0, 0.0, 9.0)
+	var objects: Array[Node3D] = [live, queued]
+	var froms: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+	var tos: Array[Vector3] = [Vector3(1.0, 0.0, 1.0), Vector3(9.0, 0.0, 9.0)]
+	mgr.push(UndoManager.MoveAction.new(objects, froms, tos, null))
+	queued.queue_free()
+	mgr.drop_gone_actions()
+	(
+		assert_bool(mgr.can_undo())
+		. override_failure_message("the mixed move was dropped with one queued member")
+		. is_true()
+	)
+	assert_str(mgr.undo()).is_equal("Move 2 object(s)")
+	assert_vector(live.global_position).is_equal_approx(Vector3.ZERO, Vector3.ONE * 0.001)
+	assert_vector(queued.global_position).is_equal_approx(
+		Vector3(9.0, 0.0, 9.0), Vector3.ONE * 0.001
+	)
+	assert_str(mgr.redo()).is_equal("Move 2 object(s)")
+	assert_vector(live.global_position).is_equal_approx(Vector3(1.0, 0.0, 1.0), Vector3.ONE * 0.001)
+	assert_vector(queued.global_position).is_equal_approx(
+		Vector3(9.0, 0.0, 9.0), Vector3.ONE * 0.001
+	)
+
+
+func test_drop_gone_actions_keeps_a_mixed_rotate_and_skips_the_queued_member() -> void:
+	var mgr := _make_manager()
+	var live := _make_node()
+	var queued := Node3D.new()
+	add_child(queued)
+	live.rotation.y = 0.5
+	queued.rotation.y = 0.25
+	var objects: Array[Node3D] = [live, queued]
+	var froms: Array[float] = [0.0, 0.0]
+	var tos: Array[float] = [0.5, 0.25]
+	mgr.push(UndoManager.RotateAction.new(objects, froms, tos, null))
+	queued.queue_free()
+	mgr.drop_gone_actions()
+	(
+		assert_bool(mgr.can_undo())
+		. override_failure_message("the mixed rotation was dropped with one queued member")
+		. is_true()
+	)
+	assert_str(mgr.undo()).is_equal("Rotate 2 object(s)")
+	assert_float(live.rotation.y).is_equal_approx(0.0, 0.001)
+	assert_float(queued.rotation.y).is_equal_approx(0.25, 0.001)
+	assert_str(mgr.redo()).is_equal("Rotate 2 object(s)")
+	assert_float(live.rotation.y).is_equal_approx(0.5, 0.001)
+	assert_float(queued.rotation.y).is_equal_approx(0.25, 0.001)
+
+
+func test_drop_gone_actions_keeps_a_mixed_takeback_and_skips_the_queued_member() -> void:
+	var mgr := _make_manager()
+	var live := _make_node()
+	var queued := Node3D.new()
+	add_child(queued)
+	live.global_position = Vector3(2.0, 0.0, 2.0)
+	live.rotation.y = 0.4
+	queued.global_position = Vector3(9.0, 0.0, 9.0)
+	var models: Array[Node3D] = [live, queued]
+	var from_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+	var from_rot: Array[float] = [0.0, 0.0]
+	mgr.push(
+		UndoManager.MoveTakebackAction.new(
+			models, from_pos, from_rot, 1, "u", "Unit", 1, null, null, null
+		)
+	)
+	queued.queue_free()
+	mgr.drop_gone_actions()
+	(
+		assert_bool(mgr.can_undo())
+		. override_failure_message("the mixed take-back was dropped with one queued member")
+		. is_true()
+	)
+	assert_str(mgr.undo()).is_equal("Take back move (Unit)")
+	assert_vector(live.global_position).is_equal_approx(Vector3.ZERO, Vector3.ONE * 0.001)
+	assert_float(live.rotation.y).is_equal_approx(0.0, 0.001)
+	assert_vector(queued.global_position).is_equal_approx(
+		Vector3(9.0, 0.0, 9.0), Vector3.ONE * 0.001
+	)
+	assert_bool(mgr.can_redo()).is_false()
+
+
+func test_drop_gone_actions_keeps_a_mixed_delete_and_restores_only_the_live_member() -> void:
+	var mgr := _make_manager()
+	var live_node := _make_node()
+	var queued := Node3D.new()
+	add_child(queued)
+	var live_model := ModelInstance.new()
+	live_model.node = live_node
+	live_model.wounds_max = 2
+	live_model.wounds_current = 2
+	live_model.is_alive = true
+	var queued_model := ModelInstance.new()
+	queued_model.node = queued
+	queued_model.wounds_max = 2
+	queued_model.wounds_current = 2
+	queued_model.is_alive = true
+	var models: Array[ModelInstance] = [live_model, queued_model]
+	var prev_wounds: Array[int] = [2, 2]
+	var prev_alive: Array[bool] = [true, true]
+	var no_nodes: Array[Node3D] = []
+	var action := UndoManager.DeleteAction.new(models, prev_wounds, prev_alive, no_nodes, null)
+	action.redo()
+	queued.queue_free()
+	mgr.push(action)
+	mgr.drop_gone_actions()
+	(
+		assert_bool(mgr.can_undo())
+		. override_failure_message("the mixed delete was dropped with one queued member")
+		. is_true()
+	)
+	mgr.undo()
+	assert_bool(live_model.is_alive).is_true()
+	assert_int(live_model.wounds_current).is_equal(2)
+	assert_bool(live_node.visible).is_true()
+	assert_bool(queued_model.is_alive).is_false()
+	mgr.redo()
+	assert_bool(live_model.is_alive).is_false()
+	assert_bool(live_node.visible).is_false()
+
+
 func test_delete_action_undo_skips_a_node_that_is_gone() -> void:
 	var gone := Node3D.new()
 	add_child(gone)
