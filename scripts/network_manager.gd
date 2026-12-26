@@ -2177,13 +2177,25 @@ func send_game_meta(system: String, factions: Array) -> void:
 ## RPC (host -> guests): apply the authoritative game phase. Guests obey; they never originate it.
 @rpc("authority", "call_remote", "reliable")
 func _rpc_set_game_phase(phase: int) -> void:
+	# The host may have spent both votes before the guest's withdrawal reached it.
+	# Keep that start until this table's last block can form. A newer phase replaces it.
+	reset_ready_state()
+	if phase == OPRArmyManager.GamePhase.PLAYING and is_instance_valid(army_manager) and not army_manager.settle_regiment_drops():
+		army_manager.army_spawned.connect(_retry_remote_start, CONNECT_ONE_SHOT)
+		return
 	remote_game_phase_changed.emit(phase)
+
+
+func _retry_remote_start(_army: OPRApiClient.OPRArmy, _models: Array[Node3D]) -> void:
+	_rpc_set_game_phase(OPRArmyManager.GamePhase.PLAYING)
 
 
 ## Votes and a deferred start belong to this table. A clear, a load or teardown ends both.
 func reset_ready_state() -> void:
-	if is_instance_valid(army_manager) and army_manager.army_spawned.is_connected(_retry_ready_start):
-		army_manager.army_spawned.disconnect(_retry_ready_start)
+	if is_instance_valid(army_manager):
+		for retry in [_retry_ready_start, _retry_remote_start]:
+			if army_manager.army_spawned.is_connected(retry):
+				army_manager.army_spawned.disconnect(retry)
 	_local_ready = false
 	_ready_by_slot.clear()
 
