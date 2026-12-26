@@ -59,3 +59,19 @@ func test_crackle_stops_when_fires_clear() -> void:
 	ambience.update_fire_crackle([])
 	for crackle in ambience._crackle_players:
 		assert_bool(crackle.playing).is_false()
+
+
+## The menu and every table have a WarAmbience of their own; the fallback sounds are made once for
+## all of them.
+func test_two_ambiences_share_the_synthesised_sounds() -> void:
+	var first := _ambience()
+	var second := _ambience()
+	assert_object(second._rain_player.stream).is_same(first._rain_player.stream)
+	for i in WarAmbience.MAX_FIRE_CRACKLE_EMITTERS:
+		assert_object(second._crackle_players[i].stream).is_same(first._crackle_players[0].stream)
+	for streams: Array in [[first._artillery_streams, second._artillery_streams],
+			[first._mg_streams, second._mg_streams], [first._thunder_streams, second._thunder_streams]]:
+		assert_int(streams[0].size()).is_greater(0)
+		for i in streams[0].size():
+			assert_object(streams[1][i]).is_same(streams[0][i])
+	assert_object(first._artillery_streams[0]).is_not_same(first._artillery_streams[1])
