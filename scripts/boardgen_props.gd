@@ -367,5 +367,5 @@ func _unit_mesh(shape: String) -> Mesh:
 		mat.emission_enabled = true
 		mat.emission = SODIUM
 		mat.emission_energy_multiplier = 4.0
-	mesh.material = mat
+	LateMaterials.put(mesh, &"material", mat)
 	return mesh

@@ -191,6 +191,7 @@ func test_fire_and_end_core_choices_each_produce_exactly_one_strike() -> void:
 		_main.battle_log.entry_added.disconnect(tap)
 		var total := lines.filter(func(l: String) -> bool: return l.contains("passes over Target")).size()
 		assert_int(total).override_failure_message("with_fire=%s must strike exactly once" % str(with_fire)).is_equal(1)
+		await RoundHarness.ai_reply_played(_main)
 		_cleanup_units([att, foe, spare])
 
 

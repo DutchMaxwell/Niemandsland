@@ -15,9 +15,11 @@ var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
 var _spy: Node = null
+var _window_before: Array = []
 
 
 func before_test() -> void:
+	_window_before = [get_tree().root.size, get_tree().root.content_scale_factor]
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -26,6 +28,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	get_tree().root.size = _window_before[0]
+	get_tree().root.content_scale_factor = _window_before[1]
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_spy = null
 	_main = null
@@ -222,6 +226,111 @@ func test_caster_points_step_reset_list_spells_and_close(timeout := 120000) -> v
 	await _runner.simulate_frames(3)
 	await _key(KEY_ESCAPE)
 	assert_bool(d.visible).override_failure_message("Esc did not close the dialog").is_false()
+
+
+## A faction's whole list: six spells, each with its effect and a rule it grants written out.
+func _give_spells(count: int) -> void:
+	var words := "The unit picked for this spell gets the effect that is written out here, line after line. ".repeat(4)
+	_main.opr_army_manager._session_spells[1] = range(count).map(func(i: int) -> Dictionary:
+		return {"name": "Spell %d" % (i + 1), "threshold": 1 + i / 2, "effect": words})
+
+
+func _open_casts(u: GameUnit) -> Control:
+	_rmc()._on_action_selected("casts", {"game_unit": u})
+	await _runner.simulate_frames(6)
+	return _rmc().casts_dialog
+
+
+func _wheel_down(at: Vector2, notches: int) -> void:
+	var vp := _main.get_viewport()
+	E2EBoot.motion_canvas(vp, at)
+	for i in notches:
+		for down: bool in [true, false]:
+			var ev := InputEventMouseButton.new()
+			ev.button_index = MOUSE_BUTTON_WHEEL_DOWN
+			ev.pressed = down
+			ev.position = vp.get_screen_transform() * at
+			ev.global_position = ev.position
+			vp.push_input(ev)
+	await _runner.simulate_frames(3)
+
+
+## Every row of the window but the list, top to bottom.
+func _fixed_rows(d: Control) -> Array:
+	return [d.title_label, d.minus_button, d.plus_button, d.per_round_label, d.reset_button, d.close_button]
+
+
+## A caster with a whole faction's spells: the list scrolls and everything else stays on the screen, at any size and UI scale.
+func test_a_long_spell_list_scrolls_and_every_button_stays_on_the_screen(timeout := 180000) -> void:
+	var u := _hero()
+	_give_spells(6)
+	var root := get_tree().root
+	for shape: Array in [[Vector2i(1920, 1080), 1.0], [Vector2i(1280, 720), 1.0], [Vector2i(1280, 720), GraphicsSettings.UI_SCALE_MAX]]:
+		root.size = shape[0]
+		root.content_scale_factor = shape[1]
+		await _runner.simulate_frames(3)
+		u.casts_current = 2
+		var d := await _open_casts(u)
+		var screen := _main.get_viewport().get_visible_rect()
+		for row: Control in _fixed_rows(d):
+			assert_bool(screen.encloses(row.get_global_rect())).override_failure_message(
+				"%s: '%s' at %s lies outside the screen %s" % [shape, row.name, row.get_global_rect(), screen]).is_true()
+		var list: Control = _controls(d, "RichTextLabel")[0]
+		var top: float = list.get_global_rect().position.y
+		assert_float(top).override_failure_message("%s: the list does not start under its row" % [shape]) \
+			.is_equal_approx(d.per_round_label.get_global_rect().end.y + HouseStyle.GAP_ROW, 1.0)
+		await _click(d.plus_button)
+		assert_int(u.casts_current).override_failure_message("%s: a click on + does nothing" % [shape]).is_equal(3)
+		var at := Vector2(screen.get_center().x, (d.per_round_label.get_global_rect().end.y + d.reset_button.get_global_rect().position.y) / 2.0)
+		await _wheel_down(at, 2)
+		assert_float(list.get_global_rect().position.y).override_failure_message("%s: the wheel does not move the list" % [shape]).is_less(top)
+		await _wheel_down(at, 200)
+		assert_float(list.get_global_rect().end.y).override_failure_message("%s: the end of the list cannot be reached" % [shape]) \
+			.is_equal_approx(d.reset_button.get_global_rect().position.y - HouseStyle.GAP_ROW, 1.0)
+		await _click(d.close_button)
+		assert_bool(d.visible).override_failure_message("%s: a click on CLOSE does not close" % [shape]).is_false()
+		await _open_casts(u)
+		assert_float(list.get_global_rect().position.y).override_failure_message("%s: opened again, the list starts in its middle" % [shape]) \
+			.is_equal_approx(top, 1.0)
+		d.close()
+
+
+## The window grows and shrinks with the screen while it stands open.
+func test_an_open_spell_list_follows_the_window_and_the_ui_scale(timeout := 120000) -> void:
+	var u := _hero()
+	_give_spells(6)
+	var root := get_tree().root
+	root.size = Vector2i(1920, 1080)
+	var d := await _open_casts(u)
+	for factor: float in [GraphicsSettings.UI_SCALE_MAX, 1.0]:
+		root.content_scale_factor = factor
+		await _runner.simulate_frames(6)
+		var screen := _main.get_viewport().get_visible_rect()
+		var panel := (d.find_child("Panel", true, false) as Control).get_global_rect()
+		assert_bool(screen.encloses(panel)).override_failure_message("scale %s: the window %s outgrows the screen %s" % [factor, panel, screen]).is_true()
+		assert_float(panel.size.y).override_failure_message("scale %s: the window leaves the room unused" % factor) \
+			.is_equal_approx(screen.size.y - 2.0 * HouseStyle.H_ACTION, 2.0)
+
+
+## A list that fits is shown whole, with no empty room under it - also after a long one.
+func test_a_short_spell_list_keeps_the_window_small(timeout := 120000) -> void:
+	var u := _hero()
+	_give_spells(6)
+	await _open_casts(u)
+	await _key(KEY_ESCAPE)
+	_give_spells(1)
+	var d := await _open_casts(u)
+	var list: Control = _controls(d, "RichTextLabel")[0]
+	assert_float(list.size.y).override_failure_message("the text is cut").is_greater_equal(float((list as RichTextLabel).get_content_height()))
+	assert_float(d.reset_button.get_global_rect().position.y - list.get_global_rect().end.y) \
+		.override_failure_message("empty room under the list").is_equal_approx(HouseStyle.GAP_ROW, 1.0)
+	assert_array(_controls(d, "VScrollBar").filter(func(bar: Node) -> bool: return not bar.get_parent() is RichTextLabel)) \
+		.override_failure_message("a scroll bar beside a list that fits").is_empty()
+	await _key(KEY_ESCAPE)
+	_main.opr_army_manager._session_spells[1] = []
+	await _open_casts(u)
+	assert_float(d.reset_button.get_global_rect().position.y - d.per_round_label.get_global_rect().end.y) \
+		.override_failure_message("a unit without spells keeps room for a list").is_equal_approx(HouseStyle.GAP_ROW, 1.0)
 
 
 # === row 19: Model info — dropped (D104, 30.09.) ===============================================
