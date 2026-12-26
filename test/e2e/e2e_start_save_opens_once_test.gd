@@ -11,6 +11,9 @@ class StartFileProbe extends "res://scripts/startup_menu.gd":
 	func _get_save_from_cmdline(user_args = PackedStringArray(), args = PackedStringArray()) -> String:
 		return "user://start_file_once_test.nml" if FileAccess.file_exists("user://start_file_once_test.nml") else ""
 
+	func _maybe_check_for_updates() -> void:
+		pass
+
 
 var _roots: Array
 var _scene_before: Node
@@ -24,7 +27,6 @@ func before_test() -> void:
 	_roots = E2EBoot.root_children(get_tree())
 	_scene_before = get_tree().current_scene
 	E2EBoot.arm_harness_mode()
-	UpdateChecker.set_enabled(false)
 	var state := {"version": SaveManager.SAVE_VERSION, "rules_version": OPRApiClient.rules_core_version("gf"),
 		"table": {}, "game_units": [], "objects": []}
 	FileAccess.open(SAVE, FileAccess.WRITE).store_string(JSON.stringify(state))
@@ -41,6 +43,8 @@ func after_test() -> void:
 		await get_tree().process_frame
 	get_tree().current_scene = _scene_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _roots)
+	var script = load("res://scripts/startup_menu.gd")
+	script.set("_start_file_opened", false)
 
 
 func _scene_is(path: String) -> bool:
