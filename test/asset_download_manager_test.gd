@@ -203,12 +203,16 @@ func test_a_manager_that_never_was_in_the_tree_asks_for_nothing() -> void:
 
 
 ## The menu's biome picture is still being prepared when the menu goes: no forest is added to a
-## scene that has left.
+## scene that has left. A rock and an oak that an earlier start left in the cache are read at once,
+## and the oak's worker job takes seconds: the wait goes by the clock, so no job outlives the test.
 func test_a_biome_picture_that_left_the_tree_prepares_no_forest() -> void:
-	var manifest := "res://assets/terrain/reference/hero/rock.json"
-	var rock: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(manifest))
-	var path := "user://reference_terrain_cache/%s.glb" % rock.sha256
-	AssetDownloadManager._in_flight[path] = true   # on its way: nothing here asks the network
+	var paths: Array[String] = []
+	for kind: String in ["rock", "oak"]:
+		var manifest := "res://assets/terrain/reference/hero/%s.json" % kind
+		var entry: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(manifest))
+		paths.append("user://reference_terrain_cache/%s.glb" % entry.sha256)
+	for path in paths:
+		AssetDownloadManager._in_flight[path] = true   # on its way: nothing here asks the network
 	var picture: Node3D = auto_free(preload("res://scripts/visual/grassland_reference.gd").new())
 	picture.biome = "frozen_tundra"
 	add_child(picture)
@@ -216,8 +220,9 @@ func test_a_biome_picture_that_left_the_tree_prepares_no_forest() -> void:
 	_prepare_into(picture, results)
 	await get_tree().process_frame
 	remove_child(picture)
-	var came := await _comes(results, "picture")
-	AssetDownloadManager._in_flight.erase(path)
+	var came := await _comes(results, "picture", 60000)
+	for path in paths:
+		AssetDownloadManager._in_flight.erase(path)
 	assert_bool(came).override_failure_message("the preparation never came back").is_true()
 	assert_object(picture.get("_biome_forest")).is_null()
 
@@ -242,9 +247,11 @@ func _file_into(m: AssetDownloadManager, path: String, results: Dictionary) -> v
 	results["file"] = await m._download_to(m._http, "https://cdn.invalid/file", "sha", path, 0)
 
 
-func _comes(results: Dictionary, tag: String) -> bool:
-	for i in 30:
-		if results.has(tag):
-			return true
+## True as soon as `tag` has a result; gives up after 30 frames, but not before `patience_ms`.
+func _comes(results: Dictionary, tag: String, patience_ms: int = 0) -> bool:
+	var until := Time.get_ticks_msec() + patience_ms
+	var frames := 0
+	while not results.has(tag) and (frames < 30 or Time.get_ticks_msec() < until):
 		await get_tree().process_frame
+		frames += 1
 	return results.has(tag)
