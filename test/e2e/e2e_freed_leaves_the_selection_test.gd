@@ -3,6 +3,8 @@ extends GdUnitTestSuite
 ## stands stays selected. Real: the main scene, the lists through the import door, the wheel's Delete, the delete received
 ## from the other table, the map editor's close.
 
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+
 var _t: SkirmishTable
 
 
@@ -80,3 +82,27 @@ func test_markers_laid_anew_leave_the_selection(timeout := 120000) -> void:
 	_select([_t.main.terrain_overlay.objective_meshes[0], stays])
 	_t.main._on_map_layout_closed()
 	assert_array(_selected()).override_failure_message("a replaced mission marker stays selected").contains_exactly([stays])
+
+
+## The mouse button holds a figure while the other player deletes its unit: the release finds nothing that was freed,
+## the drag is over, and a figure held along with it is back where it started.
+func test_a_delete_from_the_other_table_while_the_figure_is_held(held: String,
+		test_parameters := [["alone"], ["with another"]]) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	await _game("gf")
+	var table: ObjectManager = _t.main.object_manager
+	var other := _figure("Runners")
+	var was := other.global_position
+	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL   # any figure may be lifted
+	_select([_figure("Foes"), other] if held == "with another" else [_figure("Foes")])
+	_t.net.my_slot = 0   # this table may move both sides
+	table._start_dragging(Vector2(400, 300))
+	assert_bool(table._is_dragging).override_failure_message("fixture: nothing was lifted").is_true()
+	assert_object(table._drag_anchor_object).override_failure_message("fixture: the other figure is the held one") \
+		.is_same(_selected()[0])
+	_t.net.sync_unit_delete(_unit("Foes").unit_id)
+	await E2EBoot.settle(get_tree())
+	table._stop_dragging()
+	assert_bool(table._is_dragging).override_failure_message("the release did not end the drag").is_false()
+	assert_vector(other.global_position).override_failure_message("a figure held along did not go back") \
+		.is_equal_approx(was, Vector3.ONE * 0.001)
