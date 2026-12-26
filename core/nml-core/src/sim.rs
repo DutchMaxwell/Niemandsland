@@ -11183,7 +11183,14 @@ fn strike_phase_closest(
     // MEL-07c-fix (`EPOCH_73_V36`) — the strike Parry counts the host AND its
     // joined heroes, the same sum the Impact event reads (`parry_dice_total`).
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
-        def.parry_dice_total = Some(parry_dice_total(statics, next, ti));
+        let total = parry_dice_total(statics, next, ti);
+        let parries = if charging { charge_closest.is_parried(&def) } else { !def.parry_front_only };
+        def.parry_dice_total = Some(if parries { total } else { 0 });
+        if !parries && total > 0 && set != StrikeSet::NonCounter {   // rules-must-log, once per side struck
+            let line = format!("Parry: {} rolls no dice - it parries only a charge into its front", ut.name);
+            say_rule(tray, "parry", def.side, || line.clone());
+            shot.log.push(line);
+        }
     }
     stamp_blast_models(&mut def, next, ti, seams);
     // D-STEALTH — the def build's terrain gate (the melee leg consumes the
@@ -12587,7 +12594,7 @@ fn tray_charge_with_self_wounds(
     pre_melee_su: i64,
     pre_melee_tu: i64,
 ) -> Option<usize> {
-    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu, None);
+    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu);
     loser
 }
 
@@ -12615,8 +12622,8 @@ fn tray_charge_closest(
     charger_self_wounds: i64,
     pre_melee_su: i64,
     pre_melee_tu: i64,
-    charged_side: Option<crate::regiment::Arc>,
 ) -> (Option<usize>, MeleeCreditFlags) {
+    let charged_side = charge_closest.side;
     let mut charger_self_wounds = charger_self_wounds;
     let mut defender_self_wounds = 0;
     let regen_ignored_before = shot.regen_ignored;
@@ -18978,7 +18985,7 @@ fn resolve_with(
                 let tu_before = wounds_left(&next, ti);
                 let su_before = wounds_left(&next, si);
                 // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
-                let charge_closest = ChargeClosest::measure(statics, state, si, ti, seams, cover);
+                let charge_closest = ChargeClosest::measure(statics, state, si, ti, seams, cover).into_side(charged_side);
                 // D1-B5a: with `dice="table"` the whole melee is resolved on the
                 // tray instead, phase by phase in the table's own order. The
                 // loser's morale test began as the expected-value outcome the EV
@@ -19000,7 +19007,7 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
-                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu, charged_side);
+                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
                     if let Some(li) = li {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the

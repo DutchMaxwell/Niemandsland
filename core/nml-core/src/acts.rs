@@ -1539,7 +1539,8 @@ pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
 pub const PENDING_EPOCH_AOFR_IMPACT_ROWS: u32 = 210;
 /// Reserved (AoF: Regiments): a regiment braces against a charge to its front. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
-/// Reserved (AoF: Regiments): a regiment parries only to its front. Nothing reads it yet.
+/// Pending (AoF: Regiments): Parry rolls only against a unit that charges into the front (`Ctx::parry_front_only`, from the
+/// `front_only` of the rule's row). Below 212 a Parry weapon rolls against every strike.
 pub const PENDING_EPOCH_AOFR_PARRY_FRONT: u32 = 212;
 /// Reserved (AoF: Regiments): a regiment pivots after a melee. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_POST_MELEE_PIVOT: u32 = 213;

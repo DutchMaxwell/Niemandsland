@@ -1017,7 +1017,8 @@ pub(crate) fn profile_ev_with_regen(
     // on-6 AP sub-batch first ("most dangerous first"); 0 below the wave. Melee only — the
     // defender's Parry is a strike rule, never a volley one.
     if melee {
-        let cancels = parry_cancels(def, hits);
+        // A Regiments unit parries a charge only, never a strike back (`Ctx::parry_front_only`).
+        let cancels = if def.parry_front_only && !charging { 0.0 } else { parry_cancels(def, hits) };
         let six_cut = cancels.min(six_hits);
         six_hits -= six_cut;
         hits -= cancels;

@@ -23,7 +23,7 @@
   "RG-20": {"pending": "3.6"},
   "RG-21": {"pending": "3.7"},
   "RG-22": {"pending": "3.8"},
-  "RG-23": {"pending": "3.9"},
+  "RG-23": ["core/nml-core/src/tests/regiment/parry_front.rs::only_a_charge_into_the_front_is_parried", "core/nml-core/src/tests/regiment/parry_front.rs::the_side_of_the_charge_decides_on_the_dice", "core/nml-core/src/tests/regiment/parry_front.rs::a_charger_never_parries_the_strike_back", "core/nml-core/src/tests/regiment/parry_front.rs::every_bearer_parries_not_only_the_striking_rows", "core/nml-core/src/tests/regiment/parry_front.rs::the_estimate_counts_parry_only_for_a_charge_into_the_front"],
   "RG-24": {"pending": "3.11"},
   "RG-25": ["core/nml-core/src/tests/activation_shaken_pivot.rs::the_epoch_opens_one_signed_pivot_about_the_block_centre", "core/nml-core/src/tests/activation_shaken_pivot.rs::refuses_an_excessive_or_invalid_turn", "core/nml-core/src/tests/activation_shaken_pivot.rs::only_the_recovering_block_can_answer_and_it_cannot_move_or_attack"],
   "RG-26": {"pending": "3.13"},

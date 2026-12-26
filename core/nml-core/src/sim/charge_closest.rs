@@ -1,6 +1,7 @@
 //! GF and AoF army books 3.6.1 (Ferocious, Devout, Lucky, Destroyer, Warbound,
 //! Infected and Havocbound). Measure before moving any charger.
 use super::*;
+use crate::regiment::Arc;
 
 #[derive(Default)]
 pub(super) struct ChargeClosest {
@@ -8,6 +9,8 @@ pub(super) struct ChargeClosest {
     measured: bool,
     // Solo and unanimous charges need no allocation.
     exceptions: Vec<usize>,
+    /// The side of the target's block this charge hit, for every rule of the melee that asks for it; `None` counts as the front.
+    pub(super) side: Option<Arc>,
 }
 
 impl ChargeClosest {
@@ -37,6 +40,16 @@ impl ChargeClosest {
         result
     }
 
+    /// The same charge, into `side` of the target's block.
+    pub(super) fn into_side(self, side: Option<Arc>) -> Self {
+        Self { side, ..self }
+    }
+
+    /// May the charged unit `def` roll its Parry dice against this charge?
+    pub(super) fn is_parried(&self, def: &Ctx) -> bool {
+        !def.parry_front_only || matches!(self.side, None | Some(Arc::Front))
+    }
+
     pub(super) fn for_member(&self, mi: usize) -> bool {
         self.host != self.exceptions.contains(&mi)
     }
@@ -50,7 +63,10 @@ impl ChargeClosest {
         let mut att = ctx_of_melee(&statics[next.roster.profile[si]], next, si, seams.rules_epoch);
         att.resolution_cond_ap = seams.cond_ap_dice || rule_on(seams.rules_epoch, 1);
         att.measured_charge = self.measured;
-        let def = with_cond_ap_state(ctx_of(&statics[next.roster.profile[ti]], next, ti), statics, next, ti, seams);
+        let mut def = with_cond_ap_state(ctx_of(&statics[next.roster.profile[ti]], next, ti), statics, next, ti, seams);
+        if !self.is_parried(&def) {
+            def.parry_dice = 0;
+        }
         let split = !self.exceptions.is_empty() && seams.hero_attach && !seams.no_engage_fold;
         let mut price = |mi: usize| {
             let mut ctx = Ctx { target_closest: self.for_member(mi), ..att };
