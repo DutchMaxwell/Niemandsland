@@ -102,6 +102,40 @@ func _click(cell: Vector2i, edge := Vector2.ZERO) -> void:
 	await get_tree().process_frame
 
 
+func _button_centre(button: String) -> Vector2:
+	var b := _ed.find_child(button, true, false) as Button
+	assert_object(b).override_failure_message("no button '%s'" % button).is_not_null()
+	if b == null:
+		return Vector2.ZERO
+	return b.get_global_rect().get_center()
+
+
+func _click_at(at: Vector2) -> void:
+	_point_at(at)
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	Boot.click_canvas(_main.get_viewport(), at, false)
+	await Boot.settle(get_tree(), 2)
+
+
+## Shifts the grid until the Cancel button's centre is near a free cell edge, so a Walls press would add a wall.
+func _aim_at_free_wall_edge(at: Vector2) -> void:
+	var base: Vector2 = _ed.pan_offset
+	for dy in range(-18, 19):
+		for dx in range(-18, 19):
+			_ed.pan_offset = base + Vector2(dx, dy) * 2.0
+			_point_at(at)
+			var edge: Vector3i = _ed._get_edge_at_screen_pos(at)
+			if edge.x < 0:
+				continue
+			var cell := Vector2i(edge.x, edge.y)
+			if not _ed._is_valid_cell(cell):
+				continue
+			if _ed.free_walls.any(func(w: Dictionary) -> bool: return w["edge_cell"] == cell and w["edge_side"] == edge.z):
+				continue
+			return
+	fail("no free cell edge under the Cancel button")
+
+
 ## One stroke of the brush: the mode, the terrain, the mouse.
 func _paint(terrain: String, cell: Vector2i) -> void:
 	_press("ModePaintButton")
@@ -407,3 +441,72 @@ func test_a_guests_stroke_keeps_the_hosts_map() -> void:
 	_table_shows_it()
 	_press("↶ Undo")
 	assert_str(_map()).is_equal(synced)
+
+
+## A press on a question's Cancel button must not paint the map beneath it; the first map press after Cancel paints again.
+func test_cancel_of_a_question_does_not_paint_the_map(question: String, tool: String, test_parameters := [
+		["Clear", "Place"], ["Clear", "Walls"], ["Load", "Place"], ["Load", "Walls"]]) -> void:
+	await _load(BOARD)
+	await _open()
+	var loaded := _map()
+	_press("Mode%sButton" % tool)
+	if question == "Clear":
+		_press("Clear terrain")
+	else:
+		_ed.load_file_dialog.file_selected.emit(MAP_FILE)
+	var sheet_name := "%sConfirm" % question
+	assert_object(_ed.get_node_or_null(sheet_name)).override_failure_message("%s does not ask" % question).is_not_null()
+	if _ed.get_node_or_null(sheet_name) == null:
+		return
+	await Boot.settle(get_tree(), 2)
+	var at := _button_centre("Cancel%sButton" % question)
+	if tool == "Walls":
+		_aim_at_free_wall_edge(at)
+	else:
+		_point_at(at)
+		assert_bool(_ed._is_valid_cell(_ed._get_cell_at_screen_pos(at))).override_failure_message("the Cancel button is not over a table cell").is_true()
+	await _click_at(at)
+	assert_object(_ed.get_node_or_null(sheet_name)).override_failure_message("Cancel did not close the question").is_null()
+	assert_str(_map()).override_failure_message("Cancel left the %s tool's mark on the map" % tool).is_equal(loaded)
+	assert_int(_ed.placed_pieces.size()).is_equal(0)
+	assert_bool((_ed._undo_btn as Button).disabled).override_failure_message("Cancel left an undo step").is_true()
+	if tool == "Place":
+		await _click(_free_cell())
+		assert_int(_ed.placed_pieces.size()).override_failure_message("the map stays deaf after Cancel").is_equal(1)
+
+
+## A press on a question's Confirm button must not leave a piece from the press in the undo history; one Ctrl+Z brings
+## the map back whole, and the next map press paints at once.
+func test_confirm_of_a_question_leaves_no_extra_piece_in_undo() -> void:
+	await _load(BOARD)
+	await _open()
+	var loaded := _map()
+	_press("ModePlaceButton")
+	_press("Clear terrain")
+	assert_object(_ed.get_node_or_null("ClearConfirm")).override_failure_message("Clear terrain does not ask").is_not_null()
+	if _ed.get_node_or_null("ClearConfirm") == null:
+		return
+	await Boot.settle(get_tree(), 2)
+	var at := _button_centre("ConfirmClearButton")
+	_point_at(at)
+	assert_bool(_ed._is_valid_cell(_ed._get_cell_at_screen_pos(at))).override_failure_message("the Confirm button is not over a table cell").is_true()
+	await _click_at(at)
+	assert_object(_ed.get_node_or_null("ClearConfirm")).override_failure_message("Confirm did not close the question").is_null()
+	assert_str(_map()).override_failure_message("the map is not clear after Confirm").is_empty()
+	assert_int(_ed._undo_stack.size()).override_failure_message("Confirm left more than one undo step").is_equal(1)
+	var undo := InputEventKey.new()
+	undo.keycode = KEY_Z
+	undo.ctrl_pressed = true
+	undo.pressed = true
+	_main.get_viewport().push_input(undo)
+	var up := InputEventKey.new()
+	up.keycode = KEY_Z
+	up.ctrl_pressed = true
+	up.pressed = false
+	_main.get_viewport().push_input(up)
+	await Boot.settle(get_tree(), 2)
+	assert_str(_map()).override_failure_message("one Ctrl+Z brought an extra piece back").is_equal(loaded)
+	assert_int(_ed._undo_stack.size()).override_failure_message("the extra press left an undo step").is_equal(0)
+	_table_shows_it()
+	await _click(_free_cell())
+	assert_int(_ed.placed_pieces.size()).override_failure_message("the map stays deaf after Confirm").is_equal(1)

@@ -1963,8 +1963,15 @@ func _is_valid_inch_pos(inch_pos: Vector2) -> bool:
 	return expanded_rect.has_point(screen_pos)
 
 
+## The editor's questions sit over the grid, so their buttons must not also press the map beneath them.
+func _question_open() -> bool:
+	return get_node_or_null("ClearConfirm") != null or get_node_or_null("LoadConfirm") != null
+
+
 func _input(event: InputEvent) -> void:
 	if not visible:
+		return
+	if _question_open():
 		return
 	if defender_marker_target > 0 and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_on_close_pressed(); get_viewport().set_input_as_handled(); return
