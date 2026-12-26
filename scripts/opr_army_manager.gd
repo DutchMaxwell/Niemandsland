@@ -2546,6 +2546,7 @@ func clear_all() -> void:
 	unit_to_models.clear()
 	unit_to_game_unit.clear()
 	game_units.clear()
+	regiments.clear()   # their trays go with the table's objects
 	army_trays.clear()
 	armies_cleared.emit()
 	_scene_cache.clear()  # release parsed PackedScenes; rebuilt lazily on next spawn
