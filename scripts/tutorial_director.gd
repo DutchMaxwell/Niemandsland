@@ -942,10 +942,11 @@ func _state_already_satisfied(event: TutorialFlow.Event) -> bool:
 ## Pick the tutorial's highlighted unit: the local player's (player 1) unit with the
 ## most alive models, so the spotlight always has something real to point at.
 func _resolve_target_unit() -> void:
-	if _target_unit != null and _target_unit.get_alive_count() > 0 and not _target_nodes.is_empty():
+	if _target_unit != null and _target_unit.get_alive_count() > 0 and _has_valid_node(_target_nodes):
 		return
 	_target_unit = null
 	_target_nodes = []
+	_target_visuals = []
 	if _army_manager == null:
 		return
 	var units = _army_manager.get("game_units")
@@ -973,10 +974,11 @@ func _resolve_target_unit() -> void:
 ## The SECOND highlighted unit (T-02 multi step): the largest own unit that is not the
 ## primary target — same selection rules as _resolve_target_unit.
 func _resolve_second_unit() -> void:
-	if _second_unit != null and _second_unit.get_alive_count() > 0 and not _second_nodes.is_empty():
+	if _second_unit != null and _second_unit.get_alive_count() > 0 and _has_valid_node(_second_nodes):
 		return
 	_second_unit = null
 	_second_nodes = []
+	_second_visuals = []
 	if _army_manager == null:
 		return
 	var units = _army_manager.get("game_units")
@@ -997,6 +999,13 @@ func _resolve_second_unit() -> void:
 		if model != null and is_instance_valid(model.node):
 			_second_nodes.append(model.node)
 	_second_visuals = _collect_visuals(_second_nodes)
+
+
+func _has_valid_node(nodes: Array) -> bool:
+	for node in nodes:
+		if is_instance_valid(node):
+			return true
+	return false
 
 
 ## All VisualInstance3D under the given nodes (cached per step; AABBs are then

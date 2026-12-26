@@ -312,3 +312,344 @@ func test_next_round_with_three_neutral_markers_writes_only_its_usual_lines() ->
 		.is_equal(["— Round 2 —"])
 	assert_int(main.opr_army_manager.current_round).is_equal(2)
 	assert_array(main.terrain_overlay.get_objective_owners()).is_equal([0, 0, 0])
+
+
+## ===== Lesson 8 on the bundled board: import replaces the old army and lesson 11 lights the new one =====
+
+const PROGRESS_CFG := "user://test_tutorial_lesson_cures.cfg"
+const ARMY_LIST := "res://assets/tutorial/tutorial_army_p1.json"
+
+
+func _fresh_progress() -> TutorialProgress:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS_CFG))
+	var progress := TutorialProgress.new(PROGRESS_CFG)
+	progress.set_assessment(true, false)
+	for id in ["T-01", "T-03", "T-04", "T-05", "T-06", "T-07"]:
+		progress.mark_lesson_completed(id)
+	return progress
+
+
+func _click_control(control: Control) -> void:
+	var vp := main.get_viewport()
+	var at := control.get_global_rect().get_center()
+	Boot.motion_canvas(vp, at)
+	Boot.click_canvas(vp, at, true)
+	Boot.click_canvas(vp, at, false)
+
+
+func _wait_until(check: Callable, ms: int = 15000) -> bool:
+	var deadline := Time.get_ticks_msec() + ms
+	while Time.get_ticks_msec() < deadline:
+		if bool(check.call()):
+			return true
+		await _runner.simulate_frames(1)
+	return bool(check.call())
+
+
+func _skip_button(director: TutorialDirector) -> Button:
+	var coach := director.get_node_or_null("TutorialCoachMark")
+	if coach == null:
+		return null
+	for node in coach.find_children("*", "Button", true, false):
+		var button := node as Button
+		if button != null and button.text == "SKIP LESSON":
+			return button
+	return null
+
+
+func _skip_lesson(director: TutorialDirector) -> void:
+	var button := _skip_button(director)
+	assert_object(button).override_failure_message("fixture: no SKIP LESSON button").is_not_null()
+	if button == null:
+		return
+	_click_control(button)
+	await Boot.settle(get_tree())
+
+
+func _start_at_lesson8() -> TutorialDirector:
+	SoloHarness.tutorial_mode(main, true)
+	var progress := _fresh_progress()
+	var director := _new_director()
+	director.begin(progress)
+	await Boot.settle(get_tree())
+	assert_str(String(director.flow.current_lesson().get("id", ""))) \
+		.override_failure_message("fixture: resume did not land on T-02").is_equal("T-02")
+	assert_object(director._target_unit).override_failure_message("fixture: T-02 did not resolve a target unit").is_not_null()
+	await _skip_lesson(director)
+	assert_str(String(director.flow.current_lesson().get("id", ""))) \
+		.override_failure_message("fixture: skipping T-02 did not jump to T-08").is_equal("T-08")
+	assert_str(String(director.flow.current_step().get("id", ""))).is_equal("menu")
+	return director
+
+
+func _model_point(node: Node3D) -> Vector2:
+	var vp := main.get_viewport()
+	var cam := vp.get_camera_3d()
+	for dy in [0.016, 0.03, 0.01, 0.0]:
+		var pt := cam.unproject_position(node.global_position + Vector3(0.0, dy, 0.0))
+		if not vp.get_visible_rect().has_point(pt):
+			continue
+		if main.object_manager._get_object_at_position(pt) == node:
+			return pt
+	return Vector2.INF
+
+
+func _right_click_model_node(node: Node3D) -> bool:
+	var vp := main.get_viewport()
+	for attempt in 2:
+		var pt := _model_point(node)
+		if pt == Vector2.INF:
+			main.camera_pivot.focus_on(node.global_position)
+			await Boot.settle(get_tree())
+			continue
+		Boot.motion_canvas(vp, pt)
+		await _runner.simulate_frames(1)
+		var at := vp.get_screen_transform() * pt
+		for pressed in [true, false]:
+			var ev := InputEventMouseButton.new()
+			ev.button_index = MOUSE_BUTTON_RIGHT
+			ev.pressed = pressed
+			ev.position = at
+			ev.global_position = at
+			vp.push_input(ev)
+		var menu: RadialMenu = main.radial_menu_controller.radial_menu
+		var deadline := Time.get_ticks_msec() + 2000
+		while Time.get_ticks_msec() < deadline and not menu.is_open():
+			await get_tree().process_frame
+		await _runner.simulate_frames(2)
+		return menu.is_open()
+	return false
+
+
+func _activate_p1_through_radial() -> bool:
+	for unit in main.opr_army_manager.get_game_units_for_player(1):
+		for raw in unit.get_alive_models():
+			var node: Node3D = (raw as ModelInstance).node
+			if node == null or not is_instance_valid(node):
+				continue
+			if not await _right_click_model_node(node):
+				continue
+			var menu: RadialMenu = main.radial_menu_controller.radial_menu
+			if await _pick(menu, "toggle_activate"):
+				await Boot.settle(get_tree())
+				return true
+	return false
+
+
+func _open_import_dialog(director: TutorialDirector) -> OPRImportDialog:
+	if not main.left_panel_scroll.visible:
+		_click_control(main.hamburger_button)
+		await _wait_until(func() -> bool: return main.left_panel_scroll.visible, 4000)
+	await _wait_until(func() -> bool:
+		return String(director.flow.current_step().get("id", "")) == "import_open", 4000)
+	main.left_panel_scroll.ensure_control_visible(main.import_opr_btn)
+	await _runner.simulate_frames(2)
+	_click_control(main.import_opr_btn)
+	var dialog := main.opr_import_dialog as OPRImportDialog
+	await _wait_until(func() -> bool:
+		return dialog.visible and String(director.flow.current_step().get("id", "")) == "import", 4000)
+	return dialog
+
+
+func _give_parsed_list(dialog: OPRImportDialog) -> OPRApiClient.OPRArmy:
+	var client := OPRApiClient.new()
+	var army := client.build_army_offline(JSON.parse_string(FileAccess.get_file_as_string(ARMY_LIST)))
+	client.free()
+	dialog.set_player(1)
+	var link := "offline://tutorial_army_p1"
+	dialog.share_link_input.text = link
+	dialog._preview_link = link
+	dialog._preview_army = army
+	dialog._show_loaded()
+	dialog._update_preview()
+	dialog.import_btn.disabled = false
+	return army
+
+
+func _wait_for_replace_card() -> PromptCard:
+	var deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		for node in get_tree().root.get_children():
+			var card := node as PromptCard
+			if card != null and not card.is_queued_for_deletion() and card.title == "Replace the army?":
+				await _runner.simulate_frames(3)
+				return card
+		await get_tree().process_frame
+	return null
+
+
+func _press_import(dialog: OPRImportDialog) -> PromptCard:
+	_give_parsed_list(dialog)
+	_click_control(dialog.import_btn)
+	var card := await _wait_for_replace_card()
+	assert_object(card).override_failure_message("Import army asked no Replace/Keep question").is_not_null()
+	if card != null:
+		assert_str(card.ok_button.text).is_equal("Replace")
+		assert_str(card.cancel_button.text).is_equal("Keep")
+	return card
+
+
+func _import_p1_with_replace(director: TutorialDirector) -> bool:
+	var dialog := await _open_import_dialog(director)
+	var card := await _press_import(dialog)
+	if card == null:
+		return false
+	_click_control(card.ok_button)
+	var done := await _wait_until(func() -> bool:
+		return String(director.flow.current_lesson().get("id", "")) != "T-08" \
+			and main.opr_army_manager.armies.has(1), 30000)
+	main.opr_army_manager.settle_spawn_drop()
+	await Boot.settle(get_tree())
+	return done
+
+
+func _mouse_drag_model(node: Node3D, to: Vector3) -> void:
+	var vp := main.get_viewport()
+	var cam := vp.get_camera_3d()
+	var from_px := cam.unproject_position(node.global_position + Vector3(0.0, 0.016, 0.0))
+	var step := (cam.unproject_position(to) - from_px) / 10.0
+	Boot.motion_canvas(vp, from_px)
+	Boot.click_canvas(vp, from_px, true)
+	for i in 10:
+		Boot.motion_canvas(vp, from_px + step * (i + 1), step)
+		await _runner.simulate_frames(2)
+	Boot.click_canvas(vp, from_px + step * 10.0, false)
+	await _runner.simulate_frames(4)
+	await Boot.settle(get_tree())
+
+
+func test_lesson8_import_replaces_the_army_and_lesson_11_lights_the_new_unit() -> void:
+	await _load_board()
+	if not await _activate_p1_through_radial():
+		assert_bool(false).override_failure_message("activating a player 1 unit through the radial menu failed").is_true()
+		return
+	assert_bool(main.opr_army_manager.is_deployment_phase()).override_failure_message(
+		"activating a unit left the table in deployment").is_false()
+	var old_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	var director := await _start_at_lesson8()
+
+	var completed: Array[String] = []
+	director.lesson_completed.connect(func(id: String) -> void: completed.append(id))
+	if not await _import_p1_with_replace(director):
+		assert_bool(false).override_failure_message("the import never finished (step=%s)" % str(director.flow.current_step().get("id", ""))).is_true()
+		return
+	assert_array(completed).override_failure_message("lesson T-08 did not complete: %s" % str(completed)).contains(["T-08"])
+	assert_str(String(director.flow.current_lesson().get("id", ""))).is_not_equal("T-08")
+	var new_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	if new_ids.is_empty():
+		assert_bool(false).override_failure_message("the new army spawned no units").is_true()
+		return
+	for old_id in old_ids:
+		assert_array(new_ids).override_failure_message("an old unit survived the replace: %s" % str(old_id)).not_contains([old_id])
+	assert_str(String((main.opr_army_manager.armies[1] as OPRApiClient.OPRArmy).name)).is_equal("Battle Brothers")
+
+	await _skip_lesson(director)
+	await _skip_lesson(director)
+	assert_bool(await _wait_until(func() -> bool:
+		return String(director.flow.current_lesson().get("id", "")) == "W7" \
+			and String(director.flow.current_step().get("id", "")) == "trail", 5000)) \
+		.override_failure_message("W7 did not reach the trail step (lesson=%s step=%s)" % [
+			director.flow.current_lesson().get("id", ""), director.flow.current_step().get("id", "")]).is_true()
+	assert_object(director._target_unit).override_failure_message("W7 trail step lit no unit").is_not_null()
+	if director._target_unit == null:
+		return
+	if not new_ids.has(director._target_unit.unit_id):
+		assert_bool(false).override_failure_message("W7 lit the old unit %s, not one of the new army" % director._target_unit.unit_id).is_true()
+		return
+	var target_model: ModelInstance = null
+	var first_node: Node3D = null
+	for raw in director._target_unit.get_alive_models():
+		var model := raw as ModelInstance
+		if model == null or not is_instance_valid(model.node):
+			continue
+		if first_node == null:
+			first_node = model.node
+		if _model_point(model.node) != Vector2.INF:
+			target_model = model
+			break
+	if target_model == null and first_node != null:
+		main.camera_pivot.focus_on(first_node.global_position)
+		await Boot.settle(get_tree())
+		for raw in director._target_unit.get_alive_models():
+			var model := raw as ModelInstance
+			if model != null and is_instance_valid(model.node) and _model_point(model.node) != Vector2.INF:
+				target_model = model
+				break
+	assert_object(target_model).override_failure_message("no model of the lit unit is under the mouse").is_not_null()
+	if target_model == null:
+		return
+	var node: Node3D = target_model.node
+	await _mouse_drag_model(node, node.global_position + Vector3(0.0, 0.0, 2.0 * 0.0254))
+	assert_str(String(director.flow.current_step().get("id", ""))) \
+		.override_failure_message("dragging the lit unit did not end the trail step").is_equal("cap")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS_CFG))
+
+
+func test_lesson8_keep_leaves_the_old_army_and_a_second_try_with_replace_works() -> void:
+	await _load_board()
+	if not await _activate_p1_through_radial():
+		assert_bool(false).override_failure_message("activating a player 1 unit through the radial menu failed").is_true()
+		return
+	var old_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	var director := await _start_at_lesson8()
+	var dialog := await _open_import_dialog(director)
+	var card := await _press_import(dialog)
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	_click_control(card.cancel_button)
+	await Boot.settle(get_tree())
+	assert_str(String(director.flow.current_step().get("id", ""))) \
+		.override_failure_message("Keep moved the lesson off its import step").is_equal("import")
+	var held_ids: Array = main.opr_army_manager.get_game_units_for_player(1).map(
+		func(unit: GameUnit) -> String: return unit.unit_id)
+	assert_array(held_ids).override_failure_message("Keep changed player 1's units").is_equal(old_ids)
+	assert_bool(main.opr_army_manager.armies.has(1)).is_false()
+
+	var second := await _open_import_dialog(director)
+	var second_card := await _press_import(second)
+	assert_object(second_card).is_not_null()
+	if second_card == null:
+		return
+	_click_control(second_card.ok_button)
+	assert_bool(await _wait_until(func() -> bool:
+		return String(director.flow.current_lesson().get("id", "")) != "T-08" \
+			and main.opr_army_manager.armies.has(1), 30000)) \
+		.override_failure_message("the second try with Replace did not import").is_true()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PROGRESS_CFG))
+
+
+func test_after_the_track_finished_the_same_import_is_locked_again() -> void:
+	await _load_board()
+	SoloHarness.tutorial_mode(main, true)
+	if not await _activate_p1_through_radial():
+		assert_bool(false).override_failure_message("activating a player 1 unit through the radial menu failed").is_true()
+		return
+	SoloHarness.tutorial_finished(main, true)
+	await Boot.settle(get_tree())
+	# No director runs now: open the dialog through the table's own button and import.
+	var dialog := main.opr_import_dialog as OPRImportDialog
+	main.left_panel_scroll.show()
+	main.left_panel_scroll.ensure_control_visible(main.import_opr_btn)
+	await _runner.simulate_frames(2)
+	_click_control(main.import_opr_btn)
+	assert_bool(await _wait_until(func() -> bool: return dialog.visible, 4000)).is_true()
+	_give_parsed_list(dialog)
+	var before: int = main.battle_log.entries().size()
+	_click_control(dialog.import_btn)
+	await Boot.settle(get_tree())
+	for _i in 10:
+		await _runner.simulate_frames(2)
+	for node in get_tree().root.get_children():
+		assert_bool(node is PromptCard) \
+			.override_failure_message("a finished tutorial still asks Replace after the lock").is_false()
+	var lines: Array[String] = []
+	var entries: Array = main.battle_log.entries()
+	for i in range(before, entries.size()):
+		lines.append(str((entries[i] as Dictionary).get("text", "")))
+	assert_array(lines).override_failure_message("the refused import wrote: %s" % str(lines)) \
+		.contains(["Armies are locked once deployment starts. Start a new game to change armies."])
+	assert_bool(main.opr_army_manager.armies.has(1)).is_false()

@@ -17338,6 +17338,8 @@ func _army_seat_taken(slot: int) -> bool:
 
 
 func _army_replace_locked(slot: int) -> bool:
+	if _tutorial_mode:
+		return false
 	var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
 	return _army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase())
 
