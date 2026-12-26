@@ -13,7 +13,7 @@ kept as written.
 
 ## [0.3.17.0-alpha] — 2026-12-26
 
-- **Firefight and Skirmish.** Automatic now handles all the army rules in both games. When a rule lets you pick between targets, the game asks you. See [known issues](docs/KNOWN_ISSUES.md) for the choices and effects that still have limits.
+- **Firefight and Skirmish.** Automatic now handles all the army rules in both games. When a rule lets you pick between targets, the game asks you. See [known issues](https://github.com/DutchMaxwell/Niemandsland/blob/v0.3.17.0-alpha/docs/KNOWN_ISSUES.md) for the choices and effects that still have limits.
 - The downloadable game once again applies army rules that 0.3.16 skipped, including extra movement from **Bounding Aura** and attacks on arrival from reserve with **Surprise Attack**.
 - **Second Wind** clears Fatigue and gives your unit another full activation. It can move, shoot, charge or cast again.
 - If your army has **Re-Deployment**, reposition up to two units after both armies deploy. This works against NACHTMAHR, on a shared Automatic table and online.
@@ -44,7 +44,7 @@ kept as written.
 
 ### Known issues
 
-See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/blob/main/docs/KNOWN_ISSUES.md).
+See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/blob/v0.3.17.0-alpha/docs/KNOWN_ISSUES.md).
 
 <details>
 <summary>Full list of changes in 0.3.17</summary>
@@ -70,7 +70,7 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 - In Grimdark Future, Age of Fantasy and Regiments, choose a target for Fatigue Debuff before anyone rolls. Only that unit tests Morale. A single target needs no question. (#5759)
 - You choose which friendly units get a Buff and which enemies get a Debuff when there are more targets than you can pick. Close the card to let the game choose. The battle log says who made the choice. (#5680)
 - You can pick a unit for a Buff, Debuff or Tag even if only its joined Hero is visible and in range. Extended Buff Range counts the Hero at either end of the last stretch. The log names the rule when another unit passes the bonus on. (#5687, #5753)
-- Outside Regiments, Speed Debuff cuts a lone model’s Advance by 2″ or its Rush or Charge by 4″. Holding still keeps the penalty, even with a Hit & Run step after shooting. See the [limits on timing and groups](docs/KNOWN_ISSUES.md). (#5699)
+- Outside Regiments, Speed Debuff cuts a lone model’s Advance by 2″ or its Rush or Charge by 4″. Holding still keeps the penalty, even with a Hit & Run step after shooting. See the [limits on timing and groups](https://github.com/DutchMaxwell/Niemandsland/blob/v0.3.17.0-alpha/docs/KNOWN_ISSUES.md). (#5699)
 - The Speed Debuff card skips groups of several models without a joined Hero. You still cannot pick one model out of a group. (#5680)
 - When attacking a marked enemy, choose whether to spend a Precision Tag or Piercing Tag marker or save it for later. (#5608)
 - At activation, choose whether to risk Reckless Piercing. On a 1, enemies get AP(+1) against your unit this round. On a 2+, your unit gets AP(+1) this round. (#5621)
