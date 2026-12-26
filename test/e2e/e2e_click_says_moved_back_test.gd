@@ -28,31 +28,39 @@ func _import_one(unit_name: String, player: int) -> GameUnit:
 	return null
 
 
-func _canvas(node: Node3D) -> Vector2:
-	return _t.main.get_viewport().get_camera_3d().unproject_position(node.global_position + Vector3(0.0, 0.016, 0.0))
+func _figures(u: GameUnit) -> void:
+	for m: ModelInstance in u.models:
+		m.node.add_to_group("miniature")
 
 
+## A plain click through the drag path: press, release, no motion.
 func _click(node: Node3D) -> void:
-	var vp: Viewport = _t.main.get_viewport()
-	var p := _canvas(node)
-	E2EBoot.click_canvas(vp, p, true)
+	var om: Node3D = _t.main.object_manager
+	var at: Vector3 = node.global_position * Vector3(1, 0, 1)
+	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
+	om._deselect_all()
+	om._add_to_selection(node)
+	om._start_dragging(cam.unproject_position(at))
 	await _t.runner.simulate_frames(1)
-	E2EBoot.click_canvas(vp, p, false)
-	await E2EBoot.settle(get_tree())
+	om._stop_dragging()
+	await get_tree().create_timer(0.3).timeout
+	await _t.runner.simulate_frames(10)
 
 
+## A real drag of `node` by `dx_in` inches: grab, move, release.
 func _drag(node: Node3D, dx_in: float) -> void:
-	var vp: Viewport = _t.main.get_viewport()
-	var cam := vp.get_camera_3d()
-	var p := _canvas(node)
-	var to := cam.unproject_position(node.global_position + Vector3(dx_in * INCH, 0.0, 0.0) + Vector3(0.0, 0.016, 0.0))
-	E2EBoot.click_canvas(vp, p, true)
-	await _t.runner.simulate_frames(1)
+	var om: Node3D = _t.main.object_manager
+	var at: Vector3 = node.global_position * Vector3(1, 0, 1)
+	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
+	om._deselect_all()
+	om._add_to_selection(node)
+	om._start_dragging(cam.unproject_position(at))
 	for i in 4:
-		E2EBoot.motion_canvas(vp, p.lerp(to, (i + 1) / 4.0), (to - p) / 4.0)
+		om._update_drag(cam.unproject_position(at + Vector3(dx_in * INCH, 0, 0) * (i + 1) / 4.0))
 		await _t.runner.simulate_frames(1)
-	E2EBoot.click_canvas(vp, to, false)
-	await E2EBoot.settle(get_tree())
+	om._stop_dragging()
+	await get_tree().create_timer(0.3).timeout
+	await _t.runner.simulate_frames(10)
 
 
 func _said(needle: String) -> bool:
@@ -65,6 +73,8 @@ func test_a_click_without_motion_on_the_wrong_turn_does_not_say_moved_back() -> 
 	var theirs := await _import_one("Wolf Veteran Combat Walker", 2)
 	assert_object(mine).is_not_null()
 	assert_object(theirs).is_not_null()
+	_figures(mine)
+	_figures(theirs)
 	mine.models[0].node.global_position = Vector3(-3.0 * INCH, 0.0, 0.0)
 	theirs.models[0].node.global_position = Vector3(3.0 * INCH, 0.0, 0.0)
 	await E2EBoot.settle(get_tree())
