@@ -73,7 +73,8 @@ pub fn block(state: &State, u: usize) -> Option<Block> {
     }
     let files = usize::from(pose.frontage);
     let start_files = files.min(usize::from(pose.start_models).max(1));
-    let ranks = alive.div_ceil(files);
+    // a Hero in the front row pushes models back, so the last occupied rank is the one of all of them together
+    let ranks = if living_heroes(state, u).next().is_none() { alive.div_ceil(files) } else { seats_at(state, u, start_files, files).0.ranks() };
     let (w, d) = base_m(state, u);
     let half_extents = [start_files as f64 * w / 2.0, ranks as f64 * d / 2.0];
     let (s, c) = pose.facing_rad.sin_cos();
@@ -296,11 +297,22 @@ impl Seats {
 
 /// The places of block `u` with its living joined heroes, and who they are in join order; `None` without a block.
 fn seats(state: &State, u: usize) -> Option<(Seats, Vec<usize>)> {
-    let b = block(state, u)?;
+    block(state, u).map(|b| seats_at(state, u, usize::from(b.start_frontage), usize::from(b.frontage)))
+}
+
+fn seats_at(state: &State, u: usize, start_frontage: usize, frontage: usize) -> (Seats, Vec<usize>) {
+    let base = |m: usize| -> [f64; 2] { base_m(state, m).into() };
     let heroes: Vec<usize> = living_heroes(state, u).collect();
-    let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h)).map(|(w, d)| [w, d]).collect();
-    let (w, d) = base_m(state, u);
-    Some((Seats::new([w, d], state.positions[u].len(), &bases, usize::from(b.start_frontage), usize::from(b.frontage)), heroes))
+    let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base(h)).collect();
+    (Seats::new(base(u), state.positions[u].len(), &bases, start_frontage, frontage), heroes)
+}
+
+/// The slots of block `u`'s own models as they stand with its living joined heroes (`hero_block_slots`).
+pub(crate) fn own_slots(state: &State, u: usize, b: &Block) -> Vec<[f64; 2]> {
+    let bases: Vec<[f64; 2]> = living_heroes(state, u).map(|h| base_m(state, h).into()).collect();
+    let mut slots = hero_block_slots(base_m(state, u).into(), state.positions[u].len(), &bases, usize::from(b.frontage));
+    slots.truncate(state.positions[u].len());
+    slots
 }
 
 /// Every host cell of a block's whole rectangle, `[x, z]` in metres in the block's frame, the empty files of a short last

@@ -1,0 +1,61 @@
+//! A block with a fitting Hero in its front row (AoF: Regiments Advanced Rules v3.6.1, p.6, Heroes & Units with Mixed Base
+//! Sizes; spec RG-01b, RG-05, RG-29): its frame ends behind the last rank the Hero pushed back, and after a move everybody
+//! stands on a place of their own. 25 mm bases, five files.
+use crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE as MOVE;
+use crate::mv::step::MoveRules;
+use crate::regiment::{block, hero_block_slots};
+use crate::state::{Profiles, RegimentPose, State};
+use crate::IN2M;
+use std::rc::Rc;
+
+const BASE: f64 = 0.025;
+
+/// Unit 0 of `n` models with Hero unit 1 on a `hero` base (metres) in its front row, the front edge's middle at the
+/// board's centre, facing +z; units 2 and 3 far away.
+fn with_hero(n: usize, hero: [f64; 2]) -> State {
+    let mut st = crate::sim::tests::four_unit_line();
+    let own = vec![st.profiles.list[0].clone(); 4];
+    let mut list = own;
+    for (u, [w, d]) in [(0, [BASE; 2]), (1, hero)] {
+        (list[u].game_system, list[u].base_w_mm, list[u].base_d_mm) = ("aofr".into(), w * 1000.0, d * 1000.0);
+    }
+    st.profiles = Rc::new(Profiles { list, index: Default::default() });
+    st.roster = Rc::new(crate::state::Roster { keys: st.roster.keys.clone(), index: st.roster.index.clone(), profile: vec![0, 1, 2, 3] });
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+    let slots = hero_block_slots([BASE; 2], n, &[hero], 5);
+    let front = slots.iter().take(n).map(|s| s[1]).fold(f64::MIN, f64::max) + BASE / 2.0;
+    let at = |s: &[f64; 2]| [s[0], 0.0, s[1] - front];
+    (st.positions[0], st.positions[1]) = (slots[..n].iter().map(at).collect(), vec![at(&slots[n])]);
+    st.positions[2] = vec![[30.0 * IN2M, 0.0, 20.0 * IN2M]];
+    st.positions[3] = vec![[-30.0 * IN2M, 0.0, 20.0 * IN2M]];
+    (st.alive, st.wounds) = (vec![n as i64, 1, 1, 1], vec![vec![1; n], vec![1], vec![1], vec![1]]);
+    st.radii = Rc::new(vec![vec![BASE / 2.0; n], vec![hero[0] / 2.0], vec![BASE / 2.0], vec![BASE / 2.0]]);
+    st.regiment = vec![Some(RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 5, start_models: 10 }), None, None, None];
+    st
+}
+
+/// The frame ends at the last occupied rank: ten models and a Hero on one place stand in three ranks, and so do ten and a
+/// Hero on four; nine and a Hero fill two.
+#[test]
+fn the_frame_ends_behind_the_rank_the_hero_pushed_back() {
+    for (n, hero, ranks) in [(10, [BASE; 2], 3.0), (9, [BASE; 2], 2.0), (10, [2.0 * BASE; 2], 3.0), (2, [2.0 * BASE; 2], 2.0), (10, [0.032; 2], 2.0)] {
+        let b = block(&with_hero(n, hero), 0).unwrap();
+        assert!((2.0 * b.half_extents[1] - ranks * BASE).abs() < 1e-9, "{n} models, Hero {hero:?}: {} ranks deep", 2.0 * b.half_extents[1] / BASE);
+        assert!((b.centre[2] + ranks * BASE / 2.0).abs() < 1e-9, "{n} models, Hero {hero:?}: centre {}", b.centre[2]);
+    }
+}
+
+/// After an Advance straight ahead every model and the Hero stand six inches further, each on its own place.
+#[test]
+fn a_move_keeps_everybody_on_a_place_of_their_own() {
+    for (n, hero) in [(10, [BASE; 2]), (9, [BASE; 2]), (10, [2.0 * BASE; 2]), (3, [2.0 * BASE; 2]), (10, [0.032; 2])] {
+        let st = with_hero(n, hero);
+        let land = MoveRules { rules_epoch: MOVE }.plain_move(&st, &crate::mv::step::tests::board(vec![]), 0, [0.0, 0.0, (12.0 * IN2M) as f32], 6.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a landing");
+        assert_eq!(land.movers.len(), n + 1);
+        for (m, e) in land.movers.iter().zip(&land.end) {
+            let from = st.positions[m.unit][m.model];
+            assert!((f64::from(e[0]) - from[0]).abs() < 1e-4 && (f64::from(e[2]) - from[2] - 6.0 * IN2M).abs() < 1e-4,
+                "{n} models, Hero {hero:?}: unit {} model {} from {from:?} to {e:?}", m.unit, m.model);
+        }
+    }
+}
