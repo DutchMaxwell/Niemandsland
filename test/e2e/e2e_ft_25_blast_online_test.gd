@@ -30,8 +30,9 @@ func _place(u: GameUnit, x_in: float, z_in: float) -> void:
 		(u.models[k] as ModelInstance).node.global_position = Vector3(x_in * INCH, 0, (z_in + k * 1.5) * INCH)
 
 
-## The host's Blast(3) shot at Squad beside Mates; `answer` = the guest's reply (null = none). Returns the requests sent.
-func _volley(answer: Variant, timeout_s: float) -> Array:   # answer: "mates" or null
+## The host's Blast(3) shot at Squad beside Mates; `answer` = the guest's reply ("mates", [] = Automatic, null = none).
+## Returns the requests sent.
+func _volley(answer: Variant, timeout_s: float) -> Array:
 	_t.seat_guest(timeout_s)
 	var a := _t.unit("gff", 1, "Gunner", 1, 1, 0.0, 0.0, {"name": "Mortar", "range_in": 24, "attacks": 1, "count": 1, "rules": ["Blast(3)"]})
 	a.unit_properties["quality"] = 2
@@ -58,7 +59,8 @@ func _volley(answer: Variant, timeout_s: float) -> Array:   # answer: "mates" or
 			if str(f["p"]["kind"]) == "choice":
 				asked.append(f)
 				if answer != null:
-					_t.answer_owner(int(f["p"]["req"]), [mates.unit_id])
+					var picks: Array = [mates.unit_id] if typeof(answer) == TYPE_STRING and str(answer) == "mates" else []
+					_t.answer_owner(int(f["p"]["req"]), picks)
 			else:   # the guest rolls its own saves: it answers with its faces (all 6s here; the split is asserted, not the saves)
 				var sixes: Array = []
 				sixes.resize(int(f["p"]["count"]))
@@ -87,3 +89,12 @@ func test_no_answer_keeps_the_automatic_split(timeout := 120000) -> void:
 		.override_failure_message("the automatic split: %s" % [_t.lines]).is_equal(1)
 	assert_bool(_t.lines.any(func(l: String) -> bool: return l.find("no answer to the") != -1 and l.find("automatic pick stands") != -1)) \
 		.override_failure_message("one line names the missing answer: %s" % [_t.lines]).is_true()
+
+
+func test_automatic_is_an_answer_not_a_missing_one(timeout := 120000) -> void:
+	var asked := await _volley([], 10.0)
+	assert_int(asked.size()).override_failure_message("one owner request: %s" % [_t.net.wire]).is_equal(1)
+	assert_int(_t.count("Blast(3): 1 hit -> 2 on Squad, 1 on units within reach, 0 lost")) \
+		.override_failure_message("the automatic split: %s" % [_t.lines]).is_equal(1)
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.find("no answer to the") != -1)) \
+		.override_failure_message("an explicit Automatic must not read as no answer: %s" % [_t.lines]).is_false()
