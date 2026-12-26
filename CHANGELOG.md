@@ -18,6 +18,7 @@ kept as written.
 - **Second Wind** clears Fatigue and gives your unit another full activation. It can move, shoot, charge or cast again.
 - If your army has **Re-Deployment**, reposition up to two units after both armies deploy. This works against NACHTMAHR, on a shared Automatic table and online.
 - On a shared table or online, **Delayed Action** adds **Pass** to the unit menu on Automatic. Use it when your opponent has more units left to activate than you do. After your unit acts, **Coordinate** lets you choose which friendly unit goes next.
+- **Wait for NACHTMAHR to finish.** You used to be able to shoot, charge or cast while NACHTMAHR’s dice were still rolling. Both attacks could use the same dice, one attack could disappear or a destroyed unit could still shoot. This also happens in 0.3.16. The game now asks you to wait. (#5851)
 
 ### Download
 
@@ -494,6 +495,10 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 
 **Other fixes**
 
+- While NACHTMAHR acts, the table says “Wait for the computer to finish its activation.” Activate, shooting, charging, casting, End, Auto move, dragging and Next Round all wait. You spend nothing. Try the same action again when NACHTMAHR finishes. (#5851)
+- You still make saves, place wounds, strike back and move after melee when asked. You can also select units, look around, measure and read cards. (#5851)
+- Roll, Quick and the re-roll buttons now wait until the game’s dice are off the table. (#5851)
+- If you have an activation open, F11 waits until you finish it. (#5851)
 - The game no longer closes if something you selected or are dragging disappears or is replaced. You can safely activate a unit after clearing a Regiments table, deleting a regiment or loading a save. You can also let go of something the other player just removed. (#5848)
 - Pressing F11 while a saved game is still loading no longer closes the game. (#5850)
 - The opening “Rules you apply by hand” card and the battle log no longer ask you to apply an automatic aura twice. Examples include Bravery in Firefight and Shred when Shooting in Skirmish. (#5735)
