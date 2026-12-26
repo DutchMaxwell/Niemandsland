@@ -647,7 +647,7 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 	main.solo_ai_slots = {2: true} if runner == RUNNER_HUMAN_CHARGE else {1: true, 2: true}
 	if runner == RUNNER_HUMAN_CHARGE:
 		SoloHarness.auto_saves(main)   # the human charger's saves against the strike-back roll on the tray, no card
-		SoloHarness.hold_ai_reply(main)   # the AI seat's reply would act with the units the case records (a Shaken unit recovers)
+		RoundHarness.hold_ai_reply_from(main, main.radial_menu_controller.activation_committed)   # the AI seat's reply would act with the units the case records (a Shaken unit recovers)
 	main.seed_tray_rng(seed)
 	var lines: Array = []
 	var tap := _line_tap(lines)
