@@ -179,8 +179,7 @@ func test_the_question_waits_while_an_army_loads(timeout := 120000) -> void:
 	await _type(KEY_ENTER)
 	assert_int(_sent("confirm_rules_automation")).override_failure_message("Enter answered a question nobody saw").is_equal(0)
 	_t.main.save_manager.end_restore(restore)
-	var until := Time.get_ticks_msec() + 20000
-	while is_instance_valid(_t.main._army_panel.overlay) and Time.get_ticks_msec() < until:
+	var until := Time.get_ticks_msec() + 20000   # the panel is let go at once and still fades out after that
+	while _cards("Turn on automatic rules?").is_empty() and Time.get_ticks_msec() < until:
 		await _t.runner.simulate_frames(10)
-	await _t.runner.simulate_frames(10)
 	assert_int(_cards("Turn on automatic rules?").size()).override_failure_message("the question did not follow the panel").is_equal(1)
