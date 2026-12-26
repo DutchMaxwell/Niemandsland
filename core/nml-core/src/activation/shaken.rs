@@ -5,7 +5,8 @@ use crate::acts::PENDING_EPOCH_AOFR_SHAKEN_PIVOT;
 use crate::dice::ShootResult;
 use crate::regiment::{block, Block};
 use crate::regiment_move::MOVE_TURN_RAD;
-use crate::rules::has_special_rule;
+use crate::sim::post_melee_block::turned;
+use crate::terrain::Terrain;
 
 pub(super) fn block_at(state: &State, u: usize, epoch: u32) -> Option<Block> {
     if !rule_on(epoch, PENDING_EPOCH_AOFR_SHAKEN_PIVOT) {
@@ -32,6 +33,7 @@ pub(crate) fn recover(
     state: &mut State,
     u: usize,
     profile: &UnitStatic,
+    ground: Option<&Terrain>,
     seams: Seams,
     mut dice: Option<(&mut Tray, &mut ShootResult)>,
 ) {
@@ -39,17 +41,8 @@ pub(crate) fn recover(
     let owner = &state.roster.keys[u];
     let id = pivot_id(owner);
     let answer = dice.as_mut().and_then(|(tray, _)| tray.reach_free(&id, owner));
-    // Immobile (p.16) may restrict the unit to Hold without flagging forced movement.
-    let printed = state.profile(u);
-    if profile.unmovable
-        || has_special_rule(&printed.special_rules, "Immobile")
-        || has_special_rule(&printed.item_grants, "Immobile")
-    {
-        if let Some((tray, _)) = dice {
-            tray.refuse_free(&id, "Immobile prevents a Shaken pivot.".into());
-        }
-        return;
-    }
+    let answered = answer.is_some();
+    // Immobile (p.16) does not stop it: a turn on the spot is not movement, as on a Hold.
     let deg = if let Some(value) = answer {
         let limit = MOVE_TURN_RAD.to_degrees();
         let turn = value.strip_prefix("pivot:").and_then(|s| s.parse::<f64>().ok());
@@ -66,19 +59,19 @@ pub(crate) fn recover(
     if deg == 0.0 {
         return;
     }
-    // Rotate the front anchor and every model about the same fixed centre in world metres.
-    let [x, _, z] = from.centre;
-    let (s, c) = deg.to_radians().sin_cos();
-    let turn = |p: &mut [f64; 3]| {
-        let (dx, dz) = (p[0] - x, p[2] - z);
-        p[0] = x + c * dx + s * dz;
-        p[2] = z + c * dz - s * dx;
+    // The turn must end on a legal place and never leave the table: the owner hears why not, the computer stays.
+    let next = match turned(state, u, &profile.name, from.facing_rad + deg.to_radians(), seams, ground.unwrap_or(&Terrain::default())) {
+        Ok(next) => next,
+        Err(why) => {
+            if let Some((tray, _)) = dice.filter(|_| answered) {
+                tray.refuse_free(&id, why);
+            }
+            return;
+        }
     };
-    let pose = state.regiment[u].as_mut().expect("a block has a pose");
-    pose.facing_rad += deg.to_radians();
-    turn(&mut pose.anchor);
-    for member in std::iter::once(u).chain(state.attached[u].iter().copied().filter(|_| seams.hero_attach)) {
-        state.positions[member].iter_mut().for_each(turn);
+    state.regiment[u] = next.regiment[u];
+    for member in std::iter::once(u).chain(state.attached[u].clone().into_iter().filter(|_| seams.hero_attach)) {
+        state.positions[member] = next.positions[member].clone();
     }
     if let Some((tray, shot)) = dice {
         let text = format!("Shaken: {} turns {deg} degrees and stays idle", profile.name);
