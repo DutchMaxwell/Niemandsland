@@ -9931,7 +9931,9 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
 	if spell_lesson:
 		_solo_hide_toast()
+	var owner_key := _bind_owner_cancel(picker.dismiss)   # a load, a rejoin and Clear Table close it like a question card
 	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
+	_solo_owner_cancel.erase(owner_key)
 	if entry.is_empty():
 		return
 	var sides: Dictionary = _solo_cast_sides(unit)
