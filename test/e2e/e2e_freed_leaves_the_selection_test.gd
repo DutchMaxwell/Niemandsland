@@ -84,25 +84,25 @@ func test_markers_laid_anew_leave_the_selection(timeout := 120000) -> void:
 	assert_array(_selected()).override_failure_message("a replaced mission marker stays selected").contains_exactly([stays])
 
 
-## The mouse button holds a figure while the other player deletes its unit: the release finds nothing that was freed,
-## the drag is over, and a figure held along with it is back where it started.
-func test_a_delete_from_the_other_table_while_the_figure_is_held(held: String,
-		test_parameters := [["alone"], ["with another"]]) -> void:
+## The mouse button holds a mission marker while the other table's map arrives and lays every marker anew: the release
+## finds nothing that was freed, the drag is over, and a figure held along with it is back where it started.
+func test_the_markers_are_laid_anew_while_one_is_held(held: String, test_parameters := [["alone"], ["with a figure"]]) -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	await _game("gf")
 	var table: ObjectManager = _t.main.object_manager
-	var other := _figure("Runners")
-	var was := other.global_position
+	var figure := _figure("Runners")
+	var was := figure.global_position
 	_t.main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL   # any figure may be lifted
-	_select([_figure("Foes"), other] if held == "with another" else [_figure("Foes")])
-	_t.net.my_slot = 0   # this table may move both sides
+	_t.net.is_host = false
+	_t.main._on_remote_table_settings_changed({"objectives": [[0.1, 0.0, 0.1, 0]]})
+	var marker: Node3D = _t.main.terrain_overlay.objective_meshes[0]
+	_select([marker, figure] if held == "with a figure" else [marker])
 	table._start_dragging(Vector2(400, 300))
-	assert_bool(table._is_dragging).override_failure_message("fixture: nothing was lifted").is_true()
-	assert_object(table._drag_anchor_object).override_failure_message("fixture: the other figure is the held one") \
-		.is_same(_selected()[0])
-	_t.net.sync_unit_delete(_unit("Foes").unit_id)
+	assert_object(table._drag_anchor_object).override_failure_message("fixture: the marker is not held").is_same(marker)
+	_t.main._on_remote_table_settings_changed({"objectives": [[0.2, 0.0, 0.1, 0]]})
 	await E2EBoot.settle(get_tree())
+	assert_bool(is_instance_valid(marker)).override_failure_message("fixture: the marker was not laid anew").is_false()
 	table._stop_dragging()
 	assert_bool(table._is_dragging).override_failure_message("the release did not end the drag").is_false()
-	assert_vector(other.global_position).override_failure_message("a figure held along did not go back") \
+	assert_vector(figure.global_position).override_failure_message("a figure held along did not go back") \
 		.is_equal_approx(was, Vector3.ONE * 0.001)
