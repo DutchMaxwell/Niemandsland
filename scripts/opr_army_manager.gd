@@ -2520,6 +2520,7 @@ func retire_army(player_id: int) -> void:
 			unit_to_models.erase(unit)
 			unit_to_game_unit.erase(unit)
 	_session_spells.erase(player_id)
+	if undo_manager != null: undo_manager.drop_gone_actions()
 
 
 ## Clear all armies and spawned models
