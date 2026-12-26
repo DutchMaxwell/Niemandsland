@@ -47,6 +47,16 @@ fn flanking(log: &[String]) -> Vec<&str> {
     log.iter().map(String::as_str).filter(|l| l.starts_with("Flanking")).collect()
 }
 
+/// The side is known before it costs anything: at the epoch reserved for the missing strike-back the charge already
+/// names its flank, and no morale modifier is said.
+#[test]
+fn the_charged_side_is_known_below_the_morale_epoch() {
+    let start = one_rank("aofr", (7.0, 0.0, -90.0), 1);
+    let (_, _, log) = charge(start, crate::acts::PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK, None, 4);
+    assert!(log.contains(&"Charge: a hits b in the LEFT FLANK".to_string()), "{log:#?}");
+    assert_eq!(flanking(&log).len(), 0, "{log:#?}");
+}
+
 /// Quality 4+ and a 4 on the die: passed after a charge in the front, failed after one in a flank or the rear. One epoch
 /// below, the side changes nothing.
 #[test]
