@@ -817,6 +817,7 @@ func _ready() -> void:
 	opr_army_manager.table = table
 	add_child(opr_army_manager)
 	opr_army_manager.table_system_changed.connect(func(_system: String) -> void: _apply_version_to_info_label())
+	opr_army_manager.table_system_changed.connect(func(_system: String) -> void: _refresh_cited_hints())
 
 	# Model caching (R2 download) progress — model_library is created in the manager's
 	# _ready above, so it exists now.
@@ -4680,6 +4681,15 @@ func _solo_rules_system() -> String:
 	if army == null:
 		return _table_system()
 	return RulesRegistry.normalize_system(str(army.game_system_abbrev))
+
+
+## The book and edition the table's hints name (CitedHints).
+func _hint_cite() -> String:
+	return OPRApiClient.rules_cite(_solo_rules_system())
+
+
+func _refresh_cited_hints() -> void:
+	CitedHints.refresh(get_tree(), _hint_cite())
 
 
 ## The table's game system: the value the table was set to, else the system of the first loaded list (lowest slot),
@@ -14249,8 +14259,8 @@ func _build_success_controls() -> void:
 	_modifier_value_label = HouseStyle.label("", HouseStyle.BODY)
 	_modifier_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_modifier_value_label.custom_minimum_size = Vector2(MODIFIER_VALUE_MIN_WIDTH, 0)
-	_modifier_value_label.tooltip_text = "Applied to every die. Natural 6 always succeeds," \
-		+ " natural 1 always fails (OPR Core Rules %s)." % OPRApiClient.rules_cite(_solo_rules_system())
+	CitedHints.bind(_modifier_value_label, "Applied to every die. Natural 6 always succeeds," \
+		+ " natural 1 always fails (OPR Core Rules %s).", _hint_cite())
 	var stepper := HouseStyle.stepper([-1, 1], _modifier_value_label, _on_modifier_delta_pressed, "Modifier", true)
 	var modifier_row := HouseStyle.field_row("Modifier", stepper)
 	modifier_row.name = "ModifierRow"
@@ -14265,7 +14275,7 @@ func _build_reroll_row() -> void:
 		[DiceRules.RerollMode.FAILURES, "Fails", "Re-roll every die that failed the success target"],
 		[DiceRules.RerollMode.ONES, "1s", "Re-roll all natural 1s"],
 		[DiceRules.RerollMode.SIXES, "6s",
-			"Re-roll all natural 6s (OPR \"Bane\", %s: the target must re-roll unmodified Defense rolls of 6)" % OPRApiClient.rules_cite(_solo_rules_system())],
+			"Re-roll all natural 6s (OPR \"Bane\", %s: the target must re-roll unmodified Defense rolls of 6)"],
 		[DiceRules.RerollMode.ALL, "All", "Re-roll every die"],
 	]
 	var texts: Array = []
@@ -14276,7 +14286,10 @@ func _build_reroll_row() -> void:
 	for i: int in options.size():
 		var mode: int = options[i][0]
 		var btn := chips.get_child(i) as Button
-		btn.tooltip_text = options[i][2]
+		if mode == DiceRules.RerollMode.SIXES:
+			CitedHints.bind(btn, options[i][2], _hint_cite())
+		else:
+			btn.tooltip_text = options[i][2]
 		btn.disabled = true
 		btn.pressed.connect(_on_reroll_pressed.bind(mode))
 		_reroll_buttons[mode] = btn
@@ -16661,6 +16674,7 @@ func _on_load_completed(object_count: int) -> void:
 	# spawn and stayed empty after a save-load (UI handoff finding 4). Rebuild it from the restored units.
 	if unit_dock != null:
 		unit_dock.rebuild()
+	_refresh_cited_hints()   # a save without a system key names its system by its lists, after they are back
 	# A file replaces the table. Its units can reuse the previous table's IDs and round,
 	# so a discarded drag must not count as movement in a restarted activation.
 	if move_trails != null:
@@ -18547,7 +18561,7 @@ func _refresh_solo_panel() -> void:
 	solo_panel_box.add_child(points_advice)
 	var deploy_btn := Button.new()
 	deploy_btn.text = "Start Deployment"
-	deploy_btn.tooltip_text = "%s: the roll-off winner picks a table edge. Follow the mission's deployment phases or alternate one unit each, winner first. Scouts follow. The roll-off winner takes round 1's first turn." % OPRApiClient.rules_cite(_solo_rules_system())
+	CitedHints.bind(deploy_btn, "%s: the roll-off winner picks a table edge. Follow the mission's deployment phases or alternate one unit each, winner first. Scouts follow. The roll-off winner takes round 1's first turn.", _hint_cite())
 	deploy_btn.focus_mode = Control.FOCUS_NONE
 	deploy_btn.pressed.connect(_on_solo_deploy_pressed)
 	# Maintainer MP test: the guided deployment is a solo-game flow — in a multiplayer room
