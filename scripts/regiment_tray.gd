@@ -305,8 +305,9 @@ func place_members(offsets: Array) -> void:
 ## Adopt already-positioned model nodes WITHOUT re-laying them out — each keeps its
 ## current world transform, the tray just becomes their rigid parent. Used on load to
 ## reproduce the exact saved block (including any casualty gaps); the tray transform
-## should already be set to the saved value before calling.
-func adopt_existing(models: Array, props: Dictionary = {}) -> void:
+## should already be set to the saved value before calling. The host's living model
+## count excludes joined Heroes when sizing the facing arcs.
+func adopt_existing(models: Array, props: Dictionary = {}, host_alive: int = -1) -> void:
 	for m in models:
 		var n := m as Node3D
 		if n == null or not is_instance_valid(n):
@@ -318,8 +319,8 @@ func adopt_existing(models: Array, props: Dictionary = {}) -> void:
 			add_child(n)
 			n.set_meta(MEMBER_META, self)
 		n.global_transform = gx
-	_start_models = models.size()
-	_rebuild_facing_visualizer(_start_models, _base_size(props))
+	_start_models = start_models if start_models > 0 else models.size()
+	_rebuild_facing_visualizer(host_alive if host_alive >= 0 else _start_models, _base_size(props))
 
 
 ## Collect a unit's live model nodes and per-model base footprints (metres) from its

@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
+const SAVE := "user://test_joined_regiment.nml"
 const HERO_FRONT := 200  # The core's AoF:R Hero front-row epoch.
 
 var _before: Array
@@ -23,6 +24,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if FileAccess.file_exists(SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
 	AiActRecorder.rules_epoch = _epoch
 	Boot.free_stray_root_nodes(get_tree(), _before)
 
@@ -84,6 +87,12 @@ func _drag_and_turn(
 ) -> void:
 	var viewport := camera.get_viewport()
 	var manager: ObjectManager = _main.object_manager
+	# The import panel can still take a click near the centre as it fades out.
+	var loading := func(node: Node) -> bool: return node is LoadingOverlay
+	var deadline := Time.get_ticks_msec() + 3000
+	while get_tree().root.get_children().any(loading) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(get_tree().root.get_children().any(loading)).is_false()
 	manager.select_objects([])
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -142,26 +151,19 @@ func _joined(hero_first: bool, base_mm: int, epoch: int) -> void:
 		await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
 	var host: GameUnit = _armies.unit_to_game_unit[army.units[1 if hero_first else 0]]
 	var hero: GameUnit = _armies.unit_to_game_unit[army.units[0 if hero_first else 1]]
-	assert_array(host.get_attached_heroes()).is_equal([hero])
-	assert_object(hero.get_attached_to()).is_same(host)
-	assert_int(_armies.regiments.size()).is_equal(1)
-	assert_bool(_armies.regiments.has(hero.unit_id)).is_false()
-	var tray: RegimentTray = _armies.regiments[host.unit_id].tray
-	assert_int(tray.start_models).is_equal(host.models.size())
-	# Pose sync must carry each member's network ID and local X/Z once.
-	var offsets := tray.member_offsets()
-	var ids := offsets.slice(0, offsets.size(), 3)
-	assert_int(ids.size()).is_equal(11)
+	var tray := _block(_armies, host, hero)
 	var soldier: Node3D = host.models[0].node
 	var rider: Node3D = hero.models[0].node
-	for member: ModelInstance in host.models + hero.models:
-		var model: Node3D = member.node
-		assert_object(model.get_parent()).is_same(tray)
-		assert_int(ids.count(model.get_meta("network_id"))).is_equal(1)
-		assert_object(model.get_meta(RegimentTray.MEMBER_META, null)).is_same(tray)
-	assert_int(host.models.size()).is_equal(10)
-	assert_int(hero.models.size()).is_equal(1)
 	_slots(tray, host, rider, base_mm)
+	var camera := _camera()
+	# Put all imported trays in reach of the camera, keeping their members untouched.
+	for i in _armies.regiments.size():
+		_armies.regiments.values()[i].tray.global_position = Vector3(-0.15, 0, -0.1 + 0.2 * i)
+	await _drag_and_turn(camera, tray, soldier, rider, Vector3(0.12, 0, 0.04))
+	await _drag_and_turn(camera, tray, rider, soldier, Vector3(-0.04, 0, 0.12))
+
+
+func _camera() -> Camera3D:
 	var camera := Camera3D.new()
 	_main.add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -169,8 +171,215 @@ func _joined(hero_first: bool, base_mm: int, epoch: int) -> void:
 	camera.global_position = Vector3(0, 1.5, 0)
 	camera.rotation.x = -PI / 2
 	camera.make_current()
-	# Put all imported trays in reach of the camera, keeping their members untouched.
-	for i in _armies.regiments.size():
-		_armies.regiments.values()[i].tray.global_position = Vector3(-0.15, 0, -0.1 + 0.2 * i)
+	return camera
+
+
+func _block(manager: OPRArmyManager, host: GameUnit, hero: GameUnit) -> RegimentTray:
+	assert_array(host.get_attached_heroes()).is_equal([hero])
+	assert_object(hero.get_attached_to()).is_same(host)
+	assert_int(manager.regiments.size()).is_equal(1)
+	assert_bool(manager.regiments.has(hero.unit_id)).is_false()
+	var tray: RegimentTray = manager.regiments[host.unit_id].tray
+	assert_int(tray.start_models).is_equal(host.models.size())
+	# Pose sync must carry each member's network ID and local X/Z once.
+	var offsets := tray.member_offsets()
+	var ids := offsets.slice(0, offsets.size(), 3)
+	assert_int(ids.size()).is_equal(11)
+	for member: ModelInstance in host.models + hero.models:
+		var model: Node3D = member.node
+		assert_object(model.get_parent()).is_same(tray)
+		assert_int(ids.count(model.get_meta("network_id"))).is_equal(1)
+		assert_bool(model.has_meta(RegimentTray.MEMBER_META)).is_true()
+		if model.has_meta(RegimentTray.MEMBER_META):
+			assert_object(model.get_meta(RegimentTray.MEMBER_META)).is_same(tray)
+	assert_int(host.models.size()).is_equal(10)
+	assert_int(hero.models.size()).is_equal(1)
+	assert_int(manager.regiments[host.unit_id].wounds_taken).is_zero()
+	assert_object(hero.models[0].unit).is_same(hero)
+	assert_object(hero.models[0].node.get_meta("game_unit")).is_same(hero)
+	assert_object(hero.models[0].node.get_meta("model_instance")).is_same(hero.models[0])
+	return tray
+
+
+## Keep the paced sender and replay its encoded frames through the other table's real dispatcher.
+class Seat:
+	extends "res://scripts/network_manager.gd"
+	var wire := []
+
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func get_my_player_slot() -> int:
+		return 1 if is_host else 2
+
+	func get_my_peer_id() -> int:
+		return get_my_player_slot()
+
+	func _is_session_host() -> bool:
+		return is_host
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return true
+
+	func send_command(type: String, payload: Variant = {}, _target: int = 0) -> bool:
+		wire.append({"t": type, "p": payload})
+		return true
+
+	func relay(other: Seat, prefix: String) -> int:
+		var sent := 0
+		for f in wire:
+			if f.t == "rpc" and str(f.p.m).begins_with(prefix):
+				other._on_raw_command(get_my_peer_id(), MPCommand.encode(f.t, 1, f.p))
+				sent += 1
+		wire.clear()
+		return sent
+
+
+func _seat(table: Node, is_host: bool) -> Seat:
+	var net := Seat.new()
+	table.add_child(net)
+	net.is_host = is_host
+	net.peer_to_slot[1] = 1
+	net.peer_to_slot[2] = 2
+	net.validated_peers[2] = true
+	net.army_manager = table.opr_army_manager
+	net.army_manager.network_manager = net
+	table.network_manager = net
+	Import.wire_army_receivers(table, net)
+	return net
+
+
+func _same_block(host: GameUnit, hero: GameUnit, source: RegimentTray) -> RegimentTray:
+	var guards := _armies.get_game_unit_by_id(host.unit_id)
+	var captain := _armies.get_game_unit_by_id(hero.unit_id)
+	assert_int(_armies.get_all_game_units().size()).is_equal(2)
+	assert_object(guards).is_not_null()
+	assert_object(captain).is_not_null()
+	if guards == null or captain == null or not _armies.regiments.has(host.unit_id):
+		fail("The receiving table needs both units and the host's tray")
+		return null
+	var tray := _block(_armies, guards, captain)
+	assert_int(tray.get_meta("network_id")).is_equal(source.get_meta("network_id"))
+	assert_bool(tray.global_transform.is_equal_approx(source.global_transform)).is_true()
+	assert_str(captain.get_name()).is_equal(hero.get_name())
+	assert_int(captain.models[0].wounds_max).is_equal(hero.models[0].wounds_max)
+	assert_int(captain.models[0].wounds_current).is_equal(hero.models[0].wounds_current)
+	for unit in [host, hero]:
+		var copy := _armies.get_game_unit_by_id(unit.unit_id)
+		for i in unit.models.size():
+			var node: Node3D = unit.models[i].node
+			var other: Node3D = copy.models[i].node
+			assert_int(other.get_meta("network_id")).is_equal(node.get_meta("network_id"))
+			assert_bool(other.global_basis.is_equal_approx(node.global_basis)).is_true()
+			assert_vector(other.global_position).is_equal_approx(
+				node.global_position, Vector3.ONE * 1e-5
+			)
+	return tray
+
+
+func _check_publication(net: Seat, hero_first: bool) -> void:
+	var units := []
+	for frame in net.wire:
+		if frame.t == "rpc" and frame.p.m == "sync_army_unit":
+			units.append(frame.p.a[0])
+	assert_int(units.size()).is_equal(2)
+	if units.size() != 2:
+		return
+	var host: Dictionary = units[1 if hero_first else 0]
+	var hero: Dictionary = units[0 if hero_first else 1]
+	assert_bool(host.has("regiment")).is_true()
+	assert_bool(hero.has("regiment")).is_false()
+	assert_array(host.unit_properties.attached_heroes).is_equal([hero.unit_id])
+	assert_str(hero.unit_properties.attached_to).is_equal(host.unit_id)
+
+
+func _transfer(
+	sender: Node, guest: Seat, hero_first: bool, camera: Camera3D, replacement := false
+) -> void:
+	var net: Seat = sender.network_manager
+	var army := _list(hero_first, 25)
+	# Start the wire at a formed army even on tables that still use a drop timer.
+	var manager := net.army_manager
+	if manager.armies.has(army.player_id):
+		manager.retire_army(army.player_id)
+	manager.armies[army.player_id] = army
+	var models := await manager.spawn_army(army)
+	if manager.regiments.is_empty():
+		await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
+	await Import.publish(sender, army, models)
+	_check_publication(net, hero_first)
+	assert_int(net.relay(guest, "sync_army_")).is_equal(4)
+	for i in 60:
+		if not Import.army_syncing(_main):
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_bool(Import.army_syncing(_main)).is_false()
+	assert_int(guest.relay(net, "sync_regiment_wounds")).is_zero()
+	assert_bool(_main.save_manager.is_restore_in_flight()).is_false()
+	var host: GameUnit = net.army_manager.get_game_unit(army.units[1 if hero_first else 0])
+	var hero: GameUnit = net.army_manager.get_game_unit(army.units[0 if hero_first else 1])
+	var source := _block(net.army_manager, host, hero)
+	var tray := _same_block(host, hero, source)
+	if tray == null:
+		return
+	# Carry a new pose and changed offsets by ID. Both ends of the block must now pick it.
+	source.global_position = Vector3(-0.15, 0, -0.1)
+	source.rotation.y = 0.32
+	hero.models[0].node.position.x += 0.004
+	RegimentTray.broadcast_poses(net, host.models)
+	assert_int(net.relay(guest, "sync_regiment_pose")).is_equal(1)
+	_same_block(host, hero, source)
+	var rider: Node3D = _armies.get_game_unit_by_id(hero.unit_id).models[0].node
+	var soldier: Node3D = _armies.get_game_unit_by_id(host.unit_id).models[0].node
 	await _drag_and_turn(camera, tray, soldier, rider, Vector3(0.12, 0, 0.04))
 	await _drag_and_turn(camera, tray, rider, soldier, Vector3(-0.04, 0, 0.12))
+	RegimentTray.broadcast_poses(guest, _armies.get_game_unit_by_id(hero.unit_id).models)
+	assert_int(guest.relay(net, "sync_regiment_pose")).is_equal(1)
+	_same_block(host, hero, source)
+	if not replacement:
+		return
+	# A fresh layout would lose these offsets. Only the Hero has taken a wound.
+	host.models[0].node.position.z += 0.006
+	assert_int(hero.models[0].wounds_max).is_greater(1)
+	hero.models[0].wounds_current = hero.models[0].wounds_max - 1
+	Import.send_state(sender, 2)
+	var state: Dictionary = net.wire.back().p.state
+	await Import.join(_main, state.duplicate(true))
+	_same_block(host, hero, source)
+	assert_int(sender.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
+	_same_block(host, hero, source)
+	# Older tables wrote a second tray record for a joined Hero.
+	for unit in state.game_units:
+		if unit.unit_id == hero.unit_id:
+			assert_bool(unit.has("regiment")).is_false()
+			unit.regiment = {"frontage": 1, "network_id": 99001, "tray_rot_y": source.rotation.y}
+	await Import.join(_main, state)
+	_same_block(host, hero, source)
+
+
+func test_host_first_on_receipt_then_replacement_rejoin_and_load() -> void:
+	await _two_tables(false)
+
+
+func test_hero_first_on_receipt_then_replacement_rejoin_and_load() -> void:
+	await _two_tables(true)
+
+
+func _two_tables(hero_first: bool) -> void:
+	AiActRecorder.rules_epoch = HERO_FRONT
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.size = Vector2i(get_viewport().get_visible_rect().size)
+	_main.add_child(viewport)
+	var sender := (load(Boot.MAIN_SCENE) as PackedScene).instantiate()
+	viewport.add_child(sender)
+	await Boot.settle(get_tree(), 6)
+	var original: Node = _main.network_manager
+	_seat(sender, true)
+	var guest := _seat(_main, false)
+	var camera := _camera()
+	await _transfer(sender, guest, hero_first, camera)
+	await _transfer(sender, guest, not hero_first, camera, true)
+	_armies.network_manager = original
+	_main.network_manager = original

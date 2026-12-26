@@ -578,13 +578,6 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	if object_manager:
 		object_manager._object_counter = maxi(object_manager._object_counter, int(state.get("object_counter", 0)))
 
-	# Rebuild Age of Fantasy: Regiments movement-tray blocks now that the model
-	# nodes exist and are wired to their loaded GameUnits.
-	_restore_regiments_after_load()
-
-	# Recreate each army's tray (the platform it stands on) — same gap as the late-joiner sync.
-	restore_army_trays_after_load(state.get("army_names", {}))
-
 	# Rebuild hero attachment (stored as unit_ids) into live GameUnit refs. MUST run before anything
 	# that walks the unit graph: dead-parking below reports each dead model through the battle-log
 	# seam, which asks SoloController.combined_alive() for the unit — and that iterates
@@ -592,6 +585,12 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# GameUnit is a hard runtime error, and loading any save with an attached hero blew up there
 	# (maintainer: "beim Laden eines Autosaves stürzt Niemandsland ab").
 	_restore_hero_attachments_after_load()
+
+	# The host tray adopts its joined Heroes, so their references must be live first.
+	_restore_regiments_after_load()
+
+	# Recreate each army's tray (the platform it stands on) — same gap as the late-joiner sync.
+	restore_army_trays_after_load(state.get("army_names", {}))
 
 	# Re-park loose models saved dead (needs the trays above to exist so slots can be claimed).
 	_restore_dead_parking_after_load()

@@ -473,8 +473,7 @@ func form_regiment(game_unit) -> Regiment:
 	game_unit.unit_properties["frontage"] = frontage
 	regiments[game_unit.unit_id] = regiment
 	# Initialise the pooled-wound counter at full strength (0 wounds taken). The
-	# boundary wound token is hidden at full strength; a loaded save restores via
-	# restore_regiment -> apply_regiment_wounds.
+	# boundary wound token is hidden at full strength.
 	regiment.wounds_taken = 0
 	game_unit.unit_properties["regiment_wounds_taken"] = 0
 	if radial_menu_controller != null and radial_menu_controller.has_method("update_regiment_wound_token"):
@@ -487,7 +486,8 @@ func form_regiment(game_unit) -> Regiment:
 ## exact saved arrangement, including casualty gaps, is preserved).
 func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, wounds_taken: int = 0, saved_net_id: int = -1,
 		picked := {}) -> Regiment:
-	if game_unit == null:
+	# Older saves can have an extra tray record for a joined Hero. Only the host owns a tray.
+	if game_unit == null or game_unit.is_attached():
 		return null
 	var tray := RegimentTray.new()
 	tray.name = "Regiment_%s" % game_unit.unit_id
@@ -503,19 +503,24 @@ func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, woun
 	tray.global_position = pos
 	tray.rotation.y = rot_y
 
-	var nodes: Array = []
-	for m in game_unit.models:
-		if m.node and is_instance_valid(m.node):
-			nodes.append(m.node)
-	tray.adopt_existing(nodes, game_unit.unit_properties)
-
 	var regiment := Regiment.new(game_unit, tray, tray.frontage)
 	tray.set_meta("regiment", regiment)
 	game_unit.unit_properties["frontage"] = tray.frontage
 	regiments[game_unit.unit_id] = regiment
-	# The pooled-wound counter is the source of truth for regiment casualties: apply
-	# the saved value to sync model states + re-rank + show the counter label.
-	apply_regiment_wounds(regiment, wounds_taken, picked)
+	# Restore the host's pool without re-ranking saved slots or sending a wound edit.
+	_set_regiment_pool(regiment, wounds_taken, picked)
+
+	# Dead host models stay on the tray for revives. Joined Heroes keep their own cards and wounds.
+	var models: Array = game_unit.models.duplicate()
+	for hero in game_unit.get_attached_heroes():
+		models.append_array(hero.get_alive_models())
+	var nodes: Array = []
+	for m in models:
+		if m.node and is_instance_valid(m.node):
+			# model_positions stores world positions and tray-local rotations.
+			m.node.global_basis = tray.global_basis * m.node.basis
+			nodes.append(m.node)
+	tray.adopt_existing(nodes, game_unit.unit_properties, game_unit.get_alive_count())
 	return regiment
 
 
@@ -879,6 +884,22 @@ func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null)
 	if regiment == null or regiment.game_unit == null or not is_instance_valid(regiment.tray):
 		return
 	var gu := regiment.game_unit as GameUnit
+	var taken_before := regiment.wounds_taken
+	var pool := _set_regiment_pool(regiment, wounds_taken, picked)
+	var taken := regiment.wounds_taken
+	# Re-rank the surviving models (ranks close from the back).
+	var members := RegimentTray.collect_members(gu)
+	if not members.nodes.is_empty():
+		regiment.tray.reform(members.nodes, members.footprints)
+	if network_manager != null and network_manager.is_multiplayer_active():
+		network_manager.broadcast_regiment_wounds(gu.unit_id, taken, regiment.picked)
+	if taken != taken_before:
+		regiment_wounds_applied.emit(gu.get_name(), taken - taken_before, pool - taken, pool)
+
+
+## Apply the host's casualty mask and counter. A snapshot already carries the exact formation.
+func _set_regiment_pool(regiment: Regiment, wounds_taken: int, picked) -> int:
+	var gu := regiment.game_unit as GameUnit
 	var toughs := _regiment_toughs(gu)
 	var pool := Regiment.pool_max(toughs)
 	var taken := clampi(wounds_taken, 0, pool)
@@ -889,7 +910,6 @@ func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null)
 		on_picks += int(regiment.picked[k])
 	if taken < on_picks:   # a revive below the picks: every wound is the pool's again
 		regiment.picked = {}
-	var taken_before := regiment.wounds_taken
 	regiment.wounds_taken = taken
 	gu.unit_properties["regiment_wounds_taken"] = taken
 	var mask := Regiment.alive_mask_for_wounds(toughs, taken, regiment.picked)
@@ -901,19 +921,12 @@ func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null)
 		# wounds_current = tough - wounds_taken_on_this (0 when dead).
 		m.wounds_current = maxi(maxi(int(toughs[i]), 1) - on_model, 0) if alive else 0
 		set_model_alive_state(m.node, alive)  # visible + "deleted" meta + collision off when dead
-	# Re-rank the surviving models (ranks close from the back).
-	var members := RegimentTray.collect_members(gu)
-	if not members.nodes.is_empty():
-		regiment.tray.reform(members.nodes, members.footprints)
 	# Drive the wound token via the shared unit-boundary system (same visual language
 	# as Fatigued/Shaken): the token sits on the Einheitenrand and shows the
 	# wounds_taken count (counting UP). Hidden when taken == 0.
 	if radial_menu_controller != null and radial_menu_controller.has_method("update_regiment_wound_token"):
 		radial_menu_controller.update_regiment_wound_token(gu, taken)
-	if network_manager != null and network_manager.is_multiplayer_active():
-		network_manager.broadcast_regiment_wounds(gu.unit_id, taken, regiment.picked)
-	if taken != taken_before:
-		regiment_wounds_applied.emit(gu.get_name(), taken - taken_before, pool - taken, pool)
+	return pool
 
 
 ## Take one casualty on the selected regiment (wounds_taken += 1). Clamped to the

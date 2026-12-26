@@ -5,6 +5,11 @@ static func accept(main: Node, army: OPRApiClient.OPRArmy) -> void:
 	await main._on_opr_army_imported(army, army.player_id, false)
 
 
+## Send the imported models through the paced army transfer.
+static func publish(main: Node, army: OPRApiClient.OPRArmy, models: Array[Node3D]) -> void:
+	await main._broadcast_army_import(army, models)
+
+
 ## Whether the table still belongs to the lessons' own bundled board.
 static func tutorial_table(main: Node) -> bool:
 	return main._tutorial_table
