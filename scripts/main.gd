@@ -541,6 +541,9 @@ var _is_army_syncing: bool = false
 ## While set, presence broadcasts are paused so we don't flood a half-dead/rebuilding link
 ## with RPCs that fail and log "ID X not found in cache" (which only feeds the rate limit).
 var _is_reconnecting: bool = false
+## True from a fresh Join until the host's first state arrives: that state replaces this table, so its marks go.
+## An automatic rejoin never sets it and keeps the marks of the table that still stands.
+var _joining_new_table: bool = false
 ## A failed rejoin's status text stays up (the teardown's "Offline" must not wipe it) until the player acts or a new connect starts.
 var _reconnect_failure_shown: bool = false
 ## Buffers an incoming remote army between its header and complete RPCs, so all units are
@@ -2569,6 +2572,9 @@ func _solo_set_active_side(slot: int) -> void:
 func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 	if opr_army_manager == null or movement_range_controller == null:
 		push_warning("[AI ARENA] not ready — import + deploy armies first")
+		return
+	if not opr_army_manager.settle_regiment_drops():
+		push_warning("[AI ARENA] still building regiments")
 		return
 	_solo_both_ai = true
 	# The spawn drop is a wall-clock animation of the very y the AI's line of sight reads — settle it
@@ -7885,7 +7891,7 @@ func _owner_requests_net() -> Variant:
 
 func _owner_requests_log(text: String) -> void:
 	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
+		_log_rule_event(BattleLog.Category.COMBAT, text, true)   # the other table reads it too
 
 
 func _owner_requests_instance() -> OwnerRequests:
@@ -7924,7 +7930,7 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 		battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — %s" % [owner_name, what], true)
 	if owner_peer == 0:
 		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
-	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": roll_kind,
+	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": roll_kind,
 		"count": count, "target": target, "purpose": purpose, "ask": ask})
 	if table != _table_generation: return []   # also an answer or a leave just before the table went
 	if not bool(reply.get("done", false)):
@@ -7993,7 +7999,7 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	if owner_peer != 0:
 		if id.begins_with("interference:") and battle_log != null:   # CC-14a: the table says whom it waits for
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
-		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "kind": "choice",
+		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": "choice",
 			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}})
 		if table != _table_generation: return ""
 		if bool(reply.get("done", false)):
@@ -9972,7 +9978,9 @@ func solo_begin_cast(unit: GameUnit) -> void:
 	var spell_lesson := _scenario_mode and _scenario_chapter == "S-SPELL"
 	if spell_lesson:
 		_solo_hide_toast()
+	var owner_key := _bind_owner_cancel(picker.dismiss)   # a load, a rejoin and Clear Table close it like a question card
 	var entry: Dictionary = await picker.pick(member.get_name(), member.casts_current, entries, spell_lesson)
+	_solo_owner_cancel.erase(owner_key)
 	if entry.is_empty():
 		return
 	var sides: Dictionary = _solo_cast_sides(unit)
@@ -11874,7 +11882,7 @@ func _reinforcement_owner_spots(original: GameUnit, data: Array, auto_spots: Arr
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Waiting for %s — places %s %s" % [
 			_solo_owner_name(original), "the returning" if key == "reinforce" else "the new unit of", original.get_name()], true)
-	var reply: Dictionary = await _owner_request(owner_peer, {"unit": original.unit_id, "kind": "place", "count": 0,
+	var reply: Dictionary = await _owner_request(owner_peer, {"unit": original.unit_id, "who": original.get_name(), "kind": "place", "count": 0,
 		"target": 0, "purpose": "Reinforcement placement" if key == "reinforce" else "New unit placement", "ask": {key: data}})
 	var faces: Array = reply.get("faces", [])
 	if bool(reply.get("done", false)) and faces == ["decline"]:
@@ -15352,6 +15360,7 @@ func _on_host_pressed() -> void:
 
 
 func _on_net_host_confirmed() -> void:
+	_joining_new_table = false
 	var url := _net_host_url_input.text.strip_edges()
 	if url.is_empty():
 		url = InternetLobby.DEFAULT_RELAY_URL
@@ -15383,6 +15392,11 @@ func _on_join_pressed() -> void:
 	_net_join_code_input.grab_focus()
 
 
+## A fresh Join starts: the host's first state replaces this table, so its session marks go with it.
+func _join_a_new_table() -> void:
+	_joining_new_table = true
+
+
 func _on_net_join_confirmed() -> void:
 	var code := _net_join_code_input.text.strip_edges().replace("-", "").to_upper()
 	if code.is_empty():
@@ -15393,10 +15407,12 @@ func _on_net_join_confirmed() -> void:
 	_local_player_name = PlayerIdentity.sanitize(_net_join_name_input.text)
 	PlayerIdentity.save_name(_local_player_name)
 	_reconnect_failure_shown = false
+	_join_a_new_table()
 	internet_lobby.join_internet_game(code, url)
 
 
 func _on_disconnect_pressed() -> void:
+	_joining_new_table = false
 	network_manager.disconnect_game()
 	_update_network_ui(false, false)
 	_reconnect_failure_shown = false
@@ -15416,6 +15432,7 @@ func _on_network_connected() -> void:
 
 
 func _on_network_failed() -> void:
+	_joining_new_table = false
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Connection failed!", HouseStyle.TONE_DANGER)
 
@@ -15590,6 +15607,7 @@ func _on_player_left(peer_id: int) -> void:
 func _on_internet_room_ready(code: String) -> void:
 	_update_network_ui(true, true)
 	_rules_start_asked = false          # new room — the start question must be asked again
+	_owner_requests_instance().unheard.clear()   # nothing kept for the last room's guest is owed to this one
 	var display_code = InternetLobby._format_code(code)
 	GameMenu.set_status(network_status_label, "Online: %s" % display_code, HouseStyle.TONE_OK)
 	# Copy code to clipboard for easy sharing
@@ -15811,6 +15829,7 @@ func _rebuild_roster() -> void:
 
 
 func _on_internet_failed(reason: String) -> void:
+	_joining_new_table = false
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Online failed: %s" % reason, HouseStyle.TONE_DANGER)
 
@@ -16809,6 +16828,7 @@ func _start_pending_internet_game(is_internet_host: bool, relay_url: String, roo
 		internet_lobby.host_internet_game(relay_url, public)
 	else:
 		print("Joining internet room %s via %s" % [room_code_to_join, relay_url])
+		_join_a_new_table()
 		internet_lobby.join_internet_game(room_code_to_join, relay_url)
 
 
@@ -17053,9 +17073,16 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 ## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
 ## rejoin). Before the units go, no open question, pick or activation outlives them; an End that still waits for an answer
 ## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
-## questions stand, what this table asked ends with its actions.
-func _end_play_on_replaced_table(table_gone := true) -> void:
+## questions stand, what this table asked ends with its actions. `clear_marks` is true for a table that is gone (a load,
+## Clear Table, the host's load) and for a guest's first join from an own table; a rejoin to the same table keeps its marks.
+func _end_play_on_replaced_table(table_gone := true, clear_marks := true) -> void:
+	if undo_manager != null: undo_manager.clear()
+	if table_gone and network_manager != null:
+		network_manager.reset_ready_state()
+		_update_game_phase_ui()
 	_on_load_replacing_table(table_gone)
+	if clear_marks:
+		_clear_old_table_marks()
 	if not _solo_target_mode.is_empty():
 		_solo_end_targeting()
 	# A pick on the table goes with these models (reset_all). For another table's question that is no answer: it asks again.
@@ -17068,6 +17095,17 @@ func _end_play_on_replaced_table(table_gone := true) -> void:
 		unit.deactivate()
 	_close_own_questions()
 	_owner_requests_instance().release(0)   # also when the same table comes again: the action that asked is over
+	_owner_requests_instance().unheard.clear()   # and nobody has to be told later what a replaced table decided
+
+
+## A replaced table keeps none of the old table's session marks: pinned rulers, blood/oil stains and
+## their fires, and the fire-light budget. No save stores them, so every load, Clear Table, the
+## host's load and a guest's first join from an own table drop them through this one call.
+func _clear_old_table_marks() -> void:
+	if pinned_rulers != null:
+		pinned_rulers.clear_all()
+	if battlefield_stains != null:
+		battlefield_stains.clear_all()
 
 
 ## RPC to sync game state to clients (mirrors save_manager.load_game() deserialization)
@@ -17110,7 +17148,10 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# owns the table, and this sync stops at its next await instead of spawning into it.
 	var restore_gen: int = await save_manager.begin_restore()
 
-	_end_play_on_replaced_table(bool(state.get("table_replaced", false)))   # the host's load; a join or rejoin sends the same
+	var table_gone := bool(state.get("table_replaced", false))   # the host's load; a join or rejoin sends the same
+	var clear_marks := table_gone or _joining_new_table   # a first join replaces an own table; a rejoin keeps the same one
+	_joining_new_table = false
+	_end_play_on_replaced_table(table_gone, clear_marks)
 	_ambush_placing = int(state.get("ambush_placing", 0))
 	# The table is the host's now, not the lessons' own board.
 	_tutorial_table = false
@@ -17396,6 +17437,10 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned
+	# A Ready vote belongs to the old list. Withdraw it before even the first loading frame.
+	if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_local_ready():
+		network_manager.set_local_ready(false)
+		_update_game_phase_ui()
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the
 	# player may play on, the refusal for online rooms and saves follows in 0.3.15. Same major.minor
 	# (3.5.3 on 3.5.1) says nothing. The rules version is the maps' own _meta.core_version, never a
@@ -17464,6 +17509,8 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	network_manager.broadcast_peer_busy(false)  # load done — release the other peer's gate
 	print("Spawned %d models for army '%s' on Player %d's tray" % [spawned.size(), army.name, player_id])
 	_army_panel.done(panel_holder)
+	if army.game_system_abbrev == "aofr" and spawned.is_empty():
+		return   # The table or this seat was cleared during the import.
 
 	# Auto-create buff tokens for the army's special rules (auras / re-rolls / +1-−1), synced.
 	_auto_create_buff_tokens(army)
@@ -18890,6 +18937,11 @@ func _set_aside_offtable_ambush() -> void:
 func _deployment_gate_refuses_start() -> bool:
 	if not _human_deployment():
 		return false
+	# A regiment import opens the panel before it acquires the restore lock and starts building.
+	if not opr_army_manager.settle_regiment_drops() \
+			or (opr_army_manager.table_system == "aofr" and is_instance_valid(_army_panel.overlay)):
+		_solo_show_toast("Wait for the regiments to finish loading.")
+		return true
 	var slot := _deployment_gate_slot()
 	if slot == 0:
 		# Guest whose slot is not assigned yet: we cannot tell whose army to inspect, and guessing named

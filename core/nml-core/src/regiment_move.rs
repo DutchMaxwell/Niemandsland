@@ -169,28 +169,23 @@ const ARCS: [Arc; 4] = [Arc::Front, Arc::FlankLeft, Arc::FlankRight, Arc::Rear];
 /// Slack (metres) for "within one base depth of the front edge".
 const FRONT_ROW_EPS_M: f64 = 1e-9;
 
-/// The base centres of block `b`'s front row: unit `u`'s models and joined Heroes whose centre lies within one rank's
-/// depth of the front edge. Read from the real positions, not the slot order, so a model that stepped out of its slot
-/// is counted where it stands.
-fn front_row(state: &State, u: usize, b: &Block) -> Vec<[f64; 3]> {
-    let ranks = state.positions[u].len().div_ceil(usize::from(b.frontage)).max(1);
-    let rank_depth = 2.0 * b.half_extents[1] / ranks as f64;
-    let heroes = state.attached.get(u).into_iter().flatten().filter_map(|&h| state.positions.get(h));
-    std::iter::once(&state.positions[u])
-        .chain(heroes)
-        .flatten()
-        .copied()
-        .filter(|&p| b.to_local(p)[1] >= b.half_extents[1] - rank_depth - FRONT_ROW_EPS_M)
-        .collect()
+/// The base centres that vote on the charged side: unit `u`'s models in the block's front row (the one foremost row, not
+/// the two that strike), read from the real positions so a model that stepped out of its slot is counted where it
+/// stands, and each joined Hero once, wherever a wide base puts his centre.
+pub(crate) fn voters(state: &State, u: usize, b: &Block) -> Vec<[f64; 3]> {
+    let (_, rank_depth) = crate::regiment::base_m(state, u); // one base, however many ranks the frame holds
+    let heroes = state.attached.get(u).into_iter().flatten().filter_map(|&h| state.positions.get(h)?.first());
+    state.positions[u].iter().filter(|&&p| b.to_local(p)[1] >= b.half_extents[1] - rank_depth - FRONT_ROW_EPS_M)
+        .chain(heroes).copied().collect()
 }
 
 /// The facing of `target` that `charger` must charge and align with: the target arc holding most of the charger's
-/// front-row models at declaration; on a tie, the arc holding the centre point of that row (design L4; AoF: Regiments
+/// `voters` at declaration; on a tie, the arc holding the middle of the charger's front edge (design L4; AoF: Regiments
 /// Advanced Rules v3.6.1, Charge Moves). A centre exactly on a corner ray belongs where `arc_of` puts it (L13). `None`
 /// unless both units are regiment blocks.
 pub fn charged_arc(state: &State, charger: usize, target: usize) -> Option<Arc> {
     let (cb, tb) = (block(state, charger)?, block(state, target)?);
-    let row = front_row(state, charger, &cb);
+    let row = voters(state, charger, &cb);
     let mut counts = [0usize; 4];
     for &p in &row {
         counts[ARCS.iter().position(|&a| a == arc_of(&tb, p))?] += 1;
@@ -199,11 +194,7 @@ pub fn charged_arc(state: &State, charger: usize, target: usize) -> Option<Arc> 
     let mut leaders = ARCS.iter().zip(counts).filter(|&(_, c)| c == most).map(|(&a, _)| a);
     match (leaders.next(), leaders.next()) {
         (Some(only), None) => Some(only),
-        _ => {
-            let n = row.len() as f64;
-            let mid = row.iter().fold([0.0; 3], |m, p| [m[0] + p[0] / n, m[1] + p[1] / n, m[2] + p[2] / n]);
-            Some(arc_of(&tb, mid))
-        }
+        _ => Some(arc_of(&tb, cb.to_world([0.0, cb.half_extents[1]]))),
     }
 }
 
@@ -692,6 +683,7 @@ mod tests {
         let mut list = st.profiles.list.clone();
         (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);
         st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+        (st.attached, st.attached_to) = (std::rc::Rc::new(vec![Vec::new(); 4]), std::rc::Rc::new(vec![None; 4]));
         let ranks = models.div_ceil(5) as f64;
         let (s, c) = deg.to_radians().sin_cos();
         let anchor = [x_in * IN2M + s * ranks * BASE / 2.0, 0.0, z_in * IN2M + c * ranks * BASE / 2.0];
@@ -747,12 +739,14 @@ mod tests {
         }
     }
 
-    /// A joined Hero moves with its host as part of the one frame and is placed after the host's models.
+    /// A joined Hero beside the block (its 2" base is no whole number of 25 mm bases) moves with its host as part of the one
+    /// frame and is placed after the host's models.
     #[test]
     fn a_joined_hero_moves_with_the_block() {
         let mut st = table(5, 0.0, 0.0, 0.0);
         put(&mut st, 1, -3.5, 0.0);
         st.attached = std::rc::Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+        crate::sim::tests::regiment::own_base(&mut st, &[1], 2.0 * IN2M);
         let m = go(&st, 0.0, 4.0, 0.0, Advance, 6.0).unwrap();
         assert_eq!(m.placed.len(), 6);
         assert!((m.placed[5][0] + 3.5 * IN2M).abs() < 1e-12 && (m.placed[5][2] - 4.0 * IN2M).abs() < 1e-12, "{:?}", m.placed[5]);
