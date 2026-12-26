@@ -82,7 +82,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Regiments online.** You cannot play Age of Fantasy: Regiments online yet. The other player cannot see your regiment move. When you deploy it, it stays beside the table on their screen. 0.3.16 has this fault too. **0.3.18**
 - **Loss of a rule.** Each player’s game records lost rules separately. One player can miss
   the message in the battle log.
-- **Online against NACHTMAHR.** If you play together against NACHTMAHR, the guest can still activate a unit, move or shoot while NACHTMAHR is acting. Wait for NACHTMAHR to finish its activation. **0.3.18**
+- **Online against NACHTMAHR.** If you play together against NACHTMAHR, the game makes only one of you wait during its activation. The other player can still activate a unit, move or shoot. Both of you should wait for NACHTMAHR to finish its activation. **0.3.18**
 - **Lost connection during NACHTMAHR’s turn.** If you play together against NACHTMAHR and lose the connection as it activates its last units of the round, one to three of those units may miss all or part of their activation. **0.3.18**
 - **Push during a drag.** If the other player is dragging a unit when you push it, the game undoes the push. **0.3.18**
 - **A click that says “moved back”.** If you click your own unit outside your turn, the game says it moved back. The unit stays put. This also happens on a shared table. **0.3.18**
