@@ -323,11 +323,16 @@ attempt SHALL NOT take part in the next one.
 ### Requirement: The host's own actions survive a lost connection
 An action that the host's table runs SHALL go on when any connection is lost. Its open question to a guest whose
 connection is lost SHALL be answered by the automatic choice at once. When the host's own connection is lost, its open
-question SHALL wait for the host's return and be asked again as the same question.
+question SHALL wait for the host's return and be asked again as the same question, with the dice that were thrown
+before it.
 
 #### Scenario: The guest drops while asked for defence dice
 - **WHEN** the host's unit attacks, the guest is asked for the defence roll, and the guest's connection is lost
 - **THEN** the dice are thrown automatically at the host, both logs name that, and the attack is finished once
+
+#### Scenario: Dice before the question
+- **WHEN** a guest has thrown two successes for bringing models back, is asked which ones, and the host's connection is lost for ten seconds
+- **THEN** the same question opens again for two models, nothing is thrown again, and the use is spent once
 
 ### Requirement: An answer given into a lost connection is told again
 A guest's table SHALL keep an answer together with its question until the host has confirmed it, and SHALL report it
