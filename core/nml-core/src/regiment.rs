@@ -328,7 +328,17 @@ pub fn block_cells(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usiz
 /// unit"), and leaves the models on `slot_offsets` of the block without it. AoF: Regiments Advanced Rules v3.6.1,
 /// Heroes & Units with Mixed Base Sizes.
 pub fn hero_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
-    slots_of(host, heroes, &Seats::new(host, n, heroes, frontage.max(1), frontage.max(1)))
+    hero_block_seats(host, n, frontage, heroes, frontage).0
+}
+
+/// `hero_block_slots` with how deep (metres) the block stands on them: every occupied rank, those a fitting hero covers or
+/// pushes the models into among them, as `block`'s frame counts them. The slots' origin is the middle of that depth, so the
+/// front edge lies half of it ahead (+z); a hero beside the block adds nothing. `n` models are left of `start_models`, and
+/// the start decides which hero fits: the files of its front row then, at most `frontage`, as `block` reads its pose.
+pub fn hero_block_seats(host: [f64; 2], n: usize, start_models: usize, heroes: &[[f64; 2]], frontage: usize) -> (Vec<[f64; 2]>, f64) {
+    let files = frontage.max(1);
+    let seats = Seats::new(host, n, heroes, files.min(start_models.max(1)), files);
+    (slots_of(host, heroes, &seats), seats.ranks() as f64 * host[1])
 }
 
 fn slots_of(host: [f64; 2], heroes: &[[f64; 2]], seats: &Seats) -> Vec<[f64; 2]> {
@@ -385,6 +395,27 @@ pub fn melee_rows(state: &State, u: usize, rules_epoch: u32) -> i64 {
         return 0;
     }
     full_rows(state, u).map_or(0, |r| r as i64)
+}
+
+/// May a unit whose `side` a charge hit strike in that melee (AoF: Regiments Advanced Rules v3.6.1 pp. 10-11, Who Can Strike)?
+/// Its models strike only at what stands in their front facing, so from `PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK` not after a
+/// charge into a flank or the rear; `None` (no block, no side named) counts as the front.
+pub fn strikes_back(side: Option<Arc>, rules_epoch: u32) -> bool {
+    matches!(side, Some(Arc::Front) | None) || !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK)
+}
+
+/// AoF: Regiments Advanced Rules v3.6.1 p. 12, Flanking: the morale roll of a unit charged in its flank, and in its rear.
+const FLANKED_MORALE_MOD: i64 = -1;
+const REAR_MORALE_MOD: i64 = -2;
+
+/// What a charge into its `side` does to a block's morale roll after that melee: `FLANKED_MORALE_MOD` or `REAR_MORALE_MOD`
+/// from `PENDING_EPOCH_AOFR_FLANK_MORALE`; 0 below it, for the front, and for a charge that hit no block's side (`None`).
+pub fn flanking_morale(side: Option<Arc>, rules_epoch: u32) -> i64 {
+    match side.filter(|_| crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_FLANK_MORALE)) {
+        Some(Arc::FlankLeft | Arc::FlankRight) => FLANKED_MORALE_MOD,
+        Some(Arc::Rear) => REAR_MORALE_MOD,
+        Some(Arc::Front) | None => 0,
+    }
 }
 
 /// The members in unit `u`'s striking rows, the first two once its ranks are closed, `(unit, model)` pairs; empty without
