@@ -154,6 +154,63 @@ pub(crate) fn parse_alloc(choice: &str, id: &str) -> Result<AllocIn, String> {
 
 fn combat_line(rule: &'static str, side: i64, text: String) -> LogLine { LogLine { rule, category: Category::Combat, side, text, detail: None } }
 
+/// Unit `u` takes the Dangerous Terrain test of `n` dice it owes on `next` (GF / AoF Core Rules v3.6.1, Dangerous
+/// Terrain): the roll, Regeneration, the wounds with the owner's picks and their landings. Returns the wounds it
+/// ignored, and, when it took any, how many (alive, wounds) it stood at before them.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn take_toll(statics: &[UnitStatic], next: &mut State, u: usize, n: i64, cover: Cover, seams: Seams,
+    tray: &mut crate::dice::Tray, shot: &mut ShootResult) -> (i64, Option<(i64, i64)>) {
+    // From 199 a Hero whose unit fell goes by his own name, and the wounds are told.
+    let now = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let named = if now { sim::standing_member(next, u, seams).unwrap_or(u) } else { u };
+    tray.owner_next(now.then_some(named));
+    tray.name_next("dangerous"); // the table's kind (`resolve_with`): its dice line counts the 1s
+    let faces = tray.roll(n as usize);
+    let caused = dangerous_wounds(&faces);
+    shot.rolls.push(Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: statics[next.roster.profile[named]].name.clone() });
+    let (w, _) = sim::dangerous_regeneration(statics, next, u, caused, cover, seams, tray, shot);
+    if now { say_wounds(tray, next.player[u], &statics[next.roster.profile[named]].name, w); }
+    if w <= 0 {
+        return (caused - w, None);
+    }
+    // main.gd:1042-1043 — the snapshot for a later morale test, taken BEFORE these wounds land.
+    let before = (morale_alive(next, u, seams), morale_wounds_left(next, u, seams));
+    // One-core P3 step 59: the unit chain (host, then its joined heroes) before the wounds land, as the volley's step 7.
+    // Only a supplied tray takes it: a seeded one clones nothing.
+    let chain_before = tray.feed().is_some().then(|| std::iter::once(u)
+        .chain(next.attached[u].iter().copied())
+        .map(|m| (m, next.positions[m].clone(), next.wounds[m].clone())).collect::<Vec<_>>());
+    // R3-X2a (`EPOCH_73_V36`, lead ruling 2): the surplus wounds the host's models cannot soak go on to the joined hero
+    // (heroes last); below 73 `land_pool_wounds` drops them as before.
+    let left = open_alloc_id(next, u, &format!("wound_alloc:dangerous:{}:0", next.key(u)), (w, &[]), tray)
+        .map_or(w, |mut a| land_pool_picked(next, u, w, &mut a, tray, seams.rules_epoch));
+    if left > 0 { land_pool_wounds(next, u, left, seams.tray_exact, seams, &mut shot.log); }
+    // One-core P3 step 59: one landing per changed chain member, stamped right after the test's draw.
+    for (m, at, wounds) in chain_before.into_iter().flatten() {
+        if let Some(l) = sim::landing_of(next, m, &at, &wounds, &tray.dead_slots(m)) {
+            tray.land(|| l);
+        }
+    }
+    (caused - w, Some(before))
+}
+
+/// The Dangerous Terrain test a charged block owes for its own closing (`hit.target`): `before` is the board it closed up
+/// from, `next` has it where it ends. AoF: Regiments Advanced Rules v3.6.1, Charge Moves.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn closing_toll(statics: &[UnitStatic], before: &State, next: &mut State, ti: usize, hit: &crate::mv::block::ChargeHit,
+    cover: Cover, seams: Seams, tray: &mut crate::dice::Tray, shot: &mut ShootResult) {
+    let (Cover::Board(t), Some(to), Some(b)) = (cover, hit.target, crate::regiment::block(before, ti)) else { return };
+    if seams.no_dangerous {
+        return;
+    }
+    let slide = crate::mv::block::closing_landing(before, t, ti, &b, (hit.via, to), 0.0, seams.rules_epoch);
+    let n = dangerous_dice(statics, before, next, ti, seams, Some(&slide), cover, shot, false);
+    if n > 0 {
+        let (ignored, _) = take_toll(statics, next, ti, n, cover, seams, tray, shot);
+        sim::growth_from_effect(statics, next, ti, ignored, seams.rules_epoch, tray, shot);
+    }
+}
+
 /// The sentence after a Dangerous terrain test: the wounds the unit takes, those it ignored left out; none when it takes none.
 pub(crate) fn say_wounds(tray: &mut crate::dice::Tray, side: i64, name: &str, wounds: i64) {
     if wounds > 0 {

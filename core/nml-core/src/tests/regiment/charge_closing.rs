@@ -168,3 +168,72 @@ fn a_corner_alone_on_impassable_ground_is_no_place_to_stand() {
     assert!(stands(2.25));
     assert!(!stands(2.4), "the corner is 0.1\" inside the building");
 }
+
+/// RED: after its turn the block was read at its old facing, so a corner the turn swings into a building went unseen.
+#[test]
+fn a_turn_in_place_never_ends_with_a_corner_on_impassable_ground() {
+    let turn = |x: f64| {
+        let mut st = facing_off(10, 1, 1, [x, 4.5], 0.0);
+        st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
+        let to = Pose { centre: [x * IN2M, 0.0, 4.5 * IN2M], facing_rad: 45.0_f64.to_radians() };
+        let mv = check(&st, 0, "a", to, Mode::Advance, 6.0).unwrap();
+        block_terrain(&st, 0, "a", Seams { rules_epoch: NEW, ..Seams::default() }, &piece_board(0, &[], &[], &[153]), &mv).map(|_| ())
+    };
+    assert!(turn(2.25).is_ok(), "{:?}", turn(2.25));
+    assert!(turn(2.4).is_err(), "the corner is 0.1\" inside the building");
+}
+
+/// RED: the closing is two legs, in to the contact line and along it; Dangerous ground at the bend was missed and ground
+/// on the straight line between the ends was tested.
+#[test]
+fn dangerous_ground_is_read_on_both_legs_of_the_closing() {
+    let mut st = facing_off(10, 10, 5, [0.0, 12.0], 180.0);
+    st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
+    let b = crate::regiment::block(&st, 0).unwrap();
+    let at = |x: f64, z: f64| Pose { centre: [x * IN2M, 0.0, z * IN2M], facing_rad: std::f64::consts::PI };
+    let start = Pose::from(&b);
+    let z = start.centre[2] / IN2M - 3.0;
+    let mv = check(&st, 0, "a", at(0.0, z), Mode::Charge, 12.0).unwrap();
+    // 4" in to the line, then 8" along it
+    let tested = |x: f64, z: f64| {
+        let t = super::block_move::dangerous_board([x * IN2M, z * IN2M], [0.3 * IN2M; 2]);
+        crate::mv::block::land(&st, &t, 0, &b, &mv, (at(0.0, z - 4.0), at(8.0, z - 4.0)), 12.0, NEW).dangerous.iter().any(|&d| d)
+    };
+    let bend = z - 4.0;
+    assert!(tested(-2.0, bend), "where the leg in ends and the leg along begins");
+    assert!(!tested(4.0, z - 2.0), "on the straight line between the ends, off both legs");
+}
+
+/// Unit 0 gets Strider, its joined Hero does not.
+fn striding(st: &mut State) {
+    let (mut list, mut roster) = (st.profiles.list.clone(), (*st.roster).clone());
+    let mut strides = list[roster.profile[0]].clone();
+    strides.special_rules.push("Strider".into());
+    roster.profile[0] = list.len();
+    list.push(strides);
+    (st.profiles, st.roster) = (Rc::new(crate::state::Profiles { list, index: Default::default() }), Rc::new(roster));
+}
+
+/// RED: a unit with Strider was held in front of Difficult ground after a long way, because it had met none before, and
+/// went round through it instead. A joined Hero without Strider holds the whole unit as before.
+#[test]
+fn a_strider_slides_into_difficult_ground_after_a_long_way() {
+    let land = |strider: bool, hero: bool| {
+        let mut st = facing_off(10, 10, 5, [1.5, 8.0 + 2.0 * BASE_IN], 180.0);
+        put(&mut st, 1, 10, 5, [4.5, 0.0], 0.0);
+        if hero {
+            put(&mut st, 2, 1, 1, [-1.7, 8.0 + 1.5 * BASE_IN], 180.0);
+            (st.attached, st.attached_to) = (Rc::new(vec![vec![2], vec![], vec![], vec![]]), Rc::new(vec![None, None, Some(0), None]));
+        }
+        if strider {
+            striding(&mut st);
+        }
+        charge(&st, &piece_board(FOREST, &[[14.0, 12.0], [14.0, 13.0]], &[], &[])).unwrap()
+    };
+    let alone = land(true, false);
+    let first = &alone.trails[0];
+    assert!((first[0][0] - first[first.len() - 1][0]).abs() < 0.05, "straight ahead: {first:?}");
+    assert!(right_edge(&alone) > 6.5, "the right end stands at {}", right_edge(&alone));
+    let (held, plain) = (land(true, true), land(false, true));
+    assert_eq!((&held.end, &held.trails), (&plain.end, &plain.trails));
+}

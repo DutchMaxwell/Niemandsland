@@ -270,7 +270,7 @@ fn flush_poses(state: &State, u: usize, shown: Arc, wall: &Obb, beside: &[usize]
             best + (t.c[axis] + sign * t.he[axis] - q[axis]) / way[2 * axis])).filter(|x| x.is_finite()).collect::<Vec<_>>()
     });
     let steps = ((wall.he[0] + half) / PIVOT_STEP_M).ceil() as i32;
-    let exact: Vec<f64> = std::iter::once(best).chain(next_to).chain(on_edge).collect();
+    let exact: Vec<f64> = std::iter::once(best).chain(next_to).chain(on_edge).chain(contact_places(state, u, shown, wall)).collect();
     // a step so close to an exact place that the overlap tolerance hides the difference is not a place of its own
     let along_it = (-steps..=steps).map(|k| f64::from(k) * PIVOT_STEP_M).filter(|x| exact.iter().all(|e| (e - x).abs() > OVERLAP_M));
     let mut at: Vec<f64> = exact.iter().copied().chain(along_it).filter(|&x| contact(x) > 0).collect();
@@ -332,6 +332,7 @@ pub struct Ground<'a> {
 #[derive(Clone, Copy, Debug)]
 struct Closing {
     pose: Pose,
+    via: Pose,
     models: usize,
     length: i64,
     slid_m: f64,
@@ -347,16 +348,38 @@ impl Closing {
 /// The contact of block unit `u`, its `shown` side on `wall`, when its centre stands `x` along it: the models of the row
 /// that faces the wall, and the frontage.
 fn contact(state: &State, u: usize, shown: Arc, wall: &Obb) -> Option<impl Fn(f64) -> (usize, i64)> {
-    let (seen, [_, _, front]) = seen_from(state, u, shown)?;
-    let flank = matches!(shown, Arc::FlankLeft | Arc::FlankRight);
-    let row: Vec<(f64, f64)> = moved_bases(state, u).into_iter().filter_map(|(p, he)| {
-        let (l, [across, along]) = (seen.to_local(p), if flank { [he[1], he[0]] } else { he });
-        (l[1] + along >= front - SNAP_M).then_some((l[0], across))
-    }).collect();
+    let (seen, row) = shown_row(state, u, shown)?;
     let (half, reach) = (seen.half_extents[0], wall.he[0]);
     let shared = move |centre: f64, half: f64| ((reach.min(centre + half) - (-reach).max(centre - half)) / 1e-6).round() as i64;
     // the block faces the wall, so a place to its right lies to the wall's left
     Some(move |x: f64| (row.iter().filter(|(l, h)| shared(x - l, *h) > 0).count(), shared(x, half)))
+}
+
+/// The frame of block unit `u` seen from its `shown` side, and the row that faces out of it: how far along the side each
+/// model stands and its half width there.
+fn shown_row(state: &State, u: usize, shown: Arc) -> Option<(Block, Vec<(f64, f64)>)> {
+    let (seen, [_, _, front]) = seen_from(state, u, shown)?;
+    let flank = matches!(shown, Arc::FlankLeft | Arc::FlankRight);
+    let row = moved_bases(state, u).into_iter().filter_map(|(p, he)| {
+        let (l, [across, along]) = (seen.to_local(p), if flank { [he[1], he[0]] } else { he });
+        (l[1] + along >= front - SNAP_M).then_some((l[0], across))
+    }).collect();
+    Some((seen, row))
+}
+
+/// One place from every stretch along `wall` on which another set of the row is in contact, so that the most models any
+/// place brings into contact is among them, also for a row that does not stand centred (`contact`'s places).
+fn contact_places(state: &State, u: usize, shown: Arc, wall: &Obb) -> Vec<f64> {
+    let Some((_, row)) = shown_row(state, u, shown) else { return Vec::new() };
+    let mut ends: Vec<f64> = row.iter().flat_map(|&(l, across)| [l - wall.he[0] - across, l + wall.he[0] + across]).collect();
+    ends.sort_by(f64::total_cmp);
+    ends.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect()
+}
+
+/// The most models of the row of block unit `u` that any place along `wall` brings into contact, blocked or not.
+fn most_contact(state: &State, u: usize, shown: Arc, wall: &Obb) -> Option<usize> {
+    let score = contact(state, u, shown, wall)?;
+    contact_places(state, u, shown, wall).into_iter().map(|x| score(x).0).max()
 }
 
 /// The living units a block unit `u` may not stand on or pass through.
@@ -440,7 +463,7 @@ fn close_up(state: &State, u: usize, shown: Arc, wall: &Obb, onto: usize, long: 
     // the end of a stretch counts only where no exact place says the same: it reaches into its neighbour by the slack
     let ends: Vec<f64> = [low, high].into_iter().filter(|end| places.iter().all(|x| (x - end).abs() > 2.0 * OVERLAP_M)).collect();
     let mut reached: Vec<Closing> = places.into_iter().filter(|x| (low - EPS_M..=high + EPS_M).contains(x)).chain(ends)
-        .map(|x| { let (models, length) = score(x); Closing { pose: at(x), models, length, slid_m: (x - x0).abs() } })
+        .map(|x| { let (models, length) = score(x); Closing { pose: at(x), via: at(x0), models, length, slid_m: (x - x0).abs() } })
         .filter(|c| c.length > 0).collect();
     reached.sort_by(|a, b| if a.beats(b) { std::cmp::Ordering::Less } else if b.beats(a) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal });
     reached.into_iter().find(|c| stood(state, u, c.pose).is_some_and(|st| (ground.stands)(&st, u)))
@@ -454,6 +477,9 @@ pub struct ChargeEnd {
     pub approach: BlockMove,
     pub charger: Pose,
     pub target: Option<Pose>,
+    /// Where the closing block stands between its two legs, in to the contact line and then along it: the charger, or
+    /// the target when `target` is set. The turn before the legs is walked by nobody.
+    pub via: Pose,
 }
 
 /// Our search for a closing: the ways onto `side` in `charge_reach`'s order, each closed up by `close`, until one has the
@@ -512,14 +538,12 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
             Err(e) => { why.get_or_insert(e); continue }
         };
         // every place along the side, blocked or not: fewer models than that and the target may have to turn
-        let all = side.zip(wall.as_ref()).and_then(|(_, wall)| {
-            let (score, half) = (contact(state, charger, Arc::Front, wall)?, block(state, charger)?.half_extents[0] + wall.he[0]);
-            (0..=(2.0 * half / PIVOT_STEP_M).ceil() as i32).map(|k| score(f64::from(k) * PIVOT_STEP_M - half)).max()
-        });
-        let short = alone.as_ref().is_none_or(|(_, c)| all.is_some_and(|all| c.models < all.0));
+        let all = wall.as_ref().and_then(|wall| most_contact(state, charger, Arc::Front, wall));
+        let short = alone.as_ref().is_none_or(|(_, c)| all.is_some_and(|all| c.models < all));
         let turned = side.filter(|_| short && !target_holds).and_then(|arc| {
             let facing = side_rect(state, charger, Arc::Front)?;
-            let enough = contact(state, target, arc, &facing).map(|score| score(0.0));
+            // what counts is how many models touch, wherever along the front they do
+            let enough = most_contact(state, target, arc, &facing).map(|models| (models, 0));
             let found = closing_ways(state, charger, target, side, name, band, ground, enough, &|there, _| {
                 close_up(there, target, arc, &side_rect(there, charger, Arc::Front)?, charger, false, ground, &mut Vec::new())
             });
@@ -527,12 +551,12 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
         });
         let fewer = |c: &Closing| alone.as_ref().is_none_or(|(_, a)| c.models > a.models);
         if let Some((approach, c)) = turned.filter(|(_, c)| fewer(c)) {
-            return Ok(ChargeEnd { side, charger: approach.path.to, target: Some(c.pose), approach });
+            return Ok(ChargeEnd { side, charger: approach.path.to, target: Some(c.pose), via: c.via, approach });
         }
         if let Some((approach, c)) = alone {
-            return Ok(ChargeEnd { side, charger: c.pose, target: None, approach });
+            return Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, approach });
         }
-        touched.get_or_insert(ChargeEnd { side, charger: way.path.to, target: None, approach: way });
+        touched.get_or_insert(ChargeEnd { side, charger: way.path.to, target: None, via: way.path.to, approach: way });
     }
     touched.ok_or(why.unwrap_or_default())
 }

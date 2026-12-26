@@ -75,7 +75,7 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
         }
     });
     let mut landing = match step {
-        Some(mv) => land(state, t, si, &b, &mv, mv.path.to, band_in, rules_epoch),
+        Some(mv) => land(state, t, si, &b, &mv, (mv.path.to, mv.path.to), band_in, rules_epoch),
         None => {
             let mut held = placed_landing(state, si, t, &[], band_in, true, rules_epoch);
             held.pose = state.regiment[si].map(|p| (si, p));
@@ -98,6 +98,8 @@ pub(crate) fn block_landing(state: &State, t: &Terrain, si: usize, dest: V3, ban
 pub struct ChargeHit {
     pub side: Arc,
     pub target: Option<Pose>,
+    /// Where the target stands between the two legs of its own closing (`target` set).
+    pub via: Pose,
 }
 
 /// The Charge of unit `si` at `ci` within `band_in` inches: `None` without a block, `Err` with the player's reason when no
@@ -110,20 +112,31 @@ pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, ban
     let holds = [&printed.special_rules, &printed.item_grants].into_iter().any(|rules| crate::rules::has_special_rule(rules, "Immobile"));
     let (name, seams) = (&state.profile(si).name, Seams { rules_epoch, ..Seams::default() });
     let flies = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Flying");
+    let strides = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Strider");
     let way = |mv: &BlockMove| {
         let walk = block_terrain(state, si, name, seams, t, mv)?;
         let far = if walk.difficult { "more than 6\" through Difficult terrain" } else { "beyond the Charge move with its climbs" };
         within_band(&walk, band_in).then_some(()).ok_or_else(|| format!("{name}: {far}"))?;
         // longer than Difficult ground allows: the closing slide may not enter any
-        let free = walk.difficult || walk.strode || flies(si);
+        let free = std::iter::once(si).chain(state.attached[si].iter().copied()).all(|u| flies(u) || strides(u));
         Ok(!free && walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
     };
     let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, flies(u), long, rules_epoch);
     let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
     Some(charge_end(state, si, ci, name, band_in, holds, &ground).map(|end| {
-        let hit = end.side.map(|side| ChargeHit { side, target: end.target });
-        Landing { hit, ..land(state, t, si, &b, &end.approach, end.charger, band_in, rules_epoch) }
+        let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
+        Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) }
     }))
+}
+
+/// The closing move of block `b` (unit `u`, standing where `state` has it) as its models walk it: turned to `end`'s facing
+/// about its centre, which nobody walks, then in to the contact line at `via` and along it to `end`.
+pub(crate) fn closing_landing(state: &State, t: &Terrain, u: usize, b: &Block, (via, end): (Pose, Pose), band_in: f64, rules_epoch: u32) -> Landing {
+    let at = |centre| Block { centre, facing_rad: end.facing_rad, ..*b };
+    let legs: Vec<Vec<Vec<[f64; 2]>>> = places(state, u, b).iter().map(|&(_, l)| {
+        vec![[at(b.centre), at(via.centre), at(end.centre)].map(|k| { let p = k.to_world(l); [p[0], p[2]] }).to_vec()]
+    }).collect();
+    walked_landing(&stand(state, u, b, end), u, t, &legs, band_in, true, rules_epoch)
 }
 
 /// Does unit `u` close up on an enemy as one block (`block_charge`, from `PENDING_EPOCH_AOFR_CHARGE_ALIGN`)? Then no single
@@ -162,7 +175,7 @@ fn stand(state: &State, si: usize, b: &Block, to: Pose) -> State {
 
 /// Block unit `si`, now `b`, walks `mv` and ends at `end` (the move's own end, or the flush pose of a charge).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn land(state: &State, t: &Terrain, si: usize, b: &Block, mv: &BlockMove, end: Pose, band_in: f64, rules_epoch: u32) -> Landing {
+pub(crate) fn land(state: &State, t: &Terrain, si: usize, b: &Block, mv: &BlockMove, (via, end): (Pose, Pose), band_in: f64, rules_epoch: u32) -> Landing {
     let (from, to, pivot_m) = (mv.path.from, mv.path.to, mv.path.pivot_m);
     let at = |centre, facing_rad| Block { centre, facing_rad, ..*b };
     // ahead to the pivot and ahead after it; the turn between the two legs is walked by nobody
@@ -175,10 +188,7 @@ pub(crate) fn land(state: &State, t: &Terrain, si: usize, b: &Block, mv: &BlockM
     let mut land = walked_landing(&placed, si, t, &walked, band_in, true, rules_epoch);
     // Dangerous ground touched by a charge's closing slide counts like the way before it; the slide costs no inches
     if end != mv.path.to {
-        let slid: Vec<Vec<Vec<[f64; 2]>>> = places(state, si, b).iter().map(|&(_, l)| {
-            vec![[at(to.centre, end.facing_rad), at(end.centre, end.facing_rad)].map(|k| { let p = k.to_world(l); [p[0], p[2]] }).to_vec()]
-        }).collect();
-        let slide = walked_landing(&placed, si, t, &slid, band_in, true, rules_epoch);
+        let slide = closing_landing(state, t, si, b, (via, end), band_in, rules_epoch);
         land.dangerous.iter_mut().zip(slide.dangerous).for_each(|(d, s)| *d |= s);
     }
     land.pose = placed.regiment[si].map(|p| (si, p));

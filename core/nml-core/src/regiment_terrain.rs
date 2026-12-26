@@ -83,12 +83,18 @@ pub(crate) fn may_stand(st: &State, u: usize, seams: Seams, terrain: &Terrain) -
 /// unit crosses them), and each model's leg through the drop check's own per-model gates (buildings, cliffs, climbs).
 pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, terrain: &Terrain, mv: &BlockMove) -> Result<BlockWalk, String> {
     let members: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied()).collect();
-    let stand = |at: &[[f64; 3]]| {
+    // after the turn every check of the ground reads the new facing, for the block and for its Hero
+    let turns = rule_on(seams.rules_epoch, PENDING_EPOCH_AOFR_CHARGE_ALIGN);
+    let stand = |at: &[[f64; 3]], facing_rad: f64| {
         let (mut st, mut it) = (state.clone(), at.iter().copied());
         members.iter().for_each(|&u| st.positions[u] = it.by_ref().take(state.positions[u].len()).collect());
+        if let Some(pose) = st.regiment[si].as_mut().filter(|_| turns) {
+            pose.facing_rad = facing_rad;
+        }
         st
     };
-    let (turned, end) = (stand(&mv.stages[1]), stand(&mv.placed));
+    let (before, after) = (mv.path.from.facing_rad, mv.path.to.facing_rad);
+    let (turned, end) = (stand(&mv.stages[1], after), stand(&mv.placed, after));
     let refuse = |why: &str| Err(format!("{name}: {why}"));
     if terrain.is_valid() {
         let he = terrain.board_in().map(|v| v * terrain.in2m() / 2.0 + 1e-6);
@@ -107,7 +113,7 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
     let counted: &[usize] = if rule_on(seams.rules_epoch, PENDING_EPOCH_AOFR_CHARGE_ALIGN) { &members } else { &members[..1] };
     let walkers: usize = counted.iter().map(|&u| state.positions[u].len()).sum();
     let mut out = BlockWalk { walked_in: vec![0.0; walkers], difficult: false, strode: false, lines: Vec::new() };
-    for (from, to) in [(state, stand(&mv.stages[0])), (&turned, end.clone())] {
+    for (from, to) in [(state, stand(&mv.stages[0], before)), (&turned, end.clone())] {
         for &u in members.iter().filter(|&&u| from.positions[u] != to.positions[u]) {
             let (leg, mut walk) = (Drop { mode: ADVANCE, placed: to.positions[u].clone(), ..Default::default() }, Walk::default());
             let walked = walk_models(from, u, name, None, seams, terrain, &leg, &mut walk)?;

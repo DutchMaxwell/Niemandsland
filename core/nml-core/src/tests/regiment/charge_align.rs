@@ -154,7 +154,12 @@ fn fight(st: State, epoch: u32) -> (State, Vec<String>) {
 }
 
 /// `fight` with special rules on unit "b".
-fn fight_with(mut st: State, epoch: u32, rules: &[&str]) -> (State, Vec<String>) {
+fn fight_with(st: State, epoch: u32, rules: &[&str]) -> (State, Vec<String>) {
+    fight_on(st, epoch, rules, &board())
+}
+
+/// `fight_with` over ground `t`.
+fn fight_on(mut st: State, epoch: u32, rules: &[&str], t: &Terrain) -> (State, Vec<String>) {
     const NAMES: [&str; 3] = ["a", "b", "c"];
     let system = st.profiles.list[0].game_system.clone();
     let models: Vec<usize> = st.positions[..3].iter().map(Vec::len).collect();
@@ -178,7 +183,7 @@ fn fight_with(mut st: State, epoch: u32, rules: &[&str]) -> (State, Vec<String>)
         kind: CHARGE, shoot: None, charge: Some("b".into()), split: None, no_step: true, no_defender_step: true, teleport: None,
     }];
     loop {
-        match step_activation(&statics, &st, "a", &board(), seams, &inputs, true) {
+        match step_activation(&statics, &st, "a", t, seams, &inputs, true) {
             ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces(vec![1; faces])),
             ActStep::Done { state, lines, .. } => return (state, lines.into_iter().map(|l| l.text).collect()),
             other => panic!("{other:?}"),
@@ -224,7 +229,7 @@ fn dangerous_ground_is_read_leg_by_leg() {
     let mv = check(&st, 0, "A", end, Mode::Charge, BAND).expect("3\" ahead, a quarter turn, 4\" ahead");
     let crossed = |c: [f64; 2], he: f64| {
         let t = super::block_move::dangerous_board(c, [he; 2]);
-        let land = crate::mv::block::land(&st, &t, 0, &b, &mv, mv.path.to, BAND, NEW);
+        let land = crate::mv::block::land(&st, &t, 0, &b, &mv, (mv.path.to, mv.path.to), BAND, NEW);
         assert!((land.arc_in - 7.0).abs() < 1e-3, "3\" and 4\", nothing for the turn: {}", land.arc_in);
         land.dangerous.iter().any(|d| *d)
     };
@@ -243,6 +248,20 @@ fn a_unit_in_the_way_of_the_shuffle_stops_it() {
     (st.positions[2], st.regiment[2]) = (vec![[lone, 0.0, 2.0 * HALF[1]]], None);
     st.alive[2] = 1;
     assert_flush(&st, &frame([lone + BASE / 2.0 + HALF[0], 2.0 * HALF[1]], 180.0), "beside the other unit");
+}
+
+/// RED: the target that turns and slides makes a move of its own, and Dangerous ground under it is tested.
+#[test]
+fn a_target_that_slides_over_dangerous_ground_takes_its_test() {
+    let mut st = duel("aofr", 2.5, 8.0, 180.0);
+    let lone = -1.5 * IN2M;
+    (st.positions[2], st.regiment[2]) = (vec![[lone, 0.0, 2.0 * HALF[1]]], None);
+    st.alive[2] = 1;
+    let toll = |t: &Terrain| fight_on(st.clone(), NEW, &[], t).1.into_iter().filter(|l| l.contains("from dangerous terrain")).collect::<Vec<_>>();
+    assert_eq!(toll(&board()), Vec::<String>::new());
+    // beyond the target's right end, short of the charger
+    let patch = super::block_move::dangerous_board([3.6 * IN2M, -0.4 * IN2M], [0.3 * IN2M, 0.4 * IN2M]);
+    assert!(toll(&patch).iter().any(|l| l.starts_with("b takes")), "{:?}", toll(&patch));
 }
 
 /// A rank of five stands an inch before the target's front, so no block fits flush between them. The charger comes past it
