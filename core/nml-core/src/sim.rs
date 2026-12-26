@@ -16637,7 +16637,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     };
     if !sep && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_POST_MELEE_PIVOT) {
         if let Some(b) = crate::regiment::block(next, winner) {
-            return owner_step::take(statics, next, t, (winner, si), &b, (&pm_id, &wkey), (&wname, holds), seams, dice);
+            return owner_step::take(statics, next, t, (winner, si), &b, (&pm_id, &wkey), &wname, seams, dice);
         }
     }
     let mut auto_pm = false;

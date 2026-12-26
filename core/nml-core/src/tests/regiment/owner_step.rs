@@ -8,7 +8,7 @@ use crate::acts::PENDING_EPOCH_AOFR_POST_MELEE_PIVOT as NEW;
 use crate::regiment::{block, Block};
 use crate::terrain::Terrain;
 
-const HOLDS: &str = "Consolidation: a holds its ground";
+const STAYS: &str = "Consolidation: a stays as it stands";
 
 /// "a" after the charge, with `answer` to the question about its step (`None`: nobody is asked), and the log's lines about it.
 fn after(epoch: u32, rules: &[&str], answer: Option<String>) -> (State, Vec<String>) {
@@ -48,7 +48,7 @@ fn the_owner_turns_or_moves_the_block_or_leaves_it() {
         (pose(-90.0, 0.0, 0.0), [-90.0, 0.0, 0.0], "Consolidation: a turns 90 degrees"),
         (pose(0.0, 2.0, 0.0), [0.0, 2.0, 0.0], "Consolidation: a moves 2.0\""),
         (pose(0.0, 0.0, 3.0), [0.0, 0.0, 3.0], "Consolidation: a moves 3.0\""),
-        (pose(0.0, 0.0, 0.0), [0.0, 0.0, 0.0], HOLDS),
+        (pose(0.0, 0.0, 0.0), [0.0, 0.0, 0.0], STAYS),
     ] {
         let (st, said) = after(NEW, &[], answer.clone());
         assert_eq!(went(&st), want, "{answer:?}");
@@ -99,8 +99,9 @@ fn an_answer_for_single_models_is_refused() {
     after(NEW, &[], Some("0:0.1,0,0.1".into()));
 }
 
-/// The step by itself: "a" alone but for a living enemy ("c") ahead, on ground `t`; `answer` as above, or the computer's own.
-fn alone(t: &Terrain, answer: Option<String>, immobile: bool) -> (State, ShootResult, Vec<String>) {
+/// The step by itself: "a" alone but for a living enemy ("c"), on ground `t`; `answer` as above, or the computer's own.
+/// `active`: the melee was in the activation of "a", else in the one of the unit it destroyed.
+fn alone(t: &Terrain, answer: Option<String>, immobile: bool, active: bool) -> (State, ShootResult, Vec<String>) {
     let mut st = duel("aofr", 0.0, 0.0, 180.0);
     st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: before().facing_rad, anchor: before().to_world([0.0, 0.025]), frontage: 5, start_models: 10 });
     st.positions[0] = crate::regiment::slot_offsets(&[[0.025; 2]; 10], 5).into_iter().map(|l| before().to_world(l)).collect();
@@ -117,26 +118,30 @@ fn alone(t: &Terrain, answer: Option<String>, immobile: bool) -> (State, ShootRe
     if answer.is_some() { tray.offer_free(format!("post_melee:{key}"), answer); }
     let mut shot = ShootResult::default();
     let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, movement: true, ..Seams::default() };
-    consolidate_after_melee(&mut st, &vec![us; 4], Cover::Board(t), seams, 0, 1, Some((&mut tray, &mut shot)));
+    let (si, ti) = if active { (0, 1) } else { (1, 0) };
+    consolidate_after_melee(&mut st, &vec![us; 4], Cover::Board(t), seams, si, ti, Some((&mut tray, &mut shot)));
     let said = tray.all_lines().into_iter().map(|l| l.text).collect();
     (st, shot, said)
 }
 
-/// Dangerous ground: a move over it rolls a die for every model that met it and counts as a move; a turn on it does neither.
+/// Dangerous ground: a move over it tests the unit and counts as a move; a turn on it does neither. In the enemy's activation
+/// the move keeps the unit's own "has not moved".
 #[test]
 fn a_move_tests_dangerous_ground_and_a_turn_does_not() {
     let t = crate::mv::step::tests::dangerous_board();
     let tests = |shot: &ShootResult| shot.log.iter().filter(|l| l.starts_with("Dangerous terrain: a takes one test for the whole unit (10 dice)")).count();
-    let (st, shot, said) = alone(&t, pose(0.0, 2.0, 0.0), false);
+    let (st, shot, said) = alone(&t, pose(0.0, 2.0, 0.0), false, true);
     assert_eq!((went(&st)[1], tests(&shot), st.act_moved_round[0] == 2), (2.0, 1, true), "{said:?}");
-    let (st, shot, said) = alone(&t, pose(90.0, 0.0, 0.0), false);
+    let (st, shot, said) = alone(&t, pose(0.0, 2.0, 0.0), false, false);
+    assert_eq!((went(&st)[1], tests(&shot), st.moved_round[0], st.act_moved_round[0] == 2), (2.0, 1, 2, false), "{said:?}");
+    let (st, shot, said) = alone(&t, pose(90.0, 0.0, 0.0), false, true);
     assert_eq!((went(&st)[0], tests(&shot), st.act_moved_round[0] == 2), (90.0, 0, false), "{said:?}");
 }
 
 /// An Immobile block neither turns nor moves after a melee, whoever plays it.
 #[test]
 fn an_immobile_block_of_the_computer_stays() {
-    let (st, _, said) = alone(&crate::mv::step::tests::board(vec![]), None, true);
+    let (st, _, said) = alone(&crate::mv::step::tests::board(vec![]), None, true, true);
     assert_eq!(went(&st), [0.0; 3]);
-    assert!(said.iter().any(|l| l.starts_with(HOLDS)), "{said:?}");
+    assert_eq!(said, ["Consolidation: a: Immobile - neither turns nor moves after a melee"]);
 }

@@ -41,24 +41,27 @@ fn asked(next: &State, (winner, si): (usize, usize), (id, owner): (&str, &str), 
     tray.reach_free_hinted(id, owner, ["3", "consolidate", "block"].map(String::from).to_vec())
 }
 
-/// Takes the step of block `b` (unit `winner`, `si` = the unit whose activation this is). `holds` = the line of a block that stays.
+/// Takes the step of block `b` (unit `winner`, called `name`; `si` = the unit whose activation this is).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn take(statics: &[UnitStatic], next: &mut State, t: &Terrain, (winner, si): (usize, usize), b: &Block, question: (&str, &str),
-                   (name, holds): (&str, String), seams: Seams, mut dice: Option<(&mut Tray, &mut ShootResult)>) {
+                   name: &str, seams: Seams, mut dice: Option<(&mut Tray, &mut ShootResult)>) {
     let answer = dice.as_mut().and_then(|(tray, _)| asked(next, (winner, si), question, tray));
     let to = match &answer {
         Some(a) => pose_of(b, a).ok_or_else(|| format!("{a} is no place for a block (pose:<facing>;<x>,<z>)")),
         None => Ok(face_nearest(next, winner, name, FACE_LIMIT_DEG, seams, t).unwrap_or(Pose::from(b))),
     };
     let step = to.and_then(|to| post_melee_block(next, winner, name, to, seams, t).map(|(cand, lines)| (cand, lines, to.centre != b.centre)));
-    let (cand, lines, moved) = match (step, dice.as_mut()) {
+    let (cand, mut lines, moved) = match (step, dice.as_mut()) {
         (Ok(step), _) => step,
         (Err(why), Some((tray, _))) if answer.is_some() => return tray.refuse_free(question.0, why),
-        (Err(_), _) => (next.clone(), Vec::new(), false),   // the computer's Immobile block
+        (Err(why), _) => (next.clone(), vec![format!("Consolidation: {why}")], false),   // the computer's Immobile block
     };
+    if lines.is_empty() {
+        lines.push(format!("Consolidation: {name} stays as it stands"));
+    }
     if let Some((tray, shot)) = dice.as_mut() {
-        for line in if lines.is_empty() { vec![holds] } else { lines.clone() } {
-            say_melee(tray, next.player[winner], line);
+        for line in &lines {
+            say_melee(tray, next.player[winner], line.clone());
         }
         shot.log.extend(lines);
     }
