@@ -74,7 +74,9 @@ regiment's models; the rules core says block. Avoid "formation" for the block (i
   in the front rows are read again from the living models. Frontage at the start, anchor and facing never change by a loss.
 - L19 a block's models stand in the order of the unit's own list, first row first, and the back row dies first (RG-28); so
   the first models of the list are the front rows, and their weapons are the weapons that strike (RG-17b). A unit whose
-  state carries no weapons per model keeps the unit's ratio.
+  state carries no weapons per model keeps the unit's ratio. This holds only together with the order of a block at its
+  start (RG-17c): an import that puts the rare weapons on the last models would leave them in the third row, where they
+  never strike and fall first. No player would place them there.
 
 ### Maintainer decisions (answered 2026-12-21)
 
@@ -108,6 +110,7 @@ regiment's models; the rules core says block. Avoid "formation" for the block (i
 | Turn of a Shaken block | the owner (RG-25) | - |
 | Facing to charge | nobody: counted from the poses (RG-15) | - |
 | Flush place, target's realignment | the rules core (RG-16, RG-16b); a player may place the charge within the tolerance (RG-16c) | - |
+| Order of the models at the start | nobody: command group, other weapons, the rest (RG-17c) | - |
 | Which model of the back row falls, which hits Parry cancels, order of effects | the rules core (ADR 0001) | - |
 | Hero in the row or beside it | nobody: its base decides (RG-29) | - |
 

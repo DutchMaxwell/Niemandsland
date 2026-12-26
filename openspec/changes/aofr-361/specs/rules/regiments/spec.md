@@ -336,6 +336,20 @@ the same count.
 - **WHEN** the opponent prices a charge by or against a 15-model block 5 wide
 - **THEN** its expected value counts the strikes of 10 models
 
+### Requirement: (RG-17c) A block starts with its special models in front
+At the start of a game a block's models SHALL stand in this order, first row first: the command group, then the models
+that carry another weapon than the unit's own, then the rest. The order SHALL be the same for the table and for a unit
+built from a list, and SHALL NOT change who carries what. The book leaves the places to the owner; this order is our
+encoding of that choice. It SHALL apply to game system `aofr` only.
+
+#### Scenario: Three great weapons in fifteen
+- **WHEN** a list gives 3 of 15 models a great weapon and the unit stands 5 wide
+- **THEN** the 3 great weapons stand in the two front rows, strike in melee, and are not the first to fall
+
+#### Scenario: Another game system
+- **WHEN** the same unit is imported for `aof`
+- **THEN** its models keep the order they have today
+
 ### Requirement: (RG-18) A block charged in the flank or rear does not strike back
 A block whose charged side (RG-15b) is a flank or the rear SHALL NOT strike back and SHALL gain no fatigue from striking
 back; its Counter first strike SHALL NOT apply (ADV pp.10-11, 16). Its owner SHALL NOT be asked. Charged in the front, the

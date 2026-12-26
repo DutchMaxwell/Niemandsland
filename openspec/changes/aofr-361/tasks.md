@@ -62,11 +62,11 @@ stated.
 - [ ] 3.2 A charging regiment aligns with the facing it charges; only reachable charges offered. Epoch
   `PENDING_EPOCH_AOFR_CHARGE_ALIGN` (205). After 3.1, 2.3. Critical path.
 - [ ] 3.3 Only the two front rows strike, a Hero beside the block once, with the weapons that stand there (RG-17, RG-17b, RG-29c).
-  Epoch `PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE` (206). After 1.2, 3.2.
+  Epoch `PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE` (206). After 1.2, 3.2. Ships together with 3.19.
 - [ ] 3.4 No strike back from the flank or rear (RG-18). Epoch `PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK` (207). After 3.3, 3.6.
 - [ ] 3.5 The melee result counts the enemy's full rows (RG-19). Epoch `PENDING_EPOCH_AOFR_FULL_ROWS` (208). After 1.2.
 - [ ] 3.6 Flank morale -1, rear -2; the first reader of the charged side (RG-15b, RG-15c, RG-20). Epoch
-  `PENDING_EPOCH_AOFR_FLANK_MORALE` (209). After 3.2, 3.5, 3.16.
+  `PENDING_EPOCH_AOFR_FLANK_MORALE` (209). After 3.2, 3.5; a placed charge counts as a front charge until 3.16.
 - [ ] 3.7 Impact rolls for the two front rows (RG-21). Epoch `PENDING_EPOCH_AOFR_IMPACT_ROWS` (210). After 1.2, 3.2, 3.3.
 - [ ] 3.8 Brace: front rows, front charge only (RG-22). Epoch `PENDING_EPOCH_AOFR_BRACE_FRONT` (211). After 3.6, 3.7, 3.10.
 - [ ] 3.9 Parry: front charge only (RG-23). Epoch `PENDING_EPOCH_AOFR_PARRY_FRONT` (212). After 3.6, 3.10.
@@ -84,6 +84,8 @@ stated.
   not yet released. After 3.16.
 - [ ] 3.18 Both blocks' end poses reach both tables; the log says when an Immobile target could not turn (RG-16d). Epoch 205.
   After 3.16.
+- [ ] 3.19 A block's models stand in the order command group, other weapons, the rest, at the table's import and in a unit
+  built from a list (RG-17c). Game system `aofr` only; who carries what stays. Ships together with 3.3.
 
 ## 4. Shooting
 
