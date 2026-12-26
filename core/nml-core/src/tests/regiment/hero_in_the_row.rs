@@ -3,7 +3,7 @@
 //! stands on a place of their own. 25 mm bases, five files.
 use crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE as MOVE;
 use crate::mv::step::MoveRules;
-use crate::regiment::{block, hero_block_slots};
+use crate::regiment::{block, hero_block_slots, own_slots, slot_offsets};
 use crate::state::{Profiles, RegimentPose, State};
 use crate::IN2M;
 use std::rc::Rc;
@@ -58,4 +58,15 @@ fn a_move_keeps_everybody_on_a_place_of_their_own() {
                 "{n} models, Hero {hero:?}: unit {} model {} from {from:?} to {e:?}", m.unit, m.model);
         }
     }
+}
+
+/// Frame and places ask one fit: a Hero four bases wide does not fit a unit that started with three models, whatever its
+/// row could hold, so he pushes nobody back.
+#[test]
+fn a_hero_wider_than_the_starting_row_pushes_nobody_back() {
+    let mut st = with_hero(3, [4.0 * BASE, BASE]);
+    st.regiment[0].as_mut().unwrap().start_models = 3;
+    let b = block(&st, 0).unwrap();
+    assert!((2.0 * b.half_extents[1] - BASE).abs() < 1e-9, "one rank deep");
+    assert_eq!(own_slots(&st, 0, &b), slot_offsets(&[[BASE; 2]; 3], 5));
 }

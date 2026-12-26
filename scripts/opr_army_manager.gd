@@ -1408,7 +1408,7 @@ func _unit_base_long_mm(unit: OPRApiClient.OPRUnit) -> int:
 ## dimensions of individual carriers for spawning, keyed by zero-based model index.
 func _model_base_longs(unit: OPRApiClient.OPRUnit, item_bases: Dictionary = {}) -> Array:
 	var loadout := EquipmentDistributor.build_loadout(unit)
-	var toughs := EquipmentDistributor.per_model_toughs(unit.size, loadout, unit.special_rules, item_bases)
+	var toughs := EquipmentDistributor.per_model_toughs(unit.size, loadout, unit.special_rules, item_bases, str(unit.game_system))
 	var unit_base_long := _unit_base_long_mm(unit)
 	var out: Array = []
 	for i in range(unit.size):
@@ -2649,7 +2649,7 @@ func _resolve_model_variant_name(base_name: String, labels: Array, faction_folde
 ## only when its complete composed model is present in the manifest.
 func _model_labels_for_unit(unit, faction_folder: String) -> Array:
 	var loadout := EquipmentDistributor.build_loadout(unit)
-	var labels := _labels_with_mount(EquipmentDistributor.per_model_labels(unit.size, loadout), unit.mount_name)
+	var labels := _labels_with_mount(EquipmentDistributor.per_model_labels(unit.size, loadout, str(unit.game_system)), unit.mount_name)
 	if model_library != null:
 		var items := EquipmentDistributor.universal_item_labels(unit)
 		for i in range(labels.size()):

@@ -307,12 +307,11 @@ fn seats_at(state: &State, u: usize, start_frontage: usize, frontage: usize) -> 
     (Seats::new(base(u), state.positions[u].len(), &bases, start_frontage, frontage), heroes)
 }
 
-/// The slots of block `u`'s own models as they stand with its living joined heroes (`hero_block_slots`).
+/// The slots of block `u`'s own models, now `b`, as they stand with its living joined heroes: the places its frame reads.
 pub(crate) fn own_slots(state: &State, u: usize, b: &Block) -> Vec<[f64; 2]> {
-    let bases: Vec<[f64; 2]> = living_heroes(state, u).map(|h| base_m(state, h).into()).collect();
-    let mut slots = hero_block_slots(base_m(state, u).into(), state.positions[u].len(), &bases, usize::from(b.frontage));
-    slots.truncate(state.positions[u].len());
-    slots
+    let (seats, heroes) = seats_at(state, u, usize::from(b.start_frontage), usize::from(b.frontage));
+    let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h).into()).collect();
+    slots_of(base_m(state, u).into(), &bases, &seats)[..seats.hosts.len()].to_vec()
 }
 
 /// Every host cell of a block's whole rectangle, `[x, z]` in metres in the block's frame, the empty files of a short last
@@ -329,7 +328,10 @@ pub fn block_cells(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usiz
 /// unit"), and leaves the models on `slot_offsets` of the block without it. AoF: Regiments Advanced Rules v3.6.1,
 /// Heroes & Units with Mixed Base Sizes.
 pub fn hero_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
-    let seats = Seats::new(host, n, heroes, frontage.max(1), frontage.max(1));
+    slots_of(host, heroes, &Seats::new(host, n, heroes, frontage.max(1), frontage.max(1)))
+}
+
+fn slots_of(host: [f64; 2], heroes: &[[f64; 2]], seats: &Seats) -> Vec<[f64; 2]> {
     let (grid, last) = (seats.grid(host), seats.ranks().saturating_sub(1) * seats.files);
     let in_last = seats.hosts.iter().filter(|&&k| k >= last).count();
     let centred = seats.heroes.iter().flatten().flatten().all(|&k| k < last);

@@ -9,7 +9,7 @@ extends RefCounted
 ## @param game_unit: The GameUnit to populate
 ## @param loadout: Array of weapon/equipment items from API
 ## @param special_rules: Array of special rules from API (can be strings or dicts)
-static func distribute(game_unit: GameUnit, loadout: Array, special_rules: Array) -> void:
+static func distribute(game_unit: GameUnit, loadout: Array, special_rules: Array, system: String = "") -> void:
 	var unit_size = game_unit.models.size()
 	if unit_size == 0:
 		return
@@ -56,7 +56,7 @@ static func distribute(game_unit: GameUnit, loadout: Array, special_rules: Array
 
 	# Limited items: slot-grouped per-model assignment (see _assign_limited_to_models). Shared with
 	# per_model_toughs() so a weapon-team model's enlarged base + its special-weapon ring agree.
-	for a in _assign_limited_to_models(limited, unit_size):
+	for a in _assign_limited_to_models(limited, unit_size, system):
 		var model: ModelInstance = game_unit.models[a["model"]]
 		_add_loadout_item_to_model(model, a["item"])
 		_apply_item_tough_to_model(model, a["item"])
@@ -82,7 +82,7 @@ static func _loadout_slot_key(item: Dictionary) -> String:
 ## SINGLE SOURCE OF TRUTH for both distribute() (weapons) AND per_model_toughs() (base sizing) —
 ## they MUST agree, else a weapon-team model's enlarged base and its special-weapon ring split
 ## onto different models. Universal across units/factions. Returns Array of { "item", "model" }.
-static func _assign_limited_to_models(limited: Array, unit_size: int) -> Array:
+static func _assign_limited_to_models(limited: Array, unit_size: int, system: String = "") -> Array:
 	var out: Array = []
 	var by_slot: Dictionary = {}
 	for item in limited:
@@ -101,7 +101,87 @@ static func _assign_limited_to_models(limited: Array, unit_size: int) -> Array:
 					cursor = 0  # safety wrap if a slot's counts exceed the unit size
 				out.append({"item": item, "model": cursor})
 				cursor += 1
+	if system != "aofr" or unit_size <= 1:
+		return out
+	var order := _aofr_model_order(unit_size, out)
+	if order.is_empty():
+		return out
+	var remap: Dictionary = {}
+	for i in range(order.size()):
+		remap[int(order[i])] = i
+	for a in out:
+		a["model"] = int(remap.get(int(a["model"]), int(a["model"])))
 	return out
+
+
+## AoF: Regiments start order (RG-17c): command group first, then models carrying another
+## weapon than the unit's own (the weapon set most models carry; a tie goes to the list's
+## first model), then the rest; stable inside each group. Who carries what does not change.
+static func _aofr_model_order(unit_size: int, assignments: Array) -> Array:
+	var weapon_sets: Array = []
+	for _i in range(unit_size):
+		weapon_sets.append({})
+	var command: Dictionary = {}
+	for a in assignments:
+		var model := int(a["model"])
+		var item: Variant = a["item"]
+		for name in _weapon_names_of_item(item):
+			(weapon_sets[model] as Dictionary)[name] = true
+		if item is Dictionary and bool(item.get("command_group", false)):
+			command[model] = true
+	var keys: Array = []
+	var counts: Dictionary = {}
+	for i in range(unit_size):
+		var names: Array = (weapon_sets[i] as Dictionary).keys()
+		names.sort()
+		var key := ""
+		for name in names:
+			key += str(name) + "\u001f"
+		keys.append(key)
+		counts[key] = int(counts.get(key, 0)) + 1
+	var best_count := 0
+	var own_key := ""
+	for i in range(unit_size):
+		var count := int(counts.get(keys[i], 0))
+		if count > best_count:
+			best_count = count
+			own_key = str(keys[i])
+	var groups: Array = [[], [], []]
+	for i in range(unit_size):
+		var group := 2
+		if command.has(i):
+			group = 0
+		elif str(keys[i]) != own_key:
+			group = 1
+		(groups[group] as Array).append(i)
+	var order: Array = []
+	for group in groups:
+		order.append_array(group)
+	return order
+
+
+static func _weapon_names_of_item(item: Variant) -> Array:
+	var names: Array = []
+	if _get_attacks(item) > 0:
+		var name := ""
+		if item is Dictionary:
+			name = str(item.get("name", item.get("label", "")))
+		elif "name" in item:
+			name = str(item.name)
+		name = name.strip_edges()
+		if not name.is_empty():
+			names.append(name)
+		return names
+	if item is Dictionary:
+		for field in ["weapons", "item_weapons"]:
+			var profiles: Variant = item.get(field, [])
+			if profiles is Array:
+				for profile in profiles:
+					if profile is Dictionary:
+						var name := str(profile.get("name", profile.get("label", ""))).strip_edges()
+						if not name.is_empty():
+							names.append(name)
+	return names
 
 
 ## Builds the loadout dictionaries (weapons + equipment items) that distribute() walks.
@@ -140,7 +220,7 @@ static func build_loadout(opr_unit: Variant) -> Array:
 			"count": equip_item.get("count", 1),
 			"specialRules": equip_item.get("rules", [])
 		}
-		for field in ["item_base", "weapons", "item_weapons", "replacement_slot", "replacement_target", "bundle_only"]:
+		for field in ["item_base", "weapons", "item_weapons", "replacement_slot", "replacement_target", "bundle_only", "command_group"]:
 			if equip_item.has(field):
 				entry[field] = equip_item[field].duplicate(true) if equip_item[field] is Array else equip_item[field]
 		loadout.append(entry)
@@ -151,7 +231,7 @@ static func build_loadout(opr_unit: Variant) -> Array:
 ## distribute()'s universal/limited cursor walk exactly. Lets the spawner pick a per-model base
 ## BEFORE the GameUnit (and thus model.properties["tough"]) exists. Keep in sync with distribute().
 ## item_bases receives any explicit base keyed by the same zero-based carrier index.
-static func per_model_toughs(unit_size: int, loadout: Array, special_rules: Array, item_bases: Dictionary = {}) -> Array:
+static func per_model_toughs(unit_size: int, loadout: Array, special_rules: Array, item_bases: Dictionary = {}, system: String = "") -> Array:
 	var base_tough := _parse_tough_rating(special_rules)
 	var toughs: Array = []
 	for _i in range(maxi(0, unit_size)):
@@ -171,7 +251,7 @@ static func per_model_toughs(unit_size: int, loadout: Array, special_rules: Arra
 			toughs[i] = maxi(toughs[i], it)
 	# SAME slot-grouped assignment distribute() uses, so the model that gets a weapon-team item's
 	# elevated Tough (→ enlarged base) is the SAME model that gets the special weapon (→ its ring).
-	for a in _assign_limited_to_models(limited, unit_size):
+	for a in _assign_limited_to_models(limited, unit_size, system):
 		if a["item"] is Dictionary and a["item"].has("item_base"):
 			item_bases[a["model"]] = a["item"]["item_base"]
 		var it := _parse_tough_rating(_item_special_rules(a["item"]))
@@ -196,7 +276,7 @@ static func universal_item_labels(opr_unit: Variant) -> Array:
 ## Tough — universal items on every model, limited items slot-cursor-assigned — so a model's variant
 ## slug is derived from the same parts that land on it (I2). Returns an Array (one entry per model) of
 ## Array[String] labels.
-static func per_model_labels(unit_size: int, loadout: Array) -> Array:
+static func per_model_labels(unit_size: int, loadout: Array, system: String = "") -> Array:
 	var labels: Array = []
 	for _i in range(maxi(0, unit_size)):
 		labels.append([])
@@ -212,7 +292,7 @@ static func per_model_labels(unit_size: int, loadout: Array) -> Array:
 	for item in universal:
 		for i in range(unit_size):
 			(labels[i] as Array).append_array(_loadout_labels(item))
-	for a in _assign_limited_to_models(limited, unit_size):
+	for a in _assign_limited_to_models(limited, unit_size, system):
 		(labels[a["model"]] as Array).append_array(_loadout_labels(a["item"]))
 	return labels
 
@@ -435,7 +515,7 @@ static func create_from_opr_unit(opr_unit: Variant, nodes: Array[Node3D], player
 	# Build the loadout (weapons + equipment) and distribute. build_loadout() is shared with the
 	# spawner's per-model base sizing, so the carrier model's elevated Tough matches its bigger base.
 	var loadout: Array = build_loadout(opr_unit)
-	distribute(game_unit, loadout, opr_unit.special_rules)
+	distribute(game_unit, loadout, opr_unit.special_rules, str(opr_unit.game_system))
 	_carry_item_printed_weapons(game_unit, opr_unit)
 
 	# Initialize caster points if unit has Caster rule

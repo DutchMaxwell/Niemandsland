@@ -18,11 +18,21 @@ same pull request; do not invent a synonym for a term that already exists.
 | sheet | A framed overlay that holds menu pages, such as Settings: modal over a scrim in the menu, see-through at the table. | "popup", "dialog window" |
 | menu page | One screen of the main menu: the main menu itself, a route such as Help, the lesson page, Play online, Load, each step of the table setup, Credits and Quit. | "screen", "view" |
 | activation | One unit's turn step: its action (Hold, Advance, Rush, Charge), movement, shooting or melee and the rolls that follow. | "move" for the whole step |
+| unit owner | The player whose seat a unit belongs to: they alone activate it, place it and answer for it. In a room with two allied people it is not the same as the side. | "player" for a side |
+| side | Everybody who wins and loses together: each player in a game of two people, all people of the room in a game against NACHTMAHR. A rule about friendly and enemy units goes by side. | "team", "faction" |
+| side on turn | The side that has to begin the next activation. Any owner on that side may begin it. | "active player" |
+| owed answer | One activation or pass that NACHTMAHR still has to make for an End of the people's side. The host counts it. | "debt", "pending reply" |
+| technical hold | A short time in which nobody can begin a step of play, because another step is still running. It says nothing about whether a move is legal. | "lock", "blocked by the rules" |
 | volley | All shooting of one unit in one activation against its target(s), resolved as one batch of rolls. | "attack" for shooting only |
 | held volley | A volley the rules core cannot resolve and the table no longer resolves: it is not fired, and one battle-log line names the unit and the reason. | "skipped shot", "dropped volley" |
 | rules epoch | The integer `CURRENT_RULES_EPOCH`: every change of a rule outcome is gated behind the epoch it ships in, so old replays and recordings stay reproducible. See ADR 0002. | "rules version" |
 | battle log | The in-game list of rule events a player reads; every applied special rule writes a line to it. | "console", "game log" |
 | owner request | The table asks the human who owns a unit for its dice or a choice over the network; no answer in time = a visible automatic roll or the core's automatic pick. The wire lives in `scripts/owner_requests.gd`. | "roll prompt", "remote roll" |
+| host's record | The state of an online game on the host's table. A step of play stands when it is recorded there; a step the host never recorded counts as not made. | "server state", "authoritative state" |
+| table number | The number of the table of an online room: an identity of the room and a count that only the host raises. Loading a game and Clear Table raise it; a lost connection never does. A message with an older number does nothing. | "session id", "generation" for the online number |
+| grant | The host's yes to one activation: at most one is open in an online room, and it is closed exactly once. | "lock", "token" |
+| way back | The fixed order in which a player who lost the connection returns to an online room: seat, the host's table, settling the open activation, open questions, play. | "resync", "rejoin flow" |
+| settling | The host closes an activation that a lost connection has interrupted, once: when the player's table stands again or 25 seconds after the first loss (the settling time). It goes back to its start, or it ends by the rules. | "rollback", "grace period", "return window" |
 | snapshot pin | A literal expected value in a test that records what the rules core produced on `main`, not a value derived from the rulebook. See ADR 0005. | "golden value" without saying it is a snapshot |
 | digest | A hash over a seeded run of the rules core; identical digests before and after a change prove the change did not alter any outcome. | "checksum" |
 | placement overlay | What the table draws on the board while a player places a Scout or an Ambush unit: the allowed area and the no-go areas, as the rules core answers them. Display only; it changes no legality. | "deployment helper", "ghost zone" |
