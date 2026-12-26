@@ -13,7 +13,7 @@ var _kit: BoardgenKit
 var _force_stub := false
 var _specs: Dictionary = {}  # module name -> DressModuleSpec, built once here
 var _errors := PackedStringArray()  # what the manifest or a module could not give, one line each
-static var _meshes: Dictionary = {}  # GLB path -> parsed DressSurfaces, shared by every board
+static var _meshes := SharedStore.new()  # GLB path -> parsed DressSurfaces, shared by every board
 
 
 func _init(kit: BoardgenKit, force_stub := false, manifest_path := MANIFEST_PATH) -> void:
@@ -109,9 +109,7 @@ func surfaces(name: String) -> DressSurfaces:
 	if path.is_empty():
 		return null
 	var key := path + ("#" + variant if variant != "" else "")
-	if not _meshes.has(key):
-		_meshes[key] = _parse(path, variant, materials)
-	return _meshes[key]
+	return _meshes.fetch(key, _parse.bind(path, variant, materials))
 
 
 ## Empties the shared mesh cache, so the next `mesh()` parses its GLB again (tests: a GLB rewritten
