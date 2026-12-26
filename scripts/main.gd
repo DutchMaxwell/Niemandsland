@@ -8022,7 +8022,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
-	return ""
+	# A block's step is never asked twice: without an answer the core takes it ("" would be asked again).
+	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[2]) == "block" else ""
 
 
 ## P4.0-6: the answer on the choice's OWN machine. An AI unit (or the headless batch) keeps the core's

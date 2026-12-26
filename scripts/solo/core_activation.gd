@@ -1403,7 +1403,8 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	var alive := gu.get_alive_models_with_attached()
 	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
 	# A Regiments block (third hint "block") steps as one: its tray is dragged or turned, and goes back here too.
-	var trays: Array = RegimentTray.trays_of(alive) if hints.size() >= 3 and str(hints[2]) == "block" else []
+	var block := hints.size() >= 3 and str(hints[2]) == "block"   # answered "pose:..." or "auto", never ""
+	var trays: Array = RegimentTray.trays_of(alive) if block else []
 	var tray: RegimentTray = trays[0] if not trays.is_empty() else null
 	var stood: Transform3D = tray.global_transform if tray != null else Transform3D.IDENTITY
 	replace_pick = {"unit": gu, "band": band, "out": []}
@@ -1421,7 +1422,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
 		await main.get_tree().process_frame
 	if not is_same(replace_pick.get("out"), out):
-		return ""   # A load or teardown discarded this choice. Never restore its old positions.
+		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
 	main.answer_stands()
 	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
@@ -1439,7 +1440,9 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 			var p: Vector3 = main.object_manager.resting_position(nd) if main.object_manager != null else nd.global_position
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 		nd.global_position = before[k]
-	if ok and not pose.is_empty():   # the core judges the step: move or turn, never both
+	if block:   # the core judges the step: move or turn, never both
+		if not ok or pose.is_empty():
+			return "auto"
 		var anchor: Vector3 = pose["anchor"]
 		return "pose:%f;%f,%f" % [float(pose["facing"]), anchor.x, anchor.z]
 	return ";".join(spots) if ok else ("stay" if step else "")

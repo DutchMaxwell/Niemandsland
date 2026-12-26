@@ -103,13 +103,31 @@ func test_a_turned_block_answers_with_the_new_facing() -> void:
 	_assert_unmoved(was)
 
 
-func test_confirming_an_untouched_block_stays_and_esc_leaves_it_to_the_computer() -> void:
+func test_confirming_an_untouched_block_stays() -> void:
 	await _ask()
 	var old := _tray.core_pose()
 	var pose := _pose(await _confirm())
 	assert_float(pose[0]).is_equal_approx(float(old["facing"]), 0.001)
 	assert_float(pose[1]).is_equal_approx((old["anchor"] as Vector3).x, 0.001)
-	_t.teardown()
-	_t = null
+
+
+## Without an answer the block is left to the computer: "" would be asked again, up to the runner's step limit.
+func test_esc_leaves_the_block_to_the_computer() -> void:
 	await _ask()
-	assert_str(await _confirm(false)).is_equal("")
+	assert_str(await _confirm(false)).is_equal("auto")
+
+
+func test_a_discarded_question_leaves_the_block_to_the_computer() -> void:
+	await _ask()
+	CoreActivation.replace_pick = {}   # what a load or a teardown does to the open question
+	for i in 6:
+		await _t.runner.simulate_frames(1)
+	assert_array(_answer).contains_exactly(["auto"])
+
+
+func test_an_owner_who_is_gone_leaves_the_block_to_the_computer() -> void:
+	_t = await SkirmishTable.boot(self, "O")   # online, nobody sits in player 2's seat
+	var theirs := _t.unit("aofr", 2, "Theirs", 5, 1, 0.0, 0.0)
+	var id := "post_melee:%s" % theirs.unit_id
+	assert_str(await _t.main._owner_choice(theirs, id, HINTS, "post-melee move")).is_equal("auto")
+	assert_str(await _t.main._owner_choice(theirs, id, ["3", "consolidate"], "post-melee move")).is_equal("")
