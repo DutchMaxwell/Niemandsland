@@ -4305,14 +4305,7 @@ impl NmlCore {
     }
 
     /// The slots `[x, z]` in metres in the tray's frame of a regiment's `n` models on `host` bases with its joined heroes'
-    /// bases `heroes` (`[width, depth]`, metres) at `frontage` (`deployment::regiment_block_slots`): the models first,
-    /// then one slot per hero; empty before the hero front-row epoch (the tray and `regiment_hero_spots` place them).
-    #[func]
-    fn regiment_block_slots(&self, host: Vector2, n: i64, heroes: PackedVector2Array, frontage: i64, rules_epoch: i64) -> PackedVector2Array {
-        self.regiment_block_seats(host, n, frontage, heroes, frontage, rules_epoch).get("slots").map_or_else(PackedVector2Array::new, |slots| slots.to())
-    }
-
-    /// `regiment_block_slots` and the depth the block stands on them, in one answer (`deployment::regiment_block_seats`):
+    /// bases `heroes` (`[width, depth]`, metres) at `frontage`: the models first, then one slot per hero. One answer holds
     /// `slots`, and `depth` in metres of all occupied ranks for these `n` models, a fitting hero's among them. The slots'
     /// origin is the middle of that depth, so the front edge lies `depth / 2` ahead. `n` models are left of `start_models`;
     /// the start decides which hero fits. Empty before the hero front-row epoch.

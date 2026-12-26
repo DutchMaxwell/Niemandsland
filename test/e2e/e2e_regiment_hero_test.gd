@@ -57,13 +57,15 @@ func _list(hero_first: bool, base_mm: int) -> OPRApiClient.OPRArmy:
 func _slots(tray: RegimentTray, host: GameUnit, hero: Node3D, base_mm: int) -> void:
 	var core: Object = CoreActivation.rules_core()
 	var base := Vector2.ONE * float(base_mm) * 0.001
-	var slots: PackedVector2Array = core.regiment_block_slots(
+	var seats: Dictionary = core.regiment_block_seats(
 		Vector2(0.025, 0.025),
 		10,
+		host.models.size(),
 		PackedVector2Array([base]),
 		tray.frontage,
 		AiActRecorder.rules_epoch
 	)
+	var slots: PackedVector2Array = seats.get("slots", PackedVector2Array())
 	if AiActRecorder.rules_epoch < HERO_FRONT:
 		assert_int(slots.size()).is_zero()
 		var spot := Vector2(tray.global_position.x, tray.global_position.z)
@@ -83,7 +85,12 @@ func _slots(tray: RegimentTray, host: GameUnit, hero: Node3D, base_mm: int) -> v
 
 
 func _drag_and_turn(
-	camera: Camera3D, tray: RegimentTray, pick: Node3D, other: Node3D, drag_m: Vector3
+	camera: Camera3D,
+	tray: RegimentTray,
+	pick: Node3D,
+	other: Node3D,
+	drag_m: Vector3,
+	quarter_turn := false
 ) -> void:
 	var viewport := camera.get_viewport()
 	var manager: ObjectManager = _main.object_manager
@@ -120,9 +127,14 @@ func _drag_and_turn(
 	)
 	assert_vector(other.global_position).is_equal_approx(tray.to_global(offset), Vector3.ONE * 1e-5)
 	var before := tray.rotation.y
-	var target := tray.global_position + tray.global_basis.x * 0.12
-	Boot.motion_canvas(viewport, camera.unproject_position(target))
-	manager.step_regiment_cursor_rotation(0.016)
+	if quarter_turn:
+		manager.begin_rotation_capture()
+		manager.rotate_selected_group(90.0)
+		manager.commit_rotation_capture()
+	else:
+		var target := tray.global_position + tray.global_basis.x * 0.12
+		Boot.motion_canvas(viewport, camera.unproject_position(target))
+		manager.step_regiment_cursor_rotation(0.016)
 	assert_float(absf(tray.rotation.y - before)).is_greater(0.01)
 	assert_vector(pick.global_position).is_equal_approx(
 		tray.to_global(picked_offset), Vector3.ONE * 1e-5
@@ -294,10 +306,15 @@ func _check_publication(net: Seat, hero_first: bool) -> void:
 
 
 func _transfer(
-	sender: Node, guest: Seat, hero_first: bool, camera: Camera3D, replacement := false
+	sender: Node,
+	guest: Seat,
+	hero_first: bool,
+	camera: Camera3D,
+	replacement := false,
+	large := false
 ) -> void:
 	var net: Seat = sender.network_manager
-	var army := _list(hero_first, 25)
+	var army := _list(hero_first, 50 if large else 25)
 	# Start the wire at a formed army even on tables that still use a drop timer.
 	var manager := net.army_manager
 	if manager.armies.has(army.player_id):
@@ -321,6 +338,9 @@ func _transfer(
 	var source := _block(net.army_manager, host, hero)
 	var tray := _same_block(host, hero, source)
 	if tray == null:
+		return
+	if large:
+		await _front_rank(sender, guest, host, hero, camera, source, tray)
 		return
 	# Carry a new pose and changed offsets by ID. Both ends of the block must now pick it.
 	source.global_position = Vector3(-0.15, 0, -0.1)
@@ -366,7 +386,78 @@ func test_hero_first_on_receipt_then_replacement_rejoin_and_load() -> void:
 	await _two_tables(true)
 
 
-func _two_tables(hero_first: bool) -> void:
+func test_occupied_depth_keeps_the_front_on_both_tables_after_loss_and_load() -> void:
+	await _two_tables(false, true)
+
+
+func _front(tray: RegimentTray, anchor: Vector3, half_depth_m: float) -> void:
+	var host: GameUnit = tray.get_meta("regiment").game_unit
+	var rider: Node3D = host.get_attached_heroes()[0].models[0].node
+	assert_float(tray.front_edge_offset(host)).is_equal_approx(half_depth_m, 1e-5)
+	assert_vector(tray.core_pose().anchor).is_equal_approx(anchor, Vector3.ONE * 1e-5)
+	# The 50 mm base touches the same front edge as the first rank.
+	assert_float((anchor - rider.global_position).dot(tray.facing_dir())).is_equal_approx(
+		0.025, 1e-5
+	)
+	assert_vector(tray.global_position).is_equal_approx(
+		anchor - tray.facing_dir() * half_depth_m, Vector3.ONE * 1e-5
+	)
+
+
+func _front_rank(
+	sender: Node,
+	guest: Seat,
+	host: GameUnit,
+	hero: GameUnit,
+	camera: Camera3D,
+	source: RegimentTray,
+	tray: RegimentTray
+) -> void:
+	var net: Seat = sender.network_manager
+	var guard := _armies.get_game_unit_by_id(host.unit_id)
+	var rider: Node3D = _armies.get_game_unit_by_id(hero.unit_id).models[0].node
+	assert_int(tray.frontage).is_equal(5)
+	var anchor := source.global_position + source.facing_dir() * 0.0375
+	_front(source, anchor, 0.0375)
+	_front(tray, anchor, 0.0375)
+	camera.global_position = tray.global_position + Vector3.UP * 1.5
+	await _drag_and_turn(camera, tray, rider, guard.models[0].node, Vector3(0, 0, 0.15))
+	RegimentTray.broadcast_poses(guest, guard.models)
+	assert_int(guest.relay(net, "sync_regiment_pose")).is_equal(1)
+	anchor = tray.global_position + tray.facing_dir() * 0.0375
+	_front(source, anchor, 0.0375)
+	source.stand_at_pose(source.global_rotation.y, anchor)
+	_front(source, anchor, 0.0375)
+	var reg: Regiment = source.get_meta("regiment")
+	assert_int(sender.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
+	tray = _armies.regiments[host.unit_id].tray
+	_front(tray, anchor, 0.0375)
+	net.army_manager.apply_regiment_wounds(reg, 6)
+	assert_int(net.relay(guest, "sync_regiment_wounds")).is_equal(1)
+	_front(source, anchor, 0.025)
+	_front(tray, anchor, 0.025)
+	_living_slots(source, host, hero)
+	assert_int(sender.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
+	_front(_armies.regiments[host.unit_id].tray, anchor, 0.025)
+	Import.send_state(sender, 2)
+	await Import.join(_main, net.wire.back().p.state.duplicate(true))
+	_front(_armies.regiments[host.unit_id].tray, anchor, 0.025)
+	# One survivor still has the original files available to the 50 mm Hero.
+	net.army_manager.apply_regiment_wounds(reg, 9)
+	assert_int(net.relay(guest, "sync_regiment_wounds")).is_equal(1)
+	assert_int(host.get_alive_count()).is_equal(1)
+	_front(source, anchor, 0.025)
+	_front(_armies.regiments[host.unit_id].tray, anchor, 0.025)
+	_living_slots(source, host, hero)
+	net.army_manager.apply_regiment_wounds(reg, 0)
+	assert_int(net.relay(guest, "sync_regiment_wounds")).is_equal(1)
+	_front(source, anchor, 0.0375)
+	_front(_armies.regiments[host.unit_id].tray, anchor, 0.0375)
+
+
+func _two_tables(hero_first: bool, large := false) -> void:
 	AiActRecorder.rules_epoch = HERO_FRONT
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
@@ -379,7 +470,65 @@ func _two_tables(hero_first: bool) -> void:
 	_seat(sender, true)
 	var guest := _seat(_main, false)
 	var camera := _camera()
-	await _transfer(sender, guest, hero_first, camera)
-	await _transfer(sender, guest, not hero_first, camera, true)
+	await _transfer(sender, guest, hero_first, camera, false, large)
+	if not large:
+		await _transfer(sender, guest, not hero_first, camera, true)
 	_armies.network_manager = original
 	_main.network_manager = original
+
+
+func _patrol() -> RegimentTray:
+	AiActRecorder.rules_epoch = HERO_FRONT
+	var army := _list(false, 25)
+	await Import.accept(_main, army)
+	var guards := _armies.get_game_unit(army.units[0])
+	var hero := _armies.get_game_unit(army.units[1])
+	return _block(_armies, guards, hero)
+
+
+func _living_slots(tray: RegimentTray, guards: GameUnit, hero: GameUnit) -> void:
+	var core: Object = CoreActivation.rules_core()
+	var alive := guards.get_alive_models()
+	var host_size: Array = RegimentTray.collect_members(guards).footprints
+	var hero_sizes := PackedVector2Array(RegimentTray.collect_members(hero).footprints)
+	var seats: Dictionary = core.regiment_block_seats(
+		host_size[0], alive.size(), guards.models.size(), hero_sizes, tray.frontage, HERO_FRONT
+	)
+	var slots: PackedVector2Array = seats.get("slots", PackedVector2Array())
+	alive.append_array(hero.get_alive_models())
+	assert_int(tray.member_offsets().size()).is_equal(3 * alive.size())
+	assert_int(slots.size()).is_equal(alive.size())
+	for i in mini(slots.size(), alive.size()):
+		var member: Node3D = alive[i].node
+		assert_object(member.get_parent()).is_same(tray)
+		assert_vector(Vector2(member.position.x, member.position.z)).is_equal_approx(
+			slots[i], Vector2.ONE * 1e-5
+		)
+
+
+func test_life_resolved_casualties_release_absent_members_without_reforming() -> void:
+	var tray := await _patrol()
+	var reg: Regiment = tray.get_meta("regiment")
+	var guards: GameUnit = reg.game_unit
+	var captain: Node3D = guards.get_attached_heroes()[0].models[0].node
+	var camera := _camera()
+	camera.global_position = tray.global_position + Vector3.UP * 1.5
+	await _drag_and_turn(camera, tray, captain, guards.models[0].node, Vector3(0, 0, 0.15))
+	var anchor: Vector3 = tray.core_pose().anchor
+	var resolved := captain.global_transform
+	var poses := {}
+	for m in guards.models:
+		poses[m.node] = m.node.global_transform
+	_armies.apply_regiment_wounds(reg, 6, null, false, false, true)
+	assert_vector(tray.core_pose().anchor).is_equal_approx(anchor, Vector3.ONE * 1e-5)
+	for m in guards.models:
+		assert_bool(m.node.has_meta(RegimentTray.MEMBER_META)).is_equal(m.is_alive)
+		if m.is_alive:
+			assert_bool(m.node.global_transform.is_equal_approx(poses[m.node])).is_true()
+	assert_int(tray.member_offsets().size()).is_equal(3 * (guards.get_alive_count() + 1))
+	assert_bool(captain.global_transform.is_equal_approx(resolved)).is_true()
+	_armies.apply_regiment_wounds(reg, 10, null, false, false, true)
+	assert_array(tray.member_offsets()).is_empty()
+	assert_bool(captain.has_meta(RegimentTray.MEMBER_META)).is_false()
+	assert_object(captain.get_parent()).is_same(_main.object_manager)
+	assert_bool(captain.global_transform.is_equal_approx(resolved)).is_true()
