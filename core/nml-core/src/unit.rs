@@ -194,8 +194,8 @@ pub struct Ctx {
     /// `EPOCH_199_MARK_GRANTS`: living-model majority Tough; 0 falls back to `tough`.
     pub majority_tough: i64,
     pub models: i64,
-    /// AoF: Regiments `PENDING_EPOCH_AOFR_IMPACT_ROWS`: the charger's living host models in its two front rows,
-    /// stamped by `sim::ctx_of` / `ctx_of_melee` from `regiment::front_rows_models`. `None` = all living models.
+    /// AoF: Regiments `PENDING_EPOCH_AOFR_IMPACT_ROWS`: the charger's living host models in its two striking rows,
+    /// stamped by `sim::ctx_of` / `ctx_of_melee` from `regiment::striking_rows_count`. `None` = all living models.
     pub impact_models: Option<i64>,
     /// Rules 3.6 (SHO-09s): the target still has MORE THAN half its models left (a single-model
     /// unit: more than half its Tough). Stamped at the volley/melee seams from the morale lane's
