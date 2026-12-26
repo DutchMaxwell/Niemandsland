@@ -1524,7 +1524,7 @@ pub const PENDING_EPOCH_AOFR_AMBUSH_EDGE: u32 = 204;
 /// legal way, then flush on the facing that held most of its front row, or on the next one, or the target turns onto it. No
 /// model of a block snaps, closes in or piles in. Below 205 the loose-model charge stays byte-identical.
 pub const PENDING_EPOCH_AOFR_CHARGE_ALIGN: u32 = 205;
-/// Pending (AoF: Regiments): only the models in a regiment's two front rows strike in melee (`sim::front_rows_strikers`).
+/// Pending (AoF: Regiments): only the models in a regiment's two striking rows strike in melee (`sim::strikers_in_rows`).
 pub const PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE: u32 = 206;
 /// Reserved (AoF: Regiments): a regiment charged in the side or rear does not strike back. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK: u32 = 207;
