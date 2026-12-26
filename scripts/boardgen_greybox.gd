@@ -110,7 +110,7 @@ static func preview(table: Node, layout: Dictionary, kit_theme: String, is_curre
 			return null
 	BoardgenKit.graphics()   # found on the main thread, for the build on the worker thread
 	var node := BoardgenGreybox.new()
-	var task := WorkerThreadPool.add_task(node.build.bind(layout), false, "setup preview board")
+	var task := LateMaterials.start(node.build.bind(layout), "setup preview board")
 	await LateMaterials.collect(task)
 	if not is_current.call() or not is_instance_valid(table):
 		node.free()
