@@ -193,6 +193,9 @@ class AwardProbe extends RefCounted:
 	func rules_primitive_rows(printed, grants, primitive, lookup) -> Array:
 		return real.rules_primitive_rows(printed, grants, primitive, lookup)
 
+	func joined_aura_rules(system, faction, own, at, members, epoch) -> Dictionary:
+		return real.joined_aura_rules(system, faction, own, at, members, epoch)
+
 	func growth_round_award(epoch, opening, flags, params, before) -> Dictionary:
 		calls.append([epoch, opening, flags, params.per_round, before])
 		if opening:
@@ -213,7 +216,8 @@ func test_each_growth_beat_uses_the_core_balance_and_reason() -> void:
 	hero.unit_properties.ambush_reserve = false
 	Growth.sweep_round(_main)
 	AiEv.core = probe.real
-	var flags := {"alive": true, "reserve": true, "attached": true, "shaken": false, "host_shaken": true}
+	var flags := {"alive": true, "reserve": true, "attached": true, "shaken": false, "host_shaken": true,
+		"rule": "Piercing Growth", "unit": AiEv.rules_view(pair[0])}
 	var arrived := flags.duplicate()
 	arrived.reserve = false
 	assert_array(probe.calls).is_equal([[72, true, flags, true, 0], [72, false, arrived, true, 3]])

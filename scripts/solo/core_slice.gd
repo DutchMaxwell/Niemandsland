@@ -19,9 +19,7 @@ const PATH := "res://assets/solo/core_slice_allow.json"
 const DENY_PATH := "res://assets/solo/core_slice_deny.json"
 ## DLINES2/3: the deny file's primitive-less groups that switch a refusal PREDICATE on (a refusal that is no rule name). A slice file without
 ## the group (a test's own, the dice-only pin for the line-only one) refuses nothing of the kind.
-const OWN_SHRED_GROUP := "door_own_shred_beside_alias"
 const AMBUSH_FLYING_GROUP := "ambush_flying_landing"
-const FORTIFIED_LOSS_GROUP := "door_omits_fortified_aura_loss_line"
 ## The primitives whose rules move a SHOOTING to-hit number: on the target (Artillery's -1, the Stealth and Evasive families, Aircraft) and on the shooter.
 const TO_HIT_ON_TARGET := ["Artillery", "Stealth", "Evasive", "Aircraft"]
 ## H-10 (Plan H): Unpredictable Shooter's 4-6 half is a +1 to hit the table folds into the number a Versatile pick is latched on; probed 5 of 16
@@ -170,27 +168,14 @@ static func refusals(gu: GameUnit, as_target := false, shooters_hero := false) -
 			out.append("lone_hero_target")
 		for hero in gu.get_attached_heroes():
 			for r in refusals(hero as GameUnit, true, not as_target):
-				if r != "attached" and r != "spell_hit_mod" and r != "vengeance_markers" and not out.has(r):
+				if r != "attached" and not out.has(r):
 					out.append(r)
-	# Deny mode, a TARGET: an aofs / gff aura-granted Fortified whose bearer has fallen. The table says `<aura>: bearer killed -> benefit lost` once
-	# on the first save batch it bites (`_solo_fortified_aura_loss_log`, a guard kept across volleys); the core stands the benefit down too (same
-	# dice) but writes no line (dlines_gap row 21). A line gap by STATE, so the volley is held until the core carries the guard.
-	if as_target and c["mode"] == "deny" and _has_group(FORTIFIED_LOSS_GROUP) and _fortified_aura_bearer_dead(gu):
-		out.append("fortified_aura_bearer_dead")
-	for r in _ledger_hit_refusals(gu, as_target):
-		if not out.has(r):
-			out.append(r)
 	if not gu.source_data is OPRApiClient.OPRUnit:
 		return out if as_target else out + ["non_opr"]
 	for w in (gu.source_data as OPRApiClient.OPRUnit).weapons:
 		for r in w.special_rules:
 			if not _rule_taken(gu, rule_label(r), shot_at):
 				out.append("weapon_rule:" + rule_label(r))
-	# Deny mode, a SHOOTER: a weapon's own Shred beside a unit-level Shred rule of ANOTHER name (Warbound, Destroyer, Infected, ...) is two
-	# rules in the table (R-1 A2: each pays its extra wounds, the alias gated by distance); the core pays the unmodified 1s once. A STATE
-	# difference (the target's wounds), not a missing line, so the dice-only pin keeps this refusal.
-	if not as_target and out.is_empty() and config()["mode"] == "deny" and _has_group(OWN_SHRED_GROUP) and _own_shred_beside_alias(gu):
-		out.append("own_shred_beside_alias")
 	# Deny mode, a CHARGER carrying both Ambush and Flying (melee95, the melee soak's Blood Guard Brothers at an Organ Tank): on a real board the core's landing
 	# and the table's end up 5.7 in apart. Not a rule name: either rule alone is taken equal in the sweep, so the refusal is the pair on one charger.
 	if not as_target and out.is_empty() and config()["mode"] == "deny" and _has_group(AMBUSH_FLYING_GROUP) and gu.has_special_rule("Ambush") and gu.has_special_rule("Flying"):
@@ -229,84 +214,6 @@ static func _chain_carries(gu: GameUnit, primitives: Array) -> bool:
 	return ([gu] + gu.get_attached_heroes()).any(func(u) -> bool: return u is GameUnit and carries(u as GameUnit, primitives))
 
 
-## DLINES train 4 (DS-GHITN part 3): refuse BY STATE (not by rule name) any shooting activation whose ledger carries
-## a spell-token hit modifier (attacker_own on the shooter, vs_target on the target) or Vengeance markers on the target.
-static func _ledger_hit_refusals(gu: GameUnit, as_target: bool) -> Array:
-	var out: Array = []
-	var chain: Array = [gu] + gu.get_attached_heroes()
-	if gu.has_method("get_attached_to") and gu.get_attached_to() != null:
-		chain.append(gu.get_attached_to())
-	for u in chain:
-		var m := u as GameUnit
-		if m == null:
-			continue
-		if not out.has("spell_hit_mod") and _has_shooting_hit_record(m.unit_properties.get("spell_records", []) as Array, as_target):
-			out.append("spell_hit_mod")
-		if as_target and not out.has("vengeance_markers") and int(m.unit_properties.get("vengeance_markers", 0)) > 0:
-			out.append("vengeance_markers")
-	return out
-
-
-## A live spell-token record that moves a SHOOTING to-hit roll: `hit_mod` != 0, not melee- or charge-scoped, and the
-## table's side (`AiSpell.mods_for`, roles "attacker_own" / "vs_target"): the bearer's own roll, or the roll of those who attack it.
-static func _has_shooting_hit_record(records: Array, as_target: bool) -> bool:
-	for r in records:
-		var rd := r as Dictionary
-		var scope := str(rd.get("scope", ""))
-		if scope == "charging" or scope == "melee" or int(rd.get("hit_mod", 0)) == 0:
-			continue
-		if (str(rd.get("beneficiary", "")) == "attackers") == as_target:
-			return true
-	return false
-
-
-## `gu` holds an aura-granted Fortified-family rule (import provenance `aura_granted`) whose aura entry says `lost_if_bearer_killed` and whose bearer
-## (the unit itself or an alive joined hero) is gone: the table's save seam logs the loss (`RulesRegistry.fortified_aura_dead_bearer`, one truth for both).
-static func _fortified_aura_bearer_dead(gu: GameUnit) -> bool:
-	for granted in gu.unit_properties.get("aura_granted", []) as Array:
-		if RulesRegistry.fortified_aura_dead_bearer(gu, str(granted)) != "":
-			return true
-	return false
-
-
-## `gu` (with its joined heroes) carries an inline-landing ranged weapon (Deadly or Takedown) beside at least one OTHER ranged weapon entry.
-## One of `gu`'s units (itself, a joined hero: each stamps its own profiles) has a weapon with its own Shred and a unit-level rule of the Shred
-## primitive whose group is not plain Shred (`shred_group_key`: Enhanced / Aura / Buff / Boost / in Melee / when Shooting forms
-## belong to their base).
-static func _own_shred_beside_alias(gu: GameUnit) -> bool:
-	for u in [gu] + gu.get_attached_heroes():
-		if not (u is GameUnit and (u as GameUnit).source_data is OPRApiClient.OPRUnit):
-			continue
-		var unit := u as GameUnit
-		var own := ((unit.source_data as OPRApiClient.OPRUnit).weapons as Array).any(func(w) -> bool:
-			return (w.special_rules as Array).any(func(r) -> bool: return rule_label(r) == "Shred"))
-		if not own:
-			continue
-		var system := RulesRegistry.system_of_unit(unit)
-		var faction := RulesRegistry.faction_of_unit(unit)
-		for r in unit.get_special_rules():
-			var label := rule_label(r)
-			if RulesRegistry.lookup(system, faction, label).get("primitive") == "Shred" and shred_group_key(label) != "Shred":
-				return true
-	return false
-
-
-## R-1 (A2): the base name of a Shred form. "Enhanced X", "X Aura" / "X Buff" / "X Boost" and the scoped
-## "X in Melee" / "X when Shooting" are forms of X (lead ruling D2): one rule, never two rolls.
-static func shred_group_key(rule_name: String) -> String:
-	var n := rule_name.strip_edges()
-	if n.begins_with("Enhanced "):
-		n = n.substr(9)
-	var trimmed := true
-	while trimmed:
-		trimmed = false
-		for suffix in [" Aura", " Buff", " Boost", " in Melee", " when Shooting"]:
-			if n.ends_with(suffix):
-				n = n.left(n.length() - suffix.length())
-				trimmed = true
-	return n
-
-
 ## C-18 (shadow only): `refusals` under the slice file at `path` (e.g. DENY_PATH) without switching the live slice.
 static var _cache_by_path := {}
 
@@ -343,7 +250,7 @@ static func carries(gu: GameUnit, primitives: Array) -> bool:
 
 ## The rule labels of `gu` (its own and its weapons') whose registry primitive is one of `primitives`.
 static func rules_of(gu: GameUnit, primitives: Array) -> Array:
-	var labels: Array = gu.get_special_rules().map(rule_label)
+	var labels: Array = AuraPicks.kept_rules(gu).map(rule_label)
 	if gu.source_data is OPRApiClient.OPRUnit:
 		for w in (gu.source_data as OPRApiClient.OPRUnit).weapons:
 			labels.append_array(w.special_rules.map(rule_label))

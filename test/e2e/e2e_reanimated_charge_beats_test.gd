@@ -2,9 +2,10 @@ extends GdUnitTestSuite
 ## A player's charge the rules core resolves on a fresh board (a recapture: the unit reanimated this round, an Auto charge)
 ## still runs the unit's pre-attack beats. No table runs a player's beats (one-core-beats DOOR-2b), so the core's charge is
 ## their only door; the recapture marked them paid and they vanished without a line (a Spotter's 4+, its pick, Mend).
-## Mend (army book, GF 3.5.3, no page): "Once per activation, before attacking, pick one friendly model within 3" with Tough, and
-## remove D3 wounds from it." Reanimation (army book, GF Robot Legions 3.5.3, no page): "When a unit where all models have this
-## rule is activated, roll as many dice as the max. number of models/wounds it could restore."
+## Mend (army book, GF 3.5.3, no page): once per activation, before attacking, the core mends one friendly
+## Tough model within 3" by D3 wounds.
+## Reanimation (army book, GF Robot Legions 3.5.3, no page): at activation the core rolls as many dice as
+## the unit's maximum models/wounds.
 ## RED on main: the reanimated charger mends nobody (no Mend line); the control charger without a reanimation mends.
 ## Real: the main scene, NmlCore, the card's Activate (Reanimation), the charge drop and the human charge door.
 ## Constructed: OPR units (ParityTable) on a clear board: a Robot Legions Mend bearer, a wounded friendly Tough(3) model beside its

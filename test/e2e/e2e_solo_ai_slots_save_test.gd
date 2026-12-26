@@ -125,7 +125,7 @@ func test_round_autosave_resumes_one_reserve_roll_and_the_pending_human_choice(t
 	ai.unit_properties["ambush_reserve"] = true
 	controller.ambush_reserve.append(ai)
 	am.rule_state["ai_took_last_activation"] = false
-	SoloHarness.hold_ai_reply(_main)
+	RoundHarness.hold_ai_reply_from(_main, am.round_advanced)
 	var rolls: Array = []
 	_main.battle_log.entry_added.connect(func(e):
 		if str(e.text).begins_with("Reserve roll:"):
@@ -135,6 +135,7 @@ func test_round_autosave_resumes_one_reserve_roll_and_the_pending_human_choice(t
 	save.file = "user://e2e_round_start_%d.nml" % Time.get_ticks_usec()
 	_tmp_saves.append(save.file)
 	SoloHarness.autosave(_main)._save_manager = save
+	SoloHarness.autosave(_main).test_slot_dir = "user://"
 	Reserve.next_round(_main)
 	await _runner.simulate_frames(5)
 	assert_bool(FileAccess.file_exists(save.file)).is_true()

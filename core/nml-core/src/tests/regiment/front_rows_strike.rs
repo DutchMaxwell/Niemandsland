@@ -100,7 +100,7 @@ fn the_battle_log_names_the_front_rows() {
     let lines = |n: usize, epoch: u32| {
         let (mut st, statics) = fight("aofr", n);
         let (mut tray, mut shot) = (Tray::seeded(3), ShootResult::default());
-        strike_phase_closest(&statics, &mut st, 0, 1, true, 1.0, false, seams(epoch), &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
+        strike_phase_closest(&statics, &mut st, 0, 1, true, 1.0, &ChargeClosest::uniform(false), seams(epoch), &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
         shot.log.into_iter().filter(|l| l.starts_with("Front rows: ") || l.starts_with("Who Can Strike")).collect::<Vec<_>>()
     };
     // Only the front-rows line: the reach line would claim a reach count the front rows replaced.

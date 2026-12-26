@@ -4,6 +4,16 @@ extends RefCounted
 ## `NML_CORE_SLICE=allow`, and releases it in after_test. The human door reads the allow file by default and needs no pin.
 
 
+## Exercise the refusal path independently of which actual rules the core supports.
+static func denied_properties() -> Dictionary:
+	CoreSlice.config()["deny_names"]["Test Blocked"] = true
+	return {"special_rules": ["Test Blocked"]}
+
+
+static func deny(unit: GameUnit) -> void:
+	unit.unit_properties.merge(denied_properties(), true)
+
+
 static func narrow() -> void:
 	OS.set_environment("NML_CORE_SLICE", "allow")
 	CoreSlice.reset_cache()

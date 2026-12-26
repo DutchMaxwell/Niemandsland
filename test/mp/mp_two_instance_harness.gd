@@ -52,7 +52,11 @@ const MR_HOST := "mp2_mr_host"
 const MR_GUEST := "mp2_mr_guest"
 const MR_RESERVES := ["mp2_mr_a", "mp2_mr_b"]
 const MR_SPOT := Vector3(0.80, 0.0, 0.0)   # within 12" of the right table edge, far from the host's unit
+## --vanguard: the room is still deploying; the guest's Vanguard unit is dragged on after it was deployed (army books v3.6.1).
+const VG_HOST := "mp2_vg_h"
+const VG_GUEST := "mp2_vg_g"
 const ReserveFacade := preload("res://test/support/reserve_facade.gd")
+const RedeployFacade := preload("res://test/support/redeploy_facade.gd")
 ## M4b (--include-regiment): the host's 10-model AoF:R regiment, spawned alike on both peers (members 9800.., tray 9799),
 ## formed on its tray at frontage 5; the host moves it through the core move door and the guest must see the same block.
 const REG_UNIT := "mp2_reg_h1"
@@ -77,6 +81,7 @@ var _failure := ""
 var _room_code := ""
 var _los_result: Dictionary = {"visible": false, "label_visible": false, "text": ""}
 var _remote_save_wounds := -1   # result of the in-flight remote save batch (-1 = none yet)
+var _remote_save_faces := -1   # how many dice that batch ended with (0 = it ended without any)
 var _interference_spent := -1   # #1882: result of the in-flight interference ask (-1 = none yet)
 var _last_refusal := ""         # 3.6: the last off-turn refusal text, for the alternation gate
 var _left: Dictionary = {}      # bugs 9+10: what the scene after End Battle inherits (host)
@@ -246,7 +251,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	if action not in ["quit", "snapshot", "leave_to_menu"] and not _session_ready():
 		ok = false
 		error = "session is not ready"
-	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "set_game_system", "lay_board", "roll_off"] and not _fixture_ready:
+	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "set_game_system", "lay_board", "roll_off"] and not _fixture_ready \
+			and not _args.has("redeploy-setup"):   # its rejoined guest never runs setup, the table comes from the host
 		ok = false
 		error = "fixture is not ready"
 	elif action == "setup":
@@ -370,6 +376,39 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			var other: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_layout_themed", int(record["seed"]) + 1, "deepworks")
 			record["layout"] = JSON.stringify(other)
 		ok = _require_role("host", action) and _main.apply_generated_board(record)
+	elif action == "menu_activate":   # the radial menu's Activate, then End, as the player presses them (not awaited: the card waits)
+		_menu_activate(_unit(str(payload.get("unit", ""))))
+		ok = true
+	elif action == "press_start":
+		SoloHarness.instant(_main, false)   # the gate and its card run as at a player's table
+		RedeployFacade.press_start(_main)
+		ok = true
+	elif action == "answer_redeploy":
+		var rd_card := _find_card("Re-Deployment")
+		ok = rd_card != null
+		if ok:
+			rd_card.resolve(bool(payload.get("yes", false)))
+	elif action == "drag_unit":
+		var du := _unit(str(payload.get("unit", "")))
+		ok = du != null
+		if ok:
+			var to := Vector3(float(payload.get("x", 0.0)), 0.0, float(payload.get("z", 0.0)))
+			for m in du.models:
+				(m as ModelInstance).node.global_position = to
+				_main.network_manager.broadcast_move(int((m as ModelInstance).node.get_meta("network_id")), to)
+	elif action == "answer_ambush_card":
+		var ambush_card := _find_card("Ambush Re-Deployment")
+		ok = ambush_card != null
+		if ok:
+			ambush_card.resolve(true)
+	elif action == "place_ambush_return":
+		ok = _require_role("guest", action) and ReserveFacade.prompt_open(_main)
+		if ok:
+			var au := _unit("mp2_ar_guest")
+			for m in au.models:
+				(m as ModelInstance).node.global_position = MR_SPOT
+				_main.network_manager.broadcast_move(int((m as ModelInstance).node.get_meta("network_id")), MR_SPOT)
+			ReserveFacade.unit_placed(_main)
 	elif action == "place_mission_reserve":
 		ok = _require_role("guest", action) and ReserveFacade.prompt_open(_main)
 		if ok:
@@ -380,11 +419,32 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 						(m as ModelInstance).node.global_position = MR_SPOT
 						_main.network_manager.broadcast_move(int((m as ModelInstance).node.get_meta("network_id")), MR_SPOT)
 			ReserveFacade.unit_placed(_main)
+	elif action == "vanguard_drag":
+		ok = _require_role("guest", action)
+		if ok:   # the drag's own frame: the drop position goes to the host, the drop signal to the table
+			var node := (_unit(VG_GUEST).models[0] as ModelInstance).node
+			node.global_position = Vector3(node.global_position.x, node.global_position.y, float(payload["z_in"]) * 0.0254)
+			_main.network_manager.broadcast_move(int(node.get_meta("network_id")), node.global_position)
+			_main.object_manager.selection_dropped.emit([{"node": node}])
+	elif action == "press_start":
+		ReserveFacade.press_start(_main)
 	elif action == "set_automatic":
 		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 		_main._hotseat_turn = null
 	elif action == "activate":
 		await _activate(str(payload.get("unit", "")), int(payload.get("slot", 0)))
+	elif action == "setup_second_wind":
+		ok = _setup_second_wind()
+	elif action == "second_wind_activate":
+		# The round's last activation WITHOUT awaiting it: the host then waits on the Second Wind card.
+		var last := _unit(str(payload.get("unit", "")))
+		ok = last != null
+		if ok:
+			last.activate(opr_round())
+			_main.call("hotseat_record_activation", int(payload.get("slot", 0)))
+			_main.network_manager.broadcast_unit_activation(last)
+	elif action == "second_wind_press":
+		ok = _press_second_wind(str(payload.get("button", "")))
 	elif action == "one_core_activate_move_end":
 		ok = await _one_core_activate_move_end(_unit(str(payload.get("unit", ""))))
 	elif action == "setup_wound_alloc":
@@ -483,6 +543,15 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	_command_busy = false
 
 
+func _menu_activate(unit: GameUnit) -> void:
+	SoloHarness.instant(_main, false)   # the owner's prompt is asked off the headless batch
+	_main.radial_menu_controller.card_toggle_activation(unit)
+	for i in 10:
+		await get_tree().process_frame
+	if not unit.is_activated:
+		_main.radial_menu_controller.card_toggle_activation(unit)
+
+
 func _find_card(card_title: String) -> PromptCard:
 	if not is_instance_valid(_main):
 		return null
@@ -543,7 +612,35 @@ func _setup_fixture() -> bool:
 			plain.source_data = OPRApiClient.OPRUnit.new()
 			(plain.source_data as OPRApiClient.OPRUnit).weapons.assign([rifle])
 			plain.unit_properties.merge({"game_system": "gf", "faction_folder": "robot_legions"}, true)
+			if int(spec[1]) == 2:   # the guest's unit rolls its Bounding inches at its start
+				plain.unit_properties.merge({"faction_folder": "wolf_brothers", "special_rules": ["Wolfborn"]}, true)
 			_main.opr_army_manager.game_units[plain.unit_id] = plain
+	elif _args.has("redeploy-setup"):
+		_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+		for spec in [["mp2_rd_hc", 1, "Host Carrier", Vector3(-0.35, 0.0, -0.25)], ["mp2_rd_hf", 1, "Host Friend", Vector3(-0.35, 0.0, 0.0)],
+				["mp2_rd_gc", 2, "Guest Carrier", Vector3(0.35, 0.0, -0.25)], ["mp2_rd_gf", 2, "Guest Friend", Vector3(0.35, 0.0, 0.0)],
+				["mp2_rd_ga", 2, "Guest Lurker", Vector3(1.30, 0.0, 0.1)]]:   # an Ambush unit still on the tray
+			var ru := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
+			if ru == null:
+				return false
+			net_id += 1
+			if str(spec[0]).ends_with("c") and not (str(spec[0]) == "mp2_rd_hc" and _args.has("redeploy-guest-only")):
+				ru.unit_properties["special_rules"] = ["Re-Deployment"]
+			if str(spec[0]) == "mp2_rd_ga":
+				ru.unit_properties["special_rules"] = ["Ambush"]
+			ru.unit_properties.merge({"game_system": "gff", "faction_folder": "battle_brothers"}, true)
+			for m in ru.models:   # the rejoin rebuild keys on the production group
+				(m as ModelInstance).node.add_to_group("opr_unit")
+			_main.opr_army_manager.game_units[ru.unit_id] = ru
+	elif _args.has("ambush-redeploy"):
+		for spec in [["mp2_ar_host", 1, "Host Unit", Vector3(-0.35, 0.0, -0.25)], ["mp2_ar_guest", 2, "Jesters", Vector3(0.30, 0.0, 0.30)]]:
+			var au := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
+			if au == null:
+				return false
+			net_id += 1
+			if str(spec[0]) == "mp2_ar_guest":
+				au.unit_properties["special_rules"] = ["Ambush Re-Deployment"]
+			_main.opr_army_manager.game_units[au.unit_id] = au
 	elif _args.has("mission-reserves"):
 		for spec in [[MR_HOST, 1, "Rescue Host", Vector3(-0.35, 0.0, -0.25)], [MR_GUEST, 2, "Rescue Guest", Vector3(0.30, 0.0, 0.30)],
 				[MR_RESERVES[0], 2, "Reserve A", Vector3(1.30, 0.0, -0.10)], [MR_RESERVES[1], 2, "Reserve B", Vector3(1.30, 0.0, 0.10)]]:
@@ -558,6 +655,17 @@ func _setup_fixture() -> bool:
 		ReserveFacade.set_mission(_main, "the_rescue")
 		if _role == "host":
 			_seed_tray_faces([5, 2])   # the host's round-2 reserve dice: Reserve A arrives (4+), Reserve B misses
+	elif _args.has("vanguard"):
+		SoloHarness.instant(_main, false)   # a watched table: the Start button checks the deployment
+		_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+		for spec in [[VG_HOST, 1, "Host Line", Vector3(0.0, 0.0, -0.50)], [VG_GUEST, 2, "Guest Raiders", Vector3(0.0, 0.0, 0.50)]]:
+			var vu := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
+			if vu == null:
+				return false
+			net_id += 1
+			_main.opr_army_manager.game_units[vu.unit_id] = vu
+			vu.unit_properties.merge({"game_system": "gf", "faction_folder": "battle_brothers"}, true)
+		_unit(VG_GUEST).unit_properties["special_rules"] = ["Vanguard"]
 	elif not _args.has("rules-online"):
 		for spec in specs:
 			var unit := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id)
@@ -565,6 +673,11 @@ func _setup_fixture() -> bool:
 			if unit == null:
 				return false
 			_main.opr_army_manager.game_units[unit.unit_id] = unit
+			# The two units of the remote save attack must survive a guest's rebuild (the link cut attacks again after
+			# it); the rebuild keys on the production group.
+			if str(spec[0]) in [SPELL_UNIT, SAVE_DEFENDER_UNIT]:
+				for m in unit.models:
+					(m as ModelInstance).node.add_to_group("opr_unit")
 		var growth := _unit(GROWTH_UNIT)
 		growth.unit_properties["game_system"] = "gf"
 		growth.unit_properties["faction_folder"] = "alien_hives"
@@ -818,6 +931,8 @@ func _unit(unit_id: String) -> GameUnit:
 func _run_remote_save_attack() -> void:
 	var attacker: GameUnit = _unit(AI_STRIKER_UNIT) if _role == "host" else _unit(SAVE_DEFENDER_UNIT)
 	var defender: GameUnit = _unit(SAVE_DEFENDER_UNIT) if _role == "host" else _unit(SPELL_UNIT)
+	_remote_save_wounds = -1
+	_remote_save_faces = -1
 	# The owner-roll seam the core doors use for another human's saves (the table save batch is gone).
 	var faces: Array = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
 		{"what": "defense saves vs %s" % SAVE_WEAPON, "striker": attacker.get_name(), "weapon": SAVE_WEAPON,
@@ -827,6 +942,7 @@ func _run_remote_save_attack() -> void:
 		if int(f) < 4:
 			wounds += 1
 	_remote_save_wounds = wounds
+	_remote_save_faces = faces.size()
 
 
 ## MP1: the resolver's side spends the Protection Feat of `unit` the way a core volley does (its `feats_used` landed by
@@ -844,8 +960,9 @@ func _run_remote_interference() -> void:
 	if witch == null:
 		_failure = "no guest caster for the interference ask"
 		return
+	# The cast's facts ride with the ask, as the core's driver sends them: without them the owner is not asked at all.
 	_interference_spent = int(await _main._owner_choice(witch, "interference:0:harness:2", ["0", "1", "2"],
-		INTERFERENCE_SPELL))
+		INTERFERENCE_SPELL, 0, {"caster": "Host Caster", "spell": INTERFERENCE_SPELL, "targets": "Guest Witch", "base": 4, "boost": 0}))
 
 
 func _interference_card() -> PromptCard:
@@ -897,6 +1014,34 @@ func _require_role(required: String, action: String) -> bool:
 ## 3.6: the production activation door, exactly as the radial Activate does — an off-turn side is
 ## refused and the refusal is logged (nothing on the wire), else the unit is marked, the activation
 ## is recorded (which hands the token over / ends the round) and the flag is broadcast.
+## One "Inquisitorial Agent" carrier per seat (same ids on both peers); every other unit is spent, the guest's carrier
+## too, so the host's carrier takes the round's last activation.
+func _setup_second_wind() -> bool:
+	for u in _main.opr_army_manager.get_all_game_units():
+		u.is_activated = true
+	var net_id := 9500
+	for spec in [["mp2_sw_host", 1, "Warden", Vector3(-0.35, 0.0, 0.25)], ["mp2_sw_guest", 2, "Retinue", Vector3(0.35, 0.0, 0.25)]]:
+		var u := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], net_id, 2)
+		if u == null:
+			return false
+		net_id += 2
+		u.unit_properties.merge({"game_system": "gf", "faction_folder": "human_inquisition", "special_rules": ["Inquisitorial Agent"]}, true)
+		u.is_activated = int(spec[1]) == 2
+		_main.opr_army_manager.game_units[u.unit_id] = u
+	return true
+
+
+func _press_second_wind(text: String) -> bool:
+	var card := _main.get_node_or_null("SecondWindCard")
+	if card == null:
+		return false
+	for b in card.find_children("*", "Button", true, false):
+		if (b as Button).text.contains(text):
+			(b as Button).pressed.emit()
+			return true
+	return false
+
+
 func _activate(unit_id: String, slot: int) -> void:
 	var unit := _unit(unit_id)
 	if unit == null:
@@ -918,6 +1063,7 @@ func _activate(unit_id: String, slot: int) -> void:
 func _one_core_activate_move_end(unit: GameUnit) -> bool:
 	if unit == null:
 		return false
+	SoloHarness.controller(_main)._rng.seed = 11   # the start's Bounding roll: the same in every run of the scenario
 	await _main.radial_menu_controller.card_start_activation(unit)
 	if not CoreActivation.session_open(unit.unit_id):
 		_failure = "no open activation after Activate: %s" % _main.battle_log.entries().back()
@@ -1041,7 +1187,8 @@ func _setup_push_replace(attacker: int) -> bool:
 
 ## Step 29e-2b, the attacker's machine: Activate through the production door, then the step driver with the dice in its
 ## transcript (two hits kill two of four, the morale test fails, the push die is a 5) - the scenario must not hang on luck.
-## Push? is answered yes, the spot is a drag of the squad's first survivor 1.9 in east; the re-place is the defender's.
+## Push? is answered yes, the spot is a real drag of the squad's first survivor (an enemy model here) 1.9 in east, held
+## for three seconds so the other table has to show it lifted; the re-place is the defender's.
 func _one_core_push() -> void:
 	var gunner := _unit(PR_ATTACKER)
 	var squad := _unit(PR_DEFENDER)
@@ -1068,10 +1215,20 @@ func _one_core_push() -> void:
 		if not CoreActivation.push_pick.is_empty() and not dragged:
 			dragged = true
 			var n: Node3D = (squad.get_alive_models()[0] as ModelInstance).node
+			var om: Node3D = _main.object_manager
+			var camera: Camera3D = _main.get_viewport().get_camera_3d()
 			var from := n.global_position
-			n.global_position = from + Vector3(1.9 * 0.0254, 0.0, 0.0)
-			await SoloHarness.drop(_main, [{"node": n, "inches": 1.9, "from_raw": from,
-				"path": PackedVector2Array([Vector2(from.x, from.z), Vector2(n.global_position.x, n.global_position.z)])}])
+			om._deselect_all()
+			om._add_to_selection(n)
+			om._start_dragging(camera.unproject_position(from))
+			if not om._is_dragging:
+				_failure = "the picked enemy model does not lift"
+				break
+			var hold := Time.get_ticks_msec() + 3000
+			while Time.get_ticks_msec() < hold:
+				om._update_drag(camera.unproject_position(from + Vector3(1.9 * 0.0254, 0.0, 0.0)))
+				await get_tree().process_frame
+			om._stop_dragging()
 	SoloHarness.instant(_main)
 
 
@@ -1261,6 +1418,7 @@ func _snapshot() -> Dictionary:
 		"los": _los_result.duplicate(true),
 		"ai_slots": [],
 		"remote_save_wounds": _remote_save_wounds,
+		"remote_save_faces": _remote_save_faces,
 		"interference_spent": _interference_spent,
 		"interference_open": _interference_card() != null,
 		"save_prompt_visible": false,
@@ -1286,6 +1444,11 @@ func _snapshot() -> Dictionary:
 		"protect_done": _protect_done.duplicate(),
 		"rolled_lines": [],
 		"reserve_prompt": ReserveFacade.prompt_open(_main) if _main != null else false,
+		"ambush_card": _find_card("Ambush Re-Deployment") != null,
+		"sw_card": (_main.get_node("SecondWindCard") as PromptCard).title if _main != null and _main.has_node("SecondWindCard") else "",
+		"redeploy_card": _find_card("Re-Deployment") != null,
+		"toast": RedeployFacade.last_toast(_main) if _main != null else "",
+		"phase": int(_main.opr_army_manager.game_phase) if _main != null else -1,
 		"one_core": {"received": _oc_received.duplicate(), "checks_ok": CoreActivation.checks_ok, "wound_prompt": _wa_prompt.duplicate(), "push_replace": _pr.duplicate(), "dangerous": _dang.duplicate()},
 	}
 	if _main != null and _main.get("object_manager") != null:
@@ -1309,8 +1472,8 @@ func _snapshot() -> Dictionary:
 		state.occupied_slots = slots
 		for peer_id in nm.peer_to_slot:
 			state.peers[str(peer_id)] = int(nm.peer_to_slot[peer_id])
-	# MP1: a rejoined feat-marks guest never runs setup; its units come from the host's full state.
-	if _fixture_ready or _args.has("feat-marks"):
+	# MP1: a rejoined feat-marks / redeploy-setup guest never runs setup; its units come from the host's full state.
+	if _fixture_ready or _args.has("feat-marks") or _args.has("redeploy-setup"):
 		var ai_slots: Array = []
 		for slot in _main.solo_ai_slots:
 			ai_slots.append(int(slot))
@@ -1337,6 +1500,7 @@ func _snapshot() -> Dictionary:
 				"player_id": int(unit.unit_properties.get("player_id", 0)),
 				"activated": unit.is_activated,
 				"activation_round": unit.activation_round,
+				"bounding_roll": unit.unit_properties.get("bounding_roll", null),
 				"fatigued": unit.is_fatigued,
 				"status_markers": {
 					"activated": unit.is_activated,
@@ -1346,6 +1510,7 @@ func _snapshot() -> Dictionary:
 				"growth": int(unit.unit_properties.get(GROWTH_KEY, 0)),
 				"mission_arrival_round": unit.unit_properties.get("mission_arrival_round", null),
 				"in_reserve": SoloController.unit_in_reserve(unit),
+				"second_wind_used": bool(unit.unit_properties.get("second_wind_used", false)),
 				"markers": markers,
 				"spell_records": records.size(),
 				"spell_move_mod": unit.unit_properties.get("spell_move_mod", null),
@@ -1370,7 +1535,7 @@ func _snapshot() -> Dictionary:
 	if _main != null and _main.get("battle_log") != null:
 		var entries: Array = _main.battle_log.entries()
 		for e in entries:   # 3.5: "<owner> rolled their ..." lines anywhere in the log, not only the tail
-			if str((e as Dictionary).get("text", "")).contains(" rolled their "):
+			if str((e as Dictionary).get("text", "")).contains(" rolled their ") or str((e as Dictionary).get("text", "")).begins_with("Wolfborn: "):
 				state.rolled_lines.append(str(e["text"]))
 		# The tail leaves out the autosave line: autosave also fires on a wall-clock timer, so whether it lands inside the
 		# last 8 lines differs between two runs of the same scenario (the determinism check compares the tails).

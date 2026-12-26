@@ -284,7 +284,7 @@ fn completely_boxed_in_stays_put_and_logs_no_legal_spot() {
     );
     let before = st.positions[0][0];
     let boxed_seams = Seams { movement: true, rules_epoch: EPOCH_146_POST_MELEE_SEPARATION, ..Seams::default() };
-    let (_, human_moved) = apply_post_melee(&st, &board, (0, 1), "Alpha", (1.0, true), "", boxed_seams)
+    let (_, human_moved) = apply_post_melee(&st, &board, (0, 1), "Alpha", (1.0, true, "pull-back"), "", boxed_seams)
         .expect("boxed-in human charger staying put must not be soft-locked at epoch 146");
     assert!(!human_moved);
     let (said, _) = run_consolidate(&mut st, &statics, &board, EPOCH_146_POST_MELEE_SEPARATION);
@@ -308,9 +308,9 @@ fn human_apply_post_melee_accepts_wrapped_minimum_and_refuses_excess() {
         .map(|(i, p)| format!("{i}:{},{},{}", p[0], p[1], p[2]))
         .collect::<Vec<_>>()
         .join(";");
-    assert!(apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true), &ans, seams_old).is_err(),
+    assert!(apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true, "pull-back"), &ans, seams_old).is_err(),
         "below 146 keeps the hard 1\" allowance refusal");
-    let (cand, moved) = apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true), &ans, seams_146)
+    let (cand, moved) = apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true, "pull-back"), &ans, seams_146)
         .expect("epoch 146 accepts the minimum separating drag past 1\"");
     assert!(moved);
     assert!(min_gap_in(&cand, 0, 1) >= 1.0 - 0.01);
@@ -320,7 +320,7 @@ fn human_apply_post_melee_accepts_wrapped_minimum_and_refuses_excess() {
         .map(|(i, p)| format!("{i}:{},{},{}", p[0], p[1], p[2] as f64 + 1.5 * IN2M))
         .collect::<Vec<_>>()
         .join(";");
-    assert!(apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true), &excess_ans, seams_146).is_err(),
+    assert!(apply_post_melee(&base, &board, (0, 1), "Alpha", (1.0, true, "pull-back"), &excess_ans, seams_146).is_err(),
         "excess travel beyond minimum separating distance must be refused");
 }
 
@@ -449,4 +449,152 @@ fn human_zero_move_pullback_log_wording_gated_at_epoch_145_vs_146() {
         said_146.iter().any(|l| l.contains("stays put (no legal spot to move back 1\"")),
         "epoch 146 must emit the pullback stays-put wording: {said_146:?}"
     );
+}
+
+/// AoF: Regiments (Advanced Rules v3.6.1 p.11, RG-26): `contact_board_5v10` as a five-file block facing the enemy (-Z),
+/// and one enemy model touching its front-right corner, so the old pull-back tilts along the contact normal.
+fn corner_contact_block(enemy: [f64; 3], walls: Vec<[[f64; 2]; 2]>) -> (State, Vec<UnitStatic>, Terrain) {
+    let (mut st, statics, _) = contact_board_5v10();
+    let mut list = st.profiles.list.clone();
+    (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);
+    st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
+    st.positions[0] = [-0.05, -0.025, 0.0, 0.025, 0.05].map(|x| [x, 0.0, 0.0031]).to_vec();
+    st.positions[1] = vec![enemy];
+    st.alive = vec![5, 1];
+    st.wounds = vec![vec![1; 5], vec![1]];
+    st.radii = Rc::new(vec![vec![0.0125; 5], vec![0.016]]);
+    let anchor = [0.0, 0.0, 0.0031 - 0.0125];
+    st.regiment = vec![Some(crate::state::RegimentPose { facing_rad: std::f64::consts::PI, anchor, frontage: 5, start_models: 5 }), None];
+    (st, statics, flat_board([4.0, 4.0], walls))
+}
+
+const CORNER: [f64; 3] = [0.0735, 0.0, -0.0204];
+
+/// Each model's move in inches, `(dx, dz)`.
+fn moves_in(before: &[[f64; 3]], after: &[[f64; 3]]) -> Vec<(f64, f64)> {
+    before.iter().zip(after).map(|(a, b)| ((b[0] - a[0]) / IN2M, (b[2] - a[2]) / IN2M)).collect()
+}
+
+/// One rigid translation: every model and the block's anchor moved alike, the facing kept.
+#[track_caller]
+fn moved_as_a_block(before: &State, after: &State) -> (f64, f64) {
+    let moves = moves_in(&before.positions[0], &after.positions[0]);
+    let (dx, dz) = moves[0];
+    assert!(moves.iter().all(|m| (m.0 - dx).abs() < 1e-3 && (m.1 - dz).abs() < 1e-3), "rigid: {moves:?}");
+    let [a, b] = [before, after].map(|s| s.regiment[0].expect("a block has a pose"));
+    assert_eq!(a.facing_rad, b.facing_rad);
+    assert!(((b.anchor[0] - a.anchor[0]) / IN2M - dx).abs() < 1e-3 && ((b.anchor[2] - a.anchor[2]) / IN2M - dz).abs() < 1e-3, "anchor {a:?} -> {b:?}");
+    (dx, dz)
+}
+
+/// The block's edge-to-edge gap to the enemy model, from its real square bases.
+fn block_gap_in(st: &State) -> f64 {
+    let rects: Vec<crate::terrain::Obb> = st.positions[0].iter()
+        .map(|p| crate::terrain::Obb { c: [p[0], p[2]], he: [0.0125, 0.0125], yaw: st.regiment[0].unwrap().facing_rad, kind: crate::terrain::NONE, slabs: Vec::new() })
+        .collect();
+    crate::regiment::rects_gap_m(&rects, st, 1) / IN2M
+}
+
+#[test]
+fn a_separating_block_moves_straight_back_and_keeps_its_facing_from_the_epoch() {
+    const NEW: u32 = crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION;
+    let (base, statics, board) = corner_contact_block(CORNER, vec![]);
+    let mut old = base.clone();
+    run_consolidate(&mut old, &statics, &board, NEW - 1);
+    let tilt = moves_in(&base.positions[0], &old.positions[0])[0].0;
+    assert!(tilt.abs() > 0.2, "below the epoch the pull-back keeps its tilt, got {tilt:.3}\"");
+    assert_eq!(old.regiment[0], base.regiment[0], "below the epoch the pose stays where it was");
+
+    let mut new = base.clone();
+    let (said, _) = run_consolidate(&mut new, &statics, &board, NEW);
+    let (dx, dz) = moved_as_a_block(&base, &new);
+    assert!(dx.abs() < 1e-3 && dz > 0.0, "straight back is +Z, got ({dx:.3}, {dz:.3})");
+    let gap = block_gap_in(&new);
+    assert!((1.0 - 1e-4..1.01).contains(&gap), "the block stops 1\" from the enemy, got {gap:.4}\"");
+    assert!(said.iter().any(|l| l.contains("moves back")), "log: {said:?}");
+}
+
+/// A wall behind the leftmost file blocks the straight path: the closest legal translation (away from the enemy, under the
+/// wall) is taken, facing kept.
+#[test]
+fn a_blocked_separating_block_takes_the_closest_legal_pose_without_turning() {
+    const NEW: u32 = crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION;
+    let wall = vec![[[-0.1, 0.03], [-0.055, 0.03]]];
+    let (base, statics, board) = corner_contact_block(CORNER, wall);
+    let mut new = base.clone();
+    run_consolidate(&mut new, &statics, &board, NEW);
+    let (dx, dz) = moved_as_a_block(&base, &new);
+    assert!(dx < -0.05 && dz > 0.0, "it slides aside, away from the enemy, got ({dx:.3}, {dz:.3})");
+    assert!(dx.hypot(dz) < 1.1, "the closest legal translation, moved {:.3}\"", dx.hypot(dz));
+    assert!(block_gap_in(&new) >= 1.0 - 1e-4, "still 1\" clear, got {:.3}\"", block_gap_in(&new));
+}
+
+/// A block of five on `four_unit_line`, facing `yaw` from `centre`, against one enemy model; unit 1 is a friend.
+fn block_of_five(centre: [f64; 2], yaw: f64, friend: [f64; 3]) -> State {
+    let mut st = four_unit_line();
+    let mut list = st.profiles.list.clone();
+    (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);
+    st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
+    let (s, c) = yaw.sin_cos();
+    let at = |ahead: f64, left: f64| [centre[0] + s * ahead + c * left, 0.0, centre[1] + c * ahead - s * left];
+    st.player = vec![1, 1, 2, 2];
+    st.attached = Rc::new(vec![vec![]; 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    st.alive = vec![5, 1, 1, 0];
+    st.positions = vec![[-0.05, -0.025, 0.0, 0.025, 0.05].map(|x| at(0.0, x)).to_vec(), vec![friend], vec![at(0.0125 + 0.012, 0.0)], vec![]];
+    st.wounds = vec![vec![1; 5], vec![1], vec![1], vec![]];
+    st.radii = Rc::new(vec![vec![0.0125; 5], vec![0.014], vec![0.012], vec![]]);
+    st.regiment = vec![Some(crate::state::RegimentPose { facing_rad: yaw, anchor: at(0.0125, 0.0), frontage: 5, start_models: 5 }), None, None, None];
+    st
+}
+
+fn separate(st: &mut State, board: &Terrain) {
+    let statics = vec![UnitStatic::default(); 4];
+    let mut tray = Tray::supplied(vec![]);
+    let mut shot = ShootResult::default();
+    let seams = Seams { movement: true, rules_epoch: crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION, ..Seams::default() };
+    consolidate_after_melee(st, &statics, Cover::Board(board), seams, 0, 2, Some((&mut tray, &mut shot)));
+}
+
+/// A square base's corner reaches further than its disc: a friend beside the straight path is not stepped onto.
+#[test]
+fn a_separating_block_keeps_its_square_corners_off_other_units() {
+    let mut st = block_of_five([0.0, 0.0], std::f64::consts::PI, [-0.071, 0.0, 0.047]);
+    let before = st.clone();
+    separate(&mut st, &flat_board([4.0, 4.0], vec![]));
+    let (dx, _) = moved_as_a_block(&before, &st);
+    assert!(dx.abs() > 0.05, "straight back would end on the friend, got dx {dx:.3}\"");
+    let rects = crate::regiment_move::standing_rects(&st, 0);
+    assert!(!crate::regiment::rects_hit(&rects, &st, 1, 0.0005), "a corner stands on the friend");
+}
+
+/// A turned block's corners reach the table edge before its models' discs do: no part of it leaves the table.
+#[test]
+fn a_separating_block_leaves_no_corner_off_the_table() {
+    let yaw = 1.25 * std::f64::consts::PI;
+    let mut st = block_of_five([0.5417, 0.0], yaw, [-0.5, 0.0, -0.5]);
+    separate(&mut st, &flat_board([4.0, 4.0], vec![]));
+    let reach = crate::regiment_move::standing_rects(&st, 0).iter()
+        .flat_map(|r| crate::terrain::obb_edges_m(r.c, r.he, r.yaw)).map(|(p, _)| p[0]).fold(0.0_f64, f64::max);
+    assert!(reach <= 2.0 * 12.0 * IN2M + 1e-6, "a corner stands off the table at x {reach:.4}");
+}
+
+/// Straight back is blocked and both sides reach 1": the shortest translation wins, not the first angle tried. A single-file
+/// block, its front enemy off to the left, a short wall behind: sliding right needs 1.0", sliding left 1.95".
+#[test]
+fn a_blocked_separating_block_takes_the_shorter_side() {
+    let mut st = block_of_five([0.0, 0.0], std::f64::consts::PI, [-0.5, 0.0, -0.5]);
+    st.positions[0] = vec![[0.0, 0.0, 0.0]];
+    (st.alive[0], st.wounds[0]) = (1, vec![1]);
+    Rc::make_mut(&mut st.radii)[0] = vec![0.0125];
+    st.positions[2] = vec![[-0.02, 0.0, -0.0245]];
+    let pose = st.regiment[0].as_mut().expect("a block has a pose");
+    (pose.frontage, pose.start_models) = (1, 1);
+    let before = st.clone();
+    separate(&mut st, &flat_board([4.0, 4.0], vec![[[-0.001, 0.017], [0.001, 0.017]]]));
+    let (dx, dz) = moved_as_a_block(&before, &st);
+    assert!(dx > 0.1, "it slides away from the enemy's side, got ({dx:.3}, {dz:.3})");
+    assert!(dx.hypot(dz) < 1.2, "the shortest legal translation, moved {:.3}\"", dx.hypot(dz));
+    let gap = crate::regiment::rects_gap_m(&crate::regiment_move::standing_rects(&st, 0), &st, 2) / IN2M;
+    assert!(gap >= 1.0 - 1e-4, "1\" clear, got {gap:.3}\"");
 }

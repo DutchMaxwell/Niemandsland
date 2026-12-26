@@ -87,4 +87,19 @@ mod sho_08e_unstoppable_own_minus_in_ev {
         let att = gunner(-1, EPOCH_73_V36);
         assert!((profile_ev(&rifle(false), 10, &att, &stealthy(), 12.0, false) - TWO_MINUS).abs() < 1e-9);
     }
+
+    /// RED: the estimate cancels a +1 spell against the target's -1. From 199 it keeps the bonus, as the dice do, and
+    /// drops the penalty (target 3 instead of 4); a lone -1 spell is still dropped.
+    #[test]
+    fn the_estimate_keeps_a_friendly_bonus_at_epoch_199() {
+        const THREE_PLUS: f64 = 10.0 * 4.0 / 6.0 * 0.5;
+        let new = crate::acts::EPOCH_199_MARK_GRANTS;
+        let evasive = Ctx { evasive: true, ..defender(4, 5) };
+        // The last row is a context that knows only the net value, as the table's estimate sends it.
+        for (net, minus, epoch, want) in [(1, 0, new, THREE_PLUS), (1, 0, new - 1, FREE), (-1, -1, new, FREE), (-1, 0, new, FREE)] {
+            let att = Ctx { hit_minus: minus, ..gunner(net, epoch) };
+            assert!((profile_ev(&rifle(true), 10, &att, &evasive, 12.0, false) - want).abs() < 1e-9, "shot, {net:+} at {epoch}");
+            assert!((profile_ev(&blade(true), 10, &att, &evasive, 0.0, true) - want).abs() < 1e-9, "strike, {net:+} at {epoch}");
+        }
+    }
 }

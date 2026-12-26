@@ -14,8 +14,11 @@ extends CanvasLayer
 
 const LAYER := 90       # over the HUD and the action strip (85), under the loading overlay (200)
 const WIDTH := 420      # data text never decides the width (UI audit 2026-07-24)
+const LABEL_LINES := 2   # side by side a button's label may take this many lines, no more
+const LIST_SHARE := 0.5   # the tallest the list of answers gets, as a share of the screen; beyond it, it scrolls
 
 var title := ""
+var close_accepts := false      # Both buttons are options when closing takes a recommendation.
 var rows: VBoxContainer         # the caller's controls, between the text and the buttons
 var ok_button: Button           # null without an OK ("" as its text)
 var cancel_button: Button       # null when the question has no way out (the saves)
@@ -29,6 +32,8 @@ var animate := false
 var menu_scale := false
 var cancel_value: Variant = false
 var _outcome: Array = []
+var _extra: Array[Button] = []   # the answers added by `add_action`
+var _list: VBoxContainer   # their rows, once one row would not hold their labels
 var _holder := CenterContainer.new()
 var _scrim: ColorRect
 var _title_label: Label
@@ -75,7 +80,7 @@ func _init(title_text: String, text: String = "", ok_text: String = "OK", cancel
 		ok_button = _action(actions, ok_text, HouseStyle.PRIMARY, func() -> void: resolve(ok_value))
 	var close := header.get_node("CloseButton") as Button
 	close.visible = cancel_button != null
-	close.pressed.connect(func() -> void: _press(cancel_button))
+	close.pressed.connect(func() -> void: _press(ok_button if close_accepts else cancel_button))
 
 
 ## Centre the prompt beside `rect` (right when it fits, else below/above), keeping that card readable.
@@ -115,6 +120,8 @@ func beside_centre_card() -> void:
 
 func _ready() -> void:
 	rows.visible = rows.get_child_count() > 0
+	if not _extra.is_empty():   # measured once the row has its width
+		(_extra[0].get_parent() as Container).sort_children.connect(_stack_if_a_label_does_not_fit, CONNECT_DEFERRED)
 	if menu_scale:
 		_apply_menu_scale()
 	if animate and not UiMotion.reduced():
@@ -234,7 +241,7 @@ func _input(event: InputEvent) -> void:
 		_press(focused if focused != null and is_ancestor_of(focused) else ok_button)
 	elif event.is_action(&"ui_cancel"):
 		if cancel_button != null:
-			_press(cancel_button)
+			_press(ok_button if close_accepts else cancel_button)
 		else:
 			resolve(cancel_value)
 
@@ -244,7 +251,48 @@ func add_action(text: String, value: Variant) -> Button:
 	var anchor := cancel_button if cancel_button != null else ok_button   # without a way out: just before OK
 	var b := _action(anchor.get_parent() as HBoxContainer, text, HouseStyle.BUTTON, func() -> void: resolve(value))
 	b.get_parent().move_child(b, anchor.get_index() + (1 if cancel_button != null else 0))
+	_extra.append(b)
 	return b
+
+
+## Side by side while every label fits its button, else the added answers stand one per row in a list that scrolls, above
+## the way out (and OK).
+func _stack_if_a_label_does_not_fit() -> void:
+	var row := _extra[0].get_parent() as Control
+	if _list != null or row.size.x <= 0.0 or row.get_children().all(_label_fits):
+		return
+	var scroll := ScrollContainer.new()
+	scroll.name = "Choices"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	_list = VBoxContainer.new()
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override(&"separation", HouseStyle.GAP_ROW)
+	scroll.add_child(_list)
+	row.add_sibling(scroll)
+	row.get_parent().move_child(scroll, row.get_index())
+	for answer_button in _extra:
+		row.remove_child(answer_button)
+		_list.add_child(answer_button)
+	_list.minimum_size_changed.connect(_fit_list)
+	_fit_list()
+
+
+## A word wider than the room its button has breaks inside; a long label stacks up too high.
+func _label_fits(b: Button) -> bool:
+	var box := b.get_theme_stylebox(&"normal")
+	var room := b.size.x - box.get_margin(SIDE_LEFT) - box.get_margin(SIDE_RIGHT)
+	var font := b.get_theme_font(&"font")
+	var font_size := b.get_theme_font_size(&"font_size")
+	var high := font.get_multiline_string_size(b.text, HORIZONTAL_ALIGNMENT_CENTER, room, font_size).y
+	return high <= font.get_height(font_size) * LABEL_LINES + 1.0 and Array(b.text.split(" ")).all(func(word: String) -> bool:
+		return font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= room)
+
+
+## The list is as tall as its rows, up to its share of the screen.
+func _fit_list() -> void:
+	var room := get_viewport().get_visible_rect().size.y * LIST_SHARE
+	(_list.get_parent() as Control).custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, room)
 
 
 func _press(b: Button) -> void:

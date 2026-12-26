@@ -311,7 +311,7 @@ fn a_projection_step_is_gated_by_walls_and_zones_only() {
     let walls: Vec<Wall> = vec![[[11.0, 0.0], [11.0, 20.0]]];
     assert!(wall_zone_blocked([10.0, 10.0], [12.0, 10.0], &walls, 0.0, &[]));
     assert!(!wall_zone_blocked([10.0, 10.0], [10.5, 10.0], &walls, 0.0, &[]));
-    let zones = vec![Zone { c: [12.0, 10.0], r: 1.0 }];
+    let zones = vec![Zone { c: [12.0, 10.0], r: 1.0, whole_leg: false }];
     assert!(wall_zone_blocked([10.0, 10.0], [11.5, 10.0], &[], 0.0, &zones));
     // Starting INSIDE a disc, only an outward step is legal.
     assert!(!wall_zone_blocked([11.5, 10.0], [10.0, 10.0], &[], 0.0, &zones));
@@ -438,9 +438,9 @@ fn the_cap_trims_only_a_polyline_that_actually_enters_difficult() {
         vec![[8.0, 2.0], [18.0, 2.0]],
     ];
     let mut solved: Vec<V2> = vec![[18.0, 10.0], [18.0, 2.0]];
-    assert!(trail_crosses_difficult_cells(&trails[0], &grid, 0.0));
-    assert!(!trail_crosses_difficult_cells(&trails[1], &grid, 0.0));
-    let rep = cap_difficult_polylines(&mut trails, &mut solved, &radii, &grid, 6.0);
+    assert!(trail_crosses_difficult_cells(&trails[0], &grid, 0.0, false));
+    assert!(!trail_crosses_difficult_cells(&trails[1], &grid, 0.0, false));
+    let rep = cap_difficult_polylines(&mut trails, &mut solved, &radii, &grid, 6.0, false);
     assert_eq!(rep.trimmed, 1);
     assert_eq!(rep.over_but_clear, 1, "the clear trail is over the cap but untouched");
     assert!((polyline_length(&trails[0]) - 6.0).abs() < 1e-5);
@@ -454,8 +454,8 @@ fn a_short_route_through_a_forest_is_never_trimmed() {
     let grid = forest_grid();
     let mut trails: Vec<Vec<V2>> = vec![vec![[12.5, 10.5], [16.0, 10.5]]];
     let mut solved: Vec<V2> = vec![[16.0, 10.5]];
-    assert!(trail_crosses_difficult_cells(&trails[0], &grid, 0.0));
-    let rep = cap_difficult_polylines(&mut trails, &mut solved, &[0.0], &grid, 6.0);
+    assert!(trail_crosses_difficult_cells(&trails[0], &grid, 0.0, false));
+    let rep = cap_difficult_polylines(&mut trails, &mut solved, &[0.0], &grid, 6.0, false);
     assert_eq!(rep.trimmed, 0, "3.5\" is inside the 6\" cap");
     assert_eq!(solved[0], [16.0, 10.5]);
 }
@@ -468,8 +468,8 @@ fn the_base_edge_grazing_a_forest_counts() {
     // The centre line runs at y = 8.4, a clear 0.6" short of the cell's y = 9
     // edge; a 1" base reaches it, a 0.25" base does not.
     let leg: Vec<V2> = vec![[12.5, 8.4], [14.5, 8.4]];
-    assert!(!trail_crosses_difficult_cells(&leg, &grid, 0.25));
-    assert!(trail_crosses_difficult_cells(&leg, &grid, 1.0));
+    assert!(!trail_crosses_difficult_cells(&leg, &grid, 0.25, false));
+    assert!(trail_crosses_difficult_cells(&leg, &grid, 1.0, false));
 }
 
 #[test]
@@ -477,11 +477,11 @@ fn an_empty_grid_or_a_zero_cap_disables_the_cap_entirely() {
     let mut trails: Vec<Vec<V2>> = vec![vec![[8.0, 10.0], [18.0, 10.0]]];
     let mut solved: Vec<V2> = vec![[18.0, 10.0]];
     let empty = Grid::default();
-    assert_eq!(cap_difficult_polylines(&mut trails, &mut solved, &[0.0], &empty, 6.0).trimmed, 0);
+    assert_eq!(cap_difficult_polylines(&mut trails, &mut solved, &[0.0], &empty, 6.0, false).trimmed, 0);
     assert_eq!(
-        cap_difficult_polylines(&mut trails, &mut solved, &[0.0], &forest_grid(), 0.0).trimmed,
+        cap_difficult_polylines(&mut trails, &mut solved, &[0.0], &forest_grid(), 0.0, false).trimmed,
         0
     );
     assert_eq!(solved[0], [18.0, 10.0]);
-    assert!(!trail_crosses_difficult_cells(&trails[0], &empty, 0.0));
+    assert!(!trail_crosses_difficult_cells(&trails[0], &empty, 0.0, false));
 }

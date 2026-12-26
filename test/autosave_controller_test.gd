@@ -61,3 +61,11 @@ func test_gate_blocks_while_a_game_school_lesson_is_paused() -> void:
 	# Absent (default false) leaves the existing behaviour untouched.
 	assert_bool(AutosaveController.should_autosave(false, false, false, true, -1, false)).is_true()
 	assert_bool(AutosaveController.should_autosave(false, false, false, true, -1)).is_true()
+
+
+## The harness flag and a run without a window each make a test table; a player's window is neither.
+func test_a_test_table_is_the_harness_or_no_window() -> void:
+	assert_bool(AutosaveController.is_test_table(true, "x11")).is_true()
+	assert_bool(AutosaveController.is_test_table(false, "headless")).is_true()
+	for window: String in ["x11", "wayland", "Windows", "macOS"]:
+		assert_bool(AutosaveController.is_test_table(false, window)).is_false()

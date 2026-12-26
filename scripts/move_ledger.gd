@@ -55,6 +55,10 @@ const CLIMB_FREE_IN := 1.0
 ## by floor, D1a). climb_report only measures; climb_blocks applies this as a refusal.
 const CLIMB_MAX_IN := 3.0
 
+## An entry's `round` when it belongs to no activation that still counts: set up in deployment, or walked in an activation
+## the unit has finished before it got one more this round.
+const NO_ROUND := -1
+
 # ===== State =====
 
 ## Every recorded move this session: {owner, unit, unit_name, model, points, inches,
@@ -325,12 +329,13 @@ func record(owner: int, unit_key: String, unit_name: String, model_id: int,
 	return entry
 
 
-## Only the current trail counts. The historical ledger also contains earlier moves.
+## Only the current trail counts. The historical ledger also contains earlier moves. A drag that belongs to no round (a move after a
+## melee, a placing) is no part of the unit's own move.
 func travel_inches(owner: int, unit_key: String, model_id: int) -> float:
 	var units: Dictionary = _active.get(owner, {}).get("units", {})
 	var total := 0.0
 	for entry in units.get(unit_key, []):
-		if entry["model"] == model_id:
+		if entry["model"] == model_id and entry["round"] != NO_ROUND:
 			total += float(entry["inches"])
 	return total
 
@@ -361,7 +366,7 @@ func entries_for_unit(unit_key: String) -> Array[Dictionary]:
 
 ## FAB-B4 (rules 3.6): model id -> where that model stood BEFORE its first recorded move of `round_num` (the first
 ## point of its first polyline, world XZ metres). A take-back erased its entry, so an undone drag never counts; a
-## model with no entry this round did not move. A unit activates once a round, so these are its activation's starts.
+## model with no entry this round did not move. These are its activation's starts (`close_moves` retires older ones).
 func round_starts_for_unit(unit_key: String, round_num: int) -> Dictionary:
 	var out := {}
 	for entry in entries_for_unit(unit_key):
@@ -369,6 +374,12 @@ func round_starts_for_unit(unit_key: String, round_num: int) -> Dictionary:
 		if int(entry.get("round", -1)) == round_num and not out.has(model_id):
 			out[model_id] = (entry["points"] as PackedVector2Array)[0]
 	return out
+
+
+## `unit_key` starts one more activation this round (Second Wind): its moves so far are no part of the new one, the proof stays.
+func close_moves(unit_key: String) -> void:
+	for entry in entries_for_unit(unit_key):
+		entry["round"] = NO_ROUND
 
 
 # ===== Activation-end clearing (the visible-trail rules) =====

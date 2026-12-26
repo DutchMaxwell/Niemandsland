@@ -1,15 +1,14 @@
 extends GdUnitTestSuite
 ## E2E — the three Ambush variants (army-book rules, wave 1), driven on the REAL main.tscn:
 ##
-##   • Ambush Beacon      "Friendly units using Ambush may ignore distance restrictions from enemies
-##                         if they are deployed within 6" of this model."
-##   • Rapid Ambush       "Counts as having Ambush, but may be deployed at the start of any round,
-##                         including the first."
+##   • Ambush Beacon      friendly units that use Ambush may ignore enemy distance limits when
+##                         placed within 6" of the bearer.
+##   • Rapid Ambush       counts as Ambush, and may arrive at the start of any round, the first
+##                         included.
 ##   • Ambush Re-Deployment
-##                        "Once per game, when a unit where all models have this rule ends its
-##                         activation, you may immediately remove it from the table (dropping any
-##                         objectives it might hold within 1"), and deploy it as if it had Ambush at
-##                         the beginning of the next round."
+##                        once per game, when a unit whose models all have the rule finishes its
+##                         activation, you may remove it at once (any objective it holds within 1"
+##                         is dropped), then deploy it like Ambush at the start of the next round.
 ##
 ## MAINTAINER RULINGS under test: the beacon waiver also beats Repel Ambushers' 12" ("distance
 ## restrictions", plural), and the AI's Rapid Ambush may land in round 1.
@@ -137,7 +136,7 @@ func test_without_a_beacon_the_same_arrival_stays_outside_nine_inches() -> void:
 
 
 ## Maintainer ruling: "distance restrictions" is PLURAL — the beacon also beats an enemy's Repel
-## Ambushers ("Enemy units using Ambush must be set up over 12" away from this model's unit").
+## Ambushers (enemy Ambush units keep 12" from this model's unit).
 func test_the_beacon_beats_repel_ambushers_twelve_inches() -> void:
 	var solo = _main.solo_controller
 	var enemy := _reg(E2EBoot.make_unit(_main, 1, "Wardens", [Vector3.ZERO]))

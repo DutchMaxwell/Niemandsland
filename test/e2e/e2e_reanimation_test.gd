@@ -1,9 +1,8 @@
 extends GdUnitTestSuite
-## E2E — Reanimation (army-book, Robot Legions 3.5.2: "When a unit where all models have this rule is
-## activated, roll as many dice as the max. number of models/wounds it could restore. For each 5+ you
-## may restore one model/wound. Note that new models may only be restored if they can be placed in
-## coherency with non-restored models."). The rule reaches the table only through the hero upgrade
-## "Reanimation Aura" ("This model and its unit get Reanimation").
+## E2E — Reanimation (army-book, Robot Legions 3.5.2): at activation the core rolls as many dice as the
+## unit's maximum models/wounds, each 5+ may restore one, and a new model may only be restored when placed
+## in coherency with the non-restored ones. The rule reaches the table only through the hero upgrade
+## "Reanimation Aura" (grants Reanimation to the model and its unit).
 ##
 ## The suite drives the REAL main.tscn flow: the activation trigger, the round stamp that keeps the
 ## human side's many activation doors to ONE roll, the Shaken refusal, the aura ending with its
@@ -17,9 +16,11 @@ const INCH := 0.0254
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _epoch_before: int
 
 
 func before_test() -> void:
+	_epoch_before = AiActRecorder.rules_epoch
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -33,6 +34,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch_before
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -114,7 +116,12 @@ func test_a_shaken_unit_does_not_reanimate_and_says_so() -> void:
 		.is_equal(0)
 
 
-func test_the_aura_ends_with_its_carrier_and_a_prefix_lookalike_never_fires() -> void:
+## From epoch 199 the unit loses the lent rule when its bearer falls, and that line gives the reason; an older record names it when
+## the unit does not reanimate.
+func test_the_aura_ends_with_its_carrier_and_a_prefix_lookalike_never_fires(epoch: int, reason: String, test_parameters := [
+		[198, "Reanimation: Legion does not reanimate — the Reanimation Aura bearer has fallen"],
+		[199, "Legion loses Reanimation - the aura's bearer has fallen"]]) -> void:
+	AiActRecorder.rules_epoch = epoch
 	# ROT-Fall (2): the unit carries "Reanimation" only because the import expanded the hero's aura.
 	var host := _bots("Legion", 4, 2)
 	host.unit_properties["aura_granted"] = ["Reanimation"]
@@ -137,11 +144,12 @@ func test_the_aura_ends_with_its_carrier_and_a_prefix_lookalike_never_fires() ->
 	assert_int(_count("Reanimation: Legion rolls")) \
 		.override_failure_message("an aura-granted rule must not outlive its carrier") \
 		.is_equal(1)
-	assert_str(_log_text()).contains("Reanimation: Legion does not reanimate — the Reanimation Aura bearer has fallen")
+	assert_int(_count(reason)).override_failure_message(_log_text()).is_equal(1)
 	# The notice is a once-per-unit line, not a per-activation nag.
 	_main.opr_army_manager.current_round += 1
 	await _main.begin_activation(host)
-	assert_int(_count("Reanimation Aura bearer has fallen")).is_equal(1)
+	assert_int(_count("Reanimation: Legion rolls")).is_equal(1)
+	assert_int(_count("bearer has fallen")).override_failure_message(_log_text()).is_equal(1)
 
 
 func test_a_full_strength_unit_rolls_nothing_at_all() -> void:
@@ -271,3 +279,29 @@ func test_the_ai_pick_is_peeked_once_and_then_consumed() -> void:
 	assert_object(solo.activate_next_ai_unit()) \
 		.override_failure_message("the peeked pick may only be activated once") \
 		.is_null()
+
+
+func test_damage_after_start_does_not_buy_a_roll_at_end_or_on_a_marker_correction() -> void:
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
+	var u := _bots("Runner", 1, 0, 3)
+	u.unit_properties["player_id"] = 1
+	_bots("Opponent", 1, 0)
+	var commits := []
+	_main.radial_menu_controller.activation_committed.connect(func(unit): commits.append(unit))
+	assert_bool(await _main.core_activation_start(u)).is_true()
+	u.models[0].wounds_current = 2
+	await SoloHarness.complete_human_attack(_main, u)
+	assert_array(commits).is_equal([u])
+	assert_bool(u.is_activated).is_true()
+	assert_int(_count("Reanimation: Runner")).is_zero()
+	SoloHarness.hold_ai_reply(_main, false)   # the correction comes after the reply, not during it
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
+	var menu = _main.radial_menu_controller
+	await menu.card_toggle_activation(u)
+	assert_bool(u.is_activated).is_false()
+	await menu.card_toggle_activation(u)
+	if CoreActivation.session_open(u.unit_id):
+		await menu.card_end_activation(u)
+	assert_bool(u.is_activated).is_true()
+	assert_int(_count("Reanimation: Runner")).is_zero()
+	assert_int(u.models[0].wounds_current).is_equal(2)

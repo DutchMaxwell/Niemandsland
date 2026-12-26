@@ -56,11 +56,13 @@ same commit as the struct change.
 | `shaken` | battle_sim.gd:2123 | yes (`land_delta`) | yes | no |
 | `fatigued` | battle_sim.gd:2124 | yes (`_land_ledger`, except that `spend_second_wind` clears Fatigue when it grants the second activation) | no | no (delta) |
 | `in_cover` | battle_sim.gd:2112 | no | no | no (capture input) |
+| `near_terrain` | — (measured by the core before each attack) | no | no | no (core-derived) |
 | `aircraft` | battle_sim.gd:2106 | no | no | no (structural input) |
 | `dormant` | battle_sim.gd:2130 | no | no | no (round-start state) |
 | `dormant_models` | battle_sim.gd:2131 | no | no | no (arrival input) |
 | `dormant_wounds` | battle_sim.gd:2132 | no | no | no (arrival input) |
 | `casts` | battle_sim.gd:2126 | yes (`land_delta`, P4.0-4d) | no | no (delta) |
+| `lends` | battle_sim.gd `capture` (`GameUnit.pool`) | yes (`_land_ledger`) | no | no (delta) |
 | `morale_bonus` | battle_sim.gd:2115 | no | no | no (capture input) |
 | `ambush_arrived_round` | battle_sim.gd:2107 | no | no | no (round state) |
 | `earliest_arrival_round` | battle_sim.gd:2133 | no | no | no (capture input) |
@@ -70,8 +72,11 @@ same commit as the struct change.
 | `radii` | battle_sim.gd:2098 | no | no | no (capture input) |
 | `kits` | battle_sim.gd:2099 | no | no | no (capture input) |
 | `kit_names` | battle_sim.gd:2040 | no | no | no (capture input) |
+| `command_epoch` | `AiActRecorder.rules_epoch` | no | no | no (fixed input that keeps bearer fields out of older Firefight games) |
 | `cmd_bearer` | not yet (AoF: Skirmish command groups) | no | no | yes - the table must carry it each call (CMD-ROUNDTRIP, table side) |
 | `cmd_musician` | not yet (AoF: Skirmish command groups, the Musician on its own model) | no | no | yes - the table must carry it each call beside `cmd_bearer` (KIT-BEARER-NAME, table side) |
+| `bearers` | battle_sim.gd `_model_kit` (`auras` and `carries` of a `kits` entry) | no | no | no (capture input) |
+| `carried_rules` | battle_sim.gd `capture` (`AuraPicks.carried_entry`) | no | no | no (capture input) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
 | `mods` | battle_sim.gd:2119 | no | no | no (capture input) |
 | `mods_base` | battle_sim.gd:2122 | no | no | no (capture input) |
@@ -84,10 +89,12 @@ same commit as the struct change.
 | `shroud` | main.gd:5118 | no | no | no (capture input) |
 | `charge_no_difficult` | act_recorder.gd:846 | no | no | no (capture input) |
 | `charge_probe_r` | act_recorder.gd:845 | no | no | no (capture input) |
-| `buffs` | main.gd:447 | spent once buffs (`land_delta`, C-15 / #2924); a buff the core ADDS is not carried | no | no (delta) |
+| `buffs` | main.gd:447 | spent once buffs (`land_delta`, C-15 / #2924); a buff the core ADDS is not carried. A record's `model` flag (picked for one model, `LiveMod::model`) lives in the table's `spell_records`, travels to the other table and into the save with them; no other model of the chain reads or spends it | no | no (delta) |
 | `cast_buffs` | none (core bookkeeping) | names the buff / debuff effects this activation's casts landed: the ones its volley or next cast spent (`buffs_spent`, CAST-O7) and the ones still standing (`buffs_gained`, CC-8c; effect-less spells included) | no | no (report-only list, cleared at the activation start) |
-| `beat_buffs` | none (core bookkeeping) | unspent pre-attack beat buff / debuff records this activation placed (`UnitDelta::beat_buffs_left`, landed by `CoreActivation._land_beat_buffs`) | no | no (transient per-activation ledger, cleared at the activation start) |
+| `beat_buffs` | none (core bookkeeping) | unspent pre-attack beat buff / debuff records this activation placed (`UnitDelta::beat_buffs_left`, landed by `CoreActivation._land_beat_buffs`; its `model` flag goes into the `spell_records` entry) | no | no (transient per-activation ledger, cleared at the activation start) |
 | `beat_teleported` | none (core bookkeeping) | unit index whose Teleport / Ethereal reposition executed in this activation (`UnitDelta::teleport_used`, landed by `CoreActivation._land_teleport`) | no | no (transient per-activation ledger, cleared at the activation start) |
+| `step_offered` | none (core bookkeeping) | the lent rules for the move after a volley that the core leaves to the unit's player (`UnitDelta::buffs_offered`, landed by `CoreActivation._land_buffs`, which marks the table's record) | no | yes, through the record's mark `offered` (`spell_records`) |
+| `lent_late` | none (core bookkeeping) | the rules for a move that a spell lent the acting unit after its move: the end of this activation does not use them up (`lent::moved`) | no | no (written by the cast, read and cleared when the activation is resolved) |
 | `casualty_f32` | none (core bookkeeping) | `EPOCH_94_PARITY_BATCH`: the casualty order measures distance the table's way (f32); set from the seams at the activation's start | no | no (not serialised, false on a board that never ran an activation) |
 | `vs_mark_round` | main.gd:24332 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `hit_and_run_round` | act_recorder.gd:1153 | yes (`_land_own_step`, including a step with no room to move) | no | no (delta) |
@@ -118,6 +125,7 @@ same commit as the struct change.
 | `piercing_tag_used` | main.gd:24614 | yes (`land_delta`, C-12 / #2926) | no | no (delta) |
 | `piercing_tag_markers` | main.gd:24674 | yes (`land_delta`, P4.0-4f / #2823) | no | no (delta) |
 | `piercing_tag_persistent` | main.gd:24677 | yes (`land_delta`, C-12 / #2926) | no | no (delta) |
+| `piercing_spot_markers` | core_activation.gd:799 (the number of tokens to remove) | yes (`land_delta`, from `EPOCH_199_MARK_GRANTS`) | no | no (delta) |
 | `piercing_spot_round` | main.gd:24612 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `storm_used` | main.gd:25124 | yes (`land_delta`, C-11 / #2915) | no | no (delta) |
 | `feats_used` | solo_controller.gd:2002 | Protection, once-per-game shots, Takedown Shot and Strike, Speed Feat and Speed Feat Aura (`_land_feats`) | Protection Feat family only (door capture, P4.D-38a) | **YES** (every other feat family: reported, `land_delta` push_error) |
@@ -130,8 +138,8 @@ same commit as the struct change.
 
 ## Summary
 
-- 91 inventory rows with **11 gaps** (10 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
-  round stamps; P4.0-4f the four marker pools (#2823); P4.0-4g `versatile_pick_mode` (#2927); C-11 the three
+- 95 inventory rows with **11 gaps** (10 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
+  round stamps; P4.0-4f the four marker pools (#2823), later joined by `piercing_spot_markers`; P4.0-4g `versatile_pick_mode` (#2927); C-11 the three
   once-per-game name lists `limited_used`, `storm_used`, `precision_used` (#2915); C-13 `growth_markers` (#2921);
   C-15 the once-buff spend (`buffs`, #2924); C-12 the two Piercing-Tag latches `piercing_tag_used` /
   `piercing_tag_persistent` (#2926); Protection, once-per-game shots, Takedown Shot and Strike,

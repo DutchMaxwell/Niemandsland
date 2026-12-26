@@ -3,6 +3,29 @@ class_name RoundHarness
 ## online Automatic), keeping direct accesses to main.gd privates inside test/support/.
 
 
+## Holds the AI seat's reply back from the next `moment` on, a signal with one argument:
+## `activation_committed` (the player's activation) or `round_advanced`. Until then the player can
+## act; while the AI acts the table takes no action of the player.
+static func hold_ai_reply_from(main: Node, moment: Signal) -> void:
+	moment.connect(
+		func(_what: Variant) -> void: main._solo_ai_busy = true, CONNECT_ONE_SHOT
+	)
+
+
+## Waits, as a player does, until the AI seat has played its reply; `limit_ms` at the most.
+static func ai_reply_played(main: Node, limit_ms := 20000) -> void:
+	var start := Time.get_ticks_msec()
+	while main._solo_ai_busy and Time.get_ticks_msec() - start < limit_ms:
+		await main.get_tree().process_frame
+
+
+## Whether the last notice on screen tells the player to wait for the computer. A case that
+## expects a refusal by a rule checks that it was not this one.
+static func ai_wait_shown(main: Node) -> bool:
+	var notice: Label = main._plain_toast as Label if is_instance_valid(main._plain_toast) else null
+	return notice != null and notice.text.begins_with("Wait for the computer")
+
+
 ## Remove any existing SoloController on `main` so a test starts with either a null controller or a
 ## fresh core instance whose `_core_header_done` is false.
 static func clear_controller(main: Node) -> void:
@@ -39,6 +62,54 @@ static func is_game_finished(main: Node) -> bool:
 
 static func is_alternation_active(main: Node) -> bool:
 	return bool(main._solo_alternation_active())
+
+
+## The solo round-end check, as the alternation runs it after an activation (it may wait on a prompt).
+static func network_command(main: Node, type: String, payload: Dictionary, from_peer: int) -> void:
+	main._on_network_command(type, payload, from_peer)
+
+
+static func set_online_wait_bound(main: Node, seconds: float) -> void:
+	main._ambush_turn_timeout_s = seconds
+
+
+static func remote_round_advanced(main: Node) -> void:
+	main._on_remote_round_advanced()
+
+
+static func peer_session_ended(main: Node, peer: int) -> void:
+	main._on_peer_session_ended(peer)
+
+
+## The table setup's Cancel.
+static func cancel_table_setup(main: Node) -> void:
+	main._on_table_setup_cancelled()
+
+
+## The way out of a lesson, on a table that holds one.
+static func leave_lesson(main: Node) -> void:
+	main._scenario_loader = ScenarioLoader.new()
+	main._scenario_loader.setup(main.save_manager, null, null, main.opr_army_manager)
+	main._leave_lesson()
+
+
+static func turn_token(main: Node, slot: int) -> void:
+	main._on_turn_state_received(slot)
+
+
+static func network_disconnected(main: Node) -> void:
+	main._on_network_disconnected()
+
+
+static func after_activation(main: Node) -> void:
+	await main._solo_after_activation()
+
+
+## What the other table sends reaches this one as in a room; `net` stands in for the connection.
+static func hear_the_other_table(main: Node, net: Node) -> void:
+	for door: Array in SkirmishTable.RECEIVE_DOORS + [["remote_unit_visibility_updated", "_on_remote_unit_visibility_updated"]]:
+		if net.has_signal(door[0]) and main.has_method(door[1]):
+			net.connect(door[0], Callable(main, door[1]))
 
 
 static func hotseat_side_on_turn(main: Node) -> int:
@@ -148,3 +219,9 @@ static func seize(unit_infos: Array, objectives: Array, owners: Array, markers: 
 		if nxt != cur:
 			changes.append({"index": i, "owner": nxt})
 	return {"owners": new_owners, "changes": changes}
+
+
+## Two players: `slot` took the last activation of the round, and nobody is on turn.
+static func last_to_act(main: Node, slot: int) -> void:
+	main._hotseat_turn = TwoHumanTurn.new()
+	main._hotseat_turn.from_save([TwoHumanTurn.NONE, slot])

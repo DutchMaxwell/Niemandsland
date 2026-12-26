@@ -139,7 +139,7 @@ func build(layout: Dictionary) -> void:
 	for surface in mesh.mesh.get_surface_count():
 		var material_name: String = mesh.mesh.surface_get_name(surface)
 		if materials.has(material_name):
-			mesh.mesh.surface_set_material(surface, materials[material_name])
+			LateMaterials.put(mesh.mesh, surface, materials[material_name])
 	add_child(mesh)
 	var shadow := MeshInstance3D.new()
 	shadow.name = "DressShadow"

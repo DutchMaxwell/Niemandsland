@@ -380,7 +380,7 @@ func test_ambush_units_may_stay_on_the_tray_and_are_formally_set_aside(timeout :
 		.contains("Ambush unit(s) in reserve")
 
 
-## An Ambush unit that rides a transport is deployed inside it ("Transports may deploy with units inside"): its
+## An Ambush unit that rides a transport is deployed inside it (Transport: cargo deploys inside): its
 ## models only park on the tray. The Start path must not set it aside as its own reserve; embarking clears that
 ## flag on purpose (S1.5, community #160), because a flagged cargo unit would arrive a second time on its own.
 func test_an_embarked_ambush_unit_at_start_stays_cargo(timeout := 120000) -> void:

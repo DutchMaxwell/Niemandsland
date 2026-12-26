@@ -87,7 +87,7 @@ fn play(choices: &[(&str, &str)], push_face: u8) -> (ActStep, State) {
             })),
             ActStep::Done { ref state, .. } => {
                 let s = state.clone();
-                return (ActStep::Done { state: s.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false }, s);
+                return (ActStep::Done { state: s.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false, speed_move: None }, s);
             }
             other => return (other, st),
         }
@@ -239,5 +239,67 @@ fn a_fall_killed_pushed_model_does_not_ask_push_replace() {
     match step {
         ActStep::Done { state, .. } => assert_eq!(state.positions[2].len(), 2, "3 volley losses + 1 fall loss leaves 2 survivors"),
         other => panic!("expected Done without asking push_replace when pushed model died from fall, got {other:?}"),
+    }
+}
+
+/// The pushed model moves across Dangerous ground (GF / AoF Core Rules v3.6.1 p. 1): its unit takes the test, one die per wound left.
+#[test]
+fn a_push_across_dangerous_ground_is_tested() {
+    let frame = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+    let mines = crate::terrain::Obb { c: [13.0 * IN2M, 0.0], he: [0.2 * IN2M, 24.0 * IN2M], yaw: 0.0, kind: crate::terrain::DANGEROUS, slabs: Vec::new() };
+    let board = Terrain::build(&crate::terrain::PlainTerrain { sandbox: vec![mines], cell_params: frame, ..Default::default() });
+    let (st, statics) = push_line();
+    let run = |epoch, x: f64| {
+        let to = format!("0:{},0,{}", x * IN2M, 1.5 * IN2M); // the model the shot left
+        let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
+        let mut t = vec![Begin, intent(), Choice { id: "push:a:b".into(), option: "push".into() }, Choice { id: "push_to:a:b".into(), option: to }];
+        let mut tests = Vec::new();
+        loop {
+            match step_activation(&statics, &st, "a", &board, seams, &t, true) {
+                ActStep::NeedRoll { faces, kind, .. } => {
+                    if kind == "dangerous" { tests.push(faces); }
+                    t.push(Faces(match kind { "attack" => [vec![6], vec![1; faces - 1]].concat(), "push" => vec![5], _ => vec![1; faces] }));
+                }
+                ActStep::Done { state, .. } => return (tests, state.alive[2]),
+                other => panic!("not over: {other:?}"),
+            }
+        }
+    };
+    assert_eq!(run(crate::acts::CURRENT_RULES_EPOCH, 13.5), (vec![1], 0));
+    assert_eq!(run(crate::acts::CURRENT_RULES_EPOCH, 11.0), (vec![], 1), "clear ground");
+    assert_eq!(run(198, 13.5), (vec![], 1), "older games play as they were recorded");
+}
+
+/// The rest of the unit is placed again after the push, by its owner or by the core. The wounds of the test name the new spots.
+#[test]
+fn the_wounds_of_a_push_name_the_spots_of_the_placed_rest() {
+    let frame = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+    let mines = crate::terrain::Obb { c: [13.0 * IN2M, 0.0], he: [0.2 * IN2M, 24.0 * IN2M], yaw: 0.0, kind: crate::terrain::DANGEROUS, slabs: Vec::new() };
+    let board = Terrain::build(&crate::terrain::PlainTerrain { sandbox: vec![mines], cell_params: frame, ..Default::default() });
+    PLAY3.with(|f| f.set(true));
+    let (st, statics) = push_line();
+    PLAY3.with(|f| f.set(false));
+    let first = play3(&[("push:a:b", "no")]).1.positions[2][0];
+    let to = format!("0:{},0,{}", first[0] + 1.5 * IN2M, first[2]);
+    let near = format!("1:{},0,{}", first[0] + 1.5 * IN2M, first[2] + 1.2 * IN2M);
+    for rest in ["auto", near.as_str()] {
+        let seams = Seams { rules_epoch: 199, tray_exact: true, ..Seams::default() };
+        let mut t = vec![Begin, intent(), Choice { id: "push:a:b".into(), option: "push".into() }, Choice { id: "push_to:a:b".into(), option: to.clone() },
+            Choice { id: "push_replace:b".into(), option: rest.into() }];
+        let landings = loop {
+            match step_activation(&statics, &st, "a", &board, seams, &t, true) {
+                ActStep::NeedRoll { faces, kind, .. } => t.push(Faces(match kind {
+                    "attack" => [vec![6; 2], vec![1; faces - 2]].concat(),
+                    "push" => vec![5],
+                    _ => vec![1; faces],
+                })),
+                ActStep::Done { landings, state, .. } => {
+                    assert_eq!(state.alive[2], 0, "two fell to the shot, two to the ground");
+                    break landings;
+                }
+                other => panic!("not over: {other:?}"),
+            }
+        };
+        assert_eq!(crate::landing::wounds_name_their_spots(&st, &landings), 4, "{rest}");
     }
 }

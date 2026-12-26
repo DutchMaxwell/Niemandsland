@@ -1,10 +1,12 @@
 extends GdUnitTestSuite
 
 const AuraSnapshot = preload("res://test/aura_roster_snapshot.gd")
+## Pins checked against the rows before updating: ai_lists_gf (3 rows; #925, per-model Shielded
+## no longer arms the unit); ai_lists_aof (4 rows; #2189, Ravage Aura grants Ravage(+1)).
 const AURA_BASELINES := {
 	"ai_lists": [24, 226, "683fb960a793a399233bf14525eddbc1ebb9727cbac914b7e9a3789dbbed9987"],
-	"ai_lists_gf": [235, 2106, "dec1ee68cfd511ff3b9d37fcab2720026f31172484c0c6c7ce294dd895675edf"],
-	"ai_lists_aof": [200, 2173, "44e714addd92f6caae881ab2b92e7ecdf78cf4eb8921d6912a143bfee6539d3c"],
+	"ai_lists_gf": [235, 2106, "4152ab827e61e12073aa995aa9faab4767f1d6754aa8b9a9b17ef346145557db"],
+	"ai_lists_aof": [200, 2173, "b447660c2cce38a3f4e35a0483f96d702e770cde90b18475a36181ea077fdd98"],
 }
 
 

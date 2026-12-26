@@ -108,6 +108,11 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
+## Whether the point-move preview draws shooting lines for `unit`.
+static func auto_point_can_shoot(main: Node, unit: GameUnit, verb: int) -> bool:
+	return main._solo_auto_point_can_shoot(unit, verb)
+
+
 ## Click a point (metres) through the player's current Advance or Rush mode.
 static func click_auto_point(main: Node, goal: Vector3) -> void:
 	if main._solo_target_mode.has("auto_point"):
@@ -298,14 +303,14 @@ static func load_file(main: Node, path: String) -> void:
 	await main._on_load_file_selected(path)
 
 
-## The load-completed hand-off after a suite restored a saved state directly.
 static func finish_load(main: Node, object_count := 0) -> void:
+	main.save_manager.table_replacing.emit()  # the load's first hand-off
 	main._on_load_completed(object_count)
 
 
 ## One AI activation, as the solo loop runs it.
-static func activate_one_ai(main: Node) -> GameUnit:
-	return await main._solo_activate_one_ai()
+static func activate_one_ai(main: Node, restart: GameUnit = null) -> GameUnit:
+	return await main._solo_activate_one_ai(restart)
 
 
 ## The glide of an executed move (`last_move_paths` entries). It also stamps the round its
@@ -459,6 +464,13 @@ static func chain_spell_records(main: Node, member: GameUnit) -> Array:
 	return out
 
 
+## The unit whose #172 wound prompt waits for a click, or null.
+static func wound_prompt_unit(main: Node) -> GameUnit:
+	var pick: Dictionary = main._solo_model_pick
+	var waiting: bool = not pick.is_empty() and (pick["outcome"] as Array).is_empty()
+	return pick["unit"] if waiting else null
+
+
 ## The owner's #172 wound prompt (`_solo_prompt_wound_allocation`) waiting for a click:
 ## click `target`'s model `index` (-1 = right-click, which ends the list).
 ## False when no click is waiting.
@@ -521,12 +533,36 @@ static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
 
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
 ## handle, run the AI shooting body for `report`, then release the handle.
-static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:
-	main._solo_core_ai_h = CoreActivation.capture(main, true)
+static func ai_shoot_through_core(main: Node, report: Dictionary, capture_board := true) -> void:
+	main._solo_core_ai_h = CoreActivation.capture(main, true) if capture_board else 0
 	await main._run_ai_shooting(report)
 	if int(main._solo_core_ai_h) != 0:
 		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))
 	main._solo_core_ai_h = 0
+
+
+## Fire once with a fixed tray seed. The solo loop only captures a board for an eligible shooter.
+static func seeded_volley(main: Node, att: GameUnit, foe: GameUnit, human: bool) -> Dictionary:
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	main.battle_log.entry_added.connect(tap)
+	main.seed_tray_rng(1)
+	var before := tray_rng_state(main)
+	var started := true
+	if human:
+		started = await main.core_activation_start(att)
+		if started:
+			await fire(main, att, foe)
+	else:
+		var report := {"unit": att, "moved": false, "action": AiDecision.Action.HOLD}
+		await ai_shoot_through_core(main, report, CoreActivation.is_plain(att))
+	main.battle_log.entry_added.disconnect(tap)
+	return {
+		"started": started,
+		"before": before,
+		"after": tray_rng_state(main),
+		"text": "\n".join(lines)
+	}
 
 
 ## Press a movement-cap row button (ObjectManager.MovementCap) as the player's click runs it.
@@ -710,6 +746,42 @@ static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: 
 	main._solo_record_spell_mod(unit, spell, effect)
 
 
+## Spends `unit`'s first live record of `spell`, as the core's landing does; false when there is
+## none.
+static func spend_spell_record(main: Node, unit: GameUnit, spell: String) -> bool:
+	for rd: Dictionary in main._solo_spell_mods.get(unit.get_instance_id(), []):
+		if str(rd.get("spell", "")) == spell:
+			main._solo_spend_records(unit, [rd])
+			return true
+	return false
+
+
+## The durable half of the record bookkeeping, written to the units' properties (what a save holds).
+static func mirror_spell_state(main: Node) -> void:
+	main._solo_mirror_spell_state()
+
+
+## The other table's record list for `unit` arrives.
+static func receive_spell_records(main: Node, unit: GameUnit, records: Array) -> void:
+	main._on_remote_spell_mods_updated(unit, records)
+
+
+## How many spell tokens the table holds on `unit`.
+static func spell_token_count(main: Node, unit: GameUnit) -> int:
+	var held: Array = main._solo_spell_tokens_active
+	return held.filter(func(e: Dictionary) -> bool: return e["unit"] == unit).size()
+
+
+static func spend_records(main: Node, unit: GameUnit, spent: Array) -> void:
+	main._solo_spend_records(unit, spent)
+
+
+## `unit`'s live records themselves, not a copy: for a fixture that builds a second record of one
+## spell.
+static func live_spell_records(main: Node, unit: GameUnit) -> Array:
+	return main._solo_spell_mods.get(unit.get_instance_id(), [])
+
+
 static func expire_spell_tokens(main: Node) -> void:
 	main._solo_expire_spell_tokens()
 
@@ -802,9 +874,18 @@ static func ai_cast_and_beats(
 	}
 
 
+## Ask the owner with the attack context provided by the activation.
+static func owner_choice(
+	main: Node, unit: GameUnit, id: String, options: Array, ctx: Dictionary
+) -> String:
+	return await main._owner_choice(unit, id, options, CoreActivation.choice_purpose(id), 0, ctx)
+
+
 ## The local prompt of one owner choice (`_solo_choice_local`): "" when nobody answers.
-static func choice_local(main: Node, unit: GameUnit, id: String, options: Array) -> String:
-	return await main._solo_choice_local(unit, id, options)
+static func choice_local(
+	main: Node, unit: GameUnit, id: String, options: Array, ctx := {}
+) -> String:
+	return await main._solo_choice_local(unit, id, options, 0, ctx)
 
 
 ## The model click of an open Takedown pick prompt (`_solo_model_pick_input`'s outcome).
@@ -912,3 +993,8 @@ static func aura_picks_before_deployment(main: Node) -> void:
 ## The roll-off result is applied on this table: `side` deploys first, and the auras pick.
 static func roll_off_decided(main: Node, side: int) -> void:
 	main._roll_off_decided(side)
+
+
+## The other machine's answer to a roll or choice request, as the wire delivers it.
+static func roll_result(main: Node, req: int, faces: Array) -> void:
+	main._rpc_roll_result(req, faces)

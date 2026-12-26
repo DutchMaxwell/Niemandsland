@@ -181,11 +181,11 @@ func test_no_check_in_a_manual_room() -> void:
 	assert_array(_frames("activation_check")).override_failure_message(str(_names())).is_empty()
 
 
-## A lifecycle unit with a state the deny slice refuses (a shooting spell hit modifier, H-30) is not a core unit: its End sends no check.
+## A lifecycle unit with a state the deny slice refuses (a test rule, H-30) is not a core unit: its End sends no check.
 func test_no_check_for_a_unit_with_a_denied_state() -> void:
 	_room()
 	var u := _plain(1, "Guards", 0.0)
-	u.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
+	SlicePin.deny(u)
 	_plain(2, "Guards", 18.0)
 	await _start_and_end(u)
 	assert_bool(u.is_activated).is_true()
@@ -947,9 +947,8 @@ func test_a_second_end_press_during_the_dice_is_swallowed() -> void:
 
 
 
-## A Charge declaration has no place on the core's step path yet (it would refuse "not on the step path yet" and trap the
-## unit open): the End is not taken and ends the activation as before.
-func test_the_card_end_of_a_charge_declaration_ends_as_before() -> void:
+## A move under Charge that ends without a charge is a Rush: the core takes the End and the activation ends.
+func test_the_card_end_of_a_charge_declaration_is_taken_as_a_rush() -> void:
 	_room()
 	var u := _squad(1, "Rifles", 0.0)
 	_plain(2, "Guards", 18.0)
@@ -958,6 +957,7 @@ func test_the_card_end_of_a_charge_declaration_ends_as_before() -> void:
 	await _drag_east(u, 5.0)
 	await _main.radial_menu_controller.card_end_activation(u)
 	assert_bool(u.is_activated).override_failure_message("the Charge End was refused").is_true()
+	assert_bool(CoreActivation.resolved_by_core(_main, u)).override_failure_message("the core did not take the End").is_true()
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
 	assert_array(_main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains("step path"))).is_empty()
 
@@ -970,12 +970,14 @@ func test_a_refusal_of_the_core_leaves_the_activation_open_and_says_why() -> voi
 	_room()
 	var u := _squad(1, "Rifles", 0.0)
 	_plain(2, "Guards", 18.0)
+	# Inject exactly nine inches from the start, independent of how the bases settle on the drag.
+	var starts := u.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	await _main.radial_menu_controller.card_start_activation(u)
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
 	await _drag_east(u, 4.0)
 	var placed: Dictionary = (CoreActivation._sessions[u.unit_id]["transcript"] as Array) \
 		.filter(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "placed")[0]
-	placed["positions"] = (placed["positions"] as Array).map(func(p: Vector3) -> Vector3: return p + Vector3(5.0 * IN2M, 0.0, 0.0))
+	placed["positions"] = starts.map(func(p: Vector3) -> Vector3: return p + Vector3(9.0 * IN2M, 0.0, 0.0))
 	placed["trails"] = [[], [], [], []]
 	await _main.radial_menu_controller.card_end_activation(u)
 	GraphicsSettings.enforce_movement_limit = was

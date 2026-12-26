@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## (CoreActivation.human_strafing): exercises Fire, End, and crossed-target choices while proving
 ## exactly one strike per activation.
 
+const SlicePin := preload("res://test/one_core/slice_pin.gd")
 const INCH := 0.0254
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -190,6 +191,7 @@ func test_fire_and_end_core_choices_each_produce_exactly_one_strike() -> void:
 		_main.battle_log.entry_added.disconnect(tap)
 		var total := lines.filter(func(l: String) -> bool: return l.contains("passes over Target")).size()
 		assert_int(total).override_failure_message("with_fire=%s must strike exactly once" % str(with_fire)).is_equal(1)
+		await RoundHarness.ai_reply_played(_main)
 		_cleanup_units([att, foe, spare])
 
 
@@ -230,10 +232,10 @@ func test_crossed_target_nearest_pick_once_per_round_and_table_struck_single_str
 	assert_int(res_hits).is_equal(0)
 	_cleanup_units([att, far_foe, near_foe, res_foe, spare])
 
-	# Non-plain crossed enemy (`table_struck` via deny-slice `vengeance_markers`): drop hands strike to table once, End does not strike a second time.
+	# Non-plain crossed enemy (`table_struck` via a denied test rule): drop hands strike to table once, End does not strike a second time.
 	var att2 := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Jet", "models": 3, "x_in": 0.0}), STRAFE_GUN)
 	var special_foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "SpecialFoe", "models": 5, "x_in": 3.0}), {})
-	special_foe.unit_properties["vengeance_markers"] = 1
+	SlicePin.deny(special_foe)
 	var spare2 := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare2", "models": 1, "x_in": 40.0}), {})
 	special_foe.is_activated = true
 	_wire_models(att2, 1400)
@@ -288,7 +290,7 @@ func test_receipt_reports_an_unsupported_target_and_a_spent_round() -> void:
 	var pick_plain: Dictionary = CoreActivation.strafing_pick(_main, att, trails)
 	assert_bool(pick_plain.is_empty()).override_failure_message("the plain crossed enemy was not picked").is_false()
 	assert_bool(bool(pick_plain.get("unsupported_target", true))).is_false()
-	plain.unit_properties["vengeance_markers"] = 1
+	SlicePin.deny(plain)
 	var pick_unsupported: Dictionary = CoreActivation.strafing_pick(_main, att, trails)
 	assert_bool(pick_unsupported.is_empty()).override_failure_message("the Vengeance crossed enemy was not picked").is_false()
 	assert_bool(bool(pick_unsupported.get("unsupported_target", false))).override_failure_message(

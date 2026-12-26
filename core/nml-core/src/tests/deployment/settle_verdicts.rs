@@ -165,7 +165,7 @@ fn fixture_units(q: &serde_json::Value) -> (Vec<SettleUnit>, Vec<i64>, Vec<f64>)
         let z: Vec<f64> = u["zone"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
         units.push(SettleUnit {
             models: u["pos"].as_array().unwrap().iter().map(|p| [p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32]).collect(),
-            geoms: settle_shape_geoms(&spec),
+            geoms: settle_shape_geoms(&spec, crate::acts::CURRENT_RULES_EPOCH),
             zone: Rect::new(z[0], z[1], z[2], z[3]),
             flying: u["flying"].as_bool().unwrap(),
             footprint: spec.footprint.clone(),

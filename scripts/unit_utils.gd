@@ -129,7 +129,7 @@ static func get_combined_unit_models(obj: Node3D) -> Array[Node3D]:
 		host = attached_to
 	var result: Array[Node3D] = []
 	_append_unit_model_nodes(host, result)
-	for hero in host.unit_properties.get("attached_heroes", []):
+	for hero in host.get_attached_heroes():
 		if hero is GameUnit:
 			_append_unit_model_nodes(hero, result)
 	return result
@@ -186,7 +186,7 @@ static func get_unique_units(selected: Array) -> Array[GameUnit]:
 	var result: Array[GameUnit] = []
 
 	for obj in selected:
-		if not obj is Node3D:
+		if not is_instance_valid(obj) or not obj is Node3D:   # a deleted block's figure can still be selected
 			continue
 
 		var game_unit = get_game_unit(obj)

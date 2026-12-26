@@ -2,15 +2,13 @@ use super::*;
 
     // ------------------------------------------- Reinforcement (wave 4, S5) ---
     //
-    // THE RULE, verbatim from the army book (byte-identical in all four
-    // snapshot books that carry it — gf: Ratmen Clans, Soul-Snatcher Cults;
-    // aof: Ratmen, Volcanic Dwarves): "When a unit where all models have this
-    // rule is Shaken or fully destroyed, you may remove it from the table as
-    // destroyed and place a new copy of it fully within 12" of any table edge
-    // at the beginning of the next round after Ambushers have been deployed.
-    // Units that deploy via Reinforcement can't seize or contest objectives on
-    // the round they deploy, and this rule doesn't apply to the new copy of
-    // the unit."
+    // THE RULE, in all four snapshot books that carry it (gf: Ratmen Clans,
+    // Soul-Snatcher Cults; aof: Ratmen, Volcanic Dwarves): when a unit whose
+    // models all have this rule is Shaken or fully destroyed, the owner may
+    // remove it as destroyed and replace it with a new copy wholly within 12" of
+    // a table edge at the start of the next round, after Ambushers deploy.
+    // Units arriving this way cannot seize or contest objectives in their
+    // arrival round, and the rule does not carry over to the new copy.
     //
     // THE FIXTURE. `p1_0_a` is a Ratmen Clans carrier of three 2-wound models,
     // SHAKEN and down to its last model with one wound left — the rule's first
@@ -308,7 +306,7 @@ use super::*;
         assert!(crate::score::can_hold_marker(&st, i, 3), "and the lock lasts exactly one round");
     }
 
-    /// 6. ONCE PER GAME. "This rule doesn't apply to the new copy of the unit"
+    /// 6. ONCE PER GAME. The copy drops Reinforcement (3.6.1 army book), so it cannot repeat the sacrifice.
     ///    — on the table the copy is a different GameUnit built from a rules list
     ///    with the name stripped; the core has ONE roster index for both, so
     ///    `reinforcement_used` is what carries the clause. RED: drop the flag and
@@ -398,3 +396,18 @@ use super::*;
             assert_eq!(statics[st.roster.profile[i]].reinforcement.within_in, 9.0, "{sys} {faction}");
         }
     }
+
+#[test]
+fn book_199_trade_federations_return_at_full_strength() {
+    let input = HEADER.replace("\"gf\"", "\"aofs\"").replace("ratmen_clans", "trade_federations");
+    let mut cache = ProfileCache::new(read_act_header(&input).unwrap().profiles);
+    let mut st = io::state_from_json(PLAIN, &mut cache, &mut None).unwrap();
+    let statics = statics_of(&st, 199);
+    let i = idx(&st, "p1_0_a");
+    let board = empty_board();
+    beat(&statics, &board, &mut st, 1);
+    assert!(st.dormant[i]);
+    beat(&statics, &board, &mut st, 2);
+    assert!(!st.dormant[i]);
+    assert_eq!(st.alive[i], 3);
+}

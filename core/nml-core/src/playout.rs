@@ -152,12 +152,12 @@ impl<'a> Policy<'a> {
             // below EPOCH_8_PLANNER_MENU replays its candidate menu byte-exact
             // (#821 is a NEW frozen gate: the epoch-7 fixtures were recorded
             // before the demotion existed and must keep their 109-wide menus).
-            let quick_shot = self.statics[state.roster.profile[unit]].quick_shot_active
-                || crate::mods::granted(state, unit, "Quick Shot")
+            // A Rush that silences part of the unit is still dominated by the capped Advance.
+            let quick_shot = crate::sim::rush_shooters(self.statics, state, unit, self.seams.rules_epoch).1.is_empty()
                 || crate::sim::any_enemy_quick_shot_marked(state, unit, self.seams.rules_epoch);
             if rule_on(self.seams.rules_epoch, EPOCH_8_PLANNER_MENU)
                 && !quick_shot
-                && rush_dominated(state, self.statics, self.terrain, unit, o.pos)
+                && rush_dominated(state, self.statics, self.terrain, unit, o.pos, self.seams.rules_epoch)
             {
                 let shot = self
                     .seams
@@ -320,8 +320,8 @@ impl<'a> Policy<'a> {
 ///     under the advance band. Strider/Flying are exempt via the recorded
 ///     p.13 read (`state.charge_no_difficult`), the same exemption the move
 ///     engine's `ignores_difficult` honours.
-fn rush_dominated(
-    state: &State, statics: &[UnitStatic], terrain: &Terrain, unit: usize, dest: [f64; 3],
+pub(crate) fn rush_dominated(
+    state: &State, statics: &[UnitStatic], terrain: &Terrain, unit: usize, dest: [f64; 3], rules_epoch: u32,
 ) -> bool {
     let centre = geom::centre(&state.positions[unit]);
     let dist_in = geom::length(geom::sub(geom::to_f32(dest), centre)) as f64 / IN2M;
@@ -331,12 +331,12 @@ fn rush_dominated(
     if dist_in <= advance_in + 1e-6 {
         return true;
     }
-    if state.charge_no_difficult[unit] || !terrain.is_valid() {
+    if crate::sim::ignores_difficult(state, unit, rules_epoch) || !terrain.is_valid() {
         return false;
     }
     let probe_r = state.charge_probe_r[unit];
-    let capped = terrain::base_in_terrain(centre, probe_r, terrain, terrain::is_difficult)
-        || gate::crosses_difficult(centre, geom::to_f32(dest), probe_r, terrain);
+    let capped = terrain::base_in_terrain(centre, terrain::standing_radius(probe_r, rules_epoch), terrain, terrain::is_difficult)
+        || gate::crosses_difficult(centre, geom::to_f32(dest), probe_r, terrain, rules_epoch);
     capped && dist_in.min(gate::DIFFICULT_MOVE_CAP_IN) <= advance_in + 1e-6
 }
 

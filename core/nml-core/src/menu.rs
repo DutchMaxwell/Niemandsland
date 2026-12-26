@@ -218,7 +218,7 @@ pub fn max_range_inches(weapons: &[Weapon]) -> i64 {
 /// side, in the state's own iteration (capture) order.
 pub fn enemy_keys(state: &State, i: usize) -> Vec<usize> {
     let player = state.player[i];
-    (0..state.units()).filter(|&k| state.player[k] != player && state.alive[k] > 0).collect()
+    (0..state.units()).filter(|&k| state.player[k] != player && state.on_field(i) && state.on_field(k)).collect()
 }
 
 /// `AiPlanner._below_half` ai_planner.gd:1203-1206 — v0: model count against the
@@ -297,6 +297,7 @@ pub fn best_shoot(
         att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         // HOLD+shoot leg: the shot follows a Hold (SHO-06e reads `held` for the Artillery +1).
         att.held = true;
+        att.target_closest = warbound_target(state, us, i, e, sc);
         let def = ctx_live(ctx_of(ut, state, e), statics, state, e, false, rules_epoch);
         let ev = shoot_ev(&us.shoot, &sc.keep, &sc.attacks, &att, &def, d);
         if ev > best_ev {
@@ -312,6 +313,13 @@ pub fn best_shoot(
 /// Who Can Shoot), read like the sight where the unit stands now. The arc follows the unit's own epoch, as `holds_only`.
 fn offers_shot(state: &State, us: &UnitStatic, i: usize, e: usize, tuning: Tuning) -> bool {
     state.sees_idx(i, e) && (!tuning.shoot_los || state.los_clear(i, e)) && crate::regiment::front_arc_open(state, i, e, us.rules_epoch)
+}
+
+fn warbound_target(s: &State, us: &UnitStatic, i: usize, e: usize, sc: &Scratch) -> bool {
+    if !sc.keep.iter().any(|&k| us.shoot[k].shred_aura) { return false; }
+    let range = sc.keep.iter().map(|&k| us.shoot[k].range as f64).fold(0.0, f64::max);
+    crate::sim::closest_valid_target(s, i, e, us.rules_epoch,
+        |t| crate::sim::valid_shot_target(s, i, t, range, us.rules_epoch))
 }
 
 /// Every visible enemy `best_shoot` would accept (same gates, same strict `ev > 0` bar), best EV first, stable on
@@ -344,6 +352,7 @@ pub fn ranked_shoots(
         att.unstoppable_mark |= rule_on(rules_epoch, crate::acts::EPOCH_193_UNSTOPPABLE_RANGE_CUTS) && crate::mods::granted_vs_shooting(state, e, "Unstoppable");
         // HOLD+shoot leg: the shot follows a Hold (SHO-06e reads `held` for the Artillery +1).
         att.held = true;
+        att.target_closest = warbound_target(state, us, i, e, sc);
         let def = ctx_live(ctx_of(ut, state, e), statics, state, e, false, rules_epoch);
         let ev = shoot_ev(&us.shoot, &sc.keep, &sc.attacks, &att, &def, d);
         if ev > 0.0 {
@@ -392,6 +401,11 @@ pub(crate) fn best_shoot_from(
 ) -> Option<usize> {
     let us = &statics[state.roster.profile[unit]];
     let (mut best, mut best_ev) = (None, 0.0f64);
+    let after = us.shoot.iter().any(|p| p.shred_aura).then(|| {
+        let mut next = state.clone();
+        next.positions[unit] = moved.to_vec();
+        next
+    });
     for e in enemy_keys(state, unit) {
         if !offers_shot(state, us, unit, e, tuning) {
             continue;
@@ -405,7 +419,8 @@ pub(crate) fn best_shoot_from(
         if tuning.reach_only {
             crate::sim::reach_rescale(us, state.alive[unit], moved, &state.positions[e], 0.0, sc);
         }
-        let att = ctx_live(ctx_of(us, state, unit), statics, state, unit, false, CURRENT_RULES_EPOCH);
+        let mut att = ctx_live(ctx_of(us, state, unit), statics, state, unit, false, CURRENT_RULES_EPOCH);
+        if let Some(s) = &after { att.target_closest = warbound_target(s, us, unit, e, sc); }
         let def = ctx_live(
             ctx_of(&statics[state.roster.profile[e]], state, e), statics, state, e, false, CURRENT_RULES_EPOCH,
         );
@@ -774,6 +789,12 @@ fn charge_path_blocked(
 /// board, the pick stands as before.
 fn charge_executes(state: &State, terrain: &Terrain, statics: &[UnitStatic], i: usize, e: usize) -> bool {
     let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    charge_executes_at(state, terrain, statics, i, e, epoch)
+}
+
+pub(crate) fn charge_executes_at(
+    state: &State, terrain: &Terrain, statics: &[UnitStatic], i: usize, e: usize, epoch: u32,
+) -> bool {
     if !rule_on(epoch, EPOCH_73_V36) || !terrain.is_valid() {
         return true;
     }
@@ -1090,7 +1111,7 @@ pub fn second_wave(state: &State, i: usize) -> Option<Candidate> {
     }
     if goal.is_none() {
         for f in 0..state.units() {
-            if f == i || state.player[f] != me || state.alive[f] <= 0 {
+            if f == i || state.player[f] != me || !state.on_field(f) {
                 continue;
             }
             if state.shaken[f] || below_half(state, f) {
@@ -1209,6 +1230,7 @@ pub fn candidates_tuned(
     // `holds_only` / `cumbersome_at` read it — so a game at 72 keeps the pre-3.6 walls and a game at 73
     // sees through a ruin.
     let rules_epoch = statics.get(state.roster.profile[unit]).map_or(0, |s| s.rules_epoch);
+    if state.positions[unit].is_empty() && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return vec![Candidate::new(key, HOLD)]; }
     // Rules 3.6 Aircraft (`EPOCH_73_V36`): the table flies a plane whatever is picked (:1847): ONE Advance row, shot priced there.
     if rule_on(rules_epoch, EPOCH_73_V36) && state.aircraft[unit] {
         if let Some(d) = crate::sim::aircraft_delta(statics, state, unit, terrain, false, rules_epoch) {
@@ -1238,6 +1260,7 @@ pub fn candidates_tuned(
         // hold-only carriers may still fire at any target
         let extra = all_target_rows(state, statics, unit, sc, tuning, &out);
         out.extend(extra);
+        apply_instinctive_menu(state, terrain, statics, unit, rules_epoch, &mut out);
         return out;
     }
     // Rules 3.6 (SHO-16): a Cumbersome unit may only Hold or Advance, and fires
@@ -1251,6 +1274,7 @@ pub fn candidates_tuned(
             c.dest = Some(o.pos);
             out.push(c);
         }
+        apply_instinctive_menu(state, terrain, statics, unit, rules_epoch, &mut out);
         return out;
     }
     for o in &state.objectives {
@@ -1299,13 +1323,15 @@ pub fn candidates_tuned(
     // tail-growth precedent). Gated on `EPOCH_8_PLANNER_MENU` by construction
     // (#831's epoch-8 move): the spec read `teleport_of` is epoch-8-gated, so
     // below 8 no bearer carries a spec and the menu is byte-exact unchanged.
-    if let Some(spec) = statics[state.roster.profile[unit]].teleport.as_ref().filter(|s| s.standalone_reposition) {
+    let at = crate::sim::standing_member(state, unit, crate::io::Seams { rules_epoch, hero_attach: true, ..Default::default() });
+    let spec = at.and_then(|at| Some((at, statics[state.roster.profile[at]].teleport.as_ref().filter(|s| s.standalone_reposition)?)));
+    if let Some((at, spec)) = spec {
         if let Some(to) = teleport_probe(
-            state, unit, crate::unit::teleport_cap_in(&spec.name, false), Some(terrain),
+            state, (unit, at), crate::unit::teleport_cap_in(&spec.name, false), Some(terrain),
             true, None, // the menu has no seams: a joined hero's landing is checked too (L-RF1 F7, never offers a refused one)
         ) {
             let mut c = Candidate::new(key, REPOSITION);
-            c.dest = Some([to[0], state.positions[unit][0][1], to[1]]);
+            c.dest = Some([to[0], state.positions[at][0][1], to[1]]);
             out.push(c);
         }
     }
@@ -1313,7 +1339,38 @@ pub fn candidates_tuned(
     let extra = all_target_rows(state, statics, unit, sc, tuning, &out);
     out.extend(extra);
     out.extend(advance_objective_shoot(state, statics, unit, sc, tuning));
+    apply_instinctive_menu(state, terrain, statics, unit, rules_epoch, &mut out);
     out
+}
+
+/// `EPOCH_199_MARK_GRANTS` (199): Instinctive computer menu — pre-move closest valid attacks only.
+fn apply_instinctive_menu(
+    state: &State, terrain: &Terrain, statics: &[UnitStatic], unit: usize, rules_epoch: u32, out: &mut Vec<Candidate>,
+) {
+    if !rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        || state.shaken[unit] || statics[state.roster.profile[unit]].ctx.instinctive_hit_bonus <= 0
+    {
+        return;
+    }
+    let seams = crate::Seams { rules_epoch, ..crate::Seams::default() };
+    let board = terrain.is_valid().then_some(terrain);
+    out.retain(|c| {
+        let Some(tk) = c.charge.as_deref().or(c.shoot.as_deref()) else { return true };
+        let k = if c.charge.is_some() { CHARGE } else { c.kind };
+        state.roster.index.get(tk)
+            .is_some_and(|&ti| crate::sim::instinctive_target_refusal(statics, state, board, unit, k, ti, seams).is_none())
+    });
+    let is_atk = |c: &Candidate| c.shoot.is_some() || c.charge.is_some();
+    if !out.iter().any(is_atk) {
+        if let Some((kind, e)) = crate::sim::instinctive_mandatory_attack(statics, state, board, unit, seams) {
+            let mut c = if kind == CHARGE { charge_at(state, state.key(unit), e) } else { Candidate::new(state.key(unit), HOLD) };
+            if kind == HOLD { c.shoot = Some(state.key(e).to_string()); }
+            out.push(c);
+        }
+    }
+    if out.iter().any(is_atk) {
+        out.retain(is_atk);
+    }
 }
 
 #[cfg(test)]

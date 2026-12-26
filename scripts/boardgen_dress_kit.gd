@@ -204,7 +204,7 @@ static func _read_back(path: String) -> Array:
 	if doc.append_from_file(path, state) != OK:
 		push_warning("BoardgenDressKit: cannot parse %s" % path)
 		return []
-	var root := doc.generate_scene(state)
+	var root := LateMaterials.generate_scene(doc, state)
 	if root == null:
 		return []
 	var found := (
@@ -216,7 +216,7 @@ static func _read_back(path: String) -> Array:
 	var out := []
 	if src != null:
 		for s in src.get_surface_count():
-			var mat := src.surface_get_material(s)
+			var mat := LateMaterials.surface(src, s)
 			out.append([mat.resource_name if mat != null else "", src.surface_get_arrays(s)])
 	root.free()
 	return out

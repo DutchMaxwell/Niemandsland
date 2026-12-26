@@ -1,7 +1,8 @@
-//! GF Soul-Snatcher Cults v3.6.1 Deep Hypnosis and AoF Vampiric Undead v3.6.1 Seductive Invocation: "Pick one enemy unit
-//! within 18" in line of sight, which must take a Morale Test. If failed you may move it by up to 6" in a straight line in
-//! any direction. Each unit may only be moved once per round in this way." GF/AoF Core Rules v3.6.1 Morale: a failed
-//! Morale Test leaves the unit Shaken. From `EPOCH_169_MORALE_TEST_SPELLS` a hit runs the Mind Control test and push
+//! GF Soul-Snatcher Cults v3.6.1 Deep Hypnosis and AoF Vampiric Undead v3.6.1 Seductive Invocation: the caster chooses
+//! one enemy unit within 18" in line of sight; it must take a Morale Test. If that fails, the caster may move it up to
+//! 6" in a straight line in any direction, and each unit can be moved this way only once per round. GF/AoF Core Rules
+//! v3.6.1 Morale: a failed Morale Test leaves the unit Shaken. From `EPOCH_169_MORALE_TEST_SPELLS` a hit runs the Mind
+//! Control test and push
 //! (`sim::mind_control_on`); below it the cast lands without an effect.
 use super::*;
 use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_169_MORALE_TEST_SPELLS};

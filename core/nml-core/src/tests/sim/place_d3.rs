@@ -2,9 +2,9 @@ use super::*;
 
     // ---- epoch 26 (STANDALONE_SWEEP_C 2026-09-14: Wave-Step / Wolfborn / Rapid Blink) ----
     //
-    // The `Bounding {place_d3 ..}` primitive's activation placement: "When this
-    // unit is activated, you may place all models with this rule in it anywhere
-    // fully within D3\" of their position." The table rolls the die at the
+    // The `Bounding {place_d3 ..}` primitive's activation placement: when the unit
+    // activates, the owner may place every model in it that has the rule anywhere
+    // wholly within D3" of where it stood. The table rolls the die at the
     // activation's head on its seeded RNG (solo_controller.gd:1688-1710); a
     // fresh core sim never rolled it and never hopped, so the carrier's reach
     // ran short by up to the roll. From epoch 26 the core rolls its own D3 from

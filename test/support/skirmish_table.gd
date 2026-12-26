@@ -14,7 +14,8 @@ const INCH := 0.0254
 ## The receive doors main connects in _ready ([signal of the manager, main's handler]) that the O seat rewires.
 const RECEIVE_DOORS := [["remote_activation_updated", "_on_remote_activation_updated"],
 	["turn_state_received", "_on_turn_state_received"], ["command_received", "_on_network_command"],
-	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"]]
+	["remote_wounds_updated", "_on_remote_wounds_updated"], ["remote_round_advanced", "_on_remote_round_advanced"],
+	["player_disconnected", "_on_player_left"], ["remote_spell_mods_updated", "_on_remote_spell_mods_updated"]]
 
 ## Every epoch a feature test pinned through `need_epoch` (the shipped-epoch gate reads it).
 static var pins: Array[int] = []
@@ -34,10 +35,43 @@ class WireNet extends "res://scripts/network_manager.gd":
 	var human_slots: Array = []   # the slots a human peer plays (their units are asked through the wire)
 	func slot_has_human_peer(slot: int) -> bool:
 		return human_slots.has(slot)
+	func _is_session_host() -> bool:   # asks the tree's multiplayer API too
+		return is_host
 	func get_my_peer_id() -> int:
 		return 1
+	var my_slot := 1   # 2 for a guest's table
 	func get_my_player_slot() -> int:
-		return 1
+		return my_slot
+	func push_roster_to_peer(_peer_id: int) -> void:   # both ask the tree's multiplayer API, and this net stands outside the tree
+		pass
+	func push_busy_state_to_peer(_peer_id: int) -> void:
+		pass
+	func broadcast_army_batched(_units: Array[Dictionary], _objects: Array[Array], _player: int, _name: String,
+			_rules: Dictionary) -> void:   # the real one waits on the tree's timer between its frames
+		pass
+	func disconnect_game() -> void:   # the real one needs the tree's multiplayer API; the room is gone all the same
+		active = false
+		is_host = false
+		connected_peers.clear()
+		peer_to_slot.clear()
+		slot_to_peer.clear()
+
+	## Replay only the requested guest writes on a host without those local properties.
+	func replay_on_host(u: GameUnit, keys: Array, keep_previous := false) -> Array:
+		var frames := wire.duplicate(true)
+		wire.clear()
+		for key in keys:
+			if not keep_previous:
+				u.unit_properties.erase(key)
+		is_host = true
+		var received := []
+		for frame in frames:
+			if frame.p is Dictionary and frame.p.get("m") == "sync_unit_property":
+				var args: Array = frame.p.a
+				if args[0] == u.unit_id and args[1] in keys:
+					sync_unit_property(args[0], args[1], args[2])
+					received.append(args[1])
+		return received
 
 
 var main: Node
@@ -51,7 +85,7 @@ var _tree: SceneTree
 
 
 ## Boot main.tscn for `suite` in `seat`: PLAYING, round 1, instant dice, fast pacing, auto saves, the lesson paused, the log tapped.
-static func boot(suite: Node, seat: String) -> SkirmishTable:
+static func boot(suite: Node, seat: String, build_controller := true) -> SkirmishTable:
 	var t := SkirmishTable.new()
 	t._tree = suite.get_tree()
 	t._epoch_before = AiActRecorder.rules_epoch
@@ -67,7 +101,8 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 		"H":
 			t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 			t.main.solo_ai_slots = {}
-			SoloHarness.controller(t.main)
+			if build_controller:
+				SoloHarness.controller(t.main)
 		"S":
 			SoloHarness.start(t.main, [2], 1)
 		"A":
@@ -86,7 +121,8 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 			for pair in RECEIVE_DOORS:   # main wired its receive doors to the real manager in _ready: wire the swapped one
 				if t.net.has_signal(pair[0]) and t.main.has_method(pair[1]):
 					t.net.connect(pair[0], Callable(t.main, pair[1]))
-			SoloHarness.controller(t.main)
+			if build_controller:
+				SoloHarness.controller(t.main)
 			t.main._apply_turn_token(1)
 	SoloHarness.instant(t.main)
 	SoloHarness.fast(t.main)
@@ -125,6 +161,7 @@ func unit(sys: String, player: int, name: String, models: int, tough: int, x_in:
 		mi.node.global_position += Vector3(0, 0, z_in * INCH)
 		mi.node.set_meta("network_id", 900 + 10 * player + main.opr_army_manager.game_units.size() * 4 + i)
 		mi.node.set_meta("model_instance", mi)
+		mi.node.set_meta("model_index", i)   # as the game's spawn does: a loaded file links each figure to its model by it
 	return u
 
 
@@ -174,8 +211,24 @@ func card_shows(gu: GameUnit, needle: String) -> bool:
 func import_list(path: String, player: int) -> OPRApiClient.OPRArmy:
 	var client := OPRApiClient.new()   # a Node: freed here, or the suite reports it as an orphan (CI exit 101)
 	var army := client.build_army_offline(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	army.player_id = player   # as the import dialog stamps it; the units take their player from the army
 	client.free()
 	await main._on_opr_army_imported(army, player, false)
+	main.opr_army_manager.settle_spawn_drop()   # they stand: a slow machine would still see them falling onto the tray
+	await E2EBoot.settle(_tree)
+	return army
+
+
+## The same real import door with a list Dictionary in hand (no file on disk).
+func import_data(data: Dictionary, player: int, ai_controlled := false) -> OPRApiClient.OPRArmy:
+	var client := OPRApiClient.new()
+	var army := client.build_army_offline(data)
+	client.free()
+	if army == null:
+		return null
+	army.player_id = player
+	await main._on_opr_army_imported(army, player, ai_controlled)
+	main.opr_army_manager.settle_spawn_drop()   # they stand: a slow machine would still see them falling onto the tray
 	await E2EBoot.settle(_tree)
 	return army
 
@@ -208,6 +261,28 @@ func press_button(text: String) -> bool:
 func table_feet(feet: Vector2) -> void:
 	set_table_feet(main, feet)
 	await runner.simulate_frames(2)
+
+
+## Seeds the tray so its next dice are `faces` (0 = any face but a 1). False = no seed found.
+static func next_dice(main_node: Node, faces: Array) -> bool:
+	for s in range(1, 100000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		if faces.all(func(f: int) -> bool:
+			var d := rng.randi_range(1, 6)
+			return d == f if f > 0 else d > 1):
+			main_node.seed_tray_rng(s)
+			return true
+	return false
+
+
+## From here on a die thrown outside instant mode (`SoloHarness.instant`) shows the next face of the tray's seed instead of
+## rolling: a suite that leaves instant mode for a question keeps its dice, whatever is thrown before or after the answer.
+static func seed_every_throw(main_node: Node) -> void:
+	var tray: DiceTray = main_node.dice_roller_control
+	tray.roll_started.connect(func() -> void:
+		if tray._rolling:
+			tray.show_faces.call_deferred(range(tray.dice_count).map(func(_i: int) -> int: return main_node._tray_rng.randi_range(1, 6))))
 
 
 ## The table size the setup screen hands `main` (feet), for suites that boot the main scene without a SkirmishTable.
@@ -276,6 +351,15 @@ func drop(model: ModelInstance, to: Vector3, inches: float) -> bool:
 	return true
 
 
+## The helper over a main scene a suite has booted itself: for `walk` and the doors that need no seat of `boot`.
+static func over(suite: Node, main_scene: Node, scene_runner: Object) -> SkirmishTable:
+	var t := SkirmishTable.new()
+	t._tree = suite.get_tree()
+	t.main = main_scene
+	t.runner = scene_runner
+	return t
+
+
 ## A player's real drag of every live model of `gu` (or only the models `only`) by (dx_in, dz_in) inches under the
 ## movement selector `cap` (CoreActivation.CAP_ADVANCE / CAP_RUSH / CAP_CHARGE): grab, move, release, the drop door and
 ## its tween landed.
@@ -296,6 +380,27 @@ func walk(gu: GameUnit, dx_in: float, dz_in: float, cap: int, only: Array = []) 
 	await _tree.create_timer(0.3).timeout   # a new drop id (a millisecond stamp) for the next drag
 
 
+## The inches a drag of `m` alone may go under the movement selector `cap`.
+func cap_inches(m: ModelInstance, cap: int) -> float:
+	var om: Node3D = main.object_manager
+	om.set_movement_cap(cap)
+	m.node.add_to_group("miniature")   # as a spawned model is: the cap reads the selection from the group
+	om._deselect_all()
+	om._add_to_selection(m.node)
+	var inches: float = om._compute_movement_cap_meters() / INCH
+	om._deselect_all()
+	return snappedf(inches, 0.01)
+
+
+## What the range ring of `m` says (key M): its bands in inches.
+func ring(m: ModelInstance) -> String:
+	var rings: Node = main.movement_range_controller
+	rings.toggle([m.node])
+	var said := ", ".join(rings.find_children("*Label", "Label3D", true, false).map(func(l: Label3D) -> String: return l.text))
+	rings.clear(m.node)
+	return said
+
+
 ## A player's shot of `att` at `target` through the table's human attack door.
 func shoot(att: GameUnit, target: GameUnit) -> void:
 	await main._run_human_attack(att, target, false)
@@ -307,6 +412,17 @@ func shoot(att: GameUnit, target: GameUnit) -> void:
 ## it and logs the refusal or resolves the attack.
 func aim(att: GameUnit, target: GameUnit, melee := false) -> void:
 	await main.solo_begin_targeting(att, melee)
+	await prepare_pick(target)
+	var at: Vector3 = (target.get_alive_models()[0] as ModelInstance).node.global_position + Vector3(0, 0.03, 0)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = main.get_viewport().get_camera_3d().unproject_position(at)
+	await main._solo_targeting_input(click)
+	await E2EBoot.settle(_tree)
+
+
+func prepare_pick(target: GameUnit) -> void:
 	for m in target.get_alive_models():
 		var n: Node3D = (m as ModelInstance).node
 		if n.get_node_or_null("FtPick") == null:
@@ -321,13 +437,6 @@ func aim(att: GameUnit, target: GameUnit, melee := false) -> void:
 			n.add_child(body)
 			body.position = Vector3(0, 0.03, 0)
 	await runner.simulate_frames(3)
-	var at: Vector3 = (target.get_alive_models()[0] as ModelInstance).node.global_position + Vector3(0, 0.03, 0)
-	var click := InputEventMouseButton.new()
-	click.button_index = MOUSE_BUTTON_LEFT
-	click.pressed = true
-	click.position = main.get_viewport().get_camera_3d().unproject_position(at)
-	await main._solo_targeting_input(click)
-	await E2EBoot.settle(_tree)
 
 
 ## The guided solo deployment (vs the AI) standing in its SCOUT phase with the human on turn and `placed` (units already
@@ -379,8 +488,15 @@ func toast_shows(needle: String) -> bool:
 func seat_guest(timeout_s: float) -> void:
 	net.human_slots = [2]
 	net.peer_to_slot = {1: 1, 2: 2}
+	net.slot_to_peer = {1: 1, 2: 2}
 	net.connected_peers.assign([2])
 	main._owner_requests_instance().timeout_s = timeout_s
+
+
+## The guest's link closes: the manager's own handler frees the seat and tells the table.
+func guest_leaves() -> void:
+	net.human_slots = []
+	net._on_peer_disconnected(2)
 
 
 ## The guest's answer frame to the owner request `req`, through the host's command receive door.
@@ -396,22 +512,29 @@ func need_epoch(n: int) -> void:
 
 
 ## Undo everything boot did: the tap, the core sessions, the env switches, the epoch, the transport, stray nodes.
+## The manager main.gd wired its receive doors to in _ready (the "O" seat swaps `main.network_manager` for `net`).
+func real_net() -> Node:
+	return _real_net if _real_net != null else main.network_manager
+
+
+## Restore a saved rules version after teardown(), never before: teardown writes back the version boot saw.
 func teardown() -> void:
-	if main == null:
-		return
-	if main.battle_log.entry_added.is_connected(_tap):
+	# gdUnit frees a scene booted inside a test body before after_test: restore the static stores and
+	# the rules version even when the scene is gone. Only the tap and the swapped transport need it.
+	var alive := is_instance_valid(main)
+	if alive and main.battle_log.entry_added.is_connected(_tap):
 		main.battle_log.entry_added.disconnect(_tap)
-	CoreActivation.reset_all(main)
+	CoreActivation.reset_all(main if alive else null)
 	AiActRecorder.rules_epoch = _epoch_before
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []
 	SoloController.mission_vp = [0, 0]
 	SoloController.mission_vp_memo = {}
 	SoloController.mission_vp_flavour = {}
-	if net != null:
+	if alive and net != null:
 		main.network_manager = _real_net
 		main.radial_menu_controller.network_manager = _real_net
-		net = null   # auto_free releases it
+	net = null   # auto_free releases it
 	E2EBoot.free_stray_root_nodes(_tree, _root_before)
 	main = null
 	runner = null
@@ -436,3 +559,15 @@ func offer_last_scout(placed: Array) -> void:
 func offer_main_turn(placed: Array) -> void:
 	main_phase(placed)
 	main._solo_deploy_phase_advance()
+
+
+## `spots`: where the player puts the models (world metres), the unit's first, then its joined Heroes'; none = the table picks.
+func disembark(unit: GameUnit, spots := []) -> void:
+	main.radial_menu_controller.network_manager = net
+	main.radial_menu_controller._disembark_unit(unit, spots)
+
+
+func land_beats(actor: GameUnit, row: Dictionary) -> void:
+	CoreActivation._beat_actor = actor
+	CoreActivation.land_delta(main, [row], [], {})
+	CoreActivation._beat_actor = null
