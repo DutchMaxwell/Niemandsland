@@ -491,6 +491,7 @@ In 0.3.16, these rules could do nothing for your army even though they worked in
 
 **Other fixes**
 
+- The game no longer closes when something you have selected or are holding is deleted or replaced. This covers activating a unit after you clear a Regiments table, delete a regiment or load another save, and letting go of something the other player has just removed. (#5848)
 - The opening “Rules you apply by hand” card and the battle log no longer ask you to apply an automatic aura twice. Examples include Bravery in Firefight and Shred when Shooting in Skirmish. (#5735)
 - The card accounts for a joined Hero sharing the unit’s aura. If you mix army books, it checks each unit against its own book. (#5735)
 - Bounding, Wolfborn, Wave-Step and Rapid Blink show the extra inches rolled at activation in the movement ring. You and NACHTMAHR can charge or shoot after the longer move. Cancelling and restarting keeps the roll. (#5507, #5520)
