@@ -1526,7 +1526,8 @@ pub const PENDING_EPOCH_AOFR_AMBUSH_EDGE: u32 = 204;
 pub const PENDING_EPOCH_AOFR_CHARGE_ALIGN: u32 = 205;
 /// Pending (AoF: Regiments): only the models in a regiment's two striking rows strike in melee (`sim::strikers_in_rows`).
 pub const PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE: u32 = 206;
-/// Reserved (AoF: Regiments): a regiment charged in the side or rear does not strike back. Nothing reads it yet.
+/// Pending (AoF: Regiments): a regiment charged in its flank or rear neither strikes back nor strikes first with Counter
+/// (`regiment::strikes_back`). Below 207 it strikes whatever side was hit.
 pub const PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK: u32 = 207;
 /// Pending (AoF: Regiments): a melee total adds the enemy's full rows (`regiment::melee_rows`). Below 208
 /// the plain wound count stays byte-identical.

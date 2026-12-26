@@ -30,7 +30,7 @@ fn resolve(system: &str, sizes: (usize, usize), taken: [i64; 2], epoch: u32) -> 
     let mut shot = ShootResult::default();
     let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
     let (loser, _) = tray_charge_closest(&statics, &mut st, 0, 1, seams, &mut tray, &mut shot, 1.0, &ChargeClosest::uniform(true), Cover::Recorded(None),
-        0, taken[0], taken[1]);
+        0, taken[0], taken[1], None);
     let line = tray.all_lines().into_iter().map(|l| l.text).find(|l| l.starts_with("Melee result:")).unwrap_or_default();
     (loser, line)
 }

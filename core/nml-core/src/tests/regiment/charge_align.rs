@@ -159,7 +159,12 @@ fn fight_with(st: State, epoch: u32, rules: &[&str]) -> (State, Vec<String>) {
 }
 
 /// `fight_with` where `face(kind, target)` names what every die of a roll shows; `placed` is the player's own drop of "a".
-pub(super) fn fight_rolling(mut st: State, epoch: u32, rules: &[&str], placed: Option<Input>, mut face: impl FnMut(&str, i64) -> u8) -> (State, Vec<String>) {
+pub(super) fn fight_rolling(st: State, epoch: u32, rules: &[&str], placed: Option<Input>, face: impl FnMut(&str, i64) -> u8) -> (State, Vec<String>) {
+    fight_asking(st, epoch, rules, placed, None, face)
+}
+
+/// `fight_rolling` where the table also names a question of the melee (`ask`), after the declaration.
+pub(super) fn fight_asking(mut st: State, epoch: u32, rules: &[&str], placed: Option<Input>, ask: Option<Input>, mut face: impl FnMut(&str, i64) -> u8) -> (State, Vec<String>) {
     const NAMES: [&str; 3] = ["a", "b", "c"];
     let system = st.profiles.list[0].game_system.clone();
     let models: Vec<usize> = st.positions[..3].iter().map(Vec::len).collect();
@@ -182,7 +187,7 @@ pub(super) fn fight_rolling(mut st: State, epoch: u32, rules: &[&str], placed: O
     let intent = Input::Intent {
         kind: CHARGE, shoot: None, charge: Some("b".into()), split: None, no_step: true, no_defender_step: true, teleport: None,
     };
-    let mut inputs: Vec<Input> = std::iter::once(Input::Begin).chain(placed).chain([intent]).collect();
+    let mut inputs: Vec<Input> = std::iter::once(Input::Begin).chain(placed).chain([intent]).chain(ask).collect();
     loop {
         match step_activation(&statics, &st, "a", &board(), seams, &inputs, true) {
             ActStep::NeedRoll { faces, kind, target, .. } => inputs.push(Input::Faces(vec![face(kind, target); faces])),

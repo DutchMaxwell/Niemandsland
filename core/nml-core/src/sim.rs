@@ -12587,7 +12587,7 @@ fn tray_charge_with_self_wounds(
     pre_melee_su: i64,
     pre_melee_tu: i64,
 ) -> Option<usize> {
-    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu);
+    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu, None);
     loser
 }
 
@@ -12615,6 +12615,7 @@ fn tray_charge_closest(
     charger_self_wounds: i64,
     pre_melee_su: i64,
     pre_melee_tu: i64,
+    charged_side: Option<crate::regiment::Arc>,
 ) -> (Option<usize>, MeleeCreditFlags) {
     let mut charger_self_wounds = charger_self_wounds;
     let mut defender_self_wounds = 0;
@@ -12622,6 +12623,13 @@ fn tray_charge_closest(
     // The table's announce line (`_solo_show_attack_announce`), after the pile-in and before any strike.
     let (sname, tname) = (statics[next.roster.profile[si]].name.clone(), statics[next.roster.profile[ti]].name.clone());
     say_melee(tray, next.player[si], format!("{sname} charges {tname}"));
+    // AoF: Regiments pp.10-11: charged in the flank or the rear it makes no strike at all, so nobody is asked about one.
+    let answers = crate::regiment::strikes_back(charged_side, seams.rules_epoch);
+    if let (false, Some(side)) = (answers, charged_side) {
+        let line = format!("Who Can Strike: {tname} was charged in the {} and may not strike back", side.label());
+        say_melee(tray, next.player[ti], line.clone());
+        shot.log.push(line);
+    }
     let granted_counter = |u: usize| crate::buff_grants::counter_in_melee(next, u, seams.rules_epoch);
     let strikes_first = |u: usize| granted_counter(u)
         || statics[next.roster.profile[u]].melee.iter().any(|p| p.counter && p.counter_strikes_first.unwrap_or(true));
@@ -12647,7 +12655,7 @@ fn tray_charge_closest(
     // the NON-counter weapons remain for the normal strike-back slot
     // (:8315). Below the epoch the core keeps its marker-only reading.
     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-    let wants_first = strikes_first(ti) || (seams.tray_exact && hero_counter);
+    let wants_first = answers && (strikes_first(ti) || (seams.tray_exact && hero_counter));
     let counter_blocked = v36 && (next.fatigued[ti] || next.shaken[ti]);
     // MEL-05e (`EPOCH_73_V36`, table twin `counter_strikes_first`): a chain whose every melee weapon is a spent Limited one has no
     // Counter weapon left to strike first with; it declines (the strike phase would roll no die for it either: lines only).
@@ -12730,7 +12738,7 @@ fn tray_charge_closest(
                 scourge_on_defender += s;
                 set_melee_fatigue(next, si, seams);
             }
-        } else if side_up(next, ti, seams) && side_up(next, si, seams) {
+        } else if answers && side_up(next, ti, seams) && side_up(next, si, seams) {
             // :8100 — and so does the strike-back, in both directions.
             // B13: the strike-back's lash-back credits the charger's tally.
             // MEL-PAR-B14 (`EPOCH_73_V36`, main.gd:10817-10823): a defender with no melee weapon at
@@ -18992,7 +19000,7 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
-                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
+                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu, charged_side);
                     if let Some(li) = li {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the
@@ -19048,8 +19056,8 @@ fn resolve_with(
                         // fatigues the DEFENDER too.
                         // MEL-PAR-B14 (`EPOCH_73_V36`): no melee weapon at all means no expected
                         // strike-back and no expected fatigue either.
-                        if rule_on(seams.rules_epoch, EPOCH_73_V36) && chain_has_no_melee(statics, &next, ti) {
-                            // nothing to strike with — the fight leaves the defender un-Fatigued
+                        if !crate::regiment::strikes_back(charged_side, seams.rules_epoch) || (rule_on(seams.rules_epoch, EPOCH_73_V36) && chain_has_no_melee(statics, &next, ti)) {
+                            // no strike back, or nothing to strike with — the fight leaves the defender un-Fatigued
                         } else {
                             let (ev_back, phantom) = {
                                 let ut = &statics[next.roster.profile[ti]];

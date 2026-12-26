@@ -18,7 +18,7 @@
   "RG-15": {"pending": "3.1"},
   "RG-16": {"pending": "3.1"},
   "RG-17": ["core/nml-core/src/tests/regiment/front_rows_strike.rs::only_the_two_striking_rows_strike_from_the_epoch", "core/nml-core/src/tests/regiment/front_rows_strike.rs::a_fitting_hero_takes_one_of_the_places", "core/nml-core/src/tests/regiment/front_rows_strike.rs::the_expected_value_counts_the_striking_rows_too", "core/nml-core/src/tests/regiment/front_rows_strike.rs::the_battle_log_names_the_striking_rows", "core/nml-core/src/tests/regiment/front_rows_strike.rs::a_hero_beside_the_block_strikes_as_one_striking_model"],
-  "RG-18": {"pending": "3.4"},
+  "RG-18": ["core/nml-core/src/tests/regiment/no_side_strike_back.rs::a_block_charged_in_the_flank_or_rear_does_not_strike_back", "core/nml-core/src/tests/regiment/no_side_strike_back.rs::counter_does_not_strike_first_from_the_flank_or_rear", "core/nml-core/src/tests/regiment/no_side_strike_back.rs::nobody_is_asked_about_a_strike_the_block_may_not_make", "core/nml-core/src/tests/regiment/no_side_strike_back.rs::the_expected_melee_has_no_strike_back_from_the_side_either"],
   "RG-19": {"pending": "3.5"},
   "RG-20": {"pending": "3.6"},
   "RG-21": {"pending": "3.7"},

@@ -385,6 +385,13 @@ pub fn melee_rows(state: &State, u: usize, rules_epoch: u32) -> i64 {
     full_rows(state, u).map_or(0, |r| r as i64)
 }
 
+/// May a unit whose `side` a charge hit strike in that melee (AoF: Regiments Advanced Rules v3.6.1 pp. 10-11, Who Can Strike)?
+/// Its models strike only at what stands in their front facing, so from `PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK` not after a
+/// charge into a flank or the rear; `None` (no block, no side named) counts as the front.
+pub fn strikes_back(side: Option<Arc>, rules_epoch: u32) -> bool {
+    matches!(side, Some(Arc::Front) | None) || !crate::acts::rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK)
+}
+
 /// AoF: Regiments Advanced Rules v3.6.1 p. 12, Flanking: the morale roll of a unit charged in its flank, and in its rear.
 const FLANKED_MORALE_MOD: i64 = -1;
 const REAR_MORALE_MOD: i64 = -2;
