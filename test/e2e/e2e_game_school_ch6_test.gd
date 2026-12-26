@@ -7,8 +7,9 @@ const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Flow := preload("res://test/e2e/school_flow.gd")
 const INCH := 0.0254
 const TEST_CFG := "user://test_game_school_ch6.cfg"
+const ORDINARY_SAVE := "user://test_ch6_ordinary.nml"
 const FLAGS := ["niemandsland/scenario_mode", "niemandsland/scenario_path",
-	"niemandsland/scenario_chapter", "niemandsland/pending_load_path"]
+	"niemandsland/scenario_chapter", "niemandsland/pending_load_path", "niemandsland/open_game_school"]
 
 var _saved: Dictionary = {}
 var _root_before: Array
@@ -41,8 +42,9 @@ func before_test() -> void:
 func after_test() -> void:
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
-	if FileAccess.file_exists(TEST_CFG):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_CFG))
+	for path: String in [TEST_CFG, ORDINARY_SAVE]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	Boot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -153,6 +155,68 @@ func test_s06_a_wiped_squad_is_told_and_offered_a_new_try(timeout := 60000) -> v
 	await RoundHarness.end_solo_round(_main)
 	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
 	assert_bool(_main.has_node("GameOverLayer")).is_false()
+
+
+## The loss card must not outlive the lesson: the player loads a game of their own behind it.
+func test_s06_loading_an_ordinary_save_retires_the_lesson_card(timeout := 60000) -> void:
+	await _lose_the_squad()
+	await _load_ordinary_save()
+
+	assert_object(_main.get_node_or_null("UI/LessonCard")).override_failure_message("the lesson card stayed on the loaded game").is_null()
+	assert_object(_main.get_node_or_null("LessonRunner")).override_failure_message("the lesson still runs on the loaded game").is_null()
+
+
+## A press that reaches the card after the load must not throw the loaded game away.
+func test_s06_a_stale_try_again_is_refused(timeout := 60000) -> void:
+	await _lose_the_squad()
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	assert_int(_main.save_manager.save_game(ORDINARY_SAVE)).is_equal(OK)
+	_main.load_game_dialog.file_selected.emit(ORDINARY_SAVE)
+	card.retry_pressed.emit()
+
+	assert_bool(ProjectSettings.get_setting("niemandsland/scenario_mode", false)) \
+		.override_failure_message("the stale Try again armed the lesson again").is_false()
+	await Boot.settle(get_tree())
+	assert_array(_new_scenes()).override_failure_message("the stale Try again opened a new table").is_empty()
+
+
+## Two exits pressed before the first one has finished: only the first counts.
+func test_s06_one_way_out_is_taken_once(timeout := 60000) -> void:
+	await _lose_the_squad()
+	var card := _main.get_node("UI/LessonCard") as LessonCard
+	card.leave_pressed.emit()
+	card.retry_pressed.emit()
+	for _frame in 600:
+		if not _new_scenes().is_empty():
+			break
+		await get_tree().process_frame
+	for _frame in 30:
+		await get_tree().process_frame
+
+	assert_array(_new_scenes()).override_failure_message("Leave was chosen first: the menu, and nothing after it") \
+		.contains_exactly(["res://scenes/startup_menu.tscn"])
+
+
+func _lose_the_squad() -> void:
+	var alpha := _find("alpha")
+	await _charge_and_fight(alpha, _find("target"), 47)
+	assert_int(alpha.get_alive_count()).override_failure_message("fixture: the seed no longer wipes the squad").is_equal(0)
+	await Boot.settle(get_tree())
+
+
+func _load_ordinary_save() -> void:
+	assert_int(_main.save_manager.save_game(ORDINARY_SAVE)).is_equal(OK)
+	_main.load_game_dialog.file_selected.emit(ORDINARY_SAVE)
+	await _main.save_manager.load_completed
+	await Boot.settle(get_tree())
+
+
+## Tables and start menus opened under the root since the test began, the booted table itself not counted.
+func _new_scenes() -> Array:
+	return get_tree().root.get_children().filter(func(node: Node) -> bool:
+		return node != _main and not _root_before.has(node) \
+			and node.scene_file_path in [Boot.MAIN_SCENE, "res://scenes/startup_menu.tscn"]) \
+		.map(func(node: Node) -> String: return node.scene_file_path)
 
 
 func test_charge_ruler_reads_above_the_bases_then_clears(timeout := 60000) -> void:

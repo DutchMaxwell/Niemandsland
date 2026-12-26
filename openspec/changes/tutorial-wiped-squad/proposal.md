@@ -8,6 +8,8 @@ rounds keep running behind them.
 ## What Changes
 When the squad the lesson is about has no model left, the lesson card says so and offers to play the
 chapter again from the start. The chapter counts as not completed.
+Loading a saved game ends the lesson and removes its card, so no button of a left lesson can replace
+that game. A lesson card acts on one way out only.
 
 ## Capabilities
 
@@ -18,4 +20,5 @@ chapter again from the start. The chapter counts as not completed.
 Changing the dice, the armies or the steps of the lesson, or the other lessons.
 
 ## Impact
-The lesson card, the lesson runner and the Melee chapter. Regular tables and save files are not touched.
+The lesson card, the lesson runner, the Melee chapter, and leaving any lesson by loading a saved game.
+Save files are not touched.

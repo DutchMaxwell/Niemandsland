@@ -9,6 +9,10 @@ lesson runner stops when that tag has no model left and reports it; it keeps the
 card shows the message and Try again. The table restarts the chapter through the same settings the
 start menu uses.
 
+The lesson card outlived a load before this change; with Try again on it that press would replace the
+loaded game, so loading a saved game now removes card and runner and closes the card's exits. The map
+editor, which made room for the card, drops that room and its connection when the card goes.
+
 ## Risks
 Two-way door, small: the lesson table is thrown away and rebuilt, and nothing is written to the
 player's saves. A squad wiped out in another chapter is not covered.

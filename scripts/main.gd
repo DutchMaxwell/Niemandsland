@@ -249,6 +249,7 @@ var _lesson_game_over_logged := false
 var _lesson_pulses: LessonSquadPulses
 ## Only a rejected practice placement supplies a decision before the next side acts.
 var _lesson_retry: Callable
+var _lesson_exit_taken := false                 # the lesson card offers one way out, once
 var _lesson_progress_path: String = SpielschuleProgress.DEFAULT_PATH
 var _host_free_move_check: CheckButton = null   # "Move all models" — host-operated, session-wide
 var _host_tools_box: VBoxContainer = null   # host-only tools; hidden offline / in solo
@@ -16465,6 +16466,7 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		_retire_lesson_card()
 		if is_instance_valid(_lesson_pulses):
 			_lesson_pulses.free()
 		combat_stage.set_lesson_layout(false)
@@ -18020,6 +18022,7 @@ func _start_lesson(_object_count: int) -> void:
 		# The toolbox scrolls and the player needs every grid cell. Reserve a third
 		# column only while both the editor and the instructions are on screen.
 		var space := Control.new()
+		space.name = "LessonCardSpace"
 		space.custom_minimum_size.x = card.size.x
 		map_layout_editor.get_node("MarginContainer/VBox/MainContent").add_child(space)
 		var sync_layout := func() -> void:
@@ -18027,6 +18030,10 @@ func _start_lesson(_object_count: int) -> void:
 			card.set_beside_grid(space.visible)
 		map_layout_editor.visibility_changed.connect(sync_layout)
 		card.visibility_changed.connect(sync_layout)
+		# A retired card leaves the editor as it found it: the editor outlives the card.
+		card.tree_exiting.connect(func() -> void:
+			map_layout_editor.visibility_changed.disconnect(sync_layout)
+			space.queue_free())
 		sync_layout.call()
 	card.resized.connect(_position_lesson_notice)
 	card.continue_pressed.connect(func() -> void: facts.bump("continue"))
@@ -18045,6 +18052,8 @@ func _start_lesson(_object_count: int) -> void:
 
 
 func _leave_lesson() -> void:
+	if not _take_lesson_exit():
+		return
 	await _scenario_loader.end_lesson()
 	ProjectSettings.set_setting("niemandsland/open_game_school", true)
 	_end_online_session()
@@ -18053,6 +18062,8 @@ func _leave_lesson() -> void:
 
 ## The lesson card's "Try again": the same chapter on a fresh table, armed the way the start menu arms it.
 func _retry_lesson() -> void:
+	if not _take_lesson_exit():
+		return
 	var chapter := _scenario_chapter
 	await _scenario_loader.end_lesson()
 	ProjectSettings.set_setting("niemandsland/scenario_mode", true)
@@ -18060,6 +18071,27 @@ func _retry_lesson() -> void:
 	ProjectSettings.set_setting("niemandsland/scenario_chapter", chapter)
 	_end_online_session()
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
+## One way out of a lesson, chosen once: a second press, or a press on a card the lesson has left, does nothing.
+func _take_lesson_exit() -> bool:
+	if _lesson_exit_taken:
+		return false
+	_lesson_exit_taken = true
+	return true
+
+
+## An ordinary save takes the table: the lesson's card and runner go with it, and no exit stays open on them.
+func _retire_lesson_card() -> void:
+	_lesson_exit_taken = true
+	var card := get_node_or_null("UI/LessonCard") as LessonCard
+	if card != null:
+		card.hide()
+		card.queue_free()
+	var runner := get_node_or_null("LessonRunner") as LessonRunner
+	if runner != null:
+		runner.set_process(false)
+		runner.queue_free()
 
 
 ## A lesson step's action button: import a bundled practice army so an offline player can continue.
