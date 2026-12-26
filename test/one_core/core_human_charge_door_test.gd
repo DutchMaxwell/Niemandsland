@@ -101,6 +101,9 @@ func _unit(pid: int, uname: String, models: int, x_in: float, attacks := 2, toug
 
 
 func _start_charge(att: GameUnit) -> void:
+	# Each charge stands alone: the computer's reply to the one before is dropped, the reply to this one held back.
+	SoloHarness.hold_ai_reply(_main, false)
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	CoreActivation.last_target = null
 	assert_bool(CoreActivation.open_session(_main, att)).override_failure_message("open_session failed for %s" % att.get_name()).is_true()
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)

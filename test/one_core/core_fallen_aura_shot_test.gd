@@ -65,6 +65,7 @@ func test_a_picked_aura_rule_ends_with_its_carrier(aura: String, human: bool, fa
 		if human:
 			assert_bool(await _main.core_activation_start(gunner)).is_true()
 			await SoloHarness.fire(_main, gunner, friend)
+			await RoundHarness.ai_reply_played(_main)   # the round may turn here: the next shot waits for the computer
 		else:
 			await SoloHarness.ai_shoot_through_core(_main, {"unit": gunner, "moved": false, "action": AiDecision.Action.HOLD})
 	var text := "\n".join(_main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"])))
