@@ -174,3 +174,43 @@ func test_t09b_paint_step_names_the_paint_button() -> void:
 	var text := String(flow.current_step().get("text", ""))
 	assert_str(text).override_failure_message("T-09b paint card says: %s" % text) \
 		.is_equal("Choose Paint and paint a Ruins or Forest region.")
+
+
+## The controls lessons say exactly what the player sees on screen (eleven approved sentences).
+func test_controls_lesson_texts_are_exact() -> void:
+	var expected := {
+		"T-04": {
+			"pin": "Hold Shift and drag again with the left mouse button. While still dragging, press P to pin the ruler.",
+			"spell": "Click the lone model with the purple token to open the caster's card. Hover over a spell name to see its range as a purple ring.",
+		},
+		"T-06": {
+			"wounds": "Right-click the lone model with the purple token and choose W 3/3. Click − once to take one wound, then click CLOSE.",
+			"casts": "Right-click the same model and choose C 2/6. Click + once to give the caster one more point, then click CLOSE.",
+			"token": "Right-click a model inside the lit frame and choose Token. In MARKERS, type a name, click Add, then close the window.",
+		},
+		"T-07": {
+			"multi_revive": "Right-click two models in the same squad one at a time and choose Remove for each. On your army tray, right-click either fallen model and choose Revive unit dead (2).",
+			"return_unit": "Right-click the lone model with the purple token and choose Remove to wipe out its unit. Right-click an empty spot on your army tray and choose Master Brother.",
+		},
+		"T-08": {
+			"import": "Paste an Army Forge share link and click Load army, then Import army in the preview, then Replace to finish the lesson. If you're offline or have no link, click Cancel, then SKIP LESSON.",
+		},
+		"T-09a": {
+			"place": "Pick a ruin or forest from the shelf and click Place.",
+		},
+		"W7": {
+			"cap": "Open Dice on the right if needed, choose Advance in the Movement row and try to drag the unit past 6\". With the default settings, the unit stops at 6\" and the counter turns red.",
+			"spacing": "Drag a model onto a nearby model from a different unit, even one of your own. Let go while the bases overlap and the game nudges them apart until they touch.",
+		},
+	}
+	for lesson: Dictionary in Flow.build_tool_track():
+		var lesson_id := String(lesson.get("id", ""))
+		if not expected.has(lesson_id):
+			continue
+		for step: Dictionary in lesson.get("steps", []):
+			var step_id := String(step.get("id", ""))
+			if not (expected[lesson_id] as Dictionary).has(step_id):
+				continue
+			assert_str(String(step.get("text", ""))).override_failure_message(
+				"%s/%s text" % [lesson_id, step_id]) \
+				.is_equal(String(expected[lesson_id][step_id]))
