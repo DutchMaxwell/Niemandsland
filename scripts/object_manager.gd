@@ -4819,7 +4819,7 @@ func _animate_unit_to_import(game_unit) -> void:
 			-SORT_ANIM_DURATION_JITTER, SORT_ANIM_DURATION_JITTER
 		)
 
-		var move_tween: Tween = node.create_tween()
+		var move_tween: Tween = create_tween().bind_node(node)
 		move_tween.set_ease(Tween.EASE_IN_OUT)
 		move_tween.set_trans(Tween.TRANS_CUBIC)
 		move_tween.tween_property(node, "global_position", target, duration)
@@ -4827,7 +4827,7 @@ func _animate_unit_to_import(game_unit) -> void:
 		move_tween.tween_callback(func() -> void: node.global_position = target)
 
 		if model.import_rotation != Vector3.ZERO:
-			var rot_tween: Tween = node.create_tween()
+			var rot_tween: Tween = create_tween().bind_node(node)
 			rot_tween.set_ease(Tween.EASE_IN_OUT)
 			rot_tween.set_trans(Tween.TRANS_CUBIC)
 			rot_tween.tween_property(node, "rotation", model.import_rotation, duration)

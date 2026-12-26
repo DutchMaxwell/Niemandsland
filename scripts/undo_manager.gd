@@ -452,6 +452,8 @@ class DeleteAction extends UndoableAction:
 	## Applies (or re-applies) the deletion.
 	func redo() -> void:
 		for model in _models:
+			if not is_instance_valid(model.node):
+				continue
 			model.is_alive = false
 			model.wounds_current = 0
 			_set_node_hidden(model.node, true)
@@ -467,6 +469,8 @@ class DeleteAction extends UndoableAction:
 	func undo() -> void:
 		for i in _models.size():
 			var model: ModelInstance = _models[i]
+			if not is_instance_valid(model.node):
+				continue
 			model.is_alive = _prev_alive[i]
 			model.wounds_current = _prev_wounds[i]
 			var revived: bool = model.is_alive and model.wounds_current > 0
