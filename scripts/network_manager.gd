@@ -1347,13 +1347,13 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 ## block, and refreshes the counter label. Mirrors the frontage sync path. `picked`
 ## (`Regiment.picked`) travels in the same message, so counter and mask stay one.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}) -> void:
+func sync_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}, said := false) -> void:
 	if not army_manager:
 		return
 	var regiment = army_manager.regiments.get(unit_id)
 	if regiment == null or not is_instance_valid(regiment.tray):
 		return
-	army_manager.apply_regiment_wounds(regiment, wounds_taken, picked, false)
+	army_manager.apply_regiment_wounds(regiment, wounds_taken, picked, false, said)
 
 
 ## RPC: Sync model marker (add or remove). value >= 0 marks a counter and seeds it.
@@ -1605,9 +1605,9 @@ func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float
 
 ## Broadcast a regiment pooled-wound counter change so the peer recomputes the
 ## model states (back rank dies first, AoF:R v3.5.1 p.9) and re-ranks the block.
-func broadcast_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}) -> void:
+func broadcast_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}, said := false) -> void:
 	if is_multiplayer_active() and not unit_id.is_empty():
-		_remote_call("sync_regiment_wounds", [unit_id, wounds_taken, picked], 0)
+		_remote_call("sync_regiment_wounds", [unit_id, wounds_taken, picked, said], 0)
 
 
 ## Broadcast model marker change. color carries custom-marker colors so remote
