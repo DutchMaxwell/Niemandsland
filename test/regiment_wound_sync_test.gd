@@ -78,7 +78,7 @@ func test_received_casualty_reforms_without_sending_even_on_repeat() -> void:
 	assert_array(_net.sent).is_empty()
 	assert_array(deltas).is_equal([1])
 	_army.regiment_revive_casualty(reg.tray)
-	assert_array(_net.sent).is_equal([{"m": "sync_regiment_wounds", "a": [_unit.unit_id, 0, {}]}])
+	assert_array(_net.sent).is_equal([{"m": "sync_regiment_wounds", "a": [_unit.unit_id, 0, {}, false]}])
 
 
 func test_local_casualty_sends_once() -> void:
@@ -86,4 +86,4 @@ func test_local_casualty_sends_once() -> void:
 	_net.sent.clear()
 	_army.regiment_take_casualty(reg.tray)
 	assert_int(_unit.get_alive_count()).is_equal(4)
-	assert_array(_net.sent).is_equal([{"m": "sync_regiment_wounds", "a": [_unit.unit_id, 1, {}]}])
+	assert_array(_net.sent).is_equal([{"m": "sync_regiment_wounds", "a": [_unit.unit_id, 1, {}, false]}])
