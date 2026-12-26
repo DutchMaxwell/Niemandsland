@@ -304,8 +304,11 @@ Where no flush contact exists the charger SHALL end as close as possible.
 Legs and slides are moves: every real base SHALL keep clear of units, walls, impassable ground and the table edge over
 its whole way; a slide SHALL stop at the last legal place and never fail the charge. The order SHALL be: every way onto
 the declared facing for the charger alone, there with the target's turn and slide, the other sides likewise, most votes
-(RG-15) first, then as close as possible on the declared facing. More models in contact beat fewer. The search tries set places and angles, not every one: it MAY miss a way
-through narrow gaps, and its refusal SHALL say that none was found.
+(RG-15) first, then as close as possible on the declared facing. More models in contact beat fewer.
+
+#### Scenario: A way the search does not find
+- **WHEN** the only way threads narrow gaps between the set places and angles the search tries
+- **THEN** the charge may be refused, and the refusal says that no way was found
 
 #### Scenario: A wall with a way around it
 - **WHEN** a wall stands in the straight way to the declared facing and one pivot leads past it within the charge distance
