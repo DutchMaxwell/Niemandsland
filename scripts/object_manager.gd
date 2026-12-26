@@ -2627,6 +2627,8 @@ func _hide_rotation_label() -> void:
 
 ## Whoever frees a selectable thing calls this first: no freed node may stay selected.
 func deselect_object(obj: Node3D) -> void:
+	if _drag_start_positions.erase(obj):   # the mouse holds it: the drag ends, what was held along goes back
+		_cancel_drag()
 	_remove_from_selection(obj)
 
 
