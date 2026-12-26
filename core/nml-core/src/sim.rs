@@ -13,7 +13,7 @@ mod charge_closest;
 pub(crate) mod late_move;
 mod hero_alone;
 mod melee_losses;
-#[cfg_attr(not(test), allow(dead_code))]   // no caller until the after-melee step is wired
+#[cfg_attr(not(test), allow(dead_code))]   // the after-melee step has no caller yet
 pub(crate) mod post_melee_block;
 mod split_ask;
 
@@ -19277,7 +19277,7 @@ fn resolve_with(
     // --- Shaken recovery after an idle activation ---
     // The simulation keeps its recorded recovery: no flight counts here (a change would need a rules epoch).
     if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty(), false) {
-        crate::activation::shaken::recover(&mut next, si, &statics[pi_s], seams, dice);
+        crate::activation::shaken::recover(&mut next, si, &statics[pi_s], board_of(cover), seams, dice);
         next.shaken[si] = false;
         // The table's idle recovery mirrors the cleared flag onto the unit's joined heroes (`_solo_mirror_shaken`).
         if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {

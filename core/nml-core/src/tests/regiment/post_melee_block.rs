@@ -119,3 +119,11 @@ fn the_table_edge_stops_a_move_and_a_turn() {
     // half a turn ends where it began, but on the way the corners circle 1.5" beyond the table, either way round
     assert!(step(&st, &t, 180.0, 0.0, 0.0).unwrap_err().contains("leave the table"));
 }
+
+/// A board header without a table size has no edge to leave and no ground to read.
+#[test]
+fn a_board_without_a_size_stops_nothing() {
+    let t = Terrain::default();
+    assert!(step(&alone(), &t, 90.0, 0.0, 0.0).is_ok());
+    assert!(step(&alone(), &t, 0.0, 0.0, 2.0).is_ok());
+}

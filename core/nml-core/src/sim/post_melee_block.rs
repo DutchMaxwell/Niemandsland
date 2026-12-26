@@ -60,7 +60,7 @@ pub(crate) fn turned(state: &State, u: usize, name: &str, facing: f64, seams: Se
     let next = stood(state, u, Pose { centre: b.centre, facing_rad: facing }).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let rects = standing_rects(state, u);
     let both_ways = turn.abs() > PI - EPS;
-    if terrain.is_valid() && !(on_table_all_the_way(&b, &rects, turn, terrain) || (both_ways && on_table_all_the_way(&b, &rects, -turn, terrain))) {
+    if terrain.board_in()[0] > 0.0 && !(on_table_all_the_way(&b, &rects, turn, terrain) || (both_ways && on_table_all_the_way(&b, &rects, -turn, terrain))) {
         return Err(format!("{name}: no part of a model may ever leave the table"));
     }
     let ends = standing_rects(&next, u);
@@ -115,6 +115,9 @@ fn stands(state: &State, u: usize, name: &str, way: &[Obb], ends: &[Obb], crossi
 /// The terrain's say, as for any block move: the table, the resting place, and on a move the walls and each model's way.
 #[allow(clippy::too_many_arguments)]
 fn on_ground(state: &State, u: usize, name: &str, next: &State, seams: Seams, terrain: &Terrain, turn: f64, way: Vec<Obb>) -> Result<(), String> {
+    if terrain.board_in()[0] <= 0.0 {
+        return Ok(()); // a header without a table size: no board to stand on or to leave
+    }
     let b = block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let members = std::iter::once(u).chain(state.attached[u].iter().copied());
     let placed: Vec<[f64; 3]> = members.clone().flat_map(|m| next.positions[m].iter().copied()).collect();

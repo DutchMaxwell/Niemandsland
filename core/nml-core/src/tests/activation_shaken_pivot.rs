@@ -186,3 +186,35 @@ fn planning_and_seeded_recovery_turn_relative_to_the_current_facing_without_dice
     assert_eq!(unchanged.positions, st.positions);
     assert!(!lines.iter().any(|l| l.rule == "shaken"));
 }
+
+/// The line block with one enemy behind it: clear of it as it stands, within 1" of it turned a quarter.
+fn hemmed() -> (State, Vec<UnitStatic>) {
+    let (mut st, statics) = line("aofr");
+    Rc::make_mut(&mut st.radii)[2] = vec![0.0125; 2];
+    st.positions[2] = vec![[1.0, 0.0, 0.444]; 2];
+    st.positions[3] = vec![[0.0, 0.0, 0.0]];
+    (st, statics)
+}
+
+#[test]
+fn a_turn_that_would_not_end_on_a_legal_place_is_no_turn() {
+    let (st, statics) = hemmed();
+    let (after, lines) = done(idle(&st, &statics, PIVOT, None));
+    assert_eq!((&after.regiment, &after.positions), (&st.regiment, &st.positions), "the computer stays");
+    assert!(!lines.iter().any(|l| l.rule == "shaken"));
+    let step = idle(&st, &statics, PIVOT, Some("pivot:90"));
+    assert!(matches!(&step, ActStep::Refused { index: 2, reason } if reason.contains("within 1\"")), "{step:?}");
+}
+
+#[test]
+fn a_turn_never_takes_a_base_off_the_table() {
+    let (mut st, statics) = line("aofr");
+    // the same block 0.3" inside the far edge of a 4 ft table: turned a quarter, its flank would be beyond it
+    st.positions.iter_mut().take(2).flatten().for_each(|p| (p[0], p[2]) = (p[0] - 0.6, p[2] + 0.09));
+    let pose = st.regiment[0].as_mut().unwrap();
+    (pose.anchor[0], pose.anchor[2]) = (pose.anchor[0] - 0.6, pose.anchor[2] + 0.09);
+    let board = crate::mv::step::tests::board(vec![]);
+    let order = [Input::Begin, intent(HOLD, None), Input::Choice { id: "shaken_pivot:a".into(), option: "pivot:90".into() }];
+    let step = step_activation(&statics, &st, "a", &board, seams(PIVOT), &order, true);
+    assert!(matches!(&step, ActStep::Refused { index: 2, reason } if reason.contains("leave the table")), "{step:?}");
+}
