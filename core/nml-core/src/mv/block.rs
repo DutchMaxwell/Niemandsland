@@ -171,11 +171,10 @@ pub(crate) fn block_snap(state: &State, si: usize, ci: usize, rules_epoch: u32) 
     closes_as_block(state, si, rules_epoch).then(|| if gap_in() <= crate::sim::BASE_CONTACT_EPSILON_IN { 0.0 } else { -1.0 })
 }
 
-/// Every model that moves with block unit `si`, and its place in the block's own frame: the host's models in their slots,
-/// a joined Hero where it stands.
+/// Every model that moves with block unit `si`, and its place in the block's own frame: where it stands. A block keeps its
+/// places when it moves, after a loss too, as the move's own check reads them (`regiment_move`).
 fn places(state: &State, si: usize, b: &Block) -> Vec<(Mover, [f64; 2])> {
-    let slots = regiment::own_slots(state, si, b);
-    movers_of(state, si).into_iter().map(|m| (m, if m.unit == si { slots[m.model] } else { b.to_local(state.positions[m.unit][m.model]) })).collect()
+    movers_of(state, si).into_iter().map(|m| (m, b.to_local(state.positions[m.unit][m.model]))).collect()
 }
 
 /// `state` with block unit `si`, now `b`, standing at `to`.
