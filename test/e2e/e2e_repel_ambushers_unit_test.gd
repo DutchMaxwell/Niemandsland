@@ -15,10 +15,10 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	AiActRecorder.rules_epoch = _saved_epoch
 	if _t != null:
 		_t.teardown()
 		_t = null
+	AiActRecorder.rules_epoch = _saved_epoch
 
 
 ## `side` gets five bodies and a joined Hero; `bearer` ("hero" / "host") carries the rule. The Hero stands at the far end.

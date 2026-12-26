@@ -2232,6 +2232,8 @@ func _cancel_drag() -> void:
 				restore_batch.append(obj.global_position.x)
 				restore_batch.append(obj.global_position.y)
 				restore_batch.append(obj.global_position.z)
+			if obj.has_meta("drag_lift"):   # set down: the height reading must not take the lift off again
+				obj.remove_meta("drag_lift")
 			# Re-enable physics for rigid bodies
 			if obj is RigidBody3D:
 				obj.freeze = false
@@ -2623,6 +2625,13 @@ func _show_rotation_label(degrees: float) -> void:
 func _hide_rotation_label() -> void:
 	if _rotation_label:
 		_rotation_label.visible = false
+
+
+## Whoever frees a selectable thing calls this first: no freed node may stay selected.
+func deselect_object(obj: Node3D) -> void:
+	if _drag_start_positions.erase(obj):   # the mouse holds it: the drag ends, what was held along goes back
+		_cancel_drag()
+	_remove_from_selection(obj)
 
 
 ## Public wrapper to clear the current selection (e.g., after deleting it).

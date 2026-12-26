@@ -26,9 +26,9 @@ func before_test() -> void:
 
 func after_test() -> void:
 	GraphicsSettings.enforce_movement_limit = _enforced
-	AiActRecorder.rules_epoch = _epoch
 	if _t != null:
 		_t.teardown()
+	AiActRecorder.rules_epoch = _epoch
 	_t = null
 
 
