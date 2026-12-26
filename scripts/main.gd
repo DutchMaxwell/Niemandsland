@@ -2573,6 +2573,9 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 	if opr_army_manager == null or movement_range_controller == null:
 		push_warning("[AI ARENA] not ready — import + deploy armies first")
 		return
+	if not opr_army_manager.settle_regiment_drops():
+		push_warning("[AI ARENA] still building regiments")
+		return
 	_solo_both_ai = true
 	# The spawn drop is a wall-clock animation of the very y the AI's line of sight reads — settle it
 	# before the first activation or two replicas of one seed start from different eye heights
@@ -17074,6 +17077,9 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 ## Clear Table, the host's load) and for a guest's first join from an own table; a rejoin to the same table keeps its marks.
 func _end_play_on_replaced_table(table_gone := true, clear_marks := true) -> void:
 	if undo_manager != null: undo_manager.clear()
+	if table_gone and network_manager != null:
+		network_manager.reset_ready_state()
+		_update_game_phase_ui()
 	_on_load_replacing_table(table_gone)
 	if clear_marks:
 		_clear_old_table_marks()
@@ -17431,6 +17437,10 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned
+	# A Ready vote belongs to the old list. Withdraw it before even the first loading frame.
+	if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_local_ready():
+		network_manager.set_local_ready(false)
+		_update_game_phase_ui()
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the
 	# player may play on, the refusal for online rooms and saves follows in 0.3.15. Same major.minor
 	# (3.5.3 on 3.5.1) says nothing. The rules version is the maps' own _meta.core_version, never a
@@ -17499,6 +17509,8 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	network_manager.broadcast_peer_busy(false)  # load done — release the other peer's gate
 	print("Spawned %d models for army '%s' on Player %d's tray" % [spawned.size(), army.name, player_id])
 	_army_panel.done(panel_holder)
+	if army.game_system_abbrev == "aofr" and spawned.is_empty():
+		return   # The table or this seat was cleared during the import.
 
 	# Auto-create buff tokens for the army's special rules (auras / re-rolls / +1-−1), synced.
 	_auto_create_buff_tokens(army)
@@ -18925,6 +18937,11 @@ func _set_aside_offtable_ambush() -> void:
 func _deployment_gate_refuses_start() -> bool:
 	if not _human_deployment():
 		return false
+	# A regiment import opens the panel before it acquires the restore lock and starts building.
+	if not opr_army_manager.settle_regiment_drops() \
+			or (opr_army_manager.table_system == "aofr" and is_instance_valid(_army_panel.overlay)):
+		_solo_show_toast("Wait for the regiments to finish loading.")
+		return true
 	var slot := _deployment_gate_slot()
 	if slot == 0:
 		# Guest whose slot is not assigned yet: we cannot tell whose army to inspect, and guessing named

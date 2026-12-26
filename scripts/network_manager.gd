@@ -2149,10 +2149,21 @@ func _host_record_ready(slot: int, ready: bool) -> void:
 func start_game_networked() -> void:
 	if not is_host:
 		return
+	# Check the host's phase gate before spending any votes or telling the guests to play.
+	if army_manager != null and not army_manager.settle_regiment_drops():
+		if not army_manager.army_spawned.is_connected(_retry_ready_start):
+			army_manager.army_spawned.connect(_retry_ready_start, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
+		return
 	_ready_by_slot.clear()
 	_local_ready = false
 	_remote_call("_rpc_set_game_phase", [OPRArmyManager.GamePhase.PLAYING], 0)  # to guests
 	remote_game_phase_changed.emit(OPRArmyManager.GamePhase.PLAYING)  # host applies locally
+
+
+## Recheck the current roster after the importer returns. A player may have withdrawn Ready.
+func _retry_ready_start(_army: OPRApiClient.OPRArmy, _models: Array[Node3D]) -> void:
+	if is_host and all_players_ready():
+		start_game_networked()
 
 
 ## Host-only, at the deployment->playing flip of a relay game: hand the relay its one anonymous
@@ -2169,8 +2180,10 @@ func _rpc_set_game_phase(phase: int) -> void:
 	remote_game_phase_changed.emit(phase)
 
 
-## Drop any ready state (called on disconnect/teardown so a re-hosted session starts clean).
+## Votes and a deferred start belong to this table. A clear, a load or teardown ends both.
 func reset_ready_state() -> void:
+	if is_instance_valid(army_manager) and army_manager.army_spawned.is_connected(_retry_ready_start):
+		army_manager.army_spawned.disconnect(_retry_ready_start)
 	_local_ready = false
 	_ready_by_slot.clear()
 

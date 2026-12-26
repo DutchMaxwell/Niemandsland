@@ -88,7 +88,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 
 ### Online play
 
-- **Loading a game after clicking Ready.** If the host loads a saved game after you click “Ready”, your click still counts. When the other player clicks “Ready”, the battle starts even if one of your units is still on the tray. Click “Cancel Ready” before the host loads the game. **0.3.18**
+- **Loading a game after clicking Ready.** If a guest clicks “Ready” just before the host loads a saved game, the click can reach the host after the load. When the host clicks “Ready”, the battle can start with one of the guest’s units still on the tray. Wait for the host to finish loading before clicking “Ready”. **0.3.18**
 - **Army import hides a question.** If you host a game and the other player joins while you import an army, the question about rules automation opens behind the import window. Anything you type goes to that question. Use **From clipboard** to paste your link, or close the import window and answer the question first. **0.3.18**
 - **Activating the other player’s unit.** With “Rules automation” on, clicking “Activate” on the other player’s unit marks it as activated on both screens and passes the turn. The owner can click the “Activated” chip to remove the mark, but the turn stays with the player who received it. Activate only your own units. **0.3.18**
 - **Editing the map together.** Let only one player open the map editor at a time. If you both have it open, closing it can overwrite the other player’s changes. “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**

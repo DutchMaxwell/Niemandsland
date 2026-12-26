@@ -87,7 +87,14 @@ const TRAY_DROP_DURATION: float = 1.5  # Animation duration in seconds
 
 ## Live spawn-drop tweens, so settle_spawn_drop() / cancel_spawn_drop() can finish or abort them cleanly.
 var _spawn_drop_tweens: Array[Tween] = []
-var _drop_generation: int = 0
+
+## One drop per seat, registered before the first yield. A killed tween does not emit finished.
+class RegimentDrop:
+	signal ended
+	var tween: Tween
+
+
+var _regiment_drops: Dictionary[int, RegimentDrop] = {}
 
 ## Ambush/Scout deployment band on the army tray (representation only — no rules enforcement).
 ## A staging strip across the tray's near (-Z) third, split Ambush-LEFT / Scout-RIGHT by a thin
@@ -242,6 +249,12 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 		push_error("OPRArmyManager: No object_manager set")
 		return []
 
+	_cancel_regiment_drop(army.player_id)
+	var drop: RegimentDrop
+	if army.game_system_abbrev == "aofr":
+		drop = RegimentDrop.new()
+		_regiment_drops[army.player_id] = drop
+
 	# Reset the E6 per-import ctex/legacy delivery tally.
 	_ctex_used_count = 0
 	_legacy_used_reasons = {}
@@ -252,6 +265,8 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 	# Fetch on-demand models this army needs (no-op when the manifest is empty or
 	# everything is cached); the spawn loop below then resolves them locally.
 	await _ensure_army_models_cached(army)
+	if drop != null and _regiment_drops.get(army.player_id) != drop:
+		return []
 
 	var all_models: Array[Node3D] = []
 	var player_color = OPRArmyManager.army_color(army.player_id, Color.GRAY)
@@ -390,13 +405,15 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 		spawned_units += 1
 		spawn_progress.emit(spawned_units, total_units)
 		await get_tree().process_frame
+		if drop != null and _regiment_drops.get(army.player_id) != drop:
+			return []
 
 	# Every unit is built: reveal the whole army at once, then drop it in as one clean
 	# deployment (no piecemeal pop-in during the build).
 	tray.visible = true
 	for model in all_models:
 		model.visible = true
-	_animate_tray_drop(tray, all_models, spawn_height)
+	_animate_tray_drop(tray, all_models, spawn_height, drop)
 
 	# Wire up joined Heroes (OPR: a Hero "joined to" a unit belongs to it).
 	_attach_joined_heroes(army)
@@ -405,13 +422,18 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 	# whole unit so every downstream rule check sees it. Runs after heroes are attached.
 	_expand_auras(army)
 
+	# Arena deployment, the import broadcast and army_spawned all read these poses.
+	if drop != null:
+		await drop.ended
+		if _regiment_drops.get(army.player_id) != drop:
+			return []
+		_regiment_drops.erase(army.player_id)
+		if armies.get(army.player_id) != army:
+			return []
+		form_all_regiments(army)
+
 	print("OPRArmyManager: Spawned %d models for army '%s' on tray" % [all_models.size(), army.name])
 	army_spawned.emit(army, all_models)
-
-	# Age of Fantasy: Regiments — form each unit into a movement-tray block once the
-	# drop animation has settled (deferred so it does not fight the drop tween).
-	if army.game_system_abbrev == "aofr":
-		_form_regiments_after_drop(army)
 
 	# E6: log which delivery path each model resolved to (Output + session log; QA observability).
 	var legacy_total: int = 0
@@ -961,17 +983,28 @@ func regiment_wound_readout(tray: RegimentTray) -> Dictionary:
 	return {"remaining": pool - regiment.wounds_taken, "pool_max": pool}
 
 
-## Defer regiment forming until the spawn drop animation has settled.
-func _form_regiments_after_drop(army) -> void:
-	var gen := _drop_generation
-	await get_tree().create_timer(TRAY_DROP_DURATION + 0.1).timeout
-	if not is_inside_tree() or gen != _drop_generation or armies.get(army.player_id) != army:
+## Before deployment or play, finish a visible drop synchronously. A build still fetching or
+## assembling models cannot be fast-forwarded. Its caller must wait for the import to finish.
+func settle_regiment_drops() -> bool:
+	for drop: RegimentDrop in _regiment_drops.values():
+		if drop.tween != null and drop.tween.is_valid():
+			drop.tween.custom_step(TRAY_DROP_DURATION + 1.0)
+			drop.tween.kill()
+	return _regiment_drops.is_empty()
+
+
+func _cancel_regiment_drop(player_id: int) -> void:
+	var drop: RegimentDrop = _regiment_drops.get(player_id)
+	if drop == null:
 		return
-	form_all_regiments(army)
+	_regiment_drops.erase(player_id)
+	if drop.tween != null:
+		drop.tween.kill()
+		drop.ended.emit()
 
 
 ## Animate tray and models dropping from above - smooth deceleration
-func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float) -> void:
+func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float, drop: RegimentDrop) -> void:
 	if not is_instance_valid(tray):
 		return
 	# Position tray at elevated height
@@ -986,6 +1019,14 @@ func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float
 
 	# Animate tray dropping
 	tween.tween_property(tray, "position:y", 0.0, TRAY_DROP_DURATION)
+	if drop != null:
+		# One parallel step finishes every descent before we reparent any model into its block.
+		drop.tween = tween
+		for model in models:
+			if is_instance_valid(model):
+				tween.parallel().tween_property(model, "global_position:y", 0.0, TRAY_DROP_DURATION)
+		tween.finished.connect(drop.ended.emit)
+		return
 	_spawn_drop_tweens.append(tween)
 
 	# Animate all models dropping together, each tween bound to its model node and validity-guarded.
@@ -1017,6 +1058,7 @@ func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float
 ## replica, instead of a sample of how fast the box got here. The drop still plays for a human game;
 ## only a caller that is about to READ positions as rules input settles it.
 func settle_spawn_drop() -> void:
+	settle_regiment_drops()
 	for t in _spawn_drop_tweens:
 		var tw := t as Tween
 		if tw != null and tw.is_valid():
@@ -1025,9 +1067,10 @@ func settle_spawn_drop() -> void:
 	_spawn_drop_tweens.clear()
 
 
-## Cancel every in-flight spawn-drop tween and deferred regiment timer before clearing/reloading.
+## Abort both building and dropping before clearing or reloading.
 func cancel_spawn_drop() -> void:
-	_drop_generation += 1
+	for player_id in _regiment_drops.keys():
+		_cancel_regiment_drop(player_id)
 	for t in _spawn_drop_tweens:
 		var tw := t as Tween
 		if tw != null and tw.is_valid():
@@ -2486,6 +2529,8 @@ func set_game_phase(phase: int) -> void:
 	phase = clampi(phase, GamePhase.DEPLOYMENT, GamePhase.PLAYING)
 	if game_phase == phase:
 		return
+	if phase == GamePhase.PLAYING and not settle_regiment_drops():
+		return
 	if phase == GamePhase.PLAYING and CoreActivation.rules_core().tracks_second_wind_start(AiActRecorder.rules_epoch):
 		SoloController.capture_second_wind_start(self)
 	game_phase = phase
@@ -2501,6 +2546,7 @@ func start_game() -> void:
 ## A confirmed replacement retires just this seat. Models live under the
 ## object manager, so replacing the army tray alone leaves them in play.
 func retire_army(player_id: int) -> void:
+	_cancel_regiment_drop(player_id)
 	# Loaded and remote models are registered by GameUnit, without import mappings.
 	for gu in get_game_units_for_player(player_id):
 		game_units.erase(gu.unit_id)
