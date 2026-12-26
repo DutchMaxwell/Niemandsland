@@ -285,6 +285,41 @@ static func _within(msec: int, condition: Callable) -> bool:
 	return false
 
 
+class UnownedBoard extends Node3D:
+	var mesh := ArrayMesh.new()
+	var read := 0
+
+	func build() -> void:
+		for i in 3:
+			OS.delay_msec(20)
+			read += mesh.surface_get_arrays(0).size()   # waits for the main thread
+		add_child(MeshInstance3D.new())
+
+
+func test_the_end_of_the_program_lets_a_job_end_and_frees_the_board_nobody_takes() -> void:
+	var board := UnownedBoard.new()
+	board.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, BoxMesh.new().get_mesh_arrays())
+	var material := StandardMaterial3D.new()
+	var mesh := board.mesh
+	var held := RefCounted.new()
+	var kept: WeakRef = weakref(held)
+	LateMaterials.start(board.build, "test board")
+	LateMaterials.start(func() -> void: LateMaterials.put(mesh, 0, material), "test material")
+	LateMaterials.start(held.get_class, "test job that nothing else holds")
+	held = null
+	assert_bool(_lives(kept)).is_true()
+	LateMaterials._finish_all()
+	assert_bool(is_instance_valid(board)).is_false()
+	assert_object(mesh.surface_get_material(0)).is_same(material)
+	assert_bool(_lives(kept)).is_false()
+	assert_dict(LateMaterials._running).is_empty()
+
+
+## Asks without holding the object, as an assert on it would.
+func _lives(object: WeakRef) -> bool:
+	return object.get_ref() != null
+
+
 func test_no_work_starts_off_the_main_thread_that_this_list_does_not_know() -> void:
 	var found := {}
 	for path in _scripts("res://scripts"):

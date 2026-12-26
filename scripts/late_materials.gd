@@ -109,14 +109,18 @@ static func collect(task_id: int) -> void:
 	settle(task_id)
 
 
-## The end of the program: lets every running task end, the renderer's queue is worked off meanwhile.
+## The end of the program: lets every running task end, the renderer's queue is worked off meanwhile. A node a task built
+## belongs to nobody yet, and whoever waited for it does not go on: it is freed here, while the renderer still stands.
 static func _finish_all() -> void:
 	for task_id: int in _running.keys():
 		while not WorkerThreadPool.is_task_completed(task_id):
 			RenderingServer.force_sync()
 			OS.delay_msec(1)
 		WorkerThreadPool.wait_for_task_completion(task_id)
+		var worked_on: Variant = _running[task_id]
 		settle(task_id)
+		if is_instance_valid(worked_on) and worked_on is Node and worked_on.get_parent() == null:
+			worked_on.free()
 
 
 static func _set_now(on: Object, key: Variant, material: Material) -> void:
