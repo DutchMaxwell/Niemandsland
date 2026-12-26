@@ -13,6 +13,8 @@ mod charge_closest;
 pub(crate) mod late_move;
 mod hero_alone;
 mod melee_losses;
+#[cfg_attr(not(test), allow(dead_code))]   // no caller until the after-melee step is wired
+pub(crate) mod post_melee_block;
 mod split_ask;
 
 pub(crate) use hero_alone::{acting_rules, ignores_difficult, rules_member, standing_member};
