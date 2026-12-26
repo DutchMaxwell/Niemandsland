@@ -63,7 +63,7 @@ static func build(layout: Dictionary, kit_props: bool) -> Node3D:
 		mat.set_shader_parameter("clock", 0.0 if BoardgenTownLife.pinned else 1.0)
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
-		mi.material_override = mat
+		LateMaterials.put(mi, &"material_override", mat)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var c: Vector2 = s["centre_in"]
 		mi.position = Vector3(c.x, float(s["y_in"]), c.y) * BoardgenGreybox.INCHES_TO_METERS

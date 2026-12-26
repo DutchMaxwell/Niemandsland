@@ -117,6 +117,7 @@ static func _collect(biome: String) -> void:
 	if not WorkerThreadPool.is_task_completed(job.task_id):
 		return
 	WorkerThreadPool.wait_for_task_completion(job.task_id)
+	LateMaterials.settle(job.task_id)
 	_jobs.erase(biome)
 	_sources[biome] = job.result
 	print("TABLE_TREES sources ready %s (%s)" % [biome, ", ".join(job.result.keys())])
@@ -361,7 +362,7 @@ class SourceJob extends RefCounted:
 		if document.append_from_file(path, state) != OK:
 			return null
 		_decode_images(state)
-		return document.generate_scene(state)
+		return LateMaterials.generate_scene(document, state)
 
 	## CPU copies of the GLB's embedded images, by the texture the materials use: the worker never reads a
 	## texture back from the GPU (Texture2D.get_image() stalls the main thread for ~100 ms on a 4k albedo).
@@ -386,7 +387,7 @@ class SourceJob extends RefCounted:
 	func _fix_materials(node: Node) -> void:
 		if node is MeshInstance3D and node.mesh != null:
 			for surface in node.mesh.get_surface_count():
-				var material := node.mesh.surface_get_material(surface) as StandardMaterial3D
+				var material := LateMaterials.surface(node.mesh, surface) as StandardMaterial3D
 				if material == null:
 					continue
 				var adjusted := material.duplicate() as StandardMaterial3D
@@ -395,7 +396,7 @@ class SourceJob extends RefCounted:
 				adjusted.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				adjusted.albedo_texture = _mipmapped(adjusted.albedo_texture)
 				adjusted.normal_texture = _mipmapped(adjusted.normal_texture)
-				node.mesh.surface_set_material(surface, adjusted)
+				LateMaterials.put(node.mesh, surface, adjusted)
 		for child in node.get_children():
 			_fix_materials(child)
 

@@ -59,6 +59,7 @@ func prepare(biome: String) -> void:
 	while not WorkerThreadPool.is_task_completed(task) and is_inside_tree():
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(task)
+	LateMaterials.settle(task)
 	_hero = parsed.get("hero")
 	if _hero != null:
 		print("REFERENCE_FOREST_SOURCE_READY ",kind)
@@ -70,7 +71,7 @@ func _parse_hero(path: String) -> PackedScene:
 	var state := GLTFState.new()
 	if document.append_from_file(path,state) != OK:
 		return null
-	var root := document.generate_scene(state)
+	var root := LateMaterials.generate_scene(document,state)
 	if root == null:
 		return null
 	_own(root,root)

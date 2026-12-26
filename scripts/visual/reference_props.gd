@@ -89,6 +89,7 @@ func _oak_on_worker(path: String) -> Dictionary:
 	while not WorkerThreadPool.is_task_completed(task) and is_inside_tree():
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(task)
+	LateMaterials.settle(task)
 	if job.result.is_empty():
 		return {}
 	print("REFERENCE_TRELLIS_READY oak")

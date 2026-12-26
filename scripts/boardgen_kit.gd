@@ -183,13 +183,13 @@ static func _parse(path: String, shared := true) -> Mesh:
 	if doc.append_from_file(path, state) != OK:
 		push_warning("BoardgenKit: cannot parse %s" % path)
 		return null
-	var root := doc.generate_scene(state)
+	var root := LateMaterials.generate_scene(doc, state)
 	if root == null:
 		return null
 	var found := [root] if root is MeshInstance3D else root.find_children("*", "MeshInstance3D", true, false)   # a one-node glTF IS the mesh
 	var mesh: ArrayMesh = (found[0] as MeshInstance3D).mesh as ArrayMesh if not found.is_empty() else null
 	root.free()
-	return with_lods(mesh, shared).get_mesh() if mesh != null else null
+	return LateMaterials.built(with_lods(mesh, shared)) if mesh != null else null
 
 
 ## The mesh with its surfaces on the shared material (or, `shared` off, their own) and the LODs of the engine's simplifier (far
@@ -197,7 +197,7 @@ static func _parse(path: String, shared := true) -> Mesh:
 static func with_lods(mesh: ArrayMesh, shared := true) -> ImporterMesh:
 	var im := ImporterMesh.new()
 	for s in mesh.get_surface_count():
-		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(s), [], {}, material() if shared else mesh.surface_get_material(s))
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(s), [], {}, material() if shared else LateMaterials.surface(mesh, s))
 	im.generate_lods(25.0, 60.0, [])
 	return im
 
