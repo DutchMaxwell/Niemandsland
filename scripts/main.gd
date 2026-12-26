@@ -1162,7 +1162,7 @@ func _run_solo_ai_turn() -> void:
 	if solo_ai_slots.is_empty():
 		_on_solo_ai_toggled(true, 2)   # F11 is an explicit "run the AI": designate player 2 (plan 2.2)
 	_ensure_solo_controller()
-	if solo_controller == null or _solo_ai_busy:
+	if solo_controller == null or CoreActivation.result_pending(self) or _solo_activation_open():
 		return
 	_solo_ai_busy = true
 	# Community #163: F11 gets the same "NACHTMAHR dreams…" indicator the alternation pump
@@ -2112,6 +2112,17 @@ func solo_begin_second_wind(unit: GameUnit) -> void:
 	await SecondWindPrompt.restart(self, unit)
 
 
+## Is an activation of the player open? Then the turn cannot go over: the core's sentence names the unit.
+func _solo_activation_open() -> bool:
+	var busy := CoreActivation.open_unit_name(self, null) if CoreActivation.applies(self) else ""
+	if busy == "":
+		return false
+	var why := str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
+	_log_rule_event(BattleLog.Category.GENERAL, why)
+	_show_toast(why)
+	return true
+
+
 func solo_begin_pass(unit: GameUnit) -> void:
 	var two := _solo_engine_automatic()
 	if two:
@@ -2125,11 +2136,7 @@ func solo_begin_pass(unit: GameUnit) -> void:
 		return
 	# One-core P3 step 64 (O14 (1b)): the turn never passes while an activation is open - the O5 sentence names it. Pass
 	# itself is not an activation, so it needs no session of its own.
-	var busy := CoreActivation.open_unit_name(self, null) if CoreActivation.applies(self) else ""
-	if busy != "":
-		var why := str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
-		_log_rule_event(BattleLog.Category.GENERAL, why)
-		_show_toast(why)
+	if _solo_activation_open():
 		return
 	if _hotseat_verb_refused(u):
 		return
@@ -7761,11 +7768,39 @@ func _solo_tray_finish(count: int, success_target: int, owner: String, roll_kind
 	return faces
 
 
+## How long a throw waits for the one before it: longer than any throw takes.
+const SOLO_TRAY_WAIT_MS := 20000
+
+
+## One throw at a time: a second one ends the first in the air, and both are read from its dice. A throw waits here until
+## the tray is free. False = its table is gone meanwhile, nothing is thrown.
+func _solo_tray_free() -> bool:
+	var table := _table_generation
+	var until := Time.get_ticks_msec() + SOLO_TRAY_WAIT_MS
+	while _solo_tray_busy and Time.get_ticks_msec() < until:
+		if not is_inside_tree():
+			return false
+		await get_tree().process_frame
+	if _solo_tray_busy and table == _table_generation and battle_log != null:
+		battle_log.log_event(BattleLog.Category.GENERAL,
+			"The last throw did not finish within %ds — throwing now" % [SOLO_TRAY_WAIT_MS / 1000], false)
+	return table == _table_generation
+
+
+## The buttons of the dice window throw nothing while a throw of the game is on the tray.
+func _solo_tray_taken() -> bool:
+	if _solo_tray_busy:
+		_show_toast("Wait for the dice on the table.")
+	return _solo_tray_busy
+
+
 ## Display faces already drawn by the rules core in the real dice tray (sets count, target highlight, purpose,
 ## owner, logs & broadcasts via _on_roller_finished, records the dice trace & shadow, paces in interactive play,
 ## then restores tray settings). Never draws or decides any die.
 func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind: String = "attack",
 		purpose: String = "") -> Array:
+	if not await _solo_tray_free():
+		return []
 	var count := faces.size()
 	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
 	var ints: Array[int] = []
@@ -7782,6 +7817,8 @@ func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind
 ## then restore the player's previous tray settings.
 func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
 		purpose: String = "", trap_roll: bool = false) -> Array:
+	if not await _solo_tray_free():
+		return []
 	# A quantity roll has no success threshold on either player's tray. Keep the original target in the dice trace.
 	var display_target := DiceRules.TARGET_NONE if trap_roll else success_target
 	var prev := _solo_tray_begin(count, display_target, owner, "trap" if trap_roll else roll_kind, purpose)
@@ -9698,7 +9735,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 ## before-attacking beats; execute_intent's source == "player" branch already skips the spell plan and
 ## the overkill ledger for the same reason).
 func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null) -> void:
-	if _core_door_defect(unit, "_run_player_intent"):
+	if CoreActivation.attack_pending(self) or _core_door_defect(unit, "_run_player_intent"):
 		return
 	var ghosted: int = solo_controller._moving_models(unit).size()
 	await begin_activation(unit)
@@ -11309,7 +11346,7 @@ func _human_charge_starts(attacker: GameUnit) -> Dictionary:
 
 
 func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false, declared := -1) -> void:
-	if attacker == null or target == null or dice_roller_control == null:
+	if attacker == null or target == null or dice_roller_control == null or CoreActivation.attack_pending(self):
 		return
 	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
 		return
@@ -13837,6 +13874,8 @@ func _on_drag_ended() -> void:
 
 ## Dice Roller Plugin handlers
 func _on_roll_button_pressed() -> void:
+	if _solo_tray_taken():
+		return
 	# A manual roll has no scripted purpose — clear any leftover label (community #170).
 	_next_roll_purpose = ""
 	_set_roll_purpose("")
@@ -13845,6 +13884,8 @@ func _on_roll_button_pressed() -> void:
 
 
 func _on_quick_roll_button_pressed() -> void:
+	if _solo_tray_taken():
+		return
 	_update_dice_set(_dice_count)
 	dice_roller_control.quick_roll()
 
@@ -14294,7 +14335,7 @@ func _refresh_roll_evaluation() -> void:
 
 
 func _on_reroll_pressed(mode: int) -> void:
-	if _last_faces.is_empty() or not _last_roll_local:
+	if _last_faces.is_empty() or not _last_roll_local or _solo_tray_taken():
 		return
 	var indices: Array[int] = DiceRules.reroll_indices(_last_faces, mode, _success_target, _success_modifier)
 	if indices.is_empty():
@@ -16031,6 +16072,9 @@ func _on_remote_dice_rolled(peer_id: int, results: Array, context: Dictionary, t
 	# logged, not broadcast). Intentional priority — a remote roll is already
 	# part of the shared game state, an un-broadcast local roll is not. Rare
 	# (needs both players rolling within the same ~2.5 s window); see PROJECT_STATUS.
+	# A throw of the game itself is never dropped: then the other player's dice stand in the dice log only.
+	if _solo_tray_busy:
+		return
 	# Guard prevents roll_finnished from re-logging/re-broadcasting.
 	_is_showing_remote_roll = true
 	_remote_roll_context = context

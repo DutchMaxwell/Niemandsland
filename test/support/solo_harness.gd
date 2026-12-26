@@ -737,6 +737,12 @@ static func hold_ai_reply(main: Node, on := true) -> void:
 		main._solo_pending_replies = 0
 
 
+## Holds the AI seat's reply back from the next `moment` on, a signal with one argument: `activation_committed` (the player's
+## activation) or `round_advanced`. Until then the player can act; while the AI acts the table takes no action of the player.
+static func hold_ai_reply_from(main: Node, moment: Signal) -> void:
+	moment.connect(func(_what: Variant) -> void: main._solo_ai_busy = true, CONNECT_ONE_SHOT)
+
+
 static func spell_record(main: Node, spell: String, effect: Dictionary) -> Dictionary:
 	return main._solo_spell_rec(spell, effect)
 

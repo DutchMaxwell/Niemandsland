@@ -125,7 +125,7 @@ func test_round_autosave_resumes_one_reserve_roll_and_the_pending_human_choice(t
 	ai.unit_properties["ambush_reserve"] = true
 	controller.ambush_reserve.append(ai)
 	am.rule_state["ai_took_last_activation"] = false
-	SoloHarness.hold_ai_reply(_main)
+	SoloHarness.hold_ai_reply_from(_main, am.round_advanced)
 	var rolls: Array = []
 	_main.battle_log.entry_added.connect(func(e):
 		if str(e.text).begins_with("Reserve roll:"):

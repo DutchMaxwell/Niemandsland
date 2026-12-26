@@ -161,7 +161,7 @@ func test_a_guest_next_round_requests_the_host_and_lands_the_hosts_opener_and_re
 		var main: Node = t["main"]
 		main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 		main.opr_army_manager.current_round = 1
-		main._solo_ai_busy = true
+		SoloHarness.hold_ai_reply_from(main, main.opr_army_manager.round_advanced)   # its opener is not played
 		main._solo_batch = true
 		main.opr_army_manager.rule_state["pending_replies"] = 0
 	# The host took the last activation of round 1; the guest still holds the stale default.
@@ -293,7 +293,7 @@ func test_a_guest_round_and_caster_points_advance_before_the_ambush_placement(ti
 		var main: Node = t["main"]
 		main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 		main.opr_army_manager.current_round = 1
-		main._solo_ai_busy = true
+		SoloHarness.hold_ai_reply_from(main, main.opr_army_manager.round_advanced)   # its opener is not played
 		main._solo_batch = true
 		var caster: GameUnit = t["units"]["AI Bearer"]
 		caster.unit_properties["special_rules"] = ["Caster(2)"]

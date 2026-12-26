@@ -30,7 +30,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main)   # physical dice ignore the seed
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
-	SoloHarness.hold_ai_reply(_main)   # no AI reply between attempts: the round stays open
 
 
 func after_test() -> void:
@@ -72,6 +71,7 @@ func _activation(name: String, seed: int, start_in: float, foe_in: float) -> Dic
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
+	SoloHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)   # no AI reply between attempts: the round stays open
 	var before := walkers.get_alive_count()
 	if not CoreActivation.session_open(walkers.unit_id):
 		await _main.core_activation_start(walkers)
@@ -87,6 +87,7 @@ func _activation(name: String, seed: int, start_in: float, foe_in: float) -> Dic
 		"alive": walkers.get_alive_count(), "size": before}
 	Harness._free_units(_main, extra + [walkers, foe])
 	CoreActivation.reset_all(_main)
+	SoloHarness.hold_ai_reply(_main, false)
 	await get_tree().process_frame
 	return out
 

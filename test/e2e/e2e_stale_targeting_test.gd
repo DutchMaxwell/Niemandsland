@@ -375,7 +375,6 @@ func _open_coordinate_offer() -> GameUnit:
 	bearer.unit_properties["special_rules"] = ["Coordinate"]
 	assert_bool(receiver.is_activated).is_false()
 	SoloHarness.instant(_main, false)
-	_main._solo_ai_busy = true
 	_main._solo_pending_replies = 0
 	await E2EBoot.start_activation(_main, bearer)   # the explicit activation a player opens first ...
 	await _main.radial_menu_controller.card_end_activation(bearer)   # ... and the End that offers the hand-off
@@ -413,6 +412,7 @@ func test_coordinate_offer_survives_a_re_toggle_and_decline_books_one_reply(time
 	assert_bool(bearer.is_activated).override_failure_message("fixture: the bearer is not activated").is_true()
 	await _toggle_off_and_on(bearer)
 	_assert_offer_open_and_undropped(bearer)
+	SoloHarness.hold_ai_reply(_main)   # the reply is counted, not played
 	var before: int = _main._solo_pending_replies
 	await _main._solo_coordinate_decline(bearer)
 	assert_int(_main._solo_pending_replies) \
@@ -430,6 +430,7 @@ func test_coordinate_offer_esc_after_a_re_toggle_books_one_reply(timeout := 1200
 		.override_failure_message("fixture: no Coordinate offer opened for the bearer") \
 		.is_true()
 	await _toggle_off_and_on(bearer)
+	SoloHarness.hold_ai_reply(_main)   # the reply is counted, not played
 	var before: int = _main._solo_pending_replies
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
@@ -544,7 +545,7 @@ func test_repeated_completion_after_strike_back_runs_only_the_remaining_tail() -
 	var tail := []
 	_main.radial_menu_controller.unit_activated.connect(func(u: GameUnit): human.append(u.get_name()))
 	_main.solo_controller.ai_unit_activated.connect(func(u: GameUnit): tail.append(u.get_name()))
-	SoloHarness.hold_ai_reply(_main)
+	SoloHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	await E2EBoot.start_activation(_main, charger)
 	await SoloHarness.human_charge(_main, charger, foe)
 	assert_str(_log_text()).contains("Guard strikes with CCW at Strikers")
@@ -644,7 +645,7 @@ func test_shaken_defender_still_strikes_back_on_sixes() -> void:
 	defender.is_shaken = true
 	attacker.source_data.weapons[0].attacks = 1
 	_main.seed_tray_rng(2)
-	SoloHarness.hold_ai_reply(_main)
+	SoloHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	await E2EBoot.start_activation(_main, attacker)
 	await SoloHarness.human_charge(_main, attacker, defender)
 	assert_str(_log_text()).contains("Shaken: Guard strikes back counting as fatigued (6+)")
