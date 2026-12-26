@@ -29,8 +29,11 @@ fn only_a_charge_into_the_front_is_parried() {
 /// "a" (fifteen models) charges "b" (five), `parry` = who has Parry(1): how many dice each rolled in the melee on `side`.
 fn dice(side: Option<Arc>, parry: usize, front_only: bool) -> (Vec<(String, i64)>, usize) {
     let (mut st, mut statics) = fight("aofr", 15);
-    statics[1].melee[0].counter = true;   // it strikes in two phases, and the line comes once
-    statics.iter_mut().for_each(|u| u.ctx.quality = 2);   // both sides surely hit
+    // "b" strikes back in two phases, first with Counter and then with its other weapon
+    let second = statics[1].melee[0].clone();
+    statics[1].melee[0].counter = true;
+    statics[1].melee.push(ShootProfile { name: "Blade".into(), ..second });
+    statics.iter_mut().for_each(|u| (u.ctx.quality, u.ctx.defense) = (2, 2));   // both sides hit, and "b" lives to strike twice
     (statics[parry].ctx.parry_dice, statics[parry].ctx.v36_rules) = (1, true);
     statics.iter_mut().for_each(|u| u.ctx.parry_front_only = front_only);
     let (mut tray, mut shot) = (Tray::seeded(11), ShootResult::default());
@@ -45,7 +48,7 @@ fn a_charger_never_parries_the_strike_back() {
     let (rolled, said) = dice(Some(Arc::Front), 0, true);
     assert!(rolled.is_empty() && said == 1, "{rolled:?} {said}");
     let (rolled, said) = dice(Some(Arc::Front), 0, false);
-    assert!(rolled.len() == 1 && rolled[0].0 == "a" && said == 0, "without the word 'front' it does: {rolled:?} {said}");
+    assert!(rolled.len() == 2 && rolled.iter().all(|r| r.0 == "a") && said == 0, "without the word 'front' it does: {rolled:?} {said}");
 }
 
 #[test]
