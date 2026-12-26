@@ -499,6 +499,23 @@
     "cannot_be_charged": true,
     "target_range_penalty_in": 12.0,
     "ignores_obstacles": true
+   },
+   "next": {
+    "since_epoch": 199,
+    "primitive": "Aircraft",
+    "book_version": "3.6.1",
+    "params": {
+     "advance_only": true,
+     "straight_move": true,
+     "move_add_in": 30.0,
+     "min_move_in": 30.0,
+     "solo_move_in": 30.0,
+     "cannot_seize": true,
+     "cannot_be_charged": true,
+     "target_range_penalty_in": 12.0,
+     "ignores_obstacles": true,
+     "target_hit_penalty": 1
+    }
    }
   },
   "Ambush": {
@@ -1553,6 +1570,19 @@
      "once": true,
      "needs_los": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_mod": -1,
+      "range_in": 18,
+      "target": "enemy",
+      "once": true,
+      "needs_los": true,
+      "max_targets": 3
+     }
     }
    },
    "Predator Aura": {
@@ -1775,7 +1805,32 @@
      "once": true,
      "needs_los": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "defense_mod": -1,
+      "range_in": 18,
+      "target": "enemy",
+      "once": true,
+      "needs_los": true,
+      "max_targets": 3
+     }
     }
+   },
+   "Disintegrate": {
+    "primitive": "Disintegrate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 2,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "since_epoch": 199
    },
    "Enhanced Badlands Hunter": {
     "primitive": "Shred",
@@ -1809,6 +1864,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Precision Fighter Aura": {
@@ -1879,6 +1945,18 @@
     "primitive": "Unpredictable Fighter",
     "rated": false,
     "book_version": "3.5.3"
+   },
+   "Vengeance": {
+    "primitive": "Vengeance",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "trigger": "on_destroyed",
+     "target": "destroyer",
+     "markers": "models_with_rule_at_star",
+     "hit_bonus_per_marker": 1
+    },
+    "since_epoch": 199
    }
   },
   "battle_brothers": {
@@ -2001,6 +2079,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -2195,6 +2286,16 @@
     },
     "since_epoch": 176
    },
+   "Instinctive": {
+    "primitive": "Instinctive",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "force_closest_target": true,
+     "hit_bonus": 1
+    },
+    "since_epoch": 199
+   },
    "Melee Evasion": {
     "primitive": "Melee Evasion",
     "rated": false,
@@ -2247,6 +2348,22 @@
      "scope": "melee",
      "target": "enemy",
      "vs_target": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "beneficiary": "attackers",
+      "grants_rule": "AP(+1) in melee",
+      "max_targets": 3,
+      "needs_los": true,
+      "once": true,
+      "range_in": 18,
+      "scope": "melee",
+      "target": "enemy",
+      "vs_target": true
+     }
     }
    },
    "Precision Fighter Aura": {
@@ -2840,6 +2957,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -3116,6 +3246,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -3127,6 +3270,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Mend": {
@@ -3938,6 +4092,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Piercing Tag": {
@@ -3950,6 +4117,20 @@
      "needs_los": true,
      "uses_per_game": 1
     }
+   },
+   "Precision Tag": {
+    "primitive": "Utility Buff",
+    "rated": true,
+    "book_version": "3.6.1",
+    "params": {
+     "bonus": "per_removed_marker",
+     "markers": 1,
+     "range_in": 24,
+     "target": "enemy",
+     "needs_los": true,
+     "uses_per_game": 1
+    },
+    "since_epoch": 199
    },
    "Quick": {
     "primitive": "Quick",
@@ -4010,6 +4191,22 @@
      "scope": "melee",
      "target": "enemy",
      "vs_target": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "beneficiary": "attackers",
+      "grants_rule": "Rapid Charge",
+      "max_targets": 3,
+      "needs_los": true,
+      "once": true,
+      "range_in": 18,
+      "scope": "melee",
+      "target": "enemy",
+      "vs_target": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -4139,6 +4336,14 @@
     "params": {
      "incoming_ap_reduction": 1,
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Fortified",
+     "book_version": "3.6.1",
+     "params": {
+      "incoming_ap_reduction": 1
+     }
     }
    },
    "Guardian Boost": {
@@ -4238,6 +4443,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Regeneration Aura": {
@@ -4598,6 +4816,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Precision Spotter": {
@@ -4622,6 +4853,17 @@
      "threshold": 3,
      "gate": "ranged_over",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "threshold": 9,
+      "gate": "ranged_over",
+      "over_in": 9
+     }
     }
    },
    "Ranged Slayer Aura": {
@@ -4665,6 +4907,18 @@
      "threshold": 3,
      "gate": "ranged_over_or_charge",
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "gate": "ranged_over_or_charge",
+      "over_in": 9.0
+     }
     }
    },
    "Stealth Aura": {
@@ -4906,6 +5160,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -5243,6 +5510,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -5254,6 +5534,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Piercing Frenzy": {
@@ -5500,6 +5791,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -5511,6 +5815,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Mend": {
@@ -5796,6 +6111,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Mend": {
@@ -6168,6 +6494,18 @@
      "threshold": 3,
      "gate": "ranged_over_or_charge",
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "gate": "ranged_over_or_charge",
+      "over_in": 9.0
+     }
     }
    },
    "Takedown Shot": {
@@ -6678,6 +7016,19 @@
      "range_in": 18,
      "once": true,
      "needs_los": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Dangerous Terrain",
+      "target": "enemy",
+      "max_targets": 3,
+      "range_in": 18,
+      "once": true,
+      "needs_los": true
+     }
     }
    },
    "Deathstrike": {
@@ -6720,6 +7071,16 @@
     "params": {
      "hit_bonus": 1
     }
+   },
+   "Hazardous": {
+    "primitive": "Hazardous",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap": 4,
+     "self_wound_on_natural_hit_1": true
+    },
+    "since_epoch": 199
    },
    "Imprecise": {
     "primitive": "Shot Modifier",
@@ -7256,7 +7617,17 @@
      "rush_mod": 4,
      "upgrades": "Highborn"
     },
-    "since_epoch": 111
+    "since_epoch": 111,
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Royal Legion",
+     "book_version": "3.6.1",
+     "params": {
+      "range_bonus_in": 8,
+      "charge_mod": 2,
+      "upgrades": "Highborn"
+     }
+    }
    },
    "Enhanced Highborn Aura": {
     "primitive": "Aura Channel",
@@ -7277,6 +7648,15 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 2
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Royal Legion",
+     "book_version": "3.6.1",
+     "params": {
+      "range_bonus_in": 4,
+      "charge_mod": 2
+     }
     }
    },
    "Highborn Boost": {
@@ -7630,6 +8010,18 @@
      "target": "friendly",
      "once": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Entrenched",
+      "range_in": 12,
+      "target": "friendly",
+      "once": true,
+      "max_targets": 3
+     }
     }
    },
    "Extended Buff Range": {
@@ -7698,6 +8090,19 @@
      "range_in": 18,
      "once": true,
      "needs_los": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "morale_mod": -1,
+      "target": "enemy",
+      "max_targets": 3,
+      "range_in": 18,
+      "once": true,
+      "needs_los": true
+     }
     }
    },
    "No Retreat": {
@@ -7719,6 +8124,18 @@
      "target": "friendly",
      "once": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "No Retreat",
+      "range_in": 12,
+      "target": "friendly",
+      "once": true,
+      "max_targets": 3
+     }
     }
    },
    "Precision Shooter Buff": {
@@ -7765,6 +8182,18 @@
      "target": "friendly",
      "once": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "grants_rule": "Rapid Advance",
+      "range_in": 12,
+      "target": "friendly",
+      "once": true,
+      "max_targets": 3
+     }
     }
    },
    "Regeneration Aura": {
@@ -8708,6 +9137,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Repel Ambushers": {
@@ -8774,6 +9216,14 @@
      "ap_bonus": 2,
      "condition": "vs_tough_ge",
      "threshold": 3
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Shatter",
+     "book_version": "3.6.1",
+     "params": {
+      "on6_ap": 3
+     }
     }
    },
    "Shielded": {
@@ -9054,6 +9504,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -9410,6 +9873,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -9421,6 +9897,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Mend": {
@@ -9628,7 +10115,17 @@
      "charge_mod": 4,
      "upgrades": "Lustbound"
     },
-    "since_epoch": 111
+    "since_epoch": 111,
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Lustbound"
+     }
+    }
    },
    "Enhanced Lustbound Aura": {
     "primitive": "Aura Channel",
@@ -9668,6 +10165,15 @@
     "params": {
      "range_bonus_in": 4,
      "charge_mod": 2
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2
+     }
     }
    },
    "Lustbound Boost": {
@@ -10078,6 +10584,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -10089,6 +10608,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Mend": {
@@ -10337,6 +10867,19 @@
      "once": true,
      "needs_los": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "range_bonus_in": 6,
+      "range_in": 18,
+      "target": "enemy",
+      "once": true,
+      "needs_los": true,
+      "max_targets": 3
+     }
     }
    },
    "Ranged Slayer": {
@@ -10348,6 +10891,17 @@
      "threshold": 3,
      "gate": "ranged_over",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "threshold": 9,
+      "gate": "ranged_over",
+      "over_in": 9
+     }
     }
    },
    "Ranged Slayer Aura": {
@@ -10428,6 +10982,18 @@
      "threshold": 3,
      "gate": "ranged_over_or_charge",
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "gate": "ranged_over_or_charge",
+      "over_in": 9.0
+     }
     }
    },
    "Steadfast": {
@@ -10891,6 +11457,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Ravage": {
@@ -11461,6 +12040,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -11472,6 +12064,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Mend": {
@@ -11499,6 +12102,14 @@
     "params": {
      "incoming_ap_reduction": 1,
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Fortified",
+     "book_version": "3.6.1",
+     "params": {
+      "incoming_ap_reduction": 1
+     }
     }
    },
    "Rapid Rush": {
@@ -11643,6 +12254,16 @@
     "params": {
      "reroll_save_sixes": true,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "bypass_regen": true,
+      "max_targets": 3
+     }
     }
    },
    "Bounding": {
@@ -11914,7 +12535,17 @@
      "rush_mod": 4,
      "upgrades": "Scurry"
     },
-    "since_epoch": 111
+    "since_epoch": 111,
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Fast",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Scurry"
+     }
+    }
    },
    "Enhanced Scurry Aura": {
     "primitive": "Aura Channel",
@@ -12150,6 +12781,15 @@
     "params": {
      "advance_mod": 2,
      "rush_mod": 2
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2
+     }
     }
    },
    "Scurry Boost": {
@@ -13272,6 +13912,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Piercing Target": {
@@ -13294,6 +13947,17 @@
      "threshold": 3,
      "gate": "ranged_over",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "threshold": 9,
+      "gate": "ranged_over",
+      "over_in": 9
+     }
     }
    },
    "Ranged Slayer Aura": {
@@ -13337,6 +14001,18 @@
      "threshold": 3,
      "gate": "ranged_over_or_charge",
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "gate": "ranged_over_or_charge",
+      "over_in": 9.0
+     }
     }
    },
    "Smash": {
@@ -13371,10 +14047,44 @@
      "range_in": 18,
      "target": "enemy",
      "vs_target": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "beneficiary": "attackers",
+      "grants_rule": "Surge",
+      "max_targets": 3,
+      "needs_los": true,
+      "once": true,
+      "range_in": 18,
+      "target": "enemy",
+      "vs_target": true
+     }
     }
+   },
+   "Vanguard": {
+    "primitive": "Vanguard",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "place_in": 9.0
+    },
+    "since_epoch": 199
    }
   },
   "shadow_leagues": {
+   "Ambush Re-Deployment": {
+    "primitive": "Ambush",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "re_reserve": true,
+     "uses_per_game": 1
+    },
+    "since_epoch": 199
+   },
    "Bane in Melee Aura": {
     "primitive": "Bane",
     "rated": false,
@@ -13453,6 +14163,19 @@
      "once": true,
      "needs_los": true,
      "max_targets": 4
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_mod": -1,
+      "range_in": 18,
+      "target": "enemy",
+      "once": true,
+      "needs_los": true,
+      "max_targets": 3
+     }
     }
    },
    "Precision Target": {
@@ -13591,6 +14314,16 @@
    }
   },
   "shortling_federations": {
+   "Destructive": {
+    "primitive": "Destructive",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "condition": "above_half_strength"
+    },
+    "since_epoch": 199
+   },
    "Enhanced Safety Gear": {
     "primitive": "Shielded",
     "rated": false,
@@ -13624,6 +14357,19 @@
      "range_in": 18,
      "once": true,
      "needs_los": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "morale_mod": -1,
+      "target": "enemy",
+      "max_targets": 3,
+      "range_in": 18,
+      "once": true,
+      "needs_los": true
+     }
     }
    },
    "Precision Fighter Aura": {
@@ -13884,6 +14630,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Melee Slayer Aura": {
@@ -14026,6 +14783,18 @@
      "threshold": 3,
      "gate": "ranged_over_or_charge",
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "gate": "ranged_over_or_charge",
+      "over_in": 9.0
+     }
     }
    },
    "Spell Conduit": {
@@ -14200,6 +14969,16 @@
      "uses_per_game": 1
     },
     "since_epoch": 111
+   },
+   "Rapid Rush": {
+    "primitive": "Rapid Rush",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "rush_mod": 6,
+     "charge_mod": 0
+    },
+    "since_epoch": 199
    },
    "Ravage": {
     "primitive": "Ravage",
@@ -14750,6 +15529,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -15035,6 +15827,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -15046,6 +15851,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Mend": {
@@ -15375,6 +16191,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Mend": {
@@ -15672,6 +16501,19 @@
      "aura_expand": true,
      "max_picks": 3,
      "lost_if_bearer_killed": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true,
+      "aura_expand": true,
+      "max_picks": 3,
+      "lost_if_bearer_killed": true
+     }
     }
    },
    "Melee Slayer": {
@@ -15683,6 +16525,17 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "charge_only": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Melee Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "charge_only": true
+     }
     }
    },
    "Mend": {
@@ -16139,6 +16992,18 @@
      "threshold": 3,
      "gate": "ranged_over_or_charge",
      "over_in": 9.0
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Slayer",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 2,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "gate": "ranged_over_or_charge",
+      "over_in": 9.0
+     }
     }
    },
    "Slayer Mark": {
@@ -16154,6 +17019,21 @@
      "range_in": 18,
      "target": "enemy",
      "vs_target": true
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "beneficiary": "attackers",
+      "grants_rule": "Slayer",
+      "max_targets": 3,
+      "needs_los": true,
+      "once": true,
+      "range_in": 18,
+      "target": "enemy",
+      "vs_target": true
+     }
     }
    },
    "Strider Aura": {
@@ -16355,6 +17235,15 @@
       "lost_if_bearer_killed": true
      }
     }
+   },
+   "Lacerate": {
+    "primitive": "Lacerate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bypass_regen": false
+    },
+    "since_epoch": 199
    },
    "Protected": {
     "primitive": "Regeneration",
@@ -16585,7 +17474,17 @@
      "charge_mod": 4,
      "upgrades": "Lustbound"
     },
-    "since_epoch": 111
+    "since_epoch": 111,
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2,
+      "upgrades": "Lustbound"
+     }
+    }
    },
    "Enhanced Lustbound Aura": {
     "primitive": "Aura Channel",
@@ -16644,6 +17543,15 @@
     "params": {
      "range_bonus_in": 4,
      "charge_mod": 2
+    },
+    "next": {
+     "since_epoch": 199,
+     "primitive": "Quick",
+     "book_version": "3.6.1",
+     "params": {
+      "advance_mod": 1,
+      "rush_mod": 2
+     }
     }
    },
    "Lustbound Boost": {

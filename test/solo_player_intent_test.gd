@@ -171,6 +171,18 @@ func test_shaken_refusal_names_the_idle_rule() -> void:
 	assert_str(refused).contains("idle")
 
 
+func test_joined_hero_shaken_refuses_the_host_intent() -> void:
+	var attacker := _unit(2, "Host", [Vector3.ZERO])
+	var hero := _unit(2, "Hero", [Vector3(0.5, 0, 0)])
+	hero.is_shaken = true
+	attacker.unit_properties["attached_heroes"] = [hero]
+	var target := _unit(1, "Target", [Vector3(8 * IN2M, 0, 0)])
+	var solo := _controller([attacker, hero, target])
+	var refused := str(solo.player_intent(attacker, AiDecision.Action.CHARGE, target).get("refused", ""))
+	assert_str(refused).contains("Shaken")
+	assert_str(refused).contains("idle")
+
+
 func test_post_move_fire_reads_the_settled_gap_and_indirect_requires_hold() -> void:
 	var shooter := _unit(2, "Gunners", [Vector3.ZERO])
 	shooter.unit_properties["game_system"] = "gf"

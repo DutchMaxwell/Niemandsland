@@ -56,12 +56,17 @@ fn beat_scene(system: &str, faction: &str, bearer_rules: &[&str], foe_models: i6
 }
 
 fn run_done(statics: &[UnitStatic], st: &State, terrain: &Terrain, t: Vec<Input>) -> (State, Vec<LogLine>, Vec<Landing>) {
+    let ActStep::Done { state, lines, landings, .. } = finish(statics, st, terrain, t) else { unreachable!() };
+    (state, lines, landings)
+}
+
+fn finish(statics: &[UnitStatic], st: &State, terrain: &Terrain, t: Vec<Input>) -> ActStep {
     let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, tray_exact: true, hero_attach: true, ..Seams::default() };
     let mut t = t;
     for _ in 0..32 {
         match step_activation(statics, st, "a", terrain, seams, &t, true) {
             ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![4; faces])),
-            ActStep::Done { state, lines, landings, .. } => return (state, lines, landings),
+            done @ ActStep::Done { .. } => return done,
             other => panic!("expected Done, got {other:?}"),
         }
     }
@@ -69,23 +74,41 @@ fn run_done(statics: &[UnitStatic], st: &State, terrain: &Terrain, t: Vec<Input>
 }
 
 #[test]
+fn speed_move_reports_the_executed_band_even_when_the_declaration_falls_back_to_hold() {
+    let (st, statics) = beat_scene("gff", "human_defense_force", &[], 1);
+    for (kind, inches, expected) in [
+        (HOLD, 0.0, None), (ADVANCE, 0.0, None), (RUSH, 0.0, None),
+        (ADVANCE, 3.0, Some(ADVANCE)), (RUSH, 4.0, Some(RUSH)), (CHARGE, 6.0, Some(CHARGE)),
+    ] {
+        let t = vec![
+            Input::Begin,
+            Input::Placed { at: vec![[inches * crate::IN2M, 0.0, 0.0]], trails: vec![], pose: None },
+            Input::Intent { kind, shoot: None, split: None, charge: (kind == CHARGE).then(|| "b".into()),
+                no_step: true, no_defender_step: true, teleport: None },
+        ];
+        let ActStep::Done { speed_move, .. } = finish(&statics, &st, &Terrain::default(), t) else { unreachable!() };
+        assert_eq!(speed_move, expected, "kind {kind} at {inches} inches");
+    }
+}
+
+#[test]
 fn beat_buffs_left_carries_utility_buff_and_debuff_records_and_keeps_plain_digest_identical() {
     let cases = [
         ("gf", "blessed_sisters", "Courage Buff", 2, "ah", BeatBuff {
-            name: "Courage Buff".into(), hit_mod: 0, casting_mod: 0, morale_mod: 1, def_mod: 0, move_mod: 0,
-            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(),
+            name: "Courage Buff".into(), hit_mod: 0, casting_mod: 0, morale_mod: 1, def_mod: 0, move_mod: 0, rush_in: 0,
+            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(), model: false,
         }),
         ("aof", "human_empire", "Defense Buff", 2, "ah", BeatBuff {
-            name: "Defense Buff".into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, def_mod: 1, move_mod: 0,
-            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(),
+            name: "Defense Buff".into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, def_mod: 1, move_mod: 0, rush_in: 0,
+            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(), model: false,
         }),
         ("gf", "alien_hives", "Precision Debuff", 2, "b", BeatBuff {
-            name: "Precision Debuff".into(), hit_mod: -1, casting_mod: 0, morale_mod: 0, def_mod: 0, move_mod: 0,
-            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(),
+            name: "Precision Debuff".into(), hit_mod: -1, casting_mod: 0, morale_mod: 0, def_mod: 0, move_mod: 0, rush_in: 0,
+            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(), model: false,
         }),
         ("gf", "dwarf_guilds", "Speed Debuff", 1, "b", BeatBuff {
-            name: "Speed Debuff".into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, def_mod: 0, move_mod: 0,
-            grants_rule: "Slow".into(), scope: String::new(), beneficiary: String::new(), duration: "once".into(),
+            name: "Speed Debuff".into(), hit_mod: 0, casting_mod: 0, morale_mod: 0, def_mod: 0, move_mod: -2, rush_in: -4,
+            grants_rule: String::new(), scope: String::new(), beneficiary: String::new(), duration: "once".into(), model: false,
         }),
     ];
     for (system, faction, rule, foe_models, target_key, want) in cases {
@@ -106,15 +129,21 @@ fn beat_buffs_left_carries_utility_buff_and_debuff_records_and_keeps_plain_diges
 
 #[test]
 fn beat_buff_placed_and_spent_in_the_same_activation_is_not_left_in_beat_buffs_left() {
-    let (mut st, statics) = beat_scene("gf", "alien_hives", &["Furious Buff"], 2);
-    // Keep only bearer "a" on side 1 so Furious Buff picks "a" itself, then "a" shoots "b" and spends the once grant.
+    // Furious changes nothing in a volley, so the volley leaves it with the unit.
+    assert_eq!(left_after_the_volley("gf", "alien_hives", "Furious Buff"), ["Furious"]);
+    assert_eq!(left_after_the_volley("aof", "kingdom_of_angels", "Versatile Attack Buff"), [""; 0], "spent once beat buff must not remain in beat_buffs_left");
+}
+
+fn left_after_the_volley(system: &str, faction: &str, buff: &str) -> Vec<String> {
+    let (mut st, statics) = beat_scene(system, faction, &[buff], 2);
+    // Keep only bearer "a" on side 1 so the Buff picks "a" itself, then "a" shoots "b", over 9" away, and spends the once grant.
+    st.positions[2].iter_mut().for_each(|p| p[0] += 6.0 * crate::IN2M);
     st.alive[1] = 0;
     st.positions[1].clear();
     st.wounds[1].clear();
     let t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     let (after, _, _) = run_done(&statics, &st, &Terrain::default(), t);
-    let delta = delta_of(&st, &after);
-    assert!(delta.iter().all(|d| d.beat_buffs_left.is_empty()), "spent once beat buff must not remain in beat_buffs_left: {delta:?}");
+    delta_of(&st, &after).into_iter().flat_map(|d| d.beat_buffs_left).map(|b| b.grants_rule).collect()
 }
 
 #[test]
@@ -125,8 +154,8 @@ fn precision_target_record_is_carried_with_game_duration_in_beat_buffs_left() {
     let delta = delta_of(&st, &after);
     let row = delta.iter().find(|d| d.key == "b").expect("target delta row");
     assert_eq!(row.beat_buffs_left, vec![BeatBuff {
-        name: "Precision Target".into(), hit_mod: 1, casting_mod: 0, morale_mod: 0, def_mod: 0, move_mod: 0,
-        grants_rule: String::new(), scope: String::new(), beneficiary: "attackers".into(), duration: "game".into(),
+        name: "Precision Target".into(), hit_mod: 1, casting_mod: 0, morale_mod: 0, def_mod: 0, move_mod: 0, rush_in: 0,
+        grants_rule: String::new(), scope: String::new(), beneficiary: "attackers".into(), duration: "game".into(), model: false,
     }]);
 }
 

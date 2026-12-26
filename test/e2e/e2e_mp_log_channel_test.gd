@@ -144,6 +144,7 @@ func _logged_containing(needle: String) -> int:
 ## broadcasts nothing. The line IS the whole event, so a guest whose log does not get it watches
 ## NACHTMAHR answer an activation that never appears in their record.
 func test_the_pass_line_reaches_the_guest(timeout := 120000) -> void:
+	_fake.is_host = true
 	var carrier := _register(1, "Wachtturm", HUMAN_LINE)
 	carrier.unit_properties["special_rules"] = ["Delayed Action"]
 	_row(1, "Grenzer", 1, HUMAN_LINE)
@@ -160,6 +161,7 @@ func test_the_pass_line_reaches_the_guest(timeout := 120000) -> void:
 
 
 func test_a_refused_pass_says_so_on_both_screens(timeout := 120000) -> void:
+	_fake.is_host = true
 	# Rules-must-log covers non-application: an opponent who only sees "nothing happened" cannot tell
 	# a refused rule from a missing one. Here the carrier's side is NOT outnumbered, so the rule is
 	# refused — with its reason.
@@ -438,7 +440,7 @@ func test_the_reinforcement_refusal_travels(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-## "Removed from the table as destroyed" plus the round the copy is due. The models die through the
+## The Reinforcement sacrifice removes the unit as destroyed; the line also names the round the copy is due. The models die through the
 ## casualty seam, which the peer does see — but which of the rule's two triggers fired, and that a
 ## fresh copy is coming in a named round, exists nowhere except this line.
 func test_the_sacrifice_line_travels(timeout := 120000) -> void:
@@ -492,7 +494,7 @@ func test_the_arrival_line_travels(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-## "This rule doesn't apply to the new copy" — the copy cannot sacrifice itself again. Nothing on the
+## The copy drops Reinforcement (3.6.1 army book), so it cannot sacrifice itself again. Nothing on the
 ## table shows a rule missing from a card, so this is the only place the peer can learn it is spent.
 func test_the_copy_loses_the_rule_line_travels(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 3)

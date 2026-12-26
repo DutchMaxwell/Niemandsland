@@ -147,7 +147,11 @@ func test_ai_mind_control_is_not_probed_and_keeps_automatic_push(
 	assert_bool(probes.any(func(id: String) -> bool: return id.begins_with("mind_control:"))) \
 		.override_failure_message("AI bearer must not probe mind_control: %s" % [probes]).is_false()
 	var h := CoreActivation.capture(_main)
+	var splits := CoreActivation.stamp_splits
 	var r: Dictionary = await CoreActivation.drive(_main, h, ai_psion, t, true)
 	assert_str(str(r.get("step", ""))).is_equal("done")
 	var m0: Vector3 = (human_sq.models[0] as ModelInstance).node.global_position
 	assert_float(m0.x / INCH).is_equal_approx(18.0, 0.05)
+	# Only the core writes this stamp: landing it on the table is not a core/table split.
+	assert_int(int(human_sq.unit_properties.get("mind_control_moved_round", -1))).is_equal(1)
+	assert_int(CoreActivation.stamp_splits - splits).is_equal(0)

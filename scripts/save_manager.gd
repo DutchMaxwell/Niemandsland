@@ -8,6 +8,8 @@ signal load_completed(object_count: int)
 signal load_failed(error: String)
 ## A load is about to clear the table it replaces: what belongs to that table and is not saved goes now.
 signal table_replacing
+## Awaited before a load replaces the table, while the old one still stands.
+var before_table_replaced: Callable = Callable()
 
 const SAVE_VERSION = "1.7"  # 1.7: Transport(X) embark state (NML-105) — embarked_in/cargo_unit_ids/embark_return_spots in unit_properties.
 # RULE: whoever bumps SAVE_VERSION ships the matching SaveMigrations step + fixture test in the SAME
@@ -38,6 +40,12 @@ var ai_slots_setter: Callable  # (slots: Array) -> void: adopts the designation 
 ## Both stay unset in a bare SaveManager (unit tests): no id travels and a load hands none back.
 var solo_mission_id_getter: Callable  # () -> String
 var solo_mission_id_setter: Callable  # (mission_id: String) -> void
+## The turn of a table of two players lives on main.gd (TwoHumanTurn.to_save). Read once by the load; [] = the file names none.
+var table_turn_getter: Callable  # () -> Array
+var table_turn: Array = []
+## The finished deployment roll-off (DeploymentRollOffFlow.result) travels the same way; {} = none, or the game has begun.
+var roll_off_getter: Callable  # () -> Dictionary
+var roll_off: Dictionary = {}
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
 ## P4.0-7 (D5): the unit whose activation a load just rewound ("" = none); game state carries it for the one log line.
 var core_restart := ""
@@ -340,6 +348,8 @@ func _serialize_game_state() -> Dictionary:
 		# push (host -> joining/reconnecting guest) since that path reuses this serializer.
 		"game_phase": army_manager.game_phase if army_manager else OPRArmyManager.GamePhase.DEPLOYMENT,
 		"current_player": 1,  # No turn-order system yet; players track this themselves
+		"table_turn": table_turn_getter.call() if table_turn_getter.is_valid() else [],   # optional key, as rule_state
+		"roll_off": roll_off_getter.call() if roll_off_getter.is_valid() else {},   # optional too
 		"token_library": lib,
 		# NML-949: match-level rule bookkeeping (once-per-game / per-round counters that are
 		# not per-unit). Carried on the MP full-state push too, since that reuses this serializer.
@@ -535,6 +545,8 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# before replacing the old table or resolving any of the new models.
 	if prepare_models.is_valid():
 		await prepare_models.call(state)
+	if before_table_replaced.is_valid():
+		await before_table_replaced.call()
 
 	# Clear current state
 	table_replacing.emit()
@@ -1075,6 +1087,12 @@ func is_restore_in_flight() -> bool:
 	return _restore_in_flight
 
 
+## Returns once no restore is building the table any more (at once when none is).
+func restore_settled() -> void:
+	while is_restore_in_flight():
+		await get_tree().process_frame
+
+
 ## Deserialize GameUnits from saved data
 func _deserialize_game_units(units_data: Array) -> int:
 	_loaded_game_units.clear()
@@ -1155,6 +1173,8 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 	# P4.0-7 (D5): the optional restart marker rides the game state (a save without it is an ordinary load).
 	core_restart = str(state_data.get("core_activation_restart", ""))
 	core_restart_id = str(state_data.get("core_activation_restart_id", ""))
+	table_turn = state_data.get("table_turn", [])
+	roll_off = state_data["roll_off"] if state_data.get("roll_off") is Dictionary else {}
 	if army_manager:
 		army_manager.set_current_round(int(state_data.get("current_round", 1)))
 		# Restore the game phase. Older saves without the key predate the phase gate; a loaded battle

@@ -42,8 +42,39 @@ static func is_alternation_active(main: Node) -> bool:
 
 
 ## The solo round-end check, as the alternation runs it after an activation (it may wait on a prompt).
+static func network_command(main: Node, type: String, payload: Dictionary, from_peer: int) -> void:
+	main._on_network_command(type, payload, from_peer)
+
+
+static func set_online_wait_bound(main: Node, seconds: float) -> void:
+	main._ambush_turn_timeout_s = seconds
+
+
+static func remote_round_advanced(main: Node) -> void:
+	main._on_remote_round_advanced()
+
+
+static func peer_session_ended(main: Node, peer: int) -> void:
+	main._on_peer_session_ended(peer)
+
+
+static func turn_token(main: Node, slot: int) -> void:
+	main._on_turn_state_received(slot)
+
+
+static func network_disconnected(main: Node) -> void:
+	main._on_network_disconnected()
+
+
 static func after_activation(main: Node) -> void:
 	await main._solo_after_activation()
+
+
+## What the other table sends reaches this one as in a room; `net` stands in for the connection.
+static func hear_the_other_table(main: Node, net: Node) -> void:
+	for door: Array in SkirmishTable.RECEIVE_DOORS + [["remote_unit_visibility_updated", "_on_remote_unit_visibility_updated"]]:
+		if net.has_signal(door[0]) and main.has_method(door[1]):
+			net.connect(door[0], Callable(main, door[1]))
 
 
 static func hotseat_side_on_turn(main: Node) -> int:
@@ -153,3 +184,9 @@ static func seize(unit_infos: Array, objectives: Array, owners: Array, markers: 
 		if nxt != cur:
 			changes.append({"index": i, "owner": nxt})
 	return {"owners": new_owners, "changes": changes}
+
+
+## Two players: `slot` took the last activation of the round, and nobody is on turn.
+static func last_to_act(main: Node, slot: int) -> void:
+	main._hotseat_turn = TwoHumanTurn.new()
+	main._hotseat_turn.from_save([TwoHumanTurn.NONE, slot])

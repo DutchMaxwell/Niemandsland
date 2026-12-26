@@ -252,11 +252,17 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 	if bool(first_obj.get_meta("embarked", false)):
 		var emb_unit = UnitUtils.get_game_unit(first_obj)
 		if emb_unit != null and army_manager != null:
-			var emb_tr: GameUnit = army_manager.transport_of(emb_unit)
+			var emb_ride: GameUnit = emb_unit
+			var emb_tr: GameUnit = army_manager.transport_of(emb_ride)
+			if emb_tr == null and emb_unit.is_attached():
+				var emb_host := emb_unit.get_attached_to() as GameUnit
+				if emb_host != null:
+					emb_ride = emb_host
+					emb_tr = army_manager.transport_of(emb_ride)
 			if emb_tr != null:
-				context["disembark_unit"] = emb_unit
+				context["disembark_unit"] = emb_ride
 				radial_menu.open(screen_position, RadialMenu.create_embarked_model_menu(
-					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_unit)), context)
+					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_ride)), context)
 		return
 
 	var game_unit = UnitUtils.get_game_unit(first_obj)
@@ -362,11 +368,12 @@ func _apply_attack_refusal(unit: GameUnit, items: Array) -> void:
 func _apply_computer_unit_refusal(unit: GameUnit, items: Array) -> void:
 	if unit == null or not _is_ai_unit(unit):
 		return
+	var by_hand := HandWounds.is_open(get_node_or_null("/root/Main"), unit)
 	for item in items:
 		if item.id == "toggle_activate":
 			item.enabled = false
 			item.tooltip = AI_UNIT_ACTIVATE_REFUSAL
-		elif item.id in ["delete_model", "delete_unit"]:
+		elif item.id == "delete_unit" or (item.id == "delete_model" and not by_hand):
 			item.enabled = false
 			item.tooltip = AI_UNIT_REMOVE_REFUSAL
 		elif item.id == "regiment_frontage":
@@ -439,7 +446,7 @@ func _on_action_selected(action_id: String, context: Dictionary) -> void:
 		var ei := int(action_id.trim_prefix("embark_"))
 		if ei >= 0 and ei < embark_list.size():
 			context["embark_target"] = embark_list[ei]
-			if await _solo_activation_rules(_get_game_unit_from_context(context)):
+			if await _solo_activation_rules(CoreActivation.acting(_get_game_unit_from_context(context))):
 				_embark_unit(context)
 		return
 
@@ -621,7 +628,7 @@ func _open_marker_dialog(context: Dictionary) -> void:
 func _toggle_activation(context: Dictionary, marker_correction := false) -> void:
 	if match_finished.call():
 		return
-	var game_unit = context.get("game_unit") as GameUnit
+	var game_unit := CoreActivation.acting(context.get("game_unit") as GameUnit)
 	if not game_unit:
 		return
 
@@ -667,7 +674,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 			main_node.call("table_warn_at_end", game_unit)   # warn and allow (29.11.): End names a rule the unit broke
 		# The manual toggle is the catch-all activation door (free dragging has none) — the
 		# activation-triggered rules get their shot before the unit counts as spent.
-		await _solo_activation_rules(game_unit)
+		if not CoreActivation.session_open(game_unit.unit_id):   # an open activation had them at its Start
+			await _solo_activation_rules(game_unit)
 		game_unit.activate(1)
 		ended = true
 		activation_committed.emit(game_unit)
@@ -725,14 +733,15 @@ func _toggle_fatigued(context: Dictionary, manual: bool = false) -> void:
 	if manual and _hotseat_manual_toggle_refused(game_unit):
 		return
 
-	game_unit.is_fatigued = not game_unit.is_fatigued
-	_update_fatigued_markers(game_unit)
+	var on: bool = not game_unit.is_fatigued
+	for member: GameUnit in _marked_by(game_unit, manual):
+		member.is_fatigued = on
+		_update_fatigued_markers(member)
+		# Broadcast fatigued change to remote peers
+		if network_manager:
+			network_manager.broadcast_unit_marker(member, "FatiguedMarker", on)
 	if manual:
-		_log_manual_toggle(game_unit, "Fatigued", game_unit.is_fatigued)
-
-	# Broadcast fatigued change to remote peers
-	if network_manager:
-		network_manager.broadcast_unit_marker(game_unit, "FatiguedMarker", game_unit.is_fatigued)
+		_log_manual_toggle(CoreActivation.acting(game_unit), "Fatigued", on)
 
 
 func _toggle_shaken(context: Dictionary, manual: bool = false) -> void:
@@ -742,14 +751,21 @@ func _toggle_shaken(context: Dictionary, manual: bool = false) -> void:
 	if manual and _hotseat_manual_toggle_refused(game_unit):
 		return
 
-	game_unit.is_shaken = not game_unit.is_shaken
-	_update_shaken_markers(game_unit)
+	var on: bool = not game_unit.is_shaken
+	for member: GameUnit in _marked_by(game_unit, manual):
+		member.is_shaken = on
+		_update_shaken_markers(member)
+		# Broadcast shaken change to remote peers
+		if network_manager:
+			network_manager.broadcast_unit_marker(member, "ShakenMarker", on)
 	if manual:
-		_log_manual_toggle(game_unit, "Shaken", game_unit.is_shaken)
+		_log_manual_toggle(CoreActivation.acting(game_unit), "Shaken", on)
 
-	# Broadcast shaken change to remote peers
-	if network_manager:
-		network_manager.broadcast_unit_marker(game_unit, "ShakenMarker", game_unit.is_shaken)
+
+## A mark set by hand is the whole unit's, a joined Hero with it (it is Shaken and Fatigued with its unit); the rules mark each member.
+func _marked_by(unit: GameUnit, manual: bool) -> Array:
+	var whole := CoreActivation.acting(unit)
+	return [whole] + whole.get_attached_heroes() if manual else [unit]
 
 
 ## Plan 2.8: in an Automatic game one "Manual: ..." line via the channel owner's _log_rule_event (main).
@@ -802,7 +818,7 @@ func _undo_offered(game_unit: GameUnit) -> bool:
 ## D22: the wheel's Speed Feat entry — the core holds the unit's one feat open for the player.
 func _speed_feat_offered(game_unit: GameUnit) -> bool:
 	var main_node := get_node_or_null("/root/Main")
-	return main_node != null and main_node.has_method("solo_speed_feat_open") and main_node.solo_speed_feat_open(game_unit)
+	return main_node != null and main_node.has_method("solo_speed_feat_open") and main_node.solo_speed_feat_open(CoreActivation.acting(game_unit))
 
 
 ## Radial gate for the engine-executed verbs (Charge / Advance & Shoot / Rush) — delegates to
@@ -864,9 +880,10 @@ func _solo_begin_spot(context: Dictionary) -> void:
 		main_node.call("solo_begin_spot", unit)
 
 
-## D22 (NML-984): the once-per-game Speed Feat — main owns the spend (flag, move bonus, log line, rings).
+## D22 (NML-984): the once-per-game Speed Feat — main owns the spend (flag, move bonus, log line, rings). An aura hands it to the
+## joined Hero too: one spend for the whole unit.
 func _solo_spend_speed_feat(context: Dictionary) -> void:
-	var unit := _get_game_unit_from_context(context)
+	var unit := CoreActivation.acting(_get_game_unit_from_context(context))
 	var main_node := get_node_or_null("/root/Main")
 	if unit != null and main_node != null and main_node.has_method("solo_spend_speed_feat"):
 		main_node.call("solo_spend_speed_feat", unit)
@@ -1006,6 +1023,7 @@ func _delete_model(context: Dictionary) -> void:
 func _kill_loose_to_tray(model: ModelInstance, game_unit: GameUnit) -> void:
 	model.is_alive = false
 	model.wounds_current = 0
+	HandWounds.note_removed(get_node_or_null("/root/Main"), game_unit)
 	var pid: int = int(game_unit.unit_properties.get("player_id", 1))
 	if army_manager != null:
 		army_manager.set_loose_model_dead(model.node, pid, true, game_unit.unit_id)
@@ -1043,6 +1061,8 @@ func _delete_unit(context: Dictionary) -> void:
 		model.is_alive = false
 		model.wounds_current = 0
 		if model.node and is_instance_valid(model.node):
+			if object_manager:
+				object_manager.deselect_object(model.node)
 			model.node.queue_free()
 
 	unit_deleted.emit(game_unit)
@@ -1176,12 +1196,12 @@ func _revive_single_model(model: ModelInstance, game_unit: GameUnit) -> void:
 
 func card_toggle_activation(unit: GameUnit) -> void:
 	if unit != null:
-		_toggle_activation({"game_unit": unit}, true)
+		await _toggle_activation({"game_unit": unit}, true)
 
 
 ## The primary action starts a player's turn. The separate Activated chip corrects a marker.
 func card_can_start_activation(unit: GameUnit) -> bool:
-	return unit != null and not unit.is_activated and not match_finished.call() and not _is_ai_unit(unit)
+	return unit != null and not CoreActivation.acting(unit).is_activated and not match_finished.call() and not _is_ai_unit(unit)
 
 
 ## D23 stage 2: the card's "Activate" button — the committed start (main.begin_activation, then the unit
@@ -1193,7 +1213,7 @@ func card_start_activation(unit: GameUnit) -> void:
 
 ## One-core P3 step 36: the card's "End activation" - the one door that ends an activation (a unit already spent is left).
 func card_end_activation(unit: GameUnit) -> void:
-	if unit != null and not unit.is_activated:
+	if unit != null and not CoreActivation.acting(unit).is_activated:
 		await _toggle_activation({"game_unit": unit})   # step 69b: the door asks the core (CoreActivation.end) itself
 
 
@@ -1201,14 +1221,14 @@ func card_end_activation(unit: GameUnit) -> void:
 func card_cancel_activation(unit: GameUnit) -> void:
 	var main_node := get_node_or_null("/root/Main")
 	if unit != null and main_node != null and main_node.has_method("core_activation_cancel"):
-		main_node.call("core_activation_cancel", unit)
+		main_node.call("core_activation_cancel", CoreActivation.acting(unit))
 
 
 ## Plan step 27c-3: the card's "Place for me" after a fall - the core's 1 in placer (CoreActivation.place_for_me).
 func card_place_for_me(unit: GameUnit) -> void:
 	var main_node := get_node_or_null("/root/Main")
 	if unit != null and main_node != null:
-		CoreActivation.place_for_me(main_node, unit)
+		CoreActivation.place_for_me(main_node, CoreActivation.acting(unit))
 
 
 func card_toggle_fatigued(unit: GameUnit, manual: bool = false) -> void:
@@ -2643,6 +2663,7 @@ var battle_log: BattleLog = null
 func _append_transport_items(game_unit: GameUnit, context: Dictionary, items: Array) -> void:
 	if army_manager == null or game_unit == null:
 		return
+	game_unit = CoreActivation.acting(game_unit)   # a joined Hero boards with its unit
 	var targets := _embark_targets_for(game_unit)
 	var economy := _activation_economy_on()
 	# NML-953, the same defect on the other side of the door: a unit that already acted may not also
@@ -2749,7 +2770,7 @@ func _joined_gap_to_m(unit: GameUnit, other: GameUnit) -> float:
 
 
 func _embark_unit(context: Dictionary) -> void:
-	var unit := context.get("game_unit") as GameUnit
+	var unit := CoreActivation.acting(context.get("game_unit") as GameUnit)
 	var tr := context.get("embark_target") as GameUnit
 	if unit == null or tr == null or army_manager == null:
 		return
@@ -2767,6 +2788,9 @@ func _embark_unit(context: Dictionary) -> void:
 		_transport_log("%s disembarked this round — it can't embark again (one move action per activation, %s)" % [str(unit.unit_properties.get("name", "unit")), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 		return
 	if army_manager.set_unit_embarked(unit, tr, true):
+		if undo_manager != null:   # aboard: Ctrl+Z cannot put the unit back on the table
+			for member: GameUnit in [unit] + unit.get_attached_heroes():
+				undo_manager.expire_move_takebacks(member.unit_id)
 		if network_manager:
 			network_manager.broadcast_unit_embark(unit.unit_id, tr.unit_id, true)
 		# Rules 3.6 (EPOCH_73_V36): the line names the 2" reach the offer was made on; a reserve load has none.
@@ -2833,7 +2857,7 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 	var blockers: Array = []
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or chain.has(gu) or SoloController.unit_in_reserve(gu):
+		if gu == null or chain.has(gu) or SoloController.off_field(gu):
 			continue
 		for m2 in gu.get_alive_models():
 			var mi2 := m2 as ModelInstance
@@ -2865,6 +2889,7 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 	if not _transport_activation_open(unit, "disembark"):
 		return
 	if army_manager.set_unit_embarked(unit, null, false, Vector3.INF, override_spots):
+		CoreActivation.note_exit(get_node_or_null("/root/Main"), unit, tr)
 		if network_manager:
 			network_manager.broadcast_unit_embark(unit.unit_id, tr.unit_id, false)
 			# #210: a ghost-placed exit uses PLAYER spots — the remote side auto-placed on the
@@ -2886,7 +2911,16 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 		# activation ends the normal way (the shot, or the player's hand-over); what the round
 		# forbids is embarking again (gate above). Only the exit round is stamped here.
 		if _activation_economy_on():
-			unit.unit_properties["disembarked_round"] = army_manager.current_round
+			# The exit is a move of this unit: `exit_move_round` holds until its activation ends (GameUnit.activate).
+			var exit_round: int = army_manager.current_round
+			for member: GameUnit in [unit] + unit.get_attached_heroes():   # a joined hero got out and moved with it
+				for key in ["disembarked_round", "exit_move_round", "moved_round", "act_moved_round"]:
+					member.unit_properties[key] = exit_round
+				if network_manager != null and network_manager.has_method("broadcast_unit_property") and network_manager.is_multiplayer_active():
+					network_manager.broadcast_unit_property(member, "disembarked_round", exit_round)
+					network_manager.broadcast_unit_property(member, "exit_move_round", exit_round)
+					network_manager.broadcast_unit_property(member, "moved_round", exit_round)
+					network_manager.broadcast_unit_property(member, "act_moved_round", exit_round)
 			_travel_transport_log("%s disembarks from %s (Advance exit, fully within 6\") — it may still shoot this activation (%s)" % [
 				str(unit.unit_properties.get("name", "unit")), str(tr.unit_properties.get("name", "transport")), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))])
 		else:
@@ -2896,10 +2930,11 @@ func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 
 ## #209 — whether the transport activation economy is running. Embark/disembark are "any move
 ## action" then (GF v3.5.1 p.15), so they consume the acting unit's activation; during
-## deployment's reserve loading nothing is consumed, like dice and rulers. Solo AND MP (audit
-## row 48 — the flag is the same bookkeeping a player could already set by hand via the manual
-## Activate toggle; no turn-order enforcement is implied), but NOT the free offline sandbox:
-## there the transport move stays free, exactly as before.
+## deployment's reserve loading nothing is consumed, like dice and rulers. Solo, MP and a local
+## table for two people with rules on Automatic (audit row 48 — the flag is the same bookkeeping
+## a player could already set by hand via the manual Activate toggle; no turn-order enforcement
+## is implied), but NOT the free offline sandbox: there the transport move stays free, exactly
+## as before.
 func _activation_economy_on() -> bool:
 	if army_manager != null and army_manager.is_deployment_phase():
 		return false
@@ -2907,7 +2942,7 @@ func _activation_economy_on() -> bool:
 		return true
 	var main_node := get_node_or_null("/root/Main")
 	return main_node != null and main_node.has_method("_solo_alternation_active") \
-			and main_node._solo_alternation_active()
+			and (main_node._solo_alternation_active() or main_node._solo_engine_automatic())
 
 
 ## The unit may still spend its activation on a transport move (#209). Refusal is logged —
@@ -3059,7 +3094,7 @@ func _offer_spill_ghost(transport: GameUnit, unit: GameUnit) -> void:
 	var blockers: Array = []
 	for g in army_manager.get_all_game_units():
 		var gu := g as GameUnit
-		if gu == null or chain.has(gu) or SoloController.unit_in_reserve(gu):
+		if gu == null or chain.has(gu) or SoloController.off_field(gu):
 			continue
 		for m2 in gu.get_alive_models():
 			var mi2 := m2 as ModelInstance

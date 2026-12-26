@@ -506,6 +506,27 @@ fn r6_wound_alloc_joined_hero_chain_model_set() {
 // ---- Retaliate, Deathstrike, Self-Destruct (both directions), shared pool + Deadly ----
 
 #[test]
+fn protection_kept_on_retaliate_can_be_used_on_the_strike_back() {
+    let (st, mut stats) = melee_line(6.0, 2, 3, vec![blade(2, 1)], 2, 3, vec![blade(2, 1)]);
+    stats[0].ctx.regen_feat = 5;
+    stats[2].ctx.retaliate_hits_per_wound = 1;
+    let feat = crate::dice::Feat::Protection;
+    let play = |first: &str, second: &str| {
+        let answers = vec![Begin, charge_intent("b"),
+            Choice { id: feat.id("retaliate", "a"), option: first.into() },
+            Choice { id: feat.id("melee", "a"), option: second.into() }];
+        drive_charge(&stats, &st, &flat_board(), answers, hit_fail_pass)
+    };
+    let ActStep::NeedChoice { id, owner, .. } = play("keep", "") else { panic!("no second offer") };
+    assert_eq!((id, owner), (feat.id("melee", "a"), "a".into()));
+    for answers in [("keep", "use"), ("use", "")] {
+        let ActStep::Done { state, .. } = play(answers.0, answers.1) else { panic!("expected one spend") };
+        assert_eq!(state.feats_used[0], ["Protection Feat"]);
+        assert_eq!(state.wounds[0].iter().sum::<i64>(), 4);
+    }
+}
+
+#[test]
 fn r8_retaliate_deathstrike_selfdestruct_and_shared_pool_deadly() {
     let terrain = flat_board();
 
@@ -978,8 +999,202 @@ fn player_retreat_after_being_charged_needs_a_legal_move_and_an_enemy_in_reach()
     };
     unchanged(198, &st);
     st.retreating_strike_round[2] = st.round;
-    unchanged(199, &st);
+    let ActStep::NeedChoice { options, .. } = run(199, &st, "") else { panic!("spent strike cost the step") };
+    assert_eq!(options, ["3", "step", "Hit & Run Fighter"]);
     st.retreating_strike_round[2] = -1;
     Rc::get_mut(&mut st.profiles).unwrap().list[2].game_system = "aofr".into();
     unchanged(199, &st);
+}
+
+fn charger_with_strike(tough: i64, other: [f64; 2]) -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = melee_line(6.0, 1, 9, vec![blade(1, 1)], 1, tough, vec![]);
+    statics[0].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec {
+        name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into(),
+    }];
+    st.positions[3][0] = [other[0] * IN2M, 0.0, other[1] * IN2M];
+    st.objectives.clear();
+    (st, statics)
+}
+
+#[test]
+fn player_retreat_charge_chooses_after_separating_even_with_an_automatic_move() {
+    let (mut st, statics) = charger_with_strike(30, [4.0, 3.5]);
+    let run = |epoch, state: &State, answer: &str| {
+        drive_charge_at(Seams { rules_epoch: epoch, ..melee_seams() }, &statics, state, &flat_board(),
+            vec![Begin, charge_intent("b"), Choice { id: "post_melee:a".into(), option: "auto".into() },
+                Choice { id: "post_melee:a:target".into(), option: answer.into() }], hit_fail_pass)
+    };
+    let ActStep::NeedChoice { id, owner, options, landings, .. } = run(199, &st, "") else { panic!("no charger pick") };
+    assert_eq!((id.as_str(), owner.as_str()), ("post_melee:a:target", "a"));
+    assert_eq!(options, ["b", "b2"]);
+    let at = landings.iter().rev().find(|l| l.unit == 0 && !l.moved_to.is_empty()).unwrap().moved_to[0];
+    assert!((at[0] / IN2M - 4.0).abs() < 0.05);
+    assert!(matches!(run(199, &st, "a2"), ActStep::Refused { .. }));
+    for (epoch, answer, expected) in [(198, "", (27, 1)), (199, "auto", (27, 1)), (199, "b2", (29, 0))] {
+        let ActStep::Done { state, lines, .. } = run(epoch, &st, answer) else { panic!("pick {answer}") };
+        assert_eq!((state.wounds[2][0], state.alive[3]), expected, "{epoch} {answer}");
+        assert_eq!(lines.iter().filter(|l| l.text.starts_with("Retreating Strike:")).count(), 1);
+    }
+    st.retreating_strike_round[0] = st.round;
+    assert!(matches!(run(199, &st, ""), ActStep::Done { state, .. } if state.wounds[2][0] == 29 && state.alive[3] == 1));
+}
+
+#[test]
+fn player_retreat_charge_automatic_consolidation_checks_the_landing_from_199() {
+    let (mut st, statics) = charger_with_strike(1, [5.0, 5.5]);
+    let run = |epoch, state: &State, hits: bool| {
+        let ActStep::Done { state, lines, .. } = drive_charge_at(Seams { rules_epoch: epoch, ..melee_seams() },
+            &statics, state, &flat_board(), vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!("no result") };
+        assert_eq!(state.alive[2], 0);
+        assert!(lines.iter().any(|l| l.text.contains("consolidates up to")));
+        assert_eq!(state.alive[3] == 0, hits, "epoch {epoch}");
+        assert_eq!(lines.iter().filter(|l| l.text.starts_with("Retreating Strike:")).count(), usize::from(hits));
+    };
+    run(198, &st, false);
+    run(199, &st, true);
+    st.retreating_strike_round[0] = st.round;
+    run(199, &st, false);
+    st.retreating_strike_round[0] = -1;
+    st.positions[3][0][2] = 8.0 * IN2M;
+    run(199, &st, false);
+}
+
+#[test]
+fn player_retreat_charge_holding_after_a_win_does_not_spend_a_strike() {
+    // The second enemy is in reach already. Resubmitting the same base is not a move.
+    let (st, statics) = charger_with_strike(1, [5.0, 3.0]);
+    let run = |option: String| drive_charge_at(Seams { rules_epoch: 199, ..melee_seams() },
+        &statics, &st, &flat_board(), vec![Begin, charge_intent("b"),
+            Choice { id: "post_melee:a".into(), option },
+            Choice { id: "post_melee:a:target".into(), option: String::new() }], hit_fail_pass);
+    let ActStep::NeedChoice { landings, .. } = run(String::new()) else { panic!("no consolidation") };
+    let p = landings.iter().rev().find(|l| l.unit == 0 && !l.moved_to.is_empty()).unwrap().moved_to[0];
+    let ActStep::Done { state, lines, .. } = run(format!("0:{},0,{}", p[0], p[2])) else { panic!("did not hold") };
+    assert!(lines.iter().any(|l| l.text.contains("holds its ground")));
+    assert_eq!((state.alive[2], state.alive[3]), (0, 1));
+    assert_ne!(state.retreating_strike_round[0], state.round);
+    assert!(!lines.iter().any(|l| l.text.starts_with("Retreating Strike:")));
+}
+
+#[path = "activation_charger_step.rs"]
+mod charger_step;
+
+#[path = "activation_other_moves_dangerous.rs"]
+mod other_moves_dangerous;
+
+#[path = "activation_landing_questions.rs"]
+mod landing_questions;
+
+#[path = "activation_strike_defenders.rs"]
+mod strike_defenders;
+
+fn charged_step(st: &State, stats: &[UnitStatic], answer: &str, epoch: u32, owner: bool) -> ActStep {
+    let intent = Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true,
+        no_defender_step: owner, teleport: None };
+    drive_charge_at(Seams { rules_epoch: epoch, ..melee_seams() }, stats, st, &flat_board(),
+        vec![Begin, intent, Choice { id: "post_melee:b:step".into(), option: answer.into() }],
+        |kind, n| vec![if kind == "morale" { 6 } else { 1 }; n])
+}
+
+#[test]
+fn charged_step_without_a_strike_uses_the_rule_band() {
+    for (rule, band) in [("Hit & Run", 3), ("Enhanced Harassing", 6)] {
+        let (st, mut stats) = melee_line(6.0, 1, 30, vec![blade(1, 1)], 1, 9, vec![]);
+        stats[2].hit_and_run_active = true;
+        stats[2].hit_and_run_rule = rule.into();
+        stats[2].hit_and_run_move_in = band as f32;
+        let run = |answer: &str| charged_step(&st, &stats, answer, 199, true);
+        let ActStep::NeedChoice { id, owner, options, landings, .. } = run("") else { panic!("{rule}: no step") };
+        assert_eq!((id.as_str(), owner.as_str()), ("post_melee:b:step", "b"));
+        assert_eq!(options, [band.to_string(), "step".into(), rule.into()]);
+        let base = landings.iter().rev().find(|l| l.unit == 2 && !l.moved_to.is_empty()).unwrap().moved_to[0];
+        let drag = |n: f64| format!("0:{},0,{}", base[0] + n * IN2M, base[2]);
+        assert!(matches!(run(&drag(band as f64 + 0.5)), ActStep::Refused { reason, .. } if reason.contains(rule)));
+        for (answer, moved) in [("stay".into(), false), (drag(0.0), false), (drag(band as f64), true)] {
+            let ActStep::Done { state, lines, .. } = run(&answer) else { panic!("failed step {answer}") };
+            assert_eq!(state.hit_and_run_round[2] == st.round, moved);
+            assert_eq!(state.moved_round[2] == st.round, moved);
+            assert_eq!(lines.iter().filter(|l| l.text.starts_with(rule)).count(), 1);
+            assert!(!lines.iter().any(|l| l.text.contains("its player moves it") || l.text.contains("Retreating Strike")));
+        }
+    }
+}
+
+#[test]
+fn charged_step_takes_the_whole_group_or_nobody() {
+    let (mut st, mut stats) = melee_line(6.0, 1, 30, vec![blade(1, 1)], 1, 9, vec![]);
+    st.positions[3] = vec![[6.0 * IN2M, 0.0, -1.5 * IN2M]];
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![], vec![], vec![3], vec![]]), Rc::new(vec![None, None, None, Some(2)]));
+    stats[3].hit_and_run_active = true;
+    assert!(matches!(charged_step(&st, &stats, "", 199, true), ActStep::Done { lines, .. }
+        if lines.iter().any(|l| l.text.contains("not every model"))));
+    stats[2].hit_and_run_active = true;
+    let ActStep::NeedChoice { landings, .. } = charged_step(&st, &stats, "", 199, true) else { panic!() };
+    let at = |u| landings.iter().rev().find(|l| l.unit == u && !l.moved_to.is_empty()).unwrap().moved_to[0];
+    let drag = format!("0:{},0,{};1:{},0,{}", at(2)[0] + IN2M, at(2)[2], at(3)[0] + IN2M, at(3)[2]);
+    let ActStep::Done { state, .. } = charged_step(&st, &stats, &drag, 199, true) else { panic!() };
+    for u in [2, 3] {
+        assert!((state.positions[u][0][0] - at(u)[0] - IN2M).abs() < 1e-6);
+    }
+    for (epoch, owner) in [(198, true), (199, false)] {
+        assert!(matches!(charged_step(&st, &stats, "", epoch, owner), ActStep::Done { .. }));
+    }
+    st.hit_and_run_round[2] = st.round;
+    assert!(matches!(charged_step(&st, &stats, "", 199, true), ActStep::Done { .. }));
+}
+
+#[test]
+fn charged_step_requires_a_surviving_steady_defender() {
+    for b in [1, 2, 9] {
+        let (st, mut stats) = melee_line(6.0, 1, 9, vec![blade(1, 1)], 1, b, vec![]);
+        stats[2].hit_and_run_active = true;
+        let intent = Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true,
+            no_defender_step: true, teleport: None };
+        let ActStep::Done { state, lines, .. } = drive_charge_at(Seams { rules_epoch: 199, ..melee_seams() },
+            &stats, &st, &flat_board(), vec![Begin, intent, Choice { id: "post_melee:b:step".into(), option: String::new() }],
+            hit_fail_rout) else { panic!("unexpected step for defender with Tough({b})") };
+        assert_eq!((state.alive[2] == 0, state.shaken[2]), (b <= 2, b == 9), "Tough({b})");
+        assert!(!lines.iter().any(|l| l.text.contains("Hit & Run")));
+    }
+}
+
+#[test]
+fn the_charged_players_step_names_the_printed_rule_even_with_a_strike() {
+    for (name, strike) in [("Harassing", true), ("Harassing", false), ("Guerrilla", false)] {
+        let (mut st, mut stats) = melee_line(6.0, 1, 30, vec![blade(1, 1)], 1, 9, vec![]);
+        stats[2].hit_and_run_active = true;
+        Rc::get_mut(&mut st.profiles).unwrap().list[2].special_rules.push(name.into());
+        if strike { stats[2].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec {
+            name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into(),
+        }]; }
+        let ActStep::NeedChoice { options, .. } = charged_step(&st, &stats, "", 199, true) else { panic!() };
+        assert_eq!(options[2], name);
+        assert_eq!(options.len(), if strike { 4 } else { 3 });
+    }
+}
+
+#[test]
+fn charged_harassing_step_after_killing_the_charger_with_or_without_a_ready_strike() {
+    for strike in [false, true] {
+        let (mut st, mut stats) = melee_line(6.0, 1, 1, vec![], 1, 9, vec![blade(4, 1)]);
+        stats[2].hit_and_run_active = true;
+        Rc::get_mut(&mut st.profiles).unwrap().list[2].special_rules.push("Harassing".into());
+        if strike { stats[2].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec {
+            name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into(),
+        }]; }
+        let intent = Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true,
+            no_defender_step: true, teleport: None };
+        let run = |answer: &str| drive_charge_at(Seams { rules_epoch: 199, ..melee_seams() }, &stats, &st,
+            &flat_board(), vec![Begin, intent.clone(), Choice { id: "post_melee:b:step".into(), option: answer.into() }], hit_fail_rout);
+        let ActStep::NeedChoice { id, owner, options, landings, .. } = run("") else { panic!("no step after strike back, strike={strike}") };
+        assert_eq!((id.as_str(), owner.as_str()), ("post_melee:b:step", "b"));
+        assert_eq!(options[2], "Harassing");
+        assert_eq!(options.len(), if strike { 4 } else { 3 });
+        let base = landings.iter().rev().find(|l| l.unit == 2 && !l.moved_to.is_empty()).unwrap().moved_to[0];
+        let drag = format!("0:{},0,{}", base[0] + IN2M, base[2]);
+        let ActStep::Done { state, .. } = run(&drag) else { panic!("step failed, strike={strike}") };
+        assert_eq!(state.alive[0], 0);
+        assert_eq!(state.hit_and_run_round[2], st.round);
+        assert!((state.positions[2][0][0] - base[0] - IN2M).abs() < 1e-6);
+    }
 }

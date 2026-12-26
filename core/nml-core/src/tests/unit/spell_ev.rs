@@ -139,3 +139,20 @@ fn spell_modifier_delta_and_side_ev_match_script_vectors() {
         assert!((got_s - want_s).abs() <= 1e-12, "{lbl} side: got {got_s}, want {want_s}");
     }
 }
+
+/// RED: a -1 to hit cast on an attacker with a +1 and an Unstoppable weapon was priced as if it took the +1 away. The weapon
+/// ignores it, so it is worth nothing; a plain weapon loses the hits.
+#[test]
+fn a_to_hit_debuff_is_worth_nothing_against_an_unstoppable_weapon() {
+    let epoch = crate::acts::EPOCH_199_MARK_GRANTS;
+    let att = Ctx { quality: 4, models: 1, hit_mod: 1, held: true, rules_epoch: epoch, v36_rules: true, modifier_sum: true, ..Ctx::default() };
+    let def = Ctx { hit_mod: 0, defense: 4, tough: 1, ..att };
+    let hex = SpellEffect { scope: String::new(), hit_mod: Some(-1), def_mod: None, grants_rule: String::new() };
+    for (range, ranged) in [(18, true), (0, false)] {
+        for unstoppable in [true, false] {
+            let gun = EvProfile { profile: ShootProfile { attacks: 6, range, unstoppable_ev: unstoppable, ..ShootProfile::default() }, ..EvProfile::default() };
+            let worth = spell_ev::spell_modifier_delta(&[gun], &att, &def, &hex, ranged, 9.0, !ranged);
+            assert_eq!(worth == 0.0, unstoppable, "range {range}, Unstoppable {unstoppable}: {worth}");
+        }
+    }
+}

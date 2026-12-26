@@ -102,7 +102,7 @@ fn players_alternate_one_unit_each_from_the_roll_off_winner() {
     assert_eq!(deploy_order_break(false, 2, 1, 1, 4, 2, false), None);
 }
 
-/// 3.6.1 army-book Scout: "After all other units are deployed, may be deployed ...": a Scout placed while non-Scout
+/// 3.6.1 army-book Scout: a Scout waits until every non-Scout unit is down: a Scout placed while non-Scout
 /// units of either side are still waiting breaks the order; a Scout is no unit of the alternation.
 #[test]
 fn a_scout_waits_until_every_other_unit_is_down() {
@@ -112,9 +112,9 @@ fn a_scout_waits_until_every_other_unit_is_down() {
     assert_eq!(deploy_order_break(true, 0, 1, 1, 9, 0, false), None, "Scouts are not counted against the alternation");
 }
 
-/// GF / AoF Advanced Rulebook 3.6.0 p.6 "Once all units have been deployed, the game begins": a unit still on the tray
-/// holds the start, unless it is set aside (Ambush "May be set aside before deployment", a mission reserve), rides in a
-/// transport ("Transports may deploy with units inside"), is a joined Hero or is dead.
+/// The start gate (GF / AoF Advanced Rulebook 3.6.0 p.6): a unit still on the tray holds the start unless it is set
+/// aside (Ambush, mission reserve), rides in a transport, is a joined Hero or is dead. Scouts are not exempt:
+/// their placement is part of deployment.
 #[test]
 fn play_starts_only_when_every_unit_is_deployed_or_set_aside() {
     use crate::deployment::{deploy_start_refusal, GateUnit};

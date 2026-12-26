@@ -1,8 +1,8 @@
 //! The roll-off winner of one pair of dice and the first Re-Deployment side, as the core names them
 //! (`deployment::roll_off_winner`, `deployment::redeploy_first_side`). Book text: GF / AoF Advanced Rulebook v3.6.0 p.4
-//! ROLL-OFFS ("The player with the highest result wins the roll-off, and in the event of a tie the players must re-roll")
-//! and p.7 ("On the first round of the game, the player that won the deployment roll-off gets the first turn"); army
-//! books 3.6.1 Re-Deployment ("starting with the player that activates next").
+//! ROLL-OFFS: highest wins, tie re-rolled (core `roll_off`); the winner starts round one (p.7).
+//! Army books 3.6.1 Re-Deployment starts with the side that activates next. These tests pin the
+//! order the core hands back to the table.
 
 use crate::deployment::{redeploy_first_side, roll_off_seeded, roll_off_winner};
 

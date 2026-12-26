@@ -169,21 +169,18 @@ static func _stamp_hero_aura(units: Dictionary) -> void:
 
 
 
-## Ruling D16: the twin of the core's `rules::carries_command` - the AoF: Skirmish book limits command groups
-## (`Book::one_command_upgrade_each`) and the unit has a Banner or a Musician.
 ## Public for the owner's pick door (CommandPicks): the same test the capture and CR3 read.
 static func carries_command(u: GameUnit) -> bool:
 	return _carries_command(u)
 
 
 static func _carries_command(u: GameUnit) -> bool:
-	if str(u.unit_properties.get("game_system", "")) != "aofs" or u.models.is_empty():
-		return false
-	var rules: Array = u.get_special_rules()
-	return rules.has("Banner") or rules.has("Musician")
+	return not u.models.is_empty() and CoreActivation.rules_core().carries_command(
+		str(u.unit_properties.get("game_system", "")),
+		PackedStringArray(u.get_special_rules()), AiActRecorder.rules_epoch)
 
 
-## Ruling D16, CMD-ROUNDTRIP step CR3: at game start each AoF: Skirmish command-group unit without picks gets the core's
+## At game start each command-group unit without picks gets the core's
 ## default (`NmlCore.default_command_picks`, the two nearest living friendly units) in `unit_properties["command_picks"]`.
 ## Returns one battle-log line per such unit. `core` is for the tests; null builds one when a unit needs it.
 static func default_command_picks(army: OPRArmyManager, core: Object = null) -> Array[String]:
@@ -203,8 +200,9 @@ static func default_command_picks(army: OPRArmyManager, core: Object = null) -> 
 		if core == null:
 			core = ClassDB.instantiate("NmlCore")
 		var rest := others.filter(func(o: Array) -> bool: return o[0] != str(uid) and not chosen.has(o[0]))
-		var picks := chosen + Array(core.default_command_picks("aofs", PackedStringArray(u.get_special_rules()),
-			int(u.unit_properties.get("player_id", 0)), at, rest)).slice(0, 2 - chosen.size())
+		var picks := chosen + Array(core.default_command_picks(
+			str(u.unit_properties.get("game_system", "")), PackedStringArray(u.get_special_rules()),
+			int(u.unit_properties.get("player_id", 0)), at, rest, AiActRecorder.rules_epoch)).slice(0, 2 - chosen.size())
 		u.unit_properties["command_picks"] = picks
 		var names := PackedStringArray()
 		for k in picks:
@@ -217,6 +215,8 @@ static func default_command_picks(army: OPRArmyManager, core: Object = null) -> 
 
 ## The centre (world XZ) of a unit's living models on the table, the core's `geom::centre`; null when none stands.
 static func _living_centre(u: GameUnit) -> Variant:
+	if SoloController.is_passenger(u):
+		return null
 	var sum := Vector2.ZERO
 	var n := 0
 	for m in u.models:
@@ -255,13 +255,13 @@ static func _bearer_slot(u: GameUnit, k: int) -> int:
 
 ## Tray-exact S2 — what SoloController.casualty_order (solo_controller.gd:9151-9220) ranks ONE model by:
 ## its weapon entries by name (duplicates kept), its equipment count and its own Tough. The Rust core
-## reads the list as the plain state's per-unit `kits` (core/nml-core/src/io.rs PlainKit).
+## reads the list as the plain state's per-unit `kits` (core/nml-core/src/io.rs PlainKit), an aura's carrier with `auras`.
 static func _model_kit(m: ModelInstance) -> Dictionary:
 	var names: Array = []
 	for w in m.properties.get("weapons", []) as Array:
 		names.append(str((w as Dictionary).get("name", "")))
-	return {"weapons": names, "equipment": (m.properties.get("equipment", []) as Array).size(),
-		"wounds_max": int(m.wounds_max)}
+	return AuraPicks.kit_of({"weapons": names, "equipment": (m.properties.get("equipment", []) as Array).size(),
+		"wounds_max": int(m.wounds_max)}, m)
 
 
 ## Line-of-sight answers kept across snapshots: one decision takes 4-16 snapshots, mostly of an unchanged board, and
@@ -282,10 +282,13 @@ static func _stamp_los(units: Dictionary, los_of: Callable, key: Variant) -> voi
 			continue
 		var matrix := {}
 		if not su.get("dormant", false):   # a sleeper neither sees nor is probed
+			# Missing sight answers mean clear sight. An empty host may still have a standing Hero.
+			var aboard := SoloController.is_passenger(su["unit"])
 			for ok in units:
 				var other: Dictionary = units[ok]
 				if not other.get("dormant", false) and int(other["player"]) != int(su["player"]):
-					matrix[ok] = bool(los_of.call(su["unit"], other["unit"]))
+					matrix[ok] = not aboard and not SoloController.is_passenger(other["unit"]) \
+						and bool(los_of.call(su["unit"], other["unit"]))
 		su["los"] = matrix
 		fresh[k] = matrix.duplicate()
 	if key == null or cached is Dictionary:
@@ -297,7 +300,7 @@ static func _stamp_los(units: Dictionary, los_of: Callable, key: Variant) -> voi
 
 ## The cache key of one board: the checker itself, the caller's environment (the wired checkers and the terrain
 ## revision), the rules epoch and EVERY unit - not only a pair's two - because other units' bases block sight
-## (GF/AoF v3.5.1 p.5): its reserve state, joins, Aircraft flag and per standing model the node, place, facing and
+## (GF/AoF v3.5.1 p.5): its reserve and transport state, joins, Aircraft flag and per standing model the node, place, facing and
 ## base. Compared by value (a Dictionary key), so two different boards never share answers. Plain values only: a
 ## Callable kept in a static outlives its script at shutdown and corrupts the heap (`los_env` holds ids, no Callables).
 static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -> Array:
@@ -315,7 +318,7 @@ static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -
 			if node != null and is_instance_valid(node):
 				models.append_array([node.get_instance_id(), node.global_position, node.global_rotation.y,
 					SoloController.model_base_radius_m(m), SoloController.sight_axes_mm(m)])
-		board.append([uid, u.get_instance_id(), SoloController.unit_in_reserve(u),
+		board.append([uid, u.get_instance_id(), SoloController.unit_in_reserve(u), SoloController.is_passenger(u),
 			(host as GameUnit).get_instance_id() if host is GameUnit else 0, heroes, SoloController.is_aircraft(u), models])
 	return board
 
@@ -343,6 +346,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		if not dormant and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 			var host_gu: Variant = u.get_attached_to()
 			dormant = host_gu is GameUnit and SoloController.unit_in_reserve(host_gu as GameUnit)
+		var aboard := SoloController.is_passenger(u)
 		var dormant_wounds: Array = []
 		for m in u.models:
 			if dormant:
@@ -350,7 +354,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 					dormant_wounds.append(m.wounds_current)
 				continue
 			if m.is_alive and m.node != null:
-				positions.append(m.node.global_position)
+				if not aboard:
+					positions.append(m.node.global_position)
 				wounds.append(m.wounds_current)
 				# BASE RADIUS per living model, aligned with positions: the book
 				# measures a marker from the closest point of the BASE, not from
@@ -383,9 +388,9 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			"ambush_arrived_round": int(u.unit_properties.get("ambush_arrived_round", -1)),
 			"player": int(u.unit_properties.get("player_id", 0)),
 			"positions": positions,
-			"alive": positions.size(),
+			"alive": wounds.size(),
 			"wounds": wounds,
-			"in_cover": bool(cover_of.call(u)) if cover_of.is_valid() else false,
+			"in_cover": bool(cover_of.call(u)) if not aboard and cover_of.is_valid() else false,
 			# Gap 18a: Banner/attached-hero morale bonus, stamped ONCE — the rollout
 			# must never walk the rules registry per activation.
 			"morale_bonus": SoloController.morale_bonus_of(u),
@@ -400,13 +405,13 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			"fatigued": u.is_fatigued,
 			"activated": u.is_activated,
 			"casts": u.casts_current,
-		}
+		}.merged({"lends": u.pool.casts_current} if u.pool != null else {}).merged(AuraPicks.carried_entry(u))   # both only if held
 		# AoF: Regiments pose from the tray's layout (`RegimentTray.core_pose`).
 		if not dormant and not positions.is_empty() and str(u.unit_properties.get("game_system", "")) == "aofr":
 			var raw_reg: Variant = army.regiments.get(u.unit_id) if army.regiments is Dictionary else null
 			if raw_reg is Regiment and is_instance_valid((raw_reg as Regiment).tray):
 				(units[uid] as Dictionary).merge((raw_reg as Regiment).tray.core_pose())
-		# Ruling D16 (CMD-ROUNDTRIP): an AoF: Skirmish command group's bearer as the core counts it (io.rs `cmd_bearer`):
+		# Ruling D16 (CMD-ROUNDTRIP): the command-group bearer as the core counts it (io.rs `cmd_bearer`):
 		# its slot among the living models while it lives, -1 once it is killed. KIT-BEARER-NAME: the bearer is the model
 		# the import gave the Banner or Musician (opr_api_client `_apply_selected_upgrade_rules` -> its equipment, the base
 		# ring); a list that names none falls back to the LAST model. No key for every other unit or one off the table.
@@ -513,13 +518,13 @@ static func mask_secret_for(mk: Dictionary, viewer: int) -> Dictionary:
 ## per unit — the GameUnit-read data resolve()/score() close over (enumerated
 ## at _unit_profile below). One read per unit per call; no cache needed.
 const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "in_cover", "shaken", "fatigued",
-	"activated", "casts", "mods", "mods_base", "aircraft", "ambush_arrived_round",
+	"activated", "casts", "lends", "mods", "mods_base", "aircraft", "ambush_arrived_round",
 	"player", "morale_bonus", "dormant", "dormant_models", "dormant_wounds",
 	"earliest_arrival_round", "wound_frac",   # wound_frac: _apply_expected_wounds :1039/:1041
 	"attached", "attached_to",   # NML-1073 S1: capture()'s attachment keys, verbatim
 	"kits",   # tray-exact S2: casualty_order's per-model read, aligned with positions (io.rs PlainKit)
 	"cmd_bearer",   # ruling D16: the command-group bearer's slot, -1 = killed (io.rs `cmd_bearer`)
-	"cmd_musician"]   # KIT-BEARER-NAME: the Musician's own bearer slot when another model carries it (io.rs `cmd_musician`)
+	"cmd_musician", "carried_rules"]   # KIT-BEARER-NAME: the Musician's own slot; rule -> item carriers at the start (io.rs)
 ## `with_profile` false skips the per-unit STATIC profile (identical on every
 ## node of one game — a recorder that already wrote it once, e.g. NML-1073's
 ## nodes.jsonl header line, passes false to save the recompute AND the bytes).
@@ -658,7 +663,7 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 		# Carried so the `strength_by_points` eval arm can weight presence by price.
 		"cost": u.get_cost(),
 		"wounds_max": wounds_max, "model_count": u.models.size(), "weapons": weapons,
-		"special_rules": u.get_special_rules(), "caster_value": u.get_caster_value(),
+		"special_rules": AuraPicks.kept_rules(u), "caster_value": u.get_caster_value(),
 		"move_bands": {"advance": float(bands.get("advance", 6)),
 			"rush": float(bands.get("rush", 12)), "charge": float(bands.get("charge", bands.get("rush", 12)))},
 		"base_radius": SoloController.model_base_radius_m(u.models[0]) \
@@ -706,6 +711,13 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 	return profile
 
 
+## A joined Hero brings its host's profile: Repel Ambushers runs from the whole unit.
+static func arrival_profile(u: GameUnit) -> Dictionary:
+	var host := u.get_attached_to() as GameUnit
+	var led := host != null and host.get_alive_count() > 0
+	return _unit_profile(u).merged({"host": _unit_profile(host)} if led else {})
+
+
 ## NML-1073 M2-5b: the DYNAMIC half of the profile above — every field whose
 ## value a LIVE game rewrites between two activations. The header writes the
 ## whole profile ONCE (at the first activation of a game), so a replay that
@@ -734,17 +746,23 @@ static func unit_profile_dyn(u: GameUnit) -> Dictionary:
 		"item_grants": _granted_rules(u),
 		"attached_hero_rules": _attached_hero_rules(u),
 		"shooting_range_bonus": CoreActivation.boardless_range_bonus_in(u),
-	}
+	}.merged(_bearer_rows(u))
+
+
+## From rules epoch 199: who of the unit bears an aura or an item, the unit first (`losses::Row`), so a rule ends with its bearer at once.
+static func _bearer_rows(u: GameUnit) -> Dictionary:
+	var rows := [] if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS or u.is_attached() else AuraPicks._members(u, true)
+	if rows.all(func(row: Array) -> bool: return row[2].is_empty() and row[3].is_empty()):
+		return {}
+	for i in rows.size():
+		rows[i].push_front(([u] + u.get_attached_heroes())[i].unit_id)
+	return {"joined": rows}
 
 
 ## Flattened item-granted rule names, in the iteration order rules_registry.gd:167
 ## walks them (`item_grants.values()` then each list in order).
 static func _granted_rules(u: GameUnit) -> Array:
-	var out: Array = []
-	for granted_list in (u.unit_properties.get("item_grants", {}) as Dictionary).values():
-		for granted in granted_list:
-			out.append(str(granted))
-	return out
+	return AuraPicks.item_rules(u)
 
 
 ## Special rules of every ALIVE attached hero — the quantifier the core's ev_rule_on_all
@@ -754,6 +772,6 @@ static func _attached_hero_rules(u: GameUnit) -> Array:
 	for h in u.get_attached_heroes():
 		var hero := h as GameUnit
 		if hero != null and hero.get_alive_count() > 0:
-			out.append(hero.get_special_rules())
+			out.append(AuraPicks.kept_rules(hero))
 	return out
 

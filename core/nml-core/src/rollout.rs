@@ -40,10 +40,9 @@ pub const LEAF_EVAL_VARIANT: i64 = 4;
 pub use crate::caster_tokens::CASTER_POINTS_CAP;
 
 /// PRIMITIVE "Coordinate", wave 4 — an ACTIVATION-ORDER effect, not a stat
-/// change (`main.gd:7954` classifies it exactly so): "At the end of this unit's
-/// activation, another friendly unit within 12\" that hasn't activated yet may
-/// be activated immediately. May not be used if this unit was activated via
-/// Coordinate." Word-identical in both snapshot books that carry it, and the
+/// change (`main.gd:7954` classifies it exactly so): at the end of this unit's
+/// activation, another friendly unit within 12" that has not activated yet may activate immediately. The rule cannot
+/// be used if this unit was itself activated via Coordinate. Word-identical in both snapshot books that carry it, and the
 /// table has shipped the whole flow since wave 4
 /// (`SoloController.coordinate_*`, solo_controller.gd:770-868, fired from
 /// `main._solo_after_activation` :1112). This is the SECOND user of the
@@ -56,7 +55,7 @@ pub use crate::caster_tokens::CASTER_POINTS_CAP;
 /// are here — `coordinate_refusal` (:792) plus the range read:
 ///   * DEAD — a bearer that did not survive its own activation hands nothing
 ///     off (maintainer ruling, :778); `alive[bearer] <= 0` refuses.
-///   * CHAIN — "May not be used if this unit was activated via Coordinate", so
+///   * CHAIN — a Coordinate-activated unit cannot use Coordinate again, so
 ///     at most TWO activations ever ride one hand-off (:780).
 ///   * NONE — nobody legal within the reach.
 ///   * The reach is the registry's own `range_in` (`coordinate_range_of` :803),
@@ -295,7 +294,10 @@ pub(crate) fn round_start_refresh(statics: &[UnitStatic], state: &mut State, i: 
         Rc::make_mut(&mut state.spells_tried)[i].clear();
     }
     let us = &statics[state.roster.profile[i]];
-    state.casts[i] = crate::caster_tokens::refill(state.casts[i], us.casts_per_round, us.caster_group, state.alive[i]);
+    // Without its Caster(X) model a unit has one income left, the accumulator's, and it goes to the pool it lends from.
+    let (own, lent) = if !us.is_caster && crate::sim::own_tokens(statics, state, i) { (0, us.casts_per_round) } else { (us.casts_per_round, us.lends_per_round) };
+    state.casts[i] = crate::caster_tokens::refill(state.casts[i], own, us.caster_group, state.alive[i], us.system, us.rules_epoch);
+    state.lends[i] = crate::caster_tokens::refill(state.lends[i], lent, false, state.alive[i], us.system, us.rules_epoch);
     if state.shaken[i]
         && ((!us.battleborn_recovery_rolls && us.battleborn_active)
             || (!us.steadfast_recovery_rolls
@@ -345,6 +347,7 @@ pub(crate) fn battleborn_recovery_roll(
     if face >= target as i64 {
         state.shaken[i] = false;
     }
+    crate::lent::spend(statics, state, i, crate::lent::Part::Recovery, false);
     if joined_once {
         let heroes: Vec<usize> = state.attached.get(i).cloned().unwrap_or_default();
         for h in heroes {
@@ -380,12 +383,10 @@ pub(crate) fn battleborn_recovery_roll(
 /// behaviour, not an oversight of this port.
 /// PRIMITIVE "withdraw and recreate", wave 4 — S5, the seam the plan records
 /// as missing ("no seam; the core creates units only at deployment"). Its
-/// first book user is `Reinforcement`, army books 3.6.1: "When a unit where all
-/// models have this rule is Shaken, you may remove it from the table as
-/// destroyed. At the beginning of the next round after a unit where all models
-/// have this rule is destroyed, after Ambushers have been deployed, you may
-/// place a new copy of it fully within 9" of any table edge, over 9" away from
-/// enemy units." (The 3.5.3 text read "Shaken or fully destroyed ... within
+/// first book user is `Reinforcement`, army books 3.6.1: a Shaken unit whose models all carry the rule may be removed
+/// from the table as destroyed; after a fully destroyed unit whose models all carry the rule, at the next round's start
+/// after Ambushers deploy, the owner may place a new copy wholly within 9" of a table edge and more than 9" from
+/// enemy units. (The 3.5.3 text read "Shaken or fully destroyed ... within
 /// 12""; the band depth comes from the rules map either way.)
 ///
 /// The table's round-start beat (`main._solo_round_start`, main.gd:10183-10191)
@@ -641,6 +642,7 @@ pub fn mint_template_slot(
     st.dormant_models.push(p.model_count.max(1));
     st.dormant_wounds.push(wounds);
     st.casts.push(0);
+    st.lends.push(0);
     st.morale_bonus.push(0);
     st.ambush_arrived_round.push(-1);
     st.earliest_arrival_round.push(-1);
@@ -649,6 +651,8 @@ pub fn mint_template_slot(
     st.wounds.push(Vec::new());
     Rc::make_mut(&mut st.radii).push(Vec::new());
     st.kits.push(Rc::new(Vec::new()));
+    st.bearers.push(Rc::default());
+    st.carried_rules.push(Rc::default());
     st.kit_names.push(Rc::new(Vec::new()));
     st.mods.push(crate::state::Mods::default());
     st.mods_base.push(Rc::new(crate::state::Mods::default()));

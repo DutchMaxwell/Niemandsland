@@ -89,7 +89,7 @@ static var mission_id: String = ""
 ## frozen `EPOCH_16_FREE_PLACEMENT` (acts.rs); this mirror never re-dates itself.
 const EPOCH_16_FREE_PLACEMENT := 16
 ## The frozen gate of the Surge-when-Shooting SCOPE (epoch 17, the sweep B fix):
-## "This model gets Surge when shooting" — the bonus hits stay on the shooting
+## Surge when Shooting scope: the bonus hits stay on the shooting
 ## profiles, the melee twin stays silent. Below it the entry replays the
 ## unscooped walk every corpus was recorded with. The core's own gate reads the
 ## frozen `EPOCH_17_SURGE_SCOPE` (acts.rs); this mirror never re-dates itself.
@@ -110,7 +110,7 @@ const EPOCH_44_SURGE_MARK := 44
 ## this mirror never re-dates itself.
 const EPOCH_27_TERRAIN_DEBUFF := 27
 ## The frozen gate of the Unstoppable-in-Melee CLAMP (epoch 35, sweep C — row
-## `Unstoppable in Melee`): "This model gets Unstoppable in melee." ignores all
+## `Unstoppable in Melee`): the core ignores all
 ## negative to-hit modifiers on its MELEE attacks — the table's melee strike
 ## clamp reads the name exactly, while the volley clamps keep the plain weapon
 ## flag. Below it the name fires only its Regeneration half (its Lacerate
@@ -891,7 +891,7 @@ static func _spawn_profiles(state: Dictionary) -> Dictionary:
 ## silent name-match fallback is the #823 fidelity break.
 static func _spawn_rule_strings(carrier: GameUnit) -> Array:
 	var seen := {}
-	for value: GameUnit in [carrier] + (carrier.unit_properties.get("attached_heroes", []) as Array):
+	for value: GameUnit in [carrier] + carrier.get_attached_heroes():
 		if value == null or bool(value.unit_properties.get("ambush_reserve", false)):
 			continue
 		for model in value.get_alive_models():
@@ -1107,7 +1107,7 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 		pu["charge_probe_r"] = _move_base_radius_of(u)
 		# Live rosters carry Array[String]. The binding also accepts dictionary entries in an untyped array.
 		var rules: Array = []
-		rules.assign(u.get_special_rules())
+		rules.assign(AuraPicks.kept_rules(u))
 		pu["charge_no_difficult"] = CoreActivation.rules_core().charge_ignores_difficult(rules)
 		pu["prof"] = BattleSim.unit_profile_dyn(u)
 		var sh := _melee_shroud_params(u, pu["prof"]["item_grants"])

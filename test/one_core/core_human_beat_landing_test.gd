@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 ## A player's pre-attack beat lands its core-written stamp without a core/table split. Since #4316 no table runs a player's
 ## beats: the rules core resolves them with the activation's action on every human door, so it is their first writer there,
 ## as on the AI door (`_beat_actor`, H-8).
-## Piercing Spotter (army book, GF High Elf Fleets 3.5.3, no page): "Once per activation, pick one enemy unit within 30" and in
-## line of sight of this model and roll one die, on a 4+ place a marker on it."
+## Piercing Spotter (army book, GF High Elf Fleets 3.5.3, no page): the core rolls its 4+ marker die
+## against a target within 30" in sight before the bearer's attacks.
 ## RED on main: the stamp lands with a push_error "land_delta: Spotter.piercing_spot_round differs (table -1, core 1)"
 ## (`_beat_actor` is null on the human doors).
 ## Real: the main scene, NmlCore, the human charge (`_run_human_attack`) and shoot (`human_shoot`) doors with their sessions.

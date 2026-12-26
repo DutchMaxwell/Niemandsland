@@ -49,12 +49,17 @@ pub struct Book {
     pub vertical_moves: bool,
     pub default_board_in: [f64; 2],
     /// At most one model per ARMY with each command upgrade (`COMMAND_UPGRADES`); `command_limit` checks a list.
-    pub one_command_upgrade_each: bool,    /// The epoch from which a carried "<X> Aura" reaches its bearer's unit AND up to two friendly units picked before the
+    pub one_command_upgrade_each: bool,
+    /// When Banner and Musician can also reach two picked friends, independently of any army limit.
+    pub command_picks_from: Option<u32>,
+    /// The epoch from which a carried "<X> Aura" reaches its bearer's unit AND up to two friendly units picked before the
     /// game (the skirmish army books' wording; `picked_auras`); `None` = the bearer's unit only (the mass-battle books).
     pub auras_pick_from: Option<u32>,
     /// AoF: Regiments Advanced Rules 3.6.1 Ambush: "may be deployed within 1\" of any table edge"; `Some((epoch, band_in))`
     /// from that epoch on, `None` = no edge band for this book.
     pub ambush_edge_band: Option<(u32, f64)>,
+    /// The epoch from which Caster Group counts as Caster(1) in this book (the skirmish books); `None` = the group form.
+    pub caster_group_one_from: Option<u32>,
 }
 
 const DEFAULT_HERO_AURA: HeroAura = HeroAura {
@@ -81,8 +86,10 @@ const BOOK_GF: Book = Book {
     vertical_moves: false,
     default_board_in: [72.0, 48.0],
     one_command_upgrade_each: false,
+    command_picks_from: None,
     auras_pick_from: None,
     ambush_edge_band: None,
+    caster_group_one_from: None,
 };
 
 // The 3.6 Firefight book prints a 9 in chain (p.7); the recorded 6 in stays below `EPOCH_98_FIREFIGHT_CHAIN`,
@@ -100,8 +107,10 @@ const BOOK_GFF: Book = Book {
     vertical_moves: true,
     default_board_in: [48.0, 48.0],
     one_command_upgrade_each: false,
+    command_picks_from: Some(crate::acts::EPOCH_199_MARK_GRANTS),
     auras_pick_from: Some(crate::acts::EPOCH_111_SKIRMISH_CATALOGUE),
     ambush_edge_band: None,
+    caster_group_one_from: Some(crate::acts::EPOCH_199_MARK_GRANTS),
 };
 
 const BOOK_AOF: Book = Book {
@@ -115,8 +124,10 @@ const BOOK_AOF: Book = Book {
     vertical_moves: false,
     default_board_in: [72.0, 48.0],
     one_command_upgrade_each: false,
+    command_picks_from: None,
     auras_pick_from: None,
     ambush_edge_band: None,
+    caster_group_one_from: None,
 };
 
 // The 3.6 Skirmish book prints 6 in (beginner's guide p.7), the same as today.
@@ -131,8 +142,10 @@ const BOOK_AOFS: Book = Book {
     vertical_moves: true,
     default_board_in: [48.0, 48.0],
     one_command_upgrade_each: true,
+    command_picks_from: Some(0),
     auras_pick_from: Some(crate::acts::EPOCH_111_SKIRMISH_CATALOGUE),
     ambush_edge_band: None,
+    caster_group_one_from: Some(crate::acts::EPOCH_199_MARK_GRANTS),
 };
 
 const BOOK_AOFR: Book = Book {
@@ -146,8 +159,10 @@ const BOOK_AOFR: Book = Book {
     vertical_moves: false,
     default_board_in: [72.0, 48.0],
     one_command_upgrade_each: false,
+    command_picks_from: None,
     auras_pick_from: None,
     ambush_edge_band: Some((crate::acts::PENDING_EPOCH_AOFR_AMBUSH_EDGE, 1.0)),
+    caster_group_one_from: None,
 };
 
 impl Book {
@@ -157,6 +172,18 @@ impl Book {
             Some((since, chain)) if crate::acts::rule_on(rules_epoch, since) => chain,
             _ => self.chain_in,
         }
+    }
+
+    /// Tough(X)+ threshold for Disintegrate and Obliterate: 9 in skirmish from 199, 3 otherwise.
+    pub fn tough_threshold_at(&self, rules_epoch: u32) -> i64 {
+        if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && matches!(self.system, "gff" | "aofs")
+        { 9 } else { 3 }
+    }
+
+    /// Whether Caster Group counts as Caster(1) at `rules_epoch` (skirmish books from their epoch on).
+    pub fn caster_group_one_at(&self, rules_epoch: u32) -> bool {
+        self.caster_group_one_from.is_some_and(|since| crate::acts::rule_on(rules_epoch, since))
     }
 
     /// The edge band an Ambush arrival must land within at `rules_epoch`, in inches: `None` below the book's epoch or
@@ -230,16 +257,13 @@ pub fn hero_join_refusal_for(
 /// The command upgrades a Skirmish army may field once each (AS36 p.13, maintainer ruling 24.11.).
 pub const COMMAND_UPGRADES: [&str; 3] = ["Sergeant", "Musician", "Banner"];
 
-/// A list's command upgrades checked against `system`'s book: `units` holds each unit's name and its picked upgrade
-/// labels, in list order. Where the book allows one model per army with each command upgrade, the second pick of one
-/// is refused, naming that unit and the upgrade; every other book accepts any list.
-/// Ruling D16: whether a unit of `system` with `rules` carries an AoF: Skirmish command group - its book limits them
-/// (`one_command_upgrade_each`) and it has Banner or Musician.
-pub fn carries_command(system: &str, rules: &[String]) -> bool {
-    book(system).one_command_upgrade_each && rules.iter().any(|r| r == "Banner" || r == "Musician")
+/// Firefight and Skirmish 3.6.1 let these upgrades reach picked units.
+pub fn carries_command(system: &str, rules: &[String], epoch: u32) -> bool {
+    book(system).command_picks_from.is_some_and(|since| crate::acts::rule_on(epoch, since))
+        && rules.iter().any(|r| r == "Banner" || r == "Musician")
 }
 
-/// AoF Skirmish 3.6.1, Banner and Musician. A named aura has its own
+/// Firefight and Skirmish 3.6.1, Banner and Musician. A named aura has its own
 /// catalogue entry. Preserve the table's reason order even on stale cards.
 pub fn command_pick_refusal(command: bool, aura: Option<bool>, deploying: bool, ai: bool, local: bool) -> &'static str {
     match aura {
@@ -392,7 +416,7 @@ pub struct LostAuraGrant {
 pub type AuraFallen = std::collections::BTreeMap<(String, String), Vec<String>>;
 
 /// Does a pick keep a fallen aura's grant? From `EPOCH_194_AURA_RESERVE_PICKS_KEEP` (GF: Firefight / AoF: Skirmish
-/// 3.6.1 army books: "If this model is killed, picked models that are deployed lose the rule"), a pick that is not on
+/// 3.6.1 army books: a killed bearer drops the rule from deployed picks), a pick that is not on
 /// the table when the bearer's chain falls keeps it; below, every pick loses it. The table asks the same answer.
 pub fn aura_pick_keeps(rules_epoch: u32, on_table: bool) -> bool {
     crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_194_AURA_RESERVE_PICKS_KEEP) && !on_table
@@ -443,13 +467,14 @@ pub fn drop_fallen_aura_grants_at(
                 let Some(&i) = state.roster.index.get(k) else { continue };
                 let pi = state.roster.profile[i];
                 let l = list.get_or_insert_with(|| state.profiles.list.clone());
-                let Some(at) = l.get(pi).and_then(|p| p.special_rules.iter().position(|r| *r == grant)) else { continue };
-                l[pi].special_rules.remove(at);
+                let Some(unit) = l.get(pi).filter(|p| p.special_rules.contains(&grant)).map(|p| (p.unit_id.clone(), p.name.clone())) else { continue };
+                // from every entry of the unit (`Profiles::lend`), so the grant does not come back when a lent rule is spent
+                l.iter_mut().filter(|p| p.unit_id == unit.0 && p.name == unit.1).for_each(|p| p.special_rules.retain(|r| *r != grant));
                 // a picked hero joined to a host: the host's list of its joined heroes' rules loses it too
                 if let Some(host) = state.attached_to.get(i).copied().flatten() {
                     let slot = state.attached.get(host).and_then(|hs| hs.iter().position(|&h| h == i));
-                    let hp = state.roster.profile[host];
-                    if let Some(hr) = slot.and_then(|s| l[hp].attached_hero_rules.get_mut(s)) {
+                    let host = l[state.roster.profile[host]].clone();
+                    for hr in l.iter_mut().filter(|p| p.unit_id == host.unit_id && p.name == host.name).filter_map(|p| p.attached_hero_rules.get_mut(slot?)) {
                         hr.retain(|r| *r != grant);
                     }
                 }
@@ -463,6 +488,9 @@ pub fn drop_fallen_aura_grants_at(
     (lost, kept_lines)
 }
 
+/// A list's command upgrades checked against `system`'s book: `units` holds each unit's name and its picked upgrade
+/// labels, in list order. Where the book allows one model per army with each command upgrade, the second pick of one
+/// is refused, naming that unit and the upgrade; every other book accepts any list.
 pub fn command_limit(system: &str, units: &[(String, Vec<String>)]) -> Result<(), String> {
     if !book(system).one_command_upgrade_each {
         return Ok(());
@@ -942,6 +970,11 @@ impl RulesMap {
         names
     }
 
+    /// Every rule name the book knows, the common ones first.
+    pub fn rule_names(&self, faction: &str) -> impl Iterator<Item = String> + '_ {
+        self.common.keys().cloned().chain(self.faction_rule_names(faction))
+    }
+
     /// `RulesRegistry.has_primitive` rules_registry.gd:73-75 — an unautomated
     /// entry carries an explicit `"primitive": null`, which must NOT count.
     pub fn has_primitive(&self, faction: &str, rule_name: &str) -> bool {
@@ -1022,7 +1055,7 @@ impl SpellBook {
 /// The registries, loaded once per repo root and cached per system slug.
 #[derive(Debug, Default)]
 pub struct Registries {
-    root: String,
+    pub(crate) root: String,
     rules: HashMap<String, RulesMap>,
     /// (system, faction) -> BOOK-ORDERED spell list (spells_registry.gd:13-14:
     /// the committed order IS rule data, never sort it).
@@ -1034,6 +1067,8 @@ pub struct Registries {
     /// The record epoch every rules map answers at (0 = pre-epoch, aliases off).
     /// `UnitStatic::build_for`/`unit::ctx_for` stamp the record's own epoch.
     rules_epoch: u32,
+    /// `lent_uses`, one per system, army book and epoch.
+    lent: HashMap<(u32, String, String), std::rc::Rc<std::collections::BTreeMap<String, crate::lent::LentUse>>>,
 }
 
 impl Registries {
@@ -1053,6 +1088,16 @@ impl Registries {
         for map in self.rules.values_mut() {
             map.rules_epoch = rules_epoch;
         }
+    }
+
+    /// What uses up each rule of an army book while a unit has it once (`lent`).
+    pub fn lent_uses(&mut self, system: &str, faction: &str) -> std::rc::Rc<std::collections::BTreeMap<String, crate::lent::LentUse>> {
+        let key = (self.rules_epoch, normalize_system(system), faction.to_string());
+        if !self.lent.contains_key(&key) {
+            let uses = std::rc::Rc::new(crate::lent::uses_of(self.rules_for(system), faction));
+            self.lent.insert(key.clone(), uses);
+        }
+        self.lent[&key].clone()
     }
 
     pub fn rules_for(&mut self, system: &str) -> &RulesMap {
@@ -1325,6 +1370,51 @@ mod tests {
     }
 
     use super::*;
+
+    /// Each line lists the system, book identifier and unique base rule names
+    /// from 3.6.1 units[].rules, weapons, items and upgrade package gains.
+    /// Derive identifiers from the book titles so lookup exercises aliases.
+    #[test]
+    fn every_printed_book_rule_has_a_live_primitive() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let mut books = BTreeSet::new();
+        let mut counts = BTreeMap::new();
+        let mut missing = Vec::new();
+        let epochs = BTreeSet::from([199, crate::acts::CURRENT_RULES_EPOCH]);
+        for line in include_str!("../tests/fixtures/book_rules_361.jsonl").lines() {
+            let (system, book, rules): (&str, &str, Vec<String>) =
+                serde_json::from_str(line).expect("system, book and rule names");
+            assert!(books.insert((system, book)), "duplicate {system}/{book}");
+            assert!(
+                rules.windows(2).all(|w| w[0] < w[1]),
+                "duplicate or unsorted rule in {system}/{book}"
+            );
+            let count = counts.entry(system).or_insert((0, 0));
+            count.0 += 1;
+            count.1 += rules.len();
+            for &epoch in &epochs {
+                reg.set_rules_epoch(epoch);
+                let map = reg.rules_for(system);
+                for rule in &rules {
+                    if !map.has_primitive(book, rule) {
+                        missing.push(format!("{epoch} {system}/{book}: {rule}"));
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            counts,
+            BTreeMap::from([
+                ("gf", (49, 2320)),
+                ("gff", (56, 2078)),
+                ("aof", (41, 1904)),
+                ("aofs", (48, 1879)),
+            ])
+        );
+        assert!(missing.is_empty(), "Missing book rules:\n{}", missing.join("\n"));
+    }
 
     #[test]
     fn movement_keeps_table_edges_and_the_full_aura_name() {

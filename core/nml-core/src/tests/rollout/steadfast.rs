@@ -5,9 +5,9 @@ use crate::rng::GodotRng;
     // ---------------- Steadfast round-start recovery (sweep H, epoch 40) ---
     //
     // THE RULE (gf/aof disciples + more — the registry `Steadfast;
-    // recover_target=4` entry): "If a unit where all models have this rule is
-    // Shaken at the beginning of the round, roll one die. On a 4+, it stops
-    // being Shaken." The table rolls the real die at its round-start beat
+    // recover_target=4` entry): if every model in a Shaken unit has this rule,
+    // roll one die at the start of the round and on 4+ the unit stops being
+    // Shaken. The table rolls the real die at its round-start beat
     // (`_solo_battleborn_recovery`, main.gd:10718): `_solo_tray_roll(1,
     // target, ..)` draws ONE seeded `randi_range(1, 6)` face per Shaken
     // eligible unit (main.gd:10730) and `AiCombatMath.battleborn_recovers`

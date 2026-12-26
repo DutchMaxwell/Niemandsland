@@ -29,7 +29,7 @@
 //! is `step_blocked` MINUS the avoid-cell tests — a model may legally
 //! REST in Difficult, so only walls and spacing discs are inviolable here.
 
-use super::cost::{cell_of, wall_blocks, zone_blocks, CellSet, Wall, Zone};
+use super::cost::{cell_of, wall_blocks, zone_stops, CellSet, Wall, Zone};
 use super::geom2::{
     add, distance_to, div, length, mul, normalized, path_crosses_wall, sub, world_before, V2,
 };
@@ -129,7 +129,7 @@ pub fn wall_zone_blocked(p: V2, c: V2, walls: &[Wall], clearance: f64, zones: &[
         return true;
     }
     for z in zones {
-        if zone_blocks(p, c, z.c, z.r) {
+        if zone_stops(p, c, z) {
             return true;
         }
     }

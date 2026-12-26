@@ -75,6 +75,9 @@ pub type CellBuild = std::hash::BuildHasherDefault<CellHasher>;
 pub struct Zone {
     pub c: V2,
     pub r: f64,
+    /// From `EPOCH_199_MARK_GRANTS`, the 1" round another unit's model: the whole leg decides whether a model on the ring or
+    /// inside it may leave (`zone_stops`).
+    pub whole_leg: bool,
 }
 
 /// An `opts["ledges"]` entry (heights B2, movement_planner.gd `ledge_crossings`) — a climbable edge
@@ -296,6 +299,18 @@ pub fn zone_blocks(p: V2, c: V2, centre: V2, r: f64) -> bool {
     distance_to(c, centre) <= d_p + EPS
 }
 
+/// Does the disc stop a model on its way from `p` to `c`? With `whole_leg` a leg is free when it never comes nearer to the centre
+/// than its start: a model on the ring or inside it walks away, and no leg runs through the disc and out behind it. Without
+/// it `zone_blocks` answers as in every older game: from exactly on the ring no way is free.
+#[inline]
+pub fn zone_stops(p: V2, c: V2, z: &Zone) -> bool {
+    if !z.whole_leg {
+        return zone_blocks(p, c, z.c, z.r);
+    }
+    let near = point_seg_distance(z.c, p, c);
+    near < z.r && near < distance_to(p, z.c) - EPS
+}
+
 /// `MovementPlanner.path_crosses_wall` reached through `step_blocked`'s
 /// clearance-zero branch — movement_planner.gd:220.
 #[inline]
@@ -366,7 +381,7 @@ fn non_wall_blocked(p: V2, c: V2, opts: &StepOpts) -> bool {
             if zx < lo_x - r || zx > hi_x + r || zy < lo_y - r || zy > hi_y + r {
                 continue;
             }
-            if zone_blocks(p, c, z.c, z.r) {
+            if zone_stops(p, c, z) {
                 return true;
             }
         }

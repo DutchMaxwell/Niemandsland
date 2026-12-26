@@ -106,6 +106,10 @@ use super::*;
     /// One HOLD activation of the bearer at the current epoch — the pre-attack
     /// slot the utility tray occupies, dice-free.
     fn run_hold(st: &State, statics: &[UnitStatic]) -> State {
+        hold_at(st, statics, crate::acts::CURRENT_RULES_EPOCH)
+    }
+
+    fn hold_at(st: &State, statics: &[UnitStatic], epoch: u32) -> State {
         let action = Action {
             kind: HOLD, unit: "a".into(), dest: None, shoot: None,
             charge: None, patient: false, split: None, traced: None, teleport: None,
@@ -113,7 +117,7 @@ use super::*;
         let terrain = crate::terrain::Terrain::default();
         let mut tray = Tray::seeded(11);
         let mut rng = crate::rng::GodotRng::new(0);
-        let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
+        let seams = Seams { rules_epoch: epoch, ..Seams::default() };
         resolve_stochastic_tray_on_board(statics, st, &action, &terrain, seams, &mut rng, &mut tray)
             .unwrap()
             .0
@@ -184,10 +188,8 @@ use super::*;
         );
     }
 
-    /// "Speed Debuff" (aof/dwarves, grants "Slow", ENEMY 18", `needs_los`,
-    /// once): the record lands on the in-range enemy and the granted Slow
-    /// shrinks ITS bands (-2 advance / -4 rush); the 25" enemy is never
-    /// picked.
+    /// The in-range enemy has a joined hero and keeps the existing Slow grant.
+    /// The 25" enemy is beyond the pick range.
     #[test]
     fn a_speed_debuff_brakes_the_enemy_picks_bands_at_the_current_epoch() {
         let (st, statics) = enemy_line("aof", "dwarves", "Speed Debuff");
@@ -200,7 +202,7 @@ use super::*;
         assert_eq!(next.buffs[2].len(), 1, "one record on the in-range enemy");
         let rec = &next.buffs[2][0];
         assert_eq!(&*rec.name, "Speed Debuff", "the record names the rule exactly");
-        assert_eq!(&*rec.grants_rule, "Slow", "the record carries the printed grant");
+        assert_eq!(&*rec.grants_rule, "Slow", "a joined target keeps the old grant");
         let advanced = run_move(&next, &statics, ADVANCE, "b", 20.0);
         assert!(
             (advanced.positions[2][0][0] - (5.0 + 6.0 - 2.0) * IN2M).abs() < 1e-6,
@@ -213,4 +215,100 @@ use super::*;
             "the granted Slow rides -4\" on the enemy's rush band (12 -> 8 from 5\"): {}",
             rushed.positions[2][0][0]
         );
+    }
+
+    const DEBUFF_EPOCH: u32 = crate::acts::EPOCH_199_MARK_GRANTS;
+
+    fn lone_target(system: &str, epoch: u32) -> (State, Vec<UnitStatic>) {
+        let (mut st, mut statics) = enemy_line("aof", "dwarves", "Speed Debuff");
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]));
+        for profile in &mut Rc::get_mut(&mut st.profiles).unwrap().list {
+            profile.game_system = system.into();
+        }
+        statics[2].name = "Sentinel".into();
+        (hold_at(&st, &statics, epoch), statics)
+    }
+
+    fn sentinel_step(st: &State, statics: &[UnitStatic], kind: i64, shoot: bool, epoch: u32) -> (State, Vec<LogLine>) {
+        let action = Action {
+            kind, unit: "b".into(), dest: matches!(kind, ADVANCE | RUSH).then_some([40.0 * IN2M, 0.0, 0.0]),
+            shoot: shoot.then(|| "a".into()), charge: (kind == CHARGE).then(|| "a".into()),
+            patient: false, split: None, traced: None, teleport: None,
+        };
+        let mut tray = Tray::supplied(vec![vec![1, 1]]);
+        let terrain = if kind == CHARGE { super::lent_moves::open_ground() } else { Terrain::default() };
+        let seams = Seams { rules_epoch: epoch, tray_exact: true, movement: kind == CHARGE, ..Seams::default() };
+        let next = resolve_stochastic_tray_on_board(statics, st, &action, &terrain, seams,
+            &mut GodotRng::new(0), &mut tray).unwrap().0;
+        (next, tray.all_lines())
+    }
+
+    #[test]
+    fn speed_debuff_survives_a_volley_and_shortens_only_the_first_move() {
+        let (debuffed, statics) = lone_target("aof", DEBUFF_EPOCH);
+        assert_eq!(&*debuffed.buffs[2][0].name, "Speed Debuff");
+        let step = |st, kind, shoot| sentinel_step(st, &statics, kind, shoot, DEBUFF_EPOCH);
+        let (shot, lines) = step(&debuffed, HOLD, true);
+        assert!(lines.iter().any(|l| l.text.contains("fires Rifle")), "{lines:?}");
+        let (first, paid) = step(&shot, ADVANCE, false);
+        let (second, free) = step(&first, ADVANCE, false);
+        let x = |s: &State| s.positions[2][0][0] / IN2M;
+        let walk = |a, b| ((x(b) - x(a)) * 1000.0).round() as i32;
+        assert_eq!([walk(&shot, &first), walk(&first, &second)], [4000, 6000], "thousandths of an inch");
+        assert_eq!(shot.buffs[2].len(), 1);
+        assert!(first.buffs[2].is_empty());
+        assert_eq!(paid.iter().filter(|l| l.text.contains("Speed Debuff: Sentinel moves -2\"")).count(), 1, "{paid:?}");
+        assert!(!lines.iter().chain(&free).any(|l| l.text.contains("Speed Debuff")));
+    }
+
+    #[test]
+    fn speed_debuff_survives_hold_then_rush_or_charge_spends_it() {
+        let (debuffed, statics) = lone_target("aof", DEBUFF_EPOCH);
+        let (held, _) = sentinel_step(&debuffed, &statics, HOLD, false, DEBUFF_EPOCH);
+        assert_eq!(held.buffs[2].len(), 1);
+        for kind in [RUSH, CHARGE] {
+            let (moved, lines) = sentinel_step(&held, &statics, kind, false, DEBUFF_EPOCH);
+            assert!(moved.buffs[2].is_empty(), "{lines:?}");
+            assert_eq!(lines.iter().filter(|l| l.text.contains("Speed Debuff: Sentinel moves -4\"")).count(), 1, "{lines:?}");
+            assert_eq!(live_bands_of(&statics, &moved, 2), (6.0, 12.0));
+        }
+    }
+
+    #[test]
+    fn speed_debuff_counts_alongside_slow_and_swift_in_search_and_play() {
+        for (rule, advance, rush) in [("Slow", 4.0, 8.0), ("Swift", 6.0, 12.0)] {
+            let (mut st, mut statics) = lone_target("aof", DEBUFF_EPOCH);
+            statics[2] = buff_carrier("aof", "dwarves", rule);
+            st.bands[2] = crate::state::Bands { advance, rush, charge: None };
+            assert_eq!(live_bands_of(&statics, &st, 2), (advance - 2.0, rush - 4.0), "{rule}");
+            let seams = Seams { rules_epoch: DEBUFF_EPOCH, ..Seams::default() };
+            let bands = crate::activation::activation_bands(&statics, &st, 2, Some(0), 0.0, [0.0; 2], 0.0, seams, &Terrain::default());
+            assert_eq!([bands.advance, bands.rush, bands.charge], [advance - 2.0, rush - 4.0, rush - 4.0], "{rule}");
+            for (kind, inches) in [(ADVANCE, advance - 2.0), (RUSH, rush - 4.0)] {
+                let moved = run_move(&st, &statics, kind, "b", 40.0);
+                assert!(((moved.positions[2][0][0] - st.positions[2][0][0]) / IN2M - inches).abs() < 1e-5, "{rule} {kind}");
+                assert_eq!(live_bands_of(&statics, &moved, 2), (advance, rush));
+            }
+        }
+    }
+
+    #[test]
+    fn speed_debuff_on_the_same_model_still_changes_one_move_once() {
+        let (st, statics) = lone_target("aof", DEBUFF_EPOCH);
+        let twice = hold_at(&st, &statics, DEBUFF_EPOCH);
+        assert_eq!(twice.buffs[2].len(), 1);
+        assert_eq!(live_bands_of(&statics, &twice, 2), (4.0, 8.0));
+    }
+
+    #[test]
+    fn speed_debuff_keeps_the_old_grant_in_regiments_and_before_199() {
+        for (system, epoch) in [("aof", DEBUFF_EPOCH - 1), ("aofr", DEBUFF_EPOCH)] {
+            let (st, statics) = lone_target(system, epoch);
+            assert_eq!(&*st.buffs[2][0].grants_rule, "Slow");
+            let (moved, lines) = sentinel_step(&st, &statics, ADVANCE, false, epoch);
+            assert_eq!(moved.buffs[2].len(), 1);
+            assert!(!lines.iter().any(|l| l.text.contains("Speed Debuff: Sentinel moves")));
+            let (shot, _) = sentinel_step(&st, &statics, HOLD, true, epoch);
+            assert!(shot.buffs[2].is_empty());
+        }
     }

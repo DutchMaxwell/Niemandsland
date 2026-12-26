@@ -1521,13 +1521,13 @@ use super::*;
     }
 
     /// Highborn (rules 3.6) = a Royal Legion-primitive alias: no Advance
-    /// half, its `charge_mod` (+2") on the rush/charge band, the Reach Hunt
-    /// shape. RED: drop the loop's "Highborn" literal (or the entry): `None`.
+    /// half, its `charge_mod` (+2") on the Charge band only, never Rush.
+    /// RED: drop the loop's "Highborn" literal (or the entry): `None`.
     #[test]
     fn highborn_stamps_its_own_charge_mod() {
         assert_eq!(
             quickfast_bands("highborn_unit", CURRENT_RULES_EPOCH),
-            Some(Bands { advance: 0.0, rush: 2.0, ..Default::default() })
+            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(2.0) })
         );
         assert_eq!(
             quickfast_bands("plain_high_elf_fleets", CURRENT_RULES_EPOCH),
@@ -1718,6 +1718,11 @@ use super::*;
             "epoch 5 (the recorder): the boost arm is off"
         );
         assert_eq!(
+            quickfast_bands("highborn_boost_unit", CURRENT_RULES_EPOCH),
+            Some(Bands { advance: 0.0, rush: 0.0, charge: Some(4.0) }),
+            "at 199 Enhanced Highborn is Royal Legion: Highborn +2 and Enhanced +2 are Charge, no move band"
+        );
+        assert_eq!(
             quickfast_bands("highborn_boost_bare_unit", 6),
             None,
             "the boost fires only with its `upgrades` base rule carried"
@@ -1877,8 +1882,8 @@ use super::*;
     }
 
     /// "Musician" (gf+aof `common`, Musician primitive — wave-4 follow-up,
-    /// rules-musician, epoch 7): "This model and its unit moves +1\" when
-    /// using move actions". The named arm in `move_rule_mods_of` reads the
+    /// rules-musician, epoch 7): the core adds +1" to the model's unit move actions.
+    /// The named arm in `move_rule_mods_of` reads the
     /// entry's own `move_bonus_in` onto BOTH bands (the table's
     /// `sim_move_bands` solo_controller.gd:5515-5522 adds it to advance,
     /// rush AND charge). Evidence-only standing like the whole family
@@ -1952,8 +1957,8 @@ use super::*;
     }
 
     /// "Slow" (gf+aof `common`, Slow primitive — wave-5 bounded stamp,
-    /// rules-slow, epoch 7): "This model is slowed ... -2\" Advance, -4\"
-    /// Rush/Charge". The named arm in `move_rule_mods_of` reads the entry's
+    /// rules-slow, epoch 7): the core subtracts 2" from Advance and 4" from Rush/Charge.
+    /// The named arm in `move_rule_mods_of` reads the entry's
     /// own `advance_mod`/`rush_mod` (-2/-4) onto BOTH bands — the same flat
     /// per-name fold the loader twin's band pass ships
     /// (list_to_profile.py:537-543, the table's name fallback
@@ -2062,9 +2067,9 @@ use super::*;
     }
 
     /// "Ethereal" (aof ghostly_undead, Teleport primitive — rules-ethereal-bands,
-    /// epoch 25): "Once per activation, before attacking, place this model
-    /// anywhere fully within 6\" of its position. This model moves -6\" when
-    /// using Advance, and -6\" when using Rush/Charge." The band leg is
+    /// epoch 25): once per activation, before attacking, place this model
+    /// anywhere wholly within 6" of its position; it moves -6" on Advance and
+    /// -6" on Rush/Charge. The band leg is
     /// table-only today (the primitive pass
     /// movement_range_controller.gd:142-164, "Teleport" in the allowlist via
     /// NML-1121) while the core's `move_rule_mods_of` fold never spends the

@@ -477,8 +477,12 @@ func _attack_outcome(melee: bool, refuse: bool, manual: bool) -> void:
 	assert_array(replies).contains_exactly([] if refuse else ["Watchers"])
 
 
+## Below epoch 199; from there the unit shoots (e2e_shot_after_charge_pick_test).
 func test_shot_during_charge_stays_open() -> void:
+	var live := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 198
 	await _attack_outcome(false, true, false)
+	AiActRecorder.rules_epoch = live
 
 
 func test_manual_shot_spends_the_action() -> void:

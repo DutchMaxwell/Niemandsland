@@ -174,9 +174,48 @@ pub struct Profiles {
     pub index: HashMap<String, usize>,
 }
 
+/// `Profiles::index` key of a table with lent entries, and the first letter of their keys; no unit key has it.
+pub(crate) const LENT: &str = "\u{1}";
+
 impl Profiles {
     pub fn get(&self, key: &str) -> Option<&Profile> {
         self.index.get(key).map(|&i| &self.list[i])
+    }
+
+    /// The entry of the unit in `entry` once a spell has lent it `rule`; `None` when it has the rule or no caster can lend it.
+    pub fn lent_entry(&self, entry: usize, rule: &str) -> Option<usize> {
+        self.index.get(&format!("{LENT}{entry} {rule}")).copied()
+    }
+
+    pub fn has_lent_entries(&self) -> bool {
+        self.index.contains_key(LENT)
+    }
+
+    /// Appends the lent entries: each unit as if its casters' rules were printed on it, under the name the table's own grant
+    /// writes ("<rule> (spell)"). `books` holds the rules one army's casters lend (`mods::lent_by_spells`), sorted; every mix
+    /// of one army's rules gets an entry. `mods::sync_lent` moves a unit between its entries.
+    pub fn lend(&mut self, books: &[Vec<String>]) {
+        if books.is_empty() {
+            return;
+        }
+        let printed = self.list.len();
+        self.index.insert(LENT.into(), printed);
+        for (unit, book) in (0..printed).flat_map(|u| books.iter().map(move |b| (u, b))) {
+            let mut mixes = vec![unit];
+            for rule in book {
+                for from in mixes.clone() {
+                    let mut lent = self.list[from].clone();
+                    let lacks = |names: &&mut Vec<String>| !names.iter().any(|n| crate::rules::movement_rule_base_name(n) == rule);
+                    let lists = std::iter::once(&mut lent.special_rules).chain(&mut lent.attached_hero_rules).filter(lacks);
+                    if self.lent_entry(from, rule).is_some() || lists.map(|names| names.push(format!("{rule} (spell)"))).count() == 0 {
+                        continue;
+                    }
+                    self.index.insert(format!("{LENT}{from} {rule}"), self.list.len());
+                    mixes.push(self.list.len());
+                    self.list.push(lent);
+                }
+            }
+        }
     }
 }
 
@@ -217,6 +256,10 @@ pub struct ProfileDyn {
     pub item_grants: Vec<String>,
     #[serde(default)]
     pub attached_hero_rules: Vec<Vec<String>>,
+    /// From `EPOCH_199_MARK_GRANTS`, on the unit a Hero joined or whose items give rules: who bears what (`losses`). Not a field of
+    /// `Profile`; absent in every older record, and then no rule ends before the next activation.
+    #[serde(default, deserialize_with = "crate::losses::recorded")]
+    pub joined: Vec<crate::losses::Row>,
 }
 
 impl Profile {
@@ -243,6 +286,7 @@ impl ProfileDyn {
             caster_value: p.caster_value,
             item_grants: p.item_grants.clone(),
             attached_hero_rules: p.attached_hero_rules.clone(),
+            joined: Vec::new(),
         }
     }
 
@@ -272,12 +316,39 @@ pub struct ProfileCache {
     base: Rc<Profiles>,
     base_dyn: Vec<ProfileDyn>,
     last: Option<(Vec<ProfileDyn>, Rc<Profiles>)>,
+    /// What the casters of this game can lend (`Profiles::lend`), and `base` with those entries: the table the game reads.
+    books: Vec<Vec<String>>,
+    game: Rc<Profiles>,
+    /// What `losses::enter` asks, and at which epoch.
+    reg: crate::Registries,
+    rules_epoch: u32,
 }
 
 impl ProfileCache {
     pub fn new(base: Rc<Profiles>) -> ProfileCache {
         let base_dyn = base.list.iter().map(ProfileDyn::of).collect();
-        ProfileCache { base, base_dyn, last: None }
+        ProfileCache { game: Rc::clone(&base), base, base_dyn, last: None, books: Vec::new(), reg: Default::default(), rules_epoch: 0 }
+    }
+
+    /// The cache of a game at `rules_epoch`: from 199 the tables it hands to the game carry the entries of the rules its casters
+    /// can lend. `base` never does: a lent entry has its unit's id, and what is asked per unit is what is printed on it.
+    pub fn for_game(base: Rc<Profiles>, reg: &mut crate::Registries, rules_epoch: u32) -> ProfileCache {
+        let books = crate::mods::lent_by_spells(reg, &base, rules_epoch);
+        let mut cache = ProfileCache { books, reg: crate::Registries::new(&reg.root), rules_epoch, ..ProfileCache::new(base) };
+        cache.game = cache.with_lent(cache.base.list.clone(), &[]);
+        cache
+    }
+
+    fn with_lent(&mut self, list: Vec<Profile>, now: &[ProfileDyn]) -> Rc<Profiles> {
+        let mut table = Profiles { list, index: self.base.index.clone() };
+        now.iter().for_each(|d| crate::losses::enter(&mut table, &mut self.reg, self.rules_epoch, &d.joined));
+        table.lend(&self.books);
+        Rc::new(table)
+    }
+
+    /// The table of an activation that changes no unit's profile.
+    pub fn game(&self) -> &Rc<Profiles> {
+        &self.game
     }
 
     /// The HEADER table this cache overrides — what `roster_of` has to resolve
@@ -300,16 +371,14 @@ impl ProfileCache {
             }
         }
         if want == self.base_dyn {
-            return Rc::clone(&self.base);
+            return Rc::clone(&self.game);
         }
         if let Some((k, t)) = self.last.as_ref() {
             if *k == want {
                 return Rc::clone(t);
             }
         }
-        let list: Vec<Profile> =
-            self.base.list.iter().zip(&want).map(|(p, d)| d.apply(p)).collect();
-        let table = Rc::new(Profiles { list, index: self.base.index.clone() });
+        let table = self.with_lent(self.base.list.iter().zip(&want).map(|(p, d)| d.apply(p)).collect(), &want);
         self.last = Some((want, Rc::clone(&table)));
         table
     }
@@ -330,9 +399,9 @@ fn missing_profile(i: usize, pi: Option<usize>, table: usize) -> &'static Profil
     EMPTY.with(|p| *p)
 }
 
-/// Capture order + the profile index per unit. Never written after capture, so
-/// clones share it (`clone_state` battle_sim.gd:463-505 keeps the GameUnit ref).
-#[derive(Debug, PartialEq, Default)]
+/// Capture order + the profile index per unit. Only `mods::sync_lent` writes it after capture (a
+/// rule a spell lends), so clones share it (`clone_state` battle_sim.gd:463-505 keeps the GameUnit ref).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Roster {
     pub keys: Vec<String>,
     pub index: HashMap<String, usize>,
@@ -498,6 +567,21 @@ pub struct RegimentPose {
 /// markers_meta/destroy_seq are deep, roster + profiles + mods_base + los + the
 /// vp blobs are shared `Rc`s, and `reserves` simply does not exist here — the
 /// GDScript clone drops it, so every rollout node reads it as absent.
+/// The answer of one unit in `State::near_terrain`. Test builds keep the models it was measured for, `None` when the unit had no
+/// rule that asks: a rule that reads the answer after they moved or fell stops the test (`Ctx::beside_terrain`).
+#[derive(Debug, Clone)]
+pub struct Near {
+    pub beside: bool,
+    #[cfg(any(test, debug_assertions))]
+    pub seen: Option<(Vec<[f32; 3]>, Vec<f64>)>,
+}
+
+impl PartialEq for Near {
+    fn eq(&self, other: &Near) -> bool {
+        self.beside == other.beside
+    }
+}
+
 #[derive(Debug, PartialEq, Clone)]
 pub struct State {
     pub sidestep_budget: SidestepBudget,
@@ -522,6 +606,9 @@ pub struct State {
     pub shaken: Vec<bool>,
     pub fatigued: Vec<bool>,
     pub in_cover: Vec<bool>,
+    /// Most living models of the unit stand within 1" of any terrain, measured by `sim::mark_near_terrain` from
+    /// `EPOCH_199_MARK_GRANTS`. EMPTY = not measured (`get`): the Grounded rules then read `in_cover`.
+    pub near_terrain: Vec<Near>,
     pub aircraft: Vec<bool>,
     pub dormant: Vec<bool>,
     /// The strength a DORMANT unit keeps on the tray (`battle_sim.gd:1539-1544`
@@ -534,6 +621,9 @@ pub struct State {
     pub dormant_models: Vec<i64>,
     pub dormant_wounds: Vec<Vec<i64>>,
     pub casts: Vec<i64>,
+    /// The accumulator tokens of a model that is Caster(X) and Spell Accumulator(X) at once (`caster_tokens::lends_value`);
+    /// a Spell Accumulator that is no caster keeps its tokens in `casts`.
+    pub lends: Vec<i64>,
     pub morale_bonus: Vec<i64>,
     pub ambush_arrived_round: Vec<i64>,
     pub earliest_arrival_round: Vec<i64>,
@@ -549,7 +639,9 @@ pub struct State {
     /// unit-local weapon ids back to names for `plain_of`.
     pub kits: Vec<Rc<Vec<Kit>>>,
     pub kit_names: Vec<Rc<Vec<String>>>,
-    /// The AoF: Skirmish command groups (ruling D16): per unit, the CURRENT slot of the model that carries its Banner or
+    /// The input epoch keeps the bearer key absent when writing older Firefight games back out.
+    pub command_epoch: u32,
+    /// Command groups (ruling D16): per unit, the CURRENT slot of the model that carries its Banner or
     /// Musician, `None` once it is killed (or none carried). Kept by `kit_remove` / `kits_drop` as models leave; EMPTY =
     /// no unit carries one (every record before it: readers use `get`).
     pub cmd_bearer: Vec<Option<usize>>,
@@ -557,6 +649,12 @@ pub struct State {
     /// kept like `cmd_bearer`. EMPTY (or a unit past its end) = the Musician rides with `cmd_bearer` (one model carries
     /// both, every record before it). Read through `musician_bearer`.
     pub cmd_musician: Vec<Option<usize>>,
+    /// (slot, rule) for every rule a model lends through an item: its auras (names ending " Aura", from the kit's `auras`)
+    /// and the other rules its item gives (the kit's `carries`). Shifts with `kit_remove`.
+    pub bearers: Vec<Rc<Vec<(usize, String)>>>,
+    /// Per unit: rule -> how many of its models had it from their items when the game began (auras aside; fallen models
+    /// count). Empty, or a unit past the end = none, as every record before them.
+    pub carried_rules: Vec<Rc<std::collections::BTreeMap<String, i64>>>,
     /// AoF: Regiments (RG-01, design L14): per unit, the pose the table set on a regiment's tray, `None` for every other
     /// unit. EMPTY = no unit carries one (every record before it, every other game system: readers use `regiment::block`).
     pub regiment: Vec<Option<RegimentPose>>,
@@ -623,6 +721,13 @@ pub struct State {
     /// Unit index whose Teleport / Ethereal reposition executed in this activation (`sim::teleport_beat`).
     /// Cleared to `None` at activation start and not serialised (`plain_of` ignores it, same lifecycle as `beat_buffs`).
     pub beat_teleported: Option<usize>,
+    /// The lent rules (unit, record, offered by this activation) for the move after a volley that the core leaves to its player
+    /// (`lent::offer`): the drag is judged by the unit's rules, so they stay as long as a printed rule allows it. The offer ends
+    /// with that drag (the table's), when the unit starts again (`lent::end_offers`) and with the round. Not serialised.
+    pub step_offered: Vec<(usize, crate::mods::LiveMod, bool)>,
+    /// The rules lent to a unit after the move of its open activation: that move did not have them, so it does not use them up
+    /// (`lent::moved`). Written by a cast after the move, read and cleared when the activation is resolved. Not serialised.
+    pub lent_late: Vec<(usize, crate::mods::LiveMod)>,
     /// `EPOCH_94_PARITY_BATCH`: the casualty order measures a model's distance to the centroid the table's way (f32, see
     /// `casualty::casualty_order_of`). Set from the seams at the activation's start (`sim::resolve_with`), not serialised;
     /// false on every board that never ran one, so a capture reads the old order.
@@ -900,11 +1005,31 @@ impl State {
     pub fn can_activate_table(&self, i: usize, player: i64, rules_epoch: u32) -> bool {
         self.can_activate(i, player, true, rules_epoch)
     }
+    /// The slots of unit `u` whose living model carries `rule` through an item (exact name, no rating), in slot order.
+    pub fn carrier_slots<'a>(&'a self, u: usize, rule: &'a str) -> impl Iterator<Item = usize> + 'a {
+        self.bearers.get(u).into_iter().flat_map(|b| b.iter()).filter(move |b| b.1 == rule).map(|b| b.0)
+    }
+
+    /// How many living models of unit `u` carry `rule` through an item.
+    pub fn carrier_count(&self, u: usize, rule: &str) -> i64 {
+        self.carrier_slots(u, rule).count() as i64
+    }
+
+    /// How many models of unit `u` had `rule` from their items when the game began; 0 = no item of a model gives it.
+    pub fn carried_at_start(&self, u: usize, rule: &str) -> i64 {
+        self.carried_rules.get(u).and_then(|c| c.get(rule).copied()).unwrap_or(0)
+    }
+
     /// Tray-exact S1b: slot `i` of unit `u` left the table — its kit goes with it, so `kits`
     /// stays slot-aligned with `positions`. A no-op when the unit carries none.
     pub fn kit_remove(&mut self, u: usize, i: usize) {
         if let Some(k) = self.kits.get_mut(u).filter(|k| i < k.len()) {
             Rc::make_mut(k).remove(i);
+        }
+        if let Some(a) = self.bearers.get_mut(u).filter(|a| !a.is_empty()) {
+            let a = Rc::make_mut(a);
+            a.retain(|b| b.0 != i);
+            a.iter_mut().filter(|b| b.0 > i).for_each(|b| b.0 -= 1);
         }
         // the command-group bearers: killed with their slot, else they move up past a removed slot before them
         for b in [self.cmd_bearer.get_mut(u), self.cmd_musician.get_mut(u)].into_iter().flatten() {
@@ -914,6 +1039,7 @@ impl State {
                 other => other,
             };
         }
+        crate::mods::sync_lent(self, u);   // from here on every reader takes the rules that are left to the joined unit
     }
 
     /// KIT-BEARER-NAME: the Musician's bearer of unit `u` - its own slot when one is kept, else the Banner's (`cmd_bearer`).
@@ -922,12 +1048,8 @@ impl State {
         self.cmd_musician.get(u).or(self.cmd_bearer.get(u)).copied()
     }
 
-    /// Tray-exact S1b: the unit's slots changed in a way no kit can follow (all models gone,
-    /// or a body came back whose kit is unknown) — it carries none from here (slot order).
-    /// Ruling D16: whether unit `u` carries an AoF: Skirmish command group (its book limits them, `one_command_upgrade_each`,
-    /// and its profile has Banner or Musician).
     pub fn carries_command(&self, u: usize) -> bool {
-        crate::rules::carries_command(&self.profile(u).game_system, &self.profile(u).special_rules)
+        crate::rules::carries_command(&self.profile(u).game_system, &self.profile(u).special_rules, self.command_epoch)
     }
 
     /// Ruling D16: the bearer a command group starts with when nothing names one - the LAST slot (no per-model data
@@ -949,9 +1071,14 @@ impl State {
         crate::rules::default_command_picks_of(self.player[u], xz(u), &others)
     }
 
+    /// Tray-exact S1b: the unit's slots changed in a way no kit can follow (all models gone,
+    /// or a body came back whose kit is unknown) — it carries none from here (slot order).
     pub fn kits_drop(&mut self, u: usize) {
         if let Some(k) = self.kits.get_mut(u).filter(|k| !k.is_empty()) {
             *k = Rc::new(Vec::new());
+        }
+        if let Some(a) = self.bearers.get_mut(u) {
+            *a = Rc::default();
         }
         // a unit with no model left has no bearer; a revived body is not the bearer come back
         if self.positions.get(u).is_some_and(|p| p.is_empty()) {
@@ -959,6 +1086,30 @@ impl State {
                 *b = None;
             }
         }
+        crate::mods::sync_lent(self, u);   // from here on every reader takes the rules that are left to the joined unit
+    }
+
+    /// Did `u` arrive from reserve this round? GF and AoF Core Rules v3.6.1 p. 2, Hero: a joined Hero arrives with its unit, and only
+    /// the unit is stamped; from `EPOCH_199_MARK_GRANTS` that stamp counts for the Hero's own rules too.
+    pub fn arrived_now(&self, u: usize) -> bool {
+        self.ambush_arrived_round[u] == self.round || crate::acts::rule_on(self.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            && self.attached_to[u].is_some_and(|host| self.ambush_arrived_round[host] == self.round)
+    }
+
+    /// Transport (GF Core Rules 3.6.1 p.2). A passenger keeps its wounds and kits until exit.
+    pub fn on_field(&self, u: usize) -> bool {
+        self.alive[u] > 0 && (!self.positions[u].is_empty() || !crate::acts::rule_on(self.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS))
+    }
+
+    /// Is `u` a Hero that counts with its unit? GF and AoF Core Rules v3.6.1 p. 2, Hero: from `EPOCH_199_MARK_GRANTS` the first
+    /// living Hero of a unit without own models is that unit, so whoever looks for a unit finds it.
+    pub fn joined(&self, u: usize) -> bool {
+        self.attached_to[u].is_some_and(|host| self.alive[host] > 0 || !crate::acts::rule_on(self.command_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+            || self.attached[host].iter().find(|&&h| self.alive[h] > 0) != Some(&u))
+    }
+
+    pub fn model_slots(&self, u: usize) -> usize {
+        if self.alive[u] > 0 && !self.on_field(u) { self.alive[u] as usize } else { self.positions[u].len() }
     }
 
     pub fn units(&self) -> usize {

@@ -81,7 +81,7 @@ fn impact_and_heavy_impact_emit_landings_and_lines() {
         vec![4, 3],             // Heavy Impact saves at 5+ (2 fail)
     ]);
     let mut shot = ShootResult::default();
-    let caused = impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, CURRENT_RULES_EPOCH, 7.0, true);
+    let caused = impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() });
     assert_eq!(caused, 4);
     assert_eq!(st.alive[1], 1);
     let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
@@ -453,6 +453,25 @@ fn versatile_defense_one_pick_covers_impact_and_the_following_strike() {
         assert!(lines[choice].contains(if hit == 4 { "-1 to hit" } else { "+1 Defense" }));
         assert!(choice < lines.iter().position(|l| l.contains("Impact(")).unwrap(), "{lines:?}");
     }
+}
+
+/// Below 199 nobody is asked before the Impact dice of the charge: a unit that has not moved saves with the rule's +1 to Defense.
+#[test]
+fn versatile_defense_saves_impact_unasked_below_199() {
+    let impact_save = |epoch: u32| {
+        let (mut statics, mut st) = two_unit_melee(1, 3, 1);
+        (statics[0].ctx.quality, statics[0].ctx.impact, statics[0].melee[0].ap) = (3, 1, 4);
+        statics[1].ctx = Ctx { rules_epoch: epoch, guarded: true, guarded_name: "Versatile Defense", defense: 6,
+            act_moved_round: -1, ..statics[1].ctx }; // not moved, as a unit is built
+        statics[1].melee.clear();
+        let mut tray = Tray::supplied(vec![vec![6], vec![6], vec![1, 1]]);
+        tray.offer_free_for("versatile_defense:b".into(), Some("hit".into()), Some(1));
+        let (seams, mut shot) = (Seams { rules_epoch: epoch, ..exact_seams() }, ShootResult::default());
+        tray_charge(&statics, &mut st, 0, 1, seams, &mut tray, &mut shot, 12.0, Cover::Recorded(None));
+        shot.rolls[1].target
+    };
+    assert_eq!(impact_save(CURRENT_RULES_EPOCH), 6, "the owner took -1 to hit for the whole attack");
+    assert_eq!(impact_save(crate::acts::EPOCH_199_MARK_GRANTS - 1), 5);
 }
 
 #[test]

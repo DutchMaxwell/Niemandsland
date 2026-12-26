@@ -37,6 +37,50 @@ use super::*;
         }
     }
 
+    // "Once per activation" rules (Spell Drain, the Marks) lock on the round in the core: a second activation in the
+    // same round opens that lock again, for the unit and its joined heroes. Below 199 the lock stays, as recorded.
+    #[test]
+    fn a_second_activation_opens_the_once_per_activation_lock_from_199() {
+        for epoch in [198, 199] {
+            let (mut st, _) = second_wind_armies(epoch, [0, 0]);
+            Rc::make_mut(&mut st.attached)[0] = vec![1];
+            st.vs_mark_round = vec![1; 6];
+            spend_second_wind(&mut st, 0, epoch);
+            let opened = if epoch == 199 { -1 } else { 1 };
+            assert_eq!(&st.vs_mark_round[..3], &[opened, opened, 1], "unit, joined hero, another unit at epoch {epoch}");
+        }
+    }
+
+    // The unit stops being Fatigued: a joined Hero is part of it, and a melee marks him with it. Below 199 the
+    // second activation leaves his mark, as recorded.
+    #[test]
+    fn a_second_activation_ends_the_fatigue_of_the_whole_joined_unit_from_199() {
+        for epoch in [198, 199] {
+            let (mut st, _) = second_wind_armies(epoch, [0, 0]);
+            Rc::make_mut(&mut st.attached)[0] = vec![1];
+            Rc::make_mut(&mut st.attached_to)[1] = Some(0);
+            st.fatigued = vec![true; 6];
+            spend_second_wind(&mut st, 0, epoch);
+            assert_eq!(&st.fatigued[..3], &[false, epoch < 199, true], "unit, joined Hero, another unit at epoch {epoch}");
+            spend_second_wind(&mut st, 3, epoch);
+            assert_eq!(&st.fatigued[3..], &[false, true, true], "a unit without a Hero, at epoch {epoch}");
+        }
+    }
+
+    // A Hero left alone is offered as himself; what is left of his unit stops being Fatigued with him.
+    #[test]
+    fn a_lone_heros_second_activation_ends_the_fatigue_of_both_entries() {
+        let (mut st, statics) = second_wind_armies(199, [0, 0]);
+        Rc::make_mut(&mut st.attached)[0] = vec![1];
+        Rc::make_mut(&mut st.attached_to)[1] = Some(0);
+        st.alive[0] = 0;
+        st.fatigued = vec![true; 6];
+        let pick = second_wind_candidate(&statics, &st, 1, 199);
+        assert_eq!(pick, Some(1), "the lone Hero");
+        spend_second_wind(&mut st, 1, 199);
+        assert_eq!(&st.fatigued[..3], &[false, false, true], "fallen squad, Hero, another unit");
+    }
+
     #[test]
     fn second_wind_replays_each_armys_recorded_uses() {
         for uses in [[1, 0], [0, 1]] {

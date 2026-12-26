@@ -433,6 +433,7 @@
 "test/e2e/e2e_reanimated_charge_beats_test.gd": 5.9,
 "test/e2e/e2e_reanimation_test.gd": 33.6,
 "test/e2e/e2e_recycle_once_test.gd": 12.3,
+"test/e2e/e2e_redeploy_two_humans_test.gd": 53.5,
 "test/e2e/e2e_reform_no_gain_test.gd": 6.1,
 "test/e2e/e2e_regiment_arc_fkey_test.gd": 8.2,
 "test/e2e/e2e_reinforced_test.gd": 7.8,

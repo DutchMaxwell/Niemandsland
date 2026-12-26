@@ -903,7 +903,7 @@ func test_activate_starts_the_activation_through_every_door() -> void:
 		if _log_lines(sentence).size() != 1:
 			bad.append("%s: %d log lines" % [door, _log_lines(sentence).size()])
 		var frames: Array = net.sent.map(func(f: Dictionary) -> String: return "%s %s" % [f["m"], f["a"][1]])
-		if frames != ["sync_log_event %s" % sentence]:
+		if frames != ["sync_unit_property activation_started_round", "sync_log_event %s" % sentence]:
 			bad.append("%s: frames %s" % [door, frames])
 		CoreActivation.reset_all(_main)   # the next door's unit is not locked by this one
 		_end_session()

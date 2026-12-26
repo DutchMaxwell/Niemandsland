@@ -11,9 +11,21 @@ class MenuProbe extends "res://scripts/startup_menu.gd":
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _save_home := ""
+var _xdg_before := ""
+var _had_xdg := false
 
 
 func before_test() -> void:
+	_save_home = OS.get_temp_dir().path_join(
+		"nml_file_dialogs_%s_%s" % [OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_recursive_absolute(_save_home)
+	_had_xdg = OS.has_environment("XDG_DATA_HOME")
+	_xdg_before = OS.get_environment("XDG_DATA_HOME")
+	OS.set_environment("XDG_DATA_HOME", _save_home)   # no save lands in the player's real folder
+	if OS.get_name() in ["Linux", "FreeBSD"]:
+		assert_bool(SaveManager.get_default_save_dir().begins_with(_save_home)).override_failure_message(
+			"the test saves are not in their own folder: %s" % SaveManager.get_default_save_dir()).is_true()
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -23,6 +35,22 @@ func before_test() -> void:
 
 func after_test() -> void:
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	if _had_xdg:
+		OS.set_environment("XDG_DATA_HOME", _xdg_before)
+	else:
+		OS.unset_environment("XDG_DATA_HOME")
+	_remove_tree(_save_home)
+	_save_home = ""
+
+
+func _remove_tree(path: String) -> void:
+	if path.is_empty() or not DirAccess.dir_exists_absolute(path):
+		return
+	for file in DirAccess.get_files_at(path):
+		DirAccess.remove_absolute(path.path_join(file))
+	for dir in DirAccess.get_directories_at(path):
+		_remove_tree(path.path_join(dir))
+	DirAccess.remove_absolute(path)
 
 
 func _filters_ok(d: FileDialog) -> bool:

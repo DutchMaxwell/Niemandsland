@@ -411,15 +411,15 @@ func _sort_units(a, b) -> bool:
 func _local_units() -> Array:
 	if army_manager == null:
 		return []
-	# The offline peer may report seat one even when the human plays Red.
+	# An offline peer may report seat one even when both armies share the table.
 	var online: bool = network_manager != null and network_manager.has_method("is_multiplayer_active") \
 		and network_manager.is_multiplayer_active()
 	var slot := int(solo_human_slot.call()) if not online and solo_human_slot.is_valid() else 0
-	if slot == 0 and network_manager != null and network_manager.has_method("get_my_player_slot"):
+	if online and network_manager.has_method("get_my_player_slot"):
 		slot = int(network_manager.get_my_player_slot())
 	if slot > 0:
 		return army_manager.get_game_units_for_player(slot)
-	# Single-player / slot not yet assigned in MP: show every unit.
+	# Shared table or an online seat still awaiting assignment.
 	return army_manager.get_all_game_units()
 
 
@@ -515,6 +515,7 @@ func _has_tough_rule(unit: GameUnit) -> bool:
 
 func _card_data(unit: GameUnit) -> Dictionary:
 	var alive: int = unit.get_alive_count()
+	var acting := CoreActivation.acting(unit).unit_id   # a joined Hero's card ends its unit's activation
 	var data: Dictionary = {
 		"name": AuraPicks.display_name(unit),
 		"aura_sources": _aura_picks.sources.get(unit, []),
@@ -526,14 +527,14 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		"activated": unit.is_activated,
 		# D23 stage 2: the "Activate" button — a live game, a unit that has not started its activation.
 		"can_activate": alive > 0 and army_manager != null and army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING \
-			and not CoreActivation.session_open(unit.unit_id) and radial_menu_controller != null \
+			and not CoreActivation.session_open(acting) and radial_menu_controller != null \
 			and radial_menu_controller.card_can_start_activation(unit),
 		# One-core P3 step 36: an open activation shows "End activation", and "Cancel" until the first die.
-		"activation_open": CoreActivation.session_open(unit.unit_id),
-		"charge_hint": CoreActivation.session_open(unit.unit_id) and charge_hint_offered.is_valid() \
+		"activation_open": CoreActivation.session_open(acting),
+		"charge_hint": CoreActivation.session_open(acting) and charge_hint_offered.is_valid() \
 			and charge_hint_offered.call(unit),
-		"can_cancel": CoreActivation.can_cancel(unit.unit_id),
-		"can_place_for_me": CoreActivation.fall_pending(unit.unit_id),
+		"can_cancel": CoreActivation.can_cancel(acting),
+		"can_place_for_me": CoreActivation.fall_pending(acting),
 		"command_picks": "Done picking" if CommandPicks.picking == unit and CommandPicks.picking_rule.is_empty() else ("Command picks" \
 			if is_inside_tree() and CommandPicks.refusal(get_node_or_null("/root/Main"), unit).is_empty() else ""),
 		# Each skirmish aura picks its own two units at deployment: [rule, button label] per aura that may pick now.
@@ -563,19 +564,24 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		for g in unit_grants[it]:
 			granted_by_item[str(g)] = true
 	var seen_rules := {}
+	var gone := AuraPicks.gone_rules(unit)
 	for r in unit.get_special_rules():
 		var nm: String = str(r.get("name", "")) if r is Dictionary else str(r)
-		if nm in _aura_picks.grants.get(unit, []):
+		if nm in _aura_picks.grants.get(unit, []) or nm in gone:
 			continue
 		if not nm.is_empty() and not granted_by_item.has(nm) and not seen_rules.has(nm):
 			seen_rules[nm] = true
 			data["rules_list"].append(nm)
+	# A spell's mark says nothing new while the bare name stands beside it.
+	data["rules_list"] = data["rules_list"].filter(func(nm: String) -> bool:
+		return not (nm.ends_with(" (spell)") and seen_rules.has(nm.trim_suffix(" (spell)"))))
 	# The upgrade ITEMS themselves (NML-969): an item only a SUBSET of the models bought (a Spotting
 	# Laser, a Weapon Team) never reaches special_rules — it lives in item_grants and on the carriers'
 	# per-model equipment. Its granted rule is hidden by the loop above, so without this the card showed
 	# NOTHING about the upgrade. Appended, so a unit-wide item keeps its position in the rule line.
 	for item_name in _unit_item_names(unit):
-		if not seen_rules.has(item_name):
+		var gives: Array = unit_grants.get(item_name, [])
+		if not seen_rules.has(item_name) and (gives.is_empty() or not gives.all(func(g: Variant) -> bool: return str(g) in gone)):
 			seen_rules[item_name] = true
 			data["rules_list"].append(item_name)
 	# spells (casters): {name, threshold, effect} from the army glossary, for the hoverable spell list.
@@ -605,7 +611,7 @@ static func retired_card_lines(unit: GameUnit) -> Dictionary:
 	if not heroes.is_empty():
 		out["joined"] = "Joined Hero: " + ", ".join(heroes)
 	if unit.is_caster():
-		out["casts"] = "Casts %d/%d" % [unit.casts_current, GameUnit.CASTER_POINTS_CAP]
+		out["casts"] = "Casts %d/%d" % [unit.casts_current, GameUnit.CASTER_POINTS_CAP] + (" +%d to lend" % unit.pool.casts_current if unit.lends_tokens() else "")
 	var cur := 0
 	var most := 0
 	for m in unit.models:

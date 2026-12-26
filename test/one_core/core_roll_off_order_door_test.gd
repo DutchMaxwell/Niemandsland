@@ -1,10 +1,9 @@
 extends GdUnitTestSuite
 ## The roll-off winner of one pair of dice and the first Re-Deployment side are the rules core's
-## (`NmlCore.roll_off_winner`, `NmlCore.redeploy_first_side`). Book text: GF / AoF Advanced Rulebook v3.6.0 p.4
-## ROLL-OFFS ("The player with the highest result wins the roll-off, and in the event of a tie the players must re-roll
-## until there is a winner"), p.7 ("On the first round of the game, the player that won the deployment roll-off gets the
-## first turn"); army books 3.6.1 Re-Deployment ("Players alternate in placing Re-Deployment units, starting with the
-## player that activates next").
+## (`NmlCore.roll_off_winner`, `NmlCore.redeploy_first_side`). The rule in our words: GF / AoF Advanced Rulebook v3.6.0 p.4
+## ROLL-OFFS (highest roll wins; a tie is re-rolled until one player wins), p.7 (the winner of the
+## deployment roll-off takes the first turn of the game); army books 3.6.1 Re-Deployment: players take
+## turns placing Re-Deployment units, beginning with the player who activates next.
 ##
 ## The witnesses compare the core with the table code it replaces, frozen here verbatim from the last tree that held it
 ## (scripts/deployment_roll_off.gd `_valid`, scripts/main.gd `_solo_run_redeployment`), over every input shape, and

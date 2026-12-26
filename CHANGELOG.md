@@ -13,9 +13,12 @@ kept as written.
 
 ## [0.3.17.0-alpha]
 
-Three models are holding the objective. You have one Takedown Shot. Who do you pick?
-In Firefight, you can now click the exact model you want to target.
-In Firefight and Skirmish, more spells, auras and morale tests now take effect automatically.
+- **Firefight and Skirmish.** Automatic now handles all the army rules in both games. When a rule lets you pick between targets, the game asks you. See [known issues](docs/KNOWN_ISSUES.md) for the choices and effects that still have limits.
+- The downloadable game once again applies army rules that 0.3.16 skipped, including extra movement from **Bounding Aura** and attacks on arrival from reserve with **Surprise Attack**.
+- **Second Wind** clears Fatigue and gives your unit another full activation. It can move, shoot, charge or cast again.
+- If your army has **Re-Deployment**, reposition up to two units after both armies deploy. This works against NACHTMAHR, on a shared Automatic table and online.
+- On a shared table or online, **Delayed Action** adds **Pass** to the unit menu on Automatic. Use it when your opponent has more units left to activate than you do. After your unit acts, **Coordinate** lets you choose which friendly unit goes next.
+- **Wait for NACHTMAHR to finish.** You used to be able to shoot, charge or cast while NACHTMAHR’s dice were still rolling. Both attacks could use the same dice, one attack could disappear or a destroyed unit could still shoot. This also happens in 0.3.16. The game now asks you to wait. (#5851)
 
 ### Download
 
@@ -33,14 +36,11 @@ In Firefight and Skirmish, more spells, auras and morale tests now take effect a
 
 ### Highlights
 
-- **Pick your target.** In solo play, you choose the model for a once-per-game Takedown Shot in Firefight or Takedown Strike in Skirmish. The battle log tells you who was wounded or killed. We tested both attacks with imported armies on human and computer turns.
-- **Turn a failed morale test into a move.** Use Mind Control to pull a defender up to 6″ away from an objective, or leave it Shaken where it stands.
-- **Spring the ambush.** Choose Charge straight after placing your unit. Cancel the activation and the unit stays where it arrived.
-- **Share an aura before deployment.** Choose up to two allies in Firefight or Skirmish. A unit that gains Ambush this way can wait off the table and arrive later.
-- **Let the game handle the spell.** Cast Berserker Frenzy on up to two enemy units in Firefight. The next friendly melee attack against each gets an extra point of armour piercing.
-- **Dash into cover.** Custodian Brothers can roll for an extra move after shooting when you end the activation.
-- **Follow the solo opponent’s rolls.** Check the battle log to see where it places objectives and how it chooses its next unit.
-- **Rulebook editions.** Grimdark Future, Age of Fantasy, Firefight and Skirmish use 3.6.1. Regiments stays on 3.5.1.
+- **Pick your target.** Save Takedown Shot or Takedown Strike for later, or use it now and pick the model to hit.
+- **Share an aura.** Before deployment, give up to two allies in Firefight or Skirmish a benefit such as Ambush.
+- **Spring the ambush.** Charge straight after placing your unit. Cancel the activation and the unit stays where it arrived.
+- **Follow NACHTMAHR’s rolls.** Check the battle log to see where it places objectives and how it chooses its next unit.
+- **Rulebooks.** Grimdark Future, Age of Fantasy, Firefight and Skirmish use the newer rules. Regiments still uses the earlier edition.
 
 ### Known issues
 
@@ -53,105 +53,518 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 
 #### Added
 
-- Before deployment in Firefight or Skirmish with automatic rules, choose up to two other friendly units for each eligible aura. The bearer's unit benefits automatically. You can change your choices or leave slots empty. The computer still picks for its own army. (#5425)
-- After deploying a unit with Vanguard, Union Assault, Fanatic or Drakesworn, you can drag it beyond your deployment zone. Keep the whole unit within 9″ of its last position in the zone and more than 9″ from enemies without the rule. (#5525, #5532)
-- For Teleport and Ethereal, click a landing spot inside the range ring or skip the jump. The preview shows the whole formation and turns red where it cannot land. (#5518)
-- With Ethereal, choose Later to walk before you jump. The game shows how much movement the jump costs and tells you if you have already walked too far. (#5518)
-- Against the computer or with two players sharing an Automatic table, choose Second Wind from an activated unit’s menu on your turn. The unit clears Fatigue and acts again. Each unit can do this once per game. The round limit is one third of the units that started with Second Wind, rounded up. (#5516)
-- If you can still use Second Wind in solo play or on a shared Automatic table, the game asks before ending the round. Pick a unit or choose “Not this round”. (#5516)
-- When two people play on Automatic, locally or online, you can use Ambush Re-Deployment once per game. Withdraw the unit as it finishes its activation and bring it back by Ambush at the start of the next round. (#5512)
+- Before deployment in Firefight or Skirmish with automatic rules, choose up to two other friendly units for each eligible aura. The bearer's unit benefits automatically. You can change your choices or leave slots empty. NACHTMAHR still picks for its own army. (#5425)
+- In Firefight, choose up to two other friendly units for each Banner or Musician. NACHTMAHR chooses the two nearest living units. A Banner gives +1 to morale tests from shooting or melee. A Musician adds 1″ to movement. Each bonus counts once and lasts until the last bearer helping that unit dies. (#5577)
+- In solo play and on local or online Automatic tables, armies with Re-Deployment can each move up to two units after both armies deploy. If both armies have the rule, take turns moving one unit at a time. The side that activates next goes first. You can pass to finish. Online, each player answers on their own screen. The battle log shows NACHTMAHR’s moves. (#5531, #5582, #5587)
+- With Vanguard, Union Assault, Fanatic or Drakesworn, drag the unit beyond your deployment zone. Stay within 9″ of its last position inside and more than 9″ from enemies without the rule. The ring stays centred on the model’s starting spot and turns green only when the whole unit fits. (#5525, #5532, #5538)
+- For Teleport or Ethereal, click inside the ring or skip the jump. The formation turns red where it cannot land. With Ethereal, choose Later to walk first. You see the cost of the jump and a warning if you walk too far. (#5518)
+- In solo play and on local or online Automatic tables, choose Second Wind from an activated unit’s menu on your turn. Once per game, the unit clears Fatigue and takes another full activation. It rerolls any extra movement and can move, shoot, charge or cast again. (#5516, #5549, #5550, #5556)
+- Each army counts its Second Wind uses separately. The round limit is one third of the units in that army that started with the rule, rounded up. If you have a use left at round end, pick a unit or choose “Not this round”. Online, each player answers on their own screen. (#5516, #5540, #5549)
+- On Automatic, choose “Use now” or “Keep for later” for a once-per-game attack or protection. Closing the question saves the ability. If nobody answers in time, the log says which unit kept it. (#5589, #5615, #5618)
+- Precision Feat gives +1 to hit and Piercing Feat gives AP(+1). Decide once for the whole attack, even if you split fire or use several weapons. Only models with the rule get the bonus. You also choose when striking back. (#5597, #5618)
+- Save Takedown Shot or Takedown Strike for later or pick a model to hit now. You can single out a joined Hero even in melee or aim at the Hero and pick a trooper. With only one target there is no extra question. Solo replays keep your pick. NACHTMAHR makes its own choice. (#5626, #5317, #5342, #5413, #5412, #5418, #5764)
+- You choose whether to use a Hero’s Quality for morale before you roll. The game now asks even after a spell or a nearby Blast and remembers your answer for the rest of the battle. (#5672)
+- After a failed Morale test, No Retreat shows how many extra wounds to place and lets you choose who takes them, including after shooting, Mind Control or dangerous terrain. (#5672, #5483)
+- If most living models have Protection Feat, you can use it once per game to ignore wounds on 5+ after all other defences. You keep it if nothing gets through. This covers shooting, melee, spells, backfires, Hazardous weapons, dangerous terrain, nearby Blasts, Breath Attack, Storm Attack, Surprise Attack, Crossing Attack, Crossing Strike, Retreating Strike, Retaliate, Deathstrike and Self-Destruct. (#5605, #5618, #5640, #5641, #5649, #5663, #5666)
+- When more targets qualify than you can pick, choose which model to heal with Mend or which enemy to hit with Crossing Attack, Crossing Strike or Strafing. The card shows the wounds each model has left. With no choice to make, the game goes ahead. (#5733)
+- In Grimdark Future, Age of Fantasy and Regiments, choose a target for Fatigue Debuff before anyone rolls. Only that unit tests Morale. A single target needs no question. (#5759)
+- You choose which friendly units get a Buff and which enemies get a Debuff when there are more targets than you can pick. Close the card to let the game choose. The battle log says who made the choice. (#5680)
+- You can pick a unit for a Buff, Debuff or Tag even if only its joined Hero is visible and in range. Extended Buff Range counts the Hero at either end of the last stretch. The log names the rule when another unit passes the bonus on. (#5687, #5753)
+- Outside Regiments, Speed Debuff cuts a lone model’s Advance by 2″ or its Rush or Charge by 4″. Holding still keeps the penalty, even with a Hit & Run step after shooting. See the [limits on timing and groups](docs/KNOWN_ISSUES.md). (#5699)
+- The Speed Debuff card skips groups of several models without a joined Hero. You still cannot pick one model out of a group. (#5680)
+- When attacking a marked enemy, choose whether to spend a Precision Tag or Piercing Tag marker or save it for later. (#5608)
+- At activation, choose whether to risk Reckless Piercing. On a 1, enemies get AP(+1) against your unit this round. On a 2+, your unit gets AP(+1) this round. (#5621)
+- You and NACHTMAHR can borrow even part of a spell’s cost from another friendly Spell Accumulator within 12″ unless it is Shaken. The card separates up to six casting tokens from those available to lend. The log names each unit that helps or interferes. (#5596, #5611, #5617, #5634, #5647, #5625)
+- If the Caster falls, a surviving Spell Accumulator keeps collecting and lending tokens. If the accumulator falls, the Caster can still cast but cannot lend. Each supply now follows its own bearers when they fall or return, even after a save. (#5796)
+- If the game asks you to resolve wounds by hand, you can add or remove wounds on a unit controlled by NACHTMAHR. In an online game both players see which unit needs attention. (#5616, #5623)
+- When unit names are too long to fit side by side, each choice gets its own row. You can scroll through long lists and still see the button to leave. (#5561)
+- On a shared or online Automatic table, a unit with Ambush Re-Deployment on every model can withdraw once per game at the end of its activation. The offer closes at round end. From next round, place it by Ambush with its joined Heroes. Units you leave on the tray stay in reserve. (#5512, #5541, #5554)
 - Coordinate now works on local and online two-player Automatic tables. Pick a friendly unit to act immediately after yours. It cannot use Coordinate to pick a third unit. Decline to give your opponent the turn. (#5524)
 - In local and online games with two players on Automatic, you can use Delayed Action if your opponent has more units left to activate. Each eligible unit can pass once per round and still act later. Passengers aboard transports count on both sides. (#5523)
+- In Grimdark Future and Age of Fantasy, you can choose your Versatile Attack bonus even if only the joined Hero has Versatile Expert or Versatile Warrior. The card shows the first living bearer’s weapon and Quality. (#5754)
+- With Watchborn or Vinci Tech, choose +1 to hit or AP(+1) once per activation for the whole joined unit. The choice holds when you split fire or charge. Each bearer checks its own target for the bonus. (#5756)
 - When you charge with Versatile Attack, choose +1 armour piercing or +1 to hit before rolling your melee dice. (#5528)
+- When you defend against a charge, Hit & Run, Hit & Run Fighter, Guerrilla or Harassing lets you move after melee, even if you destroy the charger. A Shaken unit stays put. (#5714)
+- The game shows how far you can move. Drag the unit and press Enter to confirm or Esc to save the move for later in the round. Online, the other player waits for your decision. (#5714)
+- If you also have Retreating Strike, you move once. End within 3″ of an enemy to strike. If several enemies are in reach, choose which one to strike. (#5537, #5714)
+- A charger can also choose its Retreating Strike target after pulling back, even with automatic placement. Winning units can strike after consolidating too. (#5555)
 - With Versatile Defense, choose +1 Defense or give the attacker −1 to hit before each attack. One choice covers the whole volley or melee attack, including Impact and Heavy Impact on a charge. Press Esc to accept the suggested option. (#5530)
-- When you use Precision Tag once per game, choose a visible enemy within 24″ to take all the markers. Under the 3.6 rules you can also spread them across several enemies, one each. Choose Automatic to let the game decide. (#5415)
+- Choose whom to mark with Precision Tag or Piercing Tag. Stack the markers on one enemy or spread them out, one each. For the once-per-game Precision Tag, pick visible enemies within 24″ or choose Automatic to let the game decide. (#5415, #5727)
+- You choose where to place 16 more Marks before attacking. You can mark an enemy even if you attack someone else. Giving it the same Mark again leaves it with one copy. (#5724)
+- You choose which friendly unit benefits from Great Banner or Great Musician. (#5724)
+- Precision Fighting gives +1 to hit in melee only. Precision Shooting gives +1 to hit when shooting only. (#5724)
+- With the Indirect Mark, another friendly unit can shoot the marked enemy even when it cannot see it. (#5724)
+- Unstoppable works against the marked enemy in melee as well as when shooting. (#5724)
+- Before attacking, choose which enemies to mark with Piercing Shooting Mark or Unpredictable Fighter Mark. You can mark an enemy for another friendly unit to attack. An unused Mark stays on the target after your attack. (#5705)
+- When NACHTMAHR places either Mark or you leave the choice to the game, it favours enemies the unit attacks. If you split fire and the first target is out of reach, the game checks the next one. (#5716)
+- With Piercing Spotter or Precision Spotter, choose between eligible enemies before rolling. If you have already used Spot, Precision Spotter skips the question. (#5738)
+- The first time you activate a unit with Surprise Attack, choose which visible enemy in range takes Surprise Attack before you roll. You used to hit the largest unit automatically. (#5743)
+- When the game asks for a Piercing Tag, Precision Target, Precision Tag or Speed Debuff target, the log says whether you chose the target or left it to the game. (#5755)
+- Choose which enemies get a Piercing Target token. Each gets one. When every eligible enemy gets a token, the game skips the question. (#5727)
+- A unit that gains Versatile Warrior from another unit gets the bonus against the closest target. (#5727)
+- With Precision Target, choose which enemies to mark for +1 to hit. Two units marking the same enemy give +2. (#5544)
+- When Mind Control offers more targets than you can take, pick before the Morale tests. Choose one enemy in Grimdark Future, Age of Fantasy or Regiments, or up to three in Firefight or Skirmish. (#5745, #5393)
+- An enemy that Mind Control already moved this round can still fail the test and become Shaken. You cannot move it a second time. (#5745)
+- Online, drag the enemy a push or Mind Control lets you move. You can drag a joined Hero to move the whole unit when a spell allows it. Other enemies stay locked. If a group move is refused, cancelling puts everyone back. (#5693)
 - When an enemy fails its morale test against Mind Control, Deep Hypnosis or Seductive Invocation, drag it up to 6″ in a straight line. Joined Heroes go with it. If the destination is blocked, try again without repeating the test. Press Esc to leave the unit Shaken in place. (#5419)
 - Pitched Battle, Capture & Hold, Relic Hunt and Ambush set up objectives automatically on tables without markers. Existing markers stay put. (#5357)
 - Fantasy tables now have thorn fields, desert sinkholes and tundra stone circles for Dangerous Terrain. (#5344)
-- The battle log names any units the solo opponent had to deploy without enough room. (#5340)
-- The solo opponent rolls for one of six areas for each of its objectives. The log shows the roll and any adjustment needed to find a legal spot. (#5349)
-- In The Raid, The Rescue and Last Stand, the computer defender places the objective within 12″ of the centre. Human defenders keep the centre spot. (#5366)
+- The battle log names any units NACHTMAHR had to deploy without enough room. (#5340)
+- NACHTMAHR rolls for one of six areas for each of its objectives. The log shows the roll and any adjustment needed to find a legal spot. (#5349)
+- In The Raid, The Rescue and Last Stand, NACHTMAHR defender places the objective within 12″ of the centre. Human defenders keep the centre spot. (#5366)
 - In The Raid, the first half of the defending army deploys within 12″ of the objective, even when it lies off centre. (#5366)
-- In VIP Escort, a defending computer rolls for one of six stretches within 6″ of any table edge. The log shows where the VIP starts. Human defenders still click a spot. (#5384)
+- In VIP Escort, NACHTMAHR as defender rolls for one of six stretches within 6″ of any table edge. The log shows where the VIP starts. Human defenders still click a spot. (#5384)
 - In VIP Escort, the VIP heads for the opposite edge, even if that means crossing the long way. (#5384)
-- When two computer armies face each other, the defender uses the same placement rules for VIP Escort, The Raid, The Rescue, Last Stand and Smash & Grab as it does against you. (#5401, #5470)
+- When NACHTMAHR plays both armies, the defender uses the same placement rules for VIP Escort, The Raid, The Rescue, Last Stand and Smash & Grab as it does against you. (#5401, #5470)
 
 #### Changed
 
 - New games use the updated rules. Older recordings replay with the rules in effect when you played. (#5479)
-- In Age of Fantasy: Regiments, the solo opponent looks ahead at legal moves and scores the resulting positions with hand-written rules. The other four games keep their usual opponent. (#5441)
+- In Age of Fantasy: Regiments, NACHTMAHR compares where different moves would leave the armies on the table. The other four games keep their usual opponent. (#5441)
 - In Regiments, the layout editor recommends at least 15 terrain pieces, up from 10. Generated layouts aim for the same minimum. (#5428)
 - With automatic rules, regiments keep their army book formation. Six models stand three abreast and ten stand five abreast. You can still change the width with B or the unit menu in the sandbox. (#5462)
 - The unit menu now says “Undo activation” for a unit that has already acted. This removes its activation mark without spending Second Wind. (#5516)
 - The game remembers up to 50 table previews between sessions. Reopening a saved layout shows its preview without drawing it again. The oldest previews make room for new ones. (#5427)
 - On ruined town tables, roofs and streets are clearer without the grassland fog. The town keeps its own street mist and smoke. (#5327)
 - On fantasy tables, blocking terrain on the grid now has stonework to match the landscape. You can still stand on top, and sight lines stay the same. (#5498)
-- Dash and Dash Aura give Custodian Brothers an optional move at the end of an activation, once per round. Even after Hold and Shoot, press End to roll D3+1″, drag up to that distance and press End again. You cannot cancel after the roll. Immobile units and units that began the activation Shaken cannot Dash. (#5394, #5408)
-- When the solo opponent rolls for its next activation, it picks one of three sections along its deployment edge, then a unit there. An empty section passes the choice clockwise. (#5359, #5364)
-- The solo opponent leaves Shaken units until last. Units with Counter no longer have to wait. (#5359, #5364)
-- The battle log shows which section the solo opponent rolled and where it found a unit to activate. (#5364, #5370)
-- The defender places every objective in Smash & Grab. A defending computer rolls separately for each marker. (#5383)
+- Dash and Dash Aura give Custodian Brothers an optional move at the end of an activation, once per round. Press End to roll D3+1″, drag up to that distance and press End again. You cannot cancel after the roll. Immobile units and units that began the activation Shaken cannot Dash. (#5394, #5408)
+- NACHTMAHR rolls for one of three sections along its deployment edge, then for a unit there. If the section is empty, the choice passes clockwise. The log shows the roll and where NACHTMAHR found a unit. (#5359, #5364, #5370)
+- NACHTMAHR leaves Shaken units until last. Units with Counter no longer have to wait. (#5359, #5364)
+- The defender places every objective in Smash & Grab. As defender, NACHTMAHR rolls separately for each marker. (#5383)
 - The quick start shows the controls and how to open a first table. (#5305)
 - The community guide explains how to report incidents confidentially by email. (#5378)
 
 #### Fixed
 
-- Computer-controlled units can still shoot after moving the extra distance they roll for Bounding, Wolfborn, Wave-Step or Rapid Blink. (#5507)
+The downloadable version of 0.3.16 skipped some rules and left others out of its estimates. Both problems are fixed. (#5576)
+
+| Rule or family | What now works | For whom |
+| --- | --- | --- |
+| Aura choices | Before deployment in Firefight and Skirmish, you can choose friendly units to receive an aura. NACHTMAHR picks for its own army. | You and NACHTMAHR |
+| Ravage Aura | Units receiving the aura get the full Ravage(+1) bonus. | You and NACHTMAHR |
+| Drakesworn, Fanatic, Union Assault | The unit can make its Vanguard move after deployment. | You and NACHTMAHR |
+| Ambushing Piercing Shot, Infiltrate Aura, Infiltrating Precision Strike, Surprise Attack | The unit can start in Ambush reserve. For Infiltrate Aura, this fix applies to Firefight. | You and NACHTMAHR |
+| Infiltrate Aura, Infiltrating Precision Strike, Surprise Attack | The arrival rings and warnings now show a 3″ minimum distance from enemies instead of 9″. NACHTMAHR uses the same limit. | You and NACHTMAHR |
+| Extra movement on activation | The unit rolls for extra movement when it activates. You see the extra reach on the table. NACHTMAHR accounts for it when planning. | You and NACHTMAHR |
+| Dash | Once per round, the unit can roll for an extra move at the end of its activation. | You and NACHTMAHR |
+| Ethereal | The unit can teleport. | You and NACHTMAHR |
+| Charge penalties | When planning a charge against a protected unit, NACHTMAHR accounts for the shorter charge range. | NACHTMAHR only |
+| Shooting range bonuses | Range estimates based on the unit alone include its extra shooting range. | You and NACHTMAHR |
+| Defense and morale | You see the effects of protection and morale bonuses in the target preview. NACHTMAHR counts them when choosing a target. | You and NACHTMAHR |
+| Artillery | When estimating hits for or against Artillery, the target preview and NACHTMAHR now check the distance and whether the gun took a Hold action. | You and NACHTMAHR |
+
+<details>
+<summary>Which rules are in each group?</summary>
+
+**Aura choices**
+
+- **Skirmish** · Ambush Aura, Enhanced Bestial Aura, Enhanced Buccaneer Aura, Enhanced Crazed Aura, Enhanced Destroyer Aura, Enhanced Empyrean Spirit Aura, Enhanced Exotic Gear Aura, Enhanced Gloom-Mist Aura, Enhanced Lucky Aura, Enhanced Ossified Aura, Enhanced Raider Aura, Enhanced Royal Legion Aura, Enhanced Royal Warrior Aura, Enhanced Savage Aura, Enhanced Tenacious Aura, Enhanced Vale Oath Aura, Enhanced Vinci Tech Aura, Enhanced Warden Aura, Enhanced Wave-Step Aura, Enhanced Wild Veil Aura, Melee Slayer Aura, Steadfast Aura, Unpredictable Fighter Aura, Versatile Warrior Aura
+- **Firefight, Skirmish** · Bravery Aura, Counter in Melee Aura, Courage Aura, Enhanced Changebound Aura, Enhanced Ferocious Aura, Enhanced Guardian Aura, Enhanced Harassing Aura, Enhanced Havocbound Aura, Enhanced Highborn Aura, Enhanced Lustbound Aura, Enhanced Mischievous Aura, Enhanced Plaguebound Aura, Enhanced Runner Aura, Enhanced Scurry Aura, Enhanced Shadowborn Aura, Enhanced Sturdy Aura, Enhanced Warbound Aura, Fortified Aura, Grounded Defense Aura, Guardian Boost Aura, Harassing Boost Aura, Increased Shooting Range Aura, Melee Shrouding Aura, Piercing Assault Aura, Piercing Charge Aura, Piercing Hunter Aura, Piercing Marksman Aura, Precision Fighter Aura, Ranged Shrouding Aura, Ranged Slayer Aura, Rapid Advance Aura, Rapid Charge Aura, Rapid Rush Aura, Ravage Aura, Runner Boost Aura, Shred in Melee Aura, Shred when Shooting Aura, Speed Feat Aura, Spell Resistance Aura, Sturdy Boost Aura
+- **Firefight** · Enhanced Badlands Hunter Aura, Enhanced Ballistic Vest Aura, Enhanced Berserker Aura, Enhanced Bloodborn Aura, Enhanced Clan Warrior Aura, Enhanced Cyber-Eyes Aura, Enhanced Darkborn Aura, Enhanced Devout Aura, Enhanced Guerrilla Aura, Enhanced Hive Bond Aura, Enhanced Hold the Line Aura, Enhanced Infected Aura, Enhanced Knightborn Aura, Enhanced Machine-Fog Aura, Enhanced Psychotic Aura, Enhanced Rapid Blink Aura, Enhanced Safety Gear Aura, Enhanced Scrapper Aura, Enhanced Shadow Operative Aura, Enhanced Targeting Visor Aura, Enhanced Watchborn Aura, Enhanced Wolfborn Aura, Ignores Cover Aura, Ignores Cover when Shooting Aura, Predator Aura, Regeneration Aura
+
+**Extra movement on activation**
+
+- **Firefight, Skirmish** · Bounding Aura
+- **Grimdark Future, Firefight** · Enhanced Rapid Blink, Enhanced Wolfborn, Rapid Blink, Wolfborn
+- **Age of Fantasy, Skirmish** · Enhanced Wave-Step
+- **Grimdark Future, Firefight, Age of Fantasy, Skirmish** · Nimble
+- **Firefight** · Rapid Blink Boost
+- **Age of Fantasy, Skirmish, Regiments** · Wave-Step
+- **Skirmish, Regiments** · Wave-Step Boost
+
+**Charge penalties**
+
+- **Grimdark Future, Firefight** · Darkborn, Enhanced Darkborn
+- **Firefight** · Enhanced Shadow Operative, Shadow Operative, Shadow Operative Boost
+- **Grimdark Future, Firefight, Age of Fantasy, Skirmish** · Enhanced Shadowborn, Enhanced Shrouded, Melee Shrouding, Shrouded
+- **Age of Fantasy, Skirmish** · Enhanced Wild Veil
+- **Firefight, Skirmish** · Melee Shrouding Aura
+- **Grimdark Future, Firefight, Age of Fantasy, Skirmish, Regiments** · Shadowborn
+- **Skirmish, Regiments** · Shadowborn Boost, Wild Veil Boost
+- **Age of Fantasy, Skirmish, Regiments** · Wild Veil
+
+**Shooting range bonuses**
+
+- **Grimdark Future, Firefight, Age of Fantasy, Skirmish** · Enhanced Lustbound, Enhanced Lustbound Aura, Extra Reach, Increased Shooting Range
+- **Age of Fantasy, Skirmish** · Enhanced Royal Legion, Enhanced Royal Legion Aura
+- **Grimdark Future, Age of Fantasy** · Highborn, Reach Hunt
+- **Grimdark Future, Firefight, Age of Fantasy, Skirmish, Regiments** · Increased Shooting Range Aura
+- **Firefight, Skirmish, Regiments** · Lustbound, Lustbound Boost
+- **Age of Fantasy, Skirmish, Regiments** · Royal Legion
+- **Skirmish, Regiments** · Royal Legion Boost, Royal Legion Boost Aura
+
+**Defense and morale**
+
+- **Grimdark Future, Age of Fantasy** · Aircraft, Bravery, Courageous, Reinforced
+- **Age of Fantasy, Skirmish, Regiments** · Angelic Blessing, Cursed Undead, Grounded Protection, Ossified, Warden
+- **Skirmish, Regiments** · Angelic Blessing Boost, Cursed Undead Boost, Ossified Boost, Warden Boost
+- **Firefight** · Ballistic Vest, Ballistic Vest Boost, Enhanced Ballistic Vest, Hive Bond Boost, Self-Repair Boost
+- **Firefight, Skirmish** · Battle-Hardened, Fortified Aura, Guardian Boost, Guardian Boost Aura
+- **Grimdark Future, Firefight, Age of Fantasy, Skirmish** · Brace, Bravery Aura, Dodge, Enhanced Hold the Line, Enhanced Plaguebound, Enhanced Valiant, Enhanced Warding, Valiant, Warding
+- **Grimdark Future, Age of Fantasy, Skirmish** · Brace in Melee
+- **Grimdark Future, Firefight, Age of Fantasy, Skirmish, Regiments** · Courage Aura, Hold the Line, Plaguebound, Protected, Protection Feat, Regeneration Aura
+- **Age of Fantasy, Skirmish** · Enhanced Angelic Blessing, Enhanced Cursed Undead, Enhanced Ossified, Enhanced Warden
+- **Grimdark Future, Firefight, Skirmish** · Enhanced Guardian, Guardian
+- **Grimdark Future, Firefight** · Enhanced Hive Bond, Enhanced Knightborn, Enhanced Self-Repair, Hive Bond, Knightborn, Primeborn
+- **Firefight, Skirmish, Regiments** · Hold the Line Boost, Plaguebound Boost
+- **Firefight, Regiments** · Regeneration Buff
+
+</details>
+
+- Online, if the guest’s last unit has a joined Hero, the round now ends and scores objectives without the guest having to press Next Round. (#5574)
+- Online, a joined Hero now activates with its unit on both tables. This also stops the false warning that the tables disagreed after the unit acted. (#5574)
+
+In 0.3.16, these rules could do nothing for your army even though they worked in other army books.
+
+| Game | Army book | Rule | What now works |
+| --- | --- | --- | --- |
+| Firefight | Badland Nomads | Disintegrate | This weapon ignores Regeneration and gains +2 AP if most models in the target unit have Tough(9) or higher. (#5570) |
+| Firefight | Badland Nomads | Vengeance | The enemy that destroys your unit gains Vengeance markers. Your units get +1 to hit it per marker. (#5570) |
+| Firefight | Berserker Clans | Instinctive | If you can shoot or charge when you activate, you must attack the closest eligible enemy and get +1 to hit. (#5570) |
+| Firefight | City Runners | Precision Tag | Once per game, mark visible enemies within 24″. A friendly unit can spend a marker for +1 to hit. (#5570) |
+| Firefight | Security Forces | Vanguard | After deploying this model, you can place it again fully within 9″ of its starting position. (#5570) |
+| Firefight | Shortling Federations | Destructive | Hits gain +1 AP against units above half strength. For a single model, use its remaining Tough value. (#5570) |
+| Skirmish | Furious Tribes | Instinctive | If you can shoot or charge when you activate, you must attack the closest eligible enemy and get +1 to hit. (#5571) |
+| Skirmish | Hired Guards | Vanguard | After deploying this model, you can place it again fully within 9″ of its starting position. (#5571) |
+| Skirmish | Human Empire | Good Fighter | Zashya hits on 4+ in melee, even without charging. Shooting stays at 5+. (#5578) |
+| Skirmish | Outskirt Raiders | Vengeance | The enemy that destroys your unit gains Vengeance markers. Your units get +1 to hit it per marker. (#5571) |
+| Skirmish | Trade Federations | Reinforcement | You can withdraw a Shaken unit and bring a fresh copy back at the start of the next round. (#5571) |
+| Skirmish | Treasure Hunters | Precision Spotter | On a 4+, mark a visible enemy within 30″. Friendly attacks gain +1 to hit per marker spent. (#5571) |
+| Age of Fantasy | Saurians | Regeneration Aura | Equipment with this aura lets the bearer and its unit ignore wounds on 5+. (#5572) |
+| Age of Fantasy | Vampiric Undead | Fearless Aura | Equipment with this aura gives the bearer and its unit Fearless. (#5572) |
+| Grimdark Future | High Elf Fleets | Shred when Shooting Aura | Equipment with this aura gives the bearer and its unit Shred when shooting. (#5573) |
+
+**Heroes, equipment and the last surviving model**
+
+- A joined Hero now shares Precision Shooter, Rapid Charge, Increased Shooting Range and Thrust in Melee auras with the unit until the Hero falls. (#5751)
+- Repel Ambushers keeps arrivals more than 12″ from every model in the joined unit. The distance returns to 9″ when the last bearer falls. (#5757)
+- Wounds on a joined Hero now count for Retaliate and the Hero’s death counts for Deathstrike. The attacker saves against the combined hits once per reaction. (#5758)
+- A Hero left alone can take its own second activation from Inquisitorial Agent or Martial Prowess unless it already used it. (#5760)
+- On a second activation, a joined Hero clears Fatigue and starts fresh for shooting, Reanimation and movement rolls such as Bounding, Wolfborn or Rapid Blink. The first activation’s movement marks stay on the table. (#5768)
+- When the game chooses casualties, it now spares the last bearer of an item aura, such as a banner or a medic, until it has to remove that model. (#5761)
+- In the round it arrives from reserve, only the joined Hero gets its own bonuses of AP(+1) from Ambushing Piercing Shot or +1 to hit in melee from Infiltrating Precision Strike. (#5762)
+- After a Rush, only models with Quick Shot can fire. Neither a joined Hero nor its unit can lend the rule to the other, even after the last trooper falls. (#5763)
+- A lone surviving Hero now defends with its own Defense and uses its own Retaliate, Deathstrike, Self-Destruct and Fear. It can continue an Impact charge with Heavy Impact and melee strikes, tests Morale after dangerous terrain and keeps Extended Buff Range only if it has the rule itself. (#5766)
+- Use the joined Hero’s card or menu to start, end or cancel the unit’s activation, mark it Activated, choose Place for me, board, move, shoot or fight. The controls keep working if the last trooper falls mid-activation. Marking Shaken or Fatigued by hand updates both cards. (#5771, #5781)
+- A spell aimed at a unit whose last trooper fell reaches the surviving Hero. A spell that backfires no longer ends the surviving Hero’s activation early. (#5781)
+- Wounds left over from Impact, Deathstrike, Self-Destruct or Retaliate now reach the surviving Hero. The log names the Hero who takes them. (#5775)
+- Losing the last bearer of an item or aura removes its benefit immediately, including Caster, Fear, Spotter and Tag, even during a volley, before a Fearless test or before striking back. The log names the loss. Another bearer, the unit’s own rule or a spell can keep the benefit. Boarding preserves it and bringing the bearer back restores it. (#5776, #5789, #5795)
+- Markers from Precision Spotter, Precision Tag, Piercing Spotter, Piercing Tag and Piercing Target, as well as Spotted, follow the last surviving Hero in attacks. The choice names the Hero and the markers return to the unit after Reanimation. (#5777)
+- Buying equipment for half a Combined unit no longer gives it to both halves. Only the models that bought it get the extra Tough or weapons. (#5787)
+- Only living bearers contribute Impact or Heavy Impact from an item. Vengeance counts each starting bearer, even one who has fallen. (#5790)
+- Range and sight for Tags, Spotters, Buffs, Debuffs, Mend, Spell Drain, Spell Conduit, Spell Accumulator and Ambush Beacon now start at living bearers. Mend only offers patients they can reach. The caster’s unit no longer blocks its own conduit. A nearby Hero cannot put another model’s target within half range for Pierce or Smash. (#5772, #5797)
+- When only the Hero survives, the game offers the Hero’s own Bounding, Dash, Teleport and Ethereal moves. The Hero uses its own recovery roll, Musician bonus, Instinctive target, Ambush Re-Deployment, Indirect weapons and Unwieldy strike order. (#5802, #5804, #5805)
+- NACHTMAHR now uses the surviving Hero’s Tough and Defense when choosing targets. (#5802, #5804, #5805)
+- A lone surviving Hero now spends its own one-use bonuses and uses its own Reanimation, Reckless Piercing and Self-Destruct. While Fatigued, the Hero rolls no Impact dice. (#5824, #5828, #5829)
+
+**Choosing targets and taking casualties**
+
+- In Grimdark Future and Age of Fantasy, a lone surviving Hero casts, receives blessings and faces enemy spells using its own position for range and sight. You and Auto can also target the Hero with Surprise Attack or an attack made by crossing it. (#5720, #5730)
+- When activated, the surviving Hero can still use rules such as Mend, Surprise Attack and Mind Control before attacking. (#5720)
+- Mind Control can target that last Hero. Use the Hero’s own Quality for the Morale test. (#5736)
+- A surviving Hero spends a one-use movement penalty on the next move. This includes effects that make the move count as crossing Difficult or Dangerous Terrain. (#5736)
+- Surprise Attack, Breath Attack, Storm Attack, Crossing Strike, Retreating Strike and Precision abilities can find a surviving Hero. Reposition Artillery can find a friendly survivor too. (#5746)
+- Hit & Run, Dash, consolidation away from objectives and Instinctive count a surviving Hero when checking the nearest enemy. (#5746)
+- NACHTMAHR now sees a lone surviving Hero when choosing targets, planning moves, weighing danger, taking objectives, turning Aircraft, stepping aside, passing on abilities or dealing with passengers from a wrecked transport. (#5746, #5778)
+- A Hero left alone can give or receive a Coordinate hand-off. A Hero waiting with a unit in reserve cannot receive one. (#5730)
+- When you split fire, you can pick a surviving Hero as the second target. A Hero still fighting alongside your first target counts as part of it. (#5730)
+- A Hero left alone still takes the unit’s end-of-activation morale test when required. (#5730)
+- A spell that singles out a model affects only the model you pick, even when you pick a Hero who joined a unit. (#5613)
+- Takedown Shot and Takedown Strike give two extra attacks at Quality 2+ in Firefight and Skirmish and one in Grimdark Future and Age of Fantasy. Upgrades and equipment count. If a model has several copies, use the highest rating once. (#5594)
+- When you split fire, you can pick a Takedown model in each target unit. The game uses that model’s Defense and gives it the wounds. (#5635)
+- When you assign wounds, the card closes as soon as the last model falls. If you fail ten saves with eight wounds left, you no longer have to find somewhere to put the last two. (#5729)
+- Clicking a target for Hold, Advance or split fire now works even when a rule such as Reckless Piercing, Spell Drain, Mind Control, Fatigue Debuff, Mend or Spotter still needs a roll or a choice. In Firefight and Skirmish the preview uses the landing spot after a jump. (#5784)
+- If there are no attack dice to roll, you keep markers, one-use bonuses, Limited weapons and Precision or Piercing Feat. An extra shot cannot fire a spent Limited weapon again. Melee weapons out of reach stay unused. Impact still counts when it rolls dice or deals wounds. (#5786)
+- When you split fire, you can spend markers separately for each target. Defenders can assign spare Blast hits, choose casualties and decide whether to test morale on a Hero’s Quality for each affected unit. (#5644)
+- A bonus or penalty that lasts for one volley applies to every part of a split volley. This includes changes to range, armour piercing and hit rolls, and shooting rules granted by spells. (#5629)
+- In Firefight and Skirmish, if a Blast hits a nearby unit in shooting or melee, that unit’s owner chooses the casualties. (#5642, #5657)
+- In Firefight and Skirmish, you now place spare Blast hits from spells, charges and strikes back too. If three hits land on two of your units, each takes one and you choose who takes the third. (#5679)
+- Each Blast weapon gets its own choice. Choosing Automatic for one weapon leaves you free to place the next weapon’s spare hits. (#5679)
+- A nearby unit hit by a Blast gets its Versatile Defense bonus and keeps its choice for a later attack aimed at it. (#5679)
+- Crossing Strike checks the path of each weapon bearer, including a joined Hero. Pick once among the enemies crossed. Only bearers who crossed that target fire. (#5770)
+- For Crossing Strike and Strafing, crossing a joined Hero’s base counts as crossing its unit, even outside an activation. Crossing both hits the unit only once. The target list names a Hero left alone. (#5793)
+- Crossing Strike shares Blast hits with nearby enemies in Firefight and Skirmish. The defender can assign the odd hit and choose casualties in each mixed unit. (#5667)
+- You can choose Versatile Defense separately against a Crossing Strike and a shot on the same Advance. In Skirmish you can also choose casualties after the units separate for Retreating Strike. (#5667)
+- For Frenzy and Vengeance, destroying a unit counts even if the last wound comes from a spell, a nearby Blast or a special attack such as Crossing Attack. A joined Hero must fall too. Blowing yourself up with Self-Destruct gives the enemy no credit for your unit. (#5624)
+- Choose “Keep for later” to save a once-per-game Tag or Target for a later round. (#5825)
+- If a charge inflicts wounds from both Impact and Heavy Impact, you now place each set separately. The game no longer removes too many models when one attack inflicts two sets of wounds. (#5838)
+- The card now shows only the wounds left after rolls such as Regeneration. (#5838)
+- If a unit with Tough models takes several Deadly wounds, you now place them all. You used to place only the first. (#5839)
+
+**Spells and temporary benefits**
+
+- For Casting Buff and Spell Drain, you can pick a joined Hero separately from the unit. The game checks the range to each target separately. (#5705)
+- Only the caster you pick can spend Casting Buff, even if another caster in the unit casts first. Your choice survives saves and online play. (#5697)
+- Cast a speed spell on the acting unit before moving for an immediate bonus. After moving, the log says the bonus waits for the next move. This also works when the unit and its joined Hero both cast. (#5614, #5619, #5633, #5670)
+- Choose a Spell Drain target before attacking. Only that caster loses tokens if its unit fails Morale. One log entry names who chose, the caster, the test result and the tokens lost, even if there were none. (#5705, #5728)
+- You can use Spell Drain again if you get a second activation in the same round. (#5599)
+- In Firefight and Skirmish, Caster Group works like Caster(1). You gain one spell token each round and can save up to six. Losing models no longer resets your total at the start of the round. (#5674)
+- A rule granted by a spell works immediately, even when you attack in the same activation. Enhanced Sturdy takes the place of Sturdy while the spell lasts. (#5637)
+- A friendly Buff can give a unit a rule such as Furious, Stealth or Regeneration. It works just as if it were printed on that unit. (#5652)
+- The Kingdom of Angels’ Versatile Warrior Buff helps against the closest target, even within 9″. (#5652)
+- Being shot at no longer costs you a one-use movement bonus. If you Rush, you keep Rapid Advance. If you Advance, you keep Rapid Rush. (#5670)
+- Only a Slow unit uses up a one-use Swift bonus. (#5670)
+- If you skip a one-use Teleport, you keep the jump for later. (#5670)
+- If you gain Enhanced Rapid Blink, Enhanced Wave-Step or Enhanced Wolfborn after the start of your activation, the extra inches wait until your next activation. (#5670)
+- A unit and its joined Heroes share a one-use rule. Giving it to a Hero helps the whole unit, and the same bonus counts only once. (#5670)
+- A one-use bonus to shooting range waits until you shoot. A bonus to charge range waits until you charge. (#5670)
+- In Firefight and Skirmish, the bearer’s unit and up to two picked allies get +1 to Morale from Bravery or Courage, a 16″ charge from Rapid Charge or 6″ extra range from Increased Shooting Range, including in the preview. The bonus ends when the bearer falls. Some older lists still benefit only the bearer’s unit. (#5722, #5362, #5380, #5386, #5411)
+- A one-use bonus from Enhanced Hive Bond or Enhanced Hold the Line lasts until your next morale test. (#5670)
+- Passing a morale test no longer costs you one-use Fearless or No Retreat. You spend them when you roll their dice after a failed test. (#5670)
+- A one-use recovery bonus such as Steadfast lasts until the unit rolls to recover from being Shaken. (#5670)
+- Enhanced Hold the Line gives +1 to morale tests even after moving. Having Hold the Line as well no longer adds another bonus. (#5670)
+- With both Vale Oath and Enhanced Vale Oath, a Shaken unit recovers on 3+ at round start. It used to need 4+. (#5670)
+- The Voidspace Stalkers’ Rapid Rush Buff now lets the chosen unit rush farther in Grimdark Future and Firefight. (#5670)
+- One-use bonuses from spells and Buffs wait for the right attack. Melee leaves Bane, Rending and Surge when Shooting for the next shot. Firing leaves Magic Fists for the fight. (#5650, #5367)
+- If a spell or Buff gives a joined Hero Stealth for one use, it now protects the unit against the first volley only. The unit used to keep the bonus for every volley. (#5676)
+- If a spell on a joined Hero extends the unit’s shooting range for one volley, firing spends the bonus even if the Hero has no gun. The same limit applies to a spell that gives enemies extra range against the unit. (#5676)
+- Hit & Run Shooter, Hit & Run Fighter and Enhanced Harassing granted for one use last until the move after the attack. If the unit cannot make that move, it keeps the rule. Counter in Melee waits until an enemy charges. (#5658)
+- When two sources grant the same rule, the card lists it once. Losing an aura leaves a matching spell in effect, including after loading a game or receiving an online update. (#5660, #5792)
+- Spells that put Bane, Piercing Fighter, Unpredictable Shooter or Unpredictable Fighter on an enemy help the unit attacking that enemy. (#5651)
+- A spell that adds 6″ of range against a chosen enemy lets you shoot that enemy from farther away, including with Indirect weapons. The volley uses up the bonus. (#5651)
+- A spell that makes an enemy Unwieldy waits until that enemy charges. (#5651)
+- Magical Surge gives a friendly unit Bane in melee. (#5651)
+- A strafing run counts as shooting and uses up one-use shooting effects on both sides. (#5651)
+- When Obliterate, Reap or Fragment applies to a damage spell, the defender rerolls successful unmodified Defense rolls of 4 to 6. Fragment applies against Defense 4+, 5+ and 6+. (#5603)
+- Disintegrate and Obliterate check whether most living models have at least Tough(9) in Firefight and Skirmish or Tough(3) in Grimdark Future and Age of Fantasy. (#5603, #5631)
+- When a Hazardous spell has Deadly or Blast, each 1 inflicts as many wounds on the caster as the rating of that rule. (#5603)
+
+**When several rules apply**
+
+- A weapon with Surge scores its extra hit on a natural 6 even when Ferocious, Devout, Lucky, Brutal or Berserker also gives an extra hit. (#5579)
+- A stationary Human Empire unit with a Banner and Hold the Line gets +2 on morale tests caused by shooting or melee. (#5584)
+- When War Barbarian Hunters shoot their closest valid target, a Defense roll of 1 causes two extra wounds. (#5584)
+- A Merchant Master Armorer near terrain can get +2 to Defense from Shielded and Grounded Defense together. (#5584)
+- Machine-Fog and Stealth each give the attacker −1 to hit when both apply. (#5590)
+- Each protection rolls for the wounds left after earlier rolls. Grounded Protection can still save a wound when a weapon bypasses Regeneration. (#5585)
+- Regenerative Strength now gives a marker and an extra die for each wound ignored, including wounds from spells, terrain, traps, reactions, Breath Attack and individual wounds from Deadly or Takedown. Saves and wounds beyond what the model could take give none. (#5749, #5767)
+- When a spell gives you Regeneration for one use, the first roll spends it even if it fails. If Defense stops every hit, you keep it. You can no longer use the same spell against both Retaliate and Deathstrike in one fight. (#5669)
+- A spell that grants Shred adds its effect alongside a differently named rule such as Warbound. The battle log shows both. (#5668)
+- Hive Bond, Hold the Line and Battle-Hardened need more than half of the living models to have the rule. Joined Heroes count too. (#5588)
+- Defensive Frenzy and Fortified Growth give markers only if more than half the living models have the rule. No Retreat and Melee Evasion stop working if losses leave half or fewer with the rule. (#5638)
+- Grounded Defense, Grounded Protection and Grounded Precision need more than half the living models within 1″ of terrain. Any terrain counts, even if it gives no cover. (#5604)
+- If most living models are within 1″ of terrain at activation, Grounded Speed adds 2″ on Advance or 4″ on Rush or Charge. The movement ring keeps that distance as you move away. (#5610)
+- In Grimdark Future and Age of Fantasy, a charging unit and its joined Hero can have different closest enemies. Each measures to legal targets before anyone moves for Ferocious, Devout, Lucky, Destroyer, Warbound, Infected and Havocbound. (#5748)
+- The charge estimate uses those same distances and counts Impact once. (#5748)
+- In melee, roll once for Unpredictable Fighter or Unpredictable even if only your joined Hero has it. Keep the roll from Counter for the remaining weapons. Only models with the rule get the bonus to hit or armour piercing. (#5750)
+
+**Army and weapon rules**
+
+- Sergeant gives AP(+1) and Great Sergeant gives AP(+2) on the bearer’s weapons. A Fang-Beast Rider gets the bonus on both the hand weapon and the claws. The log shows it for each weapon. (#5742)
+- Where the army list gives only weapon counts, the game gives the bearer the first weapon in each attack and weapons shared by every starting model. A separate one-off replacement gets no bonus. (#5742)
+- If only the joined Hero has Coordinate, the unit can still hand the next activation to a friendly unit within the Hero’s reach. NACHTMAHR can do this too. (#5741)
+- In Firefight and Skirmish, shooting at Aircraft takes a −1 penalty to hit. (#5631)
+- In Firefight and Skirmish, Slayer, Melee Slayer and Ranged Slayer check for Tough(9) or higher. (#5631)
+- For Firefight Jackals and Skirmish Outskirt Raiders, Shatter gives AP(+3) on a hit roll of 6. (#5631)
+- Guardian and Primeborn in Firefight and Ossified and Warden in Skirmish reduce incoming armour piercing by one even within 9″. (#5631)
+- In Firefight and Skirmish, a unit that has stayed still can cut enemy shooting range by 4″ with Ranged Shrouding Aura or shorten a charge against it by 2″ with Melee Shrouding Aura. Neither distance drops below 6″. (#5631)
+- In Firefight, Surge Mark can affect up to three targets. In Skirmish, Relentless Mark and Unpredictable Fighter Mark can each affect up to three. (#5631)
+- In Firefight and Skirmish, Highborn adds 4″ to shooting range and 2″ to charges. Enhanced Highborn adds 8″ to shooting range and 2″ to charges. (#5631, #5645)
+- Enhanced Royal Legion Aura adds 8″ to shooting range. (#5631, #5645)
+- Enhanced Lustbound and Enhanced Scurry add 1″ on Advance and 2″ on Rush. (#5631, #5645)
+- Highborn and Reach Hunt add their extra charge distance only when charging. A Rush uses the usual distance. (#5636)
+- The Enhanced versions of Warbound, Destroyer, Infected and Badlands Hunter work when striking back. (#5627)
+- The Enhanced versions of Bestial, Mischievous, Scrapper and Raider work in melee and at close range. (#5627)
+- Enhanced Changebound and Enhanced Gloom-Mist give −1 to hit even when the enemy strikes back. Most models must have the underlying rule. (#5627)
+- Shred in Melee and Shred when Shooting from an aura also work at close range. (#5627)
+- Ranged Slayer works at any distance when you Hold and shoot. (#5627)
+- With Enhanced Watchborn, Enhanced Vinci Tech, Enhanced Exotic Gear or Enhanced Versatile Warrior, you keep your choice of AP(+1) or +1 to hit when striking back that round. If you have yet to choose, the game takes the better bonus and logs it. (#5646)
+- Enhanced Machine-Fog and Enhanced Empyrean Spirit still work if a joined Hero lacks the rule, provided most living models have it. (#5646)
+- In Skirmish, the Outskirt Raiders’ Wild Hunt spell gives Melee Slayer. (#5646)
+- Quick Throw appears in the battle log when it lets you shoot out of sight without taking Hold. (#5581)
+- Recorded shooting ranges include Increased Shooting Range Aura and Enhanced Royal Legion Aura. (#5655)
+
+**Movement and timing**
+
+- In Grimdark Future and Age of Fantasy, a lone surviving Hero uses its own Fast, Slow, Flying, Strider, Traversal and Bounding rules. The fallen unit can no longer grant or cancel movement benefits, including through Difficult Terrain. Measure Teleport, Ethereal and Dash from the Hero. (#5736, #5791)
+- A surviving Hero and the rest of the unit share Mind Control’s limit of one forced move per round. A Hero who becomes Shaken cannot Dash. (#5736)
+- If the rest of the unit dies in melee, the Hero still steps back 1″ or consolidates when the enemy is gone. An enemy facing the Hero still has to step back too. (#5736)
+- A surviving Hero can take its own Hit & Run step after shooting or melee. If the unit already took its step this round, the Hero cannot take another. (#5736)
+- A Hero who was charged can choose where to step and which enemy to hit with Retreating Strike. (#5736)
+- A lone Hero still gets its Teleport landing choice. The movement guide starts at the Hero’s base. Dragging just the Hero counts as moving the unit. (#5730)
+- The last Hero can still arrive from Ambush, return by Ambush Re-Deployment or ride as a passenger. (#5730)
+- After walking by hand, you can place an Ethereal model within 6″ even if NACHTMAHR moved last or you used Auto in an earlier round. (#5732)
+- The log reports an overlong move, Drop, Flying or Strider once per activation. It names Strider beyond 6″ through Difficult Terrain, including in Regiments, and skips the warning when you only had 6″ or less anyway. (#5753, #5769)
+- An enemy Hero waiting in the army tray with a unit in reserve no longer keeps your Ambushers 9″ from that part of the table. (#5739)
+- A joined Hero arrives with the unit. The trip from the tray no longer uses up movement or shows up as a long move in the log. (#5739)
+- Heroes in reserve and passengers aboard a transport gain no Growth markers at the start of the round. They no longer count as units waiting to act. (#5739)
+- On an Automatic table with two players, locally or online, you can select Next Round when only a Hero with an Ambush unit or passengers in a reserve transport are left. (#5731)
+- Between two players, the deployment roll winner opens round one. A side with no units on the table is skipped. Switching from Manual to Automatic gives the turn to a side that can act, and the turn waits for the first Ambush arrivals. (#5744, #5774)
+- Loading a deployment save or joining during the roll keeps the dice and the winner. Changing rooms no longer leaves the first turn stuck. (#5774)
+- When two players switch back to Automatic after marking units Activated by hand, the player who acted last goes second now and next round. Undo the mark and the unit still owes an activation. (#5785)
+- You can start the battle even if the last miniatures are still settling on the table. (#5582)
+- Ambush and Mission Reserve models no longer snap back to the tray when you place them before the first activation. The second player can place Rapid Ambush units too. (#5684)
+- On a shared computer or as the online host, you can bring a unit back next round if it withdrew with Ambush Re-Deployment on the last activation. The game used to measure its return against its previous Advance and send it back to the tray. (#5708)
+- Loading during Ambush or Rapid Ambush resumes at the next placement in solo play, co-op and games between two players. Units already placed or held back stay that way. Growth, recovery and mission reserve rolls stand. (#5702, #5710)
+- When two players share a computer or play online, loading a game restores whose turn it is and who goes first next round. (#5710)
+- Loading the autosave at the start of a round runs recovery, arrivals and Growth from the beginning. (#5710)
+- In online co-op, the guest can act again after the host loads a game saved during first-round Rapid Ambush. The guest used to lose the rest of the round. (#5710)
+- Online with Automatic rules or NACHTMAHR, both players get their Growth markers after a load. The guest’s log lists each marker once. (#5710)
+- Finish placing Ambush and Rapid Ambush units before activating, casting or starting the next round. (#5620)
+- On an Automatic table for two people, Next Round offers Second Wind, scores objectives and keeps the correct starting player even when nobody can act. This includes loading after everyone has acted or with both armies in reserve. (#5692)
+- Next Round in the last round shows the result. It no longer starts an extra round. (#5692)
+- During deployment on Automatic, Next Round stays grey. Use Start to begin the battle. (#5692)
+- In solo play and on shared and online tables, recovery and arrivals finish before anyone activates, including after loading a game. When you start the next round online, both players see who goes first. (#5654, #5659, #5662)
+- If only the joined Hero is Shaken, the whole unit misses its opening Growth marker and spends its activation on Hold. Hero and unit recover together, including when NACHTMAHR plays them. (#5671, #5686)
+- A unit with a Shaken Hero no longer gets a Teleport or Ethereal offer, a roll for extra inches or an automatic shooting preview. (#5686)
+- A Shaken unit cannot cast, use Reckless Piercing or pass the turn with Coordinate. If you try to use Speed Feat, you keep it for later. (#5677)
+- A unit that starts its first activation Shaken loses its chance to use Surprise Attack. The log explains why, and the unit cannot spring the attack on a later turn. (#5677)
+- Your shot used to end the activation before you could use Hit & Run, Hit & Run Shooter, Guerrilla or Harassing. Now drag the unit up to the distance shown and press End. You can split the distance over several drags. (#5690)
+- Before you press End, Ctrl+Z lets you take back the step. Press End without moving to save it for a second activation from Second Wind. (#5690)
+- Enhanced Guerrilla and Enhanced Harassing give you 6″ after shooting, up from 3″. NACHTMAHR already had 6″. (#5690)
+- If a joined Hero lacks the rule, the unit stays put after shooting. The battle log explains why. (#5690)
+- If no weapon can see or reach the target, you get no step. A shot you roll by hand still counts. (#5690)
+- If you save during your own step after shooting, loading that save takes you back to the start of the activation. It also undoes the wounds from the shot. (#5690)
+- If you lose your connection as a guest after shooting, reconnecting no longer lets you shoot or take the step twice. (#5690)
+- You can Dash after shooting, even if you chose Hold. If you also have a step after your shot, take it or skip it before rolling for Dash. (#5690)
+- Reanimation checks wounds at the start of the activation. Taking a wound during the move or undoing the activation gives no extra roll. Second Wind starts a fresh activation and lets you roll again. (#5653)
+- Online, you now choose which wounds Reanimation heals or which models it brings back when there are too few successes for everyone. Right-click to let the game spend the rest. Both players see the same models return. (#5695)
+- The game waits for a roll to finish before you move, cast, activate another unit or start the next round. (#5592)
+- Dragging a unit into place during deployment no longer counts as movement. You can switch movement mode and charge normally in round one. (#5700)
+- With Second Wind, a charge starts where the second activation began. Cancelling that activation leaves the first move in place. (#5700)
+- You can Hold on a Second Wind activation even if you moved or left a transport on the first one. This restores the Artillery bonus and lets Indirect weapons fire at enemies out of sight. (#5718)
+- Placing a unit after an enemy pushes it no longer costs you the chance to Hold when you activate it. (#5718)
+- Holding keeps Shock Speed and similar bonuses for the next Advance, Rush or Charge, even after a Hit & Run step or on a Second Wind activation after moving earlier in the round. (#5707)
+- When a base snaps into contact or slides clear of another model, the game measures the move where it lands. Pressing End used to put it back where you let go. Undo and the other player now see the same position. (#5706)
+- If that nudge takes a legal move too far, the game tries a shorter move along the same path and tells you why. If it finds no room, the models go back to where the drag began. (#5706)
+- Clicking beside an enemy or slipping by up to 0.1″ leaves models and regiment trays where they started. You spend no movement and keep turns made with R. (#5706, #5717)
+- Drag the joined Hero or a trooper and the same activation, movement allowance and Difficult Terrain limit apply, including when you release the model. Moving only the Hero counts as moving the unit. (#5779)
+- On Automatic, if an Advance or Rush brings you within 1″ of another unit, the game names the nearest friend or enemy. It skips charges, units already that close, stationary units, passengers, reserves, Aircraft and Regiments. (#5782)
+- Aircraft now refuse Rush and Charge as soon as you press the button. (#5799)
+- Selecting Rush or Charge alone no longer commits you. If everyone stays put, even if a joined Hero walks back to its start, you can preview and fire as after an Advance. An Advance or Rush ending within 0.1″ of the start counts as stationary. After moving, a Rush or a Charge without an attack counts as a Rush, including dangerous terrain checks. NACHTMAHR reports when it holds position. (#5591, #5484, #5788, #5799)
+- When two people play on Automatic at one computer, forming Rows or an Arrow can no longer move models closer to the enemy for free. The battle log tells you how many models the game held back. (#5698)
+- A model pushed clear of a friendly base can still take wounds from dangerous terrain. (#5595)
+- The game rolls for dangerous terrain before you declare a shot. You can still split fire and see the shots travel to their targets. Cancelling the shot keeps the terrain roll. (#5598)
+- Eligible models can ignore wounds from dangerous terrain, Hazardous weapons and spells that backfire. Only the spell counts for the 2+ roll from Spell Resistance, Warding, Knightborn or Angelic Blessing. (#5628)
+- Once the last bearer of a Hazardous weapon dies, that weapon’s remaining wounds cannot kill models without it. (#5628)
+- When two people share a computer, both armies appear in Units. Double-click a passenger’s card to select the unit while it is aboard. (#5688)
+- Right-click a passenger to disembark or stay aboard with the whole unit. Left-clicking, dragging, box selection and hovering stay locked while aboard. (#5773)
+- When two people share a computer on Automatic, Stay aboard and Embark now end the passenger’s activation and pass the turn. You cannot activate the same passenger again for free. (#5689)
+- After Disembark or Unload on a shared Automatic table, the passenger cannot board again that round. (#5689)
+- Leaving a transport uses the unit’s move even if you disembark before selecting Activate. Cancel puts the unit back aboard. Reset and switch takes it back to the exit point. (#5606, #5639)
+- On Automatic, units aboard a transport can no longer shoot out or take fire on the tray. You can still shoot or charge the transport. (#5715)
+- Passengers and their joined Heroes stay out of reach of spells, auras and Blast. They no longer block movement, contest objectives or count as the nearest enemy. (#5715)
+- A caster aboard a transport no longer adds spell tokens to your pool. (#5715)
+- When NACHTMAHR checks which of the three nearest enemies it can see, it no longer counts passengers as standing in the middle of the table. (#5723)
+- NACHTMAHR disembarks towards the enemy nearest the transport. It used to aim for the enemy nearest the passengers on the tray. (#5715)
+- After disembarking, each model checks range and sight for shots and spells from its new position, even when only a joined Hero survives. (#5715, #5678)
+- Casting a spell after disembarking no longer makes the game forget you moved. Melee Shrouding cannot shorten an enemy charge after you step out and cast. (#5719)
+- After you disembark, Pierce and Smash only get their long-range bonus beyond half range. (#5678)
+- Disembarking uses a speed spell you already had. Cast one after stepping out and the log tells you it applies to your next move. (#5678)
+- After you undo a move with Ctrl+Z, the game now measures spells, shots and the final move distance from where the model stands. It used to remember the move you took back. (#5683)
+- A move that only grazes Dangerous, Difficult or Unstable terrain now counts as crossing it. (#5806)
+- After a charge, the game now asks where you want to move with Hit & Run. This also works with Hit & Run Fighter, Harassing, Guerrilla and their Enhanced forms. (#5807)
+- Your unit now tests for Dangerous Terrain on later moves in the same activation too. These include a Hit & Run step, a Dash, a Mind Control move or a push. (#5819, #5822)
+- When you declare a charge, the game now moves each model so its whole base clears containers and avoids dangerous or difficult ground if it can still reach the target. If the only way to reach the target crosses dangerous or difficult ground, the charge goes through it. The unit tests for Dangerous Terrain where required. (#5823, #5831)
+- NACHTMAHR and Auto move can now move a lone model standing exactly 1″ from another unit. Dragging it by hand already worked. (#5818)
+- Unless charging, units moved by NACHTMAHR or Auto move now stop at least 1″ from other units. This change does not apply to Age of Fantasy: Regiments. (#5826, #5830)
+- A unit that was charged now gets the full 3″ to consolidate after melee, even if it or its joined Hero moved earlier in the round. (#5834)
+- After melee, you can now drag your unit back the full distance, down to the last fraction of an inch. The drag used to stop at a whole inch and the game asked you to move again. (#5840)
+- Before play or during guided set-up, you can still undo a placement with Ctrl+Z until you confirm it with Enter, “Unit placed” or Start. Ctrl+Z no longer undoes a confirmed placement, a confirmed move after melee, boarding a transport or a push. (#5834, #5835)
+- When an Auto move stops short, the battle log now tells you whether Difficult Terrain, keeping the unit together or both cut the move short. (#5833)
+
+**Online play and saved games**
+
+- The owner places the new unit created by Split. (#5593)
+- Online aura choices appear even if the other player chooses before you open the panel. This also works when NACHTMAHR joins the game. (#5607)
+- While the other player chooses a target, the waiting message names the right rule. Piercing Tag and Precision Target no longer appear as Precision Tag. (#5675)
+- A spell such as Corrode Weapons changes armour piercing on both screens. The target’s owner no longer shoots with the old value. (#5682)
+- Once you spend Regeneration from a one-use spell, it stays spent for both players. (#5682)
+- Both players see which units have used moves such as Dash or Hit & Run. In co-op, both see how many times the army has used Second Wind this round. (#5609)
+- In online co-op, the guest can pass with Delayed Action and start the next round. Both players see the same round and casting tokens, even while reserves arrive. (#5632)
+- With two players against NACHTMAHR, NACHTMAHR used to play all its remaining units as soon as the first player finished. It now gives the second player their turn, even if their last unit is aboard a transport. (#5681)
+- An online game ends on both screens. Both players see the result and the guest cannot keep playing. (#5583)
+- On Automatic, the top bar now shows GAME OVER after the last activation for both players, whether you share a computer or play online. (#5701)
+- If you load a game on NACHTMAHR’s turn, it now plays without waiting for you to act. If you have no units left to activate, NACHTMAHR finishes its activations before the round ends. (#5681)
+- If Coordinate gave one of your units the next activation, that unit still goes first after you load. NACHTMAHR replies afterwards. (#5681)
+- When the host loads a game online, both players keep Automatic rules if they already agreed to them and the save uses them. The guest can take the next turn again. Otherwise both tables use Manual rules until you agree to switch. (#5694)
+- When the host loads an online game, NACHTMAHR replies once. The guest’s game no longer repeats that turn. (#5681)
+- Loading or clearing the table during NACHTMAHR’s turn waits up to five seconds for a move or shot to finish. Attacks, morale tests and unanswered questions such as Surprise Attack stay with the old game. No extra unit acts or blocks your turn. (#5685, #5712, #5648, #5656)
+- If you leave during scoring, the old game stops without awarding points or starting another round. (#5712)
+- A roll or choice from the previous table can no longer affect the game you load. Even if the old question briefly appears, the game discards the answer. (#5721)
+- When you reconnect, the game asks again for any roll or choice you still owe. Answered questions stay closed. (#5721)
+- Clear Table closes open questions and cancels unfinished picks. A late reply to a request for a new board or Automatic rules can no longer change the table you just loaded. (#5665)
+- Units waiting for placement from Split, Spawn or Reinforcement stay with their original game when you load another. (#5661)
+- Menus fit the window again after you resize it or change the interface scale. (#5612)
+- Importing both armies at once no longer leaves the loading panel on the table. If the connection drops during import, the panel closes and the game tells you if you need to import again. (#5837)
+- After you reconnect as a guest, your casters’ spells still appear on the unit card and in the casts window. The host’s save keeps the spell list too. (#5842)
+- If the host loses the connection while the guest places wounds, the guest can finish placing them. Both players see the same casualties. (#5843)
+- A shot waiting for the other player’s dice no longer carries over to the next shot. (#5843)
+- When you join late or reconnect, you see the full unit strip, relics stay with their bearers and the battle log shows the right round. (#5843)
+- If a guest disconnects while moving a unit, the unit returns to where it began its activation when the guest rejoins. The battle log records the return. The unit can no longer move its full distance twice. This change does not apply to Age of Fantasy: Regiments. (#5846)
+
+**Other fixes**
+
+- While NACHTMAHR acts, the table says “Wait for the computer to finish its activation.” Activate, shooting, charging, casting, End, Auto move, dragging and Next Round all wait. You spend nothing. Try the same action again when NACHTMAHR finishes. (#5851)
+- You still make saves, place wounds, strike back and move after melee when asked. You can also select units, look around, measure and read cards. (#5851)
+- Roll, Quick and the re-roll buttons now wait until the game’s dice are off the table. (#5851)
+- If you have an activation open, F11 waits until you finish it. (#5851)
+- The game no longer closes if something you selected or are dragging disappears or is replaced. You can safely activate a unit after clearing a Regiments table, deleting a regiment or loading a save. You can also let go of something the other player just removed. (#5848)
+- Pressing F11 while a saved game is still loading no longer closes the game. (#5850)
+- The opening “Rules you apply by hand” card and the battle log no longer ask you to apply an automatic aura twice. Examples include Bravery in Firefight and Shred when Shooting in Skirmish. (#5735)
+- The card accounts for a joined Hero sharing the unit’s aura. If you mix army books, it checks each unit against its own book. (#5735)
+- Bounding, Wolfborn, Wave-Step and Rapid Blink show the extra inches rolled at activation in the movement ring. You and NACHTMAHR can charge or shoot after the longer move. Cancelling and restarting keeps the roll. (#5507, #5520)
+- The movement log names the rule that rolled your extra inches. It no longer credits a rule you gained from a spell after the roll. (#5673)
+- At the table edge, NACHTMAHR no longer loses a shot to an overlong last step in most cases. (#5548)
+- When choosing attacks, NACHTMAHR no longer assumes a unit can ignore wounds on 2+ when its protection is inactive. (#5565)
 - When Army Forge is unavailable, the game now finds faction rules for the 17 Firefight and 15 Skirmish army books missing from its offline list. (#5535)
 - With two players on Automatic, locally or online, units with Growth get their first marker before anyone activates. Loading a first-round save keeps the marker without adding another. (#5522)
-- The computer moves an Ethereal unit to its chosen landing spot instead of losing the move. (#5517)
+- NACHTMAHR moves an Ethereal unit to its chosen landing spot instead of losing the move. (#5517)
 - Shooting range and charge contact after Teleport or Ethereal are checked from the landing spot. (#5518)
-- Versatile Reach adds 4″ to shooting range for you and the computer. The game highlights targets in that extra range and logs when you need the bonus. (#5526)
-- When a spell changes the shooter’s hit roll, the computer still fires and you no longer have to resolve your shots by hand. The log shows the spell, the modifier and the roll needed to hit. (#5513)
-- The game also applies hit modifiers from spells on the target. For example, Eagle-Eyed Focus gives shots against that unit +1 to hit. (#5513)
+- Versatile Reach adds 4″ to shooting range for you and NACHTMAHR. The game highlights targets in that extra range and logs when you need the bonus. (#5526)
+- Versatile Reach adds 2″ to your charge. When you drag a charge, Rapid Charge Mark adds 4″ against the marked enemy and Melee Shrouding shortens your reach against the enemy it protects. (#5520)
+- Spells on the shooter or target no longer cost NACHTMAHR a volley or leave you to roll by hand. The log shows the spell, modifier and roll needed, including +1 to hit a target under Eagle-Eyed Focus. (#5513)
 - Shots at a unit with Vengeance tokens now resolve automatically with +1 to hit per token. The tokens stay on the target. (#5513)
+- Precision Frenzy adds +1 to hit per marker and Precision Growth adds +1 per pair of markers when you charge, strike back or use Counter. (#5533)
+- Choose how many Piercing Spotter markers to spend. Each adds 1 AP. The same attack can also use one Piercing Tag marker. (#5533)
+- Precision Spotter, Piercing Spotter, Precision Tag, Piercing Tag and Piercing Target now help in melee too. Spend markers once for the whole attack, even if some weapons strike first with Counter. (#5553)
+- When two of your units mark the same enemy with Piercing Target, their bonuses add up to +2 AP in shooting and melee. (#5563)
 - Units with Warbound, Infected, Violent or Destroyer can shoot normally when they carry a weapon with Shred, even if it is a melee weapon. (#5514)
 - When only the weapon’s Shred applies, the battle log names Shred even if the unit also has Warbound or a similar rule. (#5514)
 - The melee log now distinguishes Unpredictable from Unpredictable Fighter. (#5528)
+- On a charge, the battle log shows the +1 to hit and +1 AP for each weapon with Thrust. (#5575)
+- When Dodge makes a melee attack harder to land, the hit roll shows “Dodge -1”. (#5575)
+- Instinctive gives +1 to hit when shooting the nearest visible enemy in range or charging the nearest enemy in reach. You and NACHTMAHR use the targets available at activation start. If there was no shot, check again after moving. Striking back gets no bonus. (#5534, #5552, #5732)
+- NACHTMAHR aims an Instinctive unit’s whole volley at the closest legal target. It used to lose every shot if one weapon preferred a different enemy. (#5726)
+- The battle log no longer says the game refused a charge NACHTMAHR actually made. (#5726)
+- If Instinctive rules out your target, the game explains why. End the activation without attacking and the log names the enemy you could have attacked. (#5558)
 - A unit with Second Wind keeps its Fatigue until it actually gets a second activation. (#5484)
-- An Advance or Rush that ends within 0.1″ of the starting point counts as standing still. With a joined Hero, any movement counts. (#5484)
 - Dash and Hit & Run no longer trigger a false movement warning, even when there is no room to move. (#5484)
-- When a unit with No Retreat fails a morale test during an activation, its models now take the extra wounds on the table. This includes tests after shooting, Mind Control and dangerous terrain. (#5483)
 - When a unit destroys an enemy with Vengeance, its markers update without a false warning that the two sides disagree. (#5483)
 - A unit on the line between two sections stays in the same section when the game reads its position back. (#5368)
-- In solo Firefight you can pick an individual model for Takedown Shot. A replay keeps your choice. We checked the shot on both human and computer turns with imported armies. (#5317, #5342)
-- In solo Skirmish you can pick an individual model for Takedown Strike. In a game with an imported Furious Tribes army we picked the middle of three models. Only that model fell. The computer made its own choice on its turn. (#5317, #5413)
-- Aim a Takedown volley at a joined Hero and you can pick any model in the unit, including that Hero. (#5412)
-- Takedown Strike against a unit in melee lets you single out a Hero who joined it. (#5418)
 - The battle log names the weapon and the model wounded or killed by a Takedown in melee, just as it does for a shot. (#5433)
-- When sharing one screen, clearing and restoring an activation tick leaves the original activation spent, even if you cancel. (#5422)
-- Reopening an activation and pressing End again cannot heal a unit twice with Mend. (#5422)
-- Reopening a spent activation cannot give the unit another shot. (#5422)
-- Splitting fire between two targets cannot give a unit another volley after its activation ends. (#5445)
-- A unit that has finished its activation cannot charge again if you tick it a second time. (#5445)
-- If you reopen a spent activation and try to cast, the game returns your spell tokens and explains the refusal in the log. (#5445)
-- The game checks where a computer-controlled Aircraft would finish its compulsory straight move. If it cannot land there legally, it stays put and cannot shoot from its old position. The log explains why. (#5399)
+- When a Tough model is wounded, the game stops you from putting the next wound on another Tough model. The battle log names the unit and explains why. You no longer have to start over. (#5566)
+- Clearing and restoring an activation tick on a shared screen, cancelling or pressing End again cannot repeat Mend, a volley, split fire or a charge. Try to cast again and the game refunds the tokens and logs why. (#5422, #5445)
+- You can no longer fire twice, end the activation or start the next round while a shot is still being resolved. This includes the time your opponent spends rolling saves online. (#5546)
+- End, Next Round and the movement choices wait for your spell roll to finish. Ending the activation early can no longer cost you a successful spell. (#5568)
+- If the game cannot finish a spell, attack or activation, the battle log tells you what to resolve by hand. (#5568)
+- If the round ends or the host replaces the table while an attack waits for a decision or a save, the card closes and the battle log explains why the attack ended. (#5560)
+- If your caster starts its activation in Dangerous terrain or moves through it before casting, the game rolls the terrain test before the spell. A caster killed by the test spends no spell tokens. You only test once that activation. (#5569)
+- The game checks where one of NACHTMAHR’s Aircraft would finish its compulsory straight move. If it cannot land there legally, it stays put and cannot shoot from its old position. The log explains why. (#5399)
+- An Aircraft now ends its flight with every base on the table, even with movement limits off. A base can touch the edge but cannot hang over it. (#5557)
+- NACHTMAHR looks for a 30″ flight that keeps every Aircraft base on the table. If none fits, it takes the longest run it finds and logs the distance. (#5557)
 - Late cursor and camera updates no longer cause an error as you close an online table. (#5410)
-- In solo play a unit can charge the full 12″ straight after arriving from Ambush. (#5376)
-- Cancelling the first activation after an Ambush leaves the unit where it arrived. (#5376)
-- Spending Speed Feat, including through its aura, marks the ability as used. (#5330)
-- The ring you see when you hover over a spell shows its casting range. (#5352)
-- The spell picker and battle log show how long the effect lasts. (#5354)
-- Spells with extra spaces in their army book names now show their effects in the spell picker and keep their range rings. (#5358)
-- The log stops asking you to apply spells the game already resolved, including Deep Hypnosis, Seductive Invocation and Terrifying Fury. (#5313, #5481)
-- The log stops asking you to apply aura bonuses the game already counted. (#5348)
-- The log also recognises terrain penalties the game already applied. (#5351)
-- An upgrade that only adds a weapon no longer appears as a rule to apply by hand. (#5350)
+- If both players press Next Round online, the game advances just one round. (#5545)
+- In a two-player game, the last unit to act in a round no longer gets a reminder to resolve a rule by hand after the game has already applied it. (#5567)
+- If you lose your connection while choosing Ambush arrivals, the game asks again when you rejoin so you can still place your reserves. (#5559)
+- Loading a save while the Ambush arrival question is open no longer prevents you from selecting or moving units. (#5543)
+- When you rejoin an online game or the host loads a save, unfinished activations and old Ambush and Coordinate choices close. An old choice can no longer cost a unit its turn. (#5547)
+- In solo play you can charge the full 12″ after arriving from Ambush. Cancelling your first activation leaves the unit where it arrived. (#5376)
+- Spending Speed Feat directly or through an aura marks it used. A unit and its joined Hero share one use, even if the Hero later stands alone. (#5330, #5781)
+- Hover over a spell to see its range ring. The spell picker shows the effect and both the picker and log show its duration, even with extra spaces in the army book name. (#5352, #5354, #5358)
+- The log no longer asks you to apply terrain penalties, aura bonuses or spells it already counted, including Deep Hypnosis, Seductive Invocation and Terrifying Fury. Upgrades that only add a weapon also stay off the list. (#5313, #5481, #5348, #5351, #5350)
 - The game recognises Versatile Warrior Aura for the Human Empire in Age of Fantasy. (#5319)
-- In online Regiments games, the other player sees where a regiment ends an automatic move, even after the tables resynchronise. (#5297, #5301, #5353)
-- In online games, both players now see the same facing and rank width even when a regiment turns or changes formation in place. (#5442)
 - When you deploy a regiment, the game checks for overlapping bases using the direction the tray faces. (#5444)
-- Left and right flank labels follow the regiment’s own facing. (#5302)
-- In Regiments, the coloured arcs and the measuring tool now use 45° lines from the corners of the formation. The front arc includes both front lines. Each flank includes its rear line. (#5438)
+- In Regiments, the coloured arcs and measuring tool follow 45° lines from the corners. The front includes both front lines and each flank includes its rear line. Left and right follow the regiment’s facing. (#5302, #5438)
 - In Regiments, a short last rank lines up with the files ahead of it. When you remove casualties from the back, the survivors close ranks and the front rank stays put. (#5449)
 - Decorative trees and volcanic pillars disappear when a model’s base overlaps them and return when the last base moves clear. Line of sight stays the same. (#5499)
+- The log file no longer reports a false error when NACHTMAHR moves a model with Mind Control or a false warning from the dice tray camera. (#5765, #5798)
 - Notices leave the battle log filters, Copy and Export accessible. (#5300)
 - If you close the game during startup, it stops setting up the table. (#5312)
 - Muzzle flashes, smoke and flamer bursts start at the firing model’s weapon. (#5328)
 - A moving volley no longer draws a second line over the shots. (#5333)
 - Saurian Warriors, Guardians, Geckos, the Gecko Champion and Teqi stand centred on their bases. Measurements stay the same. (#5332)
-- In the map editor, clicking a blocked spot moves the objective to open ground. (#5391)
-- Automatic layouts and fixed mission markers also check for open ground. (#5391)
+- In the map editor, clicking a blocked spot moves the objective to open ground. Automatic layouts and fixed mission markers check for open ground too. (#5391)
 - A two-model unit with a joined Hero counts the Hero when choosing a casualty, keeping the survivors together. (#5326)
 - Firefight's Berserker Frenzy marks up to two enemy units. The next friendly melee attack against each gets +1 armour piercing (AP). (#5303, #5306, #5318)
 - Cursed Stride and Summoned Vipers stay on the target until its next Dangerous Terrain test. (#5324)
@@ -160,39 +573,40 @@ See [known issues and workarounds](https://github.com/DutchMaxwell/Niemandsland/
 - Corrode Weapons reduces armour piercing (AP) by 1 for the next shooting attack. (#5325)
 - Elemental Form adds 1 AP in the next melee. (#5325)
 - Psy-Emowerment adds 1 AP to the next attack. (#5325)
-- In Firefight and Skirmish, more auras pass their rule to the bearer’s unit and up to two picked allies. These include Bravery, Courage, Increased Shooting Range and Rapid Charge. Some auras on older lists still affect only the bearer’s unit. (#5362, #5380, #5386, #5411)
 - If an aura has more than two allied picks, the game keeps the first two and logs the extras it drops. (#5402)
 - A unit chosen for Ravage Aura keeps the full Ravage(1) bonus. (#5362)
 - Regeneration Aura now protects the chosen allies too. (#5385)
+- In Firefight and Skirmish, Fortified Aura reduces the AP of hits on the chosen allies by 1 while the bearer lives. Units with Fortified of their own get the protection too. (#5519)
+- Enhanced Angelic Blessing lets a unit ignore wounds from shooting and charges on 6+ even after moving. Angelic Blessing still lets it ignore spell wounds on 2+. A unit can gain the enhanced version only if most of its models have Angelic Blessing. (#5539)
+- Replays of earlier games keep the original rolls to ignore wounds for units with Enhanced Angelic Blessing. (#5564)
 - Stealth, Shielded, Fast and Evasive auras now reach the units you pick. (#5388)
 - Bane in Melee, Bane when Shooting and Surge when Shooting apply to chosen allies in the named attack phase. (#5387, #5390)
-- Before the first unit deploys, the computer picks the most expensive eligible allies missing each aura’s rule and names them in the log. (#5392, #5414, #5420)
-- Dwarf Guilds allies can use Infiltrate granted by an aura from their first placement. (#5392, #5414)
-- Ambush and Scout auras take effect in time to set those units aside during deployment. (#5407)
+- Before the first unit deploys, NACHTMAHR picks the most expensive eligible allies missing each aura’s rule and names them in the log. (#5392, #5414, #5420)
+- Deployment auras now work from the first placement. Dwarf Guilds allies can Infiltrate and you can set aside units with Ambush or Scout in time. (#5392, #5414, #5407)
 - Picked units can use Rending when Shooting, Unstoppable when Shooting or Thrust in Melee from an aura. (#5395)
 - In Firefight, Shadow Leagues can share Bane in Melee, High Elf Fleets can share Shred when Shooting and Orc Marauders can share Enhanced Brutal. (#5397)
 - In Skirmish, Hidden Syndicates can share Unpredictable Fighter, Orcs can share Enhanced Brutal, Saurians can share Regeneration and Vampiric Undead can share Fearless. (#5397)
 - In Firefight, up to two allies can now share more army bonuses, including Melee Evasion from Ratmen Clans, Relentless from Havoc Brothers and Piercing Shooter from Wormhole Daemons of War. (#5398, #5400, #5404)
 - In Skirmish, allies can now share Swift from Ossified Undead, Quick Shot from Furious Tribes, Furious from Beastmen and Melee Evasion from Wood Elves. (#5396, #5403, #5411)
-- If the bearer dies, chosen units still in reserve or Ambush keep the aura when they arrive. (#5375)
-- Chosen units already on the table lose the aura as soon as the bearer dies. For example, they lose the extra Regeneration rolls against later shots and charges. (#5527)
+- In Firefight and Skirmish, losing the last item bearer ends the aura for its unit and chosen allies on the table, even before later shots or charges. The log names who loses or keeps it. Allies still in reserve or Ambush keep the benefit, as do units with another source. (#5375, #5527, #5794)
 - Unstoppable weapons keep their full range against Aircraft and Ranged Shrouding. Other weapons in the same unit still take the penalty. (#5371)
+- Unstoppable weapons keep bonuses to hit even against penalties such as Evasive. They ignore the AP penalty from Piercing Debuff. Fortified still protects the target. (#5562)
 - Shaken units with a majority of models carrying Brute Courage roll to recover on 4+ at round start. (#5361)
 - Thrust in Melee gives +1 to hit and +1 AP on the charge. (#5361)
 - Counter in Melee Buff lets a charged unit strike first. (#5365, #5373)
 - Bane in Melee Buff lasts until the next melee. (#5365, #5373)
 - Enhanced Shadowborn Buff keeps its range penalty after moving. (#5365, #5373)
 - More Stealth and Regeneration buffs now protect the chosen unit. (#5365, #5373)
-- Shooting bonuses such as Rending when Shooting and Surge when Shooting stay out of melee. (#5367)
-- Firing leaves melee bonuses such as Magic Fists available for the fight. (#5367)
-- Mind Control can affect up to three targets in Firefight and Skirmish. In the larger battles it keeps one target. (#5393)
 - Precision Shooter Buff helps up to three units when shooting for the Human Defense Force in Firefight or the Human Empire in Skirmish. (#5393)
 - In Firefight, Brute Coalitions can give up to three targets Unwieldy Debuff in melee. (#5393)
 - In Skirmish, Goblins can give up to three units Precision Fighter Buff in melee. (#5393)
 - In Skirmish, the Human Empire and Treasure Hunters can mark up to three targets for melee with Precision Fighting Mark. (#5393)
 - With Quick Shot Mark, a friendly unit without Quick Shot can shoot the marked enemy once after a Rush. The log shows when the mark is spent. (#5372)
-- Increased Shooting Range Buff gives the chosen unit 6″ of extra range for one shooting attack. (#5372)
-- In Firefight, Mega Corps’ Increased Shooting Range Mark gives a friendly unit 6″ of extra range for one shooting attack against the marked enemy. (#5372)
+- Increased Shooting Range Buff gives the chosen unit 6″ extra range for one shooting attack. In Firefight, Mega Corps’ Increased Shooting Range Mark gives that reach against the marked enemy. (#5372)
+- In Firefight and Skirmish, any friendly unit with Extended Buff Range within 6″ of a Hero now extends the Hero’s choice of targets. Only the Hero’s own unit used to count. (#5810)
+- Even a line of sight that cuts across just the corner of a wood or container is now blocked. Touching an edge or corner still leaves the line clear. (#5812)
+- The battle log now names more rules, including Bane, Rending, Surge, Blast, Harassing, Guerrilla, Armor, Shielded and rules that change hit rolls or armour piercing. You also see which rules applied to Impact, spells, storms and hits back. (#5811, #5817, #5821, #5827)
+- When 5s as well as 6s give extra attacks, the battle log now says so. (#5811, #5817, #5821, #5827)
 
 </details>
 
@@ -1767,9 +2181,9 @@ A quiet follow-up to 0.3.13.0: save/load and multiplayer fixes from a code revie
   hand-off. The pair still owes the opponent exactly **one** activation — the alternation never
   slips. Hand-off, declined hand-off, stopped chain, dead bearer and "nobody in range" each get
   their own log line.
-- **Delayed Action — you can pass a turn now (army-book).** *"Once per round, if your opponent has
-  more units left to activate than you, then this model's unit may pass its turn instead of
-  activating (may still be activated later)."* With 73 occurrences across 21 books and all five
+- **Delayed Action — you can pass a turn now (army-book).** *A unit may skip its activation once per
+  round while its opponent still has more units waiting to activate than its owner does; it can
+  still activate later in the round.* With 73 occurrences across 21 books and all five
   game systems this was the largest rule the automation still left to you. A carrier's radial menu
   gains a **Pass** entry: the turn goes to your opponent and the unit stays available for later in
   the same round — nothing about it is marked spent. The entry is offered on every carrier and

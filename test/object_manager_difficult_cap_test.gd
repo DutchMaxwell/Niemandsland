@@ -13,11 +13,19 @@ class _BandStub extends Node:
 		return {"advance": 6, "rush": 12}
 
 
-## The drag tint's sampler: FOREST (Difficult) in a strip across the whole lane, open elsewhere.
+## The drag's board: one free FOREST piece (Difficult) across the whole lane, open elsewhere.
 class _StripOverlay extends Node3D:
-	func get_terrain_at_world_position(p: Vector3) -> int:
-		return TerrainRules.TerrainType.FOREST if p.x >= 4.0 * INCH and p.x <= 7.0 * INCH \
-			else TerrainRules.TerrainType.NONE
+	func sight() -> Object:
+		var frame := {
+			"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0,
+			"grid_size_inches": 3.0, "inches_to_meters": INCH}
+		var strip := {
+			"c": [5.5 * INCH, 0.0], "he": [1.5 * INCH, 24.0 * INCH], "yaw": 0.0,
+			"type": TerrainRules.TerrainType.FOREST}
+		var board: Object = ClassDB.instantiate("NmlSight")
+		board.load_terrain(
+			{"cells": [], "cell_params": frame, "sandbox": [strip]}, AiActRecorder.rules_epoch)
+		return board
 
 
 var _om: ObjectManager

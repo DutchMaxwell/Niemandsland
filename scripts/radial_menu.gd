@@ -566,6 +566,7 @@ func is_open() -> bool:
 # ===== Context-Specific Menu Builders =====
 
 static func _activation_item(unit: GameUnit, icon: String) -> RadialMenuItem:
+	unit = CoreActivation.acting(unit)
 	# The controller checks the spent flag first. Otherwise this same wedge ends an open activation.
 	if not unit.is_activated and CoreActivation.session_open(unit.unit_id):
 		return RadialMenuItem.new("toggle_activate", "End activation", icon, true, "End activation")
@@ -676,7 +677,7 @@ static func _spotter_member_of(game_unit: GameUnit) -> GameUnit:
 		var mu := m as GameUnit
 		if mu == null or mu.get_alive_count() <= 0:
 			continue
-		if mu.has_special_rule("Precision Spotter") \
+		if AuraPicks.has_rule(mu, "Precision Spotter", false) \
 				or not RulesRegistry.unit_rules_of_primitive(mu, "Precision Spotter").is_empty():
 			return mu
 	return null

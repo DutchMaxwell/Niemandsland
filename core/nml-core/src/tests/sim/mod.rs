@@ -67,11 +67,13 @@
             shaken: vec![false; 4],
             fatigued: vec![false; 4],
             in_cover: vec![false; 4],
+            near_terrain: Vec::new(),
             aircraft: vec![false; 4],
             dormant: vec![false; 4],
             dormant_models: vec![0; 4],
             dormant_wounds: vec![Vec::new(); 4],
             casts: vec![0; 4],
+            lends: vec![0; 4],
             morale_bonus: vec![0; 4],
             ambush_arrived_round: vec![-1; 4],
             earliest_arrival_round: vec![-1; 4],
@@ -81,8 +83,11 @@
             radii: Rc::new(vec![vec![IN2M]; 4]),
             kits: Vec::new(),
             kit_names: Vec::new(),
+            command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
+            bearers: Vec::new(),
+            carried_rules: Vec::new(),
             regiment: Vec::new(),
             mods: vec![Mods::default(); 4],
             mods_base: (0..4).map(|_| Rc::new(Mods::default())).collect(),
@@ -96,7 +101,7 @@
             charge_no_difficult: vec![false; 4],
             charge_probe_r: vec![0.0; 4],
             buffs: vec![Vec::new(); 4],
-            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
+            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
             dash_round: vec![-1; 4],
@@ -309,7 +314,7 @@
         let mut next = st.clone();
         let mut tray = Tray::supplied(vec![vec![1, 1, 2], vec![1, 1, 1]]);
         let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
-        tray_storm_attack(&statics, &mut next, 0, seams, &mut tray, &mut ShootResult::default());
+        tray_storm_attack(&statics, &mut next, 0, seams, &mut tray, &mut ShootResult::default(), Cover::Recorded(None));
         let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
         assert_eq!(lines.first().map(String::as_str), Some("Storm of War: a unleashes the storm — 1 of 3 dice hit (once per game)"), "{lines:?}");
         assert!(lines.iter().any(|l| l == "b destroyed"), "{lines:?}");
@@ -936,7 +941,7 @@
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
             move_mod: 0, range_in: 0,
             grants_rule: Rc::from(rule),
-            scope: Rc::from(""), attackers: false, once: true, game: false, name: Rc::from(""),
+            scope: Rc::from(""), model: false, attackers: false, once: true, game: false, name: Rc::from(""),
         });
         (statics, st)
     }
@@ -960,7 +965,7 @@
             move_mod: 0, range_in: 0,
             grants_rule: Rc::from(rule),
             scope: Rc::from("shooting"),
-            attackers: true,
+            model: false, attackers: true,
             once: true,
             game: false,
             name: Rc::from(""),
@@ -1755,17 +1760,22 @@
 // fixtures every family shares stay here, in the module root.
 mod aircraft;
 mod shroud_sight_live;
+mod skirmish_books;
 mod skirmish_buff_targets;
 mod closest_base_utility;
+mod carried_rules_199;
+mod carrier_counts_199;
 mod move_space;
 mod ap_def_record;
 mod ap_def_reads;
 mod band_parts;
+mod hero_drop;
 mod breath_attack;
 mod breath_score;
 mod buff_consumption_bridge;
 mod caster_boost;
 mod casualty_chain;
+mod aura_carrier_last_199;
 mod caster_interference;
     mod cast_debuff;
     mod cast_ev;
@@ -1788,6 +1798,7 @@ mod utility_buff_family;
 mod utility_spells;
 mod counter_first;
 mod crossing_attack;
+mod crossing_bearer;
 mod dash;
 mod deadly_landing;
 mod deathstrike;
@@ -1806,9 +1817,14 @@ mod reply_threat_pick;
 mod rider_off;
 mod ev_terrain_debuff;
 mod extended_buff_range;
+mod feat_choice;
+mod attack_feat_choice;
+mod protection_choice;
 mod feat_precision_piercing;
 mod feat_speed;
+mod takedown_rating;
 mod feat_takedown_shot;
+mod takedown_choice;
 mod fall_regroup;
 mod fatigue_debuff;
 mod fatigued_impact_ev;
@@ -1816,10 +1832,17 @@ mod fold_gate_fixture;
 mod great_banner;
 mod growth_bonus_score;
 mod growth_markers;
+mod half_is_not_most;
 mod growth_markers_epoch6;
+mod kill_credit_199;
 mod growth_place_pins;
 mod half_primitives;
+mod hero_alone;
+mod hero_alone_pays;
+mod unit_tokens_199;
+mod closest_fighter;
 mod hero_size;
+mod joined_hero_attacks;
 mod joined_hero_fatigue;
 mod playtest_morale;
 mod fearless_shaken;
@@ -1831,9 +1854,12 @@ mod hit_and_run_boost_band;
 mod hit_and_run_plain_96;
 mod grounded_reinforcement;
 mod grounded_speed;
+mod most_models_terrain;
 mod teleport;
 mod revive_spot;
 mod attack_markers_199;
+mod melee_hit_notes_199;
+mod unstoppable_199;
 mod spot_markers_choice;
 mod spot_target_choice;
 mod tag_target_choice;
@@ -1844,6 +1870,7 @@ mod start_only;
 mod step_lines;
 mod hit_and_run_score;
 mod immobile;
+mod firefight_books;
 mod instinctive;
 mod limited_weapons;
 mod mark_beneficiary;
@@ -1894,7 +1921,9 @@ mod rule_lines_hit_roll;
 mod rule_lines_defense;
 mod rule_lines_growth;
 mod melee_lines_1;
+mod hit_penalties_add;
 mod melee_lines_named;
+mod unpredictable_fighters;
 mod melee_lines_deadly;
 mod rule_lines_attack;
 mod rule_lines_to_hit;
@@ -1909,12 +1938,19 @@ mod rule_lines_save_step;
 mod ledger_lines;
 mod ledger_lines2;
 mod melee_landing_gaps;
+mod joined_retaliate;
 mod retreating_strike;
 mod closest_base_reach;
     mod reply_speed;
     mod screened_melee;
 
     mod self_destruct;
+
+/// One attack of `att` at `def` as it uses up the once-records of both, for units without rule data of their own.
+fn spend_exchange_wounded(state: &mut State, att: usize, def: usize, melee: bool, wounded: bool, def_incoming: bool, rules_epoch: u32) {
+    let statics = vec![UnitStatic::default(); state.roster.profile.iter().max().map_or(0, |p| p + 1)];
+    super::spend_exchange_wounded(&statics, state, (att, def), Blow { melee, wounded, ..Default::default() }, def_incoming, rules_epoch);
+}
 
     mod fire_in_range;
     mod range_edge;
@@ -1923,20 +1959,34 @@ mod closest_base_reach;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;
+mod self_wounds;
 mod surge_mark;
 mod mark_lines;
 mod mark_grants_199;
+mod unit_spacing;
+mod owner_marks;
+mod carrier_origin;
+mod shaken_active_199;
+mod shaken_idle_rules_199;
 mod spell_accumulator;
 mod spell_conduit;
 mod spell_grants_batch1;
+mod split_ask_questions;
+mod group_without_a_shot_199;
 mod split_fire;
 mod regiment_split_wound;
 mod strafing;
+mod strafing_joined_target;
 mod terrain_debuff;
 mod traversal;
 mod v36_g4r4_granted_range;
 mod cover_screen;
 mod grant_scope_leak;
+mod attacker_side_grants;
+mod pick_cards;
+mod owner_picks;
+mod pick_line_owner;
+mod marks_before_attacking;
 mod unstoppable_aura;
 mod utility_move_buff_pins;
 mod v36_ai;
@@ -1952,6 +2002,13 @@ mod v36_g4r2_hero_spill;
 mod v36_g4r4_consolidation;
 mod v36_melee;
 mod v36_melee_rows;
+mod lent_joined;
+mod lent_morale;
+mod lent_moves;
+mod lent_rules;
+mod loss_inside_199;
+mod lent_shred_beside;
+mod lent_spending;
 mod v361_buff_grants;
 mod v36_g4_c8b;
 mod v36_g4r4_banner_dead_host;
@@ -1977,6 +2034,7 @@ mod v36_g4r5_hostdead_shoot;
 mod v36_g4r5_primal_grant;
 mod v36_g4r5_versatile_def;
 mod versatile_modified_hit;
+mod versatile_strike_back;
 mod v36_g4r5_moved_sight_chain;
 mod v36_bg_03a;
 mod v36_bg_03a2;
@@ -1993,6 +2051,7 @@ mod legal_rest;
 mod move_door_notes;
 mod versatile_reach;
 mod watchborn_latch;
+mod joined_watchborn;
 mod weapons;
 
     /// aifix D1 — Quality 4+ (fail 3/6) used to fail every imagined test and
@@ -2094,3 +2153,24 @@ mod takedown_joined_hero;
 mod joined_hero_target_host;
 mod unstoppable_range_cuts_193;
 mod mind_control_choice;
+mod spell_weapon_rules_361;
+mod spell_model_target;
+mod split_fire_once_rules;
+mod effect_hits_live_defense;
+mod lone_hero_printed_199;
+mod sight_line_measured_199;
+mod way_grazes_terrain_199;
+mod a_flight_ends_clear_199;
+mod a_move_on_foot_ends_clear_199;
+mod a_shortened_move_says_why_199;
+mod charge_close_in_ground_199;
+mod charge_finished_landing_199;
+mod charge_through_ground_199;
+mod leaving_the_ring_199;
+mod blast_remainder_choice;
+mod blast_spill_owner_choice;
+mod deadly_wounds_owner_picks;
+mod passenger;
+mod picks_in_the_move;
+mod ap_rules_notes_199;
+mod save_hit_regen_notes_199;

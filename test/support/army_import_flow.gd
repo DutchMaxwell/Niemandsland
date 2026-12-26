@@ -17,3 +17,68 @@ static func receive(main: Node, title: String, net_id: int, expected := 1, missi
 	var objects := [{"type": "opr_unit", "game_unit_id": title, "network_id": net_id, "model_index": 0}]
 	main.network_manager.remote_army_unit_received.emit(data, [] if missing_model else objects, 2)
 	await main._on_remote_army_complete(2, {})
+
+
+## A recording net stands in for the table's own: its army frames reach the receivers main wires to the real one.
+static func wire_army_receivers(main: Node, net: Node) -> void:
+	net.remote_army_header_received.connect(main._on_remote_army_header)
+	net.remote_army_unit_received.connect(main._on_remote_army_unit)
+	net.remote_army_complete_received.connect(main._on_remote_army_complete)
+
+
+## The roads that open and close the loading panel: the table's own handlers, under names a suite may use.
+static func army_header(main: Node, slot: int, title: String, count: int, from_peer := 0) -> void:
+	main.network_manager._command_sender = from_peer
+	main._on_remote_army_header(slot, title, count)
+	main.network_manager._command_sender = 0
+
+
+static func army_complete(main: Node, slot: int) -> void:
+	await main._on_remote_army_complete(slot, {})
+
+
+static func wait_runs_out(main: Node, slot: int) -> void:
+	main._abort_import_await(slot)
+
+
+static func player_left(main: Node, peer: int) -> void:
+	main._on_player_left(peer)
+
+
+static func link_lost(main: Node) -> void:
+	main._on_relay_connection_lost()
+
+
+static func host_paused(main: Node) -> void:
+	main._on_host_paused()
+
+
+## True while the table holds back its own cursor and camera because an army is moving over the wire.
+static func army_syncing(main: Node) -> bool:
+	return main._is_army_syncing
+
+
+static func join(main: Node, state: Dictionary) -> void:
+	await main._rpc_sync_game_state(state)
+
+
+## The host's side of a join: the full state goes to `peer` over the table's network manager.
+static func send_state(main: Node, peer: int) -> void:
+	main._sync_state_to_peer(peer)
+
+
+## A carried relic as a load leaves it: at its bearer and hidden.
+static func show_carried(main: Node) -> void:
+	main._solo_rebind_carried_after_load()
+
+
+static func leave_table(main: Node) -> void:
+	main._exit_tree()
+
+
+static func load_save(main: Node, path: String) -> Error:
+	return await main._load_player_save(path)
+
+
+static func toast(main: Node) -> String:
+	return main._plain_toast.text if is_instance_valid(main._plain_toast) else ""

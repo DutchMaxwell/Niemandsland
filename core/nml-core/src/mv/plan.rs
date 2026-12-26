@@ -126,6 +126,7 @@ pub fn plan_unit_step_cfg(call: &MoveCall, cfg: ThetaCfg, bend: PlanBend) -> Pla
         &FlowOpts::of(call),
         &SolveOpts::of(call),
         call.opts.difficult_cap_in.unwrap_or(0.0),
+        call.opts.exact_ways,
         cfg,
         bend,
     )
@@ -144,6 +145,7 @@ pub fn unified(
     flow_opts: &FlowOpts,
     solve_opts: &SolveOpts,
     difficult_cap_in: f64,
+    exact_ways: bool,
     cfg: ThetaCfg,
     bend: PlanBend,
 ) -> Planned {
@@ -173,6 +175,6 @@ pub fn unified(
     } else {
         difficult_cap_in
     };
-    let cap = cap_difficult_polylines(&mut trails, &mut planned, radii, grid, cap_in);
+    let cap = cap_difficult_polylines(&mut trails, &mut planned, radii, grid, cap_in, exact_ways);
     Planned { planned, trails, flow_order: flowed.order, solve, cap }
 }

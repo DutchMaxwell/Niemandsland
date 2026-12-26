@@ -21,7 +21,7 @@ fn quick_shot_mark_mod() -> LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
         grants_rule: Rc::from("Quick Shot"),
         scope: Rc::from("shooting"),
-        attackers: true,
+        model: false, attackers: true,
         once: true,
         game: false,
         name: Rc::from("Quick Shot Mark"),
@@ -101,11 +101,11 @@ fn quick_shot_mark_lets_a_rushing_unit_shoot_only_a_marked_enemy_and_spends_the_
     ).unwrap();
     let mark_mod = crate::mods::TableMod { grants_rule: "Quick Shot".into(), scope: "shooting".into(), attackers: true, ..Default::default() };
     let own_mod = crate::mods::TableMod { grants_rule: "Quick Shot".into(), scope: "shooting".into(), attackers: false, ..Default::default() };
-    assert!(!crate::unit::quick_shot_allows(&mut reg, &plain_p, &[], std::slice::from_ref(&mark_mod), GATE - 1));
-    assert!(crate::unit::quick_shot_allows(&mut reg, &plain_p, &[], std::slice::from_ref(&mark_mod), GATE));
-    assert!(crate::unit::quick_shot_allows(&mut reg, &plain_p, std::slice::from_ref(&own_mod), &[], GATE - 1));
-    assert!(crate::unit::quick_shot_allows(&mut reg, &plain_p, std::slice::from_ref(&own_mod), &[], GATE));
-    assert!(!crate::unit::quick_shot_allows(&mut reg, &plain_p, &[], &[], GATE));
+    assert!(!crate::unit::quick_shot_allows(&mut reg, &plain_p, false, &[], std::slice::from_ref(&mark_mod), GATE - 1));
+    assert!(crate::unit::quick_shot_allows(&mut reg, &plain_p, false, &[], std::slice::from_ref(&mark_mod), GATE));
+    assert!(crate::unit::quick_shot_allows(&mut reg, &plain_p, false, std::slice::from_ref(&own_mod), &[], GATE - 1));
+    assert!(crate::unit::quick_shot_allows(&mut reg, &plain_p, false, std::slice::from_ref(&own_mod), &[], GATE));
+    assert!(!crate::unit::quick_shot_allows(&mut reg, &plain_p, false, &[], &[], GATE));
 }
 
 /// The release of the rules epochs 182-199: a game recorded at 181 refuses a rushing unit the shot at a marked enemy, a
@@ -116,8 +116,8 @@ fn a_recorded_rush_shot_at_a_marked_enemy_stays_refused_and_a_new_game_allows_it
     let plain: crate::state::Profile = serde_json::from_value(serde_json::json!({"unit_id": "a", "name": "a", "quality": 4, "defense": 4,
         "tough": 1, "wounds_max": [1], "model_count": 1, "base_radius": 0.016, "game_system": "gf", "faction_folder": "battle_brothers"})).unwrap();
     let mark = [crate::mods::TableMod { grants_rule: "Quick Shot".into(), scope: "shooting".into(), attackers: true, ..Default::default() }];
-    assert!(!crate::unit::quick_shot_allows(&mut reg, &plain, &[], &mark, crate::acts::EPOCH_182_GFF_MELEE_MARK - 1), "a recording at 181");
-    assert!(crate::unit::quick_shot_allows(&mut reg, &plain, &[], &mark, crate::acts::EPOCH_199_MARK_GRANTS), "a new game at 199");
+    assert!(!crate::unit::quick_shot_allows(&mut reg, &plain, false, &[], &mark, crate::acts::EPOCH_182_GFF_MELEE_MARK - 1), "a recording at 181");
+    assert!(crate::unit::quick_shot_allows(&mut reg, &plain, false, &[], &mark, crate::acts::EPOCH_199_MARK_GRANTS), "a new game at 199");
 }
 
 pub(super) fn range_buff_fixture(system: &str, faction: &str, rule: &str, epoch: u32) -> (State, Vec<UnitStatic>) {

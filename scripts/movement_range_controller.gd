@@ -63,6 +63,7 @@ static func base_radius_for_props(props: Dictionary) -> float:
 ## upstream text edit could change what the table plays without a commit. Aura- and item-granted
 ## rules still reach the bands, through the STRUCTURED path (`OPRArmyManager.expand_auras_of`
 ## stamps the granted rule NAME into special_rules).
+## A rule picked for a skirmish aura goes through the core's `move_rule_read`: the book may know it by the aura's name only.
 ## Returns advance, rush and charge distances, each clamped at zero.
 ## STATIC + pure (reads only `props`): so callers WITHOUT a live controller instance — the Solo AI
 ## when no MovementRangeController is injected — resolve Fast/Slow through this ONE band source
@@ -76,7 +77,7 @@ static func move_bands_for_props(props: Dictionary, applied: Array = []) -> Dict
 	var reg_faction := str(props.get("faction_folder", ""))
 	var raw_rules := PackedStringArray()
 	for r in props.get("special_rules", []):
-		raw_rules.append(str(r))
+		raw_rules.append(core.move_rule_read(reg_system, reg_faction, str(r), AiActRecorder.rules_epoch) if str(r).ends_with(AuraPicks.MARK) else str(r))
 	var names: PackedStringArray = core.movement_rule_names(raw_rules)
 	var printed: Dictionary = core.printed_movement(reg_system, names)
 	# Keep every lookup aligned with its name, including misses and repeated Aura aliases.
@@ -127,26 +128,26 @@ static func _band_terrain(props: Dictionary, board: Dictionary) -> Dictionary:
 ## The Advance/Rush bands (inches) for a model NODE — resolves its effective props (base upgrade +
 ## movement rules + auras) then computes the bands. Public entry for callers like the movement cap.
 ## B10: an unresolvable node is NAMED loudly instead of silently moving at the bare 6"/12" bands.
-func bands_for_model(model_node: Node3D) -> Dictionary:
+func bands_for_model(model_node: Node3D, log_verdict := true) -> Dictionary:
 	var props := _props_of(model_node)
 	if props.is_empty():
 		push_warning("bands_for_model: no GameUnit resolved for '%s' — bare 6\"/12\" OPR bands in effect" % model_node.name)
-	return _activation_bands(model_node, props)
+	return bands_for_unit_board(model_node, props, log_verdict)
 
 
-## E3 (EPOCH_76_MOVE_FIXES): the unit's bands from all valid living models (`nodes`, `radii`); the core door
-## `NmlCore.grounded_in_terrain` picks first-model (<76) vs strict-majority (>=76) by `AiActRecorder.rules_epoch`,
-## while props come from the first node. The human's rings keep the one-node board of `bands_for_model`.
-func bands_for_unit_board(nodes: Array, radii: Array, log_verdict := true) -> Dictionary:
-	var props := _props_of(nodes[0])
-	if props.is_empty():
-		push_warning("bands_for_unit_board: no GameUnit resolved for '%s' — bare 6\"/12\" OPR bands in effect" % nodes[0].name)
-	var sample := _terrain_sampler()
-	if sample.is_valid():
-		var positions: Array = []
-		for n in nodes:
-			positions.append((n as Node3D).global_position)
-		props["activation_board"] = {"positions": positions, "radii": radii, "terrain_at": sample}
+## The bands of the unit of `model_node` (`props`: that model's own) with the board a terrain-gated band rule asks (Grounded
+## Speed): where every living model of the whole unit stands now, with its base radius. Joined Heroes are models of the unit
+## (GF / AoF Core Rules v3.6.1, Heroes). No overlay or no unit -> no board -> the verdict honestly reads false.
+func bands_for_unit_board(model_node: Node3D, props: Dictionary, log_verdict := true) -> Dictionary:
+	var unit := _game_unit_of(model_node)
+	var whole: GameUnit = unit.get_attached_to() if unit != null and unit.is_attached() else unit
+	var board := {"positions": [], "radii": [], "terrain_at": _terrain_sampler()}
+	for m: ModelInstance in (whole.get_alive_models_with_attached() if whole != null else []):
+		if is_instance_valid(m.node):
+			board.positions.append(m.node.global_position)
+			board.radii.append(SoloController.model_base_radius_m(m))
+	if whole != null and board.terrain_at.is_valid():
+		props["activation_board"] = board
 	var bands := move_bands_for_props(props)
 	_flush_band_trace(props, log_verdict)
 	return bands
@@ -235,19 +236,6 @@ func active_count() -> int:
 
 # === Private ===
 
-## The band computation WITH the per-activation board context: the model's current spot
-## (activation start — the rings are shown before the player drags) against the live overlay
-## sampler, so a terrain-gated band rule (Grounded Speed) answers the verdict the core answers
-## (sim.rs grounded_speed_bonus_in). No overlay -> no board -> the verdict honestly reads false.
-func _activation_bands(model_node: Node3D, props: Dictionary) -> Dictionary:
-	var sample := _terrain_sampler()
-	if sample.is_valid():
-		props["activation_board"] = {"positions": [model_node.global_position], "terrain_at": sample}
-	var bands := move_bands_for_props(props)
-	_flush_band_trace(props)
-	return bands
-
-
 ## The verdict trace into the battle log (main's _log_rule_event — the radial-menu climb),
 ## then wiped so the next model's evaluation starts clean. Silent without the channel.
 func _flush_band_trace(props: Dictionary, log_verdict := true) -> void:
@@ -282,17 +270,17 @@ func _terrain_sampler() -> Callable:
 func _build_indicator(model_node: Node3D) -> void:
 	var props := _props_of(model_node)
 	var unit := _game_unit_of(model_node)
-	var bands := _with_human_move_rules(_activation_bands(model_node, props), unit)
-	var base_color := color_for_props(props)
 	var main := get_parent()
+	var open := CoreActivation.bands(main, unit)   # an open activation: the core's answer from its start, as in the drag's cap
+	var bands := open if not open.is_empty() else _with_human_move_rules(bands_for_unit_board(model_node, props), unit)
 	var spent := float(main.object_manager.spent_move_inches(model_node, unit)) if main != null and main.get("object_manager") != null else 0.0
 	var root := Node3D.new()
 	root.name = ROOT_NODE_NAME
 	var separate_charge := int(bands["charge"]) != int(bands["rush"])
 	if separate_charge:
-		_add_band(root, props, maxf(0.0, float(bands["charge"]) - spent), base_color, RUSH_ALPHA, "Charge", model_node)
-	_add_band(root, props, maxf(0.0, float(bands["rush"]) - spent), base_color, RUSH_ALPHA, "Rush" if separate_charge else "Rush/Charge", model_node)
-	_add_band(root, props, maxf(0.0, float(bands["advance"]) - spent), base_color, ADVANCE_ALPHA, "Advance", model_node)
+		_add_band(root, props, maxf(0.0, float(bands["charge"]) - spent), RUSH_ALPHA, "Charge", model_node)
+	_add_band(root, props, maxf(0.0, float(bands["rush"]) - spent), RUSH_ALPHA, "Rush" if separate_charge else "Rush/Charge", model_node)
+	_add_band(root, props, maxf(0.0, float(bands["advance"]) - spent), ADVANCE_ALPHA, "Advance", model_node)
 	add_child(root)
 	root.global_position = model_node.global_position
 	_active[model_node] = root
@@ -301,17 +289,17 @@ func _build_indicator(model_node: Node3D) -> void:
 		model_node.tree_exiting.connect(on_exit, CONNECT_ONE_SHOT)
 
 
-func _add_band(root: Node3D, props: Dictionary, dist_inches: float, base_color: Color, alpha: float, tag: String, model_node: Node3D = null) -> void:
+func _add_band(root: Node3D, props: Dictionary, dist_inches: float, alpha: float, tag: String, model_node: Node3D = null) -> void:
 	var base_r := base_radius_for_props(props)
 	var outer := base_r + maxf(0.0, dist_inches) * INCHES_TO_METERS
-	var ov: Object = _terrain_at.get_object() if _terrain_at.is_valid() else null
+	var ov: Object = _terrain_sampler().get_object()
 	var u := _game_unit_of(model_node) if model_node != null else null
 	var radii: PackedFloat64Array = ov.sight().range_radii(Vector2(model_node.global_position.x, model_node.global_position.z), dist_inches * INCHES_TO_METERS, RING_SEGMENTS, u != null and (u.has_special_rule("Flying") or u.has_special_rule("Aircraft")), u != null and RulesRegistry.is_skirmish(u)) if model_node != null and dist_inches > 0.0 and ov != null and ov.has_method("sight") and ClassDB.class_exists("NmlSight") else PackedFloat64Array()
 	var ring := MeshInstance3D.new()
 	ring.name = "%sRing" % tag.replace("/", "")
 	ring.mesh = make_flat_ring_mesh(maxf(0.001, outer - RING_BAND_M), outer, RING_SEGMENTS, radii, base_r)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(base_color.lightened(0.2), alpha)
+	mat.albedo_color = Color(color_for_props(props).lightened(0.2), alpha)
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.no_depth_test = true
@@ -349,6 +337,7 @@ func _props_of(model_node: Node3D) -> Dictionary:
 	# An unchanged base returns the unit's own dictionary. Keep the sampler and trace local to this query.
 	if is_same(effective, game_unit.unit_properties):
 		effective = effective.duplicate()
+	effective["special_rules"] = AuraPicks.live_rules(game_unit, game_unit.get_special_rules())
 	# Fold in aura-granted movement rules from the rest of the combined unit, so a hero's "Swift
 	# Aura" (which grants Swift to the whole unit) affects every model's reach — not just the
 	# hero's (#79 aura).
@@ -387,7 +376,7 @@ func _combined_unit_rule_descriptions(game_unit: GameUnit, own: Dictionary) -> D
 	var members: Array = []
 	if host != game_unit:
 		members.append(host)
-	for hero in host.unit_properties.get("attached_heroes", []):
+	for hero in host.get_attached_heroes():
 		if hero is GameUnit and hero != game_unit:
 			members.append(hero)
 	var member_data: Array = []

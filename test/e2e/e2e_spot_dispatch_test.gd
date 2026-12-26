@@ -113,7 +113,8 @@ func _solid_piece_at(o: Node3D, centre: Vector3) -> void:
 	for i in range(13):
 		var t := float(i) / 12.0
 		var p: Vector3 = centre + Vector3(-0.03, 0.0, 0.0).lerp(Vector3(0.03, 0.0, 0.0), t)
-		o.grid_cells[o.world_to_cell(p)] = o.TerrainType.CONTAINER
+		for side: float in [-0.01, 0.01]:   # the models stand on a grid line: the cells on both sides of it
+			o.grid_cells[o.world_to_cell(p + Vector3(0, 0, side))] = o.TerrainType.CONTAINER
 
 
 ## THE REAL WHEEL PRESS. radial_menu.gd:462 builds RadialMenuItem("solo_spot", "Spot", …) and
@@ -215,7 +216,8 @@ func _container_patch(o: Node3D) -> void:
 	for i in range(31):
 		var t := float(i) / 30.0
 		var p := Vector3(-0.34, 0.0, 0.0).lerp(Vector3(-0.12, 0.0, 0.0), t)
-		o.grid_cells[o.world_to_cell(p)] = o.TerrainType.CONTAINER
+		for side: float in [-0.01, 0.01]:   # the models stand on a grid line: the cells on both sides of it
+			o.grid_cells[o.world_to_cell(p + Vector3(0, 0, side))] = o.TerrainType.CONTAINER
 	o._sight_dirty = true
 
 

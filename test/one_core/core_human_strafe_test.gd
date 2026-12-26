@@ -167,3 +167,144 @@ func test_a_human_strafe_bearer_strikes_with_its_end() -> void:
 ## strike at the drop; or without the table's strike, a strike the table never made.
 func test_a_crossed_enemy_with_an_unsupported_rule_hands_the_strike_to_the_table() -> void:
 	await _sweep("end, crossed denied target", false, [], [], -1, SlicePin.denied_properties())
+
+
+## A drag no activation holds (the unit already activated, "Enforce Movement Limit" off) strikes at the table: with two
+## crossed enemies the owner picks, as in the core's strike. An unactivated unit cannot be dragged at all.
+func test_the_owner_picks_the_target_of_a_strike_at_the_drop() -> void:
+	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Att", "models": 3, "x_in": 0.0}), STRAFE_GUN)
+	for row in [["One", 2.0], ["Two", 4.0]]:
+		ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": row[0], "models": 3, "x_in": row[1]}, true),
+			RIFLE.merged({"count": 3}, true))
+	assert_bool(_main.core_drag_blocked(att, true)).override_failure_message("an unactivated unit was draggable").is_true()
+	att.is_activated = true
+	var enforced := GraphicsSettings.enforce_movement_limit
+	GraphicsSettings.enforce_movement_limit = false
+	var blocked: bool = _main.core_drag_blocked(att, true)
+	GraphicsSettings.enforce_movement_limit = enforced
+	assert_bool(blocked).override_failure_message("premise: the loose drag of a spent unit").is_false()
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	var moves: Array = []
+	for m in att.get_alive_models():
+		var from: Vector3 = (m as ModelInstance).node.global_position
+		var to := from + Vector3(6.0 * INCH, 0.0, 0.0)
+		(m as ModelInstance).node.global_position = to
+		moves.append({"node": (m as ModelInstance).node, "inches": 6.0,
+			"path": PackedVector2Array([Vector2(from.x, from.z), Vector2(to.x, to.z)])})
+	SoloHarness.instant(_main, false)   # the owner answers a card; a batch table asks nobody
+	var done := [false]
+	var go := func() -> void:
+		await CoreActivation.human_strafing(_main, moves)
+		done[0] = true
+	go.call()
+	var rows: Array = []
+	var until := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < until and not done[0]:
+		for c in _main.find_children("*", "PromptCard", false, false):
+			var card := c as PromptCard
+			if str(card.title) == "Crossing Strike" and rows.is_empty():
+				for b in card.rows.find_children("*", "CheckBox", true, false):
+					rows.append((b as CheckBox).text)
+				(card.rows.find_children("*", "CheckBox", true, false)[-1] as CheckBox).button_pressed = true
+				SoloHarness.instant(_main)   # the strike's own dice, as before
+				card.resolve(true)
+		await get_tree().process_frame
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_array(rows).contains_exactly_in_any_order(["One", "Two"])
+	if rows.size() == 2:
+		assert_bool(lines.any(func(l: String) -> bool:
+			return l.begins_with("Crossing Strike: Att passes over %s " % rows[1]) and l.ends_with("(picked by the owner)"))) \
+			.override_failure_message("%s" % [lines]).is_true()
+
+
+## The Hero is the only bearer. The host and Hero move side by side, with the defender under exactly one.
+func _joined_drop(under_hero: bool, active: bool, denied := false) -> void:
+	var one := SIDE.merged({"player": 1, "models": 1, "x_in": 0.0})
+	var host := ParityTable._make_unit(_main, one.merged({"name": "Guard"}), RIFLE.merged({"count": 1}, true))
+	var hero := ParityTable._make_unit(_main, one.merged({"name": "Angel", "rules": ["Hero"]}, true),
+		STRAFE_GUN.merged({"count": 1}, true))
+	var foe := ParityTable._make_unit(_main, one.merged({"name": "Def", "player": 2, "x_in": 3.0}, true), RIFLE)
+	foe.is_activated = true
+	if denied:
+		SlicePin.deny(foe)
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	hero.models[0].node.global_position.z = 2.0 * INCH
+	foe.models[0].node.global_position.z = (2.0 if under_hero else 0.0) * INCH
+	for u: GameUnit in [host, hero]:
+		var m := u.models[0] as ModelInstance
+		m.node.set_meta("network_id", 902 if u == hero else 901)
+		m.node.set_meta("model_instance", m)
+	if active:
+		ParityTable._make_unit(_main, one.merged({"name": "Spare", "x_in": 40.0}, true), {})
+		assert_bool(await _main.core_activation_start(host)).is_true()
+	else:
+		host.is_activated = true
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	var moves := []
+	for u: GameUnit in [host, hero]:
+		var node := (u.models[0] as ModelInstance).node
+		var start := node.global_position
+		node.global_position.x += 6.0 * INCH
+		moves.append({"node": node, "inches": 6.0,
+			"path": PackedVector2Array([Vector2(start.x, start.z), Vector2(node.global_position.x, start.z)])})
+		u.unit_properties["moved_round"] = 1
+	if active:
+		assert_bool(_main.attacked_unit_drag_refused(host, 6.0)).is_false()
+		assert_bool(CoreActivation.table_struck(host)).is_equal(denied and under_hero)
+	await CoreActivation.human_strafing(_main, moves)
+	if active:
+		assert_bool(await CoreActivation.end(_main, host)).is_false()
+	_main.battle_log.entry_added.disconnect(tap)
+	var strikes := lines.filter(func(l: String) -> bool: return l.begins_with("Crossing Strike: Guard passes over Def "))
+	assert_int(strikes.size()).override_failure_message(str(lines)).is_equal(int(under_hero))
+
+
+func test_a_spent_host_cannot_trigger_its_heros_weapon_on_the_drop() -> void:
+	await _joined_drop(false, false)
+
+
+func test_the_hero_triggers_its_weapon_at_end() -> void:
+	await _joined_drop(true, true)
+
+
+func test_only_the_hero_crosses_a_denied_target_at_the_drop() -> void:
+	await _joined_drop(true, true, true)
+
+
+## A Rush with no volley still reaches the core when the Hero alone carries the weapon.
+func test_ai_rush_uses_only_the_armed_heros_path() -> void:
+	var one := SIDE.merged({"player": 2, "models": 1, "x_in": 0.0})
+	var host := ParityTable._make_unit(_main, one.merged({"name": "Guard"}), RIFLE.merged({"count": 1}, true))
+	var hero := ParityTable._make_unit(_main, one.merged({"name": "Angel", "rules": ["Hero"]}, true),
+		STRAFE_GUN.merged({"count": 1}, true))
+	EquipmentDistributor.attach_hero_to_unit(hero, host)
+	hero.models[0].node.global_position.z = 2.0 * INCH
+	var foe := ParityTable._make_unit(_main, one.merged({"name": "Def", "player": 1, "x_in": 5.0}, true), RIFLE)
+	foe.models[0].node.global_position.z = 2.0 * INCH
+	var side := ParityTable._make_unit(_main, one.merged({"name": "Side", "player": 1, "x_in": 5.0}, true), RIFLE)
+	SlicePin.deny(side)
+	var splits := CoreActivation.stamp_splits
+	var h := CoreActivation.capture(_main)
+	var paths := []
+	for m: ModelInstance in host.get_alive_models_with_attached():
+		var start := m.node.global_position
+		var finish := start + Vector3(10.0 * INCH, 0.0, 0.0)
+		paths.append({"model": m, "path": [start, finish], "end": finish})
+	_main.solo_controller.last_move_paths = paths
+	await SoloHarness.glide(_main, paths)
+	var report := {"unit": host, "moved": true, "action": AiDecision.Action.RUSH, "can_shoot": false}
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	if CoreActivation.moves_through(host):
+		report["core_through"] = true
+	var activation := await SoloHarness.ai_core_activation(_main, host, report, h, null, [])
+	_main.battle_log.entry_added.disconnect(tap)
+	assert_bool(activation["takes"]).is_true()
+	var strikes := lines.filter(func(l: String) -> bool: return l.begins_with("Crossing Strike: Guard passes over Def "))
+	assert_int(strikes.size()).override_failure_message(str(lines)).is_equal(1)
+	assert_int(CoreActivation.stamp_splits).is_equal(splits)

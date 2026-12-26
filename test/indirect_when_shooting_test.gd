@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## "Indirect when Shooting" — the table port of the core's unit-level stamp.
 ##
-## Book text (gf + aof): "This model gets Indirect when shooting." The core stamps the plain
+## Book text (gf + aof): the core stamps Indirect when Shooting on the model's ranged weapons. The plain
 ## `indirect` flag on the model's SHOOT profiles from the unit-level name at profile build
 ## (core/nml-core/src/unit.rs build_for, epoch 6); the save gate, EV and the sight waiver read it.
 ## On the table the ONLY reader was weapon-level (AiShooting._profile's `indirect` facet) — a unit

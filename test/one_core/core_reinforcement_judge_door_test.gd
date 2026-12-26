@@ -3,10 +3,11 @@ extends GdUnitTestSuite
 ## Ambush Re-Deployment return door (`NmlCore.ambush_redeploy_return_round`) against FROZEN copies of the table's own code
 ## (solo_controller.gd `reinforcement_refusal` with `reinforcement_chain` and `has_exact_rule`; `ambush_redeploy_withdraw`'s
 ## `round_no + 1` behind `ambush_redeploy_allowed`; origin/main 92cbeadbf). The witness outlives the table code.
-## Army books 3.6, Reinforcement: "When a unit where all models have this rule is Shaken or fully destroyed, you may remove
-## it from the table as destroyed and place a new copy of it [...] this rule doesn't apply to the new copy of the unit."
-## Ambush Re-Deployment: "Once per game, when a unit where all models have this rule ends its activation, you may
-## immediately remove it from the table [...] and deploy it as if it had Ambush at the beginning of the next round."
+## Army books 3.6, Reinforcement: when a unit whose models all carry the rule is Shaken or wiped out, you may take
+## it off the table as destroyed and place a fresh copy wholly within 9" of any table edge, over 9" from enemy units, at
+## the next round's start once Ambushers are down; the rule does not pass to the new copy.
+## Ambush Re-Deployment: once per game, when a unit whose models all carry the rule finishes its activation, you may
+## take it off the table there and then and deploy it like Ambush at the start of the next round.
 
 const OWN := [[], ["Reinforcement"], ["Reinforcement Aura"], [" Reinforcement "], ["Fearless", "Reinforcement"],
 	[{"name": "Reinforcement"}], [{"name": "Fearless"}]]
@@ -41,8 +42,24 @@ static func _exact(unit: GameUnit, rule_name: String) -> bool:
 	return false
 
 
+## FROZEN copy of `SoloController.unit_gone`: at 199 a living joined Hero keeps the carrier on the table.
+static func _frozen_gone(unit: GameUnit, epoch: int) -> bool:
+	if epoch < AiActRecorder.EPOCH_199_MARK_GRANTS:
+		return unit.get_alive_count() <= 0
+	for m in unit.models:
+		if m != null and m.is_alive:
+			return false
+	for h in unit.get_attached_heroes():
+		var g := h as GameUnit
+		if g != null and g != unit:
+			for m in g.models:
+				if m != null and m.is_alive:
+					return false
+	return unit.get_alive_count() <= 0
+
+
 ## FROZEN copy of `SoloController.reinforcement_refusal` (its `reinforcement_chain` inlined).
-static func _frozen_refusal(unit: GameUnit) -> String:
+static func _frozen_refusal(unit: GameUnit, epoch: int) -> String:
 	if not _exact(unit, "Reinforcement"):
 		return "%s does not have Reinforcement" % unit.get_name()
 	for h in unit.get_attached_heroes():
@@ -54,7 +71,7 @@ static func _frozen_refusal(unit: GameUnit) -> String:
 		return "%s already left the table — its copy is on the way" % unit.get_name()
 	if bool(unit.unit_properties.get("reinforcement_spent", false)):
 		return "%s has already used Reinforcement" % unit.get_name()
-	if not unit.is_shaken and not unit.is_destroyed():
+	if not unit.is_shaken and not _frozen_gone(unit, epoch):
 		return "%s is neither Shaken nor destroyed" % unit.get_name()
 	return ""
 
@@ -78,7 +95,7 @@ func test_the_reinforcement_door_words_the_table_reason_for_every_case() -> void
 						joined.append(_unit("Hero%d" % i, heroes[i], true))
 					u.unit_properties["attached_heroes"] = joined
 					cases += 1
-					var want := _frozen_refusal(u)
+					var want := _frozen_refusal(u, AiActRecorder.rules_epoch)
 					var got := SoloController.reinforcement_refusal(u)
 					seen[want.get_slice(" ", 1) + " " + want.get_slice(" ", 2)] = true
 					if got != want:
@@ -98,10 +115,23 @@ func test_typed_rule_lists_reach_the_door() -> void:
 	u.unit_properties["special_rules"] = own
 	u.unit_properties["attached_heroes"] = [_unit("Hero0", [], true)]
 	u.unit_properties["attached_heroes"][0].unit_properties["special_rules"] = plain
-	assert_str(SoloController.reinforcement_refusal(u)).is_equal(_frozen_refusal(u))
+	assert_str(SoloController.reinforcement_refusal(u)).is_equal(_frozen_refusal(u, AiActRecorder.rules_epoch))
 	assert_str(SoloController.reinforcement_refusal(u)).contains("who does not have Reinforcement")
 	u.unit_properties["attached_heroes"] = []
 	assert_str(SoloController.reinforcement_refusal(u)).is_equal("")
+
+
+## Point 11: a carrier whose own models are gone but whose joined Hero lives is gone below 199, not from 199.
+func test_reinforcement_carrier_with_a_living_joined_hero_at_each_epoch() -> void:
+	var before := AiActRecorder.rules_epoch
+	var u := _unit("Carrier", ["Reinforcement"], false)
+	u.unit_properties["attached_heroes"] = [_unit("Hero", ["Hero", "Reinforcement"], true)]
+	AiActRecorder.rules_epoch = 198
+	assert_str(SoloController.reinforcement_refusal(u)).is_equal("")
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_199_MARK_GRANTS
+	assert_str(SoloController.reinforcement_refusal(u)).contains("neither Shaken nor destroyed")
+	assert_str(SoloController.reinforcement_refusal(u)).is_equal(_frozen_refusal(u, AiActRecorder.rules_epoch))
+	AiActRecorder.rules_epoch = before
 
 
 func test_the_redeploy_door_returns_the_table_round_for_every_case() -> void:

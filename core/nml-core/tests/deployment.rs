@@ -2331,9 +2331,9 @@ fn deployment_alternates_one_unit_per_player() {
 
 // ==== STANDALONE_SWEEP row "Re-Deployment" — the game-start re-place ====
 //
-// GF v3.5.1 p.15: "After all other units are deployed (excluding units that
-// were set aside), you may remove up to two friendly units from the table and
-// deploy them again." The table executes it at the game-start transition —
+// GF v3.5.1 p.15: after all other units are deployed, apart from units set
+// aside, the owner may take up to two friendly units off the table and deploy
+// them again. The table executes it at the game-start transition —
 // `redeployment_pass()` (solo_controller.gd:9762-9816), invoked from
 // main.gd:1165-1174 — re-placing up to `max_units` carriers whose recorded
 // deploy zone now offers a spot >= 3" (`REDEPLOY_MIN_GAIN_IN`,
@@ -2819,9 +2819,9 @@ fn a_phase_gate_binds_its_phase() {
 
 // ==== Re-Deployment by the book (EPOCH_122_REDEPLOY_BOOK) ====
 //
-// 3.6.1 army books, Re-Deployment (the Commander upgrade): "After all other units are deployed (excluding units that
-// were set aside), you may remove up to two friendly units from the table and deploy them again. Players alternate in
-// placing Re-Deployment units, starting with the player that activates next."
+// 3.6.1 army books, Re-Deployment (the Commander upgrade): once all other units are deployed, apart from units set
+// aside, the owner may take up to two friendly units off the table and deploy them again; the players take turns
+// placing Re-Deployment units, starting with whoever activates next.
 
 fn redeploy_board() -> Terrain {
     let plain: PlainTerrain = serde_json::from_value(serde_json::json!({
@@ -2899,7 +2899,7 @@ fn redeploy_caps_at_two_units_per_army_at_epoch_122() {
     assert_eq!(stood, 1, "one of the three stands: {:?}", side1.placements);
 }
 
-/// "Players alternate ... starting with the player that activates next": both armies hold the rule and have two units
+/// Re-Deployment alternates from the side that activates next: both armies hold the rule and have two units
 /// worth moving each; the side that activates next places first and the sides alternate. At 121 the table's order:
 /// side 1's carriers, then side 2's, whatever activates next.
 #[test]
@@ -3318,6 +3318,25 @@ fn the_roll_off_favours_neither_side() {
         assert_eq!(deployment::roll_off_winner(a, b), r.winner, "the last pair decides: {:?}", r.attempts);
         assert!(r.attempts[..r.attempts.len() - 1].iter().all(|&(x, y)| x == y), "only ties re-roll: {:?}", r.attempts);
     }
+}
+
+/// With players: each side answers up to its first carrier's cap, one unit at a time, the opener first.
+#[test]
+fn redeployment_turns_alternate_and_one_unit_answers_a_turn() {
+    use deployment::{redeploy_move, redeploy_turns};
+    assert_eq!(redeploy_turns(&[(1, 2), (2, 2), (1, 5)], 1, &[], &[]), [1, 2, 1, 2]);
+    assert_eq!(redeploy_turns(&[(1, 2), (2, 1)], 2, &[], &[]), [2, 1, 1]);
+    assert_eq!(redeploy_turns(&[(2, 2)], 1, &[], &[]), [2, 2]);
+    assert!(redeploy_turns(&[], 1, &[], &[]).is_empty());
+    // the answers so far: a unit takes its side's next turn, a pass takes all of them; a later army changes nothing given
+    assert_eq!(redeploy_turns(&[(1, 2), (2, 2)], 1, &[1], &[]), [2, 1, 2]);
+    assert_eq!(redeploy_turns(&[(1, 2), (2, 2)], 1, &[1, 2], &[1]), [2]);
+    assert!(redeploy_turns(&[(1, 2), (2, 2)], 1, &[1, 1], &[2]).is_empty());
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(redeploy_move(&ids(&["a"]), &ids(&[])), Ok(Some("a")));
+    assert_eq!(redeploy_move(&ids(&[]), &ids(&[])), Ok(None));
+    assert!(redeploy_move(&ids(&["a", "b"]), &ids(&[])).is_err());
+    assert!(redeploy_move(&ids(&["a"]), &ids(&["a"])).is_err());
 }
 
 /// A one-at-a-time caller (the table alternating with a player): `limit` 1 re-places one unit, a unit marked

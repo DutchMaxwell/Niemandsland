@@ -73,9 +73,9 @@ pub const FEARLESS_RECOVER_TARGET: i64 = 4;
 pub const NO_RETREAT_SELF_WOUND_MAX: i64 = 3;
 /// `AiCombatMath.BANNER_MORALE_BONUS` :106.
 pub const BANNER_MORALE_BONUS: i64 = 1;
-/// Battleborn / Steadfast round-start recovery (army books, e.g. GF Battle Brothers: "If a unit where all models have
-/// this rule is Shaken at the beginning of the round, roll one die. On a 4+, it stops being Shaken."): the target the
-/// table falls back to when a rules-map entry carries no `recover_target` (every shipped entry carries 4).
+/// Battleborn / Steadfast round-start recovery (army books, e.g. GF Battle Brothers: roll one die at the start of a round
+/// when most models in a Shaken unit carry the rule (3.6.1; every model in older books); a 4+ ends the Shaken
+/// state): the target the table falls back to when a rules-map entry carries no `recover_target` (every shipped entry carries 4).
 pub const BATTLEBORN_RECOVER_TARGET: i64 = 4;
 /// `AiEv.REGENERATION_TARGET` ai_ev.gd:41 / `SELF_REPAIR_TARGET` :45.
 pub const REGENERATION_TARGET: i64 = 5;
@@ -451,11 +451,11 @@ pub struct ContactBase {
 }
 
 /// The nearest base-edge gap between two units in inches, and the height between that pair in inches. GF/AoF Advanced
-/// Rulebook v3.6.0 p.5: "When measuring the distance between two models you always measure from/to the closest point of
-/// their bases. When measuring the distance between two units you always measure from/to the closest model in each
-/// unit." p.9 Who Can Strike: "All models that are within 3" of an enemy model from the target unit (horizontally or
-/// vertically), may attack it." Each side is one unit's living models with its joined heroes' (the Hero rule: a joined
-/// Hero is part of the unit). `vertical_in` Some: only the pairs within that height count (the epoch's strike reach,
+/// Rulebook v3.6.0 p.5 measures models by closest base point and units by closest model pair;
+/// p.9 Who Can Strike reaches 3" horizontally or vertically from the target unit.
+/// Each side is one unit's living models with its joined heroes' (the Hero rule: a joined
+/// Hero is part of the unit).
+/// `vertical_in` Some: only the pairs within that height count (the epoch's strike reach,
 /// [`melee_reach_in`]); None: every pair (the 3.6 charge-from distance). Each pair is the shared footprint measure
 /// (`geom::footprint_gap_m`, an overlap reads negative); the first strictly nearer pair wins. No pair: `(INFINITY, 0.0)`.
 /// The table's former `SoloController.nearest_melee_pair_info`, pair for pair.
@@ -562,14 +562,29 @@ pub fn block_chance_from(defense: i64, ap: i64, bane: bool, from: i64) -> f64 {
     p.clamp(0.0, 1.0)
 }
 
+/// Probability a wound survives the ignore rolls. Only Regeneration itself occupies slot zero.
+pub(crate) fn wound_kept(def: &Ctx, target: i64, bypass: bool) -> f64 {
+    if rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && matches!(def.regen_names[1], "Protection Feat" | "Grounded Protection") && def.groups_valid()
+    {
+        return def.regen_groups.iter().skip(usize::from(bypass)).filter(|&&t| t > 0)
+            .map(|&t| 1.0 - success_chance(t)).product();
+    }
+    // After the Feat, a weapon that ignores Regeneration still leaves Self-Repair.
+    let repair = rule_on(def.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
+        && def.regen_names[1] == "self-repair" && def.regen_pending_notes[3] == "Protection Feat"
+        && !def.bypass_skips_ignore();
+    if bypass && !repair { 1.0 } else { 1.0 - success_chance(target) }
+}
+
 /// Rules 3.6 (`EPOCH_73_V36`) — expected wounds of ONE already-rolled hit: the save fails
 /// at that hit's AP, then Deadly's multiply and Regeneration's keep. Ranks Parry's cuts.
 pub fn hit_ev(p: &ShootProfile, hit_is_a_six: bool, def: &Ctx) -> f64 {
     let ap = p.ap + if hit_is_a_six { p.on6_ap.max(if p.rending || p.destructive { RENDING_AP_BONUS } else { 0 }) } else { 0 };
     let defense = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
     let deadly = if p.deadly > 0 { deadly_multiplier(p.deadly, def.tough.max(1)) as f64 } else { 1.0 };
-    let keep = if def.regeneration && !(p.bypass_regen || p.rending || p.unstoppable) {
-        1.0 - success_chance(def.regen_target)
+    let keep = if def.regeneration {
+        wound_kept(def, def.regen_target, p.bypass_regen || p.rending || p.unstoppable)
     } else { 1.0 };
     (1.0 - block_chance(defense, fortified_ap(ap, def.fortified), p.bane)) * deadly * keep
 }
@@ -630,11 +645,20 @@ pub fn conditional_ap_bonus_vs(
     // charge leg). Fires only on the shooting array from beyond `over_in`
     // with range context; the named arm at unit.rs::stamp_conditional_ap_named
     // (FROZEN `EPOCH_7_TABLE_RULES`) is the only writer of this gate.
+    // "Ranged Slayer" of 3.6.1: a shot of a unit that Holds, at any distance.
+    if c.gate == "hold_shot" && (melee || !t.shooter_held) {
+        return 0;
+    }
     if c.gate == "ranged_over" && !(!melee && dist_in >= 0.0 && dist_in > c.over_in) {
         return 0;
     }
     if cond_met(c, t, is_charging, dist_in, melee) { c.ap_bonus } else { 0 }
 }
+
+/// Widened Bane save re-roll floor (`Obliterate`, `Reap`, `Fragment`): 4-6 at 199, 5-6 below.
+pub fn widened_save_from(e: u32) -> i64 { if rule_on(e, crate::acts::EPOCH_199_MARK_GRANTS) { 4 } else { 5 } }
+/// Self-wounds per unmodified 1 on a `Hazardous` weapon or spell (`Blast(X)`/`Deadly(X)` -> X, else 1).
+pub fn hazardous_wounds_per_one(blast: i64, deadly: i64) -> i64 { blast.max(deadly).max(1) }
 
 /// The ONE target-condition test both 3.6 legs share: the conditional-AP match
 /// above and the save re-roll window (`dice.rs` `save_batch`). A re-roll entry
@@ -691,7 +715,7 @@ impl CondApTarget {
     /// The target as the dice and EV folds see it, shot at with a `weapon_range_in` weapon.
     pub fn of(def: &Ctx, weapon_range_in: f64) -> Self {
         Self {
-            tough: def.tough.max(1),
+            tough: if def.majority_tough > 0 { def.majority_tough } else { def.tough.max(1) },
             defense: def.defense,
             weapon_range_in,
             shooter_held: false,
@@ -706,7 +730,7 @@ impl CondApTarget {
 /// [`conditional_ap_bonus_vs`] without a weapon range: the melee leg and the
 /// granted conditions, whose legs never measure one.
 pub fn conditional_ap_bonus(c: &CondAp, target_tough: i64, target_defense: i64, is_charging: bool, dist_in: f64, melee: bool) -> i64 {
-    let t = CondApTarget { tough: target_tough, defense: target_defense, weapon_range_in: 0.0, shooter_held: false, above_half_strength: false, shaken_or_fatigued: false, near_terrain: false, attacker_closest: false };
+    let t = CondApTarget { tough: target_tough, defense: target_defense, ..Default::default() };
     conditional_ap_bonus_vs(c, &t, is_charging, dist_in, melee)
 }
 
@@ -741,6 +765,12 @@ fn parry_cancels(def: &Ctx, hits: f64) -> f64 {
     dice.min(hits) / 6.0
 }
 
+// A live protection family may have no roll (open ground or a spent Feat).
+// Zero is a sentinel here. success_chance would clamp it to a 2+ roll.
+fn has_regen_save(def: &Ctx) -> bool {
+    def.regeneration && def.regen_target > 0
+}
+
 /// `AiEv.profile_ev` ai_ev.gd:322-437 — both halves. `melee` is the GDScript's
 /// own derivation (`profile.range <= 0`, :330), never a caller's opinion;
 /// `charging` only ever reaches it from `melee_ev(.., true)`.
@@ -766,6 +796,14 @@ pub fn profile_ev(
     def: &Ctx,
     dist_in: f64,
     charging: bool,
+) -> f64 {
+    profile_ev_with_regen(p, attacks, att, def, dist_in, charging, has_regen_save(def))
+}
+
+/// Versatile Defense also uses this calculation during recorded resolution.
+/// Keep its original regeneration flag separate from the planner's live save check.
+pub(crate) fn profile_ev_with_regen(
+    p: &ShootProfile, attacks: i64, att: &Ctx, def: &Ctx, dist_in: f64, charging: bool, use_regen: bool,
 ) -> f64 {
     let attacks_f = attacks.max(0) as f64;
     if attacks_f <= 0.0 {
@@ -802,6 +840,7 @@ pub fn profile_ev(
                 def.stealth_alias_applies_charged,
                 if v36 { dist_in } else { 0.0 },
             );
+            let enemy_mod = if def.hit_rules_add { -def.melee_hit_penalty(dist_in) } else { enemy_mod };
             let mut melee_mod = enemy_mod + att.hit_mod;
             // EV/tray split (found by #489, caveat 4): `p.unstoppable_ev` folds
             // in the unit-level prefix scan the EV imagination itself does
@@ -813,7 +852,8 @@ pub fn profile_ev(
             // whole sum keeps the old single clamp.
             if p.unstoppable_ev {
                 if rule_on(att.rules_epoch, EPOCH_73_V36) {
-                    melee_mod = (att.hit_mod + enemy_mod).max(0);
+                    let plus = att.hit_plus();
+                    melee_mod = plus + (att.hit_mod + enemy_mod - plus).max(0);
                 } else if melee_mod < 0 {
                     melee_mod = 0;
                 }
@@ -861,7 +901,8 @@ pub fn profile_ev(
             target_pen,
         )
             // EPOCH_73_V36 — the volley's Aircraft -N, inside the same clamp.
-            - def.aircraft_hit_penalty;
+            - def.aircraft_hit_penalty
+            - def.open_hit_rules(false, dist_in).map(|h| h.penalty).sum::<i64>();
         let enemy_mod = if v36_target_art && target_art && dist_in > def.artillery_target_over_in {
             enemy_mod - target_pen
         } else {
@@ -875,7 +916,8 @@ pub fn profile_ev(
         // the Artillery shooter's own +1 stays outside it.
         if p.unstoppable_ev {
             if rule_on(att.rules_epoch, EPOCH_73_V36) {
-                shoot_mod = art_own + (att.hit_mod + enemy_mod).max(0);
+                let plus = att.hit_plus();
+                shoot_mod = art_own + plus + (att.hit_mod + enemy_mod - plus).max(0);
             } else if shoot_mod < 0 {
                 shoot_mod = 0; // GF v3.5.1 p.15, head wave 1 — clamp BEFORE weapon bonuses.
             }
@@ -927,11 +969,18 @@ pub fn profile_ev(
     // prints no distance gate, so the stamp stores the `-1.0` sentinel the dice twin already honours
     // (`dice.rs::alias_fires`); the estimate must open that same gate.
     let alias_gate_in = if melee { CHARGE_LONG_RANGE_IN } else { LONG_RANGE_IN };
-    let alias_fires = !p.alias_gate
-        || p.surge_alias_rule.is_empty()
-        || (!melee && p.surge_over_in < 0.0)
-        || dist_in > alias_gate_in;
+    // Army books 3.6.1. Only a resolved charge has the pre-move closest
+    // target for this fighter. Leave hypothetical matchups on the distance estimate.
+    let measured = melee && charging && att.measured_charge;
+    let alias_fires = if measured && p.surge_closest {
+        att.target_closest
+    } else {
+        !p.alias_gate || p.surge_alias_rule.is_empty() || (!melee && p.surge_over_in < 0.0) || dist_in > alias_gate_in
+    };
     if p.surge && alias_fires && !fatigue_mutes {
+        hits += attacks_f * SIX_P;
+    }
+    if p.own_surge_beside(att.rules_epoch) && !fatigue_mutes {
         hits += attacks_f * SIX_P;
     }
     // Block B6's extra-ATTACK-DIE Surge siblings (`p.surge_attack` /
@@ -1036,18 +1085,25 @@ pub fn profile_ev(
     }
     // SHO-18e: the Shred ALIAS family follows the same shot-9"/charge-6" gate; the weapon's own
     // Shred flag stays unconditional, exactly like the Surge exception above.
-    let shred_alias_fires = !p.alias_gate || dist_in > alias_gate_in;
+    let shred_alias_fires = if measured && p.shred_closest {
+        !p.alias_gate || p.shred_any_distance || att.target_closest
+    } else {
+        !p.alias_gate || dist_in > alias_gate_in
+    };
     if p.shred || (p.shred_alias && shred_alias_fires) {
+        unsaved += hits * SIX_P;
+    }
+    if p.shred_aura && (p.shred_any_distance || att.target_closest) {
         unsaved += hits * SIX_P;
     }
     // ai_ev.gd:434-435 reads the SAME EV-imagination `unstoppable` key
     // the profiles selected by `sim::profiles_of` carry (the unit-level prefix scan) here too — EV/tray
     // split, found by #489 caveat 4.
-    if def.regeneration && !(p.bypass_regen || p.rending || p.unstoppable_ev) {
-        let keep = 1.0 - success_chance(def.regen_target);
+    if use_regen {
+        let keep = wound_kept(def, def.regen_target, p.bypass_regen || p.rending || p.unstoppable_ev);
         unsaved *= keep;
         // A4 (`EPOCH_72_PLAYTEST_RULES`, ai_ev.gd since #1914): all X wounds are rolled before the cap.
-        if def.playtest_rules && p.deadly > deadly_cap {
+        if keep < 1.0 && def.playtest_rules && p.deadly > deadly_cap {
             unsaved += deadly_unsaved * (deadly_regen_dealt(p.deadly, deadly_cap, keep) - deadly_cap as f64 * keep);
         }
     }
@@ -1103,8 +1159,8 @@ pub fn ravage_ev(att: &Ctx, def: &Ctx) -> f64 {
         return 0.0;
     }
     let mut wounds = dice as f64 * success_chance(RAVAGE_WOUND_TARGET);
-    if def.regeneration {
-        wounds *= 1.0 - success_chance(def.regen_target);
+    if has_regen_save(def) {
+        wounds *= wound_kept(def, def.regen_target, false);
     }
     wounds
 }
@@ -1141,10 +1197,10 @@ pub fn impact_ev(att: &Ctx, def: &Ctx) -> f64 {
             .saturating_mul(def.counter_impact_per_model.unwrap_or(1))
     };
     let counter = counter_cut + brace;
-    let heavy_raw = att.heavy_impact * models;
+    let heavy_raw = att.heavy_impact * att.heavy_impact_bearers.unwrap_or(models);
     let heavy_cut = counter.min(heavy_raw);
     let heavy_dice = heavy_raw - heavy_cut;
-    let dice = impact_total_dice(att.impact, models, counter - heavy_cut);
+    let dice = impact_total_dice(att.impact, att.impact_bearers.unwrap_or(models), counter - heavy_cut);
     if dice + heavy_dice <= 0 {
         return 0.0;
     }
@@ -1162,8 +1218,8 @@ pub fn impact_ev(att: &Ctx, def: &Ctx) -> f64 {
     plain_hits -= (cancels - heavy_cut).min(plain_hits);
     let mut wounds = plain_hits * (1.0 - block_chance(defense, 0, false))
         + heavy_hits * (1.0 - block_chance(defense, 1, false));
-    if def.regeneration {
-        wounds *= 1.0 - success_chance(def.regen_target);
+    if has_regen_save(def) {
+        wounds *= wound_kept(def, def.regen_target, false);
     }
     wounds
 }

@@ -142,10 +142,11 @@ impl CastPaymentError {
 }
 
 /// GF 3.6.1 pp. 1–2 Caster(X): ordered debits (threshold, boost, interference; zero spends skipped) from the
-/// selected payers against `balance`. Earlier epochs keep the planned threshold even below the spell's cost.
+/// selected payers against `balance`. `lent` = the part of the threshold Spell Accumulators pay (`sim::cast_payers`), the
+/// caster pays the rest. Earlier epochs keep the planned threshold even below the spell's cost.
 #[allow(clippy::too_many_arguments)] // ordered payer lists and balance are the contract; a struct hides them at each call site
 pub fn cast_payment(
-    cost: i64, caster: &str, threshold: i64, boost: i64, boost_sources: &[(String, i64)],
+    cost: i64, caster: &str, threshold: i64, lent: &[(String, i64)], boost: i64, boost_sources: &[(String, i64)],
     interference: i64, interference_sources: &[(String, i64)], rules_epoch: u32, balance: impl Fn(&str) -> Option<i64>,
 ) -> Result<Vec<(String, i64)>, CastPaymentError> {
     for (what, want, payers) in [("boost", boost, boost_sources), ("interference", interference, interference_sources)] {
@@ -154,7 +155,8 @@ pub fn cast_payment(
             return Err(CastPaymentError::Sum { what, want, got: given });
         }
     }
-    let pays = std::iter::once((caster.to_string(), threshold))
+    let own = lent.iter().fold(threshold, |left, (_, n)| left.saturating_sub(*n));
+    let pays = std::iter::once((caster.to_string(), own)).chain(lent.iter().cloned())
         .chain(boost_sources.iter().cloned()).chain(interference_sources.iter().cloned());
     let mut left: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
     let mut debits: Vec<(String, i64)> = Vec::new();
@@ -287,6 +289,8 @@ pub struct Facets {
     pub surge: bool,
     pub on6_ap: i64,
     pub ignores_regen: bool,
+    /// Rule token that set `ignores_regen` (first match in spell rule order).
+    pub ignores_regen_rule: &'static str,
     pub ap_vs_tough3: i64,
     pub ap_vs_tough9: i64,
     pub ap_vs_def3: i64,
@@ -308,13 +312,14 @@ pub struct Facets {
     /// Rules 3.6 (`EPOCH_73_V36`): the widened Bane window against a
     /// defender at Defense 5-6 (Fragment).
     pub bane_def56_low: i64,
+    pub bane_tough9_low: i64,
+    pub bane_def46_low: i64,
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`) spell-token ratings from
 /// `assets/solo/rules_mechanics_{gf,aof}.json` (both systems identical):
 /// Purge's `ap_bonus`, and the widened save window the three Bane tokens name.
 const PURGE_AP_BONUS: i64 = 2;
-const WIDENED_SAVE_FROM: i64 = 5;
 
 /// `AiSpell._rating` ai_spell.gd:170-175 — "AP(2)" -> 2, never negative.
 fn rating(rule: &str) -> i64 {
@@ -329,8 +334,14 @@ fn rating(rule: &str) -> i64 {
 }
 
 pub fn spell_facets(weapon_rules: &[String], rules_epoch: u32) -> Facets {
+    spell_facets_for(weapon_rules, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_facets_for(weapon_rules: &[String], book: &crate::rules::Book, rules_epoch: u32) -> Facets {
     let mut f = Facets::default();
     let v36 = rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
+    let v361 = rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
+    let (widened, tough_thr) = (crate::combat::widened_save_from(rules_epoch), book.tough_threshold_at(rules_epoch));
     for r in weapon_rules {
         let s = r.trim();
         let base = s.split('(').next().unwrap_or("").trim();
@@ -341,6 +352,7 @@ pub fn spell_facets(weapon_rules: &[String], rules_epoch: u32) -> Facets {
             "Bane" => {
                 f.bane = true;
                 f.ignores_regen = true;
+                if f.ignores_regen_rule.is_empty() { f.ignores_regen_rule = "Bane"; }
             }
             // A1: Lacerate re-rolls the sixes only; below 72 its `bane` still bypasses (EV below).
             "Lacerate" => f.bane = true,
@@ -368,13 +380,16 @@ pub fn spell_facets(weapon_rules: &[String], rules_epoch: u32) -> Facets {
             "Puncture" => {
                 if v36 {
                     f.ignores_regen = true;
+                    if f.ignores_regen_rule.is_empty() { f.ignores_regen_rule = "Puncture"; }
                     f.ap_vs_def3 = 2;
                 }
             }
             "Disintegrate" => {
                 f.ignores_regen = true;
+                if f.ignores_regen_rule.is_empty() { f.ignores_regen_rule = "Disintegrate"; }
                 if v36 {
-                    f.ap_vs_tough3 = f.ap_vs_tough3.max(2);
+                    if tough_thr >= 9 { f.ap_vs_tough9 = f.ap_vs_tough9.max(2); }
+                    else { f.ap_vs_tough3 = f.ap_vs_tough3.max(2); }
                 } else {
                     f.ap_vs_def3 = 2;
                 }
@@ -403,36 +418,31 @@ pub fn spell_facets(weapon_rules: &[String], rules_epoch: u32) -> Facets {
             "Purge" if v36 => f.ap_vs_shaken = PURGE_AP_BONUS,
             "Decimate" if v36 => f.bane_above_half = true,
             "Obliterate" if v36 => {
-                f.bane_tough3_low = WIDENED_SAVE_FROM;
+                if tough_thr >= 9 { f.bane_tough9_low = widened; } else { f.bane_tough3_low = widened; }
                 f.ignores_regen = true;
+                if f.ignores_regen_rule.is_empty() { f.ignores_regen_rule = "Obliterate"; }
             }
-            "Reap" if v36 => f.bane_shaken_low = WIDENED_SAVE_FROM,
-            "Fragment" if v36 => f.bane_def56_low = WIDENED_SAVE_FROM,
+            "Reap" if v36 => f.bane_shaken_low = widened,
+            "Fragment" if v36 => if v361 { f.bane_def46_low = widened; } else { f.bane_def56_low = widened; },
             _ => {}
         }
     }
     f
 }
 
+fn spell_cond(def: &Ctx, condition: &str, threshold: i64) -> bool {
+    let spec = crate::unit::CondAp { condition: condition.into(), threshold, ..Default::default() };
+    crate::combat::cond_met(&spec, &crate::combat::CondApTarget::of(def, 0.0), false, 0.0, false)
+}
+
 /// `AiSpell.effective_ap` ai_spell.gd:181-190.
 pub fn effective_ap(f: &Facets, def: &Ctx) -> i64 {
     let mut ap = f.ap;
-    let tough = def.tough.max(1);
-    if f.ap_vs_tough3 > 0 && tough >= 3 {
-        ap += f.ap_vs_tough3;
-    }
-    if f.ap_vs_tough9 > 0 && tough >= 9 {
-        ap += f.ap_vs_tough9;
-    }
-    if f.ap_vs_def3 > 0 && def.defense <= 3 {
-        ap += f.ap_vs_def3;
-    }
-    if def.above_half_strength {
-        ap += f.ap_vs_above_half;
-    }
-    if def.shaken_or_fatigued {
-        ap += f.ap_vs_shaken;
-    }
+    if f.ap_vs_tough3 > 0 && spell_cond(def, "vs_tough_ge", 3) { ap += f.ap_vs_tough3; }
+    if f.ap_vs_tough9 > 0 && spell_cond(def, "vs_tough_ge", 9) { ap += f.ap_vs_tough9; }
+    if f.ap_vs_def3 > 0 && spell_cond(def, "vs_armor", 3) { ap += f.ap_vs_def3; }
+    if def.above_half_strength { ap += f.ap_vs_above_half; }
+    if def.shaken_or_fatigued { ap += f.ap_vs_shaken; }
     ap
 }
 
@@ -441,20 +451,13 @@ pub fn effective_ap(f: &Facets, def: &Ctx) -> i64 {
 pub fn bane_window(f: &Facets, def: &Ctx) -> (bool, i64) {
     let mut bane = f.bane;
     let mut from = 6i64;
-    if f.bane_above_half && def.above_half_strength {
-        bane = true;
-    }
-    if f.bane_tough3_low > 1 && def.tough.max(1) >= 3 {
-        bane = true;
-        from = from.min(f.bane_tough3_low);
-    }
-    if f.bane_shaken_low > 1 && def.shaken_or_fatigued {
-        bane = true;
-        from = from.min(f.bane_shaken_low);
-    }
-    if f.bane_def56_low > 1 && def.defense >= 5 {
-        bane = true;
-        from = from.min(f.bane_def56_low);
+    if f.bane_above_half && def.above_half_strength { bane = true; }
+    for (low, cond, thr) in [
+        (f.bane_tough3_low, "vs_tough_ge", 3), (f.bane_tough9_low, "vs_tough_ge", 9),
+        (f.bane_shaken_low, "shaken_or_fatigued", 0), (f.bane_def56_low, "def_5_6", 0),
+        (f.bane_def46_low, "def_4_6", 0),
+    ] {
+        if low > 1 && spell_cond(def, cond, thr) { bane = true; from = from.min(low); }
     }
     (bane, from)
 }
@@ -474,7 +477,7 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
         h *= f.blast.clamp(1, def.models.max(1)) as f64;
     }
     six_hits = six_hits.min(h);
-    let defense = def.defense;
+    let defense = def.defense - i64::from(def.grounded_defense && def.beside_terrain());
     let (bane, bane_from) = bane_window(f, def);
     let ap = effective_ap(f, def);
     let mut unsaved = (h - six_hits) * (1.0 - block_chance_from(defense, ap, bane, bane_from))
@@ -488,15 +491,15 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
         unsaved += h * SIX_P;
     }
     // A1 (`EPOCH_72_PLAYTEST_RULES`): only Bane / Disintegrate bypass; below 72 Lacerate's `bane` did too.
-    if def.regeneration && !(f.ignores_regen || (f.bane && !def.playtest_rules)) {
+    if def.regeneration && def.regen_target_spell > 0 {
         // Block B10 — the SPELL-wound leg reads the spell twin
         // (the table's `from_spell` flag in `unit::table_regen_target`): a whole-unit
         // Resistance carrier ignores on `ignore_target_spell` (2+), every
         // other unit repeats `regen_target` (ctx_for always writes both).
-        let keep = 1.0 - success_chance(def.regen_target_spell);
+        let keep = crate::combat::wound_kept(def, def.regen_target_spell, f.ignores_regen || (f.bane && !def.playtest_rules));
         unsaved *= keep;
         // A4 (`EPOCH_72_PLAYTEST_RULES`, ai_spell.gd): all X wounds are rolled before the cap.
-        if def.playtest_rules && f.deadly > deadly_cap {
+        if keep < 1.0 && def.playtest_rules && f.deadly > deadly_cap {
             unsaved += deadly_unsaved * (deadly_regen_dealt(f.deadly, deadly_cap, keep) - deadly_cap as f64 * keep);
         }
     }
@@ -505,30 +508,31 @@ pub fn spell_damage_ev(hits: i64, def: &Ctx, f: &Facets) -> f64 {
 
 /// `spell_damage_ev_of` prices damage spells using hits, target count and weapon facets.
 pub fn spell_damage_ev_of(sp: &Spell, def: &Ctx, rules_epoch: u32) -> f64 {
-    if sp.effect_kind != "damage" {
-        return 0.0;
-    }
-    let hits = sp.effect_hits * sp.target_count.max(1);
-    spell_damage_ev(hits, def, &spell_facets(&sp.weapon_rules, rules_epoch))
+    spell_damage_ev_for(sp, def, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_damage_ev_for(sp: &Spell, def: &Ctx, book: &crate::rules::Book, rules_epoch: u32) -> f64 {
+    if sp.effect_kind != "damage" { return 0.0; }
+    spell_damage_ev(sp.effect_hits * sp.target_count.max(1), def, &spell_facets_for(&sp.weapon_rules, book, rules_epoch))
 }
 
 /// `spell_ev_from` — the best affordable
 /// DAMAGE spell in range; returns (ev, cost). Ties keep the FIRST spell
 /// (strict `>`), which is why the book order of the list is rule data.
 pub fn spell_ev_from(spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epoch: u32) -> (f64, i64) {
+    spell_ev_from_for(spells, tokens, def, d, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_ev_from_for(
+    spells: &[Spell], tokens: i64, def: &Ctx, d: f64, book: &crate::rules::Book, rules_epoch: u32,
+) -> (f64, i64) {
     let mut best_ev = 0.0f64;
     let mut best_cost = 0i64;
     for e in spells {
-        if e.status == "unmodeled" {
+        if e.status == "unmodeled" || e.effect_kind != "damage" || e.threshold > tokens || d > e.range_in + 0.001 {
             continue;
         }
-        if e.effect_kind != "damage" {
-            continue;
-        }
-        if e.threshold > tokens || d > e.range_in + 0.001 {
-            continue;
-        }
-        let ev = cast_success_chance_base() * spell_damage_ev_of(e, def, rules_epoch);
+        let ev = cast_success_chance_base() * spell_damage_ev_for(e, def, book, rules_epoch);
         if ev > best_ev {
             best_ev = ev;
             best_cost = e.threshold;
@@ -540,10 +544,14 @@ pub fn spell_ev_from(spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epo
 /// `BattleSim.spell_ev_of` battle_sim.gd:766-773 — zeros unless the caster has
 /// tokens left AND `GameUnit.is_caster()` (game_unit.gd:374-377).
 pub fn spell_ev_of(is_caster: bool, spells: &[Spell], tokens: i64, def: &Ctx, d: f64, rules_epoch: u32) -> (f64, i64) {
-    if tokens <= 0 || !is_caster {
-        return (0.0, 0);
-    }
-    spell_ev_from(spells, tokens, def, d, rules_epoch)
+    spell_ev_of_for(is_caster, spells, tokens, def, d, crate::rules::book("gf"), rules_epoch)
+}
+
+pub fn spell_ev_of_for(
+    is_caster: bool, spells: &[Spell], tokens: i64, def: &Ctx, d: f64, book: &crate::rules::Book, rules_epoch: u32,
+) -> (f64, i64) {
+    if tokens <= 0 || !is_caster { return (0.0, 0); }
+    spell_ev_from_for(spells, tokens, def, d, book, rules_epoch)
 }
 
 /// `AiSpell.official_pick_order` ai_spell.gd:305-312 — the book list rotated by
@@ -583,9 +591,9 @@ pub enum UtilityArchetype {
     /// — a `Role::Ap` ledger record, folded by `ctx_live`'s ap_mod net and
     /// dice's `att.ap_mod`.
     ApOwn { ap: i64, scope: &'static str },
-    /// "must take a Morale Test. If failed you may move it by up to 6" in a straight line in any direction. Each unit
-    /// may only be moved once per round in this way." (Deep Hypnosis, Seductive Invocation) - the Mind Control test
-    /// and push (`sim::mind_control_on`) on the tray; the expectation path lands the Shaken whole at cast success and
+    /// Deep Hypnosis / Seductive Invocation: after a failed Morale Test the caster may move the target up to 6" in a
+    /// straight line in any direction; a unit can be moved this way only once per round. The Mind Control test and push
+    /// (`sim::mind_control_on`) run on the tray; the expectation path lands the Shaken whole at cast success and
     /// declines the optional push. From `EPOCH_169_MORALE_TEST_SPELLS` only (`on_at`).
     PushOnFailedMorale { move_in: i64 },
     /// GF / GFF / AoF / AoFS v3.6.1 ("Shifting Form", "Aether-Cloud Rune",
@@ -593,7 +601,7 @@ pub enum UtilityArchetype {
     /// (host first, then living joined heroes in join order, floor 0); the
     /// target may not spend those `tokens` spell tokens to prevent the effect.
     TokenDrain { tokens: i64 },
-    /// "Pick up to two enemy units ..., which friendly units get <grant> on their weapons [when shooting] against once"
+    /// Pick up to two enemy units; friendly units get <grant> on their weapons (shooting) against them once
     /// — an attackers-side once-record on the picked unit, read by the next friendly volley against it and spent by that
     /// exchange (`EPOCH_170_MARKED_TARGET_SPELLS`).
     MarkVs { grant: &'static str },
@@ -676,22 +684,21 @@ pub fn utility_archetype_of(name: &str) -> Option<UtilityArchetype> {
             Some(UtilityArchetype::TerrainHazard { dangerous: true })
         }
         "Terrifying Fury" | "Searing Heat" => Some(UtilityArchetype::FatigueOnFailedMorale),
-        // "Pick up to three friendly units within 12", which get AP(+1) in
-        // melee once ..." / "... get AP(1) when attacking once ..." (the
-        // committed map carries the book's own "Psy-Emowerment" spelling).
+        // Up to three friendly units within 18" get AP(+1) in melee once, or AP(1) when attacking once;
+        // the committed map carries the book's own "Psy-Emowerment" spelling and the parser
+        // accepts both spellings.
         "Elemental Form" => Some(UtilityArchetype::ApOwn { ap: 1, scope: "melee" }),
         "Psy-Emowerment" | "Psy-Empowerment" => Some(UtilityArchetype::ApOwn { ap: 1, scope: "" }),
-        // "Pick up to three enemy units within 18", which loses AP(1) when
-        // shooting once ..." — the Piercing Debuff shape.
+        // Up to two enemy units within 18" lose AP(1) when shooting once — the Piercing Debuff shape.
+        // Same `ApOwn` shape with a negative AP.
         "Corrode Weapons" => Some(UtilityArchetype::ApOwn { ap: -1, scope: "shooting" }),
-        // "... which must take a Morale Test. If failed you may move it by up
-        // to 6" in a straight line in any direction." (GF Soul-Snatcher Cults,
-        // AoF Vampiric Undead v3.6.1).
+        // Deep Hypnosis / Seductive Invocation: a failed Morale Test lets the caster move the target up to 6" in a straight
+        // line in any direction (GF Soul-Snatcher Cults, AoF Vampiric Undead v3.6.1).
         "Deep Hypnosis" | "Seductive Invocation" => Some(UtilityArchetype::PushOnFailedMorale { move_in: 6 }),
         // GF / GFF / AoF / AoFS / AoFR (from PENDING_EPOCH_AOFR_SPELLS) v3.6.1: utility spells that drain 2 spell tokens.
         "Shifting Form" | "Aether-Cloud Rune" | "Burn the Heretic" => Some(UtilityArchetype::TokenDrain { tokens: 2 }),
-        // GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: "Pick up to two enemy units within 18\" in line of sight,
-        // which friendly units get AP(1) ... when shooting against once" / "... Indirect on their weapons against once".
+        // GF v3.6.1 DAO Union / AoF v3.6.1 Dragon Empire: two enemy units within 18" in sight get a
+        // once-record: friendly shooting against them gets AP(1) / Indirect.
         "Coordinated Aggression" => Some(UtilityArchetype::MarkVs { grant: MARK_AP_SHOOTING }),
         "Ancestral Guidance" => Some(UtilityArchetype::MarkVs { grant: MARK_INDIRECT_WEAPONS }),
         // GF: Firefight v3.6.1 Berserker Clans: up to two enemy units in sight within 18"; the next friendly melee against
@@ -741,8 +748,9 @@ pub fn casting_net(caster: &str, chain: &[(&[crate::mods::LiveMod], i64)], ampli
     let say = |m: i64, net: i64, rule: &str| {
         crate::sim::trace_rule("cast", rule, &format!("{m:+} to {caster}'s cast target (casting_net now {net})"));
     };
-    for &(records, snapshot) in chain {
-        for r in records.iter().filter(|r| crate::mods::matches(r, crate::mods::Role::Casting, false)) {
+    for (k, &(records, snapshot)) in chain.iter().enumerate() {
+        // The caster comes first in the chain: a record picked for one model of its unit is that model's alone.
+        for r in records.iter().filter(|r| (k == 0 || !r.model) && crate::mods::matches(r, crate::mods::Role::Casting, false)) {
             net += r.casting_mod;
             say(r.casting_mod, net, "Casting modifier");
         }

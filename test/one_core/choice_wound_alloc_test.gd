@@ -11,6 +11,9 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
+const WoundPromptFacade := preload("res://test/support/wound_prompt_facade.gd")
+const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const GUEST_PEER := 42
 const ALLOC := "slot:2,slot:2,slot:2"   # p.15 Tough: the owner finishes the model it started on
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
@@ -66,6 +69,13 @@ class FakeCore extends RefCounted:
 			return answers.pop_front()
 		return {"step": "done", "state": 0, "lines": [], "landings": [], "delta": [], "handle": 7}
 
+	## The core names a unit's open picks and writes their card; these fakes have none.
+	func pick_ids(_h: int, _unit: String) -> PackedStringArray:
+		return PackedStringArray()
+
+	func pick_card(_h: int, _id: String, _options: Array) -> Dictionary:
+		return {}
+
 	func release(_h: int) -> void:
 		pass
 
@@ -88,6 +98,9 @@ var _real_net: Node
 var _net: FakeNet
 
 
+var _router: RefCounted   # keeps the guest's command route alive
+
+
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
@@ -102,7 +115,7 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	# Probe only wound allocation. The core also checks Hero and Versatile Defense for human units.
-	CoreActivation._choice_on = {"wound_alloc": true, "hero_morale": false, "versatile_defense": false}
+	CoreActivation._choice_on = {"feat": false, "wound_alloc": true, "hero_morale": false, "versatile_defense": false}
 
 
 func after_test() -> void:
@@ -215,7 +228,7 @@ func test_the_switch_is_on_by_default_and_the_environment_turns_it_off() -> void
 ## model takes the three wounds and dies).
 func test_with_the_switch_off_the_landing_is_the_automatic_one(timeout := 120000) -> void:
 	# every switch OFF (strike_back is default ON since E-25, interference since one-core-cast K1, reanimation since one-core-reanimation)
-	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "interference": false, "strike_back": false, "reanimation": false, "hero_morale": false}
+	CoreActivation._choice_on = {"feat": false, "takedown_model": false, "wound_alloc": false, "interference": false, "strike_back": false, "reanimation": false, "hero_morale": false}
 	assert_bool(CoreActivation.any_choice_enabled()).is_false()
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(2)
@@ -337,17 +350,18 @@ func _alive(target: GameUnit) -> Array:
 
 
 ## A human on THIS machine owns the target: each click only previews (no wound while the prompt waits), the clicked models
-## in order are the answer, and the core lands exactly those wounds (slot 2 three times: the automatic order kills slot 0).
+## in order are the answer, and the core lands exactly those wounds (slot 2 three times: the automatic order kills slot 0). The core
+## names the three wounds, so the prompt closes after the third click, also for saves that were thrown before this call.
 func test_a_local_owner_previews_each_click_and_the_core_lands_the_clicked_models(timeout := 120000) -> void:
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(1)
 	var target: GameUnit = sc["target"]
 	var seen: Array = []
-	_feed_clicks(target, [2, 2, 2, -1], seen)
+	_feed_clicks(target, [2, 2, 2, 1], seen)
 	var out := {}
 	_start(sc, out)
 	await _finish(sc, out)
-	assert_int(seen.size()).override_failure_message("the prompt did not take 3 clicks and a right-click: %s" % str(seen)).is_equal(4)
+	assert_int(seen.size()).override_failure_message("the prompt did not close after 3 clicks: %s" % str(seen)).is_equal(3)
 	for state in seen:
 		assert_array(state).override_failure_message("a click wounded a model before the core landed it: %s" % str(seen)).is_equal([3, 3, 3])
 	assert_array(_requests()).override_failure_message("a local owner was asked over the wire").is_empty()
@@ -371,24 +385,50 @@ func test_a_right_click_ends_the_list_and_the_core_lands_the_rest(timeout := 120
 		return str(e["t"]) == "choice" and str(e["option"]) == "slot:2,slot:2")).is_true()
 
 
-## p.15 Tough (rules epoch 137): a list that starts a second Tough model while the first one stands wounded is refused by the
-## core; the driver says the core's reason once and asks again; a right-click then leaves the automatic landing. RED: the
-## driver keeps no refused wound allocation -> the activation ends refused and nothing lands.
-func test_a_list_the_core_refuses_is_said_and_asked_again(timeout := 120000) -> void:
+## p.15 Tough (rules epoch 137): while one Tough model stands wounded the prompt does not take another one (the core lists
+## it in `tough_blocked`), says so with the unit's name and waits for the next click: the core never gets a list it refuses.
+func test_the_prompt_does_not_take_a_second_tough_model_while_one_is_wounded(timeout := 120000) -> void:
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(1)
+	var target: GameUnit = sc["target"]
 	var since: int = _main.battle_log.entries().size()
 	var seen: Array = []
-	_feed_clicks(sc["target"], [2, 2, 1, -1, -1], seen)
+	_feed_clicks(target, [2, 2, 1, 2, -1], seen)
 	var out := {}
 	_start(sc, out)
 	await _finish(sc, out)
-	assert_int(seen.size()).override_failure_message("the prompt did not open twice: %s" % str(seen)).is_equal(5)
+	assert_bool((sc["t"] as Array).any(func(e: Dictionary) -> bool:
+		return str(e["t"]) == "choice" and str(e["option"]) == "slot:2,slot:2,slot:2")).override_failure_message(
+		str(sc["t"])).is_true()
 	var text := _log_text(since)
-	assert_int(text.count("slot:1 is refused for wound_alloc:")).override_failure_message(text).is_equal(1)
-	assert_str(text).contains("p.15")
-	assert_array(_alive(sc["target"])).override_failure_message("the automatic order stands").is_equal([false, true, true])
-	assert_bool((sc["t"] as Array).any(func(e: Dictionary) -> bool: return str(e["t"]) == "choice")).is_false()
+	assert_str(text).contains("%s: not that model — the wounded one" % target.get_name())
+	assert_str(text).contains("%s: the owner allocates 3 wounds" % target.get_name())
+	assert_str(text).not_contains("wound_alloc:")
+	assert_str(text).not_contains(target.unit_id + ":")
+	assert_array(_alive(target)).is_equal([true, true, false])
+
+
+## A list the core refuses can still arrive from the other machine: it is said by name, without internal ids, and the owner
+## is asked again.
+func test_a_list_the_core_refuses_is_said_by_name_and_asked_again(timeout := 120000) -> void:
+	_session({GUEST_PEER: 2})
+	var sc := _scenario(2)
+	var target: GameUnit = sc["target"]
+	var since: int = _main.battle_log.entries().size()
+	var out := {}
+	_start(sc, out)
+	await _until(func() -> bool: return not _frames_asking_for_the_choice().is_empty() or out.has("r"))
+	SoloHarness.roll_result(_main, int((_frames_asking_for_the_choice()[0]["p"] as Dictionary)["req"]), ["slot:2,slot:2,slot:1"])
+	await _until(func() -> bool: return _frames_asking_for_the_choice().size() > 1 or out.has("r"))
+	assert_int(_frames_asking_for_the_choice().size()).override_failure_message("the owner was not asked again").is_equal(2)
+	SoloHarness.roll_result(_main, int((_frames_asking_for_the_choice()[1]["p"] as Dictionary)["req"]), [ALLOC])
+	await _finish(sc, out)
+	var text := _log_text(since)
+	assert_str(text).contains("%s: that allocation is refused" % target.get_name())
+	assert_str(text).contains("Tough, ").not_contains("p.15")
+	assert_str(text).not_contains("wound_alloc:")
+	assert_str(text).not_contains(target.unit_id + ":")
+	assert_array(_alive(target)).is_equal([true, true, false])
 
 
 ## No click at all (right-click at once): no answer, the core's automatic order, as before this step.
@@ -418,6 +458,41 @@ func test_a_counted_prompt_ends_itself_and_skips_a_previewed_dead_model(timeout 
 	assert_bool(_main._solo_model_pick.is_empty()).is_true()
 
 
+## The failed saves can outnumber the wounds the unit has left (5 one-wound models plus a joined Tough(3) Hero: 8
+## wounds, 10 failed saves). The card asks for the 8 the unit has left and closes after the 8th click, never for a 9th.
+func test_the_prompt_asks_for_what_the_unit_has_left_and_closes_after_it(timeout := 120000) -> void:
+	var host: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Host", "models": 5, "x_in": 12.0,
+		"tough": 1}, true), {})
+	var hero: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Captain", "models": 1, "x_in": 12.5,
+		"tough": 3}, true), {})
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var clicks: Array = [[host, 0], [host, 1], [host, 2], [host, 3], [host, 4], [hero, 0], [hero, 0], [hero, 0], [null, -1]]
+	var labels: Array = []
+	var timer := Timer.new()
+	timer.wait_time = 0.05
+	_main.add_child(timer)
+	timer.timeout.connect(func() -> void:
+		if not SoloHarness.model_pick_open(_main) or clicks.is_empty():
+			return
+		if labels.is_empty():
+			labels.append(WoundPromptFacade.prompt_text(_main))
+		var next: Array = clicks[0]
+		if SoloHarness.wound_pick(_main, next[0], int(next[1])):
+			clicks.pop_front())
+	timer.start()
+	var picks: Array = []
+	var left: int = await SoloHarness.prompt_wound_allocation(_main, host, 10, picks)
+	timer.stop()
+	timer.queue_free()
+	assert_str(str(labels[0]) if not labels.is_empty() else "").override_failure_message(
+		"the card must ask for the 8 wounds the unit has left").contains("Allocate 8 wounds")
+	assert_int(left).override_failure_message("the card must close after the 8th click, not wait for a 9th").is_equal(0)
+	assert_array(picks).override_failure_message("the 8 clicks must be the answer: %s" % str(picks)).is_equal([0, 1, 2, 3, 4, 5, 5, 5])
+	assert_int(clicks.size()).override_failure_message("a 9th click was asked for: %s" % str(clicks)).is_equal(1)
+	assert_bool(SoloHarness.model_pick_open(_main)).is_false()
+
+
 ## The owner's machine (another human's unit asked over `request_roll`) runs the prompt for the host's request and answers with
 ## the slot list; it wounds nothing itself - the host's core lands the wounds, this table sees them with the sync.
 func test_the_owners_machine_answers_the_request_with_the_slot_list(timeout := 120000) -> void:
@@ -428,16 +503,252 @@ func test_the_owners_machine_answers_the_request_with_the_slot_list(timeout := 1
 	var rq := {"req": 5, "rs": "s", "unit": wall.unit_id, "ask": {"choice": {"id": "wound_alloc:e2e_p1_Gun:%s:0" % wall.unit_id,
 		"options": ["slot:0", "slot:1", "slot:2"], "wounds": 3}}}
 	var seen: Array = []
-	_feed_clicks(wall, [2, 2, 1], seen)
+	_feed_clicks(wall, [2, 2, 1, 2], seen)   # the third click is barred (p.15), the fourth counts
 	await _main._rpc_request_roll(rq, GUEST_PEER)
 	var results := _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
 	assert_int(results.size()).is_equal(1)
-	assert_array((results[0]["p"] as Dictionary)["faces"]).is_equal(["slot:2,slot:2,slot:1"])
+	assert_array((results[0]["p"] as Dictionary)["faces"]).is_equal([ALLOC])
 	assert_array(_wounds(wall)).override_failure_message("the owner's machine wounded its own model").is_equal([3, 3, 3])
 
 
-## The driver counts the saves the defender failed and hands the count to the remote owner's prompt (the request carries it).
-func test_the_remote_owner_is_told_how_many_saves_failed(timeout := 120000) -> void:
+## The host's link drops while this table's card is open: the host sends its table again and asks again with the same id. The
+## card goes with the old models and nobody has answered; the repeated question opens it on the rebuilt table. RED: the
+## card's closing went out as an empty answer (the automatic pick stood) and the repeated question was dropped as a double.
+func test_a_resync_leaves_the_card_unanswered_and_the_repeated_question_opens_it_again(timeout := 180000) -> void:
+	_session({GUEST_PEER: 1})
+	_wire_guest()
+	var wall := _wall_of_table_objects()
+	var id := wall.unit_id
+	var rq := {"req": 6, "rs": "s", "unit": id, "ask": {"choice": {"id": "wound_alloc:e2e_p1_Gun:%s:0" % id,
+		"options": ["slot:0", "slot:1", "slot:2"], "wounds": 3}}}
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	state["_host_version"] = _net.get_game_version()
+	var answers := func() -> Array:
+		return _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
+	_asks(rq)   # runs on: the card waits for a click
+	await _wait_for_card()
+	ArmyImportFlow.join(_main, state)   # runs on: this table is being rebuilt
+	_asks(rq)   # the repeated question arrives during the rebuild
+	var rebuilt: GameUnit = null
+	for i in 600:
+		rebuilt = _main.opr_army_manager.get_game_unit_by_id(id)
+		if rebuilt != null and rebuilt != wall and SoloHarness.model_pick_open(_main):
+			break
+		await get_tree().create_timer(0.05).timeout
+	assert_bool(rebuilt != null and rebuilt != wall and SoloHarness.model_pick_open(_main)).override_failure_message(
+		"the question did not open again on the rebuilt table").is_true()
+	assert_array(answers.call()).override_failure_message("the closed card went out as an answer").is_empty()
+	var clicks: Array = [2, 2, 2]
+	for i in 600:
+		if not answers.call().is_empty():
+			break
+		if not clicks.is_empty() and SoloHarness.wound_pick(_main, rebuilt, int(clicks[0])):
+			clicks.pop_front()
+		await get_tree().create_timer(0.05).timeout
+	assert_int(answers.call().size()).is_equal(1)
+	assert_array((answers.call()[0]["p"] as Dictionary)["faces"]).is_equal([ALLOC])
+	# An answer the player really gave is still replayed after a later rebuild, without a new card.
+	await ArmyImportFlow.join(_main, state)
+	_asks(rq)
+	await _until(func() -> bool: return answers.call().size() == 2)
+	assert_int(answers.call().size()).is_equal(2)
+	assert_array((answers.call()[1]["p"] as Dictionary)["faces"]).is_equal([ALLOC])
+	assert_bool(SoloHarness.model_pick_open(_main)).is_false()
+
+
+## This table's own link drops: the host answers for the absent player and asks nothing again. The card goes with the old
+## models and nothing is sent or stored for it.
+func test_a_resync_without_a_repeated_question_closes_the_card_and_sends_nothing(timeout := 180000) -> void:
+	var asked := _guest_wound_question(7)
+	_asks(asked.rq)
+	await _wait_for_card()
+	await ArmyImportFlow.join(_main, asked.state)
+	for i in 5:
+		await get_tree().process_frame
+	assert_bool(SoloHarness.model_pick_open(_main)).override_failure_message("the old card stayed").is_false()
+	assert_array(_answers()).override_failure_message("the closed card went out as an answer").is_empty()
+	_asks(asked.rq)   # nothing was stored: the question is new
+	await _wait_for_card()
+	assert_bool(SoloHarness.model_pick_open(_main)).override_failure_message("an empty answer was replayed").is_true()
+	assert_array(_answers()).is_empty()
+
+
+## A late joiner is asked while its table is still being built: the question waits for the unit instead of being dropped
+## as somebody else's.
+func test_a_question_that_arrives_during_the_join_waits_for_the_unit(timeout := 180000) -> void:
+	var asked := _guest_wound_question(8)
+	_main.opr_army_manager.game_units.clear()   # the joiner has no unit yet
+	ArmyImportFlow.join(_main, asked.state)
+	_asks(asked.rq)
+	await _wait_for_card()
+	assert_bool(SoloHarness.model_pick_open(_main)).override_failure_message("the question was dropped").is_true()
+
+
+## The other table clicks: a pushed model's spot is one too, and the rebuild drops it with the models. Same rule as the wounds.
+func test_a_resync_leaves_a_push_pick_unanswered_and_it_is_asked_again(timeout := 180000) -> void:
+	var asked := _guest_wound_question(9)
+	var rq: Dictionary = asked.rq
+	rq["ask"] = {"choice": {"id": "push_to:e2e_p1_Gun:%s" % asked.unit.unit_id, "options": []}}
+	_asks(rq)
+	await _until(func() -> bool: return not CoreActivation.push_pick.is_empty())
+	ArmyImportFlow.join(_main, asked.state)
+	_asks(rq)
+	await _until(func() -> bool:
+		return not CoreActivation.push_pick.is_empty() and CoreActivation.push_pick.get("target") != asked.unit)
+	assert_array(_answers()).override_failure_message("the dropped pick went out as an answer").is_empty()
+	assert_bool(CoreActivation.skip_push_pick()).override_failure_message("the pick did not open again").is_true()
+	await _until(func() -> bool: return not _answers().is_empty())
+	assert_array((_answers()[0]["p"] as Dictionary)["faces"]).is_equal(["skip"])
+
+
+## A dialog holds no model: it stays through the rebuild, the repeated question opens no second one, and it answers once.
+func test_a_dialog_stays_through_a_resync_and_answers_once(timeout := 180000) -> void:
+	var asked := _guest_wound_question(10)
+	var rq: Dictionary = asked.rq
+	rq["ask"] = {"choice": {"id": "hero_morale:%s" % asked.unit.unit_id, "options": ["unit", "hero"]}}
+	var cards := func() -> Array:
+		return _main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion())
+	_asks(rq)
+	await _until(func() -> bool: return cards.call().size() == 1)
+	ArmyImportFlow.join(_main, asked.state)
+	_asks(rq)
+	await _until(func() -> bool: return not _main.save_manager.is_restore_in_flight())
+	await get_tree().create_timer(0.2).timeout
+	assert_array(_answers()).is_empty()
+	assert_int(cards.call().size()).override_failure_message("the dialog went, or a second one opened").is_equal(1)
+	(cards.call()[0] as PromptCard).resolve(false)
+	await _until(func() -> bool: return not _answers().is_empty())
+	assert_array((_answers()[0]["p"] as Dictionary)["faces"]).is_equal(["unit"])
+
+
+## The "Place the rest" dialog stays through a rebuild, but the unit behind it is a new one: its figures are read again.
+## RED: a script error on the freed figure, and the player could not place.
+func test_place_the_rest_after_a_resync_places_on_the_rebuilt_table(timeout := 180000) -> void:
+	var asked := _guest_wound_question(13)
+	var rq: Dictionary = asked.rq
+	rq["ask"] = {"choice": {"id": "push_replace:%s" % asked.unit.unit_id, "options": ["pushed:0"]}}
+	var cards := func() -> Array:
+		return _main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion())
+	_asks(rq)
+	await _until(func() -> bool: return cards.call().size() == 1)
+	await ArmyImportFlow.join(_main, asked.state)
+	(cards.call()[0] as PromptCard).resolve(true)   # "I place"
+	await _until(func() -> bool: return not CoreActivation.replace_pick.is_empty() or not _answers().is_empty())
+	assert_bool(not CoreActivation.replace_pick.is_empty() and CoreActivation.replace_pick.get("unit") != asked.unit) \
+		.override_failure_message("the player cannot place on the rebuilt table").is_true()
+	CoreActivation.finish_replace_pick(false)
+	await _until(func() -> bool: return not _answers().is_empty())
+
+
+## The host's Second Wind question and its withdrawal during a rebuild are handed on in order: no card is left for a round
+## that is over. The question alone does open its card afterwards.
+func test_a_withdrawn_second_wind_question_leaves_no_card_after_a_rebuild(timeout := 180000) -> void:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var asked := _guest_wound_question(14)
+	var cards := func() -> int:
+		return _main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion() \
+				and (c as PromptCard).title.begins_with("Second Wind")).size()
+	var question := {"slot": 2, "round": 1, "units": [asked.unit.unit_id]}
+	for withdrawn: bool in [false, true]:
+		ArmyImportFlow.join(_main, asked.state)
+		_frame("restore_rules_automation", {})   # the rebuild clamps the level the question needs
+		_frame("second_wind_request", question)
+		if withdrawn:
+			_frame("second_wind_close", {})
+		await _until(func() -> bool: return not _main.save_manager.is_restore_in_flight())
+		await get_tree().create_timer(0.4).timeout
+		assert_int(cards.call()).override_failure_message("withdrawn=%s" % withdrawn).is_equal(0 if withdrawn else 1)
+		SecondWindPrompt.close(_main)
+		await get_tree().create_timer(0.4).timeout
+
+
+## A tray roll is no card: the dice fall once, whatever the table does meanwhile.
+func test_a_tray_roll_during_a_resync_is_thrown_and_sent_once(timeout := 180000) -> void:
+	var asked := _guest_wound_question(11)
+	var rq: Dictionary = {"req": 11, "rs": "s", "unit": asked.unit.unit_id, "count": 3, "target": 4, "kind": "morale",
+		"purpose": "probe"}
+	_asks(rq)
+	ArmyImportFlow.join(_main, asked.state)
+	_asks(rq)
+	await _until(func() -> bool: return not _main.save_manager.is_restore_in_flight() and not _answers().is_empty())
+	await get_tree().create_timer(1.0).timeout
+	var faces := _answers().map(func(f: Dictionary) -> Array: return (f["p"] as Dictionary)["faces"])
+	assert_bool(not faces.is_empty() and faces[0].size() == 3 and faces.all(func(f: Array) -> bool: return f == faces[0])) \
+		.override_failure_message("thrown again or not at all: %s" % str(faces)).is_true()
+
+
+## A guest table with a Tough unit of its own, the host's wound question for it, and the state the host would send.
+func _guest_wound_question(req: int) -> Dictionary:
+	_session({GUEST_PEER: 1})
+	_wire_guest()
+	var wall := _wall_of_table_objects()
+	var state: Dictionary = _main.save_manager.serialize_game_state()
+	state["_host_version"] = _net.get_game_version()
+	return {"unit": wall, "state": state, "rq": {"req": req, "rs": "s", "unit": wall.unit_id, "ask": {"choice": {
+		"id": "wound_alloc:e2e_p1_Gun:%s:0" % wall.unit_id, "options": ["slot:0", "slot:1", "slot:2"], "wounds": 3}}}}
+
+
+## A second drop in the middle of a rebuild frees the restore lock on a half-built table: what was held is not run there.
+func test_a_link_drop_throws_away_what_was_held(timeout := 120000) -> void:
+	var asked := _guest_wound_question(12)
+	var rebuilding := [true]
+	_net.table_rebuilding = func() -> bool: return rebuilding[0]
+	_net._on_raw_command(1, MPCommand.encode("rpc", 1, {"m": "sync_model_wounds", "a": [asked.unit.unit_id, 0, 1, true]}))
+	ArmyImportFlow.link_lost(_main)
+	rebuilding[0] = false
+	await get_tree().create_timer(0.2).timeout
+	assert_array(_wounds(asked.unit)).is_equal([3, 3, 3])
+
+
+## This table as the guest's: seat 2, in the tree so it hands on what it held, its commands reaching main's router.
+func _wire_guest() -> void:
+	_net.my_slot = 2
+	_main.add_child(_net)
+	_net.table_rebuilding = _main.save_manager.is_restore_in_flight
+	_router = OwnerResendHarness.new(_main)
+	_net.command_received.connect(_router.route)
+
+
+## The host's question, as it comes over the command channel.
+func _asks(rq: Dictionary) -> void:
+	_frame("request_roll", rq)
+
+
+func _frame(type: String, payload: Dictionary) -> void:
+	_net._on_raw_command(1, MPCommand.encode(type, 1, payload))
+
+
+## Seat 2's three Tough(3) models as real table objects: only those are rebuilt from the state on the wire.
+func _wall_of_table_objects() -> GameUnit:
+	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Wall", "models": 3, "x_in": 12.0,
+		"tough": 3}, true), {})
+	for i in wall.models.size():
+		var m: ModelInstance = wall.models[i]
+		var node: Node3D = _main.opr_army_manager.create_model_from_properties(wall.unit_properties)
+		_main.object_manager.add_child(node)
+		node.global_position = m.node.global_position
+		node.set_meta("game_unit", wall)
+		node.set_meta("model_instance", m)
+		node.set_meta("model_index", i)
+		node.set_meta("network_id", 9100 + i)
+		m.node.queue_free()
+		m.node = node
+		m.model_index = i
+	return wall
+
+
+func _answers() -> Array:
+	return _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
+
+
+## A rebuild lays the battle map first.
+func _wait_for_card() -> void:
+	await _until(func() -> bool: return SoloHarness.model_pick_open(_main))
+
+
+## The core counts the wounds to place (after every ignore roll) and the driver hands its number to the remote owner's prompt: three saves
+## fail here, one wound is ignored.
+func test_the_remote_owner_is_told_how_many_wounds_to_place(timeout := 120000) -> void:
 	_session({GUEST_PEER: 2})
 	var shooter: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Gun", "models": 3, "x_in": 0.0}, true), {})
 	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Wall", "models": 3, "x_in": 12.0,
@@ -447,7 +758,7 @@ func test_the_remote_owner_is_told_how_many_saves_failed(timeout := 120000) -> v
 		{"step": "need_roll", "index": 0, "faces": 3, "kind": "defense", "count": 3, "target": 4, "owner": "Wall",
 			"owner_key": wall.unit_id, "lines": [], "landings": []},
 		{"step": "need_choice", "id": "wound_alloc:%s:%s:0" % [shooter.unit_id, wall.unit_id],
-			"options": ["slot:0", "slot:1", "slot:2"], "owner": wall.unit_id}]
+			"options": ["slot:0", "slot:1", "slot:2"], "owner": wall.unit_id, "wounds": 2}]
 	var sc := auto_free(FakeSolo.new()) as SoloController
 	sc.fake_core = core
 	_main.solo_controller = sc
@@ -456,20 +767,13 @@ func test_the_remote_owner_is_told_how_many_saves_failed(timeout := 120000) -> v
 		out["r"] = await CoreActivation.drive(_main, 1, shooter, [{"t": "begin"}], false)
 	run.call()
 	await _until(func() -> bool: return _requests().size() >= 1)
-	_main._rpc_roll_result(int((_requests()[0]["p"] as Dictionary)["req"]), [1, 2, 5])   # two saves fail, one is made
+	_main._rpc_roll_result(int((_requests()[0]["p"] as Dictionary)["req"]), [1, 2, 3])
 	await _until(func() -> bool: return _requests().size() >= 2)
 	var ask: Dictionary = ((_requests()[1]["p"] as Dictionary)["ask"] as Dictionary).get("choice", {})
 	assert_int(int(ask.get("wounds", -1))).override_failure_message("the choice ask: %s" % str(_requests())).is_equal(2)
 	_main._rpc_roll_result(int((_requests()[1]["p"] as Dictionary)["req"]), ["slot:0"])
 	await _until(func() -> bool: return out.has("r"))
 	assert_bool(out.has("r")).is_true()
-
-
-## The core's save rule, for the prompt's count only: a 6 saves, a 1 fails, the rest need the target.
-func test_failed_saves_follow_the_cores_rule() -> void:
-	assert_int(CoreActivation.failed_saves([1, 2, 3, 4, 5, 6], 4)).is_equal(3)
-	assert_int(CoreActivation.failed_saves([1, 2, 6, 6], 2)).is_equal(1)   # a 1 fails even on a 2+ save
-	assert_int(CoreActivation.failed_saves([5, 6, 6], 7)).is_equal(1)   # a 7+ save: only a 6 saves
 
 
 ## ---- D-PAR1 cast wound allocation (run_casts, run_ai cast + volley, off switch) ----
@@ -557,9 +861,9 @@ func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout :
 
 
 ## D-PAR1: `CoreActivation.run_ai` with `cast_door` opens BOTH `wound_alloc:<caster>:<target>:cast:0` (spell) AND
-## `wound_alloc:<unit>:<target>:0` (volley) for the same human Tough(3) defender, and clears `unsaved[defender]` between
-## them so the second prompt receives only the volley's failed saves (1), never cast + volley (3).
-func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved_counts(timeout := 120000) -> void:
+## `wound_alloc:<unit>:<target>:0` (volley) for the same human Tough(3) defender. Each prompt gets
+## its own landing's wounds: the volley's one, never cast + volley (3).
+func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_counts(timeout := 120000) -> void:
 	_session({GUEST_PEER: 1})
 	_net.my_slot = 2
 	_main.solo_ai_slots = {2: true}
@@ -654,7 +958,7 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_takes_the_cast(ti
 	assert_int(squad.get_alive_count()).override_failure_message(
 		"3 failed saves should remove 3 of 8 models").is_equal(5)
 	# Switch OFF: no probe, and the dry probe takes the damage cast at the human defender as it takes a buff (no guard).
-	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "interference": true, "strike_back": true}
+	CoreActivation._choice_on = {"feat": false, "takedown_model": false, "wound_alloc": false, "interference": true, "strike_back": true}
 	assert_array(CoreActivation.pending_choices(_main, caster, multi_t)).is_empty()
 	var dmg_report := _cast_report(caster, PSYCHIC_BLAST, [mate])
 	var buff_report := _cast_report(caster, TERROR_SEEKER, [caster])
@@ -700,7 +1004,7 @@ func test_core_wound_alloc_options_door_answers_hero_tough_and_fails_closed() ->
 	assert_int(h).is_greater(0)
 
 	# Hero-last + unlock after partial picks depleting host models
-	var o0: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch)
+	var o0: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_bool(bool(o0.get("ok", false))).is_true()
 	assert_array(Array(o0["legal"])).is_equal([0, 1])
 	assert_array(Array(o0["hero_blocked"])).is_equal([2])
@@ -708,36 +1012,46 @@ func test_core_wound_alloc_options_door_answers_hero_tough_and_fails_closed() ->
 	assert_int(int(o0["total_remaining"])).is_equal(5)
 	assert_int(int(o0["tough_lead"])).is_equal(-1)
 
-	var o_unlock: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([0, 1]), AiActRecorder.rules_epoch)
+	var o_unlock: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([0, 1]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_array(Array(o_unlock["legal"])).is_equal([2])
 	assert_array(Array(o_unlock["hero_blocked"])).is_empty()
 	assert_array(Array(o_unlock["kills"])).is_empty()
 	assert_int(int(o_unlock["total_remaining"])).is_equal(3)
 
 	# Tough priority (epoch 137 vs pre-137) + dead skip
-	var ot1: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), AiActRecorder.rules_epoch)
+	var ot1: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_int(int(ot1["tough_lead"])).is_equal(2)
 	assert_array(Array(ot1["tough_blocked"])).is_equal([0, 1])
-	var ot_old: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 136)
+	var ot_old: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 136, PackedInt64Array())
 	assert_int(int(ot_old["tough_lead"])).is_equal(-1)
 	assert_array(Array(ot_old["tough_blocked"])).is_empty()
-	var ot_dead: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2, 2, 2, 2]), AiActRecorder.rules_epoch)
+	var ot_dead: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2, 2, 2, 2]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_array(Array(ot_dead["legal"])).is_equal([0, 1])
 	assert_int(int(ot_dead["tough_lead"])).is_equal(-1)
 
+	# From 199 the first pick places the question's Deadly wound whole; before, a pick was one wound.
+	var deadly := PackedInt64Array([3, 2])
+	var od: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 199, deadly)
+	assert_array(Array(od["remaining"])).is_equal([3, 3, 0])
+	assert_array(Array(od["tough_blocked"])).is_empty()
+	assert_int(int(od["deals"])).is_equal(2)
+	var od_old: Dictionary = core.wound_alloc_options(h, wall.unit_id, PackedInt64Array([2]), 198, deadly)
+	assert_array(Array(od_old["remaining"])).is_equal([3, 3, 2])
+	assert_int(int(od_old["deals"])).is_equal(1)
+
 	# Tied pre-wounded Tough models: cheaper kit (slot 1) leads, NOT lowest index (slot 0)
-	var o_tied: Dictionary = core.wound_alloc_options(h, tied.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch)
+	var o_tied: Dictionary = core.wound_alloc_options(h, tied.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_int(int(o_tied["tough_lead"])).override_failure_message("must follow chain_casualty_order, not lowest index").is_equal(1)
 	assert_array(Array(o_tied["tough_blocked"])).is_equal([0, 2])
 
 	# Fail-closed on unknown handle, unknown unit, or negative pick
-	var bad_h: Dictionary = core.wound_alloc_options(999999, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch)
+	var bad_h: Dictionary = core.wound_alloc_options(999999, host.unit_id, PackedInt64Array([]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_bool(bad_h.is_empty()).is_true()
 	assert_str(str(core.last_error())).contains("not live")
-	var bad_u: Dictionary = core.wound_alloc_options(h, "no_such_unit", PackedInt64Array([]), AiActRecorder.rules_epoch)
+	var bad_u: Dictionary = core.wound_alloc_options(h, "no_such_unit", PackedInt64Array([]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_bool(bad_u.is_empty()).is_true()
 	assert_str(str(core.last_error())).contains("unknown unit")
-	var bad_p: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([-1]), AiActRecorder.rules_epoch)
+	var bad_p: Dictionary = core.wound_alloc_options(h, host.unit_id, PackedInt64Array([-1]), AiActRecorder.rules_epoch, PackedInt64Array())
 	assert_bool(bad_p.is_empty()).is_true()
 	assert_str(str(core.last_error())).contains("negative")
 

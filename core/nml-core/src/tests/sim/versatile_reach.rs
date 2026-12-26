@@ -226,16 +226,16 @@ use super::*;
         );
     }
 
-    /// The RANGE half (army books 3.6.1: "When this unit is activated, pick one effect: until the end of the activation, all
-    /// models with this rule in it either get +4\" range when shooting, or move +2\" when charging"). A unit never shoots and
-    /// charges in one activation, so every shot has it. A 24\" rifle `gap_in` away: (did it fire, the log).
+    /// The RANGE half (army books 3.6.1: when the unit activates, choose one effect for the rest of the activation — every
+    /// model in it that has the rule either gains +4" shooting range or moves +2" when charging). A unit never shoots and
+    /// charges in one activation, so every shot has it. A 24" rifle `gap_in` away: (did it fire, the log).
     fn vr_shot(system: &str, faction: &str, rule: &str, gap_in: f64, spell_in: i64, epoch: u32) -> (bool, Vec<String>) {
         let (mut st, statics) = super::mark_grants_199::range_buff_fixture(system, faction, rule, epoch);
         st.positions[1] = vec![[0.0, 0.0, -20.0 * IN2M]; 3];
         st.positions[2] = vec![[(gap_in + 2.0) * IN2M, 0.0, 0.0]]; // two bases of 1" radius
         if spell_in > 0 {
             st.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
-                range_in: spell_in, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Battle Rune") });
+                range_in: spell_in, grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: false, game: false, name: Rc::from("Battle Rune") });
         }
         let fire = Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
         let seams = Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, range_by_base_edge: true, ..Seams::default() }; // base to base, as the table

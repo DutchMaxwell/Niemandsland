@@ -61,6 +61,10 @@ var casts_current: int = 0
 ## Points granted per round from Caster(X)
 var casts_per_round: int = 0
 
+## The accumulator tokens of a model with Caster(X) AND Spell Accumulator(X), as a payer of its own (key "<unit_id>+", the
+## rules core's name for it): only other friendly units' casters spend them. null for every other unit.
+var pool: GameUnit = null
+
 
 # ===== Model Access Methods =====
 
@@ -241,9 +245,11 @@ func is_hero() -> bool:
 
 # ===== Hero Attachment =====
 
-## Gets heroes attached to this unit.
+## Gets heroes attached to this unit: live GameUnits. A save load or network restore parks their unit_id Strings here (all
+## of them, as in get_attached_to) until SaveManager resolves them; a String is no Hero, so until then there is none.
 func get_attached_heroes() -> Array:
-	return unit_properties.get("attached_heroes", [])
+	var heroes: Array = unit_properties.get("attached_heroes", [])
+	return [] if not heroes.is_empty() and heroes[0] is String else heroes
 
 
 ## Gets the unit this hero is attached to: a live GameUnit, or null. A save load or network restore parks the host's
@@ -268,17 +274,19 @@ func is_attached() -> bool:
 # ===== Activation =====
 
 ## Activates this unit for the current round. `via_coordinate` stamps the Coordinate hand-off
-## marker (army-book "Coordinate": "May not be used if this unit was activated via Coordinate") —
+## marker (Coordinate: an activated-by-Coordinate unit cannot use it again) —
 ## see mark_activated_via_coordinate() for why the stamp may also land BEFORE the activation.
 func activate(round_number: int, via_coordinate: bool = false) -> void:
 	is_activated = true
 	activation_round = round_number
+	unit_properties.erase("exit_move_round")   # the exit counted for this activation only (Second Wind moves again)
 	if via_coordinate:
 		mark_activated_via_coordinate()
 
 	# Attached heroes activate together
 	for hero in get_attached_heroes():
 		if hero is GameUnit:
+			hero.unit_properties.erase("exit_move_round")   # they got out with the unit (every member is stamped)
 			hero.is_activated = true
 			hero.activation_round = round_number
 
@@ -311,6 +319,20 @@ func deactivate() -> void:
 		if hero is GameUnit:
 			hero.is_activated = false
 			hero.activation_round = 0
+
+
+## Takes the activation state another table states for this unit, attached heroes included: they act with it (activate())
+## and are taken back with it (deactivate()). The host counts a hero as a unit of its own when it looks for the round's end.
+func take_activation(activated: bool, round_number: int) -> void:
+	if not activated and round_number == 0:
+		deactivate()
+		return
+	for unit in [self] + get_attached_heroes():
+		if unit is GameUnit:
+			if activated:
+				unit.unit_properties.erase("exit_move_round")   # as activate() does at the table that acts
+			unit.is_activated = activated
+			unit.activation_round = round_number
 
 
 ## Resets activation state for a new round. The Coordinate hand-off marker is a PER-ROUND stamp
@@ -355,14 +377,14 @@ func reset_to_import_state() -> void:
 func is_caster() -> bool:
 	# NML-216 wave B: Caster Group makes the unit a caster too ("pick one model with this
 	# rule to have Caster(X)" — in our unit-level token model the unit carries the pool).
-	return has_special_rule("Caster") or has_special_rule("Caster Group")
+	return AuraPicks.has_rule(self, "Caster", false) or AuraPicks.has_rule(self, "Caster Group", false)
 
 
 ## The rules core's answer for this unit's spell tokens (`NmlCore.caster_tokens`, Caster(X) / Caster Group / Spell
 ## Accumulator(X)): {value: tokens per round and at the start, group: a Caster Group, refill: the tokens after the round
 ## start's refill}. The table holds the numbers; the core decides them.
 func _caster_tokens() -> Dictionary:
-	return CoreActivation.rules_core().caster_tokens(AiEv.rules_view(self, false), casts_current, casts_per_round)
+	return CoreActivation.rules_core().caster_tokens(AiEv.rules_view(self, false), casts_current, casts_per_round, AiActRecorder.rules_epoch)
 
 
 ## The unit's spell tokens per round (0 = no caster), the rules core's number.
@@ -376,15 +398,34 @@ func initialize_caster_points() -> void:
 	casts_per_round = get_caster_value()
 	if casts_per_round > 0:
 		casts_current = casts_per_round
+	_open_pool(-1)
+
+
+## Opens the second pool when the rules core gives this unit one (`NmlCore.caster_tokens`: lends). `held` < 0: a full round's income.
+## Asked with the rules as bought: a game saved after the caster model fell still has both pools.
+func _open_pool(held: int) -> void:
+	var bought := AiEv.rules_view(self, false).merged({"special_rules": get_special_rules()}, true)
+	var income := int(CoreActivation.rules_core().caster_tokens(bought, 0, 0, AiActRecorder.rules_epoch)["lends"])
+	if income > 0:
+		pool = GameUnit.from_dict({"unit_id": unit_id + "+", "unit_properties": {"name": get_name()},
+			"casts_per_round": income, "casts_current": income if held < 0 else held})
+
+
+## Whether this unit has a second pool and the model that lends from it stands.
+func lends_tokens() -> bool:
+	return pool != null and AuraPicks.has_rule(self, "Spell Accumulator", false)
 
 
 ## The round-start refill, the rules core's number: a Caster Group resets to its living models, any other caster adds
-## its income up to 6.
+## its income up to 6, unless the model that carried the rule has fallen.
 func add_round_caster_points() -> void:
 	var t := _caster_tokens()
 	if bool(t["group"]):
 		casts_per_round = int(t["value"])
-	casts_current = int(t["refill"])
+	if (int(t["value"]) > 0 or AuraPicks.gone_rules(self).is_empty()) and (pool == null or is_caster()):
+		casts_current = int(t["refill"])
+	if lends_tokens():
+		pool.add_round_caster_points()
 	# Rules-must-log (DAT-16a): the refill is a rule effect, so it names the rule and the new
 	# token count. GameUnit is a RefCounted, so it writes through the live collector.
 	if bool(t["group"]) and BattleLog.live != null and casts_current > 0:
@@ -403,6 +444,7 @@ func spend_caster_points(amount: int) -> bool:
 ## Resets caster points to the per-round value (for game reset).
 func reset_caster_points() -> void:
 	casts_current = casts_per_round
+	_open_pool(-1)
 
 
 ## Sets caster points to a specific value (for manual adjustment).
@@ -463,6 +505,7 @@ func to_dict() -> Dictionary:
 		"is_shaken": is_shaken,
 		"casts_current": casts_current,
 		"casts_per_round": casts_per_round,
+		"lends": pool.casts_current if pool != null else 0,
 		"models": []
 	}
 
@@ -521,6 +564,7 @@ static func from_dict(data: Dictionary) -> GameUnit:
 	# Initialize caster points for old saves that don't have them
 	if unit.casts_per_round == 0 and unit.casts_current == 0:
 		unit.initialize_caster_points()
+	unit._open_pool(int(data.get("lends", -1)))
 
 	return unit
 

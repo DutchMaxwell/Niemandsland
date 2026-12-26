@@ -80,6 +80,19 @@ func test_a_unit_14_in_from_its_edge_stands_with_a_warning(timeout := 120000) ->
 	assert_bool(_t.toast_shows("Bravo stands 14.6\"")).override_failure_message("the warning shows on screen").is_true()
 
 
+## Setting up is no move: a unit picked up again has its whole band, and in round 1 its range ring shows its whole reach.
+func test_setting_up_takes_nothing_from_the_first_move(timeout := 120000) -> void:
+	var us := await _deploy("gff")
+	for i in 4:
+		_place(us[i], -6.0 if i % 2 == 0 else 6.0, -18.0 if i < 2 else 18.0)
+	for i in 2:
+		await _t.walk(us[3], 4.0, 0.0, CoreActivation.CAP_ADVANCE)
+	assert_float((us[3].models[0] as ModelInstance).node.global_position.x / INCH).is_equal_approx(14.0, 0.05)
+	await _t.press_start()
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("play starts: %s" % [_t.lines]).is_equal(1)
+	assert_str(_t.ring(us[3].models[0])).contains("Advance 6\"")
+
+
 ## The player's drag of `u` from its tray to (x_in, z_in) - the drop door the deployment's placement takes.
 func _drop(u: GameUnit, x_in: float, z_in: float) -> void:
 	var m := u.models[0] as ModelInstance

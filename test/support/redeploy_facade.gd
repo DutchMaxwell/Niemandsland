@@ -1,0 +1,53 @@
+extends RefCounted
+## Test facade for the Start button (the private-access gate counts `_main._...` outside test/support/ only).
+
+
+static func press_start(main: Node) -> void:
+	main._on_start_game_pressed()
+
+
+## What a load does before it replaces the table.
+static func load_replaces_table(main: Node) -> void:
+	main._on_load_replacing_table()
+
+
+static func press_next_round(main: Node) -> void:
+	main._on_next_round()
+
+
+## The side that activates next, as the two-human turn holds it.
+static func turn_to(main: Node, slot: int) -> void:
+	main._apply_turn_token(slot)
+
+
+## Against the computer: who won the deployment roll-off, and an objective the computer's pass is drawn to.
+static func roll_off(main: Node, fsm: Dictionary) -> void:
+	main._solo_deploy_fsm = fsm
+
+
+static func objective_at(main: Node, at: Vector2) -> void:
+	main.solo_controller._deploy_objectives = [at]
+
+
+## The computer still has a unit queued and a player starts fighting: the game-start fill-up deploys the rest and starts.
+## Returns how many units the computer had queued.
+static func begin_with_the_computer_queued(main: Node) -> int:
+	var queued: int = main.solo_controller.deploy_begin(Rect2(-0.6, -0.6, 1.2, 0.5), [], Callable(), Callable(), 7)
+	main._solo_ensure_playing_phase()
+	return queued
+
+
+## A Re-Deployment answer arriving from `peer`, with player 2 sitting at peer 7.
+static func answer_from(main: Node, peer: int, pid: int, unit_id: String) -> void:
+	main.network_manager.peer_to_slot[7] = 2
+	main._redeploy_setup.apply_remote(main, {"pid": pid, "unit": unit_id}, peer)
+
+
+## The newest toast text, shown or already faded.
+static func last_toast(main: Node) -> String:
+	return main._solo_toast.text if main._solo_toast != null else ""
+
+
+## A Re-Deployment answer as the other machine's `redeploy_step` delivers it.
+static func remote_answer(main: Node, step: Dictionary, from_peer: int) -> void:
+	main._redeploy_setup.apply_remote(main, step, from_peer)

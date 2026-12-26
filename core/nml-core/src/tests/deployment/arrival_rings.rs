@@ -1,11 +1,11 @@
 //! D7 (M4) — `arrival_rings`, the three rings an Ambush arrival measures. Book text: GF Advanced Rulebook v3.6 p.13
-//! (Ambush): "may be deployed anywhere over 9" away from enemy units". Army books 3.6: Infiltrate "may be deployed
-//! anywhere over 3" away from enemy units"; Surprise Attack "Counts as having Infiltrate"; Repel Ambushers "Enemy units
-//! using Ambush must be set up over 12" away from this model's unit"; Ambush Beacon "Friendly units using Ambush may
-//! ignore distance restrictions from enemies if they are deployed within 6" of this model".
+//! (Ambush): the arrival gap is 9" by default; army books 3.6: Infiltrate 3" (Surprise Attack counts as
+//! Infiltrate), Repel Ambushers 12" from this model's unit, and Ambush Beacon within 6" ignores enemy
+//! distance restrictions for friendly Ambush units. The core reads these from the registry and the
+//! tests below pin the resulting ring numbers and projections.
 
 use crate::acts::CURRENT_RULES_EPOCH;
-use crate::deployment::{arrival_rings, ArrivalRings, AMBUSH_MIN_ENEMY_DIST_M};
+use crate::deployment::{arrival_rings, arrival_rings_joined, ArrivalRings, AMBUSH_MIN_ENEMY_DIST_M};
 use crate::rules::Registries;
 use crate::state::Profile;
 use crate::IN2M;
@@ -38,7 +38,7 @@ fn a_plain_ambusher_keeps_nine_inches_and_projects_nothing() {
 fn an_infiltrator_keeps_its_registry_ring() {
     assert_eq!(rings("gf", "alien_hives", &["Infiltrate"], &[]).ring_m, 3.0 * IN2M);
     assert_eq!(rings("aof", "goblins", &["Infiltrate"], &[]).ring_m, 3.0 * IN2M);
-    // Surprise Attack "Counts as having Infiltrate"; Regiments' entry carries its own 1".
+    // Surprise Attack is read as Infiltrate; the Regiments entry carries its own 1".
     assert_eq!(rings("aofr", "goblins", &["Surprise Attack"], &[]).ring_m, 1.0 * IN2M);
     assert_eq!(rings("gf", "elven_jesters", &["Infiltrating Precision Strike"], &[]).ring_m, 3.0 * IN2M);
 }
@@ -173,7 +173,7 @@ fn only_units_standing_on_the_table_project_rings_and_beacons() {
     let six = 6.0 * IN2M;
     let twelve = 12.0 * IN2M;
     let unit = |alive: bool, reserve: bool, embarked: bool, repel_m: f64, beacon_m: f64, x: f64| FieldUnit {
-        alive, reserve, embarked, repel_m, beacon_m, models: vec![((x, 0.0), 0.0125), ((x, 0.1), 0.02)],
+        alive, reserve, embarked, repel_m, beacon_m, models: vec![((x, 0.0), 0.0125, true), ((x, 0.1), 0.02, true)],
     };
     let units = [
         unit(true, false, false, 0.0, 0.0, 0.0),     // 0: plain, rings
@@ -215,4 +215,21 @@ fn an_unused_beacon_within_twelve_inches_is_noticed() {
     assert!(near(11.0).notice && !near(11.0).covered);
     assert!(near(AMBUSH_BEACON_NOTICE_IN - 1e-6).notice);
     assert!(!near(12.5).notice);
+}
+
+/// Repel Ambushers runs "away from this model's unit": one living bearer, host or joined Hero, rings the whole unit.
+#[test]
+fn one_living_bearer_gives_the_ring_to_the_whole_joined_unit() {
+    let of = |rules: &[&str]| profile("gf", "orc_marauders", rules, &[]);
+    let (plain, hero, bearer) = (of(&[]), of(&["Hero"]), of(&["Repel Ambushers"]));
+    let mut led = of(&[]);
+    led.attached_hero_rules = vec![vec!["Hero".into(), "Repel Ambushers".into()]];
+    let at = |p: &Profile, host: Option<&Profile>, epoch: u32| {
+        arrival_rings_joined(&mut Registries::new(&repo_root()), p, host, epoch).repel_m
+    };
+    let twelve = 12.0 * IN2M;
+    assert_eq!((at(&led, None, CURRENT_RULES_EPOCH), at(&hero, Some(&led), CURRENT_RULES_EPOCH)), (twelve, twelve));
+    assert_eq!(at(&hero, Some(&bearer), CURRENT_RULES_EPOCH), twelve, "the host bears it: the Hero's base too");
+    assert_eq!(at(&plain, None, CURRENT_RULES_EPOCH), 0.0, "no living bearer");
+    assert_eq!((at(&led, None, 198), at(&hero, Some(&bearer), 198)), (0.0, 0.0), "below 199 each profile's own rules");
 }

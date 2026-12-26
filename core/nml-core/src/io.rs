@@ -32,6 +32,12 @@ pub(crate) struct PlainKit {
     equipment: u16,
     #[serde(default)]
     wounds_max: i64,
+    /// `State::bearers`; absent on every model that carries none and in every older record.
+    #[serde(default)]
+    auras: Vec<String>,
+    /// The other rules this model's item gives (`State::bearers`); same list, same absence.
+    #[serde(default)]
+    carries: Vec<String>,
 }
 
 /// Tray-exact S1b: how many parsed units carried a `kits` list that did not cover exactly their
@@ -65,7 +71,7 @@ pub fn seam_reads_kits(rules_epoch: u32) -> bool {
 
 /// Intern raw per-model kits into unit-local weapon ids (shared by `carry_kits` and `casualty`).
 pub(crate) fn intern_raw_kits(raw: Vec<RawKit>) -> (Vec<Kit>, Vec<String>) {
-    let plain = raw.into_iter().map(|(weapons, equipment, wounds_max)| PlainKit { weapons, equipment, wounds_max }).collect();
+    let plain = raw.into_iter().map(|(weapons, equipment, wounds_max)| PlainKit { weapons, equipment, wounds_max, auras: Vec::new(), carries: Vec::new() }).collect();
     intern_kits(plain)
 }
 
@@ -74,8 +80,39 @@ pub fn carry_kits(ui: usize, raw: Vec<RawKit>, n_models: usize, rules_epoch: u32
     if !seam_reads_kits(rules_epoch) {
         return (Vec::new(), Vec::new());
     }
-    let plain = raw.into_iter().map(|(weapons, equipment, wounds_max)| PlainKit { weapons, equipment, wounds_max }).collect();
+    let plain = raw.into_iter().map(|(weapons, equipment, wounds_max)| PlainKit { weapons, equipment, wounds_max, auras: Vec::new(), carries: Vec::new() }).collect();
     carry_plain_kits(ui, plain, n_models)
+}
+
+/// `State::bearers` of one unit from its models' `auras` lists; none where the unit carries no `kits`.
+pub fn bearers_of(kits: &[Kit], auras: Vec<Vec<String>>) -> Rc<Vec<(usize, String)>> {
+    let named = auras.into_iter().take(kits.len()).enumerate();
+    Rc::new(named.flat_map(|(slot, names)| names.into_iter().map(move |aura| (slot, aura))).collect())
+}
+
+/// `State::carried_rules` of one unit: what its entry says, else the carries of its kits (every model of a new game lives).
+pub fn carried_of(said: std::collections::BTreeMap<String, i64>, bearers: &[(usize, String)]) -> Rc<std::collections::BTreeMap<String, i64>> {
+    let mut start = said;
+    if start.is_empty() {
+        for (_, rule) in bearers.iter().filter(|b| !b.1.ends_with(" Aura")) {
+            *start.entry(rule.clone()).or_insert(0) += 1;
+        }
+    }
+    Rc::new(start)
+}
+
+/// The auras slot `slot` of unit `u` lends, as its `kits` entry writes them.
+pub fn auras_at(st: &State, u: usize, slot: usize) -> Vec<String> {
+    lent_at(st, u, slot, true)
+}
+
+/// The `carries` of slot `slot` of unit `u`, as its `kits` entry writes them.
+pub fn carries_at(st: &State, u: usize, slot: usize) -> Vec<String> {
+    lent_at(st, u, slot, false)
+}
+
+fn lent_at(st: &State, u: usize, slot: usize, auras: bool) -> Vec<String> {
+    st.bearers.get(u).map_or_else(Vec::new, |a| a.iter().filter(|b| b.0 == slot && b.1.ends_with(" Aura") == auras).map(|b| b.1.clone()).collect())
 }
 
 /// The inverse of `carry_kits`, for the seam's `plain_of` (names resolved from the unit table).
@@ -161,6 +198,8 @@ pub(crate) struct PlainUnit {
     #[serde(default)]
     casts: i64,
     #[serde(default)]
+    lends: i64,
+    #[serde(default)]
     morale_bonus: i64,
     #[serde(default = "neg_one")]
     ambush_arrived_round: i64,
@@ -185,6 +224,9 @@ pub(crate) struct PlainUnit {
     /// `cmd_bearer`.
     #[serde(default)]
     cmd_musician: Option<i64>,
+    /// `State::carried_rules`; absent = counted off the kits (a game's first state), none without kits.
+    #[serde(default)]
+    carried_rules: std::collections::BTreeMap<String, i64>,
     /// AoF: Regiments (RG-01, design L14): the tray's yaw (radians, Godot `rotation.y`), the centre of its front edge
     /// (metres), its files and its starting size. All four absent = no regiment pose (every other unit, every record
     /// before them); `start_models` absent = the models on the table.
@@ -285,6 +327,12 @@ pub(crate) struct PlainBuff {
     pub(crate) beneficiary: String,
     #[serde(default)]
     pub(crate) duration: String,
+    /// `offered` — the table's mark on a lent rule whose move the core left to the unit's player (`State::step_offered`).
+    #[serde(default)]
+    pub(crate) offered: bool,
+    /// `LiveMod::model`.
+    #[serde(default)]
+    pub(crate) model: bool,
 }
 
 impl PlainBuff {
@@ -305,7 +353,9 @@ impl PlainBuff {
             range_in: if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) { self.range_in } else { 0 },
             grants_rule: Rc::from(self.grants_rule.as_str()),
             scope: Rc::from(self.scope.as_str()),
-            attackers: self.beneficiary == "attackers",
+            // `EPOCH_199_MARK_GRANTS`: Unwieldy is the picked unit's own handicap, not a gain of whoever attacks it.
+            attackers: self.beneficiary == "attackers" && !(rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && self.grants_rule == "Unwieldy"),
+            model: self.model,
             once: self.duration == "once",
             game: self.duration == "game",
             name: Rc::from(self.spell.as_str()),
@@ -1160,11 +1210,13 @@ pub(crate) fn state_of(
         shaken: Vec::with_capacity(n),
         fatigued: Vec::with_capacity(n),
         in_cover: Vec::with_capacity(n),
+        near_terrain: Vec::new(),
         aircraft: Vec::with_capacity(n),
         dormant: Vec::with_capacity(n),
         dormant_models: Vec::with_capacity(n),
         dormant_wounds: Vec::with_capacity(n),
         casts: Vec::with_capacity(n),
+        lends: Vec::with_capacity(n),
         morale_bonus: Vec::with_capacity(n),
         ambush_arrived_round: Vec::with_capacity(n),
         earliest_arrival_round: Vec::with_capacity(n),
@@ -1174,8 +1226,11 @@ pub(crate) fn state_of(
         radii: Rc::new(Vec::with_capacity(n)),
         kits: Vec::with_capacity(n),
         kit_names: Vec::with_capacity(n),
+        command_epoch: rules_epoch,
         cmd_bearer: Vec::with_capacity(n),
         cmd_musician: Vec::with_capacity(n),
+        bearers: Vec::with_capacity(n),
+        carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
         mods: Vec::with_capacity(n),
         mods_base: Vec::with_capacity(n),
@@ -1188,7 +1243,7 @@ pub(crate) fn state_of(
         charge_no_difficult: Vec::with_capacity(n),
         charge_probe_r: Vec::with_capacity(n),
         buffs: vec![Vec::new(); n],
-        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, casualty_f32: false,
+        cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
         dash_round: vec![-1; n],
@@ -1271,6 +1326,7 @@ pub(crate) fn state_of(
         st.dormant_models.push(u.dormant_models);
         st.dormant_wounds.push(u.dormant_wounds);
         st.casts.push(u.casts);
+        st.lends.push(u.lends);
         st.morale_bonus.push(u.morale_bonus);
         st.ambush_arrived_round.push(u.ambush_arrived_round);
         st.earliest_arrival_round.push(u.earliest_arrival_round);
@@ -1278,7 +1334,10 @@ pub(crate) fn state_of(
         st.positions.push(u.positions);
         st.wounds.push(u.wounds);
         Rc::make_mut(&mut st.radii).push(u.radii);
-        let (kits, kit_names) = carry_plain_kits(ui, u.kits, st.positions[ui].len());
+        let auras = u.kits.iter().map(|k| [k.auras.clone(), k.carries.clone()].concat()).collect();
+        let (kits, kit_names) = carry_plain_kits(ui, u.kits, st.model_slots(ui));
+        st.bearers.push(bearers_of(&kits, auras));
+        st.carried_rules.push(carried_of(u.carried_rules, &st.bearers[ui]));
         st.kits.push(Rc::new(kits));
         st.kit_names.push(Rc::new(kit_names));
         st.cmd_bearer.push(match u.cmd_bearer {
@@ -1364,6 +1423,7 @@ pub fn fold_ledger(
     ambush_arrived_round: i64,
 ) {
     st.buffs[ui].extend(ledger_buffs(ledger, rules_epoch));
+    st.step_offered.extend(ledger.buffs.iter().filter(|b| b.offered).map(|b| (ui, b.to_live_mod(rules_epoch), false)));
     st.hit_and_run_round[ui] = ledger.hit_and_run_round;
     st.dash_round[ui] = ledger.dash_round;
     st.delayed_action_round[ui] = ledger.delayed_action_round;
@@ -1626,6 +1686,7 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         u.insert("in_cover".into(), st.in_cover[i].into());
         u.insert("aircraft".into(), st.aircraft[i].into());
         u.insert("casts".into(), st.casts[i].into());
+        if st.lends[i] != 0 { u.insert("lends".into(), st.lends[i].into()); }
         u.insert("morale_bonus".into(), st.morale_bonus[i].into());
         u.insert("ambush_arrived_round".into(), st.ambush_arrived_round[i].into());
         if st.dormant[i] {
@@ -1664,10 +1725,21 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         // Tray-exact S1: written only when carried, so an old corpus keeps its bytes.
         if let (Some(kits), Some(names)) = (st.kits.get(i).filter(|k| !k.is_empty()), st.kit_names.get(i)) {
             let named = |w: u16| names.get(w as usize).cloned().unwrap_or_default();
-            u.insert("kits".into(), Value::Array(kits.iter().map(|k| serde_json::json!({
-                "weapons": k.weapons.iter().map(|&w| named(w)).collect::<Vec<_>>(),
-                "equipment": k.equipment, "wounds_max": k.wounds_max,
-            })).collect()));
+            u.insert("kits".into(), Value::Array(kits.iter().enumerate().map(|(slot, k)| {
+                let mut kit = serde_json::json!({
+                    "weapons": k.weapons.iter().map(|&w| named(w)).collect::<Vec<_>>(),
+                    "equipment": k.equipment, "wounds_max": k.wounds_max,
+                });
+                let auras = auras_at(st, i, slot);
+                if !auras.is_empty() {
+                    kit["auras"] = auras.into();
+                }
+                let carries = carries_at(st, i, slot);
+                if !carries.is_empty() {
+                    kit["carries"] = carries.into();
+                }
+                kit
+            }).collect()));
         }
         // Ruling D16: a command group's bearer slot, -1 once killed; no key for any other unit, so a record without one keeps
         // its bytes.
@@ -1683,6 +1755,9 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         // KIT-BEARER-NAME: the Musician's own bearer, only where it is not the Banner's (a record without one keeps its bytes)
         if let Some(m) = st.cmd_musician.get(i).copied().filter(|m| Some(*m) != st.cmd_bearer.get(i).copied()) {
             u.insert("cmd_musician".into(), m.map_or(-1, |b| b as i64).into());
+        }
+        if let Some(c) = st.carried_rules.get(i).filter(|c| !c.is_empty()) {
+            u.insert("carried_rules".into(), serde_json::json!(**c));
         }
         // AoF: Regiments: the pose, only where one is carried (a record without one keeps its bytes).
         if let Some(p) = st.regiment.get(i).copied().flatten() {
@@ -2097,7 +2172,7 @@ mod tests {
     /// back; -1 reads as killed and is written as -1; the same Banner in gf (no command-group limit) gets no bearer and no key.
     #[test]
     fn a_command_group_starts_with_its_last_slot_and_a_killed_bearer_stays_killed() {
-        let state_in = |sys: &str, bearer: Option<i64>| {
+        let state_in = |sys: &str, bearer: Option<i64>, epoch| {
             let header = LEDGER_HEADER.replacen(r#""game_system":"gf","faction_folder":"robot_legions","special_rules":[]"#,
                 &format!(r#""game_system":"{sys}","faction_folder":"robot_legions","special_rules":["Banner"]"#), 1);
             let mut v: serde_json::Value = serde_json::from_str(LEDGER_PLAIN).unwrap();
@@ -2105,18 +2180,25 @@ mod tests {
                 v["units"]["p1_0_a"]["cmd_bearer"] = serde_json::json!(b);
             }
             let mut cache = ProfileCache::new(read_act_header(&header).expect("header").profiles);
-            state_from_json(&v.to_string(), &mut cache, &mut None).expect("state")
+            super::state_from_json_with_epoch(&v.to_string(), &mut cache, &mut None, epoch).expect("state")
         };
-        let st = state_in("aofs", None);
+        let st = state_in("aofs", None, 0);
         let ui = st.roster.index["p1_0_a"];
         assert_eq!(st.cmd_bearer[ui], Some(st.positions[ui].len() - 1), "the last slot");
         assert_eq!(plain_of(&st)["units"]["p1_0_a"]["cmd_bearer"], serde_json::json!(st.positions[ui].len() - 1));
-        let st = state_in("aofs", Some(-1));
+        let st = state_in("aofs", Some(-1), 0);
         assert_eq!(st.cmd_bearer[ui], None, "killed stays killed");
         assert_eq!(plain_of(&st)["units"]["p1_0_a"]["cmd_bearer"], serde_json::json!(-1));
-        let st = state_in("gf", None);
+        let st = state_in("gf", None, 0);
         assert_eq!(st.cmd_bearer[ui], None);
         assert!(plain_of(&st)["units"]["p1_0_a"].get("cmd_bearer").is_none(), "no command groups in gf: no key");
+        let old = state_in("gff", None, 198);
+        assert_eq!(old.cmd_bearer[ui], None);
+        assert!(plain_of(&old)["units"]["p1_0_a"].get("cmd_bearer").is_none());
+        let live = state_in("gff", None, 199);
+        assert_eq!(live.cmd_bearer[ui], Some(live.positions[ui].len() - 1));
+        let killed = state_in("gff", Some(-1), 199);
+        assert_eq!(plain_of(&killed)["units"]["p1_0_a"]["cmd_bearer"], -1);
     }
 
     /// AoF: Regiments (RG-01, design L14): a regiment's pose round-trips through the plain state and gives the unit a
@@ -2213,14 +2295,16 @@ mod tests {
         u["wounds"].as_array_mut().unwrap().push(w0);
         u["radii"].as_array_mut().unwrap().push(r0);
         u["alive"] = serde_json::json!(2);
-        let kits: Vec<serde_json::Value> = (0..n).map(|i| serde_json::json!({
+        let mut kits: Vec<serde_json::Value> = (0..n).map(|i| serde_json::json!({
             "weapons": if i == 0 { vec!["Rifle", "Missile Launcher"] } else { vec!["Rifle"] },
             "equipment": i % 2, "wounds_max": 1 + i % 2})).collect();
+        kits[1]["auras"] = serde_json::json!(["Courage Aura"]); // the model with the banner; the other one has no key
         v["units"][&key]["kits"] = serde_json::Value::Array(kits.clone());
         let st = state_of(&v.to_string());
         let ui = st.roster.index[&key];
         assert_eq!((st.kits[ui].len(), st.kits[ui][0].weapons.clone()), (n, vec![0, 1]));
         assert_eq!(st.kit_names[ui].as_slice(), ["Rifle", "Missile Launcher"]);
+        assert_eq!(*st.bearers[ui], vec![(1, "Courage Aura".to_string())]);
         assert_eq!(plain_of(&st)["units"][&key]["kits"], serde_json::Value::Array(kits));
         assert!(!plain_of(&state_of(LEDGER_PLAIN)).to_string().contains("\"kits\""));
     }

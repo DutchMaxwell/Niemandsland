@@ -284,3 +284,46 @@ func test_the_load_path_still_restores_the_cargo(timeout := 180000) -> void:
 		assert_bool(bool((node as Node3D).get_meta("embarked", false))) \
 			.override_failure_message("the shared restore itself is broken — the join fix would inherit that") \
 			.is_true()
+
+
+## A guest resolves a defender's step. The host must give that spend back on a same-round rejoin.
+func test_guest_step_survives_a_full_rejoin() -> void:
+	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
+	net.army_manager = _main.opr_army_manager
+	net.is_host = false
+	_main.network_manager = net
+	_main.opr_army_manager.current_round = 1
+	var guard := _spawn_unit(1, "Guard", [_at(0.0)], ["Hit & Run Fighter"])
+	var id := guard.unit_id
+	var row := {"unit": id, "unknown": false, "shaken": false, "alive": 1,
+		"stamps": {"hit_and_run_round": 1, "moved_round": 1}}
+	CoreActivation.land_delta(_main, [row], [], {})
+	assert_int(guard.unit_properties.hit_and_run_round).is_equal(1)
+	net.replay_on_host(guard, ["hit_and_run_round"])
+	_main.network_manager = _fake
+	await _join_with(_host_state())
+	var restored := _restored(id)
+	assert_object(restored).is_not_null()
+	assert_int(int(restored.unit_properties.get("hit_and_run_round", -1))).is_equal(1)
+
+
+# === A joined Hero comes back ========================================================================
+
+## A late or returning guest's table goes from deployment to play inside the sync. What runs on that change reads the
+## joined Heroes, which the payload carries as unit ids: they must be units again by then. RED: script errors.
+func test_a_joiner_of_a_started_game_has_the_joined_hero_as_a_unit(timeout := 180000) -> void:
+	var squad := _spawn_unit(1, "Squad", [_at(0.0), _at(1.0)])
+	var hero := _spawn_unit(1, "Captain", [_at(2.0)], ["Hero"])
+	hero.unit_properties["attached_to"] = squad
+	squad.unit_properties["attached_heroes"] = [hero]
+	var state := _host_state()
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT   # the joiner's own table before the sync
+
+	await _join_with(state)
+
+	var joined := _restored(squad.unit_id)
+	assert_int(_main.opr_army_manager.game_phase).override_failure_message("the joiner must be in play").is_equal(
+		OPRArmyManager.GamePhase.PLAYING)
+	assert_array(joined.get_attached_heroes()).override_failure_message("the Hero is not joined").contains_exactly(
+		[_restored(hero.unit_id)])
+

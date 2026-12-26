@@ -194,7 +194,7 @@ fn tests_dangerous(st: &State, t: &Terrain, dest: [f64; 2]) -> bool {
     advance_log(st, t, NEW, dest).iter().any(|l| l.starts_with("Dangerous terrain:"))
 }
 
-/// "Units with models moving across Dangerous terrain" (AoF Core Rules v3.6.1) reads the route walked. A deep block turns
+/// Dangerous terrain (AoF Core Rules v3.6.1) reads the route walked. A deep block turns
 /// 90 degrees and moves ahead: a piece beside its lane, on the straight line from a model's old place to its new one, is
 /// crossed by nobody.
 #[test]
@@ -235,9 +235,9 @@ fn the_step_after_an_attack_names_its_pivot_too() {
     put(&mut st, 2, -8.0, 0.0); // the enemy stands to the right (-x), so the step away from it goes left (+x)
     let statics = vec![crate::unit::UnitStatic { rules_epoch: NEW, hit_and_run_active: true, ..Default::default() }; 1];
     let seams = crate::sim::Seams { rules_epoch: NEW, movement: true, hero_attach: true, ..Default::default() };
-    let (mut said, t) = (Vec::new(), board());
+    let (mut said, t) = (crate::sim::late_move::Walked::default(), board());
     assert!(crate::sim::tray_hit_and_run_said(&statics, &mut st, 0, seams, crate::sim::Cover::Board(&t), true, &mut said), "the unit steps");
-    assert_eq!(said, vec![format!("Pivot: {} turns 90 degrees (up to 90)", st.profile(0).name)]);
+    assert_eq!(said.lines, vec![format!("Pivot: {} turns 90 degrees (up to 90)", st.profile(0).name)]);
     let b = block(&st, 0).unwrap();
     assert!(b.centre[0] > 1.0 * IN2M && b.centre[2].abs() < 1e-4, "the block stepped to its left: {b:?}");
 }

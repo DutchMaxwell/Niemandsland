@@ -225,9 +225,8 @@ pub fn roll_off_traced(rng: &mut GodotRng) -> RollOff {
 }
 
 /// Who wins one pair of roll-off dice: side 1 rolled `a`, side 2 rolled `b`. GF / AoF Advanced Rulebook v3.6.0 p.4,
-/// ROLL-OFFS: "all players involved in the roll-off must roll one die, and then compare their results. The player with
-/// the highest result wins the roll-off, and in the event of a tie the players must re-roll until there is a winner."
-/// 1 or 2 for the higher die; 0 when the pair names no winner (a tie, which re-rolls, or a value that is no die result).
+/// ROLL-OFFS: every player in the roll-off rolls one die and the highest wins; a tie forces new rolls until one side
+/// wins. 1 or 2 for the higher die; 0 when the pair names no winner (a tie, which re-rolls, or a value that is no die result).
 /// [`roll_off_traced`] judges every pair it draws with it, and the online guest judges the host's wire result with it.
 pub fn roll_off_winner(a: i64, b: i64) -> i64 {
     if !(1..=6).contains(&a) || !(1..=6).contains(&b) || a == b {
@@ -726,7 +725,7 @@ pub struct SideUnit {
     pub alive: bool,
     /// A Hero joined to a unit: it deploys with its host, never as its own drop.
     pub attached: bool,
-    /// Inside a transport: "Transports may deploy with units inside", so the cargo rides, never its own drop.
+    /// Inside a transport: the cargo rides with its transport, never as its own drop (Transport).
     pub riding: bool,
     /// Cargo capacity in spaces (0 = not a transport).
     pub capacity: i64,
@@ -734,7 +733,7 @@ pub struct SideUnit {
     pub scout: bool,
     /// Already set aside in reserve (Ambush and the like): it arrives later, never in a deployment stage.
     pub reserved: bool,
-    /// D7 — the unit's Ambush reserve claim (`reserve_claim`): GF v3.6 p.13 Ambush "May be set aside before deployment".
+    /// D7 — the unit's Ambush reserve claim (`reserve_claim`): GF v3.6 p.13 Ambush sets it aside before deployment.
     pub ambush: bool,
     /// D7 — it stands on the table as deployed: a unit already placed was not set aside.
     pub deployed: bool,
@@ -768,10 +767,9 @@ pub fn scouts_set_aside(units: &[SideUnit]) -> Vec<usize> {
         .collect()
 }
 
-/// D7 — the units set aside in Ambush reserve before deployment (GF v3.6 p.13 Ambush: "May be set aside before
-/// deployment"), indices into `units` in list order: alive, the reserve claim, not joined to a host (it deploys with
-/// it), not riding a transport ("Transports may deploy with units inside": the cargo rides its transport, S1.5), not
-/// already held, not deployed.
+/// D7 — the units Ambush sets aside before deployment (GF v3.6 p.13), indices into `units` in list order:
+/// alive, the reserve claim, not joined to a host (it deploys with it), not riding a transport (cargo rides
+/// its transport, S1.5), not already held, not deployed.
 pub fn ambush_set_aside(units: &[SideUnit]) -> Vec<usize> {
     units.iter().enumerate()
         .filter(|(_, u)| u.alive && u.ambush && !u.attached && !u.riding && !u.reserved && !u.deployed)
@@ -3122,9 +3120,9 @@ pub fn deploy_interleaved_gated(
 
 // ==== Re-Deployment (STANDALONE_SWEEP, epoch 33) ====
 //
-// GF v3.5.1 p.15: "After all other units are deployed (excluding units that
-// were set aside), you may remove up to two friendly units from the table and
-// deploy them again." The table executes it at the game-start transition —
+// GF v3.5.1 p.15: after all other units are deployed, apart from units set
+// aside, the owner may take up to two friendly units off the table and deploy
+// them again. The table executes it at the game-start transition —
 // `redeployment_pass()` (solo_controller.gd:9762-9816), invoked from
 // main.gd:1165-1174 — right after the opponent's final setup is down, exactly
 // the moment this twin's caller reaches once BOTH sides are deployed. The
@@ -3190,6 +3188,32 @@ pub fn redeployment_pass(
 
 /// The book's rule text, the trace line's `rule` from `EPOCH_122_REDEPLOY_BOOK`.
 pub const REDEPLOY_BOOK_RULE_TEXT: &str = "Re-Deployment: after all other units are deployed, remove up to two friendly units and deploy them again; players alternate, starting with the player that activates next";
+
+/// Re-Deployment with players (3.6.1 army books, "Players alternate in placing Re-Deployment units, starting with the
+/// player that activates next"): the sides still to answer, one entry per unit they may move. `carriers` are
+/// `(side, max_units)` rows; a side's cap is its first carrier's (a second carrier adds nothing); side `first` opens.
+/// `used` holds one entry per unit already deployed again (it takes that side's next turn), `passed` the sides that
+/// passed (they have no turn left).
+pub fn redeploy_turns(carriers: &[(i64, i64)], first: i64, used: &[i64], passed: &[i64]) -> Vec<i64> {
+    let cap = |side| carriers.iter().find(|c| c.0 == side).map_or(0, |c| c.1.max(0));
+    let order = if first == 2 { [2, 1] } else { [1, 2] };
+    let mut turns: Vec<i64> = (0..cap(1).max(cap(2))).flat_map(|i| order.into_iter().filter(move |&s| cap(s) > i)).collect();
+    for side in used {
+        if let Some(i) = turns.iter().position(|t| t == side) { turns.remove(i); }
+    }
+    turns.retain(|t| !passed.contains(t));
+    turns
+}
+
+/// What the side on turn moved before it asked to start again: one unit not yet deployed again is its placement
+/// (`Ok(Some)`), nothing is no answer (`Ok(None)`); two units, or one already deployed again, are refused.
+pub fn redeploy_move<'a>(moved: &'a [String], done: &[String]) -> Result<Option<&'a str>, &'static str> {
+    match moved {
+        [] => Ok(None),
+        [one] if !done.contains(one) => Ok(Some(one)),
+        _ => Err("move ONE unit that has not been deployed again"),
+    }
+}
 
 /// Which units of a side may be removed and deployed again (3.6.1 army books, Re-Deployment: "you may remove up to two
 /// friendly units from the table"): every living unit of the side standing on the table (placed, not set aside), in
@@ -5392,8 +5416,8 @@ pub struct MissionSide {
     /// reserve) is not "on the table" (Last Stand: "if at the beginning of a round the attacker has no units on the
     /// table"; lead ruling 10.12. Q1: book literal).
     pub on_table: usize,
-    /// Last Stand: "if at the beginning of a round the attacker has no units on the table, then any remaining reserves
-    /// are destroyed" (`mission_reserves_lost`, over every unit held in reserve).
+    /// Last Stand: the attacker starts a round without a unit on the table, so every unit it still holds in reserve is
+    /// lost (`mission_reserves_lost` applies to the whole unfielded pool).
     pub lost: bool,
     /// The units destroyed by that loss: every alive unit held in reserve, mission reserves and ordinary Ambush
     /// reserves alike ("any remaining reserves"; lead ruling 10.12., consistent with Q1). Empty without a loss.
@@ -5736,10 +5760,9 @@ pub enum OrderBreak {
     OutOfTurn { mine: u32, theirs: u32 },
 }
 
-/// Warn and allow (GF / AoF Advanced Rulebook 3.6.0 p.6: the roll-off winner "places one unit", then the opponent
-/// "places one unit ... Then the players continue alternating in placing one unit each, until all units have been
-/// deployed"; 3.6.1 army-book Scout: "After all other units are deployed, may be deployed"): why placing one more unit
-/// of `slot` breaks the order, or `None`. `mine` / `theirs` count the non-Scout units of `slot` / the other side on the
+/// Warn and allow: why placing one more unit of `slot` breaks the deployment order, or `None`. The roll-off
+/// winner and the opponent alternate one unit each (GF / AoF Advanced Rulebook 3.6.0 p.6); a Scout comes
+/// after all other units (3.6.1 army book). `mine` / `theirs` count the non-Scout units of `slot` / the other side on the
 /// table with this one; `first_slot` deployed first and may stand one unit ahead, the other side never, while the other
 /// side `other_waiting`; `waiting_non_scouts` counts the non-Scout units of both sides still to deploy.
 pub fn deploy_order_break(scout: bool, waiting_non_scouts: u32, slot: u8, first_slot: u8, mine: u32, theirs: u32, other_waiting: bool) -> Option<OrderBreak> {
@@ -5767,18 +5790,17 @@ pub struct GateUnit {
     pub attached: bool,
     /// Set aside as a mission reserve.
     pub reserve: bool,
-    /// Has Ambush: "May be set aside before deployment".
+    /// Has Ambush: set aside before deployment (Ambush).
     pub ambush: bool,
-    /// Inside a transport: "Transports may deploy with units inside".
+    /// Inside a transport: deploys with its transport (Transport).
     pub embarked: bool,
     /// Its models are still off the table (on the tray).
     pub off_table: bool,
 }
 
-/// The start gate (GF / AoF Advanced Rulebook 3.6.0 p.6: "Once all units have been deployed, the game begins with the
-/// first round"): the indices of `units` that still have to be placed before play may start. A unit set aside (Ambush,
-/// 3.6.1 army book "May be set aside before deployment"; a mission reserve), riding in a transport ("Transports may
-/// deploy with units inside"), joined to a host, or dead does not hold the start. Scouts are not exempt: their placement
+/// The start gate (GF / AoF Advanced Rulebook 3.6.0 p.6): the indices of `units` that still have to be placed
+/// before play may start. A unit set aside (Ambush, 3.6.1 army book; a mission reserve), riding a transport
+/// (Transport), joined to a host, or dead does not hold the start. Scouts are not exempt: their placement
 /// is part of deployment.
 pub fn deploy_start_refusal(units: &[GateUnit]) -> Vec<usize> {
     units.iter().enumerate()
@@ -5834,7 +5856,7 @@ impl SettleVerdict {
 /// D7 (M3) — whether a unit is set aside as an Ambush reserve, and the alias that put it there.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct ReserveClaim {
-    /// GF v3.6 Ambush: "May be set aside before deployment" — Ambush, Infiltrate, Rapid Ambush, or an alias whose
+    /// GF v3.6 Ambush sets a unit aside before deployment — Ambush, Infiltrate, Rapid Ambush, or an alias whose
     /// rules-map entry claims the family.
     pub reserve: bool,
     /// The first carried NON-literal alias that claims the family ("" = none), for the arrival's rules-must-log line.
@@ -5891,8 +5913,8 @@ pub fn reserve_claim(reg: &mut crate::rules::Registries, p: &crate::state::Profi
     c
 }
 
-/// D7 (M6) — whether a unit may use Ambush Re-Deployment now. Army books 3.6: "Once per game, when a unit where all
-/// models have this rule ends its activation, you may immediately remove it from the table". The rule must be on the
+/// D7 (M6) — whether a unit may use Ambush Re-Deployment now. Army books 3.6: once per game, when a unit whose models
+/// all carry this rule ends its activation, its owner may immediately remove it from the table. The rule must be on the
 /// unit (own or item-granted) and on every living joined hero (`attached_hero_rules`); an attached hero has no
 /// activation of its own; a unit already off the table or with the use spent cannot.
 pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool) -> bool {
@@ -5904,9 +5926,9 @@ pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, i
 }
 
 /// D7 (D4) — the round an Ambush Re-Deployment withdrawal returns in, or 0 when the unit may not use the rule now
-/// (`may_ambush_redeploy`). Army books 3.6: "Once per game, when a unit where all models have this rule ends its
-/// activation, you may immediately remove it from the table [...] and deploy it as if it had Ambush at the beginning of
-/// the next round": `round + 1`. The withdrawal itself spends the once-per-game use.
+/// (`may_ambush_redeploy`). Army books 3.6: once per game, when a unit whose models all carry this rule ends its
+/// activation, its owner may immediately remove it from the table and deploy it as if it had Ambush at the next round's
+/// start: `round + 1`. The withdrawal itself spends the once-per-game use.
 pub fn ambush_redeploy_return_round(
     p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool, round: i64,
 ) -> i64 {
@@ -5939,9 +5961,9 @@ pub enum ReinforcementRefusal {
     NotShakenNorDestroyed,
 }
 
-/// D7 (D4) — the Reinforcement judge for a unit whose owner asks to use it. Army books 3.6, Reinforcement: "When a unit
-/// where all models have this rule is Shaken or fully destroyed, you may remove it from the table as destroyed and place a
-/// new copy of it [...] this rule doesn't apply to the new copy of the unit." `own` = the unit's rule lines, `heroes` =
+/// D7 (D4) — the Reinforcement judge for a unit whose owner asks to use it. Army books 3.6, Reinforcement: when every
+/// model in a unit carries this rule and the unit is Shaken or fully destroyed, the owner may remove it as destroyed
+/// and place a new copy; this rule doesn't apply to the new copy. `own` = the unit's rule lines, `heroes` =
 /// each joined hero's rule lines (a joined hero is one of the unit's models); the name must match exactly ("Reinforcement
 /// Aura" is not the rule). `due` = its copy is already on the way, `spent` = the use is gone. The first failing check
 /// is the reason; `None` = the rule may fire.
@@ -5976,9 +5998,9 @@ pub struct ReinforcementZone {
     pub arrival_round: i64,
 }
 
-/// D7-R12/R10 — the Reinforcement landing zone of the unit `stat` removed in `round`. Army books 3.6.1: "At the beginning
-/// of the next round [...] you may place a new copy of it fully within 9" of any table edge, over 9" away from enemy
-/// units." The round-start arrival (`rollout::reinforcement_arrivals`) reads the same answer.
+/// D7-R12/R10 — the Reinforcement landing zone of the unit `stat` removed in `round`. Army books 3.6.1: at the next
+/// round's start, after Ambushers deploy, the owner may place a new copy wholly within 9" of a table edge and more than
+/// 9" from enemy units. The round-start arrival (`rollout::reinforcement_arrivals`) reads the same answer.
 pub fn reinforcement_zone(stat: &crate::unit::UnitStatic, round: i64, rules_epoch: u32) -> ReinforcementZone {
     ReinforcementZone {
         edge_m: stat.reinforcement.within_in * crate::IN2M,
@@ -6056,10 +6078,10 @@ pub struct ArrivalRings {
 /// D7 (M4) — the arrival rings of the unit `p` at `rules_epoch`, read off the rules registry the way the table reads
 /// them (ONE source: the Infiltrate alias set is the registry's, never a name list). Own and item-granted rules count.
 /// - Own ring: Infiltrate's when the unit carries Infiltrate itself or an alias that claims the family on the Infiltrate
-///   primitive (`reserve_claim`; Surprise Attack "Counts as having Infiltrate"), then the LARGEST `min_enemy_dist_in`
+///   primitive (`reserve_claim`; Surprise Attack reads as Infiltrate), then the LARGEST `min_enemy_dist_in`
 ///   over its rules riding that primitive (3" when none carries one, Regiments' Surprise Attack its own 1"); else 9".
 ///   From `EPOCH_132_INFILTRATE_AURA_RING` the unit's Aura Channel grants count as carried (GF Dwarf Guilds Infiltrate
-///   Aura: "This model and its unit get Infiltrate").
+///   Aura grants Infiltrate to the model and its unit).
 /// - Repel Ambushers: where the book fields it, its `min_dist_in` (12" when the entry carries none).
 /// - Ambush Beacon: its `beacon_in` (6" when the book does not field it).
 pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> ArrivalRings {
@@ -6127,6 +6149,20 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         },
         edge_band_m,
     }
+}
+
+/// The rings of a unit on the table, read with the unit it has joined or that has joined it. GF / AoF army books 3.6.1,
+/// Repel Ambushers, runs from the bearer's whole unit: from `EPOCH_199_MARK_GRANTS` one living bearer, the host or a
+/// joined Hero (`attached_hero_rules` holds living ones only), gives it to every base. `host`: the living unit `p` joined.
+pub fn arrival_rings_joined(reg: &mut crate::rules::Registries, p: &crate::state::Profile,
+    host: Option<&crate::state::Profile>, rules_epoch: u32) -> ArrivalRings {
+    let mut rings = arrival_rings(reg, p, rules_epoch);
+    if rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        let mut unit = host.unwrap_or(p).clone();
+        unit.special_rules.extend(unit.attached_hero_rules.concat());
+        rings.repel_m = rings.repel_m.max(arrival_rings(reg, &unit, rules_epoch).repel_m);
+    }
+    rings
 }
 
 /// How the deployment doors treat one unit (`deploy_unit_kind`), read off its rules and its book.
@@ -6296,7 +6332,7 @@ pub struct FieldUnit {
     pub embarked: bool,
     pub repel_m: f64,
     pub beacon_m: f64,
-    pub models: Vec<((f64, f64), f64)>,
+    pub models: Vec<((f64, f64), f64, bool)>, // centre and pad in metres, projects the beacon
 }
 
 /// D7 (M4) — what one side's units project onto an Ambush arrival.
@@ -6306,7 +6342,7 @@ pub struct ArrivalProjection {
     pub enemies: Vec<ArrivalEnemy>,
     /// The units that cast those rings (indices into the units handed in), for the human arrival warning.
     pub enemy_units: Vec<usize>,
-    /// The waiver circles a FRIENDLY arrival may use, one per model, with its unit's index.
+    /// The waiver circles a friendly arrival may use, one per beacon bearer, with its unit index.
     pub beacons: Vec<(ArrivalBeacon, usize)>,
 }
 
@@ -6315,8 +6351,7 @@ pub struct ArrivalProjection {
 /// inside a transport cast nothing (an embarked unit is in its transport, not on the table: its transport's own
 /// models ring for it; its models park on the owner's tray; ruling 10.12.). Every other alive unit rings each of
 /// its models: pad = the model's base radius (closest point to closest point), min distance = its unit's Repel
-/// Ambushers ("Enemy units using Ambush must be set up over 12" away from this model's unit"; 0 = none). An Ambush
-/// Beacon carrier ("within 6" of this model") on the table projects its circle from each model.
+/// Ambushers distance (0 if absent). Only beacon bearers project a friendly arrival circle.
 pub fn arrival_projection(units: &[FieldUnit]) -> ArrivalProjection {
     let mut out = ArrivalProjection::default();
     for (i, u) in units.iter().enumerate() {
@@ -6324,9 +6359,9 @@ pub fn arrival_projection(units: &[FieldUnit]) -> ArrivalProjection {
             continue;
         }
         out.enemy_units.push(i);
-        out.enemies.extend(u.models.iter().map(|&(pos, pad_m)| ArrivalEnemy { pos, min_dist_m: u.repel_m, pad_m }));
+        out.enemies.extend(u.models.iter().map(|&(pos, pad_m, _)| ArrivalEnemy { pos, min_dist_m: u.repel_m, pad_m }));
         if u.beacon_m > 0.0 {
-            out.beacons.extend(u.models.iter().map(|&(pos, _)| (ArrivalBeacon { pos, radius_m: u.beacon_m }, i)));
+            out.beacons.extend(u.models.iter().filter(|m| m.2).map(|&(pos, _, _)| (ArrivalBeacon { pos, radius_m: u.beacon_m }, i)));
         }
     }
     out

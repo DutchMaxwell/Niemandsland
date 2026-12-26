@@ -17,11 +17,11 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 	if session.has("landing"): return attach(session, tape)
 	var early := tape.is_empty()
 	var rule := CoreActivation.teleport_rule_name(unit)
-	if rule.is_empty() or unit.is_shaken or unit.is_destroyed() or (main.solo_ai_slots.is_empty() and not main._solo_engine_automatic()):
+	if rule.is_empty() or CoreActivation.whole_unit_shaken(unit) or SoloController.unit_gone(unit) or (main.solo_ai_slots.is_empty() and not main._solo_engine_automatic()):
 		return false
 	if early:
 		unit.unit_properties.erase("teleport_used_this_activation")
-		unit.unit_properties.erase("teleport_activation")
+		CoreActivation.rules_holder(unit).unit_properties.erase("teleport_activation")
 		if rule != "Ethereal" or not CoreActivation.is_core_unit(main, unit): return false
 	elif unit.unit_properties.get("teleport_used_this_activation", false): return false
 	var mode := AiDecision.Action.HOLD if early else int(tape[-1].kind)
@@ -71,9 +71,10 @@ static func offer(main, unit: GameUnit, tape: Array = [], session: Dictionary = 
 
 ## Replay the walked route against the core's bands with the landing cost included.
 static func _fits(main, unit: GameUnit, mode: int, entry: Dictionary) -> bool:
-	unit.unit_properties["teleport_activation"] = AiActRecorder.activation_serial
+	var props := CoreActivation.rules_holder(unit).unit_properties
+	props["teleport_activation"] = AiActRecorder.activation_serial
 	var h := CoreActivation.capture(main, false, unit)
-	unit.unit_properties.erase("teleport_activation")
+	props.erase("teleport_activation")
 	if h == 0: return false
 	var core: Object = main.solo_controller._core_node_ready()
 	var result: Dictionary = core.check_move(h, unit.unit_id,

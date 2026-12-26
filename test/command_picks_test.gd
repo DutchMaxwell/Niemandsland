@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## PICK-CHOICE (D-PICK): the owner of an AoF: Skirmish command group picks up to two friendly units during deployment,
+## PICK-CHOICE (D-PICK): the owner of a Firefight or Skirmish command group picks up to two friendly units during deployment,
 ## each pick (or take-back) is one log line and lands in `command_picks`; battle start locks the picks and fills only
 ## the units the owner left without any (CR3). Real: the main scene, its deployment phase, the unit-property sync door.
 ## An aura is picked by these clicks below rules epoch 197 only: from it (`EPOCH_197_AURA_PICKS_BEFORE_DEPLOYMENT`) the panel
@@ -81,7 +81,7 @@ func test_only_the_owner_picks_and_only_at_deployment() -> void:
 	var ai_cmd := _unit(2, "Warband", 20.0, ["Musician"])
 	var ai_friend := _unit(2, "Raider", 23.0, [])
 	assert_str(CommandPicks.toggle(_main, ai_cmd, ai_friend)).override_failure_message("the AI's unit").is_equal("only Warband's owner picks its command")
-	assert_str(CommandPicks.toggle(_main, plain, a)).is_equal("only an AoF: Skirmish command group picks the units its command reaches")
+	assert_str(CommandPicks.toggle(_main, plain, a)).is_equal("only a Firefight or Skirmish command group can pick friendly units")
 	CommandPicks.toggle(_main, cmd, a)
 	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
 	assert_array(_picks(cmd)).override_failure_message("battle start keeps the owner's pick, adds the nearest") \
@@ -278,3 +278,74 @@ func test_recipient_order_reaches_the_peer_and_survives_reload() -> void:
 		var loaded := GameUnit.from_dict(JSON.parse_string(JSON.stringify(cmd.to_dict())))
 		assert_array(CommandPicks.list_of(loaded, rule)).is_equal([b.unit_id, a.unit_id])
 	_main.network_manager = network
+
+
+func _daemon(player: int, label: String, x: float, rules: Array) -> GameUnit:
+	return ParityTable._make_unit(
+		_main,
+		{
+			"player": player,
+			"name": label,
+			"models": 1,
+			"x_in": x,
+			"z_step_in": 0.0,
+			"quality": 4,
+			"defense": 4,
+			"tough": 1,
+			"game_system": "gff",
+			"faction_folder": "daemons_of_war",
+			"rules": rules
+		},
+		{"name": "Sword", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+	)
+
+
+func test_firefight_owner_picks_sync_and_reload(
+	upgrade: String, test_parameters := [["Banner"], ["Musician"]]
+) -> void:
+	var cmd := _daemon(1, "Blood Warrior", 0.0, [upgrade])
+	var near := _daemon(1, "Blood Whipper", 3.0, [])
+	var far := _daemon(1, "War Furies", 12.0, [])
+	var network = _main.network_manager
+	var net = auto_free(preload("res://test/e2e/recording_net.gd").new())
+	_main.network_manager = net
+	net.army_manager = auto_free(OPRArmyManager.new())
+	var peer := GameUnit.from_dict(cmd.to_dict())
+	net.army_manager.game_units[peer.unit_id] = peer
+	AiActRecorder.rules_epoch = 198
+	assert_bool(BattleSim.carries_command(cmd)).is_false()
+	AiActRecorder.rules_epoch = 199
+	CommandPicks.toggle(_main, cmd, far)
+	CommandPicks.toggle(_main, cmd, near)
+	for frame in net.sent:
+		if frame.m == "sync_unit_property":
+			net.sync_unit_property.callv(frame.a)
+	_main.network_manager = network
+	var expected := [far.unit_id, near.unit_id]
+	assert_array(_picks(cmd)).is_equal(expected)
+	assert_array(_picks(peer)).is_equal(expected)
+	var loaded := GameUnit.from_dict(JSON.parse_string(JSON.stringify(cmd.to_dict())))
+	assert_array(_picks(loaded)).is_equal(expected)
+	assert_array(BattleSim._unit_profile(cmd).get("command_picks", [])).is_equal(expected)
+	assert_array(_lines).contains(
+		["Command group: Blood Warrior's command will reach War Furies and Blood Whipper (chosen)"]
+	)
+
+
+func test_firefight_computer_picks_two_nearest_friends(
+	upgrade: String, test_parameters := [["Banner"], ["Musician"]]
+) -> void:
+	var cmd := _daemon(2, "Blood Warrior", 0.0, [upgrade])
+	_daemon(1, "Enemy", 1.0, [])
+	_daemon(2, "War Furies", 12.0, [])
+	var mid := _daemon(2, "Blood Whipper", 6.0, [])
+	var near := _daemon(2, "Blood Hounds", 3.0, [])
+	var army: OPRArmyManager = _main.opr_army_manager
+	AiActRecorder.rules_epoch = 198
+	assert_array(BattleSim.default_command_picks(army)).is_empty()
+	AiActRecorder.rules_epoch = 199
+	var lines := BattleSim.default_command_picks(army)
+	assert_array(_picks(cmd)).is_equal([near.unit_id, mid.unit_id])
+	assert_array(lines).contains(
+		["Command group: Blood Warrior's %s reaches Blood Hounds and Blood Whipper" % upgrade]
+	)

@@ -10,8 +10,6 @@ extends GdUnitTestSuite
 ## seed leaves nothing to re-place around it: FT-16 covers the re-place).
 ## Real: the main scene, the drawn board, the card's Activate, the radial targeting and click, the core's volley / morale /
 ## push / fall / re-place, the "Push?" and "Place the rest" prompts and the table's own drag.
-## FINDING #3961 (R-FT2): the fall's wounds never reach the table - the model stays alive at 1/1 though the core has it dead;
-## that case is skipped with the issue.
 
 const INCH := 0.0254
 const SEED := 7
@@ -110,9 +108,7 @@ func test_a_push_off_the_ledge_falls_and_ends_no_activation(timeout := 180000) -
 
 
 ## The fall's 3 wounds remove the Tough 1 model on the table too (the core's state already has it dead).
-@warning_ignore("unused_parameter")
-func test_the_fall_wounds_land_on_the_table(timeout := 180000, do_skip := true,
-		skip_reason := "FINDING #3961: a pushed model's fall wounds never reach the table") -> void:
+func test_the_fall_wounds_land_on_the_table(timeout := 180000) -> void:
 	var r := await _push_off()
 	var moved: ModelInstance = r[0]
 	assert_bool(moved.is_alive).override_failure_message("3 wounds kill the Tough 1 model").is_false()

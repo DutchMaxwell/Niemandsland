@@ -4,11 +4,11 @@ extends GdUnitTestSuite
 ## computer answers it, although the rules core has already resolved an activation of the same unit this round. It is one:
 ## taking it back, or un-marking the unit by hand, buys no further one.
 
-const TOUGH := 18
+const TOUGH := 25
 const APART_IN := 8.0       # between the two centres
 const BASE_IN := 32.0 / 25.4   # base diameter of the test units
-const PISTOL := {"name": "Pistol", "range_in": 12, "attacks": 6, "count": 1, "rules": []}
-const BLADE := {"name": "Blade", "range_in": 0, "attacks": 6, "count": 1, "rules": []}
+const PISTOL := {"name": "Pistol", "range_in": 12, "attacks": 12, "count": 1, "rules": []}
+const BLADE := {"name": "Blade", "range_in": 0, "attacks": 12, "count": 1, "rules": []}
 const TEMPEST := {"name": "Electric Tempest", "threshold": 2, "range_in": 12, "needs_los": true,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"}, "effect": {"kind": "damage", "hits": 4, "weapon_rules": ["Surge"]}}
 
@@ -37,19 +37,20 @@ func _card() -> PromptCard:
 
 ## The carrier (P1), a second unit of its side that still waits, and a target that has acted. "H": two players at one table;
 ## "S": against the computer. So P1 is on turn all the time and the round stays open.
-func _setup(seat: String, sys := "gff", rules := ["Inquisitorial Agent"], weapon := PISTOL) -> void:
+func _setup(seat: String, sys := "gff", rules := ["Inquisitorial Agent"], weapon := PISTOL, tough := TOUGH) -> void:
 	t = await SkirmishTable.boot(self, seat)
 	agent = t.unit(sys, 1, "Agent", 1, 3, -APART_IN / 2.0, 0, weapon, rules)
 	agent.unit_properties["faction_folder"] = "human_inquisition"
 	agent.unit_properties["quality"] = 2
 	t.unit(sys, 1, "Waiting", 1, 3, -16, 10)
-	foe = t.unit(sys, 2, "Enemy", 1, TOUGH, APART_IN / 2.0, 0)
+	foe = t.unit(sys, 2, "Enemy", 1, tough, APART_IN / 2.0, 0)
 	foe.unit_properties["defense"] = 6
 	foe.is_activated = true
 
 
 func _hits() -> int:
-	return TOUGH - (foe.models[0] as ModelInstance).wounds_current
+	var m := foe.models[0] as ModelInstance
+	return m.wounds_max - m.wounds_current
 
 
 ## The carrier fires at the target; true when the shot lands.
@@ -170,3 +171,42 @@ func test_an_unmarked_unit_does_not_shoot_again(second_wind: bool, test_paramete
 		t.main.solo_begin_second_wind(agent)
 		await t.runner.simulate_frames(20)
 		assert_object(_card()).override_failure_message("Second Wind is once per game").is_null()
+
+
+## A real melee Fatigues the unit and its joined Hero. The ring's Second Wind ends it for both: at the next charge the Hero
+## strikes at his own Quality again (3+), not on unmodified 6s only. Two charges of two 12-attack blades cause at most 48
+## wounds, so the target (Tough 100) is never at half and cannot rout between them; it has no melee weapon to strike back.
+func test_the_joined_hero_rests_with_his_unit_after_a_melee() -> void:
+	await _setup("H", "gff", ["Inquisitorial Agent"], BLADE, 100)
+	var hero := t.unit("gff", 1, "Inquisitor", 1, 3, -APART_IN / 2.0, 1.3, BLADE, ["Hero", "Inquisitorial Agent"])
+	hero.unit_properties["faction_folder"] = "human_inquisition"
+	hero.unit_properties["quality"] = 3
+	EquipmentDistributor.attach_hero_to_unit(hero, agent)
+	await _charge()
+	assert_array([agent.is_fatigued, hero.is_fatigued]).override_failure_message("the melee tires both: %s" % [t.lines.slice(-6)]) \
+		.is_equal([true, true])
+	await _end()
+	await _take_second_wind()
+	assert_array([agent.is_fatigued, hero.is_fatigued]).is_equal([false, false])
+	var mark := t.lines.size()
+	await _charge()
+	var strikes: Array = t.lines.slice(mark).filter(func(l: String) -> bool: return l.ends_with("(3+)"))
+	assert_array(strikes).override_failure_message("the Hero's strike at 3+: %s" % [t.lines.slice(mark)]).is_not_empty()
+
+
+## Starts the unit, walks it up to the target and resolves the charge; the target's owner strikes back.
+func _charge() -> void:
+	assert_bool(await t.start(agent)).is_true()
+	var gap := foe.models[0].node.global_position.x - agent.models[0].node.global_position.x
+	var models := agent.get_alive_models()
+	for hero in agent.get_attached_heroes():
+		models.append_array(hero.get_alive_models())
+	await t.walk(agent, gap / SkirmishTable.INCH - BASE_IN, 0.0, CoreActivation.CAP_CHARGE, models)
+	var before := _hits()
+	SoloHarness.human_charge(t.main, agent, foe)
+	await _wait_until(func() -> bool:
+		if _card() != null:
+			_card().resolve(true)
+		return _hits() > before)
+	await t.runner.simulate_frames(30)
+	assert_int(_hits()).override_failure_message("no charge: %s" % [t.lines.slice(-6)]).is_greater(before)

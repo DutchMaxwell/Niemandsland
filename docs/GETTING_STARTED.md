@@ -96,7 +96,7 @@ After an update the start menu shows a short **What's new** sheet once (English)
 | Rotate | `R` |
 | Delete | `Del` / `Backspace` |
 | Copy / Paste / Duplicate | `Ctrl`+`C` / `V` / `D` |
-| Take back the last finished move | `Ctrl`+`Z` (until dice roll / next activation) |
+| Take back the last finished move | `Ctrl`+`Z` (until dice roll / next activation / the answer or set-up it made is confirmed) |
 | Arrange selected (rows) | `1`–`9` |
 | Arrange selected (arrow) | `Shift`+`A` |
 

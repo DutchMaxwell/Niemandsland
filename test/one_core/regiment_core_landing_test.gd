@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## A core volley's landing on an AoF:R regiment (`CoreActivation.land_step`) goes on the regiment's wound pool, as the table's
-## own pool always did. AoF: Regiments p.9: "For each wound that the unit has taken, the defending player must remove
-## one model as a casualty from the back row."
+## own pool always did. AoF: Regiments p.9: for each wound the unit has taken, the defending player removes one
+## model as a casualty from the back row.
 ## (a) `regiment.wounds_taken` counts the landed wounds; (b) the dead are the rearmost models (`Regiment.alive_mask_for_wounds`);
 ## (c) one more pooled wound after the volley revives nobody (the pool rebuilds the alive mask from the counter).
 ## RED on main: the core's ranked slots died, the counter stayed 0, and the next pooled wound revived the dead.

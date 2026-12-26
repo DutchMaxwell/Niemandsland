@@ -22,10 +22,13 @@
 //! this .so exists) finds it; if it does not, the class simply does not exist
 //! and `BattleSim.core_enabled()` is false — the GDScript path runs unchanged. Nothing in the game calls this class unless NML_CORE=1.
 
+use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Once, OnceLock};
 
 use godot::prelude::*;
 
+use nml_core::joined_auras::{joined_aura_rules, AuraItem, Member};
 use nml_core::state::{ProfileCache, Profiles, Roster};
 use nml_core::terrain::Terrain;
 use nml_core::unit::{StaticsCache, UnitStatic};
@@ -139,6 +142,8 @@ struct RosterCache {
     statics: Option<Rc<Vec<UnitStatic>>>,
     /// The header epoch the statics were built at (step 42e).
     epoch: u32,
+    /// Who bears what per unit (`nml_core::losses`): the entries for a loss were built from it.
+    rows: Vec<Vec<nml_core::losses::Row>>,
 }
 
 /// The per-GAME closure the SEARCH needs on top of a single state — the exact
@@ -199,6 +204,55 @@ pub struct NmlCore {
     dice_stream: Option<Gd<godot::classes::RandomNumberGenerator>>,
 }
 
+/// The file whose presence says a folder holds the rule files (`assets/solo/rules_mechanics_<system>.json`).
+const RULES_PROBE_FILE: &str = "assets/solo/rules_mechanics_gf.json";
+
+/// Where an instance reads the rule files from when nobody called `set_repo_root`: `env` (`$NML_CORE_REPO`), else
+/// `staged` (`CoreAssets.root()`), else `res`. In an export `res://` globalizes to "" (the files are inside the pack,
+/// which Rust cannot read), so `staged` has to come before it.
+fn default_root(env: String, staged: impl FnOnce() -> String, res: impl FnOnce() -> String) -> String {
+    if !env.is_empty() {
+        return env;
+    }
+    let dir = staged();
+    if dir.is_empty() { res() } else { dir }
+}
+
+/// `CoreAssets.root()`, asked once per process: it copies the rule files out of the pack before it answers.
+/// Empty when the script is not there (a host project without the game's scripts).
+fn staged_root() -> String {
+    static STAGED: OnceLock<String> = OnceLock::new();
+    STAGED
+        .get_or_init(|| {
+            godot::classes::ResourceLoader::singleton()
+                .load("res://scripts/solo/core_assets.gd")
+                .and_then(|mut script| script.call("root", &[]).try_to::<GString>().ok())
+                .map(|dir| dir.to_string())
+                .unwrap_or_default()
+        })
+        .clone()
+}
+
+#[cfg(test)]
+mod default_root_tests {
+    use super::default_root;
+
+    fn none() -> String {
+        String::new()
+    }
+
+    #[test]
+    fn an_export_reads_the_staged_folder_because_res_is_empty_there() {
+        assert_eq!(default_root(none(), || "/staged/".into(), none), "/staged/");
+    }
+
+    #[test]
+    fn the_environment_wins_and_res_is_the_last_resort() {
+        assert_eq!(default_root("/repo".into(), || "/staged/".into(), || "/res/".into()), "/repo");
+        assert_eq!(default_root(none(), none, || "/res/".into()), "/res/");
+    }
+}
+
 fn registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
     nml_core::rules::Entry {
         primitive: entry.get("primitive").and_then(|v| {
@@ -213,8 +267,8 @@ fn registry_entry(entry: &VarDictionary) -> nml_core::rules::Entry {
 #[godot_api]
 impl NmlCore {
     /// Where `assets/solo/rules_mechanics_<system>.json` and
-    /// `spells_mechanics_<system>.json` are read from. Default: `$NML_CORE_REPO`,
-    /// else `ProjectSettings.globalize_path("res://")`. Must be set before the
+    /// `spells_mechanics_<system>.json` are read from. Default: `default_root`
+    /// (`$NML_CORE_REPO`, else the folder `CoreAssets` staged them into). Must be set before the
     /// first capture; changing it drops the profile cache.
     #[func]
     fn set_repo_root(&mut self, path: GString) {
@@ -329,6 +383,21 @@ impl NmlCore {
         self.push(Slot { cap, statics })
     }
 
+    /// The board of `h` once `unit` left its transport and stands at `positions` (`activation::stand_after_exit`), on a new handle;
+    /// 0 when the core does not take them.
+    #[func]
+    fn stand_after_exit(&mut self, h: i64, unit: GString, positions: PackedVector3Array) -> i64 {
+        let (seams, copy) = (self.seams_for_step(), self.clone(h));
+        let Some(i) = self.index(copy) else { return 0 };
+        let at: Vec<_> = positions.as_slice().iter().map(|p| [p.x as f64, p.y as f64, p.z as f64]).collect();
+        let state = &mut self.slab[i].as_mut().unwrap().cap.state;
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let Some(stood) = nml_core::activation::stand_after_exit(state, &unit.to_string(), &at, seams, terrain) else { self.release(copy); return 0 };
+        *state = stood;
+        copy
+    }
+
     /// `BattleSim.resolve` battle_sim.gd:570-652 on a NEW handle.
     ///
     /// The action is the planner's own dictionary (`kind`, `unit`, `dest`,
@@ -416,6 +485,50 @@ impl NmlCore {
         for name in nml_core::activation::tried_spells(&slot.cap.state, &caster.to_string(), rules_epoch) {
             out.push(&GString::from(name.as_str()));
         }
+        out
+    }
+
+    /// The `tag_target:` ids the activation of `unit` in handle `h` may ask its owner (`nml_core::sim::open_pick_ids`).
+    #[func]
+    fn pick_ids(&mut self, h: i64, unit: GString) -> PackedStringArray {
+        let mut out = PackedStringArray::new();
+        let Some(i) = self.index(h) else { return out };
+        let seams = self.seams_for_step();
+        let slot = self.slab[i].as_ref().unwrap();
+        let Some(&si) = slot.cap.state.roster.index.get(&unit.to_string()) else { return out };
+        for id in nml_core::sim::open_pick_ids(&slot.statics, &slot.cap.state, si, seams) {
+            out.push(&GString::from(id.as_str()));
+        }
+        out
+    }
+
+    /// The card of the choice `id` the core asked with `options`: `{"title", "text", "ok", "cancel", "name", "max"}`, `{unit}`
+    /// in the text standing for the bearer's name; empty for a choice the core writes no card for.
+    #[func]
+    fn pick_card(&mut self, h: i64, id: GString, options: VarArray) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let Some(i) = self.index(h) else { return out };
+        let seams = self.seams_for_step();
+        let slot = self.slab[i].as_ref().unwrap();
+        let first = options.get(0).map(|v| v.to_string()).unwrap_or_default();
+        let has_max = first.starts_with("max:");
+        let max = first.strip_prefix("max:").and_then(|n| n.parse().ok()).unwrap_or(1);
+        let targets = options.len().saturating_sub(usize::from(has_max));
+        let Some(c) = nml_core::sim::pick_card_at(&slot.statics, &slot.cap.state, &id.to_string(), max, targets, seams.rules_epoch) else { return out };
+        out.set("title", c.title.as_str());
+        out.set("text", c.text.as_str());
+        out.set("ok", c.ok);
+        out.set("cancel", c.cancel);
+        if c.keep { out.set("keep", true); }
+        out.set("name", c.name.as_str());
+        out.set("max", c.max as i64);
+        let mut notes = VarDictionary::new();
+        for option in options.iter_shared().map(|v| v.to_string()) {
+            if let Some(note) = nml_core::sim::option_note(&option) {
+                notes.set(option.as_str(), note.as_str());
+            }
+        }
+        out.set("notes", &notes);
         out
     }
 
@@ -521,6 +634,37 @@ impl NmlCore {
         };
         let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams.rules_epoch);
         vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
+    }
+
+    #[func]
+    fn instinctive_check(&mut self, h: i64, unit: GString, kind: i64, targets: PackedStringArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle"); };
+        let seams = self.seams_for_step();
+        let board = self.header.as_ref().map(|hd| &hd.terrain).filter(|t| t.is_valid());
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit"); };
+        let mut refused = VarDictionary::new();
+        for t in targets.as_slice() {
+            let tk = t.to_string();
+            if let Some(why) = state.roster.index.get(&tk).copied()
+                .and_then(|ti| nml_core::sim::instinctive_target_refusal(&slot.statics, state, board, si, kind, ti, seams))
+            {
+                refused.set(tk, why);
+            }
+        }
+        let declined = targets.is_empty()
+            .then(|| nml_core::sim::instinctive_declined_line(&slot.statics, state, board, si, seams)).flatten();
+        let (mk, mt) = targets.is_empty()
+            .then(|| nml_core::sim::instinctive_mandatory_attack(&slot.statics, state, board, si, seams)).flatten()
+            .map_or((-1i64, ""), |(k, e)| (k, state.key(e)));
+        let has_valid = if targets.is_empty() {
+            mk >= 0
+        } else {
+            nml_core::sim::instinctive_has_valid(&slot.statics, state, board, si, kind == nml_core::sim::CHARGE, seams)
+        };
+        vdict! { "ok" => true, "has_valid" => has_valid, "refused" => &refused,
+            "declined" => declined.unwrap_or_default(), "mandatory_kind" => mk, "mandatory_target" => mt }
     }
 
     /// Whether this action bars a follow-up shot under the activation's Rush rule.
@@ -766,26 +910,24 @@ impl NmlCore {
     #[func]
     fn move_difficult(&mut self, h: i64, unit: GString, drop: VarDictionary) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
-        let epoch = self.seams_for_step().rules_epoch;
+        let seams = self.seams_for_step();
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
-        actcall::difficult_of(&slot.cap.state, &unit.to_string(), terrain, &drop, epoch)
+        actcall::difficult_of(&slot.cap.state, &unit.to_string(), terrain, &drop, seams)
     }
 
     /// Does the drag leg `from` -> `to` (world XZ metres) touch Difficult terrain, or do `rules` ignore it?
     /// Stateless twin of `move_difficult` for a drag with no open move session: `legs` is flat
-    /// `ax, az, bx, bz, radius_m` rows; `type_at` reads the terrain overlay (Vector3 -> terrain type).
+    /// `ax, az, bx, bz, radius_m` rows; `board` is the overlay's own board (`TerrainOverlay.sight`, rebuilt only when it changes).
     #[func]
-    fn drag_difficult(&self, rules: Variant, legs: PackedFloat64Array, type_at: Callable, rules_epoch: i64) -> bool {
+    fn drag_difficult(&self, rules: Variant, legs: PackedFloat64Array, board: Gd<sightcall::NmlSight>, rules_epoch: i64) -> bool {
         let names = rule_names(&plain::any_array(&rules));
         let epoch = u32::try_from(rules_epoch).unwrap_or(0);
         if let Some(ans) = nml_core::unit::drag_difficult_override(&names, epoch) { return ans; }
-        if !type_at.is_valid() { return false; }
-        let read = |p: [f32; 3]| i32::try_from(type_at.call(&[Vector3::new(p[0], p[1], p[2]).to_variant()]).try_to::<i64>().unwrap_or(0)).unwrap_or(0);
+        let board = board.bind();
         legs.as_slice().as_chunks::<5>().0.iter().any(|r| {
-            nml_core::gate::crosses_at([r[0] as f32, 0.0, r[1] as f32], [r[2] as f32, 0.0, r[3] as f32], r[4],
-                nml_core::terrain::is_difficult, &read)
+            nml_core::gate::crosses_difficult([r[0] as f32, 0.0, r[1] as f32], [r[2] as f32, 0.0, r[3] as f32], r[4], board.terrain(), epoch)
         })
     }
 
@@ -898,7 +1040,8 @@ impl NmlCore {
         actcall::dash_step_of(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, state)
     }
 
-    /// Read the human post-shot drag lock without running the automatic move or spending its stamp.
+    /// The step a player's unit may make after its shot: the rule, its inches (`move_in`) and the round stamp a step of
+    /// `distance_in` leaves. It moves nothing and spends nothing.
     #[func]
     fn hit_and_run_proposal(&mut self, h: i64, unit: GString, distance_in: f64, shot_round: i64, replacing: bool) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
@@ -909,7 +1052,7 @@ impl NmlCore {
         let Some(&si) = state.roster.index.get(&unit.to_string()) else { return actcall::not_ok("unknown unit") };
         let a = nml_core::sim::hit_and_run_proposal(reg, state, si, epoch, distance_in, shot_round, replacing);
         vdict! { "ok" => true, "refused" => a.refused, "hit_and_run_round" => a.hit_and_run_round,
-            "rule" => a.rule.as_str(), "log" => a.log.as_str(), "note" => a.note.as_str() }
+            "rule" => a.rule.as_str(), "move_in" => a.move_in, "log" => a.log.as_str(), "note" => a.note.as_str() }
     }
 
     /// The charge close-in (`nml_core::mv::close_in`, from `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h` (the board after the
@@ -959,12 +1102,22 @@ impl NmlCore {
     /// (XZ) for `move_in` inches inside the table's half extents `half_m` (world metres), checked by the door's legality
     /// checker; answers `movecall::aircraft_move_of` in `unit_move`'s shape (`ok` false = the table holds).
     #[func]
-    fn aircraft_move(&mut self, h: i64, unit: GString, heading: Vector2, move_in: f64, half_m: Vector2, rules_epoch: i64) -> VarDictionary {
+    #[allow(clippy::too_many_arguments)]
+    fn aircraft_move(&mut self, h: i64, unit: GString, heading: Vector2, move_in: f64, half_m: Vector2, rules_epoch: i64,
+        rows: PackedFloat64Array) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         movecall::aircraft_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), [heading.x, heading.y],
-            move_in, [half_m.x as f64, half_m.y as f64], u32::try_from(rules_epoch).unwrap_or(0))
+            move_in, [half_m.x as f64, half_m.y as f64], u32::try_from(rules_epoch).unwrap_or(0), contact_bases(&rows, rules_epoch))
+    }
+
+    /// The fraction of a flight that fits, and the clearance at its requested end in metres.
+    #[func]
+    fn aircraft_lane(&self, rows: PackedFloat64Array, delta: Vector2, half: Vector2, rules_epoch: i64) -> Vector2 {
+        let (scale, margin) = nml_core::mv::step::aircraft_lane(&contact_bases(&rows, rules_epoch),
+            [delta.x, 0.0, delta.y], [half.x as f64, half.y as f64]);
+        Vector2::new(scale as f32, margin as f32)
     }
 
     /// DOOR (T25): whether `unit` may take an activation of its own on handle `h` at `rules_epoch` — the core's
@@ -1007,8 +1160,9 @@ impl NmlCore {
     }
 
     #[func]
-    fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64) -> GString {
-        GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates))
+    fn coordinate_refusal(&self, alive: bool, via_coordinate: bool, candidates: i64, shaken: bool, rules_epoch: i64) -> GString {
+        GString::from(nml_core::round::coordinate_refusal(alive, via_coordinate, candidates, shaken,
+            rules_epoch.clamp(0, i64::from(u32::MAX)) as u32))
     }
 
     /// Positions in metres, host models followed by joined heroes in table order.
@@ -1281,7 +1435,8 @@ impl NmlCore {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
-        movecall::reach_capped_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), dist_in, from, to)
+        let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
+        movecall::reach_capped_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), dist_in, from, to, epoch)
     }
 
     /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from
@@ -1391,28 +1546,33 @@ impl NmlCore {
         nml_core::sim::tracks_second_wind_start(u32::try_from(epoch).unwrap_or(0))
     }
 
-    /// Army order. After the five unit facts come the hero count, (alive, rule count) pairs and host fractions.
+    /// Army order. After the five unit facts (`second_wind_host`) come the hero count, (alive, rule count) pairs and host fractions.
     #[func]
     fn second_wind_pool(&self, rows: VarArray, uses: i64, starting: i64, epoch: i64, selected: i64) -> VarDictionary {
         let epoch = u32::try_from(epoch).unwrap_or(0);
         let mut pool = nml_core::sim::SecondWindPool::default();
         let mut eligible = PackedInt64Array::new();
-        for (i, row) in rows.iter_shared().enumerate() {
-            let Ok(v) = row.try_to::<PackedInt64Array>() else { return actcall::not_ok("carrier row"); };
-            let &[alive, reserve, attached, activated, used, count, ref tail @ ..] = v.as_slice()
+        let Ok(rows) = rows.iter_shared().map(|r| r.try_to::<PackedInt64Array>()).collect::<Result<Vec<_>, _>>()
+            else { return actcall::not_ok("carrier row"); };
+        let Some(facts) = rows.iter().map(|v| v.as_slice().first_chunk::<5>().copied()).collect::<Option<Vec<_>>>()
+            else { return actcall::not_ok("carrier facts"); };
+        for (i, v) in rows.iter().enumerate() {
+            let &[alive, reserve, _, activated, _, count, ref tail @ ..] = v.as_slice()
                 else { return actcall::not_ok("carrier facts"); };
+            let (attached, used) = nml_core::sim::second_wind_host(epoch, &facts, i);
             let Some((heroes, fractions)) = usize::try_from(count).ok().and_then(|n| n.checked_mul(2))
                 .and_then(|n| tail.split_at_checked(n)) else { return actcall::not_ok("joined heroes"); };
             let (joined, _) = heroes.as_chunks::<2>();
             let members = joined.iter().map(|&[alive, rules]| (alive, rules > 0));
             if !nml_core::sim::second_wind_members(epoch, members) { continue; }
-            if pool.offer(alive, reserve != 0, attached != 0, activated != 0, used != 0, fractions) {
+            if pool.offer(alive, reserve != 0, attached, activated != 0, used, fractions) {
                 eligible.push(i as i64);
             }
         }
         let start = (starting >= 0).then_some(starting);
         let reopen = pool.reopen(uses, start, eligible.as_slice(), selected).map(|d| {
-            vdict! { "uses" => d.uses, "used" => d.used, "activated" => d.activated, "fatigued" => d.fatigued }
+            vdict! { "uses" => d.uses, "used" => d.used, "activated" => d.activated, "fatigued" => d.fatigued,
+                "locks_open" => nml_core::sim::second_wind_opens_locks(epoch) }
         }).unwrap_or_default();
         vdict! { "ok" => true, "eligible" => &eligible, "starting" => pool.starting,
             "open" => pool.open(uses, start), "reopen" => &reopen }
@@ -1446,18 +1606,23 @@ impl NmlCore {
         nml_core::round::round_start_beats(rules_epoch.clamp(0, i64::from(u32::MAX)) as u32).iter().map(|b| GString::from(*b)).collect()
     }
 
-    /// One Growth Markers registry entry at the round sweep, without mutating its carrier.
+    /// One Growth Markers registry entry at the round sweep, without mutating its carrier. `flags` also names the `rule` and
+    /// gives the whole `unit` it is on (`AiEv.rules_view` of the host), for the rules that ask for most models.
     #[func]
     fn growth_round_award(&self, epoch: i64, opening: bool, flags: VarDictionary, params: VarDictionary, before: i64) -> VarDictionary {
-        use nml_core::round::{growth_round_award, GrowthCarrier};
+        use nml_core::round::{growth_needs_most, growth_round_award, GrowthCarrier};
         let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
+        let rule = flags.get("rule").map_or(String::new(), |v| plain::text(&v));
+        let (host, heroes) = plain::rules_unit(&plain::sub_dict(&flags, "unit"));
+        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
         let carrier = GrowthCarrier {
+            minority: growth_needs_most(&rule, epoch)
+                && !nml_core::unit::table_rule_on(&host, &heroes, &rule, nml_core::unit::TableQuantifier::Most, epoch),
             alive: flag("alive"), reserve: flag("reserve"), attached: flag("attached"),
             shaken: flag("shaken"), host_shaken: flag("host_shaken"),
         };
         let per_round = plain::flag(&params.get("per_round").unwrap_or_default());
         let cap = params.get("max_markers").map_or(4, |v| plain::int(&v));
-        let epoch = epoch.clamp(0, i64::from(u32::MAX)) as u32;
         let mut out = VarDictionary::new();
         if let Some((reason, after)) = growth_round_award(epoch, opening, carrier, per_round, before, cap) {
             out.set("reason", reason);
@@ -1487,17 +1652,17 @@ impl NmlCore {
 
     /// Empty when the owner may act. The host mirrors the correction to its peers.
     #[func]
-    fn seat_refusal(&self, automatic: bool, on_turn: i64, owner: i64) -> VarDictionary {
-        let Some(r) = nml_core::round::seat_refusal(automatic, on_turn, owner) else {
+    fn seat_refusal(&self, automatic: bool, on_turn: i64, owner: i64, placing: i64) -> VarDictionary {
+        let Some(r) = nml_core::round::seat_refusal(automatic, on_turn, owner, placing) else {
             return VarDictionary::new();
         };
-        vdict! { "side" => r.side, "activated" => r.activated, "round" => r.round }
+        vdict! { "side" => r.side, "activated" => r.activated, "round" => r.round, "message" => r.message.as_str() }
     }
 
     /// One packed row per hotseat unit, in the order documented by `round::hotseat_round`.
     #[func]
     fn hotseat_round(&self, rows: PackedInt64Array) -> VarDictionary {
-        let (facts, rest) = rows.as_slice().as_chunks::<4>();
+        let (facts, rest) = rows.as_slice().as_chunks::<6>();
         if !rest.is_empty() { return actcall::not_ok("hotseat rows"); }
         let ([a, b], spent) = nml_core::round::hotseat_round(facts);
         let counts = vdict! { 1 => a as i64, 2 => b as i64 };
@@ -1589,7 +1754,14 @@ impl NmlCore {
         let terrain = self.header.as_ref().map_or(&absent, |hd| &hd.terrain);
         let (mut out, next, meta, statics) = {
             let s = self.slab[i].as_ref().unwrap();
-            let (out, next) = roundcall::dangerous_step_of(&s.cap.state, nml_core::dangerous::step_dangerous(&s.statics, &s.cap.state, &unit.to_string(), terrain, &args, seams, &faces, &choice.to_string()));
+            let (mut out, next) = roundcall::dangerous_step_of(&s.cap.state, nml_core::dangerous::step_dangerous(&s.statics, &s.cap.state, &unit.to_string(), terrain, &args, seams, &faces, &choice.to_string()));
+            if let Some(st) = &next {
+                if st.feats_used != s.cap.state.feats_used
+                    || st.growth_regenerative_strength != s.cap.state.growth_regenerative_strength
+                {
+                    out.set("delta", &actcall::delta_array(&s.cap.state, st, &s.statics, seams.rules_epoch));
+                }
+            }
             (out, next, (s.cap.extras.clone(), s.cap.mask.clone(), s.cap.has_los), Rc::clone(&s.statics))
         };
         if let Some(state) = next { out.set("handle", self.push(Slot { cap: Captured { state, extras: meta.0, mask: meta.1, has_los: meta.2, dropped: Vec::new() }, statics })); }
@@ -1656,8 +1828,10 @@ impl NmlCore {
             let slot = self.slab[i].as_ref().unwrap();
             nml_core::effect::step_effect_hits(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces, ch)
         };
-        let mut out = roundcall::effect_step_of(step, &self.slab[i].as_ref().unwrap().cap.state);
+        let slot = self.slab[i].as_ref().unwrap();
+        let mut out = roundcall::effect_step_of(step, &slot.cap.state);
         if let Some(st) = next_state {
+            out.set("delta", &actcall::delta_array(&slot.cap.state, &st, &slot.statics, seams.rules_epoch));
             let mut copy = self.copy_of(h).unwrap();
             copy.0.state = st;
             out.set("handle", self.push(Slot { cap: copy.0, statics: copy.1 }));
@@ -1692,6 +1866,23 @@ impl NmlCore {
             .iter()
             .map(|&u| GString::from(slot.cap.state.key(u)))
             .collect()
+    }
+
+    /// Who pays `threshold` for a cast of `caster` on this board (`nml_core::sim::cast_payers`): `[[unit key, tokens]..]` in
+    /// spend order, the caster first; empty when they hold fewer, or for an unknown handle or unit.
+    #[func]
+    fn cast_payers(&mut self, h: i64, caster: GString, threshold: i64) -> VarArray {
+        self.last_error.clear();
+        let Some(i) = self.index(h) else { return VarArray::new() };
+        let seams = self.seams_for_step();
+        let slot = self.slab[i].as_ref().unwrap();
+        let state = &slot.cap.state;
+        let Some(&ci) = state.roster.index.get(&caster.to_string()) else { return VarArray::new() };
+        let rows = nml_core::sim::cast_payers(&slot.statics, state, ci, threshold, seams).unwrap_or_default();
+        rows.iter().enumerate().map(|(i, &(u, n))| {
+            let key = if i == 0 { state.key(u).to_string() } else { nml_core::sim::lender_key(&slot.statics, state, u) };
+            varray![&GString::from(&key), n].to_variant()
+        }).collect()
     }
 
     /// Extended Buff Range: the keys of the friendly units `caster`'s unit relays the rule to
@@ -1824,9 +2015,10 @@ impl NmlCore {
         // the first activation, so a broken registry path is a `set_game_header`
         // failure and not a mid-game decline.
         let reg = self.reg.as_mut().unwrap();
-        let _ = self.scache.get(reg, &profiles);
+        let pcache = ProfileCache::for_game(Rc::clone(&profiles), reg, knobs.rules_epoch);
+        let _ = self.scache.get(reg, pcache.game());
         self.header = Some(GameHeader {
-            pcache: ProfileCache::new(Rc::clone(&profiles)),
+            pcache,
             profiles,
             terrain,
             knobs,
@@ -1890,7 +2082,7 @@ impl NmlCore {
         };
         let added = (joined.list.len() - h.profiles.list.len()) as i64;
         let joined = Rc::new(joined);
-        h.pcache = ProfileCache::new(Rc::clone(&joined));
+        h.pcache = ProfileCache::for_game(Rc::clone(&joined), self.reg.as_mut().unwrap(), h.knobs.rules_epoch);
         h.profiles = joined;
         h.keys.clear();
         h.roster = None;
@@ -2239,14 +2431,19 @@ impl NmlCore {
         out
     }
 
+    #[func]
+    fn carries_command(&self, system: GString, rules: PackedStringArray, rules_epoch: i64) -> bool {
+        let rules: Vec<String> = rules.as_slice().iter().map(|r| r.to_string()).collect();
+        nml_core::rules::carries_command(&system.to_string(), &rules, rules_epoch as u32)
+    }
+
     /// Ruling D16 (CMD-ROUNDTRIP CR3): the default command-group picks the table writes into a unit at game start - empty
     /// unless a unit of `system` with `rules` carries a command group; else the two nearest living friendly units of
     /// `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres), ties by key. `at` = the unit's model centre.
     /// The rule itself is `rules::default_command_picks_of`; this only converts.
     #[func]
-    fn default_command_picks(&self, system: GString, rules: PackedStringArray, player: i64, at: Vector2, others: VarArray) -> PackedStringArray {
-        let rules: Vec<String> = rules.as_slice().iter().map(|r| r.to_string()).collect();
-        if !nml_core::rules::carries_command(&system.to_string(), &rules) {
+    fn default_command_picks(&self, system: GString, rules: PackedStringArray, player: i64, at: Vector2, others: VarArray, rules_epoch: i64) -> PackedStringArray {
+        if !self.carries_command(system, rules, rules_epoch) {
             return PackedStringArray::new();
         }
         let others: Vec<(String, i64, bool, [f64; 2])> = others.iter_shared().filter_map(|v| {
@@ -2324,7 +2521,8 @@ impl NmlCore {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
-        nml_core::unit::quick_shot_allows(reg, &crate::plain::profile_of(&profile), &own, &target, rules_epoch.max(0) as u32)
+        let own_dead = profile.get("own_dead").is_some_and(|v| v.booleanize());
+        nml_core::unit::quick_shot_allows(reg, &crate::plain::profile_of(&profile), own_dead, &own, &target, rules_epoch.max(0) as u32)
     }
 
     /// MOR-15 (rules 3.6, `EPOCH_73_V36`): a WEAPON-borne "Spell Amplifier" adds its `casting_mod` to the bearer's own
@@ -2687,6 +2885,20 @@ impl NmlCore {
             .iter().map(|b| GString::from(b.as_str())).collect()
     }
 
+    /// The auras in `carried` (a model's items) that lend its unit a rule (`unit::lent_auras`): `granted` = the names the unit has
+    /// from an aura, `heroes` = the rules of its living joined Heroes. Any array type, as the import has them.
+    #[func]
+    fn lent_auras(
+        &mut self, system: GString, faction: GString, carried: Variant, granted: Variant, heroes: Variant, rules_epoch: i64,
+    ) -> VarArray {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let lent = nml_core::unit::lent_auras(reg, &system.to_string(), &faction.to_string(), &names(&carried), &names(&granted),
+            &names(&heroes), u32::try_from(rules_epoch).unwrap_or(0));
+        lent.iter().map(|a| a.to_variant()).collect()
+    }
+
     /// The name the core reads a picked skirmish aura grant `rule` ("<X> (aura)") under, for `system` / `faction` at
     /// `rules_epoch` (`unit::picked_aura_read`), "" when the grant is read as it stands: the table's solo "not automated"
     /// note stays silent for a grant the core plays this way. The rule is the core's; this only converts.
@@ -2774,6 +2986,52 @@ impl NmlCore {
         }
     }
 
+    /// The name the move bands look the rule `rule` of a unit of `system` / `faction` up under (`unit::move_rule_read`).
+    #[func]
+    fn move_rule_read(&mut self, system: GString, faction: GString, rule: GString, rules_epoch: i64) -> GString {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let read = nml_core::unit::move_rule_read(reg, &system.to_string(), &faction.to_string(), &rule.to_string(), rules_epoch.max(0) as u32);
+        GString::from(read.as_str())
+    }
+
+    /// What member `me` of a joined unit reads (`joined_auras::joined_aura_rules`): `{rules, lost}`. `members` = one
+    /// `[living models, rules, the names an aura gave it, items]` each, an item `[rules, per carrier: it lives]`. An imported army
+    /// has typed lists (`Array[String]`), so each list is read as any array; an entry the core leaves stays as it is.
+    #[func]
+    fn joined_aura_rules(&mut self, system: GString, faction: GString, rules: Variant, me: i64, members: VarArray, rules_epoch: i64) -> VarDictionary {
+        let names = |v: &Variant| plain::any_array(v).iter_shared().map(|r| plain::text(&r)).collect::<Vec<_>>();
+        let item = |v: Variant| plain::any_array(&v);
+        let members: Vec<Member> = members.iter_shared().map(item).map(|m| Member {
+            alive: plain::int(&m.at(0)) > 0,
+            rules: names(&m.at(1)),
+            lent: names(&m.at(2)),
+            items: plain::any_array(&m.at(3)).iter_shared().map(item)
+                .map(|i| AuraItem { rules: names(&i.at(0)), carriers: plain::any_array(&i.at(1)).iter_shared().map(|c| c.booleanize()).collect() }).collect(),
+        }).collect();
+        let (own, me) = (names(&rules), usize::try_from(me).unwrap_or(usize::MAX));
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let read = joined_aura_rules(reg, &system.to_string(), &faction.to_string(), &own, me, &members,
+            u32::try_from(rules_epoch).unwrap_or(0));
+        let printed = plain::any_array(&rules);
+        let kept = printed.iter_shared().zip(own.iter().zip(&read));
+        let rules: VarArray = kept.filter_map(|(entry, (was, now))| now.as_ref().map(|n| if n == was { entry } else { n.to_variant() })).collect();
+        let lost = own.iter().zip(&read).filter(|(_, now)| now.is_none()).map(|(was, _)| was.to_variant());
+        vdict! { "rules" => &rules, "lost" => &lost.collect::<VarArray>() }
+    }
+
+    /// The bands `[advance, rush, charge]` self-play's list import gives a unit with `rules` (`activation::captured_move_bands`).
+    /// No game path asks it: the suite that walks every rule row holds it to the table's own bands.
+    #[func]
+    fn captured_move_bands(&mut self, system: GString, faction: GString, rules: PackedStringArray, rules_epoch: i64) -> PackedFloat64Array {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let rules: Vec<String> = rules.as_slice().iter().map(GString::to_string).collect();
+        let bands = nml_core::activation::captured_move_bands(reg, &system.to_string(), &faction.to_string(), &rules, rules_epoch.max(0) as u32);
+        PackedFloat64Array::from(&bands[..])
+    }
+
     /// One ordered list of base names for all passes over the same movement rules. Retain duplicates and Aura.
     #[func]
     fn movement_rule_names(&self, rules: PackedStringArray) -> PackedStringArray {
@@ -2813,16 +3071,20 @@ impl NmlCore {
 
     /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
     /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
-    /// `view` is `AiEv.rules_view` (its `special_rules` and `alive`).
+    /// `view` is `AiEv.rules_view` (its `special_rules`, `alive` and `game_system`), read as its system's book at `rules_epoch`.
     #[func]
-    fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64) -> VarDictionary {
-        let rules = &crate::plain::table_member(&view).p.special_rules;
+    fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64, rules_epoch: i64) -> VarDictionary {
+        let member = crate::plain::table_member(&view);
+        let rules = &member.p.special_rules;
+        let system = member.p.game_system.as_str();
+        let epoch = u32::try_from(rules_epoch.max(0)).unwrap_or(0);
         let alive = view.get("alive").map_or(0, |v| plain::int(&v));
         let group = nml_core::caster_tokens::is_group(rules);
         vdict! {
-            "value" => nml_core::caster_tokens::value(rules, alive),
+            "value" => nml_core::caster_tokens::value(rules, alive, system, epoch),
             "group" => group,
-            "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive),
+            "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive, system, epoch),
+            "lends" => nml_core::caster_tokens::lends_value(rules),
         }
     }
 
@@ -2899,6 +3161,13 @@ impl NmlCore {
         nml_core::unit::chain_holder(host.alive, heroes.iter().map(|h| h.alive), epoch).map_or(-1, |k| k as i64)
     }
 
+    /// `unit::rules_holder`: which member's printed rules answer for the joined unit `view` (`AiEv.rules_view`), 0 the host.
+    #[func]
+    fn rules_holder(&self, view: VarDictionary, rules_epoch: i64) -> i64 {
+        let ((host, heroes), system) = (crate::plain::rules_unit(&view), view.get("game_system").map_or_else(String::new, |v| crate::plain::text(&v)));
+        nml_core::unit::rules_holder(&system, host.alive, heroes.iter().map(|h| h.alive), u32::try_from(rules_epoch).unwrap_or(0)) as i64
+    }
+
     /// The living models of the joined unit `view` (`AiEv.rules_view`): the host's own plus each attached hero's
     /// (`unit::combined_alive`, the resolver's `sim::combined_alive`). The table's `SoloController.combined_alive`
     /// asks it; the rule is the core's, this only converts.
@@ -2941,6 +3210,25 @@ impl NmlCore {
     #[func]
     fn targeting_refusal(&self, activated: bool, owner: i64, on_turn: Variant) -> GString {
         GString::from(nml_core::activation::targeting_refusal(activated, owner, on_turn.try_to::<i64>().ok()))
+    }
+
+    /// GF Core Rules v3.6.1 p.1, Shaken: why a Shaken unit (host or living joined Hero) cannot cast, or "" when it may.
+    #[func]
+    fn shaken_idle_refusal(&self, host_shaken: bool, hero_shaken: bool, rules_epoch: i64) -> GString {
+        GString::from(nml_core::activation::shaken_idle_refusal(host_shaken, hero_shaken,
+            rules_epoch.clamp(0, i64::from(u32::MAX)) as u32))
+    }
+
+    /// GF Core Rules v3.6.1 p.1, Shaken: whether the whole unit is Shaken from the table's flags (`host` and each
+    /// joined Hero as `[alive, shaken]`). From EPOCH_199_MARK_GRANTS any living member counts; below 199 only the host.
+    #[func]
+    fn whole_unit_shaken(&self, host_alive: bool, host_shaken: bool, heroes: VarArray, rules_epoch: i64) -> bool {
+        let rows: Vec<(bool, bool)> = heroes.iter_shared().map(|h| {
+            let r = h.try_to::<VarArray>().unwrap_or_default();
+            (r.get(0).map(|v| plain::flag(&v)).unwrap_or(false), r.get(1).map(|v| plain::flag(&v)).unwrap_or(false))
+        }).collect();
+        nml_core::sim::whole_unit_shaken_flags(host_alive, host_shaken, &rows,
+            rules_epoch.clamp(0, i64::from(u32::MAX)) as u32)
     }
 
     /// U23a prove-only: one drag's ordered guards, marshalled from the table's facts.
@@ -3128,7 +3416,9 @@ impl NmlCore {
     fn arrival_rings(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
-        let r = nml_core::deployment::arrival_rings(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        // A joined Hero brings the profile of the living unit it joined (`host`).
+        let host = profile.get("host").and_then(|h| h.try_to::<VarDictionary>().ok()).map(|h| crate::plain::profile_of(&h));
+        let r = nml_core::deployment::arrival_rings_joined(reg, &crate::plain::profile_of(&profile), host.as_ref(), rules_epoch.max(0) as u32);
         let mut d = VarDictionary::new();
         d.set("ring_m", r.ring_m);
         d.set("repel_m", r.repel_m);
@@ -3270,7 +3560,7 @@ impl NmlCore {
             let models = d.get("models").and_then(|m| m.try_to::<VarArray>().ok()).map(|ms| ms.iter_shared().filter_map(|m| {
                 let m = m.try_to::<VarArray>().ok()?;
                 let p = m.get(0)?.try_to::<Vector2>().ok()?;
-                Some(((f64::from(p.x), f64::from(p.y)), num(m.get(1))?))
+                Some(((f64::from(p.x), f64::from(p.y)), num(m.get(1))?, m.get(2).is_none_or(|v| plain::flag(&v))))
             }).collect()).unwrap_or_default();
             nml_core::deployment::FieldUnit {
                 alive: flag(&d, "alive"),
@@ -3744,6 +4034,8 @@ impl NmlCore {
                 attached: plain::flag(&d.get("attached").unwrap_or_default()),
                 conduit_in: d.get("conduit_in").map(|v| plain::num(&v)),
                 bases: contact_bases(&bases, plain::int(&request.get("epoch").unwrap_or_default())),
+                origin: d.get("origin").and_then(|v| v.try_to::<PackedFloat64Array>().ok())
+                    .map(|b| contact_bases(&b, plain::int(&request.get("epoch").unwrap_or_default()))),
                 unit: plain::int(&d.get("of").unwrap_or_default()),
                 shaken: plain::flag(&d.get("shaken").unwrap_or_default()),
                 conduit_needs_steady: d.get("steady").map(|v| plain::flag(&v)).unwrap_or(true),
@@ -3896,9 +4188,10 @@ impl NmlCore {
     }
 
     /// Legal next wound-allocation slots after partial clicks (`sim::wound_alloc_options`) on captured board handle `h`,
-    /// reusing `hero_blocked_by_host` and `wounded_tough_lead`. `rules_epoch < 0` uses the header epoch; fails closed.
+    /// reusing `hero_blocked_by_host` and `wounded_tough_lead`. `rules_epoch < 0` uses the header epoch; fails closed. `deadly` = the
+    /// question's own list (`need_choice`), the first picks place it.
     #[func]
-    fn wound_alloc_options(&mut self, h: i64, unit: GString, picks: PackedInt64Array, rules_epoch: i64) -> VarDictionary {
+    fn wound_alloc_options(&mut self, h: i64, unit: GString, picks: PackedInt64Array, rules_epoch: i64, deadly: PackedInt64Array) -> VarDictionary {
         let Some(slot_idx) = self.index(h) else { return VarDictionary::new(); };
         let epoch = if rules_epoch < 0 { Ok(self.seams_for_step().rules_epoch) } else {
             u32::try_from(rules_epoch).map_err(|_| format!("invalid wound_alloc_options rules_epoch: {rules_epoch}"))
@@ -3910,7 +4203,7 @@ impl NmlCore {
         self.deploy_call("wound_alloc_options", || {
             let (ep, picks_u, st) = (epoch?, picks_res?, state.ok_or_else(|| format!("handle {h} is not live"))?);
             let &ti = st.roster.index.get(&unit_key).ok_or_else(|| format!("unknown unit \"{unit_key}\" in handle {h}"))?;
-            let out = nml_core::sim::wound_alloc_options(&st, ti, &picks_u, ep);
+            let out = nml_core::sim::wound_alloc_options(&st, ti, &picks_u, deadly.as_slice(), ep);
             let idx = |v: &[usize]| -> PackedInt64Array { v.iter().map(|&x| x as i64).collect() };
             let mut d = VarDictionary::new();
             d.set("ok", true);
@@ -3921,6 +4214,7 @@ impl NmlCore {
             d.set("total_remaining", out.total_remaining);
             d.set("tough_lead", out.tough_lead.map_or(-1i64, |i| i as i64));
             d.set("tough_blocked", &idx(&out.tough_blocked));
+            d.set("deals", out.deals);
             Ok(d)
         })
     }
@@ -4441,6 +4735,28 @@ impl NmlCore {
     #[func]
     fn redeploy_first_side(&self, roll_off_winner: i64) -> i64 {
         nml_core::deployment::redeploy_first_side(roll_off_winner)
+    }
+
+    /// Re-Deployment with players (`deployment::redeploy_turns`): the sides still to answer, one entry per unit they may
+    /// move. `sides[i]` / `caps[i]` = a carrier's side and its `max_units`; `used` / `passed` = the answers so far.
+    #[func]
+    fn redeploy_turns(&self, sides: PackedInt64Array, caps: PackedInt64Array, first: i64, used: PackedInt64Array, passed: PackedInt64Array) -> PackedInt64Array {
+        let rows: Vec<(i64, i64)> = sides.as_slice().iter().zip(caps.as_slice()).map(|(&s, &c)| (s, c)).collect();
+        nml_core::deployment::redeploy_turns(&rows, first, used.as_slice(), passed.as_slice()).into_iter().collect()
+    }
+
+    /// The verdict on what the side on turn moved (`deployment::redeploy_move`): `{"ok": true, "unit": id | ""}` or
+    /// `{"ok": false, "reason"}`.
+    #[func]
+    fn redeploy_move(&self, moved: PackedStringArray, done: PackedStringArray) -> VarDictionary {
+        let list = |a: &PackedStringArray| a.as_slice().iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let (moved, done) = (list(&moved), list(&done));
+        let mut d = VarDictionary::new();
+        match nml_core::deployment::redeploy_move(&moved, &done) {
+            Ok(unit) => { d.set("ok", true); d.set("unit", unit.unwrap_or("")); }
+            Err(why) => { d.set("ok", false); d.set("reason", why); }
+        }
+        d
     }
 
     /// The seeded 48 x 48 in heightfield board for `seed` (`nml_core::boardgen`, point-symmetric): `cells` (`level` 0-3,
@@ -5193,6 +5509,7 @@ impl NmlCore {
         d.set("duration", r.duration.as_str());
         if let Some(value) = r.used { d.set("used", value); }
         if r.no_live_grant { d.set("no_live_grant", true); }
+        if fields.get("model").is_some_and(|v| plain::flag(&v)) { d.set("model", true); }
         d
     }
 
@@ -5535,7 +5852,7 @@ impl NmlCore {
     }
 
     /// GF 3.6.1 pp. 1–2 Caster(X): the ordered cast payment (`spell::cast_payment`) from the spell's actual
-    /// `cost`, `threshold` and boost/interference payers at the requested or header epoch; answers `{"ok", "debits", "why"}`.
+    /// `cost`, `threshold` (`lent` = its part paid by Spell Accumulators) and boost/interference payers at the requested or header epoch; answers `{"ok", "debits", "why"}`.
     #[func]
     fn cast_payment(&self, request: VarDictionary) -> VarDictionary {
         let reply = |ok: bool, debits: Vec<(String, i64)>, why: String| {
@@ -5551,8 +5868,9 @@ impl NmlCore {
             out
         };
         let num = |k: &str| request.get(k).map_or(0, |v| plain::int(&v));
-        let (Some(tokens), Some(bs), Some(ins)) = (
+        let (Some(tokens), Some(lent), Some(bs), Some(ins)) = (
             actcall::payers_of(request.get("tokens")),
+            actcall::payers_of(request.get("lent")),
             actcall::payers_of(request.get("boost_sources")),
             actcall::payers_of(request.get("interference_sources")),
         ) else { return reply(false, Vec::new(), "tokens/sources is not a payer list".into()) };
@@ -5560,7 +5878,7 @@ impl NmlCore {
         let rules_epoch = request.get("rules_epoch").map_or_else(
             || self.header.as_ref().map_or(nml_core::acts::CURRENT_RULES_EPOCH, |h| h.knobs.rules_epoch),
             |v| u32::try_from(plain::int(&v)).unwrap_or(0));
-        match nml_core::spell::cast_payment(num("cost"), &caster, num("threshold"), num("boost"), &bs,
+        match nml_core::spell::cast_payment(num("cost"), &caster, num("threshold"), &lent, num("boost"), &bs,
             num("interference"), &ins, rules_epoch, |key| tokens.iter().find(|(k, _)| k == key).map(|(_, n)| *n)) {
             Ok(debits) => reply(true, debits, String::new()),
             Err(err) => reply(false, Vec::new(), err.message(&plain::text(&request.get("spell").unwrap_or_default()), str::to_string)),
@@ -6048,6 +6366,7 @@ impl NmlCore {
         if let Some(pick) = receipt.pick {
             out.set("target_index", pick.target_index as i64); out.set("rule_name", pick.rule_name);
             out.set("strafe_round", pick.strafe_round); out.set("unsupported_target", pick.unsupported_target);
+            out.set("crossed", &PackedInt64Array::from_iter(pick.crossed.iter().map(|&i| i as i64)));
         }
         out
     }
@@ -6351,17 +6670,21 @@ impl NmlCore {
     }
 
     fn root(&mut self) -> String {
-        if self.repo_root.is_none() {
-            let env = std::env::var("NML_CORE_REPO").unwrap_or_default();
-            self.repo_root = Some(if env.is_empty() {
-                godot::classes::ProjectSettings::singleton()
-                    .globalize_path("res://")
-                    .to_string()
-            } else {
-                env
-            });
+        let root = self.repo_root.get_or_insert_with(|| {
+            default_root(
+                std::env::var("NML_CORE_REPO").unwrap_or_default(),
+                staged_root,
+                || godot::classes::ProjectSettings::singleton().globalize_path("res://").to_string(),
+            )
+        });
+        let root = root.clone();
+        // Never silent: without the files every rule question answers empty, which reads like "no such rule".
+        if self.reg.is_none() && !Path::new(&root).join(RULES_PROBE_FILE).is_file() {
+            self.last_error = format!("rule files not readable under '{root}': rule questions answer empty");
+            static SAID: Once = Once::new();
+            SAID.call_once(|| godot_error!("NmlCore: {}", self.last_error));
         }
-        self.repo_root.clone().unwrap()
+        root
     }
 
     /// Builds (or reuses) the profile table, roster and static closure for the
@@ -6370,10 +6693,11 @@ impl NmlCore {
         // Step 42e: the closure is kept only while the units' profiles (and the header epoch) are the ones it was built
         // from. A unit keeps its key when a spell grant adds or revokes a rule, a joined hero falls or a Caster Group loses
         // models - but its profile changes, and the next capture must read that one.
-        let (profiles, roster) = plain::build_roster(plain)?;
+        let (mut profiles, roster) = plain::build_roster(plain)?;
         let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
-        if self.cache.statics.is_some() && self.cache.keys == keys && self.cache.epoch == epoch
-            && self.cache.profiles.as_ref().is_some_and(|p| p.list == profiles.list) {
+        let rows: Vec<_> = plain::dyn_profiles(plain).into_iter().map(|d| d.map_or_else(Vec::new, |d| d.joined)).collect();
+        if self.cache.statics.is_some() && self.cache.keys == keys && self.cache.epoch == epoch && self.cache.rows == rows
+            && self.cache.profiles.as_ref().is_some_and(|p| p.list.starts_with(&profiles.list)) {
             return Ok(());
         }
         let root = self.root();
@@ -6381,9 +6705,12 @@ impl NmlCore {
             self.reg = Some(Registries::new(&root));
         }
         let reg = self.reg.as_mut().unwrap();
+        rows.iter().for_each(|r| nml_core::losses::enter(&mut profiles, reg, epoch, r));
+        profiles.lend(&nml_core::mods::lent_by_spells(reg, &profiles, epoch));
         let statics: Vec<UnitStatic> = profiles.list.iter().map(|p| UnitStatic::build_for(reg, p, epoch)).collect();
         self.cache.keys = keys.to_vec();
         self.cache.epoch = epoch;
+        self.cache.rows = rows;
         self.cache.profiles = Some(Rc::new(profiles));
         self.cache.roster = Some(Rc::new(roster));
         self.cache.statics = Some(Rc::new(statics));
@@ -6664,6 +6991,7 @@ fn casualty_models_of(rows: &VarArray) -> Vec<nml_core::casualty::CasualtyModel>
             index: int_of("index").and_then(|x| usize::try_from(x).ok()).unwrap_or(i),
             weapons: d.get("weapons").map(|x| plain::any_array(&x).iter_shared().map(|w| w.to_string()).collect()).unwrap_or_default(),
             equipment: int_of("equipment").map_or(0, |x| x.clamp(0, u16::MAX as i64) as u16),
+            auras: d.get("auras").map(|x| plain::any_array(&x).iter_shared().map(|a| a.to_string()).collect()).unwrap_or_default(),
             wounds_max,
             wounds_current: int_of("wounds").unwrap_or(wounds_max),
             pos: d.get("pos").and_then(|x| x.try_to::<Vector3>().ok()).map(|p| [p.x as f64, p.y as f64, p.z as f64]),

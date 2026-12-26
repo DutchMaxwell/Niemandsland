@@ -31,6 +31,15 @@ func _frames(n: int) -> void:
 		await get_tree().process_frame
 
 
+func _wait_until(cond: Callable, ms := 3000) -> bool:
+	var until := Time.get_ticks_msec() + ms
+	while Time.get_ticks_msec() < until:
+		if cond.call():
+			return true
+		await _frames(1)
+	return cond.call()
+
+
 func _dialog_titled(title: String) -> Window:
 	for n: Node in _menu.get_children():
 		if n is Window and (n as Window).title == title and not n.is_queued_for_deletion():
@@ -80,6 +89,26 @@ func test_credits_and_quit_dialogs_keep_their_words() -> void:
 	assert_object(quit.get_viewport().gui_get_focus_owner()).is_same(quit.cancel_button)
 	quit.cancel_button.pressed.emit()   # never press Quit: it ends the test run
 	assert_bool(credits.get_ok_button() != null).is_true()
+
+
+## The saved-report card: OK closes cleanly, and Open folder still answers "folder".
+func test_saved_report_card_ok_closes_and_open_folder_answers_folder() -> void:
+	var path := "user://niemandsland_report_click_test.zip"
+	var card: PromptCard = _menu._show_report_saved(path)
+	assert_object(card).override_failure_message("no saved-report card").is_not_null()
+	if card == null:
+		return
+	_menu._report_saved(card, path)
+	card.ok_button.pressed.emit()
+	assert_bool(await _wait_until(func() -> bool: return not is_instance_valid(card) or card.is_queued_for_deletion())).override_failure_message(
+		"OK did not close the saved-report card").is_true()
+	card = _menu._show_report_saved(path)
+	var open := _button(card, "Open folder")
+	assert_object(open).override_failure_message("saved-report card has no Open folder button").is_not_null()
+	if open == null:
+		return
+	open.pressed.emit()
+	assert_str(str(await card.answer())).is_equal("folder")
 
 
 func test_update_prompt_keeps_its_headline_versions_notes_skip_and_buttons() -> void:

@@ -1,6 +1,6 @@
-//! `PENDING_EPOCH_AOFR_INFILTRATE_EDGE` (AoF: Regiments army books 3.6.1): Infiltrate "counts as having Ambush, and may be
-//! deployed within 6" of any table edge, over 9" away from enemy units", where AoF 3.6.1 keeps "Counts as having Ambush,
-//! but may be deployed anywhere over 3" away from enemy unit". From the epoch an aofr infiltrator keeps 9" from enemies
+//! `PENDING_EPOCH_AOFR_INFILTRATE_EDGE` (AoF: Regiments army books 3.6.1): Infiltrate counts as Ambush and allows
+//! deployment within 6" of a table edge and more than 9" from enemy units, while AoF 3.6.1 keeps Ambush with deployment
+//! anywhere more than 3" from an enemy. From the epoch an aofr infiltrator keeps 9" from enemies
 //! and lands within 6" of a table edge, measured like every distance from the closest point of its closest base
 //! (ADV p.5; openspec aofr-361 L15 / RG-14), so a block deeper than the band still arrives. One epoch below, and in AoF at the epoch, it lands anywhere over 3".
 use crate::acts::PENDING_EPOCH_AOFR_INFILTRATE_EDGE as NEW;

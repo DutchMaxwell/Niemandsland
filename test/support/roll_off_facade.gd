@@ -204,3 +204,14 @@ func apply_vip(start: Dictionary, picked: Variant = null) -> void:
 ## One AI deployment turn of the guided solo deployment (`alone` = the AI places the rest of its stage).
 func ai_deploy_turn(alone: bool = false) -> void:
 	_main._solo_deploy_ai_turn(alone)
+
+
+## The host starts an online game once everybody is ready.
+func host_starts_the_game() -> void:
+	_main._deployment_gate_refuses_start()   # the Ready press asks it: it sets the Ambush units aside
+	_main.opr_army_manager.start_game()
+
+
+## "Clear Table" after its confirmation.
+func clear_table() -> void:
+	await _main._do_clear_all()

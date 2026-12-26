@@ -107,7 +107,7 @@ fn a_start_asks_the_pool_and_restores() {
     };
     assert_eq!((index, faces, kind, count, target, owner_key.as_str()), (0, 5, "reanimation", 5, 5, "a"));
     assert!(lines.is_empty(), "{lines:?}");
-    let ActStep::Done { state, lines, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
+    let ActStep::Done { state, lines, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false, speed_move: None } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
         panic!("done on the pool's faces")
     };
     assert_eq!(texts(&lines), ["Reanimation: Rean rolls 5 dice (5) — 3 success(es)", "Reanimation: 1 model restored (1 wound(s) back)",
@@ -405,7 +405,7 @@ const BACK_2: &str = "Reanimation: 1 model restored (2 wound(s) back)";
 #[test]
 fn the_owner_is_asked_only_when_it_matters() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
-    let ActStep::NeedChoice { id, options, owner, lines, landings } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
+    let ActStep::NeedChoice { id, options, owner, lines, landings, .. } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
         panic!("asked")
     };
     assert_eq!((id.as_str(), owner.as_str()), ("reanimation:a", "a"));
@@ -579,7 +579,7 @@ fn door_q2_the_reanimation_pool_reads_no_spell_record() {
     let mut rec_st = st.clone();
     rec_st.buffs[0] = vec![crate::mods::LiveMod {
         hit_mod: -1, casting_mod: -1, morale_mod: -1, ap_mod: 1, def_mod: -1, defense_mod: -1, move_mod: 1, range_in: 6,
-        grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Hex"),
+        grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: false, game: false, name: Rc::from("Hex"),
     }];
     let run = |s: &State| match (ask(s, &statics, &[Input::Begin, Input::Start]), ask(s, &statics, &[Input::Begin, Input::Start, pool_faces()])) {
         (ActStep::NeedRoll { kind, count, target, .. }, ActStep::Done { state, lines, .. }) =>
