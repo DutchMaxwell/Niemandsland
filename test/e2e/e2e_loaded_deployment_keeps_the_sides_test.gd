@@ -1,9 +1,11 @@
 extends GdUnitTestSuite
-## A game saved during deployment against the computer comes back with the sides as they were drawn: the file carries the
-## computer's edge, and the drawn axis and zone colours follow from it.
+## A game saved during deployment against the computer comes back with the sides as they were picked, on every screen in
+## the room: the file and the host's state push carry them. A table that is replaced starts with a new table's sides.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Facade := preload("res://test/support/roll_off_facade.gd")
+const Room := preload("res://test/support/skirmish_table.gd")
+const CONTROLLER := "res://scripts/solo/solo_controller.gd"
 const SAVE := "user://loaded_deployment_sides_test.nml"
 const NEXT := "user://loaded_deployment_sides_next_test.nml"
 
@@ -11,28 +13,40 @@ var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
 var _system_before: String
+var _net: Variant = null
+var _real_net: Variant = null
 
 
 func before_test() -> void:
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	SoloController.ai_deploy_edge = "pos_z"   # what the table before this one left behind
+	_statics().set("deploy_sides", {"axis": "x", "flipped": true})
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	_system_before = _main.opr_army_manager.table_system
+	_real_net = _main.network_manager
 
 
 func after_test() -> void:
 	if is_instance_valid(_main):
+		_main.network_manager = _real_net
 		_main.opr_army_manager.table_system = _system_before
 	SoloController.mission_reset("end", {})
 	SoloController.ai_deploy_edge = ""
+	_statics().set("deploy_sides", {})
+	_net = null
 	for path in [SAVE, NEXT]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
+
+
+## The script as an object: its statics are reached by name, so this suite also runs on a build without the newest one.
+func _statics() -> Object:
+	return load(CONTROLLER)
 
 
 ## The computer on `ai_slot`; the human picks a side as the roll-off winner does ("swap", or an edge name).
@@ -70,6 +84,7 @@ func _draw_as_a_fresh_program() -> void:
 	_main.terrain_overlay.set_deployment_colors_flipped(false)
 	_main._sync_loaded_zone_check()
 	SoloController.ai_deploy_edge = ""
+	_statics().set("deploy_sides", {})
 
 
 func _drawn() -> Array:
@@ -88,6 +103,111 @@ func _warning_at(pid: int, edge: String) -> String:
 		at.z = toward * (half.y - 0.15)
 	var unit := E2EBoot.make_unit(_main, pid, "warned_%s" % edge, [at])
 	return _main.table_deploy_break(unit)
+
+
+## This table hosts a room; `seated` = a human guest already holds slot 2.
+func _host_room(seated := false) -> void:
+	_net = auto_free(Room.WireNet.new())
+	_net.is_host = true
+	_net.army_manager = _main.opr_army_manager
+	if seated:
+		_net.connected_peers.append(2)
+		_net.human_slots = [2]
+	_main.network_manager = _net
+
+
+## The last full state the host sent.
+func _pushed() -> Dictionary:
+	var state := {}
+	for frame in _net.wire:
+		if str(frame.t) == "sync_game_state":
+			state = frame.p.state
+	assert_bool(state.is_empty()).override_failure_message("the host sent no state").is_false()
+	return state.duplicate(true)
+
+
+## The same scene as the guest's table: `own_table` draws it as a fresh program first, as a first join finds it.
+func _guest_receives(state: Dictionary, own_table := true) -> void:
+	if own_table:
+		_draw_as_a_fresh_program()
+	_main.solo_ai_slots = {}
+	_net.is_host = false
+	_net.my_slot = 2
+	await _main._rpc_sync_game_state(state.duplicate(true))
+	await _runner.simulate_frames(2)
+
+
+func _drop_sides(state: Dictionary, keep_edge: bool) -> void:
+	var mission: Dictionary = state.game_state.solo_mission
+	mission.erase("sides")
+	if not keep_edge:
+		mission.erase("ai_edge")
+
+
+@warning_ignore("unused_parameter")
+func test_a_guest_who_joins_after_the_load_sees_the_hosts_sides(ai_slot: int, choice: String, axis: String, older: bool, test_parameters := [
+	[2, "swap", "z", false],
+	[2, "pos_x", "x", false],
+	[3, "swap", "z", false],
+	[2, "swap", "z", true],
+	[3, "pos_x", "x", true],
+]) -> void:
+	await _pick(2, choice)
+	_main.solo_ai_slots = {ai_slot: true}   # seat 3 is set after the pick: deploying against it errors today, a fault of its own
+	_save(SAVE, _drop_sides.bind(true) if older else Callable())
+	_host_room()
+	_draw_as_a_fresh_program()
+	await _open(SAVE)
+	assert_array(_drawn()).override_failure_message("the host").is_equal([axis, true, true])
+	_main._solo_release_slot_to_human(2)
+	_main._sync_state_to_peer(2)
+	var state := _pushed()
+	await _guest_receives(state)
+	assert_array(_drawn()).override_failure_message("the guest after the join").is_equal([axis, true, true])
+	await _guest_receives(state, false)
+	assert_array(_drawn()).override_failure_message("the guest after a rejoin").is_equal([axis, true, true])
+
+
+func test_a_seated_guest_sees_the_sides_of_the_file_the_host_loads(timeout := 120000) -> void:
+	await _pick(2, "swap")
+	_save(SAVE)
+	_host_room(true)
+	_draw_as_a_fresh_program()
+	await _open(SAVE)
+	assert_array(_drawn()).override_failure_message("the host").is_equal(["z", true, true])
+	await _guest_receives(_pushed())
+	assert_array(_drawn()).override_failure_message("the guest").is_equal(["z", true, true])
+
+
+func test_a_guest_with_sides_from_an_earlier_game_sees_the_rooms_sides(timeout := 120000) -> void:
+	_host_room()
+	_main._sync_state_to_peer(2)
+	var state := _pushed()   # a room without a pick
+	_main.network_manager = _real_net
+	await _pick(2, "swap")   # this screen's own earlier game
+	_main.network_manager = _net
+	await _guest_receives(state, false)
+	assert_array(_drawn()).is_equal(["z", false, false])
+
+
+func test_clear_table_gives_a_new_tables_sides(timeout := 120000) -> void:
+	await _pick(2, "swap")
+	_save(SAVE)
+	_draw_as_a_fresh_program()
+	await _open(SAVE)
+	await _main._do_clear_all()
+	await _runner.simulate_frames(2)
+	assert_array(_drawn()).is_equal(["z", false, false])
+	assert_str(SoloController.ai_deploy_edge).is_empty()
+
+
+func test_the_hand_switch_is_not_part_of_the_game(timeout := 120000) -> void:
+	await _pick(2, "swap")
+	_main._on_deployment_flip_toggled(false)
+	_save(SAVE)
+	_draw_as_a_fresh_program()
+	await _open(SAVE)
+	assert_array(_drawn()).is_equal(["z", true, true])
 
 
 @warning_ignore("unused_parameter")
@@ -131,7 +251,7 @@ func test_the_next_file_brings_its_own_sides(timeout := 120000) -> void:
 func test_a_save_without_the_edge_does_not_inherit_the_colours(timeout := 120000) -> void:
 	await _pick(2, "swap")
 	_save(SAVE)
-	_save(NEXT, func(state: Dictionary) -> void: (state.game_state.solo_mission as Dictionary).erase("ai_edge"))
+	_save(NEXT, _drop_sides.bind(false))
 	_draw_as_a_fresh_program()
 	await _open(NEXT)
 	assert_array(_drawn()).override_failure_message("a fresh program").is_equal(["z", false, false])
@@ -140,13 +260,18 @@ func test_a_save_without_the_edge_does_not_inherit_the_colours(timeout := 120000
 	assert_array(_drawn()).override_failure_message("after a file that carries the edge").is_equal(["z", false, false])
 
 
-func test_a_table_without_a_computer_keeps_its_own_colours(timeout := 120000) -> void:
-	await _pick(2, "swap")
-	_save(SAVE, func(state: Dictionary) -> void: state["solo_ai_slots"] = [])
+func test_the_next_file_of_two_people_gets_a_new_tables_sides(timeout := 120000) -> void:
+	await _pick(2, "pos_x")
+	_save(SAVE)
+	_save(NEXT, func(state: Dictionary) -> void:
+		state["solo_ai_slots"] = []
+		_drop_sides(state, false))
 	_draw_as_a_fresh_program()
 	await _open(SAVE)
+	await _open(NEXT)
 	assert_array(_drawn()).is_equal(["z", false, false])
 
 
 func test_a_new_table_forgets_the_last_games_edge(timeout := 120000) -> void:
 	assert_str(SoloController.ai_deploy_edge).is_empty()
+	assert_bool(_statics().get("deploy_sides") in [null, {}]).override_failure_message("the last game's sides").is_true()

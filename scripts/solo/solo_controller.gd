@@ -38,6 +38,9 @@ static var mission_roles: Dictionary = {}
 ## The edge the AI side deployed along ("neg_z", "pos_z", "neg_x", "pos_x"; "" = no deployment ran): the activation
 ## sections run along it. Set when the side's deployment begins; carried by the save with the mission state.
 static var ai_deploy_edge: String = ""
+## The sides as picked at the roll-off ({"axis", "flipped"}; {} = none), for the save and the state push to a guest.
+## The hand switch "Flip Zone Colours" is each screen's own view and never comes here.
+static var deploy_sides: Dictionary = {}
 
 
 ## R7a: the AI roll-off winner takes the +25 % side where the mission grants one, else defends.
@@ -119,6 +122,7 @@ static func mission_state_to_dict(mission_id: String) -> Dictionary:
 		"destroy_seq": mission_destroy_seq.duplicate(),
 		"roles": mission_roles.duplicate(),
 		"ai_edge": ai_deploy_edge,
+		"sides": deploy_sides.duplicate(),
 	}
 
 
@@ -150,6 +154,9 @@ static func mission_state_from_dict(data: Dictionary) -> String:
 		mission_roles = {"attacker": roles["attacker"], "defender": roles["defender"]}
 	var edge: Variant = data.get("ai_edge", "")
 	ai_deploy_edge = edge if edge is String and edge in ["neg_z", "pos_z", "neg_x", "pos_x"] else ""
+	var sides: Variant = data.get("sides")
+	var drawn: bool = sides is Dictionary and sides.get("axis") in ["z", "x"] and sides.get("flipped") is bool
+	deploy_sides = (sides as Dictionary).duplicate() if drawn else {}
 	var id: Variant = data.get("id", "")
 	return id if id is String else ""
 
