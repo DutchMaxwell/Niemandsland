@@ -190,6 +190,43 @@ func test_a_guest_with_sides_from_an_earlier_game_sees_the_rooms_sides(timeout :
 	assert_array(_drawn()).is_equal(["z", false, false])
 
 
+## A colour swap made only on this screen is no pick: a save at the next roll-off does not carry it.
+func test_a_swap_by_hand_before_the_roll_off_is_not_saved(timeout := 120000) -> void:
+	_main.table.setup_table(Vector2(6, 4))
+	SoloHarness.start(_main, [2], 1)
+	_main._on_deployment_flip_toggled(true)
+	await _main._on_solo_deploy_pressed()
+	assert_str(str(_main._solo_deploy_fsm.get("phase", ""))).is_equal("rolloff")
+	_save(SAVE)
+	_draw_as_a_fresh_program()
+	await _open(SAVE)
+	assert_array(_drawn()).is_equal(["z", false, false])
+
+
+## A new roll-off after a finished deployment forgets the last pick, the computer's edge with it.
+func test_a_new_roll_off_forgets_the_last_pick(timeout := 120000) -> void:
+	await _pick(2, "pos_x")
+	_main._solo_deploy_fsm = {"phase": "done"}
+	await _main._on_solo_deploy_pressed()
+	assert_str(str(_main._solo_deploy_fsm.get("phase", ""))).is_equal("rolloff")
+	_save(SAVE)
+	_draw_as_a_fresh_program()
+	await _open(SAVE)
+	assert_array(_drawn()).is_equal(["z", false, false])
+
+
+## "Start Deployment" pressed while a deployment runs changes nothing, on screen or in the file.
+func test_start_deployment_again_keeps_the_picked_left_and_right(timeout := 120000) -> void:
+	await _pick(2, "pos_x")
+	_main._solo_deploy_fsm["phase"] = "main"
+	await _main._on_solo_deploy_pressed()
+	assert_array(_drawn().slice(0, 2)).override_failure_message("on screen").is_equal(["x", true])
+	_save(SAVE)
+	_draw_as_a_fresh_program()
+	await _open(SAVE)
+	assert_array(_drawn()).is_equal(["x", true, true])
+
+
 func test_clear_table_gives_a_new_tables_sides(timeout := 120000) -> void:
 	await _pick(2, "swap")
 	_save(SAVE)

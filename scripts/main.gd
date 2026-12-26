@@ -4544,14 +4544,16 @@ func _on_solo_deploy_pressed() -> void:
 		_solo_show_toast("Deployment is over: the battle is running")
 		return
 	_ensure_solo_controller()
-	if terrain_overlay != null:
-		terrain_overlay.set_deployment_axis("z")
-		_solo_note_drawn_sides()
-	var w: float = table.table_size.x * 0.3048
-	var d: float = table.table_size.y * 0.3048
 	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
 	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
 		return   # deployment already running — the panel drives it
+	# A new roll-off: no side is picked until the winner picks one (`_solo_deploy_begin_side`).
+	SoloController.ai_deploy_edge = ""
+	SoloController.deploy_sides = {}
+	if terrain_overlay != null:
+		terrain_overlay.set_deployment_axis("z")
+	var w: float = table.table_size.x * 0.3048
+	var d: float = table.table_size.y * 0.3048
 	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
 	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
 	_solo_apply_mission_if_chosen(seed_value)   # BEFORE objectives is read — an armed mission may have just placed them
