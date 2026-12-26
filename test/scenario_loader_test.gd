@@ -255,7 +255,13 @@ func _real_save_manager() -> SaveManager:
 		+ "var custom_zone_vertices_p2: Array[Vector2] = []\n" \
 		+ "var mission_objectives: Array[Vector2] = []\n" \
 		+ "var wall_segments: Array[Dictionary] = []\n" \
-		+ "var placed_objects: Array[Dictionary] = []\n"
+		+ "var placed_objects: Array[Dictionary] = []\n" \
+		+ "func apply_synced_layout(cells, walls, objects, turned, size) -> void:\n" \
+		+ "\tgrid_cells = cells\n" \
+		+ "\twall_segments.assign(walls)\n" \
+		+ "\tplaced_objects.assign(objects)\n" \
+		+ "\tgrid_rotation_degrees = turned\n" \
+		+ "\ttable_size_feet = size\n"
 	editor_script.reload()
 	var editor := Control.new()
 	editor.set_script(editor_script)
