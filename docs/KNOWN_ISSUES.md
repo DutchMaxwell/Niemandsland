@@ -73,7 +73,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   Select one of your units, click “Activated” on its card, then click “End activation”.
   Wait for NACHTMAHR to finish its turn, then click “Activated” again on the same unit so you can still use it.
   This won’t bring back the skipped markers, arrivals or Re-Deployment move. **0.3.18**
-- **Questions in the map editor.** Clicking a button in “Clear terrain?” or “Load this map?” can also change the map behind the question. If you click “Cancel”, an extra piece or wall may stay on the map. Press Ctrl+Z to remove it. **0.3.18**
 - **Saving a map after loading a game.** “Save Terrain Layout” keeps all ground and walls, including those from the saved game. It keeps only the pieces you added after loading. Trees and blockers from the saved game are left out. Save the game to keep the whole map. **0.3.18**
 - **Unlocking a figure.** Once you lock a figure with L, you can’t click to select it, so pressing L again does nothing. This also happens in 0.3.16. Drag a box around just that figure and press L. **0.3.18**
 - **Pieces and effects after loading.** Copied figures come back as plain pawns, all pieces lose their locks and the trees in copied woods change places. This also happens in 0.3.16. A guest who was away while the host loaded or cleared the table comes back with the old rulers and stains. Shift+K clears your pinned rulers. If you host, it clears everyone’s. **0.3.18**
