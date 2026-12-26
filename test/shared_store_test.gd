@@ -51,6 +51,15 @@ func test_a_thing_being_made_holds_nobody_up() -> void:
 	assert_str(store.fetch("slow", func() -> String: return "again")).is_equal("late")
 
 
+## Two threads that both found nothing: the first thing entered stays, and who comes second gets it too. Here the second
+## one is still making its own when the first one enters.
+func test_who_enters_second_gets_the_thing_that_is_there() -> void:
+	var store := SharedStore.new()
+	var second := func() -> String: store.fetch("a", func() -> String: return "first"); return "second"
+	assert_str(store.fetch("a", second)).is_equal("first")
+	assert_str(store.fetch("a", func() -> String: return "third")).is_equal("first")
+
+
 func _within(msec: int, done: Callable) -> bool:
 	var until := Time.get_ticks_msec() + msec
 	while Time.get_ticks_msec() < until:

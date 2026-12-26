@@ -4,8 +4,8 @@ extends RefCounted
 ##
 ## A Dictionary may not grow in one thread while another reads it, and the setup preview builds its board on a worker while
 ## the main thread may lay the real one. So every look and every entry happens under the store's lock. Making a thing takes
-## long and happens outside it: two threads that miss the same key at once both make it, each keeps its own, the later one
-## stays in the store.
+## long and happens outside it: two threads that miss the same key at once both make it, the first one to enter stays and
+## both get that one; the other thing goes in the thread that made it.
 
 var _lock := Mutex.new()
 var _held := {}
@@ -22,7 +22,7 @@ func fetch(key: Variant, make: Callable) -> Variant:
 		return thing
 	thing = make.call()
 	_lock.lock()
-	_held[key] = thing
+	thing = _held.get_or_add(key, thing)
 	_lock.unlock()
 	return thing
 
