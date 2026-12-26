@@ -70,6 +70,7 @@ fn a_fitting_hero_takes_one_of_the_front_row_places() {
     Rc::make_mut(&mut st.radii)[2] = vec![BASE_M / 2.0];
     (st.alive[2], st.wounds[2]) = (1, vec![1]);
     assert_eq!((strikers(&st, &statics, 0, STRIKE), strikers(&st, &statics, 2, STRIKE)), (9, 1));
+    assert_eq!(dice_and_estimate(&st, &statics, STRIKE), [[9, 1], [9, 1]], "the opponent expects the same");
 }
 
 /// A joined Hero whose base does not fit stands beside the block and strikes like a front-row model: the book takes it
@@ -124,11 +125,18 @@ fn mixed(carriers: std::ops::Range<usize>) -> (State, Vec<UnitStatic>) {
     (st, statics)
 }
 
-/// The attacks per weapon, swords first: what unit 0's dice roll, and what the opponent expects of it.
+/// The attacks per weapon, unit 0's first, then its Heroes': what the dice roll, and what the opponent expects of them.
 fn dice_and_estimate(st: &State, statics: &[UnitStatic], epoch: u32) -> [Vec<i64>; 2] {
+    let (mut sc, seams) = (Scratch::default(), Seams { hero_attach: true, ..seams(epoch) });
+    member_profiles_of(statics, st, 0, true, 0.0, seams, &mut sc);
+    [melee_parts(statics, st, 0, 1, seams).into_iter().flat_map(|(_, sc, _)| sc.attacks).collect(), sc.attacks]
+}
+
+/// The attacks per weapon of unit 0 alone, as the opponent's choice of a charge and the threat it sees price them.
+fn choice(st: &State, statics: &[UnitStatic], epoch: u32) -> Vec<i64> {
     let mut sc = Scratch::default();
-    member_profiles_of(statics, st, 0, true, 0.0, seams(epoch), &mut sc);
-    [melee_parts(statics, st, 0, 1, seams(epoch)).remove(0).1.attacks, sc.attacks]
+    expected_strikes(&statics[0], st, 0, epoch, &mut sc);
+    sc.attacks
 }
 
 /// Determine Attacks (Advanced Rules p.11): the weapons of the models that stand in the two front rows, and no others. A
@@ -140,6 +148,7 @@ fn the_weapons_of_the_front_rows_strike_and_no_others() {
         for (who, got) in ["dice", "estimate"].iter().zip(dice_and_estimate(&st, &statics, STRIKE)) {
             assert_eq!(got, want, "{who}, great weapons at {carriers:?}");
         }
+        assert_eq!(choice(&st, &statics, STRIKE), want, "the opponent's choice, great weapons at {carriers:?}");
         assert_eq!(dice_and_estimate(&st, &statics, STRIKE - 1)[0], [12, 3], "one epoch below: all of them");
     }
 }
