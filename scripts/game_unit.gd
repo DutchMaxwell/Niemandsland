@@ -245,9 +245,11 @@ func is_hero() -> bool:
 
 # ===== Hero Attachment =====
 
-## Gets heroes attached to this unit.
+## Gets heroes attached to this unit: live GameUnits. A save load or network restore parks their unit_id Strings here (all
+## of them, as in get_attached_to) until SaveManager resolves them; a String is no Hero, so until then there is none.
 func get_attached_heroes() -> Array:
-	return unit_properties.get("attached_heroes", [])
+	var heroes: Array = unit_properties.get("attached_heroes", [])
+	return [] if not heroes.is_empty() and heroes[0] is String else heroes
 
 
 ## Gets the unit this hero is attached to: a live GameUnit, or null. A save load or network restore parks the host's
