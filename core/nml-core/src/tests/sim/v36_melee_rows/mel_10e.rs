@@ -45,7 +45,7 @@ fn loser(
         10,
         self_wounds,
         0.0,
-        0.0,
+        0.0, None,
         Seams { rules_epoch, ..Default::default() },
     );
     if st.alive[0] == 0 {
