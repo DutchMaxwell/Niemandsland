@@ -1,4 +1,4 @@
-//! Only a block's two front rows strike (AoF: Regiments Advanced Rules v3.6.1, Who Can Strike and Determine Attacks;
+//! Only a block's two striking rows strike (AoF: Regiments Advanced Rules v3.6.1, Who Can Strike and Determine Attacks;
 //! spec RG-17, RG-17b, RG-29c), behind `PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE`. 25 mm bases, the charger in front contact with a rank of
 //! five, so every model of its three ranks is within the old 3" reach.
 use super::charge_reach::{facing_off, BASE_M};
@@ -39,7 +39,7 @@ fn strikers(st: &State, statics: &[UnitStatic], u: usize, epoch: u32) -> i64 {
 }
 
 #[test]
-fn only_the_two_front_rows_strike_from_the_epoch() {
+fn only_the_two_striking_rows_strike_from_the_epoch() {
     for (n, front) in [(10, 10), (15, 10), (7, 7)] {
         let (st, statics) = fight("aofr", n);
         assert_eq!(strikers(&st, &statics, 0, STRIKE), front, "{n} models");
@@ -51,7 +51,7 @@ fn only_the_two_front_rows_strike_from_the_epoch() {
 
 /// The expected value prices the same strikers as the dice.
 #[test]
-fn the_expected_value_counts_the_front_rows_too() {
+fn the_expected_value_counts_the_striking_rows_too() {
     let priced = |epoch: u32| {
         let (st, statics) = fight("aofr", 15);
         let mut sc = Scratch::default();
@@ -63,7 +63,7 @@ fn the_expected_value_counts_the_front_rows_too() {
 
 /// A fitting joined Hero takes a front-row slot and strikes; the host's models fill the rest of both rows.
 #[test]
-fn a_fitting_hero_takes_one_of_the_front_row_places() {
+fn a_fitting_hero_takes_one_of_the_places() {
     let (mut st, statics) = fight("aofr", 10);
     (st.attached, st.attached_to) = (Rc::new(vec![vec![2], vec![], vec![], vec![]]), Rc::new(vec![None, None, Some(0), None]));
     st.positions[2] = vec![st.positions[0][0]];
@@ -73,10 +73,10 @@ fn a_fitting_hero_takes_one_of_the_front_row_places() {
     assert_eq!(dice_and_estimate(&st, &statics, STRIKE), [[9, 1], [9, 1]], "the opponent expects the same");
 }
 
-/// A joined Hero whose base does not fit stands beside the block and strikes like a front-row model: the book takes it
+/// A joined Hero whose base does not fit stands beside the block and strikes like a model of the striking rows: the book takes it
 /// out of the melee result count only (Heroes & Units with Mixed Base Sizes).
 #[test]
-fn a_hero_beside_the_block_strikes_as_one_front_row_model() {
+fn a_hero_beside_the_block_strikes_as_one_striking_model() {
     let (mut st, statics) = fight("aofr", 10);
     (st.attached, st.attached_to) = (Rc::new(vec![vec![2], vec![], vec![], vec![]]), Rc::new(vec![None, None, Some(0), None]));
     let mut list = st.profiles.list.clone();
@@ -101,15 +101,15 @@ fn a_hero_beside_the_block_strikes_as_one_front_row_model() {
 
 /// Rules-must-log: the strike names how many of the unit's models strike when not all do.
 #[test]
-fn the_battle_log_names_the_front_rows() {
+fn the_battle_log_names_the_striking_rows() {
     let lines = |n: usize, epoch: u32| {
         let (mut st, statics) = fight("aofr", n);
         let (mut tray, mut shot) = (Tray::seeded(3), ShootResult::default());
         strike_phase_closest(&statics, &mut st, 0, 1, true, 1.0, &ChargeClosest::uniform(false), seams(epoch), &mut tray, &mut shot, StrikeSet::All, Cover::Recorded(None));
-        shot.log.into_iter().filter(|l| l.starts_with("Front rows: ") || l.starts_with("Who Can Strike")).collect::<Vec<_>>()
+        shot.log.into_iter().filter(|l| l.starts_with("Striking rows: ") || l.starts_with("Who Can Strike")).collect::<Vec<_>>()
     };
-    // Only the front-rows line: the reach line would claim a reach count the front rows replaced.
-    assert_eq!(lines(15, STRIKE), ["Front rows: 10 of 15 a models strike"]);
+    // Only the striking-rows line: the reach line would claim a reach count the striking rows replaced.
+    assert_eq!(lines(15, STRIKE), ["Striking rows: 10 of 15 a models strike"]);
     assert!(lines(10, STRIKE).is_empty(), "all ten strike: nothing to say");
     assert!(lines(15, STRIKE - 1).is_empty(), "one epoch below");
 }
@@ -139,10 +139,10 @@ fn choice(st: &State, statics: &[UnitStatic], epoch: u32) -> Vec<i64> {
     sc.attacks
 }
 
-/// Determine Attacks (Advanced Rules p.11): the weapons of the models that stand in the two front rows, and no others. A
-/// block's models stand in their own order, so the first ten are its front rows.
+/// Determine Attacks (Advanced Rules p.11): the weapons of the models that stand in the two striking rows, and no others. A
+/// block's models stand in their own order, so the first ten are its striking rows.
 #[test]
-fn the_weapons_of_the_front_rows_strike_and_no_others() {
+fn the_weapons_of_the_striking_rows_strike_and_no_others() {
     for (carriers, want) in [(0..3, [7, 3]), (8..11, [8, 2]), (12..15, [10, 0])] {
         let (st, statics) = mixed(carriers.clone());
         for (who, got) in ["dice", "estimate"].iter().zip(dice_and_estimate(&st, &statics, STRIKE)) {
@@ -173,9 +173,9 @@ fn losses_are_read_when_the_side_strikes() {
     assert_eq!(strikers(&st, &statics, 0, STRIKE), 7);
 }
 
-/// Every price the opponent puts on a block's melee counts the front rows: fifteen models are worth ten.
+/// Every price the opponent puts on a block's melee counts the striking rows: fifteen models are worth ten.
 #[test]
-fn every_estimate_prices_the_front_rows() {
+fn every_estimate_prices_the_striking_rows() {
     let threat = |n: usize, epoch: u32| {
         let (st, statics) = fight("aofr", n);
         melee_threat_at_epoch(&statics, &st, 0, 1, epoch)
@@ -202,10 +202,10 @@ fn the_mean_of_the_dice_is_the_expected_value() {
     assert!((mean - expected).abs() < 0.1, "rolled {mean}, expected {expected}");
 }
 
-/// The opponent's choice of a charge counts the same models: eight attacks in fifteen models are five in the front rows,
+/// The opponent's choice of a charge counts the same models: eight attacks in fifteen models are five in the striking rows,
 /// too few to be worth a charge at the target that saves on 2+.
 #[test]
-fn a_charge_is_offered_for_the_front_rows_only() {
+fn a_charge_is_offered_for_the_striking_rows_only() {
     let (st, mut statics) = fight("aofr", 15);
     statics[0].melee = vec![gun("CCW", 8, 0)];
     (statics[0].ctx.quality, statics[1].ctx.defense) = (6, 2);
@@ -221,7 +221,7 @@ fn a_charge_is_offered_for_the_front_rows_only() {
 /// The answer of the charged unit is priced the same way: fifteen models in three ranks answer with ten, so they are the
 /// better target next to five models with twelve attacks.
 #[test]
-fn the_answer_of_a_deep_block_is_priced_with_its_front_rows() {
+fn the_answer_of_a_deep_block_is_priced_with_its_striking_rows() {
     let (mut st, mut statics) = fight("aofr", 5);
     super::charge_reach::put(&mut st, 1, 15, 5, [-4.0, -8.0], 0.0);
     super::charge_reach::put(&mut st, 3, 5, 5, [4.0, -8.0], 0.0);
