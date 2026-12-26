@@ -166,6 +166,24 @@ func test_a_menu_stage_freed_while_its_worker_runs_leaves_nothing_behind() -> vo
 		assert_dict(LateMaterials._waiting).is_empty()
 
 
+class UnpackedJob extends SourceJob:
+	func _parse(_from: String) -> Node:
+		var root := Node3D.new()
+		var trunk := MeshInstance3D.new()
+		trunk.mesh = BoxMesh.new()
+		root.add_child(trunk)
+		return root
+
+	func _pack(root: Node) -> PackedScene:
+		root.free()
+		return null
+
+
+## A tree the engine refuses to pack: no oaks, so the old trees stay, and nobody instantiates a null.
+func test_an_oak_that_does_not_pack_is_no_oak() -> void:
+	assert_dict(UnpackedJob.new()._oak_sources()).is_empty()
+
+
 ## The worker runs no method of a node: the node can be gone before the method ends.
 func test_the_menu_jobs_need_no_living_node() -> void:
 	for entry: Array in [["reference_biome_forest", ["_load_hero", "_parse_hero", "_own"]], ["reference_props", ["_oak_on_worker"]]]:
@@ -189,7 +207,7 @@ func test_a_kit_mesh_whose_task_is_not_settled_is_dressed_for_the_next_who_takes
 	kit.local_dir = _path.get_base_dir()
 	var module := _path.get_file().get_basename()
 	var stale := _run_on_worker(func() -> void: kit.mesh_or(module))
-	var held: Mesh = BoardgenKit._meshes[_path]
+	var held: Mesh = BoardgenKit._meshes.fetch(_path, func() -> Mesh: return null)
 	assert_object(held.surface_get_material(0)).is_null()
 	var next := _run_on_worker(func() -> void: kit.mesh_or(module))
 	LateMaterials.settle(next)
@@ -199,7 +217,7 @@ func test_a_kit_mesh_whose_task_is_not_settled_is_dressed_for_the_next_who_takes
 	assert_object(held.surface_get_material(0)).override_failure_message("the real board is bare").is_same(BoardgenKit.material())
 	LateMaterials.settle(stale)
 	assert_object(held.surface_get_material(0)).is_same(BoardgenKit.material())
-	BoardgenKit._meshes.erase(_path)
+	BoardgenKit._meshes.forget(_path)
 
 
 func test_a_board_built_by_a_worker_wears_the_same_materials_as_one_built_here() -> void:

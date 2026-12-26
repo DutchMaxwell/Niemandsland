@@ -86,6 +86,7 @@ static func packed(root: Node) -> PackedScene:
 
 ## Main thread: puts on what the finished worker task `task_id` left.
 static func settle(task_id: int) -> void:
+	_running.erase(task_id)   # first: whatever stops this function, _finish_all never waits for a task that is gone
 	_lock.lock()
 	var task: Dictionary = _waiting.get(task_id, {})
 	var kept: Array = _kept.get(task_id, [])
@@ -97,7 +98,6 @@ static func settle(task_id: int) -> void:
 			for key: Variant in task[on]:
 				_set_now(on, key, task[on][key])
 	kept.clear()
-	_running.erase(task_id)
 
 
 ## Main thread: waits for the pool task `task_id` while the game runs on, then settles it. A caller that a scene can free

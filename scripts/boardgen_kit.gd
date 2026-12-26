@@ -25,8 +25,8 @@ var _downloader: AssetDownloadManager
 var _modules: Dictionary = {}   # module name -> { url, sha256, size }
 var _base_url := ""
 static var _graphics: Node = null   # graphics(): the autoload as the main thread last found it
-static var _meshes: Dictionary = {}   # cached file PATH -> parsed Mesh, shared by every board
-static var _own_meshes: Dictionary = {}   # the same for own_mesh_or: the module's own materials kept
+static var _meshes := SharedStore.new()   # cached file PATH -> parsed Mesh, shared by every board
+static var _own_meshes := SharedStore.new()   # the same for own_mesh_or: the module's own materials kept
 static var _material: StandardMaterial3D
 
 
@@ -145,9 +145,7 @@ func mesh_or(module: String, fallback: Mesh = null) -> Mesh:
 	var path := cached_path(module)
 	if path.is_empty():
 		return fallback
-	if not _meshes.has(path):
-		_meshes[path] = _parse(path)
-	var mesh: Mesh = _meshes[path]
+	var mesh: Mesh = _meshes.fetch(path, _parse.bind(path))
 	if mesh == null:
 		return fallback
 	for s in mesh.get_surface_count():   # again for whoever takes it: a preview that built it may not be settled yet
@@ -161,9 +159,8 @@ func own_mesh_or(module: String, fallback: Mesh = null) -> Mesh:
 	var path := cached_path(module)
 	if path.is_empty():
 		return fallback
-	if not _own_meshes.has(path):
-		_own_meshes[path] = _parse(path, false)
-	return _own_meshes[path] if _own_meshes[path] != null else fallback
+	var mesh: Mesh = _own_meshes.fetch(path, _parse.bind(path, false))
+	return mesh if mesh != null else fallback
 
 
 ## The one material of the whole kit: the vertex colour (tone x AO) times the instance colour (tint), both read as sRGB like the other boardgen kits.
