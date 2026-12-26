@@ -42,6 +42,9 @@ var _music_player: AudioStreamPlayer = null
 var _music_tween: Tween
 var _whats_new: WhatsNewDialog
 
+## The save named at the start opens once per program run: a return to the menu must not reopen it.
+static var _start_file_opened := false
+
 # === Lifecycle ===
 
 func _ready() -> void:
@@ -52,7 +55,7 @@ func _ready() -> void:
 	if not CoreActivation.engine_offered():
 		_refuse_without_core()
 		return
-	var file_to_open := _get_save_from_cmdline()
+	var file_to_open := _take_start_save()
 	if not file_to_open.is_empty():
 		ProjectSettings.set_setting("niemandsland/pending_load_path",file_to_open)
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
@@ -701,7 +704,7 @@ func _transition_to_game() -> void:
 	var overlay := _add_loading_overlay()
 
 	if ResourceLoader.load_threaded_request(GAME_SCENE) != OK:
-		get_tree().change_scene_to_file(GAME_SCENE)  # fallback: no progress, but works
+		_leave_by(get_tree().change_scene_to_file.bind(GAME_SCENE))  # fallback: no progress, but works
 		return
 	var progress: Array = []
 	var loaded := 0.0
@@ -709,15 +712,21 @@ func _transition_to_game() -> void:
 		var status := ResourceLoader.load_threaded_get_status(GAME_SCENE, progress)
 		if status == ResourceLoader.THREAD_LOAD_LOADED:
 			overlay.set_progress(TableRevealGate.loading_progress(1.0))
-			get_tree().change_scene_to_packed(ResourceLoader.load_threaded_get(GAME_SCENE))
+			_leave_by(get_tree().change_scene_to_packed.bind(ResourceLoader.load_threaded_get(GAME_SCENE)))
 			return
 		if status != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			get_tree().change_scene_to_file(GAME_SCENE)  # failed/invalid -> fallback
+			_leave_by(get_tree().change_scene_to_file.bind(GAME_SCENE))  # failed/invalid -> fallback
 			return
 		if not progress.is_empty():
 			loaded = maxf(loaded, progress[0])
 		overlay.set_progress(TableRevealGate.loading_progress(loaded))
 		await get_tree().process_frame
+
+
+## Changes the scene after every wait of this frame's signal and after what those defer, as _change_to_main_menu() in main.gd
+## does the other way round: code of the menu never goes on without a tree.
+func _leave_by(change: Callable) -> void:
+	(func() -> void: change.call_deferred()).call_deferred()
 
 
 ## The hand-over's loading picture, opaque from its first frame: the menu is hidden in the same frame and the setup
@@ -733,17 +742,26 @@ func _add_loading_overlay() -> LoadingOverlay:
 	return overlay
 
 
+func _take_start_save() -> String:
+	if _start_file_opened:
+		return ""
+	var file := _get_save_from_cmdline(OS.get_cmdline_user_args(), OS.get_cmdline_args())
+	if not file.is_empty():
+		_start_file_opened = true
+	return file
+
+
 ## Check command-line arguments for an .nml file path.
 ## This handles the case where the user double-clicks an .nml file in the OS file manager
 ## or drags a file onto the application executable.
-func _get_save_from_cmdline() -> String:
+func _get_save_from_cmdline(user_args: PackedStringArray, args: PackedStringArray) -> String:
 	# OS.get_cmdline_user_args() returns args after "--" separator (Godot convention)
-	for arg in OS.get_cmdline_user_args():
+	for arg in user_args:
 		if arg.ends_with(".nml") and FileAccess.file_exists(arg):
 			return arg
 
 	# Also check regular args (some OS pass file path as first arg directly)
-	for arg in OS.get_cmdline_args():
+	for arg in args:
 		if arg.begins_with("-"):
 			continue
 		if arg.ends_with(".nml") and FileAccess.file_exists(arg):
