@@ -105,7 +105,7 @@ func test_a_roll_holds_movement_and_a_shot_holds_cast(seat: String, kind: String
 		await _t.runner.simulate_frames(3)
 	if seat == "S" and not spell:
 		# The last AI reply can end the round and clear the activation we check below.
-		SoloHarness.hold_ai_reply(_t.main)
+		RoundHarness.hold_ai_reply_from(_t.main, _t.main.radial_menu_controller.activation_committed)
 	_watch()
 	(func() -> void:
 		if spell:
@@ -205,6 +205,7 @@ func test_activate_during_a_result(seat: String, kind: String, test_parameters :
 	elif kind == "morale":
 		assert_int(CoreActivation.wound_morale_core_runs).is_greater(morale_before)
 	await _t.runner.simulate_frames(8)
+	await RoundHarness.ai_reply_played(_t.main)
 	_press(next, "Activate")
 	await _t.runner.simulate_frames(3)
 	assert_bool(CoreActivation.session_open(next.unit_id)).is_true()

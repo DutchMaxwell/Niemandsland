@@ -282,7 +282,7 @@ func test_the_ai_pick_is_peeked_once_and_then_consumed() -> void:
 
 
 func test_damage_after_start_does_not_buy_a_roll_at_end_or_on_a_marker_correction() -> void:
-	SoloHarness.hold_ai_reply(_main)
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	var u := _bots("Runner", 1, 0, 3)
 	u.unit_properties["player_id"] = 1
 	_bots("Opponent", 1, 0)
@@ -294,6 +294,8 @@ func test_damage_after_start_does_not_buy_a_roll_at_end_or_on_a_marker_correctio
 	assert_array(commits).is_equal([u])
 	assert_bool(u.is_activated).is_true()
 	assert_int(_count("Reanimation: Runner")).is_zero()
+	SoloHarness.hold_ai_reply(_main, false)   # the correction comes after the reply, not during it
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)
 	var menu = _main.radial_menu_controller
 	await menu.card_toggle_activation(u)
 	assert_bool(u.is_activated).is_false()

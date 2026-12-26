@@ -66,6 +66,7 @@ func _end() -> void:
 	if not agent.is_activated:
 		await t.end(agent)
 	await t.runner.simulate_frames(10)
+	await RoundHarness.ai_reply_played(t.main)
 	assert_bool(agent.is_activated).is_true()
 
 

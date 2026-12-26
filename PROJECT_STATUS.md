@@ -528,7 +528,8 @@ Sharing game records with the developer will only ever be opt-in and is off by d
 - The 3D dice tray is shared between local and remote rolls: a remote roll that
   arrives while a local physics roll/reroll is still tumbling (same ~2 s window)
   preempts and drops the local roll (not logged/broadcast). Remote wins by design
-  (it is already shared state); rare in practice.
+  (it is already shared state); rare in practice. A throw of the game itself (a shot, a
+  save) is never dropped: the remote dice then stand in the dice log only.
 
 ## Tests
 

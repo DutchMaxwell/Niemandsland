@@ -111,9 +111,7 @@ static func preview(table: Node, layout: Dictionary, kit_theme: String, is_curre
 	BoardgenKit.graphics()   # found on the main thread, for the build on the worker thread
 	var node := BoardgenGreybox.new()
 	var task := WorkerThreadPool.add_task(node.build.bind(layout), false, "setup preview board")
-	while not WorkerThreadPool.is_task_completed(task):
-		await (Engine.get_main_loop() as SceneTree).process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
+	await LateMaterials.collect(task)
 	if not is_current.call() or not is_instance_valid(table):
 		node.free()
 		return null
@@ -379,7 +377,7 @@ func build(layout: Dictionary, dress: BoardgenDress = null) -> void:
 	mmi.multimesh = mm
 	_surfaces = mmi
 	_material = _make_material(layout, theme)
-	mmi.material_override = _material
+	LateMaterials.put(mmi, &"material_override", _material)
 	add_child(mmi)
 	_dress(layout, theme, ["Rails"], kit)
 	if theme["id"] == BoardgenTheme.RUIN_TOWN:

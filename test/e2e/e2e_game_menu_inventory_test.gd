@@ -760,6 +760,35 @@ func test_the_solo_section_appears_with_armies_and_every_control_works(timeout :
 ## when the column scrolls: its scrollbar then takes 8 px inside it, and no line may push it wider for that
 ## (#1145 CI: "Show Deployment Zones" needed 230 px and pushed the column to 266 px at ui_scale 1.0; the
 ## local runs sat at the laptop's saved ui_scale 0.8, a taller canvas, and never scrolled).
+## An Automatic table of two players holds Next Round: in the deployment until the game starts, mid-round until every unit has
+## acted. Switched to Manual the button answers at once, not only after the next load; switched back it waits again.
+func test_rules_automation_off_frees_next_round_at_once(timeout := 180000) -> void:
+	var army: OPRArmyManager = _main.opr_army_manager
+	for player: int in [1, 2]:
+		var unit := E2EBoot.make_unit(_main, player, "Squad %d" % player, [Vector3(0.3 * player, 0.0, 0.0)])
+		army.game_units[unit.unit_id] = unit
+	for phase: int in [OPRArmyManager.GamePhase.DEPLOYMENT, OPRArmyManager.GamePhase.PLAYING]:
+		var where := "deployment" if phase == OPRArmyManager.GamePhase.DEPLOYMENT else "mid-round"
+		army.game_phase = phase
+		army.rules_automation = RulesAutomation.Level.AUTOMATIC
+		await _show_solo_section()
+		var next := _button("Next Round")
+		assert_bool(next.disabled).override_failure_message("fixture, %s: an Automatic table does not hold the round" % where).is_true()
+		await _click(_button("Rules automation"))
+		assert_int(army.rules_automation).is_equal(RulesAutomation.Level.MANUAL)
+		assert_bool(next.disabled).override_failure_message("%s: Next Round stays grey on a Manual table" % where).is_false()
+		await _click(next)
+		var asked: Array = _main.get_children().filter(func(n: Node) -> bool: return n is PromptCard and not n.is_queued_for_deletion())
+		assert_array(asked.map(func(card: PromptCard) -> String: return card.title)) \
+			.override_failure_message("%s: a click on Next Round asks nothing" % where).is_equal([next.text])
+		for card: PromptCard in asked:
+			card.cancel_button.pressed.emit()
+		await get_tree().create_timer(0.3).timeout
+		await _click(_button("Rules automation"))
+		assert_int(army.rules_automation).is_equal(RulesAutomation.Level.AUTOMATIC)
+		assert_bool(next.disabled).override_failure_message("%s: Next Round stays live although the table waits again" % where).is_true()
+
+
 func test_rows_5_and_6_wear_the_house_style(timeout := 120000) -> void:
 	await _show_solo_section()
 	await _click(_button("AI plays P2 — Army"))

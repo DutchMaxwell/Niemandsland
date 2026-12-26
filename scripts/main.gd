@@ -236,6 +236,7 @@ var battle_log: BattleLog = null              # narrative event log (collector)
 var battle_log_panel: BattleLogPanel = null   # collapsible HUD panel (top-centre, collapsed by default)
 var game_record_collector: GameRecordCollector = null   # in-memory opt-in game record (PR B1, local only)
 var _tutorial_mode: bool = false              # guided tutorial: set from the startup-menu flag, drives _start_tutorial
+var _tutorial_table: bool = false             # the table is the lessons' own bundled board
 var _tutorial_director: TutorialDirector = null
 var _tutorial_start_lesson: String = ""       # chapter-picker lesson id ("" = assessment/resume flow)
 var _tutorial_board_pending: bool = false     # the bundled tutorial board was queued on the pending-load path
@@ -1022,6 +1023,7 @@ func _ready() -> void:
 				and FileAccess.file_exists(TutorialDirector.BOARD_PATH):
 			ProjectSettings.set_setting("niemandsland/pending_load_path", TutorialDirector.BOARD_PATH)
 			_tutorial_board_pending = true
+			_tutorial_table = true
 			# Race-free load gate: the director must only start once the board finished
 			# deserializing (units exist), success or failure alike.
 			save_manager.load_completed.connect(
@@ -1164,7 +1166,7 @@ func _run_solo_ai_turn() -> void:
 	if solo_ai_slots.is_empty():
 		_on_solo_ai_toggled(true, 2)   # F11 is an explicit "run the AI": designate player 2 (plan 2.2)
 	_ensure_solo_controller()
-	if solo_controller == null or _solo_ai_busy:
+	if solo_controller == null or CoreActivation.result_pending(self) or _solo_activation_open():
 		return
 	_solo_ai_busy = true
 	# Community #163: F11 gets the same "NACHTMAHR dreams…" indicator the alternation pump
@@ -2114,6 +2116,17 @@ func solo_begin_second_wind(unit: GameUnit) -> void:
 	await SecondWindPrompt.restart(self, unit)
 
 
+## Is an activation of the player open? Then the turn cannot go over: the core's sentence names the unit.
+func _solo_activation_open() -> bool:
+	var busy := CoreActivation.open_unit_name(self, null) if CoreActivation.applies(self) else ""
+	if busy == "":
+		return false
+	var why := str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
+	_log_rule_event(BattleLog.Category.GENERAL, why)
+	_show_toast(why)
+	return true
+
+
 func solo_begin_pass(unit: GameUnit) -> void:
 	var two := _solo_engine_automatic()
 	if two:
@@ -2127,11 +2140,7 @@ func solo_begin_pass(unit: GameUnit) -> void:
 		return
 	# One-core P3 step 64 (O14 (1b)): the turn never passes while an activation is open - the O5 sentence names it. Pass
 	# itself is not an activation, so it needs no session of its own.
-	var busy := CoreActivation.open_unit_name(self, null) if CoreActivation.applies(self) else ""
-	if busy != "":
-		var why := str(solo_controller._core_node_ready().check_begin(busy).get("reason", ""))
-		_log_rule_event(BattleLog.Category.GENERAL, why)
-		_show_toast(why)
+	if _solo_activation_open():
 		return
 	if _hotseat_verb_refused(u):
 		return
@@ -7763,11 +7772,39 @@ func _solo_tray_finish(count: int, success_target: int, owner: String, roll_kind
 	return faces
 
 
+## How long a throw waits for the one before it: longer than any throw takes.
+const SOLO_TRAY_WAIT_MS := 20000
+
+
+## One throw at a time: a second one ends the first in the air, and both are read from its dice. A throw waits here until
+## the tray is free. False = its table is gone meanwhile, nothing is thrown.
+func _solo_tray_free() -> bool:
+	var table := _table_generation
+	var until := Time.get_ticks_msec() + SOLO_TRAY_WAIT_MS
+	while _solo_tray_busy and Time.get_ticks_msec() < until:
+		if not is_inside_tree():
+			return false
+		await get_tree().process_frame
+	if _solo_tray_busy and table == _table_generation and battle_log != null:
+		battle_log.log_event(BattleLog.Category.GENERAL,
+			"The last throw did not finish within %ds — throwing now" % [SOLO_TRAY_WAIT_MS / 1000], false)
+	return table == _table_generation
+
+
+## The buttons of the dice window throw nothing while a throw of the game is on the tray.
+func _solo_tray_taken() -> bool:
+	if _solo_tray_busy:
+		_show_toast("Wait for the dice on the table.")
+	return _solo_tray_busy
+
+
 ## Display faces already drawn by the rules core in the real dice tray (sets count, target highlight, purpose,
 ## owner, logs & broadcasts via _on_roller_finished, records the dice trace & shadow, paces in interactive play,
 ## then restores tray settings). Never draws or decides any die.
 func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind: String = "attack",
 		purpose: String = "") -> Array:
+	if not await _solo_tray_free():
+		return []
 	var count := faces.size()
 	var prev := _solo_tray_begin(count, success_target, owner, roll_kind, purpose)
 	var ints: Array[int] = []
@@ -7784,6 +7821,8 @@ func _solo_tray_show(faces: Array, success_target: int, owner: String, roll_kind
 ## then restore the player's previous tray settings.
 func _solo_tray_roll(count: int, success_target: int, owner: String, roll_kind: String = "attack",
 		purpose: String = "", trap_roll: bool = false) -> Array:
+	if not await _solo_tray_free():
+		return []
 	# A quantity roll has no success threshold on either player's tray. Keep the original target in the dice trace.
 	var display_target := DiceRules.TARGET_NONE if trap_roll else success_target
 	var prev := _solo_tray_begin(count, display_target, owner, "trap" if trap_roll else roll_kind, purpose)
@@ -9700,7 +9739,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 ## before-attacking beats; execute_intent's source == "player" branch already skips the spell plan and
 ## the overkill ledger for the same reason).
 func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null) -> void:
-	if _core_door_defect(unit, "_run_player_intent"):
+	if CoreActivation.attack_pending(self) or _core_door_defect(unit, "_run_player_intent"):
 		return
 	var ghosted: int = solo_controller._moving_models(unit).size()
 	await begin_activation(unit)
@@ -11311,7 +11350,7 @@ func _human_charge_starts(attacker: GameUnit) -> Dictionary:
 
 
 func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false, declared := -1) -> void:
-	if attacker == null or target == null or dice_roller_control == null:
+	if attacker == null or target == null or dice_roller_control == null or CoreActivation.attack_pending(self):
 		return
 	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
 		return
@@ -13177,6 +13216,7 @@ func _on_clear_all() -> void:
 
 func _do_clear_all() -> void:
 	await TableLeaving.finish(self)
+	_tutorial_table = false
 	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
 	object_manager.clear_all_objects()
 	if terrain_overlay != null:
@@ -13398,7 +13438,7 @@ func set_rules_automation(level: int, who: String) -> bool:
 		return true
 	opr_army_manager.rules_automation = level
 	_log_rule_event(BattleLog.Category.GENERAL, "Rules automation: %s (changed by %s)" % [RulesAutomation.label(level), who])
-	_update_rules_chip()
+	_update_round_button()   # with the chip: Automatic holds the round, Manual frees it
 	_name_turn_on_automatic()
 	if level == RulesAutomation.Level.AUTOMATIC and _solo_hotseat_automatic() \
 			and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING:
@@ -13654,7 +13694,7 @@ func _apply_rules_automatic_agreed() -> void:
 	if opr_army_manager != null:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
-	_update_rules_chip()
+	_update_round_button()
 	_name_turn_on_automatic()
 
 
@@ -13839,6 +13879,8 @@ func _on_drag_ended() -> void:
 
 ## Dice Roller Plugin handlers
 func _on_roll_button_pressed() -> void:
+	if _solo_tray_taken():
+		return
 	# A manual roll has no scripted purpose — clear any leftover label (community #170).
 	_next_roll_purpose = ""
 	_set_roll_purpose("")
@@ -13847,6 +13889,8 @@ func _on_roll_button_pressed() -> void:
 
 
 func _on_quick_roll_button_pressed() -> void:
+	if _solo_tray_taken():
+		return
 	_update_dice_set(_dice_count)
 	dice_roller_control.quick_roll()
 
@@ -14296,7 +14340,7 @@ func _refresh_roll_evaluation() -> void:
 
 
 func _on_reroll_pressed(mode: int) -> void:
-	if _last_faces.is_empty() or not _last_roll_local:
+	if _last_faces.is_empty() or not _last_roll_local or _solo_tray_taken():
 		return
 	var indices: Array[int] = DiceRules.reroll_indices(_last_faces, mode, _success_target, _success_modifier)
 	if indices.is_empty():
@@ -16033,6 +16077,9 @@ func _on_remote_dice_rolled(peer_id: int, results: Array, context: Dictionary, t
 	# logged, not broadcast). Intentional priority — a remote roll is already
 	# part of the shared game state, an un-broadcast local roll is not. Rare
 	# (needs both players rolling within the same ~2.5 s window); see PROJECT_STATUS.
+	# A throw of the game itself is never dropped: then the other player's dice stand in the dice log only.
+	if _solo_tray_busy:
+		return
 	# Guard prevents roll_finnished from re-logging/re-broadcasting.
 	_is_showing_remote_roll = true
 	_remote_roll_context = context
@@ -16318,12 +16365,13 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 					"cell": Vector2i(int(o.get("cell_x", 0)), int(o.get("cell_y", 0))),
 					"offset": Vector2(float(o.get("offset_x", 0.5)), float(o.get("offset_y", 0.5))),
 					"object_type": str(o.get("object_type", "tree")),
+					"angle_deg": float(o.get("angle_deg", 0.0)),
 				})
 		if terrain_overlay and terrain_overlay.has_method("update_placed_objects"):
 			terrain_overlay.update_placed_objects(placed_objects, table_sz, rot)
 		# Also update the local map_layout_editor - through its source model, so a rebuild keeps the terrain
 		if map_layout_editor:
-			map_layout_editor.apply_synced_layout(grid_cells, wall_segments, placed_objects, rot)
+			map_layout_editor.apply_synced_layout(grid_cells, wall_segments, placed_objects, rot, table_sz)
 
 		print("[Settings] Terrain layout received: %d cells, %d walls, %d objects" % [
 			grid_cells.size(), wall_segments.size(), placed_objects.size()])
@@ -16426,13 +16474,15 @@ func _on_load_file_selected(path: String) -> void:
 		_lesson_retry = Callable()
 		movement_range_controller.lesson_labels = false
 		_apply_fps_counter_visibility()
-	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
-	# game, whether or not the tutorial goes on, so it gets its autosave back.
-	if _tutorial_mode and _autosave_controller != null and path != TutorialDirector.BOARD_PATH:
-		_autosave_controller.set_lesson_paused(false)
 	var error := await _load_player_save(path)
 	if error != OK:
 		push_error("Failed to load game: %d" % error)
+	# The same leak for the guided tutorial (no ScenarioLoader there): a save the player loads is their
+	# game, whether or not the tutorial goes on, so it gets its autosave back.
+	if error == OK and _tutorial_mode and path != TutorialDirector.BOARD_PATH:
+		_tutorial_table = false
+		if _autosave_controller != null:
+			_autosave_controller.set_lesson_paused(false)
 
 
 const SAVE_MODEL_NOTICE := "Miniatures unavailable. Using stand-ins. Check your connection and reload."
@@ -16850,7 +16900,7 @@ func _set_rules_manual_logged(who: String) -> bool:
 	opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Rules automation: Manual (changed by %s)" % who)
-	_update_rules_chip()
+	_update_round_button()
 	return true
 
 
@@ -17049,6 +17099,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 
 	_end_play_on_replaced_table(bool(state.get("table_replaced", false)))   # the host's load; a join or rejoin sends the same
 	_ambush_placing = int(state.get("ambush_placing", 0))
+	# The table is the host's now, not the lessons' own board.
+	_tutorial_table = false
 	# Clear current objects (broadcast=false to avoid clearing host's objects)
 	object_manager.clear_all_objects(false)
 
@@ -17294,6 +17346,8 @@ func _army_seat_taken(slot: int) -> bool:
 
 
 func _army_replace_locked(slot: int) -> bool:
+	if _tutorial_table and _tutorial_mode and (network_manager == null or not network_manager.is_multiplayer_active()):
+		return false
 	var deploying := not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done"
 	return _army_seat_taken(slot) and (deploying or not opr_army_manager.is_deployment_phase())
 
@@ -18135,6 +18189,7 @@ func _on_map_layout_closed() -> void:
 				"offset_x": obj.get("offset", Vector2(0.5, 0.5)).x,
 				"offset_y": obj.get("offset", Vector2(0.5, 0.5)).y,
 				"object_type": obj.get("object_type", "tree"),
+				"angle_deg": obj.get("angle_deg", 0.0),
 			})
 
 		_broadcast_table_settings_update("terrain_layout", {

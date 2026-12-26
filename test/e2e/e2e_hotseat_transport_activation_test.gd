@@ -298,7 +298,7 @@ func test_deployment_loading_spends_nothing() -> void:
 
 func test_against_the_computer_unchanged() -> void:
 	await _reboot("S")
-	_t.main._solo_ai_busy = true
+	RoundHarness.hold_ai_reply_from(_t.main, _t.main.radial_menu_controller.activation_committed)
 	var tc := _setup(1, false)
 	var truck: GameUnit = tc[0]
 	var cargo: GameUnit = tc[1]

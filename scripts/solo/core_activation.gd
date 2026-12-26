@@ -5286,14 +5286,16 @@ static var _shooting: GameUnit
 
 
 ## Nothing may close or repeat an attack before it has landed: a melee through its last owner choice and both fatigue flags,
-## a shot through its saves, which another table may roll.
+## a shot through its saves, which another table may roll. Nothing of the player begins while the computer acts either: each
+## side would be judged on the board from before the other's losses. What the computer asks the player goes other ways.
 static func attack_pending(main) -> bool:
 	# A spell waits for its dice on the same tray: an End under it took them, or closed the activation and lost the spell.
 	if _sessions.keys().any(func(id: String) -> bool: return cast_pending(main, main.opr_army_manager.get_game_unit_by_id(id))): return true
 	if _charging == null and _shooting == null and not replace_pick.has("band"):
 		var testing := _sessions.values().any(func(s: Dictionary) -> bool: return s.has("ground_rolling"))   # `ground_test`
 		if testing: main._show_toast("Finish the Dangerous terrain test first.")
-		return testing
+		elif main._solo_ai_busy: main._show_toast("Wait for the computer to finish its activation.")
+		return testing or main._solo_ai_busy
 	var prompt := "Finish the post-melee move (Enter to confirm, Esc for auto)."
 	main._show_toast(prompt if replace_pick.has("band") else "Finish the %s first." % ("shot" if _charging == null else "melee"))
 	return true

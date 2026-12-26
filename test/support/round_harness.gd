@@ -3,6 +3,29 @@ class_name RoundHarness
 ## online Automatic), keeping direct accesses to main.gd privates inside test/support/.
 
 
+## Holds the AI seat's reply back from the next `moment` on, a signal with one argument:
+## `activation_committed` (the player's activation) or `round_advanced`. Until then the player can
+## act; while the AI acts the table takes no action of the player.
+static func hold_ai_reply_from(main: Node, moment: Signal) -> void:
+	moment.connect(
+		func(_what: Variant) -> void: main._solo_ai_busy = true, CONNECT_ONE_SHOT
+	)
+
+
+## Waits, as a player does, until the AI seat has played its reply; `limit_ms` at the most.
+static func ai_reply_played(main: Node, limit_ms := 20000) -> void:
+	var start := Time.get_ticks_msec()
+	while main._solo_ai_busy and Time.get_ticks_msec() - start < limit_ms:
+		await main.get_tree().process_frame
+
+
+## Whether the last notice on screen tells the player to wait for the computer. A case that
+## expects a refusal by a rule checks that it was not this one.
+static func ai_wait_shown(main: Node) -> bool:
+	var notice: Label = main._plain_toast as Label if is_instance_valid(main._plain_toast) else null
+	return notice != null and notice.text.begins_with("Wait for the computer")
+
+
 ## Remove any existing SoloController on `main` so a test starts with either a null controller or a
 ## fresh core instance whose `_core_header_done` is false.
 static func clear_controller(main: Node) -> void:

@@ -69,7 +69,7 @@ func _foe(pos: Vector3) -> GameUnit:
 ## the table into the AI's turn after the shot.
 func _controller_without_reply() -> void:
 	SoloHarness.start(_main, [2], 1)
-	_main._solo_ai_busy = true   # `_solo_pump` early-returns: the owed reply never runs
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)   # `_solo_pump` early-returns: the owed reply never runs
 
 
 func _log_text() -> String:
@@ -82,6 +82,7 @@ func _log_text() -> String:
 ## The real release seam: the object manager carries the drag state a pickup sets, then
 ## `_stop_dragging()` commits the drop or snaps it back (the hotseat snap-back suite's shape).
 func _drag(node: Node3D, from: Vector3, to: Vector3) -> void:
+	SoloHarness.hold_ai_reply(_main, false)   # the player drags after the reply, not during it
 	var om: ObjectManager = _main.object_manager
 	om._selected_objects = [node]
 	om._drag_start_positions[node] = from

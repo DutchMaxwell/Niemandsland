@@ -57,6 +57,7 @@ func test_a_charged_unit_keeps_its_step_when_the_owner_acts(coop: bool, test_par
 func test_post_shot_drag_is_spent_across_tables(coop: bool, test_parameters := [[false], [true]]) -> void:
 	await _online(coop)
 	var u := _carrier("Hit & Run Shooter")
+	t.unit("gf", 1, "Waiting", 1, 3, -16, 10)   # keeps the round open when the computer has replied
 	var foe := t.unit("gf", 2, "Enemy", 1, 18, 4, 0)   # on the table before the Start: the core shoots at the board it took there
 	assert_bool(await t.start(u)).is_true()
 	await t.shoot(u, foe)
@@ -65,8 +66,10 @@ func test_post_shot_drag_is_spent_across_tables(coop: bool, test_parameters := [
 	await t.end(u)
 	assert_int(int(u.unit_properties.get("hit_and_run_round", -1))).is_equal(1)
 	assert_array(_replay(u, ["hit_and_run_round"])).is_equal(["hit_and_run_round"])
+	await RoundHarness.ai_reply_played(t.main)
 	_rejoin(u)
 	assert_bool(t.main.attacked_unit_drag_refused(u, 1.0)).is_true()
+	assert_bool(RoundHarness.ai_wait_shown(t.main)).override_failure_message("held by the wait, not by the rule").is_false()
 
 
 func test_end_cannot_reopen_dash_on_the_other_table(coop: bool, test_parameters := [[false], [true]]) -> void:
@@ -268,7 +271,7 @@ func test_attack_picks_and_stamps_follow_the_actor(coop: bool, test_parameters :
 func test_shot_closes_the_other_players_move(coop: bool, test_parameters := [[false], [true]]) -> void:
 	await _online(coop)
 	if coop:
-		SoloHarness.hold_ai_reply(t.main)
+		RoundHarness.hold_ai_reply_from(t.main, t.main.radial_menu_controller.activation_committed)
 	var u := t.unit("gff", 1, "Agent", 1, 3, -4, 0)
 	t.unit("gff", 1, "Waiting", 1, 3, -16, 10)
 	var foe := t.unit("gff", 2, "Enemy", 1, 18, 4, 0)
@@ -278,7 +281,10 @@ func test_shot_closes_the_other_players_move(coop: bool, test_parameters := [[fa
 	assert_int(int(u.unit_properties.get("shot_round", -1))).is_equal(1)
 	assert_array(_replay(u, ["shot_round"])).is_equal(["shot_round"])
 	_rejoin(u)
+	if coop:
+		SoloHarness.hold_ai_reply(t.main, false)
 	assert_bool(t.main.attacked_unit_drag_refused(u, 1.0)).is_true()
+	assert_bool(RoundHarness.ai_wait_shown(t.main)).override_failure_message("held by the wait, not by the rule").is_false()
 
 
 func test_reanimation_travels_with_the_unit(coop: bool, test_parameters := [[false], [true]]) -> void:

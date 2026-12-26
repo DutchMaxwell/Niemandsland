@@ -1997,7 +1997,8 @@ func test_a_special_target_leaves_the_shot_unresolved() -> void:
 func test_the_attack_door_completes_a_core_volley_and_not_a_refused_one(timeout := 240000) -> void:
 	var units := _shot_units()
 	var att: GameUnit = units[0]
-	var ended := {}   # the table moves on after the shot (the AI answers, the round may turn): count the activations' ends
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)   # the next shot is the player's too
+	var ended := {}   # count the activations' ends
 	_main.radial_menu_controller.unit_activated.connect(func(u: GameUnit) -> void: ended[u.unit_id] = int(ended.get(u.unit_id, 0)) + 1)
 	_started(att, ObjectManager.MovementCap.ADVANCE, 4.0)
 	_main.seed_tray_rng(3)
@@ -2006,6 +2007,7 @@ func test_the_attack_door_completes_a_core_volley_and_not_a_refused_one(timeout 
 	assert_int(int(ended.get(att.unit_id, 0))).override_failure_message("the volley did not end the activation once").is_equal(1)
 	assert_bool(CoreActivation.session_open(att.unit_id)).override_failure_message("the session outlived the activation").is_false()
 	_clear(units)
+	SoloHarness.hold_ai_reply(_main, false)
 	# A refused shot is no shot: the activation stays open and uncompleted (no shot_round, not activated).
 	units = _shot_units()
 	att = units[0]
