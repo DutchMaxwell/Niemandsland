@@ -1,8 +1,9 @@
 //! A block with a fitting Hero in its front row (AoF: Regiments Advanced Rules v3.6.1, p.6, Heroes & Units with Mixed Base
 //! Sizes; spec RG-01b, RG-05, RG-29): its frame ends behind the last rank the Hero pushed back, and after a move everybody
 //! stands on a place of their own. 25 mm bases, five files.
-use crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE as MOVE;
+use crate::acts::{PENDING_EPOCH_AOFR_BLOCK_MOVE as MOVE, PENDING_EPOCH_AOFR_HERO_FRONT_ROW as FRONT};
 use crate::mv::step::MoveRules;
+use crate::deployment::regiment_block_seats;
 use crate::regiment::{block, hero_block_slots, own_slots, slot_offsets};
 use crate::state::{Profiles, RegimentPose, State};
 use crate::IN2M;
@@ -43,6 +44,22 @@ fn the_frame_ends_behind_the_rank_the_hero_pushed_back() {
         assert!((2.0 * b.half_extents[1] - ranks * BASE).abs() < 1e-9, "{n} models, Hero {hero:?}: {} ranks deep", 2.0 * b.half_extents[1] / BASE);
         assert!((b.centre[2] + ranks * BASE / 2.0).abs() < 1e-9, "{n} models, Hero {hero:?}: centre {}", b.centre[2]);
     }
+}
+
+/// The table gets the depth with the places, and it is the frame's: half of it ahead of the slots' origin lies the front
+/// edge, where the foremost base ends. Losses that empty a rank make it shallower; before its epoch there is no answer.
+#[test]
+fn the_door_hands_out_the_frames_depth_with_the_places() {
+    for (n, hero) in [(10, [BASE; 2]), (9, [BASE; 2]), (10, [2.0 * BASE; 2]), (2, [2.0 * BASE; 2]), (10, [0.032; 2])] {
+        let (slots, depth) = regiment_block_seats([BASE; 2], n, &[hero], 5, FRONT).unwrap();
+        assert_eq!(slots, hero_block_slots([BASE; 2], n, &[hero], 5));
+        assert!((depth - 2.0 * block(&with_hero(n, hero), 0).unwrap().half_extents[1]).abs() < 1e-9, "{n} models, Hero {hero:?}: {depth}");
+        let ends = slots.iter().enumerate().map(|(i, s)| s[1] + if i < n { BASE } else { hero[1] } / 2.0).fold(f64::MIN, f64::max);
+        assert!((ends - depth / 2.0).abs() < 1e-6, "{n} models, Hero {hero:?}: the front edge at {ends}, half the depth {}", depth / 2.0);
+    }
+    let alone = |n| regiment_block_seats([BASE; 2], n, &[], 5, FRONT).unwrap().1 / BASE;
+    assert_eq!([15, 11, 10, 5, 1].map(|n| alone(n).round()), [3.0, 3.0, 2.0, 1.0, 1.0], "a block without a Hero");
+    assert!(regiment_block_seats([BASE; 2], 10, &[[BASE; 2]], 5, FRONT - 1).is_none());
 }
 
 /// After an Advance straight ahead every model and the Hero stand six inches further, each on its own place.

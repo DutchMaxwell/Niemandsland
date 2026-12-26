@@ -4309,12 +4309,22 @@ impl NmlCore {
     /// then one slot per hero; empty before the hero front-row epoch (the tray and `regiment_hero_spots` place them).
     #[func]
     fn regiment_block_slots(&self, host: Vector2, n: i64, heroes: PackedVector2Array, frontage: i64, rules_epoch: i64) -> PackedVector2Array {
+        self.regiment_block_seats(host, n, heroes, frontage, rules_epoch).get("slots").map_or_else(PackedVector2Array::new, |slots| slots.to())
+    }
+
+    /// `regiment_block_slots` and the depth the block stands on them, in one answer (`deployment::regiment_block_seats`):
+    /// `slots`, and `depth` in metres of all occupied ranks for these `n` models, a fitting hero's among them. The slots'
+    /// origin is the middle of that depth, so the front edge lies `depth / 2` ahead. Empty before the hero front-row epoch.
+    #[func]
+    fn regiment_block_seats(&self, host: Vector2, n: i64, heroes: PackedVector2Array, frontage: i64, rules_epoch: i64) -> VarDictionary {
         let heroes: Vec<[f64; 2]> = heroes.as_slice().iter().map(|h| [f64::from(h.x), f64::from(h.y)]).collect();
         let (n, frontage, epoch) = (usize::try_from(n).unwrap_or(0), usize::try_from(frontage).unwrap_or(1), u32::try_from(rules_epoch).unwrap_or(0));
-        nml_core::deployment::regiment_block_slots([f64::from(host.x), f64::from(host.y)], n, &heroes, frontage, epoch)
-            .iter()
-            .map(|s| Vector2::new(s[0] as f32, s[1] as f32))
-            .collect()
+        let mut out = VarDictionary::new();
+        if let Some((slots, depth)) = nml_core::deployment::regiment_block_seats([f64::from(host.x), f64::from(host.y)], n, &heroes, frontage, epoch) {
+            out.set("slots", &slots.iter().map(|s| Vector2::new(s[0] as f32, s[1] as f32)).collect::<PackedVector2Array>());
+            out.set("depth", depth);
+        }
+        out
     }
 
     /// Models per row of a Regiments unit of `start_models` in its book formation (`regiment::book_frontage`: AoF:

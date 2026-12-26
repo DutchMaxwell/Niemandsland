@@ -211,6 +211,22 @@ func test_the_controller_stands_the_models_where_the_door_says() -> void:
 	tray.queue_free()
 
 
+## One answer holds the slots and the depth they stand on: ten models and a fitting hero on 25 mm bases, five
+## wide, take three ranks, and without him two. Before the epoch the answer is empty.
+func test_the_seats_come_with_the_depth_of_all_occupied_ranks() -> void:
+	assert_bool(_has_door() and _core.has_method("regiment_block_seats")).is_true()
+	if not (_has_door() and _core.has_method("regiment_block_seats")):
+		return
+	var base := Vector2(0.025, 0.025)
+	var with_hero: Dictionary = _core.call("regiment_block_seats", base, 10, PackedVector2Array([base]), 5, 200)
+	assert_float(with_hero["depth"]).is_equal_approx(0.075, 1e-6)
+	assert_array(with_hero["slots"]).is_equal(
+		_core.call("regiment_block_slots", base, 10, PackedVector2Array([base]), 5, 200))
+	var alone: Dictionary = _core.call("regiment_block_seats", base, 10, PackedVector2Array(), 5, 200)
+	assert_float(alone["depth"]).is_equal_approx(0.05, 1e-6)
+	assert_dict(_core.call("regiment_block_seats", base, 10, PackedVector2Array([base]), 5, 199)).is_empty()
+
+
 ## From the hero front-row epoch the drop seats a fitting joined hero first in the block's front rank, where the door's
 ## `regiment_block_slots` puts it in the tray's frame, and the block's models in the slots behind it; before the epoch
 ## the hero keeps `regiment_hero_spots`' row. RED: the row behind at the epoch (the tray never asks the door).

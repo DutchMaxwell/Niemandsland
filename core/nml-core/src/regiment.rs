@@ -328,7 +328,15 @@ pub fn block_cells(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usiz
 /// unit"), and leaves the models on `slot_offsets` of the block without it. AoF: Regiments Advanced Rules v3.6.1,
 /// Heroes & Units with Mixed Base Sizes.
 pub fn hero_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
-    slots_of(host, heroes, &Seats::new(host, n, heroes, frontage.max(1), frontage.max(1)))
+    hero_block_seats(host, n, heroes, frontage).0
+}
+
+/// `hero_block_slots` with how deep (metres) the block stands on them: every occupied rank, those a fitting hero covers or
+/// pushes the models into among them, as `block`'s frame counts them. The slots' origin is the middle of that depth, so the
+/// front edge lies half of it ahead (+z); a hero beside the block adds nothing.
+pub fn hero_block_seats(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize) -> (Vec<[f64; 2]>, f64) {
+    let seats = Seats::new(host, n, heroes, frontage.max(1), frontage.max(1));
+    (slots_of(host, heroes, &seats), seats.ranks() as f64 * host[1])
 }
 
 fn slots_of(host: [f64; 2], heroes: &[[f64; 2]], seats: &Seats) -> Vec<[f64; 2]> {

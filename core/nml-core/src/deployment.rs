@@ -2305,10 +2305,13 @@ pub fn regiment_hero_models(spot: (f64, f64), n: usize) -> Vec<(f64, f64)> {
 /// (`regiment::hero_block_slots`: a fitting hero stands first in the front row, the others next to it). Empty before the
 /// epoch: the tray lays out its own models and the heroes stand in `regiment_hero_models`' row behind.
 pub fn regiment_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize, rules_epoch: u32) -> Vec<[f64; 2]> {
-    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_HERO_FRONT_ROW) {
-        return Vec::new();
-    }
-    crate::regiment::hero_block_slots(host, n, heroes, frontage)
+    regiment_block_seats(host, n, heroes, frontage, rules_epoch).map_or_else(Vec::new, |seats| seats.0)
+}
+
+/// `regiment_block_slots` with the depth in metres the block stands on them (`regiment::hero_block_seats`), so that the
+/// tray's front edge and the core's anchor are one line; `None` before the epoch.
+pub fn regiment_block_seats(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize, rules_epoch: u32) -> Option<(Vec<[f64; 2]>, f64)> {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_HERO_FRONT_ROW).then(|| crate::regiment::hero_block_seats(host, n, heroes, frontage))
 }
 
 /// One side's whole pregame (design §3.2): `deploy_begin`'s draw phases on a
