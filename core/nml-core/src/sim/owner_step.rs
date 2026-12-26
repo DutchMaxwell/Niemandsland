@@ -65,6 +65,7 @@ pub(super) fn take(statics: &[UnitStatic], next: &mut State, t: &Terrain, (winne
         }
         shot.log.extend(lines);
     }
+    let changed = cand.regiment[winner] != next.regiment[winner];
     // A turn reads no ground on its way (p.8) and is no move; a move tests Dangerous ground and counts as one, for the
     // "has not moved" rules only in the unit's own activation.
     let mut n = 0;
@@ -82,6 +83,9 @@ pub(super) fn take(statics: &[UnitStatic], next: &mut State, t: &Terrain, (winne
         }
     }
     if let Some((tray, shot)) = dice {
+        if changed {
+            land_block(next, winner, tray);   // before the wounds of its Dangerous test, which name the new spots
+        }
         late_move::take(statics, next, winner, n, Cover::Board(t), seams, tray, shot);
     }
 }

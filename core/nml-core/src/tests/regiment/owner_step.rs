@@ -102,29 +102,80 @@ fn an_answer_for_single_models_is_refused() {
     after(NEW, &[], Some("0:0.1,0,0.1".into()));
 }
 
-/// The step by itself: "a" alone but for a living enemy ("c"), on ground `t`; `answer` as above, or the computer's own.
-/// `active`: the melee was in the activation of "a", else in the one of the unit it destroyed.
-fn alone(t: &Terrain, answer: Option<String>, immobile: bool, active: bool) -> (State, ShootResult, Vec<String>) {
+/// `n` living models of "a" in their slots behind the front edge it has in `before`, "b" destroyed, "c" and "d" far away.
+fn standing(n: usize) -> State {
     let mut st = duel("aofr", 0.0, 0.0, 180.0);
     st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: before().facing_rad, anchor: before().to_world([0.0, 0.025]), frontage: 5, start_models: 10 });
-    st.positions[0] = crate::regiment::slot_offsets(&[[0.025; 2]; 10], 5).into_iter().map(|l| before().to_world(l)).collect();
-    (st.alive[1], st.positions[1], st.wounds) = (0, Vec::new(), vec![vec![1; 10]; 4]);
+    (st.alive[0], st.alive[1], st.positions[1], st.wounds) = (n as i64, 0, Vec::new(), vec![vec![1; n], Vec::new(), vec![1; 10], vec![1; 10]]);
+    st.positions[0] = vec![[0.0; 3]; n];
+    let b = block(&st, 0).unwrap();
+    st.positions[0] = crate::regiment::slot_offsets(&vec![[0.025; 2]; n], 5).into_iter().map(|l| b.to_world(l)).collect();
     (st.player, st.round) = (vec![0, 1, 1, 1], 2);
-    if immobile {
-        let mut list = st.profiles.list.clone();
-        list.iter_mut().for_each(|p| p.special_rules = vec!["Immobile".into()]);
-        st.profiles = Rc::new(Profiles { list, index: Default::default() });
-    }
+    st
+}
+
+/// The step by itself, "a" as in `st`: `answer` as above, or the computer's own; `faces` = its Dangerous test, `active`: the melee
+/// was in the activation of "a", else in the one of the unit it destroyed.
+fn step(t: &Terrain, mut st: State, answer: Option<String>, faces: Vec<u8>, active: bool) -> (State, ShootResult, Tray) {
     let us = UnitStatic { name: "a".into(), model_count: 10, wounds_max: vec![1; 10], ..UnitStatic::default() };
-    let mut tray = Tray::supplied(vec![vec![6; 10]]);
+    let mut tray = Tray::supplied(vec![faces]);
     let key = st.roster.keys[0].clone();
     if answer.is_some() { tray.offer_free(format!("post_melee:{key}"), answer); }
     let mut shot = ShootResult::default();
     let seams = Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, movement: true, ..Seams::default() };
     let (si, ti) = if active { (0, 1) } else { (1, 0) };
     consolidate_after_melee(&mut st, &vec![us; 4], Cover::Board(t), seams, si, ti, Some((&mut tray, &mut shot)));
+    (st, shot, tray)
+}
+
+fn alone(t: &Terrain, answer: Option<String>, immobile: bool, active: bool) -> (State, ShootResult, Vec<String>) {
+    let mut st = standing(10);
+    if immobile {
+        let mut list = st.profiles.list.clone();
+        list.iter_mut().for_each(|p| p.special_rules = vec!["Immobile".into()]);
+        st.profiles = Rc::new(Profiles { list, index: Default::default() });
+    }
+    let (st, shot, tray) = step(t, st, answer, vec![6; 10], active);
     let said = tray.all_lines().into_iter().map(|l| l.text).collect();
     (st, shot, said)
+}
+
+/// One survivor that turns about its own centre leaves its base where it was: only the pose in its landing tells the table. The
+/// computer's turn says it too, in both activations; a block that stays as it stands lands no pose.
+#[test]
+fn a_turn_in_place_reaches_the_table_as_a_pose() {
+    let t = crate::mv::step::tests::board(vec![]);
+    for (n, active) in [(1, true), (1, false), (10, false)] {
+        let start = standing(n);
+        let b = block(&start, 0).unwrap();
+        let answer = |deg: f64| {
+            let b = Block { facing_rad: b.facing_rad + deg.to_radians(), ..b };
+            let front = b.to_world([0.0, b.half_extents[1]]);
+            Some(format!("pose:{:.6};{:.6},{:.6}", b.facing_rad as f32, front[0] as f32, front[2] as f32))
+        };
+        for (answer, turns) in [(answer(90.0), true), (None, true), (answer(0.0), false)] {
+            let (st, _, tray) = step(&t, start.clone(), answer.clone(), Vec::new(), active);
+            let poses: Vec<_> = tray.landings_upto(usize::MAX).into_iter().filter(|l| l.pose.is_some()).collect();
+            assert_eq!(poses.len(), usize::from(turns), "{n} models, {answer:?}, own activation {active}");
+            let Some(landed) = poses.first() else { continue };
+            assert_eq!((landed.unit, landed.pose, &landed.moved_to), (0, st.regiment[0], &st.positions[0]));
+            assert!((st.regiment[0].unwrap().facing_rad - b.facing_rad).abs() > 1.0, "{answer:?}");
+            let same = st.positions[0].iter().zip(&start.positions[0]).all(|(p, q)| (p[0] - q[0]).hypot(p[2] - q[2]) < 1e-6);
+            assert_eq!(same, n == 1, "one base stays where it was, ten do not");
+        }
+    }
+}
+
+/// A move over Dangerous ground that costs a model: the block's new place reaches the table before the wound that names a spot in it.
+#[test]
+fn the_new_place_lands_before_the_wounds_of_the_move() {
+    let mut faces = vec![6; 10];
+    faces[0] = 1;
+    let start = standing(10);
+    let (st, _, tray) = step(&crate::mv::step::tests::dangerous_board(), start.clone(), pose(0.0, 2.0, 0.0), faces, false);
+    let landings = tray.landings_upto(usize::MAX);
+    assert_eq!((st.alive[0], crate::landing::wounds_name_their_spots(&start, &landings)), (9, 1), "{landings:#?}");
+    assert!(landings[0].pose.is_some() && landings[0].models.is_empty(), "{landings:#?}");
 }
 
 /// Dangerous ground: a move over it tests the unit and counts as a move; a turn on it does neither. In the enemy's activation
