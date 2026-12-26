@@ -52,6 +52,47 @@ fn impact_dice_with(epoch: u32, impact: i64, heavy: i64, entries: &[(&str, &[usi
     shot.rolls.iter().filter(|r| r.kind == "attack" && r.target == 2).map(|r| r.count).collect()
 }
 
+fn blocks_with_hero(system: &str, att: usize, hero_impact: i64) -> (Vec<UnitStatic>, State) {
+    let (mut statics, mut st) = blocks(system, att);
+    let profile = st.profiles.list[0].clone();
+    st.profiles = Rc::new(Profiles { list: vec![profile.clone(), profile.clone(), profile], index: Default::default() });
+    let mut keys = st.roster.keys.clone();
+    keys.push("h".into());
+    st.roster = Rc::new(Roster { keys, index: Default::default(), profile: vec![0, 1, 2] });
+    st.alive.push(1);
+    st.shaken.push(false);
+    st.fatigued.push(false);
+    st.in_cover.push(false);
+    st.player.push(st.player[0]);
+    st.attached = Rc::new(vec![vec![2], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, None, Some(0)]);
+    st.positions.push(vec![st.positions[0][0]]);
+    st.wounds.push(vec![1]);
+    let mut radii = (*st.radii).clone();
+    radii.push(vec![0.6 * IN2M]);
+    st.radii = Rc::new(radii);
+    st.regiment.push(None);
+    statics.push(UnitStatic {
+        name: "Hero".into(),
+        model_count: 1,
+        wounds_max: vec![1],
+        ctx: Ctx { impact: hero_impact, quality: 4, defense: 4, tough: 1, ..Default::default() },
+        ..Default::default()
+    });
+    (statics, st)
+}
+
+fn impact_lines(epoch: u32, entries: &[(&str, &[usize])], hero_impact: i64) -> Vec<String> {
+    let (mut statics, mut st) = blocks_with_hero("aofr", 15, hero_impact);
+    statics[0].ctx.impact = 1;
+    statics[0].ctx.rules_epoch = epoch;
+    item_carriers(&mut st, 15, entries);
+    let mut tray = Tray::supplied(Vec::new());
+    let mut shot = ShootResult::default();
+    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
+    tray.all_lines().into_iter().map(|l| l.text).filter(|l| l.contains("Impact(")).map(|l| l.split(" →").next().unwrap_or_default().to_string()).collect()
+}
+
 fn estimate(epoch: u32, impact: i64, heavy: i64, entries: &[(&str, &[usize])]) -> (Ctx, Ctx) {
     let (mut statics, mut st) = blocks("aofr", 15);
     statics[0].ctx.impact = impact;
@@ -133,7 +174,7 @@ fn the_estimate_counts_item_carriers_only_in_the_striking_rows() {
     assert_eq!(third_item.impact_bearers, Some(0));
     assert_eq!(crate::combat::impact_ev(&third_item, &def), 0.0, "a carrier in row three adds no die");
     assert_eq!(first_item.impact_bearers, Some(1));
-    let mut one = first_item.clone();
+    let mut one = first_item;
     one.impact_models = None;
     one.impact_bearers = None;
     one.models = 1;
@@ -142,8 +183,16 @@ fn the_estimate_counts_item_carriers_only_in_the_striking_rows() {
     let three = [0usize, 1, 12];
     let (heavy_item, _) = estimate(NEW, 0, 3, &[("Heavy Impact", three.as_slice())]);
     assert_eq!(heavy_item.heavy_impact_bearers, Some(2));
-    let mut six = heavy_item.clone();
+    let mut six = heavy_item;
     six.impact_models = None;
     six.heavy_impact_bearers = Some(2);
     assert_eq!(crate::combat::impact_ev(&heavy_item, &def), crate::combat::impact_ev(&six, &def), "two Heavy Impact(3) carriers = 6 dice");
+}
+
+#[test]
+fn the_impact_line_names_the_rating_of_those_who_give_dice() {
+    let rear = [10usize, 11, 12, 13, 14];
+    let entries = [("Impact", rear.as_slice())];
+    assert_eq!(impact_lines(NEW, &entries, 2), ["Att: Impact(2) rolls 2 dice"], "only the joined Hero gives dice at 210");
+    assert_eq!(impact_lines(OLD, &entries, 2), ["Att: Impact(1) rolls 7 dice"], "at 209 the host's rear carriers still give dice");
 }
