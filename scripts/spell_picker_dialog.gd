@@ -6,6 +6,14 @@ extends CanvasLayer
 
 const EFFECT_W := PromptCard.WIDTH - 2 * HouseStyle.PAD_PANEL - 12   # the list's width left of its scrollbar
 
+var _card: PromptCard = null
+
+
+## Closes the window as Cancel does: the table it was opened on goes.
+func dismiss() -> void:
+	if is_instance_valid(_card):
+		_card.resolve({})
+
 
 ## entries: [{entry: Dictionary (registry), text: String (live effect), payers: [{unit, tokens}] (the caster first), enabled: bool}]
 func pick(caster_name: String, tokens: int, entries: Array, keep_centre_clear := false) -> Dictionary:
@@ -14,6 +22,7 @@ func pick(caster_name: String, tokens: int, entries: Array, keep_centre_clear :=
 	if keep_centre_clear:
 		card.beside_centre_card()
 	card.cancel_value = {}
+	_card = card
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, mini(84 * entries.size(), 340))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

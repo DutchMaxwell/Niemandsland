@@ -16,7 +16,7 @@
 //! pose's anchor. The frame is only the move and pivot frame; distances are measured from real bases (later steps).
 //!
 //! The shooting arc (`shooting_arc`) is read by the shooting callers alone (the volley's die count and sight, the menu's
-//! shot offers); the rest waits for the change's later tasks. Slots, rows and front rows below follow
+//! shot offers); the rest waits for the change's later tasks. Slots, rows and striking rows below follow
 //! AoF: Regiments Advanced Rules v3.6.1, Unit Formations, Heroes & Units with Mixed Base Sizes and Melee Resolution.
 //!
 //! Rectangles (`terrain::Obb`, world XZ metres: centre, half extents along the local x and z axes, yaw as Godot's
@@ -73,7 +73,8 @@ pub fn block(state: &State, u: usize) -> Option<Block> {
     }
     let files = usize::from(pose.frontage);
     let start_files = files.min(usize::from(pose.start_models).max(1));
-    let ranks = alive.div_ceil(files);
+    // a Hero in the front row pushes models back, so the last occupied rank is the one of all of them together
+    let ranks = if living_heroes(state, u).next().is_none() { alive.div_ceil(files) } else { seats_at(state, u, start_files, files).0.ranks() };
     let (w, d) = base_m(state, u);
     let half_extents = [start_files as f64 * w / 2.0, ranks as f64 * d / 2.0];
     let (s, c) = pose.facing_rad.sin_cos();
@@ -255,75 +256,91 @@ fn cells_of(host: [f64; 2], hero: [f64; 2], start_frontage: usize) -> Option<(us
     (files <= start_frontage).then_some((files, ranks))
 }
 
-/// A joined hero's cells in its block (row-major slot indices), `None` = it stands beside.
+/// A joined hero's cells in its block (row-major indices of the block's grid), `None` = it stands beside.
 type HeroCells = Option<Vec<usize>>;
 
-/// The one fit test for joined heroes (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes:
-/// a footprint that fits into formation stands first in the front row, one that does not stands next to the unit).
-/// For a block of `n` host models on `host` bases at `frontage` files with the `heroes`' bases in join order: the
-/// block's files with its heroes, and per hero its cells (row-major slot indices) or `None` = beside. Our reading of
-/// "fits": `cells_of` at `start_frontage`, its files still free in the front rank (side by side from the unit's right)
-/// and every cell in a full rank of the block it joins; a hero turned away gives its cells back and the rest are asked
-/// again.
-fn hero_room(host: [f64; 2], n: usize, heroes: &[[f64; 2]], start_frontage: usize, frontage: usize) -> (usize, Vec<HeroCells>) {
-    let mut cells: Vec<Option<(usize, usize)>> = heroes.iter().map(|&h| cells_of(host, h, start_frontage)).collect();
-    loop {
-        let total = n + cells.iter().flatten().map(|(w, d)| w * d).sum::<usize>();
-        let f = frontage.clamp(1, total.max(1));
-        let (full, mut used) = ((total / f) * f, 0);
-        let mut room = Vec::with_capacity(cells.len());
-        for c in &cells {
-            let ids: Option<Vec<usize>> = c.map(|(w, d)| (0..d).flat_map(|r| (used..used + w).map(move |k| r * f + k)).collect());
-            match (ids, *c) {
-                (Some(ids), Some((w, _))) if used + w <= f && ids.iter().all(|&k| k < full) => {
-                    used += w;
-                    room.push(Some(ids));
-                }
-                _ => room.push(None),
-            }
-        }
-        if room.iter().zip(&cells).all(|(r, c)| r.is_some() == c.is_some()) {
-            return (f, room);
-        }
-        cells = cells.into_iter().zip(&room).map(|(c, r)| c.filter(|_| r.is_some())).collect();
+/// Where everybody in a block stands: the files of its grid, every joined hero's cells and every host model's cell.
+struct Seats {
+    files: usize,
+    heroes: Vec<HeroCells>,
+    hosts: Vec<usize>,
+}
+
+impl Seats {
+    /// The one fit test for joined heroes (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes:
+    /// a footprint that fits into formation stands first in the front row, one that does not stands next to the unit;
+    /// spec RG-29). `n` host models on `host` bases at `frontage` files with the `heroes`' bases in join order. A base fits
+    /// by `cells_of` at `start_frontage`, side by side from the unit's right while files are left. That asks the bases and
+    /// the start alone, so no loss moves a hero in or out of the row. The models take the free cells in their own order.
+    fn new(host: [f64; 2], n: usize, heroes: &[[f64; 2]], start_frontage: usize, frontage: usize) -> Seats {
+        let mut used = 0;
+        let spans: Vec<Option<(usize, usize, usize)>> = heroes.iter().map(|&h| {
+            let (w, d) = cells_of(host, h, start_frontage).filter(|(w, _)| used + w <= start_frontage)?;
+            used += w;
+            Some((used - w, w, d))
+        }).collect();
+        let files = frontage.clamp(1, (n + used).max(1));
+        let heroes: Vec<HeroCells> = spans.into_iter().map(|s| s.map(|(at, w, d)| (0..d).flat_map(|r| (at..at + w).map(move |k| r * files + k)).collect())).collect();
+        let hosts = (0..).filter(|k| !heroes.iter().flatten().any(|ids| ids.contains(k))).take(n).collect();
+        Seats { files, heroes, hosts }
+    }
+
+    fn ranks(&self) -> usize {
+        self.heroes.iter().flatten().flatten().chain(&self.hosts).max().map_or(0, |k| k / self.files + 1)
+    }
+
+    /// Every cell of the whole rectangle, `[x, z]` in metres in the block's frame (as `slot_offsets`).
+    fn grid(&self, host: [f64; 2]) -> Vec<[f64; 2]> {
+        slot_offsets(&vec![host; self.ranks() * self.files], self.files)
     }
 }
 
-/// `hero_room` for block `u`: its files and its living joined heroes in join order with their cells; `None` without a block.
-fn heroes_in_room(state: &State, u: usize) -> Option<(usize, Vec<(usize, HeroCells)>)> {
-    let b = block(state, u)?;
+/// The places of block `u` with its living joined heroes, and who they are in join order; `None` without a block.
+fn seats(state: &State, u: usize) -> Option<(Seats, Vec<usize>)> {
+    block(state, u).map(|b| seats_at(state, u, usize::from(b.start_frontage), usize::from(b.frontage)))
+}
+
+fn seats_at(state: &State, u: usize, start_frontage: usize, frontage: usize) -> (Seats, Vec<usize>) {
+    let base = |m: usize| -> [f64; 2] { base_m(state, m).into() };
     let heroes: Vec<usize> = living_heroes(state, u).collect();
-    let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h)).map(|(w, d)| [w, d]).collect();
-    let (w, d) = base_m(state, u);
-    let (f, room) = hero_room([w, d], state.positions[u].len(), &bases, usize::from(b.start_frontage), usize::from(b.frontage));
-    Some((f, heroes.into_iter().zip(room).collect()))
+    let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base(h)).collect();
+    (Seats::new(base(u), state.positions[u].len(), &bases, start_frontage, frontage), heroes)
+}
+
+/// The slots of block `u`'s own models, now `b`, as they stand with its living joined heroes: the places its frame reads.
+pub(crate) fn own_slots(state: &State, u: usize, b: &Block) -> Vec<[f64; 2]> {
+    let (seats, heroes) = seats_at(state, u, usize::from(b.start_frontage), usize::from(b.frontage));
+    let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h).into()).collect();
+    slots_of(base_m(state, u).into(), &bases, &seats)[..seats.hosts.len()].to_vec()
 }
 
 /// Every host cell of a block's whole rectangle, `[x, z]` in metres in the block's frame, the empty files of a short last
 /// rank among them: the ground a block with these joined Heroes takes (`hero_block_slots`; a Hero beside it aside).
 pub fn block_cells(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
-    let (f, room) = hero_room(host, n, heroes, frontage.max(1), frontage.max(1));
-    let total = n + room.iter().flatten().map(Vec::len).sum::<usize>();
-    slot_offsets(&vec![host; total.div_ceil(f) * f], f)
+    Seats::new(host, n, heroes, frontage.max(1), frontage.max(1)).grid(host)
 }
 
 /// A block's slots with its joined Heroes, `[x, z]` in metres in the block's frame (as `slot_offsets`): the `n` host
-/// models first, then one slot per hero (the centre of its base). A hero that fits (`hero_room`) stands first in the
-/// front row on its cells and pushes the host models back; they fill the free cells in their own order. A hero that
-/// does not fit stands next to the front rank on the unit's left, front edges flush (our reading of "next to the
+/// models first, then one slot per hero (the centre of its base). A hero that fits (`Seats`) stands first in the
+/// front row on its cells and pushes the host models back; they fill the free cells in their own order. A short last
+/// rank stands as `slot_offsets` centres it, or next to the hero whose base reaches into it. A hero that
+/// does not fit stands next to the front row on the unit's left, front edges flush (our reading of "next to the
 /// unit"), and leaves the models on `slot_offsets` of the block without it. AoF: Regiments Advanced Rules v3.6.1,
 /// Heroes & Units with Mixed Base Sizes.
 pub fn hero_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage: usize) -> Vec<[f64; 2]> {
-    let (f, room) = hero_room(host, n, heroes, frontage.max(1), frontage.max(1));
-    let total = n + room.iter().flatten().map(Vec::len).sum::<usize>();
-    let mut taken = vec![false; total];
-    room.iter().flatten().flatten().for_each(|&k| taken[k] = true);
-    let slots = slot_offsets(&vec![host; total], f);
-    let mut out: Vec<[f64; 2]> = (0..total).filter(|&k| !taken[k]).take(n).map(|k| slots[k]).collect();
-    let mean = |ids: &[usize]| ids.iter().fold([0.0, 0.0], |a, &k| [a[0] + slots[k][0], a[1] + slots[k][1]]).map(|v| v / ids.len() as f64);
-    let front_edge = slots.first().map_or(host[1] / 2.0, |s| s[1] + host[1] / 2.0);
-    let mut flank = slots.iter().map(|s| s[0] + host[0] / 2.0).fold(0.0, f64::max);
-    for (h, cells) in heroes.iter().zip(&room) {
+    slots_of(host, heroes, &Seats::new(host, n, heroes, frontage.max(1), frontage.max(1)))
+}
+
+fn slots_of(host: [f64; 2], heroes: &[[f64; 2]], seats: &Seats) -> Vec<[f64; 2]> {
+    let (grid, last) = (seats.grid(host), seats.ranks().saturating_sub(1) * seats.files);
+    let in_last = seats.hosts.iter().filter(|&&k| k >= last).count();
+    let centred = seats.heroes.iter().flatten().flatten().all(|&k| k < last);
+    let short = if centred { slot_offsets(&vec![host; last + in_last], seats.files) } else { grid.clone() };
+    let mut out: Vec<[f64; 2]> = seats.hosts.iter().map(|&k| if k < last { grid[k] } else { short[k] }).collect();
+    let mean = |ids: &[usize]| ids.iter().fold([0.0, 0.0], |a, &k| [a[0] + grid[k][0], a[1] + grid[k][1]]).map(|v| v / ids.len() as f64);
+    let front_edge = grid.first().map_or(host[1] / 2.0, |s| s[1] + host[1] / 2.0);
+    let mut flank = grid.iter().map(|s| s[0] + host[0] / 2.0).fold(0.0, f64::max);
+    for (h, cells) in heroes.iter().zip(&seats.heroes) {
         out.push(match cells {
             Some(ids) => mean(ids),
             None => {
@@ -335,9 +352,9 @@ pub fn hero_block_slots(host: [f64; 2], n: usize, heroes: &[[f64; 2]], frontage:
     out
 }
 
-/// Does joined Hero `hero`'s base fit into host `host`'s formation (`hero_room`)?
+/// Does joined Hero `hero`'s base fit into host `host`'s formation (`Seats`)?
 pub fn hero_fits(state: &State, host: usize, hero: usize) -> bool {
-    heroes_in_room(state, host).is_some_and(|(_, hs)| hs.iter().any(|(h, cells)| *h == hero && cells.is_some()))
+    seats(state, host).is_some_and(|(s, hs)| hs.iter().zip(&s.heroes).any(|(&h, cells)| h == hero && cells.is_some()))
 }
 
 /// Unit `u`'s living joined Heroes, in join order.
@@ -347,7 +364,7 @@ fn living_heroes(state: &State, u: usize) -> impl Iterator<Item = usize> + '_ {
 
 /// Unit `u`'s full rows for melee resolution, `None` without a block (AoF: Regiments Advanced Rules v3.6.1, Melee
 /// Resolution; Heroes & Units with Mixed Base Sizes). Rows are whole multiples of the front row at the start, before
-/// Heroes; a fitting joined Hero (`hero_room`) counts as the models its base covers; one that does not fit counts as one
+/// Heroes; a fitting joined Hero (`Seats`) counts as the models its base covers; one that does not fit counts as one
 /// model once only the last row remains; a unit that started with one model always has one full row.
 pub fn full_rows(state: &State, u: usize) -> Option<usize> {
     let b = block(state, u)?;
@@ -356,8 +373,7 @@ pub fn full_rows(state: &State, u: usize) -> Option<usize> {
     }
     let own = state.positions[u].len();
     let last_row_only = own <= usize::from(b.frontage);
-    let (_, heroes) = heroes_in_room(state, u)?;
-    let heroes: usize = heroes.iter().map(|(_, cells)| cells.as_ref().map_or(usize::from(last_row_only), Vec::len)).sum();
+    let heroes: usize = seats(state, u)?.0.heroes.iter().map(|cells| cells.as_ref().map_or(usize::from(last_row_only), Vec::len)).sum();
     Some((own + heroes) / usize::from(b.start_frontage))
 }
 
@@ -371,25 +387,34 @@ pub fn melee_rows(state: &State, u: usize, rules_epoch: u32) -> i64 {
     full_rows(state, u).map_or(0, |r| r as i64)
 }
 
-/// The members in unit `u`'s two front rows once its ranks are closed, `(unit, model)` pairs; empty without a block
-/// (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes). Fitting joined Heroes (`hero_room`)
-/// stand first in the front row, side by side in join order, and push the unit's models back; the unit's models fill
-/// the free slots of both rows in their own order.
-pub fn front_rows_models(state: &State, u: usize) -> Vec<(usize, usize)> {
-    let (Some(b), Some((f, heroes))) = (block(state, u), heroes_in_room(state, u)) else {
+/// The members in unit `u`'s striking rows, the first two once its ranks are closed, `(unit, model)` pairs; empty without
+/// a block (AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes; spec RG-05). Fitting joined Heroes
+/// stand first in the front row, side by side in join order, one member each however many cells they cover, and push the
+/// unit's models back; those fill the free cells of both rows in their own order (`Seats`).
+pub fn striking_rows_models(state: &State, u: usize) -> Vec<(usize, usize)> {
+    let Some((seats, heroes)) = seats(state, u) else {
         return Vec::new();
     };
-    let files = usize::from(b.frontage);
-    let (mut out, mut taken) = (Vec::new(), 0);
-    for (h, cells) in &heroes {
-        if let Some(ids) = cells {
-            out.push((*h, 0));
-            taken += ids.iter().filter(|&&k| k < 2 * f).count();
-        }
-    }
-    let free = (2 * files).saturating_sub(taken);
-    out.extend((0..state.positions[u].len().min(free)).map(|m| (u, m)));
-    out
+    let fitting = heroes.iter().zip(&seats.heroes).filter(|(_, cells)| cells.is_some()).map(|(&h, _)| (h, 0));
+    let models = seats.hosts.iter().take_while(|&&k| k < 2 * seats.files).enumerate().map(|(m, _)| (u, m));
+    fitting.chain(models).collect()
+}
+
+/// The unit whose block `m` belongs to: its own, or the one it joined. `None` for a member of no block.
+pub(crate) fn block_of(state: &State, m: usize) -> Option<usize> {
+    let host = state.attached_to.get(m).copied().flatten().unwrap_or(m);
+    block(state, host).map(|_| host)
+}
+
+/// How many of unit `m`'s models strike: those in the striking rows of its regiment
+/// (`striking_rows_models`: its own block, or the one it joined), and a joined Hero standing beside the block (its base does
+/// not fit) as one, since only the melee result count leaves it out (Heroes & Units with Mixed Base Sizes). `None` for a
+/// member of no block.
+pub fn striking_rows_count(state: &State, m: usize) -> Option<i64> {
+    let host = block_of(state, m)?;
+    let listed = striking_rows_models(state, host).iter().filter(|&&(u, _)| u == m).count() as i64;
+    let beside = m != host && listed == 0 && !state.positions[m].is_empty();
+    Some(if beside { 1 } else { listed })
 }
 
 /// The block's frame as a rectangle (design L14): the move, pivot and arc frame, never a distance.
@@ -1100,32 +1125,48 @@ mod tests {
     /// Two rows of five: twelve models put ten in front; a fitting 2 x 2 Hero stands first and takes four slots, so six
     /// of the unit's models stay in front; a misfit stands beside the unit and takes none.
     #[test]
-    fn the_front_rows_hold_two_ranks_and_a_fitting_hero_first() {
+    fn the_striking_rows_hold_two_ranks_and_a_fitting_hero_first() {
         let ids = |v: Vec<(usize, usize)>| v.into_iter().map(|(u, m)| u * 100 + m).collect::<Vec<_>>();
-        assert_eq!(ids(front_rows_models(&with_hero(12, 12, [0.0, 0.0]), 0)), (0..10).collect::<Vec<_>>());
-        assert_eq!(ids(front_rows_models(&with_hero(12, 12, [50.0, 50.0]), 0)), [100, 0, 1, 2, 3, 4, 5]);
-        assert_eq!(ids(front_rows_models(&with_hero(3, 10, [32.0, 32.0]), 0)), [0, 1, 2]);
-        assert!(front_rows_models(&posed("aof", 10, pose(0.0, 5, 10)), 0).is_empty());
+        assert_eq!(ids(striking_rows_models(&with_hero(12, 12, [0.0, 0.0]), 0)), (0..10).collect::<Vec<_>>());
+        assert_eq!(ids(striking_rows_models(&with_hero(12, 12, [50.0, 50.0]), 0)), [100, 0, 1, 2, 3, 4, 5]);
+        assert_eq!(ids(striking_rows_models(&with_hero(3, 10, [32.0, 32.0]), 0)), [0, 1, 2]);
+        assert!(striking_rows_models(&posed("aof", 10, pose(0.0, 5, 10)), 0).is_empty());
     }
 
-    /// One fit for every reader: a 25 x 50 mm hero is two whole bases deep, but a block of 5 or 7 models five wide has
-    /// one full rank, so it does not fit (RG-04, RG-29): it stands beside, adds nothing to the grid (the models stand on
-    /// `slot_offsets(n)`), `hero_fits` says no, and it counts as a misfit for full rows and front rows. With 10 models it
-    /// fits for all of them alike.
+    /// Whether a hero fits is decided by the bases and the frontage at the start alone (RG-29): a 25 x 50 mm hero keeps
+    /// the first place of the front row however few models are left, for every reader alike.
     #[test]
-    fn a_hero_without_full_ranks_to_stand_in_is_a_misfit_for_every_reader() {
-        let base = [0.025, 0.025];
-        for n in [5, 7] {
-            let got = hero_block_slots(base, n, &[[0.025, 0.05]], 5);
-            assert_eq!(got[..n], slot_offsets(&vec![base; n], 5)[..], "{n} models stand as without the hero");
-            let st = with_hero(n, n as u16, [25.0, 50.0]);
-            assert!(!hero_fits(&st, 0, 1), "{n}: hero_fits agrees with the layout");
-            assert_eq!(full_rows(&st, 0), Some(n / 5), "{n}: the hero adds no rows");
-            assert!(!front_rows_models(&st, 0).contains(&(1, 0)), "{n}: not a front-row model");
+    fn no_loss_moves_a_hero_out_of_the_front_row() {
+        for (n, rows) in [(10, 2), (7, 1), (5, 1), (3, 1), (2, 0), (1, 0)] {
+            let st = with_hero(n, 10, [25.0, 50.0]);
+            assert!(hero_fits(&st, 0, 1), "{n} models left");
+            assert_eq!(full_rows(&st, 0), Some(rows), "{n} models and two cells in rows of five");
+            assert_eq!(striking_rows_models(&st, 0), std::iter::once((1, 0)).chain((0..n.min(8)).map(|m| (0, m))).collect::<Vec<_>>());
         }
-        let st = with_hero(10, 10, [25.0, 50.0]);
-        assert!(hero_fits(&st, 0, 1) && front_rows_models(&st, 0).contains(&(1, 0)));
-        assert_eq!(full_rows(&st, 0), Some(2), "10 models + 2 cells = 12, two rows of five");
+    }
+
+    /// The grid under a deep hero: its base stays on its own files, no model stands on it, and the models of a short last
+    /// rank close up beside it; behind it a short rank is centred as in any block (RG-01c).
+    #[test]
+    fn a_deep_hero_keeps_its_files_in_a_short_block() {
+        let (b, deep) = (0.025, [0.05, 0.05]);
+        let file = |k: f64, files: f64| (k - (files - 1.0) / 2.0) * b;
+        // six models: three beside the hero in the first rank, three in the second
+        let full = hero_block_slots([b, b], 6, &[deep], 5);
+        assert!((full[6][0] - file(0.5, 5.0)).abs() < 1e-6 && full[6][1].abs() < 1e-6, "{full:?}");
+        // four: three in the first rank, the fourth beside the hero in the second
+        let short = hero_block_slots([b, b], 4, &[deep], 5);
+        assert_eq!((short[..4].to_vec(), short[4]), (full[..4].to_vec(), full[6]), "the same places, two of them empty");
+        // two: the rank ends with the last model, four files in all
+        let few = hero_block_slots([b, b], 2, &[deep], 5);
+        assert!((few[0][0] - file(2.0, 4.0)).abs() < 1e-6 && (few[2][0] - file(0.5, 4.0)).abs() < 1e-6, "{few:?}");
+        // seven: one model behind the hero's two ranks stands in the middle file
+        let behind = hero_block_slots([b, b], 7, &[deep], 5);
+        assert!(behind[6][0].abs() < 1e-6 && behind[6][1] < behind[7][1], "{behind:?}");
+        for (n, slots) in [(6, &full), (4, &short), (2, &few), (7, &behind)] {
+            let clear = |s: &[f64; 2]| (s[0] - slots[n][0]).abs() > 1.4 * b || (s[1] - slots[n][1]).abs() > 1.4 * b;
+            assert!(slots[..n].iter().all(clear), "{n}: a model stands on the hero");
+        }
     }
 
     /// A second hero that finds no front-rank files left stands beside and gives its cells back: the models fill the

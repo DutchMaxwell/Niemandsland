@@ -1,7 +1,7 @@
 extends RefCounted
 ## Reference-only texture preparation. Custom shader samplers need mipmaps too;
 ## the project's default image import does not generate them for these assets.
-static var _textures: Dictionary = {}
+static var _textures := SharedStore.new()   # path -> its texture with mipmaps; the canopy reads it on a worker
 ## The ground ground_height() mirrors (the ground shader's vertex relief). The reference look: the small-scale
 ## noise only, as accepted. The game table: no noise (props and miniatures stand at y = 0) but the mounds and ridges
 ## of drift_height(), so the dressing and the placed props sit on the surface the table shows.
@@ -51,9 +51,10 @@ static func _mound_height(p: Vector2) -> float:
 
 
 static func texture(path: String) -> Texture2D:
-	var key := path
-	if _textures.has(key):
-		return _textures[key]
+	return _textures.fetch(path, _with_mipmaps.bind(path))
+
+
+static func _with_mipmaps(path: String) -> Texture2D:
 	var source: Texture2D = load(path)
 	if source == null:
 		return null
@@ -61,9 +62,7 @@ static func texture(path: String) -> Texture2D:
 	if image.is_compressed():
 		image.decompress()
 	image.generate_mipmaps()
-	var result := ImageTexture.create_from_image(image)
-	_textures[key] = result
-	return result
+	return ImageTexture.create_from_image(image)
 
 
 ## Mirrors surface_hash in reference_ground.gdshaderinc so scattered dressing can

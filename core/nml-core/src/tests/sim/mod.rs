@@ -1955,7 +1955,7 @@ fn spend_exchange_wounded(state: &mut State, att: usize, def: usize, melee: bool
     mod fire_in_range;
     mod range_edge;
     #[path = "../regiment/mod.rs"]
-    mod regiment;
+    pub(crate) mod regiment;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;

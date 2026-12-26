@@ -153,6 +153,8 @@ func _instance(source_index: int,variant: int,height: float,base_y: float) -> No
 		_shade(root,variant,(winter or use_hero or _biome == "alien_jungle") and _biome != "volcanic_ash",0.90 if winter and use_hero else 0.0)
 		_own(root,root)
 		var packed := LateMaterials.packed(root)
+		if packed == null:
+			return null
 		_templates[key] = {"scene":packed,"bounds":bounds}
 	var data: Dictionary = _templates[key]
 	var bounds: AABB = data.bounds

@@ -130,8 +130,7 @@ pub(crate) fn block_snap(state: &State, si: usize, ci: usize, rules_epoch: u32) 
 /// Every model that moves with block unit `si`, and its place in the block's own frame: the host's models in their slots,
 /// a joined Hero where it stands.
 fn places(state: &State, si: usize, b: &Block) -> Vec<(Mover, [f64; 2])> {
-    let (w, d) = regiment::base_m(state, si);
-    let slots = regiment::slot_offsets(&vec![[w, d]; state.positions[si].len()], usize::from(b.frontage));
+    let slots = regiment::own_slots(state, si, b);
     movers_of(state, si).into_iter().map(|m| (m, if m.unit == si { slots[m.model] } else { b.to_local(state.positions[m.unit][m.model]) })).collect()
 }
 
