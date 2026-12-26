@@ -74,6 +74,32 @@ func test_a_lesson_is_left(timeout := 60000) -> void:
 	await _leaves(RoundHarness.leave_lesson.bind(_main))
 
 
+## The autosave's five minutes are over in the table's last frame.
+func test_the_last_frame_writes_no_autosave(timeout := 60000) -> void:
+	var clock := SoloHarness.autosave(_main).find_children("*", "Timer", false, false)[0] as Timer
+	await _leaves_unsaved(clock.start.bind(0.001))
+
+
+## The computer ends the round after the answer, still in the same signal.
+func test_a_round_that_ends_in_the_last_frame_writes_no_autosave(timeout := 60000) -> void:
+	var next_round := func() -> void: _main.opr_army_manager.round_advanced.emit(2)
+	await _leaves_unsaved(func() -> void: get_tree().process_frame.connect(next_round, CONNECT_ONE_SHOT))
+
+
+func _leaves_unsaved(and_then: Callable) -> void:
+	var piece := Node3D.new()   # an empty table is never saved
+	piece.add_to_group("selectable")
+	_main.object_manager.add_child(piece)
+	var saved: Array = []
+	SoloHarness.autosave(_main).test_slot_dir = "user://"
+	SoloHarness.autosave(_main).autosaved.connect(func(path: String) -> void: saved.append(path))
+	_main.end_battle_btn.pressed.emit()
+	await _leaves(func() -> void:
+		_press("End Battle", "Yes, Exit")
+		and_then.call())
+	assert_array(saved).override_failure_message("the table was saved while it was left: %s" % [saved]).is_empty()
+
+
 ## Starts a wait on the table, leaves by `leave` (called outside the frame's signal, as input is) and holds the wait's count.
 func _leaves(leave: Callable) -> void:
 	var seen := {"turns": 0, "without_tree": 0}

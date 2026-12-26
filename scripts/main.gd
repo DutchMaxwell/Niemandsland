@@ -13763,8 +13763,11 @@ func _on_end_battle_confirmed() -> void:
 ## The one way from the table to the main menu. A scene change takes the table out of the tree at once and frees it later in
 ## the same frame. Done in the middle of process_frame (a card answers there), the waits still to come in that signal go on
 ## without a tree, and the exported game ends. Queued from process_frame, it runs after all of them and before the next;
-## queued twice, it also runs after the calls they defer.
+## queued twice, it also runs after the calls they defer. Until then no autosave: a guest who leaves is no guest any more, and
+## the host's table would go into their own slots.
 func _change_to_main_menu() -> void:
+	if _autosave_controller != null:
+		_autosave_controller.set_lesson_paused(true)
 	await get_tree().process_frame
 	var leave := func() -> void: get_tree().change_scene_to_file.call_deferred("res://scenes/startup_menu.tscn")
 	leave.call_deferred()
