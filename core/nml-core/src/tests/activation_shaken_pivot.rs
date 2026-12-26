@@ -142,8 +142,8 @@ fn only_the_recovering_block_can_answer_and_it_cannot_move_or_attack() {
     let mut at = st.positions[0].clone();
     at.iter_mut().for_each(|p| p[2] += 0.1);
     for t in [
-        vec![Input::Begin, Input::Placed { pose: None, at, trails: vec![] }, intent(HOLD, None), choice("a")],
-        vec![Input::Begin, intent(RUSH, None), choice("a")],
+        vec![Input::Begin, Input::Placed { pose: None, at: at.clone(), trails: vec![] }, intent(HOLD, None), choice("a")],
+        vec![Input::Begin, Input::Placed { pose: None, at: at.clone(), trails: vec![] }, intent(RUSH, None), choice("a")],
         vec![Input::Begin, intent(HOLD, Some("b")), choice("a")],
     ] {
         assert!(matches!(step(&st, &t), ActStep::Refused {reason, ..} if reason.contains("idle")));
@@ -220,4 +220,16 @@ fn a_turn_never_takes_a_base_off_the_table() {
     let order = [Input::Begin, intent(HOLD, None), Input::Choice { id: "shaken_pivot:a".into(), option: "pivot:90".into() }];
     let step = step_activation(&statics, &st, "a", &board, seams(PIVOT), &order, true);
     assert!(matches!(&step, ActStep::Refused { index: 2, reason } if reason.contains("leave the table")), "{step:?}");
+}
+
+/// The table declares Advance at every Start: an End of a unit that did not move is idle, whatever was declared.
+#[test]
+fn a_declared_move_that_moved_nothing_is_idle() {
+    let (st, statics) = line("aofr");
+    let held = done(idle(&st, &statics, PIVOT, None));
+    for declared in [ADVANCE, RUSH] {
+        let order = [Input::Begin, intent(declared, None)];
+        let step = step_activation(&statics, &st, "a", &Terrain::default(), seams(PIVOT), &order, true);
+        assert_eq!(done(step), held, "{declared}");
+    }
 }
