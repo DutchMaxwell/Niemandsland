@@ -100,7 +100,7 @@ static func deployment_choices(army: OPRArmyManager, core: Object = null) -> Arr
 		var player := int(u.unit_properties.get("player_id", 0))
 		var cost := u.get_cost()
 		var rules: Array = Array(u.get_special_rules())
-		for h in u.get_attached_heroes():
+		for h in u.unit_properties.get("attached_heroes", []):   # ids too: a load asks before the joins are rebuilt
 			var hero := h as GameUnit if h is GameUnit else army.game_units.get(str(h)) as GameUnit
 			if hero == null:
 				push_warning("AuraPicks.deployment_choices: %s's joined hero %s is not on the table; its cost and rules are left out" % [u.get_name(), str(h)])
