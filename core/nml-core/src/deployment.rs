@@ -3539,6 +3539,8 @@ pub fn base_size_from_tough(tough: i64) -> f64 {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SettleShapeGeom {
     pub oval: bool,
+    /// A regiment block's square/rectangular base: true w x d extents, not a round disc.
+    pub square: bool,
     pub radius: f64,
     pub semi_x: f64,
     pub semi_z: f64,
@@ -3547,33 +3549,28 @@ pub struct SettleShapeGeom {
 
 impl SettleShapeGeom {
     fn build(is_oval: bool, w_mm: i64, d_mm: i64, tough: i64, yaw: f64) -> Self {
-        let long = (w_mm.max(d_mm)) as f64;
-        let scale = long.max(base_size_from_tough(tough)) / long.max(1.0);
-        if is_oval {
-            SettleShapeGeom {
-                oval: true,
-                radius: 0.0,
-                semi_x: (w_mm as f64 / 2.0) * 0.001 * scale,
-                semi_z: (d_mm as f64 / 2.0) * 0.001 * scale,
-                yaw: yaw as f32,
-            }
-        } else {
-            SettleShapeGeom {
-                oval: false,
-                radius: long / 2.0 * 0.001 * scale,
-                semi_x: 0.0,
-                semi_z: 0.0,
-                yaw: yaw as f32,
-            }
-        }
+        Self::build_kind(is_oval, false, w_mm, d_mm, tough, yaw)
     }
 
-    /// `BaseShape.bounding_radius` (separation_checker.gd:137-140).
+    fn build_kind(is_oval: bool, square: bool, w_mm: i64, d_mm: i64, tough: i64, yaw: f64) -> Self {
+        let long = (w_mm.max(d_mm)) as f64;
+        let scale = if square { 1.0 } else { long.max(base_size_from_tough(tough)) / long.max(1.0) };
+        let (oval, radius, semi_x, semi_z) = if square {
+            (false, 0.0, w_mm as f64 / 2000.0, d_mm as f64 / 2000.0)
+        } else if is_oval {
+            (true, 0.0, w_mm as f64 / 2000.0 * scale, d_mm as f64 / 2000.0 * scale)
+        } else {
+            (false, long / 2000.0 * scale, 0.0, 0.0)
+        };
+        SettleShapeGeom { oval, square, radius, semi_x, semi_z, yaw: yaw as f32 }
+    }
+
+    /// `BaseShape.bounding_radius` (separation_checker.gd:137-140); a square/rect base's corner distance.
     fn bounding_radius(&self) -> f64 {
-        if !self.oval {
-            return self.radius;
+        if self.square || self.oval {
+            return (self.semi_x * self.semi_x + self.semi_z * self.semi_z).sqrt();
         }
-        (self.semi_x * self.semi_x + self.semi_z * self.semi_z).sqrt()
+        self.radius
     }
 
     fn settle_shape(&self, center: [f32; 2]) -> SettleShape {
@@ -3581,6 +3578,7 @@ impl SettleShapeGeom {
             center,
             y_in: 0.0,
             oval: self.oval,
+            square: self.square,
             radius: self.radius,
             semi_x: self.semi_x,
             semi_z: self.semi_z,
@@ -3610,11 +3608,19 @@ fn coherency_linked(a: &SettleShape, b: &SettleShape) -> bool {
 /// Per-model settle geometry for one spec, expanded in `_deploy_models` order
 /// (:10239-10245 — host models first, then each attached hero's).
 pub fn settle_shape_geoms(spec: &UnitSpec, rules_epoch: u32) -> Vec<SettleShapeGeom> {
+    settle_shape_geoms_squares(spec, rules_epoch, &[])
+}
+
+/// `settle_shape_geoms` with the per-model square-base flags of a regiment block (`squares` shorter = false).
+pub fn settle_shape_geoms_squares(spec: &UnitSpec, rules_epoch: u32, squares: &[bool]) -> Vec<SettleShapeGeom> {
     let mut out = Vec::new();
     let turn = f64::from(crate::geom::base_turn(spec.facing_rad as f32, rules_epoch));
+    let mut i = 0;
     for g in &spec.model_shapes {
         for _ in 0..g.n {
-            out.push(SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, turn));
+            let square = squares.get(i).copied().unwrap_or(false);
+            out.push(SettleShapeGeom::build_kind(g.is_oval, square, g.w_mm, g.d_mm, g.tough, turn));
+            i += 1;
         }
     }
     out
@@ -3668,6 +3674,7 @@ struct SettleShape {
     /// The height the model stands at, inches (`sight::surface_y_m`); 0 below `EPOCH_128_DEPLOY_COHERENCY_HEIGHT`.
     y_in: f64,
     oval: bool,
+    square: bool,
     radius: f64,
     semi_x: f64,
     semi_z: f64,
@@ -3676,10 +3683,10 @@ struct SettleShape {
 
 impl SettleShape {
     fn bounding_radius(&self) -> f64 {
-        if !self.oval {
-            return self.radius;
+        if self.square || self.oval {
+            return (self.semi_x * self.semi_x + self.semi_z * self.semi_z).sqrt();
         }
-        (self.semi_x * self.semi_x + self.semi_z * self.semi_z).sqrt()
+        self.radius
     }
 
     /// `SeparationChecker._min_extent` (:331-334).
@@ -3688,6 +3695,18 @@ impl SettleShape {
             return self.radius;
         }
         self.semi_x.min(self.semi_z)
+    }
+
+    fn as_judged(&self) -> JudgedBase {
+        JudgedBase {
+            pos: (self.center[0] as f64, self.center[1] as f64),
+            radius: self.radius,
+            oval: self.oval,
+            semi_x: self.semi_x,
+            semi_z: self.semi_z,
+            yaw: self.yaw,
+            square: self.square,
+        }
     }
 }
 
@@ -3718,7 +3737,12 @@ fn support_extent(shape: &SettleShape, dir: [f32; 2]) -> f64 {
 /// support witnesses (:297-302, concentric fallback −min extent :300) — no
 /// RECT branch exists (`shape_for_model` has none). Vector2 f32 centres and
 /// direction, f64 extents, ÷ INCHES_TO_METERS → inches, f64.
+/// For an oval the centre-line measure can leave up to about one millimetre of
+/// overlap beside a 60x35 oval still positive; every loose gap uses this measure.
 fn edge_distance_in(a: &SettleShape, b: &SettleShape) -> f64 {
+    if a.square || b.square {
+        return a.as_judged().gap_in(&b.as_judged(), crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE);
+    }
     if !a.oval && !b.oval {
         let (dx, dy) = (a.center[0] - b.center[0], a.center[1] - b.center[1]);
         return (((dx * dx + dy * dy).sqrt()) as f64 - a.radius - b.radius) / 0.0254;
@@ -3740,7 +3764,7 @@ pub(crate) fn scout_enemy_gap_in(
     let one = [(0.0f64, 0.0f64)];
     let offs: &[(f64, f64)] = if footprint.is_empty() { &one } else { footprint };
     let round = |c: (f64, f64), r: f64| SettleShape {
-        center: [c.0 as f32, c.1 as f32], y_in: 0.0, oval: false, radius: r, semi_x: 0.0, semi_z: 0.0, yaw: 0.0,
+        center: [c.0 as f32, c.1 as f32], y_in: 0.0, oval: false, square: false, radius: r, semi_x: 0.0, semi_z: 0.0, yaw: 0.0,
     };
     let mut best = f64::INFINITY;
     for o in offs {
@@ -5622,7 +5646,7 @@ impl JudgedBase {
 
     fn shape(&self, rules_epoch: u32) -> SettleShape {
         SettleShape {
-            center: [self.pos.0 as f32, self.pos.1 as f32], y_in: 0.0, oval: self.oval, radius: self.radius,
+            center: [self.pos.0 as f32, self.pos.1 as f32], y_in: 0.0, oval: self.oval, square: false, radius: self.radius,
             semi_x: self.semi_x, semi_z: self.semi_z, yaw: crate::geom::base_turn(self.yaw, rules_epoch),
         }
     }
@@ -5682,7 +5706,7 @@ pub enum Impossible {
 
 /// The bases that cannot physically stand where they are, each with its first reason: the table edge, impassable ground,
 /// another base. Physical facts about true base shapes as they stand, so no rules epoch; a rule break (the zone, coherency,
-/// the 1" to an enemy) is `deploy_break`'s. Up to 0.5 mm is contact. `block[i]` numbers the regiment block base `i` is
+/// the 1" to an enemy) is `deploy_break`'s. Less than 0.5 mm is contact. `block[i]` numbers the regiment block base `i` is
 /// ranked in (-1 = loose): the tray sets a block's bases against each other, they are not measured among themselves.
 pub fn impossible_rest(bases: &[JudgedBase], block: &[i64], board: &Terrain) -> Vec<(usize, Impossible)> {
     let half = board.board_in().map(|d| (if d > 0.0 { d } else { 48.0 }) * crate::IN2M * 0.5 + SETTLE_EDGE_TOL_M);

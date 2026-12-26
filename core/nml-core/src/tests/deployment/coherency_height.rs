@@ -14,7 +14,7 @@ use super::*;
 
     /// One model per x (inches, z = -1.5 in), the whole board as its zone.
     fn pair(xs: &[f64]) -> SettleUnit {
-        let geom = SettleShapeGeom { oval: false, radius: R, semi_x: 0.0, semi_z: 0.0, yaw: 0.0 };
+        let geom = SettleShapeGeom { oval: false, square: false, radius: R, semi_x: 0.0, semi_z: 0.0, yaw: 0.0 };
         SettleUnit {
             models: xs.iter().map(|x| [(x * crate::IN2M) as f32, (-1.5 * crate::IN2M) as f32]).collect(),
             geoms: vec![geom; xs.len()],

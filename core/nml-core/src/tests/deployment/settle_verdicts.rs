@@ -20,7 +20,7 @@ fn zone() -> Rect {
 }
 
 fn unit(models: &[(f64, f64)]) -> SettleUnit {
-    let geom = SettleShapeGeom { oval: false, radius: R, semi_x: 0.0, semi_z: 0.0, yaw: 0.0 };
+    let geom = SettleShapeGeom { oval: false, square: false, radius: R, semi_x: 0.0, semi_z: 0.0, yaw: 0.0 };
     SettleUnit {
         models: models.iter().map(|m| [m.0 as f32, m.1 as f32]).collect(),
         geoms: vec![geom; models.len()],
@@ -116,6 +116,27 @@ fn a_base_inside_another_units_base_overlaps_another_unit() {
     // A hairline below the 0.5 mm noise floor is contact, not overlap.
     let v = judge(&[unit(&trio(0.0, -0.45)), unit(&trio(0.0997, -0.45))], &[1, 1]);
     assert!(v[0].legal() && v[1].legal(), "0.3 mm is noise: {v:?}");
+}
+
+#[test]
+fn a_regiment_block_is_judged_by_its_square_bases_not_round_discs() {
+    // 5x2 block of 25x50 mm bases, touching edge to edge (25 mm across, 50 mm deep), in the zone.
+    let geom = SettleShapeGeom { oval: false, square: true, radius: 0.0, semi_x: 0.0125, semi_z: 0.025, yaw: 0.0 };
+    let mut pos = Vec::new();
+    for rank in 0..2 {
+        for file in 0..5 {
+            pos.push([-0.06 + file as f32 * 0.025, -0.5 + rank as f32 * 0.05]);
+        }
+    }
+    let mut u = unit(&[]);
+    u.models = pos;
+    u.geoms = vec![geom; 10];
+    let mut round = u.clone();
+    let v = judge(&[u], &[1]);
+    assert_eq!(v[0].overlap_own, 0, "a block's touching square bases are not an overlap: {:?}", v[0]);
+    assert!(v[0].legal(), "a properly formed block is legal: {:?}", v[0]);
+    round.geoms = vec![SettleShapeGeom { oval: false, square: false, radius: 0.025, semi_x: 0.0, semi_z: 0.0, yaw: 0.0 }; 10];
+    assert!(judge(&[round], &[1])[0].overlap_own > 0, "control: the old 50 mm disc geometry reports overlaps");
 }
 
 #[test]

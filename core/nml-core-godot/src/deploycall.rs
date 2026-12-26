@@ -585,6 +585,8 @@ fn board_of(terrain: &Variant, table_ft: [f64; 2]) -> Result<Terrain, String> {
 #[derive(Deserialize)]
 struct SettleRow {
     models: Vec<(bool, i64, i64, i64)>,
+    /// Per-model square/rect base flags (a regiment block); shorter = false.
+    #[serde(default)] squares: Vec<bool>,
     pos: Vec<[f64; 2]>,
     zone: [f64; 4],
     side: i64,
@@ -648,7 +650,7 @@ pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Stri
         let mut spec = UnitSpec { model_count: u.models.len() as i64, facing_rad: u.facing_rad, model_shapes: model_shapes.collect(), ..UnitSpec::default() };
         spec.base_r_m = deploy_base_radius_of(&spec);
         spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
-        let geoms = deployment::settle_shape_geoms(&spec, q.rules_epoch);
+        let geoms = deployment::settle_shape_geoms_squares(&spec, q.rules_epoch, &u.squares);
         if geoms.len() != u.pos.len() {
             return Err(format!("unit {i}: {} base rows for {} positions", geoms.len(), u.pos.len()));
         }

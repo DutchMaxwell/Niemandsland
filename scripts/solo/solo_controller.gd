@@ -7681,8 +7681,9 @@ func deploy_finish(dry_run: bool = false) -> Array:
 		var zone: Rect2 = _deploy_zone_of.get(unit, Rect2(-half, half * 2.0))
 		var pid := int(unit.unit_properties.get("player_id", 0))
 		var kind := deploy_unit_kind(unit)
-		rows.append({"models": _deploy_base_rows(ms), "pos": pos, "zone": [zone.position.x, zone.position.y,
-			zone.size.x, zone.size.y], "side": pid, "fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
+		rows.append({"models": _deploy_base_rows(ms), "squares": _deploy_square_flags(ms), "pos": pos,
+			"zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y], "side": pid,
+			"fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
 			"flying": kind["ignores_terrain"], "skirmish": kind["skirmish"],
 			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node),
 			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
@@ -7735,6 +7736,13 @@ func deploy_finish(dry_run: bool = false) -> Array:
 	emit_signal("deploy_settle_illegal", offenders)
 	face_army_at_enemy()   # the cleanup nudged models; the human may have placed more since
 	return offenders
+
+
+## One square/rect-base flag per model: a regiment block's own bases are rectangles, not round discs.
+func _deploy_square_flags(models: Array) -> Array:
+	return models.map(func(m: ModelInstance) -> bool:
+		var gu := m.unit as GameUnit
+		return gu != null and _is_regiment(gu))
 
 
 ## One `[is_oval, w_mm, d_mm, tough]` row per model, the base the core's deployment doors measure.

@@ -10,6 +10,7 @@
     fn round_geom(r: f64) -> crate::deployment::SettleShapeGeom {
         crate::deployment::SettleShapeGeom {
             oval: false,
+            square: false,
             radius: r,
             semi_x: 0.0,
             semi_z: 0.0,
