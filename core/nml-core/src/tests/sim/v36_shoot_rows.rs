@@ -3,6 +3,7 @@ mod aig_g2_r3_reach;
 mod g4r3_hero_range;
 mod g4r5_target_chain_gap;
 mod sho_01a;
+mod quick_throw_line;
 mod sho_02;
 mod sho_15a;
 mod sho_15b;

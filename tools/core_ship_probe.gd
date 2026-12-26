@@ -3,7 +3,8 @@ extends Node
 ## Mounts the REAL scenes/main.tscn, applies the default NACHTMAHR grade exactly as a Solo game
 ## does (so main.gd prints its own "opponent: erlkoenig ..." line), then asks the shipped
 ## Rust core for one real activation pick on a two-unit board (the e2e_core_reload_test path),
-## which runs the packed net through the extension. Prints ONE "NML_SHIP_PROBE {json}" marker.
+## which runs the packed net through the extension. It also asks every rule question of a core instance that nobody gave a
+## folder (tools/core_root_check.gd). Prints ONE "NML_SHIP_PROBE {json}" marker.
 ##
 ## An export template does not honour `-s <script>` (measured 26.09. on the Linux export: no
 ## output, the menu just idles), so this runs as a SCENE passed as the start argument:
@@ -13,6 +14,7 @@ extends Node
 const MAIN_SCENE := "res://scenes/main.tscn"
 const SETTLE_FRAMES := 8
 const WATCHDOG_SECONDS := 240.0
+const CoreRootCheck := preload("res://tools/core_root_check.gd")
 
 
 func _ready() -> void:
@@ -61,13 +63,16 @@ func _drive() -> void:
 				pool.append(gu)
 		picked = sc._planner_pick_unit(pool) != null
 	report["picked"] = picked
+	var roots: Dictionary = CoreRootCheck.run() if present else {"asked": 0, "red": []}
+	report["rule_questions"] = roots["asked"]
+	report["rule_red"] = roots["red"]
 	report["core_calls"] = sc._core_calls if sc != null else 0
 	report["declines"] = str(sc._core_declines) if sc != null else "no controller"
 	var declines: String = report["declines"]
 	var ok: bool = report["class_present"] and report["core_enabled"] and report["planner"] \
 		and str(report["brain_sha"]) != "" and picked and int(report["core_calls"]) > 0 \
 		and not declines.contains("rules registry") and not declines.contains("unreadable") \
-		and not declines.contains("LeafValue")
+		and not declines.contains("LeafValue") and (roots["red"] as Array).is_empty()
 	report["ok"] = ok
 	print("NML_SHIP_PROBE " + JSON.stringify(report))
 	tree.quit(0 if ok else 1)

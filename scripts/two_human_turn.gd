@@ -31,6 +31,11 @@ func other(slot: int) -> int:
 ## opener, the other side when the opener has no unit, NONE when neither side has one.
 func start_round(opener: int, eligible_counts: Dictionary) -> void:
 	_last_activator = NONE
+	name_side(opener, eligible_counts)
+
+
+## The core's `first_turn` alone: who took the round's last activation so far stays known.
+func name_side(opener: int, eligible_counts: Dictionary) -> void:
 	var has_opener := _count(eligible_counts, opener) > 0
 	var has_other := _count(eligible_counts, other(opener)) > 0
 	var core: Object = ClassDB.instantiate("NmlCore")
@@ -57,10 +62,26 @@ func after_activation(slot: int, eligible_counts: Dictionary) -> int:
 	return side_on_turn
 
 
+## `slot` activated on a table played by hand. Nobody is on turn there, but the next round still
+## needs to know who acted last.
+func note_activation(slot: int) -> void:
+	_last_activator = slot
+
+
 ## The slot that opens the next round: the one that did NOT take this round's last activation
 ## (NONE if nobody activated).
 func next_round_opener() -> int:
 	return NONE if _last_activator == NONE else other(_last_activator)
+
+
+## What a save file keeps: [the side on turn, the side that activated last].
+func to_save() -> Array:
+	return [side_on_turn, _last_activator]
+
+
+func from_save(saved: Array) -> void:
+	side_on_turn = int(saved[0])
+	_last_activator = int(saved[1])
 
 
 func _count(eligible_counts: Dictionary, slot: int) -> int:

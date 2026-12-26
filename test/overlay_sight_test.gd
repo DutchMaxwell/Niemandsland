@@ -95,6 +95,22 @@ func test_a_painted_forest_is_area_terrain_of_tree_height() -> void:
 	assert_bool(_across(o, inside, 9.0, (OverlayScript.TREE_HEIGHT_INCHES + 0.2) * K)).is_true()
 
 
+## The line cuts a corner of the wood, 0.1" deep, from start points 0.05" apart: it is hidden from all of them. Up to 198 the
+## line was looked at point by point, and between two points the corner was seen through.
+func test_a_cut_corner_of_a_wood_hides_whatever_the_length_of_the_line(epoch: int, some_see: bool, test_parameters := [
+	[198, true], [199, false]
+]) -> void:
+	AiActRecorder.rules_epoch = epoch
+	var o := _overlay()
+	_paint(o, [MID], OverlayScript.TerrainType.FOREST)
+	var corner := _centre(o, MID) - Vector2(1.5, 1.5) * K
+	var seen := 0
+	for k in 40:
+		var x := 6.0 + 0.05 * k
+		seen += int(_clear(o, corner + Vector2(-x, 0.141 + x) * K, corner + Vector2(8.0, 0.141 - 8.0) * K))
+	assert_bool(seen > 0).override_failure_message("%d of 40 see through the corner at %d" % [seen, epoch]).is_equal(some_see)
+
+
 func test_painted_ruins_block_through_before_rules_3_6_and_are_six_inches_tall() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	var o := _overlay()

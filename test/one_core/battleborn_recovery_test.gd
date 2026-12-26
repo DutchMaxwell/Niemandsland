@@ -54,6 +54,8 @@ func test_one_prompt_one_result_and_one_joined_state_on_each_tray() -> void:
 	var hero := GameUnit.new()
 	host.unit_properties = {"name": "Brothers", "player_id": 1}
 	hero.unit_properties = {"name": "Captain", "player_id": 1}
+	host.unit_id = "host"   # registered under its id, as an imported army is
+	hero.unit_id = "hero"
 	EquipmentDistributor.attach_hero_to_unit(hero, host)
 	table.opr_army_manager.game_units = {"host": host, "hero": hero}
 	for seat in ["local", "ai", "remote"]:

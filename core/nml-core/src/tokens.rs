@@ -308,7 +308,7 @@ fn objective_token(state: &State, side: i64, statics: &[UnitStatic], oi: usize) 
     let (mut cm, mut ct) = (0i64, 0i64);
     let (mut rm, mut rt) = (0i64, 0i64);
     for i in 0..state.units() {
-        if state.alive[i] <= 0 {
+        if !state.on_field(i) {
             continue;
         }
         let mine_side = state.player[i] == side;
@@ -498,7 +498,7 @@ fn candidate_token(
 
     let (mut enemy_from_dest, mut enemy_from_actor) = (f64::INFINITY, f64::INFINITY);
     for i in 0..state.units() {
-        if state.alive[i] <= 0 || state.player[i] == side {
+        if !state.on_field(i) || state.player[i] == side {
             continue;
         }
         enemy_from_dest = enemy_from_dest.min(geom::centre_dist_in(std::slice::from_ref(&dest), &state.positions[i]));
@@ -595,7 +595,7 @@ pub fn build(
     opener_seat: bool,
     rules_epoch: u32,
 ) -> Result<Tokens, Unsupported> {
-    let live: Vec<usize> = (0..state.units()).filter(|&i| state.alive[i] > 0).collect();
+    let live: Vec<usize> = crate::rows::board_units(state).collect();
     if live.len() > N_UNITS {
         return Err(Unsupported::TooManyUnits(live.len()));
     }
@@ -673,6 +673,7 @@ pub fn build(
 
 #[cfg(test)]
 mod tests {
+    include!("tests/tokens_passenger.rs");
     use super::*;
     use crate::acts::read_act_header;
     use crate::io::state_from_json;
@@ -993,7 +994,7 @@ mod tests {
         let grant = |rule: &str| crate::mods::LiveMod {
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0,
             defense_mod: 0, move_mod: 0, range_in: 0,
-            grants_rule: Rc::from(rule), scope: Rc::from(""), attackers: false,
+            grants_rule: Rc::from(rule), scope: Rc::from(""), model: false, attackers: false,
             once: false, game: false, name: Rc::from(""),
         };
         st.buffs[0] = vec![grant("Difficult Terrain"), grant("Dangerous Terrain")];

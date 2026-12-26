@@ -128,3 +128,34 @@ func test_close_aborts_pending_waiters_and_drops_callbacks() -> void:
 	assert_bool(bool((out["reply"] as Dictionary).get("done", true))).is_false()
 	assert_int(net.sent.size()).override_failure_message("close() sends no cancel on teardown").is_equal(1)
 	net.free()
+
+
+## A request that was released or answered is over, also before its own wait has noticed: a seat that returns in that
+## moment gets nothing again. A request that still waits is the one that is sent twice.
+func test_a_resend_skips_a_request_that_is_over(how: String, sends: int, test_parameters := [["released", 0], ["answered", 0],
+		["pending", 1]]) -> void:
+	var net := StubNet.new()
+	var owner := NetOwner.new()
+	owner.network_manager = net
+	var said: Array = []
+	var requests := OwnerRequests.new(func() -> Variant: return net, func(_peer: int) -> int: return 2,
+		func(text: String) -> void: said.append(text))
+	requests.timeout_s = 30.0
+	var out := {"done": false, "reply": {}}
+	_drive_request(requests, 42, out)
+	await get_tree().process_frame
+	if how == "released":
+		requests.release()
+	elif how == "answered":
+		requests.on_result(int(requests.waiters.keys()[0]), [6])
+	requests.resend(43)
+	var again := net.sent.filter(func(s: Array) -> bool: return s[0] == "request_roll").size() - 1
+	assert_int(again).override_failure_message("%s: sent again %d times" % [how, again]).is_equal(sends)
+	assert_int(said.size()).is_equal(sends)
+	requests.close()
+	for _i in 6:
+		if bool(out["done"]):
+			break
+		await get_tree().create_timer(0.1).timeout
+	owner.free()
+	net.free()

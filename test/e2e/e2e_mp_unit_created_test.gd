@@ -15,6 +15,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RecordingNet := preload("res://test/e2e/recording_net.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -347,7 +348,7 @@ func test_army_stream_checks_every_frame_against_the_peer_map() -> void:
 	var seen := []
 	_net.remote_army_header_received.connect(func(slot, _name, _count): seen.append(["header", slot]))
 	_net.remote_army_unit_received.connect(func(_unit, _objects, slot): seen.append(["unit", slot]))
-	_net.remote_army_complete_received.connect(func(slot, _rules): seen.append(["end", slot]))
+	_net.remote_army_complete_received.connect(func(slot, _rules, _spells): seen.append(["end", slot]))
 	for pair in [[42, 1], [1, 2], [3, 3], [42, 3], [1, 0], [1, 1], [42, 2], [1, 3]]:
 		var peer: int = pair[0]
 		var seat: int = pair[1]
@@ -401,3 +402,36 @@ func test_foreign_army_is_refused_before_local_import_or_send() -> void:
 		if frame.m.begins_with("sync_army_"):
 			frames.append(frame.m)
 	assert_array(frames).is_equal(["sync_army_header", "sync_army_unit", "sync_army_complete"])
+
+
+## A caster's spell list is read from the army book at import, so only the importing table has it. The stream has to
+## carry it: without it the other table's state (what a returning guest gets) and its save file have none.
+func test_a_streamed_armys_spells_reach_the_other_table() -> void:
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT   # a seat may bring its army now
+	_net.peer_to_slot = {1: 1, 42: 2}
+	_net.session_host = false
+	_net.my_slot = 2
+	var army := OPRApiClient.OPRArmy.new()
+	army.name = "Guest army"
+	army.spells.append({"name": "Stone Skin", "threshold": 1, "effect": "Pick one friendly unit."})
+	var guest_unit := _make_created_unit(2, "Guest Caster")
+	_main.opr_army_manager.armies[2] = army
+	var payload := _net.build_unit_created_payload(guest_unit)
+	await _net.broadcast_army_batched([payload.unit], [payload.objects], 2, army.name, {})
+	var frames := _net.sent.filter(func(f) -> bool: return str(f.m).begins_with("sync_army_"))
+	assert_int(frames.size()).is_equal(3)
+	# the host's table: it has never seen this army
+	_main.opr_army_manager.clear_all()
+	_net.session_host = true
+	_net.my_slot = 1
+	ArmyImportFlow.wire_army_receivers(_main, _net)
+	for frame in frames:
+		_army_frame(42, frame.m, frame.a)
+	for i in 600:
+		if _main.opr_army_manager.get_game_unit_by_id(guest_unit.unit_id) != null and not ArmyImportFlow.army_syncing(_main):
+			break
+		await _runner.simulate_frames(1)
+	var landed: GameUnit = _main.opr_army_manager.get_game_unit_by_id(guest_unit.unit_id)
+	assert_object(landed).is_not_null()
+	assert_array(_main.opr_army_manager.get_spells_for_unit(landed)).is_equal(army.spells)
+	assert_array(_main.save_manager.serialize_game_state().get("player_spells", {}).get(2, [])).is_equal(army.spells)

@@ -143,7 +143,7 @@ class SpendProbe:
 	func second_wind_pool(_rows, _uses, _starting, _epoch, selected) -> Dictionary:
 		if selected != 1:
 			return {"reopen": {}}
-		return {"reopen": {"uses": 7, "used": false, "activated": true, "fatigued": true}}
+		return {"reopen": {"uses": 7, "used": false, "activated": true, "fatigued": true, "locks_open": false}}
 
 
 func test_the_selected_carrier_receives_the_core_spend_without_a_local_recount() -> void:
@@ -156,11 +156,27 @@ func test_the_selected_carrier_receives_the_core_spend_without_a_local_recount()
 	var result := sc.spend_second_wind(chosen)
 	AiEv.core = real
 	assert_str(result).is_equal("Martial Prowess")
-	assert_int(mgr.rule_state.second_wind_round_uses["1"]).is_equal(7)
+	assert_int(mgr.rule_state.second_wind_round_uses["1:2"]).is_equal(7)
 	assert_bool(chosen.unit_properties.second_wind_used).is_false()
 	assert_bool(chosen.is_activated).is_true()
 	assert_bool(chosen.is_fatigued).is_true()
 	assert_bool(carriers[0].unit_properties.has("second_wind_used")).is_false()
+
+
+## Spell Drain and the Marks are "once per activation": the second one in the same round starts free again.
+func test_a_second_activation_frees_the_once_per_activation_latch() -> void:
+	var mgr := _mgr()
+	_second_wind_pair(mgr)
+	var sc := _controller(mgr)
+	var chosen: GameUnit = sc.second_wind_candidate()
+	var hero := _unit(mgr, 2, "Joined")
+	hero.unit_properties.merge({"special_rules": ["Martial Prowess"], "faction_folder": "dark_elf_raiders", "attached_to": chosen}, true)
+	chosen.unit_properties["attached_heroes"] = [hero]
+	for u: GameUnit in [chosen, hero]:
+		u.unit_properties["vs_mark_round"] = mgr.current_round
+	assert_str(sc.spend_second_wind(chosen)).is_equal("Martial Prowess")
+	assert_bool(chosen.unit_properties.has("vs_mark_round")).override_failure_message("the unit's latch is free").is_false()
+	assert_bool(hero.unit_properties.has("vs_mark_round")).override_failure_message("the joined hero's too").is_false()
 
 
 func test_a_second_wind_stays_spent_for_the_round_after_a_reload() -> void:
@@ -207,7 +223,7 @@ func test_a_second_wind_stays_spent_for_the_round_after_a_reload() -> void:
 	assert_bool(other.is_fatigued).is_true()
 	assert_bool(other.is_activated).is_true()
 	assert_bool(other.unit_properties.has("second_wind_used")).is_false()
-	assert_int(int(mgr.rule_state.second_wind_round_uses["1"])).is_equal(1)
+	assert_int(int(mgr.rule_state.second_wind_round_uses["1:2"])).is_equal(1)
 	mgr.set_current_round(2)
 	assert_str(sc2.spend_second_wind(cand)).is_empty()
 	assert_object(sc2.second_wind_candidate()).is_same(other)

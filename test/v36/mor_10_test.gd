@@ -150,10 +150,10 @@ func test_the_ai_unit_takes_the_hero_quality_without_a_choice() -> void:
 func test_the_hero_choice_is_offered_for_a_unit_near_an_aura_hero() -> void:
 	var t := _table(5.0)
 	var squad := t["squad"] as GameUnit
-	assert_array(CoreActivation.hero_morale_probes(t["main"], squad, [])).is_equal(["hero_morale:%s" % squad.unit_id])
+	assert_array(CoreActivation.hero_morale_probes(t["main"], squad)).is_equal(["hero_morale:%s" % squad.unit_id])
 	assert_bool(MoraleHarness.core_asks_hero_choice(t["main"], squad)).override_failure_message("5\" from a Tough(9) Hero: the core asks").is_true()
 	squad.unit_properties["hero_tests_morale"] = true
-	assert_array(CoreActivation.hero_morale_probes(t["main"], squad, [])).is_empty()
+	assert_array(CoreActivation.hero_morale_probes(t["main"], squad)).is_empty()
 
 
 ## Control: no Hero near, no choice to make - the probe goes out unseen and the core does not ask it.

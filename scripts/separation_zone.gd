@@ -81,14 +81,14 @@ static func polygon_for_shape(shape: SeparationChecker.BaseShape, segments: int 
 		SeparationChecker.BaseShape.Kind.OVAL:
 			for i in range(segments):
 				var a := TAU * i / float(segments)
-				poly.append(shape.center + Vector2(cos(a) * shape.semi_x, sin(a) * shape.semi_z).rotated(shape.yaw))
+				poly.append(shape.center + Vector2(cos(a) * shape.semi_x, sin(a) * shape.semi_z).rotated(shape.turn))
 		SeparationChecker.BaseShape.Kind.RECT:
 			var sx := shape.semi_x
 			var sz := shape.semi_z
-			poly.append(shape.center + Vector2(sx, sz).rotated(shape.yaw))
-			poly.append(shape.center + Vector2(-sx, sz).rotated(shape.yaw))
-			poly.append(shape.center + Vector2(-sx, -sz).rotated(shape.yaw))
-			poly.append(shape.center + Vector2(sx, -sz).rotated(shape.yaw))
+			poly.append(shape.center + Vector2(sx, sz).rotated(shape.turn))
+			poly.append(shape.center + Vector2(-sx, sz).rotated(shape.turn))
+			poly.append(shape.center + Vector2(-sx, -sz).rotated(shape.turn))
+			poly.append(shape.center + Vector2(sx, -sz).rotated(shape.turn))
 	return _as_solid(poly)
 
 

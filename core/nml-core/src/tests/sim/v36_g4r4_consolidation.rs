@@ -1,7 +1,7 @@
 //! AI-G4 round 4, row G4R4-CONS (rules epoch 73): the Consolidation Moves of a melee. After the fight
 //! the TABLE moves a unit — the charger back 1" when neither side was destroyed, the survivor up to 3"
 //! when the enemy was — and then rolls the Dangerous terrain test if that move touches Dangerous ground
-//! (`sim::consolidate_after_melee` / `sim::solve_post_melee_separation`, `sim::roll_consolidate_dangerous`).
+//! (`sim::consolidate_after_melee` / `sim::solve_post_melee_separation`, `sim::late_move::take`).
 //! The core had no consolidation at all on its live path (only the dormant `consolidate` knob), so its
 //! search never priced the trailing test. The fixtures are real units from the production loaders
 //! (`state_from_json`, `UnitStatic::build_for`) fighting a real charge on a board with Dangerous cells;

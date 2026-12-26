@@ -69,7 +69,7 @@ func _foe(pos: Vector3) -> GameUnit:
 ## the table into the AI's turn after the shot.
 func _controller_without_reply() -> void:
 	SoloHarness.start(_main, [2], 1)
-	_main._solo_ai_busy = true   # `_solo_pump` early-returns: the owed reply never runs
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)   # `_solo_pump` early-returns: the owed reply never runs
 
 
 func _log_text() -> String:
@@ -82,6 +82,7 @@ func _log_text() -> String:
 ## The real release seam: the object manager carries the drag state a pickup sets, then
 ## `_stop_dragging()` commits the drop or snaps it back (the hotseat snap-back suite's shape).
 func _drag(node: Node3D, from: Vector3, to: Vector3) -> void:
+	SoloHarness.hold_ai_reply(_main, false)   # the player drags after the reply, not during it
 	var om: ObjectManager = _main.object_manager
 	om._selected_objects = [node]
 	om._drag_start_positions[node] = from
@@ -127,8 +128,8 @@ func test_a_shooting_artillery_unit_cannot_then_advance(timeout := 240000) -> vo
 		.contains("has already shot this round — it cannot move now")
 
 
-## Lead 11:17: the Hit & Run family lets a HUMAN make its one post-shot step by dragging - 2.5" stands
-## and is logged like the AI step, a second drag in the same round is refused.
+## Lead 11:17: the Hit & Run family lets a HUMAN make its one post-shot step by dragging before End - 2.5" stands
+## and is logged like the AI step, a drag after the End is refused.
 func test_a_human_hit_and_run_shooter_makes_its_one_post_shot_step(timeout := 240000) -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	_controller_without_reply()
@@ -147,6 +148,7 @@ func test_a_human_hit_and_run_shooter_makes_its_one_post_shot_step(timeout := 24
 	assert_vector(node.global_position) \
 		.override_failure_message("a Hit & Run Shooter's 2.5\" step was refused (log: %s)" % _log_text().strip_edges()) \
 		.is_equal_approx(from + Vector3(0, 0, 2.5 * INCH), Vector3.ONE * 0.0001)
+	await _main.radial_menu_controller.card_end_activation(gun)   # the step counts when the activation ends
 	assert_str(_log_text()) \
 		.override_failure_message("the human step must be logged like the AI one") \
 		.contains("Hit & Run Shooter: Gunner steps up to 2.5\" after shooting")

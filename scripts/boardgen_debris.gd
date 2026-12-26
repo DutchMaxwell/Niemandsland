@@ -114,7 +114,7 @@ func build(layout: Dictionary) -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
 		mm.mesh = meshes[shape]
-		mm.mesh.material = mat
+		LateMaterials.put(mm.mesh, &"material", mat)
 		mm.instance_count = group.size()
 		for i in group.size():
 			mm.set_instance_transform(i, group[i]["xf"])

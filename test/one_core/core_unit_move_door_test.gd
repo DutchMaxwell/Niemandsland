@@ -11,14 +11,14 @@ const CASES := "res://test/fixtures/position_parity/cases.json"
 const EPS_M := 1e-9
 ## The Stage A cases whose landing by the core's own executor breaks a rule the start did not break (D-PAR1
 ## ILLEGAL-CHOICE on the core side): the door refuses them, so the table holds the unit. Findings for B2, listed by name so
-## a new one and a fixed one both turn this red: a Rush that ends 0.6" inside 1" of an enemy (the four generated boards)
-## and one recorded move that ends on a wall band or on another base. A charge the door finishes with the core's close-in
-## (`close_in` > 0; GF / AoF 3.6 Charge Moves) is not the envelope's snap landing and is checked for legality only:
-## recorded-026 and recorded-141, two charges that stopped inside the target's 1", now close in and are legal. From
-## EPOCH_164_CLIMB_LEDGES painted CONTAINER cells carry 2.5" climb ledges (`Terrain::extra_ledges_world_m`), so
-## generated-terrain-d3-strider's per-model trim across painted containers splits coherency and is refused as illegal.
-const CORE_ILLEGAL := ["generated-board-36x36-rush", "generated-board-44x60-rush", "generated-board-48x48-rush",
-	"generated-board-72x48-rush", "generated-terrain-d3-strider", "recorded-046"]
+## a new one and a fixed one both turn this red: one recorded move that ends on a wall band or on another base.
+## The Rush on the four generated boards ended 0.6" inside 1" of an enemy; from rules epoch 199 it ends clear and is legal.
+## A charge the door finishes with the core's close-in (`close_in` > 0; GF / AoF 3.6 Charge Moves) is not the envelope's snap
+## landing and is checked for legality only: recorded-026 and recorded-141, two charges that stopped inside the target's 1",
+## now close in and are legal. From EPOCH_164_CLIMB_LEDGES painted CONTAINER cells carry 2.5" climb ledges
+## (`Terrain::extra_ledges_world_m`), so generated-terrain-d3-strider's per-model trim across painted containers splits
+## coherency and is refused as illegal.
+const CORE_ILLEGAL := ["generated-terrain-d3-strider", "recorded-046"]
 
 var _core: Object
 

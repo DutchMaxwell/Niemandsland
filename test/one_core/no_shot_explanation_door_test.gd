@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## GF/AoF 3.6.1 pp. 1-2 Shooting: "Models in range and line of sight may fire all ranged weapons."
+## GF/AoF 3.6.1 pp. 1-2 Shooting: one volley uses every ranged weapon a model in range and line of sight may fire.
 ## The rules core decides why an armed unit has no shot and whether a unit is held this round;
 ## `SoloController._no_shot_reason` only words the answer, and `_held_now` / `main._solo_unit_held`
 ## ask the core instead of reading the round stamp themselves.
@@ -195,7 +195,17 @@ func test_the_real_core_explains_out_of_reach_empty_board_and_blocked_sight() ->
 	reserve.unit_properties["ambush_reserve"] = true
 	var dead := _arm(1, "Dead", Vector3(22.0 * INCH, 0, 0))
 	dead.models[0].is_alive = false
+	var gap_hero := sc.shoot_reach_gap_in(shooter, hero,
+		MoveIntent.distance_inches(sc.unit_centre(shooter), sc.unit_centre(hero)))
+	assert_str(sc._no_shot_reason(shooter, 12)).is_equal(
+		"nearest enemy %.1f\" away, weapon reach 12\"" % gap_hero)
+	hero.models[0].is_alive = false
 	assert_str(sc._no_shot_reason(shooter, 12)).is_equal("no enemies on the table")
+	hero.models[0].is_alive = true
+	AiActRecorder.rules_epoch = 198
+	assert_str(sc._no_shot_reason(shooter, 12)).is_equal("no enemies on the table")
+	AiActRecorder.rules_epoch = _epoch_before
+	hero.models[0].is_alive = false
 	var far := _arm(1, "Far", Vector3(40.0 * INCH, 0, 0))
 	var gap_far := sc.shoot_reach_gap_in(shooter, far,
 		MoveIntent.distance_inches(sc.unit_centre(shooter), sc.unit_centre(far)))

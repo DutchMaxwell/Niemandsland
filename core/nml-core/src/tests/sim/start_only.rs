@@ -107,7 +107,7 @@ fn a_start_asks_the_pool_and_restores() {
     };
     assert_eq!((index, faces, kind, count, target, owner_key.as_str()), (0, 5, "reanimation", 5, 5, "a"));
     assert!(lines.is_empty(), "{lines:?}");
-    let ActStep::Done { state, lines, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
+    let ActStep::Done { state, lines, landings, unported, revived: ids, reanimation_skip: None, volley_fired: false, speed_move: None } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
         panic!("done on the pool's faces")
     };
     assert_eq!(texts(&lines), ["Reanimation: Rean rolls 5 dice (5) — 3 success(es)", "Reanimation: 1 model restored (1 wound(s) back)",
@@ -147,7 +147,7 @@ fn the_same_faces_through_the_action_restore_the_same_models() {
 fn a_paid_start_with_an_unpaid_burst_fires_the_burst_alone() {
     let (st, mut statics) = carrier(5, 2, &[2, 1, 2]);
     statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 2, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
-    let paid = |surprise: bool| Input::Paid { start: true, dangerous: false, beats: false, surprise, pre_melee: [0, 0], wounds_start: None };
+    let paid = |surprise: bool| Input::Paid { start: true, dangerous: false, beats: false, surprise, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
     let ActStep::Done { state, .. } = ask(&st, &statics, &[Input::Begin, paid(true), hold()]) else { panic!("all paid: no die") };
     assert_eq!((state.alive[0], state.surprise_attack_used[0]), (3, false), "no pool, no burst");
     let ActStep::NeedRoll { count, target, kind, .. } = ask(&st, &statics, &[Input::Begin, paid(false), hold()]) else { panic!("the burst") };
@@ -162,7 +162,7 @@ fn a_paid_start_with_an_unpaid_burst_fires_the_burst_alone() {
 #[test]
 fn a_start_stands_alone() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
-    let paid = Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None };
+    let paid = Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
     let refused = |t: &[Input]| match ask(&st, &statics, t) {
         ActStep::Refused { index, reason } => Some((index, reason)),
         other => panic!("{t:?} -> {other:?}"),
@@ -405,7 +405,7 @@ const BACK_2: &str = "Reanimation: 1 model restored (2 wound(s) back)";
 #[test]
 fn the_owner_is_asked_only_when_it_matters() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
-    let ActStep::NeedChoice { id, options, owner, lines, landings } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
+    let ActStep::NeedChoice { id, options, owner, lines, landings, .. } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
         panic!("asked")
     };
     assert_eq!((id.as_str(), owner.as_str()), ("reanimation:a", "a"));
@@ -470,7 +470,7 @@ fn an_answer_the_core_cannot_spend_is_refused() {
 fn an_action_never_carries_the_reanimation_choice() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
     let why = "reanimation:a is answered in the activation start alone, never in an action";
-    let paid = Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None };
+    let paid = Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
     for (t, at) in [(vec![Input::Begin, hold(), choice("auto")], 2), (vec![Input::Begin, paid, hold(), choice("")], 3)] {
         let ActStep::Refused { index, reason } = ask(&st, &statics, &t) else { panic!("{t:?}") };
         assert_eq!((index, reason.as_str()), (at, why));
@@ -579,7 +579,7 @@ fn door_q2_the_reanimation_pool_reads_no_spell_record() {
     let mut rec_st = st.clone();
     rec_st.buffs[0] = vec![crate::mods::LiveMod {
         hit_mod: -1, casting_mod: -1, morale_mod: -1, ap_mod: 1, def_mod: -1, defense_mod: -1, move_mod: 1, range_in: 6,
-        grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Hex"),
+        grants_rule: Rc::from(""), scope: Rc::from(""), model: false, attackers: false, once: false, game: false, name: Rc::from("Hex"),
     }];
     let run = |s: &State| match (ask(s, &statics, &[Input::Begin, Input::Start]), ask(s, &statics, &[Input::Begin, Input::Start, pool_faces()])) {
         (ActStep::NeedRoll { kind, count, target, .. }, ActStep::Done { state, lines, .. }) =>

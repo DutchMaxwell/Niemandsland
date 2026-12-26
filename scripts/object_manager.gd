@@ -15,6 +15,8 @@ signal selection_dropped(moves: Array)
 ## Emitted (throttled) while dragging, so listeners can refresh live feedback
 ## such as unit coherency without waiting for the drag to finish.
 signal drag_updated()
+## The drag anchor on pickup and each motion, or null on release or cancellation.
+signal drag_preview(anchor: Node3D)
 ## Emitted when the hovered selectable changes (null = nothing hovered) — deduplicated, so UI like
 ## the contextual control hints can listen without per-frame churn.
 signal hover_changed(obj: Node3D)
@@ -104,6 +106,8 @@ var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
+var _release_positions := {}
+var _drop_separated := false
 var _hover_hint_obj: Node3D = null  # last emitted hover_changed target (dedupe)
 var _drag_anchor_position: Vector3 = Vector3.ZERO  # Primary drag anchor point
 var _drag_grab_world: Vector3 = Vector3.ZERO  # Cursor table position at grab (preserves grab offset)
@@ -191,6 +195,7 @@ var _lines: Array = []
 ## MoveLedger.extend_path). Feeds the consumed-inches readout, live trail, ledger + log.
 var _drag_path_points: PackedVector2Array = PackedVector2Array()
 var _drag_anchor_object: Node3D = null
+var _drag_drop_id: int = -1
 ## D2a floor picking: the ray-probe start height for every settle/lift this drag. Reset to
 ## SURFACE_PROBE_TOP_Y (the top) at drag start; the mouse wheel steps it down/up while
 ## dragging a model so the player can pick which floor of a multi-storey ruin to land on.
@@ -534,7 +539,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_tray_rmb_press_pos = mouse_event.position
 				_tray_rmb_moved = false
 				if _tray_rmb_tray == null:
-					var clicked_object = _get_object_at_position(mouse_event.position)
+					var clicked_object = _get_object_at_position(mouse_event.position, true)
 					if clicked_object:
 						# A DEAD model (parked on the tray) allows only one action: revive. Don't
 						# select/drag it — hand it straight to the context menu, which shows a
@@ -861,14 +866,15 @@ func _pickup_budget() -> void:
 	var anchor := _cap_anchor_model_node()
 	if main == null or anchor == null or _is_reserve_placement(anchor):
 		return
-	var unit := _drag_unit_of(anchor)
+	var unit := _activation_unit_of(anchor)
 	var paths := CoreActivation.pickup_paths(main, unit)
 	if paths.is_empty():
 		# A table without an active core move path is free play, and so is any unit
 		# without an open core session (an AI-seat model moved by hand): count its own
 		# trail across pickups instead of an activation.
 		_free_play = unit != null and move_trails != null and main.has_method("core_bands") \
-				and (not CoreActivation.applies(main) or not CoreActivation.session_open(unit.unit_id))
+				and (not CoreActivation.applies(main) or not CoreActivation.session_open(unit.unit_id)) \
+				and not CoreActivation.last_move_open(unit)
 		return
 	for node in paths:
 		if node == anchor or _drag_start_positions.has(node):
@@ -881,9 +887,11 @@ func _difficult_left() -> float:
 	return maxf(0.0, DIFFICULT_CAP_IN / METERS_TO_INCHES - maxf(0.0, _walked_before_drag))
 
 
+## Inches `node` has walked of the move it is on. A unit asked for a move after a melee, or to be placed, starts that move where it
+## stands: nothing it or its joined Hero walked before counts.
 func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
-	var u := unit if unit != null else _drag_unit_of(node)
-	if u == null:
+	var u := unit if unit != null else _activation_unit_of(node)
+	if u == null or CoreActivation.replacing(u):
 		return 0.0
 	var main := get_parent()
 	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id):
@@ -922,7 +930,8 @@ func _resolve_drag_caps() -> void:
 	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
 	if _free_play and full > 0.0:
 		full = _free_play_budget()
-	_path_cap = _walked_before_drag >= 0.0 and full > 0.0
+	# A unit that left its transport gets no "used up" band (it would hold still, silently): the drop is refused, with the sentence.
+	_path_cap = _walked_before_drag >= 0.0 and full > 0.0 and not CoreActivation.exit_spent(_activation_unit_of(_cap_anchor_model_node()))
 	if not _path_cap:
 		return
 	_movement_cap_meters = maxf(0.0, full - _walked_before_drag)
@@ -942,7 +951,7 @@ func _resolve_drag_caps() -> void:
 func _human_bands(node: Node3D) -> Dictionary:
 	var main := get_node_or_null("/root/Main")
 	if main != null and main.has_method("core_bands"):
-		var core: Dictionary = main.call("core_bands", _drag_unit_of(node))
+		var core: Dictionary = main.call("core_bands", _activation_unit_of(node))
 		if not core.is_empty():
 			return core
 	if movement_range_controller.has_method("ui_bands_for_model"):
@@ -959,8 +968,8 @@ func _compute_movement_cap_meters() -> float:
 	if _is_reserve_placement(models[0]):
 		return 0.0
 	var bands: Dictionary = _human_bands(models[0])
-	var inches: int = _cap_band_inches(bands)
-	return float(inches) / METERS_TO_INCHES
+	var inches: float = _cap_band_inches(bands)
+	return inches / METERS_TO_INCHES
 
 
 ## The STRICT "dry brush" arc cap (metres) for this drag, or 0 when not enforced. Enforced when
@@ -980,30 +989,30 @@ func _compute_strict_cap_meters() -> float:
 	if node == null or _is_reserve_placement(node):
 		return 0.0
 	var bands: Dictionary = _human_bands(node)
-	var inches: int = _cap_band_inches(bands)
+	var inches: float = _cap_band_inches(bands)
 	# MOVE_GAPS D1 (maintainer, 12.11.): a group drag is capped by its SLOWEST model, so a joined
 	# hero slower than its host (or a host slower than its hero) never moves past its own band.
 	for obj in _drag_start_positions:
 		if obj != node and is_instance_valid(obj) and obj.is_in_group("miniature") \
 				and UnitUtils.get_game_unit(obj) != null:
-			inches = mini(inches, _cap_band_inches(_human_bands(obj)))
-	if inches <= 0:
+			inches = minf(inches, _cap_band_inches(_human_bands(obj)))
+	if inches <= 0.0:
 		return 0.0
-	return float(inches) / METERS_TO_INCHES
+	return inches / METERS_TO_INCHES
 
 
 ## The band distance (inches) the strict cap uses for the currently-selected action: the Advance
 ## band for ADVANCE, the selected RUSH or CHARGE band, or their maximum for OFF.
-func _cap_band_inches(bands: Dictionary) -> int:
+func _cap_band_inches(bands: Dictionary) -> float:
 	if _movement_cap == MovementCap.ADVANCE:
-		return int(bands.get("advance", 6))
-	var rush := int(bands.get("rush", 12))
-	var charge := int(bands.get("charge", rush))
+		return float(bands.get("advance", 6))
+	var rush := float(bands.get("rush", 12))
+	var charge := float(bands.get("charge", rush))
 	if _movement_cap == MovementCap.RUSH:
 		return rush
 	if _movement_cap == MovementCap.CHARGE:
 		return charge
-	return maxi(rush, charge)
+	return maxf(rush, charge)
 
 
 ## Dragging a unit that is still in AMBUSH RESERVE onto the table is DEPLOYMENT, not a move — the
@@ -1014,7 +1023,7 @@ func _is_reserve_placement(model_node: Node) -> bool:
 	if model_node == null or not model_node.has_meta("game_unit"):
 		return false
 	var gu = model_node.get_meta("game_unit")
-	return gu is GameUnit and bool((gu as GameUnit).unit_properties.get("ambush_reserve", false))
+	return gu is GameUnit and SoloController.waits_in_reserve(gu)
 
 
 ## Is Strict movement enforcement active right now? Persisted preference ON and the game is in
@@ -1070,7 +1079,7 @@ func _army_tray_at_position(screen_pos: Vector2) -> Node3D:
 	return null
 
 
-func _get_object_at_position(screen_pos: Vector2) -> Node3D:
+func _get_object_at_position(screen_pos: Vector2, allow_embarked := false) -> Node3D:
 	var camera = get_viewport().get_camera_3d()
 	if not camera:
 		return null
@@ -1087,7 +1096,7 @@ func _get_object_at_position(screen_pos: Vector2) -> Node3D:
 
 	if result and result.collider:
 		if result.collider.is_in_group("selectable"):
-			if not is_object_locked(result.collider):
+			if not is_object_locked(result.collider, allow_embarked):
 				# Right-click keeps the actual model (the radial menu acts per model:
 				# wounds, markers...). Left-click selection resolves to the tray block.
 				return result.collider
@@ -1461,11 +1470,12 @@ func _destroy_box_select_rect() -> void:
 
 
 ## The currently-selected objects this player may MOVE: own (or unowned) live objects.
-## In multiplayer another player's models can be selected (to inspect / ring) but not dragged.
-func _movable_selection() -> Array[Node3D]:
+## In multiplayer another player's models can be selected (to inspect / ring) but not dragged, with one exception:
+## `for_drag` also takes the enemy models that are a handle of this machine's push / Mind Control pick.
+func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for obj in _selected_objects:
-		if is_instance_valid(obj) and _foreign_owner_slot(obj) <= 0:
+		if is_instance_valid(obj) and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
 			out.append(obj)
 	return out
 
@@ -1476,7 +1486,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 
 	# Only OWN (or unowned) objects are draggable; another player's models stay selected
 	# (for inspection / rings) but never move.
-	var movable := _movable_selection()
+	var movable := _movable_selection(true)
 	movable = _drag_gate(movable, true)   # one-core P3 step 30: nothing is lifted for a unit whose activation is not open
 	if movable.is_empty():
 		return
@@ -1536,6 +1546,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 
 	# Create drag visualization line
 	_create_drag_line()
+	drag_preview.emit(_drag_anchor_object)
 
 
 func _stop_dragging() -> void:
@@ -1543,19 +1554,30 @@ func _stop_dragging() -> void:
 	if pickup_ghosts != null:
 		pickup_ghosts.end()
 	clear_landing_preview()
-	# Step 2.T2b (Q7): on a hotseat Automatic table an off-turn drag snaps back on release — no trail,
-	# undo, wound, marker or activation change (corrections go through Manual). Only the restore batch goes out.
-	if _is_dragging and not _selected_objects.is_empty() and _snapback_off_turn_drag():
-		_reset_drag_state()
-		return
 	if _is_dragging and not _selected_objects.is_empty():
-		# Anti-stacking + charge-snap: nudge dropped bases out of any overlap with other
-		# units and snap a near-miss to enemy contact. Done BEFORE the batch / undo below
-		# so the resolved position flows the normal move path (undo + MP broadcast).
-		_resolve_drop_separation()
-		# Free shelf pieces may not land on painted grid terrain: back to their start BEFORE the batch / undo, so
-		# peers, the undo stack and the move log all see "did not move".
+		# Check the same landing that undo and the network see. A refused drop
+		# restores the entire selection without a tutorial event or trail.
+		for obj in _drag_start_positions:
+			if is_instance_valid(obj):
+				_release_positions[obj] = obj.global_position
+		# A click near an enemy must not snap into contact and spend a move.
+		var moved := _drag_moved_at_all()
+		_drop_separated = moved and _resolve_drop_separation()
 		_refuse_drops_on_painted_terrain()
+		if _snapback_off_turn_drag():
+			_reset_drag_state()
+			return
+		# Undo click drift but keep a turn with R. Automatic facing hasn't run yet.
+		if not moved and (_drag_anchor_object is RegimentTray
+				or _drag_unit_of(_drag_anchor_object) != null):
+			_restore_drag_start(false)
+			_finish_drop([])
+			_reset_drag_state()
+			return
+		if _drop_separated:
+			drop_separated.emit(true)
+		if _drag_drop_id < 0:
+			_drag_drop_id = Time.get_ticks_msec()
 
 		# Build batch of final positions for network broadcast
 		var drop_batch: Array = []
@@ -1623,7 +1645,7 @@ func _stop_dragging() -> void:
 		var base_path: PackedVector2Array = MoveLedger.simplify(_drag_path_points)
 		# ONE drop identity for this physical drop (#162): shared by the trail commit, the
 		# ledger entries, the MP messages and the take-back, so an undo can find them all.
-		var drop_id: int = Time.get_ticks_msec()
+		var drop_id: int = _drag_drop_id
 		var moves: Array = []
 		for obj in _selected_objects:
 			if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
@@ -1645,17 +1667,20 @@ func _stop_dragging() -> void:
 						"drop_id": drop_id,
 						"from_raw": _drag_start_positions[obj],
 						"from_rot": float(_drag_start_rotations.get(obj, obj.rotation.y))})
-		# The live ribbons hand over to the committed trails (drawn by main's
-		# selection_dropped handler below, in the same frame).
-		if move_trails != null:
-			move_trails.end_live()
-		if not moves.is_empty():
-			selection_dropped.emit(moves)
-
-		drag_ended.emit()
-		AudioManager.play_sfx(AudioManager.SFXType.MODEL_PLACE)
-
+		_finish_drop(moves)
 	_reset_drag_state()
+
+
+func _finish_drop(moves: Array) -> void:
+	# The live ribbons hand over to the committed trails (drawn by main's
+	# selection_dropped handler below, in the same frame).
+	if move_trails != null:
+		move_trails.end_live()
+	if not moves.is_empty():
+		selection_dropped.emit(moves)
+
+	drag_ended.emit()
+	AudioManager.play_sfx(AudioManager.SFXType.MODEL_PLACE)
 
 
 ## The GameUnit behind a dragged node (its "game_unit" meta), or null for terrain / props.
@@ -1673,6 +1698,8 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 		var gu := _drag_unit_of(obj)
 		if gu == null and obj is RegimentTray and obj.has_meta("regiment"):   # step 65b: a block moves as its tray
 			gu = (obj.get_meta("regiment") as Regiment).game_unit
+		if gu != null and CoreActivation.result_pending(main, gu):
+			return []
 		if gu != null and bool(main.call("core_drag_blocked", gu, true)):
 			refused = gu if refused == null else refused
 		else:
@@ -1686,6 +1713,14 @@ func _drag_unit_of(node: Node3D) -> GameUnit:
 	if node == null or not is_instance_valid(node) or not node.has_meta("game_unit"):
 		return null
 	return node.get_meta("game_unit") as GameUnit
+
+
+## The unit whose OPEN activation a drag of `node` moves: a joined Hero walks in his unit's (`CoreActivation.acting`).
+## Without an open activation there, and below rules 199, the grabbed model's own unit, as before.
+func _activation_unit_of(node: Node3D) -> GameUnit:
+	var gu := _drag_unit_of(node)
+	var host := CoreActivation.acting(gu) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else gu
+	return host if host != gu and CoreActivation.session_open(host.unit_id) else gu
 
 
 ## Step 2.T2b (Q7): a drag of a unit whose side is not on turn on a hotseat Automatic table restores
@@ -1702,18 +1737,25 @@ func _snapback_off_turn_drag() -> bool:
 	# Fable A6/F6: a unit that already attacked this activation is spent — its later drag snaps back.
 	# Only a REAL move counts, so a plain click on an activated unit logs no refusal.
 	if not snap and _drag_moved_at_all() and main.has_method("attacked_unit_drag_refused"):
-		snap = bool(main.call("attacked_unit_drag_refused", gu, _drag_distance_in()))
+		_drag_drop_id = Time.get_ticks_msec()
+		snap = bool(main.call("attacked_unit_drag_refused", _activation_unit_of(_drag_anchor_object), _drag_distance_in()))
 	# A deployment drop into impassable terrain (a solid board cell) goes back too.
 	if not snap and _drag_moved_at_all() and main.has_method("deploy_drop_refused"):
 		snap = bool(main.call("deploy_drop_refused", gu))
 	if not snap:
 		return false
+	_restore_drag_start(true)
+	return true
+
+
+func _restore_drag_start(restore_facing: bool) -> void:
 	var restore_batch: Array = []
 	for obj in _selected_objects:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
 			continue
 		obj.global_position = _drag_start_positions[obj]
-		obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
+		if restore_facing:
+			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
 		if obj.has_meta("network_id"):
 			restore_batch.append(int(obj.get_meta("network_id")))
 			restore_batch.append(obj.global_position.x)
@@ -1725,8 +1767,10 @@ func _snapback_off_turn_drag() -> bool:
 			obj.freeze = false
 	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_move_batch(restore_batch)
-	return true
 
+
+func drag_drop_id() -> int:
+	return _drag_drop_id
 
 ## One-core P3 step 66: the drag in flight, per dragged model (network id) that moved more than the 0.1" floor, the path
 ## its drop will record: the anchor's simplified path shifted to the model's base, its position now appended.
@@ -1783,6 +1827,7 @@ func _drag_moved_at_all() -> bool:
 
 ## Clear every per-drag field: the end of an ordinary drop, or right after a snap-back.
 func _reset_drag_state() -> void:
+	_release_positions.clear()
 	_is_dragging = false
 	_move_broadcast_timer = 0.0
 	_coherency_update_timer = 0.0
@@ -1792,35 +1837,59 @@ func _reset_drag_state() -> void:
 	_drag_anchor_object = null
 	_drag_path_points = PackedVector2Array()
 	_strict_cap_meters = 0.0
+	_drag_drop_id = -1
 	_destroy_drag_line()
 
 
-## Drop-time separation resolution (SeparationResolver). Runs BEFORE the drop batch / undo
-## record in _stop_dragging so the resolved x/z flows the normal move path. Two phases:
-##  1. Unit-scoped: snap a near-miss to ENEMY base contact (charge) and push a dropped item
-##     out of overlap with OTHER units to clean contact.
-##  2. Absolute anti-stacking: guarantee NO dropped base overlaps ANY other base — same
-##     unit, own other unit, enemy, or a sibling dragged item. Overlap is a hard physical
-##     impossibility, distinct from the 1" spacing rule (which binds only between units and
-##     exempts a charge); Phase 1 alone leaves same-unit / mutually-dragged stacks, which
-##     this closes.
-## Local-only geometry; no RPC of its own (the standard move broadcast carries it).
-## While true, _resolve_drop_separation stays silent (no drop_separated): preview_drop_landing runs
-## the real resolver only to read where the bases would settle, then puts every node back.
-var _drop_preview: bool = false
+## A legal release can be pushed past the allowance. Walk the formation
+## back by at most its widest base plus one inch. Refine only the first
+## legal interval. On failure the caller restores the whole drag.
+func shorter_landing(legal: Callable) -> bool:
+	if not _release_positions.has(_drag_anchor_object):
+		return false
+	if not _release_positions.keys().any(func(obj): return obj.global_position != _release_positions[obj]):
+		return false
+	var limit := 0.0
+	for obj in _release_positions:
+		var size := _base_footprint(obj)
+		limit = maxf(limit, maxf(size.x, size.y) * METERS_TO_INCHES + 1.0)
+		obj.global_position = _release_positions[obj]
+	if not _drag_moved_at_all() or not legal.call():
+		return false
+	var tip: Vector3 = _release_positions[_drag_anchor_object]
+	var path := MoveLedger.with_final(_drag_path_points, Vector2(tip.x, tip.z))
+	var length := MoveLedger.length_meters(path)
+	limit = minf(limit, length * METERS_TO_INCHES)
+	var try_back := func(inches: float) -> bool:
+		_drag_path_points = MoveLedger.truncate_to_length(path, length - inches / METERS_TO_INCHES)
+		var back := _drag_path_points[-1] - Vector2(tip.x, tip.z)
+		for obj in _release_positions:
+			obj.global_position = _release_positions[obj] + Vector3(back.x, 0.0, back.y)
+		_drop_separated = _resolve_drop_separation()
+		return _drag_moved_at_all() and legal.call()
+	var refused := 0.0
+	while refused < limit:
+		var coarse := minf(refused + 0.1, limit)
+		if try_back.call(coarse):
+			var fine := refused + SeparationResolver.RESOLVE_EPSILON_INCHES
+			while fine < coarse:
+				if try_back.call(fine):
+					return true
+				fine += SeparationResolver.RESOLVE_EPSILON_INCHES
+			return try_back.call(coarse)
+		refused = coarse
+	return false
 
 
 ## Where a drop NOW would leave each dragged node: the unchanged drop resolver (enemy snap, 1" push,
 ## anti-stacking) runs, x/z and the settled y (as _stop_dragging reads it) are read, and every node
 ## goes back to its position. Returns {node: Vector3}. Display only: nothing is emitted or synced.
 func preview_drop_landing() -> Dictionary:
-	var movable := _movable_selection()
+	var movable := _movable_selection(true)
 	var before: Dictionary = {}
 	for obj in movable:
 		before[obj] = obj.global_position
-	_drop_preview = true
 	_resolve_drop_separation()
-	_drop_preview = false
 	var out: Dictionary = {}
 	for obj in movable:
 		var y: float = obj.global_position.y - drag_lift_height if obj is RigidBody3D \
@@ -1843,7 +1912,7 @@ func _show_landing_ghosts() -> void:
 	var main := get_node_or_null("/root/Main")
 	var gu := _drag_unit_of(_drag_anchor_object)
 	if gu != null and main != null and main.has_method("hotseat_turn_refusal") \
-			and main.hotseat_turn_refusal(main.unit_owner_slot(gu.unit_properties)) != "":
+			and main.hotseat_turn_refusal(main.unit_owner_slot(gu.unit_properties)) != "" and not main.is_arriving(gu):
 		clear_landing_preview()
 		return
 	_landing_turn = not _landing_turn or _landing_head == Vector3.INF
@@ -1890,7 +1959,7 @@ func step_landing_lines(main: Node) -> void:
 	if _line_queue.is_empty() or _line_shooter == null or main == null or landing_preview == null:
 		return
 	var enemy: GameUnit = _line_queue.pop_front()
-	if enemy == null or enemy.is_destroyed():
+	if enemy == null or SoloController.unit_gone(enemy):
 		return
 	var before: Dictionary = {}
 	for obj in _landing_drop:
@@ -1918,13 +1987,24 @@ func clear_landing_preview() -> void:
 		landing_preview.clear()
 
 
-func _resolve_drop_separation() -> void:
+## Drop-time separation resolution (SeparationResolver). Runs BEFORE the drop batch / undo
+## record in _stop_dragging so the resolved x/z flows the normal move path. Two phases:
+##  1. Unit-scoped: snap a near-miss to ENEMY base contact (charge) and push a dropped item
+##     out of overlap with OTHER units to clean contact.
+##  2. Absolute anti-stacking: guarantee NO dropped base overlaps ANY other base — same
+##     unit, own other unit, enemy, or a sibling dragged item. Overlap is a hard physical
+##     impossibility, distinct from the 1" spacing rule (which binds only between units and
+##     exempts a charge); Phase 1 alone leaves same-unit / mutually-dragged stacks, which
+##     this closes.
+## Local-only geometry; no RPC of its own (the standard move broadcast carries it).
+## Return whether the tutorial should explain separation. Only an accepted drop emits the signal.
+func _resolve_drop_separation() -> bool:
 	var army := get_node_or_null("/root/Main/OPRArmyManager")
 	if army == null or not army.has_method("get_all_game_units"):
-		return
-	var movable := _movable_selection()
+		return false
+	var movable := _movable_selection(true)
 	if movable.is_empty():
-		return
+		return false
 
 	# Node ids being dragged (loose models + tray members) — excluded as obstacles so a
 	# multi-select group doesn't push against itself.
@@ -1974,10 +2054,7 @@ func _resolve_drop_separation() -> void:
 	# stacked; this pass closes that.
 	_resolve_drop_stacking(army, movable, dragged_ids)
 
-	# Tutorial seam: report the 1" rule actually engaging on this drop (enemy contact snap /
-	# other-unit push). Listeners other than the tutorial ignore it.
-	if separated_applied and not _drop_preview:
-		drop_separated.emit(true)
+	return separated_applied
 
 
 ## Absolute anti-stacking pass for the drop: no two model bases may overlap, for ANY pair.
@@ -2155,6 +2232,8 @@ func _cancel_drag() -> void:
 				restore_batch.append(obj.global_position.x)
 				restore_batch.append(obj.global_position.y)
 				restore_batch.append(obj.global_position.z)
+			if obj.has_meta("drag_lift"):   # set down: the height reading must not take the lift off again
+				obj.remove_meta("drag_lift")
 			# Re-enable physics for rigid bodies
 			if obj is RigidBody3D:
 				obj.freeze = false
@@ -2300,6 +2379,7 @@ func _refuse_drops_on_painted_terrain() -> void:
 			obj.global_position = _drag_start_positions[obj]
 			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
 			print("[Terrain] drop refused: %s overlaps painted grid terrain, back to its start" % obj.get("prop_id"))
+			_release_positions.erase(obj)
 			refused.append(obj)
 	if not refused.is_empty():
 		terrain_drop_refused.emit(refused)
@@ -2547,6 +2627,13 @@ func _hide_rotation_label() -> void:
 		_rotation_label.visible = false
 
 
+## Whoever frees a selectable thing calls this first: no freed node may stay selected.
+func deselect_object(obj: Node3D) -> void:
+	if _drag_start_positions.erase(obj):   # the mouse holds it: the drag ends, what was held along goes back
+		_cancel_drag()
+	_remove_from_selection(obj)
+
+
 ## Public wrapper to clear the current selection (e.g., after deleting it).
 func deselect_all() -> void:
 	_deselect_all()
@@ -2662,6 +2749,7 @@ func _update_drag_line(from_pos: Vector3, to_pos: Vector3, distance_inches: floa
 
 ## Destroy drag visualization
 func _destroy_drag_line() -> void:
+	drag_preview.emit(null)
 	if _drag_line:
 		_drag_line.queue_free()
 		_drag_line = null
@@ -2949,6 +3037,9 @@ func _update_drag(screen_pos: Vector2) -> void:
 			movement_capped.emit(consumed_inches, cap_in,
 					drag_capped or consumed_inches >= cap_in - 0.05 or not climb_reason.is_empty(), reason)
 
+		# The last pointer event may cross a placement limit, even between coherency updates.
+		drag_preview.emit(_drag_anchor_object)
+
 		# Throttled live update for coherency feedback while dragging
 		_coherency_update_timer += get_process_delta_time()
 		if _coherency_update_timer >= COHERENCY_UPDATE_INTERVAL:
@@ -2966,12 +3057,12 @@ func _update_drag(screen_pos: Vector2) -> void:
 ## unit's rules, the shifted legs and the terrain overlay: the same question without an open session.
 func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vector2) -> bool:
 	var main := get_node_or_null("/root/Main")
-	var gu := _drag_unit_of(_cap_anchor_model_node())
+	var gu := _activation_unit_of(_cap_anchor_model_node())
 	if main != null and main.has_method("core_drag_difficult"):
 		var core := int(main.call("core_drag_difficult", gu, drag_paths(b, committed)))
 		if core >= 0:
 			return core == 1
-	if gu == null or terrain_overlay == null or not terrain_overlay.has_method("get_terrain_at_world_position"):
+	if gu == null or terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return false
 	var legs := PackedFloat64Array()
 	for obj in _drag_start_positions:
@@ -2986,9 +3077,9 @@ func _drag_touches_difficult(committed: PackedVector2Array, a: Vector2, b: Vecto
 	if legs.is_empty():
 		return false
 	var rules: Array = []
-	rules.assign(gu.get_special_rules())
+	rules.assign(AuraPicks.kept_rules(gu))
 	return bool(CoreActivation.rules_core().drag_difficult(rules, legs,
-		Callable(terrain_overlay, "get_terrain_at_world_position"), AiActRecorder.rules_epoch))
+		terrain_overlay.sight(), AiActRecorder.rules_epoch))
 
 
 ## Start measuring distance from a point on the table
@@ -5131,21 +5222,19 @@ func arrange_selected_arrow() -> void:
 	arrangement_applied.emit("arrow")
 
 
-## #192 (grilled 2026-07-30): in a running SOLO game a reform IS movement — no model may end
-## closer to ANY enemy than it stood (the free-inches exploit: move, then arrange forward).
-## Offenders are CLAMPED back along their reform path to their old enemy distance (slight
-## deformation beats a blocked grip); the count is logged. Multiplayer stays honor-system
-## with a visibility line; sandbox play is untouched.
+## In solo and shared Automatic play a reform counts as movement. No model may end
+## closer to its nearest enemy. Move it back along its path and log the count.
+## Two players online see a warning. Manual play at one computer stays free.
 func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void:
 	var main_node := get_node_or_null("/root/Main")
 	if main_node == null or objects.is_empty() or old_positions.size() != objects.size():
 		return
-	var solo_running: bool = main_node.has_method("_solo_alternation_active") \
-			and main_node._solo_alternation_active() \
+	var mp_running: bool = _network_manager != null and _network_manager.is_multiplayer_active()
+	var clamp_reform: bool = main_node.has_method("_solo_alternation_active") \
+			and (main_node._solo_alternation_active() or (not mp_running and main_node._solo_engine_automatic())) \
 			and main_node.get("opr_army_manager") != null \
 			and not main_node.opr_army_manager.is_deployment_phase()
-	var mp_running: bool = _network_manager != null and _network_manager.is_multiplayer_active()
-	if not solo_running and not mp_running:
+	if not clamp_reform and not mp_running:
 		return
 	var own_pid := 0
 	if objects[0].has_meta("game_unit"):
@@ -5159,7 +5248,7 @@ func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void
 	for u in main_node.opr_army_manager.get_all_game_units():
 		if u == null or int(u.unit_properties.get("player_id", 0)) == own_pid:
 			continue
-		if SoloController.unit_in_reserve(u):
+		if SoloController.off_field(u):
 			continue
 		for m in u.get_alive_models():
 			var mi := m as ModelInstance
@@ -5182,7 +5271,7 @@ func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void
 		if new_d >= old_d - 0.0005:
 			continue
 		max_gain_m = maxf(max_gain_m, old_d - new_d)
-		if not solo_running:
+		if not clamp_reform:
 			continue   # MP: honor system — measured, named below, never forced
 		# Clamp: binary search along old→new for the farthest point keeping the old distance.
 		var a: Vector3 = old_positions[i] as Vector3
@@ -5198,11 +5287,11 @@ func _reform_no_gain_clamp(objects: Array[Node3D], old_positions: Array) -> void
 		obj.global_position = a.lerp(b, lo)
 		clamped += 1
 	var log_node = main_node.get("battle_log")
-	if solo_running and clamped > 0 and log_node != null:
+	if clamp_reform and clamped > 0 and log_node != null:
 		log_node.log_event(log_node.Category.MOVEMENT,
 			"Reform: %d model%s clamped at enemy distance — a reform is movement, no free inches" % [
 				clamped, ("" if clamped == 1 else "s")], false)
-	elif mp_running and not solo_running and max_gain_m > 0.0127 and log_node != null:
+	elif mp_running and not clamp_reform and max_gain_m > 0.0127 and log_node != null:
 		# NML-946: the only rules line in the game that exists ONLY in multiplayer — and it stayed on
 		# the reforming client, so the player whose units the gain was made toward never read it. It
 		# goes through main's rules-line channel; the honour system needs both sides to see the notice.
@@ -5462,13 +5551,15 @@ func _set_object_locked(obj: Node3D, locked: bool) -> void:
 
 
 ## Check if object is locked
-func is_object_locked(obj: Node3D) -> bool:
+func is_object_locked(obj: Node3D, allow_embarked := false) -> bool:
 	# NML-1085: while a placement prompt owns the table for particular units (the Ambush arrival),
 	# everything else is locked for its duration — see placement_only_nodes.
 	if not placement_only_nodes.is_empty() and not placement_only_nodes.has(obj):
 		return true
 	# NML-105: an EMBARKED model is un-draggable while inside its transport — selection and the
 	# move gesture treat it like a locked object; its radial (Disembark) routes separately.
+	if allow_embarked:
+		return obj.get_meta("locked", false)
 	return obj.get_meta("locked", false) or obj.get_meta("embarked", false)
 
 

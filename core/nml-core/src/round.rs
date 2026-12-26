@@ -168,14 +168,16 @@ pub fn fatigue_resets<K>(members: impl Iterator<Item = (K, bool)>) -> impl Itera
 }
 
 /// Expire every round-scoped spell record on `state` (`!r.once && !r.game`), keeping `"once"` and
-/// `"game"` records. Returns `(unit_key, expired_records)` for each unit that lost at least one.
+/// `"game"` records. A lent rule whose move after a volley nobody made ends too (`State::step_offered`): that move is once per round. Returns `(unit_key, expired_records)` for each unit that lost at least one.
 fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
     let mut out = Vec::new();
+    let mut offers = std::mem::take(&mut state.step_offered);
     for u in 0..state.units() {
         let mut gone = Vec::new();
         let mut kept = Vec::with_capacity(state.buffs[u].len());
         for (index, r) in state.buffs[u].drain(..).enumerate() {
-            if r.once || r.game {
+            let offer = offers.iter().position(|o| o.0 == u && o.1 == r).map(|at| offers.swap_remove(at));
+            if offer.is_none() && (r.once || r.game) {
                 kept.push(r);
             } else {
                 gone.push(ExpiredBuff { index, spell: r.name.to_string(), scope: r.scope.to_string() });
@@ -184,6 +186,7 @@ fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
         state.buffs[u] = kept;
         if !gone.is_empty() {
             out.push((state.key(u).to_string(), gone));
+            crate::mods::sync_lent(state, u);
         }
     }
     out
@@ -256,11 +259,13 @@ pub fn coordinate_reply_debt(via_coordinate: bool) -> i64 {
     i64::from(!via_coordinate)
 }
 
-/// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence.
-pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64) -> &'static str {
+/// Check the anti-chain clause even with an empty pool. A dead bearer takes precedence; a bearer that started its
+/// activation Shaken is refused from EPOCH_199_MARK_GRANTS (the same reading as Dash), before the empty-pool answer.
+pub fn coordinate_refusal(alive: bool, via_coordinate: bool, candidates: i64, shaken: bool, rules_epoch: u32) -> &'static str {
     match (alive, via_coordinate, candidates) {
         (false, _, _) => "dead",
         (_, true, _) => "chain",
+        (_, _, _) if shaken && crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) => "shaken",
         (_, _, ..=0) => "none",
         _ => "",
     }
@@ -298,8 +303,8 @@ pub fn battleborn_recovered(faces: &[i64], target: i64) -> bool {
 /// own path). The book fixes one step of it: Reinforcement places its copy "at the beginning of the next round after
 /// Ambushers have been deployed" (army book, Reinforcement, 3.5.3). The rest happen "at the beginning of each round"
 /// (Growth, Battleborn / Steadfast, the VIP Escort marker, Ambush "at the start of any round after the first"); GF / AoF
-/// Advanced Rulebook v3.6.0 p.13: "If multiple special rules happen at the same time, and it's not clear which should be
-/// done first, if all the rules affect only one player, then that player may decide the order." Below
+/// Advanced Rulebook v3.6.0 p.13: when several special rules trigger together and their order is unclear, if only one
+/// player's rules are involved, that player chooses the sequence. Below
 /// `EPOCH_136_ROUND_START_ORDER` this is the order the table always ran (`ROUND_START_BEATS_BEFORE_136`); from 136 it is the
 /// owner's order (`ROUND_START_BEATS`): a growth marker only helps its owner, so recovery and the arrivals come first and a
 /// unit that recovered or arrived gets its marker. One source for every seat that runs a round start.
@@ -329,6 +334,14 @@ pub struct GrowthCarrier {
     pub attached: bool,
     pub shaken: bool,
     pub host_shaken: bool,
+    /// The rule asks for most models (`growth_needs_most`) and most living models of the unit do not have it.
+    pub minority: bool,
+}
+
+/// The Growth Markers rules that gate on a majority of models carrying them (GF / AoF army books 3.6.1), from
+/// `EPOCH_199_MARK_GRANTS`. Precision and Piercing Growth and Frenzy have no such words: one carrier is enough.
+pub fn growth_needs_most(rule: &str, epoch: u32) -> bool {
+    crate::acts::rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) && matches!(rule, "Defensive Frenzy" | "Fortified Growth")
 }
 
 /// GF Alien Hives 3.6.1, Piercing Growth. One ordered rule entry on one carrier.
@@ -344,6 +357,8 @@ pub fn growth_round_award(
     }
     Some(if carrier.shaken || (carrier.attached && carrier.host_shaken) {
         ("shaken", before)
+    } else if carrier.minority {
+        ("minority", before)
     } else if before >= cap {
         ("cap", before)
     } else {
@@ -351,7 +366,7 @@ pub fn growth_round_award(
     })
 }
 
-/// Game length (GF Advanced Rulebook v3.6.0: "After 4 rounds have been played, the game ends"; a mission sets its own
+/// Game length (GF Advanced Rulebook v3.6.0: 4 rounds; a mission sets its own
 /// count): whether round `round` is the last of a `rounds_total`-round game, so the game ends when it does.
 pub fn final_round(round: i64, rounds_total: i64) -> bool {
     round >= rounds_total
@@ -367,6 +382,7 @@ pub fn rounds_left(round: i64, rounds_total: i64) -> i64 {
 /// The side to name locally and the correction to send for an off-turn activation.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SeatRefusal {
+    pub message: String,
     pub side: i64,
     pub activated: bool,
     pub round: i64,
@@ -374,22 +390,31 @@ pub struct SeatRefusal {
 
 /// GF Core Rules v3.6.1 p.1, Playing the Game. The automatic two-human table
 /// alternates by the turn token. Manual play and solo have no such veto.
-pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64) -> Option<SeatRefusal> {
-    (automatic && on_turn != owner).then_some(SeatRefusal {
+pub fn seat_refusal(automatic: bool, on_turn: i64, owner: i64, placing: i64) -> Option<SeatRefusal> {
+    (automatic && on_turn != owner).then(|| SeatRefusal {
+        message: if placing != 0 {
+            format!("P{placing} is still placing from Ambush.")
+        } else if on_turn == 0 {
+            "Wait for the round to start.".to_string()
+        } else {
+            format!("It is P{on_turn}'s turn")
+        },
         side: on_turn,
         activated: false,
         round: 0,
     })
 }
 
-/// GF Core Rules v3.6.1 p.1, Playing the Game. Both human seats count the
-/// live table rows directly. No solo passenger supplement or host folding.
-/// Each row is owner, activated, living models, held in reserve.
-pub fn hotseat_round(rows: &[[i64; 4]]) -> ([usize; 2], bool) {
+/// GF Core Rules v3.6.1 p.1, Playing the Game, p.2 Hero and Transport. Both human seats count the live table rows
+/// directly. A Hero counts with its unit while that lives. A passenger counts by itself, unless its transport waits in reserve.
+/// Each row is owner, activated, living models, living models of the unit it is joined to (-1 none), held in
+/// reserve, its transport (-1 none, 0 deployed, 1 held in reserve).
+pub fn hotseat_round(rows: &[[i64; 6]]) -> ([usize; 2], bool) {
     let mut left = [0; 2];
-    for &[owner, spent, alive, reserve] in rows {
+    for &[owner, spent, alive, host, reserve, ride] in rows {
+        let host = (host >= 0).then_some(host);
         if (1..=2).contains(&owner)
-            && crate::state::live_unit_eligible(spent != 0, alive, None, reserve != 0, None, false)
+            && crate::state::live_unit_eligible(spent != 0, alive, host, reserve != 0 || ride > 0, None, false)
         {
             left[(owner - 1) as usize] += 1;
         }
@@ -398,8 +423,8 @@ pub fn hotseat_round(rows: &[[i64; 4]]) -> ([usize; 2], bool) {
 }
 
 /// The side on turn after `just_acted` (side 1 or 2) finished an activation (GF / AoF Advanced Rulebook v3.6.0, "Playing
-/// the Game": "Once the action has been used, their turn ends and the opposing player's turn starts. This continues until
-/// all units have activated"): the other side while it has a unit left to activate, else `just_acted` again (it keeps
+/// the Game": once an action is used that player's turn ends and the opponent's begins, repeating until every unit has
+/// activated): the other side while it has a unit left to activate, else `just_acted` again (it keeps
 /// activating), else 0 (the round is over). `left_own` / `left_other` are read after the activation.
 pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 {
     if left_other > 0 {
@@ -479,19 +504,20 @@ impl Default for MoraleArgs {
 
 /// The table's once-record spend for a requested face: the roles the spend query takes and the
 /// spell it keeps. Only the morale test die spends the morale once-mods; a Great Banner the test
-/// did not count is kept (GF 3.6.1 pp. 1-2, Morale Tests and Limited). Every other face spends nothing.
-pub fn morale_face_spend(kind: &str, skip_great_banner: bool) -> (&'static [&'static str], &'static str) {
+/// did not count is kept (GF 3.6.1 pp. 1-2, Morale Tests and Limited). A rule lent once goes with the die it is for
+/// (`lent::morale_roles`). Every other face spends nothing.
+pub fn morale_face_spend(statics: &[UnitStatic], state: &State, i: usize, kind: &str, skip_great_banner: bool) -> (Vec<String>, &'static str) {
+    let mut roles = crate::lent::morale_roles(statics, state, i, kind);
     if kind == "morale" {
-        (&["morale"], if skip_great_banner { "Great Banner" } else { "" })
-    } else {
-        (&[], "")
+        roles.insert(0, "morale".to_string());
     }
+    (roles, if kind == "morale" && skip_great_banner { "Great Banner" } else { "" })
 }
 
 /// One step of a standalone morale test on supplied dice faces.
 #[derive(Debug)]
 pub enum MoraleStep {
-    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, spend_roles: &'static [&'static str], keep_spell: &'static str, lines: Vec<LogLine> },
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, spend_roles: Vec<String>, keep_spell: &'static str, lines: Vec<LogLine> },
     NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
     Done { outcome: &'static str, self_wounds: i64, already_shaken: bool, skip_great_banner: bool, lines: Vec<LogLine>, landings: Vec<Landing> },
     Refused(String),
@@ -500,7 +526,7 @@ pub enum MoraleStep {
 /// Run one step of the core morale resolver on `state` for roster key `key` with `supplied` dice groups.
 pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &MoraleArgs, seams: Seams, supplied: &[Vec<u8>]) -> MoraleStep {
     let Some(i) = state.roster.keys.iter().position(|k| k == key) else { return MoraleStep::Refused("unknown unit".into()) };
-    if args.ask_hero_morale && crate::sim::hero_morale_available(statics, state, i, seams) {
+    if args.ask_hero_morale && !crate::sim::unit_shaken(state, i, seams) && crate::sim::hero_morale_available(statics, state, i, seams) {
         return MoraleStep::NeedChoice { id: format!("hero_morale:{key}"), options: vec!["hero".into(), "unit".into()], owner: key.into(), wounds: 0, lines: Vec::new(), landings: Vec::new() };
     }
     let skip_gb = crate::sim::skip_great_banner(args.cause.as_deref(), seams.rules_epoch);
@@ -516,7 +542,7 @@ pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &Mora
         (run, shot, crate::dangerous::pending_alloc(tray, &alloc_id))
     }, |(_, s, _)| &s.rolls) {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, .. } => {
-            let (spend_roles, keep_spell) = morale_face_spend(kind, skip_gb);
+            let (spend_roles, keep_spell) = morale_face_spend(statics, state, i, kind, skip_gb);
             MoraleStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, spend_roles, keep_spell, lines }
         }
         Step::Done((_, _, Some(Err(bad))), ..) => MoraleStep::Refused(bad),
@@ -584,11 +610,17 @@ mod tests {
         assert_eq!(coordinate_receivers(true, None, 4.0, &gaps), [1, 3, 5]);
         assert!(coordinate_receivers(false, None, 12.0, &gaps).is_empty());
         assert!(coordinate_receivers(true, None, 12.0, &[]).is_empty());
-        assert_eq!(coordinate_refusal(false, true, 0), "dead");
-        assert_eq!(coordinate_refusal(true, true, 0), "chain");
-        assert_eq!(coordinate_refusal(true, true, 2), "chain");
-        assert_eq!(coordinate_refusal(true, false, 0), "none");
-        assert_eq!(coordinate_refusal(true, false, 1), "");
+        let gate = crate::acts::EPOCH_199_MARK_GRANTS;
+        assert_eq!(coordinate_refusal(false, true, 0, false, gate), "dead");
+        assert_eq!(coordinate_refusal(true, true, 0, false, gate), "chain");
+        assert_eq!(coordinate_refusal(true, true, 2, false, gate), "chain");
+        assert_eq!(coordinate_refusal(true, false, 0, false, gate), "none");
+        assert_eq!(coordinate_refusal(true, false, 1, false, gate), "");
+        assert_eq!(coordinate_refusal(true, false, 2, true, gate), "shaken");
+        assert_eq!(coordinate_refusal(true, false, 0, true, gate), "shaken");
+        assert_eq!(coordinate_refusal(true, true, 2, true, gate), "chain");
+        assert_eq!(coordinate_refusal(false, false, 2, true, gate), "dead");
+        assert_eq!(coordinate_refusal(true, false, 2, true, gate - 1), "", "below 199 a Shaken bearer keeps the old answer");
     }
 
     use super::{begin_round, end_round, final_round, first_turn, next_on_turn, round_opener, round_start_beats, opening_growth_after_arrivals, RoundWords};
@@ -720,12 +752,21 @@ mod tests {
 
     #[test]
     fn hotseat_counts_only_unspent_living_units_outside_reserve_on_the_two_seats() {
-        let mut rows = vec![[1, 0, 3, 1], [1, 1, 4, 0], [2, 0, 0, 0], [3, 0, 2, 0]];
+        let mut rows = vec![[1, 0, 3, -1, 1, -1], [1, 1, 4, -1, 0, -1], [2, 0, 0, -1, 0, -1], [3, 0, 2, -1, 0, -1]];
         assert_eq!(super::hotseat_round(&rows), ([0, 0], true));
-        rows.push([2, 0, 2, 0]);
+        rows.push([2, 0, 2, -1, 0, -1]);
         assert_eq!(super::hotseat_round(&rows), ([0, 1], false));
-        rows.extend([[1, 0, 1, 0], [1, 0, 5, 0]]);
+        rows.extend([[1, 0, 1, -1, 0, -1], [1, 0, 5, -1, 0, -1]]);
         assert_eq!(super::hotseat_round(&rows), ([2, 1], false));
+    }
+
+    #[test]
+    fn hotseat_counts_a_hero_with_its_unit_and_a_passenger_with_its_transport() {
+        let left = |row: [i64; 6]| super::hotseat_round(&[row]).0[1];
+        assert_eq!(left([2, 0, 1, 5, 0, -1]), 0, "its unit lives, here or in reserve: that row counts");
+        assert_eq!(left([2, 0, 1, 0, 0, -1]), 1, "the Hero is all that is left of its unit");
+        assert_eq!(left([2, 0, 5, -1, 0, 1]), 0, "its transport waits in reserve");
+        assert_eq!(left([2, 0, 5, -1, 0, 0]), 1, "a passenger on the table may still get out");
     }
 
     #[test]
@@ -750,14 +791,34 @@ mod tests {
     }
 
     #[test]
+    fn round_start_has_no_player_on_turn() {
+        for owner in [1, 2] {
+            let refusal = super::seat_refusal(true, 0, owner, 0).unwrap();
+            assert_eq!(refusal.message, "Wait for the round to start.");
+            assert!(!refusal.activated);
+            assert_eq!(refusal.round, 0);
+            assert_eq!(super::seat_refusal(false, 0, owner, 0), None);
+            for placing in [1, 2] {
+                let named = super::seat_refusal(true, 0, owner, placing).unwrap();
+                assert_eq!(named.message, format!("P{placing} is still placing from Ambush."));
+            }
+        }
+    }
+
+    #[test]
     fn only_the_other_seat_on_an_automatic_table_gets_a_correction() {
         use super::{seat_refusal, SeatRefusal};
         for side in [1, 2] {
-            assert_eq!(seat_refusal(false, side, 3 - side), None);
-            assert_eq!(seat_refusal(true, side, side), None);
+            assert_eq!(seat_refusal(false, side, 3 - side, 0), None);
+            assert_eq!(seat_refusal(true, side, side, 0), None);
             assert_eq!(
-                seat_refusal(true, side, 3 - side),
-                Some(SeatRefusal { side, activated: false, round: 0 })
+                seat_refusal(true, side, 3 - side, 0),
+                Some(SeatRefusal {
+                    side,
+                    activated: false,
+                    round: 0,
+                    message: format!("It is P{side}'s turn"),
+                })
             );
         }
     }

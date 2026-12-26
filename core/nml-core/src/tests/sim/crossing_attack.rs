@@ -135,7 +135,7 @@ use crate::rules::Registries;
     /// per-model geometry is exact: on "a" (5 models, z spread ±3"/±0.5"/0"),
     /// the victim's 1" base at z=0 is crossed by exactly 3 of the 5 legs
     /// (z = -0.5", 0", 0.5"); "ah" (1 model, z=0) crosses too.
-    fn crossing_multi_before_after() -> (State, State, Vec<UnitStatic>) {
+    pub(super) fn crossing_multi_before_after() -> (State, State, Vec<UnitStatic>) {
         let mut before = four_unit_line();
         let zs_in = [-3.0_f64, -0.5, 0.0, 0.5, 3.0];
         before.positions[0] = zs_in.iter().map(|z| [0.0, 0.0, z * IN2M]).collect();

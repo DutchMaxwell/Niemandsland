@@ -131,8 +131,9 @@
         "scripts/main.gd:_solo_sighted_count": "packs the two chains' position snapshot for the core door NmlSight.sighted (Who Can Shoot) and returns its count and sight pairs, decides nothing",
         "scripts/main.gd:_solo_sight_rows": "packs a unit chain's standing models as the snapshot rows NmlSight.sighted reads (sight_row, facing, chain place), decides nothing",
         "scripts/main.gd:_solo_los_answer": "packs every game unit's live facts (key, host, reserve flag, joined heroes) for the core door los_blockers and returns its answer (which units block a sight line, the endpoints' see-through chains); decides nothing",
-        "scripts/main.gd:_solo_validate_target": "asks the core doors shoot_verdict (the shoot leg) and melee_verdict (the melee leg) for the target verdict and words its answer as the refusal text; the alive reads are the core door combined_alive; decides nothing",
+        "scripts/main.gd:_solo_validate_target": "asks the core doors shoot_verdict (the shoot leg), melee_verdict and charge_target_refusal (the melee leg) for the target verdict and words its answer as the refusal text; the alive reads are the core door combined_alive; decides nothing",
         "scripts/solo/core_activation.gd:melee_verdict": "packs the two melee_gap measuring queries (the nearest pair within the epoch's vertical strike reach and the flat pair) for the core door melee_engage_verdict and returns its answer; decides nothing",
+        "scripts/solo/core_activation.gd:charge_target_refusal": "packs the open activation's Charge drop and the enemy the player names for the core door check_move and returns its refusal; decides nothing",
         "scripts/solo/solo_controller.gd:combined_alive": "packs AiEv.rules_view and returns the core door rules_combined_alive's living-model count; decides nothing"
       }
     },
@@ -355,6 +356,7 @@
         "scripts/solo/solo_controller.gd:_deploy_side_rows": "reads each unit's state facts (alive, joined to a host, riding, cargo capacity, Scout, held in reserve) into the rows of the core door deploy_side_units, which decides who fills a transport, who deploys as a drop and who waits for the Scout stage; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_side_setup": "asks the core door deploy_side_setup for the side's strip and the owned-marker missions' -Z / +Z owners and writes the owners into mission_markers; decides nothing",
         "scripts/main.gd:_solo_ambush_human_turn": "the human's Ambush hand-over prompt: table lock, panel, the placed-unit read, the mission reserve zone and gate warning of _solo_reserve_arrival_violation (the placement stands), the placement stamps and log lines; the round's order and the ready units come from the core door arrival_turn",
+        "scripts/main.gd:_note_arrivals": "writes the open arrivals' place (round, the side that placed last, the sides that keep waiting) into the saved rule state, so that a loaded file asks the core door arrival_turn from there; decides nothing",
         "scripts/main.gd:_solo_log_ambush_variant_lines": "writes the arrival's variant log lines (Beacon note, Rapid Ambush round 1, alias claim of the core door reserve_claim, cargo aboard); decides nothing",
         "scripts/main.gd:_online_ambush_owner_turn": "the owner's side of the online Ambush handshake: asks the core door arrival_turn for its ready units, runs the human prompt, tells the host it is done",
         "scripts/main.gd:_ambush_turn_timeout_s": "the host's wait bound for an online Ambush answer (maintainer ruling 12.10.: 120 s and a labelled skip); a network timeout, not a rule",
@@ -378,10 +380,11 @@
         "scripts/solo/solo_controller.gd:deploy_next_scout": "places the next unit of the core door deploy_order's Scout queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_place_n": "places up to n units from the core door deploy_order's main queue, n = the core door deploy_phase_quota's answer (phase_quota); decides nothing",
         "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing",
+        "scripts/vanguard_placement.gd:verdict": "returns the zone refusal of the core door deploy_break, or for a unit its player placed by Vanguard the answer the core door vanguard_place_break gave for that spot; decides nothing",
         "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing",
         "scripts/solo/solo_controller.gd:arrival_projection_of": "packs each unit of a side (alive, held in reserve, inside a transport, its arrival_rings answer, its alive models' positions and base radii) for the core door arrival_projection and maps its answer back to units and names; decides nothing",
         "scripts/solo/solo_controller.gd:beacon_points": "returns the beacon circles of the core door arrival_projection (through arrival_projection_of); decides nothing",
-        "scripts/main.gd:_solo_warn_ambush_proximity": "the human Ambush arrival warning: the enemy units come from the core door arrival_projection, the table measures each gap, the core door arrival_warning names the breach and the beacon waiver, beacon_reads its notice; writes the waiver line or the warning text",
+        "scripts/main.gd:_solo_warn_ambush_proximity": "the human Ambush arrival warning: the enemy units, ring and edge band come from the core door arrival_projection and arrival_rings, the table measures each enemy ring gap, the core door arrival_edge_breach measures the judged bases on the board, the core doors arrival_warning and arrival_edge_breach name the breaches and the beacon waiver, beacon_reads its notice; writes the waiver line or the warning text",
         "scripts/main.gd:_solo_reserve_cfg": "reads the mission catalog's reserves entry once the mission's roles are drawn ({} = this mission has none); the rule in it (sides, die, rounds) is the core's; decides nothing",
         "scripts/main.gd:_solo_reserve_slots": "asks the core door mission_reserve_sides which slots the catalog's reserve rule covers (attacker first); decides nothing",
         "scripts/main.gd:_solo_mission_reserves_set_aside": "after the last Attack & Defend phase sets aside, per side the core door mission_reserve_sides covers, the units that side did not deploy: the AI's queue leftover (its own pick) and the human's main-stage units (core door deploy_side_units) he left off the table (his choice); the count is the core door deploy_turn's reserved_N, checked by _solo_deploy_follow; writes the log line; decides nothing",
@@ -405,7 +408,9 @@
         "scripts/main.gd:_hotseat_rapid_ambush_round_one": "the hot-seat round-1 arrival beat: names the held (or, on a Manual table, still tray-standing) units the core door arrival_window opens for round 1, then a Manual table logs them and an Automatic table runs _hotseat_ambush_arrivals (core door arrival_turn); decides nothing",
         "scripts/main.gd:_online_rapid_ambush_round_one": "the online host's round-1 arrival beat: once per game at the round-1 flip it runs the set-aside (_set_aside_offtable_ambush) and the host handshake _online_ambush_arrivals (core door arrival_turn); decides nothing",
         "scripts/main.gd:_solo_alternate_ambush_arrivals": "the solo / both-AI arrival beat: the core door arrival_turn names each hand-over (the opener from the last-activation fact it is handed, the alternation, who is done); packs its input (held units, the side that took the last activation, a side with no legal spot from the core door arrive_one or whose player placed nothing as passed), runs the mission reserve beat and the AI pick or the human prompt, writes the log lines; decides nothing",
-        "scripts/main.gd:_solo_ambush_redeploy_execute": "applies a taken Ambush Re-Deployment: ambush_redeploy_withdraw lands the core door ambush_redeploy_return_round's answer, this hides the unit and writes the log line; decides nothing",
+        "scripts/main.gd:_solo_ambush_redeploy_execute": "applies a taken Ambush Re-Deployment: ambush_redeploy_withdraw lands the core door ambush_redeploy_return_round's answer, this hides the computer's unit or parks the player's on its tray and writes the log line; decides nothing",
+        "scripts/solo/reserve_tray.gd:park": "stands a withdrawn player unit on the first free place of its army tray through _place_unit_at (the core lays the models out); no rule, decides nothing",
+        "scripts/solo/reserve_tray.gd:_free_spot": "searches the tray for a circle that touches no other model; the tray is not the table, no rule",
         "scripts/solo/solo_controller.gd:human_reserve_units": "reads the human slot's living units whose reserve flag is set (the input of the core doors arrival_turn / arrival_window); decides nothing",
         "scripts/solo/solo_controller.gd:unit_in_reserve": "reads a unit's reserve flag (written by the set-aside and arrival adapters from the core's answers); decides nothing",
         "scripts/solo/solo_controller.gd:set_aside_ambush": "packs each unit's state facts (alive, joined, riding, held, the core reserve_claim, deployed) for the core door deploy_side_units and flags the 'ambush_aside' answer held; decides nothing",
@@ -418,9 +423,28 @@
         "scripts/solo/solo_controller.gd:occupied_from_live_bases": "reads every on-table unit's live models' base circles (position + base radius + 5 mm physical clearance; destroyed and reserve units skipped) for the arrival placer's occupied list (the core door arrive_one query); decides nothing",
         "scripts/solo/solo_controller.gd:_try_place_reserve_unit": "packs a reserve unit's raw arrival facts (mission_reserve, mission_arrival, arrival_rings, special_rules, zone, objectives, occupied, enemies, beacons, terrain) for the core door arrive_one, lands its answer via _finish_reserve_arrival and writes the beacon/repel/arrival notes; decides nothing",
         "scripts/main.gd:_solo_deploy_done_tail": "the deployment's DONE tail: the start gate is the core door deploy_start_refusal's answer (asked in _units_still_on_tray through _deployment_gate_refuses_start); it hides the panel, flips the engine to the playing phase, logs and routes the first turn the roll-off winner holds (p.7; the winner is the core door roll_off's answer, recorded as winner_is_ai); decides nothing",
+        "scripts/main.gd:_solo_open_for_nobody": "round 1 against the computer when the player has nobody to open it: reads the core's count of the player's units (units_left_for) and its alternation step, writes the line; its caller starts the pump; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_shape": "lays a unit's model base radii out as one row of cursor-relative offsets with the given gap, the footprint the human's placement ghost draws (main.gd _reinforcement_human_ghost); geometry only, decides nothing",
+        "scripts/main.gd:_place_ambush_for": "Shows the Ambush tray to the side named by the core and restores the controller seats after the prompt",
         "scripts/main.gd:_hotseat_ambush_arrivals": "Refreshes held units for NmlCore.arrival_turn and runs the named hotseat owner's placement prompt, decides nothing",
-        "scripts/main.gd:_online_ambush_arrivals": "Refreshes the room for NmlCore.arrival_turn and routes each offer to its local or remote owner with a bounded wait, decides nothing"
+        "scripts/main.gd:_online_ambush_arrivals": "Refreshes the room for NmlCore.arrival_turn and routes each offer to its local or remote owner with a bounded wait, decides nothing",
+        "scripts/solo/redeploy_setup.gd:reset": "closes the open card and forgets the pending answer for a new deployment or a loaded table; decides nothing",
+        "scripts/solo/redeploy_setup.gd:refuses_start": "packs each unit's carrier facts for the core door redeploy_turns and keeps the gate closed while its list is not empty",
+        "scripts/solo/redeploy_setup.gd:_computer_turns": "asks the core's pass for one unit while the computer's side is up, takes it off the list and writes the line",
+        "scripts/solo/redeploy_setup.gd:_build": "packs each unit's carrier facts and the opening side for the core door redeploy_turns; keeps its list",
+        "scripts/solo/redeploy_setup.gd:_answer": "applies one answer here and sends the same answer to the other machine; decides nothing",
+        "scripts/solo/redeploy_setup.gd:apply_remote": "unpacks the other machine's answer and applies it; decides nothing",
+        "scripts/solo/redeploy_setup.gd:_apply": "drops a passing side or takes the answered turn off the core's list and writes the line",
+        "scripts/solo/redeploy_setup.gd:skipped": "writes one line when the battle starts before a player on the core's list was asked; decides nothing",
+        "scripts/solo/redeploy_setup.gd:_take": "records one answer and takes it off the list; decides nothing",
+        "scripts/solo/redeploy_setup.gd:_done": "lists the unit ids already deployed again from the answers; decides nothing",
+        "scripts/solo/redeploy_setup.gd:_all_down": "asks whether both sides have units on the table and none on a tray; a fact for the gate",
+        "scripts/solo/redeploy_setup.gd:snapshot": "copies the answers for the host's table push",
+        "scripts/solo/redeploy_setup.gd:restore": "takes the answers from the host's table push",
+        "scripts/solo/redeploy_setup.gd:_button": "names the go-on button for a toast (Ready in a room, Start otherwise); decides nothing",
+        "scripts/solo/redeploy_setup.gd:_units": "lists a side's units on the table with their centres; decides nothing",
+        "scripts/solo/redeploy_setup.gd:_ask": "asks the side on turn (redeploy or pass) and records the positions; a pass drops that side's remaining turns",
+        "scripts/solo/redeploy_setup.gd:_settle": "hands the moved units to the core door redeploy_move and applies its verdict; writes the line"
       }
     },
     "planner_spell": {
@@ -560,15 +584,14 @@
         "scripts/solo/solo_controller.gd:sim_move_bands": "Forwards raw bands and the bearer bonus to NmlCore.simulation_bands while recording the board.",
         "scripts/solo/solo_controller.gd:musician_move_bonus_in": "Packs the live bearer rules and the selected book entry for NmlCore.musician_bearer_bonus_in. The core decides eligibility and inches.",
         "scripts/movement_range_controller.gd:_band_terrain": "Packs the activation sampler, positions, radii and fallback radius for NmlCore.registry_move_bands. The core decides when to sample and returns the verdict.",
-        "scripts/solo/solo_controller.gd:move_bands_for_unit": "Packs all valid living model nodes and radii for bands_for_unit_board, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing.",
-        "scripts/movement_range_controller.gd:bands_for_model": "Resolves model properties, warns by node name if missing and forwards the selected model to _activation_bands.",
-        "scripts/movement_range_controller.gd:bands_for_unit_board": "Takes properties from the first valid node and packs all supplied positions and radii in order when terrain sampling is available. Forwards to move_bands_for_props and flushes once.",
-        "scripts/movement_range_controller.gd:_activation_bands": "Packs only the selected model position with a valid terrain sampler. Forwards to move_bands_for_props and flushes once.",
+        "scripts/solo/solo_controller.gd:move_bands_for_unit": "Hands the first valid living model to bands_for_model, or falls back to raw move_bands_for_props when unit/controller/valid nodes are absent; decides nothing.",
+        "scripts/movement_range_controller.gd:bands_for_model": "Resolves model properties, warns by node name if missing and forwards the model to bands_for_unit_board.",
+        "scripts/movement_range_controller.gd:bands_for_unit_board": "Packs the positions and base radii of all valid living models of the unit and its joined Heroes with a valid terrain sampler. Forwards to move_bands_for_props and flushes once.",
         "scripts/movement_range_controller.gd:move_bands_for_props": "Pairs core-normalized names and printed movement with registry rows, stamps, spells and terrain. Reports rejection and copies the bands, ordered names and trace from NmlCore.registry_move_bands.",
         "scripts/movement_range_controller.gd:move_band_rule_names_for_props": "Returns the ordered names from the same raw movement query for the human and solo logs.",
-        "scripts/movement_range_controller.gd:ui_bands_for_model": "Passes the selected model bands and unit to the human preview for the drag cap.",
+        "scripts/movement_range_controller.gd:ui_bands_for_model": "Passes the model's bands and unit to the human preview for the drag cap.",
         "scripts/movement_range_controller.gd:_with_human_move_rules": "Forwards raw bands, the Musician bonus and maximum Bounding reach to NmlCore.human_preview_bands for the rings and drag cap.",
-        "scripts/object_manager.gd:_drag_touches_difficult": "Packs the dragged bases' shifted legs, the unit's rules and the terrain sampler for NmlCore.drag_difficult, and applies the core's answer.",
+        "scripts/object_manager.gd:_drag_touches_difficult": "Packs the dragged bases' shifted legs, the unit's rules and the overlay's board for NmlCore.drag_difficult, and applies the core's answer.",
         "scripts/main.gd:core_drag_difficult": "Forwards the open-session drag Difficult question to CoreActivation.drag_difficult; decides nothing.",
         "scripts/solo/core_activation.gd:drag_difficult": "Packs the open session positions and trails for NmlCore.move_difficult and returns the core answer."
       }
@@ -1504,15 +1527,13 @@
     "scripts/solo/solo_controller.gd:_regroup_pick": [
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
-    "scripts/movement_range_controller.gd:_activation_bands": [
+    "scripts/movement_range_controller.gd:bands_for_unit_board": [
       "scripts/movement_range_controller.gd:_build_indicator",
       "scripts/movement_range_controller.gd:bands_for_model"
     ],
     "scripts/movement_range_controller.gd:bands_for_model": [
       "scripts/movement_range_controller.gd:ui_bands_for_model",
-      "scripts/object_manager.gd:_human_bands"
-    ],
-    "scripts/movement_range_controller.gd:bands_for_unit_board": [
+      "scripts/object_manager.gd:_human_bands",
       "scripts/solo/solo_controller.gd:move_bands_for_unit"
     ]
   },
@@ -1599,8 +1620,8 @@
       "tree": "_side_ev boost_value_of grant_facet official_pick_order plan_boost spell_damage_ev spell_modifier_delta"
     },
     "scripts/solo/battle_sim.gd": {
-      "erlkoenig": "_attached_hero_rules _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _los_key _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _stamp_los _unit_profile _vec3_of capture carries_command cast_phase_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_to_plain unit_profile_dyn",
-      "table_live": "profile_enabled"
+      "erlkoenig": "_attached_hero_rules _bearer_rows _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _los_key _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _stamp_los _unit_profile _vec3_of capture carries_command cast_phase_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_to_plain unit_profile_dyn",
+      "table_live": "arrival_profile profile_enabled"
     }
   }
 }

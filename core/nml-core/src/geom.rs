@@ -13,6 +13,7 @@
 //! Positions are stored as f64 because that is what the JSON carries; every one
 //! of them is an exactly-representable f32 value, so the casts are lossless.
 
+use crate::acts::{rule_on, PENDING_EPOCH_TURNED_OVAL_BASE};
 use crate::IN2M;
 
 pub type V3 = [f32; 3];
@@ -315,6 +316,12 @@ impl BaseShape {
     }
 }
 
+/// The turn a base is measured at, for a model that stands at Godot's `rotation.y` = `yaw`: the same from
+/// `PENDING_EPOCH_TURNED_OVAL_BASE`, below it the opposite one, bit for bit what the games recorded before measured.
+pub fn base_turn(yaw: f32, rules_epoch: u32) -> f32 {
+    if rule_on(rules_epoch, PENDING_EPOCH_TURNED_OVAL_BASE) { yaw } else { -yaw }
+}
+
 /// A base footprint by its half-axes in METRES, as `SeparationChecker.BaseShape` holds it (`radius`, or `semi_x` /
 /// `semi_z` / `yaw`). [`pair_gap_m`] reads a recorded [`BaseShape`] through it; a caller that has the table's own
 /// half-axes measures with [`footprint_gap_m`] directly.
@@ -343,8 +350,8 @@ impl Footprint {
             Footprint::Round(r) => return r,
             Footprint::Oval { sx, sz, yaw } => (sx, sz, yaw),
         };
-        // `dir.rotated(-yaw)` — a Vector2 method, so f32 like the engine's.
-        let (s, c) = (-yaw).sin_cos();
+        // world to base: `dir.rotated(yaw)` (Godot's `rotation.y` turns x toward -z), a Vector2 method, so f32
+        let (s, c) = yaw.sin_cos();
         let local = [dir[0] * c - dir[1] * s, dir[0] * s + dir[1] * c];
         let (lx, lz) = (local[0] as f64, local[1] as f64);
         let denom = (sz * sz * lx * lx + sx * sx * lz * lz).sqrt();

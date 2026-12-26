@@ -128,8 +128,8 @@ func test_applies_is_false_in_a_manual_room() -> void:
 	assert_bool(applies).is_false()
 
 
-## H-30 (DS-109): the human door reads the live deny slice, so a unit with a rule the slice takes (Furious) is a core unit;
-## a unit with a state the slice denies (a shooting spell hit modifier) is lifecycle but stays off the core and the move path.
+## H-30 (DS-109): the human door reads the deny slice, so a unit with a rule the slice takes (Furious) is a core unit;
+## a unit with a state the slice denies (a test rule) is lifecycle but stays off the core and the move path.
 ## RED (the human door reads the allow file): the Furious unit is no core unit.
 func test_a_human_unit_with_a_rule_the_deny_slice_takes_is_a_core_unit_and_a_denied_one_is_not() -> void:
 	_main.solo_ai_slots = {2: true}
@@ -137,7 +137,7 @@ func test_a_human_unit_with_a_rule_the_deny_slice_takes_is_a_core_unit_and_a_den
 	assert_bool(CoreActivation.is_core_unit(_main, taken)).override_failure_message("a Furious human unit is a core unit").is_true()
 	assert_bool(CoreActivation.on_move_path(_main, taken)).override_failure_message("move path").is_true()
 	var denied := _unit(1, "Guards")
-	denied.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
+	SlicePin.deny(denied)
 	assert_bool(CoreActivation.is_lifecycle_unit(_main, denied)).override_failure_message("lifecycle").is_true()
 	assert_bool(CoreActivation.is_core_unit(_main, denied)).override_failure_message("a denied rule keeps the unit on the table").is_false()
 	assert_bool(CoreActivation.on_move_path(_main, denied)).override_failure_message("move path").is_false()
@@ -648,11 +648,11 @@ func test_the_snapshot_is_the_ledger_start_and_a_second_open_keeps_it() -> void:
 	assert_array(CoreActivation._sessions[u.unit_id]["start_rot"]).is_equal(rot_before)
 
 
-## Step 28 (O14 (1b), H-30): a unit the deny slice refuses (a shooting spell hit modifier) opens a session too, but keeps the table's
+## Step 28 (O14 (1b), H-30): a unit the deny slice refuses (a test rule) opens a session too, but keeps the table's
 ## bands; a Furious unit is on the slice now and gets the core's bands.
 func test_a_denied_unit_opens_a_session_without_core_bands() -> void:
 	var u := _human("Guards")
-	u.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
+	SlicePin.deny(u)
 	assert_bool(CoreActivation.open_session(_main, u)).is_true()
 	assert_bool(CoreActivation.session_open(u.unit_id)).is_true()
 	assert_dict(CoreActivation.bands(_main, u)).is_empty()
@@ -903,7 +903,7 @@ func test_activate_starts_the_activation_through_every_door() -> void:
 		if _log_lines(sentence).size() != 1:
 			bad.append("%s: %d log lines" % [door, _log_lines(sentence).size()])
 		var frames: Array = net.sent.map(func(f: Dictionary) -> String: return "%s %s" % [f["m"], f["a"][1]])
-		if frames != ["sync_log_event %s" % sentence]:
+		if frames != ["sync_unit_property activation_started_round", "sync_log_event %s" % sentence]:
 			bad.append("%s: frames %s" % [door, frames])
 		CoreActivation.reset_all(_main)   # the next door's unit is not locked by this one
 		_end_session()
@@ -1339,12 +1339,12 @@ func _off_shown() -> bool:
 
 
 ## Step 31 (H-30): selecting a plain human unit hides Off and turns an Off selector into Advance, a Rush stays Rush; a
-## unit the deny slice refuses (a shooting spell hit modifier: a lifecycle unit off the move path, O18 (a)) shows Off and keeps an Off
+## unit the deny slice refuses (a test rule: a lifecycle unit off the move path, O18 (a)) shows Off and keeps an Off
 ## selector; an activated plain unit shows Off.
 func test_a_move_path_unit_hides_off_and_an_off_selector_becomes_advance() -> void:
 	var u := _human("Rifles")
 	var f := _human("Guards")
-	f.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
+	SlicePin.deny(f)
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.OFF)
 	_pick([_node(u, 0), _node(u, 1)])
 	assert_bool(_off_shown()).override_failure_message("Off shown for a move-path unit").is_false()
@@ -1365,7 +1365,7 @@ func test_a_move_path_unit_hides_off_and_an_off_selector_becomes_advance() -> vo
 func test_the_start_sets_advance_and_the_end_shows_off_again() -> void:
 	var u := _human("Rifles")
 	var f := _human("Guards")
-	f.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
+	SlicePin.deny(f)
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
 	CoreActivation.open_session(_main, f)
 	assert_int(_cap()).override_failure_message("a denied unit's Start changed the selector").is_equal(ObjectManager.MovementCap.RUSH)
@@ -1980,13 +1980,13 @@ func test_a_shot_without_an_open_activation_is_refused(timeout := 120000) -> voi
 	assert_int(_toasts("Activate Rifles first.").size()).is_equal(1)
 
 
-## A target with vengeance markers stays outside the human shooting slice (H-30).
+## A target with a denied test rule stays outside the human shooting slice (H-30).
 func test_a_special_target_leaves_the_shot_unresolved() -> void:
 	var units := _shot_units()
 	var att: GameUnit = units[0]
 	var foe: GameUnit = units[1]
 	_started(att, ObjectManager.MovementCap.ADVANCE, 0.0)
-	foe.unit_properties["vengeance_markers"] = 1
+	SlicePin.deny(foe)
 	assert_bool(await CoreActivation.human_shoot(_main, att, foe)).override_failure_message("a special target").is_false()
 	assert_int(_log_lines("Activate Rifles first.").size()).is_equal(0)
 	assert_bool(CoreActivation.session_open(att.unit_id)).is_true()
@@ -1997,7 +1997,8 @@ func test_a_special_target_leaves_the_shot_unresolved() -> void:
 func test_the_attack_door_completes_a_core_volley_and_not_a_refused_one(timeout := 240000) -> void:
 	var units := _shot_units()
 	var att: GameUnit = units[0]
-	var ended := {}   # the table moves on after the shot (the AI answers, the round may turn): count the activations' ends
+	RoundHarness.hold_ai_reply_from(_main, _main.radial_menu_controller.activation_committed)   # the next shot is the player's too
+	var ended := {}   # count the activations' ends
 	_main.radial_menu_controller.unit_activated.connect(func(u: GameUnit) -> void: ended[u.unit_id] = int(ended.get(u.unit_id, 0)) + 1)
 	_started(att, ObjectManager.MovementCap.ADVANCE, 4.0)
 	_main.seed_tray_rng(3)
@@ -2006,6 +2007,7 @@ func test_the_attack_door_completes_a_core_volley_and_not_a_refused_one(timeout 
 	assert_int(int(ended.get(att.unit_id, 0))).override_failure_message("the volley did not end the activation once").is_equal(1)
 	assert_bool(CoreActivation.session_open(att.unit_id)).override_failure_message("the session outlived the activation").is_false()
 	_clear(units)
+	SoloHarness.hold_ai_reply(_main, false)
 	# A refused shot is no shot: the activation stays open and uncompleted (no shot_round, not activated).
 	units = _shot_units()
 	att = units[0]

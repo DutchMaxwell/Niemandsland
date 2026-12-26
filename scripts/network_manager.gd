@@ -49,6 +49,9 @@ signal remote_spell_mods_updated(game_unit: GameUnit, records: Array)
 signal remote_sort_table_received
 signal remote_unit_deleted(game_unit: GameUnit)
 signal remote_round_advanced()
+var remote_round_start_state: Dictionary = {}
+var remote_turn_pending_replies: int = -1
+var remote_turn_ai_took_last_activation: Variant = null
 
 ## Emitted when a player's display name becomes known/changes (peer_id -> name).
 signal remote_player_name_updated(peer_id: int, player_name: String)
@@ -95,6 +98,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"spot_markers",     # Precision Spotter marks (int). The token on the table is a plain boolean.
 	"ambush_arrived_round",  # the round a unit arrived from Ambush / Reinforcement (int): the seize lock and the arrival bonuses read it
 	"tag_markers",      # Precision Tag marks (int) — the Spotter pool's once-per-game sister.
+	"piercing_spot_markers",  # Piercing Spotter marks (int), apart from the Tag pool: an attack removes any number of them.
 	"piercing_tag_markers",  # Piercing Tag / Target pool (int) — the AI answers each human on that human's machine (co-op).
 	"piercing_tag_source",   # which rule placed it (String): Piercing Target's pool stands, every other tag spends.
 	# Latch sweep F3: stamps a rule on one table writes and an attack resolved on the OTHER table reads (the AI answers each
@@ -104,14 +108,21 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"ravage_round",                 # the round Ravage last rolled (int; once per round)
 	"regenerative_strength_round",  # the round its token dice last rolled (int; once per round)
 	"reckless_ap_round",            # Reckless Piercing: the round the bearer's weapons carry AP(+1) (int)
+	"retreating_strike_round",     # The round this unit spent Retreating Strike (int)
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
+	"hit_and_run_round", "strafe_round", "shot_round",
+	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
+	"spawn_offered_round", "spawn_spent",   # per model and rule
+	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
+	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
 	"dash_round",                   # the round Dash last moved this unit (int; once per round)
+	"bounding_roll",                # {round, in, rule}: the inches a rule rolled at the start of the unit's activation this round
 	"vengeance_markers",            # Vengeance markers on the destroyer (int): +1 to hit per marker for whoever attacks it
 	"spell_move_mod",   # {advance, rush} — the NET spell movement delta the move bands read.
 	"spell_range_mod",  # int — the NET spell shooting-range delta every volley/plan site reads.
 	# Latch sweep F2b: the table that runs the NEXT answer / the next round start may not be the one that wrote these.
-	"delayed_action_round",     # the round an AI Delayed Action carrier passed in (int; once per round)
+	"delayed_action_round",     # the round a Delayed Action carrier passed in (int; once per round)
 	"reinforcement_due_round",  # the round a sacrificed unit's copy is due (int; null = kept)
 	"reinforcement_spent",      # Reinforcement used, once per game (bool)
 	"speed_feat_used_speed_feat",       # D22 (NML-984): a spent once-per-game Speed Feat (bool) —
@@ -137,7 +148,9 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"command_picks",        # AoF: Skirmish command group: the unit ids its Banner / Musician reaches (Array of String, #3878)
 	"aura_picks",           # skirmish auras: per aura rule the unit ids it reaches besides its own (Dictionary rule -> Array)
 	"aura_kept",            # skirmish auras, from rules epoch 194: per fallen aura the picks that keep its grant (Dictionary rule -> Array)
+	"vanguard_from",        # deployment: each model's [x, z] (metres) where a Vanguard unit was deployed; the host keeps it for a rejoin
 	"mission_arrival_round",  # a roles mission reserve's winning roll (int; 0 = none): the online host rolls, the owner places
+	"hand_wounds",          # [models, wounds] while a computer unit is open for removal by hand: either human may remove
 ]
 
 ## Latches whose key is BUILT from a rule name (one per rule), so no fixed list can name them all. Only these
@@ -161,6 +174,24 @@ static func is_syncable_unit_property(key: String) -> bool:
 var peer: ENetMultiplayerPeer = null
 var is_host: bool = false
 var connected_peers: Array[int] = []
+
+## What changes the table, or asks about a unit on it. A guest that is rebuilding its table from the host's state holds
+## these back, in the order they arrived: they were sent after that state was written, and what they name is not there yet.
+const HELD_WHILE_REBUILDING: Array[String] = [
+	"sync_model_wounds", "sync_regiment_wounds", "sync_unit_casts", "sync_unit_activation", "sync_round_advance",
+	"sync_model_marker", "sync_unit_marker", "sync_model_marker_value", "sync_unit_marker_value", "sync_spell_mods",
+	"sync_token_define", "sync_token_edit", "sync_objective_owner", "_rpc_set_game_phase", "sync_turn_state",
+	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
+	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
+	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
+	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "spawn_object_networked",
+	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
+	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
+	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
+	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "sync_ai_slots",
+	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks"]
+var table_rebuilding := Callable()   # set by main: true while a restore of this table is in flight
+var _held_frames: Array = []   # [from_peer, envelope]
 
 ## Peers (by id) that announced a matching version. Host-only.
 var validated_peers: Dictionary = {}
@@ -226,6 +257,9 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	while not _held_frames.is_empty() and not _table_is_rebuilding():   # one at a time: one of them may start a rebuild
+		var held: Array = _held_frames.pop_front()
+		_deliver(held[0], held[1])
 	var mp = multiplayer.multiplayer_peer
 	if not mp or not mp is MultiplayerPeer or mp is OfflineMultiplayerPeer:
 		return   # the engine's default offline peer reports CONNECTED — nothing to watch in singleplayer
@@ -603,6 +637,34 @@ func _command_allowed(method: String, from_peer: int) -> bool:
 	return false
 
 
+func _table_is_rebuilding() -> bool:
+	return table_rebuilding.is_valid() and bool(table_rebuilding.call())
+
+
+## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
+## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it.
+func drop_held_frames(keep_armies := false) -> void:
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID \
+			and f[1].get("t") == "rpc" and str(f[1]["p"].get("m", "")).begins_with("sync_army_"))
+
+
+func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
+	if is_host or not HELD_WHILE_REBUILDING.has(what) or (_held_frames.is_empty() and not _table_is_rebuilding()):
+		return false
+	_held_frames.append([from_peer, env])
+	return true
+
+
+func _deliver(from_peer: int, env: Dictionary) -> void:
+	if str(env.get("t", "")) != "rpc":
+		command_received.emit(str(env.get("t", "")), env.get("p", null), from_peer)
+		return
+	var payload: Dictionary = env.get("p", {})
+	_command_sender = from_peer
+	callv(str(payload.get("m", "")), payload.get("a", []))
+	_command_sender = 0
+
+
 func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 	var env: Dictionary = MPCommand.decode(data)
 	if env.is_empty():
@@ -614,10 +676,8 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 		var method: String = str(payload.get("m", ""))
 		if not _command_allowed(method, from_peer):
 			return
-		if method != "" and has_method(method):
-			_command_sender = from_peer
-			callv(method, payload.get("a", []))
-			_command_sender = 0
+		if method != "" and has_method(method) and not _hold(from_peer, method, env):
+			_deliver(from_peer, env)
 		return
 	# Built-in connectivity self-test (Phase 1 proof that the channel round-trips alongside @rpc;
 	# harmless in production — a ping just gets a pong).
@@ -631,7 +691,10 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 	if HOST_ONLY_COMMAND_TYPES.has(type) and from_peer != HOST_PEER_ID:
 		push_warning("[Network] Dropped host-only command '%s' from peer %d" % [type, from_peer])
 		return
-	command_received.emit(type, env.get("p", null), from_peer)
+	if type == "sync_game_state":
+		drop_held_frames(true)   # held for an overtaken rebuild: older than the state that arrives now
+	if not _hold(from_peer, type, env):
+		_deliver(from_peer, env)
 
 
 func announce_version_to_host() -> void:
@@ -869,9 +932,14 @@ func move_object_networked(object_id: int, pos_x: float, pos_y: float, pos_z: fl
 				break
 
 
+## The other table cleared the board (Clear Table).
+signal remote_table_clearing
+
+
 ## RPC: Clear all objects on remote clients only (local already cleared)
 @rpc("any_peer", "call_remote", "reliable")
 func clear_objects_networked() -> void:
+	remote_table_clearing.emit()   # play ends here while the units still stand
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
 		# Pass broadcast=false to prevent re-broadcasting
@@ -1143,23 +1211,48 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
-		game_unit.is_activated = activated
-		game_unit.activation_round = activation_round
+		game_unit.take_activation(activated, activation_round)
 		remote_activation_updated.emit(game_unit)
 
 
-## Plan 3.3a — the host's turn token reached this machine. Emitted only; main mirrors it.
+## Plan 3.3a — the host's turn token reached this machine. Emitted only; main mirrors it. The host
+## may also send the owed-reply count and the opener's last-activation flag on the same frame;
+## older peers call this with one argument.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_turn_state(slot: int) -> void:
+func sync_turn_state(slot: int, pending_replies: int = -1, ai_took_last_activation: Variant = null) -> void:
+	remote_turn_pending_replies = pending_replies
+	remote_turn_ai_took_last_activation = ai_took_last_activation
 	turn_state_received.emit(int(slot))
 
 
-## RPC: Sync round advancement (resets activations + adds caster points on this peer)
+func take_remote_turn_pending_replies() -> int:
+	var value := remote_turn_pending_replies
+	remote_turn_pending_replies = -1
+	return value
+
+
+func take_remote_turn_ai_took_last_activation() -> Variant:
+	var value: Variant = remote_turn_ai_took_last_activation
+	remote_turn_ai_took_last_activation = null
+	return value
+
+
+## RPC: Sync round advancement (resets activations + adds caster points on this peer). The host
+## may add the last-activation opener state; older peers call this with no arguments.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_round_advance() -> void:
+func sync_round_advance(ai_took_last_activation: Variant = null) -> void:
+	remote_round_start_state = {}
+	if ai_took_last_activation != null:
+		remote_round_start_state["ai_took_last_activation"] = bool(ai_took_last_activation)
 	if army_manager:
 		army_manager.advance_round()
 		remote_round_advanced.emit()
+
+
+func take_remote_round_start_state() -> Dictionary:
+	var state := remote_round_start_state
+	remote_round_start_state = {}
+	return state
 
 
 ## RPC: Sync "Sort Table" (reset every unit to its import state + positions). The receiver re-runs
@@ -1409,6 +1502,8 @@ func sync_unit_delete(unit_id: String) -> void:
 			model.is_alive = false
 			model.wounds_current = 0
 			if model.node and is_instance_valid(model.node):
+				if army_manager.object_manager != null:
+					army_manager.object_manager.deselect_object(model.node)
 				model.node.queue_free()
 		remote_unit_deleted.emit(game_unit)
 
@@ -1446,20 +1541,32 @@ func rotate_objects_batch_networked(batch: Array) -> void:
 # ===== Broadcast Helpers for GameUnit State =====
 
 ## Broadcast unit activation change
-## Broadcast a round advancement so every peer shares the same round.
-func broadcast_round_advance() -> void:
+## Broadcast a round advancement so every peer shares the same round. The host's last-activation
+## opener state rides the same frame; without it the frame stays the old zero-argument call.
+func broadcast_round_advance(ai_took_last_activation: Variant = null) -> void:
 	if is_multiplayer_active():
-		_remote_call("sync_round_advance", [], 0)
+		var args: Array = []
+		if ai_took_last_activation != null:
+			args = [ai_took_last_activation]
+		_remote_call("sync_round_advance", args, 0)
 
 
 ## Plan 3.3a — the host's turn token. Broadcast after a completed activation; the receiver mirrors it
-## (main._on_turn_state_received) and never advances its own.
-func broadcast_turn_state(slot: int) -> void:
+## (main._on_turn_state_received) and never advances its own. The owed-reply count and the opener's
+## last-activation flag may ride the same frame; without them the frame stays the old one-argument call.
+func broadcast_turn_state(slot: int, pending_replies: int = -1, ai_took_last_activation: Variant = null) -> void:
 	if not is_multiplayer_active():
 		return
 	if not _validate_rpc_ready("broadcast_turn_state"):
 		return
-	_remote_call("sync_turn_state", [int(slot)], 0)
+	var args: Array = [int(slot)]
+	if pending_replies >= 0:
+		args.append(pending_replies)
+	if ai_took_last_activation != null:
+		if args.size() == 1:
+			args.append(-1)
+		args.append(ai_took_last_activation)
+	_remote_call("sync_turn_state", args, 0)
 
 
 func broadcast_unit_activation(game_unit: GameUnit) -> void:
@@ -2119,7 +2226,7 @@ func broadcast_object_visibility(object_id: int, is_visible: bool) -> void:
 ## Signals for batched army sync
 signal remote_army_header_received(player_id: int, army_name: String, unit_count: int)
 signal remote_army_unit_received(unit_data: Dictionary, objects_data: Array, player_id: int)
-signal remote_army_complete_received(player_id: int, rule_descriptions: Dictionary)
+signal remote_army_complete_received(player_id: int, rule_descriptions: Dictionary, spells: Array)
 
 ## Delay between unit batch RPCs to pace large armies gracefully (the relay limit is
 ## 2000 msg/s, so this is comfort-pacing, not a hard requirement). The sender pauses
@@ -2196,12 +2303,12 @@ func sync_army_unit(unit_data: Dictionary, objects_data: Array, player_id: int) 
 
 ## RPC: Army sync complete — all units sent
 @rpc("any_peer", "call_remote", "reliable")
-func sync_army_complete(player_id: int, rule_descriptions: Dictionary) -> void:
+func sync_army_complete(player_id: int, rule_descriptions: Dictionary, spells: Array = []) -> void:
 	var sender := _get_sender()
 	if not _accept_army_frame(sender, player_id):
 		return
-	print("[Network] Army complete from peer %d (player_id=%d, %d rule descriptions)" % [sender, player_id, rule_descriptions.size()])
-	remote_army_complete_received.emit(player_id, rule_descriptions)
+	print("[Network] Army complete from peer %d (player_id=%d, %d rule descriptions, %d spells)" % [sender, player_id, rule_descriptions.size(), spells.size()])
+	remote_army_complete_received.emit(player_id, rule_descriptions, spells)
 
 
 ## Broadcast army import in batches to all peers
@@ -2238,10 +2345,12 @@ func broadcast_army_batched(
 		var objs: Array = objects_per_unit[i] if i < objects_per_unit.size() else []
 		_remote_call("sync_army_unit", [units_data[i], objs, player_id], 0)
 
-	# 3. Complete — carries the army's rule descriptions so remote tooltips resolve.
+	# 3. Complete — carries the army's rule descriptions so remote tooltips resolve, and its spell list: only the
+	# importing table read the army book, and the other table's state and save must have it too.
 	await get_tree().create_timer(ARMY_BATCH_DELAY_MS / 1000.0).timeout
 	if _validate_rpc_ready("broadcast_army_complete"):
-		_remote_call("sync_army_complete", [player_id, rule_descriptions], 0)
+		var spells: Array = army_manager.get_all_player_spells().get(player_id, []) if army_manager != null else []
+		_remote_call("sync_army_complete", [player_id, rule_descriptions, spells], 0)
 
 
 # ===== Runtime Unit Creation (Reinforcement / Split / Spawn) =====
@@ -2529,6 +2638,7 @@ func _build_via_runtime_factory(unit_dict: Dictionary, objects: Array, origin: S
 	if minted_id != wire_id:
 		army_manager.game_units.erase(minted_id)
 		unit.unit_id = wire_id
+		unit.initialize_caster_points()   # its second pool is named after the unit
 	army_manager.game_units[wire_id] = unit
 	# Each model takes the network_id its counterpart carries, matched by model_index.
 	var id_by_index: Dictionary = {}

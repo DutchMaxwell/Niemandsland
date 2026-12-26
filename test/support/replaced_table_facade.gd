@@ -1,0 +1,180 @@
+extends RefCounted
+## Test facade: what a replaced table drops (load, Clear Table, lost link), reached through main.gd.
+
+
+## The HUD menu's Clear Table, confirmed.
+static func clear_table(main: Node) -> void:
+	await main._do_clear_all()
+
+
+## The board this table proposed and the other one has not answered yet.
+static func new_board_asked(main: Node) -> Dictionary:
+	return main._new_board_asked
+
+
+static func set_new_board_asked(main: Node, record: Dictionary) -> void:
+	main._new_board_asked = record
+
+
+## This table proposed Automatic and waits for the other one.
+static func rules_proposal_pending(main: Node) -> bool:
+	return main._rules_proposal_pending
+
+
+## The link is lost for good, the table stays: the failed rejoin, or leaving the online session.
+static func lose_the_link(main: Node, how: String) -> void:
+	if how == "rejoin fails":
+		main._on_relay_reconnect_failed("room gone")
+	else:
+		main._end_online_session(false)
+
+
+## The records whose rule grant was revoked (noted beside the spell list, never on the record).
+static func note_ended_record(main: Node, record: Dictionary) -> void:
+	main._solo_ended_records.append(record)
+
+
+static func ended_records(main: Node) -> Array:
+	return main._solo_ended_records
+
+
+## The round-1 Rapid Ambush beat, as the battle's start runs it.
+static func rapid_ambush_round_one(main: Node) -> void:
+	main._solo_begin_rapid_ambush_round_one()   # it takes the computer's busy flag, as at the battle's start
+
+
+static func set_growth_owed(main: Node) -> void:
+	main._solo_growth_one_owed = true
+
+
+## The player's free placement after deploying (Vanguard): its ring and what it remembers.
+static func vanguard(main: Node) -> RefCounted:
+	return main._vanguard
+
+
+## True while the computer's side is taken: by an activation or by the Rapid Ambush beat.
+static func computer_busy(main: Node) -> bool:
+	return main._solo_ai_busy
+
+
+## The other table asks to turn Rules automation on.
+static func receive_rules_proposal(main: Node, from_peer: int) -> void:
+	main._on_rules_proposal(from_peer)
+
+
+## The round-start recovery rolls of every Shaken unit that has such a rule.
+static func battleborn_recovery(main: Node) -> void:
+	await main._solo_battleborn_recovery()
+
+
+## The other table's Clear Table arriving here: the receiving method of the network manager, then the removal it asks
+## for (under test the main scene is not at the path the method removes from).
+static func remote_clear(table: SkirmishTable) -> void:
+	table.real_net().clear_objects_networked()
+	table.main.object_manager.clear_all_objects(false)
+
+
+## The host's table arriving at a guest: `replaced` as after the host's load, else as on its join or rejoin.
+static func receive_table(main: Node, replaced: bool) -> void:
+	var state := {"_host_version": main.network_manager.get_game_version(), "table": {}}
+	if replaced:
+		state["table_replaced"] = true
+	await main._rpc_sync_game_state(state)
+
+
+## The two ways a host sends its table: after its load to all, or to one peer that joins or rejoins.
+static func send_table(main: Node, after_load: bool) -> void:
+	if after_load:
+		main._sync_loaded_state_to_clients()
+	else:
+		main._sync_state_to_peer(2)
+
+
+## The computer's turns, as after the player's own activation.
+static func computer_turns(main: Node, restart: GameUnit = null) -> void:
+	await main._solo_pump(restart)
+
+
+## Only the end of play of a replaced table, the units stay.
+static func replace_table(main: Node) -> void:
+	main._end_play_on_replaced_table()
+
+
+static func computer_activation(main: Node, ended: Array = []) -> void:
+	await main._solo_activate_one_ai()
+	ended.append(true)
+
+
+static func on_activation_done(main: Node, told: Callable) -> void:
+	main.solo_activation_done = told
+
+
+## The banner or the thinking overlay of a running computer turn is on screen.
+static func turn_view_shows(main: Node) -> bool:
+	return is_instance_valid(main._solo_ai_banner) or is_instance_valid(main._solo_dream_overlay)
+
+
+static func queue_decision(main: Node) -> void:
+	main.solo_controller.decision_log.append({"unit": "queued"})
+
+
+static func queued_decisions(main: Node) -> int:
+	return main.solo_controller.decision_log.filter(func(r: Dictionary) -> bool: return str(r.get("unit", "")) == "queued").size()
+
+
+static func camera_follows(main: Node) -> bool:
+	return main.camera_pivot._away_home != null
+
+
+## The round's opener, as after the round start; an online room sends the turn when it is done.
+static func open_round(main: Node, ended: Array = []) -> void:
+	await TableLeaving.counted(main, main._solo_start_round_and_open)
+	ended.append(true)
+
+
+## The end of the round, as after its last activation.
+static func end_round(main: Node) -> void:
+	await TableLeaving.counted(main, main._solo_end_round)
+
+
+static func arrival_prompt_open(main: Node) -> bool:
+	return main._solo_deploy_ui != null and is_instance_valid(main._solo_deploy_ui) and main._solo_deploy_ui.visible
+
+
+## Whether the standing table still holds its note of open Ambush arrivals, which a save carries.
+static func arrivals_noted(main: Node) -> bool:
+	return main._rule_state().has("open_arrivals")
+
+
+## The table's own pacing switches, which a waiting replacement borrows: [batch, auto saves].
+static func pacing(main: Node) -> Array:
+	return [main._solo_batch, main._solo_auto_saves]
+
+
+static func round_flow(main: Node) -> int:
+	return main._solo_round_flow
+
+
+## The combat stage's card, if one was built.
+static func stage_card(main: Node) -> Control:
+	var found: Array = main.combat_stage.find_children("CombatStageCard", "PanelContainer", true, false)
+	return null if found.is_empty() else found[0]
+
+
+## A new unit's ghost, as Split opens it, while a computer turn runs (the turn itself is stood in for by its flag).
+static func split_ghost_under_a_turn(main: Node, chosen: Array) -> void:
+	main._solo_ai_busy = true
+	var shape := SoloController.reinforcement_shape([0.016], OPRArmyManager.BASE_EDGE_GAP_M)
+	chosen.append(await main._solo_rule_unit_ghost(shape, PlacementGhost.edge_strip_zone(0.3), [], Rect2(-1.0, -1.0, 2.0, 2.0)))
+	main._solo_ai_busy = false
+
+
+## The Interference choice as it would open while the table is leaving.
+static func interference_while_leaving(main: Node, unit: GameUnit, answers: Array) -> void:
+	main._solo_leaving = true
+	answers.append(await main._solo_choice_local(unit, "interference:1", ["0", "1"], 0, {"caster": "Foe", "spell": "Bolt"}))
+	main._solo_leaving = false
+
+
+static func busy(main: Node) -> bool:
+	return main._solo_ai_busy

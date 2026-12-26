@@ -9,18 +9,18 @@ show it green, and say so in the pull request.
 
 ## The layers
 
-Source counts come from `main` at d2a379fc0 (2026-12-22). CI times come from the earlier green runs
+Source counts come from `main` at 740f50df9 (2026-12-22). CI times come from the earlier green runs
 at 727857fe3 (2026-12-19), build.yml run 50525216504, rust.yml run 50525216455 and mp-two-instance.yml run
 50525216474, plus mp-nightly.yml run 50466803192.
 
 | Layer | What it proves | Size | Command | CI job (minutes) |
 |---|---|---|---|---|
-| Rust unit tests | Each rule and each epoch leg resolve as the book says; core invariants | 4478 `#[test]` in `core/nml-core`, 51 in `nml-core-godot` | `cargo test --manifest-path core/nml-core/Cargo.toml --release` | rust.yml "Test nml-core" (5) |
-| Python bindings + replay gates | Recorded games replay byte-identically at their epoch; tool contracts | 170 `test_*.py` files with 933 tests in `core/nml-core-py/tests/python/`, 67 tool test files | see `AGENTS.md`, "Python bindings" | rust.yml "nml-core-py build, pytest and tools pytest" (5) |
+| Rust unit tests | Each rule and each epoch leg resolve as the book says; core invariants | 5427 `#[test]` in `core/nml-core`, 55 in `nml-core-godot` | `cargo test --manifest-path core/nml-core/Cargo.toml --release` | rust.yml "Test nml-core" (5) |
+| Python bindings + replay gates | Recorded games replay byte-identically at their epoch; tool contracts | 174 `test_*.py` files with 950 tests in `core/nml-core-py/tests/python/`, 71 tool test files | see `AGENTS.md`, "Python bindings" | rust.yml "nml-core-py build, pytest and tools pytest" (5) |
 | Clippy + epoch gate | No new lint; a rules-epoch bump follows ADR 0002 | `tools/clippy_gate.sh`, `tools/epoch_gate_check.py` | `bash tools/clippy_gate.sh` | rust.yml "Clippy and epoch gate" (under 1) |
-| gdUnit unit suites | Table scripts behave through their public interface | 1442 suites with 8679 `test_` functions in `test/` (all layers below included) | `godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -c -a res://test` | build.yml "gdUnit4 Tests", 6 shards (9 to 16 each) |
-| Door and parity suites | The table and the core agree on what the book fixes; goldens replay | 248 suites in `test/one_core/`, 19 fixtures in `test/fixtures/one_core/` | as above, `-a res://test/one_core` | inside the gdUnit shards |
-| End-to-end suites | The real `scenes/main.tscn` boots and its own flows work (menus, deployment gate, battle-log export) | 396 suites in `test/e2e/`, harness `test/e2e/e2e_boot.gd` | as above, `-a res://test/e2e` | inside the gdUnit shards |
+| gdUnit unit suites | Table scripts behave through their public interface | 1601 suites with 9988 `test_` functions in `test/` (all layers below included) | `godot --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -c -a res://test` | build.yml "gdUnit4 Tests", 6 shards (9 to 16 each) |
+| Door and parity suites | The table and the core agree on what the book fixes; goldens replay | 270 suites in `test/one_core/`, 19 fixtures in `test/fixtures/one_core/` | as above, `-a res://test/one_core` | inside the gdUnit shards |
+| End-to-end suites | The real `scenes/main.tscn` boots and its own flows work (menus, deployment gate, battle-log export) | 527 suites in `test/e2e/`, harness `test/e2e/e2e_boot.gd` | as above, `-a res://test/e2e` | inside the gdUnit shards |
 | Shard coverage | Every suite ran in some shard and every shard printed its summary | `tools/shard_assign.py`, `tools/ci/run_shard_group.sh` | - | build.yml "Shards cover every suite" (1) |
 | Relay | The WebSocket relay: rooms, reconnect, churn | 83 tests in `relay/test_relay_server.py`, 4 test files | `cd relay && python -m pytest -q` | build.yml "Relay tests" (under 1) |
 | Two-instance multiplayer | Two real Godot peers stay in sync through the relay (section below) | `test/mp/run_two_instance.py` | see below | mp-two-instance.yml (8) |
@@ -50,9 +50,11 @@ NML_AI_CAPTURE=<out dir> XDG_DATA_HOME=<own dir> \
 godot --headless --path . -s res://tools/arena_match.gd
 ```
 
-- `planner_v0` with a search of 10 candidates and 3 plies is the shipped opponent
-  (`SoloDifficulty.preset_for_nachtmahr`, `SHIP_SEARCH_TOP_K`, `SHIP_SEARCH_HORIZON` in
-  `scripts/solo/solo_difficulty.gd`).
+- `planner_v0` is the shipped opponent (`SoloDifficulty.preset_for_nachtmahr` in
+  `scripts/solo/solo_difficulty.gd`). With the bundled value net wired in, it searches 128 candidates
+  at 3 plies (`brain_breadth: 128`). Without the network (the hand-evaluation/fallback path), the
+  rules core uses 10 candidates at 3 plies (`SHIP_SEARCH_TOP_K`, `SHIP_SEARCH_HORIZON`). In these
+  commands `NML_TOP_K=10` sets the fallback budget; a wired brain still uses its stamped breadth.
 - Build the core with `--features onnx-tract`. Without it the packed network does not load and the
   game plays a weaker evaluation, so an identity pass proves nothing about the shipped game. The
   run log prints `brain: onnx <sha>` when the network is loaded.

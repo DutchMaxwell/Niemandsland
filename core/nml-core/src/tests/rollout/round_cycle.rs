@@ -78,6 +78,46 @@ use crate::acts::CURRENT_RULES_EPOCH;
         assert_eq!(st.casts[i], 2, "a rich pool resets to the bearer count");
     }
 
+    /// Firefight header: a Caster Group unit in the gff book. Its table profile carries `caster_value` 0, so the core's
+    /// own build must read the group as Caster(1).
+    const GFF_GROUP_HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
+      "g":{"unit_id":"g","name":"G","quality":4,"defense":3,"tough":1,
+        "wounds_max":[1,1,1],"model_count":3,"caster_value":0,"base_radius":0.016,
+        "game_system":"gff","faction_folder":"battle_brothers",
+        "special_rules":["Caster Group"],"item_grants":[],"attached_hero_rules":[],
+        "move_bands":{"advance":6.0,"rush":12.0},"weapons":[]}}}"#;
+
+    const GFF_GROUP_PLAIN: &str = r#"{"round":1,"rounds_total":4,"scoring":"end","units":{
+      "g":{"player":1,"alive":3,"wounds":[1,1,1],"radii":[0.016],
+        "positions":[[0.0,0.0,0.0]],"in_cover":false,"shaken":false,"fatigued":false,
+        "activated":false,"casts":0,"morale_bonus":0,"aircraft":false,"dormant":false,
+        "ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":0.0,
+        "mods":{},"mods_base":{},"bands":{"advance":6.0,"rush":12.0}}}}"#;
+
+    fn fresh_gff_group() -> (State, Vec<UnitStatic>) {
+        let header = read_act_header(GFF_GROUP_HEADER).expect("header");
+        let mut cache = ProfileCache::new(header.profiles);
+        let mut roster = None;
+        let st = io::state_from_json(GFF_GROUP_PLAIN, &mut cache, &mut roster).expect("state");
+        let statics = statics_of(&st, CURRENT_RULES_EPOCH);
+        (st, statics)
+    }
+
+    /// Firefight Caster Group counts as Caster(1): one token at round 1, an unspent one stays for round 2, capped at 6.
+    #[test]
+    fn a_skirmish_caster_group_counts_as_caster_one_and_keeps_unspent_tokens() {
+        let (mut st, statics) = fresh_gff_group();
+        let i = idx(&st, "g");
+        assert_eq!(statics[st.roster.profile[i]].casts_per_round, 1, "Caster Group is Caster(1) in the skirmish book");
+        round_start_refresh(&statics, &mut st, i);
+        assert_eq!(st.casts[i], 1, "round 1: one token");
+        round_start_refresh(&statics, &mut st, i);
+        assert_eq!(st.casts[i], 2, "round 2: the unspent token stays, one added");
+        st.casts[i] = CASTER_POINTS_CAP;
+        round_start_refresh(&statics, &mut st, i);
+        assert_eq!(st.casts[i], CASTER_POINTS_CAP, "never more than 6");
+    }
+
     /// The refresh clears both activation flags. RED when they are kept.
     #[test]
     fn the_refresh_clears_activated_and_fatigued() {

@@ -435,6 +435,17 @@ def test_the_arena_fold_hands_every_unit_only_its_own_models(tmp_path):
     assert hero2 not in reserved_old and set(_one_model_list(old)) == {units[1][1]["unit_id"], hero2}
 
 
+def test_a_game_below_the_aura_carriers_reads_kits_without_them(tmp_path, monkeypatch):
+    """A list exported today names the auras a model's items lend its unit; the casualty order of an older game did not
+    know them, so its kits must read as they did when it was recorded."""
+    kit = {"weapons": ["Rifle"], "equipment": 1, "wounds_max": 1}
+    (tmp_path / "list.kits.json").write_text(json.dumps({"units": {"0_a": [{**kit, "auras": ["Fast Aura"]}, kit]}}), encoding="utf-8")
+    monkeypatch.setenv("NML_KITS_DIR", str(tmp_path))
+    epoch = nml_core.EPOCH_199_MARK_GRANTS
+    assert sp.kits_sidecar("list.json", 1, epoch - 1) == {"p1_0_a": [kit, kit]}
+    assert sp.kits_sidecar("list.json", 1, epoch) == {"p1_0_a": [{**kit, "auras": ["Fast Aura"]}, kit]}
+
+
 def test_the_tables_kits_ride_the_capture_and_the_arrival_from_their_sidecar(tmp_path, monkeypatch, capsys):
     """Tray-exact S3 (variant b): the table's per-model kits (tools/export_model_kits.gd) reach the
     trainer's plain state keyed by the import's deterministic ids, on the table at capture and on

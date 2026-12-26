@@ -143,7 +143,7 @@ mod landing_bar {
         if snap.is_some_and(|s| s.0 >= 0.0) {
             st = trial;
             m.fought = true;
-            mr.charge_close_in_state(&mut st, &start, &t, 0, 1, &arcs, land.budget_in, true);
+            mr.charge_close_in_state(&mut st, &start, &t, 0, 1, &arcs, land.budget_in, true, land.toll());
             mr.pile_in_state(&mut st, &t, 0, 1, true);
         }
         m.charger = side(&st, 0, 1);
@@ -325,7 +325,7 @@ mod landing_bar {
             let start = st.clone();
             st.positions[0].iter_mut().for_each(|p| p[0] += 6.0 * IN2M);
             let before = st.clone();
-            let n = MoveRules { rules_epoch: crate::acts::EPOCH_112_SKIRMISH_TEXTS }.charge_close_in_state(&mut st, &start, &t, 0, 1, &[], 12.0, true);
+            let n = MoveRules { rules_epoch: crate::acts::EPOCH_112_SKIRMISH_TEXTS }.charge_close_in_state(&mut st, &start, &t, 0, 1, &[], 12.0, true, crate::mv::close_route::Toll::Free);
             assert_eq!((n, &st), (0, &before), "{}: the close-in moved models below its epoch", c.name);
         }
     }

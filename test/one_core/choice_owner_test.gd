@@ -21,6 +21,13 @@ class FakeCore extends RefCounted:
 			return answers.pop_front()
 		return {"step": "done", "state": 0, "lines": [], "landings": [], "delta": [], "handle": 7}
 
+	## The core names a unit's open picks and writes their card; these fakes have none.
+	func pick_ids(_h: int, _unit: String) -> PackedStringArray:
+		return PackedStringArray()
+
+	func pick_card(_h: int, _id: String, _options: Array) -> Dictionary:
+		return {}
+
 	func release(_h: int) -> void:
 		pass
 
@@ -78,8 +85,8 @@ func before_test() -> void:
 	_main.opr_army_manager.current_round = 1
 	_main.solo_ai_slots = {}
 	SoloHarness.instant(_main, false)
-	# hero_morale is probed for every human unit (the core decides where a Hero lends): off here, these cases pin the others
-	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "hero_morale": false}
+	# The core checks Hero and Versatile Defense for human units. Keep this transcript specific to Takedown.
+	CoreActivation._choice_on = {"feat": false, "takedown_model": false, "wound_alloc": false, "hero_morale": false, "versatile_defense": false}
 
 
 func after_test() -> void:
@@ -153,7 +160,7 @@ func test_switch_off_sends_no_choice_input() -> void:
 
 ## The owner answers locally: the click pick names slot 1, and that option is what reaches the core.
 func test_the_owner_answers_and_the_answer_reaches_the_core(timeout := 120000) -> void:
-	CoreActivation._choice_on = {"takedown_model": true, "wound_alloc": false, "hero_morale": false}
+	CoreActivation._choice_on["takedown_model"] = true
 	var pair := _pair()
 	var core := FakeCore.new()
 	core.answers = [{"step": "need_choice", "id": "takedown_model:%s:%s" % [pair[0].unit_id, pair[1].unit_id],
@@ -189,7 +196,7 @@ func test_a_non_owner_does_not_answer(timeout := 120000) -> void:
 ## Nobody answers in time: the automatic pick stands, with exactly one battle-log line and no choice
 ## input in the next call.
 func test_a_timeout_falls_back_to_the_automatic_pick_with_one_line(timeout := 120000) -> void:
-	CoreActivation._choice_on = {"takedown_model": true, "wound_alloc": false, "hero_morale": false}
+	CoreActivation._choice_on["takedown_model"] = true
 	_session({GUEST_PEER: 2})
 	_main._owner_roll_timeout_s = 0.2
 	var pair := _pair(2)
@@ -233,3 +240,119 @@ func test_a_duplicate_answer_is_ignored(timeout := 120000) -> void:
 	assert_int(_results().size()).override_failure_message("the stored answer was not replayed").is_equal(2)
 	assert_array((_results()[1]["p"] as Dictionary)["faces"]).is_equal(["slot:1"])
 	await E2EBoot.settle(get_tree())
+
+
+func test_feat_card_names_the_owner_and_keeps_on_close() -> void:
+	var unit: GameUnit = _pair(2)[0]
+	for row in [
+		["precision", "Precision Feat", "for +1 to hit on this attack", "use"],
+		["piercing", "Piercing Feat", "for AP(+1) on this attack", "keep"],
+		["protection", "Protection Feat", "to ignore these wounds on 5+", "close"],
+		["takedown_shot", "Takedown Shot", "for 1 extra attack on this target", "keep"],
+		["takedown_strike", "Takedown Strike", "for 2 extra attacks on this target", "use"],
+	]:
+		var options := ["use", "keep"]
+		if str(row[0]).begins_with("takedown"):
+			options.append("1" if row[0] == "takedown_shot" else "2")
+		var out := {}
+		var ask := func() -> void:
+			out.answer = await SoloHarness.owner_choice(_main, unit,
+				"feat:%s:melee:%s" % [row[0], unit.unit_id], options, {})
+		ask.call()
+		await _runner.simulate_frames(2)
+		var cards := _main.get_children().filter(func(c): return c is PromptCard and not c.is_queued_for_deletion())
+		assert_int(cards.size()).override_failure_message("missing card for %s" % row[1]).is_equal(1)
+		if cards.is_empty():
+			return
+		var card: PromptCard = cards[0]
+		assert_str(card.title).is_equal("Sniper — %s" % row[1])
+		var text := "Use %s once this game %s?" % [row[1], row[2]]
+		assert_bool(card.find_children("*", "Label", true, false).any(func(l): return l.text == text)).is_true()
+		assert_str(card.ok_button.text).is_equal("Use now")
+		assert_str(card.cancel_button.text).is_equal("Keep for later")
+		if row[3] == "close":
+			(card.find_child("CloseButton", true, false) as Button).pressed.emit()
+		else:
+			(card.ok_button if row[3] == "use" else card.cancel_button).pressed.emit()
+		await _runner.simulate_frames(2)
+		assert_str(str(out.get("answer", ""))).is_equal("use" if row[3] == "use" else "keep")
+
+
+func test_an_absent_owner_keeps_the_feat() -> void:
+	var unit: GameUnit = _pair(2)[0]
+	_session({})
+	var since: int = _main.battle_log.entries().size()
+	var answer := await SoloHarness.owner_choice(_main, unit,
+		"feat:protection:shoot:%s" % unit.unit_id, ["use", "keep"], {})
+	assert_str(answer).is_equal("keep")
+	var text := _log_text(since)
+	assert_int(text.count("no answer from")).is_equal(1)
+	assert_str(text).contains("%s: no answer from player 2 - Protection Feat is kept for later" % unit.get_name())
+	assert_bool(CoreActivation.answer_fits("feat:takedown_shot:shoot:a", ["use", "keep", "2"], "2")).is_false()
+
+
+func test_late_protection_does_not_resume_a_cancelled_action(
+		stop: String, test_parameters := [["round"], ["load"], ["undo"]]) -> void:
+	var pair := _pair(2)
+	var ai := stop != "undo"
+	if ai:
+		_main.solo_ai_slots = {2: true}
+	else:
+		CoreActivation._sessions[pair[0].unit_id] = {"handle": 1}
+	var core := FakeCore.new()
+	core.answers = [{"step": "need_choice", "id": "feat:protection:shoot:%s" % pair[1].unit_id,
+		"options": ["use", "keep"], "owner": pair[1].unit_id}]
+	_fake_core(core)
+	var out := {}
+	var drive := func() -> void:
+		var t: Array = [{"t": "begin"}, {"t": "intent", "kind": 0, "shoot": pair[1].unit_id}]
+		out.reply = await CoreActivation.drive(_main, 1, pair[0], t, ai)
+	drive.call()
+	await _runner.simulate_frames(2)
+	match stop:
+		"round": _main.opr_army_manager.current_round += 1
+		"load": CoreActivation.reset_all(_main)
+		"undo": CoreActivation.close_session(_main, pair[0].unit_id)
+	for c in _main.get_children():
+		if c is PromptCard:
+			c.ok_button.pressed.emit()
+	await _runner.simulate_frames(2)
+	assert_str(str(out.get("reply", {}).get("step", ""))).is_equal("cancelled")
+	assert_int(core.steps.size()).is_equal(1)
+
+
+func test_online_owner_uses_once_even_if_the_request_is_repeated() -> void:
+	_session({})
+	var unit: GameUnit = _pair()[0]
+	var rq := {"req": 10, "rs": "s", "unit": unit.unit_id,
+		"ask": {"choice": {"id": "feat:precision:shoot:%s" % unit.unit_id, "options": ["use", "keep"]}}}
+	var receive := func() -> void: await SoloHarness.owner_request_roll(_main, rq, GUEST_PEER)
+	receive.call()
+	receive.call()
+	await _runner.simulate_frames(3)
+	var cards := _main.get_children().filter(func(c): return c is PromptCard)
+	assert_int(cards.size()).is_equal(1)
+	if cards.is_empty():
+		return
+	cards[0].ok_button.pressed.emit()
+	await _runner.simulate_frames(3)
+	assert_int(_results().size()).is_equal(1)
+	assert_array(_results()[0].p.faces).is_equal(["use"])
+	receive.call()
+	await _runner.simulate_frames(3)
+	assert_int(_results().size()).is_equal(2)
+	assert_array(_results()[1].p.faces).is_equal(["use"])
+
+
+func test_remote_timeout_keeps_the_feat() -> void:
+	_session({GUEST_PEER: 2})
+	SoloHarness.set_owner_timeout(_main, 0.2)
+	var unit: GameUnit = _pair(2)[0]
+	var id := "feat:precision:shoot:%s" % unit.unit_id
+	var since: int = _main.battle_log.entries().size()
+	var answer := await SoloHarness.owner_choice(_main, unit, id, ["use", "keep"], {})
+	assert_int(_requests().size()).is_equal(1)
+	assert_str(answer).is_equal("keep")
+	var text := _log_text(since)
+	assert_int(text.count("no answer from")).is_equal(1)
+	assert_str(text).contains("%s: no answer from player 2 - Precision Feat is kept for later" % unit.get_name())

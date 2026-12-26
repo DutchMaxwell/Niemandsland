@@ -205,8 +205,8 @@ func test_the_door_answers_the_table_rings_for_every_registry_name() -> void:
 
 
 ## The live epoch moves exactly the gf Infiltrate Aura carriers the import did not expand: GF Dwarf Guilds 3.5.3 army book,
-## Infiltrate Aura "This model and its unit get Infiltrate"; Infiltrate "may be deployed anywhere over 3" away from enemy
-## units". The frozen table reader gives them Ambush's 9", the core Infiltrate's 3". Nothing else moves.
+## Infiltrate Aura hands Infiltrate to the model and its unit, and the core reads Infiltrate's 3" arrival
+## gap. The frozen table reader gives them Ambush's 9", the core Infiltrate's 3". Nothing else moves.
 func test_the_live_epoch_moves_only_the_gf_infiltrate_aura_rings() -> void:
 	assert_bool(_has_door()).override_failure_message("NmlCore.arrival_rings is missing").is_true()
 	if not _has_door():

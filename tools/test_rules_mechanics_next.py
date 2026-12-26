@@ -177,7 +177,7 @@ def test_aofr_e24_changed_rows_read_the_sibling_edition_behind_the_pending_epoch
     assert len(new_rows) == 29, len(new_rows)
     rows = [r for r in committed_rows(where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
             if r[0] == "aofr" and r[2] in AOFR_E24_NAMES]
-    assert len(rows) == 29 and digest_rows(rows) == "f07c229782f7077a15ba6835ea8866093bfc1196582b38a454c35442034faab6"
+    assert len(rows) == 29 and digest_rows(rows) == "16ef483ccd98606a215f778fe692dc19ae48704e5ed09d73cdb62092025af595"
     rows = [r for r in committed_rows(where=lambda e: False, next_where=lambda e: e.get("since_epoch") == AOFR_361_EPOCH)
             if (r[2][:-5] if r[2].endswith("#next") else r[2]) in AOFR_E24_NAMES]
     assert len(rows) == 31 and digest_rows(rows) == "00bef29be0d47b8b4d88d27432eb460cd40435799a553f32eedba5ebdc274e01"

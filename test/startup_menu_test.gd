@@ -67,6 +67,47 @@ func test_escape_closes_group_without_quit_dialog() -> void:
 	assert_object(_menu._exit_card).is_null()
 	assert_bool(_menu.view.buttons.LearnBtn.has_focus()).is_true()
 
+func _esc() -> void:
+	for down: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = KEY_ESCAPE
+		event.physical_keycode = KEY_ESCAPE
+		event.pressed = down
+		_menu.get_viewport().push_input(event)
+	await _runner.simulate_frames(3)
+
+## Esc answers what stands in front: an open scale question (proposed, then applied and waiting to be kept), then the Settings
+## window. Quit is asked only once nothing is open.
+func test_escape_in_settings_never_asks_to_quit(timeout := 60000) -> void:
+	var until := Time.get_ticks_msec() + 20000
+	while _menu.diorama.get_lighting_controller() == null and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	_menu.view.buttons.SettingsBtn.pressed.emit()
+	await _runner.simulate_frames(3)
+	var sheet: CanvasLayer = _menu._settings
+	assert_bool(sheet.visible).is_true()
+	var confirm := sheet.find_child("UiScaleConfirm", true, false) as UiScaleConfirm
+	var slider: HSlider = sheet.find_children("*", "HSlider", true, false).filter(
+		func(s: Node) -> bool: return str(s.get_meta("setting", "")) == "ui_scale")[0]
+	var scale := GraphicsSettings.ui_scale
+	for applied: bool in [false, true]:
+		slider.value = scale + 0.2
+		assert_bool(confirm.question_row().visible).is_true()
+		if applied:
+			confirm.apply()
+			assert_float(GraphicsSettings.ui_scale).is_equal_approx(scale + 0.2, 0.001)
+		await _esc()
+		assert_object(_menu._exit_card).override_failure_message("Esc over the scale question asks to quit (applied: %s)" % applied).is_null()
+		assert_float(GraphicsSettings.ui_scale).override_failure_message("Esc kept the new scale (applied: %s)" % applied).is_equal_approx(scale, 0.001)
+		assert_bool(confirm.question_row().visible).is_false()
+		assert_float(slider.value).is_equal_approx(scale, 0.001)
+		assert_bool(sheet.visible).override_failure_message("one Esc closed the question and Settings (applied: %s)" % applied).is_true()
+	await _esc()
+	assert_object(_menu._exit_card).override_failure_message("Esc in Settings asks to quit").is_null()
+	assert_bool(sheet.visible).override_failure_message("Esc did not close Settings").is_false()
+	await _esc()
+	assert_object(_menu._exit_card).override_failure_message("Esc on the bare menu no longer asks to quit").is_not_null()
+
 func test_group_focus_cycles_inside_group() -> void:
 	_menu.view.show_route("help")
 	var report: Button = _menu.view.buttons.ReportProblemBtn
