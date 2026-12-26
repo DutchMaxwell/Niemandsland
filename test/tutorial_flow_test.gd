@@ -163,3 +163,14 @@ func test_no_step_waits_on_a_table_resize_or_biome_change() -> void:
 			if event == Flow.Event.TABLE_RESIZED or event == Flow.Event.BIOME_CHANGED:
 				stuck.append("%s/%s" % [lesson.get("id", ""), step.get("id", "")])
 	assert_array(stuck).override_failure_message("steps no in-game control can finish: %s" % [stuck]).is_empty()
+
+
+## D: the T-09b paint card names the button the Map Layout editor actually shows ("Paint").
+func test_t09b_paint_step_names_the_paint_button() -> void:
+	var flow := _new_flow()
+	assert_bool(flow.start_at("T-09b")).is_true()
+	flow.consume(Flow.Event.LAYOUT_OPENED)
+	assert_str(String(flow.current_step().get("id", ""))).is_equal("paint")
+	var text := String(flow.current_step().get("text", ""))
+	assert_str(text).override_failure_message("T-09b paint card says: %s" % text) \
+		.is_equal("Choose Paint and paint a Ruins or Forest region.")

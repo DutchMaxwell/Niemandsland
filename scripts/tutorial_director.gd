@@ -487,7 +487,7 @@ func late_bind_terrain_shelf(shelf: Node) -> void:
 
 # — Wave 3 handlers (T-08/T-09) —
 
-func _on_army_imported(_army: Variant, _player_id: int) -> void:
+func _on_army_imported(_army: Variant, _player_id: int, _ai_controlled: bool = false) -> void:
 	_on_event(TutorialFlow.Event.ARMY_IMPORTED)
 
 
@@ -537,7 +537,7 @@ func _on_loose_model_dead_changed(node: Node3D, dead: bool) -> void:
 		_on_event(TutorialFlow.Event.MODEL_REVIVED)
 
 
-func _on_movement_capped(_consumed_inches: float, _cap_inches: float, dry: bool) -> void:
+func _on_movement_capped(_consumed_inches: float, _cap_inches: float, dry: bool, _reason: String = "") -> void:
 	if dry:
 		_on_event(TutorialFlow.Event.MOVE_CAPPED)
 

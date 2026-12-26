@@ -230,7 +230,7 @@ static func build_tool_track() -> Array:
 		{"id": "T-09b", "title": "The competitive Map Layout editor", "steps": [
 			{"id": "open", "text": "Open Map Layout to design a tournament-legal table on a 2D grid.",
 				"event": Event.LAYOUT_OPENED, "target": TARGET_NONE, "mask": false},
-			{"id": "paint", "text": "Choose Paint Cells and paint a Ruins or Forest region.",
+			{"id": "paint", "text": "Choose Paint and paint a Ruins or Forest region.",
 				"event": Event.LAYOUT_EDITED, "target": TARGET_NONE, "mask": false},
 			{"id": "auto", "text": "Short on time? Press Auto-Generate for an OPR-compliant layout.",
 				"event": Event.LAYOUT_EDITED, "target": TARGET_NONE, "mask": false},
