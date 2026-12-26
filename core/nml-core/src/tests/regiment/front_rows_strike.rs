@@ -8,7 +8,7 @@ use crate::unit::UnitStatic;
 
 /// Unit 0 as a `system` block of `n` models, five wide, facing the five-model target (unit 1) in contact; every model
 /// with a one-attack weapon.
-fn fight(system: &str, n: usize) -> (State, Vec<UnitStatic>) {
+pub(super) fn fight(system: &str, n: usize) -> (State, Vec<UnitStatic>) {
     let half = |ranks: f64| ranks * BASE_M / 2.0;
     let mut st = facing_off(5, n, 5, [0.0, (half(1.0) + half(n.div_ceil(5) as f64)) / IN2M], 180.0);
     let mut list = st.profiles.list.clone();
