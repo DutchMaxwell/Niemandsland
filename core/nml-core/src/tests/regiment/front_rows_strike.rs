@@ -19,7 +19,7 @@ pub(super) fn fight(system: &str, n: usize) -> (State, Vec<UnitStatic>) {
     st.roster = Rc::new(crate::state::Roster { keys: st.roster.keys.clone(), index: st.roster.index.clone(), profile: vec![0, 1, 2, 3] });
     let radii = (0..4).map(|u| vec![BASE_M / 2.0; st.positions[u].len()]).collect();
     st.radii = Rc::new(radii);
-    st.player = vec![0, 1, 0, 1].into();
+    st.player = vec![0, 1, 0, 1];
     (st.alive, st.wounds[0], st.wounds[1]) = (vec![n as i64, 5, 0, 0], vec![1; n], vec![1; 5]);
     let mut statics: Vec<UnitStatic> = ["a", "b", "h", "d"].iter().map(|name| UnitStatic { name: (*name).into(), ..Default::default() }).collect();
     for (u, models) in [(0, n as i64), (1, 5), (2, 1)] {
