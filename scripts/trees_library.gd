@@ -212,7 +212,7 @@ func prepare_models(theme_prefix: String = "") -> bool:
 		if not _model_jobs.has(path):
 			var job := ModelJob.new(path)
 			if not _parse_on_main_thread:
-				job.task_id = WorkerThreadPool.add_task(job.run, false, "tree model " + theme_prefix + variant)
+				job.task_id = LateMaterials.start(job.run, "tree model " + theme_prefix + variant)
 			_model_jobs[path] = job
 		paths.append(path)
 	for path in paths:
