@@ -154,6 +154,7 @@ var _dice_count_value_label: Label = null
 var _current_roll_column: VBoxContainer = null
 var _movement_cap_buttons: Dictionary = {}  # MovementCap mode -> Button (the "Movement" cap row)
 var _refreshing_cap_row := false   # one-core P3 step 31: the row refresh is not re-entrant
+var _leaving_tree := false   # the table is in _exit_tree: no row refresh on the way out
 var _movement_cap_picked_for := ""   # the one selected unit the player last pressed a movement mode for ("" = none or several)
 
 # Success evaluation + rerolls (display-only aids; the rules live in DiceRules).
@@ -570,7 +571,9 @@ func _exit_tree() -> void:
 	if _owner_requests != null:
 		_owner_requests.close()
 	_army_panel.drop()
+	_leaving_tree = true
 	CoreActivation.reset_all(self)
+	_leaving_tree = false
 
 
 func _ready() -> void:
@@ -675,6 +678,7 @@ func _ready() -> void:
 	network_manager.remote_table_clearing.connect(_end_play_on_replaced_table)
 	network_manager.command_received.connect(_on_network_command)
 	network_manager.peer_version_validated.connect(_on_peer_version_validated)
+	network_manager.guest_refused.connect(_on_guest_refused)
 	network_manager.version_rejected.connect(_on_version_rejected)
 	network_manager.peer_remapped.connect(_on_peer_remapped)
 	network_manager.slot_table_synced.connect(_on_slot_table_synced)
@@ -5801,9 +5805,10 @@ func _run_ai_shooting(report: Dictionary) -> void:
 	var held := not bool(report.get("moved", false))
 	var indirect_held := CoreActivation.indirect_hold(int(report.get("action", -1)), held)
 	var granted := CoreActivation.indirect_uses_declaration() and CoreActivation.indirect_granted(unit, null)
+	var indirect_note := ""
 	if not indirect_held and not granted and battle_log != null and CoreActivation.indirect_waives(unit, true, true) \
 			and not CoreActivation.indirect_waives(unit, false, true):
-		_solo_volley_note(report, "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name())
+		indirect_note = "Indirect: %s did not Hold — its Indirect weapons need line of sight" % unit.get_name()
 	# Split fire: assign each shot the best target under its weapon overlay, then group shots by target.
 	# Target validity is PER MODEL (GF v3.5.1 p.8): the shot's MEMBER needs a model with range+LOS.
 	var groups: Dictionary = {}   # target unit_id -> {"target": GameUnit, "shots": Array}
@@ -5829,6 +5834,8 @@ func _run_ai_shooting(report: Dictionary) -> void:
 			order.append(tgt.unit_id)
 		(groups[tgt.unit_id]["shots"] as Array).append(shot)
 	if order.is_empty():
+		if not indirect_note.is_empty():
+			_solo_volley_note(report, indirect_note)
 		_solo_log_limited_spent(limited_notices)
 		# NML-1035: every weapon lost its target (out of range / no LOS) — without a
 		# line the whole activation is invisible (a HOLD with no tree target writes
@@ -5852,6 +5859,9 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		_solo_log_limited_spent(limited_notices)
 	if resolved:
 		return
+	if not indirect_note.is_empty():
+		_solo_volley_note(report, indirect_note)
+		_solo_flush_volley_note(report)
 	if _solo_activation_unit_gone(unit):   # the test just paid took the last model: no volley
 		return
 	var why: PackedStringArray = []   # P4.D-3 census: why this volley stays on the table beyond the units' own rules
@@ -8002,6 +8012,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": "choice",
 			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}})
 		if table != _table_generation: return ""
+		if bool(reply.get("done", false)) and id.begins_with("blast_split:") and (reply.get("faces", []) as Array).is_empty():
+			return ""
 		if bool(reply.get("done", false)):
 			var answered: Array = reply.get("faces", [])
 			var option := str(answered[0]) if not answered.is_empty() else ""
@@ -9784,6 +9796,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	var movers := solo_controller._moving_models(unit) if end_rush else []
 	var before := solo_controller._positions_of(movers)
 	var report: Dictionary = solo_controller.execute_intent(intent, ActIntent.blank_report(unit))
+	var close_in_line: String = CoreActivation.charge_close_in_line(unit.get_name(), int(report.get("close_in", 0)))
 	if object_manager != null and verb in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH] and CoreActivation.session_open(unit.unit_id):
 		# The Auto verb is the unit's declared movement, so the rules core checks the Auto move and its shot at it.
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE if verb == AiDecision.Action.ADVANCE else ObjectManager.MovementCap.RUSH)
@@ -9847,12 +9860,16 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 			CoreActivation.table_paid_dangerous(unit)
 		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
 		if SoloController.unit_gone(unit):
+			if not close_in_line.is_empty():
+				_log_rule_event(BattleLog.Category.GENERAL, close_in_line, true)
 			return
 	if verb == AiDecision.Action.CHARGE:
 		var gap_in: float = CoreActivation.melee_gap_in(unit, target)
 		if gap_in <= SoloController.MELEE_ENGAGE_IN:
 			await _run_human_attack(unit, target, true, true)   # the core's charge, activation, AI reply
 			return
+		if not close_in_line.is_empty():
+			_log_rule_event(BattleLog.Category.GENERAL, close_in_line, true)
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT,
 				"Auto: %s's charge falls short (%.1f\")" % [unit.get_name(), gap_in], true)
@@ -14105,6 +14122,8 @@ func _update_movement_cap_display() -> void:
 ## CoreActivation's open and close (the row cannot decide at build time: the AI seat exists only after _ready). The display
 ## update it calls calls it back: the guard stops that re-entry, so the pair can never recurse.
 func _refresh_movement_cap_row(_selected: Array = []) -> void:
+	if not is_inside_tree() or _leaving_tree:
+		return
 	var off = _movement_cap_buttons.get(ObjectManager.MovementCap.OFF)   # untyped: a freed button at quit
 	if _refreshing_cap_row or off == null or not is_instance_valid(off) or object_manager == null:
 		return
@@ -15568,6 +15587,25 @@ func _solo_release_slot_to_human(slot: int) -> void:
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"P%d is a human player now — NACHTMAHR releases the slot" % slot)
+
+
+## Host: a joining peer was refused; say why, without a name or seat (neither is certain yet).
+func _on_guest_refused(reason: String, guest_version: String, host_version: String) -> void:
+	var guest := _clean_refusal_version(guest_version)
+	if reason == "rules":
+		guest = guest if not guest.is_empty() else "unknown"
+		_solo_show_toast("A player could not join: their rules are %s, yours are %s. Both need the same version." % [guest, host_version], REFUSAL_TOAST_HIDE_S)
+	else:
+		_solo_show_toast("A player could not join: their game is %s, yours is %s. Both need the same version." % [guest, host_version], REFUSAL_TOAST_HIDE_S)
+
+
+func _clean_refusal_version(text: String) -> String:
+	var clean := ""
+	for i in text.length():
+		var code := text.unicode_at(i)
+		if code >= 32 and code != 127:
+			clean += text[i]
+	return clean.substr(0, 24)
 
 
 ## Client: the host refused us because our game versions differ. Leave the

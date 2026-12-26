@@ -14,6 +14,8 @@ signal command_received(type: String, payload: Variant, from_peer: int)
 ## Emitted on the host once a joining peer has announced a matching game version.
 ## main.gd gates the full-state sync on this so mismatched peers never receive state.
 signal peer_version_validated(peer_id: int)
+## Emitted on the host when a joining peer is refused for a game or rules version mismatch.
+signal guest_refused(reason: String, guest_version: String, host_version: String)
 ## Emitted on a client when the host rejected us for a version mismatch.
 signal version_rejected(host_version: String, my_version: String)
 ## Emitted on every peer when a returning identity token rebinds its canonical slot
@@ -760,6 +762,7 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	var host_version := get_game_version()
 	if client_version != host_version:
 		push_warning("[Network] Version mismatch: host=%s, peer %d=%s — rejecting" % [host_version, sender, client_version])
+		guest_refused.emit("game", client_version, host_version)
 		_remote_call("_rpc_reject_version", [host_version], sender)
 		# Let the reject RPC flush, then drop the peer host-side.
 		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender))
@@ -771,6 +774,7 @@ func _rpc_announce_version(client_version: String, client_token: String = "") ->
 	if OPRApiClient._major_minor(client_rules) != OPRApiClient._major_minor(host_rules):
 		push_warning("[Network] Rules mismatch: host=%s, peer %d=%s — rejecting" % [
 			host_rules, sender, client_rules if not client_rules.is_empty() else "none"])
+		guest_refused.emit("rules", client_rules, host_rules)
 		_remote_call("_rpc_reject_rules_version", [host_version, host_rules, client_rules], sender)
 		get_tree().create_timer(0.5).timeout.connect(_disconnect_peer_safe.bind(sender))
 		return
@@ -1347,13 +1351,13 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 ## block, and refreshes the counter label. Mirrors the frontage sync path. `picked`
 ## (`Regiment.picked`) travels in the same message, so counter and mask stay one.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}) -> void:
+func sync_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}, said := false) -> void:
 	if not army_manager:
 		return
 	var regiment = army_manager.regiments.get(unit_id)
 	if regiment == null or not is_instance_valid(regiment.tray):
 		return
-	army_manager.apply_regiment_wounds(regiment, wounds_taken, picked, false)
+	army_manager.apply_regiment_wounds(regiment, wounds_taken, picked, false, said)
 
 
 ## RPC: Sync model marker (add or remove). value >= 0 marks a counter and seeds it.
@@ -1605,9 +1609,9 @@ func broadcast_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float
 
 ## Broadcast a regiment pooled-wound counter change so the peer recomputes the
 ## model states (back rank dies first, AoF:R v3.5.1 p.9) and re-ranks the block.
-func broadcast_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}) -> void:
+func broadcast_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}, said := false) -> void:
 	if is_multiplayer_active() and not unit_id.is_empty():
-		_remote_call("sync_regiment_wounds", [unit_id, wounds_taken, picked], 0)
+		_remote_call("sync_regiment_wounds", [unit_id, wounds_taken, picked, said], 0)
 
 
 ## Broadcast model marker change. color carries custom-marker colors so remote
