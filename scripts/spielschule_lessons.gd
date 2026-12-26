@@ -24,7 +24,7 @@ const _S01_STEPS := [
 
 
 const _S02_STEPS := [
-	{"id": "terrain_piece", "text": "The table size (6' x 4' is standard) and the biome are chosen when you create a new table. Turn on Terrain Mode and place at least three pieces of scenery, one of them a forest.",
+	{"id": "terrain_piece", "text": "Turn on Terrain Mode and add at least three pieces of scenery, including a forest. For each piece, pick it from the shelf, click Place, then drag it from the table edge into position.",
 		"rule": "p.11", "all": [
 			{"check": "at_least", "args": {"key": "terrain_pieces", "n": 3}},
 			{"check": "at_least", "args": {"key": "forest_pieces", "n": 1}}]},

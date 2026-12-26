@@ -79,7 +79,11 @@ func test_aof_scout_instructions() -> void:
 
 
 func test_s02_has_three_steps() -> void:
-	assert_array(SpielschuleLessons.steps_for("S-02")).has_size(3)
+	var steps := SpielschuleLessons.steps_for("S-02")
+	assert_array(steps).has_size(3)
+	assert_str(steps[0].id).is_equal("terrain_piece")
+	assert_str(steps[0].text).contains("Place")
+	assert_str(steps[0].text).contains("drag")
 
 
 func test_s03_has_four_steps() -> void:

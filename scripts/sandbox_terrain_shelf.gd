@@ -99,7 +99,7 @@ func _build_ui() -> void:
 
 	vbox.add_child(HouseStyle.label("TERRAIN SHELF", HouseStyle.EYEBROW))
 
-	var hint := HouseStyle.label("Pick a piece, then click on the table to drop it (Esc cancels).\nOr press Place. Drag to move it, hold R to rotate.", HouseStyle.CAPTION)
+	var hint := HouseStyle.label("Pick a piece and click Place.\nDrag it from the edge. Hold R to rotate.", HouseStyle.CAPTION)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(hint)
 

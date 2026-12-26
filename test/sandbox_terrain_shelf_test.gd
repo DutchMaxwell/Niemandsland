@@ -60,4 +60,8 @@ func test_shelf_hint_tells_the_truth() -> void:
 	var texts: Array = []
 	for l in shelf.find_children("*", "Label", true, false):
 		texts.append((l as Label).text)
-	assert_str(" ".join(texts)).contains("Esc cancels")  # R12: click-to-place is real now
+	# The click on the table comes back with its cure; until then the hint names Place and the drag.
+	var hint := " ".join(texts)
+	assert_str(hint).contains("Place")
+	assert_str(hint).not_contains("click on the table")
+	assert_str(hint).not_contains("Esc cancels")
