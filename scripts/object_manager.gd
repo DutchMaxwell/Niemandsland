@@ -758,13 +758,15 @@ var host_free_move: bool = false
 ## Fail-open by design: outside multiplayer, and for terrain / unowned props / any
 ## object whose owner can't be read, this returns 0 so nobody is ever locked out
 ## of their own pieces. Owner identity uses the stable player slot, not peer_id.
-func _foreign_owner_slot(obj: Node) -> int:
+func _foreign_owner_slot(obj: Object) -> int:
 	if obj == null or not _network_manager or not _network_manager.is_multiplayer_active():
 		return 0
 	if host_free_move:
 		return 0
 	var owner := 0
-	if obj.has_meta("opr_player_id"):
+	if obj is GameUnit:
+		owner = int((obj as GameUnit).unit_properties.get("player_id", 0))
+	elif obj.has_meta("opr_player_id"):
 		owner = int(obj.get_meta("opr_player_id"))
 	elif obj.has_meta("game_unit"):
 		var gu = obj.get_meta("game_unit")

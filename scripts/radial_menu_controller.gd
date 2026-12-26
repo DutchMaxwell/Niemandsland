@@ -655,6 +655,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 			if refusal != "":
 				main_node.call("hotseat_log_refusal", refusal)
 				return
+		if not marker_correction and _foreign_activation_refused(game_unit):
+			return
 		# One-core P3 step 29 (O9): with the flag on, "Activate" STARTS a lifecycle unit's activation and nothing else
 		# happens here (true = handled); with a session open it answers false, so this same branch ENDS the activation.
 		if main_node != null and main_node.has_method("core_activation_start") \
@@ -1201,7 +1203,13 @@ func card_toggle_activation(unit: GameUnit) -> void:
 
 ## The primary action starts a player's turn. The separate Activated chip corrects a marker.
 func card_can_start_activation(unit: GameUnit) -> bool:
-	return unit != null and not CoreActivation.acting(unit).is_activated and not match_finished.call() and not _is_ai_unit(unit)
+	return unit != null and not CoreActivation.acting(unit).is_activated and not match_finished.call() \
+		and not _is_ai_unit(unit) and not _foreign_activation_refused(unit)
+
+
+func _foreign_activation_refused(unit: GameUnit) -> bool:
+	return object_manager != null and object_manager.has_method("_foreign_owner_slot") \
+		and int(object_manager.call("_foreign_owner_slot", unit)) > 0
 
 
 ## D23 stage 2: the card's "Activate" button — the committed start (main.begin_activation, then the unit
