@@ -4,6 +4,7 @@ use super::joined_allowance::joined;
 use super::*;
 use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
 use crate::mv::close_route::Toll;
+use crate::mv::step::{Landing, Mover};
 use crate::terrain::{CellParams, PlainTerrain, Terrain};
 
 /// The rules of the units, and who ignores Difficult Terrain as the table stamps it on every one of them.
@@ -119,7 +120,8 @@ fn side_by_side(squad: &[&str], own: &[&str], epoch: u32) -> (State, State) {
 }
 
 /// Who walks through a wood holds the whole charge to six inches, unless he himself has Strider or Flying. The wood lies before the Hero
-/// alone: on his way (the close-in looks back at it) or where he takes the last half inch. One epoch below the squad's rule spoke for both.
+/// alone: on his way (the close-in looks back at it, for a unit on the table and for a planned landing) or where he takes the last half
+/// inch. One epoch below the squad's rule spoke for both.
 #[test]
 fn the_wood_is_asked_of_the_one_who_walks_through_it() {
     let rows = [(&["Strider"][..], &[][..], true, false), (&[], &["Strider"], false, true), (&[], &["Flying"], false, true),
@@ -132,6 +134,15 @@ fn the_wood_is_asked_of_the_one_who_walks_through_it() {
             on.charge_close_in_state(&mut end, &start, &wood(16.0), 0, 2, &[7.5, 7.5], 12.0, true, Toll::Free);
             let gap = geom::edge_gap_in(&end.positions[1], &end.radii[1], &end.positions[2], &end.radii[2], DEFAULT_BASE_RADIUS_M);
             assert_eq!(gap <= 0.05, touches, "close-in, squad {squad:?}, Hero {own:?}, epoch {epoch}: {gap}");
+            let landed = side_by_side(squad, own, epoch).1;
+            let mut land = Landing { sidestep_spent: false, shorten_covered: true, movers: vec![Mover { unit: 0, model: 0 }, Mover { unit: 1, model: 0 }],
+                end: landed.positions[..2].iter().map(|p| geom::to_f32(p[0])).collect(), budget_in: 12.0, arc_in: 7.5, climb_in: 0.0, dangerous: vec![false; 2],
+                trails: start.positions[..2].iter().zip(&landed.positions).map(|(a, b)| vec![[a[0][0] as f32, a[0][2] as f32], [b[0][0] as f32, b[0][2] as f32]]).collect(),
+                call: None, charge_cut: false, notes: Default::default(), pose: None, hit: None };
+            on.close_charge(&start, &wood(16.0), &mut land, 0, 2);
+            let to = [geom::to_f64(land.end[1])];
+            let gap = geom::edge_gap_in(&to, &start.radii[1], &start.positions[2], &start.radii[2], DEFAULT_BASE_RADIUS_M);
+            assert_eq!(gap <= 0.05, touches, "planned landing, squad {squad:?}, Hero {own:?}, epoch {epoch}: {gap}");
             let mut end = side_by_side(squad, own, epoch).1;
             let snap = on.snap_charge_state_per_model(&mut end, &wood(17.0), 0, 2, &[7.5, 7.5], 12.0, true);
             assert_eq!(snap.is_some_and(|s| s.0 >= 0.0), touches, "last step, squad {squad:?}, Hero {own:?}, epoch {epoch}: {snap:?}");
