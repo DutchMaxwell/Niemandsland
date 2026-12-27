@@ -341,6 +341,8 @@ func move_act_seq() -> int:
 ## Move budget (inches) actually granted to the last AI move (band, difficult-capped when the route
 ## entered difficult terrain) — the denominator of the corridor's distance label.
 var last_move_budget_in: float = 0.0
+var last_move_budget_own: Dictionary = {}   # the same per unit key, where a joined Hero and his squad charged each their own distance
+var _charge_own: Dictionary = {}   # the intent's `charge_own` while execute_intent runs a charge
 var last_dangerous_dice: int = 0   # Bug 23: Tough-weighted dice for the move's dangerous tests (p.12)
 ## The unit whose last move took the Dangerous test ONLY through Unstable ruins (rules 3.6: over 6" into or through a
 ## ruin), null otherwise. Read once by the battle-log line of the test (take_unstable_cause), so it names its cause.
@@ -920,9 +922,10 @@ func activation_payoff(unit: GameUnit) -> float:
 		if shoot_range > 0 and dist - advance <= float(shoot_range) and not profiles.is_empty():
 			var them := AiEv.ctx_for(enemy, CoreActivation.unit_in_cover(enemy, self), 0, _held_now(enemy))
 			score = maxf(score, minf(AiEv.shoot_ev(profiles, us, them, maxf(dist - advance, 0.0)), pool_cap) * denial)
-		var gap := CoreActivation.melee_gap_in(unit, enemy)
 		# The core's charge band against this enemy (its Rapid Charge grant, its Melee Shrouding), the fold _act reads.
-		if gap <= float(CoreActivation.charge_band_vs(self, unit, enemy, float(bands.get("charge", rush)))["charge_band"]) \
+		var vs := CoreActivation.charge_band_vs(self, unit, enemy, float(bands.get("charge", rush)))
+		var gap := float(vs.get("gap_in", CoreActivation.melee_gap_in(unit, enemy)))
+		if gap <= float(vs["charge_band"]) \
 				and not is_aircraft(enemy):
 			var melee := AiEv.stamp_sergeant(filter_limited(unit, AiShooting.melee_profiles(weapons)), unit)
 			if not melee.is_empty():
@@ -1678,15 +1681,15 @@ const FUTILE_CHARGE_EV := 0.2
 ## incl. Melee Shrouding, the p.11 difficult cap, the executable corridor); this words its first failing clause.
 ## Futility and the dangerous toll are EV PREFERENCES, not legality — the adopting brain may
 ## overrule those knowingly; it may never break a rule.
-func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String:
-	var gap := CoreActivation.melee_gap_in(unit, tgt)
+func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: Variant) -> String:
 	# The core's charge band against the target: its Rapid Charge grant added, its Melee Shrouding cut.
-	var band := float(CoreActivation.charge_band_vs(self, unit, tgt, band_in)["charge_band"])
-	var gate := CoreActivation.charge_gate(self, unit, tgt, band, gap)
+	var vs := CoreActivation.charge_band_vs(self, unit, tgt, band_in)
+	var gap := float(vs.get("gap_in", CoreActivation.melee_gap_in(unit, tgt)))
+	var gate := CoreActivation.charge_gate(self, unit, tgt, vs.get("charge_own", vs["charge_band"]), gap)
 	match str(gate["clause"]):
 		"": return ""
 		"aircraft": return "aircraft cannot be charged"
-		"band": return "out of charge band (%.1f\" > %.1f\")" % [gap, band]
+		"band": return "out of charge band (%.1f\" > %.1f\")" % [gap, float(vs["charge_band"])]
 		"difficult": return "difficult cap (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 		"corridor": return "corridor cannot reach contact within %.1f\"" % float(gate["effective_band_in"])
 	return str(gate["reason"])
@@ -1843,27 +1846,25 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# The charge gate measures the REAL base-to-base gap, not the coarse centre-to-centre distance (finding
 	# 3): a wide/offset unit whose centres are >12" apart can still have bases inside the 12" charge band —
 	# and must never DECLARE a charge whose true gap exceeds the band (GF/AoF v3.5.1 p.8).
-	var charge_gap := CoreActivation.melee_gap_in(unit, target_unit)
+	var charge_gap := float(bands.get("gap_in", CoreActivation.melee_gap_in(unit, target_unit)))
 	# Versatile Reach (wahl-effect wave): on activation the unit picks one effect for the rest of that
 	# activation: every model in it with this rule either gets +4" shooting range or moves +2" when
 	# charging. The AI picks the CHARGE mode exactly when the +2" turns
 	# its target's charge from out-of-reach into reachable (the one case where the choice flips the
 	# decision — documented heuristic); otherwise the +4" range mode, which every shot of the unit has anyway.
-	if RulesRegistry.unit_rule_active(unit, "Versatile Reach"):
+	if RulesRegistry.unit_rule_active(unit, "Versatile Reach") or float(bands.get("versatile_in", 0.0)) > 0.0:
 		var vr_charge_in := float(RulesRegistry.unit_param(unit, "Versatile Reach", "charge_bonus_in", 2.0))
 		var vr_range_in := float(CoreActivation.shoot_flags(unit)["versatile_reach_range_in"])
-		var vr_unlocks: bool = charge_gap > charge_reach and charge_gap <= charge_reach + vr_charge_in \
+		var vr_unlocks: bool = (float(bands["versatile_in"]) > 0.0 if bands.has("versatile_in") else charge_gap > charge_reach and charge_gap <= charge_reach + vr_charge_in) \
 				and not AiShooting.melee_profiles(weapons).is_empty()
 		# Maintainer live-test finding (2026-07-19): the unlock must not blindly flip the plan into a
 		# charge — pistols at (range +4") after an Advance can be the BETTER use of the pick. Compare
 		# both modes' EV and choose like the Versatile Attack chooser does: unlocked-charge score vs
 		# shooting at the post-Advance distance with every ranged profile's range boosted by +4".
-		var vr_charge_better := false
-		if vr_unlocks:
-			vr_charge_better = _ai_versatile_reach_picks_charge(unit, target_unit, weapons, report, charge_gap,
-				enemy_dist, advance, vr_charge_in, vr_range_in)
-		if vr_unlocks and vr_charge_better:
+		if vr_unlocks and _ai_versatile_reach_picks_charge(unit, target_unit, weapons, report, charge_gap,
+				enemy_dist, advance, vr_charge_in, vr_range_in):
 			bands = CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat, vr_charge_in)
+			charge_gap = float(bands.get("gap_in", charge_gap))
 		elif shoot_range > 0 and not vr_unlocks:   # shoot_range has the +4": the core's reach carries it from rules epoch 199
 			record_decision({"kind": "target", "unit": unit.get_name(),
 				"rule": "Versatile Reach: pick one — +4\" range when shooting chosen (no charge is unlocked by the +2\")",
@@ -1884,7 +1885,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# target crosses difficult terrain would be CAPPED SHORT — it is no legal intent, so the tree never
 	# sees it as available (the wasted "charge falls short" activations from the live tests).
 	# The rules core judges the cap and the corridor (`CoreActivation.charge_gate`), each clause on its own.
-	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, charge_band, charge_gap, board)
+	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, bands.get("charge_own", charge_band), charge_gap, board)
 	if board != 0:
 		_core_node_ready().release(board)
 	var charge_capped := bool(charge_gate.get("difficult", false))
@@ -2064,7 +2065,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 			# G4-T7 (EPOCH_73_V36): an adopted CHARGE is measured against the unit's CHARGE band (the
 			# declaration probe's `charge_reach`; charge_illegal_why re-adds the Rapid Charge bonus itself),
 			# not the rush band; below 73 the rush band stands.
-			var regate_band: float = rush if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 else float(bands.get("reach", 0.0))
+			var regate_band: Variant = rush if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 else bands.get("reach_own", bands.get("reach", 0.0))
 			var charge_deny := charge_illegal_why(unit, target_unit, regate_band)
 			if charge_deny != "":
 				action = AiDecision.Action.RUSH
@@ -2154,11 +2155,12 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# player_intent() will (PR 2) — one executor, no second truth for the move/shoot gates.
 	var band_in: float = (rush if action == AiDecision.Action.RUSH
 		else (advance if action == AiDecision.Action.ADVANCE else 0.0))
-	var charge_band_in := charge_band
 	if planned_verb >= 0 and action != planned_verb:
 		AiActRecorder.executed_verb(_move_act_seq, action, planned_verb)   # the verb that RAN
+	var charge_own: Dictionary = CoreActivation.charge_band_vs(self, unit, target_unit, bands["reach_own"]).get("charge_own", {}) \
+		if action == AiDecision.Action.CHARGE and bands.has("reach_own") else {}
 	var intent := ActIntent.make(unit, action, target_unit, goal, band_in, do_shoot, {
-		"charge_band_in": charge_band_in, "shoot_range_in": shoot_range, "quick_shot": quick_shot,
+		"charge_band_in": charge_band, "charge_own": charge_own, "shoot_range_in": shoot_range, "quick_shot": quick_shot,
 		"enemy_dist_in": enemy_dist, "to_objective": to_obj, "to_flank": to_flank,
 		"source": "ai", "why": action_why})
 	return execute_intent(intent, report)
@@ -2567,6 +2569,8 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var charge_from := charge_from_in(unit, target, enemy_dist_in) if action == AiDecision.Action.CHARGE else enemy_dist_in
 	var tcentre := unit_centre(target) if target != null else unit_centre(unit)
 	_player_move = (source == "player")
+	_charge_own = intent.get("charge_own", {})
+	last_move_budget_own = {}
 	last_charge_close_in = 0
 	var dang := 0
 	var move_inches := 0.0   # A4: what THIS move actually requested — not the raw band (the kite/
@@ -2597,6 +2601,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		_:
 			pass   # HOLD
 	_player_move = false
+	_charge_own = {}
 	_move_extra = {}
 	# A4 (NML-202): capped-move honesty — a player who watched their unit stop short of the
 	# reach they were shown deserves the reason, not silence. AI intents never source this note
@@ -2644,6 +2649,11 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var holder := CoreActivation.rules_holder(unit)   # the squad fallen, the move is the Hero's: his rules are named
 	if bool(report["moved"]):
 		var widened := MovementRangeController.move_band_rule_names_for_props(holder.unit_properties)
+		for hero in unit.get_attached_heroes():   # a joined charge: the rules of everybody who had his own distance, once each
+			if hero is GameUnit and last_move_budget_own.has(hero.unit_id):
+				for rule in MovementRangeController.move_band_rule_names_for_props(hero.unit_properties):
+					if not widened.has(rule):
+						widened.append(rule)
 		if not widened.is_empty():
 			_rule_note(report, "%s: move bands widened by %s" % [unit.get_name(), ", ".join(widened)], true)
 	# Traversal (army-book: "May move through friendly and enemy units"): the move itself crossed bases
@@ -2710,7 +2720,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 
 
 ## Automodus step 1.2: the executor scratch fields a preview_intent run may touch, restored afterwards.
-const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_in", "last_dangerous_dice", "last_dangerous_unstable_unit",
+const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_in", "last_move_budget_own", "last_dangerous_dice", "last_dangerous_unstable_unit",
 	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "last_charge_close_in", "board_clamp_notes",
 	"_rest_walls_cache", "_rest_walls_frame", "_move_extra", "_sidestep_budget"]
 
@@ -2791,10 +2801,13 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 			# charge_band_in would double-count both. The intent's execution band still gets the full
 			# adjustment; only the legality check reads the raw pre-adjustment band.
 			# Versatile Reach: a charge that needs the inches picks them (main says it when the charge runs).
-			extra["versatile_in"] = float(CoreActivation.charge_band_vs(self, unit, target, charge)["versatile_in"])
-			charge += float(extra["versatile_in"])
-			var charge_band_in := float(CoreActivation.charge_band_vs(self, unit, target, charge)["charge_band"])
-			var deny := charge_illegal_why(unit, target, charge)
+			var vs := CoreActivation.charge_band_vs(self, unit, target, charge)
+			extra["versatile_in"] = float(vs["versatile_in"])
+			var reach: Variant = vs.get("picked_own", charge + float(vs["versatile_in"]))
+			vs = CoreActivation.charge_band_vs(self, unit, target, reach)
+			extra["charge_own"] = vs.get("charge_own", {})
+			var charge_band_in := float(vs["charge_band"])
+			var deny := charge_illegal_why(unit, target, reach)
 			if deny != "":
 				return {"refused": deny}
 			do_shoot = false
@@ -3402,8 +3415,9 @@ func _commander_close_order(unit: GameUnit, default_target: GameUnit, prev: Dict
 		var bands: Dictionary = move_bands_for_unit(unit, movement_range)
 		var rush: float = float(bands.get("charge", bands.get("rush", 12)))
 		# The core's charge band against each enemy (its Rapid Charge grant, its Melee Shrouding), the fold _act reads.
-		if CoreActivation.melee_gap_in(unit, default_target) <= float(CoreActivation.charge_band_vs(self, unit, default_target, rush)["charge_band"]) \
-				and CoreActivation.melee_gap_in(unit, pu) > float(CoreActivation.charge_band_vs(self, unit, pu, rush)["charge_band"]):
+		var near := CoreActivation.charge_band_vs(self, unit, default_target, rush)
+		var far := CoreActivation.charge_band_vs(self, unit, pu, rush)
+		if float(near.get("gap_in", INF)) <= float(near["charge_band"]) and float(far.get("gap_in", INF)) > float(far["charge_band"]):
 			return {"target": default_target, "continuity": "abort",
 				"why": "abort standing close order: a certain charge on a nearer enemy beats closing on the far one"}
 	return {"target": pu, "continuity": "continue",

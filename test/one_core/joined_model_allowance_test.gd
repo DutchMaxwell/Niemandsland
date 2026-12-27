@@ -94,7 +94,7 @@ func test_a_hero_who_survives_his_squad() -> void:
 		assert_array(_drawn("aof", "human_empire", ["Musician"], [], epoch, true)).is_equal([6, 12])
 
 
-## Firefight, Skirmish and Regiments keep one distance for the whole unit.
+## Firefight and Skirmish keep one distance for the whole unit (Regiments: the core's own cases).
 @warning_ignore("unused_parameter")
 func test_the_other_games_are_unchanged(system: String, test_parameters := [["gff"], ["aofs"]]) -> void:
 	assert_array(_drawn(system, "", ["Fast"], [])).is_equal(_drawn(system, "", ["Fast"], [], EPOCH - 1))
