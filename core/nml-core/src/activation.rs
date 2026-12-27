@@ -15,6 +15,7 @@ use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
 use crate::sim::{band_parts, standing_member, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
+use crate::start_rolls::StartInches;
 use crate::state::State;
 use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -1300,7 +1301,7 @@ pub(crate) fn block_charge_band_in(statics: &[UnitStatic], state: &State, si: us
 fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, (b, pose, kind): (&crate::regiment::Block, BlockPose, i64), enforce: bool, slack_in: f64) -> Check {
     use crate::regiment_move::{check, Band, Mode, Pose};
     let us = &statics[state.roster.profile[si]];
-    let al = allowance(statics, state, si, seams, terrain);
+    let (al, rolled) = (allowance(statics, state, si, seams, terrain), drop.bounding_in.of(state, si, si, seams.rules_epoch));
     // spec RG-07: the inches rolled at the activation's start (Bounding) are part of every move band
     let (mode, full) = match kind {
         HOLD => (Mode::Hold, 0.0),

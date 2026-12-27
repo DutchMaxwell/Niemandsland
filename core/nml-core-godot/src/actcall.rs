@@ -203,7 +203,7 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
             let pre: Vec<i64> = field("pre_melee").map_or(Vec::new(), |v| plain::any_array(&v).iter_shared().map(|w| plain::int(&w)).collect());
             let pre_melee = [pre.first().copied().unwrap_or(0), pre.get(1).copied().unwrap_or(0)];
             let wounds_start = field("wounds_start").map(|v| plain::int(&v));
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee, wounds_start, bounding_in: field("bounding_in").map_or(0.0, |v| plain::num(&v)) }
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee, wounds_start, bounding_in: field("bounding_in").map_or(0.0, |v| plain::num(&v)).into() }
         }
         _ => return None,
     })
@@ -605,7 +605,7 @@ fn drop_of(d: &VarDictionary) -> Result<Drop, &'static str> {
     let trails = list("trails").iter_shared().map(trail).collect::<Option<Vec<_>>>();
     let pose = d.get("pose").map(|p| block_pose(p).ok_or("pose needs an anchor (Vector3) and a facing (float)")).transpose()?;
     match (placed, trails) {
-        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or(0.0, |v| plain::num(&v)), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
+        (Some(placed), Some(trails)) => Ok(Drop { mode: d.get("mode").map_or(0, |m| plain::int(&m)), placed, trails, pose, bounding_in: d.get("bounding_in").map_or(0.0, |v| plain::num(&v)).into(), exited: d.get("exited").is_some_and(|v| plain::flag(&v)), ..Default::default() }),
         (None, _) => Err("positions are not all Vector3"),
         _ => Err("trails are not all Vector2"),
     }

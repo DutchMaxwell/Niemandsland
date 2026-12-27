@@ -17403,7 +17403,8 @@ fn resolve_with(
     // not draw itself, named here (dice.rs's `ShootResult.log` precedent) the
     // one time it changes the band. A fresh EPOCH_73_V36 move logs its own
     // line (the hop line below).
-    for u in crate::model_allowance::members(&next, si, seams.rules_epoch).into_iter().filter(|_| recorded_d3) {
+    let each = crate::start_rolls::asks_each(&next, si, seams.rules_epoch);
+    for u in crate::model_allowance::members(&next, si, seams.rules_epoch).into_iter().filter(|&u| recorded_d3 && (each || u == si)) {
         let inches = start_of(&next, u);
         if let Some((_, shot)) = dice.as_mut().filter(|_| inches != 0.0) {
             shot.log.push(format!(
