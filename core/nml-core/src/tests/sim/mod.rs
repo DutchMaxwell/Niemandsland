@@ -1772,6 +1772,7 @@ mod ap_def_reads;
 mod band_parts;
 mod hero_drop;
 mod joined_allowance;
+mod joined_charge;
 mod breath_attack;
 mod breath_score;
 mod buff_consumption_bridge;
