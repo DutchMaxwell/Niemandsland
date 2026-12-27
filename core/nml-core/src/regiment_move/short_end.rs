@@ -26,7 +26,7 @@ pub(super) fn short_end(state: &State, charger: usize, target: usize, name: &str
     let theirs = &state.profile(target).name;
     Some(own.map(|mv| {
         let to = mv.path.to;
-        ChargeEnd { side: None, charger: to, target: None, via: to, models: 0, approach: mv }
+        ChargeEnd { side: None, charger: to, target: None, via: to, models: 0, held: false, approach: mv }
     }).ok_or_else(|| format!("{name}: no way into contact - the charge ends square on the {} of {theirs}, as close as the block can come", arc.label().to_lowercase())))
 }
 

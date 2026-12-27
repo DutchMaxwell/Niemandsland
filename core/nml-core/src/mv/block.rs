@@ -142,6 +142,9 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
     Some(ask(&ground, name, holds).map(|end| {
         let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
         let mut landing = Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) };
+        if end.held {
+            landing.notes.lines.push(format!("Immobile: {} does not turn to meet the charge", printed.name));
+        }
         // spec RG-15d: a charge that no way brings into contact is still a charge; the log says no melee follows
         if end.target.is_none() && stood(state, si, end.charger).and_then(|there| block_snap(&there, si, ci, rules_epoch)).is_some_and(|snap| snap < 0.0) {
             landing.notes.lines.push(format!("{name}: no way into contact - the charge ends short of {}, no melee", printed.name));
