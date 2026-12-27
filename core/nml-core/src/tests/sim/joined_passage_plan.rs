@@ -117,7 +117,8 @@ fn the_wood_holds_a_charge_for_the_one_it_slows() {
         (false, NONE, NONE, false, false), (true, NONE, STRIDER, false, true), (true, NONE, FLYING, false, true), (true, NONE, NONE, false, false)] {
         for (epoch, wanted) in [(NEW - 1, below), (NEW, now)] {
             let (mut st, statics) = joined_charge_offer::board(squad, hero, 1, 10.0, epoch);
-            st.positions[..3].iter_mut().flatten().for_each(|p| p[2] -= 1.2 * IN2M); // the squad stays clear of the wood before its Hero
+            // the squad stays clear of the wood before its Hero, also on the slant to its place beside the enemy
+            for (u, m, z) in [(0, 0, -1.9), (0, 1, -4.0), (1, 0, 0.9), (2, 0, 0.9)] { st.positions[u][m][2] = z * IN2M; }
             ruled(&mut st, |_, _| ());
             let rows = if hero_only { 15..25 } else { 5..25 };
             let t = board(vec![], rows.map(|z| [16.0, f64::from(z), f64::from(FOREST)]).collect());
