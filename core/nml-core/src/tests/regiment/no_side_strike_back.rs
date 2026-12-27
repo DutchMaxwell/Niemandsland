@@ -21,7 +21,7 @@ fn turned(side: Option<Arc>) -> bool {
 fn melee(st: &State, statics: &[UnitStatic], side: Option<Arc>, epoch: u32) -> (Vec<String>, bool, [Vec<String>; 2]) {
     let (mut next, mut tray, mut shot) = (st.clone(), Tray::supplied(vec![vec![1; 24]; 24]), ShootResult::default());
     let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
-    tray_charge_closest(statics, &mut next, 0, 1, seams, &mut tray, &mut shot, 1.0, &ChargeClosest::uniform(true), Cover::Recorded(None), 0, 0, 0, side);
+    tray_charge_closest(statics, &mut next, 0, 1, seams, &mut tray, &mut shot, 1.0, &ChargeClosest::uniform(true).into_side(side), Cover::Recorded(None), 0, 0, 0);
     let struck = shot.rolls.iter().filter(|r| r.kind == "attack").map(|r| r.owner.clone()).collect();
     let named = |l: &String| l.starts_with("Who Can Strike: b") || l.starts_with("Counter");
     let table = tray.all_lines().into_iter().map(|l| l.text).filter(named).collect();
