@@ -2359,13 +2359,19 @@ fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci
         })
     }
 
-/// Does the judge (`legal::move_new_illegal`) accept this charge landing? Where the members go each their own distance the unit must
-/// also end together, unless it started apart.
+/// Is this charge asked for free contact spots when its plan ends short, and for its coherency? Where the members go each their own
+/// distance, and from `PENDING_EPOCH_CHARGE_SEEKS_CONTACT` everywhere.
+fn seeks_contact(self, land: &Landing) -> bool {
+    !land.notes.own.is_empty() || rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_SEEKS_CONTACT)
+}
+
+/// Does the judge (`legal::move_new_illegal`) accept this charge landing? One that `seeks_contact` must also end together, unless the
+/// unit started apart.
 fn charge_allowed(self, state: &State, t: &Terrain, land: &Landing) -> bool {
     let coherent = |s: &State| self.unit_coherent_now(s, t, land.movers[0].unit, true);
     let landed = || { let mut after = state.clone(); land.place(&mut after); after };
     super::legal::move_new_illegal(state, t, land, true, false, self.rules_epoch).1.is_empty()
-        && (land.notes.own.is_empty() || coherent(&landed()) || !coherent(state))
+        && (!self.seeks_contact(land) || coherent(&landed()) || !coherent(state))
 }
 
 /// The close-in on a charge's landing, on ground that costs nothing first; while the judge refuses the landing either way,
@@ -2594,7 +2600,9 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
             if clauses.is_empty() { clauses.push("residual_over_remaining"); }
             failed = clauses.join(",");
         }
-        if hero_attach && (!short || !land.notes.own.is_empty()) && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        // The plan sends every model to a spot of its own round the target, and one that runs out of inches on the way may end where
+        // the next one should stand. The close-in then looks for the free spots.
+        if hero_attach && (!short || self.seeks_contact(&land)) && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             match self.landed_charge(state, t, &land, si, ci) {
                 Some(l) => (land, short, failed) = (l, false, String::new()),
                 None if short => {}
