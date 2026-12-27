@@ -17491,7 +17491,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# Download every army's models up front in ONE batch (like the live army-complete path)
 	# so a late-joiner sees real 3D models, not placeholder bodies.
 	if opr_army_manager != null and opr_army_manager.model_library != null:
-		var join_specs: Array = []
+		var join_specs: Array = ScenarioLoader.model_specs(state)
 		for ud in state.get("game_units", []):
 			var jp: Dictionary = ud.get("unit_properties", {})
 			var jf: String = jp.get("faction_folder", "")
