@@ -259,78 +259,89 @@ func test_unticking_last_ai_clears_coop_and_broadcasts() -> void:
 	assert_bool(gmain.is_coop_table()).is_false()
 
 
-func test_guest_ticking_ai_seat_lets_host_pin_coop_without_ring() -> void:
+func test_guest_asks_host_to_toggle_ai_seat_and_ignores_non_host_sync() -> void:
 	var host := await _boot(1, true)
 	var guest := await _boot(2, false)
+	var peer3 := await _boot(3, false)
 	var hmain: Node = host["main"]
 	var gmain: Node = guest["main"]
+	var pmain: Node = peer3["main"]
 	var hnet: FakeNet = host["fake"]
 	var gnet: FakeNet = guest["fake"]
 
+	# Guest ticks P3: local table unchanged, sends one ask_ai_seat to host (peer 1).
 	CoopFacade.toggle_ai_seat(gmain, true, 3)
-	var guest_msgs := _sent_of(gnet, "sync_ai_slots")
-	assert_int(guest_msgs.size()).is_equal(1)
+	assert_array(gmain.solo_ai_slots.keys()).override_failure_message(
+		"guest must not mutate solo_ai_slots locally before host answers").is_empty()
+	assert_int(_sent_of(gnet, "sync_ai_slots").size()).is_equal(0)
+	var asks := _sent_of(gnet, "ask_ai_seat")
+	assert_int(asks.size()).override_failure_message("guest must send ask_ai_seat to host").is_equal(1)
+	if asks.is_empty():
+		return
+	assert_int(int(asks[0]["to"])).is_equal(1)
+	assert_dict(asks[0]["p"]).is_equal({"slot": 3, "on": true})
 
-	await CoopFacade.deliver_command(hmain, "sync_ai_slots", guest_msgs[0]["p"], 42)
+	# Non-host sync_ai_slots must be ignored by host and other peers.
+	await CoopFacade.deliver_command(hmain, "sync_ai_slots", {"slots": [3], "coop": false}, 42)
+	assert_array(hmain.solo_ai_slots.keys()).override_failure_message(
+		"host must ignore sync_ai_slots from non-host peer").is_empty()
+	await CoopFacade.deliver_command(pmain, "sync_ai_slots", {"slots": [3], "coop": true}, 42)
+	assert_array(pmain.solo_ai_slots.keys()).override_failure_message(
+		"guest must ignore sync_ai_slots from non-host peer").is_empty()
+
+	# Host processes guest's ask_ai_seat, pins co-op itself and broadcasts to everyone.
+	await CoopFacade.deliver_command(hmain, "ask_ai_seat", asks[0]["p"], 42)
 	assert_array(hmain.solo_ai_slots.keys()).is_equal([3])
-	assert_bool(hmain.is_coop_table()).override_failure_message(
-		"host must pin co-op itself when a guest ticks an AI seat").is_true()
+	assert_bool(hmain.is_coop_table()).is_true()
 	var host_msgs := _sent_of(hnet, "sync_ai_slots")
-	assert_int(host_msgs.size()).override_failure_message(
-		"host must broadcast the authoritative seats + coop result back to the room").is_equal(1)
+	assert_int(host_msgs.size()).is_equal(1)
 	if host_msgs.is_empty():
 		return
 	assert_int(int(host_msgs[0]["to"])).is_equal(0)
 	assert_bool(bool(host_msgs[0]["p"].get("coop", false))).is_true()
 
 	await CoopFacade.deliver_command(gmain, "sync_ai_slots", host_msgs[0]["p"], 1)
-	for m in [hmain, gmain]:
+	await CoopFacade.deliver_command(pmain, "sync_ai_slots", host_msgs[0]["p"], 1)
+	for m in [hmain, gmain, pmain]:
 		assert_array(m.solo_ai_slots.keys()).is_equal([3])
 		assert_bool(m.is_coop_table()).is_true()
 		assert_int(m.side_for_slot(1)).is_equal(1)
 		assert_int(m.side_for_slot(2)).is_equal(1)
 		assert_int(m.side_for_slot(3)).is_equal(2)
-	assert_int(_sent_of(gnet, "sync_ai_slots").size()).is_equal(1)
-	assert_int(_sent_of(hnet, "sync_ai_slots").size()).is_equal(1)
 
-
-func test_guest_unticking_last_ai_seat_clears_coop_on_both_without_ring() -> void:
-	var host := await _boot(1, true)
-	var guest := await _boot(2, false)
-	var hmain: Node = host["main"]
-	var gmain: Node = guest["main"]
-	var hnet: FakeNet = host["fake"]
-	var gnet: FakeNet = guest["fake"]
-
-	CoopFacade.toggle_ai_seat(hmain, true, 3)
-	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
-	assert_bool(hmain.is_coop_table()).is_true()
-	assert_bool(gmain.is_coop_table()).is_true()
+	# Guest unticks last AI seat: local table unchanged until host confirms with drop_mission.
+	SoloHarness.start(hmain, [3], 1)
+	var dummy_unit: GameUnit = auto_free(GameUnit.new())
+	hmain.solo_controller.ambush_reserve.append(dummy_unit)
+	_seed_mission()
 	hnet.sent.clear()
 	gnet.sent.clear()
-
 	CoopFacade.toggle_ai_seat(gmain, false, 3)
-	var guest_msgs := _sent_of(gnet, "sync_ai_slots")
-	assert_int(guest_msgs.size()).is_equal(1)
-
-	await CoopFacade.deliver_command(hmain, "sync_ai_slots", guest_msgs[0]["p"], 42)
+	assert_array(gmain.solo_ai_slots.keys()).is_equal([3])
+	_assert_mission_kept("guest must not drop mission locally before host confirms untick")
+	var unasks := _sent_of(gnet, "ask_ai_seat")
+	assert_int(unasks.size()).is_equal(1)
+	if unasks.is_empty():
+		return
+	await CoopFacade.deliver_command(hmain, "ask_ai_seat", unasks[0]["p"], 42)
 	assert_array(hmain.solo_ai_slots.keys()).is_empty()
 	assert_bool(hmain.is_coop_table()).is_false()
-	var host_msgs := _sent_of(hnet, "sync_ai_slots")
-	assert_int(host_msgs.size()).override_failure_message(
-		"host must broadcast the cleared seats + coop=false back to the room").is_equal(1)
-	if host_msgs.is_empty():
+	assert_bool(hmain.solo_controller.ambush_reserve.is_empty()).is_true()
+	_assert_mission_dropped("host must drop mission when guest asks to untick last AI seat")
+	var clear_msgs := _sent_of(hnet, "sync_ai_slots")
+	assert_int(clear_msgs.size()).is_equal(1)
+	if clear_msgs.is_empty():
 		return
-	assert_int(int(host_msgs[0]["to"])).is_equal(0)
-	assert_bool(bool(host_msgs[0]["p"].get("coop", true))).is_false()
-
-	await CoopFacade.deliver_command(gmain, "sync_ai_slots", host_msgs[0]["p"], 1)
-	for m in [hmain, gmain]:
+	assert_bool(bool(clear_msgs[0]["p"].get("drop_mission", false))).is_true()
+	_seed_mission()
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", clear_msgs[0]["p"], 1)
+	_assert_mission_dropped("guest must drop mission on host confirmation with drop_mission")
+	_seed_mission()
+	await CoopFacade.deliver_command(pmain, "sync_ai_slots", clear_msgs[0]["p"], 1)
+	_assert_mission_dropped("third peer must drop mission on host confirmation with drop_mission")
+	for m in [hmain, gmain, pmain]:
 		assert_array(m.solo_ai_slots.keys()).is_empty()
 		assert_bool(m.is_coop_table()).is_false()
-		assert_int(m.side_for_slot(2)).is_equal(2)
-	assert_int(_sent_of(gnet, "sync_ai_slots").size()).is_equal(1)
-	assert_int(_sent_of(hnet, "sync_ai_slots").size()).is_equal(1)
 
 
 func test_human_joining_last_ai_seat_updates_existing_guest_and_joiner() -> void:
@@ -354,8 +365,7 @@ func test_human_joining_last_ai_seat_updates_existing_guest_and_joiner() -> void
 	CoopFacade.peer_version_validated(hmain, 99)
 
 	var ai_msgs := _sent_of(hnet, "sync_ai_slots")
-	assert_int(ai_msgs.size()).override_failure_message(
-		"releasing the last AI seat to a joining human must broadcast sync_ai_slots to existing guests").is_equal(1)
+	assert_int(ai_msgs.size()).is_equal(1)
 	var full := _last_sent(hnet, "sync_game_state")
 	assert_bool(full.is_empty()).is_false()
 	assert_bool(bool((full["p"]["state"] as Dictionary).get("coop_table", true))).is_false()
@@ -373,7 +383,7 @@ func test_human_joining_last_ai_seat_updates_existing_guest_and_joiner() -> void
 		assert_int(m.side_for_slot(3)).is_equal(3)
 
 
-func test_inflight_guest_ai_tick_for_human_occupied_seat_is_dropped_and_echoed() -> void:
+func test_guest_asking_for_human_occupied_seat_is_refused_with_toast() -> void:
 	var host := await _boot(1, true)
 	var guest := await _boot(2, false)
 	var joiner := await _boot(3, false)
@@ -383,61 +393,197 @@ func test_inflight_guest_ai_tick_for_human_occupied_seat_is_dropped_and_echoed()
 	var hnet: FakeNet = host["fake"]
 	var gnet: FakeNet = guest["fake"]
 
-	# Host already seats a human in P3, while P2 has not yet learned that P3 is occupied.
 	hnet.peer_to_slot[99] = 3
 	hnet.human_slots = [1, 2, 3]
 	gnet.human_slots = [1, 2]
+	_seed_mission()
 
-	# P2 ticks "AI plays P3" in flight; host must drop occupied seat 3 and echo empty + coop=false back.
 	CoopFacade.toggle_ai_seat(gmain, true, 3)
-	var guest_msgs := _sent_of(gnet, "sync_ai_slots")
-	assert_int(guest_msgs.size()).is_equal(1)
-
-	await CoopFacade.deliver_command(hmain, "sync_ai_slots", guest_msgs[0]["p"], 42)
-	assert_array(hmain.solo_ai_slots.keys()).override_failure_message(
-		"host must drop any seat occupied by a connected human from incoming sync_ai_slots").is_empty()
-	assert_bool(hmain.is_coop_table()).is_false()
-	var host_msgs := _sent_of(hnet, "sync_ai_slots")
-	assert_int(host_msgs.size()).is_equal(1)
-	if host_msgs.is_empty():
+	assert_array(gmain.solo_ai_slots.keys()).is_empty()
+	var asks := _sent_of(gnet, "ask_ai_seat")
+	assert_int(asks.size()).override_failure_message("guest must ask host via ask_ai_seat").is_equal(1)
+	if asks.is_empty():
 		return
-	assert_array(host_msgs[0]["p"]["slots"]).is_empty()
-	assert_bool(bool(host_msgs[0]["p"].get("coop", true))).is_false()
 
-	await CoopFacade.deliver_command(gmain, "sync_ai_slots", host_msgs[0]["p"], 1)
-	await CoopFacade.deliver_command(jmain, "sync_ai_slots", host_msgs[0]["p"], 1)
+	await CoopFacade.deliver_command(hmain, "ask_ai_seat", asks[0]["p"], 42)
+	assert_array(hmain.solo_ai_slots.keys()).is_empty()
+	assert_bool(hmain.is_coop_table()).is_false()
+	assert_int(_sent_of(hnet, "sync_ai_slots").size()).is_equal(0)
+	var refusals := _sent_of(hnet, "ask_ai_seat")
+	assert_int(refusals.size()).override_failure_message(
+		"host must send refusal back to the asking guest").is_equal(1)
+	if refusals.is_empty():
+		return
+	assert_int(int(refusals[0]["to"])).is_equal(42)
+	assert_str(str(refusals[0]["p"].get("refused", ""))).contains("P3 is a connected human player")
+
+	await CoopFacade.deliver_command(gmain, "ask_ai_seat", refusals[0]["p"], 1)
+	var toast := gmain.get_node("UI/SoloActionToast") as Label
+	assert_str(toast.text).contains("P3 is a connected human player")
+	_assert_mission_kept("refused guest ask must keep mission intact on all tables")
 	for m in [hmain, gmain, jmain]:
 		assert_array(m.solo_ai_slots.keys()).is_empty()
 		assert_bool(m.is_coop_table()).is_false()
-		assert_int(m.side_for_slot(3)).is_equal(3)
-	assert_int(_sent_of(gnet, "sync_ai_slots").size()).is_equal(1)
-	assert_int(_sent_of(hnet, "sync_ai_slots").size()).is_equal(1)
 
 
-func test_guest_unticking_last_ai_drops_host_ai_queues_and_mission_state() -> void:
+func test_crossing_1_release_p3_and_guest_unticks_p4_both_orders() -> void:
+	# Order A: host releases P3 to human first (delayed broadcast), P2 still seeing [3,4] unticks P4.
 	var host := await _boot(1, true)
 	var guest := await _boot(2, false)
+	var joiner := await _boot(3, false)
 	var hmain: Node = host["main"]
 	var gmain: Node = guest["main"]
+	var jmain: Node = joiner["main"]
+	var hnet: FakeNet = host["fake"]
+	var gnet: FakeNet = guest["fake"]
+
+	SoloHarness.start(hmain, [4, 3], 1)
+	hmain.solo_coop_table = true
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", {"slots": [3, 4], "coop": true}, 1)
+	var p4_reserve: GameUnit = auto_free(GameUnit.new())
+	hmain.solo_controller.ambush_reserve.append(p4_reserve)
+	_seed_mission()
+	hnet.sent.clear()
+	gnet.sent.clear()
+
+	# Person joins P3 on host (keeps P4 + ambush queue + mission); broadcast [4] is delayed.
+	hnet.peer_to_slot[99] = 3
+	hnet.human_slots = [1, 2, 3]
+	CoopFacade.peer_version_validated(hmain, 99)
+	var delayed_rel := _last_sent(hnet, "sync_ai_slots")
+	assert_bool(delayed_rel.is_empty()).is_false()
+	assert_array(hmain.solo_ai_slots.keys()).is_equal([4])
+	assert_bool(hmain.solo_controller.ambush_reserve.is_empty()).is_false()
+	hnet.sent.clear()
+
+	# Guest still seeing [3,4] unticks P4 -> asks host; host drops last AI seat P4, its queue and mission!
+	CoopFacade.toggle_ai_seat(gmain, false, 4)
+	var asks := _sent_of(gnet, "ask_ai_seat")
+	assert_int(asks.size()).override_failure_message("crossing 1A: guest must ask host via ask_ai_seat").is_equal(1)
+	if asks.is_empty():
+		return
+	await CoopFacade.deliver_command(hmain, "ask_ai_seat", asks[0]["p"], 42)
+	assert_array(hmain.solo_ai_slots.keys()).is_empty()
+	assert_bool(hmain.solo_controller.ambush_reserve.is_empty()).override_failure_message(
+		"crossing 1A: host must drop P4 ambush queue when guest removes the last remaining AI seat").is_true()
+	_assert_mission_dropped("crossing 1A: host must drop mission")
+	var final_msg := _last_sent(hnet, "sync_ai_slots")
+	assert_bool(bool(final_msg["p"].get("drop_mission", false))).is_true()
+
+	# Delayed [4] arrives at guest first, then final [] + drop_mission arrives at both guest and joiner.
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", delayed_rel["p"], 1)
+	_seed_mission()
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", final_msg["p"], 1)
+	_assert_mission_dropped("crossing 1A: guest must drop mission")
+	_seed_mission()
+	await CoopFacade.deliver_command(jmain, "sync_ai_slots", final_msg["p"], 1)
+	_assert_mission_dropped("crossing 1A: joiner must drop mission")
+	for m in [hmain, gmain, jmain]:
+		assert_array(m.solo_ai_slots.keys()).is_empty()
+		assert_bool(m.is_coop_table()).is_false()
+
+	# Order B: guest unticks P4 first (host keeps [3] + mission), THEN person takes P3 (all keep mission).
+	hnet.human_slots = [1, 2]
+	CoopFacade.toggle_ai_seat(hmain, true, 3)
+	CoopFacade.toggle_ai_seat(hmain, true, 4)
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
+	_seed_mission()
+	hnet.sent.clear()
+	gnet.sent.clear()
+
+	CoopFacade.toggle_ai_seat(gmain, false, 4)
+	await CoopFacade.deliver_command(hmain, "ask_ai_seat", _last_sent(gnet, "ask_ai_seat")["p"], 42)
+	var msg_p3 := _last_sent(hnet, "sync_ai_slots")
+	assert_array(msg_p3["p"]["slots"]).is_equal([3])
+	assert_bool(msg_p3["p"].has("drop_mission")).is_false()
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", msg_p3["p"], 1)
+	_assert_mission_kept("crossing 1B: removing P4 while P3 remains must keep mission")
+
+	hnet.sent.clear()
+	hnet.peer_to_slot[99] = 3
+	hnet.human_slots = [1, 2, 3]
+	CoopFacade.peer_version_validated(hmain, 99)
+	var rel_p3 := _last_sent(hnet, "sync_ai_slots")
+	assert_bool(rel_p3["p"].has("drop_mission")).is_false()
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", rel_p3["p"], 1)
+	await CoopFacade.deliver_command(jmain, "sync_game_state", _last_sent(hnet, "sync_game_state")["p"], 1)
+	await E2EBoot.settle(get_tree(), 4)
+	_assert_mission_kept("crossing 1B: person taking last seat P3 must keep mission on all three tables")
+	for m in [hmain, gmain, jmain]:
+		assert_array(m.solo_ai_slots.keys()).is_empty()
+		assert_bool(m.is_coop_table()).is_false()
+
+
+func test_crossing_2_release_last_p3_and_stale_guest_unticks_p3_both_orders() -> void:
+	# Order A: host releases last seat P3 first (keeps mission), broadcast delayed; stale P2 unticks P3.
+	var host := await _boot(1, true)
+	var guest := await _boot(2, false)
+	var joiner := await _boot(3, false)
+	var hmain: Node = host["main"]
+	var gmain: Node = guest["main"]
+	var jmain: Node = joiner["main"]
 	var hnet: FakeNet = host["fake"]
 	var gnet: FakeNet = guest["fake"]
 
 	CoopFacade.toggle_ai_seat(hmain, true, 3)
 	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
-	SoloHarness.start(hmain, [3], 1)
-	var dummy_unit: GameUnit = auto_free(GameUnit.new())
-	hmain.solo_controller.ambush_reserve.append(dummy_unit)
+	_seed_mission()
+	hnet.sent.clear()
+	gnet.sent.clear()
+
+	hnet.peer_to_slot[99] = 3
+	hnet.human_slots = [1, 2, 3]
+	CoopFacade.peer_version_validated(hmain, 99)
+	var delayed_rel := _last_sent(hnet, "sync_ai_slots")
+	var joiner_state := _last_sent(hnet, "sync_game_state")
+	hnet.sent.clear()
+
+	# Stale P2 unticks P3: must NOT drop mission locally!
+	CoopFacade.toggle_ai_seat(gmain, false, 3)
+	_assert_mission_kept("crossing 2A: stale guest unticking P3 must NOT drop mission locally")
+	var asks := _sent_of(gnet, "ask_ai_seat")
+	assert_int(asks.size()).is_equal(1)
+	if asks.is_empty():
+		return
+	await CoopFacade.deliver_command(hmain, "ask_ai_seat", asks[0]["p"], 42)
+	_assert_mission_kept("crossing 2A: host already has [] and must keep mission")
+	assert_int(_sent_of(hnet, "sync_ai_slots").size()).is_equal(0)
+
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", delayed_rel["p"], 1)
+	await CoopFacade.deliver_command(jmain, "sync_game_state", joiner_state["p"], 1)
+	await E2EBoot.settle(get_tree(), 4)
+	_assert_mission_kept("crossing 2A: all three tables must keep the mission")
+	for m in [hmain, gmain, jmain]:
+		assert_array(m.solo_ai_slots.keys()).is_empty()
+		assert_bool(m.is_coop_table()).is_false()
+
+	# Order B: guest unticks P3 first (host drops mission + broadcasts drop_mission), THEN person joins P3.
+	hnet.human_slots = [1, 2]
+	CoopFacade.toggle_ai_seat(hmain, true, 3)
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
+	_seed_mission()
 	hnet.sent.clear()
 	gnet.sent.clear()
 
 	CoopFacade.toggle_ai_seat(gmain, false, 3)
-	# Seed host mission state after guest's local toggle (simulating two separate processes).
-	SoloController.mission_reset("round", {"scoring": "round"})
-	await CoopFacade.deliver_command(hmain, "sync_ai_slots", _last_sent(gnet, "sync_ai_slots")["p"], 42)
-	assert_bool(hmain.solo_controller.ambush_reserve.is_empty()).override_failure_message(
-		"host must drop AI queues when a guest unticks the last AI seat").is_true()
-	assert_str(SoloController.mission_scoring).override_failure_message(
-		"host must drop AI mission state when a guest unticks the last AI seat").is_equal("end")
+	await CoopFacade.deliver_command(hmain, "ask_ai_seat", _last_sent(gnet, "ask_ai_seat")["p"], 42)
+	_assert_mission_dropped("crossing 2B: host drops mission on guest untick")
+	var drop_msg := _last_sent(hnet, "sync_ai_slots")
+	assert_bool(bool(drop_msg["p"].get("drop_mission", false))).is_true()
+	_seed_mission()
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", drop_msg["p"], 1)
+	_assert_mission_dropped("crossing 2B: guest drops mission on host reply")
+
+	hnet.sent.clear()
+	hnet.peer_to_slot[99] = 3
+	hnet.human_slots = [1, 2, 3]
+	CoopFacade.peer_version_validated(hmain, 99)
+	await CoopFacade.deliver_command(jmain, "sync_game_state", _last_sent(hnet, "sync_game_state")["p"], 1)
+	await E2EBoot.settle(get_tree(), 4)
+	_assert_mission_dropped("crossing 2B: joiner sees mission dropped")
+	for m in [hmain, gmain, jmain]:
+		assert_array(m.solo_ai_slots.keys()).is_empty()
+		assert_bool(m.is_coop_table()).is_false()
 
 
 func _seed_mission() -> void:
@@ -481,29 +627,28 @@ func test_mission_cleanup_follows_reason_release_refusal_and_manual_untick() -> 
 	CoopFacade.peer_version_validated(hmain, 99)
 	_assert_mission_kept("host must keep mission when a person takes the last AI seat")
 	var rel_msg := _last_sent(hnet, "sync_ai_slots")
-	assert_bool(rel_msg["p"].has("drop_mission")).override_failure_message(
-		"seat release must not set drop_mission").is_false()
+	assert_bool(rel_msg["p"].has("drop_mission")).is_false()
 	await CoopFacade.deliver_command(gmain, "sync_ai_slots", rel_msg["p"], 1)
 	_assert_mission_kept("existing guest must keep mission when a person takes the last AI seat")
 	await CoopFacade.deliver_command(jmain, "sync_game_state", _last_sent(hnet, "sync_game_state")["p"], 1)
 	await E2EBoot.settle(get_tree(), 4)
 	_assert_mission_kept("joiner must keep mission when taking the last AI seat")
 
-	# (b) Refused in-flight tick from guest for human-occupied P3: guest clears box and keeps mission.
+	# (b) Refused tick from guest for human-occupied P3: guest keeps mission.
 	_seed_mission()
 	hnet.sent.clear()
 	gnet.sent.clear()
 	gnet.human_slots = [1, 2]
 	CoopFacade.toggle_ai_seat(gmain, true, 3)
-	await CoopFacade.deliver_command(hmain, "sync_ai_slots", _last_sent(gnet, "sync_ai_slots")["p"], 42)
-	var ref_msg := _last_sent(hnet, "sync_ai_slots")
-	assert_bool(ref_msg["p"].has("drop_mission")).override_failure_message(
-		"refused tick must not set drop_mission").is_false()
-	await CoopFacade.deliver_command(gmain, "sync_ai_slots", ref_msg["p"], 1)
+	var ref_asks := _sent_of(gnet, "ask_ai_seat")
+	assert_int(ref_asks.size()).is_equal(1)
+	if not ref_asks.is_empty():
+		await CoopFacade.deliver_command(hmain, "ask_ai_seat", ref_asks[0]["p"], 42)
+		await CoopFacade.deliver_command(gmain, "ask_ai_seat", _last_sent(hnet, "ask_ai_seat")["p"], 1)
 	assert_array(gmain.solo_ai_slots.keys()).is_empty()
 	_assert_mission_kept("guest must keep mission when host refuses an occupied-seat tick")
 
-	# (c) Host unticks the last AI seat by hand: host drops mission and signals guest to drop it too.
+	# (c) Host unticks the last AI seat by hand: both host and guest drop mission.
 	hnet.human_slots = [1, 2]
 	CoopFacade.toggle_ai_seat(hmain, true, 3)
 	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
@@ -512,28 +657,29 @@ func test_mission_cleanup_follows_reason_release_refusal_and_manual_untick() -> 
 	CoopFacade.toggle_ai_seat(hmain, false, 3)
 	_assert_mission_dropped("host must drop mission when unticking its own last AI seat")
 	var host_untick := _last_sent(hnet, "sync_ai_slots")
-	assert_bool(bool(host_untick["p"].get("drop_mission", false))).override_failure_message(
-		"host manual untick of last AI seat must set drop_mission").is_true()
-	_seed_mission()   # simulate separate guest process still holding the mission
+	assert_bool(bool(host_untick["p"].get("drop_mission", false))).is_true()
+	_seed_mission()
 	await CoopFacade.deliver_command(gmain, "sync_ai_slots", host_untick["p"], 1)
 	_assert_mission_dropped("guest must drop mission on host manual untick")
 
-	# (d) Guest unticks the last AI seat by hand: both guest and host drop mission, and echo carries drop_mission.
+	# (d) Guest unticks the last AI seat by hand: host drops and broadcasts drop_mission to all guests.
 	CoopFacade.toggle_ai_seat(hmain, true, 3)
 	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
 	hnet.sent.clear()
 	gnet.sent.clear()
 	_seed_mission()
 	CoopFacade.toggle_ai_seat(gmain, false, 3)
-	_assert_mission_dropped("guest must drop mission locally when unticking the last AI seat")
-	var guest_untick := _last_sent(gnet, "sync_ai_slots")
-	assert_bool(guest_untick["p"].has("drop_mission")).is_false()
-	_seed_mission()   # simulate separate host process still holding the mission
-	await CoopFacade.deliver_command(hmain, "sync_ai_slots", guest_untick["p"], 42)
+	var guest_untick := _sent_of(gnet, "ask_ai_seat")
+	assert_int(guest_untick.size()).is_equal(1)
+	if guest_untick.is_empty():
+		return
+	await CoopFacade.deliver_command(hmain, "ask_ai_seat", guest_untick[0]["p"], 42)
 	_assert_mission_dropped("host must drop mission when guest unticks the last AI seat")
 	var host_echo := _last_sent(hnet, "sync_ai_slots")
-	assert_bool(bool(host_echo["p"].get("drop_mission", false))).override_failure_message(
-		"host echo after guest manual untick must set drop_mission").is_true()
-	_seed_mission()   # simulate another guest receiving host echo
+	assert_bool(bool(host_echo["p"].get("drop_mission", false))).is_true()
+	_seed_mission()
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", host_echo["p"], 1)
+	_assert_mission_dropped("asking guest drops mission on host reply")
+	_seed_mission()
 	await CoopFacade.deliver_command(jmain, "sync_ai_slots", host_echo["p"], 1)
-	_assert_mission_dropped("other guests must drop mission on host echo of guest untick")
+	_assert_mission_dropped("other guests drop mission on host reply")
