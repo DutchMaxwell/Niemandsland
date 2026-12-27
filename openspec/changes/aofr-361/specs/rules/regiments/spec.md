@@ -599,10 +599,29 @@ next round (ADV p.8), Scouts deploy within 9" and over 9" from non-Scouts (ADV p
 For an `aofr` unit a Dangerous terrain test SHALL roll the unit's remaining wounds, on a consolidation move too (ADV
 p.14; the consolidation case is fixed in 0.3.16 under epoch 178); a move through Difficult terrain SHALL be capped at
 6" (ADV p.14); Flying SHALL ignore only Difficult and Dangerous terrain while moving (ADV p.16). Pinned by task 0.4.
+In a block each member's own Flying SHALL decide whether it triggers that test, which the whole unit then takes (213).
 
 #### Scenario: Four models of Tough(2) in Dangerous terrain
 - **WHEN** an `aofr` unit of four Tough(2) models activates in Dangerous terrain
 - **THEN** it rolls 8 dice
+
+#### Scenario: A flying block with a Hero on foot
+- **WHEN** a flying block of ten Tough(1) models moves and only its joined Tough(3) Hero without Flying crosses Dangerous
+  terrain
+- **THEN** the whole unit takes one test with 13 dice
+
+#### Scenario: A block on foot with a flying Hero
+- **WHEN** only the joined flying Hero of a block without Flying crosses Dangerous terrain
+- **THEN** no test is taken
+
+#### Scenario: A Shaken flying block that stays where it stands
+- **WHEN** a Shaken flying block of ten Tough(1) models idles and only its joined Tough(3) Hero without Flying stands in
+  Dangerous terrain
+- **THEN** the whole unit takes one test with 13 dice before it recovers
+
+#### Scenario: A flying block steps back after a drawn melee
+- **WHEN** the charger is a flying block and only its joined Hero without Flying steps back over Dangerous terrain
+- **THEN** the whole unit takes one test
 
 ### Requirement: (RG-30c) The shared 3.6.1 objective rules hold for a Regiments unit
 For an `aofr` unit a marker SHALL be held within 3" measured from the marker's centre to the closest point of a base

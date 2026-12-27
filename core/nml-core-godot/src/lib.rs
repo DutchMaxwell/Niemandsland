@@ -3334,24 +3334,25 @@ impl NmlCore {
         })
     }
 
-    /// One row per live model: x, y, z, radius (metres), Tough, wounds left, has node.
+    /// One row per live model: x, y, z, radius (metres), Tough, wounds left, has node, its own unit flies.
     #[func]
     fn standing_dangerous(
         &self, rows: PackedFloat64Array, flags: VarDictionary, rules_epoch: i64, type_at: Callable,
     ) -> VarDictionary {
         use nml_core::dangerous::{standing_dangerous, StandingModel, StandingStatus};
-        let (models, tail) = rows.as_slice().as_chunks::<7>();
+        let (models, tail) = rows.as_slice().as_chunks::<8>();
         if !tail.is_empty() {
             return VarDictionary::new();
         }
         let members = models.iter().map(|m| StandingModel {
+            flying: m[7] != 0.0,
             base: (m[6] != 0.0).then_some(([m[0] as f32, m[1] as f32, m[2] as f32], m[3])),
             tough: m[4] as i64,
             wounds: m[5] as i64,
         });
         let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
         let status = StandingStatus {
-            aircraft: flag("aircraft"), flying: flag("flying"), reserve: flag("reserve"),
+            aircraft: flag("aircraft"), flying: flag("flying"), block: flag("block"), reserve: flag("reserve"),
             embarked: flag("embarked"), debuff: flag("debuff"),
         };
         let (models, dice) = standing_dangerous(members, status, u32::try_from(rules_epoch).unwrap_or(0), |p| {

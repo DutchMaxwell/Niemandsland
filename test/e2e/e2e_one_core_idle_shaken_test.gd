@@ -189,3 +189,41 @@ func test_idle_shaken_activation_matches_one_die_per_model(timeout := 900000,
 		print("ONE_CORE_IDLE_SHAKEN_BAD ", b)
 	assert_int(hurt).override_failure_message("no seed was hurt by the test: nothing was compared").is_greater(0)
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 6))).is_empty()
+
+
+## AoF: Regiments v3.6.1 p.14, p.16: a flying block recovers while its joined Hero on foot stands in Dangerous terrain. The Hero
+## owes the test for the whole unit, ten wounds and his three.
+@warning_ignore('unused_parameter')
+func test_a_flying_block_that_recovers_tests_for_its_hero_on_foot(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 213
+	var side := SIDE.merged({"player": 2, "game_system": "aofr", "z_step_in": 1.0}, true)
+	var att := ParityTable._make_unit(_main, side.merged({"name": "Att", "models": 10, "x_in": -10.0, "rules": ["Flying"]}, true),
+		{"name": "Blade", "range_in": 0, "attacks": 1, "count": 10, "rules": []})
+	var hero := ParityTable._make_unit(_main, side.merged({"name": "Cap", "models": 1, "tough": 3, "x_in": -14.0}, true),
+		{"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 3, "x_in": 20.0}, true),
+		{"name": "Blade", "range_in": 0, "attacks": 1, "count": 3, "rules": []})
+	hero.unit_properties["attached_to"] = att
+	att.unit_properties["attached_heroes"] = [hero]
+	att.unit_properties["regiment_mode"] = true
+	_main.opr_army_manager.form_regiment(att)
+	await _runner.simulate_frames(4)
+	foe.is_activated = true
+	att.is_shaken = true
+	var painted := Harness._paint_cover(_main, hero, _main.terrain_overlay.TerrainType.DANGEROUS)
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	_main.seed_tray_rng(7)
+	await preload("res://test/support/solo_harness.gd").activate_one_ai(_main)
+	_main.battle_log.entry_added.disconnect(tap)
+	AiActRecorder.rules_epoch = before
+	Harness._unpaint_cover(_main, painted)
+	assert_int(_count(lines, "takes one Dangerous terrain test for the whole unit (13 dice)")) \
+		.override_failure_message("not one test with 13 dice: %s" % str(lines)).is_equal(1)
+	assert_int(_count(lines, "recovers from Shaken")).override_failure_message(str(lines)).is_equal(1)
+	assert_bool(att.is_shaken).is_false()
+	Harness._free_units(_main, [att, hero, foe])
+	await get_tree().process_frame
