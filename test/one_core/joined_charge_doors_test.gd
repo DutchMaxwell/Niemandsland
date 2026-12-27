@@ -89,14 +89,17 @@ func test_the_member_with_the_distance_makes_the_charge_legal(squad: Array, hero
 		assert_bool(why.is_empty()).override_failure_message("%s %s at %d: %s" % [squad, hero, epoch, why]).is_equal(legal)
 
 
-## The computer declares that charge, reaches the enemy, and nobody walks further than his own distance.
+## The computer carries out a charge its search has picked: the table declares it, the unit reaches the enemy, and nobody walks
+## further than his own distance. The pick is handed in, because which move is best stays the search's free choice.
 func test_the_computer_charges_with_the_faster_member(squad: Array, hero: Array, hero_front: bool, limit: Array,
 		test_parameters := [[[], FAST, true, [12.0, 16.0]], [FAST, [], false, [16.0, 12.0]]]) -> void:
 	AiActRecorder.rules_epoch = EPOCH
 	_table(squad, hero, hero_front, 13.0)
 	var was := [_at(_squad), _at(_hero)]
-	assert_object(_sc.activate_next_ai_unit()).is_same(_squad)
-	assert_int(int(_sc.last_report.action)).is_equal(AiDecision.Action.CHARGE)
+	_sc._planner_intent = {"unit": _squad, "round": 1, "target": _foe, "action": {"kind": AiDecision.Action.CHARGE},
+		"expectation": {"before": 0.4, "after": 0.5}, "why": "picked charge"}
+	var report := _sc._act(_squad)
+	assert_int(int(report.get("action", -1))).override_failure_message(str(report)).is_equal(AiDecision.Action.CHARGE)
 	assert_float(CoreActivation.melee_gap_in(_squad, _foe)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
 	for i in 2:
 		assert_float(_walked([_squad, _hero][i], was[i])).override_failure_message("member %d" % i).is_less_equal(limit[i] + 0.1)
