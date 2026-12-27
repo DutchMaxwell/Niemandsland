@@ -81,6 +81,7 @@
             positions: xs.iter().map(|x| vec![[x * IN2M, 0.0, 0.0]]).collect(),
             wounds: vec![vec![1]; 4],
             radii: Rc::new(vec![vec![IN2M]; 4]),
+            base_turns: Rc::new(vec![Vec::new(); 4]),
             kits: Vec::new(),
             kit_names: Vec::new(),
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
@@ -1771,6 +1772,7 @@ mod ap_def_reads;
 mod band_parts;
 mod hero_drop;
 mod joined_allowance;
+mod joined_charge;
 mod breath_attack;
 mod breath_score;
 mod buff_consumption_bridge;
@@ -2178,3 +2180,5 @@ mod passenger;
 mod picks_in_the_move;
 mod ap_rules_notes_199;
 mod save_hit_regen_notes_199;
+
+mod base_turns_stay;
