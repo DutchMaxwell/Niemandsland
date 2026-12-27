@@ -818,6 +818,7 @@ func _ready() -> void:
 	opr_army_manager.table = table
 	add_child(opr_army_manager)
 	opr_army_manager.table_system_changed.connect(func(_system: String) -> void: _apply_version_to_info_label())
+	opr_army_manager.table_system_changed.connect(func(_system: String) -> void: _refresh_cited_hints())
 
 	# Model caching (R2 download) progress — model_library is created in the manager's
 	# _ready above, so it exists now.
@@ -835,6 +836,7 @@ func _ready() -> void:
 	opr_army_manager.armies_cleared.connect(_solo_drop_ai_queues)
 	opr_army_manager.armies_cleared.connect(_solo_drop_mission_state.bind("the table was cleared"))   # …nor its mission
 	opr_army_manager.armies_cleared.connect(func() -> void: _solo_game_finished = false)   # …nor its result (a guest's clear too)
+	opr_army_manager.armies_cleared.connect(_refresh_cited_hints)
 
 	# Set army_manager reference on SaveManager for GameUnit serialization
 	save_manager.army_manager = opr_army_manager
@@ -4681,6 +4683,15 @@ func _solo_rules_system() -> String:
 	if army == null:
 		return _table_system()
 	return RulesRegistry.normalize_system(str(army.game_system_abbrev))
+
+
+## The book and edition the table's hints name (CitedHints).
+func _hint_cite() -> String:
+	return OPRApiClient.rules_cite(_solo_rules_system())
+
+
+func _refresh_cited_hints() -> void:
+	CitedHints.refresh(self, _hint_cite())
 
 
 ## The table's game system: the value the table was set to, else the system of the first loaded list (lowest slot),
@@ -14252,8 +14263,8 @@ func _build_success_controls() -> void:
 	_modifier_value_label = HouseStyle.label("", HouseStyle.BODY)
 	_modifier_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_modifier_value_label.custom_minimum_size = Vector2(MODIFIER_VALUE_MIN_WIDTH, 0)
-	_modifier_value_label.tooltip_text = "Applied to every die. Natural 6 always succeeds," \
-		+ " natural 1 always fails (OPR Core Rules %s)." % OPRApiClient.rules_cite(_solo_rules_system())
+	CitedHints.bind(_modifier_value_label, "When counting successes on your roll, a natural 6 always succeeds" \
+		+ " and a natural 1 always fails (OPR Core Rules %s).", _hint_cite())
 	var stepper := HouseStyle.stepper([-1, 1], _modifier_value_label, _on_modifier_delta_pressed, "Modifier", true)
 	var modifier_row := HouseStyle.field_row("Modifier", stepper)
 	modifier_row.name = "ModifierRow"
@@ -14268,7 +14279,7 @@ func _build_reroll_row() -> void:
 		[DiceRules.RerollMode.FAILURES, "Fails", "Re-roll every die that failed the success target"],
 		[DiceRules.RerollMode.ONES, "1s", "Re-roll all natural 1s"],
 		[DiceRules.RerollMode.SIXES, "6s",
-			"Re-roll all natural 6s (OPR \"Bane\", %s: the target must re-roll unmodified Defense rolls of 6)" % OPRApiClient.rules_cite(_solo_rules_system())],
+			"Re-roll all natural 6s (OPR \"Bane\", %s: the target must re-roll unmodified Defense rolls of 6)"],
 		[DiceRules.RerollMode.ALL, "All", "Re-roll every die"],
 	]
 	var texts: Array = []
@@ -14279,7 +14290,10 @@ func _build_reroll_row() -> void:
 	for i: int in options.size():
 		var mode: int = options[i][0]
 		var btn := chips.get_child(i) as Button
-		btn.tooltip_text = options[i][2]
+		if mode == DiceRules.RerollMode.SIXES:
+			CitedHints.bind(btn, options[i][2], _hint_cite())
+		else:
+			btn.tooltip_text = options[i][2]
 		btn.disabled = true
 		btn.pressed.connect(_on_reroll_pressed.bind(mode))
 		_reroll_buttons[mode] = btn
@@ -16667,6 +16681,7 @@ func _on_load_completed(object_count: int) -> void:
 	# spawn and stayed empty after a save-load (UI handoff finding 4). Rebuild it from the restored units.
 	if unit_dock != null:
 		unit_dock.rebuild()
+	_refresh_cited_hints()   # a save without a system key names its system by its lists, after they are back
 	# A file replaces the table. Its units can reuse the previous table's IDs and round,
 	# so a discarded drag must not count as movement in a restarted activation.
 	if move_trails != null:
@@ -17262,6 +17277,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_solo_forget_drawn_sides()   # an earlier game's sides: the host's state says which there are now
 	save_manager._deserialize_game_state(state.get("game_state", {}))
 	_solo_restore_drawn_sides()
+	_refresh_cited_hints()
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	sync_scout_phase_overlay()
@@ -17821,6 +17837,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	save_manager._restore_markers_after_load()
 	save_manager._restore_regiments_after_load()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
+	_refresh_cited_hints()   # after the spawned models register their units, so the resolved system sees them
 
 	_finish_army_stream(restore_gen, player_id)
 	print("[ArmySync] Army built for player_id=%d (%d units)" % [player_id, units.size()])
@@ -18601,7 +18618,7 @@ func _refresh_solo_panel() -> void:
 	solo_panel_box.add_child(points_advice)
 	var deploy_btn := Button.new()
 	deploy_btn.text = "Start Deployment"
-	deploy_btn.tooltip_text = "%s: the roll-off winner picks a table edge. Follow the mission's deployment phases or alternate one unit each, winner first. Scouts follow. The roll-off winner takes round 1's first turn." % OPRApiClient.rules_cite(_solo_rules_system())
+	CitedHints.bind(deploy_btn, "%s: the roll-off winner picks a table edge. Follow the mission's deployment phases or alternate one unit each, winner first. Scouts follow. The roll-off winner takes round 1's first turn.", _hint_cite())
 	deploy_btn.focus_mode = Control.FOCUS_NONE
 	deploy_btn.pressed.connect(_on_solo_deploy_pressed)
 	# Maintainer MP test: the guided deployment is a solo-game flow — in a multiplayer room
