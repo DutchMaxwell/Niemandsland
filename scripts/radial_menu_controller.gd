@@ -276,8 +276,8 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 		# AoF:R v3.5.1 p.9); Tough(X>1) units keep the classic per-model wound
 		# tracking, so they fall through to the standard model/unit menu.
 		if first_obj.has_meta(RegimentTray.MEMBER_META):
-			var tray = first_obj.get_meta(RegimentTray.MEMBER_META)
-			if tray and is_instance_valid(tray) and army_manager:
+			var tray := RegimentTray.host_tray(first_obj)
+			if tray != null and army_manager:
 				var regiment: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
 				var toughs: Array = []
 				if regiment and regiment.game_unit:
@@ -976,9 +976,7 @@ func delete_objects(objects: Array) -> void:
 	objects_deleted.emit(nodes)
 
 
-## Delete an entire regiment unit (all its models + the tray). Mirrors `_delete_unit`
-## but resolves the GameUnit from the tray's Regiment companion. Used by the Delete
-## key when a movement-tray block is selected (left-click selects the tray).
+## The Delete key and radial Remove both retire only the host and its tray.
 func _delete_whole_regiment(tray: RegimentTray) -> void:
 	var regiment: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
 	var game_unit: GameUnit = regiment.game_unit if regiment else null
@@ -988,11 +986,17 @@ func _delete_whole_regiment(tray: RegimentTray) -> void:
 	for model in game_unit.models:
 		model.is_alive = false
 		model.wounds_current = 0
-		if model.node and is_instance_valid(model.node):
+		if is_instance_valid(model.node):
+			if object_manager:
+				object_manager.deselect_object(model.node)
 			model.node.queue_free()
+	if army_manager:
+		army_manager.retire_regiment(game_unit)
+	else:
+		tray.release_absent_members()
+		tray.queue_free()
 	if network_manager:
 		network_manager.broadcast_unit_delete(game_unit)
-	tray.queue_free()
 	unit_deleted.emit(game_unit)
 
 
@@ -1048,28 +1052,13 @@ func _delete_unit(context: Dictionary) -> void:
 
 	# A LOOSE unit is not destroyed permanently: every model is parked (desaturated) on the tray,
 	# revivable as a whole by right-clicking any of them. A regiment keeps the old permanent delete.
-	var is_regiment: bool = not game_unit.models.is_empty() and game_unit.models[0].node != null \
-		and game_unit.models[0].node.has_meta(RegimentTray.MEMBER_META)
-	if not is_regiment:
-		for model in game_unit.models:
-			if model.node != null and is_instance_valid(model.node):
-				_kill_loose_to_tray(model, game_unit)
+	var tray := RegimentTray.host_tray(game_unit.models[0].node) if not game_unit.models.is_empty() else null
+	if tray != null:
+		_delete_whole_regiment(tray)
 		return
-
-	# Regiment / fallback: permanent delete.
 	for model in game_unit.models:
-		model.is_alive = false
-		model.wounds_current = 0
-		if model.node and is_instance_valid(model.node):
-			if object_manager:
-				object_manager.deselect_object(model.node)
-			model.node.queue_free()
-
-	unit_deleted.emit(game_unit)
-
-	# Broadcast unit deletion to remote peers
-	if network_manager:
-		network_manager.broadcast_unit_delete(game_unit)
+		if is_instance_valid(model.node):
+			_kill_loose_to_tray(model, game_unit)
 
 
 func _delete_terrain(context: Dictionary) -> void:
@@ -1118,6 +1107,10 @@ func _revive_fallen(context: Dictionary) -> void:
 
 ## Revive every dead model of a unit in place (visible + collision + boundary + wounds), broadcast.
 func _revive_unit_models(game_unit: GameUnit) -> void:
+	var reg := army_manager.regiments.get(game_unit.unit_id) as Regiment if army_manager != null else null
+	if reg != null and is_instance_valid(reg.tray) and Regiment.is_pooled_tough1(_collect_toughs(game_unit)):
+		_revive_fallen({"game_unit": game_unit, "regiment_tray": reg.tray})
+		return
 	var pid: int = int(game_unit.unit_properties.get("player_id", 1))
 	var revived := 0
 	for model in game_unit.models:
@@ -1126,7 +1119,7 @@ func _revive_unit_models(game_unit: GameUnit) -> void:
 		revived += 1
 		model.reset_wounds()
 		# Loose models come back from the tray (restore material + spot); regiment models un-hide.
-		if model.node != null and model.node.has_meta(RegimentTray.MEMBER_META):
+		if RegimentTray.host_tray(model.node) != null:
 			OPRArmyManager.set_model_alive_state(model.node, true)
 		elif army_manager != null:
 			army_manager.set_loose_model_dead(model.node, pid, false)
@@ -1182,7 +1175,7 @@ func _revive_selected_dead(context: Dictionary) -> void:
 func _revive_single_model(model: ModelInstance, game_unit: GameUnit) -> void:
 	var pid: int = int(game_unit.unit_properties.get("player_id", 1))
 	model.reset_wounds()
-	if model.node != null and model.node.has_meta(RegimentTray.MEMBER_META):
+	if RegimentTray.host_tray(model.node) != null:
 		OPRArmyManager.set_model_alive_state(model.node, true)
 	elif army_manager != null:
 		army_manager.set_loose_model_dead(model.node, pid, false)
@@ -1258,16 +1251,10 @@ func card_revive(unit: GameUnit) -> void:
 func card_open_wounds(unit: GameUnit) -> void:
 	if unit == null or unit.models.is_empty():
 		return
-	var anchor: Node3D = null
-	for m in unit.models:
-		if m.node != null and is_instance_valid(m.node):
-			anchor = m.node
-			break
-	if anchor != null and anchor.has_meta(RegimentTray.MEMBER_META) and Regiment.is_pooled_tough1(_collect_toughs(unit)):
-		var tray = anchor.get_meta(RegimentTray.MEMBER_META)
-		if is_instance_valid(tray):
-			_open_regiment_wounds_dialog({"regiment_tray": tray})
-			return
+	var reg := army_manager.regiments.get(unit.unit_id) as Regiment if army_manager != null else null
+	if reg != null and is_instance_valid(reg.tray) and Regiment.is_pooled_tough1(_collect_toughs(unit)):
+		_open_regiment_wounds_dialog({"regiment_tray": reg.tray})
+		return
 	var target: ModelInstance = null
 	for m in unit.models:
 		if m.is_alive:
@@ -1344,7 +1331,7 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 
 	# On death/revive: a REGIMENT model keeps AoF:R rank-removal in the block (hidden + reform); a
 	# LOOSE model is parked desaturated on its owner's army tray (revive-only) instead of hidden.
-	var in_regiment: bool = model.node != null and model.node.has_meta(RegimentTray.MEMBER_META)
+	var in_regiment: bool = RegimentTray.host_tray(model.node) != null
 	var pid: int = int(model.unit.unit_properties.get("player_id", 1)) if model.unit != null else 1
 	if new_wounds <= 0 and not model.is_alive:
 		if in_regiment:
@@ -1382,10 +1369,8 @@ func _on_wounds_dialog_closed() -> void:
 func _reform_regiment_for_model(model: ModelInstance) -> void:
 	if model == null or model.node == null or not is_instance_valid(model.node):
 		return
-	if not model.node.has_meta(RegimentTray.MEMBER_META):
-		return
-	var tray = model.node.get_meta(RegimentTray.MEMBER_META)
-	if is_instance_valid(tray) and tray.has_method("reform_from_unit"):
+	var tray := RegimentTray.host_tray(model.node)
+	if tray != null:
 		tray.reform_from_unit(model.unit)
 
 

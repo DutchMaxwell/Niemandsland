@@ -2382,13 +2382,13 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 		landed_k.append(k)
 		landed_dead[uid] = landed_k
 		var m := dp[k] as ModelInstance
-		var in_regiment: bool = m.node != null and is_instance_valid(m.node) and m.node.has_meta(RegimentTray.MEMBER_META)
 		if main.radial_menu_controller != null:
 			main.radial_menu_controller._revive_single_model(m, gu)
 		else:
 			m.reset_wounds()
 		m.wounds_current = clampi(w, 1, maxi(m.wounds_max, 1))
 		m.is_alive = true
+		var in_regiment: bool = m.node != null and is_instance_valid(m.node) and m.node.has_meta(RegimentTray.MEMBER_META)
 		if not in_regiment and m.node != null and is_instance_valid(m.node):
 			m.node.global_position = surface_snap(main, d["at"] as Vector3)
 		models_back += 1

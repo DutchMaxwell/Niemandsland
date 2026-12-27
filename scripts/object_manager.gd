@@ -766,9 +766,9 @@ func _foreign_owner_slot(obj: Node) -> int:
 	var owner := 0
 	if obj.has_meta("opr_player_id"):
 		owner = int(obj.get_meta("opr_player_id"))
-	elif obj.has_meta("game_unit"):
-		var gu = obj.get_meta("game_unit")
-		if gu != null and "unit_properties" in gu:
+	elif obj is Node3D:
+		var gu := UnitUtils.get_game_unit(obj)
+		if gu != null:
 			owner = int(gu.unit_properties.get("player_id", 0))
 	if owner <= 0:
 		return 0
@@ -912,7 +912,7 @@ func _free_play_budget() -> float:
 		if unit == null:
 			continue
 		var spent: float = spent_move_inches(node, unit)
-		var band := _cap_band_inches(_human_bands(node))
+		var band := _cap_band_inches(_human_bands(_cap_model_of(node)))
 		if band - spent < remaining:
 			remaining = band - spent
 			_walked_before_drag = spent / METERS_TO_INCHES
@@ -963,6 +963,8 @@ func _compute_movement_cap_meters() -> float:
 	if _movement_cap == MovementCap.OFF or movement_range_controller == null:
 		return 0.0
 	var models := _selected_model_nodes()
+	if models.is_empty() and _cap_anchor_model_node() != null:
+		models.append(_cap_anchor_model_node())
 	if models.is_empty() or not movement_range_controller.has_method("bands_for_model"):
 		return 0.0
 	if _is_reserve_placement(models[0]):
@@ -993,9 +995,9 @@ func _compute_strict_cap_meters() -> float:
 	# MOVE_GAPS D1 (maintainer, 12.11.): a group drag is capped by its SLOWEST model, so a joined
 	# hero slower than its host (or a host slower than its hero) never moves past its own band.
 	for obj in _drag_start_positions:
-		if obj != node and is_instance_valid(obj) and obj.is_in_group("miniature") \
-				and UnitUtils.get_game_unit(obj) != null:
-			inches = minf(inches, _cap_band_inches(_human_bands(obj)))
+		var member := _cap_model_of(obj)
+		if member != null and member != node and UnitUtils.get_game_unit(member) != null:
+			inches = minf(inches, _cap_band_inches(_human_bands(member)))
 	if inches <= 0.0:
 		return 0.0
 	return inches / METERS_TO_INCHES
@@ -1041,14 +1043,24 @@ func _strict_movement_enforced() -> bool:
 ## The model node the strict cap measures the band from: the dragged anchor itself when it is a
 ## miniature, else (regiment tray) its first live member. null for a non-model drag (terrain/dice).
 func _cap_anchor_model_node() -> Node3D:
-	var a := _drag_anchor_object
-	if a == null or not is_instance_valid(a):
+	var node := _cap_model_of(_drag_anchor_object)
+	if node == null:
+		for obj in _drag_start_positions:
+			if obj is RegimentTray:
+				node = _cap_model_of(obj)
+				if node != null:
+					break
+	return node
+
+
+func _cap_model_of(a: Node3D) -> Node3D:
+	if not is_instance_valid(a):
 		return null
 	if a.is_in_group("miniature"):
 		return a
 	if a is RegimentTray or a.is_in_group(RegimentTray.GROUP):
 		for child in a.get_children():
-			if child is Node3D and child.has_meta("model_instance") and child.is_in_group("miniature"):
+			if child is Node3D and child.has_meta("model_instance") and child.is_in_group("miniature") and not child.get_meta("deleted", false):
 				return child
 	return null
 
@@ -1696,8 +1708,6 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 	var refused: GameUnit = null
 	for obj in objs:
 		var gu := _drag_unit_of(obj)
-		if gu == null and obj is RegimentTray and obj.has_meta("regiment"):   # step 65b: a block moves as its tray
-			gu = (obj.get_meta("regiment") as Regiment).game_unit
 		if gu != null and CoreActivation.result_pending(main, gu):
 			return []
 		if gu != null and bool(main.call("core_drag_blocked", gu, true)):
@@ -1710,9 +1720,7 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 
 
 func _drag_unit_of(node: Node3D) -> GameUnit:
-	if node == null or not is_instance_valid(node) or not node.has_meta("game_unit"):
-		return null
-	return node.get_meta("game_unit") as GameUnit
+	return UnitUtils.get_game_unit(node) if is_instance_valid(node) else null
 
 
 ## The unit whose OPEN activation a drag of `node` moves: a joined Hero walks in his unit's (`CoreActivation.acting`).
@@ -1728,35 +1736,58 @@ func _activation_unit_of(node: Node3D) -> GameUnit:
 ## main owns the turn state + the log/toast; this only restores, and returns true when it snapped back.
 ## Only a REAL move counts, so a plain click on an off-turn unit logs no refusal.
 func _snapback_off_turn_drag() -> bool:
-	var main := get_node_or_null("/root/Main")
-	if main == null or not main.has_method("hotseat_off_turn_drag"):
-		return false
-	var gu: GameUnit = _drag_unit_of(_drag_anchor_object)
-	if gu == null:
-		return false
-	var snap := _drag_moved_at_all() and bool(main.call("hotseat_off_turn_drag", gu))
-	# Fable A6/F6: a unit that already attacked this activation is spent — its later drag snaps back.
-	# Only a REAL move counts, so a plain click on an activated unit logs no refusal.
-	if not snap and _drag_moved_at_all() and main.has_method("attacked_unit_drag_refused"):
-		_drag_drop_id = Time.get_ticks_msec()
-		snap = bool(main.call("attacked_unit_drag_refused", _activation_unit_of(_drag_anchor_object), _drag_distance_in()))
-	# A deployment drop into impassable terrain (a solid board cell) goes back too.
-	if not snap and _drag_moved_at_all() and main.has_method("deploy_drop_refused"):
-		snap = bool(main.call("deploy_drop_refused", gu))
-	if not snap:
+	if not _selection_refused(_drag_start_positions.keys(), _drag_moved_at_all()):
 		return false
 	_restore_drag_start(true)
 	return true
 
 
+## A selection may include scenery, whole blocks and several loose models of one
+## unit. Each unit gets one decision, even if the player picked it up last.
+func _selection_refused(pieces: Array, moved: bool) -> bool:
+	var main := get_node_or_null("/root/Main")
+	var checked := {}
+	for obj in pieces:
+		if not is_instance_valid(obj):
+			continue
+		var unit := _drag_unit_of(obj)
+		if unit == null or checked.has(unit):
+			continue
+		checked[unit] = true
+		var turned := obj is RegimentTray and not is_equal_approx(
+			obj.rotation.y, float(_drag_start_rotations.get(obj, obj.rotation.y)))
+		if _drop_refused(main, obj, unit, moved or turned):
+			return true
+	return false
+
+
+## A pivot moves bases too. Use the same owner and the same gates with or without a pickup.
+func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, moved: bool) -> bool:
+	if main == null or not main.has_method("hotseat_off_turn_drag"):
+		return false
+	if not moved:
+		return false
+	if main.call("hotseat_off_turn_drag", unit):
+		return true
+	if main.has_method("attacked_unit_drag_refused"):
+		if _is_dragging and _drag_drop_id < 0:
+			_drag_drop_id = Time.get_ticks_msec()
+		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in()):
+			return true
+	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", unit)
+
+
 func _restore_drag_start(restore_facing: bool) -> void:
 	var restore_batch: Array = []
+	var turned_back: Array = []
 	for obj in _selected_objects:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
 			continue
 		obj.global_position = _drag_start_positions[obj]
 		if restore_facing:
 			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
+			if obj.has_meta("network_id"):
+				turned_back.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
 		if obj.has_meta("network_id"):
 			restore_batch.append(int(obj.get_meta("network_id")))
 			restore_batch.append(obj.global_position.x)
@@ -1768,6 +1799,8 @@ func _restore_drag_start(restore_facing: bool) -> void:
 			obj.freeze = false
 	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_move_batch(restore_batch)
+		if not turned_back.is_empty():
+			_network_manager.broadcast_rotation_batch(turned_back)
 
 
 func drag_drop_id() -> int:

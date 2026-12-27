@@ -376,6 +376,8 @@ func _transfer(
 			unit.regiment = {"frontage": 1, "network_id": 99001, "tray_rot_y": source.rotation.y}
 	await Import.join(_main, state)
 	_same_block(host, hero, source)
+	if not hero_first:
+		await _delete_block(sender, guest, host, hero, source)
 
 
 func test_host_first_on_receipt_then_replacement_rejoin_and_load() -> void:
@@ -508,6 +510,149 @@ func _living_slots(tray: RegimentTray, guards: GameUnit, hero: GameUnit) -> void
 		)
 
 
+func test_life_width_undo_and_casualties_use_living_slots() -> void:
+	var tray := await _patrol()
+	var reg: Regiment = tray.get_meta("regiment")
+	var guards: GameUnit = reg.game_unit
+	var hero: GameUnit = guards.get_attached_heroes()[0]
+	var width := tray.frontage
+	assert_int(_armies.cycle_selected_regiment_frontage([tray])).is_equal(1)
+	assert_int(tray.frontage).is_not_equal(width)
+	_living_slots(tray, guards, hero)
+	_main.undo_manager.undo()
+	assert_int(tray.frontage).is_equal(width)
+	_living_slots(tray, guards, hero)
+	_armies.apply_regiment_wounds(reg, 6)
+	_living_slots(tray, guards, hero)
+	for m in guards.models:
+		if not m.is_alive:
+			assert_bool(m.node.has_meta(RegimentTray.MEMBER_META)).is_false()
+	_armies.regiment_revive_casualty(tray)
+	_living_slots(tray, guards, hero)
+
+
+func _press(button: Button) -> void:
+	await Boot.settle(get_tree(), 2)
+	var screen := button.get_global_rect().get_center()
+	Boot.motion_canvas(button.get_viewport(), screen)
+	Boot.click_canvas(button.get_viewport(), screen, true)
+	Boot.click_canvas(button.get_viewport(), screen, false)
+	await Boot.settle(get_tree(), 2)
+
+
+func test_life_hero_wounds_leave_the_host_pool_alone() -> void:
+	var tray := await _patrol()
+	var reg: Regiment = tray.get_meta("regiment")
+	var guards: GameUnit = reg.game_unit
+	var hero: GameUnit = guards.get_attached_heroes()[0]
+	var captain: ModelInstance = hero.models[0]
+	var dialog: WoundsDialog = _main.radial_menu_controller.wounds_dialog
+	_main.radial_menu_controller.card_open_wounds(hero)
+	await _press(dialog.minus_button)
+	assert_int(captain.wounds_current).is_equal(captain.wounds_max - 1)
+	_living_slots(tray, guards, hero)
+	await _press(dialog.kill_button)
+	assert_bool(captain.is_alive).is_false()
+	assert_bool(captain.node.has_meta(RegimentTray.MEMBER_META)).is_false()
+	assert_object(captain.node.get_parent()).is_same(_main.object_manager)
+	assert_int(tray.member_offsets().size()).is_equal(30)
+	await _press(dialog.plus_button)
+	assert_int(captain.wounds_current).is_equal(1)
+	assert_int(reg.wounds_taken).is_zero()
+	_living_slots(tray, guards, hero)
+
+
+func test_life_last_rank_releases_the_hero_then_revival_and_load() -> void:
+	var tray := await _patrol()
+	var reg: Regiment = tray.get_meta("regiment")
+	var guards: GameUnit = reg.game_unit
+	var hero: GameUnit = guards.get_attached_heroes()[0]
+	var guard_id := guards.unit_id
+	var hero_id := hero.unit_id
+	var captain: Node3D = hero.models[0].node
+	var camera := _camera()
+	camera.global_position = tray.global_position + Vector3.UP * 1.5
+	await _drag_and_turn(camera, tray, captain, guards.models[0].node, Vector3(0, 0, 0.15))
+	var taken := 0
+	for soldier in guards.models:
+		taken += soldier.wounds_max
+	_armies.apply_regiment_wounds(reg, taken - 1)
+	var resolved := captain.global_transform
+	_armies.regiment_take_casualty(tray)
+	assert_int(guards.get_alive_count()).is_zero()
+	assert_array(tray.member_offsets()).is_empty()
+	assert_bool(captain.has_meta(RegimentTray.MEMBER_META)).is_false()
+	assert_object(captain.get_parent()).is_same(_main.object_manager)
+	assert_bool(captain.global_transform.is_equal_approx(resolved)).is_true()
+	_main.object_manager.select_objects([])
+	await get_tree().physics_frame
+	var viewport := camera.get_viewport()
+	var start := camera.unproject_position(captain.global_position)
+	var end := camera.unproject_position(captain.global_position + Vector3.RIGHT * 0.1)
+	Boot.motion_canvas(viewport, start)
+	Boot.click_canvas(viewport, start, true)
+	assert_array(_main.object_manager.get_selected_objects()).is_equal([captain])
+	Boot.motion_canvas(viewport, end, end - start)
+	await Boot.settle(get_tree(), 2)
+	Boot.click_canvas(viewport, end, false)
+	await get_tree().create_timer(0.3).timeout
+	assert_float(resolved.origin.distance_to(captain.global_position)).is_greater(0.06)
+	var board := BattleSim.capture(_armies)
+	assert_array(board.units[guard_id].positions).is_empty()
+	assert_array(board.units[hero_id].positions).is_equal([captain.global_position])
+	assert_int(board.units[hero_id].kits.size()).is_equal(1)
+	var alone := captain.global_transform
+	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
+	guards = _armies.get_game_unit_by_id(guard_id)
+	hero = _armies.get_game_unit_by_id(hero_id)
+	captain = hero.models[0].node
+	tray = _armies.regiments[guard_id].tray
+	assert_int(_armies.regiments.size()).is_equal(1)
+	assert_array(tray.member_offsets()).is_empty()
+	assert_bool(captain.global_transform.is_equal_approx(alone)).is_true()
+	assert_object(captain.get_parent()).is_same(_main.object_manager)
+	_armies.regiment_revive_casualty(tray)
+	_living_slots(tray, guards, hero)
+	var returned := captain.global_transform
+	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
+	guards = _armies.get_game_unit_by_id(guard_id)
+	hero = _armies.get_game_unit_by_id(hero_id)
+	tray = _armies.regiments[guard_id].tray
+	assert_int(_armies.regiments.size()).is_equal(1)
+	assert_bool(hero.models[0].node.global_transform.is_equal_approx(returned)).is_true()
+	_living_slots(tray, guards, hero)
+
+
+func test_life_detach_remote_wounds_and_card_revive() -> void:
+	var tray := await _patrol()
+	var reg: Regiment = tray.get_meta("regiment")
+	var guards: GameUnit = reg.game_unit
+	var hero: GameUnit = guards.get_attached_heroes()[0]
+	var captain: Node3D = hero.models[0].node
+	var net: Node = _main.network_manager
+	net.sync_model_wounds(hero.unit_id, 0, 0, false)
+	assert_bool(captain.has_meta(RegimentTray.MEMBER_META)).is_false()
+	assert_int(tray.member_offsets().size()).is_equal(30)
+	net.sync_model_wounds(hero.unit_id, 0, 1, true)
+	_living_slots(tray, guards, hero)
+	var resolved := captain.global_transform
+	guards.unit_properties["attached_heroes"] = []
+	hero.unit_properties["attached_to"] = null
+	tray.reform_from_unit(guards)
+	assert_object(captain.get_parent()).is_same(_main.object_manager)
+	assert_bool(captain.global_transform.is_equal_approx(resolved)).is_true()
+	guards.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = guards
+	tray.reform_from_unit(guards)
+	_living_slots(tray, guards, hero)
+	_armies.apply_regiment_wounds(reg, 10)
+	_main.radial_menu_controller.card_revive(guards)
+	assert_int(reg.wounds_taken).is_zero()
+	_living_slots(tray, guards, hero)
+
+
 func test_life_resolved_casualties_release_absent_members_without_reforming() -> void:
 	var tray := await _patrol()
 	var reg: Regiment = tray.get_meta("regiment")
@@ -548,3 +693,156 @@ func _hidden_casualties(tray: RegimentTray) -> void:
 		assert_bool(node.visible).is_false()
 		assert_int(node.collision_layer).is_zero()
 		assert_int(_armies.dead_slot_of(node)).is_equal(-1)
+
+
+func test_return_after_a_quarter_turn_keeps_the_hero_facing_after_load() -> void:
+	AiActRecorder.rules_epoch = HERO_FRONT
+	var army := _list(false, 60)
+	army.units[1].base_width_mm = 60
+	army.units[1].base_depth_mm = 35
+	await Import.accept(_main, army)
+	var guards := _armies.get_game_unit(army.units[0])
+	var hero := _armies.get_game_unit(army.units[1])
+	var tray := _block(_armies, guards, hero)
+	var dialog: WoundsDialog = _main.radial_menu_controller.wounds_dialog
+	_main.radial_menu_controller.card_open_wounds(hero)
+	await _press(dialog.kill_button)
+	dialog.close()
+	assert_bool(hero.models[0].is_alive).is_false()
+	var camera := _camera()
+	camera.global_position = tray.global_position + Vector3.UP * 1.5
+	var before := tray.facing_dir()
+	await _drag_and_turn(
+		camera, tray, guards.models[0].node, guards.models[1].node, Vector3(0, 0, 0.15), true
+	)
+	assert_float(absf(before.dot(tray.facing_dir()))).is_less(0.02)
+	_main.radial_menu_controller.card_revive(hero)
+	_living_slots(tray, guards, hero)
+	_facing(tray, hero)
+	var guard_id := guards.unit_id
+	var hero_id := hero.unit_id
+	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
+	_facing(_armies.regiments[guard_id].tray, _armies.get_game_unit_by_id(hero_id))
+
+
+func _facing(tray: RegimentTray, hero: GameUnit) -> void:
+	assert_int(int(hero.unit_properties.base_width_mm)).is_equal(60)
+	assert_int(int(hero.unit_properties.base_depth_mm)).is_equal(35)
+	var rider: Node3D = hero.models[0].node
+	assert_object(rider.get_parent()).is_same(tray)
+	assert_vector(rider.rotation).is_equal_approx(Vector3.ZERO, Vector3.ONE * 1e-5)
+	assert_vector(rider.global_basis.z.normalized()).is_equal_approx(
+		tray.facing_dir(), Vector3.ONE * 1e-5
+	)
+
+
+func test_return_reanimation_uses_the_reformed_slot() -> void:
+	var tray := await _patrol()
+	var guards: GameUnit = tray.get_meta("regiment").game_unit
+	var hero: GameUnit = guards.get_attached_heroes()[0]
+	_armies.regiment_take_casualty(tray)
+	var dead := guards.models.filter(func(m: ModelInstance) -> bool: return not m.is_alive)
+	assert_int(dead.size()).is_equal(1)
+	assert_bool(dead[0].node.has_meta(RegimentTray.MEMBER_META)).is_false()
+	# Exercise the landing with a distinct loose position, independent of the army book.
+	var entry := {
+		"unit": guards.unit_id,
+		"dead": 0,
+		"wounds": 1,
+		"at": tray.global_position + Vector3.RIGHT * 0.3
+	}
+	var landed := CoreActivation._land_reanimation(
+		_main,
+		guards,
+		[entry],
+		[],
+		{guards.unit_id: guards.get_alive_models()},
+		{guards.unit_id: dead}
+	)
+	assert_int(landed.models).is_equal(1)
+	_living_slots(tray, guards, hero)
+
+
+func _delete_block(
+	sender: Node, guest: Seat, host: GameUnit, hero: GameUnit, source: RegimentTray
+) -> void:
+	var net: Seat = sender.network_manager
+	sender.radial_menu_controller.network_manager = net
+	var at: Transform3D = hero.models[0].node.global_transform
+	sender.object_manager.select_objects([source])
+	assert_array(sender.object_manager.get_selected_objects()).is_equal([source])
+	var key := InputEventKey.new()
+	key.keycode = KEY_DELETE
+	key.physical_keycode = KEY_DELETE
+	key.pressed = true
+	sender.get_viewport().push_input(key)
+	assert_int(net.relay(guest, "sync_unit_delete")).is_equal(1)
+	await Boot.settle(get_tree(), 3)
+	for manager: OPRArmyManager in [net.army_manager, _armies]:
+		assert_int(manager.get_game_unit_by_id(host.unit_id).get_alive_count()).is_zero()
+		assert_bool(manager.regiments.has(host.unit_id)).is_false()
+		var captain := manager.get_game_unit_by_id(hero.unit_id)
+		assert_bool(captain.is_attached()).is_false()
+		assert_int(captain.get_alive_count()).is_equal(1)
+		var rider: Node3D = captain.models[0].node
+		assert_bool(is_instance_valid(rider)).is_true()
+		if is_instance_valid(rider):
+			assert_object(rider.get_parent()).is_same(manager.object_manager)
+			assert_bool(rider.has_meta(RegimentTray.MEMBER_META)).is_false()
+			assert_bool(rider.global_transform.is_equal_approx(at)).is_true()
+
+
+func test_first_warrior_falls_while_the_army_is_dropping() -> void:
+	AiActRecorder.rules_epoch = HERO_FRONT
+	var army := _list(false, 25)
+	_armies.armies[army.player_id] = army
+	# Awaiting spawn_army would already have formed the block.
+	_armies.spawn_army(army)
+	for frame in 90:
+		if _armies.army_trays.has(1) and _armies.army_trays[1].visible:
+			break
+		await get_tree().process_frame
+	assert_float(_armies.army_trays[1].position.y).is_greater(0.0)
+	var guards := _armies.get_game_unit(army.units[0])
+	var hero := _armies.get_game_unit(army.units[1])
+	assert_bool(_armies.regiments.has(guards.unit_id)).is_false()
+	var first: CollisionObject3D = guards.models[0].node
+	var start := []
+	for model in guards.models:
+		start.append({"model": model, "at": model.node.global_position})
+	var hit := {"at": first.global_position, "slot": 0, "dead": true, "wounds_left": 0}
+	var loss := {"unit": guards.unit_id, "models": [hit], "loss_line": true}
+	await CoreActivation.land_step(_main, null, [loss], start, {})
+	assert_int(_armies.dead_slot_of(first)).is_greater(-1)
+	assert_bool(_armies.settle_regiment_drops()).is_true()
+	var reg: Regiment = _armies.regiments[guards.unit_id]
+	var tray: RegimentTray = reg.tray
+	assert_int(reg.wounds_taken).is_equal(1)
+	assert_int(reg.picked.get(0, 0)).is_equal(1)
+	assert_object(first.get_parent()).is_same(tray)
+	assert_bool(first.visible).is_false()
+	assert_int(first.collision_layer).is_zero()
+	assert_bool(first.has_meta("revive_transform")).is_false()
+	assert_bool(first.has_meta(RegimentTray.MEMBER_META)).is_false()
+	assert_int(_armies.dead_slot_of(first)).is_equal(-1)
+	var camera := _camera()
+	camera.global_position = tray.global_position + Vector3.UP * 1.5
+	await _drag_and_turn(
+		camera, tray, guards.models[2].node, hero.models[0].node, Vector3(0, 0, 0.15)
+	)
+	_living_slots(tray, guards, hero)
+	var dialog: WoundsDialog = _main.radial_menu_controller.wounds_dialog
+	_main.radial_menu_controller.card_open_wounds(guards)
+	assert_str(dialog.wounds_label.text).is_equal("9 / 10")
+	await _press(dialog.minus_button)
+	assert_int(reg.wounds_taken).is_equal(2)
+	assert_int(guards.get_alive_count()).is_equal(8)
+	assert_bool(guards.models[1].is_alive).is_true()
+	await _press(dialog.heal_full_button)
+	assert_int(reg.wounds_taken).is_zero()
+	assert_dict(reg.picked).is_empty()
+	assert_int(guards.get_alive_count()).is_equal(10)
+	assert_bool(first.visible).is_true()
+	assert_int(first.collision_layer).is_greater(0)
+	_living_slots(tray, guards, hero)

@@ -1,0 +1,318 @@
+extends GdUnitTestSuite
+## A block is picked through a real member and dragged as the tray, including on refusal.
+
+const Boot := preload("res://test/e2e/e2e_boot.gd")
+const Import := preload("res://test/support/army_import_flow.gd")
+const RollOff := preload("res://test/support/roll_off_facade.gd")
+const HERO_FRONT := 200  # The core's AoF:R Hero front-row epoch.
+
+var _before: Array
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _armies: OPRArmyManager
+var _epoch: int
+var _enforce: bool
+
+
+func before_test() -> void:
+	_epoch = AiActRecorder.rules_epoch
+	_enforce = GraphicsSettings.enforce_movement_limit
+	Boot.arm_harness_mode()
+	_before = Boot.root_children(get_tree())
+	_runner = scene_runner(Boot.MAIN_SCENE)
+	_main = _runner.scene()
+	await Boot.settle(get_tree(), 6)
+	_armies = _main.opr_army_manager
+
+
+func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch
+	GraphicsSettings.enforce_movement_limit = _enforce
+	Boot.free_stray_root_nodes(get_tree(), _before)
+
+
+func _list(hero_first: bool, base_mm: int) -> OPRApiClient.OPRArmy:
+	var host := {
+		"id": "guards", "selectionId": "a", "name": "Guards", "size": 10, "bases": {"square": "25"}
+	}
+	var hero := {
+		"id": "captain",
+		"selectionId": "b",
+		"joinToUnit": "a",
+		"name": "Captain",
+		"size": 1,
+		"bases": {"square": str(base_mm)},
+		"rules": ["Hero", "Tough(3)"]
+	}
+	var army := _armies.api_client.build_army_offline(
+		{
+			"gameSystem": "aofr",
+			"name": "Patrol",
+			"units": [hero, host] if hero_first else [host, hero]
+		}
+	)
+	army.player_id = 1
+	return army
+
+
+func _camera() -> Camera3D:
+	var camera := Camera3D.new()
+	_main.add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 0.9
+	camera.global_position = Vector3(0, 1.5, 0)
+	camera.rotation.x = -PI / 2
+	camera.make_current()
+	return camera
+
+
+func _import_block(player: int) -> RegimentTray:
+	AiActRecorder.rules_epoch = HERO_FRONT
+	var army := _list(false, 25)
+	army.player_id = player
+	await Import.accept(_main, army)
+	var guards := _armies.get_game_unit(army.units[0])
+	var tray: RegimentTray = _armies.regiments[guards.unit_id].tray
+	var camera := _camera()
+	camera.global_position += tray.global_position
+	return tray
+
+
+func _play(level: int) -> void:
+	_armies.current_round = 1
+	_armies.rules_automation = level
+	_armies.game_phase = OPRArmyManager.GamePhase.PLAYING
+
+
+func _drag(tray: RegimentTray, drag_m: Vector3, turn := false, selection: Array = []) -> void:
+	var camera: Camera3D = _main.get_viewport().get_camera_3d()
+	var pick: Node3D = UnitUtils.get_game_unit(tray).models[0].node
+	camera.global_position = tray.global_position + Vector3.UP * 1.5
+	var viewport := camera.get_viewport()
+	var manager: ObjectManager = _main.object_manager
+	# The import panel can still take a click near the centre as it fades out.
+	var loading := func(node: Node) -> bool: return node is LoadingOverlay
+	var deadline := Time.get_ticks_msec() + 3000
+	while get_tree().root.get_children().any(loading) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(get_tree().root.get_children().any(loading)).is_false()
+	manager.select_objects(selection)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var at := camera.unproject_position(pick.global_position)
+	var origin := camera.project_ray_origin(at)
+	var ray := PhysicsRayQueryParameters3D.create(
+		origin, origin + camera.project_ray_normal(at) * 3.0
+	)
+	var hit := camera.get_world_3d().direct_space_state.intersect_ray(ray)
+	assert_object(hit.get("collider")).is_same(pick)
+	var to := camera.unproject_position(pick.global_position + drag_m)
+
+	Boot.motion_canvas(viewport, at)
+	Boot.click_canvas(viewport, at, true)
+	assert_array(manager.get_selected_objects()).is_equal(
+		[tray] if selection.is_empty() else selection
+	)
+	Boot.motion_canvas(viewport, to, to - at)
+	await Boot.settle(get_tree(), 2)
+	if turn:
+		manager.step_regiment_cursor_rotation(0.1)
+	Boot.click_canvas(viewport, to, false)
+	await get_tree().create_timer(0.3).timeout
+
+
+func _same(tray: RegimentTray, pose: Transform3D) -> void:
+	assert_vector(tray.global_position).is_equal_approx(pose.origin, Vector3.ONE * 1e-5)
+	assert_vector(tray.global_basis.z).is_equal_approx(pose.basis.z, Vector3.ONE * 1e-5)
+
+
+func _logged(part: String) -> bool:
+	for line in _main.battle_log.entries():
+		if str(line.text).contains(part):
+			return true
+	return false
+
+
+func test_wrong_turn_restores_the_tray_and_members_then_manual_walks() -> void:
+	var tray := await _import_block(2)
+	_play(RulesAutomation.Level.AUTOMATIC)
+	var pose := tray.global_transform
+	var hero: Node3D = UnitUtils.get_game_unit(tray).get_attached_heroes()[0].models[0].node
+	var spot := hero.global_position
+	await _drag(tray, Vector3(0.1, 0, 0.06), true)
+	_same(tray, pose)
+	assert_vector(hero.global_position).is_equal_approx(spot, Vector3.ONE * 1e-5)
+	assert_bool(_logged("is not on turn")).is_true()
+	_play(RulesAutomation.Level.MANUAL)
+	await _drag(tray, Vector3(0.1, 0, 0.06))
+	assert_float(tray.global_position.distance_to(pose.origin)).is_greater(0.08)
+
+
+func test_shot_locks_a_drag() -> void:
+	var tray := await _import_block(1)
+	_play(RulesAutomation.Level.MANUAL)
+	UnitUtils.get_game_unit(tray).unit_properties.shot_round = _armies.current_round
+	var pose := tray.global_transform
+	await _drag(tray, Vector3(0.1, 0, 0.06), true)
+	_same(tray, pose)
+	assert_bool(_logged("has already shot")).is_true()
+
+
+func test_solo_deployment_refuses_solid_ground_under_a_member() -> void:
+	var tray := await _import_block(1)
+	# Deployment ignores units on a side tray. Walk onto the table before the contested drop.
+	_main.get_viewport().get_camera_3d().size = 3.0
+	await _drag(tray, -tray.global_position)
+	assert_vector(tray.global_position).is_equal_approx(Vector3.ZERO, Vector3.ONE * 0.002)
+	SoloHarness.start(_main)
+	var roll := RollOff.new(_main)
+	roll.set_solo_fsm({"phase": "main"})
+	var overlay: Node3D = _main.terrain_overlay
+	var pose := tray.global_transform
+	var leg := Vector3(0.1, 0, 0.06)
+	var pick: Node3D = UnitUtils.get_game_unit(tray).models[0].node
+	overlay.grid_cells[overlay.world_to_cell(pick.global_position + leg)] = (
+		overlay.TerrainType.CONTAINER
+	)
+	await _drag(tray, leg)
+	_same(tray, pose)
+	assert_bool(_logged("the drop goes back")).is_true()
+	roll.set_solo_fsm({})
+
+
+func _second_guard() -> OPRApiClient.OPRUnit:
+	var army := _list(false, 25)
+	var guard: OPRApiClient.OPRUnit = army.units[0]
+	guard.id = "second"
+	guard.selection_id = "second"
+	guard.name = "Rear Guard"
+	return guard
+
+
+## Use the real drag and batch encoders with two seats and a recording transport.
+class DragRoom:
+	extends "res://scripts/network_manager.gd"
+	var human := true
+	var angles := []
+
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func get_my_player_slot() -> int:
+		return 1
+
+	func slot_has_human_peer(_slot: int) -> bool:
+		return human
+
+	func send_command(kind: String, data: Variant = {}, _peer: int = 0) -> bool:
+		if kind == "rpc" and data.m == "rotate_objects_batch_networked":
+			angles.append(data.a[0])
+		return true
+
+
+func _network() -> DragRoom:
+	var room := DragRoom.new()
+	_main.add_child(room)
+	preload("res://test/support/reserve_facade.gd").connect_drag_owner(_main, room)
+	return room
+
+
+func test_deployment_respects_the_other_seat_free_move_and_the_computer() -> void:
+	var tray := await _import_block(2)
+	var room := _network()
+	var manager: ObjectManager = _main.object_manager
+	var pose := tray.global_transform
+	var leg := Vector3.RIGHT * 0.1
+	await _drag(tray, leg)
+	_same(tray, pose)
+	manager.host_free_move = true
+	await _drag(tray, leg)
+	assert_float(tray.global_position.x - pose.origin.x).is_equal_approx(0.1, 0.002)
+	manager.host_free_move = false
+	_main.solo_ai_slots = {2: true}
+	pose = tray.global_transform
+	await _drag(tray, leg)
+	_same(tray, pose)
+	room.human = false
+	await _drag(tray, leg)
+	assert_float(tray.global_position.x - pose.origin.x).is_equal_approx(0.1, 0.002)
+
+
+func test_refused_drop_sends_the_original_facing_after_the_live_turn() -> void:
+	var tray := await _import_block(1)
+	var room := _network()
+	_play(RulesAutomation.Level.MANUAL)
+	UnitUtils.get_game_unit(tray).unit_properties.shot_round = _armies.current_round
+	var pose := tray.global_transform
+	var yaw := tray.rotation.y
+	await _drag(tray, Vector3(0.1, 0, 0.06), true)
+	_same(tray, pose)
+	assert_int(room.angles.size()).is_greater_equal(2)
+	if not room.angles.is_empty():
+		assert_float(absf(room.angles.front()[1] - yaw)).is_greater(0.01)
+		assert_array(room.angles.back()).is_equal([tray.get_meta("network_id"), yaw])
+
+
+func test_loose_unit_in_the_selection_can_refuse_a_drop() -> void:
+	var army := _list(false, 25)
+	var second := await _second_guard()
+	second.game_system = "aof"
+	army.units.append(second)
+	await Import.accept(_main, army)
+	_camera().size = 3.0
+	var guard := _armies.get_game_unit(army.units[0])
+	var tray: RegimentTray = _armies.regiments[guard.unit_id].tray
+	var loose := _armies.get_game_unit(second)
+	var model: Node3D = loose.models[0].node
+	assert_object(UnitUtils.get_game_unit(model)).is_same(loose)
+	# Deployment checks a unit once its centre has left the side tray.
+	var selection := [tray]
+	for member in loose.get_alive_models():
+		selection.append(member.node)
+	await _drag(tray, -tray.global_position, false, selection)
+	var pose := tray.global_transform
+	var start := model.global_position
+	var leg := Vector3(0.1, 0, 0.06)
+	var end := start + leg
+	SoloHarness.start(_main)
+	var roll := RollOff.new(_main)
+	roll.set_solo_fsm({"phase": "main"})
+	var overlay: Node3D = _main.terrain_overlay
+	overlay.grid_cells[overlay.world_to_cell(end)] = overlay.TerrainType.CONTAINER
+	await _drag(tray, leg, false, selection)
+	_same(tray, pose)
+	assert_vector(model.global_position).is_equal_approx(start, Vector3.ONE * 1e-5)
+	assert_bool(_logged("the drop goes back")).is_true()
+	roll.set_solo_fsm({})
+
+
+func test_a_ruin_first_in_the_selection_still_obeys_the_slower_block() -> void:
+	AiActRecorder.rules_epoch = HERO_FRONT
+	var army := _list(false, 25)
+	var first: OPRApiClient.OPRUnit = army.units[0]
+	var second := await _second_guard()
+	first.special_rules.assign(["Fast"])
+	second.special_rules.assign(["Slow"])
+	army.units.append(second)
+	await Import.accept(_main, army)
+	_camera()
+	_play(RulesAutomation.Level.MANUAL)
+	GraphicsSettings.enforce_movement_limit = true
+	var manager: ObjectManager = _main.object_manager
+	manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	var fast := _armies.get_game_unit(first)
+	var slow := _armies.get_game_unit(second)
+	var front: RegimentTray = _armies.regiments[fast.unit_id].tray
+	var rear: RegimentTray = _armies.regiments[slow.unit_id].tray
+	var ruin := manager.spawn_sandbox_terrain(
+		"urban_ruin_small_1f", ObjectManager.SandboxPropKind.RUIN, Vector3.ZERO, false
+	)
+	var ranges: Node = manager.movement_range_controller
+	var band: float = ranges.ui_bands_for_model(slow.models[0].node).advance
+	assert_float(float(ranges.ui_bands_for_model(fast.models[0].node).advance)).is_greater(band)
+	var from := front.global_position
+	var rear_start := rear.global_position
+	await _drag(front, Vector3.RIGHT * 0.26, false, [ruin, front, rear])
+	var leg := front.global_position - from
+	assert_float(leg.x).is_equal_approx(band * 0.0254, 0.001)
+	assert_vector(rear.global_position - rear_start).is_equal_approx(leg, Vector3.ONE * 0.001)
