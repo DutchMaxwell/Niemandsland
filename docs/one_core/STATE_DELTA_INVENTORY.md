@@ -70,7 +70,7 @@ same commit as the struct change.
 | `positions` | battle_sim.gd:2109 | landings; `land_delta` for a core step (HR-POS, `UnitDelta::positions`) | X/Z mm per living model | no |
 | `wounds` | battle_sim.gd:2111 | landings only | per model | no |
 | `radii` | battle_sim.gd:2098 | no | no | no (capture input) |
-| `base_turns` | not yet (table capture lands in M6) | no | no | no (capture input) |
+| `base_turns` | battle_sim.gd `capture` (oval bases from epoch 240) | no | no | no (capture input) |
 | `kits` | battle_sim.gd:2099 | no | no | no (capture input) |
 | `kit_names` | battle_sim.gd:2040 | no | no | no (capture input) |
 | `command_epoch` | `AiActRecorder.rules_epoch` | no | no | no (fixed input that keeps bearer fields out of older Firefight games) |
