@@ -18271,7 +18271,13 @@ func _map_pick_open() -> bool:
 
 
 func _close_map_editor_for_guest() -> void:
-	if map_layout_editor == null or not map_layout_editor.visible or _map_pick_open():
+	if map_layout_editor == null:
+		return
+	if map_layout_editor.save_file_dialog:
+		map_layout_editor.save_file_dialog.hide()
+	if map_layout_editor.load_file_dialog:
+		map_layout_editor.load_file_dialog.hide()
+	if not map_layout_editor.visible or _map_pick_open():
 		return
 	for question: String in ["ClearConfirm", "LoadConfirm"]:
 		var node := map_layout_editor.get_node_or_null(question)
@@ -18284,6 +18290,8 @@ func _close_map_editor_for_guest() -> void:
 
 func _apply_map_host_role(guest: bool) -> void:
 	_set_map_layout_guest(guest)
+	if map_layout_editor != null:
+		map_layout_editor.set_guest_locked(guest)
 	if guest:
 		_close_map_editor_for_guest()
 
