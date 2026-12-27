@@ -54,3 +54,22 @@ fn the_bar_for_a_hopeless_charge_weighs_both() {
         assert_eq!(chosen(&st, &statics, epoch), [offered.then_some(2); 2], "at {epoch}");
     }
 }
+
+/// Of two enemies the unit goes for the one both together hurt most: alone the squad picks the soft one, the Hero's Deadly blade the tough one.
+#[test]
+fn the_score_weighs_both() {
+    for (epoch, first) in [(NEW - 1, 2), (NEW, 3)] {
+        let (mut st, mut statics) = table([true, true], epoch);
+        statics[1].melee = vec![ShootProfile { deadly: 3, ..gun("Blade", 4, 0) }];
+        statics[1].ctx.quality = 4;
+        let enemy = st.positions[2][0];
+        (st.positions[3], st.alive[3], st.wounds[3]) = (vec![[enemy[0], 0.0, enemy[2] + 4.0 * IN2M]], 1, vec![60]);
+        Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+        st.player[3] = st.player[2];
+        statics[3] = statics[2].clone();
+        (statics[2].ctx.defense, statics[2].ctx.tough) = (6, 1);
+        (statics[3].ctx.defense, statics[3].ctx.tough) = (4, 3);
+        let picked = crate::menu::best_charge(&st, &super::lent_moves::open_ground(), &statics, 0, &mut Scratch::default(), crate::menu::Tuning::default(), epoch, None);
+        assert_eq!(picked, Some(first), "at {epoch}");
+    }
+}
