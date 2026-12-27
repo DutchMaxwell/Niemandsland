@@ -18350,6 +18350,7 @@ func _start_tutorial() -> void:
 		"radial_menu": radial_menu_controller.radial_menu,
 		"wounds_dialog": radial_menu_controller.wounds_dialog,
 		"casts_dialog": radial_menu_controller.casts_dialog,
+		"battle_log_panel": battle_log_panel,
 		"marker_dialog": radial_menu_controller.marker_dialog,
 		"table": table,
 		"map_layout": map_layout_editor,
