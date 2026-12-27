@@ -234,14 +234,14 @@ class Seat:
 		return true
 
 	func send_command(type: String, payload: Variant = {}, _target: int = 0) -> bool:
-		wire.append({"t": type, "p": payload})
+		wire.append({"t": type, "p": payload, "n": number_for(type, payload)})   # the table it was sent from
 		return true
 
 	func relay(other: Seat, prefix: String) -> int:
 		var sent := 0
 		for f in wire:
 			if f.t == "rpc" and str(f.p.m).begins_with(prefix):
-				other._on_raw_command(get_my_peer_id(), MPCommand.encode(f.t, 1, f.p))
+				other._on_raw_command(get_my_peer_id(), MPCommand.encode(f.t, 1, f.p, f.n))
 				sent += 1
 		wire.clear()
 		return sent

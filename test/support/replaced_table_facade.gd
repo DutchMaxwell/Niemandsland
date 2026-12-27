@@ -9,6 +9,24 @@ static func clear_table(main: Node) -> void:
 	await main._do_clear_all()
 
 
+## The HUD menu's Clear Table is pressed: the question opens.
+static func open_clear_question(main: Node) -> void:
+	main._on_clear_all()
+
+
+## A guest's Clear Table arriving at the host, confirmed on the table `number`.
+static func guest_asks_to_clear(main: Node, number: Array, peer := 2) -> void:
+	await main._on_clear_table_requested(number, peer)
+
+
+static func match_is_over(main: Node) -> bool:
+	return main._solo_game_finished
+
+
+static func end_the_match(main: Node) -> void:
+	main._solo_game_finished = true
+
+
 ## The board this table proposed and the other one has not answered yet.
 static func new_board_asked(main: Node) -> Dictionary:
 	return main._new_board_asked
@@ -78,7 +96,7 @@ static func remote_clear(table: SkirmishTable, count := 1) -> void:
 ## The same live clear at a main scene; `count` is the host's after the clear (negative sends no number).
 static func remote_clear_on(main: Node, count := -1, net: Node = null) -> void:
 	var n: Node = net if net != null else main.network_manager
-	n.callv("clear_objects_networked", [] if count < 0 else [[ROOM, count]])
+	n.callv("clear_objects_networked", [[] if count < 0 else [ROOM, count], true])
 	main.object_manager.clear_all_objects(false)
 
 

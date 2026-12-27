@@ -682,6 +682,9 @@ func _ready() -> void:
 	network_manager.player_connected.connect(_on_player_joined)
 	network_manager.player_disconnected.connect(_on_player_left)
 	network_manager.remote_table_clearing.connect(_end_play_on_replaced_table)
+	network_manager.army_cut.connect(_drop_streams)
+	network_manager.remote_table_cleared.connect(_after_clear_table)
+	network_manager.clear_table_requested.connect(_on_clear_table_requested)
 	network_manager.command_received.connect(_on_network_command)
 	network_manager.peer_version_validated.connect(_on_peer_version_validated)
 	network_manager.guest_refused.connect(_on_guest_refused)
@@ -13306,14 +13309,37 @@ func _on_clear_all() -> void:
 	_show_action_confirm(
 		"Clear Table",
 		"Remove ALL objects from the table?\nThis clears every model, army and terrain piece and cannot be undone.",
-		"Clear Table", _do_clear_all)
+		"Clear Table", _do_clear_all.bind(network_manager.table_number.wire()))
 
 
-func _do_clear_all() -> void:
+## A guest asks the host's table to clear for everybody. It may ask only for the table that stands on its own screen.
+func _on_clear_table_requested(asked_on: Array, from_peer: int) -> void:
+	await save_manager.restore_settled()   # a game or an army that is just being built here
+	if network_manager.table_number.builds(from_peer):
+		print("[Network] Clear Table of peer %d dropped: its table does not stand yet" % from_peer)
+		return
+	_do_clear_all(asked_on)
+
+
+## `asked_on` is the number of the table the player was asked about. The table may be gone by the time its turn comes.
+func _do_clear_all(asked_on: Array = network_manager.table_number.wire()) -> void:
+	if network_manager.follows_a_host():
+		if not network_manager.ask_host_to_clear(asked_on):
+			_show_toast("Not connected to the host. The table was not cleared.")
+		return
 	await TableLeaving.finish(self)
-	_tutorial_table = false
+	if asked_on != network_manager.table_number.wire():
+		print("[Network] Clear Table dropped: that table is gone already")
+		return
 	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
-	object_manager.clear_all_objects()
+	network_manager.broadcast_clear(true)
+	object_manager.clear_all_objects(false)
+	_after_clear_table()
+
+
+## What a clear leaves to do once the units are gone, on every screen of the room.
+func _after_clear_table() -> void:
+	_tutorial_table = false
 	if terrain_overlay != null:
 		terrain_overlay.clear_scout_phase_overlay()
 	sync_scout_phase_overlay()
@@ -13326,16 +13352,18 @@ func _do_clear_all() -> void:
 
 
 ## Clear Table removes the Map Layout objectives and who holds them with the rest of the table (terrain,
-## models and armies are gone too). The editor's list is the owner; its change signal rebuilds the overlay
-## and tells the other peers.
+## models and armies are gone too), on this screen: every table of the room does it for itself.
 func _clear_map_objectives() -> void:
-	if map_layout_editor == null or map_layout_editor.mission_objectives.is_empty():
+	if map_layout_editor == null or terrain_overlay == null:
 		return
-	var n: int = map_layout_editor.mission_objectives.size()
+	# Only the player who set them has them in the editor, the markers stand on every screen.
+	var n := maxi(map_layout_editor.mission_objectives.size(), terrain_overlay.get_objectives().size())
+	if n == 0:
+		return
 	map_layout_editor.mission_objectives.clear()
 	map_layout_editor._update_objectives_status()
 	map_layout_editor.grid_container.queue_redraw()
-	map_layout_editor.objectives_changed.emit(map_layout_editor.mission_objectives)
+	terrain_overlay.update_objectives([])
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Objectives cleared (Clear Table): %d marker%s and their holders removed" % [n, "s" if n != 1 else ""], true)
@@ -15446,6 +15474,7 @@ func _on_table_size_chosen(size_feet: Vector2, dialog: Window = null, biome_name
 ## Set table to specific size and clear objects
 func _set_table_size(size_feet: Vector2) -> void:
 	# Clear existing objects
+	network_manager.table_number.raise()   # a guest leaves a clear alone that names no newer table
 	object_manager.clear_all_objects()
 
 	# Rebuild table (the ground mist resizes via the table_resized signal)
@@ -17289,6 +17318,7 @@ func _end_play_on_replaced_table(table_gone := true, clear_marks := true) -> voi
 			network_manager.table_number.raise()
 		network_manager.reset_ready_state()
 		_update_game_phase_ui()
+		_drop_streams(false)   # an army that was arriving belongs to the old table
 	_on_load_replacing_table(table_gone)
 	if clear_marks:
 		_clear_old_table_marks()
