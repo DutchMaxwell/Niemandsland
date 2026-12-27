@@ -168,8 +168,13 @@ func test_a_mission_reserve_on_the_table_is_not_released() -> void:
 	var rescue := _on_table(2, "Rescue Team", -4.0)
 	rescue.unit_properties["ambush_reserve"] = true
 	rescue.unit_properties["mission_reserve"] = true
+	var ordinary := _on_table(2, "Stalkers", 4.0)
+	ordinary.unit_properties["ambush_reserve"] = true
 	var since := _t.net.wire.size()
-	Reserve.set_aside_offtable_ambush(_t.main)
+	Reserve.set_aside_offtable_ambush(_t.main, true)
+	assert_bool(SoloController.unit_in_reserve(ordinary)) \
+		.override_failure_message("the release call did not release the ordinary held unit on the table").is_false()
+	assert_str(_log_text()).contains("Stalkers deploys normally — Ambush not used")
 	assert_bool(SoloController.unit_in_reserve(rescue)) \
 		.override_failure_message("a mission reserve was released as if it were Ambush").is_true()
 	assert_bool(_visibility_frame(rescue, false, since)) \
@@ -264,6 +269,10 @@ func test_switching_automation_off_and_on_during_play_keeps_a_placed_held_squad_
 		.override_failure_message("the held squad is no longer offered in the next round") \
 		.is_true()
 	assert_bool(SoloController.may_arrive_this_round(held, 2)).is_true()
+	_t.main.opr_army_manager.current_round = 3
+	assert_bool(Reserve.ready_in_round(_t.main, 3, 1, "hotseat").has(held)) \
+		.override_failure_message("the waiting squad is not in P1's round-3 arrival choice") \
+		.is_true()
 
 
 ## The same during play online: the held guest squad keeps its mark, no release frame or line is sent,
@@ -292,6 +301,10 @@ func test_switching_automation_off_and_on_during_play_keeps_a_placed_held_squad_
 		.override_failure_message("the held guest squad is no longer offered in the next round") \
 		.is_true()
 	assert_bool(SoloController.may_arrive_this_round(held, 2)).is_true()
+	_t.main.opr_army_manager.current_round = 3
+	assert_bool(Reserve.ready_in_round(_t.main, 3, 2, "online").has(held)) \
+		.override_failure_message("the waiting guest squad is not in P2's round-3 arrival choice") \
+		.is_true()
 
 
 ## A solo guided deployment with no NACHTMAHR units left and one held Ambush unit on the player's tray,
