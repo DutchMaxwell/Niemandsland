@@ -781,7 +781,7 @@ fn charge_path_blocked(
         start,
         target,
         radius,
-        band: crate::gate::charge_band_in(state, statics, i, e),
+        band: crate::gate::own_charge_in(state, statics, Some(terrain), i, e),
         cap_in: 0.0,
         mover,
         foe: group(e),
@@ -804,7 +804,7 @@ pub(crate) fn charge_executes_at(
     if !rule_on(epoch, EPOCH_73_V36) || !terrain.is_valid() {
         return true;
     }
-    let band = crate::model_allowance::charge_band(state, i, epoch, |m| crate::gate::charge_band_in(state, statics, m, e));
+    let band = crate::model_allowance::charge_band(state, i, epoch, |m| crate::gate::own_charge_in(state, statics, Some(terrain), m, e));
     crate::mv::step::MoveRules { rules_epoch: epoch }.charge_reaches_contact(state, terrain, i, e, band, true)
 }
 
