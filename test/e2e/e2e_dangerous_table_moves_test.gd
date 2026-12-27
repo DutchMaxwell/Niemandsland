@@ -501,7 +501,7 @@ func test_next_round_waits_for_the_pending_morale() -> void:
 	await _end_with([6])
 	await _over()
 	assert_int(_morale_tests("Runner")).override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
-	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("the pending snapshot was not cleared").is_false()
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("the pending snapshot was not cleared").is_true()
 	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable after End").is_true()
 	await _until("the round does not advance", func() -> bool: return _t.main.opr_army_manager.current_round == 2)
 
@@ -580,6 +580,7 @@ func _fall_table(epoch: int, dash: bool, danger := true) -> Array:
 	if l.is_empty():
 		return []
 	_runner = _t.unit("gff", 1, "Runner", 4, 1, 0.0, 0.0, {}, ["Dash"] if dash else [])
+	_runner.unit_properties["faction_folder"] = "custodian_brothers"
 	_t.unit("gff", 2, "Guard", 1, 18, 12.0, 0.0, BLADE)
 	var spots := [Vector3.ZERO, Vector3(-1.35 * INCH, 0, 0), Vector3(-0.675 * INCH, 0, 1.169 * INCH),
 		Vector3(-0.675 * INCH, 0, -1.169 * INCH)]
@@ -631,7 +632,7 @@ func test_a_fall_regroup_keeps_the_end_sequence(dash: bool, test_parameters := [
 		await _end_with([6])
 		await _over()
 	assert_int(_morale_tests("Runner")).override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
-	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("the pending snapshot was not cleared").is_false()
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("the pending snapshot was not cleared").is_true()
 	assert_int(_t.count("Jump: Runner model")).override_failure_message("the fall's jump rolled again:\n" + _said()).is_equal(jumps)
 
 
