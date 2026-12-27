@@ -4818,7 +4818,7 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	return true
 
 
-## Measure each block at the tray centre and each model outside the ranks at its own base.
+## Measure every member of a tray at its centre and each loose model at its own base.
 ## Count drops since the last move opened plus the current drag, falling back to straight distance.
 static func _walked_in(main, gu: GameUnit) -> float:
 	var last := _last_move(gu)
@@ -4836,7 +4836,7 @@ static func _walked_in(main, gu: GameUnit) -> float:
 	var pieces := {}
 	for m in (main._solo_combat_unit(gu) as GameUnit).get_alive_models_with_attached():
 		var tray := m.node.get_parent() as RegimentTray
-		pieces[tray if tray != null and tray.in_ranks(m.node) else m.node] = true
+		pieces[tray if tray != null else m.node] = true
 	var x := 0.0
 	for piece: Node3D in pieces:
 		var id := int(piece.get_meta("network_id", 0))

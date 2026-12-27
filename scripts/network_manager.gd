@@ -1564,8 +1564,8 @@ func sync_unit_delete(unit_id: String) -> void:
 				if army_manager.object_manager != null:
 					army_manager.object_manager.deselect_object(model.node)
 				model.node.queue_free()
-		army_manager.retire_regiment(game_unit)
 		remote_unit_deleted.emit(game_unit)
+		army_manager.retire_regiment(game_unit)
 
 
 ## RPC: Sync object rotation (unreliable for performance)

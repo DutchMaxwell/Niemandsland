@@ -1004,6 +1004,7 @@ func _delete_whole_regiment(tray: RegimentTray) -> void:
 			if object_manager:
 				object_manager.deselect_object(model.node)
 			model.node.queue_free()
+	unit_deleted.emit(game_unit)
 	if army_manager:
 		army_manager.retire_regiment(game_unit)
 	else:
@@ -1011,7 +1012,6 @@ func _delete_whole_regiment(tray: RegimentTray) -> void:
 		tray.queue_free()
 	if network_manager:
 		network_manager.broadcast_unit_delete(game_unit)
-	unit_deleted.emit(game_unit)
 
 
 func _delete_model(context: Dictionary) -> void:

@@ -512,10 +512,10 @@ func _on_table(target_in: float, mode: int, step_base_mm := -1, epoch := BLOCK_M
 	var army := _list(false, step_base_mm if step_base_mm > 0 else 25)
 	_equip(army.units[0], true)
 	if step_base_mm >= 0:
+		army.faction_folder = "sky_city_dwarves"
 		if step_base_mm == 0:
 			army.units.resize(1)
-		for unit in army.units:
-			unit.special_rules.append("Hit & Run Shooter")
+		army.units[0].special_rules.append("Hit & Run Shooter Aura")
 	await Import.accept(_main, army)
 	var guards := _armies.get_game_unit(army.units[0])
 	var tray: RegimentTray = _armies.regiments[guards.unit_id].tray
@@ -609,18 +609,29 @@ func test_a_turn_leaves_the_whole_step_after_shooting(
 	assert_bool(_logged('steps up to 3.0" after shooting')).is_true()
 
 
-func test_a_hero_beside_the_ranks_still_has_to_reach_its_new_place() -> void:
+func test_a_hero_beside_the_ranks_rides_the_tray_through_a_free_pivot() -> void:
 	var tray := await _after_shooting(true, 60, BLOCK_MOVE)
 	var guards := UnitUtils.get_game_unit(tray)
 	var hero: Node3D = guards.get_attached_heroes()[0].models[0].node
-	var before := tray.global_transform
+	var start := tray.global_position
+	var facing := tray.facing_dir()
 	var spot := hero.global_position
+	_main.object_manager.select_objects([_main.object_manager._regiment_root(hero)])
 	_main.object_manager.rotate_selected_group(90.0)
 	await Boot.settle(get_tree(), 3)
-	assert_bool(_logged('allowance is 3.0"')).is_true()
-	_same(tray, before)
-	assert_vector(hero.global_position).is_equal_approx(spot, Vector3.ONE * 1e-5)
+	assert_float(facing.dot(tray.facing_dir())).is_equal_approx(0.0, 0.001)
+	assert_float(spot.distance_to(hero.global_position)).is_greater(3.0 * INCH_M)
 	assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_not_equal(1)
+	var step := tray.facing_dir() * INCH_M
+	await _drag(tray, step)
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(1.0, 0.01)
+	assert_bool(_logged("allowance is")).is_false()
+	await _drag(tray, step * 2.2)
+	assert_bool(_logged('moved 3.2"')).is_true()
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(1.0, 0.01)
+	await _main.radial_menu_controller.card_end_activation(guards)
+	assert_bool(CoreActivation.last_move_open(guards)).is_false()
+	assert_bool(_logged('steps up to 1.0" after shooting')).is_true()
 
 
 func test_a_later_shot_lock_restores_the_first_blocks_last_placement() -> void:

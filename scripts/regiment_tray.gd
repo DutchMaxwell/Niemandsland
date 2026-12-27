@@ -66,11 +66,6 @@ static func host_tray(node: Node3D) -> RegimentTray:
 	return tray if host == null or host.get_model_for_node(node) != null else null
 
 
-## A Hero beside the ranks travels with the tray but walks a separate path.
-func in_ranks(member: Node3D) -> bool:
-	return absf(member.position.x) < _half_extents.x and absf(member.position.z) < _half_extents.y
-
-
 ## A drop and its take-back must mark the same living Heroes as the block move.
 func carried_heroes() -> Array:
 	var host := UnitUtils.get_game_unit(self)
