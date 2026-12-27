@@ -146,6 +146,12 @@ func _toast() -> String:
 	return "" if t == null else t.text
 
 
+func _clear_toast() -> void:
+	var t := _t.main.get_node_or_null("UI/SoloActionToast") as Label
+	if t != null:
+		t.text = ""
+
+
 ## Frames that could change the match; a mouse pointer or camera sync from clicking is not one.
 func _sent() -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool:
@@ -222,6 +228,20 @@ func _assert_refused(slot: int, with_ai: bool) -> void:
 	assert_int(_sent().size()).override_failure_message("the refused pass sent frames: %s" % [_sent()]).is_equal(0)
 	assert_str(_toast()).override_failure_message("the pass refusal toast is missing: '%s'" % _toast()).is_equal(NOT_STARTED)
 	assert_str(_guide_phase()).override_failure_message("the deployment guide moved").is_equal(guide)
+	# Spot, Speed Feat and Second Wind refuse themselves too, with the same reason and no side effect.
+	for verb in ["spot", "speed_feat", "second_wind"]:
+		_clear_toast()
+		_t.net.wire.clear()
+		match verb:
+			"spot": _t.main.solo_begin_spot(own)
+			"speed_feat": _t.main.solo_spend_speed_feat(own)
+			"second_wind": await _t.main.solo_begin_second_wind(own)
+		assert_bool(own.is_activated).override_failure_message("%s marked the unit activated in deployment" % verb).is_false()
+		assert_int(_t.main.opr_army_manager.game_phase) \
+			.override_failure_message("%s started the battle on this table alone" % verb).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+		assert_int(_sent().size()).override_failure_message("the refused %s sent frames: %s" % [verb, _sent()]).is_equal(0)
+		assert_str(_toast()).override_failure_message("the %s refusal toast is missing: '%s'" % [verb, _toast()]).is_equal(NOT_STARTED)
+		assert_str(_guide_phase()).override_failure_message("the %s moved the deployment guide" % verb).is_equal(guide)
 
 
 func test_host_wheel_activation_in_online_deployment_is_refused(timeout := 120000) -> void:
