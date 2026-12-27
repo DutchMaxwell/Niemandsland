@@ -7664,6 +7664,7 @@ func deploy_finish(dry_run: bool = false) -> Array:
 	var units: Array = []
 	var rows: Array = []
 	var tray: Array = []   # bases still on a side tray (reserves, undeployed): obstacles only
+	var next_block := 0
 	for u in army_manager.get_all_game_units():
 		var unit := u as GameUnit
 		var ms: Array = _moving_models(unit) if unit != null and unit.get_alive_count() > 0 else []
@@ -7681,7 +7682,11 @@ func deploy_finish(dry_run: bool = false) -> Array:
 		var zone: Rect2 = _deploy_zone_of.get(unit, Rect2(-half, half * 2.0))
 		var pid := int(unit.unit_properties.get("player_id", 0))
 		var kind := deploy_unit_kind(unit)
-		rows.append({"models": _deploy_base_rows(ms), "squares": _deploy_square_flags(ms), "pos": pos,
+		var block := -1
+		if _is_regiment(unit):
+			block = next_block
+			next_block += 1
+		rows.append({"models": _deploy_base_rows(ms), "blocks": _deploy_square_flags(ms, block), "pos": pos,
 			"zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y], "side": pid,
 			"fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
 			"flying": kind["ignores_terrain"], "skirmish": kind["skirmish"],
@@ -7738,11 +7743,10 @@ func deploy_finish(dry_run: bool = false) -> Array:
 	return offenders
 
 
-## One square/rect-base flag per model: a regiment block's own bases are rectangles, not round discs.
-func _deploy_square_flags(models: Array) -> Array:
-	return models.map(func(m: ModelInstance) -> bool:
-		var gu := m.unit as GameUnit
-		return gu != null and _is_regiment(gu))
+## One block number per model for the core finish: a regiment's own models and its joined Heroes carry the block's
+## number (a square/rect base, measured as one rigid block); -1 marks a loose model.
+func _deploy_square_flags(models: Array, block: int) -> Array:
+	return models.map(func(_m: ModelInstance) -> int: return block)
 
 
 ## One `[is_oval, w_mm, d_mm, tough]` row per model, the base the core's deployment doors measure.

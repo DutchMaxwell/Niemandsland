@@ -153,6 +153,27 @@ func test_a_regiment_is_a_fixed_tray_and_not_held() -> void:
 	assert_array(_xz(other)).override_failure_message("the other AI unit is pushed off the tray").is_not_equal(_row2(0.04))
 
 
+## A joined Hero in a regiment's front row is part of its block's rectangle and carries its block number: a neighbour
+## block that only touches the Hero's 40 mm square is legal, even for a Tough(6) Hero whose round disc would be 60 mm
+## and overlap it; the Hero and the neighbour are not moved.
+func test_a_regiments_joined_hero_in_the_front_row_is_part_of_its_block() -> void:
+	var square40 := {"base_size_round": 40}
+	var host := _unit(2, "Host", [Vector3(-0.02, 0, -0.45), Vector3(0.02, 0, -0.45)], square40)
+	var hero := _unit(2, "Hero", [Vector3(0.06, 0, -0.45)], {"base_size_round": 40})
+	(hero.models[0] as ModelInstance).properties = {"tough": 6}
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var other := _unit(2, "Other", [Vector3(0.10, 0, -0.45), Vector3(0.14, 0, -0.45)], square40)
+	var solo := _solo([host, hero, other])
+	solo.army_manager.regiments[host.unit_id] = true
+	solo.army_manager.regiments[other.unit_id] = true
+	var before := _xz(hero) + _xz(other)
+	var offenders := solo.deploy_finish()
+	assert_int(solo.deploy_settle_held).override_failure_message("the blocks are not held").is_equal(0)
+	assert_array(offenders).override_failure_message("touching blocks were judged illegal: %s" % [str(offenders)]).is_empty()
+	assert_array(_xz(hero) + _xz(other)).override_failure_message("the fixed blocks moved").is_equal(before)
+
+
 ## PORT-ZONE-SHAPE: a phased Attack & Defend mission sets the AI phase's catalog zone shape (here `centre_disc_12`, The
 ## Raid / Last Stand); the core finish settles the units under it - nothing is held - and every base ends inside the
 ## disc, not only inside its bounding square.

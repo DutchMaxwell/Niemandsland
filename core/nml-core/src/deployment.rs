@@ -3573,6 +3573,30 @@ impl SettleShapeGeom {
         self.radius
     }
 
+    /// Half extents along world x and z for the zone rectangle: a square's turned rectangle, otherwise its bounding
+    /// radius.
+    fn zone_extent_m(&self) -> (f64, f64) {
+        if self.square {
+            let (s, c) = f64::from(self.yaw).sin_cos();
+            (c.abs() * self.semi_x + s.abs() * self.semi_z, s.abs() * self.semi_x + c.abs() * self.semi_z)
+        } else {
+            let r = self.bounding_radius();
+            (r, r)
+        }
+    }
+
+    /// Whether the whole base lies in the catalog zone `shapes`: a square by its four corners, otherwise its bounding
+    /// circle.
+    fn shape_holds(&self, center: (f64, f64), shapes: &[Zone]) -> bool {
+        if self.square {
+            crate::terrain::obb_edges_m([center.0, center.1], [self.semi_x, self.semi_z], f64::from(self.yaw))
+                .iter()
+                .all(|&(p, _)| zones_contain(shapes, (p[0], p[1])))
+        } else {
+            zones_contain_base(shapes, center, self.bounding_radius())
+        }
+    }
+
     fn settle_shape(&self, center: [f32; 2]) -> SettleShape {
         SettleShape {
             center,
@@ -3608,17 +3632,18 @@ fn coherency_linked(a: &SettleShape, b: &SettleShape) -> bool {
 /// Per-model settle geometry for one spec, expanded in `_deploy_models` order
 /// (:10239-10245 — host models first, then each attached hero's).
 pub fn settle_shape_geoms(spec: &UnitSpec, rules_epoch: u32) -> Vec<SettleShapeGeom> {
-    settle_shape_geoms_squares(spec, rules_epoch, &[])
+    settle_shape_geoms_blocks(spec, rules_epoch, &[])
 }
 
-/// `settle_shape_geoms` with the per-model square-base flags of a regiment block (`squares` shorter = false).
-pub fn settle_shape_geoms_squares(spec: &UnitSpec, rules_epoch: u32, squares: &[bool]) -> Vec<SettleShapeGeom> {
+/// `settle_shape_geoms` with the per-model block numbers (`blocks` shorter = -1): a non-negative number marks a
+/// regiment block's square/rectangular base, shared by the block's own models and its joined Heroes.
+pub fn settle_shape_geoms_blocks(spec: &UnitSpec, rules_epoch: u32, blocks: &[i64]) -> Vec<SettleShapeGeom> {
     let mut out = Vec::new();
     let turn = f64::from(crate::geom::base_turn(spec.facing_rad as f32, rules_epoch));
     let mut i = 0;
     for g in &spec.model_shapes {
         for _ in 0..g.n {
-            let square = squares.get(i).copied().unwrap_or(false);
+            let square = blocks.get(i).copied().unwrap_or(-1) >= 0;
             out.push(SettleShapeGeom::build_kind(g.is_oval, square, g.w_mm, g.d_mm, g.tough, turn));
             i += 1;
         }
@@ -3664,6 +3689,9 @@ pub struct SettleUnit {
     /// The unit's coherency span in inches (its rules book chain: 6" for AoF: Skirmish, 9" otherwise); the repair and
     /// the verdict hold the unit to it. The pregame pipeline (gf corpus) passes `COHERENCY_CHAIN_IN`.
     pub chain_in: f64,
+    /// One block number per model (`deploy_settle` query `blocks`): models sharing a non-negative number form one
+    /// rigid regiment block (host and joined Heroes); -1 is a loose model. Empty = every model loose.
+    pub blocks: Vec<i64>,
 }
 
 /// A base for the settle math: f32 centre (Vector2), f64 extents (the
@@ -4101,34 +4129,33 @@ pub fn resolve_deploy_overlaps_fixed(units: &mut [SettleUnit], fixed: &[bool], b
             // (d) ZONE containment (:9558-9576, Bug 8): if any base left the
             // unit's recorded zone, shift the WHOLE unit minimally back in —
             // dropped when the shift would tunnel any model through a wall.
-            // Per-model radius both here and in the shift (`resolve_deploy_overlaps_fixed`
-            // uses `radius_at` to read
-            // `geoms[i].bounding_radius()` inside both loops).
+            // Per-model zone extent both here and in the shift (`resolve_deploy_overlaps_fixed`
+            // reads `geoms[i].zone_extent_m()` inside both loops).
             let zone = units[ui].zone;
             let zend = zone.end();
-            let radius_at =
-                |i: usize| -> f64 { units[ui].geoms[i].bounding_radius() };
+            let extent_at =
+                |i: usize| -> (f64, f64) { units[ui].geoms[i].zone_extent_m() };
             let out_of_zone = units[ui]
                 .models
                 .iter()
                 .enumerate()
                 .any(|(i, m)| {
-                    let r = radius_at(i);
-                    (m[0] as f64 - r) < zone.pos.0
-                        || (m[0] as f64 + r) > zend.0
-                        || (m[1] as f64 - r) < zone.pos.1
-                        || (m[1] as f64 + r) > zend.1
+                    let (ex, ez) = extent_at(i);
+                    (m[0] as f64 - ex) < zone.pos.0
+                        || (m[0] as f64 + ex) > zend.0
+                        || (m[1] as f64 - ez) < zone.pos.1
+                        || (m[1] as f64 + ez) > zend.1
                 });
             let out_of_zone = out_of_zone || !shapes_hold(&units[ui].shapes, &units[ui].models, &units[ui].geoms, (0.0, 0.0));
             if out_of_zone {
                 let mut shift = (0.0f64, 0.0f64);
                 for (i, m) in units[ui].models.iter().enumerate() {
-                    let r = radius_at(i);
+                    let (ex, ez) = extent_at(i);
                     let (px, pz) = (m[0] as f64, m[1] as f64);
-                    shift.0 = shift.0.max(zone.pos.0 - (px - r + shift.0));
-                    shift.0 = shift.0.min(zend.0 - (px + r + shift.0));
-                    shift.1 = shift.1.max(zone.pos.1 - (pz - r + shift.1));
-                    shift.1 = shift.1.min(zend.1 - (pz + r + shift.1));
+                    shift.0 = shift.0.max(zone.pos.0 - (px - ex + shift.0));
+                    shift.0 = shift.0.min(zend.0 - (px + ex + shift.0));
+                    shift.1 = shift.1.max(zone.pos.1 - (pz - ez + shift.1));
+                    shift.1 = shift.1.min(zend.1 - (pz + ez + shift.1));
                 }
                 // `resolve_deploy_overlaps_fixed`'s shape leg (D5): a non-rectangular zone - walk the whole unit toward the
                 // zone rectangle's centre in 0.25 in steps (at most 80) until every whole base passes the shape test.
@@ -4165,12 +4192,12 @@ pub fn resolve_deploy_overlaps_fixed(units: &mut [SettleUnit], fixed: &[bool], b
     }
 }
 
-/// Every base of `models` wholly inside the unit's catalog zone shape (`shapes_hold`'s shape leg, judged by
-/// `zones_contain_base`), shifted by `shift`; true when the unit has no shape.
+/// Every base of `models` wholly inside the unit's catalog zone shape (`shapes_hold`'s shape leg), shifted by `shift`;
+/// a square by its four corners, otherwise by its bounding circle; true when the unit has no shape.
 fn shapes_hold(shapes: &[Zone], models: &[[f32; 2]], geoms: &[SettleShapeGeom], shift: (f64, f64)) -> bool {
     shapes.is_empty()
         || models.iter().zip(geoms).all(|(m, g)| {
-            zones_contain_base(shapes, (m[0] as f64 + shift.0, m[1] as f64 + shift.1), g.bounding_radius())
+            g.shape_holds((m[0] as f64 + shift.0, m[1] as f64 + shift.1), shapes)
         })
 }
 
@@ -4270,6 +4297,7 @@ pub fn settle_units_at(specs: &[UnitSpec], sd: &SideDeploy, zone: &Rect, rules_e
                     footprint: s.footprint.clone(),
                     chain_in: COHERENCY_CHAIN_IN,
                     shapes: Vec::new(),
+                    blocks: Vec::new(),
                 },
             )
         })
@@ -5632,13 +5660,13 @@ impl JudgedBase {
 
     /// Base edge to base edge, inches; two loose bases turned as `rules_epoch` reads them, a square one against anything as it stands.
     fn gap_in(&self, other: &JudgedBase, rules_epoch: u32) -> f64 {
-        use crate::regiment::{obb_disc_gap_m, obb_gap_m, obb_oval_gap_m};
+        use crate::regiment::{obb_signed_disc_gap_m, obb_signed_gap_m, obb_signed_oval_gap_m};
         match (self.square, other.square) {
-            (true, true) => obb_gap_m(&self.rect(), &other.rect()) / crate::IN2M,
+            (true, true) => obb_signed_gap_m(&self.rect(), &other.rect()) / crate::IN2M,
             (true, false) if other.oval => {
-                obb_oval_gap_m(&self.rect(), [other.pos.0, other.pos.1], [other.semi_x, other.semi_z], f64::from(other.yaw)) / crate::IN2M
+                obb_signed_oval_gap_m(&self.rect(), [other.pos.0, other.pos.1], [other.semi_x, other.semi_z], f64::from(other.yaw)) / crate::IN2M
             }
-            (true, false) => obb_disc_gap_m(&self.rect(), [other.pos.0, other.pos.1], other.radius) / crate::IN2M,
+            (true, false) => obb_signed_disc_gap_m(&self.rect(), [other.pos.0, other.pos.1], other.radius) / crate::IN2M,
             (false, true) => other.gap_in(self, rules_epoch),
             (false, false) => edge_distance_in(&self.shape(rules_epoch), &other.shape(rules_epoch)),
         }
@@ -5709,8 +5737,11 @@ pub enum Impossible {
 /// the 1" to an enemy) is `deploy_break`'s. Less than 0.5 mm is contact. `block[i]` numbers the regiment block base `i` is
 /// ranked in (-1 = loose): the tray sets a block's bases against each other, they are not measured among themselves.
 pub fn impossible_rest(bases: &[JudgedBase], block: &[i64], board: &Terrain) -> Vec<(usize, Impossible)> {
+    impossible_rest_on(bases, block, board, board.walls_world_tiered_m())
+}
+
+fn impossible_rest_on(bases: &[JudgedBase], block: &[i64], board: &Terrain, walls: &[WallSeg]) -> Vec<(usize, Impossible)> {
     let half = board.board_in().map(|d| (if d > 0.0 { d } else { 48.0 }) * crate::IN2M * 0.5 + SETTLE_EDGE_TOL_M);
-    let walls = board.walls_world_tiered_m();
     let judge = |i: usize, b: &JudgedBase| {
         let (ex, ez) = b.edge_extent_m();
         if b.pos.0.abs() + ex > half[0] || b.pos.1.abs() + ez > half[1] {
@@ -6471,13 +6502,19 @@ pub fn settle_verdicts(
     rules_epoch: u32,
 ) -> Vec<SettleVerdict> {
     assert!(sides.len() == units.len() && chain_in.len() == units.len(), "one side and one chain per unit");
-    let [bw_in, bd_in] = board.board_in();
-    let half = (
-        (if bw_in > 0.0 { bw_in } else { 48.0 }) * crate::IN2M * 0.5,
-        (if bd_in > 0.0 { bd_in } else { 48.0 }) * crate::IN2M * 0.5,
-    );
     let t = SETTLE_EDGE_TOL_M;
     let shapes: Vec<Vec<SettleShape>> = units.iter().map(|u| u.coherency_shapes(board, rules_epoch)).collect();
+    let mut bases: Vec<JudgedBase> = Vec::new();
+    let mut owners: Vec<(usize, usize)> = Vec::new();
+    let mut blocks: Vec<i64> = Vec::new();
+    for (ui, u) in units.iter().enumerate() {
+        for (mi, s) in shapes[ui].iter().enumerate() {
+            bases.push(s.as_judged());
+            owners.push((ui, mi));
+            blocks.push(u.blocks.get(mi).copied().unwrap_or(-1));
+        }
+    }
+    let stacked = impossible_rest_on(&bases, &blocks, board, walls);
     let mut out = Vec::with_capacity(units.len());
     for (ui, u) in units.iter().enumerate() {
         let mut v = SettleVerdict {
@@ -6491,19 +6528,21 @@ pub fn settle_verdicts(
             min_enemy_gap_in: f64::INFINITY,
         };
         let ((zx, zy), (ex, ey)) = (u.zone.pos, u.zone.end());
-        for (i, s) in shapes[ui].iter().enumerate() {
+        for s in &shapes[ui] {
             let (p, r) = ((s.center[0] as f64, s.center[1] as f64), s.bounding_radius());
-            v.out_of_zone += usize::from(
+            let outside_zone = if s.square {
+                s.as_judged().outline().iter().any(|c| {
+                    c.pos.0 < zx - t || c.pos.0 > ex + t || c.pos.1 < zy - t || c.pos.1 > ey + t
+                        || (!u.shapes.is_empty() && !zones_contain(&u.shapes, c.pos))
+                })
+            } else {
                 p.0 - r < zx - t || p.0 + r > ex + t || p.1 - r < zy - t || p.1 + r > ey + t
-                    || (!u.shapes.is_empty() && !zones_contain_base(&u.shapes, p, (r - t).max(0.0))),
-            );
-            v.off_table += usize::from(p.0.abs() + r > half.0 + t || p.1.abs() + r > half.1 + t);
-            v.forbidden_rest += usize::from(world_forbidden(board, walls, p, r));
-            v.overlap_own += shapes[ui][i + 1..].iter().filter(|o| edge_distance_in(s, o) < -SETTLE_OVERLAP_TOL_IN).count();
+                    || (!u.shapes.is_empty() && !zones_contain_base(&u.shapes, p, (r - t).max(0.0)))
+            };
+            v.out_of_zone += usize::from(outside_zone);
             for (uj, other) in shapes.iter().enumerate().filter(|&(uj, _)| uj != ui) {
                 for o in other {
                     let g = edge_distance_in(s, o);
-                    v.overlap_other += usize::from(g < -SETTLE_OVERLAP_TOL_IN);
                     if sides[uj] != sides[ui] {
                         v.min_enemy_gap_in = v.min_enemy_gap_in.min(g);
                     }
@@ -6516,9 +6555,25 @@ pub fn settle_verdicts(
         }
         out.push(v);
     }
+    for (i, why) in stacked {
+        let (ui, _) = owners[i];
+        match why {
+            Impossible::OffTable => out[ui].off_table += 1,
+            Impossible::Ground => out[ui].forbidden_rest += 1,
+            Impossible::Stacked { on } => {
+                let (uj, _) = owners[on];
+                if uj == ui {
+                    if i < on {
+                        out[ui].overlap_own += 1;
+                    }
+                } else {
+                    out[ui].overlap_other += 1;
+                }
+            }
+        }
+    }
     out
 }
-
 /// D7 — one unit held in reserve at a round start: Ambush and its aliases, an Ambush Re-Deployment return, a
 /// mission reserve. The caller lists only alive units still off the table.
 #[derive(Debug, Clone, Default, serde::Deserialize)]

@@ -23,6 +23,7 @@ use super::*;
             footprint: vec![],
             chain_in: 9.0,
             shapes: Vec::new(),
+            blocks: Vec::new(),
         }
     }
 

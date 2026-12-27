@@ -29,6 +29,7 @@ fn unit(models: &[(f64, f64)]) -> SettleUnit {
         footprint: vec![],
         chain_in: 9.0,
         shapes: Vec::new(),
+        blocks: Vec::new(),
     }
 }
 
@@ -139,6 +140,51 @@ fn a_regiment_block_is_judged_by_its_square_bases_not_round_discs() {
     assert!(judge(&[round], &[1])[0].overlap_own > 0, "control: the old 50 mm disc geometry reports overlaps");
 }
 
+/// A joined Hero in the front row is part of its block's rectangle and carries its block number: the block's own
+/// bases and the Hero are not measured against each other, and a neighbour block that only touches is legal. The
+/// old flags (the Hero left out) make the Tough(6) Hero a 60 mm disc and report overlaps on both sides.
+#[test]
+fn a_regiments_joined_hero_in_the_front_row_belongs_to_its_blocks_rectangle() {
+    use crate::deployment::settle_shape_geoms_blocks;
+    let host = ModelShape { is_oval: false, w_mm: 40, d_mm: 40, tough: 1, n: 2 };
+    let hero = ModelShape { is_oval: false, w_mm: 40, d_mm: 40, tough: 6, n: 1 };
+    let block = UnitSpec { model_count: 3, facing_rad: 0.0, model_shapes: vec![host.clone(), hero], ..UnitSpec::default() };
+    let other = UnitSpec { model_count: 2, facing_rad: 0.0, model_shapes: vec![host], ..UnitSpec::default() };
+    let rows = [([-0.02, -0.45], [0.02, -0.45], [0.06, -0.45]), ([0.10, -0.45], [0.14, -0.45], [0.0, 0.0])];
+    let shape = |spec: &UnitSpec, blocks: &[i64], positions: &[[f64; 2]]| {
+        let mut u = unit(&[]);
+        u.geoms = settle_shape_geoms_blocks(spec, OLD, blocks);
+        u.models = positions.iter().take(u.geoms.len()).map(|&[x, y]| [x as f32, y as f32]).collect();
+        u.blocks = blocks.to_vec();
+        u
+    };
+    let (a_pos, b_pos) = ([rows[0].0, rows[0].1, rows[0].2], [rows[1].0, rows[1].1]);
+    let mut a = shape(&block, &[0, 0, 0], &a_pos);
+    let mut b = shape(&other, &[1, 1], &b_pos);
+    let v = judge(&[a.clone(), b.clone()], &[1, 1]);
+    assert!(v[0].legal() && v[1].legal(), "touching blocks are legal: {v:?}");
+    let old = shape(&block, &[0, 0, -1], &a_pos);
+    let v = judge(&[old, shape(&other, &[1, 1], &b_pos)], &[1, 1]);
+    assert!(v[0].overlap_own > 0 && v[1].overlap_other > 0, "the old round 60 mm Hero overhangs its block and the neighbour: {v:?}");
+    a.models[2][0] += 0.001;
+    b.models[0][0] -= 0.001;
+    let v = judge(&[a, b], &[1, 1]);
+    assert_eq!(v[0].reasons(), vec!["overlaps another unit"], "{v:?}");
+    assert_eq!(v[1].reasons(), vec!["overlaps another unit"], "{v:?}");
+}
+
+#[test]
+fn a_square_base_in_the_zone_is_judged_by_its_corners_not_its_bounding_circle() {
+    let square = SettleShapeGeom { oval: false, square: true, radius: 0.0, semi_x: 0.02, semi_z: 0.02, yaw: 0.0 };
+    let mut u = unit(&[(0.0, -0.3298)]);
+    u.geoms = vec![square];
+    let v = judge(&[u.clone()], &[1]);
+    assert_eq!(v[0].out_of_zone, 0, "a square's corners are inside although its bounding circle is not: {v:?}");
+    u.models = vec![[0.0, -0.3238]];
+    let v = judge(&[u], &[1]);
+    assert_eq!(v[0].out_of_zone, 1, "a corner past the zone line is out of zone: {v:?}");
+}
+
 #[test]
 fn a_base_on_a_tray_model_overlaps_a_tray_model() {
     let v = judge_with(&[unit(&trio(0.0, -0.45))], &[1], &[], &[([0.0, -0.42], 0.016)]);
@@ -192,6 +238,7 @@ fn fixture_units(q: &serde_json::Value) -> (Vec<SettleUnit>, Vec<i64>, Vec<f64>)
             footprint: spec.footprint.clone(),
             chain_in: if skirmish { 6.0 } else { 9.0 },
             shapes: Vec::new(),
+            blocks: Vec::new(),
         });
         sides.push(u["side"].as_i64().unwrap());
         chain.push(if skirmish { 6.0 } else { 9.0 });
