@@ -168,36 +168,45 @@ func reform_from_unit(game_unit) -> void:
 		start_models = maxi(start_models, game_unit.models.size())
 	reform(members.nodes, members.footprints)
 
-## From the hero front-row epoch the core lays out the block with its joined `heroes`
-## (`NmlCore.regiment_block_slots`): the members move to their slots in the tray's frame, each
-## hero model to its own (a fitting hero first in the front rank, pushing models back; the
-## others next to it). False = no answer (before the epoch, no hero): the caller keeps the
-## heroes' row behind. AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes.
-func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int) -> bool:
+## Forming a block supplies the host members it just collected. Deployment can collect them
+## again after casualties. The Hero travels with the tray but keeps its own unit and wounds.
+## AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes. The core supplies
+## front and side slots in tray-local metres or, before that epoch, a row in world metres.
+func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int,
+		members: Dictionary = {}) -> bool:
 	if core == null or heroes.is_empty():
 		return false
-	var members := collect_members(game_unit)
+	if members.is_empty():
+		members = collect_members(game_unit)
 	var riders: Array = []
 	var fps := PackedVector2Array()
 	for h in heroes:
 		var own := collect_members(h)
 		riders.append_array(own.nodes)
-		for fp in own.footprints:
-			fps.append(fp)
+		fps.append_array(PackedVector2Array(own.footprints))
 	if members.nodes.is_empty() or riders.is_empty():
 		return false
-	var n: int = members.nodes.size()
-	var slots: PackedVector2Array = core.regiment_block_slots(members.footprints[0], n, fps,
-		frontage, rules_epoch)
-	if slots.size() != n + riders.size():
+	var host_slots: int = members.nodes.size()
+	var slots: PackedVector2Array = core.regiment_block_slots(members.footprints[0], host_slots,
+		fps, frontage, rules_epoch)
+	if slots.is_empty():
+		host_slots = 0
+		slots = core.regiment_hero_spots(Vector2(global_position.x, global_position.z), riders.size())
+	if slots.size() != host_slots + riders.size():
 		return false
-	for i in n:
+	for i in host_slots:
 		var m := members.nodes[i] as Node3D
 		m.position = Vector3(slots[i].x, m.position.y, slots[i].y)
 	for j in riders.size():
 		var rider := riders[j] as Node3D
-		var at := to_global(Vector3(slots[n + j].x, 0.0, slots[n + j].y))
-		rider.global_position = Vector3(at.x, rider.global_position.y, at.z)
+		if rider.get_parent() != self:
+			rider.reparent(self)
+		rider.set_meta(MEMBER_META, self)
+		var spot := slots[host_slots + j]
+		if host_slots > 0:
+			rider.position = Vector3(spot.x, rider.position.y, spot.y)
+		else:
+			rider.global_position = Vector3(spot.x, rider.global_position.y, spot.y)
 	return true
 
 ## A landing (the core's move answer) set the members' world positions, but the members are
@@ -292,8 +301,9 @@ func place_members(offsets: Array) -> void:
 ## Adopt already-positioned model nodes WITHOUT re-laying them out — each keeps its
 ## current world transform, the tray just becomes their rigid parent. Used on load to
 ## reproduce the exact saved block (including any casualty gaps); the tray transform
-## should already be set to the saved value before calling.
-func adopt_existing(models: Array, props: Dictionary = {}) -> void:
+## should already be set to the saved value before calling. The host's living model
+## count excludes joined Heroes when sizing the facing arcs.
+func adopt_existing(models: Array, props: Dictionary = {}, host_alive: int = -1) -> void:
 	for m in models:
 		var n := m as Node3D
 		if n == null or not is_instance_valid(n):
@@ -305,8 +315,8 @@ func adopt_existing(models: Array, props: Dictionary = {}) -> void:
 			add_child(n)
 			n.set_meta(MEMBER_META, self)
 		n.global_transform = gx
-	_start_models = models.size()
-	_rebuild_facing_visualizer(_start_models, _base_size(props))
+	_start_models = start_models if start_models > 0 else models.size()
+	_rebuild_facing_visualizer(host_alive if host_alive >= 0 else _start_models, _base_size(props))
 
 
 ## Collect a unit's live model nodes and per-model base footprints (metres) from its
