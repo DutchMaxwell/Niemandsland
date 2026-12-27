@@ -53,7 +53,7 @@ pub(super) fn wood(from: i32, to: i32) -> crate::terrain::Terrain {
 }
 
 /// The same table with one wall `half` inches to each side of the line z = 0, 4.5 inches before the units.
-fn walled(half: f64) -> crate::terrain::Terrain {
+pub(super) fn walled(half: f64) -> crate::terrain::Terrain {
     let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
     let walls = vec![[[4.5 * IN2M, -half * IN2M], [4.5 * IN2M, half * IN2M]]];
     crate::terrain::Terrain::build(&crate::terrain::PlainTerrain { walls, cell_params, ..Default::default() })

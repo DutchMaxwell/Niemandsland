@@ -89,6 +89,29 @@ func test_a_1_3_file_reads_its_grid_cells_even_with_an_extra_free_cells() -> voi
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
+func test_a_saved_map_file_is_version_1_6_with_the_source_model_fields() -> void:
+	var ed := await _ed()
+	ed.free_cells[Vector2i(4, 4)] = FOREST
+	ed.place_prefab("wald_9x9", Vector2i(12, 12), 90, true, false)
+	ed.placed_pieces[0]["seed"] = 4242
+	ed.free_walls.append({"edge_cell": Vector2i(4, 4), "edge_side": 2, "wall_key": "__proc__",
+		"length_inches": 3.0, "sub_position": 0, "role": "crumble_steep", "taper_dir": 2})
+	ed._rebuild_derived()
+	ed.save_layout(FILE)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FILE))
+	assert_str(str(saved.get("version", ""))).is_equal("1.6")
+	var piece: Dictionary = saved.get("placed_pieces", [])[0]
+	assert_dict(piece).contains_keys(["prefab_key", "origin_x", "origin_y", "rotation", "flip", "seed"])
+	assert_str(str(piece.get("prefab_key", ""))).is_equal("wald_9x9")
+	assert_int(int(piece.get("seed", 0))).is_equal(4242)
+	assert_bool(bool(piece.get("flip", false))).is_true()
+	var wall: Dictionary = saved.get("free_walls", [])[0]
+	assert_str(str(wall.get("role", ""))).is_equal("crumble_steep")
+	assert_int(int(wall.get("taper_dir", -1))).is_equal(2)
+	assert_bool((saved.get("free_cells", {}) as Dictionary).has("4,4")).is_true()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
+
+
 func test_an_older_map_file_loads_with_wall_defaults() -> void:
 	var path := "user://map_layout_codec_old.json"
 	_write(path, {
