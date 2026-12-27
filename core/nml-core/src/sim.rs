@@ -13,6 +13,8 @@ mod charge_closest;
 pub(crate) mod late_move;
 mod hero_alone;
 mod melee_losses;
+mod owner_step;
+pub(crate) mod post_melee_block;
 mod split_ask;
 
 pub(crate) use hero_alone::{acting_rules, ignores_difficult, rules_member, standing_member};
@@ -962,7 +964,7 @@ pub(crate) fn landing_of(state: &State, u: usize, at: &[[f64; 3]], wounds: &[i64
             None => Some(LandedModel { at: *p, slot, wounds_left: 0, dead: true }),
         }
     }).collect();
-    (!models.is_empty()).then_some(Landing { unit: u, models, loss_line: false, moved_to: Vec::new() })
+    (!models.is_empty()).then_some(Landing { unit: u, models, loss_line: false, moved_to: Vec::new(), pose: None })
 }
 
 /// The Takedown answer the pick info reads: the host slot, the joined Hero, and whether the pick resolves with its own
@@ -1554,7 +1556,7 @@ pub(crate) fn tray_mend(
         let gone = tray.dead_slots(pu);
         let slot = (0..).filter(|s| !gone.contains(s)).nth(pm).unwrap_or(pm);
         let (at, now) = (next.positions[pu][pm], next.wounds[pu][pm]);
-        tray.land(|| Landing { unit: pu, models: vec![LandedModel { at, slot, wounds_left: now, dead: false }], loss_line: false, moved_to: Vec::new() });
+        tray.land(|| Landing { unit: pu, models: vec![LandedModel { at, slot, wounds_left: now, dead: false }], loss_line: false, moved_to: Vec::new(), pose: None });
         let name = statics[next.roster.profile[si]].name.clone();
         let who = if how.is_empty() { String::new() } else { format!(" {}", statics[next.roster.profile[pu]].name) };
         tray.say(|| LogLine { rule: "mend", category: Category::Combat, side: next.player[si], detail: None,
@@ -4564,7 +4566,7 @@ fn mind_control_on(
         // H-8 (Plan H): the push is its own step event, in the order it happened: the table moves the unit before
         // the volley's landings, whose `at` is the pushed position.
         let moved_to = next.positions[cm].clone();
-        tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to });
+        tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to, pose: None });
     }
     if rule_on(seams.rules_epoch, EPOCH_73_V36) { next.mind_control_moved_round[ti] = next.round; }
     if rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) {
@@ -4622,7 +4624,7 @@ fn mind_control_pick(
     for cm in chain {
         for q in next.positions[cm].iter_mut() { *q = [q[0] + dx, q[1], q[2] + dz]; }
         let moved_to = next.positions[cm].clone();
-        tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to });
+        tray.land(|| Landing { unit: cm, models: Vec::new(), loss_line: false, moved_to, pose: None });
     }
     if rule_on(seams.rules_epoch, EPOCH_73_V36) { next.mind_control_moved_round[ti] = next.round; }
     say_mc(tray, shot, format!("{rule}: {tname} fails the morale test — Shaken, moved {dist_in:.1}\" in a straight line"));
@@ -4695,7 +4697,7 @@ pub(crate) fn teleport_beat(
         }
         if let Some(tray) = tray.as_deref_mut() {
             let moved_to = next.positions[u].clone();
-            tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
+            tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to, pose: None });
         }
     }
     next.teleport_used[si] = true;
@@ -6577,7 +6579,7 @@ fn tray_dash(
     if let Some((tray, shot)) = dice {
         for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
             let moved_to = next.positions[u].clone();
-            tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
+            tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to, pose: None });
         }
         tray.say(|| LogLine { rule: "dash", category: Category::Movement, side: next.player[si], detail: None, text: line.clone() });
         shot.log.push(line);
@@ -9544,6 +9546,7 @@ fn hazardous_self_wounds(
                     models: vec![LandedModel { at, slot, wounds_left, dead: killed }],
                     loss_line: true,
                     moved_to: Vec::new(),
+                    pose: None,
                 });
             }
             None => {
@@ -16639,8 +16642,17 @@ fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wna
 
 /// Publish the positions already resolved by the core, in living capture-slot order.
 fn land_melee_positions(next: &State, unit: usize, tray: &mut Tray) {
+    land_standing(next, unit, None, tray);
+}
+
+/// The same for a unit that turned or moved as one block: its landing carries the pose it stands in now.
+fn land_block(next: &State, unit: usize, tray: &mut Tray) {
+    land_standing(next, unit, next.regiment.get(unit).copied().flatten(), tray);
+}
+
+fn land_standing(next: &State, unit: usize, pose: Option<crate::state::RegimentPose>, tray: &mut Tray) {
     for u in std::iter::once(unit).chain(next.attached[unit].iter().copied()).filter(|&u| next.alive[u] > 0) {
-        tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to: next.positions[u].clone() });
+        tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to: next.positions[u].clone(), pose: pose.filter(|_| u == unit) });
     }
 }
 
@@ -16683,6 +16695,11 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             tray_retreating_strike(statics, next, winner, seams, tray, shot);
         }
     };
+    if !sep && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_POST_MELEE_PIVOT) {
+        if let Some(b) = crate::regiment::block(next, winner) {
+            return owner_step::take(statics, next, t, (winner, si), &b, (&pm_id, &wkey), &wname, seams, dice);
+        }
+    }
     let mut auto_pm = false;
     if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
@@ -17645,7 +17662,7 @@ fn resolve_with(
                     // Plan step 27b (H-8, as the push): the fall is its own landing, before its wounds, so the table moves
                     // the model to its foot first and the wounds' `at` finds it there
                     let moved_to = next.positions[si].clone();
-                    tray.land(|| Landing { unit: si, models: Vec::new(), loss_line: false, moved_to });
+                    tray.land(|| Landing { unit: si, models: Vec::new(), loss_line: false, moved_to, pose: None });
                     tray.owner_next(Some(si));
                     let n = (h - 1e-6).ceil().max(0.0) as usize;
                     let faces = tray.roll(n);
@@ -18956,7 +18973,7 @@ fn resolve_with(
                         turned.is_some().then(|| (ti, format!("Charge: {tname} turns to close up on {sname}")))];
                     let before = turned.map(|turned| std::mem::replace(&mut next, turned));
                     if let Some((tray, shot)) = dice.as_mut() {
-                        if hit.target.is_some() { land_melee_positions(&next, ti, tray); }
+                        if hit.target.is_some() { land_block(&next, ti, tray); }
                         for (u, line) in lines.into_iter().flatten() {
                             shot.log.push(line.clone());
                             say_melee(tray, next.player[u], line);
@@ -19195,7 +19212,7 @@ fn resolve_with(
                             // Step 29e-2a (H-8, as the fall): the push lands as its own move before its fall and the re-place,
                             // so the table shows the pushed model where it went before anyone places the rest.
                             let moved_to = next.positions[ti].clone();
-                            tray.land(|| crate::landing::Landing { unit: ti, models: Vec::new(), loss_line: false, moved_to });
+                            tray.land(|| crate::landing::Landing { unit: ti, models: Vec::new(), loss_line: false, moved_to, pose: None });
                             // Falling (3.6 p.15): pushed off 2 in or more, the model rolls one die per inch, each 1-3 a wound on
                             // it. The pushed unit is not the active one, so no activation ends (ruling D10).
                             let fell = fall.map(|h| {
@@ -19384,7 +19401,7 @@ fn resolve_with(
     // --- Shaken recovery after an idle activation ---
     // The simulation keeps its recorded recovery: no flight counts here (a change would need a rules epoch).
     if idle_shaken_recovery(was_shaken, kind, !shoot_key.is_empty(), false) {
-        crate::activation::shaken::recover(&mut next, si, &statics[pi_s], seams, dice);
+        crate::activation::shaken::recover(&mut next, si, &statics[pi_s], board_of(cover), seams, dice);
         next.shaken[si] = false;
         // The table's idle recovery mirrors the cleared flag onto the unit's joined heroes (`_solo_mirror_shaken`).
         if seams.hero_attach && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
