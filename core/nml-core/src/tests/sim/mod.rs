@@ -1776,6 +1776,7 @@ mod hero_drop;
 mod joined_allowance;
 mod joined_charge;
 mod joined_charge_offer;
+mod joined_charge_doors;
 mod breath_attack;
 mod breath_score;
 mod buff_consumption_bridge;

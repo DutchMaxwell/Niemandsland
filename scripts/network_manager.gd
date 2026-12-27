@@ -185,7 +185,8 @@ var table_number := TableNumber.new()   # which table this room plays on; the ho
 const HELD_WHILE_REBUILDING: Array[String] = [
 	"sync_model_wounds", "sync_regiment_wounds", "sync_unit_casts", "sync_unit_activation", "sync_round_advance",
 	"sync_model_marker", "sync_unit_marker", "sync_model_marker_value", "sync_unit_marker_value", "sync_spell_mods",
-	"sync_token_define", "sync_token_edit", "sync_objective_owner", "_rpc_set_game_phase", "_rpc_ready_withdrawn", "sync_turn_state",
+	"sync_token_define", "sync_token_edit", "sync_objective_owner", "_rpc_set_game_phase", "_rpc_ready_withdrawn", "_rpc_ready_taken_back",
+	"sync_turn_state",
 	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
 	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
@@ -198,7 +199,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
-const READY_KINDS: Array[String] = [READY_VOTE, "aura_ready"]   # "my army stands as I want it"
+const PICKS_READY := "aura_ready"
 ## What names no table: presence, names and versions, who sits where, the end of a session. A full table and a clear bring
 ## their own number, and the report that one stands names its attempt.
 const WITHOUT_A_TABLE: PackedStringArray = [
@@ -602,6 +603,7 @@ const HOST_ONLY_HANDLERS: PackedStringArray = [
 	"sync_slot_table",
 	"_rpc_set_game_phase",
 	"_rpc_ready_withdrawn",
+	"_rpc_ready_taken_back",
 	"clear_objects_networked",
 ]
 const ANY_PEER_HANDLERS: PackedStringArray = [
@@ -754,14 +756,14 @@ func _set_table_is_owed(owed: bool) -> void:
 
 
 ## The army for `slot` is no longer on its way: what its owner did meanwhile is played now. When it never came, their Ready
-## was for a table nobody else has: it goes. What names a unit or a figure of that army finds nothing here and does nothing.
+## finds another import here and is taken back, the aura picks go. What names a unit or a figure of that army does nothing.
 func army_is_over(slot: int, came: bool) -> void:
 	var sent_by: int = armies_on_their_way.get(slot, 0)
 	armies_on_their_way.erase(slot)
 	if came:
 		armies_here[slot] = army_numbers.get(slot, 0)
 	else:
-		_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != sent_by or not READY_KINDS.has(_name_of(f[1])))
+		_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != sent_by or _name_of(f[1]) != PICKS_READY)
 
 
 ## The handler of a former @rpc, else the command's own type.
@@ -972,6 +974,7 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 			token_to_slot.erase(token)
 			return _allocate_fresh_slot(new_peer, token)
 		var old_peer: int = int(slot_to_peer.get(slot, SLOT_RESERVED_PEER))
+		_ready_by_slot.erase(slot)   # it may be withdrawn meanwhile; a player who is still ready says so again
 		slot_to_peer[slot] = new_peer
 		if old_peer != SLOT_RESERVED_PEER:
 			peer_to_slot.erase(old_peer)
@@ -1014,7 +1017,7 @@ func _rpc_assign_slot(slot: int) -> void:
 	# passed is a live link, so report it again (the host files it under this slot).
 	if _local_ready and not is_host and (army_manager == null or army_manager.is_deployment_phase()):
 		print("[Network] Handshake passed while ready — re-reporting ready to the host (slot %d)" % slot)
-		_remote_call("_rpc_report_ready", [true], 1)
+		_remote_call("_rpc_report_ready", [true, _my_vote], 1)
 
 
 ## RPC (host → all): a returning token rebound its slot from old_peer to new_peer.
@@ -1659,6 +1662,10 @@ func sync_unit_delete(unit_id: String) -> void:
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		if is_multiplayer_active():
+			var slot := slot_for_peer(_get_sender())
+			if slot <= 0 or slot != int(game_unit.unit_properties.get("player_id", 0)):
+				return
 		for model in game_unit.models:
 			model.is_alive = false
 			model.wounds_current = 0
@@ -1667,6 +1674,7 @@ func sync_unit_delete(unit_id: String) -> void:
 					army_manager.object_manager.deselect_object(model.node)
 				model.node.queue_free()
 		remote_unit_deleted.emit(game_unit)
+		army_manager.retire_regiment(game_unit)
 
 
 ## RPC: Sync object rotation (unreliable for performance)
@@ -2203,6 +2211,8 @@ func broadcast_table_settings(settings: Dictionary) -> void:
 
 ## This client's own ready flag (mirrored to the host). Kept so the UI can toggle it.
 var _local_ready: bool = false
+var _my_vote := 0            # counts the presses of this player's Ready button: the newest one is the vote
+var _votes: Dictionary = {}  # host only: seat -> the number of the vote it holds
 ## HOST-side roster of ready flags: slot(int) -> bool. Meaningless on a guest.
 var _ready_by_slot: Dictionary = {}
 
@@ -2213,6 +2223,10 @@ signal ready_state_changed(all_ready: bool, ready_count: int, total: int)
 ## The authoritative game phase arrived (host applied it locally too). main.gd applies it to the army
 ## manager. Carries an OPRArmyManager.GamePhase value.
 signal remote_game_phase_changed(phase: int)
+## This player's Ready does not count any more, although they have not withdrawn it.
+signal ready_taken_back(no_army: bool)   # true: the army they play with never reached the host
+## Set by main, asked at the host: the seats with a unit that must be on the table and is not.
+var undeployed_seats := Callable()
 
 
 ## This client's current ready flag.
@@ -2276,12 +2290,13 @@ func set_local_ready(ready: bool) -> void:
 	if ready and awaiting_army_withdrawal():
 		return
 	_local_ready = ready
+	_my_vote += 1
 	if not is_multiplayer_active():
 		return
 	if is_host:
 		_host_record_ready(1, ready)  # the host is always slot 1
 	else:
-		_remote_call("_rpc_report_ready", [ready, 0, _my_army], 1)  # to host only
+		_remote_call("_rpc_report_ready", [ready, _my_vote if ready else 0, _my_army], 1)  # to host only
 
 
 ## A start and a replacement can cross. Keep the occupied seat until the host
@@ -2298,6 +2313,7 @@ func withdraw_before_replacing_army() -> bool:
 	if awaiting_army_withdrawal():
 		return false
 	_local_ready = false
+	_my_vote += 1
 	_withdrawal_ticket = Time.get_ticks_usec()
 	get_tree().create_timer(VERSION_HANDSHAKE_TIMEOUT).timeout.connect(cancel_army_replacement.bind(_withdrawal_ticket))
 	_remote_call("_rpc_report_ready", [false, _withdrawal_ticket], HOST_PEER_ID)
@@ -2317,14 +2333,22 @@ func _rpc_ready_withdrawn(ticket: int) -> void:
 		_withdrawal_answer.emit(true)
 
 
-## RPC (guest -> host): a guest reports its ready flag. Host-only; ignored elsewhere. A Ready counts only for the import
-## (`army`) that stands here: its player may play with one that never came through.
+## RPC (guest -> host): a guest reports its ready flag; `ticket` is the number of the vote, or of the request that waits for
+## the withdrawal. Host-only; ignored elsewhere. A Ready counts only for the import (`army`) that stands here: its player may
+## play with one that never came through, and is told so.
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_report_ready(ready: bool, ticket := 0, army := 0) -> void:
 	if not is_host:
 		return
 	var sender := _get_sender()
-	_host_record_ready(slot_for_peer(sender), ready and army == armies_here.get(slot_for_peer(sender), 0))
+	if not peer_to_slot.has(sender):
+		return   # they have left
+	var seat := slot_for_peer(sender)
+	var stands: bool = army == armies_here.get(seat, 0)
+	_votes[seat] = ticket
+	_host_record_ready(seat, ready and stands)
+	if ready and not stands:
+		_take_back_ready([seat], true)
 	if not ready and ticket > 0 and army_manager != null and army_manager.is_deployment_phase():
 		_remote_call("_rpc_ready_withdrawn", [ticket], sender)
 
@@ -2351,10 +2375,35 @@ func start_game_networked() -> void:
 		if not army_manager.army_spawned.is_connected(_retry_ready_start):
 			army_manager.army_spawned.connect(_retry_ready_start, CONNECT_ONE_SHOT | CONNECT_DEFERRED)
 		return
+	var waiting: Array = undeployed_seats.call() if undeployed_seats.is_valid() else []
+	waiting = seated_slots().filter(func(slot: int) -> bool: return waiting.has(slot))
+	if not waiting.is_empty():
+		_take_back_ready(waiting)
+		return
 	_ready_by_slot.clear()
 	_local_ready = false
 	_remote_call("_rpc_set_game_phase", [OPRArmyManager.GamePhase.PLAYING], 0)  # to guests
 	remote_game_phase_changed.emit(OPRArmyManager.GamePhase.PLAYING)  # host applies locally
+
+
+## Host-only: its own table speaks against the votes of `slots`. Their players are asked for Ready again.
+func _take_back_ready(slots: Array, no_army := false) -> void:
+	for slot: int in slots:
+		_ready_by_slot.erase(slot)
+		if slot == 1:
+			_rpc_ready_taken_back(_my_vote)
+		else:
+			_remote_call("_rpc_ready_taken_back", [int(_votes.get(slot, 0)), no_army], int(slot_to_peer[slot]))
+	ready_state_changed.emit(false, ready_count(), seated_slots().size())
+
+
+## RPC (host -> one guest): your Ready number `vote` does not count any more. A newer press has overtaken it: nothing to do.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_ready_taken_back(vote: int, no_army := false) -> void:
+	if vote != _my_vote:
+		return
+	_local_ready = false
+	ready_taken_back.emit(no_army)
 
 
 ## Recheck the current roster after the importer returns. A player may have withdrawn Ready.
@@ -2394,11 +2443,12 @@ func reset_ready_state() -> void:
 		for retry in [_retry_ready_start, _retry_remote_start]:
 			if army_manager.army_spawned.is_connected(retry):
 				army_manager.army_spawned.disconnect(retry)
-	_local_ready = false
 	_ready_by_slot.clear()
 	armies_here.clear()
 	_armies_out.clear()   # what is still going out was for the old table: it stops
 	_my_army = 0
+	if _local_ready:
+		_rpc_ready_taken_back(_my_vote)
 
 
 # ===== Generic Object Spawn / Visibility Synchronization =====

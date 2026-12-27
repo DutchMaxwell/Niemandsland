@@ -461,6 +461,14 @@ func _next_owned_net_id(slot: int) -> int:
 	return maxi(slot, 1) * OPR_NET_ID_SLOT_STRIDE + object_manager._object_counter
 
 
+## The width a block of `count` models is formed with at import; Sort Table goes back to it.
+func import_frontage(count: int) -> int:
+	var core: Object = CoreActivation.rules_core()
+	if core != null and core.has_method("regiment_frontage"):
+		return int(core.call("regiment_frontage", count))
+	return RegimentFormation.default_frontage(count)
+
+
 ## Form a single Age of Fantasy: Regiments unit into a movement-tray block. Collects
 ## the unit's live model nodes, creates a RegimentTray under ObjectManager and ranks
 ## them. Returns the Regiment, or null if the unit is not a regiment / has no models.
@@ -482,13 +490,10 @@ func form_regiment(game_unit) -> Regiment:
 	tray.set_meta("network_id", _next_owned_net_id(int(game_unit.unit_properties.get("player_id", 1))))
 	object_manager.add_child(tray)
 
-	var frontage: int = RegimentFormation.default_frontage(nodes.size())
-	var core: Object = CoreActivation.rules_core()
-	if core != null and core.has_method("regiment_frontage"):
-		frontage = int(core.call("regiment_frontage", nodes.size()))
+	var frontage := import_frontage(nodes.size())
 	tray.form(nodes, footprints, frontage, game_unit.models.size())
 	# Attachments are resolved before formation, in either list order. Only the host owns a tray.
-	tray.seat_with_heroes(core, game_unit, game_unit.get_attached_heroes(), AiActRecorder.rules_epoch, members)
+	tray.seat_with_heroes(CoreActivation.rules_core(), game_unit, game_unit.get_attached_heroes(), AiActRecorder.rules_epoch, members)
 
 	var regiment := Regiment.new(game_unit, tray, frontage)
 	tray.set_meta("regiment", regiment)
@@ -2600,6 +2605,24 @@ func set_game_phase(phase: int) -> void:
 ## touched here — there is no round 0), so this just opens the round. No-op if already playing.
 func start_game() -> void:
 	set_game_phase(GamePhase.PLAYING)
+
+
+## Permanent Delete removes the host alone. Unlike a last casualty there is
+## no tray to rejoin on revival. Release the Hero at its current world pose.
+func retire_regiment(host: GameUnit) -> void:
+	var regiment := regiments.get(host.unit_id) as Regiment
+	if regiment == null:
+		return
+	regiments.erase(host.unit_id)
+	if is_instance_valid(regiment.tray):
+		var tray := regiment.tray as RegimentTray
+		tray.release_absent_members()
+		if object_manager != null:
+			object_manager.deselect_object(tray)
+		tray.queue_free()
+	for hero in host.get_attached_heroes():
+		hero.unit_properties["attached_to"] = null
+	host.unit_properties["attached_heroes"] = []
 
 
 ## A confirmed replacement retires just this seat. Models live under the

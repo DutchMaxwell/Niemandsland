@@ -251,6 +251,7 @@ var _lesson_game_over_logged := false
 var _lesson_pulses: LessonSquadPulses
 ## Only a rejected practice placement supplies a decision before the next side acts.
 var _lesson_retry: Callable
+var _lesson_exit_taken := false                 # the lesson card offers one way out, once
 var _lesson_progress_path: String = SpielschuleProgress.DEFAULT_PATH
 var _host_free_move_check: CheckButton = null   # "Move all models" — host-operated, session-wide
 var _host_tools_box: VBoxContainer = null   # host-only tools; hidden offline / in solo
@@ -526,6 +527,7 @@ var _vanguard := VanguardPlacement.new(self)   # a player's free placement after
 var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
+var _ready_asked_again := ""   # this player's Ready was taken back: what they read until they press it again
 var _roll_off_button: Button = null   # a hand-placed online table's "Roll off" (the guided solo flow has its own on the strip)
 var _roll_off: DeploymentRollOffFlow = null   # the online roll-off's wire half, built on first use (_roll_off_wire)
 var _roll_off_table: DeploymentRollOffTable = null   # this table's die display/log/apply half of the roll-off
@@ -725,6 +727,9 @@ func _ready() -> void:
 	# Deployment ready-sync: the host's authoritative deployment->playing transition + the ready tally.
 	network_manager.remote_game_phase_changed.connect(_on_remote_game_phase_changed)
 	network_manager.ready_state_changed.connect(_on_ready_state_changed)
+	network_manager.ready_taken_back.connect(_on_ready_taken_back)
+	network_manager.undeployed_seats = func() -> Array:
+		return _units_still_on_tray().map(func(u: GameUnit) -> int: return int(u.unit_properties.get("player_id", 0)))
 	network_manager.remote_army_header_received.connect(_on_remote_army_header)
 	network_manager.remote_army_unit_received.connect(_on_remote_army_unit)
 	network_manager.remote_army_complete_received.connect(_on_remote_army_complete)
@@ -8347,7 +8352,7 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 	var key: String = ActivationJournal.request_key(str(rq.get("rs", "")), req, ActivationJournal.occurrence_of(rq))
 	if req > 0 and _solo_owner_answers.has(key):
 		# #1882 part 2: the host re-sent after its rejoin — replay the stored answer, no new card.
-		network_manager.send_command("roll_result", {"req": req, "faces": _solo_owner_answers[key]}, from_peer)
+		_send_owner_answer(rq, _solo_owner_answers[key], from_peer)
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT, "Answer sent again after the host's rejoin", true)
 		return
@@ -8394,7 +8399,13 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		_solo_owner_answers[key] = faces
 		while _solo_owner_answers.size() > OWNER_ANSWER_HISTORY:
 			_solo_owner_answers.erase(_solo_owner_answers.keys()[0])
-	network_manager.send_command("roll_result", {"req": req, "faces": faces}, from_peer)
+	_send_owner_answer(rq, faces, from_peer)
+
+
+## The answer names the question as it was asked: the asker's session, its number and its occurrence.
+func _send_owner_answer(rq: Dictionary, faces: Array, to_peer: int) -> void:
+	network_manager.send_command("roll_result", {"req": int(rq.get("req", 0)), "rs": str(rq.get("rs", "")),
+		"occ": ActivationJournal.occurrence_of(rq), "faces": faces}, to_peer)
 
 
 func _bind_owner_cancel(cancel_fn: Callable) -> String:
@@ -8434,8 +8445,7 @@ func _cancel_remote_question(key: String) -> void:
 	if cancel_fn is Callable and (cancel_fn as Callable).is_valid():
 		(cancel_fn as Callable).call()
 
-## Resolver side: the owner's faces arrived — release the waiting roll.
-@rpc("any_peer", "call_remote", "reliable")
+## Resolver side: the owner's faces arrived — release the waiting roll. Only this table calls it, after `is_answered_by`.
 func _rpc_roll_result(req: int, faces: Array) -> void:
 	_owner_requests_instance().on_result(req, faces)
 
@@ -13315,7 +13325,7 @@ func _process(delta: float) -> void:
 	# Handle continuous group rotation (Shift+R held; add Ctrl to reverse).
 	# Regiment movement-tray blocks rotate by MOUSE control (cursor-follow), not a
 	# continuous spin — object_manager._rotate_regiments_to_cursor handles that path.
-	if _is_group_rotating:
+	if _is_group_rotating and object_manager.turn_is_held():
 		if object_manager.is_selection_regiment_only():
 			object_manager.step_regiment_cursor_rotation(delta)
 		else:
@@ -14003,16 +14013,17 @@ func _on_end_battle_confirmed() -> void:
 	_change_to_main_menu()
 
 
-## The one way from the table to the main menu. A scene change takes the table out of the tree at once and frees it later in
-## the same frame. Done in the middle of process_frame (a card answers there), the waits still to come in that signal go on
-## without a tree, and the exported game ends. Queued from process_frame, it runs after all of them and before the next;
-## queued twice, it also runs after the calls they defer. Until then no autosave: a guest who leaves is no guest any more, and
-## the host's table would go into their own slots.
-func _change_to_main_menu() -> void:
+## The one way from the table to another scene, the main menu unless told otherwise. A scene change
+## takes the table out of the tree at once and frees it later in the same frame. Done in the middle
+## of process_frame (a card answers there), the waits still to come in that signal go on without a
+## tree, and the exported game ends. Queued from process_frame, it runs after all of them and
+## before the next; queued twice, it also runs after the calls they defer. Until then no autosave:
+## a guest who leaves is no guest any more, and the host's table would go into their own slots.
+func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 	if _autosave_controller != null:
 		_autosave_controller.set_lesson_paused(true)
 	await get_tree().process_frame
-	var leave := func() -> void: get_tree().change_scene_to_file.call_deferred("res://scenes/startup_menu.tscn")
+	var leave := func() -> void: get_tree().change_scene_to_file.call_deferred(scene)
 	leave.call_deferred()
 
 
@@ -16816,6 +16827,7 @@ func _on_load_file_selected(path: String) -> void:
 	# on with a dead safety net (no periodic saves, no round snapshots) until the next scene change.
 	if _scenario_loader != null and not path.begins_with(ScenarioLoader.SCENARIO_DIR):
 		_scenario_loader.leave_lesson_for_external_load()
+		_retire_lesson_card()
 		if is_instance_valid(_lesson_pulses):
 			_lesson_pulses.free()
 		combat_stage.set_lesson_layout(false)
@@ -17189,7 +17201,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "request_roll" and payload is Dictionary:
 		_rpc_request_roll(payload, _from_peer)
 	elif type == "roll_result" and payload is Dictionary:
-		_rpc_roll_result(int(payload.get("req", 0)), payload.get("faces", []))
+		if _owner_requests_instance().is_answered_by(payload, _from_peer):
+			_rpc_roll_result(int(payload.get("req", 0)), payload.get("faces", []))
 	elif type == "request_cancelled" and payload is Dictionary:
 		_rpc_request_cancelled(int(payload.get("req", 0)), str(payload.get("rs", "")), str(payload.get("occ", "")))
 	elif type == "coordinate_activation" and payload is Dictionary:
@@ -17912,6 +17925,8 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	network_manager.broadcast_peer_busy(false)  # load done — release the other peer's gate
 	print("Spawned %d models for army '%s' on Player %d's tray" % [spawned.size(), army.name, player_id])
 	_army_panel.done(panel_holder)
+	_ready_asked_again = ""   # whatever it asked for: a new list needs a Ready of its own
+	_update_game_phase_ui()
 	if army.game_system_abbrev == "aofr" and spawned.is_empty():
 		return   # The table or this seat was cleared during the import.
 
@@ -18422,6 +18437,7 @@ func _start_tutorial() -> void:
 		"radial_menu": radial_menu_controller.radial_menu,
 		"wounds_dialog": radial_menu_controller.wounds_dialog,
 		"casts_dialog": radial_menu_controller.casts_dialog,
+		"battle_log_panel": battle_log_panel,
 		"marker_dialog": radial_menu_controller.marker_dialog,
 		"table": table,
 		"map_layout": map_layout_editor,
@@ -18487,6 +18503,7 @@ func _start_lesson(_object_count: int) -> void:
 		# The toolbox scrolls and the player needs every grid cell. Reserve a third
 		# column only while both the editor and the instructions are on screen.
 		var space := Control.new()
+		space.name = "LessonCardSpace"
 		space.custom_minimum_size.x = card.size.x
 		map_layout_editor.get_node("MarginContainer/VBox/MainContent").add_child(space)
 		var sync_layout := func() -> void:
@@ -18494,6 +18511,10 @@ func _start_lesson(_object_count: int) -> void:
 			card.set_beside_grid(space.visible)
 		map_layout_editor.visibility_changed.connect(sync_layout)
 		card.visibility_changed.connect(sync_layout)
+		# A retired card leaves the editor as it found it: the editor outlives the card.
+		card.tree_exiting.connect(func() -> void:
+			map_layout_editor.visibility_changed.disconnect(sync_layout)
+			space.queue_free())
 		sync_layout.call()
 	card.resized.connect(_position_lesson_notice)
 	card.continue_pressed.connect(func() -> void: facts.bump("continue"))
@@ -18501,6 +18522,8 @@ func _start_lesson(_object_count: int) -> void:
 	card.skip_pressed.connect(runner.skip_step)
 	card.leave_pressed.connect(_leave_lesson)
 	card.stay_pressed.connect(func() -> void: card.hide())
+	card.retry_pressed.connect(_retry_lesson)
+	runner.chapter_lost.connect(card.show_lost)
 	runner.step_changed.connect(card.show_step)
 	runner.chapter_skipped.connect(card.show_skipped)
 	runner.chapter_completed.connect(func(id: String) -> void:
@@ -18510,10 +18533,46 @@ func _start_lesson(_object_count: int) -> void:
 
 
 func _leave_lesson() -> void:
+	if not _take_lesson_exit():
+		return
 	await _scenario_loader.end_lesson()
 	ProjectSettings.set_setting("niemandsland/open_game_school", true)
 	_end_online_session()
 	_change_to_main_menu()
+
+
+## The lesson card's "Try again": the same chapter on a fresh table, armed the way the start menu arms it.
+func _retry_lesson() -> void:
+	if not _take_lesson_exit():
+		return
+	var chapter := _scenario_chapter
+	await _scenario_loader.end_lesson()
+	ProjectSettings.set_setting("niemandsland/scenario_mode", true)
+	ProjectSettings.set_setting("niemandsland/scenario_path", String(Spielschule.chapter(chapter).get("scenario", "")))
+	ProjectSettings.set_setting("niemandsland/scenario_chapter", chapter)
+	_end_online_session()
+	_change_to_main_menu("res://scenes/main.tscn")
+
+
+## One way out of a lesson, chosen once: a second press, or a press on a card the lesson has left, does nothing.
+func _take_lesson_exit() -> bool:
+	if _lesson_exit_taken:
+		return false
+	_lesson_exit_taken = true
+	return true
+
+
+## An ordinary save takes the table: the lesson's card and runner go with it, and no exit stays open on them.
+func _retire_lesson_card() -> void:
+	_lesson_exit_taken = true
+	var card := get_node_or_null("UI/LessonCard") as LessonCard
+	if card != null:
+		card.hide()
+		card.queue_free()
+	var runner := get_node_or_null("LessonRunner") as LessonRunner
+	if runner != null:
+		runner.set_process(false)
+		runner.queue_free()
 
 
 ## A lesson step's action button: import a bundled practice army so an offline player can continue.
@@ -19962,6 +20021,15 @@ func _on_ready_state_changed(_all_ready: bool, _count: int, _total: int) -> void
 	_update_game_phase_ui()
 
 
+## The table of this player's Ready is gone, or a unit of theirs is on the tray again: the line under the button says so
+## until they press it.
+func _on_ready_taken_back(no_army: bool) -> void:
+	_ready_asked_again = "Your army did not reach the host. Import it again." if no_army else "The table has changed. Press Ready again."
+	if not network_manager.is_multiplayer_active():
+		_ready_asked_again = ""   # the end of a session asks for nothing
+	_update_game_phase_ui()
+
+
 ## Refresh the Start-Game / Ready button label + the MP status line from the current phase and MP
 ## ready state. Hidden once play has begun.
 func _update_game_phase_ui() -> void:
@@ -19973,6 +20041,7 @@ func _update_game_phase_ui() -> void:
 	if _roll_off_button != null:
 		_update_roll_off_button(playing)
 	if playing:
+		_ready_asked_again = ""
 		_start_game_button.visible = false
 		if _game_phase_status_label != null:
 			_game_phase_status_label.visible = false
@@ -19985,6 +20054,8 @@ func _update_game_phase_ui() -> void:
 		_start_game_button.text = "Cancel Ready" if ready else "Ready"
 		_start_game_button.tooltip_text = "Signal you have finished deploying. Play begins when both players are ready."
 		if _game_phase_status_label != null:
+			if ready:
+				_ready_asked_again = ""
 			if ready and network_manager.is_host:
 				# Host sees the live tally (it tracks both sides); a guest just knows it is waiting.
 				_game_phase_status_label.text = "Waiting for other player (%d/%d)" % [
@@ -19992,6 +20063,9 @@ func _update_game_phase_ui() -> void:
 				_game_phase_status_label.visible = true
 			elif ready:
 				_game_phase_status_label.text = "Waiting for other player…"
+				_game_phase_status_label.visible = true
+			elif not _ready_asked_again.is_empty():
+				_game_phase_status_label.text = _ready_asked_again
 				_game_phase_status_label.visible = true
 			else:
 				# #322 — multiplayer is manual-first BY DESIGN, but nothing said so, and new MP
@@ -20867,7 +20941,7 @@ func _init_radial_menu() -> void:
 	model_auras.name = "ModelAuras"
 	add_child(model_auras)
 	radial_menu_controller.model_deleted.connect(_on_model_removed_stain)
-	radial_menu_controller.unit_deleted.connect(_on_unit_removed_stain)
+	radial_menu_controller.unit_deleted.connect(_on_unit_deleted)
 
 	# Connect object manager's right-click signal to open the menu
 	object_manager.context_menu_requested.connect(_on_context_menu_requested)
@@ -20953,12 +21027,24 @@ func _on_model_removed_stain(model: ModelInstance) -> void:
 	_spawn_stain_for_model(model)
 
 
-## A whole unit was deleted (local or, via unit_deleted re-emit, remote): stain each model.
-func _on_unit_removed_stain(game_unit: GameUnit) -> void:
+## Both tables receive this before retirement, while the Hero still belongs to the block.
+func _on_unit_deleted(game_unit: GameUnit) -> void:
 	if game_unit == null:
 		return
 	for model in game_unit.models:
 		_spawn_stain_for_model(model)
+	if not opr_army_manager.regiments.has(game_unit.unit_id) or not CoreActivation.session_open(game_unit.unit_id):
+		return
+	if not _solo_i_own_unit(game_unit):
+		CoreActivation.close_session(self, game_unit.unit_id)
+		return
+	game_unit.activate(1)
+	radial_menu_controller.activation_committed.emit(game_unit)
+	CoreActivation.close_session(self, game_unit.unit_id)
+	if network_manager:
+		network_manager.broadcast_unit_activation(game_unit)
+	await hotseat_record_activation(unit_owner_slot(game_unit.unit_properties))
+	radial_menu_controller.unit_activated.emit(game_unit)
 
 
 ## Leave a blood pool (infantry) or oil pool + fires (vehicle) where `model` stood, sized to
