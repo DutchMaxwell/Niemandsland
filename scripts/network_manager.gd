@@ -1662,6 +1662,10 @@ func sync_unit_delete(unit_id: String) -> void:
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		if is_multiplayer_active():
+			var slot := slot_for_peer(_get_sender())
+			if slot <= 0 or slot != int(game_unit.unit_properties.get("player_id", 0)):
+				return
 		for model in game_unit.models:
 			model.is_alive = false
 			model.wounds_current = 0
@@ -1670,6 +1674,7 @@ func sync_unit_delete(unit_id: String) -> void:
 					army_manager.object_manager.deselect_object(model.node)
 				model.node.queue_free()
 		remote_unit_deleted.emit(game_unit)
+		army_manager.retire_regiment(game_unit)
 
 
 ## RPC: Sync object rotation (unreliable for performance)
