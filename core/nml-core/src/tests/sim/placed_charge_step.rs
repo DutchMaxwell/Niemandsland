@@ -1,4 +1,4 @@
-//! The step from where a player put his charging models into base contact is part of the charge (GF / AoF Core Rules v3.6.1 p. 9, Charge):
+//! The step from where a player put his charging models into base contact is part of the charge (GF / AoF Advanced Rulebook v3.6.0 p. 9, Charge Moves):
 //! each model pays it from what its own way left. Nobody can pay: the target is refused before anything is rolled.
 use super::joined_allowance::seams;
 use super::joined_charge::facing;
