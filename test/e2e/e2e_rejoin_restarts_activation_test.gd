@@ -572,6 +572,37 @@ func test_a_regiment_goes_back_with_its_tray(dz_in: float, turn: float, test_par
 		.override_failure_message("the other table was not told about the tray").contains([7001])
 
 
+## A Shaken block the guest turned by hand stands as at Start after the rejoin, and has its one pivot again: up to 90
+## degrees from that start, not 90 more on top of the turn it had.
+func test_a_shaken_block_has_its_pivot_again() -> void:
+	await _table("aofr")
+	var tray: RegimentTray = _t.main.opr_army_manager.form_regiment(_unit("Mine")).tray
+	tray.set_meta("network_id", 7001)
+	_unit("Mine").is_shaken = true
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var start := tray.rotation.y
+	await _turn(tray, 60.0)
+	assert_float(rad_to_deg(angle_difference(start, tray.rotation.y))).override_failure_message(_log()).is_equal_approx(60.0, 0.1)
+	await _rejoin()
+	var again: RegimentTray = (_t.main.opr_army_manager.regiments[_unit("Mine").unit_id] as Regiment).tray
+	assert_float(rad_to_deg(angle_difference(start, again.rotation.y))).override_failure_message(_log()).is_equal_approx(0.0, 0.1)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _turn(again, 90.0)
+	await _turn(again, 10.0)   # past the pivot: refused
+	assert_float(rad_to_deg(angle_difference(start, again.rotation.y))).override_failure_message(_log()).is_equal_approx(90.0, 0.1)
+
+
+## One turn gesture, as the turn key makes it.
+func _turn(tray: RegimentTray, degrees: float) -> void:
+	var om: Node3D = _t.main.object_manager
+	om._deselect_all()
+	om._add_to_selection(tray)
+	om.begin_rotation_capture()
+	om.rotate_selected_group(degrees)
+	om.commit_rotation_capture()
+	await _t.runner.simulate_frames(3)
+
+
 ## It left its transport in this activation: it stays out, and goes back to where it got out, never to the tray.
 func test_a_unit_that_got_out_goes_back_to_where_it_got_out() -> void:
 	await _table()
