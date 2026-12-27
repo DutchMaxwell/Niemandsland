@@ -142,6 +142,69 @@ func _drag_and_turn(
 	assert_vector(other.global_position).is_equal_approx(tray.to_global(offset), Vector3.ONE * 1e-5)
 
 
+func test_removing_another_block_survives_an_activation_rewind(
+	automatic: bool, test_parameters := [[false], [true]]
+) -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+	var army := _list(false, 25)
+	var rear: OPRApiClient.OPRUnit = _list(false, 25).units[0]
+	rear.id = "rear"
+	rear.selection_id = "rear"
+	rear.name = "Rear Guard"
+	army.units.append(rear)
+	await Import.accept(_main, army)
+	var active := _armies.get_game_unit(rear)
+	var host := _armies.get_game_unit(army.units[0])
+	var hero := _armies.get_game_unit(army.units[1])
+	var tray: RegimentTray = _armies.regiments[host.unit_id].tray
+	var standing: RegimentTray = _armies.regiments[active.unit_id].tray
+	var before := standing.global_transform
+	SoloHarness.start(_main, [2], 1)
+	SoloHarness.instant(_main)
+	SoloHarness.fast(_main)
+	SoloHarness.auto_saves(_main)
+	_armies.rules_automation = RulesAutomation.Level.AUTOMATIC
+	_armies.current_round = 1
+	_armies.game_phase = OPRArmyManager.GamePhase.PLAYING
+	assert_bool(await Boot.start_activation(_main, active)).is_true()
+	assert_bool(_main.save_manager.activation_start.is_empty()).is_false()
+	standing.global_position.x += 0.05
+	_main.object_manager.select_objects([tray])
+	_press_delete(_main)
+	assert_bool(_armies.regiments.has(host.unit_id)).is_false()
+	assert_bool(hero.is_attached()).is_false()
+	var rider: Node3D = hero.models[0].node
+	rider.global_position.z += 0.07
+	var at := rider.global_transform
+	var path := SAVE
+	if automatic:
+		var auto := SoloHarness.autosave(_main)
+		auto.test_slot_dir = "user://test_retired_regiment"
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(auto.test_slot_dir))
+		path = AutosaveController.next_slot_path(auto.test_slot_dir)
+		var timer: Timer = auto.find_children("*", "Timer", false, false).front()
+		timer.timeout.emit()
+	else:
+		_main.save_game_dialog.file_selected.emit(path)
+	assert_bool(FileAccess.file_exists(path)).is_true()
+	if not FileAccess.file_exists(path):
+		return
+	var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	assert_array(file.game_units.filter(func(u): return u.unit_id == host.unit_id)).is_empty()
+	assert_int(await Import.load_save(_main, path)).is_equal(OK)
+	if automatic:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
+	assert_bool(_armies.regiments.has(host.unit_id)).is_false()
+	assert_bool(_armies.game_units.has(host.unit_id)).is_false()
+	var captain := _armies.get_game_unit_by_id(hero.unit_id)
+	assert_bool(captain.is_attached()).is_false()
+	var lone: Node3D = captain.models[0].node
+	assert_bool(lone.global_transform.is_equal_approx(at)).is_true()
+	var restored: RegimentTray = _armies.regiments[active.unit_id].tray
+	assert_bool(restored.global_transform.is_equal_approx(before)).is_true()
+
+
 func test_host_first_hero_fits_the_front_rank() -> void:
 	await _joined(false, 25, HERO_FRONT)
 

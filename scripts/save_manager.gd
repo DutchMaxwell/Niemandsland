@@ -401,7 +401,16 @@ func save_game(path: String) -> Error:
 	# P4.0-7 (D5): a save mid-activation stores the activation's START snapshot, so a load rewinds instead of resuming
 	# a half-run volley. Outside an activation the serializer above stands untouched (byte-identical save).
 	if not activation_start.is_empty():
-		state["game_units"] = activation_start["game_units"]
+		# Permanent Delete retires the tray but leaves a dead host in the army.
+		# Skip that block and keep its released Hero where it stands now.
+		var rows: Array = activation_start.game_units
+		var live := {}
+		for unit in state.game_units:
+			live[unit.unit_id] = unit
+		var retired := rows.filter(func(u): return u.has("regiment") and not live.get(u.unit_id, {}).has("regiment"))
+		var gone := retired.map(func(u): return u.unit_id)
+		state.game_units = rows.filter(func(u): return u.unit_id not in gone).map(func(u):
+			return live.get(u.unit_id, u) if u.unit_properties.attached_to in gone else u)
 		var gs: Dictionary = (activation_start["game_state"] as Dictionary).duplicate(true)
 		gs["core_activation_restart"] = activation_unit
 		state["game_state"] = gs
