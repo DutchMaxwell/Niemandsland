@@ -1353,6 +1353,7 @@ static func take_push_drop(main, mv: Dictionary, moves: Array) -> bool:
 ## the owner drags the others (their drags are exempt from the turn and activation locks) and Enter answers their spots;
 ## Esc takes "auto". `hints` carries the core's `pushed:<slot>`.
 static var replace_pick: Dictionary = {}
+static var _pullback_band_in := 0.0
 
 
 static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
@@ -1401,10 +1402,19 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	if gu == null: return ""
 	var band := float(hints[0]) if not hints.is_empty() else 3.0
+	var pullback := hints.size() > 1 and str(hints[1]) == "pullback"
+	_pullback_band_in = band if pullback else 0.0
 	var alive := gu.get_alive_models_with_attached()
 	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
+	# A Regiments block (third hint "block") steps as one: its tray is dragged or turned, and goes back here too.
+	var block := hints.size() >= 3 and str(hints[2]) == "block"   # answered "pose:..." or "auto", never ""
+	var trays: Array = RegimentTray.trays_of(alive) if block else []
+	var tray: RegimentTray = trays[0] if not trays.is_empty() else null
+	var stood: Transform3D = tray.global_transform if tray != null else Transform3D.IDENTITY
 	replace_pick = {"unit": gu, "band": band, "out": []}
-	var msg := ("Consolidation: drag %s back to 1\" from the enemy. Enter to confirm, Esc for auto." % gu.get_name()) if (hints.size() > 1 and str(hints[1]) == "pullback") else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
+	var msg := ("Consolidation: drag %s back to 1\" from the enemy. Enter to confirm, Esc for auto." % gu.get_name()) if pullback else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
+	if tray != null:
+		msg = "Consolidation: move %s up to %d\" or turn it in place, not both. Enter to confirm, Esc for auto." % [gu.get_name(), int(band)]
 	var step := hints.size() >= 3 and str(hints[1]) == "step"
 	if step:
 		var strike := " End within %s\" of an enemy to use Retreating Strike." % hints[3] if hints.size() >= 4 else ""
@@ -1416,13 +1426,17 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
 		await main.get_tree().process_frame
 	if not is_same(replace_pick.get("out"), out):
-		return ""   # A load or teardown discarded this choice. Never restore its old positions.
+		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
 	main.answer_stands()
 	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
 		main.battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: automatic post-melee move for %s" % [
 			main._solo_owner_name(gu), gu.get_name()], true)
 	var ok := not out.is_empty() and str(out[0]) == "done"
+	var pose: Dictionary = tray.core_pose() if tray != null else {}
+	if tray != null:
+		tray.global_transform = stood
+		RegimentTray.broadcast_poses(main.network_manager, alive)   # the drag was sent as it went: take it back there too
 	var spots := PackedStringArray()
 	for k in alive.size():
 		var nd: Node3D = (alive[k] as ModelInstance).node
@@ -1431,7 +1445,35 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 			var p: Vector3 = main.object_manager.resting_position(nd) if main.object_manager != null else nd.global_position
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 		nd.global_position = before[k]
+	if block:   # the core judges the step: move or turn, never both
+		if not ok or pose.is_empty():
+			return "auto"
+		var anchor: Vector3 = pose["anchor"]
+		return "pose:%f;%f,%f" % [float(pose["facing"]), anchor.x, anchor.z]
 	return ";".join(spots) if ok else ("stay" if step else "")
+
+
+## A refused pull-back reads with two decimals and the explicit excess: a move of 1.09" against a 1.06" allowance must
+## not show as 1.1" against 1.1". The core's sentence keeps one decimal; the allowance is the band the core asked for.
+static func _pullback_refusal(main, id: String, option: String, band_in: float) -> String:
+	var unit: GameUnit = main.opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
+	if unit == null:
+		return ""
+	var alive := unit.get_alive_models_with_attached()
+	var moved_in := 0.0
+	for entry in option.split(";", false):
+		var slot := int(entry.get_slice(":", 0))
+		var xyz := entry.get_slice(":", 1).split(",")
+		if slot < 0 or slot >= alive.size() or xyz.size() != 3:
+			continue
+		var nd: Node3D = (alive[slot] as ModelInstance).node
+		if nd == null:
+			continue
+		moved_in = maxf(moved_in, Vector2(float(xyz[0]) - nd.global_position.x, float(xyz[2]) - nd.global_position.z).length() * METERS_TO_INCHES)
+	if moved_in <= band_in:
+		return ""
+	return "%s: a model moved %.2f\" - the pull-back allowance is %.2f\" (+%.2f\" over)." % [
+		unit.get_name(), moved_in, band_in, moved_in - band_in]
 
 
 ## True while `gu`'s owner places the rest after a push, drags a post-melee move, or places after a fall: its drags pass
@@ -1717,6 +1759,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				var why := str(r["reason"])
 				if bad_kind == "wound_alloc":   # the core's sentence is unit ids and slot numbers: say it by name
 					why = _alloc_refusal(main, str(bad["id"]))
+				elif bad_kind == "post_melee" and _pullback_band_in > 0.0 and why.find("the pull-back allowance is") != -1:
+					var tight := _pullback_refusal(main, str(bad["id"]), str(bad.get("option", "")), _pullback_band_in)
+					if tight != "":
+						why = tight
+					_pullback_band_in = 0.0
 				main._log_rule_event(BattleLog.Category.COMBAT if bad_kind == "wound_alloc" else BattleLog.Category.MOVEMENT,
 					why, ai)
 				main._show_toast(why)
@@ -3668,7 +3715,7 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			var key := "%d:%s:move:%s" % [event, entry["unit"], entry["moved_to"]]
 			if lgu == active and not done.has(key):   # 27c: the active unit's own move is a fall's - the model the core moved
 				done["moved_self"] = _moved_model(start_models, lgu, entry["moved_to"])
-			_land_push(main, lgu, entry["moved_to"], start_models, done, key)
+			_land_push(main, lgu, entry["moved_to"], start_models, done, key, entry.get("pose", {}))
 			continue
 		var reg = main.opr_army_manager.regiments.get(lgu.unit_id) if lgu != null else null
 		if reg != null:   # AoF:R p.9: a regiment's wounds go on its pool, the back row first (`_land_regiment`)
@@ -3749,9 +3796,9 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 	main._core_said_losses = said   # the core said the wounds line: the pool's signal stays quiet
 	if bool(answer["check_split"]):
 		if int(answer["keep_wounds"]) >= 0:
-			main.opr_army_manager.apply_regiment_wounds(reg, int(answer["keep_wounds"]), null, true, said)
+			main.opr_army_manager.apply_regiment_wounds(reg, int(answer["keep_wounds"]), null, true, said, true)
 		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, bool(answer["lethal"]))
-	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w), true, said)
+	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w), true, said, true)
 	main._core_said_losses = false
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
@@ -3780,7 +3827,7 @@ static func _regiment_picks(gu: GameUnit, by_slot: Array, core_w: Array) -> Dict
 ## H-8 (Plan H): a pre-attack beat's push (Mind Control) as its own step event: the unit's living models, in capture slot order,
 ## move to the core's positions with the table's own writer (`_apply_model_positions`), and their start entries follow them, so
 ## a later landing of the same activation (the volley's, `at` = the pushed position) finds them. Landed once (`done`).
-static func _land_push(main, gu: GameUnit, to: Array, start_models: Array, done: Dictionary, key: String) -> void:
+static func _land_push(main, gu: GameUnit, to: Array, start_models: Array, done: Dictionary, key: String, pose: Dictionary) -> void:
 	if done.has(key):
 		return
 	done[key] = null
@@ -3788,7 +3835,7 @@ static func _land_push(main, gu: GameUnit, to: Array, start_models: Array, done:
 	if alive.size() != to.size():
 		push_error("CoreActivation.land_step: %s was pushed with %d models in the core, the table holds %d" % [gu.get_name(), to.size(), alive.size()])
 		return
-	main.solo_controller._apply_model_positions(alive, to)
+	main.solo_controller._apply_model_positions(alive, to, [], pose)
 	for e in start_models:
 		var i := alive.find(e["model"])
 		if i >= 0:
@@ -4451,6 +4498,7 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 	if int(gu.unit_properties.get("exit_move_round", -1)) == round_no:
 		start_t.append({"t": "exited"})   # it left its transport before the Start
 	var s := {"handle": h, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
+		"start_trays": RegimentTray.trays_of(start_own).map(func(t: RegimentTray) -> Array: return [t, t.global_position, t.rotation.y]),
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"started_shaken": gu.is_shaken or (host != null and not shaken_refusal(host).is_empty()),
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {}, "moved_earlier": [],
@@ -6973,9 +7021,11 @@ static func start_rows(gu: GameUnit) -> Array:
 
 ## Where "Reset and switch" puts the models: their start, or - once the unit left its transport inside this activation -
 ## the spots it left it on. The start itself stays: a shot and a charge still count the exit as this activation's move.
+## A block's tray goes first: its figures are its children, it would take them along.
 static func back_rows(gu: GameUnit) -> Array:
 	var exit: Dictionary = (_sessions[gu.unit_id] as Dictionary).get("exit_spots", {})
-	return start_rows(gu).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], [row[1], row[2]]))
+	return (_sessions[gu.unit_id].get("start_trays", []) as Array).filter(func(row: Array) -> bool: return is_instance_valid(row[0])) \
+		+ start_rows(gu).map(func(row: Array) -> Array: return [row[0]] + exit.get(row[0], [row[1], row[2]]))
 
 
 ## Has `gu`'s open activation already made its move by leaving its transport?
@@ -7038,6 +7088,7 @@ static func reset_all(main) -> void:
 	_beat_actor = null
 	_shooting = null
 	_skip_post_melee = ""
+	_pullback_band_in = 0.0
 	_resolved.clear()   # one-core-beats/human-door
 	_committed.clear()
 	_resolved_unit.clear()

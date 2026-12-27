@@ -1529,6 +1529,24 @@ mod tests {
     }
 
     #[test]
+    fn system_six_bare_daemon_spellings_alias_to_rift_and_aof_reverses_it() {
+        for sub in ["change", "lust", "plague", "war"] {
+            let bare = format!("daemons_of_{sub}");
+            let prefixed = format!("rift_{bare}");
+            assert_eq!(faction_alias("aofr", &bare), Some(prefixed.clone()));
+            assert_eq!(faction_alias("aof", &prefixed), Some(bare.clone()));
+            assert_eq!(faction_alias("aofr", &prefixed), None);
+            assert_eq!(faction_alias("aof", &bare), None);
+            assert_eq!(faction_alias("aofr", &format!("wormhole_{bare}")), None);
+            assert_eq!(faction_alias("aof", &format!("wormhole_{bare}")), None);
+        }
+        for aggregate in ["daemons", "rift_daemons"] {
+            assert_eq!(faction_alias("aofr", aggregate), None);
+            assert_eq!(faction_alias("aof", aggregate), None);
+        }
+    }
+
+    #[test]
     fn every_v36_renamed_spell_book_alias_resolves_its_committed_book() {
         let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
         let mut reg = Registries::new(&root);

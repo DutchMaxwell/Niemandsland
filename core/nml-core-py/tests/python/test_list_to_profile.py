@@ -933,6 +933,30 @@ def test_an_unresolvable_spell_book_is_loud_not_silent():
         profiles_from_army_forge_json(_a_caster(), "no_such_faction", player=1)
 
 
+def test_aofr_bare_daemons_and_aof_inverse_resolve_their_committed_spell_books():
+    """The four aofr subfactions translate bare -> rift_*, and AoF reverses the
+    direction; the aggregate names have no unique mapping and stay unresolved.
+    Hard-coded pairs (not the dict itself), so dropping one translation fails."""
+    subs = ("change", "lust", "plague", "war")
+    for sub in subs:
+        bare = f"daemons_of_{sub}"
+        prefixed = f"rift_{bare}"
+        assert list_to_profile._SPELL_FACTION_ALIASES["aofr"].get(bare) == prefixed
+        assert list_to_profile._SPELL_FACTION_ALIASES["aof"].get(prefixed) == bare
+        aofr_book = list_to_profile.spells_for("aofr", prefixed)
+        assert aofr_book, f"aofr/{prefixed} is not a committed spell book"
+        assert list_to_profile.spells_for("aofr", bare) == aofr_book
+        aof_book = list_to_profile.spells_for("aof", bare)
+        assert aof_book, f"aof/{bare} is not a committed spell book"
+        assert list_to_profile.spells_for("aof", prefixed) == aof_book
+        assert list_to_profile.spells_for("aofr", f"wormhole_{bare}") == []
+    for aggregate in ("daemons", "rift_daemons"):
+        assert aggregate not in list_to_profile._SPELL_FACTION_ALIASES["aofr"]
+        assert aggregate not in list_to_profile._SPELL_FACTION_ALIASES["aof"]
+        assert list_to_profile.spells_for("aofr", aggregate) == []
+        assert list_to_profile.spells_for("aof", aggregate) == []
+
+
 def test_every_3_6_renamed_folder_resolves_the_same_spell_book_as_its_map_key():
     """The nine 3.6 renamed army-book folders (Wormhole/Rift Daemons lost their
     prefix, the GF Saurian Starhost book gained an "s") key no book in the

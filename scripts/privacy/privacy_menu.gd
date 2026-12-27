@@ -65,6 +65,7 @@ var _last_preview: TextEdit = null
 
 func _ready() -> void:
 	layer = LAYER
+	add_to_group(PromptCard.COVERING)
 	_store = Store.new()
 	_store.load_from_disk()
 	_build_shell()

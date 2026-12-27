@@ -64,8 +64,10 @@ func test_ready_guest_reports_ready_again_after_the_handshake() -> void:
 	var nm: Node = auto_free(RecordingManager.new())
 	add_child(nm)
 	nm._local_ready = true     # set before the drop; the report may have died with the old socket
+	nm._my_army = 77           # an import from before the drop: after it both play with the table the host sends
 	nm._rpc_assign_slot(2)     # the rejoin's handshake passed
 	assert_array(nm.sent).is_equal([["_rpc_report_ready", [true], 1]])
+	assert_int(nm._my_army).is_zero()
 
 
 func test_unready_guest_sends_nothing_after_the_handshake() -> void:
