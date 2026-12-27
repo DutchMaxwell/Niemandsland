@@ -152,7 +152,7 @@ fn the_wood_is_asked_of_the_one_who_walks_through_it() {
     }
 }
 
-/// A base that only stands in a wood triggers nothing (GF / AoF Core Rules v3.6.1, Difficult Terrain: who moves in it or through it). One
+/// A base that only stands in a wood triggers nothing (GF / AoF Core Rules v3.6.1 p. 1, Difficult Terrain: who moves in it or through it). One
 /// charger touches, the second has half an inch to go after its six, the third stands in the wood. Its first half inch in there holds
 /// everybody, where it has no Strider. A plain unit reads the same.
 #[test]
