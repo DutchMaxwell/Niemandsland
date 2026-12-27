@@ -79,6 +79,19 @@ fn each_member_pays_his_own_step() {
     }
 }
 
+/// What the player reads is what a model has left of its own distance: each came by a detour of three inches, the slow one has
+/// walked his twelve and the Fast one 15.9 of his sixteen. Nobody is told of four inches the slow one never had.
+#[test]
+fn the_refusal_names_what_a_model_has_left_of_its_own() {
+    for (squad, hero, front) in [(&[][..], &["Fast"][..], 1), (&["Fast"], &[], 0)] {
+        let (st, statics) = facing(squad, hero, front, 13.6, NEW);
+        let way = if front == 1 { drawn(9.0, 12.9) } else { drawn(12.9, 9.0) };
+        let (refused, _) = open(&st, &statics, &Drawn { detour_in: 3.0, ..way }, NEW);
+        let refused = refused.expect("the Fast one has walked 15.9 of 16 inches and stands 0.7 short");
+        assert!(refused.contains("at most 0.1\" of the Charge is left"), "squad {squad:?}, Hero {hero:?}: {refused}");
+    }
+}
+
 /// The inches a rule adds to the charge count for the last step as for the way: a Bounding roll, and Versatile Reach where it reaches.
 #[test]
 fn rolled_and_picked_inches_pay_it() {

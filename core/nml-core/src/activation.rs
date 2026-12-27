@@ -1095,7 +1095,8 @@ impl PlacedCharge {
     fn refusal(&self, statics: &[UnitStatic], state: &State, si: usize, ti: usize, seams: Seams, terrain: &Terrain) -> Option<String> {
         let mut after = placed_state(state, si, &self.ends, seams);
         let short = -self.step(&mut after, si, ti, seams, terrain)?.0;
-        let left = self.used_in.iter().map(|used| (self.band.far_in - used).max(0.0)).fold(0.0, f64::max);
+        let own = crate::mv::step::movers_of(state, si).into_iter().zip(&self.used_in).map(|(m, used)| self.band.of(m.unit) - used);
+        let left = own.fold(0.0, f64::max);
         let name = |u: usize| &statics[state.roster.profile[u]].name;
         (short > 0.0).then(|| format!("{}: {short:.1}\" short of {} - at most {left:.1}\" of the Charge is left.", name(si), name(ti)))
     }
