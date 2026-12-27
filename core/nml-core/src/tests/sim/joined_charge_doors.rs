@@ -52,7 +52,30 @@ fn a_declaration_is_judged_member_by_member() {
     assert!(far > 13.1, "{far}");
     assert!(clauses(&st, own(13.05, 12.0)).out_of_band, "the squad pays its own gap, not the Hero's");
     assert!(!clauses(&st, own(far, 12.0)).out_of_band);
-    assert!(clauses(&st, 12.0.into()).out_of_band && !clauses(&st, 13.0.into()).out_of_band);
+    let near = crate::gate::own_gap_in(&st, 1, 2);
+    assert!((near - 13.0).abs() < 1e-4 && clauses(&st, 12.0.into()).out_of_band && !clauses(&st, near.into()).out_of_band);
+}
+
+/// Hero and squad with the same distance, a wood before the squad alone: the Hero's way is free, so the declaration is as legal as the core's
+/// own gate says. It is no matter whether the distance comes as one number or as a table.
+#[test]
+fn the_same_distance_is_judged_member_by_member_too() {
+    let cells = vec![[16.0, 14.0, f64::from(crate::terrain::FOREST)]]; // three inches square, three inches ahead, beside the Hero's lane
+    let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+    let wood = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain { cells, cell_params, ..Default::default() });
+    for (epoch, difficult) in [(NEW - 1, true), (NEW, false)] {
+        let (mut st, mut statics) = facing(&["Fast"], &["Fast"], 1, 13.0, epoch);
+        statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
+        st.positions[..3].iter_mut().flatten().for_each(|p| p[0] += 1.9 * IN2M);
+        let (from, to) = (geom::centre(&st.positions[0]), geom::centre(&st.positions[2]));
+        let gap = geom::edge_gap_in(&st.positions[1], &st.radii[1], &st.positions[2], &st.radii[2], DEFAULT_BASE_RADIUS_M);
+        assert_eq!(crate::gate::charge_illegal(&st, &statics, &wood, 0, 2, gap, None, None), difficult, "the core's gate at {epoch}");
+        let table = ChargeBand { far_in: 16.0, own: vec![(0, 16.0), (1, 16.0)] };
+        for band in [16.0.into(), table].into_iter().take(if epoch < NEW { 1 } else { 2 }) {
+            let said = crate::gate::charge_clauses(&st, &wood, 0, 2, &band, gap, from, to, epoch);
+            assert_eq!((said.out_of_band, said.difficult), (false, difficult), "{band:?} at {epoch}");
+        }
+    }
 }
 
 /// Versatile Reach is picked only where nobody gets there without it, and lengthens its bearers alone.
