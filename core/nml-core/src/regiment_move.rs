@@ -808,7 +808,7 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
         legs.push(own);
     }
     for v in (0..state.units()).filter(|v| !members.contains(v) && state.alive[*v] > 0 && !state.positions[*v].is_empty()) {
-        let other = &state.roster.keys[v];
+        let other = &state.profile(v).name;
         if crate::regiment::rects_hit(&ends, state, v, OVERLAP_M) {
             return Err(format!("{name}: the block would end on {other}"));
         }
@@ -908,7 +908,7 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
             blocked.get_or_insert(to);
         }
     }
-    let no_way = if turned_in { format!("{name}: found no way onto the charged side of {} within the Charge move", state.roster.keys[target]) } else { refuse(Refusal::PivotLimit) };
+    let no_way = if turned_in { format!("{name}: found no way onto the charged side of {} within the Charge move", state.profile(target).name) } else { refuse(Refusal::PivotLimit) };
     Err(ground_says.or_else(|| blocked.and_then(|to| check(state, charger, name, to, Mode::Charge, band).err())).unwrap_or(no_way))
 }
 
@@ -1161,7 +1161,7 @@ mod tests {
         let mut st = table(10, 0.0, 0.0, 0.0);
         // the block is 5 bases (4.9in) wide and 2 deep (1.97in): turned 90, it reaches 2.46in ahead of its centre
         put(&mut st, 2, 0.0, 2.2);
-        assert!(go(&st, 0.0, 0.0, 90.0, Advance, 6.0).unwrap_err().contains("would end on b"));
+        assert!(go(&st, 0.0, 0.0, 90.0, Advance, 6.0).unwrap_err().contains(&format!("would end on {}", st.profile(1).name)));
         put(&mut st, 2, 2.0, 4.6);
         assert!(go(&st, 0.0, 0.0, 90.0, Advance, 6.0).is_ok());
     }
@@ -1173,7 +1173,7 @@ mod tests {
         // the block is 2 bases deep (-0.98in to 0.98in): a 1in disc at 3in ahead stands 1in clear of start and end
         put(&mut st, 2, 0.0, 3.0);
         for (mode, to) in [(Advance, 6.0), (Charge, 9.0)] {
-            assert!(go(&st, 0.0, to, 0.0, mode, 12.0).unwrap_err().contains("never move through another unit (b)"), "{mode:?}");
+            assert!(go(&st, 0.0, to, 0.0, mode, 12.0).unwrap_err().contains(&format!("never move through another unit ({})", st.profile(1).name)), "{mode:?}");
         }
         // beside the path: the block's side is 2.46in out, the disc's edge 1.04in past it
         put(&mut st, 2, 4.5, 3.0);
@@ -1190,14 +1190,14 @@ mod tests {
         let front = 6.0 + BASE / 2.0 / IN2M; // the front edge after 6in ahead
         put(&mut st, 2, 0.0, front + 0.5 + 1.0);
         let near = go(&st, 0.0, 6.0, 0.0, Advance, 6.0).unwrap_err();
-        assert!(near.contains("ends 0.50\" from b - never within 1\" of another unit unless charging"), "{near}");
+        assert!(near.contains(&format!("ends 0.50\" from {} - never within 1\" of another unit unless charging", st.profile(1).name)), "{near}");
         assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).is_ok());
         put(&mut st, 2, 0.0, front + 1.0 + 1.0);
         assert!(go(&st, 0.0, 6.0, 0.0, Advance, 6.0).is_ok(), "exactly 1in");
         put(&mut st, 2, 0.0, front + 1.0);
         assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).is_ok(), "a charge ends flush");
         put(&mut st, 2, 0.0, front + 1.0 - 0.05);
-        assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).unwrap_err().contains("would end on b"));
+        assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).unwrap_err().contains(&format!("would end on {}", st.profile(1).name)));
     }
 
     /// A drag 0.005in off the ahead line or 0.1 degree past the limit snaps onto the legal pose; 0.02in off does not.

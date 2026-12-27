@@ -2,6 +2,7 @@
 //! every block a charge turned or moved reaches the activation's result, the target's too, and the log says when an
 //! Immobile target did not turn although turning would have brought more models into contact.
 use super::charge_align::{duel, fight_rolling, no_room_in_front};
+use super::charge_reach::{facing_off, BASE_IN};
 use super::*;
 use crate::activation::delta_of;
 use crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN as NEW;
@@ -44,4 +45,25 @@ fn an_immobile_target_keeps_its_pose_and_the_log_says_why() {
 fn an_immobile_target_that_had_no_reason_to_turn_is_not_mentioned() {
     let (_, _, log) = charge(duel("aofr", 0.0, 8.0, 180.0), &["Immobile"]);
     assert!(!log.iter().any(|l| l.starts_with("Immobile")), "{log:#?}");
+}
+
+/// A player reads the other unit's printed name, never its internal key: every refusal that names one.
+#[test]
+fn a_refusal_names_the_other_unit_as_printed() {
+    use crate::regiment::Arc;
+    use crate::regiment_move::{charge_reach, check, Mode, Pose};
+    let mut st = facing_off(10, 10, 5, [0.0, 10.0], 180.0);
+    let (mut list, mut roster) = (st.profiles.list.clone(), (*st.roster).clone());
+    let mut printed = list[roster.profile[1]].clone();
+    printed.name = "Peasant Bowmen".into();
+    roster.profile[1] = list.len();
+    list.push(printed);
+    (st.profiles, st.roster) = (std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() }), std::rc::Rc::new(roster));
+    let to = |z_in: f64, mode| check(&st, 0, "Block", Pose { centre: [0.0, 0.0, z_in * IN2M], facing_rad: std::f64::consts::PI }, mode, 24.0).unwrap_err();
+    assert_eq!(to(0.0, Mode::Charge), "Block: the block would end on Peasant Bowmen");
+    assert_eq!(to(-10.0, Mode::Charge), "Block: a block may never move through another unit (Peasant Bowmen)");
+    let short = to(2.0 * BASE_IN + 0.5, Mode::Advance);
+    assert!(short.starts_with("Block: ends 0.50\" from Peasant Bowmen - "), "{short}");
+    let behind = charge_reach(&st, 0, 1, Some(Arc::Rear), "Block", 12.0, None, &|_| Ok(())).unwrap_err();
+    assert_eq!(behind, "Block: found no way onto the charged side of Peasant Bowmen within the Charge move");
 }
