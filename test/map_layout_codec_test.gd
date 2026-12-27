@@ -148,6 +148,34 @@ func test_a_1_6_file_with_a_missing_section_is_refused_and_changes_nothing() -> 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
 
 
+func test_an_unknown_version_or_missing_terrain_section_is_refused_and_keeps_undo_and_redo() -> void:
+	var ed := await _ed()
+	ed.place_prefab("ruine_9x9", Vector2i(2, 2), 0, false, false)
+	ed.place_prefab("wald_9x9", Vector2i(12, 12), 0, false, false)
+	ed._rebuild_derived()
+	ed.undo()
+	var before := _state(ed)
+	var undo_before: Array = ed._undo_stack.duplicate(true)
+	var redo_before: Array = ed._redo_stack.duplicate(true)
+	assert_int(undo_before.size()).override_failure_message("the test needs an undo step").is_greater(0)
+	assert_int(redo_before.size()).override_failure_message("the test needs a redo step").is_greater(0)
+	var missing_1_5 := {
+		"version": "1.5", "table_size": {"x": 6, "y": 4}, "grid_rotation": 0.0, "deployment_type": 0,
+		"placed_pieces": [], "free_cells": {}, "free_walls": [],
+	}
+	missing_1_5.erase("free_walls")
+	for data: Dictionary in [{}, {"version": "1.7", "terrain": []}, missing_1_5]:
+		_write(FILE, data)
+		assert_bool(ed.load_layout(FILE)).override_failure_message("a non-map was loaded: %s" % [data]).is_false()
+		assert_dict(_state(ed)).override_failure_message("a refused load changed the map: %s" % [data]).is_equal(before)
+		assert_array(ed._undo_stack).override_failure_message("a refused load changed undo: %s" % [data]).is_equal(undo_before)
+		assert_array(ed._redo_stack).override_failure_message("a refused load changed redo: %s" % [data]).is_equal(redo_before)
+		var notice := _notice(ed)
+		assert_bool(notice != null and notice.visible and notice.text == REFUSED) \
+			.override_failure_message("no refusal line for %s" % [data]).is_true()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
+
+
 func test_a_broken_objective_is_refused_before_any_change() -> void:
 	var ed := await _ed()
 	ed.grid_rotation_degrees = 90.0
