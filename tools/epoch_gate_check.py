@@ -45,9 +45,9 @@ FILE_PENDING_RE = re.compile(r"^\s*pub const (PENDING_EPOCH_[A-Z0-9_]+)\s*:\s*u3
 FILE_FROZEN_RE = re.compile(r"^\s*pub const (EPOCH_(\d+)_[A-Z0-9_]+)\s*:\s*u32\s*=\s*(\d+)\s*;", re.M)
 RECORDER_RE = re.compile(r"^\s*static var rules_epoch\s*:\s*int\s*=\s*(\d+)", re.M)
 AOFR_BLOCK_END = 239
-#: Every assigned Regiments epoch number (219-221 and later additions). Update this
+#: Every assigned Regiments epoch number (200-222 and later additions). Update this
 #: inventory with the Rust `regiments_epoch_block.rs` inventory when a new number lands.
-AOFR_ASSIGNED_EPOCHS = tuple(range(200, 222))
+AOFR_ASSIGNED_EPOCHS = tuple(range(200, 223))
 
 
 def check_pending_registry(repo_root: Path):
