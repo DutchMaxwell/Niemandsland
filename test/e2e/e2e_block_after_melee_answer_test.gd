@@ -131,3 +131,76 @@ func test_an_owner_who_is_gone_leaves_the_block_to_the_computer() -> void:
 	var id := "post_melee:%s" % theirs.unit_id
 	assert_str(await _t.main._owner_choice(theirs, id, HINTS, "post-melee move")).is_equal("auto")
 	assert_str(await _t.main._owner_choice(theirs, id, ["3", "consolidate"], "post-melee move")).is_equal("")
+
+
+## A block with one survivor turns about his own centre, so no model position says that it turned. The pose the core
+## hands back with the landing turns the block at the host, and the guest gets it in one reliable tray update.
+func test_a_turned_survivor_lands_facing_the_new_way_at_host_and_guest() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	var last := _t.unit("aofr", 1, "Last", 1, 1, 0.0, 0.0)
+	last.unit_properties["regiment_mode"] = true
+	var tray := _t.main.opr_army_manager.form_regiment(last).tray as RegimentTray
+	await _t.runner.simulate_frames(4)
+	var model := last.models[0] as ModelInstance
+	var old := tray.core_pose()
+	var stood := tray.global_transform
+	var centre := model.node.global_position
+	var yaw := float(old["facing"]) + PI * 0.5
+	var at := Vector3(tray.global_position.x, (old["anchor"] as Vector3).y, tray.global_position.z)
+	var pose := {"unit": last.unit_id, "facing": yaw,
+		"anchor": at + Vector3(sin(yaw), 0.0, cos(yaw)) * tray.front_edge_offset(last)}
+	_t.net.wire.clear()
+	await CoreActivation.land_step(_t.main, last, [{"unit": last.unit_id, "moved_to": [centre], "models": [], "pose": pose}],
+		[{"model": model, "at": centre}], {})
+	_assert_turned(tray, model, yaw, centre, "host")
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_regiment_pose")
+	assert_int(sent.size()).is_equal(1)
+	if sent.size() != 1:
+		return
+	tray.global_transform = stood   # the guest's table: the block still stands the old way
+	_t.net.sync_regiment_pose.callv(sent[0]["p"]["a"])
+	_assert_turned(tray, model, yaw, centre, "guest")
+
+
+func _assert_turned(tray: RegimentTray, model: ModelInstance, yaw: float, centre: Vector3, where: String) -> void:
+	assert_float(absf(angle_difference(float(tray.core_pose()["facing"]), yaw))).override_failure_message("%s: not turned" % where).is_less(0.001)
+	assert_float(model.node.global_position.distance_to(centre)).override_failure_message("%s: the survivor moved" % where).is_less(0.0001)
+
+
+## The drag itself was already sent to the other table. Taking the block back has to be sent too, or that table keeps
+## the dragged block whenever the step then lands nothing (Esc with nothing to turn to, a refused step).
+func test_the_other_table_gets_a_dragged_block_back() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.seat_guest(30.0)
+	_t.main.object_manager._network_manager = _t.net
+	_squad = _t.unit("aofr", 1, "Block", 10, 1, 0.0, 0.0)
+	for m: ModelInstance in _squad.models:
+		m.node.add_to_group("miniature")
+	_squad.unit_properties["regiment_mode"] = true
+	_tray = _t.main.opr_army_manager.form_regiment(_squad).tray as RegimentTray
+	await _t.runner.simulate_frames(4)
+	_answer = []
+	_keep(HINTS)
+	await _t.runner.simulate_frames(2)
+	var stood := _tray.global_position
+	await _drag_tray(Vector3(0, 0, 2) * INCH)
+	_t.net.wire.clear()
+	assert_str(await _confirm(false)).is_equal("auto")
+	var sent: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return f["p"] is Dictionary and f["p"].get("m") == "sync_regiment_pose")
+	assert_int(sent.size()).override_failure_message("the other table keeps the drag").is_equal(1)
+	if sent.size() == 1:
+		assert_float((sent[0]["p"]["a"][1] as Vector3).distance_to(stood)).is_less(0.001)
+
+
+func _drag_tray(by: Vector3) -> void:
+	var om: Node3D = _t.main.object_manager
+	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
+	var at := _tray.global_position * Vector3(1, 0, 1)
+	om._deselect_all()
+	om._add_to_selection(_tray)
+	om._start_dragging(cam.unproject_position(at))
+	for i in 4:
+		om._update_drag(cam.unproject_position(at + by * (i + 1) / 4.0))
+		await _t.runner.simulate_frames(1)
+	om._stop_dragging()
+	await get_tree().create_timer(0.3).timeout
