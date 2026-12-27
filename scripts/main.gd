@@ -326,7 +326,7 @@ var _states_arrived := 0   # the full states the host has sent this guest
 ## #1873: the host's agreed-level restore arrived while a full-state sync was still rebuilding; the
 ## sync's tail must not clamp the room back to Manual after it.
 var _rules_restored_in_sync := false
-var _load_found_agreed_level := false        # the players have agreed to Automatic in this room
+var _load_found_agreed_level := false        # the players had agreed to Automatic when the host's load began
 const RULES_AGREEMENT_TIMEOUT := 30.0
 var _hotseat_turn: TwoHumanTurn = null       # enforced alternation on a hotseat Automatic table (plan 2.T2a)
 var _ambush_turn_waiters: Dictionary = {}   # 3.4b: slot -> the owner answered its Ambush turn
@@ -13726,7 +13726,6 @@ func _on_rules_agreement_declined(from_peer: int) -> void:
 
 func _apply_rules_automatic_agreed() -> void:
 	_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
-	_load_found_agreed_level = true
 	var changed: bool = opr_army_manager == null \
 		or opr_army_manager.rules_automation != RulesAutomation.Level.AUTOMATIC
 	if opr_army_manager != null:
@@ -15511,7 +15510,6 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	_solo_release_slot_to_human(network_manager.slot_for_peer(peer_id))
 	# A rejoin keeps an agreed Automatic room and the host re-sends it; only a NEW player never agreed.
 	var keep_agreed: bool = network_manager.is_rejoin(peer_id) and solo_ai_slots.is_empty() \
-		and _load_found_agreed_level \
 		and opr_army_manager.rules_automation == RulesAutomation.Level.AUTOMATIC
 	if not keep_agreed:
 		_clamp_rules_online("the online room")   # plan 1.4: before the push, so the guest never receives Automatic
@@ -17015,8 +17013,7 @@ func _settle_room_after_load() -> void:
 		if network_manager.slot_has_human_peer(slot):
 			_solo_release_slot_to_human(slot)
 	if not (_load_found_agreed_level and _online_turn_room()):
-		if solo_ai_slots.is_empty():
-			_clamp_rules_online("the loaded game")
+		_clamp_rules_online("the loaded game")
 		_rules_start_asked = false
 	var open := get_node_or_null("RulesStartQuestion")
 	if open != null and _rules_start_can_be_agreed():
