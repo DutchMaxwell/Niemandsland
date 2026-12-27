@@ -1764,9 +1764,9 @@ func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
 			continue
 		checked[unit] = true
 		# A keyboard turn can pivot one tray in place while carrying the others around it.
-		var pivot := not moved or (obj is RegimentTray and before.has(obj)
+		var pivot: bool = not moved or (obj is RegimentTray and before.has(obj)
 				and obj.global_position.is_equal_approx(before[obj].origin))
-		var check_only := pivot and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+		var check_only: bool = pivot and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
 		if _drop_refused(main, obj, unit, check_only):
 			# A later veto restores the entire selection, including any earlier placement.
 			for earlier in checked:
