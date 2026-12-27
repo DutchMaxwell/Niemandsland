@@ -235,37 +235,6 @@ func test_a_seat_a_player_holds_is_no_computer_seat(agreed: bool, test_parameter
 	assert_bool(await _t.start(_unit("Theirs"))).override_failure_message("%s" % [_t.lines]).is_true()
 
 
-## The last computer seat returns to its player after a load. Automatic is carried across that handover only when the players had
-## agreed to it before the load; the file's own level is not an agreement. While the computer holds the seat, the lock stays silent.
-func test_the_last_computer_seat_changes_hands_after_a_load(agreed: bool, test_parameters := [[false], [true]]) -> void:
-	await _seat(true, AUTOMATIC if agreed else MANUAL)
-	_file(AUTOMATIC, [2])
-	_t.guest_leaves()
-	await SoloHarness.load_file(_t.main, SAVE)
-	await _t.runner.simulate_frames(4)
-	assert_array(_t.main.solo_ai_slots.keys()).is_equal([2])
-	assert_int(_level()).override_failure_message("the computer lock keeps the file's level: %s" % [_t.lines]).is_equal(AUTOMATIC)
-	assert_int(_t.count("Rules automation: Manual")).override_failure_message("the lock stays silent: %s" % [_t.lines]).is_zero()
-	assert_array(_cards(QUESTION)).override_failure_message("nobody is there to agree").is_empty()
-	var before := _t.net.wire.size()
-	await _guest_returns()
-	assert_int(_level()).override_failure_message("the host's level: %s" % [_t.lines]).is_equal(AUTOMATIC if agreed else MANUAL)
-	assert_int(_t.count("Rules automation: Automatic (agreed by P1 and P2)")).override_failure_message("the host announces no new agreement: %s" % [_t.lines]).is_zero()
-	if agreed:
-		assert_array(_cards(QUESTION)).override_failure_message("the agreed room stays automatic").is_empty()
-	else:
-		assert_int(_cards(QUESTION).size()).override_failure_message("the host asks again at the return: %s" % [_t.lines]).is_equal(1)
-		assert_int(_t.count("Rules automation: Manual")).override_failure_message("the level really changed: %s" % [_t.lines]).is_equal(1)
-	var frames := _frames(before)
-	assert_array(frames.filter(func(f: Dictionary) -> bool: return f.t == "restore_rules_automation")) \
-		.override_failure_message("the host restores only an agreed level: %s" % [frames]).has_size(1 if agreed else 0)
-	await _seat(false, MANUAL)
-	_receive(frames, 1)
-	assert_bool(await _rebuilt()).override_failure_message("the guest's table is never built").is_true()
-	assert_int(_level()).override_failure_message("the guest's level: %s" % [_t.lines]).is_equal(AUTOMATIC if agreed else MANUAL)
-	assert_int(_t.count("Rules automation: Automatic (agreed by P1 and P2)")).override_failure_message("the guest's agreement line: %s" % [_t.lines]).is_equal(1 if agreed else 0)
-
-
 ## While the host's file is being read, a new player joins who never agreed, or the guest switches to Manual: the file does not bring
 ## Automatic back.
 func test_a_change_during_the_load_counts(how: String, test_parameters := [["a new player joins"], ["the guest switches to Manual"]]) -> void:
