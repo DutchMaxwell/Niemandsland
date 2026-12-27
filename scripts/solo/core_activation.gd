@@ -5046,6 +5046,8 @@ static func can_select_hold(unit: GameUnit, main = null) -> bool:
 ## From EPOCH_199_MARK_GRANTS Rush or Charge on the selector is no action yet: a shot before a model moves is an Advance of zero
 ## inches (only Off declares the Hold that Indirect asks for), a shot after a move is no charge but a Rush.
 static func human_shot_mode(main, unit: GameUnit) -> int:
+	if unit != null and _stepped_on_hold(main, unit):
+		return AiDecision.Action.HOLD
 	var cap := int(main.object_manager._movement_cap)
 	var picked: bool = cap in [CAP_RUSH, CAP_CHARGE] and pick_is_no_action()
 	if unit != null and (picked or cap == CAP_OFF and indirect_uses_declaration()):
@@ -5061,6 +5063,17 @@ static func human_shot_mode(main, unit: GameUnit) -> int:
 				stood_as = AiDecision.Action.ADVANCE
 		return moved_as if session_open(unit.unit_id) and has_moved(main, unit) else stood_as
 	return declared_mode(main, unit)
+
+
+## A move inside the inches rolled at the start leaves the Hold (PENDING_EPOCH_BOUNDING_ON_HOLD): the core judges the open
+## placement. With Off selected and no declaration in use there is no mode to ask about.
+static func _stepped_on_hold(main, unit: GameUnit) -> bool:
+	var host: GameUnit = main._solo_combat_unit(unit)
+	if rolled_inches(host) <= 0.0 or (int(main.object_manager._movement_cap) == CAP_OFF and not indirect_uses_declaration()):
+		return false
+	var s: Dictionary = _sessions[host.unit_id]
+	var core: Object = main.solo_controller._core_node_ready()
+	return bool(core.rush_shot_refusal(int(s["handle"]), host.unit_id, declared_mode(main, host), _tape(main, host, s)).get("stepped", false))
 
 
 ## Whether Rush or Charge on the selector is only a pick until the unit does it (GF / AoF core rules v3.6.1, actions).

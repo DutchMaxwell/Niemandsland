@@ -633,7 +633,8 @@ impl NmlCore {
             Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
         };
         let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams.rules_epoch);
-        vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
+        let stepped = nml_core::activation::stepped_on_hold(state, si, declared, &t, seams.rules_epoch);
+        vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or(""), "stepped" => stepped }
     }
 
     #[func]

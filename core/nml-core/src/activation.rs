@@ -19,6 +19,7 @@ use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
+pub(crate) mod rolled_hold;
 pub(crate) mod shaken;
 
 /// One thing the table tells the core during an activation, in order.
@@ -386,6 +387,14 @@ pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, decla
     rush_shot_refusal_at(statics, state, si, declared, t, crate::acts::CURRENT_RULES_EPOCH)
 }
 
+/// Is the open placement of `t` a step inside the inches rolled at the start, so the unit still holds (`rolled_hold`)? The
+/// table asks it too: its sight and aim answers follow the Hold.
+pub fn stepped_on_hold(state: &State, si: usize, declared: i64, t: &[Input], rules_epoch: u32) -> bool {
+    let placed = t.iter().rev().find_map(|x| match x { Input::Placed { at, .. } => Some(at.len()), _ => None });
+    let whole = placed.and_then(|n| with_heroes(state, si, n, rules_epoch));
+    rolled_hold::step(state, si, declared, &whole.as_ref().unwrap_or(state).positions[si], t, rules_epoch).is_some()
+}
+
 /// Epoch-aware `rush_shot_refusal`: from `EPOCH_199_MARK_GRANTS` (199) an open post-Rush shot is also
 /// offered when an enemy carries a Quick Shot Mark (enforced per target when the shot intent names its target).
 pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], rules_epoch: u32) -> Option<String> {
@@ -395,7 +404,8 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
     });
     // A Hero's trail can end back at its start. Compare the same models as step_recorded.
     let whole = placed.and_then(|p| with_heroes(state, si, p.len(), rules_epoch));
-    let kind = effective_kind(declared, &whole.as_ref().unwrap_or(state).positions[si], placed);
+    let start = &whole.as_ref().unwrap_or(state).positions[si];
+    let kind = if rolled_hold::step(state, si, declared, start, t, rules_epoch).is_some() { HOLD } else { effective_kind(declared, start, placed) };
     let profile = &statics[state.roster.profile[si]];
     if !rush_blocks_shooting(kind)
         || !crate::sim::rush_shooters(statics, state, si, rules_epoch).0.is_empty()
@@ -1662,7 +1672,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     // the unit, and a unit that stays with its Hero is a Hold.
     let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams.rules_epoch));
     let start = at.map_or(&[][..], |i| whole.as_ref().unwrap_or(state).positions[i].as_slice());
-    let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
+    // A step inside the inches rolled at the start: the unit keeps its Hold and has moved (`activation::rolled_hold`).
+    let stepped = at.filter(|_| teleport.is_none() && placed.is_some() && !t.contains(&Input::Exited))
+        .and_then(|i| rolled_hold::step(state, i, declared, start, t, seams.rules_epoch));
+    let kind = if stepped.is_some() { HOLD } else if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     if exited && declared == CHARGE && enforce {
@@ -1888,7 +1901,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     // A placed Advance can end where it began. Check its route even when effective_kind reports Hold; a block's turn
     // on a Hold is checked too.
-    let check_path = kind != HOLD || pose.is_some() || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
+    let check_path = kind != HOLD || stepped.is_some() || pose.is_some() || (aircraft && matches!(declared, ADVANCE | RUSH) && placed.is_some());
     if let Some(si) = at.filter(|&i| aircraft && !casts_alone && !check_path && declared != ADVANCE && !state.shaken[i]) {
         let reason = AIRCRAFT_ADVANCE_ONLY;
         if enforce { return ActStep::Refused { index: at_intent, reason: reason.into() }; }
@@ -1898,14 +1911,21 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let traced = (kind == CHARGE && paid_bounding_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: paid_bounding_in as i64 }]);
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
-        let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
+        // A Hold with a rolled step has no mode of its own for the walk: it is checked as the Advance it could have been.
+        let mode = if stepped.is_some() && declared == HOLD { ADVANCE } else { declared };
+        let drop = Drop { mode, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
             target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
         }
+        if let Some(inches) = stepped {
+            let rule = statics[state.roster.profile[si]].bounding_place.as_ref().map_or("Bounding", |s| s.name.as_str());
+            moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], detail: None,
+                text: format!("{rule}: {name} moves {inches:.1}\" and still holds") });
+        }
         // From 199 an Advance or Rush that ends within 1" of another unit is named; the move stands (warn and allow).
-        if matches!(kind, ADVANCE | RUSH) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        if (matches!(kind, ADVANCE | RUSH) || stepped.is_some()) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             if let Some(v) = crate::mv::legal::crowded(state, &placed_state(state, si, p, seams), si, seams.rules_epoch) {
                 let other = &statics[state.roster.profile[v]].name;
                 moved.push(LogLine { rule: "unit-spacing", category: Category::Movement, side: state.player[si], detail: None,
@@ -1972,12 +1992,15 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let reached_shots = std::cell::RefCell::new(Vec::new());
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
-            tray.indirect_held = crate::unit::indirect_hold(declared, seams.rules_epoch);
+            tray.indirect_held = crate::unit::indirect_hold(if stepped.is_some() { HOLD } else { declared }, seams.rules_epoch);
             for &(target, model) in &picks {
                 tray.offer_split_takedown(target, model);
             }
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
+                if stepped.is_some() {
+                    tray.step_on_hold();
+                }
                 if let Some(pose) = pose {
                     tray.place_pose(pose);
                 }
