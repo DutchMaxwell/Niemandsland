@@ -1909,6 +1909,7 @@ mod placed_move;
 pub(crate) mod volley_landings;
 mod dangerous_landing;
 mod dangerous_morale_end_244;
+mod lone_hero_morale_name_255;
 mod door_morale_lines;
 mod edition361_closest_valid;
 mod expected_cond_ap;
