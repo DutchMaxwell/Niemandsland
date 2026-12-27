@@ -599,9 +599,7 @@ next round (ADV p.8), Scouts deploy within 9" and over 9" from non-Scouts (ADV p
 For an `aofr` unit a Dangerous terrain test SHALL roll the unit's remaining wounds, on a consolidation move too (ADV
 p.14; the consolidation case is fixed in 0.3.16 under epoch 178); a move through Difficult terrain SHALL be capped at
 6" (ADV p.14); Flying SHALL ignore only Difficult and Dangerous terrain while moving (ADV p.16). Pinned by task 0.4.
-In a block with a joined Hero each member's own Flying SHALL decide whether that member triggers the Dangerous terrain
-test, in the unit's own move and in the step after a melee alike; one member that triggers it SHALL make the whole unit
-take one test (ADV p.14, p.16; pending epoch 213).
+In a block each member's own Flying SHALL decide whether it triggers that test, which the whole unit then takes (213).
 
 #### Scenario: Four models of Tough(2) in Dangerous terrain
 - **WHEN** an `aofr` unit of four Tough(2) models activates in Dangerous terrain
