@@ -142,3 +142,77 @@ fn the_computers_climb_counts_toward_the_roll() {
         assert_eq!(tray.lines_upto(usize::MAX).iter().filter(|l| l.text.contains("still holds")).count(), lines, "roll {roll}");
     }
 }
+
+/// `a` declares `kind` and walks its model along `path` (inches along x from its start); answers the end and the dice asked.
+fn walk(epoch: u32, (st, stats, ground): &Game, kind: i64, shoot: bool, roll: f64, path: &[f64]) -> (ActStep, Vec<String>) {
+    let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
+    let trails = vec![path.iter().map(|x| [x * IN2M, 0.0]).collect()];
+    let placed = Placed { pose: None, at: vec![[path[path.len() - 1] * IN2M, 0.0, 0.0]], trails };
+    let intent = Intent { kind, shoot: shoot.then(|| "b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
+    let asked = std::cell::RefCell::new(Vec::new());
+    let end = drive_charge_at(Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, shelf_sight: true, ..melee_seams() }, stats, st, ground, vec![Begin, paid, placed, intent], |k, n| {
+        asked.borrow_mut().push(k.to_string());
+        vec![6; n]
+    });
+    (end, asked.into_inner())
+}
+
+#[test]
+fn home_again_past_the_roll_is_the_declared_move() {
+    let g = game(false);
+    let back = [0.0, -1.5, 0.0]; // 3" walked on a roll of 2
+    let rushed = run(ON, &g, RUSH, true, 2.0, 2.5).0;
+    assert_eq!(format!("{:?}", walk(ON, &g, RUSH, true, 2.0, &back).0), format!("{rushed:?}"), "a Rush does not shoot, in the words of any Rush");
+    let (end, asked) = walk(ON, &game(true), ADVANCE, true, 2.0, &back);
+    assert_eq!((told(&end), asked.iter().any(|k| k == "defense")), ((Vec::new(), true), false), "a moved Advance, the wall still hides");
+    let mut mud = game(false);
+    mud.2 = Terrain::build(&PlainTerrain {
+        sandbox: vec![crate::terrain::Obb { c: [-0.75 * IN2M, 0.0], he: [0.1 * IN2M, IN2M], yaw: 0.0, kind: crate::terrain::DANGEROUS, slabs: Vec::new() }],
+        cell_params: CellParams { table_size_feet: [4.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+        ..Default::default()
+    });
+    for path in [&back[..], &[0.0, -0.9, 0.0]] {
+        assert!(walk(ON, &mud, ADVANCE, false, 2.0, path).1.iter().any(|k| k == "dangerous"), "the way crossed, the ends are safe: {path:?}");
+    }
+}
+
+#[test]
+fn home_again_inside_the_roll_holds_and_has_moved() {
+    let (mut st, mut stats, ground) = game(false);
+    st.positions[2] = vec![[20.0 * IN2M, 0.0, 0.0], [20.0 * IN2M, 0.0, IN2M]];
+    let (a, b) = (st.roster.profile[0], st.roster.profile[2]);
+    (stats[a].ctx.artillery_target_over_in, stats[a].ctx.artillery_target_most_models) = (12.0, true);
+    stats[b].shoot = vec![ShootProfile { name: "Gun".into(), attacks: 1, count: 1, range: 48, ..Default::default() }];
+    let mut list = st.profiles.list.clone();
+    list[a].special_rules = vec!["Artillery".into()];
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    let g = (st, stats, ground);
+    let (end, _) = walk(ON, &g, ADVANCE, false, 2.0, &[0.0, -0.8, 0.0]);
+    let ActStep::Done { state, .. } = &end else { panic!("not over: {end:?}") };
+    assert_eq!((told(&end).0.len(), state.moved_round[0] == state.round, state.act_moved_round[0] == state.round), (1, true, true));
+    // The Artillery benefit of a unit that stood is gone: a shot from over 12" hits it on the plain number.
+    let target = |st: &State| {
+        let act = crate::io::Action { kind: HOLD, unit: "b".into(), dest: None, shoot: Some("a".into()), charge: None, patient: false, split: None, traced: None, teleport: None };
+        let (mut tray, mut rng) = (crate::dice::Tray::seeded(7), crate::rng::GodotRng::new(0));
+        let (_, shot) = crate::sim::resolve_stochastic_tray_on_board(&g.1, st, &act, &g.2, Seams { rules_epoch: ON, ..melee_seams() }, &mut rng, &mut tray).unwrap();
+        shot.rolls.iter().find(|r| r.kind == "attack").expect("b fired").target
+    };
+    assert_eq!((target(&g.0) - target(state), state.moved_round[0] == state.round), (1, true));
+}
+
+/// A block walks its centre's two legs, not the diagonal between their ends: 1.3" ahead, a turn, 1.3" on.
+#[test]
+fn a_block_walks_its_two_legs() {
+    let mut st = crate::sim::tests::four_unit_line();
+    let mut list = st.profiles.list.clone();
+    (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    st.positions[0] = vec![[0.0; 3]; 5];
+    st.regiment = vec![Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 5, start_models: 5 }), None, None, None];
+    let block = crate::regiment::block(&st, 0).unwrap();
+    let centre = [block.centre[0] + 1.3 * IN2M, 0.0, block.centre[2] + 1.3 * IN2M];
+    let pose = crate::activation::BlockPose { anchor: [centre[0] + block.half_extents[1], 0.0, centre[2]], facing_rad: std::f64::consts::FRAC_PI_2 };
+    let drop = crate::activation::Drop { mode: ADVANCE, pose: Some(pose), ..Default::default() };
+    let walked = crate::activation::rolled_hold::walked_in(&st, 0, &drop, Seams { rules_epoch: ON, ..melee_seams() }, &flat_board());
+    assert!((walked - 2.6).abs() < 0.01, "{walked}");
+}

@@ -3,9 +3,11 @@
 ### Requirement: A rolled activation move counts on a Hold
 From rules epoch 250, a unit with Bounding, Nimble, Rapid Blink, Wave-Step or Wolfborn SHALL keep a Hold when it was
 declared to Advance or Rush and no model walked further than the inches rolled at its activation, for a player and for
-the computer. The distance SHALL be the walked path, not the straight line. The unit SHALL have moved this round. The
+the computer. The distance SHALL be the walked path, climbs and paid drops included, not the straight line, and up to 0.1 inches
+over the roll still counts as inside it (the slack every drop has). The unit SHALL have moved this round, also when it
+ends where it started. A walk past the roll SHALL be the declared move, also when it ends where it started. The
 battle log SHALL name the rule. A Shaken unit SHALL get no roll, and a unit SHALL roll at most once per name and
-round.
+activation.
 
 #### Scenario: A step inside the roll keeps the Hold
 - **WHEN** a unit with an Indirect weapon behind a wall rolls 2 inches and walks 2 inches
@@ -17,7 +19,11 @@ round.
 
 #### Scenario: There and back costs the path
 - **WHEN** a unit rolls 2 inches and its models walk 1.5 inches out and 1.5 inches back
-- **THEN** it counts as an Advance, although they stand where they started
+- **THEN** it counts as the declared Advance or Rush, although they stand where they started
+
+#### Scenario: There and back inside the roll
+- **WHEN** a unit rolls 2 inches and its models walk 0.8 inches out and 0.8 inches back
+- **THEN** it counts as a Hold and has moved this round
 
 #### Scenario: A Shaken unit
 - **WHEN** a Shaken unit with one of these rules is activated

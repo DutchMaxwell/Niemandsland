@@ -69,6 +69,20 @@ func test_a_drag_past_the_roll_is_an_advance() -> void:
 	assert_array(_held_lines()).is_empty()
 
 
+## Out and home again walks further than the roll: it is the Rush that was declared, and a Rush does not shoot. Below 250
+## the two ends speak, as that game was recorded.
+func test_a_rush_out_and_back_past_the_roll_does_not_shoot(epoch: int, shoots: bool, test_parameters := [[EPOCH, false], [EPOCH - 1, true]]) -> void:
+	var units := await _started(epoch)
+	var wolves: GameUnit = units[0]
+	var leg := CoreActivation.rolled_inches(wolves) * 0.75
+	await _t.walk(wolves, -leg, 0.0, CoreActivation.CAP_RUSH)
+	await _t.walk(wolves, leg, 0.0, CoreActivation.CAP_RUSH)
+	await _t.aim(wolves, units[1])
+	var said := "\n".join(_t.lines) + "\ntoast: " + _t.toast_text()
+	assert_bool(_t.lines.any(func(l: String) -> bool: return "fires" in l)).override_failure_message(said).is_equal(shoots)
+	assert_array(_held_lines()).is_empty()
+
+
 ## Ending without a shot says it once and keeps the unit counted as moved.
 func test_ending_after_the_step_says_it_once() -> void:
 	var units := await _started(EPOCH)

@@ -17424,7 +17424,7 @@ fn resolve_with(
         .filter(|p| p.len() == next.positions[si].len() || p.len() == crate::activation::placed_chain_len(&next, si))
         // AoF: Regiments: a block's placement carries its pose, a turn on a Hold included.
         .filter(|_| matches!(kind, ADVANCE | RUSH) || (kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE))
-            || dice.as_ref().is_some_and(|d| d.0.placed_pose().is_some() || d.0.steps_on_hold()));
+            || dice.as_ref().is_some_and(|d| d.0.placed_pose().is_some() || d.0.keeps_way()));
     if placed.is_none() && matches!(kind, ADVANCE | RUSH) && next.aircraft[si] && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         if let Some(d) = if let Cover::Board(t) = cover { aircraft_delta(statics, &next, si, t, seams.shelf_sight, seams.rules_epoch) } else { None } {
             let chain = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach));
@@ -17679,7 +17679,7 @@ fn resolve_with(
             land.place(&mut next); // the exact pose of the end, not the drag's
         }
         // A block moves on a Hold only by a rolled step: its centre left the start's.
-        moved = pose.is_none() || action.kind != HOLD || dice.as_ref().is_some_and(|d| d.0.steps_on_hold());
+        moved = pose.is_none() || action.kind != HOLD || dice.as_ref().is_some_and(|d| d.0.keeps_way());
         if moved {
             stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
         }
@@ -17749,7 +17749,8 @@ fn resolve_with(
                 land_cover(statics, &mut next, si, t, seams, dice.as_mut().map(|d| &mut *d.1));
             }
         }
-        if (!left_place || !moved) && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
+        let walked = dice.as_ref().is_some_and(|d| d.0.keeps_way()); // a way walked under a roll may end at its start
+        if (!(left_place || walked) || !moved) && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
             for (u, round, act) in stamps {
                 (next.moved_round[u], next.act_moved_round[u]) = (round, act);
             }
@@ -17761,8 +17762,8 @@ fn resolve_with(
     // A move without a planned way is measured by the drop's judge, as a player's is; a planned one holds that sum already.
     let straight = || {
         let drop = crate::activation::Drop { mode: kind, placed: next.positions[si].clone(), ..Default::default() };
-        let flat = Terrain::default();
-        crate::activation::rolled_hold::walked_in(state, si, &drop, seams, match cover { Cover::Board(t) if t.is_valid() => t, _ => &flat })
+        let ground = match cover { Cover::Board(t) if t.is_valid() => t, _ => &Terrain::default() };
+        crate::activation::rolled_hold::walked_in(state, si, &drop, seams, ground)
     };
     let own_move = moved && dice.as_ref().is_none_or(|d| d.0.placed().is_none());
     let walked = if own_move { landing.as_ref().map_or_else(straight, |l| l.arc_in) } else { 0.0 };

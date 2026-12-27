@@ -102,7 +102,7 @@ use super::*;
         st.alive[0] = 0;
         let at = st.positions[0].iter().map(|p| [p[0] + 0.2, p[1], p[2]]).collect();
         let inputs = [Input::Begin, Input::Placed { pose: None, at, trails: vec![] }];
-        assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &inputs, crate::acts::CURRENT_RULES_EPOCH - 1), None);
+        assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &inputs, Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH - 1, ..Default::default() }, &Default::default()), None);
     }
 
     /// The table's door from 199: a unit whose own models are all dead brings no rule of its own.

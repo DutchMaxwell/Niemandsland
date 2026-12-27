@@ -128,7 +128,7 @@ fn the_shot_check_accepts_a_stationary_joined_unit_after_declaring_rush() {
             let z = st.positions[1][0][2];
             let trails = vec![vec![], vec![], vec![[0., z], [IN2M, z], [dx * IN2M, z]]];
             let t = [Input::Begin, Input::Placed { at, trails, pose: None }];
-            crate::activation::rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, epoch).is_some()
+            crate::activation::rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, Seams { rules_epoch: epoch, ..Default::default() }, &Default::default()).is_some()
         };
         assert!(blocked(EPOCH_198_GRANT_SCOPE, 0.0), "{system}: old replay");
         assert!(blocked(EPOCH_199_MARK_GRANTS, 1.0), "{system}: only the Hero moved");
