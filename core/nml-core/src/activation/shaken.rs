@@ -26,9 +26,10 @@ pub(super) fn pivot_id(unit: &str) -> String {
 /// The degrees a player turned a Shaken block by hand, as its pivot takes them (Advanced Rules v3.6.1 p.8, p.12): about
 /// its own centre, at most 90, to a legal end, every model (`placed`; empty = the pose alone) where that turn puts it.
 /// `Err` is the player's reason: anything else is no pivot, and a Shaken unit does nothing else.
-pub(super) fn turn_by_hand(state: &State, u: usize, name: &str, from: &Block, pose: BlockPose, placed: &[[f64; 3]],
-                           seams: Seams, terrain: &Terrain) -> Result<f64, String> {
+pub(super) fn turn_by_hand(state: &State, u: usize, name: &str, pose: BlockPose, placed: &[[f64; 3]], seams: Seams,
+                           terrain: &Terrain) -> Result<f64, String> {
     let only = || format!("{name} is Shaken: it may only turn on the spot, up to 90 degrees.");
+    let Some(from) = block_at(state, u, seams.rules_epoch) else { return Err(only()) };
     let deg = ((pose.facing_rad - from.facing_rad + PI).rem_euclid(TAU) - PI).to_degrees();
     let deg = (deg * 10.0).round() / 10.0; // the table's yaw is single precision
     let ((s, c), deep, slack) = (pose.facing_rad.sin_cos(), from.half_extents[1], PLACED_OFF_POSE_IN * INCHES_TO_METERS);

@@ -1084,9 +1084,10 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
-    if let Some((pose, b)) = drop.pose.zip(shaken::block_at(state, si, seams.rules_epoch).filter(|_| state.shaken[si])) {
+    let shaken_block = state.shaken[si] && shaken::block_at(state, si, seams.rules_epoch).is_some();
+    if let Some(pose) = drop.pose.filter(|_| shaken_block) {
         let name = &statics[state.roster.profile[si]].name;
-        return match shaken::turn_by_hand(state, si, name, &b, pose, &drop.placed, seams, terrain) {
+        return match shaken::turn_by_hand(state, si, name, pose, &drop.placed, seams, terrain) {
             Ok(_) => Check::Ok { lines: Vec::new() }, // the End names the turn, as for the answered question
             Err(reason) => Check::Refused { reason },
         };
@@ -1724,10 +1725,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     // AoF: Regiments (p.12): a Shaken block the player turned by hand has made its pivot with that turn. Nothing is placed;
     // the turn is taken, logged and replayed as the answer to the pivot question.
     let by_hand = at.filter(|&i| state.shaken[i]).and_then(|i| {
-        let from = shaken::block_at(state, i, seams.rules_epoch)?;
         let pi = t.iter().rposition(|x| matches!(x, Input::Placed { .. }))?;
         let Input::Placed { at: spots, pose: Some(pose), .. } = &t[pi] else { return None };
-        let deg = shaken::turn_by_hand(state, i, name, &from, *pose, spots, seams, terrain).ok()?;
+        let deg = shaken::turn_by_hand(state, i, name, *pose, spots, seams, terrain).ok()?;
         Some((pi, format!("pivot:{deg}")))
     });
     let placed = placed.filter(|_| by_hand.is_none());
