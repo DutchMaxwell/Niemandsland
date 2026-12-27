@@ -1324,6 +1324,7 @@ pub(crate) fn state_of(
     let mut attached_keys: Vec<Vec<String>> = Vec::with_capacity(n);
     let mut host_keys: Vec<String> = Vec::with_capacity(n);
     for (ui, (_, u)) in plain.units.0.into_iter().enumerate() {
+        let caster_group = crate::caster_group::unit_eligible(&st, ui, rules_epoch);
         attached_keys.push(u.attached);
         // Read before the move below — the growth-round derivation further
         // down needs "is this unit currently attached", the same string.
@@ -1339,7 +1340,7 @@ pub(crate) fn state_of(
         st.dormant.push(u.dormant);
         st.dormant_models.push(u.dormant_models);
         st.dormant_wounds.push(u.dormant_wounds);
-        st.casts.push(u.casts);
+        st.casts.push(if caster_group { u.casts.min(crate::caster_tokens::CASTER_POINTS_CAP) } else { u.casts });
         st.lends.push(u.lends);
         st.morale_bonus.push(u.morale_bonus);
         st.ambush_arrived_round.push(u.ambush_arrived_round);
@@ -1348,7 +1349,7 @@ pub(crate) fn state_of(
         st.positions.push(u.positions);
         let alive = u.alive.max(0) as usize;
         let mut wounds = u.wounds;
-        if wounds.is_empty() && alive > 0 {
+        if wounds.is_empty() && alive > 0 && caster_group {
             let wm = &st.profiles.list[st.roster.profile[ui]].wounds_max;
             let d = wm.len().saturating_sub(alive);
             wounds = wm.get(d..).map(|s| s.to_vec()).unwrap_or_default();

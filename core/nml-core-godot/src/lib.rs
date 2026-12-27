@@ -3092,9 +3092,10 @@ impl NmlCore {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
     }
 
-    /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
-    /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
-    /// `view` is `AiEv.rules_view` (its `special_rules`, `alive` and `game_system`), read as its system's book at `rules_epoch`.
+    /// A unit's spell tokens (`caster_tokens`): `value` its Caster rating, `income` its income per round and starting
+    /// tokens, `group` whether it is a Caster Group, `refill` its tokens after the round-start refill from `current`
+    /// with the income `per_round` it holds. `view` is `AiEv.rules_view` (its `special_rules`, `alive` and
+    /// `game_system`), read as its system's book at `rules_epoch`.
     #[func]
     fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64, rules_epoch: i64) -> VarDictionary {
         let member = crate::plain::table_member(&view);
@@ -3105,6 +3106,7 @@ impl NmlCore {
         let group = nml_core::caster_tokens::is_group(rules);
         vdict! {
             "value" => nml_core::caster_tokens::value(rules, alive, system, epoch),
+            "income" => nml_core::caster_tokens::income(rules, alive, system, epoch),
             "group" => group,
             "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive, system, epoch),
             "lends" => nml_core::caster_tokens::lends_value(rules),

@@ -381,21 +381,26 @@ func is_caster() -> bool:
 
 
 ## The rules core's answer for this unit's spell tokens (`NmlCore.caster_tokens`, Caster(X) / Caster Group / Spell
-## Accumulator(X)): {value: tokens per round and at the start, group: a Caster Group, refill: the tokens after the round
-## start's refill}. The table holds the numbers; the core decides them.
+## Accumulator(X)): {value: Caster rating, income: tokens per round and at the start, group: a Caster Group, refill:
+## the tokens after the round start's refill}. The table holds the numbers; the core decides them.
 func _caster_tokens() -> Dictionary:
 	return CoreActivation.rules_core().caster_tokens(AiEv.rules_view(self, false), casts_current, casts_per_round, AiActRecorder.rules_epoch)
 
 
-## The unit's spell tokens per round (0 = no caster), the rules core's number.
+## The unit's Caster rating (0 = no caster), the rules core's number.
 func get_caster_value() -> int:
 	return int(_caster_tokens()["value"])
+
+
+## The unit's spell tokens per round and at the start (0 = no caster), the rules core's number.
+func get_caster_income() -> int:
+	return int(_caster_tokens()["income"])
 
 
 ## Initializes caster points based on Caster(X) rule.
 ## Should be called when unit is created or game starts.
 func initialize_caster_points() -> void:
-	casts_per_round = get_caster_value()
+	casts_per_round = get_caster_income()
 	if casts_per_round > 0:
 		casts_current = casts_per_round
 	_open_pool(-1)
@@ -421,7 +426,7 @@ func lends_tokens() -> bool:
 func add_round_caster_points() -> void:
 	var t := _caster_tokens()
 	if bool(t["group"]):
-		casts_per_round = int(t["value"])
+		casts_per_round = int(t["income"])
 	if (int(t["value"]) > 0 or AuraPicks.gone_rules(self).is_empty()) and (pool == null or is_caster()):
 		casts_current = int(t["refill"])
 	if lends_tokens():

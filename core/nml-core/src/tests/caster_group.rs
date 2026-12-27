@@ -285,6 +285,16 @@ fn three_carriers(system: &str, epoch: u32) -> State {
     st
 }
 
+fn group_logs(st: &State) -> Vec<String> {
+    st.cast_events.iter().filter_map(|e| {
+        if e.get("rule").and_then(|v| v.as_str()) == Some("Caster Group") {
+            e.get("log")?.as_str().map(String::from)
+        } else {
+            None
+        }
+    }).collect()
+}
+
 #[test]
 fn a_volley_that_kills_every_carrier_retires_the_pool_at_once() {
     let mut st = three_carriers("gf", E);
@@ -371,6 +381,47 @@ fn a_record_without_wounds_fills_the_living_rows_in_the_reader() {
     assert_eq!(loaded.wounds[0], vec![1, 1, 1], "the reader fills one row per living model");
     assert_eq!(bearer(&loaded, 0, E), Some(0), "the missing bearer recovers on those rows");
     assert_eq!(loaded.casts[0], 4);
+}
+
+#[test]
+fn the_reader_makes_up_wound_rows_only_at_246_for_an_eligible_caster_group() {
+    let mut plain = plain_of(&board("aof"));
+    plain["units"]["a"].as_object_mut().unwrap().remove("wounds");
+    plain["units"]["a"]["alive"] = serde_json::json!(3);
+    plain["units"]["ah"].as_object_mut().unwrap().remove("wounds");
+    plain["units"]["ah"]["alive"] = serde_json::json!(1);
+    let reload_at = |epoch: u32| {
+        let mut cache = ProfileCache::new(profiles("aof"));
+        let mut roster = None;
+        state_from_json_with_epoch(&plain.to_string(), &mut cache, &mut roster, epoch).expect("state")
+    };
+    let at_246 = reload_at(E);
+    assert_eq!(at_246.wounds[0], vec![1, 1, 1], "the eligible group gets its living rows");
+    assert_eq!(at_246.wounds[1], Vec::<i64>::new(), "an ordinary unit keeps its old empty wounds");
+    assert_eq!(plain_of(&at_246)["units"]["ah"]["wounds"], serde_json::json!([]));
+    let at_245 = reload_at(E - 1);
+    assert_eq!(at_245.wounds[0], Vec::<i64>::new(), "at 245 the caster group keeps its old empty wounds");
+    assert_eq!(plain_of(&at_245)["units"]["a"]["wounds"], serde_json::json!([]));
+    assert_eq!(plain_of(&at_245)["units"]["ah"]["wounds"], serde_json::json!([]));
+}
+
+#[test]
+fn a_loaded_pool_above_six_is_cut_only_at_246() {
+    let mut st = board("gf");
+    st.wounds[0] = vec![1; 10];
+    st.positions[0] = (0..10).map(|k| [k as f64 * 0.05, 0.0, 0.0]).collect();
+    st.alive[0] = 10;
+    st.casts[0] = 10;
+    let loaded = reload(&st, "gf", E, false);
+    assert_eq!(loaded.casts[0], 6, "the held balance is cut to six at 246");
+    assert_eq!(loaded.alive[0], 10, "the living survivors are untouched");
+    let old = reload(&st, "gf", E - 1, false);
+    assert_eq!(old.casts[0], 10, "at 245 the held balance stays ten");
+    let mut loaded = loaded;
+    crate::sim::land_wounds_with(&mut loaded, 0, 1, false, E);
+    let logs = group_logs(&loaded);
+    assert_eq!(logs.len(), 1, "one replacement line: {:?}", logs);
+    assert_eq!(logs[0], "Caster Group: Cultists - model 1 fell, model 2 takes over with 6 spell tokens.");
 }
 
 fn hero_profile(system: &str) -> Profile {

@@ -94,23 +94,27 @@ fn below_199_and_the_mass_battle_books_keep_the_group_form() {
     }
 }
 
-/// A mass-battle Caster Group of more than six models stops at six from the Caster Group epoch: income and refill
-/// both cap; below it ten living models still give ten. The skirmish Caster(1) reading stays as it was.
+/// A mass-battle Caster Group of more than six models keeps its rating of ten living carriers while the pool stops at
+/// six from the Caster Group epoch: income and refill cap; below it ten living models still give ten. The skirmish
+/// Caster(1) reading stays as it was.
 #[test]
 fn a_caster_group_is_capped_at_six_from_the_caster_group_epoch() {
     let r = rules(&["Caster Group"]);
     let e = crate::acts::PENDING_EPOCH_CASTER_GROUP;
     for system in ["gf", "aof", "aofr"] {
-        assert_eq!(value(&r, 10, system, e), CASTER_POINTS_CAP, "{system}: ten models start with six");
+        assert_eq!(value(&r, 10, system, e), 10, "{system}: the rating is ten living carriers");
+        assert_eq!(income(&r, 10, system, e), CASTER_POINTS_CAP, "{system}: ten models start with six tokens");
         assert_eq!(refill(0, 10, true, 10, system, e), CASTER_POINTS_CAP, "{system}: ten models refill to six");
         assert_eq!(refill(4, 10, true, 10, system, e), CASTER_POINTS_CAP, "{system}: unspent tokens reset to six");
-        assert_eq!(value(&r, 3, system, e), 3, "{system}: three living models give three");
+        assert_eq!(value(&r, 3, system, e), 3, "{system}: three living carriers give rating three");
         assert_eq!(refill(2, 3, true, 3, system, e), 3, "{system}: three living models refill to three");
         assert_eq!(value(&r, 10, system, e - 1), 10, "{system}: below the epoch ten stays ten");
+        assert_eq!(income(&r, 10, system, e - 1), 10, "{system}: below the epoch income stays ten");
         assert_eq!(refill(0, 10, true, 10, system, e - 1), 10, "{system}: below the epoch the refill stays ten");
     }
     for system in ["gff", "aofs"] {
-        assert_eq!(value(&r, 10, system, e), 1, "{system}: skirmish Caster(1) income stays one");
+        assert_eq!(value(&r, 10, system, e), 1, "{system}: skirmish Caster(1) rating stays one");
+        assert_eq!(income(&r, 10, system, e), 1, "{system}: skirmish income stays one");
         assert_eq!(refill(0, 1, true, 10, system, e), 1, "{system}: skirmish refill stays one");
     }
 }
