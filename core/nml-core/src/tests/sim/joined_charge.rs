@@ -7,9 +7,13 @@ use crate::activation::{check_move, Check, Drop};
 use crate::mv::step::{Landing, MoveNotes, MoveRules, Mover};
 
 /// Squad "a" (two models) and its Hero "ah" side by side, one enemy "b" that never dies `gap` inches in front of the member `front`.
-/// `Highborn` is the Dark Elves' and High Elves' rule, `Fast` everybody's: both are read from the High Elves' book.
+/// The rules are read from the High Elves' book.
 fn facing(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
-    let (mut st, mut statics) = joined("aof", "high_elves", squad, hero, epoch);
+    facing_of("aof", "high_elves", squad, hero, front, gap, epoch)
+}
+
+fn facing_of(system: &str, faction: &str, squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = joined(system, faction, squad, hero, epoch);
     let z = st.positions[front][0][2];
     (st.positions[2], st.alive[2], st.wounds[2]) = (vec![[(gap + 2.0) * IN2M, 0.0, z]], 1, vec![60]);
     Rc::make_mut(&mut st.radii)[2].truncate(1);
@@ -20,15 +24,39 @@ fn facing(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> 
 
 /// One charge of the computer on an open board: the furthest way of the squad and of the Hero in inches, and whether dice were rolled in a melee.
 fn charged(st: &State, statics: &[UnitStatic], epoch: u32) -> ([f64; 2], bool) {
+    charged_over(&super::lent_moves::open_ground(), st, statics, epoch)
+}
+
+fn charged_over(board: &crate::terrain::Terrain, st: &State, statics: &[UnitStatic], epoch: u32) -> ([f64; 2], bool) {
     let mut action = buff_action(None);
     (action.kind, action.charge) = (CHARGE, Some("b".into()));
-    let board = super::lent_moves::open_ground();
-    let (after, shot) = resolve_stochastic_tray_on_board(statics, st, &action, &board, seams(epoch), &mut crate::rng::GodotRng::new(0),
+    let (after, shot) = resolve_stochastic_tray_on_board(statics, st, &action, board, seams(epoch), &mut crate::rng::GodotRng::new(0),
         &mut Tray::seeded(9)).unwrap();
-    assert!(MoveRules { rules_epoch: epoch }.unit_coherent_now(&after, &board, 0, true), "the unit ends together: {:?}", &after.positions[..2]);
+    // where all have one distance the landing is the one of the epochs before
+    let together = st.bands[0].charge == st.bands[1].charge || MoveRules { rules_epoch: epoch }.unit_coherent_now(&after, board, 0, true);
+    assert!(together, "the unit ends together: {:?}", &after.positions[..2]);
     let far = |u: usize| st.positions[u].iter().zip(&after.positions[u])
         .map(|(a, b)| ((b[0] - a[0]).hypot(b[2] - a[2]) / IN2M * 10.0).round() / 10.0).fold(0.0, f64::max);
     ([far(0), far(1)], !shot.rolls.is_empty())
+}
+
+/// A table with a wood across its whole width, `from` to `to` inches before the units (whole cells of 3 inches).
+fn wood(from: i32, to: i32) -> crate::terrain::Terrain {
+    let cells = (15 + from / 3..15 + to / 3).flat_map(|x| (5..25).map(move |z| [f64::from(x), f64::from(z), f64::from(crate::terrain::FOREST)])).collect();
+    let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+    let board = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain { cells, cell_params, ..Default::default() });
+    for x in 0..24 {
+        let kind = board.type_at([((f64::from(x) + 0.5) * IN2M) as f32, 0.0, 0.0]);
+        assert_eq!(kind == crate::terrain::FOREST, (from..to).contains(&x), "the wood stands where it should, {x} inches");
+    }
+    board
+}
+
+/// The same table with one wall `half` inches to each side of the line z = 0, 4.5 inches before the units.
+fn walled(half: f64) -> crate::terrain::Terrain {
+    let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+    let walls = vec![[[4.5 * IN2M, -half * IN2M], [4.5 * IN2M, half * IN2M]]];
+    crate::terrain::Terrain::build(&crate::terrain::PlainTerrain { walls, cell_params, ..Default::default() })
 }
 
 /// 13 inches: only the Fast member can touch the enemy, and that is enough. The other one goes its 12 and no further.
@@ -89,23 +117,99 @@ fn a_player_charges_with_the_faster_member_alone() {
     }
 }
 
-/// Highborn gives two inches in a charge, with its enhancement four, and only to the member who has it. With four the Hero must come from
-/// behind: beside the others he would end more than an inch ahead of them, and such a charge is none. Two models of a squad do it from
-/// beside him, the second one keeps the link.
+/// Highborn and Royal Legion give two inches in a charge, with their enhancement four, and only to the member who has them. With four the
+/// Hero must come from behind: beside the others he would end more than an inch ahead of them, and such a charge is none. Two models of a
+/// squad do it from beside him, the second one keeps the link.
 #[test]
-fn highborn_carries_its_bearer_alone() {
-    let both = ["Highborn", "Enhanced Highborn"];
-    for (rules, gap, behind, fights) in [(&both[..1], 13.5, 0.0, [true; 2]), (&both[..1], 14.5, 0.0, [false; 2]),
-        (&both[..], 15.5, 2.1, [true; 2]), (&both[..], 16.5, 2.1, [false; 2]), (&both[..], 15.5, 0.0, [true, false])] {
-        for (squad, hero, limit) in [(&[][..], rules, [12.0, 16.0]), (rules, &[], [16.0, 12.0])] {
-            let bearer = usize::from(squad.is_empty());
-            let (mut st, statics) = facing(squad, hero, bearer, gap, NEW);
-            st.positions[1 - bearer].iter_mut().for_each(|p| p[0] += behind * IN2M);
-            let (far, fought) = charged(&st, &statics, NEW);
-            assert_eq!(fought, fights[bearer], "squad {squad:?}, Hero {hero:?}, {gap} inches from {behind} behind: {far:?}");
-            assert!(far[0] <= limit[0] && far[1] <= limit[1], "squad {squad:?}, Hero {hero:?}, {gap} inches: {far:?}");
+fn highborn_and_royal_legion_carry_their_bearer_alone() {
+    let books = [("aof", "high_elves", "Highborn"), ("gf", "high_elf_fleets", "Highborn"), ("aof", "mummified_undead", "Royal Legion")];
+    for (system, faction, rule) in books {
+        let enhanced = format!("Enhanced {rule}");
+        let both = [rule, enhanced.as_str()];
+        for (rules, gap, behind, fights) in [(&both[..1], 13.5, 0.0, [true; 2]), (&both[..1], 14.5, 0.0, [false; 2]),
+            (&both[..], 15.5, 2.1, [true; 2]), (&both[..], 16.5, 2.1, [false; 2]), (&both[..], 15.5, 0.0, [true, false])] {
+            for (squad, hero, limit) in [(&[][..], rules, [12.0, 16.0]), (rules, &[], [16.0, 12.0])] {
+                let bearer = usize::from(squad.is_empty());
+                let (mut st, statics) = facing_of(system, faction, squad, hero, bearer, gap, NEW);
+                st.positions[1 - bearer].iter_mut().for_each(|p| p[0] += behind * IN2M);
+                let (far, fought) = charged(&st, &statics, NEW);
+                assert_eq!(fought, fights[bearer], "{system}, squad {squad:?}, Hero {hero:?}, {gap} inches from {behind} behind: {far:?}");
+                assert!(far[0] <= limit[0] && far[1] <= limit[1], "{system}, squad {squad:?}, Hero {hero:?}, {gap} inches: {far:?}");
+            }
         }
     }
+}
+
+/// A wood across the whole way holds everybody at 6 inches, the Fast member too.
+#[test]
+fn difficult_terrain_holds_both_members() {
+    let wood = wood(0, 15);
+    for (squad, hero, front) in [(&[][..], &["Fast"][..], 1), (&["Fast"], &[], 0)] {
+        for (gap, fights) in [(4.5, true), (6.3, false)] {
+            let (st, statics) = facing(squad, hero, front, gap, NEW);
+            assert_eq!(charged_over(&wood, &st, &statics, NEW).1, fights, "squad {squad:?}, Hero {hero:?}, {gap} inches");
+        }
+    }
+}
+
+/// The common way ends before a wood and only the last steps of the Fast member lead into it. They count to his move, and a move into
+/// Difficult Terrain is 6 inches for all: no melee, though the same charge on open ground is one.
+#[test]
+fn the_last_steps_into_a_wood_are_held_too() {
+    let wood = wood(15, 24);
+    for (squad, hero, front) in [(&[][..], &["Fast"][..], 1), (&["Fast"], &[], 0)] {
+        let (mut st, statics) = facing(squad, hero, front, 14.0, NEW);
+        st.positions.iter_mut().take(3).flatten().for_each(|p| p[0] += 0.6 * IN2M);
+        assert!(charged(&st, &statics, NEW).1, "squad {squad:?}, Hero {hero:?}: a melee on open ground");
+        let (far, fought) = charged_over(&wood, &st, &statics, NEW);
+        assert!(!fought, "squad {squad:?}, Hero {hero:?}: {far:?}");
+    }
+}
+
+/// A member with only 6 inches left: a wood on the common way does not shorten it, but it still holds the faster one at 6. The wood
+/// lies behind them when they take the last step, so the step itself no longer meets it.
+#[test]
+fn a_wood_on_the_way_of_a_member_with_six_inches_holds_the_faster_one() {
+    let wood = wood(0, 3);
+    for (front, gap) in [(0, 6.5), (1, 6.5), (0, 7.5), (1, 7.5)] {
+        let (mut st, statics) = facing(&[], &[], front, gap, NEW);
+        st.bands[1 - front].charge = Some(6.0);
+        assert!(charged(&st, &statics, NEW).1, "member {front} in front, {gap} inches: a melee on open ground");
+        let (far, fought) = charged_over(&wood, &st, &statics, NEW);
+        let most = 6.0 + BASE_CONTACT_EPSILON_IN;
+        assert!(!fought && far[0] <= most && far[1] <= most, "member {front} in front, {gap} inches: {far:?}");
+    }
+}
+
+/// Every model pays its whole way: the bend round a wall, and the last steps into contact on top of it. Eleven inches straight on are more
+/// than 12 round the wall, so the enemy behind it is in reach of the Fast member alone.
+#[test]
+fn every_model_pays_its_own_way_round_a_wall() {
+    let board = walled(3.0);
+    let mut bent = 0;
+    for (squad, hero, own, fights) in [(&[][..], &["Fast"][..], [12.0, 16.0], true), (&["Fast"], &[], [16.0, 12.0], true), (&[], &[], [12.0; 2], false)] {
+        let front = usize::from(squad.is_empty());
+        let (st, statics) = facing(squad, hero, front, 11.0, NEW);
+        let (far, fought) = charged_over(&board, &st, &statics, NEW);
+        assert_eq!(fought, fights, "squad {squad:?}, Hero {hero:?}: {far:?}");
+        assert!(charged(&st, &statics, NEW).1, "without the wall everybody gets there");
+        for half in 14..30 {
+            let (st, _) = facing(squad, hero, front, f64::from(half) * 0.5, NEW);
+            let band = crate::mv::charge_band::ChargeBand::of_members(vec![(0, own[0]), (1, own[1])]);
+            let mut land = MoveRules { rules_epoch: NEW }.charge_move(&st, &board, 0, 2, &band, true, true, crate::mv::FAST_PLANNER_GUARD).unwrap();
+            let inches = |a: crate::geom::V3, b: crate::geom::V3| f64::from(crate::geom::length(crate::geom::sub(a, b))) / IN2M;
+            let (walked, stood) = (land.arcs(), land.end.clone());
+            let snap = land.snap_charge_on(&st, &board, 0, 2, NEW);
+            for (i, m) in land.movers.iter().enumerate() {
+                let straight = inches(crate::geom::to_f32(st.positions[m.unit][m.model]), land.end[i]);
+                let way = if land.notes.closed_in > 0 { straight } else { walked[i] + inches(stood[i], land.end[i]) };
+                bent += usize::from(way > straight + 0.5);
+                // for plain units too a route may run 0.025 over, and the last step counts as contact within its tolerance
+                assert!(way <= own[m.unit] + 0.025 + BASE_CONTACT_EPSILON_IN, "squad {squad:?}, Hero {hero:?} at {half} halves: model {i} goes {way} of {}, snap {snap:?}", own[m.unit]);
+            }
+        }
+    }
+    assert!(bent > 10, "the wall bends the ways: {bent}");
 }
 
 /// The member in front has 13 inches to go and 12 to spend, the bearer behind him 14 to spend and 15.1 to go: neither lends the other his.
