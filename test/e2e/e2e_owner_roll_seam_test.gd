@@ -837,6 +837,34 @@ func test_request_cancelled_closes_open_save_card_and_sends_no_stale_reply(timeo
 	_end_session()
 
 
+## A copy of a question that was sent again arrives after its asker has cancelled it, or the cancel overtakes the first copy:
+## no card opens. The same number from another asker is another question.
+func test_a_cancelled_question_stays_closed(card_was_open: bool, test_parameters := [[true], [false]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Host"})
+	SoloHarness.auto_saves(_main, false)
+	var rq := _save_request(88, _unit(1, "Rifles"))
+	rq["rs"] = "s1"
+	if card_was_open:
+		_rejoin.owner_receives(rq, GUEST_PEER)
+		for _i in 6:
+			await get_tree().process_frame
+		assert_int(_cards("incoming fire").size()).override_failure_message("fixture: no card").is_equal(1)
+	_rejoin.cancel_on_wire(88, "s1", GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message("the cancelled question opened again").is_equal(0)
+	assert_int(_results().size()).is_equal(0)
+	rq["rs"] = "s2"
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message("another table's question is not asked").is_equal(1)
+	_end_session()
+
+
 ## #1886: `request_cancelled` closes an open InterferenceDialog AND keeps any already-stored answer
 ## for a request the owner finished answering before the cancel arrived.
 func test_request_cancelled_closes_interference_dialog_and_keeps_stored_answer(timeout := 120000) -> void:
@@ -1115,11 +1143,17 @@ func test_owner_answers_and_cancels_are_scoped_to_the_protection_occurrence(time
 		"a cancelled second occurrence sends no answer").is_equal(1)
 	_rejoin.owner_receives(second, GUEST_PEER)
 	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message(
+		"a late copy opened the cancelled second occurrence again").is_equal(0)
+	var third := _choice_request(501, "occ", unit, "feat:protection:dangerous:b#3")
+	_rejoin.owner_receives(third, GUEST_PEER)
+	for _i in 6:
 		if not _cards("protection feat").is_empty():
 			break
 		await get_tree().process_frame
 	assert_int(_cards("protection feat").size()).override_failure_message(
-		"a dropped second occurrence asks again").is_equal(1)
+		"the cancel of the second occurrence closed the third").is_equal(1)
 	(_cards("protection feat")[0] as PromptCard).resolve(false)
 	for _i in 30:
 		if _results().size() >= 2:
