@@ -16,6 +16,7 @@ const MEMBER_META := "regiment_tray"
 
 # === Public state ===
 
+var path_preview: Dictionary = {}
 var frontage: int = 5
 
 ## Starting size for the core and for the earlier, fixed-depth slot grid.
@@ -64,6 +65,14 @@ static func host_tray(node: Node3D) -> RegimentTray:
 		return null
 	var host := UnitUtils.get_game_unit(tray)
 	return tray if host == null or host.get_model_for_node(node) != null else null
+
+
+## A drop and its take-back must mark the same living Heroes as the block move.
+func carried_heroes() -> Array:
+	var host := UnitUtils.get_game_unit(self)
+	if host == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		return []
+	return host.get_attached_heroes().filter(func(hero: GameUnit): return hero.get_alive_count() > 0)
 
 
 ## Only live members travel in a pose. After the last host falls a surviving Hero

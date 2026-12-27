@@ -20,6 +20,7 @@ import threading
 import time
 from typing import Callable
 
+import three_tables
 
 REPO = Path(__file__).resolve().parents[2]
 HARNESS_SCENE = "res://test/mp/mp_two_instance_harness.tscn"
@@ -342,10 +343,11 @@ class Run:
         self.redeploy_setup = False  # Re-Deployment before the start online: the sides take turns across machines
         self.regiment = False  # M4b: a core landing of the host's regiment reaches the guest's tray and members
         self.regiment_wounds = ""
+        self.three_tables = False  # Clear Table with two guests: one number for everybody, kept through a lost link
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
         self.proxy: StallProxy | None = None
         self.proxies: dict[str, StallProxy] = {}
-        self.seq = {"host": 0, "guest": 0}
+        self.seq = {"host": 0, "guest": 0, "guest2": 0}
         self.relay: subprocess.Popen | None = None
         self.relay_log = None
         self.clients: dict[str, Client] = {}
@@ -379,6 +381,8 @@ class Run:
         proxied: tuple[str, ...] = ()
         if self.silence:
             proxied = (self.silence,)
+        elif self.three_tables:
+            proxied = three_tables.GUESTS
         elif self.rejoin_race:
             proxied = ("host", "guest")  # one relay hiccup takes both links down
         elif self.link_cut or self.guest_owed_cut or self.regiment_wounds == "rejoin":
@@ -389,7 +393,8 @@ class Run:
         # self.proxies directly.
         self.proxy = next(iter(self.proxies.values()), None)
         urls = {role: (f"ws://127.0.0.1:{self.proxies[role].port}" if role in self.proxies else relay_url)
-                for role in ("host", "guest")}
+                for role in self.seq}
+        self.client_urls = urls
 
         host = self._start_client("host", urls["host"])
         room = self.wait_value(
@@ -416,6 +421,8 @@ class Run:
             ),
             timeout=40,
         )
+        if self.three_tables:
+            three_tables.start_third(self, str(room))
 
     def _start_client(self, role: str, relay_url: str, room: str = "") -> Client:
         xdg = self.run_dir / f".xdg-{role}-{len(self.xdg_dirs)}"
@@ -438,10 +445,12 @@ class Run:
             "--seed",
             str(self.args.seed),
         ]
-        if self.link_cut or self.rejoin_race or self.guest_owed_cut or self.regiment_wounds == "rejoin":
+        if self.link_cut or self.rejoin_race or self.guest_owed_cut or self.regiment_wounds == "rejoin" or self.three_tables:
             cmd += ["--expect-link-cut"]
         if self.regiment_wounds:
             cmd += ["--regiment-wounds", self.regiment_wounds]
+        if self.three_tables:
+            cmd += ["--three-tables"]
         if room:
             cmd += ["--code", room]
         if self.rules_online:
@@ -498,7 +507,7 @@ class Run:
             for client in self.clients.values():
                 client.assert_alive()
             last = self.states()
-            if len(last) == 2 and all(last.values()) and predicate(last):
+            if len(last) == len(self.clients) and all(last.values()) and predicate(last):
                 return last
             time.sleep(0.05)
         atomic_json(self.run_dir / "timeout-state.json", last)
@@ -622,6 +631,9 @@ class Run:
             return
         if self.link_cut:
             self.link_cut_scenario()
+            return
+        if self.three_tables:
+            three_tables.scenario(self)
             return
         if self.rejoin_race:
             self.rejoin_race_scenario()
@@ -2061,7 +2073,7 @@ class Run:
         self.command_both("clear_wound_prompt")
 
     def stop(self) -> None:
-        for role in ("host", "guest"):
+        for role in self.seq:
             if role in self.clients and self.clients[role].proc.poll() is None:
                 try:
                     self.seq[role] += 1
@@ -2090,8 +2102,8 @@ class Run:
                     f"{client.role}: main-loop stall {stall:.1f}s exceeds the "
                     f"{STALL_LIMIT_S:.0f}s baseline (relay drops peers near 30s)"
                 )
-        if self.proxy is not None:
-            self.proxy.close()
+        for proxy in self.proxies.values():
+            proxy.close()
         kill_group(self.relay)
         if self.relay_log:
             self.relay_log.close()
@@ -2191,6 +2203,11 @@ def parse_args() -> argparse.Namespace:
         "--feat-marks-only",
         action="store_true",
         help="Run only MP1: once-per-game Feat latches on both tables and across a guest rejoin.",
+    )
+    parser.add_argument(
+        "--three-tables-only",
+        action="store_true",
+        help="Run only Clear Table with a host and two guests: one clear, one number, marks kept through a lost link.",
     )
     parser.add_argument(
         "--one-core-only",
@@ -2313,7 +2330,8 @@ def main() -> int:
                  one_core: bool = False, game_system: bool = False, generated_board: str = "",
                  roll_off: bool = False, dangerous_alloc: bool = False, mission_reserves: bool = False,
                  regiment: bool = False, regiment_wounds: str = "", vanguard: bool = False, ambush_redeploy: bool = False,
-                 redeploy_setup: bool = False, redeploy_guest_only: bool = False) -> list[dict]:
+                 redeploy_setup: bool = False, redeploy_guest_only: bool = False,
+                 clear_three: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = Run(args, run_dir)
         run.rules_online = rules_online
@@ -2321,6 +2339,7 @@ def main() -> int:
         run.silence = silence
         run.outage = outage
         run.link_cut = link_cut
+        run.three_tables = clear_three
         run.rejoin_race = rejoin_race
         run.guest_owed_cut = guest_owed_cut
         run.guest_answers_during_cut = guest_answers_during_cut
@@ -2358,6 +2377,10 @@ def main() -> int:
         if args.link_cut_only:
             run_once(root / "link-cut-01", False, None, link_cut=True)
             print("[mp2] RESULT PASS: link cut")
+            return 0
+        if args.three_tables_only:
+            run_once(root / "three-tables-01", False, None, clear_three=True)
+            print("[mp2] RESULT PASS: three tables")
             return 0
         if args.feat_marks_only:
             run_once(root / "feat-marks-01", False, None, feat_marks=True)
@@ -2473,6 +2496,7 @@ def main() -> int:
                 run_once(root / f"regiment-{join}-01", False, None, regiment_wounds=join)
         if args.include_link_cut:
             run_once(root / "link-cut-01", False, None, link_cut=True)
+            run_once(root / "three-tables-01", False, None, clear_three=True)
         if args.guest_owed_cut:
             # #1882 part 2: wall-clock timing, so it stays out of the snapshot comparison above.
             run_once(root / "guest-owed-cut-01", False, None, guest_owed_cut=True,

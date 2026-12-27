@@ -8,6 +8,7 @@ use crate::plain;
 use godot::prelude::*;
 use nml_core::mv::legal;
 use nml_core::gate;
+use nml_core::mv::charge_band::ChargeBand;
 use nml_core::mv::step::{ChargeReach, Landing, MoveNotes, MoveRules};
 use nml_core::state::State;
 use nml_core::terrain::Terrain;
@@ -24,12 +25,32 @@ pub struct Ask<'a> {
     pub kind: i64,
     pub dest: Vector3,
     pub target: &'a str,
-    pub band_in: f64,
+    pub band_in: &'a Variant,
     pub fast: bool,
     pub guard: i64,
     pub rules_epoch: u32,
     pub player: bool,
 }
+
+/// The distance of a charge as the table hands it over: inches for the whole unit, or `{unit key: inches}` where a joined Hero and his squad
+/// go each their own (`activation_bands`' `charge_own`). The error names a distance that is no finite
+/// nonnegative number, or who of `si`'s living members is missing or does not belong to them.
+pub fn given(state: &State, si: usize, rules_epoch: u32, band: &Variant) -> Result<ChargeBand, String> {
+    let inches = |v: &Variant| v.try_to::<f64>().or_else(|_| v.try_to::<i64>().map(|i| i as f64)).ok().filter(|x| x.is_finite() && *x >= 0.0);
+    let Ok(own) = band.try_to::<VarDictionary>() else { return inches(band).map(Into::into).ok_or(NO_BAND.into()) };
+    let own = own.iter_shared().map(|(unit, v)| {
+        let u = state.roster.index.get(unit.to_string().as_str()).ok_or(format!("{unit} does not charge with {}", state.key(si)))?;
+        Ok((*u, inches(&v).ok_or(NO_BAND)?))
+    }).collect::<Result<Vec<_>, String>>()?;
+    nml_core::model_allowance::charge_of_members(state, si, rules_epoch, own)
+}
+
+/// `given` for a move: members with the same distance move as one.
+pub fn band_of(state: &State, si: usize, rules_epoch: u32, band: &Variant) -> Result<ChargeBand, String> {
+    given(state, si, rules_epoch, band).map(|b| if b.own.is_empty() { b } else { ChargeBand::of_members(b.own) })
+}
+
+pub const NO_BAND: &str = "band_in must be a finite nonnegative number of inches";
 
 /// The door's answer for `ask` on `state` (the board before the move): `charge_move` + `snap_charge` for a charge, else
 /// `plain_move` (or `plain_move_player` when `ask.player` is set) toward `dest`. `ok` false with `reason` when the move
@@ -37,21 +58,19 @@ pub struct Ask<'a> {
 /// counts the ones it kept); the table then holds the unit.
 pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let Some(&si) = state.roster.index.get(ask.unit) else { return not_ok(&format!("unknown unit {}", ask.unit)) };
-    if !ask.band_in.is_finite() || ask.band_in < 0.0 {
-        return not_ok("band_in must be a finite nonnegative number of inches");
-    }
+    let band = match band_of(state, si, ask.rules_epoch, ask.band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
     let rules = MoveRules { rules_epoch: ask.rules_epoch };
     let (mut snap_in, mut close_in) = (None, 0);
     let land = if ask.kind == CHARGE {
         let Some(&ti) = state.roster.index.get(ask.target) else { return not_ok(&format!("unknown target {}", ask.target)) };
-        charge_landing(state, t, si, ti, ask.band_in, ask.fast, ask.guard, ask.rules_epoch).map(|(l, snap, n)| {
+        charge_landing(state, t, si, ti, &band, ask.fast, ask.guard, ask.rules_epoch).map(|(l, snap, n)| {
             (snap_in, close_in) = (snap, n);
             l
         })
     } else if ask.player {
-        rules.plain_move_player(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], ask.band_in, true, ask.fast, ask.guard)
+        rules.plain_move_player(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], band.far_in, true, ask.fast, ask.guard)
     } else {
-        rules.plain_move(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], ask.band_in, true, ask.fast, ask.guard)
+        rules.plain_move(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], band.far_in, true, ask.fast, ask.guard)
     };
     let Some(land) = land else { return not_ok("the move needs a board and live models") };
     // The door refuses what the landing ADDS (`legal::move_new_illegal`): a rule the board already broke where the unit
@@ -60,6 +79,9 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let mut d = answer(state, t, &land);
     d.set("snap_in", &snap_in.map_or(Variant::nil(), |v| v.to_variant()));
     d.set("close_in", close_in as i64);
+    if !land.notes.own.is_empty() {
+        d.set("budget_own", &crate::actcall::own_of(state, &land.notes.own));
+    }
     d.set("illegal", &plain::variant_of(&legal::illegal_json(state, &illegal)));
     d.set("illegal_kept", kept.len() as i64);
     // The Regroup's AI pick (Advance, then Rush) asks whether the landing leaves the unit out of coherency, kept or new.
@@ -117,9 +139,9 @@ pub fn aircraft_move_of(state: &State, t: &Terrain, unit: &str, heading: [f32; 2
 /// landing the judge refuses (no model reaches contact, so the rest stand inside the target's 1") is not taken: the door
 /// answers the landing before it, as before. Returns the landing, the snap (inches) and the models the close-in moved.
 #[allow(clippy::too_many_arguments)]
-pub fn charge_landing(state: &State, t: &Terrain, si: usize, ti: usize, band_in: f64, fast: bool, guard: i64, rules_epoch: u32)
+pub fn charge_landing(state: &State, t: &Terrain, si: usize, ti: usize, band: impl Into<ChargeBand>, fast: bool, guard: i64, rules_epoch: u32)
     -> Option<(Landing, Option<f64>, usize)> {
-    let mut land = MoveRules { rules_epoch }.charge_move(state, t, si, ti, band_in, true, fast, guard)?;
+    let mut land = MoveRules { rules_epoch }.charge_move(state, t, si, ti, band, true, fast, guard)?;
     let snap = land.snap_charge_on(state, t, si, ti, rules_epoch);
     MoveRules { rules_epoch }.close_charge(state, t, &mut land, si, ti);
     let n = land.notes.closed_in;
@@ -128,13 +150,11 @@ pub fn charge_landing(state: &State, t: &Terrain, si: usize, ti: usize, band_in:
 
 /// Charge declaration gate (one-core-move MV-9b): asks `MoveRules::charge_reach` (the core menu's own predicate) whether
 /// `unit`'s executable charge corridor reaches base contact with `target` within `band_in` at `rules_epoch`.
-pub fn charge_reach_of(state: &State, t: &Terrain, unit: &str, target: &str, band_in: f64, rules_epoch: u32) -> VarDictionary {
+pub fn charge_reach_of(state: &State, t: &Terrain, unit: &str, target: &str, band_in: &Variant, rules_epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     let Some(&ti) = state.roster.index.get(target) else { return not_ok(&format!("unknown target {target}")) };
-    if !band_in.is_finite() || band_in < 0.0 {
-        return not_ok("band_in must be a finite nonnegative number of inches");
-    }
-    let Some(r) = (MoveRules { rules_epoch }).charge_reach(state, t, si, ti, band_in, true) else {
+    let band = match band_of(state, si, rules_epoch, band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
+    let Some(r) = (MoveRules { rules_epoch }).charge_reach(state, t, si, ti, &band, true) else {
         return not_ok(NO_PROBE);
     };
     let mut d = VarDictionary::new();
@@ -170,24 +190,22 @@ fn reach_reason(r: &ChargeReach) -> String {
 /// reads as the table's probe (`reachable`, `effective_band_in`, `arc_in`, `remaining_in`, `residual_in`, `failed_clauses`,
 /// `reason`; `probed` false = not run, `reachable` true).
 #[allow(clippy::too_many_arguments)]
-pub fn charge_gate_of(state: &State, t: &Terrain, unit: &str, target: &str, band_in: f64, gap_in: f64, from: Vector3,
+pub fn charge_gate_of(state: &State, t: &Terrain, unit: &str, target: &str, band_in: &Variant, gap_in: f64, from: Vector3,
     to: Vector3, probe: bool, rules_epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     let Some(&ti) = state.roster.index.get(target) else { return not_ok(&format!("unknown target {target}")) };
-    if !band_in.is_finite() || band_in < 0.0 {
-        return not_ok("band_in must be a finite nonnegative number of inches");
-    }
-    let c = gate::charge_clauses(state, t, si, ti, band_in, gap_in, [from.x, from.y, from.z], [to.x, to.y, to.z], rules_epoch);
+    let band = match band_of(state, si, rules_epoch, band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
+    let c = gate::charge_clauses(state, t, si, ti, &band, gap_in, [from.x, from.y, from.z], [to.x, to.y, to.z], rules_epoch);
     let mut d = VarDictionary::new();
     d.set("ok", true);
     d.set("aircraft", c.aircraft);
     d.set("out_of_band", c.out_of_band);
     d.set("difficult", c.difficult);
-    let (mut reachable, mut used, mut arc, mut remaining, mut residual) = (true, band_in, -1.0, -1.0, -1.0);
+    let (mut reachable, mut used, mut arc, mut remaining, mut residual) = (true, band.far_in, -1.0, -1.0, -1.0);
     let (mut failed, mut reason) = (String::new(), String::new());
     let probed = probe && !c.aircraft && !c.out_of_band && !c.difficult;
     if probed {
-        match (MoveRules { rules_epoch }).charge_reach(state, t, si, ti, band_in, true) {
+        match (MoveRules { rules_epoch }).charge_reach(state, t, si, ti, &band, true) {
             Some(r) => {
                 reason = reach_reason(&r);
                 (reachable, used, arc, remaining, residual) = (r.reaches, r.band_in_used, r.arc_in, r.remaining_in, r.residual_in);

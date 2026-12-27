@@ -654,7 +654,9 @@ pub fn land_wounds_with(state: &mut State, ti: usize, left: i64, exact: bool, ru
     } else {
         Vec::new()
     };
-    land_wounds_in_order(state, ti, left, order)
+    let left = land_wounds_in_order(state, ti, left, order);
+    crate::caster_group::sync(state, ti, rules_epoch);
+    left
 }
 
 /// `land_wounds_with`'s landing loop over an explicit removal `order` (empty = slot 0 first).
@@ -863,6 +865,7 @@ fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams:
             None => land_deadly_counted(state, ti, 1, x, seams, forced_n),
         };
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -898,6 +901,7 @@ pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut
         }
         left -= 1 - land_wounds_in_order(state, u, 1, vec![i]);
     }
+    crate::caster_group::sync(state, ti, rules_epoch);
     tray.say(|| LogLine { rule: "wound_alloc", category: Category::Combat, side: state.player[ti],
         text: format!("{}: the owner allocates {} wound{}", state.key(ti), alloc.used, if alloc.used == 1 { "" } else { "s" }), detail: None });
     left
@@ -1276,6 +1280,7 @@ fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64
     for &m in &chain {
         state.alive[m] = state.positions[m].len() as i64;
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -2436,6 +2441,7 @@ fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) 
     next.wounds[u].insert(0, back);
     next.positions[u].insert(0, spot);
     next.insert_model_at(u, 0, r);
+    crate::caster_group::inserted_front(next, u);
     next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
     next.alive[u] = next.positions[u].len() as i64;
 }
@@ -6071,10 +6077,9 @@ pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: 
 }
 
 /// Lead ruling R1: an enemy is a valid CHARGE target of `from` when it is not an Aircraft and within `from`'s live charge band.
-pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: usize, e: usize) -> bool {
+pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, from: usize, e: usize) -> bool {
     !state.aircraft[e]
-        && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M)
-            <= crate::gate::charge_band_in(state, statics, from, e)
+        && crate::gate::member_charges(state, statics, board, from, e).into_iter().any(|(_, gap, band)| gap <= band)
 }
 
 pub(crate) fn valid_shot_target_on(
@@ -6089,7 +6094,7 @@ pub(crate) fn valid_shot_target_on(
 pub(crate) fn valid_charge_target_on(
     state: &State, board: Option<&Terrain>, statics: &[UnitStatic], from: usize, e: usize, seams: Seams,
 ) -> bool {
-    valid_charge_target(state, statics, from, e)
+    valid_charge_target(state, statics, board, from, e)
         && board.is_none_or(|t| crate::menu::charge_executes_at(state, t, statics, from, e, seams.rules_epoch))
 }
 
@@ -14209,6 +14214,11 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
             );
         }
     }
+    if crate::caster_group::commit(state, ci, seams.rules_epoch) {
+        if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
+            cast_say(tray, side, format!("Caster Group: model {} of {} is the caster for the rest of the game.", b + 1, caster));
+        }
+    }
     tray.owner_next(Some(ci));
     let faces = tray.roll(1);
     let hit = crate::dice::faces_to_hits(&faces, target as u8) > 0;
@@ -14685,6 +14695,9 @@ fn tray_spell_damage(
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
     let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
+    if model_landed.is_some() {
+        crate::caster_group::sync(state, ti, seams.rules_epoch);
+    }
     let w = if model_landed.is_some() { 0 } else { w };
     let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
     let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, &shot.deadly_groups), tray) } else { None };
@@ -14923,13 +14936,11 @@ const REPLY_CHARGE_IN: f64 = 12.0;
 /// The Advance band the v2 reply shoots after (GF p.7: Advance moves 6" and may still fire).
 const REPLY_ADVANCE_IN: f64 = 6.0;
 
-/// Inventory T03: the enemy `e`'s live charge reach against `m` — the gate's own band (`charge` or the
-/// Rush band, Fast +4" / Slow -4" already in the bands), Melee-Shrouding folded.
-fn speed_charge_in(statics: &[UnitStatic], state: &State, e: usize, m: usize) -> f64 {
-    let bands = &state.bands[e];
-    let (_, rush_in) = live_bands_of(statics, state, e);
-    let band = bands.charge.map_or(rush_in, |c| c + rush_in - bands.rush);
-    crate::gate::melee_shroud_charge_in(band, state, statics, m)
+/// Inventory T03: the gap and the live charge reach of enemy `e` against `m` (`gate::own_charge_in`). Of a joined unit whose members move
+/// by their own rules the one with the most to spare.
+fn speed_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, e: usize, m: usize, rules_epoch: u32) -> (f64, f64) {
+    let of = |who: usize| (range_gap_in(state, &state.positions[who], who, m).max(0.0), crate::gate::own_charge_in(state, statics, board, who, m));
+    crate::model_allowance::members(state, e, rules_epoch).into_iter().map(of).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).unwrap_or(of(e))
 }
 
 /// E[max(0, w - X)] for X ~ Poisson(lambda): the wounds a unit of `w` keeps standing against an
@@ -14957,8 +14968,10 @@ pub fn reply_threat_with(statics: &[UnitStatic], state: &State, player: i64, v2:
 /// they neither advance-shoot nor charge. The last two only matter with `v2` (they gate its extras)
 /// except `skip_activated`, which stands alone.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct ReplyOpts {
+pub struct ReplyOpts<'a> {
     pub v2: bool,
+    /// The ground the enemies stand on, for a joined unit whose members move by their own rules (`gate::own_charge_in`).
+    pub board: Option<&'a Terrain>,
     /// Inventory C01: the enemy's volley distance is the base-edge gap (`range_gap_in`).
     pub range_edge: bool,
     pub skip_activated: bool,
@@ -15080,7 +15093,7 @@ fn reply_threat_core_with(
             // T03-T06: off = the fixed 12" / 6" bands on the centre distance; on = the enemy's live bands,
             // the base-edge gap for the charge, and no charge against an Aircraft.
             let (charge_gap, charge_reach) = if o.by_speed {
-                (range_gap_in(state, &state.positions[e], e, m).max(0.0), speed_charge_in(statics, state, e, m))
+                speed_charge_in(statics, state, o.board, e, m, rules_epoch)
             } else {
                 (d, REPLY_CHARGE_IN)
             };
@@ -15921,7 +15934,32 @@ fn solo_move_grant_delta_in(
 /// `mv::step::execute` caps the real move (`reach = band_in.min(
 /// DIFFICULT_MOVE_CAP_IN)`, mv/step.rs:691) — after the grant delta, on
 /// every arm, the early static one included.
+/// A joined Hero and his squad move together as far as the slower of them may (`model_allowance`).
 pub fn live_bands_of(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    if !crate::model_allowance::by_member(state, i, epoch) { return own_live_bands(statics, state, i); }
+    let own = |m: usize| own_live_bands(statics, state, m);
+    crate::model_allowance::members(state, i, epoch).into_iter().map(own).fold((f64::INFINITY, f64::INFINITY), |a, b| (a.0.min(b.0), a.1.min(b.1)))
+}
+
+/// The inches one member of a joined unit has for a charge at `ti`, as the charge itself counts them (`band_parts`: mark on the target, Versatile
+/// Reach, Speed Feat, Grounded Speed on `board`). Only the inches a Bounding unit rolls are not known before the charge.
+pub(crate) fn landing_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, u: usize, ti: usize, rules_epoch: u32) -> f64 {
+    let seams = Seams { rules_epoch, hero_attach: true, movement: true, ..Seams::default() };
+    let inches = band_parts(statics, state, state, u, CHARGE, Some(ti), 0.0, board.map_or(Cover::Recorded(None), Cover::Board), seams, false).total();
+    if terrain_debuff_folds(statics, state, u).0 { inches.min(crate::gate::DIFFICULT_MOVE_CAP_IN) } else { inches }
+}
+
+/// `live_bands_of` for `i` alone, a squad or a joined Hero, with the inch of a Musician beside him.
+pub(crate) fn own_live_bands(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    let (advance, rush) = unit_live_bands(statics, state, i);
+    if !crate::model_allowance::by_member(state, i, epoch) { return (advance, rush); }
+    let inch = crate::model_allowance::musician_beside_in(state, i, epoch);
+    (advance + inch, rush + inch)
+}
+
+fn unit_live_bands(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
     // No-grants shortcut (`ctx_live` takes the same one): every `granted*` read needs a record with a
     // non-empty `grants_rule` on the joined chain, so with none the move-grant delta is exactly `0.0`
     // (`x + 0.0` is spelled out to keep the bit pattern) and no terrain debuff is carried (`difficult`
@@ -17735,6 +17773,7 @@ fn resolve_with(
                         // they are lost.
                         let (take, models) = (w.min(next.wounds[si].get(slot).copied().unwrap_or(0)), next.positions[si].len());
                         land_wounds_in_order(&mut next, si, take, vec![slot]);
+                        crate::caster_group::sync(&mut next, si, seams.rules_epoch);
                         if next.positions[si].len() < models {
                             gone.push(m);
                         }
@@ -19286,6 +19325,7 @@ fn resolve_with(
                                 // table lands only landings, so without it the pushed model stayed alive there.
                                 let (at, wounds) = (next.positions[ti].clone(), next.wounds[ti].clone());
                                 land_wounds_in_order(&mut next, ti, take, vec![p.model]);
+                                crate::caster_group::sync(&mut next, ti, seams.rules_epoch);
                                 if let Some(l) = landing_of(&next, ti, &at, &wounds, &tray.dead_slots(ti)) {
                                     tray.land(|| l);   // the push line names the wounds, the table says the loss (as the fall's)
                                 }

@@ -234,14 +234,14 @@ class Seat:
 		return true
 
 	func send_command(type: String, payload: Variant = {}, _target: int = 0) -> bool:
-		wire.append({"t": type, "p": payload})
+		wire.append({"t": type, "p": payload, "n": number_for(type, payload)})   # the table it was sent from
 		return true
 
 	func relay(other: Seat, prefix: String) -> int:
 		var sent := 0
 		for f in wire:
 			if f.t == "rpc" and str(f.p.m).begins_with(prefix):
-				other._on_raw_command(get_my_peer_id(), MPCommand.encode(f.t, 1, f.p))
+				other._on_raw_command(get_my_peer_id(), MPCommand.encode(f.t, 1, f.p, f.n))
 				sent += 1
 		wire.clear()
 		return sent
@@ -311,7 +311,8 @@ func _transfer(
 	hero_first: bool,
 	camera: Camera3D,
 	replacement := false,
-	large := false
+	large := false,
+	recovery := false
 ) -> void:
 	var net: Seat = sender.network_manager
 	var army := _list(hero_first, 50 if large else 25)
@@ -338,6 +339,9 @@ func _transfer(
 	var source := _block(net.army_manager, host, hero)
 	var tray := _same_block(host, hero, source)
 	if tray == null:
+		return
+	if recovery:
+		await _return_to_block(sender, guest, host, camera, tray)
 		return
 	if large:
 		await _front_rank(sender, guest, host, hero, camera, source, tray)
@@ -459,7 +463,7 @@ func _front_rank(
 	_front(_armies.regiments[host.unit_id].tray, anchor, 0.0375)
 
 
-func _two_tables(hero_first: bool, large := false) -> void:
+func _two_tables(hero_first: bool, large := false, recovery := false) -> void:
 	AiActRecorder.rules_epoch = HERO_FRONT
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
@@ -472,8 +476,8 @@ func _two_tables(hero_first: bool, large := false) -> void:
 	_seat(sender, true)
 	var guest := _seat(_main, false)
 	var camera := _camera()
-	await _transfer(sender, guest, hero_first, camera, false, large)
-	if not large:
+	await _transfer(sender, guest, hero_first, camera, false, large, recovery)
+	if not large and not recovery:
 		await _transfer(sender, guest, not hero_first, camera, true)
 	_armies.network_manager = original
 	_main.network_manager = original
@@ -815,3 +819,187 @@ func test_first_warrior_falls_while_the_army_is_dropping() -> void:
 	assert_bool(first.visible).is_true()
 	assert_int(first.collision_layer).is_greater(0)
 	_living_slots(tray, guards, hero)
+
+
+func test_formed_survivors_do_not_need_loose_model_links() -> void:
+	var tray := await _patrol()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+	var reg: Regiment = tray.get_meta("regiment")
+	var host: GameUnit = reg.game_unit
+	var captain: Node3D = host.get_attached_heroes()[0].models[0].node
+	var camera := _camera()
+	camera.global_position = tray.global_position + Vector3.UP * 1.5
+	await _drag_and_turn(camera, tray, captain, host.models[0].node, Vector3(0, 0, 0.15))
+	# Keep the resolved slots. The two picked casualties lie between surviving files.
+	_armies.apply_regiment_wounds(reg, 8, {1: 1, 2: 1}, false, false, true)
+	assert_int(host.get_alive_models_with_attached().size()).is_equal(3)
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE - 1
+	assert_bool(CoherencyChecker.check_unit_coherency(host).valid).is_false()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+	var report := CoherencyChecker.check_unit_coherency(host)
+	assert_bool(report.valid).is_true()
+	assert_array(report.links).is_empty()
+	_main.table_warn_at_end(host)
+	for line in _main.battle_log.entries():
+		assert_str(line.text).not_contains("out of coherency")
+
+
+func test_reanimation_recounts_a_moved_block_on_both_tables_and_reload() -> void:
+	await _two_tables(false, false, true)
+
+
+func _restore_first(table: Node, unit: GameUnit, fallen: GameUnit) -> void:
+	var alive := {}
+	var dead := {}
+	CoreActivation.reanimation_models(unit, alive, dead)
+	var entry := {"unit": fallen.unit_id, "dead": 0, "wounds": 1, "at": Vector3.ZERO}
+	var landed := CoreActivation._land_reanimation(table, unit, [entry], [], alive, dead)
+	assert_int(landed.models).is_equal(1)
+
+
+func _returned(table: Node, uid: String, missing: Dictionary) -> void:
+	var reg: Regiment = table.opr_army_manager.regiments[uid]
+	var host: GameUnit = reg.game_unit
+	assert_int(host.get_alive_count()).is_equal(10 - missing.size())
+	assert_int(reg.wounds_taken).is_equal(missing.size())
+	assert_int(host.unit_properties.regiment_wounds_taken).is_equal(missing.size())
+	assert_dict(reg.picked).is_equal(missing)
+	for i in host.models.size():
+		assert_bool(host.models[i].is_alive).is_equal(not missing.has(i))
+	_living_slots(reg.tray, host, host.get_attached_heroes()[0])
+
+
+func _return_to_block(
+	sender: Node, guest: Seat, host: GameUnit, camera: Camera3D, tray: RegimentTray
+) -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+	var net: Seat = sender.network_manager
+	sender.radial_menu_controller.network_manager = net
+	var uid := host.unit_id
+	var reg: Regiment = net.army_manager.regiments[uid]
+	net.army_manager.apply_regiment_wounds(reg, 1, {0: 1})
+	assert_int(net.relay(guest, "sync_regiment_wounds")).is_equal(1)
+	_returned(_main, uid, {0: 1})
+	var guard := _armies.get_game_unit_by_id(uid)
+	var rider: Node3D = guard.get_attached_heroes()[0].models[0].node
+	camera.global_position = tray.global_position + Vector3.UP * 1.5
+	await _drag_and_turn(camera, tray, rider, guard.models[2].node, Vector3(0, 0, 0.15))
+	RegimentTray.broadcast_poses(guest, guard.models)
+	assert_int(guest.relay(net, "sync_regiment_pose")).is_equal(1)
+	_restore_first(sender, host, host)
+	assert_int(net.relay(guest, "sync_model_wounds")).is_equal(1)
+	for table: Node in [sender, _main]:
+		_returned(table, uid, {})
+		table.radial_menu_controller.card_open_wounds(
+			table.opr_army_manager.regiments[uid].game_unit
+		)
+		var card: WoundsDialog = table.radial_menu_controller.wounds_dialog
+		assert_str(card.wounds_label.text).is_equal("10 / 10")
+		card.close()
+	assert_int(sender.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
+	_returned(_main, uid, {})
+	_main.radial_menu_controller.card_open_wounds(_armies.regiments[uid].game_unit)
+	var dialog: WoundsDialog = _main.radial_menu_controller.wounds_dialog
+	await _press(dialog.minus_button)
+	dialog.close()
+	assert_int(_armies.regiments[uid].game_unit.get_alive_count()).is_equal(9)
+	_partial_return(sender, guest, host)
+
+
+func test_reanimation_preserves_other_picks_and_a_hero_does_not_change_the_pool() -> void:
+	var tray := await _patrol()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+	var reg: Regiment = tray.get_meta("regiment")
+	var host: GameUnit = reg.game_unit
+	var hero: GameUnit = host.get_attached_heroes()[0]
+	var uid := host.unit_id
+	_armies.apply_regiment_wounds(reg, 3, {0: 1, 3: 1, 9: 1})
+	_restore_first(_main, host, host)
+	_returned(_main, uid, {3: 1, 9: 1})
+	_main.radial_menu_controller.card_open_wounds(hero)
+	var dialog: WoundsDialog = _main.radial_menu_controller.wounds_dialog
+	await _press(dialog.kill_button)
+	dialog.close()
+	assert_bool(hero.models[0].is_alive).is_false()
+	_restore_first(_main, host, hero)
+	assert_int(hero.models[0].wounds_current).is_equal(1)
+	_returned(_main, uid, {3: 1, 9: 1})
+	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
+	_returned(_main, uid, {3: 1, 9: 1})
+
+
+func _partial_return(sender: Node, guest: Seat, host: GameUnit) -> void:
+	var net: Seat = sender.network_manager
+	var uid := host.unit_id
+	var reg: Regiment = net.army_manager.regiments[uid]
+	for table: Node in [sender, _main]:
+		var guards: GameUnit = table.opr_army_manager.regiments[uid].game_unit
+		guards.models[9].wounds_max = 3
+		guards.models[9].wounds_current = 3
+	net.army_manager.apply_regiment_wounds(reg, 4, {3: 1, 9: 3})
+	assert_int(net.relay(guest, "sync_regiment_wounds")).is_equal(1)
+	var alive := {}
+	var dead := {}
+	CoreActivation.reanimation_models(host, alive, dead)
+	var entry := {"unit": uid, "dead": 1, "wounds": 1, "at": Vector3.ZERO}
+	var landed := CoreActivation._land_reanimation(sender, host, [entry], [], alive, dead)
+	assert_int(landed.models).is_equal(1)
+	assert_int(net.relay(guest, "sync_model_wounds")).is_equal(1)
+	for table: Node in [sender, _main]:
+		var block: Regiment = table.opr_army_manager.regiments[uid]
+		assert_int(block.game_unit.models[9].wounds_current).is_equal(1)
+		assert_int(block.wounds_taken).is_equal(3)
+		assert_dict(block.picked).is_equal({3: 1, 9: 2})
+	CoreActivation.reanimation_models(host, alive, dead)
+	var heal := {"unit": uid, "slot": alive[uid].find(host.models[9]), "wounds_left": 3}
+	CoreActivation._land_reanimation(sender, host, [], [heal], alive, dead)
+	assert_int(net.relay(guest, "sync_model_wounds")).is_equal(1)
+	for table: Node in [sender, _main]:
+		_returned(table, uid, {3: 1})
+
+
+func test_activation_start_recovers_one_warrior_on_open_ground() -> void:
+	var tray := await _patrol()
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+	var reg: Regiment = tray.get_meta("regiment")
+	var host: GameUnit = reg.game_unit
+	var hero: GameUnit = host.get_attached_heroes()[0]
+	var uid := host.unit_id
+	var camera := _camera()
+	_armies.apply_regiment_wounds(reg, 1, {0: 1})
+	var to_centre := Vector3(-tray.global_position.x, 0, -tray.global_position.z)
+	camera.size = 2.8
+	camera.global_position = tray.global_position + to_centre * 0.5 + Vector3.UP * 1.5
+	await _drag_and_turn(camera, tray, hero.models[0].node, host.models[1].node, to_centre)
+	assert_float(Vector2(tray.global_position.x, tray.global_position.z).length()).is_less(0.1)
+	for u: GameUnit in [host, hero]:
+		var rules := u.get_special_rules().duplicate()
+		if not rules.has("Reanimation"):
+			rules.append("Reanimation")
+		u.unit_properties["special_rules"] = rules
+		u.unit_properties["faction_folder"] = "vampiric_undead"
+	SoloHarness.start(_main, [2], 1)
+	SoloHarness.instant(_main)
+	SoloHarness.fast(_main)
+	SoloHarness.auto_saves(_main)
+	_armies.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_armies.current_round = 2
+	var rng := RandomNumberGenerator.new()
+	for seed_value in 100:
+		rng.seed = seed_value
+		if rng.randi_range(1, 6) == 6:
+			_main.seed_tray_rng(seed_value)
+			break
+	assert_int(host.get_alive_count()).is_equal(9)
+	var start := await CoreActivation.run_start(_main, host)
+	assert_bool(start.acted).is_true()
+	_returned(_main, uid, {})
+	_main.radial_menu_controller.card_open_wounds(host)
+	var card: WoundsDialog = _main.radial_menu_controller.wounds_dialog
+	assert_str(card.wounds_label.text).is_equal("10 / 10")
+	card.close()
+	assert_int(_main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
+	_returned(_main, uid, {})
