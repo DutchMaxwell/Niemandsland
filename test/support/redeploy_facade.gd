@@ -51,3 +51,13 @@ static func last_toast(main: Node) -> String:
 ## A Re-Deployment answer as the other machine's `redeploy_step` delivers it.
 static func remote_answer(main: Node, step: Dictionary, from_peer: int) -> void:
 	main._redeploy_setup.apply_remote(main, step, from_peer)
+
+
+## Record a unit's deployment zone on the controller, as guided deployment does.
+static func record_zone(main: Node, unit: GameUnit, zone: Rect2) -> void:
+	main.solo_controller._deploy_zone_of[unit] = zone
+
+
+## Run the game-start Re-Deployment pass directly (the online co-op transition path).
+static func run_start_redeployment(main: Node, opener: int = 0) -> void:
+	main._solo_run_redeployment(opener)

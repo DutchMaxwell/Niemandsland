@@ -460,6 +460,8 @@ var terrain_type_at: Callable = Callable()
 var walls_provider: Callable = Callable()
 var objectives_provider: Callable = Callable()
 var objective_owner_of: Callable = Callable()
+## Injected by main: Callable(owner_slot: int) -> int mapping a seat to its team side (1|2 in co-op, owner_slot outside).
+var side_for_slot_fn: Callable = Callable()
 ## Climbing (heights B2, GF p.11 — a piece up to 3" tall may be climbed as part of a move):
 ##   ledges_provider    : Callable() -> Array   ({"a","b": Vector2 world m, "dy_in": float} climbable edges)
 ##   surface_y_provider : Callable(Vector2) -> float   (height in metres a model standing at the world XZ stands on)
@@ -7960,12 +7962,13 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 		if ms.is_empty() or unit_in_reserve(unit) or (unit.has_method("is_attached") and unit.is_attached()):
 			continue   # an attached hero's models ride in its host's rows
 		var pid := int(unit.unit_properties.get("player_id", 0))
-		if pid != 1 and pid != 2:
+		var side := int(side_for_slot_fn.call(pid)) if side_for_slot_fn.is_valid() else pid
+		if side != 1 and side != 2:
 			continue
 		var base_rows: Array = _deploy_base_rows(ms)
 		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
 		var c := unit_centre(unit)
-		var row := {"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
+		var row := {"key": unit.get_name(), "models": base_rows, "side": side, "pos": [c.x, c.z],
 			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
 			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit),
