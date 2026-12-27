@@ -309,3 +309,23 @@ fn a_joined_hero_s_way_is_asked_by_the_hero_s_own_rules() {
     assert!(short(far, &forest, "", "Strider"), "unless the Hero is a Strider");
     assert!(!short(far, &forest, "Strider", ""), "the host's Strider does not carry the Hero");
 }
+
+/// Immobile and Cumbersome units may not Charge: naming a target for a placed block does not get around that, neither on a
+/// straight charge nor on one that would end short (spec RG-16c).
+#[test]
+fn a_block_that_may_not_charge_is_refused_with_its_target_named() {
+    use crate::activation::{check_move, Check, Drop};
+    let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
+    let board = crate::mv::step::tests::board(vec![]);
+    for (st, centre_z) in [(duel(10, 5, [0.0, 6.0], 180.0), FRONT_Z), (walls(1.2), AT_WALLS)] {
+        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI };
+        let drop = Drop { mode: CHARGE, pose: Some(pose), target: Some(1), ..Default::default() };
+        let ask = |statics: &[UnitStatic]| check_move(statics, &st, 0, seams, &board, &drop, true);
+        let free = UnitStatic { name: "Block".into(), ..Default::default() };
+        assert!(matches!(ask(&vec![free.clone(); 4]), Check::Ok { .. }), "{:?}", ask(&vec![free.clone(); 4]));
+        for (slow, why) in [(UnitStatic { unmovable: true, ..free.clone() }, "Immobile"), (UnitStatic { cumbersome: true, ..free.clone() }, "Cumbersome")] {
+            let answer = ask(&vec![slow; 4]);
+            assert!(matches!(&answer, Check::Refused { reason } if reason.starts_with(&format!("Block: {why} - may only Hold"))), "{why}: {answer:?}");
+        }
+    }
+}
