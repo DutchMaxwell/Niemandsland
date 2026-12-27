@@ -93,7 +93,9 @@ static func prepare_models(library: ModelLibrary, specs: Array, loading: Loading
 		# A partially downloaded texture set can still use the original model.
 		if library.get_cached_path(spec.faction, spec.unit_name).is_empty():
 			var path := await library.ensure_model(spec.faction, spec.unit_name)
-			if path.is_empty():
+			# A unit the live catalogue does not know has nothing to fetch: its stand-in is the normal picture,
+			# and "check your connection" would be wrong advice.
+			if path.is_empty() and (not library.live_catalogue or library.has_model(spec.faction, spec.unit_name)):
 				return false
 	loading.set_label("PLACING MINIATURES")
 	loading.set_indeterminate()
