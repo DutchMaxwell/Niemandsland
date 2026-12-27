@@ -398,7 +398,7 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
     // A Hero's trail can end back at its start. Compare the same models as step_recorded.
     let whole = placed.and_then(|p| with_heroes(state, si, p.len(), rules_epoch));
     let pose = t.iter().rev().find_map(|input| match input { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
-    let stood = placed.map_or(declared, |p| block_turn::kind(state, si, declared, p, pose, rules_epoch));
+    let stood = if placed.is_some_and(|p| block_turn::turned(state, si, declared, p, pose, rules_epoch).is_some()) { HOLD } else { declared };
     let kind = effective_kind(stood, &whole.as_ref().unwrap_or(state).positions[si], placed);
     let profile = &statics[state.roster.profile[si]];
     if !rush_blocks_shooting(kind)
@@ -1097,8 +1097,11 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
     }
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
-            let mode = block_turn::kind(state, si, drop.mode, &drop.placed, Some(pose), seams.rules_epoch);
-            return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, mode), enforce, slack_in);
+            let (mut held, mut pose, mut mode) = (drop.clone(), pose, drop.mode);
+            if let Some((turn, at)) = block_turn::turned(state, si, mode, &drop.placed, Some(pose), seams.rules_epoch) {
+                (held.placed, pose, mode) = (at, turn, HOLD);
+            }
+            return check_block_move(statics, state, si, seams, terrain, &held, (&b, pose, mode), enforce, slack_in);
         }
     }
     check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
@@ -1735,16 +1738,19 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         Some((pi, format!("pivot:{deg}")))
     });
     let placed = placed.filter(|_| by_hand.is_none());
+    // AoF: Regiments: a block that only turned has held, and so has one nobody touched (that is also the Hold an Indirect
+    // waiver asks for). The turn lands about the start's centre, whatever the hand drifted.
+    let raw_pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
+    let turned = at.zip(placed.as_ref()).and_then(|(i, (p, _))| block_turn::turned(state, i, declared, p, raw_pose, seams.rules_epoch));
+    let untouched = placed.is_none() && teleport.is_none() && !t.contains(&Input::Exited)
+        && at.is_some_and(|i| block_turn::open(state, i, declared, seams.rules_epoch).is_some());
+    let stood = if turned.is_some() || untouched { HOLD } else { declared };
+    let block_pose = turned.as_ref().map(|x| x.0).or(raw_pose);
+    let placed = turned.map(|x| (x.1, Vec::new())).or(placed);
     // A placement that carries the joined Heroes is compared with where all of them started: a Hero drawn alone is a move of
     // the unit, and a unit that stays with its Hero is a Hold.
     let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams.rules_epoch));
     let start = at.map_or(&[][..], |i| whole.as_ref().unwrap_or(state).positions[i].as_slice());
-    let block_pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
-    // A block that only turned has held: that is also the declared Hold an Indirect waiver asks for.
-    let stood = match (at, &placed) {
-        (Some(i), Some((p, _))) => block_turn::kind(state, i, declared, p, block_pose, seams.rules_epoch),
-        _ => declared,
-    };
     let kind = if teleport.is_some() { declared } else { effective_kind(stood, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
@@ -1965,7 +1971,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
     }
     // AoF: Regiments: the placed block's end pose, read from `PENDING_EPOCH_AOFR_BLOCK_MOVE` for a unit with a block.
-    let pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten()
+    let pose = block_pose
         .filter(|_| by_hand.is_none() && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && at.is_some_and(|i| crate::regiment::block(state, i).is_some()));
     // The sim moves every model of the block by the placement, so it names all of them.
     if let (Some(_), Some((p, _)), Some(si)) = (pose, &placed, at) {

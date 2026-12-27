@@ -105,6 +105,57 @@ fn a_block_turned_under_rush_may_shoot() {
     assert!(matches!(held_to_rush, ActStep::Refused { .. }), "{held_to_rush:?}");
 }
 
+/// The hand shakes while it turns: up to the drop floor the turn is taken about the start's centre, past it the block moved.
+#[test]
+fn a_drift_inside_the_drop_floor_lands_on_the_turns_place() {
+    for hero in [true, false] {
+        let (mut st, statics) = line();
+        if !hero {
+            st.positions[1].clear();
+            (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![]; 4]), std::rc::Rc::new(vec![None; 4]));
+        }
+        for (declared, deg) in [(ADVANCE, 60.0), (RUSH, 120.0)] {
+            let (check, step) = play(&st, &statics, BLOCK, declared, deg, 0.09, false);
+            assert!(matches!(check, Check::Ok { .. }), "{hero} {deg}: {check:?}");
+            let (after, _, _) = done(step);
+            let want = placed(&st, deg, 0.0).0;
+            let got: Vec<_> = after.positions[0].iter().chain(&after.positions[1]).collect();
+            assert!(got.len() == want.len() && got.iter().zip(&want).all(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) < 1e-9), "{hero} {deg}: {got:?} {want:?}");
+            assert!(after.moved_round[0] != after.round, "{hero} {deg}: stamped as moved");
+        }
+        let (after, _, _) = done(play(&st, &statics, BLOCK, ADVANCE, 60.0, 0.11, false).1);
+        assert_eq!(after.moved_round[0], after.round, "{hero}: 0.11 is a move");
+        let (check, step) = play(&st, &statics, BLOCK, ADVANCE, 120.0, 0.11, false);
+        assert!(matches!(check, Check::Refused { .. }) && matches!(step, ActStep::Refused { .. }), "{hero}: {check:?} {step:?}");
+    }
+}
+
+/// A Shaken block keeps its 90 degrees, with the same drift.
+#[test]
+fn a_shaken_block_takes_the_same_drift_and_keeps_90_degrees() {
+    let (mut st, statics) = line();
+    st.shaken[0] = true;
+    for (deg, east, ok) in [(60.0, 0.09, true), (60.0, 0.11, false), (120.0, 0.0, false)] {
+        let (check, step) = play(&st, &statics, 222, ADVANCE, deg, east, false);
+        assert_eq!((matches!(check, Check::Ok { .. }), matches!(step, ActStep::Done { .. })), (ok, ok), "{deg} {east}: {check:?} {step:?}");
+    }
+}
+
+/// An untouched block has held as well: its Indirect gun fires at an enemy it cannot see.
+#[test]
+fn a_block_nobody_touched_has_held_for_indirect() {
+    let (mut st, mut statics) = line();
+    (statics[0].shoot[0].indirect, statics[0].shoot[0].indirect_los_needs_hold) = (true, true);
+    st.los[0] = Some(std::rc::Rc::new([("b".to_string(), false)].into_iter().collect()));
+    st.rebuild_sees();
+    let seams = Seams { sighting: true, ..seams(BLOCK) };
+    for (epoch, held) in [(BLOCK, true), (BLOCK - 1, false)] {
+        let order = [Input::Begin, intent(ADVANCE, Some("b"))];
+        let step = step_activation(&statics, &st, "a", &table(), Seams { rules_epoch: epoch, ..seams }, &order, true);
+        assert_eq!(matches!(&step, ActStep::NeedRoll { kind, .. } if *kind == "attack"), held, "{epoch}: {step:?}");
+    }
+}
+
 /// A Hero joined to the block turns with it; one drawn alone is a move of the unit.
 #[test]
 fn a_joined_hero_turns_with_the_block_or_the_unit_has_moved() {
