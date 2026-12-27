@@ -18,7 +18,7 @@ fn offered(st: &State, statics: &[UnitStatic], epoch: u32) -> bool {
     let gate = !crate::gate::charge_illegal(st, statics, &ground, 0, 2, squad_gap, None, None);
     assert_eq!(valid_charge_target(st, statics, 0, 2), gate, "the check of the nearest enemy and the gate agree");
     let offer = gate && crate::menu::charge_executes_at(st, &ground, statics, 0, 2, epoch);
-    let menu = crate::menu::candidates(st, &ground, statics, 0).iter().any(|c| c.action.kind == CHARGE);
+    let menu = crate::menu::candidates(st, &ground, statics, 0).iter().any(|c| c.kind == CHARGE);
     assert_eq!(menu, offer, "the menu and the gate agree");
     offer
 }
