@@ -147,22 +147,122 @@ func test_the_wounds_count_for_morale_at_the_end() -> void:
 		.override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
 
 
-## One Morale Test for an activation: the unit's own move and its Dash both cross mines. `own` / `late` = their dice, `at_dash` = the
-## test comes only after the Dash, because the losses of both together leave half of the unit.
-func test_one_morale_test_for_the_own_move_and_the_dash(own: Array, late: Array, left: int, at_dash: bool, test_parameters := [
-		[[1, 1, 0, 0, 6], [1, 0], 1, false], [[1, 1, 0, 0, 6], [0, 0], 2, false], [[1, 0, 0, 0], [1, 0, 0, 6], 2, true]]) -> void:
-	await _table("H", "gf", ["Dash"], 4, 1, {})
+## One Morale Test for an activation: the unit's own move and its Dash both cross mines. `own` / `late` = their dice; the
+## test waits for the end of the activation, after both moves, so the losses of both together leave half of the unit.
+func test_one_morale_test_for_the_own_move_and_the_dash(own: Array, late: Array, left: int, test_parameters := [
+		[[1, 1, 0, 0, 6], [1, 0], 1], [[1, 1, 0, 0, 6], [0, 0], 2], [[1, 0, 0, 0], [1, 0, 0, 6], 2]]) -> void:
+	await _table("H", "gf", ["Dash"], 4, 1, {}, 12.0, 244)
 	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
 	await _t.walk(_runner, 0.0, 4.0, CoreActivation.CAP_ADVANCE)
 	await _end_with(own)
 	await _until("no Dash", func() -> bool: return _t.count("Dash: Runner rolled") == 1)
-	assert_int(_morale_tests("Runner")).override_failure_message(_said()).is_equal(0 if at_dash else 1)
+	assert_int(_morale_tests("Runner")).override_failure_message(_said()).is_equal(0)
 	await _drag(1.0)
 	await _end_with(late)
 	await _over()
 	assert_int(_tests().size()).override_failure_message("one Dangerous test for each of the two moves:\n" + _said()).is_equal(2)
 	assert_int(_runner.get_alive_count()).override_failure_message(_said()).is_equal(left)
 	assert_int(_morale_tests("Runner")).override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
+
+
+## M15: the own move's failed Morale Test waits for the step after the shot and the Dash; neither is lost to the wounds.
+func test_a_failed_morale_waits_for_the_step_and_the_dash() -> void:
+	await _table("H", "gf", ["Hit & Run", "Dash"], 3, 1, {}, 12.0, 244)
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 0.0, 4.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 0])).is_true()   # two of three fall: at half
+	assert_bool(await CoreActivation.ground_test(_t.main, _runner)).override_failure_message(_said()).is_true()
+	assert_int(_runner.get_alive_count()).override_failure_message(_said()).is_equal(1)
+	_t.main.seed_tray_rng(1)
+	await _t.shoot(_runner, _guard)
+	assert_bool(CoreActivation.last_move_open(_runner)).override_failure_message("no step after the shot:\n" + _said()).is_true()
+	assert_int(_morale_tests("Runner")).override_failure_message("the own wounds rolled morale before the step:\n" + _said()).is_equal(0)
+	await _drag(-2.0)   # step back out of the mines
+	await _t.end(_runner)
+	await _until("no Dash", func() -> bool: return _t.count("Dash: Runner rolled") == 1)
+	assert_int(_t.count("Hit & Run: Runner may step after its shot")).override_failure_message("the step did not open:\n" + _said()).is_equal(1)
+	assert_int(_morale_tests("Runner")).override_failure_message("morale before the Dash:\n" + _said()).is_equal(0)
+	await _drag(-1.0)   # Dash on clear ground
+	await _end_with([1])   # morale fails on 4+
+	await _over()
+	assert_int(_morale_tests("Runner")).override_failure_message("one failed Morale Test:\n" + _said()).is_equal(1)
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.begins_with("Runner fails morale"))).override_failure_message(_said()).is_true()
+
+
+## M16: a save before End stores the activation start, so a load rewinds the pending wounds and the replay asks once.
+func test_a_load_before_the_end_rewinds_the_pending_morale() -> void:
+	await _table("H", "gf", ["Hit & Run"], 3, 1, {}, 12.0, 244)
+	for c in _t.main.terrain_overlay.grid_cells.keys():
+		if _t.main.terrain_overlay.grid_cells[c] == TerrainRules.TerrainType.DANGEROUS:
+			_t.main.terrain_overlay.grid_cells[c] = TerrainRules.TerrainType.NONE
+	for x in range(-6, 6, 3):
+		_mine(x + 1.5, 1.5)
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 0.0, 6.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 0])).is_true()
+	assert_bool(await CoreActivation.ground_test(_t.main, _runner)).override_failure_message(_said()).is_true()
+	_t.main.seed_tray_rng(1)
+	await _t.shoot(_runner, _guard)
+	assert_bool(_runner.unit_properties.has("dangerous_morale_pending")).is_true()
+	var runner_id := _runner.unit_id
+	var guard_id := _guard.unit_id
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		for m: ModelInstance in u.models:
+			m.node.reparent(_t.main.object_manager)
+			m.node.add_to_group("selectable")
+			m.node.add_to_group("opr_unit")
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	assert_int(await _t.main.save_manager.load_game(SAVE)).override_failure_message(_said()).is_equal(OK)
+	_runner = _t.main.opr_army_manager.get_game_unit_by_id(runner_id)
+	_guard = _t.main.opr_army_manager.get_game_unit_by_id(guard_id)
+	assert_object(_runner).is_not_null()
+	assert_object(_guard).is_not_null()
+	for c in _t.main.terrain_overlay.grid_cells.keys():
+		if _t.main.terrain_overlay.grid_cells[c] == TerrainRules.TerrainType.DANGEROUS:
+			_t.main.terrain_overlay.grid_cells[c] = TerrainRules.TerrainType.NONE
+	for x in range(-6, 6, 3):
+		_mine(x + 1.5, 1.5)
+	assert_bool(_runner.unit_properties.has("dangerous_morale_pending")).override_failure_message("the load kept a pending snapshot").is_false()
+	assert_int(_runner.get_alive_count()).is_equal(3)
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 0.0, 6.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 0])).is_true()
+	assert_bool(await CoreActivation.ground_test(_t.main, _runner)).override_failure_message(_said()).is_true()
+	_t.main.seed_tray_rng(1)
+	await _t.shoot(_runner, _guard)
+	await _drag(2.0)
+	await _end_with([6])
+	await _over()
+	assert_int(_morale_tests("Runner")).override_failure_message("one Morale Test after the load:\n" + _said()).is_equal(1)
+
+
+## M16: a rejoin after the own test and the shot keeps the pending wounds; the final Morale Test comes once and no test rerolls.
+func test_a_rejoin_after_the_shot_keeps_the_pending_morale_once() -> void:
+	await _table("H", "gf", ["Hit & Run"], 3, 1, {}, 12.0, 244)
+	for c in _t.main.terrain_overlay.grid_cells.keys():
+		if _t.main.terrain_overlay.grid_cells[c] == TerrainRules.TerrainType.DANGEROUS:
+			_t.main.terrain_overlay.grid_cells[c] = TerrainRules.TerrainType.NONE
+	for x in range(-6, 6, 3):
+		_mine(x + 1.5, 1.5)
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 0.0, 6.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 0])).is_true()
+	assert_bool(await CoreActivation.ground_test(_t.main, _runner)).override_failure_message(_said()).is_true()
+	_t.main.seed_tray_rng(1)
+	await _t.shoot(_runner, _guard)
+	assert_bool(CoreActivation.last_move_open(_runner)).override_failure_message("no step after the shot:\n" + _said()).is_true()
+	assert_bool(_runner.unit_properties.has("dangerous_morale_pending")).override_failure_message("no pending wound snapshot").is_true()
+	CoreActivation.reset_all(_t.main)   # the table loses its session (rejoin)
+	assert_bool(CoreActivation.session_open(_runner.unit_id)).is_false()
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	assert_int(_morale_tests("Runner")).override_failure_message("morale before the step:\n" + _said()).is_equal(0)
+	await _t.end(_runner)
+	assert_bool(CoreActivation.last_move_open(_runner)).override_failure_message("the step is lost:\n" + _said()).is_true()
+	await _drag(2.0)
+	await _end_with([6])
+	await _over()
+	assert_int(_morale_tests("Runner")).override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
+	assert_bool(_runner.unit_properties.has("dangerous_morale_pending")).override_failure_message("the pending snapshot was not cleared").is_false()
 
 
 func _end_with(dice: Array) -> void:

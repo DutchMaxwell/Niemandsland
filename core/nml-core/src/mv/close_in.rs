@@ -206,17 +206,18 @@ struct Spot<'a> {
 }
 
 /// The table's door to the charge close-in (`NmlCore.charge_close_in`): `charger` is re-placed on a copy of `state` from
-/// `origins` (WORLD metres, the charger's models then its joined heroes', where they stood before the charge) within `band_in`
+/// `origins` (WORLD metres, the charger's models then its joined heroes', where they stood before the charge) within `band`
 /// each, joined heroes moving with it. `None` when the origins do not line up with the models. Returns the models moved and
 /// the copy.
 #[allow(clippy::too_many_arguments)]
-pub fn table_charge_close_in(state: &State, t: &Terrain, charger: usize, target: usize, origins: &[[f64; 3]], band_in: f64,
-    toll: Toll, rules_epoch: u32) -> Option<(usize, State)> {
-    let movers = state.positions[charger].len() + state.attached[charger].iter().map(|&h| state.positions[h].len()).sum::<usize>();
-    if origins.len() != movers { return None; }
+pub fn table_charge_close_in(state: &State, t: &Terrain, charger: usize, target: usize, origins: &[[f64; 3]],
+    band: impl Into<super::charge_band::ChargeBand>, toll: Toll, rules_epoch: u32) -> Option<(usize, State)> {
+    let band = band.into();
+    let budget = band.each(state, charger);
+    if origins.len() != budget.len() { return None; }
     let mut out = state.clone();
     let n = super::step::MoveRules { rules_epoch }.charge_close_in_from(&mut out, t, charger, target, origins.to_vec(),
-        vec![band_in; movers], band_in, true, toll);
+        budget, band.far_in, true, toll);
     Some((n, out))
 }
 

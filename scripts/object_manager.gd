@@ -196,6 +196,7 @@ var _lines: Array = []
 var _drag_path_points: PackedVector2Array = PackedVector2Array()
 var _drag_anchor_object: Node3D = null
 var _drag_drop_id: int = -1
+var _turn_drop_id := -1
 ## D2a floor picking: the ray-probe start height for every settle/lift this drag. Reset to
 ## SURFACE_PROBE_TOP_Y (the top) at drag start; the mouse wheel steps it down/up while
 ## dragging a model so the player can pick which floor of a multi-storey ruin to land on.
@@ -753,23 +754,32 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 var host_free_move: bool = false
 
 
+## Whose unit or model this is; 0 when nobody owns it.
+func _owner_slot_of(obj: Object) -> int:
+	if obj == null:
+		return 0
+	if obj is GameUnit:
+		return int((obj as GameUnit).unit_properties.get("player_id", 0))
+	if obj.has_meta("opr_player_id"):
+		return int(obj.get_meta("opr_player_id"))
+	if obj is Node3D:
+		var gu := UnitUtils.get_game_unit(obj)
+		if gu != null:
+			return int(gu.unit_properties.get("player_id", 0))
+	return 0
+
+
 ## In multiplayer you may only select/move your OWN models. Returns the foreign
 ## owner's player slot if `obj` is an OPR model owned by a DIFFERENT player, else 0.
 ## Fail-open by design: outside multiplayer, and for terrain / unowned props / any
 ## object whose owner can't be read, this returns 0 so nobody is ever locked out
 ## of their own pieces. Owner identity uses the stable player slot, not peer_id.
-func _foreign_owner_slot(obj: Node) -> int:
+func _foreign_owner_slot(obj: Object) -> int:
 	if obj == null or not _network_manager or not _network_manager.is_multiplayer_active():
 		return 0
 	if host_free_move:
 		return 0
-	var owner := 0
-	if obj.has_meta("opr_player_id"):
-		owner = int(obj.get_meta("opr_player_id"))
-	elif obj.has_meta("game_unit"):
-		var gu = obj.get_meta("game_unit")
-		if gu != null and "unit_properties" in gu:
-			owner = int(gu.unit_properties.get("player_id", 0))
+	var owner := _owner_slot_of(obj)
 	if owner <= 0:
 		return 0
 	# Solo (goal 001): a designated AI army is never "foreign" — the human owns the physical table and
@@ -787,6 +797,24 @@ func _foreign_owner_slot(obj: Node) -> int:
 	if my_slot <= 0:
 		return 0
 	return owner if owner != my_slot else 0
+
+
+## Activation rights in multiplayer belong to the unit's own seat only. Unlike the drag gate this
+## does not fail open for free move or a pending slot, and a designated AI unit stays with the
+## computer turn. Owner identity is the stable player slot.
+func _activation_owner_refused(obj: Object) -> bool:
+	if obj == null or not _network_manager or not _network_manager.is_multiplayer_active():
+		return false
+	var owner := _owner_slot_of(obj)
+	var main_node := get_node_or_null("/root/Main")
+	if main_node != null and main_node.get("solo_ai_slots") is Dictionary \
+			and (main_node.get("solo_ai_slots") as Dictionary).has(owner) \
+			and not _network_manager.slot_has_human_peer(owner):
+		return false
+	var my_slot: int = _network_manager.get_my_player_slot()
+	if my_slot <= 0:
+		return true
+	return owner != my_slot
 
 
 ## Add an object to the current selection. Another player's models may be selected (to
@@ -894,7 +922,9 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 	if u == null or CoreActivation.replacing(u):
 		return 0.0
 	var main := get_parent()
-	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id):
+	# A block moves as one tray. Its ledger has one walk per drop, keyed by the tray.
+	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id) \
+			and not (node is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
 		var paths := CoreActivation.pickup_paths(main, u)
 		return priced_walk_inches(paths[node], node) if paths.has(node) else 0.0
 	if move_trails != null and move_trails.ledger != null:
@@ -912,7 +942,7 @@ func _free_play_budget() -> float:
 		if unit == null:
 			continue
 		var spent: float = spent_move_inches(node, unit)
-		var band := _cap_band_inches(_human_bands(node))
+		var band := _cap_band_inches(_human_bands(_cap_model_of(node)))
 		if band - spent < remaining:
 			remaining = band - spent
 			_walked_before_drag = spent / METERS_TO_INCHES
@@ -927,6 +957,14 @@ func _prior_readout_inches() -> float:
 func _resolve_drag_caps() -> void:
 	_movement_cap_meters = _compute_movement_cap_meters()
 	_strict_cap_meters = _compute_strict_cap_meters()
+	if _drag_anchor_object is RegimentTray and _drag_start_positions.size() == 1:
+		var path := CoreActivation.preview_block(get_parent(), _drag_anchor_object)
+		if path.has("left_in"):
+			_walked_before_drag = float(path.spent_in) / METERS_TO_INCHES
+			_path_cap = _strict_movement_enforced()
+			_movement_cap_meters = float(path.left_in) / METERS_TO_INCHES if _path_cap else 0.0
+			_strict_cap_meters = _movement_cap_meters
+			return
 	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
 	if _free_play and full > 0.0:
 		full = _free_play_budget()
@@ -963,6 +1001,8 @@ func _compute_movement_cap_meters() -> float:
 	if _movement_cap == MovementCap.OFF or movement_range_controller == null:
 		return 0.0
 	var models := _selected_model_nodes()
+	if models.is_empty() and _cap_anchor_model_node() != null:
+		models.append(_cap_anchor_model_node())
 	if models.is_empty() or not movement_range_controller.has_method("bands_for_model"):
 		return 0.0
 	if _is_reserve_placement(models[0]):
@@ -993,9 +1033,9 @@ func _compute_strict_cap_meters() -> float:
 	# MOVE_GAPS D1 (maintainer, 12.11.): a group drag is capped by its SLOWEST model, so a joined
 	# hero slower than its host (or a host slower than its hero) never moves past its own band.
 	for obj in _drag_start_positions:
-		if obj != node and is_instance_valid(obj) and obj.is_in_group("miniature") \
-				and UnitUtils.get_game_unit(obj) != null:
-			inches = minf(inches, _cap_band_inches(_human_bands(obj)))
+		var member := _cap_model_of(obj)
+		if member != null and member != node and UnitUtils.get_game_unit(member) != null:
+			inches = minf(inches, _cap_band_inches(_human_bands(member)))
 	if inches <= 0.0:
 		return 0.0
 	return inches / METERS_TO_INCHES
@@ -1041,14 +1081,24 @@ func _strict_movement_enforced() -> bool:
 ## The model node the strict cap measures the band from: the dragged anchor itself when it is a
 ## miniature, else (regiment tray) its first live member. null for a non-model drag (terrain/dice).
 func _cap_anchor_model_node() -> Node3D:
-	var a := _drag_anchor_object
-	if a == null or not is_instance_valid(a):
+	var node := _cap_model_of(_drag_anchor_object)
+	if node == null:
+		for obj in _drag_start_positions:
+			if obj is RegimentTray:
+				node = _cap_model_of(obj)
+				if node != null:
+					break
+	return node
+
+
+func _cap_model_of(a: Node3D) -> Node3D:
+	if not is_instance_valid(a):
 		return null
 	if a.is_in_group("miniature"):
 		return a
 	if a is RegimentTray or a.is_in_group(RegimentTray.GROUP):
 		for child in a.get_children():
-			if child is Node3D and child.has_meta("model_instance") and child.is_in_group("miniature"):
+			if child is Node3D and child.has_meta("model_instance") and child.is_in_group("miniature") and not child.get_meta("deleted", false):
 				return child
 	return null
 
@@ -1557,27 +1607,28 @@ func _stop_dragging() -> void:
 	if _is_dragging and not _selected_objects.is_empty():
 		# Check the same landing that undo and the network see. A refused drop
 		# restores the entire selection without a tutorial event or trail.
+		var moved := _drag_moved_at_all()
+		var click := not moved and (_drag_anchor_object is RegimentTray
+				or _drag_unit_of(_drag_anchor_object) != null)
 		for obj in _drag_start_positions:
 			if is_instance_valid(obj):
+				if click:
+					obj.global_position = _drag_start_positions[obj]
 				_release_positions[obj] = obj.global_position
 		# A click near an enemy must not snap into contact and spend a move.
-		var moved := _drag_moved_at_all()
 		_drop_separated = moved and _resolve_drop_separation()
 		_refuse_drops_on_painted_terrain()
 		if _snapback_off_turn_drag():
 			_reset_drag_state()
 			return
-		# Undo click drift but keep a turn with R. Automatic facing hasn't run yet.
-		if not moved and (_drag_anchor_object is RegimentTray
-				or _drag_unit_of(_drag_anchor_object) != null):
+		# The gates saw the centre we keep, with the facing chosen during the grab.
+		if click:
 			_restore_drag_start(false)
 			_finish_drop([])
 			_reset_drag_state()
 			return
 		if _drop_separated:
 			drop_separated.emit(true)
-		if _drag_drop_id < 0:
-			_drag_drop_id = Time.get_ticks_msec()
 
 		# Build batch of final positions for network broadcast
 		var drop_batch: Array = []
@@ -1696,8 +1747,6 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 	var refused: GameUnit = null
 	for obj in objs:
 		var gu := _drag_unit_of(obj)
-		if gu == null and obj is RegimentTray and obj.has_meta("regiment"):   # step 65b: a block moves as its tray
-			gu = (obj.get_meta("regiment") as Regiment).game_unit
 		if gu != null and CoreActivation.result_pending(main, gu):
 			return []
 		if gu != null and bool(main.call("core_drag_blocked", gu, true)):
@@ -1710,9 +1759,7 @@ func _drag_gate(objs: Array[Node3D], from_click := false) -> Array[Node3D]:
 
 
 func _drag_unit_of(node: Node3D) -> GameUnit:
-	if node == null or not is_instance_valid(node) or not node.has_meta("game_unit"):
-		return null
-	return node.get_meta("game_unit") as GameUnit
+	return UnitUtils.get_game_unit(node) if is_instance_valid(node) else null
 
 
 ## The unit whose OPEN activation a drag of `node` moves: a joined Hero walks in his unit's (`CoreActivation.acting`).
@@ -1726,36 +1773,72 @@ func _activation_unit_of(node: Node3D) -> GameUnit:
 ## Step 2.T2b (Q7): a drag of a unit whose side is not on turn on a hotseat Automatic table restores
 ## every dragged model to its pre-drag position on release (the same restore the drop refusal uses).
 ## main owns the turn state + the log/toast; this only restores, and returns true when it snapped back.
+## Only a REAL move counts, so a plain click on an off-turn unit logs no refusal.
 func _snapback_off_turn_drag() -> bool:
-	var main := get_node_or_null("/root/Main")
-	if main == null or not main.has_method("hotseat_off_turn_drag"):
-		return false
-	var gu: GameUnit = _drag_unit_of(_drag_anchor_object)
-	if gu == null:
-		return false
-	var snap := bool(main.call("hotseat_off_turn_drag", gu))
-	# Fable A6/F6: a unit that already attacked this activation is spent — its later drag snaps back.
-	# Only a REAL move counts, so a plain click on an activated unit logs no refusal.
-	if not snap and _drag_moved_at_all() and main.has_method("attacked_unit_drag_refused"):
-		_drag_drop_id = Time.get_ticks_msec()
-		snap = bool(main.call("attacked_unit_drag_refused", _activation_unit_of(_drag_anchor_object), _drag_distance_in()))
-	# A deployment drop into impassable terrain (a solid board cell) goes back too.
-	if not snap and _drag_moved_at_all() and main.has_method("deploy_drop_refused"):
-		snap = bool(main.call("deploy_drop_refused", gu))
-	if not snap:
+	if not _selection_refused(_drag_start_positions.keys(), _drag_moved_at_all()):
 		return false
 	_restore_drag_start(true)
 	return true
 
 
+## A selection may include scenery, whole blocks and several loose models of one
+## unit. Each unit gets one decision, even if the player picked it up last.
+func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
+	var main := get_node_or_null("/root/Main")
+	var checked := {}
+	var refused := false
+	if _is_dragging or pieces.size() > 1:
+		_drag_drop_id = _turn_drop_id if not _is_dragging and _turn_drop_id >= 0 else Time.get_ticks_usec()
+	for obj in pieces:
+		if not is_instance_valid(obj) or (before.has(obj) and obj.global_transform.is_equal_approx(before[obj])):
+			continue
+		var unit := _drag_unit_of(obj)
+		if unit == null or checked.has(unit):
+			continue
+		var turn: float = obj.rotation.y - _drag_start_rotations.get(obj, obj.rotation.y)
+		if not moved and (not obj is RegimentTray or is_zero_approx(turn)):
+			continue
+		checked[unit] = true
+		# A keyboard turn can pivot one tray in place while carrying the others around it.
+		var pivot: bool = not moved or (obj is RegimentTray and before.has(obj)
+				and obj.global_position.is_equal_approx(before[obj].origin))
+		var check_only: bool = pivot and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+		if _drop_refused(main, obj, unit, check_only):
+			# A later veto restores the entire selection, including any earlier placement.
+			for earlier in checked:
+				CoreActivation.forget_drop(earlier, _drag_drop_id)
+			refused = true
+			break
+	if not _is_dragging:
+		_drag_drop_id = -1
+	return refused
+
+
+## A pivot still needs permission even before block movement.
+func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) -> bool:
+	if main == null or not main.has_method("hotseat_off_turn_drag"):
+		return false
+	if main.call("hotseat_off_turn_drag", unit):
+		return true
+	if main.has_method("attacked_unit_drag_refused"):
+		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in(), check_only):
+			return true
+	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", unit)
+
+
 func _restore_drag_start(restore_facing: bool) -> void:
 	var restore_batch: Array = []
+	var turned_back: Array = []
 	for obj in _selected_objects:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
 			continue
 		obj.global_position = _drag_start_positions[obj]
 		if restore_facing:
 			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
+			if obj is RegimentTray and not obj.path_preview.is_empty():
+				CoreActivation.preview_block(get_parent(), obj)
+			if obj.has_meta("network_id"):
+				turned_back.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
 		if obj.has_meta("network_id"):
 			restore_batch.append(int(obj.get_meta("network_id")))
 			restore_batch.append(obj.global_position.x)
@@ -1767,10 +1850,12 @@ func _restore_drag_start(restore_facing: bool) -> void:
 			obj.freeze = false
 	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_move_batch(restore_batch)
+		if not turned_back.is_empty():
+			_network_manager.broadcast_rotation_batch(turned_back)
 
 
 func drag_drop_id() -> int:
-	return _drag_drop_id
+	return _drag_drop_id if _drag_drop_id >= 0 else _turn_drop_id
 
 ## One-core P3 step 66: the drag in flight, per dragged model (network id) that moved more than the 0.1" floor, the path
 ## its drop will record: the anchor's simplified path shifted to the model's base, its position now appended.
@@ -2006,6 +2091,13 @@ func _resolve_drop_separation() -> bool:
 	if movable.is_empty():
 		return false
 
+	# In an open block move the core checks the exact proposed face. A loose-base
+	# contact snap can push that face sideways before it is checked.
+	if movable.size() == 1 and movable[0] is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		var host := _activation_unit_of(movable[0])
+		if host != null and CoreActivation.session_open(host.unit_id) and not CoreActivation.last_move_open(host):
+			return false
+
 	# Node ids being dragged (loose models + tray members) — excluded as obstacles so a
 	# multi-select group doesn't push against itself.
 	var dragged_ids: Dictionary = {}
@@ -2215,6 +2307,19 @@ static func _should_auto_face(obj: Node3D) -> bool:
 	if obj is RegimentTray:
 		return false
 	return true
+
+
+## Another player's table loads: input is blocked, the release of the mouse button and of R included. So what is held goes back
+## to where it was picked up, at every table, and no gesture waits for an end that would never come.
+func end_held_input() -> void:
+	if _is_rotating:
+		commit_rotation_capture()
+	_is_rotating = false
+	_cancel_drag()
+	_is_box_selecting = false
+	_destroy_box_select_rect()
+	if _is_measuring:
+		_stop_measuring(get_viewport().get_mouse_position())
 
 
 ## Cancel drag and restore all objects to their original positions
@@ -2445,14 +2550,21 @@ func step_regiment_cursor_rotation(delta: float) -> void:
 ## degrees rotated (vs the gesture's start) is shown in the rotation label. AoF:R
 ## v3.5.1 p.8 "Pivoting" — the player decides if the resulting pivot is legal.
 func _rotate_regiments_to_cursor(delta: float) -> void:
+	if _group_turn_refused:
+		return
 	var cursor := get_cursor_table_position()
 	if cursor == Vector3.ZERO:
 		return
 	var any_rotated := false
 	var first_delta_deg := 0.0
 	var found_first := false
-	for obj in _selected_objects:
-		if not (obj is RegimentTray) or not is_instance_valid(obj):
+	var movable := _movable_selection()
+	if not _is_dragging and _drag_gate(movable).size() != movable.size():
+		_group_turn_refused = true
+		return
+	var before := _turn_snapshot(movable)
+	for obj in movable:
+		if not obj is RegimentTray or (_is_dragging and not _drag_start_positions.has(obj)):
 			continue
 		var tray := obj as RegimentTray
 		var to_cursor := Vector2(cursor.x - tray.global_position.x, cursor.z - tray.global_position.z)
@@ -2467,6 +2579,8 @@ func _rotate_regiments_to_cursor(delta: float) -> void:
 				first_delta_deg = deg
 				found_first = true
 			any_rotated = true
+	if _turn_refused(before):
+		return
 	# Show the cumulative degrees on the first rotated tray (mirrors the spin label).
 	if any_rotated:
 		set_rotation_label(first_delta_deg)
@@ -2537,6 +2651,8 @@ func begin_rotation_capture() -> void:
 	_rotation_capture.clear()
 	_rotation_capture_pos.clear()
 	_group_turn_refused = false
+	# Only while a block turns: a group turn of loose models records its own drop, which this gesture never takes back.
+	_turn_drop_id = Time.get_ticks_usec() if _selected_objects.any(func(o): return o is RegimentTray) else -1
 	for obj in _selected_objects:
 		if is_instance_valid(obj):
 			_rotation_capture[obj] = obj.rotation.y
@@ -2562,11 +2678,38 @@ func set_rotation_label(degrees: float) -> void:
 	_show_rotation_label(degrees)
 
 
-## Commits a rotate gesture as one undoable RotateAction. No-op if nothing rotated.
+func turn_in_progress() -> bool:
+	return not _rotation_capture_pos.is_empty() and not _is_dragging
+
+
+## Commit one placement for a gesture, even if the group moved without changing its final heading.
 func commit_rotation_capture() -> void:
+	var drop_id := _turn_drop_id
 	_hide_rotation_label()
-	_formation_drop(_rotation_capture_pos.keys(), _rotation_capture_pos.values())   # a group turn moves models
-	_rotation_capture_pos.clear()
+	var from := _rotation_capture_pos
+	_rotation_capture_pos = {}
+	var turned_blocks: Array[GameUnit] = []
+	for obj in from:
+		if not is_instance_valid(obj) or not obj is RegimentTray:
+			continue
+		var turned := absf(angle_difference(_rotation_capture[obj], obj.rotation.y)) > ROTATION_UNDO_EPSILON_RAD
+		var displaced: bool = not obj.global_position.is_equal_approx(from[obj])
+		var check_only := not displaced and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+		var unit := _drag_unit_of(obj)
+		if not _is_dragging and not obj.path_preview.is_empty() and not CoreActivation.whole_unit_shaken(unit) \
+				and (_group_turn_refused or ((turned or displaced) and _drop_refused(get_parent(), obj, unit, check_only))):
+			obj.rotation.y = _rotation_capture[obj]
+			obj.global_position = from[obj]
+			CoreActivation.preview_block(get_parent(), obj)
+			if obj.has_meta("network_id") and _network_manager and _network_manager.is_multiplayer_active():
+				_network_manager.broadcast_rotation_batch([obj.get_meta("network_id"), obj.rotation.y])
+			CoreActivation.forget_drop(unit, drop_id)
+		elif turned:
+			turned_blocks.append(unit)
+		elif not displaced:
+			CoreActivation.forget_drop(unit, drop_id)
+	_formation_drop(from.keys(), from.values())
+	_turn_drop_id = -1
 	if undo_manager == null or _rotation_capture.is_empty():
 		_rotation_capture.clear()
 		return
@@ -2586,7 +2729,10 @@ func commit_rotation_capture() -> void:
 	_rotation_capture.clear()
 	if rotated and not objects.is_empty():
 		var rot_peer: int = _network_manager.get_my_peer_id() if _network_manager else 0
-		undo_manager.push(UndoManager.RotateAction.new(objects, from_rot, to_rot, _network_manager, rot_peer))
+		var turn := UndoManager.RotateAction.new(objects, from_rot, to_rot, _network_manager, rot_peer)
+		turn.drop_id = drop_id
+		turn.blocks.assign(turned_blocks)
+		undo_manager.push(turn)
 		rotation_committed.emit(objects)
 
 
@@ -2984,6 +3130,8 @@ func _update_drag(screen_pos: Vector2) -> void:
 				var new_z: float = obj_start.z + delta_xz.z
 				var surface_y: float = _surface_y_under(Vector3(new_x, 0.0, new_z), exclude_rids, _drag_probe_top_y)
 				obj.global_position = Vector3(new_x, surface_y + drag_lift_height, new_z)
+				if obj is RegimentTray:
+					CoreActivation.preview_block(get_parent(), obj, true)
 
 		# Broadcast positions throttled to ~20 Hz to avoid relay rate limit
 		_move_broadcast_timer += get_process_delta_time()
@@ -3579,16 +3727,24 @@ func _is_networked() -> bool:
 			and _network_manager.is_multiplayer_active()
 
 
-## Find a spawned object by its network_id (unique: OPR uses slot*STRIDE + counter). Used by the
-## restore path to make a doubly-delivered model idempotent — spawn exactly once. Linear scan;
-## fine at army sizes (tens of models). Returns null if none matches.
+## Every piece on the table by its network_id: what stands on the table itself, and the figures of each regiment block,
+## which are children of their tray. A piece that is on its way out answers to nothing any more.
+func pieces_by_number() -> Dictionary:
+	var out := {}
+	var pieces := get_children()
+	for tray in pieces.filter(func(c: Node) -> bool: return c is RegimentTray):
+		pieces.append_array(tray.get_children().filter(func(c: Node) -> bool: return c.has_meta(RegimentTray.MEMBER_META)))
+	for piece in pieces:
+		if piece is Node3D and piece.has_meta("network_id") and not piece.is_queued_for_deletion() \
+				and not piece.get_parent().is_queued_for_deletion():
+			out[int(piece.get_meta("network_id"))] = piece
+	return out
+
+
+## Find a spawned object by its network_id (unique: OPR uses slot*STRIDE + counter), a regiment's figure included. Used
+## by the restore path to make a doubly-delivered model idempotent — spawn exactly once. Null if none matches.
 func find_by_network_id(net_id: int) -> Node3D:
-	if net_id < 0:
-		return null
-	for child in get_children():
-		if child is Node3D and child.has_meta("network_id") and int(child.get_meta("network_id")) == net_id:
-			return child
-	return null
+	return pieces_by_number().get(net_id) if net_id >= 0 else null
 
 
 ## Spawn a miniature at the given position
@@ -5311,7 +5467,7 @@ func _formation_drop(objects: Array, from: Array) -> void:
 	var main := get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return
-	var drop_id: int = Time.get_ticks_msec()
+	var drop_id: int = _turn_drop_id if _turn_drop_id >= 0 else Time.get_ticks_msec()
 	var moves: Array = []
 	for i in objects.size():
 		if not is_instance_valid(objects[i]):
@@ -5594,19 +5750,21 @@ func _set_object_dimmed(obj: Node3D, dimmed: bool) -> void:
 func rotate_selected_group(angle_degrees: float) -> void:
 	# Only OWN (or unowned) objects rotate; another player's selected models stay put.
 	var movable := _movable_selection()
-	if movable.size() >= 2:   # one-core P3 step 65: a group turn moves models; one model's own turn only faces it
+	if movable.size() >= 2 or (movable.size() == 1 and movable[0] is RegimentTray):
 		if _group_turn_refused:
 			return   # held Shift+R calls this every frame: the refusal's toast and line come once per gesture
 		movable = _drag_gate(movable)
 		if movable.is_empty():
 			_group_turn_refused = true
 			return
+	var before := _turn_snapshot(movable)
 	if movable.size() < 2:
 		# Single object or no movable selection - just rotate the object itself
 		if movable.size() == 1:
 			var obj = movable[0]
 			if is_instance_valid(obj):
 				obj.rotate_y(deg_to_rad(angle_degrees))
+				_turn_refused(before)
 		return
 
 	# First movable object is the pivot (_movable_selection only returns valid nodes).
@@ -5635,3 +5793,24 @@ func rotate_selected_group(angle_degrees: float) -> void:
 
 			# Apply new position (keep individual model rotation unchanged)
 			obj.global_position = pivot_pos + new_offset
+	_turn_refused(before)
+
+
+## During a pickup the release checks the whole gesture. Otherwise a group pivot
+## must roll back every displaced piece if one of its units cannot move.
+func _turn_snapshot(movable: Array[Node3D]) -> Dictionary:
+	var before := {}
+	if not _is_dragging and movable.any(func(obj): return obj is RegimentTray):
+		for obj in movable:
+			before[obj] = obj.global_transform
+	return before
+
+
+func _turn_refused(before: Dictionary) -> bool:
+	if before.is_empty() or not _selection_refused(before.keys(), true, before):
+		return false
+	for piece in before:
+		if is_instance_valid(piece):
+			piece.global_transform = before[piece]
+	_group_turn_refused = true
+	return true

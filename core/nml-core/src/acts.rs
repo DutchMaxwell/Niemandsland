@@ -1537,15 +1537,20 @@ pub const PENDING_EPOCH_AOFR_FULL_ROWS: u32 = 208;
 pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
 /// Pending (AoF: Regiments): impact hits come from a regiment's two striking rows (`sim::stamp_impact_models`).
 pub const PENDING_EPOCH_AOFR_IMPACT_ROWS: u32 = 210;
-/// Reserved (AoF: Regiments): a regiment braces against a charge to its front. Nothing reads it yet.
+/// Pending (AoF: Regiments): only the bearers in a regiment's two striking rows brace, and only against a charge into its
+/// front (`sim::brace_in_rows`, `ChargeClosest::hits_front`).
 pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
-/// Reserved (AoF: Regiments): a regiment parries only to its front. Nothing reads it yet.
+/// Pending (AoF: Regiments): Parry rolls only against a unit that charges into the front (`Ctx::parry_front_only`, from the
+/// `front_only` of the rule's row). Below 212 a Parry weapon rolls against every strike.
 pub const PENDING_EPOCH_AOFR_PARRY_FRONT: u32 = 212;
-/// Reserved (AoF: Regiments): a regiment pivots after a melee. Nothing reads it yet.
+/// Pending (AoF: Regiments): a regiment whose enemy is gone after a melee turns up to 180 degrees or moves up to 3" as one
+/// block (`sim::owner_step`). Below 213 its models consolidate one by one. Also from 213 each member of a block answers with
+/// its own Flying for the Dangerous Terrain test (`sim::over_dangerous`).
 pub const PENDING_EPOCH_AOFR_POST_MELEE_PIVOT: u32 = 213;
 /// AoF: Regiments Advanced Rules v3.6.1 p.12. A Shaken regiment may turn during idle recovery.
 pub const PENDING_EPOCH_AOFR_SHAKEN_PIVOT: u32 = 214;
-/// Reserved (AoF: Regiments): regiments keep their separation from each other. Nothing reads it yet.
+/// Pending (AoF: Regiments): a charging block that parts from its enemy steps straight back with its facing kept
+/// (`sim::solve_post_melee_separation`), and its owner is not asked.
 pub const PENDING_EPOCH_AOFR_RIGID_SEPARATION: u32 = 215;
 /// Reserved (AoF: Regiments): the regiment rules follow the 3.6.1 edition. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_EDITION_361: u32 = 216;

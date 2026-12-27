@@ -308,6 +308,8 @@ fn seats_at(state: &State, u: usize, start_frontage: usize, frontage: usize) -> 
 }
 
 /// The slots of block `u`'s own models, now `b`, as they stand with its living joined heroes: the places its frame reads.
+/// The tests hold the door's places against them; a move keeps each model where it stands.
+#[cfg(test)]
 pub(crate) fn own_slots(state: &State, u: usize, b: &Block) -> Vec<[f64; 2]> {
     let (seats, heroes) = seats_at(state, u, usize::from(b.start_frontage), usize::from(b.frontage));
     let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h).into()).collect();
@@ -614,11 +616,31 @@ pub fn obb_gap_m(a: &Obb, b: &Obb) -> f64 {
     best
 }
 
+/// The signed edge gap between two rectangles in metres: negative by the overlap depth when they overlap.
+pub fn obb_signed_gap_m(a: &Obb, b: &Obb) -> f64 {
+    let penetration = penetration_m(a, b);
+    if penetration >= 0.0 { -penetration } else { obb_gap_m(a, b) }
+}
+
 /// The closest-point gap (metres) between a rectangle and a round base of radius `r_m` centred on `c`; 0 when they touch
 /// or overlap.
 pub fn obb_disc_gap_m(a: &Obb, c: [f64; 2], r_m: f64) -> f64 {
     let d = if obb_holds_m(a.c, a.he, a.yaw, c) { 0.0 } else { edges(a).iter().map(|&(p, q)| point_seg_m(c, p, q)).fold(f64::INFINITY, f64::min) };
     (d - r_m).max(0.0)
+}
+
+/// The signed edge gap (metres) between a rectangle and a round base of radius `r_m` centred on `c`; negative when the
+/// base overlaps the rectangle.
+pub fn obb_signed_disc_gap_m(a: &Obb, c: [f64; 2], r_m: f64) -> f64 {
+    let (dx, dz) = (c[0] - a.c[0], c[1] - a.c[1]);
+    let (s, co) = a.yaw.sin_cos();
+    let (lx, lz) = ((dx * co - dz * s).abs() - a.he[0], (dx * s + dz * co).abs() - a.he[1]);
+    let d = if lx > 0.0 || lz > 0.0 {
+        lx.max(0.0).hypot(lz.max(0.0))
+    } else {
+        lx.max(lz)
+    };
+    d - r_m
 }
 
 /// The closest-point gap (metres) between a rectangle and an oval base centred on `c` with the half-axes `semi` along its
@@ -638,6 +660,23 @@ pub fn obb_oval_gap_m(a: &Obb, c: [f64; 2], semi: [f64; 2], yaw: f64) -> f64 {
         step *= 0.6;
     }
     strip(k).max(0.0)
+}
+
+/// The signed strip (metres) between a rectangle and an oval base; negative when the oval overlaps the rectangle.
+pub fn obb_signed_oval_gap_m(a: &Obb, c: [f64; 2], semi: [f64; 2], yaw: f64) -> f64 {
+    let (corners, (s, co)) = (edges(a).map(|e| e.0), yaw.sin_cos());
+    let strip = |k: f64| {
+        let (uz, ux) = (k * std::f64::consts::TAU / 64.0).sin_cos();
+        let oval = (semi[0] * (ux * co - uz * s)).hypot(semi[1] * (ux * s + uz * co));
+        corners.iter().map(|p| (p[0] - c[0]) * ux + (p[1] - c[1]) * uz).fold(f64::INFINITY, f64::min) - oval
+    };
+    let mut k = (0..64).map(f64::from).max_by(|&i, &j| strip(i).total_cmp(&strip(j))).unwrap_or(0.0);
+    let mut step = 0.5;
+    for _ in 0..40 {
+        k = [k - step, k, k + step].into_iter().max_by(|&i, &j| strip(i).total_cmp(&strip(j))).unwrap_or(k);
+        step *= 0.6;
+    }
+    strip(k)
 }
 
 /// Whether two rectangles overlap by more than `tol_m` metres; rectangles that only touch (or overlap by less) do not.

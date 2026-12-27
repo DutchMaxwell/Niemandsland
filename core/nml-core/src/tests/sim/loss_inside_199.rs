@@ -223,3 +223,22 @@ fn a_recorded_row_and_a_live_one_give_the_same_entries() {
         assert_ne!(table(&written).index, a.index, "{system}: the row as written follows the wrong bearers");
     }
 }
+
+/// The Musician's inch reaches the whole joined unit and ends for it with the model that carries him, not with another one.
+#[test]
+fn the_musicians_inch_ends_with_his_bearer() {
+    use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT;
+    let squad = side(&["Musician"], &[], &[(&["Musician"], &[3])]);
+    let (statics, mut st) = game("aof", &squad, &side(&["Hero"], &[], &[]), PENDING_EPOCH_JOINED_MOVEMENT, true);
+    st.bands[1] = crate::state::Bands { advance: 6.0, rush: 12.0, charge: Some(12.0) };
+    let seams = Seams { rules_epoch: PENDING_EPOCH_JOINED_MOVEMENT, ..Seams::default() };
+    let hero = |st: &State| {
+        let a = crate::activation::allowance(&statics, st, 1, seams, &crate::terrain::Terrain::default());
+        [a.advance, a.rush, a.charge]
+    };
+    assert_eq!(hero(&st), [7.0, 13.0, 13.0], "he plays");
+    fall(&mut st, 0, 0);
+    assert_eq!(hero(&st), [7.0, 13.0, 13.0], "another model fell");
+    fall(&mut st, 0, 2);
+    assert_eq!(hero(&st), [6.0, 12.0, 12.0], "he fell");
+}

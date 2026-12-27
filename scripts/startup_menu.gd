@@ -111,6 +111,10 @@ func _ready() -> void:
 	_maybe_show_whats_new.call_deferred()
 
 
+func _exit_tree() -> void:
+	UpdateChecker.cancel_menu_check()
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_hide_window_for_close()

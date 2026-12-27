@@ -16,10 +16,10 @@ const MEMBER_META := "regiment_tray"
 
 # === Public state ===
 
+var path_preview: Dictionary = {}
 var frontage: int = 5
 
-## Models the unit started the battle with; the slot grid keeps this depth so a
-## casualty never moves the front rank or the front edge (RG-28).
+## Starting size for the core and for the earlier, fixed-depth slot grid.
 var start_models: int = 0
 
 # === Private state ===
@@ -28,6 +28,7 @@ var start_models: int = 0
 var _facing_viz: RegimentFacingVisualizer = null
 var _half_extents := Vector2.ZERO  # tray-local half width and half depth, metres
 var _start_models := 0
+var _half_depth_m := 0.0  # Occupied ranks, measured by the core together with their seats.
 
 # === Godot ===
 
@@ -54,22 +55,68 @@ func form(models: Array, footprints: Array, new_frontage: int, p_start_models: i
 	_start_models = models.size()
 	_layout(models, footprints)
 
+## Host casualties stay hidden under their tray for revival. A joined Hero has its
+## own wounds and uses the same casualty tray as a loose model.
+static func host_tray(node: Node3D) -> RegimentTray:
+	if not is_instance_valid(node):
+		return null
+	var tray := node.get_parent() as RegimentTray
+	if tray == null:
+		return null
+	var host := UnitUtils.get_game_unit(tray)
+	return tray if host == null or host.get_model_for_node(node) != null else null
+
+
+## A drop and its take-back must mark the same living Heroes as the block move.
+func carried_heroes() -> Array:
+	var host := UnitUtils.get_game_unit(self)
+	if host == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		return []
+	return host.get_attached_heroes().filter(func(hero: GameUnit): return hero.get_alive_count() > 0)
+
+
+## Only live members travel in a pose. After the last host falls a surviving Hero
+## keeps the world transform of its resolved slot and can move independently.
+func release_absent_members() -> void:
+	var host := UnitUtils.get_game_unit(self)
+	if host == null:
+		return
+	visible = host.get_alive_count() > 0
+	var live := {}
+	if visible:
+		for model in host.get_alive_models_with_attached():
+			live[model.node] = true
+	for child in get_children():
+		if child is Node3D and child.has_meta(MEMBER_META) and not live.has(child):
+			child.remove_meta(MEMBER_META)
+			if host.get_model_for_node(child) == null:
+				child.reparent(get_parent())
+
+
 ## Re-rank the (possibly reduced) member set in place — used after casualties or a
-## frontage change. Keeps the tray's transform (facing/position) untouched.
+## frontage change. The occupied ranks grow or shrink behind the same front edge.
 func reform(models: Array, footprints: Array, new_frontage: int = -1) -> void:
+	var host := UnitUtils.get_game_unit(self)
+	var old_offset := front_edge_offset(host) if host != null else 0.0
+	var occupied := _half_depth_m > 0.0
 	if new_frontage > 0:
 		frontage = new_frontage
-	start_models = maxi(start_models, models.size())
-	_layout(models, footprints)
+	release_absent_members()
+	if not models.is_empty():
+		start_models = maxi(start_models, models.size())
+		_layout(models, footprints)
+	if host != null:
+		seat_with_heroes(CoreActivation.rules_core(), host, host.get_attached_heroes(),
+			AiActRecorder.rules_epoch, {"nodes": models, "footprints": footprints})
+		if occupied or _half_depth_m > 0.0:
+			global_position += facing_dir() * (old_offset - front_edge_offset(host))
 
 ## The unit's facing direction in world space (local +Z).
 func facing_dir() -> Vector3:
 	return global_transform.basis.z.normalized()
 
 
-## The AoF:R regiment pose the core reads (`RegimentPose`): the tray's world yaw, the centre of the
-## full starting block's front edge (start ranks at this frontage times base depth, never from
-## survivors), frontage and starting model count. Empty when no regiment is attached.
+## The core reads the world yaw, front midpoint, frontage and starting model count.
 func core_pose() -> Dictionary:
 	if not has_meta("regiment") or not (get_meta("regiment") is Regiment):
 		return {}
@@ -82,9 +129,11 @@ func core_pose() -> Dictionary:
 		"start_models": gu.models.size()}
 
 
-## How far ahead of the tray's origin the starting block's front edge is (metres): half the depth
-## of `game_unit`'s start ranks at this frontage.
+## Distance in metres from the tray's centre to the front edge. Earlier epochs
+## and empty trays use the original host grid.
 func front_edge_offset(game_unit) -> float:
+	if _half_depth_m > 0.0:
+		return _half_depth_m
 	var ranks := int(ceil(float(game_unit.models.size()) / float(maxi(frontage, 1))))
 	return float(ranks) * float(game_unit.unit_properties.get("base_depth_mm", 25)) * 0.001 * 0.5
 
@@ -159,45 +208,76 @@ func classify_arc(world_point: Vector3) -> RegimentFacingVisualizer.ArcQuadrant:
 		Vector2(world_point.x, world_point.z), _half_extents)
 
 ## Re-rank the regiment from its game unit's currently-alive models (used after a
-## casualty or revive — the rear rank closes/opens). Keeps the tray transform.
+## casualty or revive — the rear rank closes/opens).
 func reform_from_unit(game_unit) -> void:
-	var members := collect_members(game_unit)
-	if members.nodes.is_empty():
+	var host := UnitUtils.get_game_unit(self)
+	if host != null:
+		game_unit = host
+	if game_unit == null:
 		return
-	if game_unit != null:
-		start_models = maxi(start_models, game_unit.models.size())
+	var members := collect_members(game_unit)
+	start_models = maxi(start_models, game_unit.models.size())
 	reform(members.nodes, members.footprints)
 
-## From the hero front-row epoch the core lays out the block with its joined `heroes`
-## (`NmlCore.regiment_block_slots`): the members move to their slots in the tray's frame, each
-## hero model to its own (a fitting hero first in the front rank, pushing models back; the
-## others next to it). False = no answer (before the epoch, no hero): the caller keeps the
-## heroes' row behind. AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes.
-func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int) -> bool:
-	if core == null or heroes.is_empty():
-		return false
-	var members := collect_members(game_unit)
-	var riders: Array = []
+## A save already has its tray centre. A resolved loss keeps the old front
+## and the core's world positions, even when the new centre is a rank closer.
+func measure_saved_slots(host, members: Dictionary, keep_front: bool) -> void:
+	var previous := _half_depth_m
+	var pose := core_pose() if keep_front else {}
+	_block_slots(CoreActivation.rules_core(), host.get_attached_heroes(),
+		AiActRecorder.rules_epoch, members, [])
+	if not pose.is_empty() and not is_equal_approx(previous, _half_depth_m):
+		stand_at_pose(pose.facing, pose.anchor)
+
+
+func _block_slots(core: Object, heroes: Array, epoch: int,
+		members: Dictionary, riders: Array) -> PackedVector2Array:
+	_half_depth_m = 0.0
+	if core == null or members.nodes.is_empty():
+		return PackedVector2Array()
 	var fps := PackedVector2Array()
 	for h in heroes:
 		var own := collect_members(h)
 		riders.append_array(own.nodes)
-		for fp in own.footprints:
-			fps.append(fp)
-	if members.nodes.is_empty() or riders.is_empty():
+		fps.append_array(PackedVector2Array(own.footprints))
+	var seats: Dictionary = core.regiment_block_seats(members.footprints[0], members.nodes.size(),
+		start_models, fps, frontage, epoch)
+	_half_depth_m = float(seats.get("depth", 0.0)) * 0.5
+	return seats.get("slots", PackedVector2Array())
+
+
+## Forming a block supplies the host members it just collected. Deployment can collect them
+## again after casualties. The Hero travels with the tray but keeps its own unit and wounds.
+## AoF: Regiments Advanced Rules v3.6.1, Heroes & Units with Mixed Base Sizes. The core supplies
+## front and side slots in tray-local metres or, before that epoch, a row in world metres.
+func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int,
+		members: Dictionary = {}) -> bool:
+	if members.is_empty():
+		members = collect_members(game_unit)
+	var riders: Array = []
+	var slots := _block_slots(core, heroes, rules_epoch, members, riders)
+	var host_slots: int = members.nodes.size()
+	if slots.is_empty():
+		if riders.is_empty():
+			return false
+		host_slots = 0
+		slots = core.regiment_hero_spots(Vector2(global_position.x, global_position.z), riders.size())
+	if slots.size() != host_slots + riders.size():
 		return false
-	var n: int = members.nodes.size()
-	var slots: PackedVector2Array = core.regiment_block_slots(members.footprints[0], n, fps,
-		frontage, rules_epoch)
-	if slots.size() != n + riders.size():
-		return false
-	for i in n:
-		var m := members.nodes[i] as Node3D
-		m.position = Vector3(slots[i].x, m.position.y, slots[i].y)
-	for j in riders.size():
-		var rider := riders[j] as Node3D
-		var at := to_global(Vector3(slots[n + j].x, 0.0, slots[n + j].y))
-		rider.global_position = Vector3(at.x, rider.global_position.y, at.z)
+	if _half_depth_m > 0.0:
+		_rebuild_facing_visualizer(host_slots, members.footprints[0])
+	for rider: Node3D in riders:
+		if rider.get_parent() != self:
+			rider.reparent(self)
+		rider.set_meta(MEMBER_META, self)
+	for i in slots.size():
+		var member: Node3D = members.nodes[i] if i < host_slots else riders[i - host_slots]
+		var spot := slots[i]
+		if host_slots > 0:
+			member.rotation = Vector3.ZERO
+			member.position = Vector3(spot.x, member.position.y, spot.y)
+		else:
+			member.global_position = Vector3(spot.x, member.global_position.y, spot.y)
 	return true
 
 ## A landing (the core's move answer) set the members' world positions, but the members are
@@ -292,8 +372,9 @@ func place_members(offsets: Array) -> void:
 ## Adopt already-positioned model nodes WITHOUT re-laying them out — each keeps its
 ## current world transform, the tray just becomes their rigid parent. Used on load to
 ## reproduce the exact saved block (including any casualty gaps); the tray transform
-## should already be set to the saved value before calling.
-func adopt_existing(models: Array, props: Dictionary = {}) -> void:
+## should already be set to the saved value before calling. The host's living model
+## count excludes joined Heroes when sizing the facing arcs.
+func adopt_existing(models: Array, props: Dictionary = {}, host_alive: int = -1) -> void:
 	for m in models:
 		var n := m as Node3D
 		if n == null or not is_instance_valid(n):
@@ -305,8 +386,8 @@ func adopt_existing(models: Array, props: Dictionary = {}) -> void:
 			add_child(n)
 			n.set_meta(MEMBER_META, self)
 		n.global_transform = gx
-	_start_models = models.size()
-	_rebuild_facing_visualizer(_start_models, _base_size(props))
+	_start_models = start_models if start_models > 0 else models.size()
+	_rebuild_facing_visualizer(host_alive if host_alive >= 0 else _start_models, _base_size(props))
 
 
 ## Collect a unit's live model nodes and per-model base footprints (metres) from its
@@ -341,16 +422,21 @@ func _layout(models: Array, footprints: Array) -> void:
 			if m.get_parent():
 				m.get_parent().remove_child(m)
 			add_child(m)
-			m.set_meta(MEMBER_META, self)
+		m.set_meta(MEMBER_META, self)
 		# Local slot relative to the tray → world transform follows the tray rigidly.
 		m.position = offsets[i] if i < offsets.size() else Vector3.ZERO
 		m.rotation = Vector3.ZERO
 
+	refresh_facing(models.size(), footprints)
+
+
+## Core positions and saved slots already include any gaps in the ranks.
+func refresh_facing(alive: int, footprints: Array) -> void:
 	# Match the uniform cells used by RegimentFormation.local_offsets.
 	var cell := Vector2.ZERO
 	for fp: Vector2 in footprints:
 		cell = cell.max(fp)
-	_rebuild_facing_visualizer(models.size(), cell)
+	_rebuild_facing_visualizer(alive, cell)
 
 
 ## As in regiment::block, casualties reduce the rank count but keep the starting files.
@@ -358,6 +444,8 @@ func _rebuild_facing_visualizer(alive: int, cell: Vector2) -> void:
 	var files := mini(frontage, maxi(_start_models, alive))
 	var ranks := RegimentFormation.rank_count(alive, frontage)
 	_half_extents = Vector2(files, ranks) * cell * 0.5
+	if _half_depth_m > 0.0:
+		_half_extents.y = _half_depth_m
 	if _facing_viz == null:
 		_facing_viz = RegimentFacingVisualizer.new()
 		add_child(_facing_viz)

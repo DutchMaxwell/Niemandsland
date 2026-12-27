@@ -55,6 +55,8 @@ const TERRAIN_DESCRIPTIONS := {
 
 const GRID_SIZE_INCHES := 3.0
 const INCHES_TO_METERS := 0.0254
+const MapPieceData := preload("res://scripts/map_piece_data.gd")
+const REFUSED_FILE := "This layout file cannot be read. Nothing was changed."
 
 # Core Rules p. 1, The Battlefield (v3.6.1); Age of Fantasy: Regiments Advanced Rules 3.6.1 sets aofr's terrain minimum.
 const TERRAIN_MINIMUM := {"gf": 15, "aof": 15, "gff": 20, "aofs": 20, "aofr": 15}
@@ -2684,25 +2686,50 @@ func save_layout(file_path: String) -> void:
 		push_error("Failed to save layout: %s" % file_path)
 
 
+func _is_finite_number(value: Variant) -> bool:
+	return value is int or (value is float and is_finite(float(value)))
+
+
+func _layout_points(raw: Variant) -> Variant:
+	if not raw is Array: return null
+	var out: Array[Vector2] = []
+	for p: Variant in raw:
+		if not p is Dictionary or not _is_finite_number(p.get("x")) or not _is_finite_number(p.get("y")): return null
+		out.append(Vector2(float(p.x), float(p.y)))
+	return out
+
+
+func _refuse_layout(file_path: String, why: String) -> bool:
+	push_error("%s: %s" % [why, file_path]); _show_table_notice(REFUSED_FILE); return false
+
+
+## Checks every field and decodes the terrain model before load_layout changes anything.
+func _validated_model(layout: Dictionary, file_path: String) -> Dictionary:
+	var ts: Variant = layout.get("table_size", {"x": table_size_feet.x, "y": table_size_feet.y})
+	if not ts is Dictionary or not _is_finite_number(ts.get("x")) or not _is_finite_number(ts.get("y")): _refuse_layout(file_path, "Invalid table size"); return {}
+	if layout.has("grid_rotation") and not _is_finite_number(layout.grid_rotation): _refuse_layout(file_path, "Invalid grid rotation"); return {}
+	if layout.has("deployment_type") and (not _is_finite_number(layout.deployment_type) or float(layout.deployment_type) != floor(float(layout.deployment_type)) or int(layout.deployment_type) < DeploymentType.NONE or int(layout.deployment_type) > DeploymentType.CUSTOM): _refuse_layout(file_path, "Invalid deployment type"); return {}
+	if layout.has("custom_zones"):
+		var zones: Variant = layout.custom_zones
+		if not zones is Dictionary or _layout_points(zones.get("player1", [])) == null or _layout_points(zones.get("player2", [])) == null: _refuse_layout(file_path, "Invalid custom zones"); return {}
+	if layout.has("mission_objectives") and _layout_points(layout.mission_objectives) == null: _refuse_layout(file_path, "Invalid mission objectives"); return {}
+	var model: Dictionary = MapPieceData.decode(layout)
+	if model.is_empty(): _refuse_layout(file_path, "Invalid or unknown piece in layout file")
+	return model
+
+
 ## Load layout from file
 func load_layout(file_path: String) -> bool:
 	var file = FileAccess.open(file_path, FileAccess.READ)
-	if not file:
-		push_error("Failed to open layout file: %s" % file_path)
-		return false
-
+	if not file: return _refuse_layout(file_path, "Failed to open layout file")
 	var json_text = file.get_as_text()
 	file.close()
-
 	var json = JSON.new()
-	if json.parse(json_text) != OK:
-		push_error("Failed to parse JSON: %s" % file_path)
-		return false
-
+	if json.parse(json_text) != OK: return _refuse_layout(file_path, "Failed to parse JSON")
 	var data = json.data
-	if not data is Dictionary:
-		push_error("Invalid layout data")
-		return false
+	if not data is Dictionary: return _refuse_layout(file_path, "Invalid layout data")
+	var model: Dictionary = _validated_model(data, file_path)
+	if model.is_empty(): return false
 	# A layout made for another table size is refused, as the setup's load_file does: taking the FILE's size drew its terrain
 	# and deployment zones at that size on the unchanged table, hanging off its edges. Nothing changes; the notice says why.
 	var file_feet := table_size_feet
@@ -2763,48 +2790,18 @@ func load_layout(file_path: String) -> bool:
 	# Emit signal to update terrain_overlay with deployment type and custom zones
 	deployment_type_changed.emit(deployment_type)
 
-	# --- Terrain source-of-truth: placed pieces + free cells + free walls ---
+	# --- Terrain source-of-truth: placed pieces + free cells + free walls + loaded map ---
 	placed_pieces.clear()
 	_clear_free_terrain()
-	_next_piece_id = 1
 	_undo_stack.append(replaced)
 	if _undo_stack.size() > UNDO_LIMIT:
 		_undo_stack.pop_front()
 	_redo_stack.clear()
 	_selected_piece_id = -1
-
-	if data.has("placed_pieces"):
-		for p in data.placed_pieces:
-			var id := _next_piece_id
-			_next_piece_id += 1
-			placed_pieces.append({
-				"id": id,
-				"prefab_key": p.get("prefab_key", ""),
-				"origin": Vector2i(int(p.get("origin_x", 0)), int(p.get("origin_y", 0))),
-				"rotation": int(p.get("rotation", 0)),
-				"flip": bool(p.get("flip", false)),
-				"seed": int(p.get("seed", id)),
-			})
-
-	# Free cells: new "free_cells" key, else legacy "grid_cells"
-	var cells_src: Dictionary = data.get("free_cells", data.get("grid_cells", {}))
-	for key in cells_src:
-		var coords: PackedStringArray = key.split(",")
-		if coords.size() == 2:
-			free_cells[Vector2i(int(coords[0]), int(coords[1]))] = int(cells_src[key])
-
-	# Free walls: new "free_walls" key, else legacy "wall_segments"
-	var walls_src: Array = data.get("free_walls", data.get("wall_segments", []))
-	for w in walls_src:
-		free_walls.append({
-			"edge_cell": Vector2i(int(w.get("edge_cell_x", 0)), int(w.get("edge_cell_y", 0))),
-			"edge_side": int(w.get("edge_side", 0)),
-			"wall_key": w.get("wall_key", ""),
-			"length_inches": float(w.get("length_inches", GRID_SIZE_INCHES)),
-			"sub_position": int(w.get("sub_position", 0)),
-			"role": str(w.get("role", "full")),
-			"taper_dir": int(w.get("taper_dir", -1)),
-		})
+	placed_pieces.assign(model["pieces"])
+	_next_piece_id = int(model["next_id"])
+	free_cells = model["free_cells"]
+	free_walls.assign(model["free_walls"])
 
 	_rebuild_derived()
 	_update_modular_status()

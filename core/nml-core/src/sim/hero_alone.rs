@@ -31,6 +31,22 @@ pub(crate) fn ignores_difficult(state: &State, si: usize, rules_epoch: u32) -> b
     state.charge_no_difficult.get(at).copied().unwrap_or_else(|| state.profile(at).special_rules.iter().any(|r| r == "Flying"))
 }
 
+/// Does Dangerous Terrain not touch a member of a joined unit, who flies himself (`own`) or whose acting member does (`acting`)?
+/// AoF: Regiments Advanced Rules v3.6.1 p.16: Flying is the member's that has it, so in a block each answers for itself from
+/// `PENDING_EPOCH_AOFR_POST_MELEE_PIVOT`; one that does trigger the test puts it on the whole unit (p.14). Everywhere else the acting
+/// member answers for all.
+pub(crate) fn flies_over_dangerous(block: bool, own: bool, acting: bool, rules_epoch: u32) -> bool {
+    if block && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_POST_MELEE_PIVOT) { own } else { acting }
+}
+
+/// The members of the joined unit `si` that Dangerous Terrain does not touch.
+pub(crate) fn over_dangerous(state: &State, si: usize, rules_epoch: u32) -> Vec<usize> {
+    let flies = |rules: &[String]| rules.iter().any(|r| r == "Flying");
+    let (block, acting) = (crate::regiment::block(state, si).is_some(), flies(acting_rules(state, si, rules_epoch)));
+    std::iter::once(si).chain(state.attached[si].iter().copied())
+        .filter(|&u| flies_over_dangerous(block, flies(&state.profile(u).special_rules), acting, rules_epoch)).collect()
+}
+
 /// Does the round stamp `rows` of the unit `at` stands for name this round? From 199 a joined Hero alone shares its unit's stamp.
 pub(crate) fn this_round(state: &State, rows: &[i64], at: usize, epoch: u32) -> bool {
     let used = |u: usize| rows[u] == state.round;
