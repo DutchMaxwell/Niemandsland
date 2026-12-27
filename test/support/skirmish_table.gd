@@ -109,6 +109,7 @@ static func boot(suite: Node, seat: String, build_controller := true) -> Skirmis
 			SoloHarness.start(t.main, [1, 2], 1)
 		"O":
 			t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+			t.main._load_found_agreed_level = true   # the O seat is an agreed Automatic online room
 			t.main.solo_ai_slots = {}
 			# The suite owns the swapped manager (auto_free): out of the tree, a bare instance counts as an orphan when the
 			# test ends - before teardown frees it - and gdUnit's orphan scan then walks its member graph (army manager, main)
