@@ -9,53 +9,44 @@ const ROLES := ["full", "crumble_steep", "crumble_a", "crumble_b"]
 ## Strictly decodes a source model; {} when any entry is malformed or names a piece this build does not know.
 ## In a 1.6 file all three sections must be present, so a missing section is never read as an empty map.
 static func decode(data: Variant) -> Dictionary:
-	if not data is Dictionary:
-		return {}
+	if not data is Dictionary: return {}
 	var src: Dictionary = data
 	if str(src.get("version", "")) == "1.6" and not (src.has("placed_pieces") and src.has("free_cells") and src.has("free_walls")):
 		return {}
 	var raw_pieces: Variant = src.get("placed_pieces", [])
 	var raw_walls: Variant = src.get("free_walls", src.get("wall_segments", []))
-	if not raw_pieces is Array or not raw_walls is Array:
-		return {}
+	if not raw_pieces is Array or not raw_walls is Array: return {}
 	var pieces: Array = []
 	for raw: Variant in raw_pieces:
 		var piece: Variant = _piece(raw, pieces.size() + 1)
-		if piece == null:
-			return {}
+		if piece == null: return {}
 		pieces.append(piece)
 	var walls: Array = []
 	for raw: Variant in raw_walls:
 		var wall: Variant = _wall(raw)
-		if wall == null:
-			return {}
+		if wall == null: return {}
 		walls.append(wall)
 	var cells: Variant = _cells(src.get("free_cells", src.get("grid_cells", {})))
-	if cells == null:
-		return {}
+	if cells == null: return {}
 	return {"pieces": pieces, "next_id": pieces.size() + 1, "free_cells": cells, "free_walls": walls}
 
 
 static func _piece(raw: Variant, id: int) -> Variant:
-	if not raw is Dictionary:
-		return null
+	if not raw is Dictionary: return null
 	var p: Dictionary = raw
 	var key: Variant = p.get("prefab_key")
 	var rot: Variant = p.get("rotation", 0)
 	var flip: Variant = p.get("flip", false)
 	var seed_value: Variant = p.get("seed", id)
-	if not key is String or not TerrainPrefabs.has_prefab(str(key)) or not flip is bool:
-		return null
+	if not key is String or not TerrainPrefabs.has_prefab(str(key)) or not flip is bool: return null
 	if not (_is_num(p.get("origin_x"), true) and _is_num(p.get("origin_y"), true) and _is_num(seed_value, true) \
-			and _is_num(rot, true) and ROTATIONS.has(int(rot))):
-		return null
+			and _is_num(rot, true) and ROTATIONS.has(int(rot))): return null
 	return {"id": id, "prefab_key": str(key), "origin": Vector2i(int(p["origin_x"]), int(p["origin_y"])),
 		"rotation": int(rot), "flip": bool(flip), "seed": int(seed_value)}
 
 
 static func _wall(raw: Variant) -> Variant:
-	if not raw is Dictionary:
-		return null
+	if not raw is Dictionary: return null
 	var w: Dictionary = raw
 	var side: Variant = w.get("edge_side")
 	var length: Variant = w.get("length_inches", 3.0)
@@ -63,35 +54,28 @@ static func _wall(raw: Variant) -> Variant:
 	var role: Variant = w.get("role", "full")
 	var taper: Variant = w.get("taper_dir", -1)
 	if not (_is_num(w.get("edge_cell_x"), true) and _is_num(w.get("edge_cell_y"), true) and _is_num(side, true) \
-			and int(side) >= 0 and int(side) <= 3 and _is_num(length, false) and float(length) > 0.0):
-		return null
+			and int(side) >= 0 and int(side) <= 3 and _is_num(length, false) and float(length) > 0.0): return null
 	if not (_is_num(sub, true) and int(sub) >= 0 and w.get("wall_key", "") is String and role is String \
-			and ROLES.has(str(role)) and _is_num(taper, true) and int(taper) >= -1 and int(taper) <= 3):
-		return null
+			and ROLES.has(str(role)) and _is_num(taper, true) and int(taper) >= -1 and int(taper) <= 3): return null
 	return {"edge_cell": Vector2i(int(w["edge_cell_x"]), int(w["edge_cell_y"])), "edge_side": int(side),
 		"wall_key": str(w.get("wall_key", "")), "length_inches": float(length), "sub_position": int(sub),
 		"role": str(role), "taper_dir": int(taper)}
 
 
 static func _cells(raw: Variant) -> Variant:
-	if not raw is Dictionary:
-		return null
+	if not raw is Dictionary: return null
 	var out := {}
 	for key: Variant in raw:
-		if not key is String:
-			return null
+		if not key is String: return null
 		var parts: PackedStringArray = str(key).split(",")
 		var value: Variant = raw[key]
 		if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int() \
-				or not (_is_num(value, true) and int(value) >= 0 and int(value) <= 4):
-			return null
+				or not (_is_num(value, true) and int(value) >= 0 and int(value) <= 4): return null
 		out[Vector2i(parts[0].to_int(), parts[1].to_int())] = int(value)
 	return out
 
 
 static func _is_num(value: Variant, integral: bool) -> bool:
-	if value is int:
-		return true
-	if not value is float or not is_finite(float(value)):
-		return false
+	if value is int: return true
+	if not value is float or not is_finite(float(value)): return false
 	return not integral or float(value) == floor(float(value))

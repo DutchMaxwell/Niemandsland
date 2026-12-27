@@ -2649,112 +2649,102 @@ func _is_finite_number(value: Variant) -> bool:
 
 
 func _layout_points(raw: Variant) -> Variant:
-	if not raw is Array:
-		return null
+	if not raw is Array: return null
 	var out: Array[Vector2] = []
 	for p: Variant in raw:
-		if not p is Dictionary or not _is_finite_number(p.get("x")) or not _is_finite_number(p.get("y")):
-			return null
+		if not p is Dictionary or not _is_finite_number(p.get("x")) or not _is_finite_number(p.get("y")): return null
 		out.append(Vector2(float(p.x), float(p.y)))
 	return out
 
 
 func _refuse_layout(file_path: String, why: String) -> bool:
-	push_error("%s: %s" % [why, file_path])
-	_show_table_notice(REFUSED_FILE)
-	return false
+	push_error("%s: %s" % [why, file_path]); _show_table_notice(REFUSED_FILE); return false
+
+
+## Checks every field and decodes the terrain model before load_layout changes anything.
+func _validated_model(layout: Dictionary, file_path: String) -> Dictionary:
+	var ts: Variant = layout.get("table_size", {"x": table_size_feet.x, "y": table_size_feet.y})
+	if not ts is Dictionary or not _is_finite_number(ts.get("x")) or not _is_finite_number(ts.get("y")): _refuse_layout(file_path, "Invalid table size"); return {}
+	if layout.has("grid_rotation") and not _is_finite_number(layout.grid_rotation): _refuse_layout(file_path, "Invalid grid rotation"); return {}
+	if layout.has("deployment_type") and (not _is_finite_number(layout.deployment_type) or float(layout.deployment_type) != floor(float(layout.deployment_type)) or int(layout.deployment_type) < DeploymentType.NONE or int(layout.deployment_type) > DeploymentType.CUSTOM): _refuse_layout(file_path, "Invalid deployment type"); return {}
+	if layout.has("custom_zones"):
+		var zones: Variant = layout.custom_zones
+		if not zones is Dictionary or _layout_points(zones.get("player1", [])) == null or _layout_points(zones.get("player2", [])) == null: _refuse_layout(file_path, "Invalid custom zones"); return {}
+	if layout.has("mission_objectives") and _layout_points(layout.mission_objectives) == null: _refuse_layout(file_path, "Invalid mission objectives"); return {}
+	var model: Dictionary = MapPieceData.decode(layout)
+	if model.is_empty(): _refuse_layout(file_path, "Invalid or unknown piece in layout file")
+	return model
 
 
 ## Load layout from file
 func load_layout(file_path: String) -> bool:
 	var file = FileAccess.open(file_path, FileAccess.READ)
-	if not file:
-		return _refuse_layout(file_path, "Failed to open layout file")
-
+	if not file: return _refuse_layout(file_path, "Failed to open layout file")
 	var json_text = file.get_as_text()
 	file.close()
-
 	var json = JSON.new()
-	if json.parse(json_text) != OK:
-		return _refuse_layout(file_path, "Failed to parse JSON")
-
-	var data: Variant = json.data
-	if not data is Dictionary:
-		return _refuse_layout(file_path, "Invalid layout data")
-	var layout: Dictionary = data
-
+	if json.parse(json_text) != OK: return _refuse_layout(file_path, "Failed to parse JSON")
+	var data = json.data
+	if not data is Dictionary: return _refuse_layout(file_path, "Invalid layout data")
+	var model: Dictionary = _validated_model(data, file_path)
+	if model.is_empty(): return false
 	# A layout made for another table size is refused, as the setup's load_file does: taking the FILE's size drew its terrain
 	# and deployment zones at that size on the unchanged table, hanging off its edges. Nothing changes; the notice says why.
-	var new_table_size := table_size_feet
-	if layout.has("table_size"):
-		if not layout.table_size is Dictionary or not _is_finite_number(layout.table_size.get("x")) \
-				or not _is_finite_number(layout.table_size.get("y")):
-			return _refuse_layout(file_path, "Invalid table size")
-		new_table_size = Vector2(float(layout.table_size.x), float(layout.table_size.y))
-	if new_table_size != table_size_feet:
-		_show_table_notice("This layout is for a %s × %s ft table." % [String.num(new_table_size.x).trim_suffix(".0"), String.num(new_table_size.y).trim_suffix(".0")])
+	var file_feet := table_size_feet
+	if data.get("table_size") is Dictionary:
+		file_feet = Vector2(float(data.table_size.get("x", 0)), float(data.table_size.get("y", 0)))
+	if file_feet != table_size_feet:
+		_show_table_notice("This layout is for a %s × %s ft table." % [String.num(file_feet.x).trim_suffix(".0"), String.num(file_feet.y).trim_suffix(".0")])
 		return false
-
-	# Strict validation before anything changes: decode every field into locals and check them.
-	var model: Dictionary = MapPieceData.decode(layout)
-	if model.is_empty():
-		return _refuse_layout(file_path, "Invalid or unknown piece in layout file")
-	var new_rotation: float = grid_rotation_degrees
-	if layout.has("grid_rotation"):
-		if not _is_finite_number(layout.grid_rotation):
-			return _refuse_layout(file_path, "Invalid grid rotation")
-		new_rotation = float(layout.grid_rotation)
-	var new_deployment: int = deployment_type
-	if layout.has("deployment_type"):
-		if not _is_finite_number(layout.deployment_type) or float(layout.deployment_type) != floor(float(layout.deployment_type)):
-			return _refuse_layout(file_path, "Invalid deployment type")
-		new_deployment = int(layout.deployment_type)
-		if new_deployment < DeploymentType.NONE or new_deployment > DeploymentType.CUSTOM:
-			return _refuse_layout(file_path, "Invalid deployment type")
-	var new_zones_p1: Array[Vector2] = []
-	var new_zones_p2: Array[Vector2] = []
-	if layout.has("custom_zones"):
-		if not layout.custom_zones is Dictionary:
-			return _refuse_layout(file_path, "Invalid custom zones")
-		if layout.custom_zones.has("player1"):
-			var p1: Variant = _layout_points(layout.custom_zones.player1)
-			if p1 == null:
-				return _refuse_layout(file_path, "Invalid custom zones")
-			new_zones_p1.assign(p1)
-		if layout.custom_zones.has("player2"):
-			var p2: Variant = _layout_points(layout.custom_zones.player2)
-			if p2 == null:
-				return _refuse_layout(file_path, "Invalid custom zones")
-			new_zones_p2.assign(p2)
-	var new_objectives: Array[Vector2] = []
-	if layout.has("mission_objectives"):
-		var parsed_objectives: Variant = _layout_points(layout.mission_objectives)
-		if parsed_objectives == null:
-			return _refuse_layout(file_path, "Invalid mission objectives")
-		new_objectives.assign(parsed_objectives)
 
 	# The map being replaced becomes one undo step (with the table it sat on)
 	var replaced := _snapshot()
 	replaced["table"] = table_size_feet
 	replaced["rotation"] = grid_rotation_degrees
 
-	# Apply the validated fields
-	table_size_feet = new_table_size
-	grid_rotation_degrees = new_rotation
-	if rotation_slider:
-		rotation_slider.value = grid_rotation_degrees
-	deployment_type = new_deployment
-	if deployment_type_option:
-		deployment_type_option.selected = deployment_type
-	_update_custom_zone_ui_visibility()
-	custom_zone_vertices_p1.assign(new_zones_p1)
-	custom_zone_vertices_p2.assign(new_zones_p2)
-	mission_objectives.assign(new_objectives)
+	# Load table size
+	if data.has("table_size"):
+		var ts = data.table_size
+		table_size_feet = Vector2(ts.x, ts.y)
+
+	# Load rotation
+	if data.has("grid_rotation"):
+		grid_rotation_degrees = data.grid_rotation
+		if rotation_slider:
+			rotation_slider.value = grid_rotation_degrees
+
+	# Load deployment type
+	if data.has("deployment_type"):
+		deployment_type = data.deployment_type
+		if deployment_type_option:
+			deployment_type_option.selected = deployment_type
+		_update_custom_zone_ui_visibility()
+
+	# Load custom zone vertices (float precision for exact boundary placement)
+	custom_zone_vertices_p1.clear()
+	custom_zone_vertices_p2.clear()
+	if data.has("custom_zones"):
+		var zones = data.custom_zones
+		if zones.has("player1"):
+			for v in zones.player1:
+				custom_zone_vertices_p1.append(Vector2(float(v.x), float(v.y)))
+		if zones.has("player2"):
+			for v in zones.player2:
+				custom_zone_vertices_p2.append(Vector2(float(v.x), float(v.y)))
+
+	# Load mission objectives (1" coordinates)
+	mission_objectives.clear()
+	if data.has("mission_objectives"):
+		for obj in data.mission_objectives:
+			mission_objectives.append(Vector2(float(obj.x), float(obj.y)))
 	_update_objectives_status()
+
+	# Update visibility toggle based on deployment type
 	if deployment_type > 0:
 		show_deployment_zones = true
 		if deployment_check:
 			deployment_check.button_pressed = true
+
 	# Emit signal to update terrain_overlay with deployment type and custom zones
 	deployment_type_changed.emit(deployment_type)
 
