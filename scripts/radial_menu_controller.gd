@@ -976,7 +976,9 @@ func delete_objects(objects: Array) -> void:
 	objects_deleted.emit(nodes)
 
 
-## The Delete key and radial Remove both retire only the host and its tray.
+## Delete an entire regiment unit (all its models + the tray). Mirrors `_delete_unit`
+## but resolves the GameUnit from the tray's Regiment companion. Used by the Delete
+## key when a movement-tray block is selected (left-click selects the tray).
 func _delete_whole_regiment(tray: RegimentTray) -> void:
 	var regiment: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
 	var game_unit: GameUnit = regiment.game_unit if regiment else null
@@ -986,17 +988,11 @@ func _delete_whole_regiment(tray: RegimentTray) -> void:
 	for model in game_unit.models:
 		model.is_alive = false
 		model.wounds_current = 0
-		if is_instance_valid(model.node):
-			if object_manager:
-				object_manager.deselect_object(model.node)
+		if model.node and is_instance_valid(model.node):
 			model.node.queue_free()
-	if army_manager:
-		army_manager.retire_regiment(game_unit)
-	else:
-		tray.release_absent_members()
-		tray.queue_free()
 	if network_manager:
 		network_manager.broadcast_unit_delete(game_unit)
+	tray.queue_free()
 	unit_deleted.emit(game_unit)
 
 
@@ -1052,13 +1048,28 @@ func _delete_unit(context: Dictionary) -> void:
 
 	# A LOOSE unit is not destroyed permanently: every model is parked (desaturated) on the tray,
 	# revivable as a whole by right-clicking any of them. A regiment keeps the old permanent delete.
-	var tray := RegimentTray.host_tray(game_unit.models[0].node) if not game_unit.models.is_empty() else null
-	if tray != null:
-		_delete_whole_regiment(tray)
+	var is_regiment: bool = not game_unit.models.is_empty() and game_unit.models[0].node != null \
+		and game_unit.models[0].node.has_meta(RegimentTray.MEMBER_META)
+	if not is_regiment:
+		for model in game_unit.models:
+			if model.node != null and is_instance_valid(model.node):
+				_kill_loose_to_tray(model, game_unit)
 		return
+
+	# Regiment / fallback: permanent delete.
 	for model in game_unit.models:
-		if is_instance_valid(model.node):
-			_kill_loose_to_tray(model, game_unit)
+		model.is_alive = false
+		model.wounds_current = 0
+		if model.node and is_instance_valid(model.node):
+			if object_manager:
+				object_manager.deselect_object(model.node)
+			model.node.queue_free()
+
+	unit_deleted.emit(game_unit)
+
+	# Broadcast unit deletion to remote peers
+	if network_manager:
+		network_manager.broadcast_unit_delete(game_unit)
 
 
 func _delete_terrain(context: Dictionary) -> void:
