@@ -1352,7 +1352,8 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     };
     // Automatic play has no choice record. Later groups still share the first use.
     let covered = source != WoundSource::Terrain && shot.hazardous_protected.contains(&(host, cast));
-    def = with_protection(statics, state, host, attack, tray, def, covered);
+    let fresh = source == WoundSource::Terrain;
+    def = with_protection(statics, state, host, attack, epoch, tray, def, covered, fresh);
     let (left, rolled) = if source == WoundSource::Terrain && def.regen_named && def.regen_feat == 0 && !def.groups_valid() {
         (terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot), false)
     } else {
@@ -1924,7 +1925,7 @@ fn land_blast_spill(
             let un = &statics[next.roster.profile[nj]];
             let defense = if grants {
                 let attack = if melee { "melee" } else { "shoot" };
-                protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered)
+                protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered, false)
             } else {
                 ctx_live(ctx_of(un, next, nj), statics, next, nj, false, seams.rules_epoch)
             };
@@ -3927,7 +3928,7 @@ const PROTECTION_FEAT: &str = "Protection Feat";
 /// `EPOCH_199_MARK_GRANTS`: live defender context for Breath/Storm/Surprise/Self-Destruct hits,
 /// through `protection_defense` (the volley/melee door; below 199 keeps plain `ctx_of` for replay).
 fn effect_hit_defense(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, seams: Seams, tray: &Tray,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, seams: Seams, tray: &mut Tray,
 ) -> Ctx {
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return ctx_of(&statics[state.roster.profile[ti]], state, ti);
@@ -3987,34 +3988,31 @@ pub(crate) fn offer_protection(state: &State, ti: usize, attack: &str, epoch: u3
 }
 
 fn protection_defense(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &mut Tray,
 ) -> Ctx {
+    let fresh = crate::dice::protection::fresh_attack(attack);
     protection_defense_for(statics, state, ti, attack,
-        matches!(attack, "melee" | "self_destruct" | "retaliate" | "deathstrike" | "retreating_strike"), epoch, tray, false)
+        matches!(attack, "melee" | "self_destruct" | "retaliate" | "deathstrike" | "retreating_strike"), epoch, tray, false, fresh)
 }
 
 /// Roll Protection Feat after Regeneration and before Self-Repair. Its owner can decline it.
 #[allow(clippy::too_many_arguments)]
 fn protection_defense_for(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray, covered: bool,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &mut Tray, covered: bool, fresh: bool,
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let def = ctx_live(base, statics, state, ti, melee, epoch);
-    with_protection(statics, state, ti, attack, tray, def, covered)
+    with_protection(statics, state, ti, attack, epoch, tray, def, covered, fresh)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn with_protection(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, tray: &Tray, mut def: Ctx, covered: bool,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &mut Tray, mut def: Ctx, covered: bool, fresh: bool,
 ) -> Ctx {
     // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
     let host = protection_host(state, ti);
-    let probe = tray.feed().filter(|f| !f.free_choices.is_empty()).and_then(|f| {
-        let id = Feat::Protection.id(attack, state.key(host));
-        f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
-    });
-    def.protection_choice = probe.map(|(index, _)| index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
     for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
@@ -4025,13 +4023,24 @@ fn with_protection(
             spent |= state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT);
         }
     }
-    // A previous group of this attack already paid for the whole unit.
-    let covered = covered || probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    let new_occurrence = rule_on(epoch, crate::acts::PENDING_EPOCH_PROTECTION_TEST_OCCURRENCE);
+    let (id, reused) = if new_occurrence {
+        crate::dice::protection::occurrence(tray, state, host, attack, fresh, spent)
+    } else {
+        (Feat::Protection.id(attack, state.key(host)), true)
+    };
+    let probe = tray.feed().filter(|f| !f.free_choices.is_empty()).and_then(|f| {
+        f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
+    });
+    // A previous group of this same test already paid for the whole unit.
+    let used = probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    let covered = covered || if new_occurrence { reused && used } else { used };
     if !covered && !crate::unit::most_models_of(with, total) { return def; }
     if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
         return def;
     }
+    def.protection_choice = probe.map(|(index, _)| index);
     if def.regeneration && (1..5).contains(&def.regen_target) { return def; }
     if !def.regeneration {
         def.regen_groups = [0; 4];
@@ -19608,7 +19617,7 @@ pub(crate) fn tray_effect_hits(
     if hits <= 0 {
         return (shot, 0, false);
     }
-    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray, false);
+    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray, false, true);
     let res = crate::dice::resolve_breath_attack_with_tray(hits, ap, &def, &ut.name, tray);
     if def.protection_choice.is_some() {
         finish_protection(statics, next, ti, res.caused > 0, seams.rules_epoch, &def, tray);
