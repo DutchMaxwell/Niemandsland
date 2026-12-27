@@ -953,7 +953,7 @@ pub(crate) fn land_pool_wounds(state: &mut State, ti: usize, w: i64, exact: bool
 /// model whose wounds fell, and every model that vanished (matched by its exact position before; a
 /// landing never moves a survivor). `None` when nothing changed. P4.0-1: each model carries its capture-order
 /// `slot`: the snapshot's i-th model is the i-th slot not in `gone` (the slots earlier landings on `u` removed).
-fn landing_of(state: &State, u: usize, at: &[[f64; 3]], wounds: &[i64], gone: &[usize]) -> Option<Landing> {
+pub(crate) fn landing_of(state: &State, u: usize, at: &[[f64; 3]], wounds: &[i64], gone: &[usize]) -> Option<Landing> {
     let mut now: Vec<Option<([f64; 3], i64)>> =
         state.positions[u].iter().copied().zip(state.wounds[u].iter().copied()).map(Some).collect();
     let slots = (0..).filter(|s| !gone.contains(s));
@@ -17675,43 +17675,8 @@ fn resolve_with(
         if let Some((tray, shot)) = dice.as_mut() {
             let n = dangerous_dice(statics, state, &next, si, seams, landing.as_ref(), cover, shot, false);
             if n > 0 {
-                // From 199 a Hero whose unit fell goes by his own name, and the wounds are told.
-                let now = rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
-                let named = if now { standing_member(&next, si, seams).unwrap_or(si) } else { si };
-                tray.owner_next(now.then_some(named));
-                tray.name_next("dangerous"); // the table's kind (`resolve_with`): its dice line counts the 1s
-                let faces = tray.roll(n as usize);
-                let caused = dangerous_wounds(&faces);
-                shot.rolls.push(crate::dice::Roll {
-                    kind: "attack",
-                    count: n,
-                    target: DANGEROUS_TARGET,
-                    faces,
-                    owner: statics[next.roster.profile[named]].name.clone(),
-                });
-                let (w, _) = dangerous_regeneration(statics, &mut next, si, caused, cover, seams, tray, shot);
-                if now { crate::dangerous::say_wounds(tray, next.player[si], &statics[next.roster.profile[named]].name, w); }
-                if w > 0 {
-                    // main.gd:1042-1043 — the snapshot for that later test, taken
-                    // BEFORE these wounds land.
-                    let alive_before = morale_alive(&next, si, seams);
-                    let wounds_before = morale_wounds_left(&next, si, seams);
-                    // One-core P3 step 59: the unit chain (host, then its joined heroes) before the wounds land, as
-                    // the volley's step 7. Only a supplied tray takes it: a seeded one clones nothing.
-                    let chain_before = tray.feed().is_some().then(|| std::iter::once(si)
-                        .chain(next.attached[si].iter().copied())
-                        .map(|u| (u, next.positions[u].clone(), next.wounds[u].clone())).collect::<Vec<_>>());
-                    // R3-X2a (`EPOCH_73_V36`, lead ruling 2): the surplus wounds the host's models cannot soak go on to the
-                    // joined hero (heroes last); below 73 `land_pool_wounds` drops them as before.
-                    let left = open_alloc_id(&next, si, &format!("wound_alloc:dangerous:{}:0", next.key(si)), (w, &[]), tray)
-                        .map_or(w, |mut a| land_pool_picked(&mut next, si, w, &mut a, tray, seams.rules_epoch));
-                    if left > 0 { land_pool_wounds(&mut next, si, left, seams.tray_exact, seams, &mut shot.log); }
-                    // One-core P3 step 59: one landing per changed chain member, stamped right after the test's draw.
-                    for (u, at, wounds) in chain_before.into_iter().flatten() {
-                        if let Some(l) = landing_of(&next, u, &at, &wounds, &tray.dead_slots(u)) {
-                            tray.land(|| l);
-                        }
-                    }
+                let (ignored, hurt) = crate::dangerous::take_toll(statics, &mut next, si, n, cover, seams, tray, shot);
+                if let Some(before) = hurt {
                     // main.gd:1096-1098 — a NON-charge activation tests morale for
                     // these wounds at its very END ("units in melee don't take
                     // morale tests from wounds at the end of an activation").
@@ -17721,12 +17686,12 @@ fn resolve_with(
                     // ported one: the tray tree declines on every flag, and
                     // the stage-0 census found it on 491 ported moves.
                     if kind != CHARGE && seams.dangerous_end_morale {
-                        dangerous_morale_due = Some((alive_before, wounds_before));
+                        dangerous_morale_due = Some(before);
                     } else if kind != CHARGE {
                         shot.mark("dangerous_end_morale");
                     }
                 }
-                growth_from_effect(statics, &mut next, si, caused - w, seams.rules_epoch, tray, shot);
+                growth_from_effect(statics, &mut next, si, ignored, seams.rules_epoch, tray, shot);
             }
         }
     }
@@ -18940,12 +18905,16 @@ fn resolve_with(
                     let turned = hit.target.and_then(|to| crate::regiment_move::stood(&next, ti, to));
                     let lines = [Some((si, format!("Charge: {sname} hits {tname} in the {}", hit.side.label()))),
                         turned.is_some().then(|| (ti, format!("Charge: {tname} turns to close up on {sname}")))];
-                    if let Some(turned) = turned { next = turned; }
+                    let before = turned.map(|turned| std::mem::replace(&mut next, turned));
                     if let Some((tray, shot)) = dice.as_mut() {
                         if hit.target.is_some() { land_melee_positions(&next, ti, tray); }
                         for (u, line) in lines.into_iter().flatten() {
                             shot.log.push(line.clone());
                             say_melee(tray, next.player[u], line);
+                        }
+                        // the target's own closing is a move of the target: its own Dangerous Terrain test
+                        if let Some(before) = before {
+                            crate::dangerous::closing_toll(statics, &before, &mut next, ti, &hit, cover, seams, tray, shot);
                         }
                     }
                 }

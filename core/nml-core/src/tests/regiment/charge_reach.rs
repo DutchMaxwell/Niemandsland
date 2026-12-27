@@ -3,7 +3,12 @@
 //! target's block centre is the origin and it faces +z (its left is +x); 25 mm bases, so a rank of five is 4.92" wide.
 use super::*;
 use crate::regiment::{block, gap_in, obb_gap_m, slot_offsets, Arc, Block};
-use crate::regiment_move::{charge_reach, Band, BlockMove};
+use crate::regiment_move::{Band, BlockMove};
+
+/// `regiment_move::charge_reach` over open ground.
+pub(super) fn charge_reach(st: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>) -> Result<BlockMove, String> {
+    crate::regiment_move::charge_reach(st, charger, target, side, name, band, &|_| Ok(()))
+}
 use crate::state::RegimentPose;
 use crate::terrain::Obb;
 
@@ -195,6 +200,7 @@ fn a_joined_hero_in_front_makes_the_contact() {
     let mut st = facing_off(10, 10, 5, [0.0, 10.0], 180.0);
     (st.attached, st.attached_to) = (Rc::new(vec![vec![2], vec![], vec![], vec![]]), Rc::new(vec![None, None, Some(0), None]));
     let (b, r) = (block(&st, 0).unwrap(), st.radii[2][0]);
+    super::own_base(&mut st, &[2], 2.0 * r); // his printed base is the one his radius reads
     (st.positions[2], st.alive[2]) = (vec![b.to_world([0.0, b.half_extents[1] + 0.5 * IN2M - r])], 1);
     let m = charge_reach(&st, 0, 1, Some(Arc::Front), "A", 12.0).unwrap();
     assert!((gap_in(&at_end(&st, &m), 0, 1).unwrap() - 0.5).abs() < 1e-6, "{m:?}");
@@ -207,6 +213,7 @@ fn a_hero_joined_to_the_target_is_charged_with_it() {
     let mut st = facing_off(10, 10, 5, [10.0, 0.0], 270.0);
     (st.attached, st.attached_to) = (Rc::new(vec![vec![], vec![2], vec![], vec![]]), Rc::new(vec![None, None, Some(1), None]));
     let (t, r) = (block(&st, 1).unwrap(), st.radii[2][0]);
+    super::own_base(&mut st, &[2], 2.0 * r); // his printed base is the one his radius reads
     (st.positions[2], st.alive[2]) = (vec![t.to_world([t.half_extents[0] + r, 0.0])], 1);
     let m = charge_reach(&st, 0, 1, Some(Arc::FlankLeft), "A", 12.0).unwrap();
     assert!(m.path.turn_rad == 0.0 && gap_in(&at_end(&st, &m), 0, 2).unwrap().abs() < 1e-6, "{m:?}");
