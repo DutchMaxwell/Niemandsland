@@ -1183,7 +1183,7 @@ func _revive_selected_dead(context: Dictionary) -> void:
 
 ## Revive one dead loose model (partial-casualty case): reset wounds, un-park from the tray
 ## (material + spot restored), refresh marker/coherency, and broadcast.
-func _revive_single_model(model: ModelInstance, game_unit: GameUnit) -> void:
+func _revive_single_model(model: ModelInstance, game_unit: GameUnit, broadcast := true) -> void:
 	var pid: int = int(game_unit.unit_properties.get("player_id", 1))
 	model.reset_wounds()
 	if RegimentTray.host_tray(model.node) != null:
@@ -1192,7 +1192,7 @@ func _revive_single_model(model: ModelInstance, game_unit: GameUnit) -> void:
 		army_manager.set_loose_model_dead(model.node, pid, false)
 	_update_wound_marker(model)
 	_reform_regiment_for_model(model)
-	if network_manager:
+	if network_manager and broadcast:
 		network_manager.broadcast_model_wounds(model)
 
 

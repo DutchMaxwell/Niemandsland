@@ -1379,6 +1379,7 @@ func sync_model_wounds(unit_id: String, model_index: int, wounds: int, is_alive:
 					# Regiments (AoF:R): hide + close/re-open ranks to match the host.
 					OPRArmyManager.set_model_alive_state(model.node, is_alive)
 					tray.reform_from_unit(game_unit)
+					army_manager.refresh_regiment_pool(unit_id)
 				else:
 					# Loose model: park on / return from the army tray, matching the host's slot so
 					# both sides show the identical desaturated casualty (T2 MP sync).
