@@ -17,7 +17,7 @@ mod owner_step;
 pub(crate) mod post_melee_block;
 mod split_ask;
 
-pub(crate) use hero_alone::{acting_rules, ignores_difficult, rules_member, standing_member};
+pub(crate) use hero_alone::{acting_rules, ignores_difficult, over_dangerous, rules_member, standing_member};
 use charge_closest::ChargeClosest;
 use hero_alone::{note_step, step_taken, this_round};
 use std::borrow::Cow;
@@ -7005,7 +7005,8 @@ pub(crate) fn dangerous_dice(
     models_only: bool,
 ) -> i64 {
     let Cover::Board(t) = cover else { return 0 };
-    if !t.is_valid() || crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch) || acting_rules(state, si, seams.rules_epoch).iter().any(|r| r == "Flying") {
+    let over = over_dangerous(state, si, seams.rules_epoch);
+    if !t.is_valid() || crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch) || over.len() == 1 + state.attached[si].len() {
         return 0;
     }
     // `base_in_terrain` on this board — both halves of the trigger use it.
@@ -7081,7 +7082,7 @@ pub(crate) fn dangerous_dice(
     let still = consolidation && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let mut dice = 0;
     for (u, m, crossed, to) in movers {
-        let Some(p0) = state.positions[u].get(m) else { continue };
+        let Some(p0) = state.positions[u].get(m).filter(|_| !over.contains(&u)) else { continue };
         // From 199 a model that stayed where it was did not move through anything (the unit's own activation tests it at its start).
         if still && (to[0] - p0[0]).hypot(to[2] - p0[2]) <= 0.0005 { continue; }
         if !crossed && !in_dang(p0, radius(state, u, m)) && !debuffed(state, u) {
