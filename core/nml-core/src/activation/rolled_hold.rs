@@ -1,7 +1,6 @@
 //! The rolled inches of an activation move on a Hold (`PENDING_EPOCH_BOUNDING_ON_HOLD`): the unit keeps its Hold and has moved.
 use super::{rule_on, Drop, Input, Seams, State, Terrain, Walk, DROP_FLOOR_IN, INCHES_TO_METERS};
-use crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD;
-use crate::sim::{ADVANCE, HOLD, RUSH};
+use crate::{acts::PENDING_EPOCH_BOUNDING_ON_HOLD, sim::{ADVANCE, HOLD, RUSH}};
 
 /// Does a move declared as `declared` (a Hold too: the table's shot declares it for a unit that stepped) that walked `walked_in` inches, its furthest model, stay a Hold on `rolled_in` rolled inches?
 pub(crate) fn within_roll(declared: i64, walked_in: f64, rolled_in: f64, rules_epoch: u32) -> bool {

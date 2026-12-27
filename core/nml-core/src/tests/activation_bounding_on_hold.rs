@@ -216,3 +216,15 @@ fn a_block_walks_its_two_legs() {
     let walked = crate::activation::rolled_hold::walked_in(&st, 0, &drop, Seams { rules_epoch: ON, ..melee_seams() }, &flat_board());
     assert!((walked - 2.6).abs() < 0.01, "{walked}");
 }
+
+/// A table without a board has no ground to measure against: the way is the straight one, and the judge must answer.
+#[test]
+fn without_a_board_the_way_is_the_straight_one() {
+    let (mut st, _, _) = game(false);
+    st.positions[0] = vec![[-IN2M, 0.0, -IN2M]]; // across both axes: at scale 0 the leg is endless, not undefined
+    let drop = crate::activation::Drop { mode: ADVANCE, placed: vec![[IN2M, 0.0, IN2M]], ..Default::default() };
+    for epoch in [0, ON] {
+        let walked = crate::activation::rolled_hold::walked_in(&st, 0, &drop, Seams { rules_epoch: epoch, ..melee_seams() }, &Terrain::default());
+        assert!((walked - 8.0_f64.sqrt()).abs() < 0.01, "epoch {epoch}: {walked}");
+    }
+}

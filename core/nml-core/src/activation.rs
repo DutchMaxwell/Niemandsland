@@ -958,7 +958,8 @@ fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f6
         let leg: Vec<[f32; 2]> = t.iter().map(|p| terrain.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect();
         leg_crosses(&leg, *r, terrain, is_difficult, rules_epoch)
     };
-    paths.iter().zip(&state.radii[si]).any(|(t, r)| crosses(t, r))
+    // A bare `Terrain::default` has scale 0: an endless leg to sample, and no ground on it (as `enters_solid`).
+    paths.iter().zip(&state.radii[si]).any(|(t, r)| terrain.in2m() > 0.0 && crosses(t, r))
         || crate::mods::granted_terrain_debuff(state, si, crate::mods::DIFFICULT_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF)
 }
 
