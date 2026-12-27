@@ -4708,6 +4708,8 @@ static func close_session(main, unit_id: String, over := true) -> void:
 	var tray: Variant = _sessions[unit_id].get("block_tray")
 	if is_instance_valid(tray):
 		tray.path_preview = {}
+	if not _sessions[unit_id].get("start_trays", []).is_empty() and main != null and main.undo_manager != null:
+		main.undo_manager.expire_move_takebacks(unit_id)
 	_free_fall_ring(_sessions[unit_id])
 	_sessions.erase(unit_id)
 	_ending.erase(unit_id)
@@ -4957,6 +4959,8 @@ static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, targe
 	if sample.is_empty() and mode != declared and reply.has("left_in"):
 		spec.mode = "advance" if declared == AiDecision.Action.ADVANCE else "rush"
 		reply.left_in = sc._core_node_ready().block_path(int(s["handle"]), spec).get("left_in", reply.left_in)
+	if exit_spent(gu) and main.object_manager._strict_movement_enforced():
+		reply.left_in = 0.0
 	tray.path_preview = reply
 	return reply
 
@@ -5000,7 +5004,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 	if not pose.is_empty():
 		drop["pose"] = pose
 	var r := _check_drop(main, gu, drop)
-	if check_only or r.has("accepted") or (r.has("trace") and main.object_manager.turn_in_progress()):
+	if check_only or r.has("accepted"):
 		return r
 	if not bool(r.get("ok", false)):
 		# Ask the core whether this refusal is the movement cap. Never retry
@@ -5011,13 +5015,11 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 				func(line: Dictionary) -> bool: return line["rule"] == "move_overrun" and line["text"] == r["reason"])
 		return r
 	var drop_id: int = int(main.object_manager.drag_drop_id()) if main.object_manager.has_method("drag_drop_id") else -1
-	var before := {}
-	for k in DROP_STATE_KEYS:
-		if s.has(k): before[k] = s[k]
-	# a held turn records at every step: the entry of its first one holds what stood before the gesture
+	# Keep one start for all frames of a turn.
 	if drop_id >= 0 and not (s.get("drops", []) as Array).any(func(d: Dictionary) -> bool: return int(d["id"]) == drop_id):
-		var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
-		(s.get_or_add("drops", []) as Array).append({"id": drop_id, "row": placed[0] if not placed.is_empty() else null, "state": before})
+		(s.get_or_add("drops", []) as Array).append(_drop_snapshot(s, drop_id))
+	if r.has("trace") and main.object_manager.turn_in_progress():
+		return r
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
 		+ [{"t": "placed", "positions": at, "trails": session_trails(main, gu, now, false, at)}]
 	if not pose.is_empty():
@@ -5259,13 +5261,36 @@ static func note_cast(gu: GameUnit) -> void:
 		(_sessions[gu.unit_id] as Dictionary)["cast"] = true
 
 
+static func _drop_snapshot(s: Dictionary, drop_id: int) -> Dictionary:
+	var before := {}
+	for k in DROP_STATE_KEYS:
+		if s.has(k): before[k] = s[k]
+	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
+	return {"id": drop_id, "row": placed[0] if not placed.is_empty() else null, "state": before}
+
+
+static func _restore_drop(s: Dictionary, d: Dictionary) -> void:
+	var row: Variant = d.get("row")
+	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
+		+ ([row] if row is Dictionary else [])
+	for k in DROP_STATE_KEYS:
+		s.erase(k)
+	s.merge(d.get("state", {}), true)
+	var tray: Variant = s.get("block_tray")
+	if is_instance_valid(tray) and tray.is_inside_tree():
+		var main: Node = tray.get_node_or_null("/root/Main")
+		preview_block(main, tray)
+		if d.has("withdrawn") and main != null and main.undo_manager != null:
+			main.undo_manager.drop_gone_actions()
+
+
 ## Takes back one drop's placement in the moving unit's open session first, then in its host's: restores the
 ## transcript's single placed row to the one that stood before the drop (or none), restores every drop state key from
 ## the entry, and removes the entry from that session's drop stack. Only the session holding `drop_id` changes; a
-## negative drop id or no matching entry is a no-op.
-static func forget_drop(unit: GameUnit, drop_id: int) -> void:
+## negative drop id or no matching entry is a no-op. Returns whether a drop was taken back.
+static func forget_drop(unit: GameUnit, drop_id: int, redo: Variant = null) -> bool:
 	if unit == null or drop_id < 0:
-		return
+		return false
 	var candidates: Array[GameUnit] = [unit]
 	if unit.is_attached():
 		var host: GameUnit = unit.get_attached_to() as GameUnit
@@ -5280,17 +5305,31 @@ static func forget_drop(unit: GameUnit, drop_id: int) -> void:
 			var d: Dictionary = drops[i]
 			if int(d.get("id", -2)) != drop_id:
 				continue
-			var row: Variant = d.get("row")
-			s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
-				+ ([row] if row is Dictionary else [])
-			for k in DROP_STATE_KEYS:
-				s.erase(k)
-			for k in (d.get("state", {}) as Dictionary):
-				s[k] = d["state"][k]
+			# A traced pivot can be replayed only while the march it follows still stands.
+			if redo is Dictionary and i > 0 and d.row is Dictionary and d.row.has("trace"):
+				redo[unit] = {"base": drops[i - 1], "before": d, "after": _drop_snapshot(s, drop_id), "handle": s.handle}
+			d["withdrawn"] = true
+			_restore_drop(s, d)
 			drops.remove_at(i)
 			if drops.is_empty():
 				s.erase("drops")
-			return
+			return true
+	return false
+
+
+static func can_redo_turn(unit: GameUnit, saved: Dictionary) -> bool:
+	var s: Dictionary = _sessions.get(unit.unit_id, {})
+	var drops: Array = s.get("drops", [])
+	return s.get("handle") == saved.handle and not saved.base.has("withdrawn") \
+		and not drops.is_empty() and is_same(drops.back(), saved.base)
+
+
+static func redo_turn(unit: GameUnit, saved: Dictionary) -> void:
+	if can_redo_turn(unit, saved):
+		var s: Dictionary = _sessions[unit.unit_id]
+		saved.before.erase("withdrawn")
+		s.drops.append(saved.before)
+		_restore_drop(s, saved.after)
 
 
 static func has_instinctive(unit: GameUnit) -> bool:
