@@ -139,7 +139,7 @@ fn a_loss_on_the_way_gives_no_survivor_more_than_its_band() {
     let mut next = st.clone();
     land.place(&mut next);
     land_wounds(&mut next, 0, 1);
-    rules.snap_charge_state_per_model(&mut next, 0, 1, &land.arcs(), land.budget_in, true);
+    rules.snap_charge_state_per_model(&mut next, &t, 0, 1, &land.arcs(), land.budget_in, true);
     rules.charge_close_in_state(&mut next, &st, &t, 0, 1, &land.arcs(), land.budget_in, true, land.toll());
     for (from, to) in st.positions[0][1..].iter().zip(&next.positions[0]) {
         let way = (to[0] - from[0]).hypot(to[2] - from[2]) / IN2M;

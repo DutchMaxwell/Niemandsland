@@ -291,3 +291,20 @@ fn flying(st: &mut State, u: usize) {
     list.push(flies);
     (st.profiles, st.roster) = (Rc::new(crate::state::Profiles { list, index: Default::default() }), Rc::new(roster));
 }
+
+/// RED: after a loss the landing seated the survivors on fresh places while the move's check left them where they stood,
+/// so the two answers differed by half a base. A block's models keep their places when it moves.
+#[test]
+fn after_a_loss_the_landing_leaves_the_survivors_where_the_check_puts_them() {
+    let mut st = facing_off(10, 3, 3, [0.0, 8.0], 180.0);
+    st.positions[0].remove(0);
+    st.alive[0] = 2;
+    st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
+    let b = crate::regiment::block(&st, 0).unwrap();
+    let to = Pose { centre: [b.centre[0], 0.0, b.centre[2] - 3.0 * IN2M], facing_rad: b.facing_rad };
+    let mv = check(&st, 0, "a", to, Mode::Advance, 6.0).unwrap();
+    let land = crate::mv::block::land(&st, &metres([[30.0, 0.0], [30.0, 1.0]]), 0, &b, &mv, (mv.path.to, mv.path.to), 6.0, NEW);
+    for (end, want) in land.end.iter().zip(&mv.placed) {
+        assert!((f64::from(end[0]) - want[0]).hypot(f64::from(end[2]) - want[2]) < 1e-5, "{end:?} against {want:?}");
+    }
+}

@@ -1726,6 +1726,7 @@ func _activation_unit_of(node: Node3D) -> GameUnit:
 ## Step 2.T2b (Q7): a drag of a unit whose side is not on turn on a hotseat Automatic table restores
 ## every dragged model to its pre-drag position on release (the same restore the drop refusal uses).
 ## main owns the turn state + the log/toast; this only restores, and returns true when it snapped back.
+## Only a REAL move counts, so a plain click on an off-turn unit logs no refusal.
 func _snapback_off_turn_drag() -> bool:
 	var main := get_node_or_null("/root/Main")
 	if main == null or not main.has_method("hotseat_off_turn_drag"):
@@ -1733,7 +1734,7 @@ func _snapback_off_turn_drag() -> bool:
 	var gu: GameUnit = _drag_unit_of(_drag_anchor_object)
 	if gu == null:
 		return false
-	var snap := bool(main.call("hotseat_off_turn_drag", gu))
+	var snap := _drag_moved_at_all() and bool(main.call("hotseat_off_turn_drag", gu))
 	# Fable A6/F6: a unit that already attacked this activation is spent — its later drag snaps back.
 	# Only a REAL move counts, so a plain click on an activated unit logs no refusal.
 	if not snap and _drag_moved_at_all() and main.has_method("attacked_unit_drag_refused"):

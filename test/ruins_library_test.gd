@@ -80,3 +80,60 @@ func test_get_texture_uncached_panel_is_null() -> void:
 	lib.apply_manifest_text(_manifest({"solid_a": {"url": "s.webp", "sha256": "ruinslib_nofile", "size": 1}}))
 	assert_object(lib.get_texture("solid_a")).is_null()
 	assert_object(lib.get_texture("unknown")).is_null()
+
+
+## A library whose panel lies on the disk.
+class DiskLibrary extends RuinsLibrary:
+	var file := ""
+
+	func get_cached_path(_panel: String) -> String:
+		return file
+
+
+func _panel_file(colour: Color) -> String:
+	var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	img.fill(colour)
+	var path := "user://ruins_library_%d.webp" % Time.get_ticks_usec()
+	img.save_webp(path)
+	return path
+
+
+## The table and the main menu's board each have a library of their own and wear the same panels.
+func test_two_libraries_share_the_texture_of_a_file() -> void:
+	var first: DiskLibrary = auto_free(DiskLibrary.new())
+	first.file = _panel_file(Color.RED)
+	var second: DiskLibrary = auto_free(DiskLibrary.new())
+	second.file = first.file
+	var texture := first.get_texture("solid_a")
+	assert_object(texture).is_not_null()
+	assert_object(second.get_texture("solid_a")).is_same(texture)
+	second.file = _panel_file(Color.BLUE)
+	assert_object(second.get_texture("solid_a")).is_not_same(texture)
+	for lib: DiskLibrary in [first, second]:
+		DirAccess.remove_absolute(lib.file)
+
+
+## Many themes in one evening do not pile up.
+func test_only_the_panels_of_two_themes_are_kept() -> void:
+	var lib: DiskLibrary = auto_free(DiskLibrary.new())
+	lib.file = _panel_file(Color.RED)
+	var first_file := lib.file
+	var texture := lib.get_texture("solid_a")
+	for i in RuinsLibrary.KEPT_PANELS:
+		lib.file = _panel_file(Color.GREEN)
+		lib.get_texture("solid_a")
+		DirAccess.remove_absolute(lib.file)
+	lib.file = first_file
+	assert_object(lib.get_texture("solid_a")).is_not_same(texture)
+	DirAccess.remove_absolute(first_file)
+
+
+## Measuring a panel and dressing a wall with it decodes the file once; the picture keeps the file's own pixels.
+func test_the_picture_that_was_measured_becomes_the_texture() -> void:
+	var lib: DiskLibrary = auto_free(DiskLibrary.new())
+	lib.file = _panel_file(Color.RED)
+	var img := lib.get_image("solid_a")
+	assert_bool(img.has_mipmaps()).is_false()
+	DirAccess.remove_absolute(lib.file)   # a second decode would find nothing
+	assert_object(lib.get_texture("solid_a")).is_not_null()
+	assert_object(lib.get_image("solid_a")).is_null()

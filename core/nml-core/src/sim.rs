@@ -17597,6 +17597,15 @@ fn resolve_with(
         let stamps: Vec<(usize, i64, i64)> = chain.iter().map(|&u| (u, next.moved_round[u], next.act_moved_round[u])).collect();
         let left_place = chain.iter().flat_map(|&u| next.positions[u].iter()).zip(p.iter())
             .any(|(a, b)| geom::length(geom::sub(geom::to_f32(*a), geom::to_f32(*b))) > 0.0005);
+        // From 205 a player's block charge lands as the search lands one (spec RG-16c): the end it was judged as, both
+        // legs walked, the side reached and the target's own turn.
+        let block_land = match (cover, ci, dice.as_ref().and_then(|d| d.0.placed_pose())) {
+            (Cover::Board(t), Some(ti), Some(pose)) if kind == CHARGE && crate::activation::judged_as_block_charge(&next, si, seams, t) => {
+                let band = crate::activation::block_charge_band_in(statics, &next, si, seams, t);
+                crate::mv::block::placed_charge(&next, t, si, ti, &pose, band, seams.rules_epoch).and_then(Result::ok)
+            }
+            _ => None,
+        };
         // S1: a placement past the host's models moves the joined heroes with it (host first, then each hero in
         // `attached` order); a host-only placement leaves them where they stood, as before.
         let host_n = next.positions[si].len();
@@ -17619,6 +17628,9 @@ fn resolve_with(
         let pose = dice.as_ref().and_then(|d| d.0.placed_pose());
         if let Some((pose, block)) = pose.zip(next.regiment.get_mut(si).and_then(Option::as_mut)) {
             (block.facing_rad, block.anchor) = (pose.facing_rad, [pose.anchor[0], block.anchor[1], pose.anchor[2]]);
+        }
+        if let Some(land) = block_land.as_ref() {
+            land.place(&mut next); // the exact pose of the end, not the drag's
         }
         moved = pose.is_none() || action.kind != HOLD;
         if moved {
@@ -17681,6 +17693,9 @@ fn resolve_with(
                 shot.log.push(format!("Terrain: {} climbs onto terrain (+{:.1}\" of its move)", statics[pi_s].name, land.climb_in));
             }
             landing = Some(land);
+        }
+        if block_land.is_some() {
+            landing = block_land;
         }
         if let Cover::Board(t) = cover {
             if t.is_valid() {
@@ -18929,11 +18944,12 @@ fn resolve_with(
             // #183 (`EPOCH_77_CHARGE_CAP`, main.gd `snap_charge_per_model`): each model spends its OWN leftover; the
             // fight needs the picked model's snap to land (a negative snap is the falls-short).
             let per_model = charge_arcs.as_ref().filter(|_| rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP)
-                && seams.movement && !seams.plain_only).map(|(arcs, band)| {
+                && seams.movement && !seams.plain_only).and_then(|(arcs, band)| {
+                let Cover::Board(t) = cover else { return None };
                 let mut trial = next.clone();
                 let snap = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
-                    .snap_charge_state_per_model(&mut trial, si, ti, arcs, *band, seams.hero_attach);
-                (snap.filter(|s| s.0 >= 0.0).map(|s| (trial, s)), snap.map_or(0.0, |s| s.0))
+                    .snap_charge_state_per_model(&mut trial, t, si, ti, arcs, *band, seams.hero_attach);
+                Some((snap.filter(|s| s.0 >= 0.0).map(|s| (trial, s)), snap.map_or(0.0, |s| s.0)))
             });
             if engage_gap_in <= MELEE_ENGAGE_IN && per_model.as_ref().map_or(engage_gap_in <= BASE_CONTACT_EPSILON_IN
                     || engage_gap_in <= charge_remaining_in + BASE_CONTACT_EPSILON_IN, |t| t.0.is_some())
