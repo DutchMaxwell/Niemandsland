@@ -5574,12 +5574,17 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 			# in multiplayer); +50000 keeps pasted copies clear of the per-type
 			# id offsets (miniature 0, terrain 10000, custom 20000, tts 30000,
 			# generated terrain 40000).
-			copy = obj.duplicate()
-			if army_source:
-				_strip_army_identity(copy)
+			copy = _copy_army_prop(obj) if army_source else obj.duplicate()
+			if copy == null:
+				continue
+			var offset_id := 50000
+			if _network_manager and _network_manager.is_multiplayer_active():
+				offset_id += _network_manager.get_my_player_slot() * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE
 			_object_counter += 1
+			while find_by_network_id(_object_counter + offset_id) != null:
+				_object_counter += 1
 			copy.name = obj.name.split("_")[0] + "_%d" % _object_counter
-			copy.set_meta("network_id", _object_counter + 50000)
+			copy.set_meta("network_id", _object_counter + offset_id)
 
 		if copy:
 			add_child(copy)
@@ -5589,8 +5594,7 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 			copy.global_position.y = obj.global_position.y  # Keep original height
 			# Select the pasted object
 			_add_to_selection(copy)
-			if not army_source:
-				_broadcast_pasted_copy(copy)
+			_broadcast_pasted_copy(copy)
 			_pasted_nodes_scratch.append(copy)
 			pasted_count += 1
 
@@ -5603,7 +5607,7 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 ## Meta keys and groups that tie a node to one army unit. Node.duplicate() copies metas BY REFERENCE, so a
 ## copy that keeps them resolves to the ORIGINAL's GameUnit / ModelInstance / Regiment / tray and Delete on
 ## the copy parks or deletes the original (S8-U4).
-const _ARMY_IDENTITY_METAS: Array[String] = ["game_unit", "model_instance", "model_index", "opr_unit", "regiment", RegimentTray.MEMBER_META]
+const _ARMY_IDENTITY_METAS: Array[String] = ["game_unit", "model_instance", "model_index", "opr_unit", "regiment", "opr_player_id", "network_id", RegimentTray.MEMBER_META]
 const _ARMY_IDENTITY_GROUPS: Array[String] = ["opr_unit", "unit"]
 
 
@@ -5627,11 +5631,71 @@ static func _strip_army_identity(root: Node) -> void:
 				n.remove_from_group(group_name)
 
 
-## Mirror a pasted/duplicated object to remote peers by serializing it and
-## letting SaveManager._deserialize_object reconstruct it with the same
-## network_id. Copies of OPR army nodes are never sent (paste_from_clipboard skips
-## them: they are re-imported, not pasted, and depend on per-load game-unit state
-## that peers do not have live).
+## Keep only the inputs used to draw the model and its base, never its army record.
+static func _prop_appearance(src: Node3D) -> Dictionary:
+	var unit := UnitUtils.get_game_unit(src)
+	var model := UnitUtils.get_model_instance(src)
+	var props := unit.unit_properties if unit else {}
+	var look := {"glb_name": src.get_meta("glb_name", props.get("name", ""))}
+	if model and model.properties.has("item_base"):
+		props = OPRArmyManager.model_base_props(props, model)
+	elif model:
+		look["tough"] = int(model.properties.get("tough", 0))
+	for key in ["name", "faction_folder", "mount_name", "player_id", "base_width_mm", "base_depth_mm",
+			"base_size_round", "base_is_oval", "base_is_square", "base_from_tough", "base_stock_tough",
+			"size", "game_system", "special_rules"]:
+		if props.has(key):
+			look[key] = props[key]
+	return look
+
+
+static func _copy_army_prop(src: Node3D) -> Node3D:
+	if not src is RegimentTray:
+		return detached_prop([_prop_appearance(src)], [src.duplicate()])
+	var models := []
+	var figures := []
+	for member in src.get_children():
+		if not member is Node3D or not member.has_meta(RegimentTray.MEMBER_META):
+			continue
+		var look := _prop_appearance(member)
+		var pos: Vector3 = member.position
+		var angles: Vector3 = member.rotation_degrees
+		look["offset"] = [pos.x, pos.y, pos.z]
+		look["angles"] = [angles.x, angles.y, angles.z]
+		models.append(look)
+		figures.append(member.duplicate())
+	if figures.is_empty():
+		return null
+	var root := detached_prop(models, figures)
+	root.rotation = src.rotation
+	return root
+
+
+## A block has a single selectable body, even when only one member remains.
+static func detached_prop(models: Array, figures: Array) -> Node3D:
+	var root: Node3D = figures[0]
+	if models[0].has("offset"):
+		root = StaticBody3D.new()
+		root.add_to_group("selectable")
+		root.add_to_group("miniature")
+		for figure: Node3D in figures:
+			root.add_child(figure)
+			figure.remove_from_group("selectable")
+			figure.remove_from_group("miniature")
+			if figure is CollisionObject3D:
+				root.collision_layer = figure.collision_layer
+				root.collision_mask = figure.collision_mask
+			for shape in figure.get_children():
+				if shape is CollisionShape3D:
+					var local: Transform3D = figure.transform * shape.transform
+					shape.reparent(root, false)
+					shape.transform = local
+	_strip_army_identity(root)
+	root.set_meta("prop_models", models.duplicate(true))
+	return root
+
+
+## Send the same record as a late join, with a fresh ID for this copy.
 func _broadcast_pasted_copy(copy: Node3D) -> void:
 	if not _network_manager or not _network_manager.is_multiplayer_active():
 		return

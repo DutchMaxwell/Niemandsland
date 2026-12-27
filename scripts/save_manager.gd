@@ -265,6 +265,9 @@ func _serialize_object(obj: Node3D) -> Dictionary:
 	elif obj.is_in_group("custom_model"):
 		data["type"] = "custom_model"
 		data["model_path"] = obj.get_meta("model_path", "")
+	elif obj.has_meta("prop_models"):
+		data["type"] = "model_prop"
+		data["prop_models"] = obj.get_meta("prop_models")
 	elif obj.is_in_group("miniature"):
 		data["type"] = "miniature"
 	elif obj.is_in_group("sandbox_terrain"):
@@ -850,6 +853,20 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 			var model_path = data.get("model_path", "")
 			if not model_path.is_empty():
 				spawned_obj = object_manager.spawn_custom_model(model_path, position)
+		"model_prop":
+			var models: Array = data.get("prop_models", [])
+			if not army_manager or models.is_empty() or not models.all(func(m): return m is Dictionary):
+				return false
+			var figures := []
+			for look: Dictionary in models:
+				var figure := army_manager.create_model_from_properties(look, int(look.get("tough", 0)), str(look.get("glb_name", "")))
+				if look.has("offset"):
+					figure.position = _array_to_vector3(look.offset)
+					figure.rotation_degrees = _array_to_vector3(look.angles)
+				figures.append(figure)
+			spawned_obj = ObjectManager.detached_prop(models, figures)
+			object_manager.add_child(spawned_obj)
+			spawned_obj.global_position = position
 		"miniature":
 			spawned_obj = object_manager.spawn_miniature(position, false, net_id)
 		"terrain":
