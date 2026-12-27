@@ -2,8 +2,7 @@
 //! one model of the target, with a clear way to it. A block that finds no way into contact still charges and ends as close
 //! as possible on the declared facing; no melee follows. Only a player declares such a charge, the search offers none.
 
-use super::{block, charged_arc, check, near, rect, side_rect, Band, BlockMove, ChargeEnd, Ground, Mode, Pose,
-    EPS_M, EPS_RAD, MOVE_TURN_RAD, OVERLAP_M, PIVOT_STEP_M, PLACED_TOL_IN};
+use super::{block, charged_arc, check, near, rect, side_rect, Band, BlockMove, ChargeEnd, Ground, Mode, Pose, EPS_M, EPS_RAD, MOVE_TURN_RAD, OVERLAP_M, PIVOT_STEP_M, PLACED_TOL_IN};
 use crate::mv::step::DIFFICULT_MOVE_CAP_IN;
 use crate::regiment::{base_m, rects_ahead_m, rects_gap_m, shapes, Shapes};
 use crate::{state::State, terrain::Obb, IN2M};
@@ -27,14 +26,11 @@ pub(super) fn short_end(state: &State, charger: usize, target: usize, name: &str
     // way ends in that lane, the closest end found takes it
     let (tol_m, facing) = (PLACED_TOL_IN * IN2M, Pose { facing_rad: square, ..placed });
     let own = near(state, charger, facing, placed)
-        .then(|| carried(state, charger, ahead(facing, -tol_m), 2.0 * tol_m, &legal)).flatten()
-        .filter(|mv| gap_m(mv) <= closest + SAME_GAP_M && near(state, charger, mv.path.to, placed))
+        .then(|| carried(state, charger, ahead(facing, -tol_m), 2.0 * tol_m, &legal)).flatten().filter(|mv| gap_m(mv) <= closest + SAME_GAP_M && near(state, charger, mv.path.to, placed))
         .or_else(|| near(state, charger, best.path.to, placed).then_some(best));
     let theirs = &state.profile(target).name;
-    Some(own.map(|mv| {
-        let to = mv.path.to;
-        ChargeEnd { side: None, charger: to, target: None, via: to, models: 0, held: false, approach: mv }
-    }).ok_or_else(|| format!("{name}: no way into contact - the charge ends square on the {} of {theirs}, as close as the block can come", arc.label().to_lowercase())))
+    Some(own.map(|mv| ChargeEnd { side: None, charger: mv.path.to, target: None, via: mv.path.to, models: 0, held: false, approach: mv })
+        .ok_or_else(|| format!("{name}: no way into contact - the charge ends square on the {} of {theirs}, as close as the block can come", arc.label().to_lowercase())))
 }
 
 /// `p` carried `m` metres along its own front.
@@ -49,15 +45,13 @@ const SAME_GAP_M: f64 = 1e-5;
 /// The nearest the block can come to the target facing `square` (metres, and the move there): ahead, the one pivot, ahead
 /// as far as it may. The pivot is tried every quarter inch only, so an end behind a very narrow lane can be missed: the
 /// judge is then milder by that much and never refuses a legal end.
-fn closest_end(state: &State, charger: usize, square: f64, reach_m: f64, legal: &dyn Fn(Pose) -> Option<BlockMove>,
-    gap_m: &dyn Fn(&BlockMove) -> f64) -> Option<(f64, BlockMove)> {
+fn closest_end(state: &State, charger: usize, square: f64, reach_m: f64, legal: &dyn Fn(Pose) -> Option<BlockMove>, gap_m: &dyn Fn(&BlockMove) -> f64) -> Option<(f64, BlockMove)> {
     let from = Pose::from(&block(state, charger)?);
     let turn = (square - from.facing_rad).sin().atan2((square - from.facing_rad).cos());
     if turn.abs() > MOVE_TURN_RAD + EPS_RAD {
         return None;
     }
-    let pivots = (0..).map(|k| f64::from(k) * PIVOT_STEP_M).take_while(|&m| m <= reach_m);
-    let pivots = pivots.take_while(|&m| turn != 0.0 || m == 0.0);
+    let pivots = (0..).map(|k| f64::from(k) * PIVOT_STEP_M).take_while(|&m| m <= reach_m).take_while(|&m| turn != 0.0 || m == 0.0);
     pivots.filter_map(|first_m| {
         let turned = Pose { facing_rad: from.facing_rad + turn, ..ahead(from, first_m) };
         carried(state, charger, turned, reach_m - first_m, legal).map(|mv| (gap_m(&mv), mv))
@@ -100,8 +94,7 @@ fn carried(state: &State, charger: usize, from: Pose, most_m: f64, legal: &dyn F
 /// it may not cross between them.
 fn one_model_has_a_way(state: &State, charger: usize, whole: &[usize], reach_m: f64, ground: &Ground) -> bool {
     let others: Vec<Shapes> = (0..state.units())
-        .filter(|v| *v != charger && !state.attached[charger].contains(v) && !whole.contains(v) && state.alive[*v] > 0)
-        .map(|v| shapes(state, v)).collect();
+        .filter(|v| *v != charger && !state.attached[charger].contains(v) && !whole.contains(v) && state.alive[*v] > 0).map(|v| shapes(state, v)).collect();
     let goals: Vec<([f64; 2], Shapes)> = whole.iter().flat_map(|&v| match shapes(state, v) {
         Shapes::Bases(r) => r.into_iter().map(|o| (o.c, Shapes::Bases(vec![o]))).collect::<Vec<_>>(),
         Shapes::Discs(d) => d.into_iter().map(|(c, r)| (c, Shapes::Discs(vec![(c, r)]))).collect(),
@@ -109,15 +102,13 @@ fn one_model_has_a_way(state: &State, charger: usize, whole: &[usize], reach_m: 
     // each member (host or joined Hero) by its own base and its own rules on the ground. Straight from base to base is
     // stricter than the book may allow; a way the search does not find is RG-16b's.
     std::iter::once(charger).chain(state.attached[charger].iter().copied()).any(|member| {
-        let (w, d) = base_m(state, member);
-        let he = [w / 2.0, d / 2.0];
+        let he: [f64; 2] = { let (w, d) = base_m(state, member); [w / 2.0, d / 2.0] };
         state.positions[member].iter().any(|p| goals.iter().any(|(c, goal)| {
             let yaw = (c[0] - p[0]).atan2(c[1] - p[2]);
             let base = rect([p[0], 0.0, p[2]], he, yaw);
             let way_m = rects_ahead_m(std::slice::from_ref(&base), goal);
             let (s, k) = yaw.sin_cos();
-            let swept = Obb { c: [p[0] + s * way_m / 2.0, p[2] + k * way_m / 2.0], he: [he[0], he[1] + way_m / 2.0], yaw,
-                kind: crate::terrain::NONE, slabs: Vec::new() };
+            let swept = Obb { c: [p[0] + s * way_m / 2.0, p[2] + k * way_m / 2.0], he: [he[0], he[1] + way_m / 2.0], yaw, kind: crate::terrain::NONE, slabs: Vec::new() };
             let long = way_m > DIFFICULT_MOVE_CAP_IN * IN2M + EPS_M;
             way_m <= reach_m + EPS_M && others.iter().all(|m| rects_ahead_m(std::slice::from_ref(&base), m) + OVERLAP_M >= way_m)
                 && (ground.sweeps)(&[swept], member, long)
