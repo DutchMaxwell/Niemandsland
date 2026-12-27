@@ -5,7 +5,8 @@ use super::joined_passage::{board, ruled};
 use super::*;
 use crate::activation::{check_move, drop_difficult, Check, Drop};
 use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
-use crate::terrain::{CellParams, PlainTerrain, Terrain, TierGrid, CONTAINER, FOREST};
+use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+use crate::terrain::{CellParams, PlainTerrain, Terrain, TierGrid, CONTAINER, DANGEROUS, FOREST};
 
 const FLYING: &[&str] = &["Flying"];
 const STRIDER: &[&str] = &["Strider"];
@@ -29,12 +30,18 @@ fn house(hero: bool) -> Terrain {
     Terrain::build(&PlainTerrain { solid_cells, tiers, cell_params, ..Default::default() })
 }
 
-/// A Rush straight on: the squad (two models below the line z = 0) and the Hero (above it) as far as told.
-fn dropped(squad: &[&str], hero: &[&str], epoch: u32, t: &Terrain, squad_in: f64, hero_in: f64) -> (Check, bool) {
+/// The squad (two models below the line z = 0) and its Hero (above it).
+fn unit(squad: &[&str], hero: &[&str], epoch: u32) -> (State, Vec<UnitStatic>) {
     let (mut st, statics) = joined("gf", "robot_legions", squad, hero, epoch);
     st.positions[0] = vec![[0.0, 0.0, -1.1 * IN2M], [0.0, 0.0, -3.2 * IN2M]];
     st.positions[1] = vec![[0.0, 0.0, 1.5 * IN2M]];
     ruled(&mut st, |_, _| ());
+    (st, statics)
+}
+
+/// A Rush straight on, the squad and the Hero as far as told.
+fn dropped(squad: &[&str], hero: &[&str], epoch: u32, t: &Terrain, squad_in: f64, hero_in: f64) -> (Check, bool) {
+    let (st, statics) = unit(squad, hero, epoch);
     let placed = [(0, squad_in), (1, hero_in)].into_iter().flat_map(|(u, inches)| st.positions[u].iter().map(move |p| [p[0] + inches * IN2M, p[1], p[2]])).collect();
     let drop = Drop { mode: RUSH, placed, ..Default::default() };
     (check_move(&statics, &st, 0, seams(epoch), t, &drop, true), drop_difficult(&st, 0, t, &drop, seams(epoch)))
@@ -108,5 +115,58 @@ fn a_flyer_pays_for_no_climb() {
             let paid = if who.is_empty() { String::new() } else { format!("{who}: a model moved 14.0\" - the Rush allowance is 12.0\".") };
             assert_eq!(said, paid, "squad {squad:?}, Hero {hero:?}, epoch {epoch}");
         }
+    }
+}
+
+/// The Dangerous Terrain test of a move by hand, answered with `faces`: the squad goes nine inches straight on, the Hero by way of `via`.
+fn tested(on: &(State, Vec<UnitStatic>), t: &Terrain, epoch: u32, inches: f64, via: Option<[f64; 2]>, faces: &[Vec<u8>]) -> DangerousStep {
+    let (st, statics) = on;
+    let from = st.positions[..2].concat();
+    let to: Vec<[f64; 3]> = from.iter().map(|p| [p[0] + inches * IN2M, p[1], p[2]]).collect();
+    let trails = from.iter().zip(&to).enumerate().map(|(i, (a, b))| {
+        let bend = via.filter(|_| i == 2).map(|v| [v[0] * IN2M, v[1] * IN2M]);
+        std::iter::once([a[0], a[2]]).chain(bend).chain(std::iter::once([b[0], b[2]])).collect()
+    }).collect();
+    let args = DangerousArgs { walked: Some((to, if inches > 0.0 { trails } else { vec![] })), ..Default::default() };
+    step_dangerous(statics, st, "a", t, &args, seams(epoch), faces, "auto")
+}
+
+fn owed(step: DangerousStep) -> i64 {
+    match step { DangerousStep::NeedRoll { count, .. } => count, DangerousStep::Done { .. } => 0, other => panic!("{other:?}") }
+}
+
+/// The way counts, not the line between its ends: a Hero who walks a bend through Dangerous Terrain makes the unit test, one who flies does not.
+#[test]
+fn a_bend_through_dangerous_ground_is_tested_for_the_walker() {
+    let t = board(vec![], vec![[16.0, 17.0, f64::from(DANGEROUS)]]);
+    for (squad, hero, below, now) in [(FLYING, NONE, 0, 3), (NONE, FLYING, 3, 0), (NONE, NONE, 3, 3), (FLYING, FLYING, 0, 0)] {
+        for (epoch, dice) in [(NEW - 1, below), (NEW, now)] {
+            let on = unit(squad, hero, epoch);
+            let told = format!("squad {squad:?}, Hero {hero:?}, epoch {epoch}");
+            assert_eq!(owed(tested(&on, &t, epoch, 9.0, Some([4.5, 7.5]), &[])), dice, "{told}");
+            assert_eq!(owed(tested(&on, &t, epoch, 9.0, None, &[])), 0, "straight on: {told}");
+        }
+    }
+}
+
+/// Who stands in it owes the same test whether he stays or walks out.
+#[test]
+fn standing_in_dangerous_ground_and_leaving_it_are_one_test() {
+    let t = board(vec![], vec![[15.0, 15.0, f64::from(DANGEROUS)], [14.0, 15.0, f64::from(DANGEROUS)]]);
+    for (squad, hero, below, now) in [(FLYING, NONE, 0, 3), (NONE, FLYING, 3, 0), (NONE, NONE, 3, 3)] {
+        for (epoch, dice) in [(NEW - 1, below), (NEW, now)] {
+            let on = unit(squad, hero, epoch);
+            assert_eq!([0.0, 9.0].map(|inches| owed(tested(&on, &t, epoch, inches, None, &[]))), [dice; 2], "squad {squad:?}, Hero {hero:?}, epoch {epoch}");
+        }
+    }
+}
+
+/// The test is the whole unit's: the plain Hero triggers it, and the wound falls on a model of his Flying squad.
+#[test]
+fn a_flyer_falls_to_the_test_of_a_hero_on_foot() {
+    let t = board(vec![], vec![[16.0, 15.0, f64::from(DANGEROUS)]]);
+    match tested(&unit(FLYING, NONE, NEW), &t, NEW, 9.0, None, &[vec![1, 6, 6]]) {
+        DangerousStep::Done { state, wounds_landed, .. } => assert_eq!((wounds_landed, state.alive[0], state.alive[1]), (1, 1, 1)),
+        other => panic!("{other:?}"),
     }
 }
