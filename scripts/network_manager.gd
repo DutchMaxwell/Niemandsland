@@ -1298,6 +1298,11 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		var sender := _get_sender()
+		if activated and sender != 0 and sender != HOST_PEER_ID:
+			var owner_slot := int((game_unit as GameUnit).unit_properties.get("player_id", 0))
+			if int(peer_to_slot.get(sender, 0)) != owner_slot:
+				return
 		game_unit.take_activation(activated, activation_round)
 		remote_activation_updated.emit(game_unit)
 
@@ -1427,6 +1432,7 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	regiment.tray.global_position = tray_pos
 	regiment.tray.rotation.y = tray_yaw
 	regiment.tray.place_members(members)
+	regiment.tray.path_preview = {}
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each

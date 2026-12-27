@@ -86,7 +86,9 @@ func _play(level: int) -> void:
 	_armies.game_phase = OPRArmyManager.GamePhase.PLAYING
 
 
-func _drag(tray: RegimentTray, drag_m: Vector3, turn := false, selection: Array = []) -> void:
+func _drag(
+	tray: RegimentTray, drag_m: Vector3, turn := false, selection: Array = [], preview_in := -1.0
+) -> void:
 	var camera: Camera3D = _main.get_viewport().get_camera_3d()
 	var pick: Node3D = UnitUtils.get_game_unit(tray).models[0].node
 	camera.global_position = tray.global_position + Vector3.UP * 1.5
@@ -119,6 +121,9 @@ func _drag(tray: RegimentTray, drag_m: Vector3, turn := false, selection: Array 
 	await Boot.settle(get_tree(), 2)
 	if turn:
 		manager.step_regiment_cursor_rotation(0.1)
+	if preview_in >= 0.0:
+		assert_float(tray.path_preview.get("spent_in", -1.0)).is_equal_approx(preview_in, 0.07)
+		assert_bool(tray.path_preview.get("ok", false)).is_true()
 	Boot.click_canvas(viewport, to, false)
 	await get_tree().create_timer(0.3).timeout
 
@@ -138,6 +143,22 @@ func _logged(part: String) -> bool:
 func _placements_for(guards: GameUnit) -> Array:
 	var tape: Array = CoreActivation._sessions[guards.unit_id]["transcript"]
 	return tape.filter(func(e: Dictionary) -> bool: return e.t == "placed")
+
+
+func test_close_after_the_regiment_tray_was_freed() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var unit := UnitUtils.get_game_unit(blocks[0])
+	_pivot(blocks[0], [30.0])
+	var session: Dictionary = CoreActivation._sessions[unit.unit_id]
+	var drop_id: int = session.drops.back().id
+	_main.object_manager.select_objects([])
+	for model in unit.models:
+		model.node.reparent(blocks[0].get_parent())
+	blocks[0].free()
+	CoreActivation.forget_drop(unit, drop_id)
+	assert_array(session.get("drops", [])).is_empty()
+	CoreActivation.close_session(_main, unit.unit_id)
+	assert_bool(CoreActivation.session_open(unit.unit_id)).is_false()
 
 
 func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
@@ -507,8 +528,10 @@ func _walk_to(tray: RegimentTray, at_m: Vector3) -> void:
 	assert_vector(tray.global_position).is_equal_approx(at_m, Vector3.ONE * 0.002)
 
 
-func _on_table(target_in: float, mode: int) -> Array[RegimentTray]:
-	AiActRecorder.rules_epoch = BLOCK_MOVE
+func _on_table(
+	target_in: float, mode: int, epoch := BLOCK_MOVE, wall := false, forest := false
+) -> Array[RegimentTray]:
+	AiActRecorder.rules_epoch = epoch
 	var army := _list(false, 25)
 	_equip(army.units[0], true)
 	await Import.accept(_main, army)
@@ -532,6 +555,15 @@ func _on_table(target_in: float, mode: int) -> Array[RegimentTray]:
 		_main.object_manager.rotate_selected_group(180.0)
 	assert_float(target.facing_dir().dot(tray.facing_dir())).is_less(-0.99)
 
+	if wall:
+		var overlay: Node3D = _main.terrain_overlay
+		var cell = overlay.world_to_cell(tray.global_position + tray.facing_dir() * (4.0 * INCH_M))
+		overlay.grid_cells[cell] = overlay.TerrainType.CONTAINER
+	if forest:
+		var overlay: Node3D = _main.terrain_overlay
+		var cell = overlay.world_to_cell(guards.models[-1].node.global_position)
+		overlay.grid_cells[cell] = overlay.TerrainType.FOREST
+
 	SoloHarness.start(_main, [2], 1)
 	SoloHarness.instant(_main)
 	SoloHarness.auto_saves(_main)
@@ -539,7 +571,7 @@ func _on_table(target_in: float, mode: int) -> Array[RegimentTray]:
 	SoloHarness.lesson_paused(_main, true)
 	_play(RulesAutomation.Level.AUTOMATIC)
 	GraphicsSettings.enforce_movement_limit = true
-	AiActRecorder.rules_epoch = BLOCK_MOVE
+	AiActRecorder.rules_epoch = epoch
 	assert_bool(CoreActivation.open_session(_main, guards)).is_true()
 	_main.object_manager.select_objects([tray])
 	_main.object_manager.set_movement_cap(mode)
@@ -636,6 +668,100 @@ func test_drop_charge_reaches_the_chosen_front() -> void:
 	assert_object(CoreActivation.last_target).is_same(enemy)
 
 
+func _pivot(tray: RegimentTray, angles: Array) -> void:
+	var manager: ObjectManager = _main.object_manager
+	manager.select_objects([tray])
+	manager.begin_rotation_capture()
+	for degrees in angles:
+		manager.rotate_selected_group(degrees)
+	manager.commit_rotation_capture()
+
+
+func _preview(tray: RegimentTray, legs: int, spent_in: float) -> void:
+	var reply := tray.path_preview
+	assert_array(reply.get("accepted", [])).has_size(legs)
+	assert_float(reply.get("spent_in", -1.0)).is_equal_approx(spent_in, 0.07)
+
+
+func test_path_a_continuous_turn_is_one_pivot_and_a_second_pivot_is_refused() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	var before := tray.rotation.y
+	_pivot(tray, [20.0, 40.0])
+	assert_float(absf(angle_difference(before, tray.rotation.y))).is_equal_approx(
+		deg_to_rad(60.0), 0.001
+	)
+	_preview(tray, 1, 0.0)
+	assert_float(tray.path_preview.get("left_rad", -1.0)).is_equal_approx(0.0, 0.001)
+	var legal := tray.global_transform
+	# Each gesture fits a fresh 90 degree turn. Reversing it would also fit by end pose alone.
+	_pivot(tray, [-45.0])
+	_same(tray, legal)
+	_preview(tray, 1, 0.0)
+	_pivot(tray, [45.0])
+	_same(tray, legal)
+	await _drag(tray, tray.facing_dir() * (2.0 * INCH_M))
+	_preview(tray, 2, 2.0)
+
+
+func test_path_preview_does_not_spend_twice_and_cannot_retrace_an_earlier_leg() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	var start := tray.global_position
+	await _drag(tray, tray.facing_dir() * (2.0 * INCH_M))
+	_walked(tray, start, 2.0)
+	_preview(tray, 1, 2.0)
+	assert_float(tray.path_preview.get("left_in", -1.0)).is_equal_approx(4.0, 0.07)
+	var legal := tray.global_transform
+	await _drag(tray, -tray.facing_dir() * INCH_M)
+	_same(tray, legal)
+	_preview(tray, 1, 2.0)
+	await _drag(tray, tray.facing_dir() * (3.0 * INCH_M), false, [], 5.0)
+	_walked(tray, start, 5.0, 2)
+	_preview(tray, 2, 5.0)
+	assert_float(tray.path_preview.get("left_in", -1.0)).is_equal_approx(1.0, 0.07)
+
+
+func test_path_straight_leg_cannot_cross_the_wall_but_the_block_can_turn() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE, BLOCK_MOVE, true)
+	var tray := blocks[0]
+	var start := tray.global_transform
+	await _drag(tray, tray.facing_dir() * (5.0 * INCH_M))
+	_same(tray, start)
+	_preview(tray, 0, 0.0)
+	_pivot(tray, [30.0])
+	(
+		assert_float(absf(angle_difference(start.basis.get_euler().y, tray.rotation.y)))
+		. is_equal_approx(deg_to_rad(30.0), 0.001)
+	)
+	_preview(tray, 1, 0.0)
+
+
+func test_path_charge_previews_the_alignment_then_forgets_it_on_close() -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 205)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	var gap_m: float = tray.core_pose().anchor.distance_to(blocks[1].core_pose().anchor)
+	await _drag(tray, tray.facing_dir() * (2.0 * INCH_M))
+	# A way to contact is no substitute for placing the block there.
+	var short := tray.global_transform
+	_preview(tray, 1, 2.0)
+	assert_str(CoreActivation.charge_target_refusal(_main, guards, enemy)).contains(
+		"a charge ends in contact"
+	)
+	_same(tray, short)
+	_preview(tray, 1, 2.0)
+	await _drag(tray, tray.facing_dir() * (gap_m - 2.0 * INCH_M))
+	var approach := tray.global_transform
+	_preview(tray, 2, gap_m / INCH_M)
+	assert_str(CoreActivation.charge_target_refusal(_main, guards, enemy)).is_empty()
+	assert_float(tray.path_preview.get("spent_in", -1.0)).is_equal_approx(gap_m / INCH_M, 0.07)
+	_same(tray, approach)
+	CoreActivation.close_session(_main, guards.unit_id)
+	assert_dict(tray.path_preview).is_empty()
+
+
 func test_drop_takeback_restores_separate_marks_for_host_and_hero() -> void:
 	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
 	var tray := blocks[0]
@@ -656,3 +782,120 @@ func test_drop_takeback_restores_separate_marks_for_host_and_hero() -> void:
 	assert_int(guards.unit_properties.get("act_moved_round", -1)).is_equal(previous)
 	assert_int(hero.unit_properties.get("moved_round", -1)).is_equal(previous)
 	assert_bool(hero.unit_properties.has("act_moved_round")).is_false()
+
+
+func test_path_rush_with_one_member_in_forest_has_six_inches_across_pickups() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.RUSH, 205, false, true)
+	var tray := blocks[0]
+	var start := tray.global_position
+	assert_float(tray.path_preview.get("left_in", -1.0)).is_equal_approx(6.0, 0.07)
+	await _drag(tray, tray.facing_dir() * (2.0 * INCH_M))
+	_preview(tray, 1, 2.0)
+	assert_float(tray.path_preview.get("left_in", -1.0)).is_equal_approx(4.0, 0.07)
+	await _drag(tray, tray.facing_dir() * (7.0 * INCH_M))
+	_walked(tray, start, 6.0, 2)
+	_preview(tray, 2, 6.0)
+	assert_float(tray.path_preview.get("left_in", -1.0)).is_equal_approx(0.0, 0.07)
+
+
+func test_path_refused_held_turn_restores_the_last_release() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	await _drag(tray, tray.facing_dir() * (2.0 * INCH_M))
+	var legal := tray.global_transform
+	_pivot(tray, [60.0, 45.0])
+	_same(tray, legal)
+	_preview(tray, 1, 2.0)
+	assert_float(tray.path_preview.get("left_rad", -1.0)).is_equal_approx(PI / 2.0, 0.001)
+	_pivot(tray, [20.0])
+	_preview(tray, 2, 2.0)
+
+
+func test_path_pickup_and_release_include_the_roll_kept_for_this_round() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	CoreActivation.close_session(_main, guards.unit_id)
+	guards.unit_properties["bounding_roll"] = {
+		"round": _armies.current_round, "in": 2.0, "rule": "Bounding"
+	}
+	assert_bool(CoreActivation.open_session(_main, guards)).is_true()
+	assert_float(CoreActivation.rolled_inches(guards)).is_equal(2.0)
+	var start := tray.global_position
+	await _drag(tray, tray.facing_dir() * (7.0 * INCH_M))
+	_walked(tray, start, 7.0)
+	_preview(tray, 1, 7.0)
+	assert_float(tray.path_preview.get("left_in", -1.0)).is_equal_approx(1.0, 0.07)
+
+
+func test_r_release_records_the_confirmed_turn_once() -> void:
+	var tray := (await _on_table(22.0, ObjectManager.MovementCap.ADVANCE))[0]
+	var manager: ObjectManager = _main.object_manager
+	var camera := _main.get_viewport().get_camera_3d()
+	var aim := tray.to_global(Vector3(0.08, 0, 0.08))
+	var pointer := manager.get_cursor_table_position()
+	camera.global_position += Vector3(aim.x - pointer.x, 0, aim.z - pointer.z)
+	await Boot.settle(get_tree(), 2)
+	var before := tray.rotation.y
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.keycode = KEY_R
+	key.pressed = true
+	manager._unhandled_input(key)
+	await Boot.settle(get_tree(), 3)
+	key.pressed = false
+	manager._unhandled_input(key)
+	assert_float(rad_to_deg(angle_difference(before, tray.rotation.y))).is_equal_approx(45.0, 0.1)
+	var unit := UnitUtils.get_game_unit(tray)
+	var rows := _placements_for(unit)
+	assert_array(rows).has_size(1)
+	if not rows.is_empty():
+		assert_array(rows[0].get("trace", [])).has_size(1)
+		assert_float(rows[0].pose.facing).is_equal_approx(tray.rotation.y, 0.001)
+	assert_array(CoreActivation._sessions[unit.unit_id].get("drops", [])).has_size(1)
+
+
+func _overruns() -> int:
+	var lines: Array = _main.battle_log.entries()
+	return (
+		lines.filter(func(line) -> bool: return str(line.text).contains("the block moved")).size()
+	)
+
+
+func test_soft_limit_warns_once_and_restarts_the_guide_from_start() -> void:
+	var tray := (await _on_table(22.0, ObjectManager.MovementCap.ADVANCE))[0]
+	GraphicsSettings.enforce_movement_limit = false
+	var start := tray.global_position
+	await _drag(tray, tray.facing_dir() * (8.0 * INCH_M))
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(8.0, 0.05)
+	assert_int(_overruns()).is_equal(1)
+	assert_bool(_logged("Drop refused")).is_false()
+	await _drag(tray, tray.facing_dir() * (-3.0 * INCH_M))
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(5.0, 0.05)
+	assert_int(_overruns()).is_equal(1)
+	assert_bool(tray.path_preview.get("ok", false)).is_true()
+	_preview(tray, 1, 5.0)
+	assert_float(tray.path_preview.get("left_in", -1.0)).is_equal_approx(1.0, 0.05)
+
+
+func test_soft_limit_still_refuses_a_sideways_rush() -> void:
+	var tray := (await _on_table(22.0, ObjectManager.MovementCap.RUSH))[0]
+	GraphicsSettings.enforce_movement_limit = false
+	var start := tray.global_transform
+	await _drag(tray, tray.global_basis.x * (2.0 * INCH_M))
+	_same(tray, start)
+	assert_bool(_logged("Rush moves ahead only Drop refused.")).is_true()
+	assert_int(_overruns()).is_zero()
+
+
+func test_incoming_facing_clears_the_open_preview() -> void:
+	var tray := (await _on_table(22.0, ObjectManager.MovementCap.ADVANCE))[0]
+	var unit := UnitUtils.get_game_unit(tray)
+	assert_bool(tray.path_preview.is_empty()).is_false()
+	var yaw := tray.rotation.y + 0.5
+	_main.network_manager.sync_regiment_pose(
+		unit.unit_id, tray.global_position, yaw, tray.member_offsets()
+	)
+	assert_float(angle_difference(yaw, tray.rotation.y)).is_equal_approx(0.0, 0.001)
+	assert_bool(tray.path_preview.is_empty()).is_true()
+	assert_bool(CoreActivation.session_open(unit.unit_id)).is_true()

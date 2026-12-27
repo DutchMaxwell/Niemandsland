@@ -16,6 +16,7 @@ const MEMBER_META := "regiment_tray"
 
 # === Public state ===
 
+var path_preview: Dictionary = {}
 var frontage: int = 5
 
 ## Starting size for the core and for the earlier, fixed-depth slot grid.
