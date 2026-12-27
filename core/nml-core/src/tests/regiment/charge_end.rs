@@ -153,7 +153,7 @@ fn a_lone_target_keeps_the_contact_pose_and_an_unreachable_one_is_refused() {
     assert_eq!((end.side, end.charger, end.target), (None, end.approach.path.to, None));
     let mut blocked = facing_off(10, 10, 5, [0.0, 11.0], 180.0);
     put(&mut blocked, 2, 1, 1, [0.0, 6.0], 0.0);
-    let why = format!("A: a block may never move through another unit ({})", blocked.roster.keys[2]);
+    let why = format!("A: a block may never move through another unit ({})", blocked.profile(2).name);
     assert_eq!(charge_end(&blocked, 0, 1, "A", 12.0, false, &TABLE).unwrap_err(), why);
 }
 

@@ -27,12 +27,18 @@ const RUNTIME_PANELS: Array[String] = [
 ## assets land on R2 + in the manifest, SandboxTerrainProp picks them up on its next rebuild.
 const FLOOR_PANELS: Array[String] = ["floor_base", "floor_platform"]
 
+## Panels kept as textures, about 3 MB each: the walls and floors of two themes. One more starts anew; what is on a board
+## stays there.
+const KEPT_PANELS := 22
+
 # === Private variables ===
 
 var _downloader: AssetDownloadManager = null
 var _panels: Dictionary = {}    # panel name -> { url, sha256, size }
 var _base_url: String = ""      # optional prefix for relative entry URLs
-var _textures: Dictionary = {}  # panel name -> Texture2D (decoded once, then reused)
+## Cached file -> Texture2D, decoded once per program: the table and the main menu's board wear the same panels.
+static var _textures := {}
+static var _decoded := {}   # the last decoded file -> its Image, see get_image()
 
 # === Lifecycle ===
 
@@ -115,20 +121,36 @@ func ensure_all_panels(theme_prefix: String = "") -> bool:
 ## Decoded texture for a cached panel (mipmapped; decoded once, then reused).
 ## Returns null if the panel is not cached or fails to decode.
 func get_texture(panel: String) -> Texture2D:
-	if _textures.has(panel):
-		return _textures[panel]
 	var path := get_cached_path(panel)
 	if path.is_empty():
 		return null
-	var bytes := FileAccess.get_file_as_bytes(path)
-	var img := Image.new()
-	if img.load_webp_from_buffer(bytes) != OK:
-		push_warning("RuinsLibrary: failed to decode panel '%s' from %s" % [panel, path])
+	if _textures.has(path):
+		return _textures[path]
+	var img := get_image(panel)
+	if img == null:
 		return null
 	img.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(img)
-	_textures[panel] = tex
-	return tex
+	if _textures.size() >= KEPT_PANELS:
+		_textures.clear()
+	_textures[path] = ImageTexture.create_from_image(img)
+	_decoded.clear()
+	return _textures[path]
+
+
+## The pixels of a cached panel, from its file; null when it is not cached. Whoever measures a panel takes these: its
+## texture would have to be read back from the graphics card. The last one stays for the get_texture() that follows.
+func get_image(panel: String) -> Image:
+	var path := get_cached_path(panel)
+	if path.is_empty():
+		return null
+	if _decoded.has(path):
+		return _decoded[path]
+	var img := Image.new()
+	if img.load_webp_from_buffer(FileAccess.get_file_as_bytes(path)) != OK:
+		push_warning("RuinsLibrary: failed to decode panel '%s' from %s" % [panel, path])
+		return null
+	_decoded = {path: img}
+	return img
 
 # === Private helpers ===
 

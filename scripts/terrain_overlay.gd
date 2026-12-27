@@ -395,8 +395,7 @@ var _ruins_wall_material: Material = null
 var _ruins_library: RuinsLibrary = null
 var _stone_blocker := preload("res://scripts/visual/stone_blocker.gd").new()
 var _ruin_panel_materials: Dictionary = {}
-var _ruin_panel_profiles: Dictionary = {}    # panel name -> PackedFloat32Array strip heights
-var _ruin_panel_hole_rects: Dictionary = {}  # panel name -> Array[Rect2] interior openings
+static var _ruin_panel_shapes := {}   # cached panel file -> [strip heights, interior openings]
 
 ## On-demand tree billboard delivery (R2) + per-panel material cache. The last placed
 ## objects are kept so fallback trees can upgrade to textured ones once cached.
@@ -2232,6 +2231,7 @@ func _create_shell_wall(segment: Dictionary, length_inches: float, cap_neg_x: bo
 
 	var panel := _panel_for_segment(segment)
 	var mirrored := panel.begins_with("crumble") and _crumble_needs_flip(segment)
+	_ruin_panel_shape(panel)   # before the material: both then take the one decoded picture
 	# Sub-3" free-wall segments show their matching horizontal slice of the panel so the
 	# stone course scale + alignment stay identical to full segments (§6 gotcha #3).
 	var u_width := length_inches / GRID_SIZE_INCHES
@@ -2392,26 +2392,24 @@ func _panel_for_segment(segment: Dictionary) -> String:
 	return _RUIN_SOLID_PANELS[rng.randi() % _RUIN_SOLID_PANELS.size()]
 
 
-## Cached alpha-top profile of a panel: RUIN_CAP_STRIPS height fractions (1.0 = full).
+## Alpha-top profile of a panel: RUIN_CAP_STRIPS height fractions (1.0 = full).
 func _ruin_panel_profile(panel: String) -> PackedFloat32Array:
-	var themed := _prop_theme + panel
-	if _ruin_panel_profiles.has(themed):
-		return _ruin_panel_profiles[themed]
-	var tex: Texture2D = _ruins_library.get_texture(themed) if _ruins_library != null else null
-	var profile := _alpha_top_profile(tex.get_image() if tex != null else null, RUIN_CAP_STRIPS)
-	_ruin_panel_profiles[themed] = profile
-	return profile
+	return _ruin_panel_shape(panel)[0]
 
 
-## Cached interior see-through openings of a panel (normalized texture-UV rects).
+## Interior see-through openings of a panel (normalized texture-UV rects).
 func _ruin_panel_hole_list(panel: String) -> Array[Rect2]:
+	return _ruin_panel_shape(panel)[1]
+
+
+## [profile, openings] of a panel, measured once per file and program. A panel without a file is solid until it is there.
+func _ruin_panel_shape(panel: String) -> Array:
 	var themed := _prop_theme + panel
-	if _ruin_panel_hole_rects.has(themed):
-		return _ruin_panel_hole_rects[themed]
-	var tex: Texture2D = _ruins_library.get_texture(themed) if _ruins_library != null else null
-	var holes := _alpha_interior_holes(tex.get_image() if tex != null else null)
-	_ruin_panel_hole_rects[themed] = holes
-	return holes
+	var file := _ruins_library.get_cached_path(themed) if _ruins_library != null else ""
+	if not _ruin_panel_shapes.has(file):
+		var img := _ruins_library.get_image(themed) if not file.is_empty() else null
+		_ruin_panel_shapes[file] = [_alpha_top_profile(img, RUIN_CAP_STRIPS), _alpha_interior_holes(img)]
+	return _ruin_panel_shapes[file]
 
 
 ## Top stone silhouette of a panel: for each of `strips` vertical strips, the fraction of

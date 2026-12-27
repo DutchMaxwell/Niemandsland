@@ -34,13 +34,25 @@ func after_test() -> void:
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 
 
+@warning_ignore("unused_parameter")
 func test_no_code_of_the_menu_goes_on_without_a_tree(timeout := 120000) -> void:
+	await _leave_for_the_table()
+
+
+## The table's scene can still be loaded when the menu asks for it: then the menu leaves in the same frame, without a wait of its own.
+@warning_ignore("unused_parameter")
+func test_nor_when_the_table_is_loaded_already(timeout := 120000) -> void:
+	var held: PackedScene = load(E2EBoot.MAIN_SCENE)
+	await _leave_for_the_table()
+	assert_object(held).is_not_null()
+
+
+func _leave_for_the_table() -> void:
 	var seen := {"turns": 0, "without_tree": 0}
+	_wait_in_the_menu(seen)   # before the hand-over and with one turn behind it, so the count is never empty
+	await get_tree().process_frame
 	_menu.call("_transition_to_game")
-	var late := BackToMenu.LateWait.new()   # after the menu's own wait, so its turn comes after the menu's in every frame
-	late.seen = seen
-	_menu.add_child(late)
-	late.run()
+	_wait_in_the_menu(seen)   # after the menu's own wait, so its turn comes after the menu's in every frame
 	var deadline := Time.get_ticks_msec() + 60000
 	while not _at_the_table() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
@@ -49,6 +61,13 @@ func test_no_code_of_the_menu_goes_on_without_a_tree(timeout := 120000) -> void:
 	assert_bool(is_instance_valid(_menu)).override_failure_message("the menu is still there").is_false()
 	assert_int(seen.turns).override_failure_message("the wait in the menu never had a turn").is_greater(0)
 	assert_int(seen.without_tree).override_failure_message("code of the menu went on after the menu had left the tree").is_equal(0)
+
+
+func _wait_in_the_menu(seen: Dictionary) -> void:
+	var wait := BackToMenu.LateWait.new()
+	wait.seen = seen
+	_menu.add_child(wait)
+	wait.run()
 
 
 func _at_the_table() -> bool:

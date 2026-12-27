@@ -257,6 +257,16 @@ pub(crate) fn toll(&self) -> Toll {
 
     /// Post-charge snap result: None when the stage is not entered.
     pub fn snap_charge(&mut self, state: &State, target: usize, rules_epoch: u32) -> Option<f64> {
+        self.snap_charge_with(state, None, 0, target, rules_epoch)
+    }
+
+    /// From `PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT`: `snap_charge` with the board, so the last step into contact is held
+    /// to the 6" Difficult Terrain cap (`si` = the acting unit of `self.movers`).
+    pub fn snap_charge_on(&mut self, state: &State, t: &Terrain, si: usize, target: usize, rules_epoch: u32) -> Option<f64> {
+        self.snap_charge_with(state, Some(t), si, target, rules_epoch)
+    }
+
+    fn snap_charge_with(&mut self, state: &State, t: Option<&Terrain>, si: usize, target: usize, rules_epoch: u32) -> Option<f64> {
         if !rule_on(rules_epoch, EPOCH_6_TABLE_RULES) { return None; }
         if let Some((u, _)) = self.pose {
             let mut landed = state.clone();
@@ -265,7 +275,7 @@ pub(crate) fn toll(&self) -> Toll {
         }
         let pose = ChargePose { state, positions: &self.end };
         if rule_on(rules_epoch, EPOCH_77_CHARGE_CAP) { // #183: each model spends its OWN leftover (GF 3.6 p.9)
-            let (snap, delta, moving) = pose.snap_per_model(&self.movers, &movers_of(state, target), &self.arcs(), self.budget_in)?;
+            let (snap, delta, moving) = pose.snap_per_model(&self.movers, &movers_of(state, target), &self.arcs(), self.budget_in, t, si, rules_epoch)?;
             for (p, _) in self.end.iter_mut().zip(&moving).filter(|(_, m)| **m) { *p = geom::add(*p, delta); }
             return Some(snap);
         }
@@ -378,7 +388,9 @@ fn nearest(&self, from: &[Mover], to: &[Mover]) -> (f64, V2) {
 /// #183 `SoloController.snap_charge_per_model`: the picked model closes its residual, movers whose own leftover covers
 /// the snap go with it, one that would land on a staying or foreign base stays (fixed point, lowest index first).
 /// `(snap, delta, moving)`; snap < 0 = the residual when no model may close or the picked one must stay.
-fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band_in: f64) -> Option<(f64, V3, Vec<bool>)> {
+#[allow(clippy::too_many_arguments)]
+fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band_in: f64, t: Option<&Terrain>, acting: usize,
+    rules_epoch: u32) -> Option<(f64, V3, Vec<bool>)> {
     let (state, n, eps) = (self.state, from.len(), crate::sim::BASE_CONTACT_EPSILON_IN);
     let at = |i: usize| self.positions.get(i).copied().unwrap_or_else(|| pos_of(state, from[i]));
     let near: Vec<(f64, V2)> = (0..n).map(|i| ChargePose { state, positions: &[at(i)] }.nearest(&from[i..=i], to)).collect();
@@ -396,10 +408,20 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band_in: f6
         && !state.dormant[u] && !state.aircraft[u]).flat_map(|u| (0..state.positions[u].len()).map(move |model| Mover { unit: u, model })).collect();
     let overlap = |a: V3, ma: Mover, b: V3, mb: Mover| geom::pair_gap_m(a, radius_of(state, ma), state.base_shape(ma.unit),
         b, radius_of(state, mb), state.base_shape(mb.unit)) / IN2M < -SNAP_OVERLAP_TOL_IN;
+    let step_in = geom::length(delta) as f64 / IN2M;
     loop {
         let end = |i: usize, mv: &[bool]| if mv[i] { geom::add(at(i), delta) } else { at(i) };
-        let drop = (0..n).find(|&i| moving[i] && ((0..n).any(|j| !moving[j] && overlap(end(i, &moving), from[i], at(j), from[j]))
-            || ext.iter().any(|e| overlap(end(i, &moving), from[i], pos_of(state, *e), *e))));
+        let crosses = |i: usize, mv: &[bool]| mv[i] && t.is_some_and(|t| contact_over_difficult_cap(state, t, acting, from[i],
+            at(i), geom::add(at(i), delta), rules_epoch));
+        let touched = (0..n).any(|i| crosses(i, &moving));
+        let own_over = |i: usize| arcs.get(i).copied().unwrap_or(0.0) + step_in > DIFFICULT_MOVE_CAP_IN + eps;
+        let over = touched && (0..n).any(|j| if moving[j] { own_over(j) } else { arcs.get(j).copied().unwrap_or(0.0) > DIFFICULT_MOVE_CAP_IN + eps });
+        let over_cap = |i: usize| over && crosses(i, &moving);
+        let drop = (0..n).find(|&i| i != p && moving[i] && over_cap(i))
+            .or_else(|| (0..n).find(|&i| touched && moving[i] && own_over(i)))
+            .or_else(|| (0..n).find(|&i| moving[i] && (over_cap(i)
+            || (0..n).any(|j| !moving[j] && overlap(end(i, &moving), from[i], at(j), from[j]))
+            || ext.iter().any(|e| overlap(end(i, &moving), from[i], pos_of(state, *e), *e)))));
         match drop { None => break, Some(d) if d == p => return stay(-gap), Some(d) => moving[d] = false }
     }
     Some((gap, delta, moving))
@@ -1899,6 +1921,10 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         dangerous = starts.iter().zip(&planned).enumerate().map(|(i, (&a, &b))|
             self.crosses_dangerous(&[a, b], radii_m.get(i).copied().unwrap_or(0.0))).collect();
     }
+    if walked && rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_DANGEROUS_WALKED_PATH) {
+        dangerous = trails.iter().enumerate().map(|(i, leg)|
+            self.crosses_dangerous(leg, radii_m.get(i).copied().unwrap_or(0.0))).collect();
+    }
     if walked || (regroup_133 && arc_in * IN2M > OVERLAP_EPS_M) {
         self.danger_notes(&mut notes, route.as_ref().unwrap_or(&trails), radii_m);
     }
@@ -2018,6 +2044,17 @@ pub(crate) fn leg_crosses(leg: &[V2], r: f64, t: &Terrain, class: fn(i32) -> boo
     false
 }
 
+/// From `PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT`: does the last step into contact `from` -> `to` (world metres) enter
+/// Difficult ground with the whole base while the unit (`over_cap`: the longest way of all its movers, their part of
+/// this step included) would pass the 6" cap? A unit that ignores Difficult ground (Strider or Flying,
+/// `sim::ignores_difficult`) is never held.
+fn contact_over_difficult_cap(state: &State, t: &Terrain, acting: usize, m: Mover, from: V3, to: V3,
+    rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT)
+        && !ignores_difficult(state, acting, rules_epoch)
+        && leg_crosses(&[t.to_inch(from), t.to_inch(to)], radius_of(state, m), t, terrain::is_difficult, rules_epoch)
+}
+
 /// `SoloController._charge_move` through `Move::execute`, for ONE
 /// charge. `None` = the port declines and the caller keeps its rigid move: no
 /// board, no models on one side, or a target with nothing left to charge.
@@ -2065,16 +2102,29 @@ pub struct MoveRules {
     pub rules_epoch: u32,
 }
 
+/// True when a charge mover stands in Difficult ground or its way from `from` to `to` crosses it; from 241 the whole unit
+/// is held to the 6" cap because the cap belongs to the unit.
+fn way_enters_difficult(state: &State, t: &Terrain, acting: usize, m: Mover, from: [f64; 3], to: [f64; 3],
+    rules_epoch: u32) -> bool {
+    if !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT)
+        || ignores_difficult(state, acting, rules_epoch) || !t.is_valid() { return false; }
+    let (from_m, to_m) = (geom::to_f32(from), geom::to_f32(to));
+    let r = radius_of(state, m);
+    terrain::base_in_terrain(to_m, r, t, terrain::is_difficult)
+        || leg_crosses(&[t.to_inch(from_m), t.to_inch(to_m)], r, t, terrain::is_difficult, rules_epoch)
+}
+
 impl MoveRules {
 /// Apply the same snap to the simulator's surviving models, after movement hazards.
 /// #183 (`EPOCH_77_CHARGE_CAP`): `snap_charge_state` with each mover's own trail length (`Landing::arcs`, movers order).
 /// Answers the snap and how many models stayed at their band (the table's `last_snap_stayed`).
-pub(crate) fn snap_charge_state_per_model(self, state: &mut State, si: usize, ci: usize, arcs: &[f64], band_in: f64,
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn snap_charge_state_per_model(self, state: &mut State, t: &Terrain, si: usize, ci: usize, arcs: &[f64], band_in: f64,
     hero_attach: bool) -> Option<(f64, usize)> {
     if let Some(snap) = super::block::block_snap(state, si, ci, self.rules_epoch) { return Some((snap, 0)); }
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ci));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ci); }
-    let (snap, delta, moving) = ChargePose { state, positions: &[] }.snap_per_model(&from, &to, arcs, band_in)?;
+    let (snap, delta, moving) = ChargePose { state, positions: &[] }.snap_per_model(&from, &to, arcs, band_in, Some(t), si, self.rules_epoch)?;
     for (m, _) in from.iter().zip(&moving).filter(|(_, mv)| **mv) {
         state.positions[m.unit][m.model] = geom::to_f64(geom::add(pos_of(state, *m), delta));
     }
@@ -2116,7 +2166,14 @@ pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &
         (from.iter().map(|m| state.positions[m.unit][m.model]).collect(),
             (0..from.len()).map(|i| (band_in - arcs.get(i).copied().unwrap_or(band_in)).max(0.0)).collect())
     };
-    self.charge_close_in_from(state, t, si, ti, origin, budget, band_in, hero_attach, toll)
+    let cap = if !ignores_difficult(state, si, self.rules_epoch)
+        && from.iter().enumerate().any(|(i, m)| way_enters_difficult(state, t, si, *m, origin[i], state.positions[m.unit][m.model], self.rules_epoch)) {
+        band_in.min(super::close_in::DIFFICULT_CAP_IN)
+    } else { band_in };
+    let budget = if cap < band_in {
+        if lined { vec![cap; from.len()] } else { (0..from.len()).map(|i| (cap - arcs.get(i).copied().unwrap_or(cap)).max(0.0)).collect() }
+    } else { budget };
+    self.charge_close_in_from(state, t, si, ti, origin, budget, cap, hero_attach, toll)
 }
 
 /// `charge_close_in_state` with the origins (WORLD metres, movers order) and the allowances (inches) given - what the table's
@@ -2262,11 +2319,20 @@ pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
 /// declaration, the search and the door read one landing. `None`: no legal way into contact, the charge is not declared.
 fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci: usize) -> Option<Landing> {
     let (mut snapped, mut closed) = (land.clone(), land.clone());
-    let paid = snapped.snap_charge(state, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
+    let paid = snapped.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
     if paid && self.charge_allowed(state, t, &snapped) { return Some(land.clone()); }
-    let done = self.close_charge(state, t, &mut closed, si, ci) && closed.snap_charge(state, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
+    let cap = self.cap_after_snap(state, t, &snapped, si);
+    let done = self.close_charge_capped(state, t, &mut closed, si, ci, cap)
+        && closed.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
     done.then_some(closed)
 }
+
+    fn cap_after_snap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
+        land.movers.iter().enumerate().any(|(i, m)| {
+            let Some(&to) = land.end.get(i) else { return false };
+            way_enters_difficult(state, t, si, *m, state.positions[m.unit][m.model], geom::to_f64(to), self.rules_epoch)
+        })
+    }
 
 /// Does the judge (`legal::move_new_illegal`) accept this charge landing?
 fn charge_allowed(self, state: &State, t: &Terrain, land: &Landing) -> bool {
@@ -2277,10 +2343,15 @@ fn charge_allowed(self, state: &State, t: &Terrain, land: &Landing) -> bool {
 /// again through ruins and then across Dangerous ground (from `EPOCH_199_MARK_GRANTS`), and the unit takes its one Dangerous
 /// test for this charge (GF / AoF 3.6.1). Counts the models moved in `notes.closed_in`; false = not taken, `land` as it was.
 pub fn close_charge(self, state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize) -> bool {
+    let capped = self.cap_after_snap(state, t, land, si);
+    self.close_charge_capped(state, t, land, si, ti, capped)
+}
+
+fn close_charge_capped(self, state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize, capped: bool) -> bool {
     let (before, owed) = (land.end.clone(), land.toll());
     for toll in [Toll::Free, Toll::Unstable, Toll::Dangerous].into_iter().filter(|x| *x >= owed) {
         if toll > owed && (!rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) || self.charge_allowed(state, t, land)) { break; }
-        let n = self.charge_close_in_at(state, t, land, si, ti, toll);
+        let n = self.charge_close_in_at(state, t, land, si, ti, toll, capped);
         if self.charge_allowed(state, t, land) {
             land.notes.closed_in = land.notes.closed_in.max(n);
             if toll > owed {
@@ -2298,11 +2369,13 @@ pub fn close_charge(self, state: &State, t: &Terrain, land: &mut Landing, si: us
 /// The close-in (`close_in::table_charge_close_in`) on `land`: the charger stands at the landing on a copy of `state`, each
 /// model starts from where it stood before the move with the charge's granted band, and the models it moves are written
 /// back into `land.end` (the published trails then end there too). Returns the models moved.
-fn charge_close_in_at(self, state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize, toll: Toll) -> usize {
+#[allow(clippy::too_many_arguments)]
+fn charge_close_in_at(self, state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize, toll: Toll, capped: bool) -> usize {
     let mut landed = state.clone();
     for (m, p) in land.movers.iter().zip(&land.end) { landed.positions[m.unit][m.model] = geom::to_f64(*p); }
     let origins: Vec<[f64; 3]> = land.movers.iter().map(|m| state.positions[m.unit][m.model]).collect();
-    let Some((n, out)) = super::close_in::table_charge_close_in(&landed, t, si, ti, &origins, land.budget_in, toll, self.rules_epoch)
+    let band_in = if capped { land.budget_in.min(super::close_in::DIFFICULT_CAP_IN) } else { land.budget_in };
+    let Some((n, out)) = super::close_in::table_charge_close_in(&landed, t, si, ti, &origins, band_in, toll, self.rules_epoch)
     else { return 0 };
     for (m, p) in land.movers.iter().zip(land.end.iter_mut()) { *p = pos_of(&out, *m); }
     n
@@ -2902,7 +2975,7 @@ pub(crate) mod tests {
     /// A 6x4 ft board with ONE painted DANGEROUS cell at the origin. `type_at`
     /// indexes `floor(x / cell_m + half_grid)`, and a 72"x48" table's grid is 30
     /// cells wide, so the cell holding world (0, 0) is (15, 15).
-    fn dangerous_board() -> Terrain {
+    pub(crate) fn dangerous_board() -> Terrain {
         Terrain::build(&PlainTerrain {
             cells: vec![[15.0, 15.0, terrain::DANGEROUS as f64]],
             sandbox: Vec::<Obb>::new(),
