@@ -12,7 +12,7 @@ use crate::sim::{reply_threat_core_with, ReplyOpts};
         "acts_charge_ev_vintage.jsonl",
     ];
 
-    fn opts_set() -> Vec<ReplyOpts> {
+    fn opts_set() -> Vec<ReplyOpts<'static>> {
         let d = ReplyOpts::default();
         vec![
             d,

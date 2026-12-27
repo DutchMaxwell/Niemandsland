@@ -14924,8 +14924,8 @@ const REPLY_ADVANCE_IN: f64 = 6.0;
 
 /// Inventory T03: the gap and the live charge reach of enemy `e` against `m` (`gate::own_charge_in`). Of a joined unit whose members move
 /// by their own rules the one with the most to spare.
-fn speed_charge_in(statics: &[UnitStatic], state: &State, e: usize, m: usize, rules_epoch: u32) -> (f64, f64) {
-    let of = |who: usize| (range_gap_in(state, &state.positions[who], who, m).max(0.0), crate::gate::own_charge_in(state, statics, None, who, m));
+fn speed_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, e: usize, m: usize, rules_epoch: u32) -> (f64, f64) {
+    let of = |who: usize| (range_gap_in(state, &state.positions[who], who, m).max(0.0), crate::gate::own_charge_in(state, statics, board, who, m));
     crate::model_allowance::members(state, e, rules_epoch).into_iter().map(of).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).unwrap_or(of(e))
 }
 
@@ -14954,8 +14954,10 @@ pub fn reply_threat_with(statics: &[UnitStatic], state: &State, player: i64, v2:
 /// they neither advance-shoot nor charge. The last two only matter with `v2` (they gate its extras)
 /// except `skip_activated`, which stands alone.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct ReplyOpts {
+pub struct ReplyOpts<'a> {
     pub v2: bool,
+    /// The ground the enemies stand on, for a joined unit whose members move by their own rules (`gate::own_charge_in`).
+    pub board: Option<&'a Terrain>,
     /// Inventory C01: the enemy's volley distance is the base-edge gap (`range_gap_in`).
     pub range_edge: bool,
     pub skip_activated: bool,
@@ -15077,7 +15079,7 @@ fn reply_threat_core_with(
             // T03-T06: off = the fixed 12" / 6" bands on the centre distance; on = the enemy's live bands,
             // the base-edge gap for the charge, and no charge against an Aircraft.
             let (charge_gap, charge_reach) = if o.by_speed {
-                speed_charge_in(statics, state, e, m, rules_epoch)
+                speed_charge_in(statics, state, o.board, e, m, rules_epoch)
             } else {
                 (d, REPLY_CHARGE_IN)
             };

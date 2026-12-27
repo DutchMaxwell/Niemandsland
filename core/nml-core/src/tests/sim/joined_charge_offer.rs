@@ -113,11 +113,29 @@ fn the_estimate_is_the_slower_members_distance() {
 fn the_reply_counts_the_member_who_reaches() {
     for (squad, hero, front) in [(&[][..], &["Fast"][..], 1), (&["Fast"], &[], 0)] {
         let (st, statics) = board(squad, hero, front, 13.0, NEW);
-        let (gap, reach) = speed_charge_in(&statics, &st, 0, 2, NEW);
+        let (gap, reach) = speed_charge_in(&statics, &st, None, 0, 2, NEW);
         assert!(gap <= reach, "squad {squad:?}, Hero {hero:?}: {gap} of {reach}");
         let (st, statics) = board(squad, hero, front, 17.0, NEW);
-        let (gap, reach) = speed_charge_in(&statics, &st, 0, 2, NEW);
+        let (gap, reach) = speed_charge_in(&statics, &st, None, 0, 2, NEW);
         assert!(gap > reach, "squad {squad:?}, Hero {hero:?}: {gap} of {reach}");
+    }
+}
+
+/// It counts the ground that member stands on: beside a wood Grounded Speed takes its bearer the 13 inches, on open ground nobody gets there.
+#[test]
+fn the_reply_counts_the_ground_the_member_stands_on() {
+    for bearer in [0, 1] {
+        let (mut st, mut statics) = board(&[], &[], bearer, 13.0, NEW);
+        statics[1].melee = statics[0].melee.clone();
+        statics.iter_mut().for_each(|s| s.shoot.clear()); // the melee alone
+        statics[bearer].grounded_speed = Some(crate::unit::GroundedSpeedSpec { advance_mod: 2, rush_mod: 4, terrain_within_in: 1.0 });
+        st.positions[..3].iter_mut().flatten().for_each(|p| p[0] += 1.6 * IN2M); // beside the wood, not in it
+        let feared = |ground: &crate::terrain::Terrain| {
+            let o = ReplyOpts { v2: true, by_speed: true, board: Some(ground), ..ReplyOpts::default() };
+            reply_threat_core(&statics, &st, st.player[2], NEW, o)[2]
+        };
+        assert_eq!(feared(&super::lent_moves::open_ground()), 0.0, "open ground, bearer {bearer}");
+        assert!(feared(&wood(-3, 0)) > 0.0, "beside the wood, bearer {bearer}");
     }
 }
 
