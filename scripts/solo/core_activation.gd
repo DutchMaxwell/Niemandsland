@@ -4700,7 +4700,7 @@ static func close_session(main, unit_id: String, over := true) -> void:
 	if gu != null and gu.is_activated:
 		_ended[unit_id] = [main.opr_army_manager.current_round, _sessions[unit_id].get("told", 0), _sessions[unit_id].get("table", [])]
 	elif over:
-		_tell_start(main, null, _sessions[unit_id]["nr"])
+		_tell_start(main, null, _sessions[unit_id].get("nr", 0))
 	var sc: SoloController = main.solo_controller if main != null else null
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core != null:
