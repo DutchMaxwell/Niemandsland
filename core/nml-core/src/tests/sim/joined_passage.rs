@@ -115,17 +115,21 @@ fn landed(rules: (&[&str], &[&str]), hero: bool, ends: &[[f64; 2]], arcs: &[f64]
 }
 
 /// The gap of every charger to the enemy after the close-in of that charge: as the unit on the table takes it, and as a planned landing does.
-fn both_ways((start, end): &(State, State), arcs: &[f64], band: &ChargeBand, t: &Terrain, epoch: u32) -> [Vec<f64>; 2] {
+/// `step_in`: the last inches of the first charger were his step into contact, which no trail shows.
+fn both_ways((start, end): &(State, State), (arcs, step_in): (&[f64], f64), band: &ChargeBand, t: &Terrain, epoch: u32) -> [Vec<f64>; 2] {
     let on = crate::mv::step::MoveRules { rules_epoch: epoch };
     let foe = start.positions[2][0];
     let gaps = |ps: Vec<[f64; 3]>| ps.iter().map(|p| (p[0] - foe[0]).hypot(p[2] - foe[2]) / IN2M - 1.0).collect::<Vec<f64>>();
-    let mut table = end.clone();
-    on.charge_close_in_state(&mut table, start, t, 0, 2, arcs, band, true, Toll::Free);
+    let (mut table, mut before, mut trails) = (end.clone(), end.clone(), arcs.to_vec());
+    before.positions[0][0][0] -= step_in * IN2M;
+    trails[0] -= step_in;
+    on.pay_snap(&mut trails, &before, end, 0);
+    on.charge_close_in_state(&mut table, start, t, 0, 2, &trails, band, true, Toll::Free);
     let movers: Vec<Mover> = (0..2).flat_map(|unit| (0..start.positions[unit].len()).map(move |model| Mover { unit, model })).collect();
     let flat = |st: &State| st.positions[..2].concat().iter().map(|p| geom::to_f32(*p)).collect::<Vec<_>>();
     let mut land = Landing { sidestep_spent: false, shorten_covered: true, end: flat(end), budget_in: band.far_in, arc_in: arcs.iter().copied().fold(0.0, f64::max),
         climb_in: 0.0, dangerous: vec![false; movers.len()], movers, call: None, charge_cut: false, pose: None, hit: None,
-        trails: flat(start).iter().zip(flat(end)).map(|(a, b)| vec![t.to_inch(*a), t.to_inch(b)]).collect(),
+        trails: flat(start).iter().zip(flat(&before)).map(|(a, b)| vec![t.to_inch(*a), t.to_inch(b)]).collect(),
         notes: crate::mv::step::MoveNotes { own: band.own.clone(), ..Default::default() } };
     on.close_charge(start, t, &mut land, 0, 2);
     [gaps(table.positions[..2].concat()), gaps(land.end.iter().map(|p| geom::to_f64(*p)).collect())]
@@ -142,7 +146,7 @@ fn the_wood_is_asked_of_the_one_who_walks_through_it() {
         for (epoch, touches) in [(NEW - 1, below), (NEW, now)] {
             let wood = |x: f64| board(vec![], vec![[x, 15.0, f64::from(crate::terrain::FOREST)]]);
             let charge = landed((squad, own), true, &ends, &arcs, [9.0, 0.8], epoch);
-            for gaps in both_ways(&charge, &arcs, &12.0.into(), &wood(16.0), epoch) {
+            for gaps in both_ways(&charge, (&arcs, 0.0), &12.0.into(), &wood(16.0), epoch) {
                 assert_eq!(gaps[1] <= 0.05, touches, "squad {squad:?}, Hero {own:?}, epoch {epoch}: {gaps:?}");
             }
             let mut end = charge.1.clone();
@@ -167,7 +171,7 @@ fn who_only_stands_in_a_wood_holds_nobody() {
                 let touches = epoch < HELD || walked == 0.0 || of_third.contains(&"Strider");
                 let charge = landed((squad, own), hero, &ends, &arcs, [7.5, 0.5], epoch);
                 let band = if hero { ChargeBand { far_in: 12.0, own: vec![(0, 12.0), (1, walked)] } } else { 12.0.into() };
-                for gaps in both_ways(&charge, &arcs, &band, &wood, epoch) {
+                for gaps in both_ways(&charge, (&arcs, 0.0), &band, &wood, epoch) {
                     assert_eq!(gaps[1] <= 0.05, touches, "squad {squad:?}, third (Hero: {hero}) {own:?}, {walked} walked, epoch {epoch}: {gaps:?}");
                 }
             }
@@ -180,15 +184,15 @@ fn who_only_stands_in_a_wood_holds_nobody() {
 #[test]
 fn a_short_way_into_the_wood_is_open_while_nobody_has_gone_further_than_six() {
     let wood = board(vec![], (16..19).flat_map(|x| (15..18).map(move |z| [f64::from(x), f64::from(z), f64::from(crate::terrain::FOREST)])).collect());
-    let ends = [[3.75, -0.5], [2.25, 0.5]];
+    let ends = [[3.75, -0.55], [2.25, 0.45]]; // the companion just beside the wood
     for (squad, own, hero) in [(&["Strider"][..], &[][..], true), (&[], &["Strider"], true), (&[], &[], true), (&[], &[], false), (&["Strider"], &[], false)] {
         for epoch in [HELD - 1, HELD, NEW - 1, NEW] {
-            for companion in [2.5, 5.9, 7.0] {
+            for (companion, step_in) in [(2.5, 0.0), (5.9, 0.4), (6.2, 0.4), (7.0, 0.0)] {
                 let arcs = [companion, 2.5];
                 let his = if hero && epoch >= NEW { own } else { squad };
                 let touches = his.contains(&"Strider") || epoch >= HELD && companion <= 6.0;
-                let charge = landed((squad, own), hero, &ends, &arcs, [3.75, 0.5], epoch);
-                for gaps in both_ways(&charge, &arcs, &12.0.into(), &wood, epoch) {
+                let charge = landed((squad, own), hero, &ends, &arcs, [3.75, 0.45], epoch);
+                for gaps in both_ways(&charge, (&arcs, step_in), &12.0.into(), &wood, epoch) {
                     assert_eq!(gaps[1] <= 0.05, touches, "squad {squad:?}, second (Hero: {hero}) {own:?}, companion {companion}, epoch {epoch}: {gaps:?}");
                 }
             }
