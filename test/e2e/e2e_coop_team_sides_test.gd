@@ -683,3 +683,37 @@ func test_mission_cleanup_follows_reason_release_refusal_and_manual_untick() -> 
 	_seed_mission()
 	await CoopFacade.deliver_command(jmain, "sync_ai_slots", host_echo["p"], 1)
 	_assert_mission_dropped("other guests drop mission on host reply")
+
+
+func test_guest_untick_during_host_import_in_flight_is_refused_with_toast() -> void:
+	var host := await _boot(1, true)
+	var guest := await _boot(2, false)
+	var hmain: Node = host["main"]
+	var gmain: Node = guest["main"]
+	var hnet: FakeNet = host["fake"]
+	var gnet: FakeNet = guest["fake"]
+
+	CoopFacade.toggle_ai_seat(hmain, true, 3)
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
+	hnet.sent.clear()
+	gnet.sent.clear()
+
+	# Host is mid-import / restore lock: guest's untick must be refused with a toast, leaving seat 3 intact.
+	var gen: int = await hmain.save_manager.begin_restore()
+	CoopFacade.toggle_ai_seat(gmain, false, 3)
+	var asks := _sent_of(gnet, "ask_ai_seat")
+	assert_int(asks.size()).is_equal(1)
+	if not asks.is_empty():
+		await CoopFacade.deliver_command(hmain, "ask_ai_seat", asks[0]["p"], 42)
+	hmain.save_manager.end_restore(gen)
+
+	assert_bool(hmain.solo_ai_slots.has(3)).override_failure_message(
+		"guest untick during host import/restore must not clear AI seat 3").is_true()
+	assert_bool(hmain.is_coop_table()).is_true()
+	assert_int(_sent_of(hnet, "sync_ai_slots").size()).is_equal(0)
+	var refusals := _sent_of(hnet, "ask_ai_seat")
+	assert_int(refusals.size()).is_equal(1)
+	if not refusals.is_empty():
+		assert_int(int(refusals[0]["to"])).is_equal(42)
+		assert_str(str(refusals[0]["p"].get("refused", ""))).contains("currently loading")
+		await CoopFacade.deliver_command(gmain, "ask_ai_seat", refusals[0]["p"], 1)
