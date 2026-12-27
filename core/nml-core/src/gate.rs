@@ -124,15 +124,14 @@ pub struct ChargeClauses {
 #[allow(clippy::too_many_arguments)]
 pub fn charge_clauses(state: &State, terrain: &Terrain, attacker: usize, victim: usize, band: impl Into<ChargeBand>, gap_in: f64,
     from: V3, to: V3, rules_epoch: u32) -> ChargeClauses {
-    let band = band.into();
+    let (band, who): (ChargeBand, _) = (band.into(), crate::model_allowance::members(state, attacker, rules_epoch));
     let clauses = |band_in: f64, gap_in: f64, from: V3| ChargeClauses {
         aircraft: state.aircraft[victim],
         out_of_band: gap_in > band_in,
         difficult: difficult_capped(state, terrain, attacker, gap_in, from, to, rules_epoch, true),
     };
     // Where the members move by their own rules, the one with the fewest clauses against him answers, also where all have one distance.
-    let who = if crate::model_allowance::by_member(state, attacker, rules_epoch) { crate::model_allowance::members(state, attacker, rules_epoch) } else { Vec::new() };
-    let own = who.into_iter().map(|m| clauses(band.of(m), own_gap_in(state, m, victim), geom::centre(&state.positions[m])));
+    let own = who.iter().filter(|_| crate::model_allowance::by_member(state, attacker, rules_epoch)).map(|&m| clauses(band.of(m), own_gap_in(state, m, victim), geom::centre(&state.positions[m])));
     own.min_by_key(|c| (c.out_of_band, c.difficult)).unwrap_or_else(|| clauses(band.far_in, gap_in, from))
 }
 
