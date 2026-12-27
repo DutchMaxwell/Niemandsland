@@ -8,6 +8,7 @@ use crate::gate::INCHES_TO_METERS;
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::Landing;
 use crate::logline::{Category, LogLine};
+use crate::model_allowance::{self, model_allowance};
 use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
@@ -604,16 +605,17 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
     let ti = ti.into();
     let si = standing_member(state, si, seams).unwrap_or(si);
     let us = &statics[state.roster.profile[si]];
-    let part = |k: i64| BandParts {
-        feat: if k == ADVANCE { feat[0] } else { feat[1] },
+    let own = |k: i64, u: usize| BandParts {
+        feat: if u != si { 0.0 } else if k == ADVANCE { feat[0] } else { feat[1] },
         vr: if k == CHARGE { vr_in } else { 0.0 },
-        ..band_parts(statics, state, state, si, k, ti, bounding_in, Cover::Board(terrain), seams, false)
+        ..band_parts(statics, state, state, u, k, ti, bounding_in, Cover::Board(terrain), seams, false)
     };
-    let (advance, rush, charge) = (part(ADVANCE), part(RUSH), part(CHARGE));
+    let at = |k: i64| model_allowance::slowest(state, si, seams.rules_epoch, |u| own(k, u).total());
+    let (advance, rush, charge) = (own(ADVANCE, at(ADVANCE)), own(RUSH, at(RUSH)), own(CHARGE, at(CHARGE)));
     let shroud = ti.and_then(|target| target_shroud(statics, state, target, seams.rules_epoch));
     let total = charge.total();
     let mut lines = Vec::new();
-    if let Some(g) = us.grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
+    if let Some(g) = statics[state.roster.profile[at(ADVANCE)]].grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
         lines.push(if advance.gs != 0.0 || rush.gs != 0.0 {
             format!("Grounded Speed: within {}\" of terrain -> +{}\"/+{}\"", g.terrain_within_in, g.advance_mod, g.rush_mod)
         } else {
@@ -668,12 +670,12 @@ pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in
 /// knows it), and its Versatile Reach inches; `None` when it touches none. Melee Shrouding cuts a player's drop, and again
 /// when the player names one of the touched enemies (`Drop::named`), never the step: it judges what a drop accepted, so a
 /// recorded charge is not refused by the cut.
-fn charge_touching(statics: &[UnitStatic], state: &State, si: usize, drop: &Drop, seams: Seams, terrain: &Terrain) -> Option<(f64, f64)> {
+fn charge_touching(statics: &[UnitStatic], state: &State, (si, who): (usize, usize), drop: &Drop, seams: Seams, terrain: &Terrain) -> Option<(f64, f64)> {
     let after = placed_state(state, si, &drop.placed, seams);
     (0..state.units()).filter(|&e| drop.target.map_or(state.player[e] != state.player[si], |t| t == e) && state.alive[e] > 0 && !state.positions[e].is_empty())
         .filter(|&e| crate::sim::engage_gap_in(&after, si, e, seams) <= crate::sim::MELEE_ENGAGE_IN)
         .map(|e| {
-            let (full, vr) = charge_band_at(statics, state, si, e, drop.bounding_in, seams, terrain);
+            let (full, vr) = charge_band_at(statics, state, who, e, drop.bounding_in, seams, terrain);
             (if drop.target.is_none() || drop.named { shrouded(statics, state, e, full, seams) } else { full }, vr)
         }).max_by(|a, b| a.0.total_cmp(&b.0))
 }
@@ -1164,11 +1166,19 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
         jump_lines.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
     }
     let difficult = walk.difficult;
-    let a = allowance(statics, state, si, seams, terrain);
-    let plain = [a.advance, a.rush, a.charge][m] + drop.bounding_in;
-    let (full, vr_in) = if drop.mode == CHARGE { charge_touching(statics, state, si, drop, seams, terrain) } else { None }.unwrap_or((plain, 0.0));
-    let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
-    let y = if capped { DIFFICULT_MOVE_CAP_IN } else { full };
+    // The limit of one member: its allowance, the charge inches among them, and whether Difficult terrain cuts it.
+    let limit = |who: usize, model: usize| {
+        let a = if who == si { allowance(statics, state, si, seams, terrain) } else { model_allowance(statics, state, who, model, seams, terrain) };
+        let plain = [a.advance, a.rush, a.charge][m] + drop.bounding_in;
+        let (full, vr_in) = if drop.mode == CHARGE { charge_touching(statics, state, (si, who), drop, seams, terrain) } else { None }.unwrap_or((plain, 0.0));
+        let capped = difficult && full > DIFFICULT_MOVE_CAP_IN;
+        (who, a, vr_in, capped, if capped { DIFFICULT_MOVE_CAP_IN } else { full })
+    };
+    // The drop is judged by the model furthest past its own limit; where one distance holds for all, by the furthest one.
+    let walked = model_allowance::walked_by_member(state, si, start.len(), &walk.used_in, seams.rules_epoch).unwrap_or_else(|| vec![(si, 0, x)]);
+    let (x, (who, a, vr_in, capped, y)) = walked.into_iter().map(|(who, model, x)| (x, limit(who, model)))
+        .max_by(|p, q| (p.0 - p.1.4).total_cmp(&(q.0 - q.1.4))).expect("at least the unit itself");
+    let name = &statics[state.roster.profile[who]].name;
     // Rules-must-log: the drop names itself once (the biggest of the unit's models).
     let drop_line = (dropped > 0.0).then(|| LogLine { rule: "drop", category: Category::Movement, side: state.player[si],
         text: format!("{}: Drop {dropped:.0} in - a drop is regular movement and counts its height", statics[state.roster.profile[si]].name), detail: None });
@@ -1184,7 +1194,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     // The Difficult cap names itself: "the Rush allowance is 6.0"" alone read as a wrong Rush band to the player.
     let against = drop.target.filter(|_| drop.named).map_or(String::new(), |t| format!(" against {}", statics[state.roster.profile[t]].name));
     let why = if capped { " in Difficult terrain" } else { against.as_str() };
-    let text = format!("{}: a model moved {x:.1}\" - the {mode} allowance is {y:.1}\"{why}.", statics[state.roster.profile[si]].name);
+    let text = format!("{name}: a model moved {x:.1}\" - the {mode} allowance is {y:.1}\"{why}.");
     if enforce {
         return Check::Refused { reason: text };
     }
