@@ -280,6 +280,9 @@ fn pack_delta(rows: Vec<UnitDelta>, after: &State, statics: &[UnitStatic], rules
             positions.push(&Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32).to_variant());
         }
         d.set("positions", &positions);
+        if let (Some(pose), Some(&i)) = (&u.pose, after.roster.index.get(&u.key)) {
+            d.set("pose", &crate::movecall::pose_dict(after, i, pose)); // AoF: Regiments: the block's tray
+        }
         d.set("fatigued", u.fatigued);
         d.set("casts", u.casts);
         d.set("lends", u.lends);
