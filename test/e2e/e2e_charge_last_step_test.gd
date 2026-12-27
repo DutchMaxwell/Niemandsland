@@ -113,7 +113,7 @@ func test_a_detour_is_paid_too() -> void:
 
 ## Versatile Reach, picked for the charge, pays the last step after twelve inches of drag.
 func test_versatile_reach_pays_the_last_step() -> void:
-	await _table("H", "gf", 12.8, ["Versatile Reach"])
+	await _table("H", "gf", 12.8, ["Versatile Reach"], EPOCH, "battle_brothers")
 	await _start()
 	await _charge(12.0)
 	_expect(true, 12.0)
@@ -124,8 +124,8 @@ func test_versatile_reach_pays_the_last_step() -> void:
 func test_the_rolled_inches_pay_the_last_step(walked: float, gap: float, fights: bool,
 		test_parameters := [[13.0, 13.8, true], [13.5, 14.3, false]]) -> void:
 	await _table("H", "gf", gap, ["Bounding"])
+	_unit.unit_properties["bounding_roll"] = {"round": _t.main.opr_army_manager.current_round, "in": 2.0, "rule": "Bounding"}   # rolled already
 	await _start()
-	_unit.unit_properties["bounding_roll"] = {"round": _t.main.current_round, "in": 2.0, "rule": "Bounding"}
 	await _charge(walked)
 	_expect(fights, walked)
 

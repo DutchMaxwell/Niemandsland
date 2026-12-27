@@ -43,14 +43,14 @@ fn open(st: &State, statics: &[UnitStatic], drawn: &Drawn, epoch: u32) -> (Optio
 }
 
 /// 12 inches walked and 0.8 to go: refused, and the player reads what is missing and what is left. 11 and 0.8 make a charge of 11.8.
-/// One epoch below the last step was free.
+/// One epoch below the last step was free. The small tolerance every drop has (0.01) counts beside the one of base contact (0.05).
 #[test]
 fn the_last_step_is_paid_out_of_the_twelve() {
-    for (walked, gap, fights) in [(12.0, 12.8, false), (11.0, 11.8, true), (11.2, 12.0, true), (11.3, 12.1, false), (12.0, 12.0, true)] {
+    for (walked, gap, fights) in [(12.0, 12.8, false), (11.0, 11.8, true), (11.2, 12.0, true), (11.3, 12.1, false), (12.0, 12.0, true), (11.2, 12.055, true), (11.2, 12.07, false)] {
         let (st, statics) = facing(&[], &[], 0, gap, NEW);
         let (refused, fought) = open(&st, &statics, &drawn(walked, walked), NEW);
         assert_eq!(refused.is_none(), fights, "{walked} of {gap}: {refused:?}");
-        if fights { assert_eq!(fought, Some([gap, gap]), "{walked} of {gap}"); }
+        if fights { assert_eq!(fought, Some([(gap * 10.0f64).round() / 10.0; 2]), "{walked} of {gap}"); }
         assert_eq!(open(&st, &statics, &drawn(walked, walked), NEW - 1).0, None, "{walked} of {gap}, below the epoch");
     }
     let (st, statics) = facing(&[], &[], 0, 12.8, NEW);
