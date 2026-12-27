@@ -16,9 +16,17 @@ pub(super) fn rule_origin<'a>(state: &'a State, u: usize, rule: &str, epoch: u32
         return Cow::Borrowed(state);
     }
     let mut source = state.clone();
-    source.positions[u] = state.carrier_slots(u, rule).filter_map(|s| state.positions[u].get(s).copied()).collect();
-    Rc::make_mut(&mut source.radii)[u] = state.carrier_slots(u, rule)
-        .map(|s| state.radii[u].get(s).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)).collect();
+    let slots: Vec<usize> = state.carrier_slots(u, rule).collect();
+    source.positions[u] = slots.iter().filter_map(|&s| state.positions[u].get(s).copied()).collect();
+    source.with_model_lists(|radii, turns| {
+        radii[u] = slots.iter().map(|&s| state.radii[u].get(s).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)).collect();
+        if let Some(t) = turns.get_mut(u) {
+            if !t.is_empty() {
+                let old = t.clone();
+                *t = slots.iter().map(|&s| old.get(s).copied().unwrap_or(0.0)).collect();
+            }
+        }
+    });
     Cow::Owned(source)
 }
 

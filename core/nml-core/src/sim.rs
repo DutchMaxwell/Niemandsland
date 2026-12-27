@@ -666,10 +666,8 @@ fn land_wounds_in_order(state: &mut State, ti: usize, mut left: i64, mut order: 
             state.wounds[ti].remove(s);
             remove_position_or_log(state, ti, s, "land_wounds");
             state.kit_remove(ti, s);
-            // radii stay aligned with positions or the base-edge measure lies.
-            if s < state.radii[ti].len() {
-                Rc::make_mut(&mut state.radii)[ti].remove(s);
-            }
+            // radii and base turns stay aligned with positions or the base-edge measure lies.
+            state.remove_model_at(ti, s);
             if !order.is_empty() {
                 order.remove(0);
                 order.iter_mut().filter(|o| **o > s).for_each(|o| *o -= 1);
@@ -1147,9 +1145,7 @@ fn land_takedown_groups(
             state.wounds[u].remove(pick);
             remove_position_or_log(state, u, pick, "land_takedown_groups");
             state.kit_remove(u, pick);
-            if pick < state.radii[u].len() {
-                Rc::make_mut(&mut state.radii)[u].remove(pick);
-            }
+            state.remove_model_at(u, pick);
         }
         state.alive[u] = state.positions[u].len() as i64;
         let what = if killed { "killed" } else { "wounded" };
@@ -1267,10 +1263,8 @@ fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64
             state.wounds[m].remove(best);
             remove_position_or_log(state, m, best, "land_deadly_wounds");
             state.kit_remove(m, best);
-            // radii stay aligned with positions or the base-edge measure lies.
-            if !state.radii[m].is_empty() {
-                Rc::make_mut(&mut state.radii)[m].remove(best);
-            }
+            // radii and base turns stay aligned with positions or the base-edge measure lies.
+            state.remove_model_at(m, best);
             if epoch67 && best < max_of[ci].len() {
                 max_of[ci].remove(best);
             }
@@ -2437,7 +2431,7 @@ fn revive_radius(statics: &[UnitStatic], next: &State, u: usize) -> f64 {
 fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) {
     next.wounds[u].insert(0, back);
     next.positions[u].insert(0, spot);
-    Rc::make_mut(&mut next.radii)[u].insert(0, r);
+    next.insert_model_at(u, 0, r);
     next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
     next.alive[u] = next.positions[u].len() as i64;
 }
@@ -2469,14 +2463,12 @@ fn align_restored_slots(next: &mut State, shot: &mut ShootResult, u: usize, plac
     }
     let old_w: Vec<i64> = next.wounds[u][..r].to_vec();
     let old_p: Vec<[f64; 3]> = next.positions[u][..r].to_vec();
-    let old_r: Vec<f64> = next.radii[u][..r].to_vec();
-    let radii_u = &mut Rc::make_mut(&mut next.radii)[u];
     for new_slot in 0..r {
         let old_slot = perm[new_slot];
         next.wounds[u][new_slot] = old_w[old_slot];
         next.positions[u][new_slot] = old_p[old_slot];
-        radii_u[new_slot] = old_r[old_slot];
     }
+    next.permute_models(u, r, &perm);
     for (j, &(rev_idx, _, _)) in placed.iter().enumerate() {
         let old_slot = perm[r - 1 - j];
         shot.revived[rev_idx] = (u, placed[r - 1 - old_slot].1);
@@ -9527,7 +9519,7 @@ fn hazardous_self_wounds(
                     state.wounds[unit].remove(i);
                     remove_position_or_log(state, unit, i, "hazardous_self");
                     state.kit_remove(unit, i);
-                    if i < state.radii[unit].len() { Rc::make_mut(&mut state.radii)[unit].remove(i); }
+                    state.remove_model_at(unit, i);
                     state.alive[unit] = state.positions[unit].len() as i64;
                     let (alive, total) = std::iter::once(unit).chain(state.attached[unit].iter().copied())
                         .fold((0, 0), |(a, t), u| (a + state.alive[u], t + statics[state.roster.profile[u]].model_count));
@@ -10674,7 +10666,7 @@ fn expected_melee_morale(
         drop_carried(state, li);
         state.wounds[li].clear();
         state.positions[li].clear();
-        Rc::make_mut(&mut state.radii)[li].clear();
+        state.clear_models(li);
         state.kits_drop(li);
         state.alive[li] = 0;
     } else {
@@ -12561,7 +12553,7 @@ pub(crate) fn tray_morale_step(
                 drop_carried(state, u);
                 state.wounds[u].clear();
                 state.positions[u].clear();
-                Rc::make_mut(&mut state.radii)[u].clear();
+                state.clear_models(u);
                 state.kits_drop(u);
                 state.alive[u] = 0;
                 if u != i {
@@ -14498,7 +14490,7 @@ fn land_spell_model_wounds(
         state.wounds[u].remove(pick);
         remove_position_or_log(state, u, pick, "tray_spell_damage");
         state.kit_remove(u, pick);
-        if pick < state.radii[u].len() { Rc::make_mut(&mut state.radii)[u].remove(pick); }
+        state.remove_model_at(u, pick);
     }
     state.alive[u] = state.positions[u].len() as i64;
     let what = if killed { "killed" } else { "wounded" };

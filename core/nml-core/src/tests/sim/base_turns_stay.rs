@@ -44,3 +44,36 @@ fn an_empty_turn_list_stays_empty_through_casualty_and_revival() {
     restore_model(&mut st, 0, [0.5, 0.0, 0.5], IN2M, 1);
     assert!(st.base_turns[0].is_empty());
 }
+
+#[test]
+fn shape_at_turns_an_oval_only_from_epoch_240_and_only_with_turns() {
+    let mut st = oval_line(vec![0.4, -0.9]);
+    st.command_epoch = crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE;
+    assert_eq!(st.shape_at(0, 0), geom::BaseShape::Oval { w_mm: 60.0, d_mm: 35.0, yaw: 0.4 });
+    assert_eq!(st.shape_at(0, 1), geom::BaseShape::Oval { w_mm: 60.0, d_mm: 35.0, yaw: -0.9 });
+    assert_eq!(st.shape_at(1, 0), st.base_shape(1), "no recorded turns: unturned");
+    st.command_epoch = crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE - 1;
+    assert_eq!(st.shape_at(0, 0), st.base_shape(0), "below 240 the shape is the unturned base_shape");
+}
+
+#[test]
+fn withdrawal_clears_turns_and_arrival_comes_back_straight() {
+    let mut st = oval_line(vec![0.4, -0.9]);
+    crate::deployment::withdraw_as_destroyed(&mut st, 0, 1);
+    assert!(st.base_turns[0].is_empty());
+    assert!(st.radii[0].is_empty());
+    let us = UnitStatic { base_radius: IN2M, ..Default::default() };
+    crate::deployment::arrive_unit(&mut st, 0, (0.0, 0.0), 2, &us, &[(0.0, 0.0), (0.0, 0.0)], 240);
+    assert_eq!(st.radii[0].len(), 2);
+    assert!(st.base_turns[0].is_empty(), "fresh models stand straight");
+}
+
+#[test]
+fn a_minted_slot_starts_with_no_models_and_no_turns() {
+    let mut st = oval_line(vec![0.4, -0.9]);
+    let j = crate::rollout::mint_template_slot(&[], &mut st, 0, 0, "spawn");
+    assert_eq!(j, 4);
+    assert_eq!(st.radii.len(), 5);
+    assert_eq!(st.base_turns.len(), 5);
+    assert!(st.base_turns[j].is_empty());
+}

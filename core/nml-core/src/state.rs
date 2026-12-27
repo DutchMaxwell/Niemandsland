@@ -1147,6 +1147,95 @@ impl State {
     pub fn base_shape(&self, i: usize) -> geom::BaseShape {
         self.profile(i).shape()
     }
+    /// The footprint of model `model` of unit `i`: its oval base turned by its recorded base turn from
+    /// `PENDING_EPOCH_TURNED_OVAL_BASE` on; below it (or with no turn recorded) the unturned `base_shape`.
+    pub fn shape_at(&self, i: usize, model: usize) -> geom::BaseShape {
+        if !crate::acts::rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE) {
+            return self.base_shape(i);
+        }
+        match self.base_shape(i) {
+            geom::BaseShape::Oval { w_mm, d_mm, .. } => {
+                let yaw = self.base_turns.get(i).and_then(|t| t.get(model)).copied().unwrap_or(0.0);
+                geom::BaseShape::Oval { w_mm, d_mm, yaw: geom::base_turn(yaw as f32, self.command_epoch) }
+            }
+            other => other,
+        }
+    }
+    /// Apply one change to the two per-model geometry lists together (`radii` and `base_turns`) so a
+    /// casualty, revival, subset or fresh unit never leaves a turn on another model. A unit whose turn
+    /// list is EMPTY keeps it empty: absent turns mean straight, and old records stay byte-identical.
+    pub(crate) fn with_model_lists<R>(&mut self, f: impl FnOnce(&mut Vec<Vec<f64>>, &mut Vec<Vec<f64>>) -> R) -> R {
+        f(Rc::make_mut(&mut self.radii), Rc::make_mut(&mut self.base_turns))
+    }
+    /// Drop model `slot` of unit `u` from both per-model lists, as a casualty does.
+    pub(crate) fn remove_model_at(&mut self, u: usize, slot: usize) {
+        self.with_model_lists(|radii, turns| {
+            if slot < radii[u].len() {
+                radii[u].remove(slot);
+            }
+            if let Some(t) = turns.get_mut(u) {
+                if slot < t.len() {
+                    t.remove(slot);
+                }
+            }
+        });
+    }
+    /// Insert a revived model at `slot` of unit `u`: its radius `r`, and its turn 0 (straight) only
+    /// when the unit already carries a turn list.
+    pub(crate) fn insert_model_at(&mut self, u: usize, slot: usize, r: f64) {
+        self.with_model_lists(|radii, turns| {
+            radii[u].insert(slot, r);
+            if let Some(t) = turns.get_mut(u) {
+                if !t.is_empty() {
+                    t.insert(slot.min(t.len()), 0.0);
+                }
+            }
+        });
+    }
+    /// Clear both per-model lists of unit `u` when it leaves the table.
+    pub(crate) fn clear_models(&mut self, u: usize) {
+        self.with_model_lists(|radii, turns| {
+            radii[u].clear();
+            if let Some(t) = turns.get_mut(u) {
+                t.clear();
+            }
+        });
+    }
+    /// Replace unit `u`'s model radii with a fresh full-strength list; fresh models stand straight
+    /// (empty turn list).
+    pub(crate) fn replace_models(&mut self, u: usize, radii: Vec<f64>) {
+        self.with_model_lists(|rs, turns| {
+            rs[u] = radii;
+            if let Some(t) = turns.get_mut(u) {
+                t.clear();
+            }
+        });
+    }
+    /// Add one new unit slot with no models yet.
+    pub(crate) fn push_empty_models(&mut self) {
+        self.with_model_lists(|radii, turns| {
+            radii.push(Vec::new());
+            turns.push(Vec::new());
+        });
+    }
+    /// Permute the first `r` model slots of unit `u` by `perm` (new slot -> old slot), as
+    /// `align_restored_slots` does; a non-empty turn list moves with its radii.
+    pub(crate) fn permute_models(&mut self, u: usize, r: usize, perm: &[usize]) {
+        self.with_model_lists(|radii, turns| {
+            let old_r: Vec<f64> = radii[u][..r].to_vec();
+            for new_slot in 0..r {
+                radii[u][new_slot] = old_r[perm[new_slot]];
+            }
+            if let Some(t) = turns.get_mut(u) {
+                if t.len() >= r {
+                    let old_t: Vec<f64> = t[..r].to_vec();
+                    for new_slot in 0..r {
+                        t[new_slot] = old_t[perm[new_slot]];
+                    }
+                }
+            }
+        });
+    }
     /// `BattleSim.sees` battle_sim.gd:683-686 — no matrix means everyone sees
     /// everyone; a present matrix defaults an unlisted key to `true`.
     pub fn sees(&self, i: usize, other_key: &str) -> bool {
