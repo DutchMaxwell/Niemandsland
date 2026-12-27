@@ -10,6 +10,8 @@ static func install(main: Node, net: Node) -> void:
 		main.radial_menu_controller.network_manager = net
 	if not net.remote_table_settings_changed.is_connected(main._on_remote_table_settings_changed):
 		net.remote_table_settings_changed.connect(main._on_remote_table_settings_changed)
+	if not net.command_received.is_connected(main._on_network_command):
+		net.command_received.connect(main._on_network_command)
 
 
 static func joined_by_dialog(main: Node) -> void:
@@ -71,6 +73,11 @@ static func deliver_terrain(main: Node, from_peer: int, layout: Dictionary) -> v
 
 static func deliver_objectives(main: Node, from_peer: int, objectives: Array) -> void:
 	var frame := MPCommand.encode("rpc", 1, {"m": "sync_table_settings", "a": [{"objectives": objectives}]})
+	main.network_manager._on_raw_command(from_peer, frame)
+
+
+static func deliver_objective_edit(main: Node, from_peer: int, edit: Dictionary) -> void:
+	var frame := MPCommand.encode("objective_edit", 1, edit)
 	main.network_manager._on_raw_command(from_peer, frame)
 
 
