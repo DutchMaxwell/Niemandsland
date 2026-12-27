@@ -9,6 +9,9 @@ use crate::activation::{check_move, Check, Drop};
 /// One charge by hand: the squad's two models drawn `squad_in` inches straight ahead and the Hero `hero_in`.
 struct Drawn { squad_in: f64, hero_in: f64, rolled_in: f64, detour_in: f64 }
 
+/// After the melee the charger steps back an inch (p. 10 there, Consolidation Moves).
+const BACK_IN: f64 = 1.0;
+
 fn drawn(squad_in: f64, hero_in: f64) -> Drawn { Drawn { squad_in, hero_in, rolled_in: 0.0, detour_in: 0.0 } }
 
 /// What the player reads when he names the enemy (`None`: accepted), and how far squad and Hero then stood from their start in inches when
@@ -31,7 +34,7 @@ fn named(st: &State, statics: &[UnitStatic], drawn: &Drawn, board: &crate::terra
     let mut tray = Tray::supplied_with(vec![], true);
     tray.place(placed, trails);
     let (after, shot) = resolve_stochastic_tray_on_board(statics, st, &action, board, seams(epoch), &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
-    let stood = |u: usize| ((after.positions[u][0][0] - st.positions[u][0][0]) / IN2M * 10.0).round() / 10.0;
+    let stood = |u: usize| (((after.positions[u][0][0] - st.positions[u][0][0]) / IN2M + BACK_IN) * 10.0).round() / 10.0;
     (refused, (!shot.rolls.is_empty()).then(|| [stood(0), stood(1)]))
 }
 
@@ -99,6 +102,7 @@ fn rolled_and_picked_inches_pay_it() {
     assert_eq!(open(&st, &statics, &Drawn { rolled_in: 2.0, ..drawn(12.5, 12.5) }, NEW).0, None);
     assert!(open(&st, &statics, &Drawn { rolled_in: 1.0, ..drawn(12.5, 12.5) }, NEW).0.is_some());
     let (st, mut statics) = facing(&[], &[], 0, 13.3, NEW);
+    statics[1].melee = statics[0].melee.clone(); // who strikes in melee may pick it
     (0..2).for_each(|u| statics[u].versatile_reach_charge_in = Some(2.0));
     assert_eq!(open(&st, &statics, &drawn(12.5, 12.5), NEW).0, None);
 }
