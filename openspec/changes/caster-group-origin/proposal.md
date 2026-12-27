@@ -2,7 +2,7 @@
 
 ## Why
 
-In Grimdark Future and Age of Fantasy a unit with Caster Group does not cast with the unit: its army book
+In Grimdark Future, Age of Fantasy and Age of Fantasy: Regiments a unit with Caster Group does not cast with the unit: its army book
 says to pick one model with the rule, and that model is the Caster with a rating equal to the number of
 living models of the unit that carry the rule themselves. Today the table and the rules core treat the
 whole unit as the caster. Two faults follow. Range is measured from the closest model while line of sight
@@ -12,7 +12,7 @@ choose one.
 
 ## What Changes
 
-- A Caster Group unit of `gf` or `aof` names one living model of the unit that carries Caster Group itself
+- A Caster Group unit of `gf`, `aof` or `aofr` names one living model of the unit that carries Caster Group itself
   as its bearer at deployment. A joined Hero or any other model without the rule can never be the bearer,
   also not as the last model alive. Both seats see the bearer on the unit card before any cast.
 - The rating X counts all living carriers of the rule in the unit. Like every caster under the core

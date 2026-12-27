@@ -25,7 +25,7 @@ rule to a single picked model of the unit.
 
 ### Rulings
 
-- R1: In `gf` and `aof` only, one living model of a Caster Group unit that carries the rule itself is its
+- R1: In `gf`, `aof` and `aofr` only, one living model of a Caster Group unit that carries the rule itself is its
   caster. The skirmish books' Caster Group reading (Caster(1) with an accumulating pool) stays unchanged.
 - R2: At deployment the default bearer is visible to both seats on the unit card, before any cast.
 - R3: Before starting the unit's activation, the owner may change the bearer through the preview
