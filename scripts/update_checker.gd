@@ -99,8 +99,6 @@ func get_current_version() -> String:
 ## Kick off an asynchronous check. Never blocks; a newer release arrives via `update_available`.
 ## `force` ignores the user's opt-out (e.g. a manual "Check for updates" action).
 func check_for_updates(force: bool = false) -> void:
-	if _checking or (_retry_timer != null and not _retry_timer.is_stopped()):
-		return
 	if OS.has_feature("web"):
 		# Web/itch is always the latest deploy — nothing to check.
 		return
@@ -110,6 +108,8 @@ func check_for_updates(force: bool = false) -> void:
 		return
 	_menu_open = true
 	_force = force
+	if _checking or (_retry_timer != null and not _retry_timer.is_stopped()):
+		return
 	_retry_used = false
 	if _retry_timer != null:
 		_retry_timer.stop()

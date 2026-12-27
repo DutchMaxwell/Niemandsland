@@ -259,6 +259,19 @@ func test_leaving_the_menu_cancels_the_second_try() -> void:
 	assert_int(probe.requests.size()).is_equal(1)
 
 
+func test_returning_to_the_menu_keeps_the_running_request() -> void:
+	var probe := _make_probe()
+	probe.set_enabled(true)
+	probe.check_for_updates()
+	probe.cancel_menu_check()
+	probe.check_for_updates()
+	assert_int(probe.requests.size()).is_equal(1)
+	var got: Array = []
+	probe.update_available.connect(func(version: String, _url: String, _notes: String) -> void: got.append(version))
+	probe._on_request_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _release_body("99.0.0.0-alpha"))
+	assert_array(got).is_equal(["99.0.0.0-alpha"])
+
+
 func test_a_player_who_switched_the_check_off_is_not_asked() -> void:
 	var probe := _make_probe()
 	probe.set_enabled(false)
