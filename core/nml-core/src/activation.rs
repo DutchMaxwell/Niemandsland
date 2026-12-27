@@ -426,7 +426,7 @@ pub fn effective_kind(declared: i64, start: &[[f64; 3]], placed: Option<&[[f64; 
 /// AoF: Regiments (Advanced Rules v3.6.1 p.12): does unit `u` recover from Shaken as a block, which may turn in its idle activation
 /// (`PENDING_EPOCH_AOFR_SHAKEN_PIVOT`)? The table asks it too, before it lets a unit recover without the core.
 pub fn recovers_as_block(state: &State, u: usize, rules_epoch: u32) -> bool {
-    state.shaken[u] && shaken::block_at(state, u, rules_epoch).is_some()
+    crate::sim::whole_unit_shaken(state, u, rules_epoch) && shaken::block_at(state, u, rules_epoch).is_some()
 }
 
 /// Does every model of `placed` stand within `DROP_FLOOR_IN` (horizontal) of its `start`?
@@ -1087,8 +1087,7 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
-    let shaken_block = state.shaken[si] && shaken::block_at(state, si, seams.rules_epoch).is_some();
-    if let Some(pose) = drop.pose.filter(|_| shaken_block) {
+    if let Some(pose) = drop.pose.filter(|_| recovers_as_block(state, si, seams.rules_epoch)) {
         let name = &statics[state.roster.profile[si]].name;
         return match shaken::turn_by_hand(state, si, name, pose, &drop.placed, seams, terrain) {
             Ok(_) => Check::Ok { lines: Vec::new() }, // the End names the turn, as for the answered question
@@ -1731,7 +1730,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     });
     // AoF: Regiments (p.12): a Shaken block the player turned by hand has made its pivot with that turn. Nothing is placed;
     // the turn is taken, logged and replayed as the answer to the pivot question.
-    let by_hand = at.filter(|&i| state.shaken[i]).and_then(|i| {
+    let by_hand = at.filter(|&i| recovers_as_block(state, i, seams.rules_epoch)).and_then(|i| {
         let pi = t.iter().rposition(|x| matches!(x, Input::Placed { .. }))?;
         let Input::Placed { at: spots, pose: Some(pose), .. } = &t[pi] else { return None };
         let deg = shaken::turn_by_hand(state, i, name, *pose, spots, seams, terrain).ok()?;

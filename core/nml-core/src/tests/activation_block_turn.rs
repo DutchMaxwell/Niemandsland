@@ -172,3 +172,36 @@ fn a_joined_hero_turns_with_the_block_or_the_unit_has_moved() {
         }
     }
 }
+
+/// Before the Shaken pivot a Shaken block answers a turn as it did without the block's Hold: past 90 degrees it is refused.
+#[test]
+fn a_shaken_block_never_holds_by_turning() {
+    let (mut st, statics) = line();
+    st.shaken[0] = true;
+    for epoch in [BLOCK, 213] {
+        let (check, _) = play(&st, &statics, epoch, ADVANCE, 120.0, 0.0, false);
+        assert!(matches!(check, Check::Refused { .. }), "{epoch}: {check:?}");
+    }
+}
+
+/// Only the joined Hero is Shaken: the whole unit is, so the turn is its pivot and nothing else is allowed.
+#[test]
+fn a_unit_with_a_shaken_hero_pivots_and_does_nothing_else() {
+    let (mut st, statics) = line();
+    st.shaken[1] = true;
+    for (deg, east, ok) in [(45.0, 0.0, true), (120.0, 0.0, false), (0.0, 2.0, false)] {
+        let (at, pose) = placed(&st, deg, east);
+        for enforce in [true, false] {
+            let drop = Drop { mode: ADVANCE, placed: at.clone(), pose: Some(pose), ..Default::default() };
+            let check = check_move(&statics, &st, 0, seams(214), &table(), &drop, enforce);
+            assert_eq!(matches!(check, Check::Ok { .. }), ok, "{deg} {east} {enforce}: {check:?}");
+            let order = [Input::Begin, Input::Placed { pose: Some(pose), at: at.clone(), trails: vec![] }, intent(ADVANCE, None)];
+            let step = step_activation(&statics, &st, "a", &table(), seams(214), &order, enforce);
+            assert_eq!(matches!(step, ActStep::Done { .. }), ok, "{deg} {east} {enforce}: {step:?}");
+            if let ActStep::Done { state, lines, .. } = step {
+                assert!(!state.shaken[0] && !state.shaken[1], "the unit recovers");
+                assert!(lines.iter().any(|l| l.text == "Shaken: Guard turns 45 degrees and stays idle"), "{lines:?}");
+            }
+        }
+    }
+}

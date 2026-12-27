@@ -4971,7 +4971,7 @@ static func preview_block(main, tray: RegimentTray, moving := false) -> Dictiona
 	if gu == null or not session_open(gu.unit_id) or main == null:
 		return {}
 	if whole_unit_shaken(gu):   # a Shaken block has a turn guide only: what is left of its 90 degrees from the start
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		if main.solo_controller._core_node_ready().recovers_as_block(int(_sessions[gu.unit_id].handle), gu.unit_id):
 			for row: Array in _sessions[gu.unit_id].get("start_trays", []):
 				if row[0] == tray:
 					var used := absf(angle_difference(row[2], tray.rotation.y))
@@ -5215,7 +5215,8 @@ static func human_shot_mode(main, unit: GameUnit) -> int:
 ## epoch its tray stands within the drop floor of where the activation started (the core: activation/block_turn.rs).
 static func block_has_held(main, unit: GameUnit) -> bool:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
-	if not is_instance_valid(s.get("block_tray")) or int(unit.unit_properties.get("exit_move_round", -1)) == main.opr_army_manager.current_round:
+	if not is_instance_valid(s.get("block_tray")) or whole_unit_shaken(unit) \
+			or int(unit.unit_properties.get("exit_move_round", -1)) == main.opr_army_manager.current_round:
 		return false
 	var drift: Vector3 = s.block_tray.global_position - s.block_start
 	return Vector2(drift.x, drift.z).length() <= 0.1 / METERS_TO_INCHES

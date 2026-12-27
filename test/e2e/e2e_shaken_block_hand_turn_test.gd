@@ -10,15 +10,18 @@ var _t: SkirmishTable
 var _block: GameUnit
 var _tray: RegimentTray
 var _yaw := 0.0
+var _enforce := GraphicsSettings.enforce_movement_limit
 
 
 func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _enforce
 	if _t != null:
 		_t.teardown()
 	_t = null
 
 
-func _table(epoch := 214, shaken := true, start_deg := 0.0) -> void:
+## `hero`: a Hero joins the block and he alone is Shaken, which makes the whole unit Shaken.
+func _table(epoch := 214, shaken := true, start_deg := 0.0, hero := false) -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(epoch)
 	_block = _t.unit("aofr", 1, "Brutes", 10, 1, 0.0, 0.0)
@@ -28,6 +31,13 @@ func _table(epoch := 214, shaken := true, start_deg := 0.0) -> void:
 	for key in ["base_size_round", "base_width_mm", "base_depth_mm"]:   # as an imported unit carries them
 		_block.unit_properties[key] = 25
 	_block.unit_properties["regiment_mode"] = true
+	if hero:
+		var captain := _t.unit("aofr", 1, "Captain", 1, 3, 0.0, -1.5)
+		captain.models[0].node.add_to_group("miniature")
+		for key in ["base_size_round", "base_width_mm", "base_depth_mm"]:
+			captain.unit_properties[key] = 25
+		EquipmentDistributor.attach_hero_to_unit(captain, _block)
+		captain.is_shaken = true
 	_tray = _t.main.opr_army_manager.form_regiment(_block).tray as RegimentTray
 	_tray.rotate_y(deg_to_rad(start_deg))
 	_block.is_shaken = shaken
@@ -94,6 +104,13 @@ func test_a_turn_past_90_is_refused_as_it_is_made(first: float, more: float, tes
 func test_a_drag_is_refused_and_the_block_goes_back() -> void:
 	await _table()
 	var was := _tray.global_position
+	await _push(was)
+	assert_float(_tray.global_position.distance_to(was)).override_failure_message(_said()).is_less(0.001)
+	assert_bool(_t.toast_shows("only turn on the spot, up to 90 degrees")).override_failure_message(_said()).is_true()
+
+
+## A drag of the tray 2" forward from `was`.
+func _push(was: Vector3) -> void:
 	var om: Node3D = _t.main.object_manager
 	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
 	var at := was * Vector3(1, 0, 1)
@@ -105,8 +122,6 @@ func test_a_drag_is_refused_and_the_block_goes_back() -> void:
 		await _t.runner.simulate_frames(1)
 	om._stop_dragging()
 	await get_tree().create_timer(0.4).timeout
-	assert_float(_tray.global_position.distance_to(was)).override_failure_message(_said()).is_less(0.001)
-	assert_bool(_t.toast_shows("only turn on the spot, up to 90 degrees")).override_failure_message(_said()).is_true()
 
 
 ## Turn, undo, End: the undone turn is not what the End reads. A held turn records at every step, and one undo
@@ -257,3 +272,18 @@ func test_end_closes_the_turn_takeback() -> void:
 	await _assert_recovered("Shaken: Brutes turns 40 degrees and stays idle")
 	_t.main.undo_manager.undo()
 	assert_float(_turned()).is_equal_approx(40.0, 0.05)
+
+
+func test_a_shaken_hero_alone_makes_the_block_pivot(enforce: bool, test_parameters := [[true], [false]]) -> void:
+	GraphicsSettings.enforce_movement_limit = enforce
+	await _table(214, false, 0.0, true)
+	var was := _tray.global_position
+	await _turn(120.0)
+	assert_float(_turned()).override_failure_message(_said()).is_equal_approx(0.0, 0.05)
+	assert_bool(_t.toast_shows("only turn on the spot, up to 90 degrees")).override_failure_message(_said()).is_true()
+	await _push(was)
+	assert_float(_tray.global_position.distance_to(was)).override_failure_message(_said()).is_less(0.001)
+	await _turn(45.0)
+	assert_float(_turned()).override_failure_message(_said()).is_equal_approx(45.0, 0.05)
+	await _assert_recovered("Shaken: Brutes turns 45 degrees and stays idle")
+	assert_bool(_block.get_attached_heroes()[0].is_shaken).override_failure_message(_said()).is_false()

@@ -7,9 +7,11 @@ use crate::regiment::{block, Block};
 use crate::sim::{ADVANCE, HOLD, RUSH};
 use crate::state::State;
 
-/// The block of `u` that a declared Hold, Advance or Rush can turn on the spot, from the block-move epoch.
+/// The block of `u` that a declared Hold, Advance or Rush can turn on the spot, from the block-move epoch. A Shaken unit
+/// only idles (p.12): it never takes this way.
 pub(super) fn open(state: &State, u: usize, declared: i64, rules_epoch: u32) -> Option<Block> {
-    block(state, u).filter(|_| rule_on(rules_epoch, PENDING_EPOCH_AOFR_BLOCK_MOVE) && matches!(declared, HOLD | ADVANCE | RUSH))
+    block(state, u).filter(|_| rule_on(rules_epoch, PENDING_EPOCH_AOFR_BLOCK_MOVE) && matches!(declared, HOLD | ADVANCE | RUSH)
+        && !crate::sim::whole_unit_shaken(state, u, rules_epoch))
 }
 
 /// `Some` when `placed`, a joined Hero's models among them (he turns with the block at every epoch), only turned about the
