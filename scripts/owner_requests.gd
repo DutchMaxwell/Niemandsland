@@ -12,10 +12,11 @@ extends RefCounted
 ## No-reply bound: a disconnect mid-volley must fall back to a visible auto-roll, not freeze
 ## the whole attack resolution forever.
 const SOLO_REMOTE_SAVE_TIMEOUT_S := 120.0
+const ActivationJournal := preload("res://scripts/activation_journal.gd")
 
 var timeout_s := SOLO_REMOTE_SAVE_TIMEOUT_S  # tests shorten it; play never does
 var waiters: Dictionary = {}  # request id -> {"faces": Array, "done": bool}
-var unheard: Array = []  # released while the owner could not hear it: {"req", "slot", "line"}
+var unheard: Array = []  # released while the owner could not hear it
 var session := "%08x%08x" % [randi(), Time.get_ticks_usec() & 0xffffffff]
 var seq := 0
 
@@ -113,18 +114,25 @@ func request(owner_peer: int, rq: Dictionary) -> Dictionary:
 	var reply: Dictionary = waiters.get(req, {})
 	if not bool(reply.get("done", false)) and not bool(reply.get("aborted", false)):
 		reply["aborted"] = true
-		_send_cancelled(req, int(reply.get("peer", owner_peer)))
+		_send_cancelled(
+			req,
+			int(reply.get("peer", owner_peer)),
+			ActivationJournal.occurrence_of(reply.get("payload", {}))
+		)
 	waiters.erase(req)
 	return reply
 
 
 ## #1886: tell the owner that a pending request was abandoned (real leave, failed rejoin, or
 ## timeout) so its open prompt card closes instead of staying stuck on screen.
-func _send_cancelled(req: int, target_peer: int) -> void:
+func _send_cancelled(req: int, target_peer: int, occurrence: String = "") -> void:
 	var net: Variant = _net()
 	if net == null or not net.is_multiplayer_active() or target_peer <= 0:
 		return
-	net.send_command("request_cancelled", {"req": req, "rs": session}, target_peer)
+	var payload := {"req": req, "rs": session}
+	if not occurrence.is_empty():
+		payload["occ"] = occurrence
+	net.send_command("request_cancelled", payload, target_peer)
 
 
 ## #1867: end pending owner requests at once when their owner is gone — a departed peer (its id)
@@ -136,7 +144,9 @@ func release(peer: int = 0) -> void:
 		if peer == 0 or target == peer:
 			if not bool(waiter.get("done", false)) and not bool(waiter.get("aborted", false)):
 				waiter["aborted"] = true
-				_send_cancelled(int(req), target)
+				_send_cancelled(
+					int(req), target, ActivationJournal.occurrence_of(waiter.get("payload", {}))
+				)
 				_keep_if_unheard(int(req), waiter)
 
 
@@ -155,7 +165,14 @@ func _keep_if_unheard(req: int, waiter: Dictionary) -> void:
 	)
 	var said := "%s: %s answered automatically while the link was down%s"
 	var line := said % [rq.get("who", "A unit"), rq.get("purpose", ""), pick]
-	unheard.append({"req": req, "slot": int(waiter.get("slot", 0)), "line": line})
+	unheard.append(
+		{
+			"req": req,
+			"slot": int(waiter.get("slot", 0)),
+			"line": line,
+			"occ": ActivationJournal.occurrence_of(rq)
+		}
+	)
 
 
 ## The seat is back: close the card it was left with and say, on both tables, what happened
@@ -165,7 +182,11 @@ func _cancel_again(net: Variant, peer_id: int, slot: int) -> void:
 		if int(entry["slot"]) != slot:
 			continue
 		unheard.erase(entry)
-		net.send_command("request_cancelled", {"req": entry["req"], "rs": session}, peer_id)
+		var payload := {"req": entry["req"], "rs": session}
+		var occurrence := str(entry.get("occ", ""))
+		if not occurrence.is_empty():
+			payload["occ"] = occurrence
+		net.send_command("request_cancelled", payload, peer_id)
 		if _callable_alive(_log_line, _log_owner_id):
 			_log_line.call(entry["line"])
 
