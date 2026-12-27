@@ -120,19 +120,24 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
             previous = Some(mv.path);
         }
         if let Some((v, reach)) = target {
-            let end = crate::mv::block::with_charge_ground(state, terrain, u, v, reach, rules_epoch, |ground, name, holds| {
+            let judged = |at: Pose| {
+                let frame = crate::regiment::Block { centre: at.centre, facing_rad: at.facing_rad, ..start };
+                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad };
+                crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or_else(|| "not a regiment block".to_string())?
+            };
+            let end = match crate::mv::block::with_charge_ground(state, terrain, u, v, reach, rules_epoch, |ground, name, holds| {
                 let way = |mv: &BlockMove| {
                     prefix(mv, previous)?;
                     (ground.way)(mv)
                 };
                 charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, ..ground })
-            })?;
+            }) {
+                // spec RG-15d: with no way into contact the block may stand where the player left it, if the judge ends it there
+                Err(why) => return if judged(out.pose).is_ok_and(|land| land.notes.lines.iter().any(|l| l.contains("no way into contact"))) { Ok(()) } else { Err(why) },
+                Ok(end) => end,
+            };
             // A fixed pivot can leave fewer models in contact than the unrestricted drop requires.
-            if previous.is_some() {
-                let frame = crate::regiment::Block { centre: end.charger.centre, facing_rad: end.charger.facing_rad, ..start };
-                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad };
-                crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or("not a regiment block")??;
-            }
+            if previous.is_some() { judged(end.charger)?; }
             accept(&mut out, &end.approach, true)?;
             out.pose = end.charger;
             out.target_pose = end.target;
