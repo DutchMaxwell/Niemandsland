@@ -4785,6 +4785,8 @@ static func cancel(main, gu: GameUnit) -> void:
 static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	if last_move_open(gu):
 		return _last_move_refused(main, gu)
+	# Before block movement, measuring a pivot from each soldier's trail charges the outer ranks for turning.
+	if check_only and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE: return false
 	var mode := declared_mode(main, gu)
 	if mode == 0:
 		return false   # declared_mode reported the defect
