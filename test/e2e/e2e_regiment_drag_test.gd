@@ -178,21 +178,15 @@ func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	Boot.motion_canvas(camera.get_viewport(), camera.unproject_position(aim))
 	manager._start_dragging(camera.unproject_position(start))
 	assert_bool(tray.has_meta("drag_lift")).is_true()
-	# R uses the display pointer, even on a headless display.
-	var pointer := manager.get_cursor_table_position()
-	camera.global_position += Vector3(aim.x - pointer.x, 0, aim.z - pointer.z)
-	await _until(
-		"Pointer missed the aim",
-		func(): return manager.get_cursor_table_position().distance_to(aim) < 0.00001
-	)
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
 	key.pressed = true
+	# R reads the viewport pointer. Aim and turn in one frame, before another motion can move the tray.
+	var pointer := manager.get_cursor_table_position()
+	camera.global_position += aim - pointer
+	assert_vector(manager.get_cursor_table_position()).is_equal_approx(aim, Vector3.ONE * 1e-5)
 	manager._unhandled_input(key)
-	await _until(
-		"R did not turn the tray",
-		func(): return absf(rad_to_deg(angle_difference(initial, tray.rotation.y)) - degrees) < 0.1
-	)
+	manager._process(0.2)
 	key.pressed = false
 	manager._unhandled_input(key)
 	var chosen := tray.rotation.y
