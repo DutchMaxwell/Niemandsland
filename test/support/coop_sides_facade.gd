@@ -24,3 +24,11 @@ static func notify_player_left(main: Node, peer_id: int) -> void:
 
 static func settle_room_after_load(main: Node) -> void:
 	main._settle_room_after_load()
+
+
+static func peer_version_validated(main: Node, peer_id: int) -> void:
+	main._on_peer_version_validated(peer_id)
+
+
+static func sync_loaded_state_to_clients(main: Node) -> void:
+	main._sync_loaded_state_to_clients()

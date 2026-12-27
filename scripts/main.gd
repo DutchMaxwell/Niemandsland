@@ -15522,8 +15522,12 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	# #196 — the slot belongs to a HUMAN now: strip any AI designation it carried (e.g. a
 	# solo session that rolled into hosting), BEFORE the state push, so the guest never
 	# receives a table where NACHTMAHR claims its army.
+	var slot_released := solo_ai_slots.has(network_manager.slot_for_peer(peer_id))
+	var coop_before := solo_coop_table
 	_solo_release_slot_to_human(network_manager.slot_for_peer(peer_id))
 	_pin_coop_from_host_setup()
+	if slot_released or solo_coop_table != coop_before:
+		_solo_broadcast_ai_slots()
 	# A rejoin keeps an agreed Automatic room and the host re-sends it; only a NEW player never agreed.
 	var keep_agreed: bool = network_manager.is_rejoin(peer_id) and solo_ai_slots.is_empty() \
 		and opr_army_manager.rules_automation == RulesAutomation.Level.AUTOMATIC
@@ -17076,8 +17080,12 @@ func _solo_broadcast_ai_slots() -> void:
 ## Receive path (command channel, below @rpc — see _rpc_sync_game_state for the convention).
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, from_network: bool = false) -> void:
+	var had_ai := not solo_ai_slots.is_empty()
 	apply_ai_slots_sync(solo_ai_slots, slots)
 	if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
+		for slot: int in solo_ai_slots.keys():
+			if network_manager.slot_has_human_peer(slot):
+				solo_ai_slots.erase(slot)
 		_pin_coop_from_host_setup()
 		if from_network:
 			_solo_broadcast_ai_slots()
@@ -17085,6 +17093,9 @@ func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, from_network: bool =
 		solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
 	elif solo_ai_slots.is_empty():
 		solo_coop_table = false
+	if from_network and had_ai and solo_ai_slots.is_empty():
+		_solo_drop_ai_queues()
+		_solo_drop_mission_state("no AI seat left")
 	_rebuild_roster()
 	_solo_sync_difficulty()
 	_refresh_solo_panel.call_deferred()
