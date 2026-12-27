@@ -1,0 +1,183 @@
+extends GdUnitTestSuite
+## The map file is read through one codec: placed pieces with pose and seed, painted cells and free walls with
+## role and taper direction. Strict validation refuses a malformed model or a piece this build does not know
+## without touching the editor's map; an older map file still loads with the defaults of its missing fields.
+
+const SCENE := preload("res://scenes/map_layout.tscn")
+const FILE := "user://map_layout_codec_test.json"
+const FOREST := 2
+const REFUSED := "This layout file cannot be read. Nothing was changed."
+
+
+func _ed() -> Control:
+	var ed: Control = auto_free(SCENE.instantiate())
+	add_child(ed)
+	await get_tree().process_frame
+	return ed
+
+
+func _state(ed: Control) -> Dictionary:
+	var pieces: Array = ed.placed_pieces.map(func(p: Dictionary) -> Array:
+		return [p["prefab_key"], p["origin"], int(p["rotation"]), bool(p["flip"]), int(p["seed"])])
+	var walls: Array = ed.free_walls.map(func(w: Dictionary) -> Array:
+		return [w["edge_cell"], int(w["edge_side"]), str(w["wall_key"]), float(w["length_inches"]), int(w["sub_position"]),
+			str(w["role"]), int(w["taper_dir"])])
+	var objects: Array = ed.placed_objects.map(func(o: Dictionary) -> Array:
+		return [str(o["object_type"]), o["cell"], o["offset"], float(o.get("angle_deg", 0.0))])
+	pieces.sort()
+	walls.sort()
+	objects.sort()
+	return {"pieces": pieces, "cells": ed.free_cells.duplicate(true), "walls": walls, "objects": objects}
+
+
+func _write(path: String, data: Dictionary) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(data))
+	file.close()
+
+
+func _notice(ed: Control) -> Label:
+	return ed.find_child("TableSizeNotice", true, false) as Label
+
+
+func _map_1_6() -> Dictionary:
+	return {
+		"version": "1.6",
+		"table_size": {"x": 6.0, "y": 4.0},
+		"grid_rotation": 0.0,
+		"deployment_type": 0,
+		"custom_zones": {"player1": [], "player2": []},
+		"mission_objectives": [],
+		"placed_pieces": [{"prefab_key": "ruine_9x9", "origin_x": 3, "origin_y": 3, "rotation": 0, "flip": false, "seed": 1}],
+		"free_cells": {},
+		"free_walls": [],
+	}
+
+
+func test_a_map_file_round_trips_a_tapered_wall_a_seeded_piece_and_a_turned_container_twice() -> void:
+	var first := await _ed()
+	first.free_cells[Vector2i(4, 4)] = FOREST
+	first.place_prefab("wald_9x9", Vector2i(12, 12), 90, true, false)
+	first.placed_pieces[0]["seed"] = 4242
+	first.place_prefab("blocker_6x3", Vector2i(3, 12), 90, false, false)
+	first.free_walls.append({"edge_cell": Vector2i(4, 4), "edge_side": 2, "wall_key": "__proc__",
+		"length_inches": 3.0, "sub_position": 0, "role": "crumble_steep", "taper_dir": 2})
+	first._rebuild_derived()
+	var expected := _state(first)
+	assert_bool(expected["objects"].any(func(o: Array) -> bool: return o[0] == "container" and is_equal_approx(float(o[3]), 90.0))) \
+		.override_failure_message("the turned container has no 90 degree angle").is_true()
+	first.save_layout(FILE)
+	var second := await _ed()
+	assert_bool(second.load_layout(FILE)).is_true()
+	assert_dict(_state(second)).override_failure_message("first reopen").is_equal(expected)
+	second.save_layout(FILE)
+	var third := await _ed()
+	assert_bool(third.load_layout(FILE)).is_true()
+	assert_dict(_state(third)).override_failure_message("second reopen").is_equal(expected)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
+
+
+func test_an_older_map_file_loads_with_wall_defaults() -> void:
+	var path := "user://map_layout_codec_old.json"
+	_write(path, {
+		"version": "1.5", "table_size": {"x": 6, "y": 4}, "grid_rotation": 0.0, "deployment_type": 0,
+		"placed_pieces": [{"prefab_key": "ruine_9x9", "origin_x": 9, "origin_y": 9, "rotation": 0, "flip": false, "seed": 7}],
+		"free_cells": {"9,9": 1},
+		"free_walls": [{"edge_cell_x": 14, "edge_cell_y": 9, "edge_side": 2, "wall_key": "__proc__",
+			"length_inches": 3.0, "sub_position": 0}],
+	})
+	var ed := await _ed()
+	assert_bool(ed.load_layout(path)).is_true()
+	assert_int(ed.placed_pieces.size()).is_equal(1)
+	assert_int(int(ed.placed_pieces[0]["seed"])).is_equal(7)
+	assert_array(ed.free_walls).has_size(1)
+	assert_array([ed.free_walls[0]["role"], int(ed.free_walls[0]["taper_dir"])]).is_equal(["full", -1])
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func test_a_map_file_with_an_unknown_piece_or_bad_field_is_refused_and_changes_nothing() -> void:
+	var ed := await _ed()
+	ed.place_prefab("wald_9x9", Vector2i(12, 12), 0, false, false)
+	ed._rebuild_derived()
+	var before := _state(ed)
+	ed.save_layout(FILE)
+	for fault: Dictionary in [
+			{"placed_pieces": [{"prefab_key": "piece_from_the_future", "origin_x": 4, "origin_y": 4, "rotation": 0,
+				"flip": false, "seed": 1}]},
+			{"free_walls": [{"edge_cell_x": 4, "edge_cell_y": 4, "edge_side": 2, "wall_key": "__proc__",
+				"length_inches": -3.0, "sub_position": 0}]},
+			{"free_cells": {"four,four": FOREST}}]:
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FILE))
+		data.merge(fault, true)
+		_write(FILE, data)
+		assert_bool(ed.load_layout(FILE)).override_failure_message("a bad map file was loaded: %s" % [fault]).is_false()
+		assert_dict(_state(ed)).override_failure_message("a refused load changed the map: %s" % [fault]).is_equal(before)
+		var notice := _notice(ed)
+		assert_bool(notice != null and notice.visible and notice.text == REFUSED) \
+			.override_failure_message("the player is not told the file was refused: %s" % [fault]).is_true()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
+
+
+func test_a_1_6_file_with_a_missing_section_is_refused_and_changes_nothing() -> void:
+	var ed := await _ed()
+	ed.place_prefab("wald_9x9", Vector2i(12, 12), 0, false, false)
+	ed._rebuild_derived()
+	var before := _state(ed)
+	var missing_cases: Array = [
+		["placed_pieces"], ["free_cells"], ["free_walls"],
+		["placed_pieces", "free_cells", "free_walls"],
+	]
+	for missing: Array in missing_cases:
+		var data := _map_1_6()
+		for key: String in missing:
+			data.erase(key)
+		_write(FILE, data)
+		assert_bool(ed.load_layout(FILE)).override_failure_message("a 1.6 file without %s was loaded" % [missing]).is_false()
+		assert_dict(_state(ed)).override_failure_message("a refused load changed the map: %s" % [missing]).is_equal(before)
+		var notice := _notice(ed)
+		assert_bool(notice != null and notice.visible and notice.text == REFUSED) \
+			.override_failure_message("no refusal line for a 1.6 file without %s" % [missing]).is_true()
+	var empty := _map_1_6()
+	empty.placed_pieces = []
+	_write(FILE, empty)
+	assert_bool(ed.load_layout(FILE)).override_failure_message("an intentionally empty 1.6 map was refused").is_true()
+	assert_int(ed.placed_pieces.size()).is_equal(0)
+	assert_bool(ed.free_cells.is_empty()).is_true()
+	assert_int(ed.free_walls.size()).is_equal(0)
+	assert_int(ed.placed_objects.size()).is_equal(0)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
+
+
+func test_a_broken_objective_is_refused_before_any_change() -> void:
+	var ed := await _ed()
+	ed.grid_rotation_degrees = 90.0
+	ed.rotation_slider.set_value_no_signal(90.0)
+	ed.custom_zone_vertices_p1.assign([Vector2(1, 1), Vector2(10, 1), Vector2(10, 10)])
+	ed.custom_zone_vertices_p2.assign([Vector2(20, 20), Vector2(30, 20), Vector2(30, 30)])
+	ed.mission_objectives.assign([Vector2(6, 6), Vector2(24, 24)])
+	ed.place_prefab("ruine_9x9", Vector2i(2, 2), 0, false, false)
+	ed._rebuild_derived()
+	var before := _state(ed)
+	var rotation_before: float = ed.grid_rotation_degrees
+	var slider_before: float = ed.rotation_slider.value
+	var objectives_before: Array[Vector2] = ed.mission_objectives.duplicate()
+	var zones_before: Array = [ed.custom_zone_vertices_p1.duplicate(), ed.custom_zone_vertices_p2.duplicate()]
+	var undo_before: int = ed._undo_stack.size()
+	var redo_before: int = ed._redo_stack.size()
+	var data := _map_1_6()
+	data.grid_rotation = 180.0
+	data.mission_objectives = [null]
+	_write(FILE, data)
+	assert_bool(ed.load_layout(FILE)).override_failure_message("a broken objective was loaded").is_false()
+	assert_dict(_state(ed)).override_failure_message("the refused load changed the board").is_equal(before)
+	assert_float(ed.grid_rotation_degrees).override_failure_message("the refused load changed the board rotation").is_equal(rotation_before)
+	assert_float(ed.rotation_slider.value).override_failure_message("the refused load changed the rotation control").is_equal(slider_before)
+	assert_array(ed.mission_objectives).override_failure_message("the refused load changed the objectives").is_equal(objectives_before)
+	assert_array([ed.custom_zone_vertices_p1.duplicate(), ed.custom_zone_vertices_p2.duplicate()]) \
+		.override_failure_message("the refused load changed the zones").is_equal(zones_before)
+	assert_int(ed._undo_stack.size()).override_failure_message("the refused load changed the undo history").is_equal(undo_before)
+	assert_int(ed._redo_stack.size()).override_failure_message("the refused load changed the redo history").is_equal(redo_before)
+	var notice := _notice(ed)
+	assert_bool(notice != null and notice.visible and notice.text == REFUSED) \
+		.override_failure_message("the player is not told the broken file was refused").is_true()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))

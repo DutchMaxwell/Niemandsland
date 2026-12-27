@@ -153,11 +153,15 @@ func use_code(text: String) -> String:
 ## A layout file saved in the editor; one made for another table size is refused with its line, nothing changes.
 func load_file(path: String) -> String:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
-	var size: Dictionary = data.get("table_size", {}) if data is Dictionary else {}
+	if not data is Dictionary:
+		return "This layout file cannot be read. Nothing was changed."
+	var shape: Dictionary = data
+	var size: Dictionary = shape.get("table_size", {}) if shape.get("table_size") is Dictionary else {}
 	var feet := Vector2(float(size.get("x", 0)), float(size.get("y", 0)))
 	if feet != editor.table_size_feet:
 		return "This layout is for a %s × %s ft table." % [String.num(feet.x).trim_suffix(".0"), String.num(feet.y).trim_suffix(".0")]
-	editor.load_layout(path)
+	if not editor.load_layout(path):
+		return "This layout file cannot be read. Nothing was changed."
 	way = "file"
 	note = ""
 	changed.emit()
