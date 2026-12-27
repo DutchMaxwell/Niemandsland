@@ -519,7 +519,7 @@ impl<'a> Search<'a> {
         let statics = self.roll.policy.statics;
         let terrain = self.roll.policy.terrain;
         let fit = self.roll.policy.fit;
-        let base = score_with(state, statics, player, &reply_threat_opts(statics, state, player, self.roll.policy.seams.reply_opts()), fit);
+        let base = score_with(state, statics, player, &reply_threat_opts(statics, state, player, self.roll.policy.seams.reply_opts(Some(terrain))), fit);
         let mut scored: Vec<ScoredRow> = Vec::new();
         let seams = self.roll.policy.seams;
         for i in 0..state.units() {
@@ -550,7 +550,7 @@ impl<'a> Search<'a> {
                     self.roll.policy.resolve_root(state, &cand)?
                 };
                 let s =
-                    score_with(&next, statics, player, &reply_threat_opts(statics, &next, player, self.roll.policy.seams.reply_opts()), fit);
+                    score_with(&next, statics, player, &reply_threat_opts(statics, &next, player, self.roll.policy.seams.reply_opts(Some(terrain))), fit);
                 scored.push(ScoredRow {
                     idx: scored.len(),
                     unit_key: key.to_string(),

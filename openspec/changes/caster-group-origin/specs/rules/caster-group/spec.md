@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
-<!-- Sources: GF / AoF Core Rules v3.6.1 Caster(X); GF / AoF army books v3.6.1 Caster Group and Spell Conduit. Only
+<!-- Sources: GF / AoF Core Rules v3.6.1 Caster(X); GF / AoF / AoF: Regiments army books v3.6.1 Caster Group and Spell Conduit. Only
 rule names, numbers and our own encoding here, never rule text. Every requirement is gated by pending rules
-epoch 246 and by the unit being a `gf`/`aof` Caster Group unit. -->
+epoch 246 and by the unit being a `gf`, `aof` or `aofr` Caster Group unit. -->
 
 ### Requirement: A Caster Group unit has one living caster bearer
-A `gf` or `aof` unit whose models carry Caster Group SHALL name one living model that carries Caster Group
+A `gf`, `aof` or `aofr` unit whose models carry Caster Group SHALL name one living model that carries Caster Group
 itself as its caster bearer. A model without the rule, including a joined Hero, SHALL never be the bearer,
 also not as the last model alive. A Hero with its own Caster(X) SHALL keep its own spells and token pool
 apart from the group's pool. The skirmish books' Caster Group reading SHALL stay unchanged.

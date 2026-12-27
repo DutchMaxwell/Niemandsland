@@ -8,7 +8,7 @@ use crate::mv::step::{Landing, MoveNotes, MoveRules, Mover};
 
 /// Squad "a" (two models) and its Hero "ah" side by side, one enemy "b" that never dies `gap` inches in front of the member `front`.
 /// The rules are read from the High Elves' book.
-fn facing(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
+pub(super) fn facing(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
     facing_of("aof", "high_elves", squad, hero, front, gap, epoch)
 }
 
@@ -23,11 +23,11 @@ fn facing_of(system: &str, faction: &str, squad: &[&str], hero: &[&str], front: 
 }
 
 /// One charge of the computer on an open board: the furthest way of the squad and of the Hero in inches, and whether dice were rolled in a melee.
-fn charged(st: &State, statics: &[UnitStatic], epoch: u32) -> ([f64; 2], bool) {
+pub(super) fn charged(st: &State, statics: &[UnitStatic], epoch: u32) -> ([f64; 2], bool) {
     charged_over(&super::lent_moves::open_ground(), st, statics, epoch)
 }
 
-fn charged_over(board: &crate::terrain::Terrain, st: &State, statics: &[UnitStatic], epoch: u32) -> ([f64; 2], bool) {
+pub(super) fn charged_over(board: &crate::terrain::Terrain, st: &State, statics: &[UnitStatic], epoch: u32) -> ([f64; 2], bool) {
     let mut action = buff_action(None);
     (action.kind, action.charge) = (CHARGE, Some("b".into()));
     let (after, shot) = resolve_stochastic_tray_on_board(statics, st, &action, board, seams(epoch), &mut crate::rng::GodotRng::new(0),
@@ -41,7 +41,7 @@ fn charged_over(board: &crate::terrain::Terrain, st: &State, statics: &[UnitStat
 }
 
 /// A table with a wood across its whole width, `from` to `to` inches before the units (whole cells of 3 inches).
-fn wood(from: i32, to: i32) -> crate::terrain::Terrain {
+pub(super) fn wood(from: i32, to: i32) -> crate::terrain::Terrain {
     let cells = (15 + from / 3..15 + to / 3).flat_map(|x| (5..25).map(move |z| [f64::from(x), f64::from(z), f64::from(crate::terrain::FOREST)])).collect();
     let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
     let board = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain { cells, cell_params, ..Default::default() });
@@ -324,16 +324,21 @@ fn the_grounded_speed_of_the_faster_member_is_named() {
     }
 }
 
+/// The mark on a target that lets its attackers charge further.
+pub(super) fn rapid_charge_mark() -> mods::LiveMod {
+    mods::LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0, grants_rule: Rc::from("Rapid Charge"),
+        scope: Rc::from("melee"), model: false, attackers: true, once: true, game: false, name: Rc::from("Rapid Charge Mark"),
+    }
+}
+
 /// What the target's mark gives to both is said once, also where one of them is faster by a rule of his own.
 #[test]
 fn a_mark_for_both_members_is_named_once() {
     for (squad, hero, front) in [(&[][..], &["Fast"][..], 1), (&["Fast"], &[], 0)] {
         let (mut st, mut statics) = facing(squad, hero, front, 17.0, NEW);
         statics[..2].iter_mut().for_each(|s| s.rapid_charge_grant_in = 4.0);
-        st.buffs[2].push(mods::LiveMod {
-            hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0, grants_rule: Rc::from("Rapid Charge"),
-            scope: Rc::from("melee"), model: false, attackers: true, once: true, game: false, name: Rc::from("Rapid Charge Mark"),
-        });
+        st.buffs[2].push(rapid_charge_mark());
         let (fought, lines) = named(&super::lent_moves::open_ground(), &st, &statics, NEW, "Rapid Charge Mark: +4\"");
         assert_eq!((fought, lines.len()), (true, 1), "squad {squad:?}, Hero {hero:?}: {lines:?}");
     }

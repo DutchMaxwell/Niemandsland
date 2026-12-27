@@ -611,9 +611,12 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
     let ti = ti.into();
     let si = standing_member(state, si, seams).unwrap_or(si);
     let us = &statics[state.roster.profile[si]];
+    // Versatile Reach moves only the models that have it, where the members move by their own rules.
+    let reaches = |u: usize| !model_allowance::by_member(state, u, seams.rules_epoch)
+        || statics[state.roster.profile[u]].versatile_reach_charge_in.is_some();
     let own = |k: i64, u: usize| BandParts {
         feat: if u != si { 0.0 } else if k == ADVANCE { feat[0] } else { feat[1] },
-        vr: if k == CHARGE { vr_in } else { 0.0 },
+        vr: if k == CHARGE && reaches(u) { vr_in } else { 0.0 },
         ..band_parts(statics, state, state, u, k, ti, bounding_in, Cover::Board(terrain), seams, false)
     };
     let at = |k: i64| model_allowance::slowest(state, si, seams.rules_epoch, |u| own(k, u).total());

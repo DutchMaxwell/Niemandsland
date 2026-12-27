@@ -2,7 +2,7 @@
 
 Each task is one pull request to main (about 120 production lines), names this change and its task number
 and does not tick this list; the last task ticks all and archives the change. Every rules task is gated by
-`PENDING_EPOCH_CASTER_GROUP` (246) and by the unit being a `gf`/`aof` Caster Group unit, has a red case on
+`PENDING_EPOCH_CASTER_GROUP` (246) and by the unit being a `gf`, `aof` or `aofr` Caster Group unit, has a red case on
 main first, and writes one battle-log line per applied rule. Epoch: the pending 246 until the release.
 
 ## 1. Core
@@ -13,8 +13,14 @@ main first, and writes one battle-log line per applied rule. Epoch: the pending 
   across rounds; transfer the balance to a living carrier replacement on death or retire when no carrier
   lives; keep skirmish Caster(1) unchanged; fill a missing field with the default only at epoch 246 and up,
   keep an explicit clear cleared, and read older epochs as they did. Proof: kill an earlier model, kill the
-  bearer before and after commitment, revive after a replacement, no carrier alive, Hero with its own
-  Caster(X), ten carriers with X equal to ten and six tokens in one pool, one assignment.
+  bearer before and after commitment, revive after a replacement, no carrier alive, one assignment.
+- [ ] 1.1a The same core module, a second request directly after 1.1: name the replacement in the one place
+  that removes a model, so that every kind of loss hands over; count a passenger's living models although it
+  has no place on the board; at most six tokens in the pool while X stays the number of living carriers; the
+  `aofr` units with the rule; one battle-log line for a replacement with both models and the tokens that move,
+  and for a pool that retires. Proof: a melee Takedown kills the bearer and nothing else hits, a weapon that
+  kills its own bearer, a passenger through a round change, ten carriers with X equal to ten and six tokens in
+  one pool, a Hero with its own Caster(X) through a cast and a round change, a Regiments unit.
 - [ ] 1.2 Core cast query, payment and native planning use the bearer's own shape and sight row on a direct
   cast; Spell Conduit (army book rule) requires the bearer within 12 inches of a model with Spell Conduit
   in another friendly unit that is not Shaken, takes range and sight to the target from that model, gives
