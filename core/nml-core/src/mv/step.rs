@@ -36,6 +36,7 @@ use super::cost::{
     trim_polyline_priced_strict, CellSet, Grid, Ledge, Wall, Zone, CLIMB_FREE_IN, LEDGE_CLIMB_MAX_IN, LEDGE_STOP_IN,
 };
 use super::tier::{tier_crossings, TierKind};
+use super::charge_band::ChargeBand;
 use super::close_route::Toll;
 use super::entry::plan_unit_step_call;
 use super::geom2::{self as g2, V2};
@@ -185,6 +186,8 @@ pub struct MoveNotes {
     pub lines: Vec<String>,
     /// Models the charge close-in moved to finish this landing (`MoveRules::close_charge`).
     pub closed_in: usize,
+    /// A charge whose members go each their own distance (`ChargeBand::own`).
+    pub own: Vec<(usize, f64)>,
 }
 
 /// #3090 `Move::danger_detour`'s clamp note.
@@ -275,7 +278,7 @@ pub(crate) fn toll(&self) -> Toll {
         }
         let pose = ChargePose { state, positions: &self.end };
         if rule_on(rules_epoch, EPOCH_77_CHARGE_CAP) { // #183: each model spends its OWN leftover (GF 3.6 p.9)
-            let (snap, delta, moving) = pose.snap_per_model(&self.movers, &movers_of(state, target), &self.arcs(), self.budget_in, t, si, rules_epoch)?;
+            let (snap, delta, moving) = pose.snap_per_model(&self.movers, &movers_of(state, target), &self.arcs(), &self.band(), t, si, rules_epoch)?;
             for (p, _) in self.end.iter_mut().zip(&moving).filter(|(_, m)| **m) { *p = geom::add(*p, delta); }
             return Some(snap);
         }
@@ -287,9 +290,12 @@ pub(crate) fn toll(&self) -> Toll {
     /// #183: each mover's own published trail length (inches), 0 for a mover without one. A landing the close-in finished has
     /// spent the whole band: every model stands as close as that allows, and the trails do not know its last way.
     pub fn arcs(&self) -> Vec<f64> {
-        if self.notes.closed_in > 0 { return vec![self.budget_in; self.movers.len()]; }
+        if self.notes.closed_in > 0 { return self.movers.iter().map(|m| self.band().of(m.unit)).collect(); }
         (0..self.movers.len()).map(|i| self.trails.get(i).map_or(0.0, |t| g2::polyline_length(t))).collect()
     }
+
+    /// The distance this landing had, member by member.
+    pub fn band(&self) -> ChargeBand { ChargeBand { far_in: self.budget_in, own: self.notes.own.clone() } }
 
     /// `SoloController.last_move_remaining_in` :8659-8667.
     pub fn remaining_in(&self) -> f64 {
@@ -389,7 +395,7 @@ fn nearest(&self, from: &[Mover], to: &[Mover]) -> (f64, V2) {
 /// the snap go with it, one that would land on a staying or foreign base stays (fixed point, lowest index first).
 /// `(snap, delta, moving)`; snap < 0 = the residual when no model may close or the picked one must stay.
 #[allow(clippy::too_many_arguments)]
-fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band_in: f64, t: Option<&Terrain>, acting: usize,
+fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band: &ChargeBand, t: Option<&Terrain>, acting: usize,
     rules_epoch: u32) -> Option<(f64, V3, Vec<bool>)> {
     let (state, n, eps) = (self.state, from.len(), crate::sim::BASE_CONTACT_EPSILON_IN);
     let at = |i: usize| self.positions.get(i).copied().unwrap_or_else(|| pos_of(state, from[i]));
@@ -398,11 +404,12 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band_in: f6
     let low = res.iter().copied().fold(f64::INFINITY, f64::min);
     if low > crate::sim::MELEE_ENGAGE_IN { return None; }
     let stay = |snap: f64| Some((snap, [0.0; 3], vec![false; n]));
-    let Some(p) = snap_pick(&res, arcs, band_in).filter(|&p| near[p].1 != [0.0, 0.0]) else { return stay(-low); };
+    let bands: Vec<f64> = from.iter().map(|m| band.of(m.unit)).collect();
+    let Some(p) = snap_pick(&res, arcs, &bands).filter(|&p| near[p].1 != [0.0, 0.0]) else { return stay(-low); };
     let gap = res[p];
     if gap <= eps { return stay(0.0); }
     let delta = geom::mul([near[p].1[0], 0.0, near[p].1[1]], gap * IN2M);
-    let mut moving: Vec<bool> = (0..n).map(|i| (band_in - arcs.get(i).copied().unwrap_or(0.0)).max(0.0) + eps >= gap).collect();
+    let mut moving: Vec<bool> = (0..n).map(|i| (bands[i] - arcs.get(i).copied().unwrap_or(0.0)).max(0.0) + eps >= gap).collect();
     let si = from[0].unit;
     let ext: Vec<Mover> = (0..state.units()).filter(|&u| u != si && state.attached_to[u] != Some(si)
         && !state.dormant[u] && !state.aircraft[u]).flat_map(|u| (0..state.positions[u].len()).map(move |model| Mover { unit: u, model })).collect();
@@ -441,10 +448,10 @@ fn snap(&self, from: &[Mover], to: &[Mover], remaining_in: f64) -> Option<(f64, 
 
 /// #183 (`EPOCH_77_CHARGE_CAP`) `SoloController.charge_snap_pick`: among models whose own trail fits the band, within the
 /// engage ring and whose OWN leftover covers the residual, the one with the smallest residual.
-pub fn snap_pick(residuals: &[f64], arcs: &[f64], band_in: f64) -> Option<usize> {
+pub fn snap_pick(residuals: &[f64], arcs: &[f64], bands: &[f64]) -> Option<usize> {
     let eps = crate::sim::BASE_CONTACT_EPSILON_IN;
     let mut best: Option<usize> = None;
-    for (i, (&res, &arc)) in residuals.iter().zip(arcs).enumerate() {
+    for (i, ((&res, &arc), &band_in)) in residuals.iter().zip(arcs).zip(bands).enumerate() {
         if arc <= band_in + eps && res <= crate::sim::MELEE_ENGAGE_IN && res <= (band_in - arc).max(0.0) + eps
             && best.is_none_or(|b| res < residuals[b]) { best = Some(i); }
     }
@@ -2119,12 +2126,12 @@ impl MoveRules {
 /// #183 (`EPOCH_77_CHARGE_CAP`): `snap_charge_state` with each mover's own trail length (`Landing::arcs`, movers order).
 /// Answers the snap and how many models stayed at their band (the table's `last_snap_stayed`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn snap_charge_state_per_model(self, state: &mut State, t: &Terrain, si: usize, ci: usize, arcs: &[f64], band_in: f64,
+pub(crate) fn snap_charge_state_per_model(self, state: &mut State, t: &Terrain, si: usize, ci: usize, arcs: &[f64], band: impl Into<ChargeBand>,
     hero_attach: bool) -> Option<(f64, usize)> {
     if let Some(snap) = super::block::block_snap(state, si, ci, self.rules_epoch) { return Some((snap, 0)); }
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ci));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ci); }
-    let (snap, delta, moving) = ChargePose { state, positions: &[] }.snap_per_model(&from, &to, arcs, band_in, Some(t), si, self.rules_epoch)?;
+    let (snap, delta, moving) = ChargePose { state, positions: &[] }.snap_per_model(&from, &to, arcs, &band.into(), Some(t), si, self.rules_epoch)?;
     for (m, _) in from.iter().zip(&moving).filter(|(_, mv)| **mv) {
         state.positions[m.unit][m.model] = geom::to_f64(geom::add(pos_of(state, *m), delta));
     }
@@ -2155,25 +2162,21 @@ pub(crate) fn snap_charge_state(self, state: &mut State, si: usize, ci: usize,
 /// lines up and each model moves from where it stands by its own leftover (`band_in - arcs[i]`). Returns the models moved.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &Terrain, si: usize, ti: usize, arcs: &[f64],
-    band_in: f64, hero_attach: bool, toll: Toll) -> usize {
+    band: impl Into<ChargeBand>, hero_attach: bool, toll: Toll) -> usize {
     if !rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
     let (mut from, mut to, mut was) = (movers_of(state, si), movers_of(state, ti), movers_of(start, si));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); was.retain(|m| m.unit == si); }
     let lined = was.len() == from.len() && was.iter().zip(&from).all(|(a, b)| a.unit == b.unit && a.model == b.model);
-    let (origin, budget): (Vec<[f64; 3]>, Vec<f64>) = if lined {
-        (was.iter().map(|m| start.positions[m.unit][m.model]).collect(), vec![band_in; from.len()])
-    } else {
-        (from.iter().map(|m| state.positions[m.unit][m.model]).collect(),
-            (0..from.len()).map(|i| (band_in - arcs.get(i).copied().unwrap_or(band_in)).max(0.0)).collect())
-    };
-    let cap = if !ignores_difficult(state, si, self.rules_epoch)
+    let origin: Vec<[f64; 3]> = if lined { was.iter().map(|m| start.positions[m.unit][m.model]).collect() }
+        else { from.iter().map(|m| state.positions[m.unit][m.model]).collect() };
+    let mut band = band.into();
+    if !ignores_difficult(state, si, self.rules_epoch)
         && from.iter().enumerate().any(|(i, m)| way_enters_difficult(state, t, si, *m, origin[i], state.positions[m.unit][m.model], self.rules_epoch)) {
-        band_in.min(super::close_in::DIFFICULT_CAP_IN)
-    } else { band_in };
-    let budget = if cap < band_in {
-        if lined { vec![cap; from.len()] } else { (0..from.len()).map(|i| (cap - arcs.get(i).copied().unwrap_or(cap)).max(0.0)).collect() }
-    } else { budget };
-    self.charge_close_in_from(state, t, si, ti, origin, budget, cap, hero_attach, toll)
+        band = band.within(super::close_in::DIFFICULT_CAP_IN);
+    }
+    let left = |(i, own): (usize, f64)| if lined { own } else { (own - arcs.get(i).copied().unwrap_or(own)).max(0.0) };
+    let budget = from.iter().map(|m| band.of(m.unit)).enumerate().map(left).collect();
+    self.charge_close_in_from(state, t, si, ti, origin, budget, band.far_in, hero_attach, toll)
 }
 
 /// `charge_close_in_state` with the origins (WORLD metres, movers order) and the allowances (inches) given - what the table's
@@ -2273,11 +2276,12 @@ pub(crate) fn pile_in_state(self, state: &mut State, t: &Terrain, si: usize, ti:
 
 #[allow(clippy::too_many_arguments)]
 pub fn charge_move(self, state: &State, t: &Terrain, si: usize, ci: usize,
-    band_in: f64, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<Landing> {
-    let (land, short) = self.charge_landing(state, t, si, ci, band_in, hero_attach, fast_planner, guard)?;
+    band: impl Into<ChargeBand>, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<Landing> {
+    let band = band.into();
+    let (land, short) = self.charge_landing(state, t, si, ci, &band, hero_attach, fast_planner, guard)?;
     if short {
         return self.plain_move(state, t, si, unit_centre(state, ci),
-            band_in, hero_attach, fast_planner, guard);
+            band.slowest_in(), hero_attach, fast_planner, guard);
     }
     Some(land)
 }
@@ -2286,24 +2290,24 @@ pub fn charge_move(self, state: &State, t: &Terrain, si: usize, ci: usize,
 /// without `#857`'s replay-only `plain_move` fallback. Used on the step path (`Seams::charge_direct`).
 #[allow(clippy::too_many_arguments)]
 pub fn charge_move_direct(self, state: &State, t: &Terrain, si: usize, ci: usize,
-    band_in: f64, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<Landing> {
-    self.charge_landing(state, t, si, ci, band_in, hero_attach, fast_planner, guard).map(|(land, _)| land)
+    band: impl Into<ChargeBand>, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<Landing> {
+    self.charge_landing(state, t, si, ci, &band.into(), hero_attach, fast_planner, guard).map(|(land, _)| land)
 }
 
 /// G4-C2 (c): would the table's declaration probe (`charge_path_probe`) accept this charge? False when the whole
 /// formation, planned the way `Move::execute` plans it, still ends short of the engage ring. `true` when the port
 /// declines (no board, no models): it has no opinion then.
 pub fn charge_reaches_contact(self, state: &State, t: &Terrain, si: usize, ci: usize,
-    band_in: f64, hero_attach: bool) -> bool {
-    self.charge_reach(state, t, si, ci, band_in, hero_attach).is_none_or(|r| r.reaches)
+    band: impl Into<ChargeBand>, hero_attach: bool) -> bool {
+    self.charge_reach(state, t, si, ci, band, hero_attach).is_none_or(|r| r.reaches)
 }
 
 /// One-core-move MV-9b: the charge declaration gate's full answer over the same predicate `charge_reaches_contact`
 /// uses (`fast_planner = true`, `FAST_PLANNER_GUARD`). `None` when the board or models are absent.
 pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
-    band_in: f64, hero_attach: bool) -> Option<ChargeReach> {
+    band: impl Into<ChargeBand>, hero_attach: bool) -> Option<ChargeReach> {
     let (land, short, closest, failed_clauses) =
-        self.charge_eval(state, t, si, ci, band_in, hero_attach, true, crate::mv::FAST_PLANNER_GUARD)?;
+        self.charge_eval(state, t, si, ci, &band.into(), hero_attach, true, crate::mv::FAST_PLANNER_GUARD)?;
     Some(ChargeReach {
         reaches: !short,
         band_in_used: land.budget_in,
@@ -2334,9 +2338,13 @@ fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci
         })
     }
 
-/// Does the judge (`legal::move_new_illegal`) accept this charge landing?
+/// Does the judge (`legal::move_new_illegal`) accept this charge landing? Where the members go each their own distance the unit must
+/// also end together, unless it started apart.
 fn charge_allowed(self, state: &State, t: &Terrain, land: &Landing) -> bool {
+    let coherent = |s: &State| self.unit_coherent_now(s, t, land.movers[0].unit, true);
+    let landed = || { let mut after = state.clone(); land.place(&mut after); after };
     super::legal::move_new_illegal(state, t, land, true, false, self.rules_epoch).1.is_empty()
+        && (land.notes.own.is_empty() || coherent(&landed()) || !coherent(state))
 }
 
 /// The close-in on a charge's landing, on ground that costs nothing first; while the judge refuses the landing either way,
@@ -2374,8 +2382,8 @@ fn charge_close_in_at(self, state: &State, t: &Terrain, land: &mut Landing, si: 
     let mut landed = state.clone();
     for (m, p) in land.movers.iter().zip(&land.end) { landed.positions[m.unit][m.model] = geom::to_f64(*p); }
     let origins: Vec<[f64; 3]> = land.movers.iter().map(|m| state.positions[m.unit][m.model]).collect();
-    let band_in = if capped { land.budget_in.min(super::close_in::DIFFICULT_CAP_IN) } else { land.budget_in };
-    let Some((n, out)) = super::close_in::table_charge_close_in(&landed, t, si, ti, &origins, band_in, toll, self.rules_epoch)
+    let band = if capped { land.band().within(super::close_in::DIFFICULT_CAP_IN) } else { land.band() };
+    let Some((n, out)) = super::close_in::table_charge_close_in(&landed, t, si, ti, &origins, band, toll, self.rules_epoch)
     else { return 0 };
     for (m, p) in land.movers.iter().zip(land.end.iter_mut()) { *p = pos_of(&out, *m); }
     n
@@ -2403,8 +2411,8 @@ pub fn unit_coherent_now(self, state: &State, t: &Terrain, si: usize, hero_attac
 /// The charge landing and whether it ENDS SHORT (#857): the table re-gates such a charge to a Rush.
 #[allow(clippy::too_many_arguments)]
 fn charge_landing(self, state: &State, t: &Terrain, si: usize, ci: usize,
-    band_in: f64, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<(Landing, bool)> {
-    self.charge_eval(state, t, si, ci, band_in, hero_attach, fast_planner, guard).map(|(l, s, _, _)| (l, s))
+    band: &ChargeBand, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<(Landing, bool)> {
+    self.charge_eval(state, t, si, ci, band, hero_attach, fast_planner, guard).map(|(l, s, _, _)| (l, s))
 }
 
 /// `charge_by` as the planner prefers it, round Difficult and Dangerous ground. From `EPOCH_199_MARK_GRANTS`, only while no such
@@ -2413,8 +2421,8 @@ fn charge_landing(self, state: &State, t: &Terrain, si: usize, ci: usize,
 /// answer stands.
 #[allow(clippy::too_many_arguments)]
 fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
-    band_in: f64, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<(Landing, bool, f64, String)> {
-    let by = |open| self.charge_by(state, t, si, ci, band_in, hero_attach, fast_planner, guard, open);
+    band: &ChargeBand, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<(Landing, bool, f64, String)> {
+    let by = |open| self.charge_by(state, t, si, ci, band, hero_attach, fast_planner, guard, open);
     let first = by([false; 2])?;
     if !first.1 || !hero_attach || !rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)
         || super::block::closes_as_block(state, si, self.rules_epoch) { return Some(first); }
@@ -2424,9 +2432,9 @@ fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
 /// One plan of the charge, `open` as in `Move::open`. `None` without a board or models, and when no such ground lies on any way
 /// within the band, so that the first plan stands.
 #[allow(clippy::too_many_arguments)]
-fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, hero_attach: bool, fast_planner: bool,
+fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &ChargeBand, hero_attach: bool, fast_planner: bool,
     guard: i64, open: [bool; 2]) -> Option<(Landing, bool, f64, String)> {
-    let board = t.board_in();
+    let (board, band_in) = (t.board_in(), band.slowest_in());
     if !t.is_valid() || board[0] <= 0.0 || board[1] <= 0.0 {
         return None;
     }
@@ -2487,8 +2495,8 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band_in: f6
         let bases = [&movers, &tgt].map(|u| u.iter().map(|m| radius_of(state, *m)).fold(0.0, f64::max));
         !t.within_reach(&pos, &to, (cap + crate::sim::BASE_CONTACT_EPSILON_IN) * IN2M, bases, class)
     };
-    if open[0] && far(if ignores_difficult { band_in } else { DIFFICULT_MOVE_CAP_IN }, terrain::is_difficult)
-        || open[1] && far(band_in, |k| terrain::is_dangerous(k) || terrain::is_unstable(k)) { return None; }
+    if open[0] && far(if ignores_difficult { band.far_in } else { DIFFICULT_MOVE_CAP_IN }, terrain::is_difficult)
+        || open[1] && far(band.far_in, |k| terrain::is_dangerous(k) || terrain::is_unstable(k)) { return None; }
     let (avoid_diff, avoid_dang) = (avoid_diff && !open[0], avoid_dang && !open[1]);
     let ch = Move {
         rules_epoch: self.rules_epoch,
@@ -2512,6 +2520,11 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band_in: f6
         open,
     };
     let mut land = ch.execute(band_in, avoid_diff, &radii_m);
+    // Together they go as far as the slowest member may. What a faster one has left he spends on the last steps, unless Difficult
+    // Terrain holds the whole unit.
+    if !band.own.is_empty() && land.budget_in >= band_in && (ignores_difficult || !self.cap_after_snap(state, t, &land, si)) {
+        (land.budget_in, land.notes.own) = (band.far_in, band.own.clone());
+    }
     let ext = if land.charge_cut { ch.external_discs() } else { Vec::new() };
     // #857. The table RE-GATES a charge whose executable corridor cannot reach
     // base contact within the band to a RUSH (`charge_illegal_why` :1473 ->
@@ -2542,7 +2555,7 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band_in: f6
         // #183 (`EPOCH_77_CHARGE_CAP`, table twin `charge_snap_pick`): clause 1 stays; the closing model's OWN leftover
         // pays its snap (GF 3.6 p.9), not the unit's shared remainder.
         if rule_on(self.rules_epoch, EPOCH_77_CHARGE_CAP) {
-            short = over_band || snap_pick(&res, &land.arcs(), land.budget_in).is_none();
+            short = over_band || snap_pick(&res, &land.arcs(), &land.band().each(state, si)).is_none();
         }
         // #183 (`EPOCH_77_CHARGE_CAP`): a charge has no ladder to settle debts, so
         // an end the arc cap slid back onto another base is not declared. Coherency is not asked (log-only default).
@@ -2559,9 +2572,11 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band_in: f6
             if over_rem { clauses.push("residual_over_remaining"); }
             if clauses.is_empty() { clauses.push("residual_over_remaining"); }
             failed = clauses.join(",");
-        } else if hero_attach && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        }
+        if hero_attach && (!short || !land.notes.own.is_empty()) && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             match self.landed_charge(state, t, &land, si, ci) {
-                Some(l) => land = l,
+                Some(l) => (land, short, failed) = (l, false, String::new()),
+                None if short => {}
                 None => (short, failed) = (true, "no_way_into_contact".into()),
             }
         }
@@ -3076,14 +3091,14 @@ pub(crate) mod tests {
             for ra in 0..13 { for rb in 0..13 { for aa in 0..14 { for ab in 0..14 {
                 k += 1;
                 let pick = snap_pick(&[ra as f64 * 0.1, rb as f64 * 0.1],
-                    &[aa as f64 * band / 12.0, ab as f64 * band / 12.0], band).map_or(-1, |p| p as i64);
+                    &[aa as f64 * band / 12.0, ab as f64 * band / 12.0], &[band; 2]).map_or(-1, |p| p as i64);
                 sum += (pick + 2) * k;
             } } } }
         }
         assert_eq!(sum, PICK_GRID_CHECKSUM, "the table pins the same number");
         // The closing model's OWN budget: model 1 is nearer but spent its band, model 0 affords its 0.8".
-        assert_eq!(snap_pick(&[0.8, 0.3], &[1.5, 11.9], 12.0), Some(0));
-        assert_eq!(snap_pick(&[1.2, 0.3], &[1.5, 11.9], 12.0), None);
+        assert_eq!(snap_pick(&[0.8, 0.3], &[1.5, 11.9], &[12.0; 2]), Some(0));
+        assert_eq!(snap_pick(&[1.2, 0.3], &[1.5, 11.9], &[12.0; 2]), None);
     }
     const PICK_GRID_CHECKSUM: i64 = 11_715_374_026;
 

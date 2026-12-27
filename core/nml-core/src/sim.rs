@@ -49,6 +49,7 @@ use crate::acts::{
     EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_79_EV_MOVED_ROUND, EPOCH_83_LONE_HERO_TARGET, EPOCH_88_SPLIT_LONE_HERO,
     EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_137_TOUGH_OWNER_PICKS,
     EPOCH_181_JOINED_HERO_TARGET_HOST, EPOCH_199_MARK_GRANTS,
+    PENDING_EPOCH_DANGEROUS_MORALE_END,
 };
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
@@ -17297,7 +17298,23 @@ fn resolve_with(
     let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch,
         |u| band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, false).total());
     let parts = band_parts(statics, state, &next, slowest, kind, ci, bounding_in, cover, seams, true);
-    let (gs_in, feat_in, rapid_mark_in) = (parts.gs, parts.feat, parts.rapid_mark);
+    // In a charge each member goes its own distance: what lengthened the way of a faster one is named too, and the squad spends its feat
+    // although the Hero is the slower one (his own is not in his parts).
+    let faster = if kind == CHARGE { crate::model_allowance::members(&next, si, seams.rules_epoch) } else { Vec::new() };
+    let mut ways = vec![(slowest, parts)];
+    ways.extend(faster.into_iter().filter(|&u| u != slowest).map(|u| (u, band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, true))));
+    let named = |inches: fn(&BandParts) -> f64| crate::model_allowance::each_once(&ways, inches);
+    let called = |u: usize| &statics[state.roster.profile[u]].name;
+    let feat_in = named(|p| p.feat).first().map_or(0.0, |way| way.1);
+    // DS-GMC2 (`EPOCH_92_MELEE_CAUSES`, table twin `SoloController.melee_shroud_charge_in`):
+    // Melee Shrouding shortens the working CHARGE band (-2"/-3", floor 6") against a shrouded target.
+    let shrouded = |inches: f64| match ci {
+        Some(ti) if kind == CHARGE && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES) => crate::gate::melee_shroud_charge_in(inches, &next, statics, ti),
+        _ => inches,
+    };
+    let charge_band = if ways.len() == 1 { shrouded(parts.total()).into() } else {
+        crate::mv::charge_band::ChargeBand::of_members(ways.iter().map(|(u, own)| (*u, shrouded(own.total()))).collect())
+    };
     if feat_in != 0.0 {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
         Rc::make_mut(&mut next.feats_used)[si].push(
@@ -17309,33 +17326,26 @@ fn resolve_with(
                 .clone(),
         );
     }
-    let band_in = parts.total();
     let musician = command_musician_in(statics, &next, si, kind, seams.rules_epoch).1
-        .or_else(|| (parts.cmd > 0.0).then(|| format!("Musician: {} moves +1\"", statics[pi_s].name))); // another member's (AoF)
+        .or_else(|| named(|p| p.cmd).first().map(|&(u, _)| format!("Musician: {} moves +1\"", called(u)))); // another member's (AoF)
     if let (Some(line), Some((tray, shot))) = (musician, dice.as_mut()) {
         // ruling D17: the Musician's inch, given, taken back or gone with its bearer
         say_rule(tray, "musician", state.player[si], || line.clone());
         shot.log.push(line);
     }
-    // DS-GMC2 (`EPOCH_92_MELEE_CAUSES`, table twin `SoloController.melee_shroud_charge_in`):
-    // Melee Shrouding shortens the working CHARGE band (-2"/-3", floor 6") against a shrouded target.
-    let band_in = if kind == CHARGE && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES) {
-        ci.map_or(band_in, |ti| crate::gate::melee_shroud_charge_in(band_in, &next, statics, ti))
-    } else {
-        band_in
-    };
     // Rules 3.6 (G4-H7): a charge on a unit with no living model, host and joined heroes, is void - the table logs
     // "the charge falls short" and moves nothing, so there is no move, no Dangerous test and no fight.
     let charge_void = kind == CHARGE
         && rule_on(seams.rules_epoch, EPOCH_73_V36)
         && ci.is_some_and(|ti| combined_alive(state, ti, seams) <= 0);
-    let band_in = if charge_void { 0.0 } else { band_in };
+    let charge_band = if charge_void { 0.0.into() } else { charge_band };
+    let band_in = charge_band.slowest_in();
     if charge_void {
         if let Some((_, shot)) = dice.as_mut() {
             shot.log.push(format!("{}'s charge falls short: the target has no models left", statics[pi_s].name));
         }
     }
-    if rapid_mark_in > 0.0 {
+    for (_, rapid_mark_in) in named(|p| p.rapid_mark) {
         if let (Some(ti), Some((_, shot))) = (ci, dice.as_mut()) {
             let grant = rapid_charge_grant_on(&next, ti, seams.rules_epoch).map_or("Rapid Charge Mark", |r| r.name.as_ref());
             shot.log.push(format!("{grant}: +{rapid_mark_in:.0}\" charge reach against {}",
@@ -17344,11 +17354,11 @@ fn resolve_with(
     }
     // NML-1152 B14 step 1 — rules-must-log: the live read names itself the
     // one time it changes the band (Bounding's line above is the shape).
-    if gs_in != 0.0 {
+    for (u, gs_in) in named(|p| p.gs) {
         if let Some((_, shot)) = dice.as_mut() {
             shot.log.push(format!(
                 "Grounded Speed: {} \u{2014} +{gs_in:.0}\" band (most models within 1\" of terrain)",
-                statics[if slowest == si { pi_s } else { next.roster.profile[slowest] }].name
+                called(u)
             ));
         }
     }
@@ -17394,7 +17404,7 @@ fn resolve_with(
     let mut charge_remaining_in = if seams.movement && !seams.plain_only && rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
         band_in.max(0.0)
     } else { f64::INFINITY };
-    let mut charge_arcs: Option<(Vec<f64>, f64)> = None;
+    let mut charge_arcs: Option<(Vec<f64>, crate::mv::charge_band::ChargeBand)> = None;
     // D5-2, seam-gated: the CHARGE moves per model through the M4 movement port
     // instead of as one rigid delta — the table's own aim (`_charge_move`
     // solo_controller.gd:8582), its own arc budget and its own route. It runs
@@ -17439,9 +17449,9 @@ fn resolve_with(
         if let (Cover::Board(t), Some(ti)) = (cover, ci) {
             let mr = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
             landing = if seams.charge_direct {
-                mr.charge_move_direct(&next, t, si, ti, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
+                mr.charge_move_direct(&next, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
             } else {
-                mr.charge_move(&next, t, si, ti, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
+                mr.charge_move(&next, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
             };
         }
     }
@@ -17505,7 +17515,7 @@ fn resolve_with(
         // engage snap gate refuses charges D5-1-off never refused.
         if seams.charge_landing || rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
             charge_remaining_in = land.remaining_in();
-            charge_arcs = Some((land.arcs(), land.budget_in)); // #183: per-model snap budgets (EPOCH_77)
+            charge_arcs = Some((land.arcs(), land.band())); // #183: per-model snap budgets (EPOCH_77)
         }
         // battle_sim.gd:598-600 — the mover's cover follows it, probed at the
         // POST-move unit centre, which is now the solved formation's centre.
@@ -18961,9 +18971,9 @@ fn resolve_with(
                 .and_then(|l| l.origins_left(state, &next, si));
             let closed_left = match (left, charge_arcs.as_mut(), cover) {
                 (Some(from), Some((arcs, band)), Cover::Board(t)) => {
-                    *arcs = vec![*band; from.len()];
+                    *arcs = band.each(&next, si);
                     let paid = if toll > Toll::Free { Toll::Dangerous } else { toll };
-                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), *band, true, paid))
+                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), band.far_in, true, paid))
                 }
                 _ => None,
             };
@@ -18984,7 +18994,7 @@ fn resolve_with(
                 let Cover::Board(t) = cover else { return None };
                 let mut trial = next.clone();
                 let snap = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
-                    .snap_charge_state_per_model(&mut trial, t, si, ti, arcs, *band, seams.hero_attach);
+                    .snap_charge_state_per_model(&mut trial, t, si, ti, arcs, band, seams.hero_attach);
                 Some((snap.filter(|s| s.0 >= 0.0).map(|s| (trial, s)), snap.map_or(0.0, |s| s.0)))
             });
             if engage_gap_in <= MELEE_ENGAGE_IN && per_model.as_ref().map_or(engage_gap_in <= BASE_CONTACT_EPSILON_IN
@@ -19035,7 +19045,7 @@ fn resolve_with(
                     // The charge close-in (GF / AoF 3.6 Charge Moves): every charging model not yet in base contact spends its own
                     // leftover to reach contact, or as close as possible, keeping coherency - before the defender piles in.
                     if let (Some((arcs, band)), Cover::Board(t)) = (charge_arcs.as_ref(), cover) {
-                        let n = closed_left.unwrap_or_else(|| mr.charge_close_in_state(&mut next, state, t, si, ti, arcs, *band, seams.hero_attach, toll))
+                        let n = closed_left.unwrap_or_else(|| mr.charge_close_in_state(&mut next, state, t, si, ti, arcs, band, seams.hero_attach, toll))
                             .max(landing.as_ref().map_or(0, |l| l.notes.closed_in));
                         if n > 0 {
                             let line = format!("{sname}: {n} model{} close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)",
@@ -19405,7 +19415,9 @@ fn resolve_with(
     // `shooting_morale_trigger` the volley morale test above already uses; a
     // failure here is always Shaken, never a Rout (Rout exists only in melee).
     if let Some((alive_before, wounds_before)) = dangerous_morale_due {
-        if standing_member(&next, si, seams).is_some() {
+        let table_owns = rule_on(seams.rules_epoch, PENDING_EPOCH_DANGEROUS_MORALE_END)
+            && dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
+        if !table_owns && standing_member(&next, si, seams).is_some() {
             if let Some((tray, shot)) = dice.as_mut() {
                 let us = &statics[pi_s];
                 if shooting_morale_trigger(&next, statics, seams, us, si, alive_before, wounds_before) {

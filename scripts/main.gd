@@ -548,6 +548,7 @@ var _is_reconnecting: bool = false
 ## True from a fresh Join until the host's first state arrives: that state replaces this table, so its marks go.
 ## An automatic rejoin never sets it and keeps the marks of the table that still stands.
 var _joining_new_table: bool = false
+var _full_table_build := -1   # the restore generation in which the host's full table is being built here, -1 = none
 ## A failed rejoin's status text stays up (the teardown's "Offline" must not wipe it) until the player acts or a new connect starts.
 var _reconnect_failure_shown: bool = false
 ## Buffers an incoming remote army between its header and complete RPCs, so all units are
@@ -4071,7 +4072,7 @@ func hotseat_off_turn_drag(unit: GameUnit) -> bool:
 ## Rules 3.6 (Fable A6/F6): a human unit that has already ATTACKED this activation is spent — a later
 ## free drag would let one activation both keep Hold's shot bonus and advance. Lock the move (the
 ## caller filters plain clicks) and name the refusal once.
-func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0) -> bool:
+func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0, check_only := false) -> bool:
 	if unit == null or opr_army_manager == null \
 			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or CoreActivation.replacing(unit):
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in
@@ -4081,7 +4082,7 @@ func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0) -> bool:
 	# declared mode. A unit that already shot this round keeps the shot lock below.
 	if CoreActivation.last_move_open(unit) or (int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
 			and CoreActivation.session_open(unit.unit_id) and CoreActivation.on_move_path(self, unit)):
-		return CoreActivation.drop_refused(self, unit)
+		return CoreActivation.drop_refused(self, unit, check_only)
 	# Lead 09:16: narrow to a unit that SHOT this activation and did not fight — a melee
 	# survivor's containment/back-step drag must stay legal (`shot_round` is stamped by the
 	# shooting leg only, so a melee-only activation never has it).
@@ -15519,6 +15520,7 @@ func _on_join_pressed() -> void:
 ## A fresh Join starts: the host's first state replaces this table, so its session marks go with it.
 func _join_a_new_table() -> void:
 	_joining_new_table = true
+	network_manager.table_number.leave_room()
 
 
 func _on_net_join_confirmed() -> void:
@@ -16999,6 +17001,14 @@ func _start_pending_internet_game(is_internet_host: bool, relay_url: String, roo
 func _on_network_command(type: String, payload: Variant, _from_peer: int) -> void:
 	if type == "sync_game_state" and payload is Dictionary:
 		_rpc_sync_game_state(payload.get("state", {}))
+	elif type == "request_game_state":
+		await save_manager.restore_settled()   # never half a table
+		if network_manager.is_host and network_manager.is_peer_validated(_from_peer):   # it has passed the version handshake
+			_sync_state_to_peer(_from_peer)
+	elif type == "table_stands" and payload is Dictionary:
+		var attempt := int(payload.get("attempt", 0))
+		if network_manager.table_number.stands(_from_peer, attempt):
+			print("[StateSync] The table of peer %d stands (attempt %d)" % [_from_peer, attempt])
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array:
 		_rpc_sync_ai_slots((payload as Dictionary)["slots"])
@@ -17171,21 +17181,6 @@ func _adopt_saved_ai_slots(slots: Array) -> void:
 	_rpc_sync_ai_slots(slots)
 
 
-## Called on the host when a client requests the current game state.
-## The client's binary packet also makes Godot's SceneMultiplayer detect
-## the peer, which is required for all subsequent RPCs to work.
-@rpc("any_peer", "call_remote", "reliable")
-func _request_game_state() -> void:
-	var sender = multiplayer.get_remote_sender_id()
-	print("Peer %d requested game state" % sender)
-	if multiplayer.is_server():
-		# Never hand state to a peer that hasn't passed the version handshake.
-		if not network_manager.is_peer_validated(sender):
-			push_warning("[StateSync] Ignoring state request from unvalidated peer %d" % sender)
-			return
-		_sync_state_to_peer(sender)
-
-
 ## Sync full game state to a specific peer
 func _sync_state_to_peer(peer_id: int) -> void:
 	network_manager.armies_here.erase(network_manager.slot_for_peer(peer_id))   # its player gets this very table
@@ -17199,6 +17194,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	# #673 co-op: late joiners adopt the host's (broadcast-synced) AI-slot designation on join.
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
+	_number_full_table(state, [peer_id])
 	state["ambush_placing"] = _ambush_placing
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
@@ -17224,6 +17220,7 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 	state["_host_version"] = network_manager.get_game_version()
 	state["turn_state"] = 0 if round_starts else _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	state["table_replaced"] = true   # a load: what waits for the old table's units goes with them
+	_number_full_table(state, network_manager.connected_peers)
 	state["roll_off"] = roll_off_result()
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)   # as at a join: the file names its own computer seats
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
@@ -17231,6 +17228,13 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 		network_manager.send_command("restore_rules_automation", {}, 0)   # as at a rejoin
 	elif _rules_start_question_due():
 		_ask_rules_start_question()
+
+
+## Every full table names itself, so a returning guest sees one that was replaced while it was away, and the attempt to
+## build it, so that a guest's late report counts for no newer one.
+func _number_full_table(state: Dictionary, peers: Array) -> void:
+	state["table_number"] = network_manager.table_number.wire()
+	state["attempt"] = network_manager.table_number.sent_to(peers)
 
 
 ## The table is replaced: a load, Clear Table here or at the other table, the host's state at a guest (its load, or the
@@ -17241,6 +17245,8 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 func _end_play_on_replaced_table(table_gone := true, clear_marks := true) -> void:
 	if undo_manager != null: undo_manager.clear()
 	if table_gone and network_manager != null:
+		if not network_manager.follows_a_host():
+			network_manager.table_number.raise()
 		network_manager.reset_ready_state()
 		_update_game_phase_ui()
 	_on_load_replacing_table(table_gone)
@@ -17309,9 +17315,16 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# interleave (host imports while we join) wipes it mid-restore. Released below before return.
 	# A connection drop mid-load supersedes this generation (reset_restore_lock): the re-sync then
 	# owns the table, and this sync stops at its next await instead of spawning into it.
+	if not save_manager.restore_superseded(_full_table_build):
+		save_manager.reset_restore_lock()   # the newest table wins: the older one stops at its next step
 	var restore_gen: int = await save_manager.begin_restore()
+	if arrival != _states_arrived:   # a newer one arrived while this one waited for its turn
+		save_manager.end_restore(restore_gen)
+		return
+	_full_table_build = restore_gen
 
-	var table_gone := bool(state.get("table_replaced", false))   # the host's load; a join or rejoin sends the same
+	var other_table: bool = network_manager.table_number.take_over(state.get("table_number", []))
+	var table_gone := bool(state.get("table_replaced", false)) or other_table   # the host's load, seen or missed
 	var clear_marks := table_gone or _joining_new_table   # a first join replaces an own table; a rejoin keeps the same one
 	_joining_new_table = false
 	_end_play_on_replaced_table(table_gone, clear_marks)
@@ -17419,6 +17432,8 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if unit_dock != null:
 		unit_dock.rebuild()
 	save_manager.end_restore(restore_gen)
+	_full_table_build = -1
+	network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
 	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
 
 	_army_panel.done("join")
@@ -17959,6 +17974,7 @@ func _refuse_army_stream(restore_gen: int, buf: Dictionary, slot: int, reason: S
 	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [buf.peer, slot, reason])
 	_show_toast(reason)
 	_finish_army_stream(restore_gen, slot, buf.number, false)
+	network_manager.ask_for_the_table()
 
 
 func _finish_army_stream(restore_gen: int, slot: int, number: int, came: bool) -> void:
@@ -18006,7 +18022,9 @@ func _abort_import_await(player_id: int) -> void:
 	_import_await_guard.clear(player_id)
 	_incoming_armies.erase(player_id)
 	_stream_panel_done(player_id, false)   # the panel stays for whatever else still loads
-	_show_toast("⚠ Army import from another player timed out — ask them to import again")
+	network_manager.ask_for_the_table()
+	_show_toast("⚠ Army import from another player timed out — %s" % ("ask them to import again" if network_manager.is_host
+		else "the host's table is loaded again"))
 
 
 ## A player who left sends no more of their army. One frame later, as for the owner waiters: a peer that is back

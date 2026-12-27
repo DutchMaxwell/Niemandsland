@@ -122,6 +122,118 @@ func test_the_guest_clears_its_marks_when_the_hosts_loaded_table_arrives(timeout
 	_assert_clean("the host's loaded table arriving")
 
 
+func _burn_fire_light_budget() -> int:
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.LOW
+	for i in 6:
+		_main.battlefield_stains.add_stain(Vector3(0.2 + 0.01 * i, 0.0, -0.2), 0.03, true, 20 + i)
+	var lit := _fires_with_a_light()
+	assert_int(lit).override_failure_message("fixture: no fire received a light").is_equal(4)
+	return lit
+
+
+func test_a_reconnect_after_the_host_loaded_another_game_clears_the_marks(timeout := 120000) -> void:
+	_marks()
+	_burn_fire_light_budget()
+	await ReplacedTable.receive_table(_main, false, 1)   # the host's table accepted before the cut
+	await E2EBoot.settle(get_tree())
+	await ReplacedTable.receive_table(_main, false, 2)   # the host loaded another game while the guest was away
+	await E2EBoot.settle(get_tree())
+	_assert_clean("a reconnect to a table the host loaded")
+
+	# The budget went back with the marks: the next fire gets a light again.
+	_main.battlefield_stains.add_stain(Vector3(0.0, 0.0, 0.0), 0.03, true, 9)
+	assert_int(_fires_with_a_light()) \
+		.override_failure_message("the fire-light budget did not return after the host's load").is_greater(0)
+
+
+## The count alone does not name a table: the same count of another room is another table.
+func test_the_same_count_of_another_room_is_another_table(timeout := 120000) -> void:
+	_marks()
+	await ReplacedTable.receive_table(_main, false, 3)
+	await E2EBoot.settle(get_tree())
+	assert_int(_main.pinned_rulers.ruler_count()).override_failure_message("the first number of a room cleared the marks").is_equal(1)
+	await ReplacedTable.receive_table(_main, false, 3, "another room")
+	await E2EBoot.settle(get_tree())
+	_assert_clean("the table of another room")
+
+
+func test_a_reconnect_after_the_host_cleared_the_table_clears_the_marks(timeout := 120000) -> void:
+	_marks()
+	await ReplacedTable.receive_table(_main, false, 1)
+	await E2EBoot.settle(get_tree())
+	await ReplacedTable.receive_table(_main, false, 2)   # the host cleared the table while the guest was away
+	await E2EBoot.settle(get_tree())
+	_assert_clean("a reconnect to a table the host cleared")
+
+
+func test_a_reconnect_to_the_same_table_keeps_its_marks_and_spent_fire_light(timeout := 120000) -> void:
+	_marks()
+	var lit := _burn_fire_light_budget()
+	var stains := _stain_nodes()
+	var fires := _fires().size()
+	await ReplacedTable.receive_table(_main, false, 5)
+	await E2EBoot.settle(get_tree())
+	assert_int(_main.pinned_rulers.ruler_count()) \
+		.override_failure_message("a reconnect to the same table dropped the pinned ruler").is_equal(1)
+	assert_int(_stain_nodes()).override_failure_message("a reconnect to the same table dropped stain/fire nodes").is_equal(stains)
+	assert_int(_fires().size()).override_failure_message("a reconnect to the same table dropped fires").is_equal(fires)
+	assert_int(_fires_with_a_light()).override_failure_message("a reconnect to the same table changed the lit fires").is_equal(lit)
+
+	# A second reconnect to the same table also keeps the marks and the spent light budget.
+	await ReplacedTable.receive_table(_main, false, 5)
+	await E2EBoot.settle(get_tree())
+	assert_int(_main.pinned_rulers.ruler_count()) \
+		.override_failure_message("a second reconnect dropped the pinned ruler").is_equal(1)
+	assert_int(_stain_nodes()).override_failure_message("a second reconnect dropped stain/fire nodes").is_equal(stains)
+	assert_int(_fires().size()).override_failure_message("a second reconnect dropped fires").is_equal(fires)
+	_main.battlefield_stains.add_stain(Vector3(0.0, 0.0, 0.0), 0.03, true, 9)
+	assert_int(_fires_with_a_light()) \
+		.override_failure_message("a reconnect to the same table reset the fire-light budget").is_equal(lit)
+
+
+func test_a_live_clear_does_not_make_the_next_rejoin_clear_the_new_table(timeout := 120000) -> void:
+	_marks()
+	await ReplacedTable.receive_table(_main, false, 5)
+	await E2EBoot.settle(get_tree())
+	await ReplacedTable.remote_clear_on(_main, 6)   # the host's Clear Table while the guest is connected
+	await E2EBoot.settle(get_tree())
+	_assert_clean("a live Clear Table")
+
+	_marks()
+	var lit := _burn_fire_light_budget()
+	var stains := _stain_nodes()
+	var fires := _fires().size()
+	ReplacedTable.set_new_board_asked(_main, {"seed": 7})
+	await ReplacedTable.receive_table(_main, false, 6)   # cut and rejoin: the host changed nothing
+	await E2EBoot.settle(get_tree())
+	assert_int(_main.pinned_rulers.ruler_count()) \
+		.override_failure_message("the rejoin after a live clear dropped the new pinned ruler").is_equal(1)
+	assert_int(_stain_nodes()).override_failure_message("the rejoin after a live clear dropped stain/fire nodes").is_equal(stains)
+	assert_int(_fires().size()).override_failure_message("the rejoin after a live clear dropped fires").is_equal(fires)
+	assert_int(_fires_with_a_light()).override_failure_message("the rejoin after a live clear changed the lit fires").is_equal(lit)
+	assert_dict(ReplacedTable.new_board_asked(_main)) \
+		.override_failure_message("the rejoin after a live clear dropped the new open question").is_equal({"seed": 7})
+	_main.battlefield_stains.add_stain(Vector3(0.0, 0.0, 0.0), 0.03, true, 9)
+	assert_int(_fires_with_a_light()) \
+		.override_failure_message("the rejoin after a live clear reset the fire-light budget").is_equal(lit)
+
+
+func test_a_second_live_clear_while_away_still_clears_the_new_table(timeout := 120000) -> void:
+	_marks()
+	await ReplacedTable.receive_table(_main, false, 5)
+	await E2EBoot.settle(get_tree())
+	await ReplacedTable.remote_clear_on(_main, 6)
+	await E2EBoot.settle(get_tree())
+	_assert_clean("a live Clear Table")
+
+	_marks()
+	ReplacedTable.set_new_board_asked(_main, {"seed": 7})
+	await ReplacedTable.receive_table(_main, false, 7)   # the host cleared again while the guest was away
+	await E2EBoot.settle(get_tree())
+	_assert_clean("a reconnect after a second Clear Table")
+	assert_dict(ReplacedTable.new_board_asked(_main)).override_failure_message("the old question stands after a second Clear Table").is_empty()
+
+
 func test_a_rejoining_guest_keeps_its_marks_on_the_same_table(timeout := 120000) -> void:
 	_marks()
 	# Burn the whole fire-light budget of the LOW tier (4 lights) so a reset would be observable.
@@ -133,7 +245,7 @@ func test_a_rejoining_guest_keeps_its_marks_on_the_same_table(timeout := 120000)
 	var lit := _fires_with_a_light()
 	assert_int(lit).override_failure_message("fixture: no fire received a light").is_equal(4)
 
-	await ReplacedTable.receive_table(_main, false)   # table_replaced absent: the same table again
+	await ReplacedTable.receive_table(_main, false)   # no table_replaced and no number
 	await E2EBoot.settle(get_tree())
 	assert_int(_main.pinned_rulers.ruler_count()) \
 		.override_failure_message("a rejoin dropped the pinned ruler").is_equal(1)
