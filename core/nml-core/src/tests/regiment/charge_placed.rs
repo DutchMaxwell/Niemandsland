@@ -204,3 +204,45 @@ fn a_placed_charge_reaches_as_far_as_its_rolled_inches() {
     let pose = after.regiment[0].expect("a block");
     assert!((pose.anchor[2] - BASE_M).abs() < 1e-6, "the landing stands flush on the front: {pose:?}");
 }
+
+/// Spec RG-15d's scene: a charger 5 wide, 6" from its target, and between them two units that leave `gap_in` open.
+fn walls(gap_in: f64) -> State {
+    let mut st = duel(10, 5, [0.0, 8.0], 180.0);
+    for (u, side) in [(2, -1.0), (3, 1.0)] {
+        put(&mut st, u, 5, 5, [side * (gap_in + 5.0 * BASE_IN) / 2.0, 4.0], 0.0);
+        st.alive[u] = 5;
+    }
+    st
+}
+
+/// The frame centre of the charger standing against those walls (metres).
+const AT_WALLS: f64 = (4.0 + 1.5 * BASE_IN) * IN2M;
+
+/// RG-15d: one model has a way through the gap, the block has none. The player's charge stands as close as the block can
+/// come, is logged, and no melee follows. The computer is offered none.
+#[test]
+fn a_charge_with_no_way_into_contact_ends_as_close_as_the_block_can_come() {
+    let st = walls(1.2);
+    let (after, lines) = done(charge(&st, Some(([0.0, AT_WALLS], 180.0))));
+    let pose = after.regiment[0].expect("a block");
+    assert!((pose.anchor[2] - (AT_WALLS - BASE_M)).abs() < 1e-6, "{pose:?}");
+    assert!(lines.iter().any(|l| l == "Block: no way into contact - the charge ends short of Block, no melee"), "{lines:?}");
+    assert_eq!((after.alive[0], after.alive[1]), (st.alive[0], st.alive[1]), "nobody strikes");
+    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
+    let offered = crate::menu::charge_executes_at(&st, &crate::mv::step::tests::board(vec![]), &statics, 0, 1, NEW);
+    assert!(!offered, "the computer is offered no such charge");
+}
+
+#[test]
+fn a_charge_short_of_where_it_could_stand_is_refused() {
+    let st = walls(1.2);
+    assert_eq!(refused(charge(&st, Some(([0.0, AT_WALLS + 2.0 * IN2M], 180.0)))),
+        "Block: no way into contact - the charge ends square on the front of Block, as close as the block can come");
+}
+
+/// With the gap narrower than one base no model has a way: there is no charge to declare.
+#[test]
+fn without_a_way_for_any_model_no_charge_is_declared() {
+    let why = refused(charge(&walls(0.5), Some(([0.0, AT_WALLS], 180.0))));
+    assert!(!why.contains("as close as the block can come"), "{why}");
+}

@@ -17,7 +17,7 @@ use crate::activation::BlockPose;
 use crate::geom::V3;
 use crate::io::Seams;
 use crate::regiment::{self, Arc, Block};
-use crate::regiment_move::{charge_end, charge_placed, ChargeEnd, check, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
+use crate::regiment_move::{charge_end, charge_placed, ChargeEnd, check, stood, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
 use crate::regiment_terrain::{block_terrain, may_stand, may_sweep, BlockWalk};
 use crate::state::State;
 use crate::terrain::{self, Obb, Terrain};
@@ -141,7 +141,12 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
     let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
     Some(ask(&ground, name, holds).map(|end| {
         let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
-        Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) }
+        let mut landing = Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) };
+        // spec RG-15d: a charge that no way brings into contact is still a charge; the log says no melee follows
+        if end.target.is_none() && stood(state, si, end.charger).and_then(|there| block_snap(&there, si, ci, rules_epoch)).is_some_and(|snap| snap < 0.0) {
+            landing.notes.lines.push(format!("{name}: no way into contact - the charge ends short of {}, no melee", printed.name));
+        }
+        landing
     }))
 }
 
