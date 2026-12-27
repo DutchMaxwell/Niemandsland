@@ -132,8 +132,11 @@ pub fn attacker_pick_models(models: &[CasualtyModel], rules_epoch: u32) -> Optio
 }
 
 /// `CoherencyChecker._get_edge_distance_in_direction`: a base's edge in metres along (dx, dz),
-/// the AXIS-ALIGNED ellipse of the checker (no yaw), from the recorded circumscribing radius.
+/// keeping the original arithmetic for unturned bases.
 fn edge_m(shape: BaseShape, r: f64, dx: f64, dz: f64) -> f64 {
+    if matches!(shape, BaseShape::Oval { yaw, .. } if yaw != 0.0) {
+        return shape.footprint(r).support_extent([dx as f32, dz as f32]);
+    }
     let (a, b) = shape.semis(r);
     if matches!(shape, BaseShape::Round) {
         return r;
@@ -192,7 +195,7 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
     let max_chain = if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_102_CASUALTY_CHAIN) { state.book(host).chain_in_at(rules_epoch) } else { state.book(host).chain_in };
     let r = |uu: usize, mm: usize| state.radii[uu].get(mm).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
     let bases: Vec<ChainBase> =
-        group.iter().map(|&(uu, mm)| ChainBase { p: state.positions[uu][mm], shape: state.base_shape(uu), r: r(uu, mm) }).collect();
+        group.iter().map(|&(uu, mm)| ChainBase { p: state.positions[uu][mm], shape: state.shape_at(uu, mm), r: r(uu, mm) }).collect();
     let slot = |m: usize| group.iter().position(|&g| g == (u, m)).unwrap_or(0);
     let mut forced = vec![false; group.len()];
     for (m, k) in state.kits[u].iter().enumerate() {
@@ -215,7 +218,7 @@ pub struct ChainBase {
 
 /// The chain-keeping pick over one group (`chain_casualty_order` and the table's `NmlCore.casualty_chain_order` door):
 /// `order` = the value order of the casualty unit's slots into `bases`, `forced[s]` = slot `s` is a wounded Tough body
-/// (taken whenever it leads), `max_chain` = the unit's spread cap in inches. Links are the checker's axis-aligned ellipse
+/// (taken whenever it leads), `max_chain` = the unit's spread cap in inches. Links use the ellipse
 /// gap within 1" (3" across a height step over 1") plus the 0.01" tape slack. Returns slots in removal order.
 pub fn chain_order_over(bases: &[ChainBase], order: Vec<usize>, forced: &[bool], max_chain: f64, max_picks: Option<usize>) -> Vec<usize> {
     if order.len() <= 2 {

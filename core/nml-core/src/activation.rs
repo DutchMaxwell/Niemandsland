@@ -761,17 +761,17 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
         let rapid_mark = crate::sim::rapid_charge_mark_bonus_in(statics, state, u, Some(ti), CHARGE, rules_epoch);
         let charge = rapid_mark + if band.own.is_empty() { band.far_in + (printed(u) - printed(si)) } else { band.of(u) };
         ChargeVs { rapid_mark, charge, charge_band: shroud.map_or(charge, |[pen, floor]| crate::combat::shrouded_reach(charge, pen, floor)), shroud,
-            versatile: crate::sim::versatile_ring_in(statics, state, u, ti, charge), own: Vec::new(), picked: Vec::new(), gap: None }
+            versatile: crate::sim::versatile_ring_in(statics, state, u, ti, charge, rules_epoch), own: Vec::new(), picked: Vec::new(), gap: None }
     };
     if !model_allowance::by_member(state, si, rules_epoch) { return one(si); }
     let all: Vec<(usize, ChargeVs)> = model_allowance::members(state, si, rules_epoch).into_iter().map(|u| (u, one(u))).collect();
-    let spare = |(u, c): &(usize, ChargeVs)| c.charge_band - crate::gate::own_gap_in(state, *u, ti);
+    let spare = |(u, c): &(usize, ChargeVs)| c.charge_band - crate::gate::own_gap_in(state, *u, ti, rules_epoch);
     let (u, best) = all.iter().max_by(|p, q| spare(p).total_cmp(&spare(q))).expect("a member lives");
     // Versatile Reach is picked only where nobody gets there without it.
     let versatile = if spare(&(*u, best.clone())) >= 0.0 { 0.0 } else { all.iter().map(|(_, c)| c.versatile).fold(0.0, f64::max) };
     let bears = |u: usize| statics[state.roster.profile[u]].versatile_reach_charge_in.is_some();
     let picked = all.iter().map(|(u, c)| (*u, c.charge - c.rapid_mark + if bears(*u) { versatile } else { 0.0 })).collect();
-    ChargeVs { versatile, picked, own: all.iter().map(|(u, c)| (*u, c.charge_band)).collect(), gap: Some(crate::gate::own_gap_in(state, *u, ti)), ..best.clone() }
+    ChargeVs { versatile, picked, own: all.iter().map(|(u, c)| (*u, c.charge_band)).collect(), gap: Some(crate::gate::own_gap_in(state, *u, ti, rules_epoch)), ..best.clone() }
 }
 
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's

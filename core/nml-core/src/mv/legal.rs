@@ -45,8 +45,8 @@ fn unit_in_contact(st: &State, w: usize, rules_epoch: u32) -> bool {
 
 fn gap_in(st: &State, u: usize, k: usize, v: usize, j: usize) -> f64 {
     let (p, q) = (st.positions[u][k], st.positions[v][j]);
-    geom::pair_gap_m([p[0] as f32, p[1] as f32, p[2] as f32], st.radii[u][k], st.base_shape(u),
-        [q[0] as f32, q[1] as f32, q[2] as f32], st.radii[v][j], st.base_shape(v)) / IN2M
+    geom::pair_gap_m([p[0] as f32, p[1] as f32, p[2] as f32], st.radii[u][k], st.shape_at(u, k),
+        [q[0] as f32, q[1] as f32, q[2] as f32], st.radii[v][j], st.shape_at(v, j)) / IN2M
 }
 
 /// Every rule the models of `units` break where they stand. A pair of named units is read once; a unit in base contact
@@ -99,7 +99,7 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) 
         let members: Vec<(usize, usize)> = formation_units(st, host)
             .flat_map(|w| (0..st.positions[w].len()).map(move |k| (w, k))).collect();
         let cfg: Vec<Disc> = members.iter().map(|&(w, k)| Disc { c: [st.positions[w][k][0] / IN2M, st.positions[w][k][2] / IN2M],
-            r: st.radii[w][k] / IN2M, shape: st.base_shape(w) }).collect();
+            r: st.radii[w][k] / IN2M, shape: st.shape_at(w, k) }).collect();
         let chain = if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_120_REST_BOOK_CHAIN) {
             st.book(host).chain_in_at(rules_epoch)
         } else {
