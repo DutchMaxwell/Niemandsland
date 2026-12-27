@@ -186,7 +186,10 @@ func test_a_regiments_joined_hero_in_the_front_row_is_part_of_its_block() -> voi
 	solo.army_manager.regiments[host.unit_id] = true
 	solo.army_manager.regiments[other.unit_id] = true
 	var before := _xz(hero) + _xz(other)
+	var old_epoch := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 201
 	var offenders := solo.deploy_finish()
+	AiActRecorder.rules_epoch = old_epoch
 	assert_int(solo.deploy_settle_held).override_failure_message("the blocks are not held").is_equal(0)
 	assert_array(offenders).override_failure_message("touching blocks were judged illegal: %s" % [str(offenders)]).is_empty()
 	assert_array(_xz(hero) + _xz(other)).override_failure_message("the fixed blocks moved").is_equal(before)
