@@ -87,7 +87,14 @@ const TRAY_DROP_DURATION: float = 1.5  # Animation duration in seconds
 
 ## Live spawn-drop tweens, so settle_spawn_drop() / cancel_spawn_drop() can finish or abort them cleanly.
 var _spawn_drop_tweens: Array[Tween] = []
-var _drop_generation: int = 0
+
+## One drop per seat, registered before the first yield. A killed tween does not emit finished.
+class RegimentDrop:
+	signal ended
+	var tween: Tween
+
+
+var _regiment_drops: Dictionary[int, RegimentDrop] = {}
 
 ## Ambush/Scout deployment band on the army tray (representation only — no rules enforcement).
 ## A staging strip across the tray's near (-Z) third, split Ambush-LEFT / Scout-RIGHT by a thin
@@ -242,6 +249,12 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 		push_error("OPRArmyManager: No object_manager set")
 		return []
 
+	_cancel_regiment_drop(army.player_id)
+	var drop: RegimentDrop
+	if army.game_system_abbrev == "aofr":
+		drop = RegimentDrop.new()
+		_regiment_drops[army.player_id] = drop
+
 	# Reset the E6 per-import ctex/legacy delivery tally.
 	_ctex_used_count = 0
 	_legacy_used_reasons = {}
@@ -252,6 +265,8 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 	# Fetch on-demand models this army needs (no-op when the manifest is empty or
 	# everything is cached); the spawn loop below then resolves them locally.
 	await _ensure_army_models_cached(army)
+	if drop != null and _regiment_drops.get(army.player_id) != drop:
+		return []
 
 	var all_models: Array[Node3D] = []
 	var player_color = OPRArmyManager.army_color(army.player_id, Color.GRAY)
@@ -390,13 +405,15 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 		spawned_units += 1
 		spawn_progress.emit(spawned_units, total_units)
 		await get_tree().process_frame
+		if drop != null and _regiment_drops.get(army.player_id) != drop:
+			return []
 
 	# Every unit is built: reveal the whole army at once, then drop it in as one clean
 	# deployment (no piecemeal pop-in during the build).
 	tray.visible = true
 	for model in all_models:
 		model.visible = true
-	_animate_tray_drop(tray, all_models, spawn_height)
+	_animate_tray_drop(tray, all_models, spawn_height, drop)
 
 	# Wire up joined Heroes (OPR: a Hero "joined to" a unit belongs to it).
 	_attach_joined_heroes(army)
@@ -405,13 +422,18 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 	# whole unit so every downstream rule check sees it. Runs after heroes are attached.
 	_expand_auras(army)
 
+	# Arena deployment, the import broadcast and army_spawned all read these poses.
+	if drop != null:
+		await drop.ended
+		if _regiment_drops.get(army.player_id) != drop:
+			return []
+		_regiment_drops.erase(army.player_id)
+		if armies.get(army.player_id) != army:
+			return []
+		form_all_regiments(army)
+
 	print("OPRArmyManager: Spawned %d models for army '%s' on tray" % [all_models.size(), army.name])
 	army_spawned.emit(army, all_models)
-
-	# Age of Fantasy: Regiments — form each unit into a movement-tray block once the
-	# drop animation has settled (deferred so it does not fight the drop tween).
-	if army.game_system_abbrev == "aofr":
-		_form_regiments_after_drop(army)
 
 	# E6: log which delivery path each model resolved to (Output + session log; QA observability).
 	var legacy_total: int = 0
@@ -447,7 +469,7 @@ func form_regiment(game_unit) -> Regiment:
 	if game_unit == null:
 		return null
 	var props: Dictionary = game_unit.unit_properties
-	if not props.get("regiment_mode", false):
+	if not props.get("regiment_mode", false) or game_unit.is_attached():
 		return null
 	var members := RegimentTray.collect_members(game_unit)
 	var nodes: Array = members.nodes
@@ -465,19 +487,41 @@ func form_regiment(game_unit) -> Regiment:
 	if core != null and core.has_method("regiment_frontage"):
 		frontage = int(core.call("regiment_frontage", nodes.size()))
 	tray.form(nodes, footprints, frontage, game_unit.models.size())
+	# Attachments are resolved before formation, in either list order. Only the host owns a tray.
+	tray.seat_with_heroes(core, game_unit, game_unit.get_attached_heroes(), AiActRecorder.rules_epoch, members)
 
 	var regiment := Regiment.new(game_unit, tray, frontage)
 	tray.set_meta("regiment", regiment)
 	game_unit.unit_properties["frontage"] = frontage
 	regiments[game_unit.unit_id] = regiment
-	# Initialise the pooled-wound counter at full strength (0 wounds taken). The
-	# boundary wound token is hidden at full strength; a loaded save restores via
-	# restore_regiment -> apply_regiment_wounds.
-	regiment.wounds_taken = 0
-	game_unit.unit_properties["regiment_wounds_taken"] = 0
-	if radial_menu_controller != null and radial_menu_controller.has_method("update_regiment_wound_token"):
-		radial_menu_controller.update_regiment_wound_token(game_unit, 0)
+	# A landing can precede the end of the army tray drop. Seed the pool and
+	# picked indices from those same instances, including any partial wounds.
+	# A casualty parked before formation belongs to this tray, without a live slot.
+	for model: ModelInstance in game_unit.models:
+		if not model.is_alive and is_instance_valid(model.node):
+			_unpark_model(model.node, int(props.get("player_id", 1)))
+			set_model_alive_state(model.node, false)
+			model.node.reparent(tray)
+	refresh_regiment_pool(game_unit.unit_id, true)
 	return regiment
+
+
+## Formation and Reanimation already know which models survived. Count the host
+## without redistributing the wounds or including an attached Hero.
+func refresh_regiment_pool(unit_id: String, forming := false) -> void:
+	var regiment := regiments.get(unit_id) as Regiment
+	if regiment == null or (not forming and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
+		return
+	var game_unit := regiment.game_unit as GameUnit
+	var alive: Array = game_unit.get_alive_models()
+	var left := alive.map(func(m: ModelInstance) -> int: return m.wounds_current)
+	regiment.wounds_taken = Regiment.pool_max(_regiment_toughs(game_unit))
+	for wounds in left:
+		regiment.wounds_taken -= int(wounds)
+	regiment.picked = CoreActivation._regiment_picks(game_unit, alive, left, regiment.picked)
+	game_unit.unit_properties["regiment_wounds_taken"] = regiment.wounds_taken
+	if radial_menu_controller != null and radial_menu_controller.has_method("update_regiment_wound_token"):
+		radial_menu_controller.update_regiment_wound_token(game_unit, regiment.wounds_taken)
 
 
 ## Rebuild a regiment movement-tray block on load: create the tray at the saved
@@ -485,7 +529,8 @@ func form_regiment(game_unit) -> Regiment:
 ## exact saved arrangement, including casualty gaps, is preserved).
 func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, wounds_taken: int = 0, saved_net_id: int = -1,
 		picked := {}) -> Regiment:
-	if game_unit == null:
+	# Older saves can have an extra tray record for a joined Hero. Only the host owns a tray.
+	if game_unit == null or game_unit.is_attached():
 		return null
 	var tray := RegimentTray.new()
 	tray.name = "Regiment_%s" % game_unit.unit_id
@@ -501,19 +546,27 @@ func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, woun
 	tray.global_position = pos
 	tray.rotation.y = rot_y
 
-	var nodes: Array = []
-	for m in game_unit.models:
-		if m.node and is_instance_valid(m.node):
-			nodes.append(m.node)
-	tray.adopt_existing(nodes, game_unit.unit_properties)
-
 	var regiment := Regiment.new(game_unit, tray, tray.frontage)
 	tray.set_meta("regiment", regiment)
 	game_unit.unit_properties["frontage"] = tray.frontage
 	regiments[game_unit.unit_id] = regiment
-	# The pooled-wound counter is the source of truth for regiment casualties: apply
-	# the saved value to sync model states + re-rank + show the counter label.
-	apply_regiment_wounds(regiment, wounds_taken, picked)
+	# Restore the host's pool without re-ranking saved slots or sending a wound edit.
+	_set_regiment_pool(regiment, wounds_taken, picked)
+
+	# Dead host models stay on the tray for revives. Joined Heroes keep their own cards and wounds.
+	var models: Array = game_unit.models.duplicate()
+	if game_unit.get_alive_count() > 0:
+		for hero in game_unit.get_attached_heroes():
+			models.append_array(hero.get_alive_models())
+	var nodes: Array = []
+	for m in models:
+		if m.node and is_instance_valid(m.node):
+			# model_positions stores world positions and tray-local rotations.
+			m.node.global_basis = tray.global_basis * m.node.basis
+			nodes.append(m.node)
+	tray.measure_saved_slots(game_unit, RegimentTray.collect_members(game_unit), false)
+	tray.adopt_existing(nodes, game_unit.unit_properties, game_unit.get_alive_count())
+	tray.release_absent_members()
 	return regiment
 
 
@@ -697,6 +750,14 @@ static func _get_dead_shader() -> Shader:
 	return _dead_shader
 
 
+func _unpark_model(node: Node3D, player_id: int) -> void:
+	_restore_model_material(node)
+	_release_dead_slot(player_id, node)
+	if node.has_meta("revive_transform"):
+		node.global_transform = node.get_meta("revive_transform")
+		node.remove_meta("revive_transform")
+
+
 ## Park a dead loose model on its owner's tray (dead=true) or return it to its stored table spot
 ## (dead=false). Keeps the node visible + raycastable; the "deleted" meta gates it to revive-only.
 ## `unit_id` groups a unit's dead models into one contiguous block on the tray (G2); "" falls back to
@@ -717,11 +778,14 @@ func set_loose_model_dead(node: Node3D, player_id: int, dead: bool, unit_id: Str
 		if slot != Vector3.ZERO:
 			node.global_position = slot
 	else:
-		_restore_model_material(node)
-		_release_dead_slot(player_id, node)
-		if node.has_meta("revive_transform"):
-			node.global_transform = node.get_meta("revive_transform")
-			node.remove_meta("revive_transform")
+		_unpark_model(node, player_id)
+	# Rejoin after un-parking. A save already restored its exact slots before parking the dead.
+	if not dead or node.has_meta(RegimentTray.MEMBER_META):
+		var unit := UnitUtils.get_game_unit(node)
+		var host := unit.get_attached_to() as GameUnit if unit != null else null
+		var reg := regiments.get(host.unit_id) as Regiment if host != null else null
+		if reg != null and is_instance_valid(reg.tray):
+			reg.tray.reform_from_unit(host)
 	# Choke point (J9): every path that parks/un-parks a loose model runs through here, so token
 	# cleanup/re-derivation is driven once from this signal instead of at each call site.
 	loose_model_dead_changed.emit(node, dead)
@@ -868,14 +932,37 @@ static func _release_unit_anchor(occupied: Dictionary, anchors: Dictionary, unit
 		anchors.erase(unit_key)
 
 
-## Apply `wounds_taken` to a Tough(1) pooled regiment: mark casualties dead/alive, drive
-## the pooled counter (back rank dies first, AoF:R v3.5.1 p.9), re-rank the block,
-## refresh the counter label, and broadcast to peers. `regiment.wounds_taken` and
-## `unit_properties["regiment_wounds_taken"]` are set to `wounds_taken`. No undo
-## (callers wrap this in a RegimentWoundAction); no clamp (caller must clamp).
-func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null) -> void:
+## Clamp wounds to the pool, apply casualties (back rank first, AoF:R v3.5.1 p.9),
+## re-rank the block and refresh the counter. Callers handle undo.
+## Local edits broadcast once. Receiving a peer's
+## counter and picks must pass false to avoid sending the state back.
+## `said`: the rules core has logged this loss, and that line travels. The table that receives the counter logs none of its own.
+## `keep_slots`: the survivors keep their places (the core has resolved the rank), and their poses travel after the counter.
+func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null, broadcast: bool = true, said := false,
+		keep_slots := false) -> void:
 	if regiment == null or regiment.game_unit == null or not is_instance_valid(regiment.tray):
 		return
+	var gu := regiment.game_unit as GameUnit
+	var taken_before := regiment.wounds_taken
+	var pool := _set_regiment_pool(regiment, wounds_taken, picked)
+	var taken := regiment.wounds_taken
+	if keep_slots:
+		regiment.tray.release_absent_members()
+		var members := RegimentTray.collect_members(gu)
+		regiment.tray.measure_saved_slots(gu, members, true)
+		regiment.tray.refresh_facing(members.nodes.size(), members.footprints)
+	else:
+		regiment.tray.reform_from_unit(gu)
+	if broadcast and network_manager != null and network_manager.is_multiplayer_active():
+		network_manager.broadcast_regiment_wounds(gu.unit_id, taken, regiment.picked, said)
+		if keep_slots:
+			RegimentTray.broadcast_poses(network_manager, gu.get_alive_models())
+	if taken != taken_before and (broadcast or not said):
+		regiment_wounds_applied.emit(gu.get_name(), taken - taken_before, pool - taken, pool)
+
+
+## Apply the host's casualty mask and counter. A snapshot already carries the exact formation.
+func _set_regiment_pool(regiment: Regiment, wounds_taken: int, picked) -> int:
 	var gu := regiment.game_unit as GameUnit
 	var toughs := _regiment_toughs(gu)
 	var pool := Regiment.pool_max(toughs)
@@ -887,7 +974,6 @@ func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null)
 		on_picks += int(regiment.picked[k])
 	if taken < on_picks:   # a revive below the picks: every wound is the pool's again
 		regiment.picked = {}
-	var taken_before := regiment.wounds_taken
 	regiment.wounds_taken = taken
 	gu.unit_properties["regiment_wounds_taken"] = taken
 	var mask := Regiment.alive_mask_for_wounds(toughs, taken, regiment.picked)
@@ -899,19 +985,12 @@ func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null)
 		# wounds_current = tough - wounds_taken_on_this (0 when dead).
 		m.wounds_current = maxi(maxi(int(toughs[i]), 1) - on_model, 0) if alive else 0
 		set_model_alive_state(m.node, alive)  # visible + "deleted" meta + collision off when dead
-	# Re-rank the surviving models (ranks close from the back).
-	var members := RegimentTray.collect_members(gu)
-	if not members.nodes.is_empty():
-		regiment.tray.reform(members.nodes, members.footprints)
 	# Drive the wound token via the shared unit-boundary system (same visual language
 	# as Fatigued/Shaken): the token sits on the Einheitenrand and shows the
 	# wounds_taken count (counting UP). Hidden when taken == 0.
 	if radial_menu_controller != null and radial_menu_controller.has_method("update_regiment_wound_token"):
 		radial_menu_controller.update_regiment_wound_token(gu, taken)
-	if network_manager != null and network_manager.is_multiplayer_active():
-		network_manager.broadcast_regiment_wounds(gu.unit_id, taken, regiment.picked)
-	if taken != taken_before:
-		regiment_wounds_applied.emit(gu.get_name(), taken - taken_before, pool - taken, pool)
+	return pool
 
 
 ## Take one casualty on the selected regiment (wounds_taken += 1). Clamped to the
@@ -962,17 +1041,28 @@ func regiment_wound_readout(tray: RegimentTray) -> Dictionary:
 	return {"remaining": pool - regiment.wounds_taken, "pool_max": pool}
 
 
-## Defer regiment forming until the spawn drop animation has settled.
-func _form_regiments_after_drop(army) -> void:
-	var gen := _drop_generation
-	await get_tree().create_timer(TRAY_DROP_DURATION + 0.1).timeout
-	if not is_inside_tree() or gen != _drop_generation or armies.get(army.player_id) != army:
+## Before deployment or play, finish a visible drop synchronously. A build still fetching or
+## assembling models cannot be fast-forwarded. Its caller must wait for the import to finish.
+func settle_regiment_drops() -> bool:
+	for drop: RegimentDrop in _regiment_drops.values():
+		if drop.tween != null and drop.tween.is_valid():
+			drop.tween.custom_step(TRAY_DROP_DURATION + 1.0)
+			drop.tween.kill()
+	return _regiment_drops.is_empty()
+
+
+func _cancel_regiment_drop(player_id: int) -> void:
+	var drop: RegimentDrop = _regiment_drops.get(player_id)
+	if drop == null:
 		return
-	form_all_regiments(army)
+	_regiment_drops.erase(player_id)
+	if drop.tween != null:
+		drop.tween.kill()
+		drop.ended.emit()
 
 
 ## Animate tray and models dropping from above - smooth deceleration
-func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float) -> void:
+func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float, drop: RegimentDrop) -> void:
 	if not is_instance_valid(tray):
 		return
 	# Position tray at elevated height
@@ -987,6 +1077,14 @@ func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float
 
 	# Animate tray dropping
 	tween.tween_property(tray, "position:y", 0.0, TRAY_DROP_DURATION)
+	if drop != null:
+		# One parallel step finishes every descent before we reparent any model into its block.
+		drop.tween = tween
+		for model in models:
+			if is_instance_valid(model):
+				tween.parallel().tween_property(model, "global_position:y", 0.0, TRAY_DROP_DURATION)
+		tween.finished.connect(drop.ended.emit)
+		return
 	_spawn_drop_tweens.append(tween)
 
 	# Animate all models dropping together, each tween bound to its model node and validity-guarded.
@@ -1018,6 +1116,7 @@ func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float
 ## replica, instead of a sample of how fast the box got here. The drop still plays for a human game;
 ## only a caller that is about to READ positions as rules input settles it.
 func settle_spawn_drop() -> void:
+	settle_regiment_drops()
 	for t in _spawn_drop_tweens:
 		var tw := t as Tween
 		if tw != null and tw.is_valid():
@@ -1026,9 +1125,10 @@ func settle_spawn_drop() -> void:
 	_spawn_drop_tweens.clear()
 
 
-## Cancel every in-flight spawn-drop tween and deferred regiment timer before clearing/reloading.
+## Abort both building and dropping before clearing or reloading.
 func cancel_spawn_drop() -> void:
-	_drop_generation += 1
+	for player_id in _regiment_drops.keys():
+		_cancel_regiment_drop(player_id)
 	for t in _spawn_drop_tweens:
 		var tw := t as Tween
 		if tw != null and tw.is_valid():
@@ -1409,7 +1509,7 @@ func _unit_base_long_mm(unit: OPRApiClient.OPRUnit) -> int:
 ## dimensions of individual carriers for spawning, keyed by zero-based model index.
 func _model_base_longs(unit: OPRApiClient.OPRUnit, item_bases: Dictionary = {}) -> Array:
 	var loadout := EquipmentDistributor.build_loadout(unit)
-	var toughs := EquipmentDistributor.per_model_toughs(unit.size, loadout, unit.special_rules, item_bases)
+	var toughs := EquipmentDistributor.per_model_toughs(unit.size, loadout, unit.special_rules, item_bases, str(unit.game_system))
 	var unit_base_long := _unit_base_long_mm(unit)
 	var out: Array = []
 	for i in range(unit.size):
@@ -2487,6 +2587,8 @@ func set_game_phase(phase: int) -> void:
 	phase = clampi(phase, GamePhase.DEPLOYMENT, GamePhase.PLAYING)
 	if game_phase == phase:
 		return
+	if phase == GamePhase.PLAYING and not settle_regiment_drops():
+		return
 	if phase == GamePhase.PLAYING and CoreActivation.rules_core().tracks_second_wind_start(AiActRecorder.rules_epoch):
 		SoloController.capture_second_wind_start(self)
 	game_phase = phase
@@ -2502,6 +2604,7 @@ func start_game() -> void:
 ## A confirmed replacement retires just this seat. Models live under the
 ## object manager, so replacing the army tray alone leaves them in play.
 func retire_army(player_id: int) -> void:
+	_cancel_regiment_drop(player_id)
 	# Loaded and remote models are registered by GameUnit, without import mappings.
 	for gu in get_game_units_for_player(player_id):
 		game_units.erase(gu.unit_id)
@@ -2521,6 +2624,7 @@ func retire_army(player_id: int) -> void:
 			unit_to_models.erase(unit)
 			unit_to_game_unit.erase(unit)
 	_session_spells.erase(player_id)
+	if undo_manager != null: undo_manager.drop_gone_actions()
 
 
 ## Clear all armies and spawned models
@@ -2649,7 +2753,7 @@ func _resolve_model_variant_name(base_name: String, labels: Array, faction_folde
 ## only when its complete composed model is present in the manifest.
 func _model_labels_for_unit(unit, faction_folder: String) -> Array:
 	var loadout := EquipmentDistributor.build_loadout(unit)
-	var labels := _labels_with_mount(EquipmentDistributor.per_model_labels(unit.size, loadout), unit.mount_name)
+	var labels := _labels_with_mount(EquipmentDistributor.per_model_labels(unit.size, loadout, str(unit.game_system)), unit.mount_name)
 	if model_library != null:
 		var items := EquipmentDistributor.universal_item_labels(unit)
 		for i in range(labels.size()):

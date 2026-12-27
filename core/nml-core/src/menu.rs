@@ -24,7 +24,7 @@ use crate::acts::{rule_on, CURRENT_RULES_EPOCH, EPOCH_72_PLAYTEST_RULES, EPOCH_7
 use crate::combat::{charge_estimate_gap_in, melee_ev, profile_ev, shoot_ev, SIX_P};
 use crate::geom::{self, V3};
 use crate::sim::{
-    ctx_of, ctx_live, melee_profiles_of, profiles_of, teleport_probe, Scratch, ADVANCE, CHARGE,
+    ctx_of, ctx_live, expected_strikes, profiles_of, teleport_probe, Scratch, ADVANCE, CHARGE,
     HOLD, REPOSITION, RUSH,
 };
 use crate::rules::rule_name_matches;
@@ -637,7 +637,7 @@ pub fn best_charge(
     if us_static.melee.is_empty() {
         return None;
     }
-    melee_profiles_of(us_static, state.alive[i], sc);
+    expected_strikes(us_static, state, i, rules_epoch, sc);
     let our_sc_attacks = sc.attacks.clone();
     // MEL-02e: a Limited profile the unit already spent brings no strikes, so the charge
     // estimate skips it from `EPOCH_73_V36` (the table's `filter_limited`). Nothing left to
@@ -685,7 +685,7 @@ pub fn best_charge(
         {
             continue;
         }
-        if path_ix.as_ref().is_some_and(|ix| charge_path_blocked(state, terrain, statics, ix, i, e)) {
+        if path_ix.as_ref().is_some_and(|ix| charge_paths_blocked(state, terrain, statics, ix, i, e)) {
             continue;
         }
         let ut = &statics[state.roster.profile[e]];
@@ -697,7 +697,7 @@ pub fn best_charge(
         if raw - danger_loss < FUTILE_CHARGE_EV {
             continue;
         }
-        melee_profiles_of(ut, state.alive[e], sc);
+        expected_strikes(ut, state, e, rules_epoch, sc);
         let (their_profiles, their_attacks) =
             crate::sim::ev_melee_set(&ut.melee, &sc.attacks, &state.limited_used[e], rules_epoch);
         let counter_strikes_first = counter_strikes_first(state, e, &their_profiles, rules_epoch);
@@ -718,6 +718,12 @@ pub fn best_charge(
         }
     }
     best
+}
+
+/// `charge_path_blocked` for the whole unit: one member with a path of his own is enough (`model_allowance::members`).
+fn charge_paths_blocked(state: &State, terrain: &Terrain, statics: &[UnitStatic], ix: &crate::mv::reach::ReachIndex, i: usize, e: usize) -> bool {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    crate::model_allowance::members(state, i, epoch).into_iter().all(|m| charge_path_blocked(state, terrain, statics, ix, m, e))
 }
 
 /// aifix F6 (inventory row M20, p.9 "a clear path to reach it") — true when the mover cannot walk to `e` within the
@@ -775,7 +781,7 @@ fn charge_path_blocked(
         start,
         target,
         radius,
-        band: crate::gate::charge_band_in(state, statics, i, e),
+        band: crate::gate::own_charge_in(state, statics, Some(terrain), i, e),
         cap_in: 0.0,
         mover,
         foe: group(e),
@@ -798,7 +804,7 @@ pub(crate) fn charge_executes_at(
     if !rule_on(epoch, EPOCH_73_V36) || !terrain.is_valid() {
         return true;
     }
-    let band = crate::gate::charge_band_in(state, statics, i, e);
+    let band = crate::model_allowance::charge_band(state, i, epoch, |m| crate::gate::own_charge_in(state, statics, Some(terrain), m, e));
     crate::mv::step::MoveRules { rules_epoch: epoch }.charge_reaches_contact(state, terrain, i, e, band, true)
 }
 
@@ -830,7 +836,7 @@ pub fn nearest_chargeable(
     if us_static.melee.is_empty() {
         return None;
     }
-    melee_profiles_of(us_static, state.alive[i], sc);
+    expected_strikes(us_static, state, i, rules_epoch, sc);
     let our_attacks = sc.attacks.clone();
     let us = ctx_live(ctx_of(us_static, state, i), statics, state, i, true, rules_epoch);
     let path_ix = tuning.charge_needs_path.then(|| crate::sim::walled_reach_index_for_state(state, terrain, rules_epoch)).flatten();
@@ -861,7 +867,7 @@ pub fn nearest_chargeable(
         ) {
             continue;
         }
-        if path_ix.as_ref().is_some_and(|ix| charge_path_blocked(state, terrain, statics, ix, i, e)) {
+        if path_ix.as_ref().is_some_and(|ix| charge_paths_blocked(state, terrain, statics, ix, i, e)) {
             continue;
         }
         let them = ctx_live(

@@ -1524,32 +1524,38 @@ pub const PENDING_EPOCH_AOFR_AMBUSH_EDGE: u32 = 204;
 /// legal way, then flush on the facing that held most of its front row, or on the next one, or the target turns onto it. No
 /// model of a block snaps, closes in or piles in. Below 205 the loose-model charge stays byte-identical.
 pub const PENDING_EPOCH_AOFR_CHARGE_ALIGN: u32 = 205;
-/// Reserved (AoF: Regiments): only the front rows of a regiment strike in melee. Nothing reads it yet.
+/// Pending (AoF: Regiments): only the models in a regiment's two striking rows strike in melee (`sim::strikers_in_rows`).
 pub const PENDING_EPOCH_AOFR_FRONT_ROWS_STRIKE: u32 = 206;
-/// Reserved (AoF: Regiments): a regiment charged in the side or rear does not strike back. Nothing reads it yet.
+/// Pending (AoF: Regiments): a regiment charged in its flank or rear neither strikes back nor strikes first with Counter
+/// (`regiment::strikes_back`). Below 207 it strikes whatever side was hit.
 pub const PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK: u32 = 207;
 /// Pending (AoF: Regiments): a melee total adds the enemy's full rows (`regiment::melee_rows`). Below 208
 /// the plain wound count stays byte-identical.
 pub const PENDING_EPOCH_AOFR_FULL_ROWS: u32 = 208;
-/// Reserved (AoF: Regiments): a charge into a regiment's flank weighs on its morale. Nothing reads it yet.
+/// Pending (AoF: Regiments): a regiment charged in its flank tests morale at -1 after that melee, at -2 from the rear
+/// (`regiment::flanking_morale`). Below 209 the roll stays byte-identical.
 pub const PENDING_EPOCH_AOFR_FLANK_MORALE: u32 = 209;
-/// Reserved (AoF: Regiments): impact hits come from a regiment's front rows. Nothing reads it yet.
+/// Pending (AoF: Regiments): impact hits come from a regiment's two striking rows (`sim::stamp_impact_models`).
 pub const PENDING_EPOCH_AOFR_IMPACT_ROWS: u32 = 210;
-/// Reserved (AoF: Regiments): a regiment braces against a charge to its front. Nothing reads it yet.
+/// Pending (AoF: Regiments): only the bearers in a regiment's two striking rows brace, and only against a charge into its
+/// front (`sim::brace_in_rows`, `ChargeClosest::hits_front`).
 pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
-/// Reserved (AoF: Regiments): a regiment parries only to its front. Nothing reads it yet.
+/// Pending (AoF: Regiments): Parry rolls only against a unit that charges into the front (`Ctx::parry_front_only`, from the
+/// `front_only` of the rule's row). Below 212 a Parry weapon rolls against every strike.
 pub const PENDING_EPOCH_AOFR_PARRY_FRONT: u32 = 212;
-/// Reserved (AoF: Regiments): a regiment pivots after a melee. Nothing reads it yet.
+/// Pending (AoF: Regiments): a regiment whose enemy is gone after a melee turns up to 180 degrees or moves up to 3" as one
+/// block (`sim::owner_step`). Below 213 its models consolidate one by one. Also from 213 each member of a block answers with
+/// its own Flying for the Dangerous Terrain test (`sim::over_dangerous`).
 pub const PENDING_EPOCH_AOFR_POST_MELEE_PIVOT: u32 = 213;
 /// AoF: Regiments Advanced Rules v3.6.1 p.12. A Shaken regiment may turn during idle recovery.
 pub const PENDING_EPOCH_AOFR_SHAKEN_PIVOT: u32 = 214;
-/// Reserved (AoF: Regiments): regiments keep their separation from each other. Nothing reads it yet.
+/// Pending (AoF: Regiments): a charging block that parts from its enemy steps straight back with its facing kept
+/// (`sim::solve_post_melee_separation`), and its owner is not asked.
 pub const PENDING_EPOCH_AOFR_RIGID_SEPARATION: u32 = 215;
 /// Reserved (AoF: Regiments): the regiment rules follow the 3.6.1 edition. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_EDITION_361: u32 = 216;
 /// Reserved (AoF: Regiments): spells act on regiments. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_SPELLS: u32 = 217;
-// 218-239: spare in the Regiments block, for gates not named yet and late finds.
 /// Pending (AoF: Regiments): the Artillery target penalty's "most models" answer is read from the
 /// living joined unit (host plus living attached Heroes) in `sim::ctx_live`; this is a shared 3.6.1 rule, so the gate
 /// is the epoch lock only. Below 218 the static profile-build stamp stays byte-identical.
@@ -1567,7 +1573,10 @@ pub const PENDING_EPOCH_AOFR_INFILTRATE_EDGE: u32 = 220;
 /// Pending (AoF: Regiments): a block with Quick Shot may Rush sideways or back, up to half its move
 /// (`activation::check_move`).
 pub const PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH: u32 = 221;
-// 221-239: spare in the Regiments block, for gates not named yet and late finds.
+/// Pending (AoF: Regiments): the joined-Aura reader reads a Hero's aura in a regiment from 222
+/// (`joined_auras::joined_aura_rules`), and a joined Hero moves with his unit (`activation::with_heroes`).
+pub const PENDING_EPOCH_AOFR_JOINED_AURA: u32 = 222;
+// 223-239: spare in the Regiments block, for gates not named yet and late finds.
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff

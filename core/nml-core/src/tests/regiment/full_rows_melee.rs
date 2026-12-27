@@ -78,7 +78,7 @@ fn the_planners_estimate_counts_the_enemys_full_rows() {
         statics[1].quality = 4;   // Quality 4+: the estimate fails a test at 0.5
         let (su, tu) = (wounds_left(&st, 0), wounds_left(&st, 1));
         let seams = Seams { rules_epoch: epoch, ..Seams::default() };
-        expected_melee_morale(&mut st, &statics, 0, su, 1, tu, 0, 0.0, 0.0, seams);
+        expected_melee_morale(&mut st, &statics, 0, su, 1, tu, 0, 0.0, 0.0, None, seams);
         assert_eq!((st.shaken[0], st.shaken[1]), (false, shaken), "at {epoch}");
     }
 }

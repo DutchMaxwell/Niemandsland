@@ -578,13 +578,6 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	if object_manager:
 		object_manager._object_counter = maxi(object_manager._object_counter, int(state.get("object_counter", 0)))
 
-	# Rebuild Age of Fantasy: Regiments movement-tray blocks now that the model
-	# nodes exist and are wired to their loaded GameUnits.
-	_restore_regiments_after_load()
-
-	# Recreate each army's tray (the platform it stands on) — same gap as the late-joiner sync.
-	restore_army_trays_after_load(state.get("army_names", {}))
-
 	# Rebuild hero attachment (stored as unit_ids) into live GameUnit refs. MUST run before anything
 	# that walks the unit graph: dead-parking below reports each dead model through the battle-log
 	# seam, which asks SoloController.combined_alive() for the unit — and that iterates
@@ -592,6 +585,12 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# GameUnit is a hard runtime error, and loading any save with an attached hero blew up there
 	# (maintainer: "beim Laden eines Autosaves stürzt Niemandsland ab").
 	_restore_hero_attachments_after_load()
+
+	# The host tray adopts its joined Heroes, so their references must be live first.
+	_restore_regiments_after_load()
+
+	# Recreate each army's tray (the platform it stands on) — same gap as the late-joiner sync.
+	restore_army_trays_after_load(state.get("army_names", {}))
 
 	# Re-park loose models saved dead (needs the trays above to exist so slots can be claimed).
 	_restore_dead_parking_after_load()
@@ -766,11 +765,11 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 
 	for obj_data in objects_data:
 		if generation >= 0 and restore_superseded(generation):
-			break   # a connection drop handed the table to the re-sync — stop spawning into it
+			break   # a connection drop or a newer table took this one's place — stop spawning into it
 		if not obj_data is Dictionary:
 			continue
 
-		var success = await _deserialize_object(obj_data)
+		var success = await _deserialize_object(obj_data, generation)
 		if success:
 			loaded_count += 1
 
@@ -785,7 +784,7 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 
 
 ## Deserialize and spawn a single object (async for TTS downloads)
-func _deserialize_object(data: Dictionary) -> bool:
+func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 	var obj_type = data.get("type", "")
 	var position = _array_to_vector3(data.get("position", [0, 0, 0]))
 	var rotation = _array_to_vector3(data.get("rotation", [0, 0, 0]))
@@ -828,6 +827,8 @@ func _deserialize_object(data: Dictionary) -> bool:
 				# Heartbeat tick right before a possibly first-time synchronous GLTF parse.
 				if is_inside_tree():
 					await get_tree().process_frame
+				if generation >= 0 and restore_superseded(generation):
+					return false   # overtaken in this very frame: the figure belongs to the table that is gone
 				spawned_obj = army_manager.create_model_from_properties(props, model_tough, str(data.get("glb_name", "")))
 				if spawned_obj:
 					object_manager.add_child(spawned_obj)
@@ -842,6 +843,9 @@ func _deserialize_object(data: Dictionary) -> bool:
 			return false
 		"tts_import":
 			spawned_obj = await _spawn_tts_object(data, position)
+			if spawned_obj != null and generation >= 0 and restore_superseded(generation):
+				spawned_obj.queue_free()
+				return false
 		"custom_model":
 			var model_path = data.get("model_path", "")
 			if not model_path.is_empty():
@@ -1159,7 +1163,7 @@ func _restore_dead_parking_after_load() -> void:
 			var model = game_unit.models[i]
 			if model.node == null or not is_instance_valid(model.node):
 				continue
-			if model.node.has_meta("regiment_tray"):
+			if RegimentTray.host_tray(model.node) != null:
 				continue   # regiment casualties are restored by the regiment path, not parked loose
 			model.is_alive = false
 			var forced_slot: int = int((model_positions[i] as Dictionary).get("dead_slot", -1))

@@ -129,18 +129,40 @@ def drop_unknown(index: dict, repo_root: str) -> dict:
 
 
 def check_hygiene(index: dict, repo_root: str) -> None:
-    """No stray key (a text leak), and every slug is a known registry faction section."""
+    """No stray key (a text leak), no duplicate/stale UID for a faction, and every slug is a known registry section."""
     for system, section in sorted(index.items()):
         path = os.path.join(repo_root, "assets/solo/rules_mechanics_%s.json" % system)
         with open(path, encoding="utf-8") as handle:
             known = set(json.load(handle).get("factions", {}).keys())
+        seen_slugs = {}
+        seen_sections = {}
         for army_id, entry in sorted(section.items()):
             extra = sorted(set(entry) - ALLOWED_ENTRY_KEYS)
             if extra:
                 raise SystemExit("%s/%s carries forbidden keys: %s" % (system, army_id, extra))
-            if not has_section(system, entry["faction_folder"], known):
+            slug = entry["faction_folder"]
+            if not has_section(system, slug, known):
                 raise SystemExit("%s/%s slug '%s' is no faction section of rules_mechanics_%s.json"
-                                 % (system, army_id, entry["faction_folder"], system))
+                                 % (system, army_id, slug, system))
+            if slug in seen_slugs:
+                raise SystemExit("%s/%s duplicates faction '%s' already indexed under %s"
+                                 % (system, army_id, slug, seen_slugs[slug]))
+            seen_slugs[slug] = army_id
+            resolved = FACTION_ALIASES.get(system, {}).get(slug, slug)
+            if resolved in seen_sections:
+                raise SystemExit("%s/%s resolves to faction '%s' already indexed under %s"
+                                 % (system, army_id, resolved, seen_sections[resolved]))
+            seen_sections[resolved] = army_id
+
+
+def check_pinned(index: dict, expected: dict) -> None:
+    """Every pinned UID is indexed under its system and no unpinned UID slipped in."""
+    for system, uids in sorted(expected.items()):
+        section = index.get(system, {})
+        for army_id in sorted(set(uids) - set(section)):
+            raise SystemExit("%s missing pinned UID %s" % (system, army_id))
+        for army_id in sorted(set(section) - set(uids)):
+            raise SystemExit("%s carries unpinned UID %s" % (system, army_id))
 
 
 def main() -> int:

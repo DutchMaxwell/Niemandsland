@@ -1,0 +1,223 @@
+//! `PENDING_EPOCH_AOFR_CHARGE_ALIGN` (AoF: Regiments Advanced Rules v3.6.1, Charge Moves; spec RG-16c): a charge a player
+//! places passes the same check as the computer's. An end as good as the search's, on the same side with as many models in
+//! contact, is taken where the player put it; a pose within 0.1" of one stands exactly on it; any other is refused and
+//! nothing moves. The end poses are worked out by hand: the target's frame is 5 bases wide and 2 deep at the centre.
+use super::block_move::piece_board;
+use super::charge_reach::{facing_off, put, BASE_IN, BASE_M};
+use crate::activation::{step_activation, ActStep, BlockPose, Input};
+use crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN as NEW;
+use crate::io::Seams;
+use crate::regiment::Block;
+use crate::regiment_move::{check, Mode, Pose};
+use crate::sim::CHARGE;
+use crate::state::State;
+use crate::terrain::Terrain;
+use crate::unit::UnitStatic;
+use crate::IN2M;
+
+/// The charger's frame centre when it stands flush on the target's front: one half depth of each block in front of it.
+const FRONT_Z: f64 = 2.0 * BASE_M;
+
+/// A target of ten, five wide, at the centre facing +z, and a charger of `m` models `files` wide at `at` inches facing `deg`.
+fn duel(m: usize, files: u8, at: [f64; 2], deg: f64) -> State {
+    let mut st = facing_off(10, m, files, at, deg);
+    let keys = st.roster.keys.clone();
+    st.roster = std::rc::Rc::new(crate::state::Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0; 4] });
+    st.player = vec![0, 1, 1, 1];
+    st.alive[0] = m as _;
+    st.alive[1] = 10;
+    let mut list = st.profiles.list.clone();
+    list[0].name = "Block".into();
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    st.radii = std::rc::Rc::new(vec![vec![BASE_M / 2.0; 10]; 4]);
+    (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![]; 4]), std::rc::Rc::new(vec![None; 4]));
+    st.bands[0] = crate::state::Bands { advance: 6.0, rush: 12.0, ..Default::default() };
+    st
+}
+
+/// The activation step of unit 0: with `to` a player drops its block there and declares the Charge, without it the
+/// computer declares alone. Every die shows 1.
+fn charge(st: &State, to: Option<([f64; 2], f64)>) -> ActStep {
+    charge_over(st, &crate::mv::step::tests::board(vec![]), to)
+}
+
+fn charge_over(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>) -> ActStep {
+    charge_rolled(st, terrain, to, 0.0)
+}
+
+/// `rolled`: the inches the unit's Bounding roll gave at the activation's start.
+fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rolled: f64) -> ActStep {
+    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
+    let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
+    let target = st.roster.keys[1].clone();
+    let mut inputs = vec![Input::Begin];
+    if rolled > 0.0 {
+        inputs.push(Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: rolled });
+    }
+    if let Some(([x, z], deg)) = to {
+        let yaw: f64 = deg.to_radians();
+        let at = check(st, 0, "Block", Pose { centre: [x, 0.0, z], facing_rad: yaw }, Mode::Charge, 40.0).map_or_else(|_| placed(st, [x, z], deg), |mv| mv.placed);
+        let half = crate::regiment::block(st, 0).expect("a block").half_extents[1];
+        let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw };
+        inputs.push(Input::Placed { at, trails: vec![], pose: Some(pose) });
+    }
+    inputs.push(Input::Intent { kind: CHARGE, shoot: None, charge: Some(target), split: None, no_step: true, no_defender_step: true, teleport: None });
+    loop {
+        match step_activation(&statics, st, &st.roster.keys[0], terrain, seams, &inputs, true) {
+            ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces(vec![1; faces])),
+            done => return done,
+        }
+    }
+}
+
+/// Unit 0's models in their slots of its frame centred at `at` (metres) facing `deg`.
+fn placed(st: &State, at: [f64; 2], deg: f64) -> Vec<[f64; 3]> {
+    let b = crate::regiment::block(st, 0).expect("a block");
+    let to = Block { centre: [at[0], 0.0, at[1]], facing_rad: deg.to_radians(), ..b };
+    st.positions[0].iter().map(|&p| to.to_world(b.to_local(p))).collect()
+}
+
+#[track_caller]
+fn done(step: ActStep) -> (State, Vec<String>) {
+    match step {
+        ActStep::Done { state, lines, .. } => (state, lines.into_iter().map(|l| l.text).collect()),
+        other => panic!("expected a finished charge, got {other:?}"),
+    }
+}
+
+#[track_caller]
+fn refused(step: ActStep) -> String {
+    match step {
+        ActStep::Refused { reason, .. } => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+/// Unit `u`'s frame centre stands at `at` (metres) facing `deg`, to a tenth of a millimetre.
+#[track_caller]
+fn stands(st: &State, u: usize, at: [f64; 2], deg: f64) {
+    let b = crate::regiment::block(st, u).expect("a block");
+    let off = (b.centre[0] - at[0]).hypot(b.centre[2] - at[1]);
+    let turned = (b.facing_rad - deg.to_radians()).rem_euclid(std::f64::consts::TAU);
+    assert!(off < 1e-4 && turned.min(std::f64::consts::TAU - turned) < 1e-3, "unit {u} stands {off} m off, facing {}", b.facing_rad.to_degrees());
+}
+
+#[test]
+fn a_dragged_front_charge_lands_and_names_the_side() {
+    let st = duel(10, 5, [0.0, 6.0], 180.0);
+    let (after, lines) = done(charge(&st, Some(([0.0, FRONT_Z], 180.0))));
+    stands(&after, 0, [0.0, FRONT_Z], 180.0);
+    assert!(lines.iter().any(|l| l == "Charge: Block hits Block in the FRONT"), "{lines:?}");
+}
+
+#[test]
+fn a_dragged_flank_charge_is_a_flank_charge() {
+    let st = duel(10, 5, [6.0, 0.0], 270.0);
+    let (after, lines) = done(charge(&st, Some(([3.5 * BASE_M, 0.0], 270.0))));
+    stands(&after, 0, [3.5 * BASE_M, 0.0], 270.0);
+    assert!(lines.iter().any(|l| l.starts_with("Charge: Block hits Block in the") && l.ends_with("FLANK")), "{lines:?}");
+}
+
+/// RG-16c: 3 files against 5, dropped half a base beside the search's place with all 3 files in contact.
+#[test]
+fn another_place_as_good_as_the_search_s_is_taken() {
+    let st = duel(6, 3, [0.0, 6.0], 180.0);
+    let (after, _) = done(charge(&st, Some(([0.5 * BASE_M, FRONT_Z], 180.0))));
+    stands(&after, 0, [0.5 * BASE_M, FRONT_Z], 180.0);
+}
+
+#[test]
+fn a_pose_within_the_tolerance_stands_exactly_on_the_end() {
+    let st = duel(10, 5, [0.0, 6.0], 180.0);
+    let (after, _) = done(charge(&st, Some(([0.0, FRONT_Z + 0.05 * IN2M], 180.0))));
+    stands(&after, 0, [0.0, FRONT_Z], 180.0);
+}
+
+/// RG-16c: half an inch short of every legal end.
+#[test]
+fn a_drop_short_of_every_end_is_refused_with_its_reason() {
+    let st = duel(10, 5, [0.0, 6.0], 180.0);
+    assert_eq!(refused(charge(&st, Some(([0.0, FRONT_Z + 0.5 * IN2M], 180.0)))),
+        "Block: a charge ends in contact, as many models as the block can bring there");
+}
+
+/// Flush on the front but with fewer models than the block can bring there: not as good, refused.
+#[test]
+fn a_drop_with_fewer_models_in_contact_is_refused() {
+    let st = duel(10, 5, [0.0, 6.0], 180.0);
+    assert_eq!(refused(charge(&st, Some(([3.0 * BASE_M, FRONT_Z], 180.0)))),
+        "Block: a charge ends in contact, as many models as the block can bring there");
+}
+
+/// The computer's charge and a player's drop on the same end leave the same table.
+#[test]
+fn the_computer_s_end_dragged_by_a_player_gives_the_same_table() {
+    let st = duel(10, 5, [1.5, 6.0], 160.0);
+    let (computer, _) = done(charge(&st, None));
+    let b = crate::regiment::block(&computer, 0).expect("a block");
+    let (player, _) = done(charge(&st, Some(([b.centre[0], b.centre[2]], b.facing_rad.to_degrees()))));
+    for u in 0..2 {
+        let far = computer.positions[u].iter().zip(&player.positions[u]).map(|(a, z)| (a[0] - z[0]).hypot(a[2] - z[2])).fold(0.0, f64::max);
+        assert!(far < 1e-4, "unit {u}: a model stands {far} m off the computer's");
+    }
+}
+
+/// RG-16c: 3 files against 5. Beyond two base widths off the middle one file stands past the target; a drop within 0.1"
+/// of the last place with all three takes that place, one beyond does not.
+#[test]
+fn a_drop_beside_the_last_place_with_every_model_takes_it() {
+    let st = duel(6, 3, [0.0, 6.0], 180.0);
+    let edge = 2.0 * BASE_M;
+    let (after, _) = done(charge(&st, Some(([edge + 0.04 * IN2M, FRONT_Z], 180.0))));
+    stands(&after, 0, [edge, FRONT_Z], 180.0);
+    assert_eq!(refused(charge(&st, Some(([edge + 0.11 * IN2M, FRONT_Z], 180.0)))),
+        "Block: a charge ends in contact, as many models as the block can bring there");
+}
+
+/// RG-16c: two thin walls, each with a gap a hair wider than one base, that only a way on one slope passes. The search
+/// samples its aims and misses it; the player's own end is judged by itself, with its own approach and slide.
+#[test]
+fn a_way_the_search_misses_does_not_refuse_the_player_s_own_end() {
+    let mut st = duel(1, 1, [0.0, 6.0], 0.0);
+    put(&mut st, 0, 1, 1, [0.0, 0.0], 0.0);
+    put(&mut st, 1, 1, 1, [0.0, 13.0], 180.0);
+    st.bands[0].rush = 13.0;
+    let half_gap = (BASE_IN * 1.00125 + 0.01) / 2.0;
+    let walls: Vec<[[f64; 2]; 2]> = [(3.0, 0.15), (10.5, 0.525)].iter()
+        .flat_map(|&(z, x)| [[-20.0, x - half_gap], [x + half_gap, 20.0]].map(|[a, b]| [[a * IN2M, z * IN2M], [b * IN2M, z * IN2M]]))
+        .collect();
+    let t = piece_board(0, &[], &walls, &[]);
+    assert!(crate::mv::block::block_charge(&st, &t, 0, 1, 13.0, NEW).expect("a block").is_err(), "the search misses the way");
+    let end = [0.6 * IN2M, 13.0 * IN2M - BASE_M];
+    let (after, _) = done(charge_over(&st, &t, Some((end, 0.0))));
+    stands(&after, 0, end, 0.0);
+}
+
+/// RG-07: the inches rolled at the start count for a placed charge too, on the check and on the landing.
+#[test]
+fn a_placed_charge_reaches_as_far_as_its_rolled_inches() {
+    let st = duel(10, 5, [0.0, FRONT_Z / IN2M + 13.0], 180.0);
+    let board = crate::mv::step::tests::board(vec![]);
+    let at = Some(([0.0, FRONT_Z], 180.0));
+    assert!(matches!(charge_over(&st, &board, at), ActStep::Refused { .. }), "13\" is beyond the 12\" band");
+    let (after, _) = done(charge_rolled(&st, &board, at, 2.0));
+    let pose = after.regiment[0].expect("a block");
+    assert!((pose.anchor[2] - BASE_M).abs() < 1e-6, "the landing stands flush on the front: {pose:?}");
+}
+
+#[test]
+fn charge_after_a_pickup_must_match_the_unrestricted_contact() {
+    use crate::regiment_move::trace::preview;
+    let mut st = duel(10, 5, [5., 7.], 180.);
+    st.command_epoch = 222;
+    let terrain = crate::mv::step::tests::board(vec![]);
+    let seams = Seams { rules_epoch: 222, ..Default::default() };
+    let statics = [UnitStatic { name: "Block".into(), ..Default::default() }];
+    // The sampled pivot fixes a way with three models in contact. A free approach brings five.
+    let pickup = Pose { centre: [5. * IN2M, 0., 7. * IN2M], facing_rad: 199.9391084_f64.to_radians() };
+    let hit = preview(&st, 0, &statics, &terrain, [0.9144, 0.6096], Mode::Charge, 0., &[pickup], Some(1), seams).unwrap();
+    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact, as many models as the block can bring there"));
+    assert_eq!(hit.accepted, [pickup]);
+    assert_eq!(hit.pose, pickup);
+    assert!(hit.target_pose.is_none());
+}

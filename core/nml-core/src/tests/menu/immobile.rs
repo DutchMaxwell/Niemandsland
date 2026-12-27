@@ -89,6 +89,7 @@ use super::*;
             wounds: vec![vec![1], vec![1]],
             positions: vec![vec![[0.0, 0.0, 0.0]], vec![[8.0 * IN2M, 0.0, 0.0]]],
             radii: Rc::new(vec![vec![IN2M], vec![IN2M]]),
+            base_turns: Rc::new(vec![Vec::new(); n]),
             kits: Vec::new(),
             kit_names: Vec::new(),
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,

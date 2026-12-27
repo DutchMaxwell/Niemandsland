@@ -132,3 +132,66 @@ func test_wall_corner_points_bound_each_edge() -> void:
 	assert_that(south).is_equal([Vector2i(4, 8), Vector2i(5, 8)] as Array[Vector2i])
 	var west: Array[Vector2i] = OverlayScript._wall_corner_points({"edge_cell": cell, "edge_side": 3})
 	assert_that(west).is_equal([Vector2i(4, 7), Vector2i(4, 8)] as Array[Vector2i])
+
+
+# === Where the shape of a panel comes from ====================================
+
+
+## A library with every panel on the disk: the file has an opening, the texture made from it says
+## there is none. The texture stands for the one on the graphics card: asking for it back would stop
+## the main thread.
+class DiskRuins extends RuinsLibrary:
+	var file := ""
+	var decoded := 0
+
+	func get_cached_path(_panel: String) -> String:
+		return file
+
+	func get_image(_panel: String) -> Image:
+		decoded += 1
+		var img := Image.create(96, 96, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0.5, 0.5, 0.5, 1.0))
+		img.fill_rect(Rect2i(36, 36, 24, 24), Color(0, 0, 0, 0))
+		img.fill_rect(Rect2i(0, 0, 24, 48), Color(0, 0, 0, 0))
+		return img
+
+	func get_texture(_panel: String) -> Texture2D:
+		var img := Image.create(96, 96, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0.5, 0.5, 0.5, 1.0))
+		return ImageTexture.create_from_image(img)
+
+
+func _overlay_with(library: RuinsLibrary) -> Node3D:
+	var overlay: Node3D = auto_free(OverlayScript.new())
+	overlay._ruins_library = library
+	return overlay
+
+
+func test_a_panel_is_measured_on_its_file_and_not_on_its_texture() -> void:
+	var library: DiskRuins = auto_free(DiskRuins.new())
+	library.file = "user://measured_on_file_%d" % Time.get_ticks_usec()
+	var overlay := _overlay_with(library)
+	assert_int(overlay._ruin_panel_hole_list("window").size()).is_equal(1)
+	assert_float(overlay._ruin_panel_profile("window")[0]).is_equal_approx(0.5, 0.06)
+	assert_float(overlay._ruin_panel_profile("window")[-1]).is_equal_approx(1.0, 0.001)
+
+
+## The table and the menu's board build the same walls one after the other.
+func test_a_panel_file_is_measured_once_for_every_board() -> void:
+	var library: DiskRuins = auto_free(DiskRuins.new())
+	library.file = "user://measured_once_%d" % Time.get_ticks_usec()
+	for i in 3:
+		var overlay := _overlay_with(library)
+		overlay._ruin_panel_profile("window")
+		overlay._ruin_panel_hole_list("window")
+	assert_int(library.decoded).is_equal(1)
+
+
+## A panel that is still being downloaded is solid, and is measured as soon as its file is there.
+func test_a_panel_without_a_file_is_solid_until_the_file_is_there() -> void:
+	var library: DiskRuins = auto_free(DiskRuins.new())
+	var overlay := _overlay_with(library)
+	assert_int(overlay._ruin_panel_hole_list("window").size()).is_equal(0)
+	assert_float(overlay._ruin_panel_profile("window")[0]).is_equal_approx(1.0, 0.001)
+	library.file = "user://measured_late_%d" % Time.get_ticks_usec()
+	assert_int(overlay._ruin_panel_hole_list("window").size()).is_equal(1)

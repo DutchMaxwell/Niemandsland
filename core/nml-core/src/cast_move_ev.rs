@@ -26,7 +26,7 @@ use crate::geom;
 use crate::menu::{nearest_enemy, FUTILE_CHARGE_EV};
 use crate::rules::SpellModifier;
 use crate::sim::{
-    ctx_live, ctx_of, live_bands_of, melee_profiles_of, Scratch, DEFAULT_BASE_RADIUS_M,
+    ctx_live, ctx_of, expected_strikes, live_bands_of, Scratch, DEFAULT_BASE_RADIUS_M,
 };
 use crate::state::State;
 use crate::unit::UnitStatic;
@@ -97,7 +97,7 @@ fn charge_usage(
         return 0.0;
     }
     let mut sc = Scratch::default();
-    melee_profiles_of(us, state.alive[i], &mut sc);
+    expected_strikes(us, state, i, CURRENT_RULES_EPOCH, &mut sc);
     let att = ctx_live(ctx_of(us, state, i), statics, state, i, true, CURRENT_RULES_EPOCH);
     let def = ctx_live(
         ctx_of(&statics[state.roster.profile[e]], state, e),
