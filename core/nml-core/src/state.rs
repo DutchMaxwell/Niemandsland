@@ -1185,10 +1185,8 @@ impl State {
     pub(crate) fn insert_model_at(&mut self, u: usize, slot: usize, r: f64) {
         self.with_model_lists(|radii, turns| {
             radii[u].insert(slot, r);
-            if let Some(t) = turns.get_mut(u) {
-                if !t.is_empty() {
-                    t.insert(slot.min(t.len()), 0.0);
-                }
+            if let Some(t) = turns.get_mut(u).filter(|t| !t.is_empty()) {
+                t.insert(slot.min(t.len()), 0.0);
             }
         });
     }
