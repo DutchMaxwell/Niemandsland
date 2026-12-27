@@ -368,7 +368,7 @@ fn nearest(&self, from: &[Mover], to: &[Mover]) -> (f64, V2) {
     for (i, cm) in from.iter().enumerate() {
         let c = self.positions.get(i).copied().unwrap_or_else(|| pos_of(state, *cm));
         let rc = radius_of(state, *cm);
-        let sc = state.base_shape(cm.unit);
+        let sc = state.shape_at(cm.unit, cm.model);
         for em in to {
             let e = pos_of(state, *em);
             // D5-2b: :8573 asks `SeparationChecker.edge_distance`, i.e. the base
@@ -377,7 +377,7 @@ fn nearest(&self, from: &[Mover], to: &[Mover]) -> (f64, V2) {
             // aimed the whole charge that much short. Round bases delegate to
             // the arithmetic this line always ran.
             let gap =
-                geom::pair_gap_m(c, rc, sc, e, radius_of(state, *em), state.base_shape(em.unit))
+                geom::pair_gap_m(c, rc, sc, e, radius_of(state, *em), state.shape_at(em.unit, em.model))
                     / IN2M;
             if gap < best_gap {
                 best_gap = gap;
@@ -413,8 +413,8 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band: &Char
     let si = from[0].unit;
     let ext: Vec<Mover> = (0..state.units()).filter(|&u| u != si && state.attached_to[u] != Some(si)
         && !state.dormant[u] && !state.aircraft[u]).flat_map(|u| (0..state.positions[u].len()).map(move |model| Mover { unit: u, model })).collect();
-    let overlap = |a: V3, ma: Mover, b: V3, mb: Mover| geom::pair_gap_m(a, radius_of(state, ma), state.base_shape(ma.unit),
-        b, radius_of(state, mb), state.base_shape(mb.unit)) / IN2M < -SNAP_OVERLAP_TOL_IN;
+    let overlap = |a: V3, ma: Mover, b: V3, mb: Mover| geom::pair_gap_m(a, radius_of(state, ma), state.shape_at(ma.unit, ma.model),
+        b, radius_of(state, mb), state.shape_at(mb.unit, mb.model)) / IN2M < -SNAP_OVERLAP_TOL_IN;
     let step_in = geom::length(delta) as f64 / IN2M;
     loop {
         let end = |i: usize, mv: &[bool]| if mv[i] { geom::add(at(i), delta) } else { at(i) };
@@ -521,7 +521,7 @@ pub fn aircraft_on_board(bases: &[crate::combat::ContactBase], half: [f64; 2]) -
 
 pub(crate) fn aircraft_bases(state: &State, u: usize) -> Vec<crate::combat::ContactBase> {
     movers_of(state, u).into_iter().map(|m| crate::combat::ContactBase {
-        at: state.positions[m.unit][m.model], foot: state.base_shape(m.unit).footprint(radius_of(state, m)),
+        at: state.positions[m.unit][m.model], foot: state.shape_at(m.unit, m.model).footprint(radius_of(state, m)),
     }).collect()
 }
 
@@ -1163,7 +1163,7 @@ fn gate_flags(&self) -> super::gate::GateFlags<'_> {
 /// chain length (6" skirmish, else 9"): the predicate the final placement gate leaves behind (`coherent_placement`).
 fn starts_torn(&self, starts: &[V2], radii_m: &[f64]) -> bool {
     let radii_in: Vec<f64> = radii_m.iter().map(|r| r / IN2M).collect();
-    let shapes: Vec<_> = self.movers.iter().map(|m| self.state.base_shape(m.unit)).collect();
+    let shapes: Vec<_> = self.movers.iter().map(|m| self.state.shape_at(m.unit, m.model)).collect();
     let chain = if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) {
         self.state.book(self.si).chain_in_at(self.rules_epoch)
     } else {
@@ -1264,7 +1264,7 @@ fn end_clear(&self, starts: &[V2], radii_m: &[f64], band_in: f64, trails: &mut [
     }
     let (walls, ledges) = self.walls_and_ledges();
     let radii_in: Vec<f64> = radii_m.iter().map(|r| r / IN2M).collect();
-    let shapes: Vec<_> = self.movers.iter().map(|m| self.state.base_shape(m.unit)).collect();
+    let shapes: Vec<_> = self.movers.iter().map(|m| self.state.shape_at(m.unit, m.model)).collect();
     let flags = super::gate::GateFlags { shapes: &shapes, coherent_chain_in: self.state.book(self.si).chain_in_at(self.rules_epoch), ..Default::default() };
     let (whole, had) = (super::gate::coherent_placement(ends, &radii_in, flags), spread(ends));
     let slow = |way: &Vec<V2>, i: usize| !self.ignores_difficult && trails_cross_difficult(std::slice::from_ref(way), &radii_m[i..=i], self.t, self.rules_epoch);
@@ -1331,7 +1331,7 @@ fn external_discs(&self) -> Vec<super::gate::Disc> {
             out.push(super::gate::Disc {
                 c: [c[0] as f64, c[1] as f64],
                 r: radius_of(state, mv) / IN2M,
-                shape: state.base_shape(gu),
+                shape: state.shape_at(gu, model),
             });
         }
     }
@@ -1347,12 +1347,12 @@ fn enemy_discs(&self) -> Vec<super::gate::Disc> {
         for model in 0..state.positions[gu].len() {
             let mv = Mover { unit: gu, model };
             let c = self.t.to_inch(pos_of(state, mv));
-            out.push(super::gate::Disc { c: [c[0] as f64, c[1] as f64], r: radius_of(state, mv) / IN2M, shape: state.base_shape(gu) });
+            out.push(super::gate::Disc { c: [c[0] as f64, c[1] as f64], r: radius_of(state, mv) / IN2M, shape: state.shape_at(gu, model) });
         }
     }
     let own: Vec<super::gate::Disc> = self.movers.iter().map(|&m| {
         let c = self.t.to_inch(pos_of(state, m));
-        super::gate::Disc { c: [c[0] as f64, c[1] as f64], r: radius_of(state, m) / IN2M, shape: state.base_shape(m.unit) }
+        super::gate::Disc { c: [c[0] as f64, c[1] as f64], r: radius_of(state, m) / IN2M, shape: state.shape_at(m.unit, m.model) }
     }).collect();
     let engaged = own.iter().any(|a| out.iter().any(|b| super::gate::edge_in(a, b) <= REGROUP_CONTACT_IN));
     if engaged { Vec::new() } else { out }
@@ -1648,7 +1648,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         let planned_in = achieved_in(&starts, &planned);
         let radii_in: Vec<f64> = radii_m.iter().map(|r| r / IN2M).collect();
         let ext = self.external_discs();
-        let shapes: Vec<_> = self.movers.iter().map(|m| state.base_shape(m.unit)).collect();
+        let shapes: Vec<_> = self.movers.iter().map(|m| state.shape_at(m.unit, m.model)).collect();
         let targets: Vec<_> = self.ci.into_iter().flat_map(|ci| movers_of(state, ci))
             .map(|m| (pos_of(state, m), radius_of(state, m))).collect();
         // `CoherencyChecker.is_skirmish_system` :64 — ONE answer per acting
@@ -1916,7 +1916,7 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         climb_in = climb_in.max(climb);
     }
     if cap && planned.len() > 1 {
-        let shapes: Vec<_> = self.movers.iter().map(|m| state.base_shape(m.unit)).collect();
+        let shapes: Vec<_> = self.movers.iter().map(|m| state.shape_at(m.unit, m.model)).collect();
         let radii_in: Vec<f64> = radii_m.iter().map(|r| r / IN2M).collect();
         let chain = state.book(self.si).chain_in_at(self.rules_epoch);
         notes.charge_torn = !super::gate::coherent_placement(&planned, &radii_in,
@@ -2398,7 +2398,7 @@ pub fn unit_coherent_now(self, state: &State, t: &Terrain, si: usize, hero_attac
     if movers.len() <= 1 || !t.is_valid() { return true; }
     let starts: Vec<V2> = movers.iter().map(|m| t.to_inch(pos_of(state, *m))).collect();
     let radii_in: Vec<f64> = movers.iter().map(|m| radius_of(state, *m) / IN2M).collect();
-    let shapes: Vec<_> = movers.iter().map(|m| state.base_shape(m.unit)).collect();
+    let shapes: Vec<_> = movers.iter().map(|m| state.shape_at(m.unit, m.model)).collect();
     let chain = if rule_on(self.rules_epoch, EPOCH_6_TABLE_RULES) {
         state.book(si).chain_in_at(self.rules_epoch)
     } else {
@@ -2538,10 +2538,10 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         let mut res = vec![f64::INFINITY; land.movers.len()];
         for (i, m) in land.movers.iter().enumerate() {
             let p = land.end[i];
-            let (rc, sc) = (radius_of(state, *m), state.base_shape(m.unit));
+            let (rc, sc) = (radius_of(state, *m), state.shape_at(m.unit, m.model));
             for e in &to {
                 let gap = geom::pair_gap_m(p, rc, sc, pos_of(state, *e),
-                    radius_of(state, *e), state.base_shape(e.unit)) / IN2M;
+                    radius_of(state, *e), state.shape_at(e.unit, e.model)) / IN2M;
                 res[i] = res[i].min(gap);
                 if gap < closest { closest = gap; }
             }
@@ -2561,7 +2561,7 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         // an end the arc cap slid back onto another base is not declared. Coherency is not asked (log-only default).
         let overlap_fail = land.charge_cut && !super::gate::overlap_free(&land.movers.iter()
             .zip(&land.end).map(|(m, p)| { let c = t.to_inch(*p); super::gate::Disc { c: [c[0] as f64, c[1] as f64],
-                r: radius_of(state, *m) / IN2M, shape: state.base_shape(m.unit) } }).collect::<Vec<_>>(), &ext);
+                r: radius_of(state, *m) / IN2M, shape: state.shape_at(m.unit, m.model) } }).collect::<Vec<_>>(), &ext);
         short |= overlap_fail;
         if overlap_fail {
             failed.push_str("overlap");

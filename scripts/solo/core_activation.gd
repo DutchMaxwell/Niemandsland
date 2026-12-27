@@ -6449,8 +6449,14 @@ static func _reach_signature(sc: SoloController) -> int:
 	return hash(parts)
 
 
+## Turning an oval in place changes the gap between rims, so include each living model's facing.
 static func _places(sc: SoloController) -> int:
-	return hash(sc.army_manager.game_units.values().map(func(gu: GameUnit) -> Array: return SoloController.alive_positions(gu)))
+	return hash(sc.army_manager.game_units.values().map(func(gu: GameUnit) -> Array:
+		var places := SoloController.alive_positions(gu)
+		for m: ModelInstance in gu.get_alive_models():
+			if is_instance_valid(m.node):
+				places.append(m.node.global_rotation.y)
+		return places))
 
 
 static var _reach_sig := 0
