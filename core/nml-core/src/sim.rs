@@ -17,7 +17,7 @@ mod owner_step;
 pub(crate) mod post_melee_block;
 mod split_ask;
 
-pub(crate) use hero_alone::{acting_rules, ignores_difficult, over_dangerous, rules_member, standing_member};
+pub(crate) use hero_alone::{acting_rules, flies_over_dangerous, ignores_difficult, over_dangerous, rules_member, standing_member};
 use charge_closest::ChargeClosest;
 use hero_alone::{note_step, step_taken, this_round};
 use std::borrow::Cow;
@@ -16760,9 +16760,9 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                     (p.anchor[0], p.anchor[2]) = (p.anchor[0] + f64::from(e[0] - a[0]), p.anchor[2] + f64::from(e[2] - a[2]));
                     (winner, p)
                 });
-            let flying = next.profile(winner).special_rules.iter().any(|sr| sr == "Flying");
+            let over = over_dangerous(next, winner, seams.rules_epoch);
             let dangerous: Vec<bool> = r.movers.iter().zip(&trails).map(|(m, leg)| {
-                !flying && crate::mv::step::leg_crosses(
+                !over.contains(&m.unit) && crate::mv::step::leg_crosses(
                     leg,
                     next.radii[m.unit].get(m.model).copied().unwrap_or(DEFAULT_BASE_RADIUS_M),
                     t,

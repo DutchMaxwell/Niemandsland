@@ -614,6 +614,15 @@ In a block each member's own Flying SHALL decide whether it triggers that test, 
 - **WHEN** only the joined flying Hero of a block without Flying crosses Dangerous terrain
 - **THEN** no test is taken
 
+#### Scenario: A Shaken flying block that stays where it stands
+- **WHEN** a Shaken flying block of ten Tough(1) models idles and only its joined Tough(3) Hero without Flying stands in
+  Dangerous terrain
+- **THEN** the whole unit takes one test with 13 dice before it recovers
+
+#### Scenario: A flying block steps back after a drawn melee
+- **WHEN** the charger is a flying block and only its joined Hero without Flying steps back over Dangerous terrain
+- **THEN** the whole unit takes one test
+
 ### Requirement: (RG-30c) The shared 3.6.1 objective rules hold for a Regiments unit
 For an `aofr` unit a marker SHALL be held within 3" measured from the marker's centre to the closest point of a base
 (ADV pp.4-5, 7); a Shaken unit and a unit that arrived by Ambush this round SHALL NOT seize or contest (ADV pp.12, 15).

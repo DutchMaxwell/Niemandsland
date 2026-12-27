@@ -3,7 +3,8 @@
 use super::post_melee_block::{alone, HALF_DEPTH};
 use super::*;
 use crate::acts::PENDING_EPOCH_AOFR_POST_MELEE_PIVOT as NEW;
-use crate::dice::ShootResult;
+use crate::dangerous::{standing_dangerous, step_dangerous, DangerousArgs, DangerousStep, StandingModel, StandingStatus};
+use crate::dice::{ShootResult, Tray};
 use crate::mv::step::MoveRules;
 use crate::state::Profiles;
 use crate::terrain::Terrain;
@@ -94,5 +95,56 @@ fn below_the_epoch_and_without_a_block_the_host_answers_for_all() {
     for after in [false, true] {
         let n = dangerous_dice(&statics, &loose, &next, 0, seams, None, Cover::Board(&under(true)), &mut ShootResult::default(), after);
         assert_eq!(n, 0, "no block, after a melee {after}");
+    }
+}
+
+/// Dangerous ground under the Hero's own place (`start`), or right behind it.
+fn at_the_hero(start: bool) -> Terrain {
+    let z = if start { HERO_AT[1] } else { HERO_AT[1] - HERO / 2.0 - 0.010 };
+    super::block_move::dangerous_board([HERO_AT[0], z], [0.004, 0.004])
+}
+
+/// The table counts the dice of a unit that stays where it stands before it asks for the test: both read the same members.
+#[test]
+fn a_unit_that_stands_still_counts_the_same_members() {
+    let t = at_the_hero(true);
+    for (epoch, host, hero, rolls) in [
+        (NEW, &["Flying"][..], &[][..], 13), (NEW, &[], &["Flying"], 0), (NEW, &["Flying"], &["Flying"], 0), (NEW, &[], &[], 13),
+        (NEW - 1, &["Flying"], &[], 0), (NEW - 1, &[], &["Flying"], 13),
+    ] {
+        let (st, statics) = joined(host, hero);
+        let seams = Seams { rules_epoch: epoch, hero_attach: true, tray_exact: true, ..Seams::default() };
+        let test = match step_dangerous(&statics, &st, "a", &t, &DangerousArgs::default(), seams, &[], "auto") {
+            DangerousStep::NeedRoll { count, .. } => count,
+            DangerousStep::Refused(why) => panic!("{why}"),
+            _ => 0,
+        };
+        let flies = |u: usize| st.profile(u).special_rules.iter().any(|r| r == "Flying");
+        let members = [0, 1].into_iter().flat_map(|u| (0..st.positions[u].len()).map(move |m| (u, m))).map(|(u, m)| StandingModel {
+            base: Some((geom::to_f32(st.positions[u][m]), st.radii[u][m])), tough: statics[u].wounds_max[m], wounds: st.wounds[u][m], flying: flies(u),
+        });
+        let status = StandingStatus { aircraft: false, flying: flies(0), block: true, reserve: false, embarked: false, debuff: false };
+        let counted = standing_dangerous(members, status, epoch, |p| t.type_at(p)).1;
+        assert_eq!((test, counted), (rolls, rolls), "{epoch}: host {host:?}, Hero {hero:?}");
+    }
+}
+
+/// The step back of a charger after a drawn melee asks each member too: only the Hero steps over the ground behind it.
+#[test]
+fn the_step_back_after_a_melee_asks_each_member() {
+    for (epoch, host, hero, tests) in [
+        (NEW, &["Flying"][..], &[][..], 1), (NEW, &[], &["Flying"], 0), (NEW, &["Flying"], &["Flying"], 0), (NEW, &[], &[], 1),
+        (NEW - 1, &["Flying"], &[], 0),
+    ] {
+        let (mut st, statics) = joined(host, hero);
+        super::post_melee_block::block_at(&mut st, 2, 0.0, 2.0 * HALF_DEPTH / IN2M); // front to front
+        st.wounds[2] = vec![1; 10];
+        st.player = vec![0, 0, 1, 1];
+        let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, movement: true, ..Seams::default() };
+        let (mut tray, mut shot, was) = (Tray::supplied(vec![vec![6; 13]]), ShootResult::default(), st.positions[1][0][2]);
+        consolidate_after_melee(&mut st, &statics, Cover::Board(&at_the_hero(false)), seams, 0, 2, Some((&mut tray, &mut shot)));
+        assert!(was - st.positions[1][0][2] > 0.9 * IN2M, "the Hero steps back an inch: {:?}", shot.log);
+        let asked = shot.log.iter().filter(|l| l.contains("takes one test for the whole unit (13 dice)")).count();
+        assert_eq!(asked, tests, "{epoch}: host {host:?}, Hero {hero:?}: {:?}", shot.log);
     }
 }
