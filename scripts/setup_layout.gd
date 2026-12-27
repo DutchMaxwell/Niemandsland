@@ -156,8 +156,13 @@ func load_file(path: String) -> String:
 	if not data is Dictionary:
 		return "This layout file cannot be read. Nothing was changed."
 	var shape: Dictionary = data
-	var size: Dictionary = shape.get("table_size", {}) if shape.get("table_size") is Dictionary else {}
-	var feet := Vector2(float(size.get("x", 0)), float(size.get("y", 0)))
+	var raw_size: Variant = shape.get("table_size")
+	if not raw_size is Dictionary: return "This layout file cannot be read. Nothing was changed."
+	var size: Dictionary = raw_size
+	var raw_x: Variant = size.get("x", 0)
+	var raw_y: Variant = size.get("y", 0)
+	if not ((raw_x is int or raw_x is float) and is_finite(float(raw_x)) and (raw_y is int or raw_y is float) and is_finite(float(raw_y))): return "This layout file cannot be read. Nothing was changed."
+	var feet := Vector2(float(raw_x), float(raw_y))
 	if feet != editor.table_size_feet:
 		return "This layout is for a %s × %s ft table." % [String.num(feet.x).trim_suffix(".0"), String.num(feet.y).trim_suffix(".0")]
 	if not editor.load_layout(path):

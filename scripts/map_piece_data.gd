@@ -4,15 +4,19 @@ extends RefCounted
 
 const ROTATIONS := [0, 90, 180, 270]
 const ROLES := ["full", "crumble_steep", "crumble_a", "crumble_b"]
+const TERRAIN_SECTIONS := {"1.0": ["grid_cells"], "1.1": ["grid_cells"], "1.2": ["grid_cells"], "1.3": ["grid_cells"],
+	"1.5": ["placed_pieces", "free_cells", "free_walls"], "1.6": ["placed_pieces", "free_cells", "free_walls"]}
 
 
-## Strictly decodes a source model; {} when any entry is malformed or names a piece this build does not know.
-## In a 1.6 file all three sections must be present, so a missing section is never read as an empty map.
+## Strictly decodes a source model; {} when the version is unknown, a section is missing, an entry is malformed
+## or names a piece this build does not know.
 static func decode(data: Variant) -> Dictionary:
 	if not data is Dictionary: return {}
 	var src: Dictionary = data
-	if str(src.get("version", "")) == "1.6" and not (src.has("placed_pieces") and src.has("free_cells") and src.has("free_walls")):
-		return {}
+	var version: Variant = src.get("version")
+	if not version is String or not TERRAIN_SECTIONS.has(str(version)): return {}
+	for key: String in TERRAIN_SECTIONS[str(version)]:
+		if not src.has(key): return {}
 	var raw_pieces: Variant = src.get("placed_pieces", [])
 	var raw_walls: Variant = src.get("free_walls", src.get("wall_segments", []))
 	if not raw_pieces is Array or not raw_walls is Array: return {}
