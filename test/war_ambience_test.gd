@@ -61,11 +61,20 @@ func test_crackle_stops_when_fires_clear() -> void:
 		assert_bool(crackle.playing).is_false()
 
 
+## Never asks for the recordings: where they are cached already, they replace the synthesised sounds
+## at once.
+class WithoutRecordings extends WarAmbience:
+	func _fetch_recordings() -> void:
+		pass
+
+
 ## The menu and every table have a WarAmbience of their own; the fallback sounds are made once for
 ## all of them.
 func test_two_ambiences_share_the_synthesised_sounds() -> void:
-	var first := _ambience()
-	var second := _ambience()
+	var first: WarAmbience = auto_free(WithoutRecordings.new())
+	var second: WarAmbience = auto_free(WithoutRecordings.new())
+	add_child(first)
+	add_child(second)
 	assert_object(second._rain_player.stream).is_same(first._rain_player.stream)
 	for i in WarAmbience.MAX_FIRE_CRACKLE_EMITTERS:
 		assert_object(second._crackle_players[i].stream).is_same(first._crackle_players[0].stream)
