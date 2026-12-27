@@ -1,8 +1,9 @@
 extends GdUnitTestSuite
 ## Sort Table with regiments: each movement tray goes home once, its ranks closed again, every model and a joined Hero
 ## at the place the import gave them. Real: the main scene, the list import, the Sort Table button and its question, the
-## other table's receive door and Ctrl+Z.
+## other table's receive door, a real drag and Ctrl+Z.
 
+const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
 
 var _t: SkirmishTable
@@ -101,3 +102,50 @@ func test_a_table_cleared_during_the_sort_strands_no_tray() -> void:
 	await _t.main._do_clear_all()
 	await _sorted()
 	assert_int(get_tree().get_nodes_in_group(RegimentTray.GROUP).size()).is_equal(0)
+
+
+## The block is picked by a real member and dragged `walk` metres.
+func _drag(gu: GameUnit, walk: Vector3) -> void:
+	var pick: Node3D = (gu.get_alive_models()[0] as ModelInstance).node
+	var camera := Camera3D.new()
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_t.main.add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 3.0
+	camera.global_position = Vector3(pick.global_position.x / 2.0, 1.5, pick.global_position.z / 2.0)
+	camera.rotation.x = -PI / 2
+	camera.make_current()
+	var viewport := camera.get_viewport()
+	var manager: ObjectManager = _t.main.object_manager
+	manager.select_objects([])
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var at := camera.unproject_position(pick.global_position)
+	var to := camera.unproject_position(pick.global_position + walk)
+	Boot.motion_canvas(viewport, at)
+	Boot.click_canvas(viewport, at, true)
+	assert_array(manager.get_selected_objects()).is_equal([_tray(gu)])
+	Boot.motion_canvas(viewport, to, to - at)
+	await Boot.settle(get_tree(), 2)
+	Boot.click_canvas(viewport, to, false)
+	await get_tree().create_timer(0.5).timeout
+	camera.queue_free()
+
+
+## Ctrl+Z after the sort takes back the drag made before it, as it does for loose models; the block stays whole.
+func test_undo_after_the_sort_leaves_each_block_whole() -> void:
+	await _table()
+	var gu := _units[0]
+	var from := _tray(gu).global_position
+	await _drag(gu, Vector3(-from.x, 0.0, 0.3 - from.z))
+	_t.main._on_remote_sort_table()
+	await _sorted()
+	_assert_home("sorted")
+	assert_str(_t.main.undo_manager.undo()).contains("Take back move")
+	await get_tree().create_timer(1.0).timeout
+	var was: Array = _home[gu]
+	var models := gu.get_alive_models_with_attached()
+	for i in models.size():
+		var seat := _tray(gu).to_local(models[i].node.global_position)   # the import faces 0, so its offsets are seats
+		assert_vector(seat).override_failure_message("model %d left its seat: %s" % [i, seat]) \
+			.is_equal_approx(was[i + 2] - was[0], Vector3.ONE * 0.002)
