@@ -122,7 +122,7 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
                 out.lines.extend(walked.lines);
             }
             out.difficult |= walk.difficult;
-            out.strode |= walk.strode;
+            out.strode |= !walk.strode.is_empty();
             let first: usize = counted[..k].iter().map(|&m| state.positions[m].len()).sum();
             out.walked_in[first..].iter_mut().zip(&walk.used_in).for_each(|(sum, leg)| *sum += leg);
         }

@@ -962,19 +962,25 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 }
 
 /// GF p.11: Difficult terrain caps the WHOLE unit once any model's path crosses it (or the unit carries the Difficult
-/// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres.
-pub(crate) fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
-    let rules = &state.profile(si).special_rules;
-    !rules.iter().any(|r| r == "Flying" || r == "Strider") && meets_difficult(state, si, terrain, paths, rules_epoch)
+/// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres; `who` = the member each
+/// one belongs to (`model_allowance::owners`), empty where `si` answers for all.
+pub(crate) fn difficult_caps(state: &State, si: usize, who: &[usize], terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
+    let held = |u: usize| !has(state, u, "Flying") && !has(state, u, "Strider");
+    let of = |i: usize| held(who.get(i).copied().unwrap_or(si));
+    (if who.is_empty() { held(si) } else { who.iter().any(|&u| held(u)) }) && meets_difficult(state, si, terrain, paths, rules_epoch, of)
 }
 
-/// Would these paths be held to the cap with neither Flying nor Strider?
-fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
+fn has(state: &State, u: usize, rule: &str) -> bool {
+    state.profile(u).special_rules.iter().any(|r| r == rule)
+}
+
+/// Would the paths of the models `of` be held to the cap with neither Flying nor Strider?
+fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32, of: impl Fn(usize) -> bool) -> bool {
     let crosses = |t: &Vec<[f64; 2]>, r: &f64| {
         let leg: Vec<[f32; 2]> = t.iter().map(|p| terrain.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect();
         leg_crosses(&leg, *r, terrain, is_difficult, rules_epoch)
     };
-    paths.iter().zip(&state.radii[si]).any(|(t, r)| crosses(t, r))
+    paths.iter().zip(&state.radii[si]).enumerate().any(|(i, (t, r))| of(i) && crosses(t, r))
         || crate::mods::granted_terrain_debuff(state, si, crate::mods::DIFFICULT_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF)
 }
 
@@ -982,13 +988,14 @@ fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f6
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
 pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, seams: Seams) -> bool {
     let si = standing_member(state, si, seams).unwrap_or(si);
+    let who = model_allowance::owners(state, si, drop.placed.len(), seams.rules_epoch);
     let whole = with_heroes(state, si, drop.placed.len(), seams.rules_epoch);
     let state = whole.as_ref().unwrap_or(state);
     if aircraft_passage(state.aircraft[si], seams.rules_epoch) { return false; }
     let paths: Vec<Vec<[f64; 2]>> = state.positions[si].iter().zip(&drop.placed).enumerate()
         .map(|(i, (a, b))| walked_path([a[0], a[2]], [b[0], b[2]], drop.trails.get(i).filter(|t| t.len() >= 2)))
         .collect();
-    difficult_caps(state, si, terrain, &paths, seams.rules_epoch)
+    difficult_caps(state, si, &who, terrain, &paths, seams.rules_epoch)
 }
 
 /// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
@@ -1095,7 +1102,14 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
 /// What the models of one checked drop walked: each one's inches (climbs and drops included), whether Difficult
 /// terrain caps the move, and whether only Strider keeps a walking unit out of that cap.
 #[derive(Default)]
-pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool }
+pub(crate) struct Walk {
+    pub used_in: Vec<f64>,
+    pub difficult: bool,
+    /// The members that only Strider keeps out of the cap.
+    pub strode: Vec<usize>,
+    /// Asked: the member each model belongs to (`model_allowance::owners`), empty where the unit's own rules hold for all.
+    pub who: Vec<usize>,
+}
 
 /// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared.
 pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64) -> Option<LogLine> {
@@ -1118,8 +1132,9 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     let aircraft = aircraft_passage(state.aircraft[si], seams.rules_epoch);
     let mut flight_error = (aircraft && drop.mode != ADVANCE).then_some(AIRCRAFT_ADVANCE_ONLY);
     // The climbs the AI's move pays (GF p.11), in the trail's world frame.
-    let flying = state.profile(si).special_rules.iter().any(|r| r == "Flying");
-    let ledges = crate::mv::step::world_ledges_of(terrain, flying || aircraft, seams.rules_epoch);
+    let who = std::mem::take(&mut walk.who);
+    let flies: Vec<bool> = (0..start.len()).map(|i| has(state, who.get(i).copied().unwrap_or(si), "Flying")).collect();
+    let ledges_of = [false, true].map(|f| if flies.contains(&f) { crate::mv::step::world_ledges_of(terrain, f || aircraft, seams.rules_epoch) } else { Vec::new() });
     let (mut x, mut dropped, mut flown) = (0.0f64, 0.0f64, 0.0f64);
     let mut jump_lines: Vec<LogLine> = Vec::new();
     // Each model's path: its trail, else (R3: no chord bypass) the straight segment [start, end] once it moved past the
@@ -1127,6 +1142,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     let mut paths: Vec<Vec<[f64; 2]>> = Vec::with_capacity(start.len());
     for (i, (a, b)) in start.iter().zip(&drop.placed).enumerate() {
         let (a, b) = ([a[0], a[2]], [b[0], b[2]]);
+        let (flying, ledges) = (flies[i], &ledges_of[usize::from(flies[i])]);
         let trail = drop.trails.get(i).filter(|t| t.len() >= 2);
         if trail.is_some_and(|t| inch(t[0], a) > 0.01 || inch(t[t.len() - 1], b) > hop_in.unwrap_or(0.0) + 0.01) {
             return Err("trail does not match the placed model".to_string());
@@ -1179,13 +1195,15 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
             floor_y.map_or(0.0, |y| terrain.slab_drops(&path, y).into_iter()
                 .filter(|d| d.dy_in > crate::mv::cost::CLIMB_FREE_IN + 1e-6 && d.dy_in <= crate::mv::cost::LEDGE_CLIMB_MAX_IN + 1e-3).map(|d| d.dy_in).sum())
         } else { 0.0 };
-        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, &ledges, seams.rules_epoch).0 });
+        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, ledges, seams.rules_epoch).0 });
         x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
-    walk.difficult = !aircraft && difficult_caps(state, si, terrain, &paths, seams.rules_epoch);
-    let strider = !flying && state.profile(si).special_rules.iter().any(|r| r == "Strider");
-    walk.strode = !aircraft && strider && meets_difficult(state, si, terrain, &paths, seams.rules_epoch);
+    walk.difficult = !aircraft && difficult_caps(state, si, &who, terrain, &paths, seams.rules_epoch);
+    let mut members = if who.is_empty() { vec![si] } else { who.clone() };
+    members.dedup();
+    walk.strode = members.into_iter().filter(|&u| !aircraft && !has(state, u, "Flying") && has(state, u, "Strider")
+        && meets_difficult(state, si, terrain, &paths, seams.rules_epoch, |i| who.get(i).is_none_or(|&m| m == u))).collect();
     Ok(Walked { x, dropped, flown, lines: jump_lines, flight_error })
 }
 
@@ -1213,6 +1231,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let hopped = state.teleport_used[si] || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
     let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
+    walk.who = model_allowance::owners(state, si, start.len(), seams.rules_epoch);
     let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(moved, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,
         Err(reason) => return Check::Refused { reason },
@@ -1232,7 +1251,10 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     };
     // The drop is judged by the model furthest past its own limit; where one distance holds for all, by the furthest one.
     let walked = model_allowance::walked_by_member(state, si, start.len(), &walk.used_in, seams.rules_epoch).unwrap_or_else(|| vec![(si, 0, x)]);
-    let (x, (who, a, vr_in, capped, y)) = walked.into_iter().map(|(who, model, x)| (x, limit(who, model)))
+    let walked: Vec<_> = walked.into_iter().map(|(who, model, x)| (x, limit(who, model))).collect();
+    let strode: Vec<LogLine> = walked.iter().filter(|(_, l)| walk.strode.contains(&l.0)).filter_map(|(x, l)|
+        strider_line(state, si, &statics[state.roster.profile[l.0]].name, seams, l.4 > DIFFICULT_MOVE_CAP_IN, *x, slack_in)).collect();
+    let (x, (who, a, vr_in, capped, y)) = walked.into_iter()
         .max_by(|p, q| (p.0 - p.1.4).total_cmp(&(q.0 - q.1.4))).expect("at least the unit itself");
     let name = &statics[state.roster.profile[who]].name;
     // Rules-must-log: the drop names itself once (the biggest of the unit's models).
@@ -1242,7 +1264,6 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
     let vr_line = ((drop.target.is_none() || drop.named) && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| LogLine { rule: "versatile_reach", category: Category::Movement, side: state.player[si],
         text: format!("Versatile Reach: {name} picks +{vr_in:.0}\" when charging"), detail: None });
-    let strode = strider_line(state, si, name, seams, walk.strode && y > DIFFICULT_MOVE_CAP_IN, x, slack_in);
     let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line).chain(strode);
     if x <= y + slack_in {
         return Check::Ok { lines: drop_line.chain(jump_lines).collect() };
