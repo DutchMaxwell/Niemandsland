@@ -6263,6 +6263,8 @@ static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit,
 		return out
 	out["gap_in"] = melee_gap_in(unit, target)
 	var r: Dictionary = core.charge_vs_board(unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch)
+	if r.has("charge_own") and _reach_board(sc, true) != null:   # each member's own gap counts: from where the models stand now
+		r = core.charge_vs_board(unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch)
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
@@ -6308,11 +6310,14 @@ static func indirect_granted(unit: GameUnit, target: GameUnit) -> bool:
 	return AiEv.core.spell_granted_rules(own, vs, true).has("Indirect")
 
 
-## The core with `sc`'s table as its reach board (captured again when the reach inputs changed), or null.
-static func _reach_board(sc: SoloController) -> Object:
+## The core with `sc`'s table as its reach board (captured again when the reach inputs changed), or null. `placed`:
+## captured again also when a model has moved since.
+static func _reach_board(sc: SoloController, placed := false) -> Object:
 	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
 	if core == null:
 		return null
+	if placed and _reach_places != _places(sc):
+		_reach_sig = 0
 	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
 		var h := capture_sc(sc)   # adopts its board as the reach board
 		if h == 0:
@@ -6324,14 +6329,15 @@ static func _reach_board(sc: SoloController) -> Object:
 ## `capture_sc`'s board becomes the core's reach board (`NmlCore.reach_board_adopt`: a copy kept outside the handle
 ## slab - no live handle, and it dies with the core object) when the reach's inputs changed since the last one. The
 ## reach depends on the units on the table, their rules, alive models, joined heroes, reserve state, the
-## moved-this-round stamp and spell records, and the round - never on positions - so the AI's many reach reads within
-## one decision share one capture.
+## moved-this-round stamp and spell records, and the round - on positions only for a charge whose members have each
+## their own gap (`placed`) - so the AI's many reach reads within one decision share one capture.
 static func _reach_adopt(sc: SoloController, core: Object, h: int) -> void:
 	var sig := _reach_signature(sc)
 	if _reach_core_id == core.get_instance_id() and _reach_sig == sig:
 		return
 	if bool(core.reach_board_adopt(h)):
 		_reach_sig = sig
+		_reach_places = _places(sc)
 		_reach_core_id = core.get_instance_id()
 
 
@@ -6346,7 +6352,12 @@ static func _reach_signature(sc: SoloController) -> int:
 	return hash(parts)
 
 
+static func _places(sc: SoloController) -> int:
+	return hash(sc.army_manager.game_units.values().map(func(gu: GameUnit) -> Array: return SoloController.alive_positions(gu)))
+
+
 static var _reach_sig := 0
+static var _reach_places := 0
 static var _reach_core_id := 0
 
 

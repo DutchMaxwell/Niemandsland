@@ -149,6 +149,33 @@ func test_the_players_automatic_charge(squad: Array, hero: Array, hero_front: bo
 		assert_float(_walked([_squad, _hero][i], was[i])).override_failure_message("member %d" % i).is_less_equal(limit[i] + 0.1)
 
 
+## The question is about the board as it stands. An enemy who has moved since the last question, with nothing else changed, is
+## looked at where he is now: for the member who gets there, and for the inches of Versatile Reach, which a unit alone has too.
+func test_the_question_is_about_the_board_as_it_stands(squad: Array, book: String, far: float, near: float, epoch: int,
+		test_parameters := [[[], "high_elves", 15.5, 11.0, EPOCH], [FAST, "high_elves", 18.5, 15.0, EPOCH],
+			[["Versatile Reach"], "sky_city_dwarves", 17.0, 13.5, EPOCH], [["Versatile Reach"], "sky_city_dwarves", 17.0, 13.5, 199]]) -> void:
+	AiActRecorder.rules_epoch = epoch
+	_table(squad, [], false, far, 1, book)
+	for step: Array in [[0.0, false], [near - far, true], [far - near, false]]:
+		_foe.models[0].node.global_position.x += float(step[0]) * INCH
+		var why := str(_sc.player_intent(_squad, AiDecision.Action.CHARGE, _foe).get("refused", ""))
+		assert_bool(why.is_empty()).override_failure_message("%s, %s: %s" % [squad, step, why]).is_equal(step[1])
+
+
+## The same with the player's own hand: he picks the unit up, asks, picks it up again in the same activation and asks again.
+func test_a_second_pick_up_is_asked_from_where_it_ended() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	_table([], [], false, 17.0, 1)
+	var hand := SkirmishTable.over(self, _main, _runner)
+	assert_bool(await hand.start(_squad)).is_true()
+	for step: Array in [[1.0, false], [4.5, true]]:
+		var from := CoreActivation.melee_gap_in(_squad, _foe)
+		await hand.walk(_squad, step[0], 0.0, CoreActivation.CAP_CHARGE, _squad.models + _hero.models)
+		assert_float(from - CoreActivation.melee_gap_in(_squad, _foe)).is_equal_approx(step[0], 0.1)
+		var why := str(_sc.player_intent(_squad, AiDecision.Action.CHARGE, _foe).get("refused", ""))
+		assert_bool(why.is_empty()).override_failure_message("%s: %s" % [step, why]).is_equal(step[1])
+
+
 ## Versatile Reach on the Hero alone: his two inches reach the enemy, the squad keeps its own twelve.
 func test_versatile_reach_of_the_hero_alone() -> void:
 	AiActRecorder.rules_epoch = EPOCH
