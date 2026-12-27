@@ -197,7 +197,16 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 const READY_VOTE := "_rpc_report_ready"
+const HOSTS_CLEAR := "clear_objects_networked"
 const READY_KINDS: Array[String] = [READY_VOTE, "aura_ready"]   # "my army stands as I want it"
+## What names no table: presence, names and versions, who sits where, the end of a session. A full table and a clear bring
+## their own number, and the report that one stands names its attempt.
+const WITHOUT_A_TABLE: PackedStringArray = [
+	"_rpc_announce_version", "_rpc_announce_rules_version", "_rpc_reject_version", "_rpc_reject_rules_version",
+	"_rpc_assign_slot", "_rpc_remap_peer", "sync_slot_table", "sync_player_roster", "sync_player_name",
+	"sync_peer_busy", "sync_peer_busy_proxy", "sync_cursor_position", "sync_camera_direction", "sync_camera_position",
+	"sync_chat_message", "session_ended", "cmd_ping", "cmd_pong",
+	"sync_game_state", "request_game_state", "table_stands", "clear_objects_networked"]
 var table_rebuilding := Callable()   # set by main: true while a restore of this table is in flight
 var _held_frames: Array = []   # [from_peer, envelope]
 ## Lists on their way to this table: seat -> the peer that sends it, from its first message until the army stands here (main
@@ -276,12 +285,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	while not _table_is_rebuilding():   # one at a time: one of them may start a rebuild
-		var next := _held_frames.find_custom(func(f: Array) -> bool: return _is_army_frame(f[1]) or not _army_is_coming(f[0]))
-		if next < 0:
-			break
-		var held: Array = _held_frames.pop_at(next)
-		_deliver(held[0], held[1])
+	_hand_out_held()
 	var mp = multiplayer.multiplayer_peer
 	if not mp or not mp is MultiplayerPeer or mp is OfflineMultiplayerPeer:
 		return   # the engine's default offline peer reports CONNECTED — nothing to watch in singleplayer
@@ -553,7 +557,12 @@ func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> 
 		return false
 	_bind_command_channel()
 	_command_seq += 1
-	return mp.send_command(target_peer, MPCommand.encode(type, _command_seq, payload)) == OK
+	return mp.send_command(target_peer, MPCommand.encode(type, _command_seq, payload, number_for(type, payload))) == OK
+
+
+## The number a command carries: the table it is written for, or [] for what names none.
+func number_for(type: String, payload: Variant) -> Array:
+	return [] if WITHOUT_A_TABLE.has(_name_of({"t": type, "p": payload})) else table_number.wire()
 
 
 ## Send a former-@rpc call over the command channel: `method` invoked remotely with `args`.
@@ -593,6 +602,7 @@ const HOST_ONLY_HANDLERS: PackedStringArray = [
 	"sync_slot_table",
 	"_rpc_set_game_phase",
 	"_rpc_ready_withdrawn",
+	"clear_objects_networked",
 ]
 const ANY_PEER_HANDLERS: PackedStringArray = [
 	"_rpc_announce_version",
@@ -609,7 +619,7 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"move_objects_batch_networked",
 	"sync_move_log",
 	"sync_log_event",
-	"clear_objects_networked",
+	"request_clear_table",
 	"sync_sort_table",
 	"sync_round_advance",
 	"sync_turn_state",
@@ -675,29 +685,41 @@ func _table_is_rebuilding() -> bool:
 
 
 ## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
-## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it.
+## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it, and what
+## another guest sent from a table that is only now arriving here.
 func drop_held_frames(keep_armies := false) -> void:
 	cancel_army_replacement()
 	_my_army = 0   # the host's table comes, or has come
 	_set_table_is_owed(false)
-	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID and _is_army_frame(f[1]))
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID \
+			and (_place_of(f[1]) == 1 or _is_army_frame(f[1])))
 
 
+## True for a message that does not run now: one for a table that is gone does nothing, one for a table that is still on its
+## way to this guest waits for it, and so does what a rebuild holds back.
 func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
-	if not HELD_WHILE_REBUILDING.has(what):
+	var place := _place_of(env)
+	if place < 0 or (place > 0 and is_host):
+		print("[Network] '%s' from peer %d is for another table, dropped" % [what, from_peer])
+		return true
+	if place == 0 and not HELD_WHILE_REBUILDING.has(what):
 		return false
+	# The host's clear ends its own army that was still going out: nobody sends the rest, so nothing may wait for it.
+	if what == HOSTS_CLEAR and table_number.place_of(env["p"]["a"][0]) > 0:
+		_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != from_peer or not _is_army_frame(f[1]))
+		army_cut.emit(false, from_peer)
 	# A vote taken back counts at once and takes a vote that still waits here along; its answer passes too. Its player waits
 	# for that answer before their next army, however long the last one takes to stand here.
-	if what == READY_VOTE and _takes_a_vote_back(env):
-		_held_frames = _held_frames.filter(func(f: Array) -> bool:
-			return f[0] != from_peer or f[1]["t"] != "rpc" or f[1]["p"].get("m") != what)
+	if place == 0 and what == READY_VOTE and _takes_a_vote_back(env):
+		_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != from_peer or _name_of(f[1]) != what)
 		return false
-	if what == "_rpc_ready_withdrawn" and not _table_is_rebuilding():
+	if place == 0 and what == "_rpc_ready_withdrawn" and not _table_is_rebuilding():
 		return false
 	# An army passes what waits for it; behind another held army frame it keeps its place.
 	var before := _held_frames.filter(func(f: Array) -> bool: return _is_army_frame(f[1]) if _is_army_frame(env) \
 			else not is_host or f[0] == from_peer)
-	if before.is_empty() and (is_host or not _table_is_rebuilding()) and (_is_army_frame(env) or not _army_is_coming(from_peer)):
+	if place == 0 and before.is_empty() and (is_host or not _table_is_rebuilding()) \
+			and (_is_army_frame(env) or not _army_is_coming(from_peer)):
 		return false
 	_held_frames.append([from_peer, env])
 	return true
@@ -709,7 +731,7 @@ func _takes_a_vote_back(env: Dictionary) -> bool:
 
 
 func _is_army_frame(env: Dictionary) -> bool:
-	return env.get("t") == "rpc" and str(env["p"].get("m", "")).begins_with("sync_army_")
+	return _name_of(env).begins_with("sync_army_")
 
 
 func _army_is_coming(from_peer: int) -> bool:
@@ -739,8 +761,29 @@ func army_is_over(slot: int, came: bool) -> void:
 	if came:
 		armies_here[slot] = army_numbers.get(slot, 0)
 	else:
-		_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != sent_by \
-				or not READY_KINDS.has(str(f[1]["p"].get("m", "")) if f[1]["t"] == "rpc" else str(f[1]["t"])))
+		_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != sent_by or not READY_KINDS.has(_name_of(f[1])))
+
+
+## The handler of a former @rpc, else the command's own type.
+func _name_of(env: Dictionary) -> String:
+	return str(env.get("p", {}).get("m", "")) if env["t"] == "rpc" else str(env["t"])
+
+
+func _place_of(env: Dictionary) -> int:
+	return 0 if WITHOUT_A_TABLE.has(_name_of(env)) else table_number.place_of(env.get("n", []))
+
+
+## Once this table stands: what was held for it runs in its order, one at a time (one of them may start a rebuild), what was
+## written for an older one does nothing, and what names a table that is still on its way goes on waiting.
+func _hand_out_held() -> void:
+	while not _table_is_rebuilding():
+		var next := _held_frames.find_custom(func(f: Array) -> bool:
+			return _place_of(f[1]) < 1 and (_is_army_frame(f[1]) or not _army_is_coming(f[0])))
+		if next < 0:
+			return
+		var held: Array = _held_frames.pop_at(next)
+		if _place_of(held[1]) == 0:
+			_deliver(held[0], held[1])
 
 
 func _deliver(from_peer: int, env: Dictionary) -> void:
@@ -781,7 +824,11 @@ func _on_raw_command(from_peer: int, data: PackedByteArray) -> void:
 		return
 	if type == "sync_game_state":
 		var state: Dictionary = env["p"]["state"]
-		if not table_number.arrives(state.get("table_number", []), int(state.get("attempt", 0))):
+		var number: Array = state.get("table_number", [])
+		if number.is_empty():
+			push_warning("[Network] The host's table names no number, it is asked for again")
+			send_command("request_game_state", {}, HOST_PEER_ID)
+		if not table_number.arrives(number, int(state.get("attempt", 0))):
 			return
 		drop_held_frames(true)   # held for an overtaken rebuild: older than the state that arrives now
 	if not _hold(from_peer, type, env):
@@ -1021,20 +1068,41 @@ func move_object_networked(object_id: int, pos_x: float, pos_y: float, pos_z: fl
 	move_objects_batch_networked([object_id, pos_x, pos_y, pos_z])
 
 
-## The other table cleared the board (Clear Table).
+## The host replaces the table: before the units go. After they went, when none follow (Clear Table, not a load).
 signal remote_table_clearing
+signal army_cut(say: bool, peer: int)   # what `peer` was still sending will not be finished
+signal remote_table_cleared
+## A guest confirmed Clear Table on the table `number`.
+signal clear_table_requested(number: Array, from_peer: int)
+
+
+## A guest's Clear Table is the host's to run. False when the link is down: then nothing is sent and nothing is cleared.
+func ask_host_to_clear(number: Array) -> bool:
+	if not is_multiplayer_active():
+		return false
+	_remote_call("request_clear_table", [number], HOST_PEER_ID)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func request_clear_table(number: Array) -> void:
+	if is_host:
+		clear_table_requested.emit(number, _get_sender())
 
 
 ## RPC: Clear all objects on remote clients only (local already cleared). `number` is the host's table number after the clear.
-@rpc("any_peer", "call_remote", "reliable")
-func clear_objects_networked(number: Array = []) -> void:
-	if follows_a_host():
-		table_number.take_over(number)   # a clear seen live: a return to this number is the same table
+@rpc("authority", "call_remote", "reliable")
+func clear_objects_networked(number: Array = [], stays_empty: bool = false) -> void:
+	if not table_number.arrives(number):
+		return
+	table_number.take_over(number)   # a clear seen live: a return to this number is the same table
 	remote_table_clearing.emit()   # play ends here while the units still stand
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
 		# Pass broadcast=false to prevent re-broadcasting
 		object_manager.clear_all_objects(false)
+	if stays_empty:
+		remote_table_cleared.emit()
 
 
 ## Helper to broadcast spawn to all peers (local spawn already happened)
@@ -1278,10 +1346,10 @@ func move_objects_batch_networked(batch: Array) -> void:
 		i += 4
 
 
-## Helper to broadcast clear to all peers
-func broadcast_clear() -> void:
-	if is_multiplayer_active():
-		_remote_call("clear_objects_networked", [table_number.wire()], 0)
+## Helper to broadcast the host's clear to all peers. `stays_empty`: Clear Table; before a load's table it is false.
+func broadcast_clear(stays_empty: bool = false) -> void:
+	if is_host and is_multiplayer_active():
+		_remote_call("clear_objects_networked", [table_number.wire(), stays_empty], 0)
 
 
 # ===== GameUnit State Synchronization =====
@@ -1432,6 +1500,7 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	regiment.tray.global_position = tray_pos
 	regiment.tray.rotation.y = tray_yaw
 	regiment.tray.place_members(members)
+	regiment.tray.path_preview = {}
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
@@ -2333,6 +2402,7 @@ func reset_ready_state() -> void:
 	_local_ready = false
 	_ready_by_slot.clear()
 	armies_here.clear()
+	_armies_out.clear()   # what is still going out was for the old table: it stops
 	_my_army = 0
 
 
