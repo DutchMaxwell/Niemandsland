@@ -1,0 +1,66 @@
+//! What the core answers the table about the charge of a joined unit (GF / AoF Core Rules v3.6.1 p. 2, Hero): the distance of each member,
+//! the member the one-number answers speak of, and the clauses of a declaration, are the ones the core's own gate and charge use.
+use super::joined_charge::facing;
+use super::*;
+use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
+use crate::activation::{charge_vs, ChargeVs};
+use crate::mv::charge_band::ChargeBand;
+
+fn asked(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>, ChargeVs) {
+    let (st, mut statics) = facing(squad, hero, front, gap, epoch);
+    statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
+    let vs = charge_vs(&statics, &st, 0, 2, 12.0 + if squad.contains(&"Fast") { 4.0 } else { 0.0 }, epoch);
+    (st, statics, vs)
+}
+
+/// The table hands over the squad's distance and gets each member's back, the same the gate reads. One epoch below nobody has his own.
+#[test]
+fn each_member_gets_the_distance_the_gate_reads() {
+    for (squad, hero) in [(&[][..], &["Fast"][..]), (&["Fast"], &[]), (&["Fast"], &["Fast"]), (&[], &["Slow"]), (&["Musician"], &[]), (&[], &["Musician"])] {
+        let (st, statics, vs) = asked(squad, hero, 1, 13.0, NEW);
+        let gate: Vec<(usize, f64)> = crate::gate::member_charges(&st, &statics, 0, 2).into_iter().map(|(m, _, band)| (m, band)).collect();
+        // the caller hands over the squad's distance, the inch of a Musician beside it included
+        assert_eq!(charge_vs(&statics, &st, 0, 2, gate[0].1, NEW).own, gate, "squad {squad:?}, Hero {hero:?}");
+        assert_eq!(asked(squad, hero, 1, 13.0, NEW - 1).2.own, vec![], "squad {squad:?}, Hero {hero:?}, below the epoch");
+        assert!(vs.gap.is_some());
+    }
+}
+
+/// The one number and the gap beside it belong to the same member, the one with the most to spare: the Fast one, also from the second rank.
+#[test]
+fn the_one_number_is_the_reaching_members() {
+    for (squad, hero, front, gap) in [(&[][..], &["Fast"][..], 1, 13.0), (&["Fast"], &[], 0, 13.0), (&["Fast"], &[], 1, 12.5)] {
+        let (st, _, vs) = asked(squad, hero, front, gap, NEW);
+        let fast = usize::from(squad.is_empty());
+        assert_eq!((vs.charge_band, vs.gap), (16.0, Some(crate::gate::own_gap_in(&st, fast, 2))), "squad {squad:?}, Hero {hero:?}");
+    }
+}
+
+/// The clauses of a declaration: each member's own distance against his own gap. The faster one's distance does not help the plain one in
+/// front, and a distance for the whole unit is read as before.
+#[test]
+fn a_declaration_is_judged_member_by_member() {
+    let ground = super::lent_moves::open_ground();
+    let clauses = |st: &State, band: ChargeBand| crate::gate::charge_clauses(st, &ground, 0, 2, band, 13.0,
+        geom::centre(&st.positions[0]), geom::centre(&st.positions[2]), NEW);
+    let own = |squad: f64, hero: f64| ChargeBand { far_in: squad.max(hero), own: vec![(0, squad), (1, hero)] };
+    let (st, _) = facing(&[], &["Fast"], 1, 13.0, NEW);
+    assert!(!clauses(&st, own(12.0, 16.0)).out_of_band, "the Hero in front pays with his sixteen");
+    assert!(clauses(&st, own(12.0, 12.0)).out_of_band);
+    assert!(clauses(&st, own(16.0, 12.0)).out_of_band == (crate::gate::own_gap_in(&st, 0, 2) > 16.0), "the squad pays its own gap");
+    assert!(clauses(&st, 12.0.into()).out_of_band && !clauses(&st, 13.0.into()).out_of_band);
+}
+
+/// Versatile Reach is picked only where nobody gets there without it, and lengthens its bearers alone.
+#[test]
+fn versatile_reach_is_picked_for_its_bearers() {
+    for (gap, inches, picked) in [(11.0, 0.0, [12.0, 12.0]), (13.5, 2.0, [12.0, 14.0]), (14.5, 0.0, [12.0, 12.0])] {
+        let (st, mut statics) = facing(&[], &[], 1, gap, NEW);
+        statics.iter_mut().for_each(|s| s.rules_epoch = NEW);
+        statics[1].versatile_reach_charge_in = Some(2.0);
+        assert_eq!(charge_vs(&statics, &st, 0, 2, 12.0, NEW).versatile, 0.0, "{gap} inches, without a melee weapon");
+        statics[1].melee = statics[0].melee.clone();
+        let vs = charge_vs(&statics, &st, 0, 2, 12.0, NEW);
+        assert_eq!((vs.versatile, vs.picked), (inches, vec![(0, picked[0]), (1, picked[1])]), "{gap} inches");
+    }
+}
