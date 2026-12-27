@@ -678,7 +678,7 @@ fn own_end(state: &State, charger: usize, target: usize, name: &str, band: Band,
             let own = close_up(there, charger, Arc::Front, &wall, target, long, ground, &mut seen, Some(placed), false)?;
             let best = close_up(there, charger, Arc::Front, &wall, target, long, ground, &mut seen, None, false)?;
             more.set(more.get() || best.models > own.models);
-            (best.models <= own.models).then_some(own)
+            (own.models > 0 && best.models <= own.models).then_some(own)
         });
         if let Ok((_, Some((approach, c)))) = found {
             return Some(Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, approach }));

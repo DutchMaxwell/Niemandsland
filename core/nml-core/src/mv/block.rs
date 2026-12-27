@@ -136,7 +136,7 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
         // longer than Difficult ground allows: no base held to that cap may enter any on the closing slide
         Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
     };
-    // each base by its own unit's rules (Flying, ADV p.14; Strider)
+    // each base by its own unit's rules (Flying, ADV p.16; Strider)
     let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, flies(u), long && !strides(u), rules_epoch);
     let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
     Some(ask(&ground, name, holds).map(|end| {
