@@ -221,8 +221,7 @@ func test_the_seats_come_with_the_depth_of_all_occupied_ranks() -> void:
 	var base := Vector2(0.025, 0.025)
 	var with_hero: Dictionary = _core.call("regiment_block_seats", base, 10, 10, PackedVector2Array([base]), 5, 200)
 	assert_float(with_hero["depth"]).is_equal_approx(0.075, 1e-6)
-	assert_array(with_hero["slots"]).is_equal(
-		_core.call("regiment_block_slots", base, 10, PackedVector2Array([base]), 5, 200))
+	assert_int(with_hero.slots.size()).is_equal(11)
 	var alone: Dictionary = _core.call("regiment_block_seats", base, 10, 10, PackedVector2Array(), 5, 200)
 	assert_float(alone["depth"]).is_equal_approx(0.05, 1e-6)
 	var wide := PackedVector2Array([Vector2(0.1, 0.025)])
@@ -233,11 +232,11 @@ func test_the_seats_come_with_the_depth_of_all_occupied_ranks() -> void:
 
 
 ## From the hero front-row epoch the drop seats a fitting joined hero first in the block's front rank, where the door's
-## `regiment_block_slots` puts it in the tray's frame, and the block's models in the slots behind it; before the epoch
+## `regiment_block_seats` puts it in the tray's frame, and the block's models in the slots behind it; before the epoch
 ## the hero keeps `regiment_hero_spots`' row. RED: the row behind at the epoch (the tray never asks the door).
 func test_from_its_epoch_a_fitting_hero_stands_in_the_front_rank() -> void:
-	assert_bool(_has_door() and _core.has_method("regiment_block_slots")).is_true()
-	if not (_has_door() and _core.has_method("regiment_block_slots")):
+	assert_bool(_has_door() and _core.has_method("regiment_block_seats")).is_true()
+	if not (_has_door() and _core.has_method("regiment_block_seats")):
 		return
 	_t = await SkirmishTable.boot(self, "H")
 	var sc: SoloController = SoloHarness.start(_t.main)
@@ -259,8 +258,8 @@ func test_from_its_epoch_a_fitting_hero_stands_in_the_front_rank() -> void:
 	AiActRecorder.rules_epoch = 200
 	sc._place_unit_at(reg, at, "deploy")
 	AiActRecorder.rules_epoch = was
-	var slots: PackedVector2Array = _core.call("regiment_block_slots", Vector2(0.025, 0.025), 10,
-		PackedVector2Array([Vector2(0.025, 0.025)]), 5, 200)
+	var slots: PackedVector2Array = _core.call("regiment_block_seats", Vector2(0.025, 0.025), 10, 10,
+		PackedVector2Array([Vector2(0.025, 0.025)]), 5, 200).slots
 	assert_vector(behind).is_equal(Array(_core.call("regiment_hero_spots", at, 1))[0])
 	var local := tray.to_local(node.global_position)
 	assert_vector(Vector2(local.x, local.z)).is_equal_approx(slots[10], Vector2(1e-5, 1e-5))

@@ -24,6 +24,9 @@ pub struct Landing {
     /// capture slot order with the dead left out. The table moves them before any later landing (whose `at` is post-move).
     /// Empty for every wound / casualty landing.
     pub moved_to: Vec<[f64; 3]>,
+    /// AoF: Regiments: the pose a block stands in after it turned or moved as one (`sim::land_block`). A turn about its own centre
+    /// can leave every base where it is, so the spots alone do not tell it.
+    pub pose: Option<crate::state::RegimentPose>,
 }
 
 /// LANDING-INVARIANT: the table lands a unit's wounds and losses ONLY from the step landings (the activation's final delta

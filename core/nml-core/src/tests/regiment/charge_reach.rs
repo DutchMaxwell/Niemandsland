@@ -7,7 +7,7 @@ use crate::regiment_move::{Band, BlockMove};
 
 /// `regiment_move::charge_reach` over open ground.
 pub(super) fn charge_reach(st: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>) -> Result<BlockMove, String> {
-    crate::regiment_move::charge_reach(st, charger, target, side, name, band, &|_| Ok(()))
+    crate::regiment_move::charge_reach(st, charger, target, side, name, band, None, &|_| Ok(()))
 }
 use crate::state::RegimentPose;
 use crate::terrain::Obb;
@@ -150,7 +150,7 @@ fn no_unit_is_crossed_on_the_way() {
     let m = charge_reach(&st, 0, 1, Some(Arc::Front), "A", 12.0).unwrap();
     assert!(m.path.turn_rad != 0.0 && !crosses(&st, &m, 2), "{m:?}");
     put(&mut st, 2, 1, 1, [0.0, 6.0], 0.0);
-    let blocker = &st.roster.keys[2];
+    let blocker = &st.profile(2).name;
     assert_eq!(charge_reach(&st, 0, 1, Some(Arc::Front), "A", 12.0).unwrap_err(), format!("A: a block may never move through another unit ({blocker})"));
 }
 

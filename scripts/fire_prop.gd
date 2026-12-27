@@ -34,6 +34,7 @@ const GRADIENT_TEXTURE_SIZE := 64
 
 # === Private variables ===
 
+static var _dots := {}   # [core, edge] -> ImageTexture, see _soft_dot_texture()
 var _light: OmniLight3D = null
 var _time := 0.0
 var _phase := 0.0
@@ -170,8 +171,12 @@ func _billboard_material(tex: Texture2D, blend: BaseMaterial3D.BlendMode, energy
 
 
 ## Soft radial gradient dot from core to edge colour (alpha falls off to 0 at the rim).
-## Same approach as the cinematic intro's data motes, parameterized by colour ramp.
-func _soft_dot_texture(core: Color, edge: Color) -> ImageTexture:
+## Same approach as the cinematic intro's data motes, parameterized by colour ramp. Painted once per
+## program and ramp: point by point it takes several milliseconds, and a ruined board has many fires.
+static func _soft_dot_texture(core: Color, edge: Color) -> ImageTexture:
+	var ramp := [core, edge]
+	if _dots.has(ramp):
+		return _dots[ramp]
 	var size := GRADIENT_TEXTURE_SIZE
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var center := Vector2(size, size) / 2.0
@@ -182,4 +187,5 @@ func _soft_dot_texture(core: Color, edge: Color) -> ImageTexture:
 			var color := core.lerp(edge, t)
 			color.a *= clampf(1.0 - t * t, 0.0, 1.0)
 			img.set_pixel(x, y, color)
-	return ImageTexture.create_from_image(img)
+	_dots[ramp] = ImageTexture.create_from_image(img)
+	return _dots[ramp]

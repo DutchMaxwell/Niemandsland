@@ -35,6 +35,16 @@ NOT_APPLICABLE = set(
     "Enhanced Predator|Enhanced Protected|Enhanced Steadfast|Enhanced Vicious|"
     "Enhanced Violent|Extra Reach|Predator".split("|")
 )
+DIRECT_GRANT_TARGETS = {
+    "+6\" shooting range",
+    "AP(+1) in melee",
+    "Dangerous Terrain",
+    "Difficult Terrain",
+    "Ravage(+1)",
+}
+SPELL_EFFECT_KINDS = {"damage", "buff", "debuff", "utility"}
+SPELL_STATUSES = {"modeled", "castable"}
+
 DIRECT_CORE_NAMES = set(
     "Bravery Aura|Brutal|Counter in Melee Aura|Crossing Strike|Decimate|Demolish|"
     "Dodge|Enhanced Angelic Blessing Buff|Enhanced Bestial|Enhanced Bestial Aura|"
@@ -235,3 +245,39 @@ def test_every_aofr_361_spell_name_has_an_epoch_217_row():
         next_names.update(spell["name"] for spell in nxt.get("spells", []))
     fixture_names = {name.strip() for name in FIXTURE_DATA["spells"]}
     assert fixture_names == next_names
+
+
+def test_every_aofr_granted_name_resolves_to_a_known_rule():
+    system_map = _load(AOFR_RULES)
+    known = set(FIXTURE_DATA["rules"])
+    for _, section in _map_sections(system_map):
+        known.update(section)
+    missing = set()
+    for _, section in _map_sections(system_map):
+        for name, entry in section.items():
+            stack = [entry]
+            while stack:
+                row = stack.pop()
+                if not isinstance(row, dict):
+                    continue
+                params = row.get("params") or {}
+                for key in ("grants_rule", "grants"):
+                    if key in params:
+                        target = params[key]
+                        if target not in known and target not in DIRECT_GRANT_TARGETS:
+                            missing.add((name, key, target))
+                if isinstance(row.get("next"), dict):
+                    stack.append(row["next"])
+    assert not missing, sorted(missing)
+
+
+def test_aofr_rule_and_spell_factions_match_and_spell_classes_are_known():
+    rules_map = _load(AOFR_RULES)
+    spells_map = _load(AOFR_SPELLS)
+    assert set(rules_map["factions"]) == set(spells_map["factions"])
+    assert len(rules_map["factions"]) == 40
+    for folder, faction in spells_map["factions"].items():
+        for bucket in (faction.get("spells", []), (faction.get("next") or {}).get("spells", [])):
+            for spell in bucket:
+                assert spell.get("effect", {}).get("kind") in SPELL_EFFECT_KINDS, (folder, spell.get("name"))
+                assert spell.get("status") in SPELL_STATUSES, (folder, spell.get("name"))

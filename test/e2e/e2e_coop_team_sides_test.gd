@@ -717,3 +717,46 @@ func test_guest_untick_during_host_import_in_flight_is_refused_with_toast() -> v
 		assert_int(int(refusals[0]["to"])).is_equal(42)
 		assert_str(str(refusals[0]["p"].get("refused", ""))).contains("currently loading")
 		await CoopFacade.deliver_command(gmain, "ask_ai_seat", refusals[0]["p"], 1)
+
+
+func test_request_game_state_carries_coop_and_superseded_table_drops_coop() -> void:
+	var host := await _boot(1, true)
+	var guest := await _boot(2, false)
+	var hmain: Node = host["main"]
+	var gmain: Node = guest["main"]
+	var hnet: FakeNet = host["fake"]
+
+	hnet.validated_peers = {42: true}
+	CoopFacade.toggle_ai_seat(hmain, true, 3)
+	hnet.sent.clear()
+
+	# (a) Guest asks for the whole table via request_game_state -> receives solo_ai_slots + coop_table.
+	await CoopFacade.deliver_command(hmain, "request_game_state", {}, 42)
+	var full := _last_sent(hnet, "sync_game_state")
+	assert_bool(full.is_empty()).override_failure_message(
+		"request_game_state must answer with sync_game_state").is_false()
+	if full.is_empty():
+		return
+	var coop_state: Dictionary = full["p"]["state"]
+	assert_array(coop_state.get("solo_ai_slots", [])).is_equal([3])
+	assert_bool(bool(coop_state.get("coop_table", false))).is_true()
+
+	await CoopFacade.deliver_command(gmain, "sync_game_state", full["p"], 1)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(gmain.is_coop_table()).is_true()
+	assert_bool(gmain.solo_ai_slots.has(3)).is_true()
+
+	# (b) Two tables arrive in a row: older co-op table is superseded by newer plain table ->
+	# newest table wins and co-op flag is cleared.
+	var plain_state: Dictionary = coop_state.duplicate(true)
+	plain_state["solo_ai_slots"] = []
+	plain_state["coop_table"] = false
+	plain_state["table_replaced"] = true
+	var gen: int = await gmain.save_manager.begin_restore()
+	CoopFacade.deliver_command(gmain, "sync_game_state", {"state": coop_state}, 1)
+	CoopFacade.deliver_command(gmain, "sync_game_state", {"state": plain_state}, 1)
+	gmain.save_manager.end_restore(gen)
+	await E2EBoot.settle(get_tree(), 8)
+	assert_bool(gmain.is_coop_table()).override_failure_message(
+		"superseded co-op table must not re-enable coop after newer plain table wins").is_false()
+	assert_array(gmain.solo_ai_slots.keys()).is_empty()

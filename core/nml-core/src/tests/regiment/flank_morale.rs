@@ -97,15 +97,15 @@ fn a_charger_that_loses_tests_without_the_modifier() {
     assert_eq!((asked, shaken, flanking(&log).len()), (vec![4], [false, false], 0), "{log:#?}");
 }
 
-/// A charge the player placed by hand names no side yet (`Landing::hit`), so it counts as one into the front. Once the
-/// placed block charge names the side it stands on, this same drop asks for a 5+ and the log says "Flanking".
+/// A charge the player placed by hand names the side it stands on, so it is flanked like the computer's: the same 4 on the
+/// die fails, the morale test asks for a 5+ and the log says "Flanking" once.
 #[test]
-fn a_placed_flank_charge_counts_as_front_until_its_landing_names_the_side() {
+fn a_placed_flank_charge_is_a_flank_charge_for_morale() {
     let end = frame([HALF[0] + HALF[1], 0.0], -90.0);
     let pose = BlockPose { anchor: end.to_world([0.0, HALF[1]]), facing_rad: end.facing_rad };
     let drop = Input::Placed { at: slots(&end), trails: Vec::new(), pose: Some(pose) };
     let (asked, shaken, log) = charge(one_rank("aofr", (7.0, 0.0, -90.0), 1), NEW, Some(drop), 4);
-    assert_eq!((asked, shaken, flanking(&log).len()), (vec![4], [false, false], 0), "{log:#?}");
+    assert_eq!((asked, shaken, flanking(&log).len()), (vec![5], [false, true], 1), "{log:#?}");
 }
 
 /// Unit "b" (`quality`, `bonus` on its roll, Shaken or not) tests after a charge into `side`, `face` on the die: the number

@@ -88,6 +88,7 @@ const KNOWN_GAPS := {
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
 const NOT_CHOICE := {
 	"pivot": "the answer to shaken_pivot in signed degrees",
+	"pose": "the answer to post_melee for a regiment block: facing and the middle of the front edge",
 	"slot": "an option of wound_alloc / takedown_model",
 	"hero": "an option of takedown_model",
 	"dead": "an option of the reanimation choice",

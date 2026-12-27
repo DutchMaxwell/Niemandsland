@@ -56,6 +56,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   its tokens when planning whether to boost or interfere with a spell. The actual roll counts them.
 - **Illegal end position.** If you end beyond any legal move, for example farther than a Rush
   with Charge selected, the log can ask you to resolve activation rules by hand.
+- **The last inch of a charge.** If you drag a charge and stop up to 1″ short of your target, the game counts it as contact and does not check that your unit still has that inch left. A charge by hand can reach up to 1″ further than it should. **0.3.18**
 - **Saved games and 0.3.16.** You can open a 0.3.17 save in 0.3.16. New features will not work there, and saving again can erase some of what those features recorded. If you open a 0.3.16 save in 0.3.17, play continues under the new rules.
 - **Dangerous terrain and Morale.** If your unit loses models to Dangerous terrain during its own move, it takes its Morale Test too early. It tests before the step after shooting or the Dash instead of at the end of its activation. If it fails, it loses its Dash. **0.3.18**
 - **Dangerous terrain and the path taken.** If the game nudges a model at the end of a move, the Dangerous Terrain test still follows the planned path. In 14,507 recorded moves, the game skipped five tests and rolled one it did not need. **0.3.18**
@@ -73,24 +74,21 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   This won’t bring back the skipped markers, arrivals or Re-Deployment move. **0.3.18**
 - **Saving a map after loading a game.** “Save Terrain Layout” keeps all ground and walls, including those from the saved game. It keeps only the pieces you added after loading. Trees and blockers from the saved game are left out. Save the game to keep the whole map. **0.3.18**
 - **Unlocking a figure.** Once you lock a figure with L, you can’t click to select it, so pressing L again does nothing. This also happens in 0.3.16. Drag a box around just that figure and press L. **0.3.18**
-- **Pieces and effects after loading.** Copied figures come back as plain pawns, all pieces lose their locks and the trees in copied woods change places. This also happens in 0.3.16. A guest who was away while the host loaded or cleared the table comes back with the old rulers and stains. Shift+K clears your pinned rulers. If you host, it clears everyone’s. **0.3.18**
+- **Pieces and effects after loading.** Copied figures come back as plain pawns, all pieces lose their locks and the trees in copied woods change places. This also happens in 0.3.16. **0.3.18**
 - **Scenery shelf.** Clicking the table won’t place a piece. “Place” uses the last spot the mouse pointed to before you moved it over the shelf. If the mouse never crossed the table, the piece can land beside it, out of view. Move the mouse over the spot you want on the table first, then move it to the shelf and click “Place”. **0.3.18**
 - **Setting up again.** If you place a unit twice and undo the second placement with Ctrl+Z, the game still measures Vanguard’s 9″ from the second spot.
   **Workaround.** Set the unit down once more by hand.
 - **Protection Feat on the way back.** If you use Protection Feat while charging across Dangerous terrain, it can also count for the Dangerous Terrain test on the 1″ move back. **0.3.18**
 - **Wrong reason for a refused shot.** If a rule such as Cumbersome stops a catapult from shooting after it moves, the game says the target is out of range. The game correctly refuses the shot but gives the wrong reason. **0.3.18**
 - **Destroyed charge target.** If NACHTMAHR destroys its charge target with a spell, the battle log says the charge fell infinitely short. Only the message is wrong.
-- **Dice tray hints.** When you hover over a dice tray button, the hint cites the Grimdark Future core rules. In Firefight, Skirmish, Age of Fantasy and Regiments, only the book’s name is wrong. The rule is correct and your rolls are unaffected. **0.3.18**
-- **Regiment movement tray.** When you cancel an activation, the models return to their starting positions but the tray stays at the end of the move. **0.3.18**
-- **Regiments: moving and shooting.** In Age of Fantasy: Regiments, after you drag a regiment the game can refuse a shot even though the target is in range. A joined Hero stays behind when you drag the regiment. 0.3.16 has both faults too. **0.3.18**
+- **Regiments: moving and shooting.** In Age of Fantasy: Regiments, after you drag a regiment the game can refuse a shot even though the target is in range. 0.3.16 has this fault too. **0.3.18**
 - **Coordinate against NACHTMAHR.** Answer the Coordinate question before you activate another unit. If you leave it open and choose while NACHTMAHR responds to that activation, one of its units may act before the unit you chose. **0.3.18**
 
 ### Online play
 
 - **Loading a game after clicking Ready.** If a guest clicks “Ready” just before the host loads a saved game, the click can reach the host after the load. When the host clicks “Ready”, the battle can start with one of the guest’s units still on the tray. Wait for the host to finish loading before clicking “Ready”. **0.3.18**
-- **Army import hides a question.** If you host a game and the other player joins while you import an army, the question about rules automation opens behind the import window. Anything you type goes to that question. Use **From clipboard** to paste your link, or close the import window and answer the question first. **0.3.18**
 - **Activating the other player’s unit.** With “Rules automation” on, clicking “Activate” on the other player’s unit marks it as activated on both screens and passes the turn. The owner can click the “Activated” chip to remove the mark, but the turn stays with the player who received it. Activate only your own units. **0.3.18**
-- **Editing the map together.** Let only one player open the map editor at a time. If you both have it open, closing it can overwrite the other player’s changes. “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**
+- **Editing the map together.** “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**
 - **Leaving a room.** Leaving deliberately keeps your seat and army. The table waits for you.
 - **Disconnecting during a drag.** The two screens can show the model in different places
   until the next move or until you rejoin.

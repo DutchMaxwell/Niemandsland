@@ -5,6 +5,11 @@ static func accept(main: Node, army: OPRApiClient.OPRArmy) -> void:
 	await main._on_opr_army_imported(army, army.player_id, false)
 
 
+## Send the imported models through the paced army transfer.
+static func publish(main: Node, army: OPRApiClient.OPRArmy, models: Array[Node3D]) -> void:
+	await main._broadcast_army_import(army, models)
+
+
 ## Whether the table still belongs to the lessons' own bundled board.
 static func tutorial_table(main: Node) -> bool:
 	return main._tutorial_table
@@ -85,6 +90,11 @@ static func load_save(main: Node, path: String) -> Error:
 	return await main._load_player_save(path)
 
 
+## The list of another player's army that was built here last.
+static func remote_army_name(main: Node, slot: int) -> String:
+	return main._remote_army_names.get(slot, "")
+
+
 static func toast(main: Node) -> String:
 	return main._plain_toast.text if is_instance_valid(main._plain_toast) else ""
 
@@ -102,5 +112,16 @@ static func relay_ready(sender: Node, receiver: Node) -> void:
 	var frames: Array = sender.wire.duplicate()
 	sender.wire.clear()
 	for frame in frames:
-		if frame.t == "rpc" and frame.p.m in ["_rpc_report_ready", "_rpc_set_game_phase"]:
+		if frame.t == "rpc" and frame.p.m in ["_rpc_report_ready", "_rpc_set_game_phase", "_rpc_ready_withdrawn"]:
 			receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p))
+
+
+## Deliver the paced army from this guest, including the header and completion.
+static func relay_import(sender: Node, receiver: Node) -> int:
+	var delivered := 0
+	for frame in sender.wire:
+		if frame.t == "rpc" and str(frame.p.m).begins_with("sync_army_"):
+			receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p))
+			delivered += 1
+	sender.wire.clear()
+	return delivered
