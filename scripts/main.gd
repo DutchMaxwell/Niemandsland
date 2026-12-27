@@ -20869,7 +20869,7 @@ func _init_radial_menu() -> void:
 	model_auras.name = "ModelAuras"
 	add_child(model_auras)
 	radial_menu_controller.model_deleted.connect(_on_model_removed_stain)
-	radial_menu_controller.unit_deleted.connect(_on_unit_removed_stain)
+	radial_menu_controller.unit_deleted.connect(_on_unit_deleted)
 
 	# Connect object manager's right-click signal to open the menu
 	object_manager.context_menu_requested.connect(_on_context_menu_requested)
@@ -20955,12 +20955,24 @@ func _on_model_removed_stain(model: ModelInstance) -> void:
 	_spawn_stain_for_model(model)
 
 
-## A whole unit was deleted (local or, via unit_deleted re-emit, remote): stain each model.
-func _on_unit_removed_stain(game_unit: GameUnit) -> void:
+## Both tables receive this before retirement, while the Hero still belongs to the block.
+func _on_unit_deleted(game_unit: GameUnit) -> void:
 	if game_unit == null:
 		return
 	for model in game_unit.models:
 		_spawn_stain_for_model(model)
+	if not opr_army_manager.regiments.has(game_unit.unit_id) or not CoreActivation.session_open(game_unit.unit_id):
+		return
+	if not _solo_i_own_unit(game_unit):
+		CoreActivation.close_session(self, game_unit.unit_id)
+		return
+	game_unit.activate(1)
+	radial_menu_controller.activation_committed.emit(game_unit)
+	CoreActivation.close_session(self, game_unit.unit_id)
+	if network_manager:
+		network_manager.broadcast_unit_activation(game_unit)
+	await hotseat_record_activation(unit_owner_slot(game_unit.unit_properties))
+	radial_menu_controller.unit_activated.emit(game_unit)
 
 
 ## Leave a blood pool (infantry) or oil pool + fires (vehicle) where `model` stood, sized to

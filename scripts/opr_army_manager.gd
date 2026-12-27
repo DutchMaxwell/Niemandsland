@@ -2606,6 +2606,24 @@ func start_game() -> void:
 	set_game_phase(GamePhase.PLAYING)
 
 
+## Permanent Delete removes the host alone. Unlike a last casualty there is
+## no tray to rejoin on revival. Release the Hero at its current world pose.
+func retire_regiment(host: GameUnit) -> void:
+	var regiment := regiments.get(host.unit_id) as Regiment
+	if regiment == null:
+		return
+	regiments.erase(host.unit_id)
+	if is_instance_valid(regiment.tray):
+		var tray := regiment.tray as RegimentTray
+		tray.release_absent_members()
+		if object_manager != null:
+			object_manager.deselect_object(tray)
+		tray.queue_free()
+	for hero in host.get_attached_heroes():
+		hero.unit_properties["attached_to"] = null
+	host.unit_properties["attached_heroes"] = []
+
+
 ## A confirmed replacement retires just this seat. Models live under the
 ## object manager, so replacing the army tray alone leaves them in play.
 func retire_army(player_id: int) -> void:
