@@ -671,7 +671,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
 	var h := int(core.capture_plain(plain))
-	if h != 0:
+	if h != 0 and not stamp.is_valid():   # a stamp may have put a unit back on its start
 		_reach_adopt(sc, core, h)
 	return h
 
@@ -6286,13 +6286,11 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: Variant) -> Dictionary:
 	var far := far_in(band_in)
 	var out := {"rapid_mark_in": 0.0, "charge": far, "charge_band": far, "shroud": [], "versatile_in": 0.0}
-	var core := _reach_board(sc) if unit != null and target != null else null
+	var core := _reach_board(sc, true) if unit != null and target != null else null
 	if core == null:
 		return out
 	out["gap_in"] = melee_gap_in(unit, target)
 	var r: Dictionary = core.charge_vs_board(unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch)
-	if r.has("charge_own") and _reach_board(sc, true) != null:   # each member's own gap counts: from where the models stand now
-		r = core.charge_vs_board(unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch)
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
@@ -6338,15 +6336,13 @@ static func indirect_granted(unit: GameUnit, target: GameUnit) -> bool:
 	return AiEv.core.spell_granted_rules(own, vs, true).has("Indirect")
 
 
-## The core with `sc`'s table as its reach board (captured again when the reach inputs changed), or null. `placed`:
-## captured again also when a model has moved since.
+## The core with `sc`'s table as its reach board (captured again when the reach inputs changed), or null. `placed`: the
+## answer depends on where the models stand, so a board from before one of them last moved is captured again too.
 static func _reach_board(sc: SoloController, placed := false) -> Object:
 	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
 	if core == null:
 		return null
-	if placed and _reach_places != _places(sc):
-		_reach_sig = 0
-	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
+	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc) or (placed and _reach_places != _places(sc)):
 		var h := capture_sc(sc)   # adopts its board as the reach board
 		if h == 0:
 			return null
@@ -6357,15 +6353,17 @@ static func _reach_board(sc: SoloController, placed := false) -> Object:
 ## `capture_sc`'s board becomes the core's reach board (`NmlCore.reach_board_adopt`: a copy kept outside the handle
 ## slab - no live handle, and it dies with the core object) when the reach's inputs changed since the last one. The
 ## reach depends on the units on the table, their rules, alive models, joined heroes, reserve state, the
-## moved-this-round stamp and spell records, and the round - on positions only for a charge whose members have each
-## their own gap (`placed`) - so the AI's many reach reads within one decision share one capture.
+## moved-this-round stamp and spell records, and the round, a charge's answers also on where the models stand
+## (`_places`: the inches of Versatile Reach, each member's own gap), so the AI's many reach reads within one decision share one capture.
+## A board that a `stamp` has rewritten is never adopted.
 static func _reach_adopt(sc: SoloController, core: Object, h: int) -> void:
 	var sig := _reach_signature(sc)
-	if _reach_core_id == core.get_instance_id() and _reach_sig == sig:
+	var places := _places(sc)
+	if _reach_core_id == core.get_instance_id() and _reach_sig == sig and _reach_places == places:
 		return
 	if bool(core.reach_board_adopt(h)):
 		_reach_sig = sig
-		_reach_places = _places(sc)
+		_reach_places = places
 		_reach_core_id = core.get_instance_id()
 
 
