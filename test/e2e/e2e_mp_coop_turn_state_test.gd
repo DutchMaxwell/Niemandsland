@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const Reserve := preload("res://test/support/reserve_facade.gd")
+const RoundHarness := preload("res://test/support/round_harness.gd")
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "models": 1, "z_step_in": 1.2, "game_system": "gff",
 	"faction_folder": "dwarf_guilds", "rules": []}
@@ -680,6 +681,82 @@ func test_the_host_cannot_pass_a_guest_units_delayed_action(timeout := 120000) -
 	assert_str(item.tooltip).override_failure_message("the greyed Pass does not name the other player: %s" % item.tooltip) \
 		.is_equal("Captain belongs to the other player")
 	menu.close()
+	a["main"]._solo_ai_busy = false
+	b["main"]._solo_ai_busy = false
+	await E2EBoot.settle(get_tree())
+	_close_tables()
+
+
+func _toggle_entry(main: Node) -> RadialMenu.RadialMenuItem:
+	var menu: RadialMenu = main.radial_menu_controller.radial_menu
+	for it in menu._items:
+		if (it as RadialMenu.RadialMenuItem).id == "toggle_activate":
+			return it as RadialMenu.RadialMenuItem
+	var tier: Variant = menu.get("_tier")
+	for it in (tier if tier != null else []):
+		if (it as RadialMenu.RadialMenuItem).id == "toggle_activate":
+			return it as RadialMenu.RadialMenuItem
+	return null
+
+
+func test_a_guest_takes_back_the_hosts_spent_mark_and_both_tables_clear(timeout := 120000) -> void:
+	var a := await _boot_table(1, true)
+	var b := await _boot_table(2, false)
+	_add_units(a)
+	_add_units(b)
+	for t in [a, b]:
+		var main: Node = t["main"]
+		main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+		main.opr_army_manager.current_round = 1
+		main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		main._solo_ai_busy = true
+		main._solo_batch = true
+		main._solo_pending_replies = 0
+		for name in ["Bearer", "Veteran", "Warrior", "Elite"]:
+			t["units"][name].is_activated = true
+		t["units"]["Captain"].is_activated = false
+		SoloHarness.turn_token(main, 2)
+	var host: Node = a["main"]
+	var guest: Node = b["main"]
+	var on_host: GameUnit = a["units"]["Veteran"]
+	var on_guest: GameUnit = b["units"]["Veteran"]
+	a["fake"].sent.clear()
+	b["fake"].sent.clear()
+	await _open_radial_for(guest, on_guest)
+	var item := _toggle_entry(guest)
+	assert_object(item).override_failure_message("the guest's wheel offers no Activated entry on the host's spent unit").is_not_null()
+	if item == null:
+		guest.radial_menu_controller.radial_menu.close()
+		_close_tables()
+		return
+	assert_bool(item.enabled).override_failure_message("the guest may not take back the host's spent mark").is_true()
+	await _click_radial_item(guest, "toggle_activate")
+	assert_bool(on_guest.is_activated).override_failure_message("the guest's own table kept the host unit marked").is_false()
+	var frames := _rpc_frames(b, "sync_unit_activation")
+	assert_int(frames.size()).override_failure_message("taking the mark back sent no activation frame: %s" % [frames]).is_equal(1)
+	if frames.is_empty():
+		_close_tables()
+		return
+	var wire: Dictionary = (frames.front() as Dictionary)["p"] as Dictionary
+	a["fake"]._deliver(42, {"t": "rpc", "p": wire})
+	await E2EBoot.settle(get_tree())
+	assert_bool(on_host.is_activated).override_failure_message("the host dropped the guest's take-back and kept its own unit spent").is_false()
+	assert_int(RoundHarness.hotseat_side_on_turn(host)).override_failure_message("taking the mark back passed the host's turn").is_equal(2)
+	assert_int(RoundHarness.hotseat_side_on_turn(guest)).override_failure_message("taking the mark back passed the guest's turn").is_equal(2)
+	assert_int(_rpc_frames(b, "sync_turn_state").size()).override_failure_message("taking the mark back broadcast a turn change").is_zero()
+	assert_int(_rpc_frames(a, "sync_turn_state").size()).override_failure_message("taking the mark back echoed a turn change").is_zero()
+	b["fake"].sent.clear()
+	await _open_radial_for(guest, on_guest)
+	var again := _toggle_entry(guest)
+	assert_object(again).is_not_null()
+	if again != null:
+		assert_bool(again.enabled).override_failure_message("setting the host's mark again was not refused").is_false()
+		assert_str(again.tooltip).is_equal("Veteran belongs to the other player")
+	guest.radial_menu_controller.radial_menu.close()
+	await guest.radial_menu_controller.card_start_activation(on_guest)
+	assert_bool(on_guest.is_activated).override_failure_message("the guest set the host's mark again").is_false()
+	assert_bool(on_host.is_activated).override_failure_message("the host learned a refused mark").is_false()
+	assert_int(_rpc_frames(b, "sync_unit_activation").size()).override_failure_message("the refused mark sent an activation frame").is_zero()
 	a["main"]._solo_ai_busy = false
 	b["main"]._solo_ai_busy = false
 	await E2EBoot.settle(get_tree())
