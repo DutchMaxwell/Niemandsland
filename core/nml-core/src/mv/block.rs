@@ -13,10 +13,11 @@
 //! pivot costs no distance and ignores terrain, and a turn in place walks nothing. Dangerous ground is read through those
 //! legs (`walked_landing`); the plain move and the Charge also refuse terrain.
 use super::step::{movers_of, placed_landing, walked_landing, Landing, Mover, DIFFICULT_MOVE_CAP_IN};
+use crate::activation::BlockPose;
 use crate::geom::V3;
 use crate::io::Seams;
 use crate::regiment::{self, Arc, Block};
-use crate::regiment_move::{charge_end, check, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
+use crate::regiment_move::{charge_end, charge_placed, ChargeEnd, check, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
 use crate::regiment_terrain::{block_terrain, may_stand, may_sweep, BlockWalk};
 use crate::state::State;
 use crate::terrain::{self, Obb, Terrain};
@@ -106,6 +107,21 @@ pub struct ChargeHit {
 /// legal way comes into base contact. How it ends is `charge_end`'s answer on the ground the plain move reads too; an
 /// Immobile target (p.16) is never moved.
 pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_epoch: u32) -> Option<Result<Landing, String>> {
+    landed(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| charge_end(state, si, ci, name, band_in, holds, ground))
+}
+
+/// A player's Charge of unit `si` at `ci`, its block placed at `pose` (spec RG-16c): the same ground, the same search.
+/// `None` without a block; `Err` with the player's reason when the place is no end as good as the search's own.
+pub(crate) fn placed_charge(state: &State, t: &Terrain, si: usize, ci: usize, pose: &BlockPose, band_in: f64, rules_epoch: u32) -> Option<Result<Landing, String>> {
+    let deep = regiment::block(state, si)?.half_extents[1];
+    let ((s, c), a) = (pose.facing_rad.sin_cos(), pose.anchor);
+    let placed = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
+    landed(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| charge_placed(state, si, ci, name, band_in, holds, ground, placed))
+}
+
+/// The landing of the charge `ask` finds on the ground the plain move reads.
+fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_epoch: u32,
+    ask: impl FnOnce(&Ground, &str, bool) -> Result<ChargeEnd, String>) -> Option<Result<Landing, String>> {
     let b = regiment::block(state, si)?;
     let table = Obb { c: [0.0; 2], he: t.board_in().map(|side| side * 0.5 * IN2M), yaw: 0.0, kind: terrain::NONE, slabs: Vec::new() };
     let printed = state.profile(ci);
@@ -120,10 +136,10 @@ pub(crate) fn block_charge(state: &State, t: &Terrain, si: usize, ci: usize, ban
         // longer than Difficult ground allows: no base held to that cap may enter any on the closing slide
         Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
     };
-    // each base by its own unit's rules (Flying, ADV p.14; Strider)
+    // each base by its own unit's rules (Flying, ADV p.16; Strider)
     let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, flies(u), long && !strides(u), rules_epoch);
     let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
-    Some(charge_end(state, si, ci, name, band_in, holds, &ground).map(|end| {
+    Some(ask(&ground, name, holds).map(|end| {
         let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
         Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) }
     }))
@@ -155,11 +171,10 @@ pub(crate) fn block_snap(state: &State, si: usize, ci: usize, rules_epoch: u32) 
     closes_as_block(state, si, rules_epoch).then(|| if gap_in() <= crate::sim::BASE_CONTACT_EPSILON_IN { 0.0 } else { -1.0 })
 }
 
-/// Every model that moves with block unit `si`, and its place in the block's own frame: the host's models in their slots,
-/// a joined Hero where it stands.
+/// Every model that moves with block unit `si`, and its place in the block's own frame: where it stands. A block keeps its
+/// places when it moves, after a loss too, as the move's own check reads them (`regiment_move`).
 fn places(state: &State, si: usize, b: &Block) -> Vec<(Mover, [f64; 2])> {
-    let slots = regiment::own_slots(state, si, b);
-    movers_of(state, si).into_iter().map(|m| (m, if m.unit == si { slots[m.model] } else { b.to_local(state.positions[m.unit][m.model]) })).collect()
+    movers_of(state, si).into_iter().map(|m| (m, b.to_local(state.positions[m.unit][m.model]))).collect()
 }
 
 /// `state` with block unit `si`, now `b`, standing at `to`.

@@ -87,8 +87,11 @@ func release(peer_id: int = 0) -> void:
 
 
 ## A `request_cancelled` command arrives on the owner's command channel (#1886).
-func cancel_on_wire(req: int, rs: String, peer: int) -> void:
-	_main._on_network_command("request_cancelled", {"req": req, "rs": rs}, peer)
+func cancel_on_wire(req: int, rs: String, peer: int, occurrence: String = "") -> void:
+	var payload := {"req": req, "rs": rs}
+	if not occurrence.is_empty():
+		payload["occ"] = occurrence
+	_main._on_network_command("request_cancelled", payload, peer)
 
 
 ## Number of dice-log rows currently rendered on the table.
