@@ -6,6 +6,14 @@ use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
 use crate::mv::close_route::Toll;
 use crate::terrain::{CellParams, PlainTerrain, Terrain};
 
+/// The rules of the units, and who ignores Difficult Terrain as the table stamps it on every one of them.
+fn ruled(st: &mut State, rules: impl Fn(usize, &mut Profile)) {
+    let mut list = st.profiles.list.clone();
+    list.iter_mut().enumerate().for_each(|(u, p)| rules(u, p));
+    st.charge_no_difficult = list.iter().map(|p| crate::unit::charge_ignores_difficult(&p.special_rules)).collect();
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+}
+
 /// Bases of one inch. The mover (`hero`: the joined Hero, else a plain unit's only model) stands three inches before the enemy; a friend's
 /// base halfway in the only straight line, on both sides of it no room for a way round within three inches.
 fn table(rules: &[&str], hero: bool, epoch: u32) -> State {
@@ -24,6 +32,7 @@ fn table(rules: &[&str], hero: bool, epoch: u32) -> State {
     (st.positions[2], st.alive[2], st.wounds[2]) = (vec![[4.0 * IN2M, 0.0, 0.0]], 1, vec![1]);
     (st.positions[3], st.alive[3], st.wounds[3]) = (vec![[1.5 * IN2M, 0.0, 0.0]], 1, vec![1]);
     st.radii = Rc::new((0..4).map(|u| vec![0.5 * IN2M; st.positions[u].len()]).collect());
+    ruled(&mut st, |_, _| ());
     st
 }
 
@@ -63,10 +72,69 @@ fn only_his_own_flying_carries_a_model_over_a_wall() {
     for (squad, own, touches) in [(&[][..], &["Flying"][..], true), (&["Flying"], &[], false), (&[], &["Traversal"], false), (&[], &[], false)] {
         let mut st = table(own, true, NEW);
         st.positions[3] = vec![[1.5 * IN2M, 0.0, 20.0 * IN2M]]; // nobody in the way but the wall
-        let mut list = st.profiles.list.clone();
-        list[0].special_rules = squad.iter().map(|r| r.to_string()).collect();
-        st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+        ruled(&mut st, |u, p| if u == 0 { p.special_rules = squad.iter().map(|r| r.to_string()).collect() });
         let gap = closed(&st, &wall, true, NEW);
         assert_eq!(gap <= 0.05, touches, "squad {squad:?}, Hero {own:?}: {gap}");
+    }
+}
+
+/// A way through a wood is open to Flying and Strider. Everybody else would have to be held to six inches first, his neighbour's rule helps him nothing.
+#[test]
+fn only_his_own_rule_opens_the_wood() {
+    let wood = board(vec![], (5..25).map(|z| [15.0, f64::from(z), f64::from(crate::terrain::FOREST)]).collect());
+    for (squad, own, touches) in [(&[][..], &["Strider"][..], true), (&[], &["Flying"], true), (&["Strider"], &[], false), (&["Flying"], &[], false),
+        (&[], &["Traversal"], false), (&[], &[], false)] {
+        let mut st = table(own, true, NEW);
+        st.positions[3] = vec![[1.5 * IN2M, 0.0, 20.0 * IN2M]];
+        ruled(&mut st, |u, p| if u == 0 { p.special_rules = squad.iter().map(|r| r.to_string()).collect() });
+        let gap = closed(&st, &wood, true, NEW);
+        assert_eq!(gap <= 0.05, touches, "squad {squad:?}, Hero {own:?}: {gap}");
+    }
+}
+
+/// The other games stay as they were.
+#[test]
+fn in_the_other_games_a_unit_still_stops_everybody() {
+    for system in ["gff", "aofs", "aofr"] {
+        for rule in ["Flying", "Traversal"] {
+            let mut st = table(&[rule], false, NEW);
+            ruled(&mut st, |_, p| p.game_system = system.into());
+            let gap = closed(&st, &board(vec![], vec![]), false, NEW);
+            assert!(gap > 0.05, "{rule} in {system}: {gap}");
+        }
+    }
+}
+
+/// Hero and squad side by side, the enemy nine inches before the Hero: where they start, and landed 7.5 inches on, half an inch before him.
+fn side_by_side(squad: &[&str], own: &[&str], epoch: u32) -> (State, State) {
+    let (mut start, _) = joined("gf", "robot_legions", squad, own, epoch);
+    (start.positions[0], start.alive[0], start.wounds[0]) = (vec![[0.0, 0.0, -0.8 * IN2M]], 1, vec![1]);
+    start.positions[1] = vec![[0.0, 0.0, 0.8 * IN2M]];
+    (start.positions[2], start.alive[2], start.wounds[2]) = (vec![[9.0 * IN2M, 0.0, 0.8 * IN2M]], 1, vec![1]);
+    start.radii = Rc::new((0..4).map(|u| vec![0.5 * IN2M; start.positions[u].len()]).collect());
+    ruled(&mut start, |_, _| ());
+    let mut landed = start.clone();
+    landed.positions[..2].iter_mut().flatten().for_each(|p| p[0] += 7.5 * IN2M);
+    (start, landed)
+}
+
+/// Who walks through a wood holds the whole charge to six inches, unless he himself has Strider or Flying. The wood lies before the Hero
+/// alone: on his way (the close-in looks back at it) or where he takes the last half inch. One epoch below the squad's rule spoke for both.
+#[test]
+fn the_wood_is_asked_of_the_one_who_walks_through_it() {
+    let rows = [(&["Strider"][..], &[][..], true, false), (&[], &["Strider"], false, true), (&[], &["Flying"], false, true),
+        (&[], &[], false, false), (&["Strider"], &["Strider"], true, true)];
+    for (squad, own, below, now) in rows {
+        for (epoch, touches) in [(NEW - 1, below), (NEW, now)] {
+            let on = crate::mv::step::MoveRules { rules_epoch: epoch };
+            let wood = |x: f64| board(vec![], vec![[x, 15.0, f64::from(crate::terrain::FOREST)]]);
+            let (start, mut end) = side_by_side(squad, own, epoch);
+            on.charge_close_in_state(&mut end, &start, &wood(16.0), 0, 2, &[7.5, 7.5], 12.0, true, Toll::Free);
+            let gap = geom::edge_gap_in(&end.positions[1], &end.radii[1], &end.positions[2], &end.radii[2], DEFAULT_BASE_RADIUS_M);
+            assert_eq!(gap <= 0.05, touches, "close-in, squad {squad:?}, Hero {own:?}, epoch {epoch}: {gap}");
+            let mut end = side_by_side(squad, own, epoch).1;
+            let snap = on.snap_charge_state_per_model(&mut end, &wood(17.0), 0, 2, &[7.5, 7.5], 12.0, true);
+            assert_eq!(snap.is_some_and(|s| s.0 >= 0.0), touches, "last step, squad {squad:?}, Hero {own:?}, epoch {epoch}: {snap:?}");
+        }
     }
 }

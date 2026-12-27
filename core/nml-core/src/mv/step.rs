@@ -418,8 +418,8 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band: &Char
     let step_in = geom::length(delta) as f64 / IN2M;
     loop {
         let end = |i: usize, mv: &[bool]| if mv[i] { geom::add(at(i), delta) } else { at(i) };
-        let crosses = |i: usize, mv: &[bool]| mv[i] && t.is_some_and(|t| contact_over_difficult_cap(state, t, acting, from[i],
-            at(i), geom::add(at(i), delta), rules_epoch));
+        let crosses = |i: usize, mv: &[bool]| mv[i] && t.is_some_and(|t| contact_over_difficult_cap(state, t,
+            MoveRules { rules_epoch }.mover_rules(state, acting, &from[i]), from[i], at(i), geom::add(at(i), delta), rules_epoch));
         let touched = (0..n).any(|i| crosses(i, &moving));
         let own_over = |i: usize| arcs.get(i).copied().unwrap_or(0.0) + step_in > DIFFICULT_MOVE_CAP_IN + eps;
         let over = touched && (0..n).any(|j| if moving[j] { own_over(j) } else { arcs.get(j).copied().unwrap_or(0.0) > DIFFICULT_MOVE_CAP_IN + eps });
@@ -2346,7 +2346,7 @@ fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci
     fn cap_after_snap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
         land.movers.iter().enumerate().any(|(i, m)| {
             let Some(&to) = land.end.get(i) else { return false };
-            way_enters_difficult(state, t, si, *m, state.positions[m.unit][m.model], geom::to_f64(to), self.rules_epoch)
+            way_enters_difficult(state, t, self.mover_rules(state, si, m), *m, state.positions[m.unit][m.model], geom::to_f64(to), self.rules_epoch)
         })
     }
 
