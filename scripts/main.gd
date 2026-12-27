@@ -4108,7 +4108,7 @@ func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0, check_only 
 	if unit == null or opr_army_manager == null \
 			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or CoreActivation.replacing(unit):
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in
-	if CoreActivation.result_pending(self, unit):
+	if CoreActivation.result_pending(self, unit) or (CoreActivation.cut_fight(self, unit) and CoreActivation.last_move_only(self, unit)):
 		return true
 	# One-core P3 step 34 (N2 b): a move-path unit's drop inside its open activation is re-checked by the core at the
 	# declared mode. A unit that already shot this round keeps the shot lock below.
@@ -13223,6 +13223,7 @@ func _redo() -> void:
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	if undo_manager.can_redo_for(my_peer):
 		undo_manager.redo_for(my_peer)
+		CoreActivation.tell_step(self)   # a turn made again is a step like the first time
 
 
 ## Deletes every currently selected object as one undoable action (Delete key).
@@ -14631,6 +14632,7 @@ func _setup_battle_log() -> void:
 		radial_menu_controller.unit_activated.connect(_on_solo_human_activated)
 		radial_menu_controller.unit_deactivated.connect(_cancel_table_coordinate)
 		radial_menu_controller.unit_deactivated.connect(_on_mark_taken_back)
+		radial_menu_controller.unit_deactivated.connect(func(gu: GameUnit) -> void: CoreActivation.forget_end(self, gu))
 		radial_menu_controller.unit_activated.connect(func(gu) -> void: CoreActivation.close_session(self, gu.unit_id))   # one-core P3 step 36
 
 
@@ -17148,6 +17150,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_redeploy_setup.apply_remote(self, payload, _from_peer)
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
+	elif type == "activation_start" and payload is Dictionary:
+		CoreActivation.on_start_told(self, payload, network_manager.slot_for_peer(_from_peer))
 	elif type == "activation_mismatch" and payload is Dictionary:
 		CoreActivation.on_mismatch(self, payload, _from_peer)   # one-core P3 step 52 (O13 (b))
 	elif type == "correct_unit_activated" and payload is Dictionary:
@@ -17337,6 +17341,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	_number_full_table(state, [peer_id])
 	state["ambush_placing"] = _ambush_placing
+	state["open_start"] = CoreActivation.told_start(network_manager.slot_for_peer(peer_id))
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
 		state["roll_off"] = _roll_off.result
@@ -17384,7 +17389,7 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 ## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
 ## questions stand, what this table asked ends with its actions. `clear_marks` is true for a table that is gone (a load,
 ## Clear Table, the host's load) and for a guest's first join from an own table; a rejoin to the same table keeps its marks.
-func _end_play_on_replaced_table(table_gone := true, clear_marks := true) -> void:
+func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_start := {}) -> void:
 	if undo_manager != null: undo_manager.clear()
 	if table_gone and network_manager != null:
 		if not network_manager.follows_a_host():
@@ -17401,7 +17406,7 @@ func _end_play_on_replaced_table(table_gone := true, clear_marks := true) -> voi
 	if not (_solo_model_pick.is_empty() and CoreActivation.push_pick.is_empty() and CoreActivation.replace_pick.is_empty()):
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
-	CoreActivation.note_cut(self, table_gone)
+	CoreActivation.note_cut(self, table_gone, told_start)
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
@@ -17470,7 +17475,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	var table_gone := bool(state.get("table_replaced", false)) or other_table   # the host's load, seen or missed
 	var clear_marks := table_gone or _joining_new_table   # a first join replaces an own table; a rejoin keeps the same one
 	_joining_new_table = false
-	_end_play_on_replaced_table(table_gone, clear_marks)
+	_end_play_on_replaced_table(table_gone, clear_marks, state.get("open_start", {}))
 	_ambush_placing = int(state.get("ambush_placing", 0))
 	# The table is the host's now, not the lessons' own board.
 	_tutorial_table = false
@@ -20831,6 +20836,10 @@ func _init_radial_menu() -> void:
 		_on_trails_dropped(moves, true))
 	# Preserve the prior moved_round in the take-back before the drop stamps its new value.
 	object_manager.selection_dropped.connect(_on_units_dropped)
+	# Online the host counts each step of a guest's activation: a release, a turn, an undo.
+	object_manager.selection_dropped.connect(func(_moves: Array) -> void: CoreActivation.tell_step(self))
+	object_manager.rotation_committed.connect(func(_nodes: Array[Node3D]) -> void: CoreActivation.tell_step(self))
+	undo_manager.action_undone.connect(func(_what: String) -> void: CoreActivation.tell_step(self))
 	# A unit marked Activated is DONE for the round — its trail's job ends with it,
 	# and every open take-back expires (#162: the next activation began).
 	if radial_menu_controller.has_signal("unit_activated"):
@@ -21013,6 +21022,8 @@ func _stain_is_vehicle(props: Dictionary) -> bool:
 
 ## Called when a remote peer changes unit activation
 func _on_remote_activation_updated(game_unit: GameUnit) -> void:
+	if game_unit != null:
+		CoreActivation.forget_end(self, game_unit)
 	if game_unit != null and not game_unit.is_activated:
 		_cancel_table_coordinate(game_unit)
 		_on_mark_taken_back(game_unit)
