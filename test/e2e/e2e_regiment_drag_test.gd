@@ -179,7 +179,8 @@ func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	manager._unhandled_input(key)
 	var chosen := tray.rotation.y
 	assert_float(rad_to_deg(angle_difference(initial, chosen))).is_equal_approx(degrees, 0.1)
-	tray.global_position.z += 0.05 * 0.0254
+	# Only the refusal case advances. An on-the-spot turn counts as Hold.
+	tray.global_position.z += (0.15 if degrees > 90.0 else 0.05) * 0.0254
 	manager._stop_dragging()
 	await Boot.settle(get_tree(), 3)
 	assert_vector(tray.global_position).is_equal(start)
