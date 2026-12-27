@@ -80,6 +80,29 @@ fn the_reply_shoots_after_the_whole_advance() {
     }
 }
 
+/// A joined unit advances in one piece: the two inches count where squad and Hero both have them.
+#[test]
+fn the_slowest_member_sets_the_advance() {
+    for (who, inches) in [(&[0][..], 6.0), (&[1], 6.0), (&[0, 1], 8.0)] {
+        let (mut st, mut statics) = facing(&[], &[], 0, 20.0, NEW);
+        st.positions[..3].iter_mut().flatten().for_each(|p| p[0] += 1.6 * IN2M);
+        statics.iter_mut().for_each(|s| s.rules_epoch = NEW);
+        for &u in who { statics[u].grounded_speed = Some(crate::unit::GroundedSpeedSpec { advance_mod: 2, rush_mod: 4, terrain_within_in: 1.0 }); }
+        assert_eq!(reply_advance_in(&statics, &st, Some(&wood(-3, 0)), 0), inches, "with the rule: {who:?}");
+    }
+}
+
+/// The estimate asks that advance: a rifle of 24 inches is feared 31 inches away only from beside the wood.
+#[test]
+fn the_estimate_shoots_after_the_whole_advance() {
+    for (help, gap, epoch, feared) in [("Grounded Speed", 32.5, NEW - 1, false), ("Grounded Speed", 32.5, NEW, true), ("nothing", 31.0, NEW, false), ("nothing", 29.0, NEW, true)] {
+        let (st, statics, ground) = plain(help, gap, epoch);
+        let o = ReplyOpts { v2: true, by_speed: true, range_edge: true, board: Some(&ground), ..ReplyOpts::default() };
+        let wounds = reply_threat_core(&statics, &st, st.player[2], epoch, o)[2];
+        assert_eq!(wounds > 0.0, feared, "{help}, {gap} inches, epoch {epoch}: {wounds}");
+    }
+}
+
 /// The battle log names the inches this charge had, not always twelve.
 #[test]
 fn the_log_names_the_inches_of_this_charge() {
