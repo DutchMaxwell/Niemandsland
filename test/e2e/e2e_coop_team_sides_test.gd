@@ -438,3 +438,102 @@ func test_guest_unticking_last_ai_drops_host_ai_queues_and_mission_state() -> vo
 		"host must drop AI queues when a guest unticks the last AI seat").is_true()
 	assert_str(SoloController.mission_scoring).override_failure_message(
 		"host must drop AI mission state when a guest unticks the last AI seat").is_equal("end")
+
+
+func _seed_mission() -> void:
+	SoloController.mission_reset("round", {"scoring": "round"})
+	SoloController.mission_roles = {"attacker": 1, "defender": 3}
+	SoloController.mission_vp = [2, 1]
+	SoloController.mission_markers = [{"id": 0, "owner": 1, "carried_by": ""}]
+
+
+func _assert_mission_kept(why: String) -> void:
+	assert_str(SoloController.mission_scoring).override_failure_message(why).is_equal("round")
+	assert_dict(SoloController.mission_roles).override_failure_message(why).is_equal({"attacker": 1, "defender": 3})
+	assert_array(SoloController.mission_vp).override_failure_message(why).is_equal([2, 1])
+	assert_int(SoloController.mission_markers.size()).override_failure_message(why).is_equal(1)
+
+
+func _assert_mission_dropped(why: String) -> void:
+	assert_str(SoloController.mission_scoring).override_failure_message(why).is_equal("end")
+	assert_dict(SoloController.mission_roles).override_failure_message(why).is_empty()
+	assert_array(SoloController.mission_vp).override_failure_message(why).is_equal([0, 0])
+	assert_array(SoloController.mission_markers).override_failure_message(why).is_empty()
+
+
+func test_mission_cleanup_follows_reason_release_refusal_and_manual_untick() -> void:
+	var host := await _boot(1, true)
+	var guest := await _boot(2, false)
+	var joiner := await _boot(3, false)
+	var hmain: Node = host["main"]
+	var gmain: Node = guest["main"]
+	var jmain: Node = joiner["main"]
+	var hnet: FakeNet = host["fake"]
+	var gnet: FakeNet = guest["fake"]
+
+	# (a) Person takes the last computer seat mid-battle: all three tables keep the same mission.
+	CoopFacade.toggle_ai_seat(hmain, true, 3)
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
+	_seed_mission()
+	hnet.sent.clear()
+	hnet.peer_to_slot[99] = 3
+	hnet.human_slots = [1, 2, 3]
+	CoopFacade.peer_version_validated(hmain, 99)
+	_assert_mission_kept("host must keep mission when a person takes the last AI seat")
+	var rel_msg := _last_sent(hnet, "sync_ai_slots")
+	assert_bool(rel_msg["p"].has("drop_mission")).override_failure_message(
+		"seat release must not set drop_mission").is_false()
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", rel_msg["p"], 1)
+	_assert_mission_kept("existing guest must keep mission when a person takes the last AI seat")
+	await CoopFacade.deliver_command(jmain, "sync_game_state", _last_sent(hnet, "sync_game_state")["p"], 1)
+	await E2EBoot.settle(get_tree(), 4)
+	_assert_mission_kept("joiner must keep mission when taking the last AI seat")
+
+	# (b) Refused in-flight tick from guest for human-occupied P3: guest clears box and keeps mission.
+	_seed_mission()
+	hnet.sent.clear()
+	gnet.sent.clear()
+	gnet.human_slots = [1, 2]
+	CoopFacade.toggle_ai_seat(gmain, true, 3)
+	await CoopFacade.deliver_command(hmain, "sync_ai_slots", _last_sent(gnet, "sync_ai_slots")["p"], 42)
+	var ref_msg := _last_sent(hnet, "sync_ai_slots")
+	assert_bool(ref_msg["p"].has("drop_mission")).override_failure_message(
+		"refused tick must not set drop_mission").is_false()
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", ref_msg["p"], 1)
+	assert_array(gmain.solo_ai_slots.keys()).is_empty()
+	_assert_mission_kept("guest must keep mission when host refuses an occupied-seat tick")
+
+	# (c) Host unticks the last AI seat by hand: host drops mission and signals guest to drop it too.
+	hnet.human_slots = [1, 2]
+	CoopFacade.toggle_ai_seat(hmain, true, 3)
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
+	hnet.sent.clear()
+	_seed_mission()
+	CoopFacade.toggle_ai_seat(hmain, false, 3)
+	_assert_mission_dropped("host must drop mission when unticking its own last AI seat")
+	var host_untick := _last_sent(hnet, "sync_ai_slots")
+	assert_bool(bool(host_untick["p"].get("drop_mission", false))).override_failure_message(
+		"host manual untick of last AI seat must set drop_mission").is_true()
+	_seed_mission()   # simulate separate guest process still holding the mission
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", host_untick["p"], 1)
+	_assert_mission_dropped("guest must drop mission on host manual untick")
+
+	# (d) Guest unticks the last AI seat by hand: both guest and host drop mission, and echo carries drop_mission.
+	CoopFacade.toggle_ai_seat(hmain, true, 3)
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
+	hnet.sent.clear()
+	gnet.sent.clear()
+	_seed_mission()
+	CoopFacade.toggle_ai_seat(gmain, false, 3)
+	_assert_mission_dropped("guest must drop mission locally when unticking the last AI seat")
+	var guest_untick := _last_sent(gnet, "sync_ai_slots")
+	assert_bool(guest_untick["p"].has("drop_mission")).is_false()
+	_seed_mission()   # simulate separate host process still holding the mission
+	await CoopFacade.deliver_command(hmain, "sync_ai_slots", guest_untick["p"], 42)
+	_assert_mission_dropped("host must drop mission when guest unticks the last AI seat")
+	var host_echo := _last_sent(hnet, "sync_ai_slots")
+	assert_bool(bool(host_echo["p"].get("drop_mission", false))).override_failure_message(
+		"host echo after guest manual untick must set drop_mission").is_true()
+	_seed_mission()   # simulate another guest receiving host echo
+	await CoopFacade.deliver_command(jmain, "sync_ai_slots", host_echo["p"], 1)
+	_assert_mission_dropped("other guests must drop mission on host echo of guest untick")

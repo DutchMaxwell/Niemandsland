@@ -16916,7 +16916,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_rpc_sync_game_state(payload.get("state", {}))
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array:
-		_rpc_sync_ai_slots((payload as Dictionary)["slots"], (payload as Dictionary).get("coop"), true)
+		_rpc_sync_ai_slots((payload as Dictionary)["slots"], (payload as Dictionary).get("coop"),
+			true, bool((payload as Dictionary).get("drop_mission", false)))
 	elif type == "match_over" and payload is Dictionary and _from_peer == 1 \
 			and (_online_turn_room() or _online_ai_room()) and not _turn_is_host():
 		_finish_match_once(str(payload.get("text", "")))
@@ -17068,34 +17069,43 @@ static func apply_ai_slots_sync(target: Dictionary, slots: Array) -> void:
 ## #673 co-op: push the current designation to every peer. The designating client is the
 ## authority (any_peer — a guest may designate its own co-op AI army); every other peer adopts
 ## without re-broadcasting (the sender already reached everyone).
-func _solo_broadcast_ai_slots() -> void:
+func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
 	if network_manager == null or not network_manager.is_multiplayer_active():
 		return
-	network_manager.send_command("sync_ai_slots", {
+	var payload := {
 		"slots": ai_slots_sync_payload(solo_ai_slots),
 		"coop": solo_coop_table,
-	}, 0)
+	}
+	if drop_mission:
+		payload["drop_mission"] = true
+	network_manager.send_command("sync_ai_slots", payload, 0)
 
 
 ## Receive path (command channel, below @rpc — see _rpc_sync_game_state for the convention).
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, from_network: bool = false) -> void:
+func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, from_network: bool = false, drop_mission: bool = false) -> void:
 	var had_ai := not solo_ai_slots.is_empty()
 	apply_ai_slots_sync(solo_ai_slots, slots)
+	var incoming_had_seats := not solo_ai_slots.is_empty()
 	if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
 		for slot: int in solo_ai_slots.keys():
 			if network_manager.slot_has_human_peer(slot):
 				solo_ai_slots.erase(slot)
 		_pin_coop_from_host_setup()
+		var drop_by_guest := from_network and had_ai and not incoming_had_seats and solo_ai_slots.is_empty()
+		if drop_by_guest:
+			_solo_drop_ai_queues()
+			_solo_drop_mission_state("no AI seat left")
 		if from_network:
-			_solo_broadcast_ai_slots()
-	elif coop is bool:
-		solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
-	elif solo_ai_slots.is_empty():
-		solo_coop_table = false
-	if from_network and had_ai and solo_ai_slots.is_empty():
-		_solo_drop_ai_queues()
-		_solo_drop_mission_state("no AI seat left")
+			_solo_broadcast_ai_slots(drop_by_guest)
+	else:
+		if coop is bool:
+			solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
+		elif solo_ai_slots.is_empty():
+			solo_coop_table = false
+		if from_network and drop_mission:
+			_solo_drop_ai_queues()
+			_solo_drop_mission_state("no AI seat left")
 	_rebuild_roster()
 	_solo_sync_difficulty()
 	_refresh_solo_panel.call_deferred()
@@ -18658,17 +18668,20 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int) -> void:
 		_solo_show_toast("P%d is a connected human player — NACHTMAHR can't take that slot" % player_id)
 		_refresh_solo_panel.call_deferred()   # snap the checkbox back to off
 		return
+	var dropped_last := false
 	if pressed:
 		solo_ai_slots[player_id] = true
 		_solo_game_finished = false   # (re)designating an AI army starts a fresh solo match
 		_solo_log_rule_inventory(player_id)   # handoff transparency: what the AI understands, black on white
 	else:
+		var had_ai := not solo_ai_slots.is_empty()
 		solo_ai_slots.erase(player_id)
-		if solo_ai_slots.is_empty():
+		if had_ai and solo_ai_slots.is_empty():
 			_solo_drop_ai_queues()   # #1719: the last tick off leaves no AI deployment/arrival queue behind
 			_solo_drop_mission_state("no AI seat left")
+			dropped_last = network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host
 	_pin_coop_from_host_setup()
-	_solo_broadcast_ai_slots()
+	_solo_broadcast_ai_slots(dropped_last)
 	_update_round_button()
 	_solo_sync_difficulty()
 	_rebuild_roster()
