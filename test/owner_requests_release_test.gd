@@ -23,6 +23,7 @@ class OtherScripted3D extends Node3D:
 
 class StubNet extends Node:
 	var sent: Array = []
+	var connected_peers: Array = [42]   # the asked owner is there
 
 	func is_multiplayer_active() -> bool:
 		return true
