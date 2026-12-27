@@ -2,6 +2,8 @@ class_name CoreActivation
 extends RefCounted
 ## Core-resolved activations for AI and Automatic tables.
 
+const _JOURNAL := preload("res://scripts/activation_journal.gd")
+
 ## Startup requires the rules core. Tests can simulate its absence or presence with 0 or 1.
 static var offer_override := -1
 
@@ -10,6 +12,11 @@ static func engine_offered() -> bool:
 	if offer_override >= 0:
 		return offer_override == 1
 	return ClassDB.class_exists("NmlCore")
+
+
+## M15: from epoch 244 the table owns the player's own Dangerous-wound morale at the end of the activation.
+static func _defer_dangerous_morale() -> bool:
+	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_DANGEROUS_MORALE_END
 
 
 ## The rules core the AI estimate and the table's dice cards ask single numbers of (`NmlCore.combat_*`: save target,
@@ -2718,7 +2725,7 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	var r: Dictionary = await drive(main, h, unit, t, true, Callable(), false, beat if shows or dice > 0 else Callable(), cx)
 	_beat_actor = null
 	if str(r["step"]) == "done":
-		_note_morale(unit, r, report)
+		_note_morale(main, unit, r, report)
 		if r.has("volley_fired"):
 			report["volley_fired"] = r["volley_fired"]
 		if st["first"] and dice > 0:
@@ -4520,7 +4527,11 @@ static func open_session(main, gu: GameUnit, rean_before: Variant = -999, again 
 		s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
 		if not again and u.unit_properties.get("act_moved_round") == round_no:
 			s["moved_earlier"].append(u.unit_id)
+	if _defer_dangerous_morale():
+		_JOURNAL.restore_dangerous(main, gu, s, round_no)
 	_sessions[gu.unit_id] = s
+	if _defer_dangerous_morale() and (s.has("ground_before") or s.has("late_before") or s.has("morale_taken")):
+		table_paid_dangerous(gu)   # the reopened activation already paid its Dangerous test
 	_roll_start_inches(main, gu, s)
 	if main.save_manager != null:
 		main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)   # P4.0-7 (D5): what a mid-step save stores
@@ -5274,7 +5285,8 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		last_volley_fired = bool(r.get("volley_fired", true))
 		_selector_follows(main, declared if auto_hold else mode)
 		_note_resolved(main, attacker, r)
-		await _ground_morale(main, attacker)
+		if not _defer_dangerous_morale():
+			await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size() and auto:
 		auto_refused = str(r["reason"])   # the engine already ran the Auto verb, so its refused shot is the free roll, never a stuck activation
 		return false
@@ -5349,7 +5361,8 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		last_volley_fired = bool(r.get("volley_fired", true))
 		_selector_follows(main, mode)
 		_note_resolved(main, attacker, r)
-		await _ground_morale(main, attacker)
+		if not _defer_dangerous_morale():
+			await _ground_morale(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
@@ -5537,7 +5550,7 @@ static func _note_resolved(main, gu: GameUnit, answer := {}) -> void:
 	_resolved_unit[host.unit_id] = host.get_instance_id()
 	if _sessions.has(gu.unit_id):
 		(_sessions[gu.unit_id] as Dictionary)["resolved"] = true
-		_note_morale(gu, answer, _sessions[gu.unit_id])
+		_note_morale(main, gu, answer, _sessions[gu.unit_id])
 
 
 ## A rule bought `gu` one more whole activation this round (Second Wind): the marks its earlier one left - resolved by the
@@ -5549,6 +5562,7 @@ static func forget_activation(main, gu: GameUnit) -> void:
 	for u in [gu] + gu.get_attached_heroes():
 		for mark in ["shot_round", "activation_started_round", "reanimated_round", "bounding_roll"]:
 			u.unit_properties.erase(mark)   # that a model moved stays: the rules that ask for it speak of the round
+		_JOURNAL.clear_dangerous(main, u)
 		main.move_trails.ledger.close_moves(u.unit_id)   # the first activation's moves are no part of the new one
 
 
@@ -5632,6 +5646,8 @@ static func ground_test(main, unit: GameUnit) -> bool:
 		set_cast_pending(unit, false)
 		await main.radial_menu_controller.card_end_activation(unit)
 		return false
+	if _defer_dangerous_morale() and main.opr_army_manager != null:
+		_JOURNAL.note_dangerous_pending(main, unit, int(main.opr_army_manager.current_round), before, true)
 	_prune_cast_losses(main, unit, s, [{"unit": unit.unit_id,
 		"removed": range(were.size()).filter(func(i: int) -> bool: return not (were[i] as ModelInstance).is_alive)}])
 	return true
@@ -5645,19 +5661,51 @@ static func ground_tested(gu: GameUnit) -> bool:
 ## Core Rules v3.6.1, Morale: the wounds of a test rolled before the cast count at the activation's end (never after a melee).
 static func _ground_morale(main, gu: GameUnit) -> void:
 	var s: Dictionary = _sessions.get(gu.unit_id, {})
-	var was: Array = s.get("ground_before", [])
-	if not was.is_empty() and not SoloController.unit_gone(gu):
-		s["ground_rolling"] = true   # a second End waits for the dice
-		_note_morale(gu, await run_wound_morale(main, gu, was[0], was[1]), s)
-		s.erase("ground_rolling")
+	if not _defer_dangerous_morale():
+		var was: Array = s.get("ground_before", [])
+		if not was.is_empty() and not SoloController.unit_gone(gu):
+			s["ground_rolling"] = true   # a second End waits for the dice
+			_note_morale(main, gu, await run_wound_morale(main, gu, was[0], was[1]), s)
+			s.erase("ground_rolling")
+		return
+	if s.is_empty():
+		return
+	if s.has("fought") or s.has("morale_taken"):
+		_JOURNAL.clear_dangerous_pending(main, gu)
+		return
+	var was: Array = s.get("ground_before", s.get("late_before", []))
+	if was.is_empty() or SoloController.unit_gone(gu):
+		_JOURNAL.clear_dangerous_pending(main, gu)
+		return
+	s["ground_rolling"] = true   # a second End waits for the dice
+	var answer: Dictionary = await run_wound_morale(main, gu, was[0], was[1])
+	if is_same(s, _sessions.get(gu.unit_id)):
+		_note_morale(main, gu, answer, s)
+		_JOURNAL.clear_dangerous_pending(main, gu)
+	s.erase("ground_rolling")
 
 
 ## Core Rules v3.6.1, Morale: one test at the end of an activation. Notes that `gu` has taken it in the core's `answer`: the wounds
 ## of a later move (`late_ground_test`) ask for no second one.
-static func _note_morale(gu: GameUnit, answer: Dictionary, notes: Dictionary) -> void:
+static func _note_morale(main, gu: GameUnit, answer: Dictionary, notes: Dictionary) -> void:
 	var side := int(gu.unit_properties.get("player_id", 0))
 	if (answer.get("lines", []) as Array).any(func(l: Dictionary) -> bool: return str(l["rule"]) == "morale" and int(l["side"]) == side):
 		notes["morale_taken"] = true
+		if _defer_dangerous_morale() and main != null and main.opr_army_manager != null \
+				and _sessions.has(gu.unit_id) and is_same(notes, _sessions[gu.unit_id]):
+			_JOURNAL.note_dangerous_taken(main, gu, int(main.opr_army_manager.current_round))
+
+
+## The End of an activation whose last move is open or already resolved: the old epoch rolls morale before the move, 244 after.
+static func _end_last_move(main, gu: GameUnit, morale_first := false) -> bool:
+	if _defer_dangerous_morale():
+		if _open_last_move(main, gu):
+			return true
+		await _ground_morale(main, gu)
+		return false
+	if morale_first:
+		await _ground_morale(main, gu)
+	return _open_last_move(main, gu)
 
 
 ## Step 69: the units whose End is running through the core (unit_id -> true).
@@ -5682,17 +5730,19 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or SoloController.combined_alive(gu) == 0:
 		return false
 	if last_target != null or table_struck(gu):
-		return _open_last_move(main, gu)
+		return await _end_last_move(main, gu)
 	if _ending.has(gu.unit_id):
 		return true
 	if _resolved_before(main, gu):
-		return _open_last_move(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
+		return await _end_last_move(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main, gu)
 	var no_charge := mode == AiDecision.Action.CHARGE   # a move under Charge that ends without a charge is a Rush
 	if no_charge:
 		mode = AiDecision.Action.RUSH
 	if mode == 0:
 		return await _end_aside(main, gu)
+	if _defer_dangerous_morale() and not await ground_test(main, gu):
+		return true   # nobody is left, or another door waits for its dice
 	var t := _tape(main, gu, _sessions[gu.unit_id])
 	t.append({"t": "intent", "kind": mode, "shoot": "", "no_step": true})
 	_ending[gu.unit_id] = true
@@ -5701,8 +5751,15 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	_ending.erase(gu.unit_id)
 	if str(r["step"]) == "done":
 		_note_resolved(main, gu, r)
+		if not _defer_dangerous_morale():
+			await _ground_morale(main, gu)
+			return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _open_last_move(main, gu)
+		if _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu):
+			return true
+		if _open_last_move(main, gu):
+			return true
 		await _ground_morale(main, gu)
-		return (_sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)) or _open_last_move(main, gu)
+		return false
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		if no_charge:   # farther than a Rush goes (a charge bonus), move limit enforced: the unit is not held open
 			return await _end_aside(main, gu)
@@ -5730,8 +5787,7 @@ static func _end_aside(main, gu: GameUnit) -> bool:
 	var dec := str(instinctive_check(main.solo_controller, gu, AiDecision.Action.HOLD).get("declined", ""))
 	if not dec.is_empty():
 		main._log_rule_event(BattleLog.Category.COMBAT, dec)
-	await _ground_morale(main, gu)
-	return _open_last_move(main, gu)
+	return await _end_last_move(main, gu, true)
 
 
 ## The last move of a player's activation while it is open ({} = none): the step after a shot, or a Dash. {rule, in, step, from,
@@ -5826,9 +5882,12 @@ static func _close_last_move(main, gu: GameUnit) -> bool:
 			main._solo_spend_once_kind(gu, ["offered"])
 	s["ground_rolling"] = true   # a second End waits for the dice, those of the Morale Test too
 	await late_ground_test(main, gu, s, 0, {"from_terrain": true, "stepped": way})
-	if is_same(s, _sessions.get(gu.unit_id)) and not SoloController.unit_gone(gu) and not (last["step"] and _open_dash(main, gu)) \
-			and s.has("late_before") and not s.has("fought"):   # Core Rules v3.6.1, Morale: never after a melee
-		await run_wound_morale(main, gu, s["late_before"][0], s["late_before"][1])
+	if is_same(s, _sessions.get(gu.unit_id)) and not SoloController.unit_gone(gu) and not (last["step"] and _open_dash(main, gu)):
+		if _defer_dangerous_morale():
+			if not s.has("fought"):   # Core Rules v3.6.1, Morale: never after a melee
+				await _ground_morale(main, gu)
+		elif s.has("late_before") and not s.has("fought"):
+			await run_wound_morale(main, gu, s["late_before"][0], s["late_before"][1])
 	s.erase("ground_rolling")
 	return not is_same(s, _sessions.get(gu.unit_id)) or last_move_open(gu)   # a load, a new round: this End closes nothing there
 
@@ -5840,6 +5899,10 @@ static func late_ground_test(main, gu: GameUnit, notes: Dictionary, dice: int, o
 	var r := await run_dangerous(main, gu, dice, opts)
 	if int(r.get("wounds_landed", 0)) > 0 and not notes.has("late_before") and not notes.has("morale_taken"):
 		notes["late_before"] = had
+		if _defer_dangerous_morale() and main.opr_army_manager != null and _sessions.has(gu.unit_id) \
+				and is_same(notes, _sessions[gu.unit_id]):
+			var before: Array = notes.get("ground_before", had)
+			_JOURNAL.note_dangerous_pending(main, gu, int(main.opr_army_manager.current_round), before, notes.has("ground_before"))
 
 
 ## The `placed` input of `gu`'s open last move for its Dangerous terrain test: where each model stood before it and its path, none
@@ -7154,6 +7217,8 @@ const TRIPWIRE_SKIP := {
 	"bounding_roll": "kept for the round, journal-exempt (step 83, O17 (b))",
 	"dash_round": "end-of-activation Dash round stamp (once per round)",
 	"display_suffix": "UI only: the ' (2)' disambiguator of the card and the node names",
+	"dangerous_morale_pending": "M16: pending Dangerous-wound morale, cleared at the activation's end",
+	"dangerous_morale_taken": "M16: final Dangerous-wound morale receipt for the round",
 }
 ## Step 67: how many unit properties a Cancel found changed by a door the journal misses (tests and gates read it).
 static var tripwire_hits := 0
