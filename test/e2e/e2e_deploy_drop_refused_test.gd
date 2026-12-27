@@ -20,9 +20,11 @@ const TRAY := Vector3(0.0, 0.0, 0.9)
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _epoch: int
 
 
 func before_test() -> void:
+	_epoch = AiActRecorder.rules_epoch
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -33,6 +35,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -242,8 +245,28 @@ func test_a_regiment_block_goes_back_as_one(timeout := 120000) -> void:
 	assert_str(str(_refusals()[0]) if not _refusals().is_empty() else "").contains("Spears").contains("table edge")
 
 
-## A block turned in place onto a neighbour goes back, with one line naming what it stood on.
+## A block turned in place onto a neighbour goes back. Before block movement the table only asks, so no line.
 func test_a_block_turned_onto_a_neighbour_goes_back(timeout := 120000) -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE - 1
+	var tray := _block(1, "Spears", 10, 25, Vector3.ZERO)
+	var max_z := 0.0
+	for child in tray.get_children():
+		if child is Node3D and child.has_meta("model_instance"):
+			max_z = maxf(max_z, absf(child.global_position.z - tray.global_position.z))
+	var half_depth := 0.0125
+	var neighbour := _unit(1, "Neighbour", [Vector3(0.0, 0.0, max_z + half_depth + R + 0.002)])
+	var om: ObjectManager = _main.object_manager
+	om.select_objects([tray])
+	om.rotate_selected_group(90.0)
+	assert_float(tray.global_position.distance_to(Vector3.ZERO)).is_less(0.0005)
+	assert_float(tray.rotation.y).is_between(-0.0005, 0.0005)
+	assert_array(_refusals()).is_empty()
+	assert_float(_at(neighbour).distance_to(Vector2(0.0, max_z + half_depth + R + 0.002))).is_less(0.0005)
+
+
+## Once a block may turn, the same turn goes back and one line names what it stood on.
+func test_a_block_turned_onto_a_neighbour_names_what_it_stood_on(timeout := 120000) -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
 	var tray := _block(1, "Spears", 10, 25, Vector3.ZERO)
 	var max_z := 0.0
 	for child in tray.get_children():
