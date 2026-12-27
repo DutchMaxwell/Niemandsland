@@ -86,6 +86,18 @@ func _play(level: int) -> void:
 	_armies.game_phase = OPRArmyManager.GamePhase.PLAYING
 
 
+func _until(what: String, ready: Callable) -> void:
+	var deadline := Time.get_ticks_msec() + 8000
+	while not ready.call() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(ready.call()).override_failure_message(what).is_true()
+
+
+func _down(tray: RegimentTray) -> bool:
+	var drop: Tween = tray.get_meta("drop_tween") if tray.has_meta("drop_tween") else null
+	return not tray.has_meta("drag_lift") and (drop == null or not drop.is_running())
+
+
 func _drag(tray: RegimentTray, drag_m: Vector3, turn := false, selection: Array = []) -> void:
 	var camera: Camera3D = _main.get_viewport().get_camera_3d()
 	var pick: Node3D = UnitUtils.get_game_unit(tray).models[0].node
@@ -94,20 +106,21 @@ func _drag(tray: RegimentTray, drag_m: Vector3, turn := false, selection: Array 
 	var manager: ObjectManager = _main.object_manager
 	# The import panel can still take a click near the centre as it fades out.
 	var loading := func(node: Node) -> bool: return node is LoadingOverlay
-	var deadline := Time.get_ticks_msec() + 3000
-	while get_tree().root.get_children().any(loading) and Time.get_ticks_msec() < deadline:
-		await get_tree().process_frame
-	assert_bool(get_tree().root.get_children().any(loading)).is_false()
+	await _until(
+		"Import panel still open", func(): return not get_tree().root.get_children().any(loading)
+	)
 	manager.select_objects(selection)
-	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var at := camera.unproject_position(pick.global_position)
 	var origin := camera.project_ray_origin(at)
 	var ray := PhysicsRayQueryParameters3D.create(
 		origin, origin + camera.project_ray_normal(at) * 3.0
 	)
-	var hit := camera.get_world_3d().direct_space_state.intersect_ray(ray)
-	assert_object(hit.get("collider")).is_same(pick)
+	var space := camera.get_world_3d().direct_space_state
+	await _until(
+		"Cannot pick the first warrior",
+		func(): return space.intersect_ray(ray).get("collider") == pick
+	)
 	var to := camera.unproject_position(pick.global_position + drag_m)
 
 	Boot.motion_canvas(viewport, at)
@@ -116,11 +129,10 @@ func _drag(tray: RegimentTray, drag_m: Vector3, turn := false, selection: Array 
 		[tray] if selection.is_empty() else selection
 	)
 	Boot.motion_canvas(viewport, to, to - at)
-	await Boot.settle(get_tree(), 2)
 	if turn:
 		manager.step_regiment_cursor_rotation(0.1)
 	Boot.click_canvas(viewport, to, false)
-	await get_tree().create_timer(0.3).timeout
+	await _until("Tray did not settle after the drag", func(): return _down(tray))
 
 
 func _same(tray: RegimentTray, pose: Transform3D) -> void:
@@ -161,20 +173,26 @@ func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	var initial := tray.rotation.y
 	var camera := _main.get_viewport().get_camera_3d()
 	camera.global_position = start + Vector3.UP * 1.5
-	await Boot.settle(get_tree(), 3)
 	var aim := start + tray.facing_dir().rotated(Vector3.UP, deg_to_rad(degrees)) * 0.1
+	aim.y = 0.0
 	Boot.motion_canvas(camera.get_viewport(), camera.unproject_position(aim))
 	manager._start_dragging(camera.unproject_position(start))
 	assert_bool(tray.has_meta("drag_lift")).is_true()
 	# R uses the display pointer, even on a headless display.
 	var pointer := manager.get_cursor_table_position()
 	camera.global_position += Vector3(aim.x - pointer.x, 0, aim.z - pointer.z)
-	await Boot.settle(get_tree(), 2)
+	await _until(
+		"Pointer missed the aim",
+		func(): return manager.get_cursor_table_position().distance_to(aim) < 0.00001
+	)
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
 	key.pressed = true
 	manager._unhandled_input(key)
-	manager._process(0.2)
+	await _until(
+		"R did not turn the tray",
+		func(): return absf(rad_to_deg(angle_difference(initial, tray.rotation.y)) - degrees) < 0.1
+	)
 	key.pressed = false
 	manager._unhandled_input(key)
 	var chosen := tray.rotation.y
@@ -182,7 +200,7 @@ func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	# Only the refusal case advances. An on-the-spot turn counts as Hold.
 	tray.global_position.z += (0.15 if degrees > 90.0 else 0.05) * 0.0254
 	manager._stop_dragging()
-	await Boot.settle(get_tree(), 3)
+	await _until("Tray did not settle after the turn", func(): return _down(tray))
 	assert_vector(tray.global_position).is_equal(start)
 	var rows := _placements_for(guards)
 	if epoch >= BLOCK_MOVE and degrees > 90.0:
@@ -507,7 +525,9 @@ func _walk_to(tray: RegimentTray, at_m: Vector3) -> void:
 	assert_vector(tray.global_position).is_equal_approx(at_m, Vector3.ONE * 0.002)
 
 
-func _on_table(target_in: float, mode: int, step_base_mm := -1, epoch := BLOCK_MOVE) -> Array[RegimentTray]:
+func _on_table(
+	target_in: float, mode: int, step_base_mm := -1, epoch := BLOCK_MOVE
+) -> Array[RegimentTray]:
 	AiActRecorder.rules_epoch = epoch
 	var army := _list(false, step_base_mm if step_base_mm > 0 else 25)
 	_equip(army.units[0], true)
@@ -584,7 +604,9 @@ func _after_shooting(limit: bool, base_mm: int, epoch: int) -> RegimentTray:
 
 
 func test_a_turn_leaves_the_whole_step_after_shooting(
-	epoch: int, limit: bool, test_parameters := [[199, true], [BLOCK_MOVE, true], [BLOCK_MOVE, false]]
+	epoch: int,
+	limit: bool,
+	test_parameters := [[199, true], [BLOCK_MOVE, true], [BLOCK_MOVE, false]]
 ) -> void:
 	var tray := await _after_shooting(limit, 25 if epoch == BLOCK_MOVE else 0, epoch)
 	var guards := UnitUtils.get_game_unit(tray)
