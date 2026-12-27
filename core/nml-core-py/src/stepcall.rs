@@ -190,8 +190,14 @@ fn landings_of(state: &State, landings: &[Landing]) -> Value {
 }
 
 fn delta_array(before: &State, after: &State) -> Value {
-    Value::Array(delta_of(before, after).into_iter().map(|u| json!({"unit": u.key, "removed": u.removed.iter().map(|&i| i as i64).collect::<Vec<_>>(), "shaken": u.shaken, "alive": u.alive, "moved": u.moved, "unknown": u.unknown, "positions": u.positions, "surprise_attack_used": u.surprise_attack_used,
-        "pose": u.pose.map(|p| json!({"unit": u.key, "facing": p.facing_rad, "anchor": p.anchor}))})).collect())
+    Value::Array(delta_of(before, after).into_iter().map(|u| {
+        let mut unit = json!({"unit": u.key, "removed": u.removed.iter().map(|&i| i as i64).collect::<Vec<_>>(), "shaken": u.shaken, "alive": u.alive, "moved": u.moved, "unknown": u.unknown, "positions": u.positions, "surprise_attack_used": u.surprise_attack_used});
+        // only a block that turned or moved has a pose, as through the Godot door
+        if let Some(p) = u.pose {
+            unit["pose"] = json!({"unit": u.key, "facing": p.facing_rad, "anchor": p.anchor});
+        }
+        unit
+    }).collect())
 }
 
 /// A refusal that is not the core's: the call itself was wrong (a malformed entry).
