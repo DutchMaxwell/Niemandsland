@@ -502,16 +502,26 @@ func form_regiment(game_unit) -> Regiment:
 			_unpark_model(model.node, int(props.get("player_id", 1)))
 			set_model_alive_state(model.node, false)
 			model.node.reparent(tray)
+	refresh_regiment_pool(game_unit.unit_id, true)
+	return regiment
+
+
+## Formation and Reanimation already know which models survived. Count the host
+## without redistributing the wounds or including an attached Hero.
+func refresh_regiment_pool(unit_id: String, forming := false) -> void:
+	var regiment := regiments.get(unit_id) as Regiment
+	if regiment == null or (not forming and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
+		return
+	var game_unit := regiment.game_unit as GameUnit
 	var alive: Array = game_unit.get_alive_models()
 	var left := alive.map(func(m: ModelInstance) -> int: return m.wounds_current)
 	regiment.wounds_taken = Regiment.pool_max(_regiment_toughs(game_unit))
 	for wounds in left:
 		regiment.wounds_taken -= int(wounds)
-	regiment.picked = CoreActivation._regiment_picks(game_unit, alive, left)
+	regiment.picked = CoreActivation._regiment_picks(game_unit, alive, left, regiment.picked)
 	game_unit.unit_properties["regiment_wounds_taken"] = regiment.wounds_taken
 	if radial_menu_controller != null and radial_menu_controller.has_method("update_regiment_wound_token"):
 		radial_menu_controller.update_regiment_wound_token(game_unit, regiment.wounds_taken)
-	return regiment
 
 
 ## Rebuild a regiment movement-tray block on load: create the tray at the saved

@@ -21,10 +21,10 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Speed Debuff.** A group can escape the penalty entirely. If a Hero has joined it,
   the whole group can be slowed. Even on a lone model, Slow can wear off at the wrong time.
   A fix is planned for 0.3.18.
-- **Caster Group.** In Grimdark Future and Age of Fantasy, the game chooses the caster for you.
-  One model can be in range and another can see
-  the target, so the game can allow a spell that no single model could cast.
-  A fix is planned for 0.3.18.
+- **Caster Group.** In Grimdark Future and Age of Fantasy, the game picks
+  your caster for you. It can let you cast a spell when one model is in range
+  and only another can see the target. With seven or more models, your group
+  can get more than six spell tokens. A fix is planned for 0.3.18.
 - **Parry.** When you can block only some melee hits, the game cancels the hits
   it expects to do the most damage. You cannot choose which hits to block.
   A fix is planned for 0.3.18.
@@ -87,7 +87,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 ### Online play
 
 - **Loading a game after clicking Ready.** If a guest clicks “Ready” just before the host loads a saved game, the click can reach the host after the load. When the host clicks “Ready”, the battle can start with one of the guest’s units still on the tray. Wait for the host to finish loading before clicking “Ready”. **0.3.18**
-- **Activating the other player’s unit.** With “Rules automation” on, clicking “Activate” on the other player’s unit marks it as activated on both screens and passes the turn. The owner can click the “Activated” chip to remove the mark, but the turn stays with the player who received it. Activate only your own units. **0.3.18**
 - **Editing the map together.** “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**
 - **Leaving a room.** Leaving deliberately keeps your seat and army. The table waits for you.
 - **Disconnecting during a drag.** The two screens can show the model in different places

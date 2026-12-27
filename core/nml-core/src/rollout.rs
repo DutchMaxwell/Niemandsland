@@ -165,7 +165,7 @@ impl<'a> Rollout<'a> {
         for action in self.policy.policy_candidates(cur, recv, sc) {
             let next = self.policy.resolve(cur, &action)?;
             let s = if rich {
-                let incoming = reply_threat_opts(self.statics(), &next, player, self.policy.seams.reply_opts());
+                let incoming = reply_threat_opts(self.statics(), &next, player, self.policy.seams.reply_opts(Some(self.policy.terrain)));
                 score_with(&next, self.statics(), player, &incoming, self.policy.fit)
             } else {
                 score_with(&next, self.statics(), player, NO_INCOMING, self.policy.fit)
@@ -209,7 +209,7 @@ impl<'a> Rollout<'a> {
         if end.round >= end.rounds_total {
             return Vec::new();
         }
-        reply_threat_opts(self.statics(), end, player, self.policy.seams.reply_opts())
+        reply_threat_opts(self.statics(), end, player, self.policy.seams.reply_opts(Some(self.policy.terrain)))
     }
 
     /// The leaf's hand score: the LAST state of `ends` (the rollout hands back exactly one, the
@@ -298,6 +298,7 @@ pub(crate) fn round_start_refresh(statics: &[UnitStatic], state: &mut State, i: 
     let (own, lent) = if !us.is_caster && crate::sim::own_tokens(statics, state, i) { (0, us.casts_per_round) } else { (us.casts_per_round, us.lends_per_round) };
     state.casts[i] = crate::caster_tokens::refill(state.casts[i], own, us.caster_group, state.alive[i], us.system, us.rules_epoch);
     state.lends[i] = crate::caster_tokens::refill(state.lends[i], lent, false, state.alive[i], us.system, us.rules_epoch);
+    crate::caster_group::sync(state, i, us.rules_epoch);
     if state.shaken[i]
         && ((!us.battleborn_recovery_rolls && us.battleborn_active)
             || (!us.steadfast_recovery_rolls
