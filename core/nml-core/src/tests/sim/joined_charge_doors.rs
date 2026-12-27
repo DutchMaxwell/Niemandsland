@@ -74,3 +74,32 @@ fn versatile_reach_is_picked_for_its_bearers() {
     let vs = charge_vs(&statics, &st, 0, 2, 16.0, NEW);
     assert_eq!((vs.versatile, vs.picked), (0.0, vec![(0, 16.0), (1, 12.0)]));
 }
+
+/// A table of distances is read for one attacker at one epoch: exactly his living members, whoever is missing or does not belong is named.
+/// Where the unit has one distance its own entry is that number.
+#[test]
+fn a_table_of_distances_names_exactly_the_living_members() {
+    let read = |fallen: Option<usize>, u: usize, own: &[(usize, f64)], epoch: u32| {
+        let (mut st, _) = facing(&[], &["Fast"], 1, 13.0, epoch);
+        if let Some(f) = fallen { (st.alive[f], st.positions[f]) = (0, vec![]); }
+        crate::model_allowance::charge_of_members(&st, u, epoch, own.to_vec()).map(|b| (b.far_in, b.own.len()))
+    };
+    let (both, name) = ([(0, 12.0), (1, 16.0)], |u: usize| facing(&[], &[], 0, 13.0, NEW).0.key(u).to_string());
+    assert_eq!(read(None, 0, &both, NEW), Ok((16.0, 2)));
+    assert_eq!(read(None, 0, &[(0, 12.0), (1, 12.0)], NEW), Ok((12.0, 2)), "equal distances are looked at first, too");
+    for (fallen, u, own, epoch, wanted) in [
+        (None, 0, &both[1..], NEW, format!("no distance for {}", name(0))),
+        (None, 0, &both[..1], NEW, format!("no distance for {}", name(1))),
+        (None, 0, &[], NEW, format!("no distance for {}", name(0))),
+        (None, 0, &[(0, 12.0), (1, 16.0), (2, 1.0)], NEW, format!("{} does not charge with {}", name(2), name(0))),
+        (None, 0, &[(0, 12.0), (2, 12.0)], NEW, format!("{} does not charge with {}", name(2), name(0))),
+        (Some(1), 0, &both, NEW, format!("{} does not charge with {}", name(1), name(0))),
+        (None, 0, &both, NEW - 1, format!("{} does not charge with {}", name(1), name(0))),
+        (None, 2, &[(2, 12.0), (0, 1.0)], NEW, format!("{} does not charge with {}", name(0), name(2))),
+    ] {
+        assert_eq!(read(fallen, u, own, epoch), Err(wanted), "{own:?} for {u} at {epoch}, fallen {fallen:?}");
+    }
+    for (fallen, u, epoch) in [(Some(1), 0, NEW), (None, 0, NEW - 1), (None, 2, NEW)] {
+        assert_eq!(read(fallen, u, &[(u, 12.0)], epoch), Ok((12.0, 0)), "its own entry is its number: {u} at {epoch}, fallen {fallen:?}");
+    }
+}

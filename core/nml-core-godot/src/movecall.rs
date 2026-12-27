@@ -33,17 +33,21 @@ pub struct Ask<'a> {
 }
 
 /// The distance of a charge as the table hands it over: inches for the whole unit, or `{unit key: inches}` where a joined Hero and his squad
-/// go each their own (`activation_bands`' `charge_own`). `None`: not a finite nonnegative number, a key the board does not know, or no entry.
-pub fn given(state: &State, band: &Variant) -> Option<ChargeBand> {
+/// go each their own (`activation_bands`' `charge_own`). The error names a distance that is no finite
+/// nonnegative number, or who of `si`'s living members is missing or does not belong to them.
+pub fn given(state: &State, si: usize, rules_epoch: u32, band: &Variant) -> Result<ChargeBand, String> {
     let inches = |v: &Variant| v.try_to::<f64>().or_else(|_| v.try_to::<i64>().map(|i| i as f64)).ok().filter(|x| x.is_finite() && *x >= 0.0);
-    let Ok(own) = band.try_to::<VarDictionary>() else { return inches(band).map(Into::into) };
-    own.iter_shared().map(|(unit, v)| Some((*state.roster.index.get(unit.to_string().as_str())?, inches(&v)?))).collect::<Option<Vec<_>>>()
-        .filter(|own| !own.is_empty()).map(|own| ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own })
+    let Ok(own) = band.try_to::<VarDictionary>() else { return inches(band).map(Into::into).ok_or(NO_BAND.into()) };
+    let own = own.iter_shared().map(|(unit, v)| {
+        let u = state.roster.index.get(unit.to_string().as_str()).ok_or(format!("{unit} does not charge with {}", state.key(si)))?;
+        Ok((*u, inches(&v).ok_or(NO_BAND)?))
+    }).collect::<Result<Vec<_>, String>>()?;
+    nml_core::model_allowance::charge_of_members(state, si, rules_epoch, own)
 }
 
 /// `given` for a move: members with the same distance move as one.
-pub fn band_of(state: &State, band: &Variant) -> Option<ChargeBand> {
-    given(state, band).map(|b| if b.own.is_empty() { b } else { ChargeBand::of_members(b.own) })
+pub fn band_of(state: &State, si: usize, rules_epoch: u32, band: &Variant) -> Result<ChargeBand, String> {
+    given(state, si, rules_epoch, band).map(|b| if b.own.is_empty() { b } else { ChargeBand::of_members(b.own) })
 }
 
 pub const NO_BAND: &str = "band_in must be a finite nonnegative number of inches";
@@ -54,7 +58,7 @@ pub const NO_BAND: &str = "band_in must be a finite nonnegative number of inches
 /// counts the ones it kept); the table then holds the unit.
 pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let Some(&si) = state.roster.index.get(ask.unit) else { return not_ok(&format!("unknown unit {}", ask.unit)) };
-    let Some(band) = band_of(state, ask.band_in) else { return not_ok(NO_BAND) };
+    let band = match band_of(state, si, ask.rules_epoch, ask.band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
     let rules = MoveRules { rules_epoch: ask.rules_epoch };
     let (mut snap_in, mut close_in) = (None, 0);
     let land = if ask.kind == CHARGE {
@@ -149,7 +153,7 @@ pub fn charge_landing(state: &State, t: &Terrain, si: usize, ti: usize, band: im
 pub fn charge_reach_of(state: &State, t: &Terrain, unit: &str, target: &str, band_in: &Variant, rules_epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     let Some(&ti) = state.roster.index.get(target) else { return not_ok(&format!("unknown target {target}")) };
-    let Some(band) = band_of(state, band_in) else { return not_ok(NO_BAND) };
+    let band = match band_of(state, si, rules_epoch, band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
     let Some(r) = (MoveRules { rules_epoch }).charge_reach(state, t, si, ti, &band, true) else {
         return not_ok(NO_PROBE);
     };
@@ -190,7 +194,7 @@ pub fn charge_gate_of(state: &State, t: &Terrain, unit: &str, target: &str, band
     to: Vector3, probe: bool, rules_epoch: u32) -> VarDictionary {
     let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
     let Some(&ti) = state.roster.index.get(target) else { return not_ok(&format!("unknown target {target}")) };
-    let Some(band) = band_of(state, band_in) else { return not_ok(NO_BAND) };
+    let band = match band_of(state, si, rules_epoch, band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
     let c = gate::charge_clauses(state, t, si, ti, &band, gap_in, [from.x, from.y, from.z], [to.x, to.y, to.z], rules_epoch);
     let mut d = VarDictionary::new();
     d.set("ok", true);
