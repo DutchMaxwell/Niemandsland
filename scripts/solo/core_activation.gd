@@ -1352,6 +1352,7 @@ static func take_push_drop(main, mv: Dictionary, moves: Array) -> bool:
 ## the owner drags the others (their drags are exempt from the turn and activation locks) and Enter answers their spots;
 ## Esc takes "auto". `hints` carries the core's `pushed:<slot>`.
 static var replace_pick: Dictionary = {}
+static var _pullback_band_in := 0.0
 
 
 static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
@@ -1400,10 +1401,12 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	if gu == null: return ""
 	var band := float(hints[0]) if not hints.is_empty() else 3.0
+	var pullback := hints.size() > 1 and str(hints[1]) == "pullback"
+	_pullback_band_in = band if pullback else 0.0
 	var alive := gu.get_alive_models_with_attached()
 	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
 	replace_pick = {"unit": gu, "band": band, "out": []}
-	var msg := ("Consolidation: drag %s back to 1\" from the enemy. Enter to confirm, Esc for auto." % gu.get_name()) if (hints.size() > 1 and str(hints[1]) == "pullback") else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
+	var msg := ("Consolidation: drag %s back to 1\" from the enemy. Enter to confirm, Esc for auto." % gu.get_name()) if pullback else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
 	var step := hints.size() >= 3 and str(hints[1]) == "step"
 	if step:
 		var strike := " End within %s\" of an enemy to use Retreating Strike." % hints[3] if hints.size() >= 4 else ""
@@ -1431,6 +1434,29 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 		nd.global_position = before[k]
 	return ";".join(spots) if ok else ("stay" if step else "")
+
+
+## A refused pull-back reads with two decimals and the explicit excess: a move of 1.09" against a 1.06" allowance must
+## not show as 1.1" against 1.1". The core's sentence keeps one decimal; the allowance is the band the core asked for.
+static func _pullback_refusal(main, id: String, option: String, band_in: float) -> String:
+	var unit: GameUnit = main.opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
+	if unit == null:
+		return ""
+	var alive := unit.get_alive_models_with_attached()
+	var moved_in := 0.0
+	for entry in option.split(";", false):
+		var slot := int(entry.get_slice(":", 0))
+		var xyz := entry.get_slice(":", 1).split(",")
+		if slot < 0 or slot >= alive.size() or xyz.size() != 3:
+			continue
+		var nd: Node3D = (alive[slot] as ModelInstance).node
+		if nd == null:
+			continue
+		moved_in = maxf(moved_in, Vector2(float(xyz[0]) - nd.global_position.x, float(xyz[2]) - nd.global_position.z).length() * METERS_TO_INCHES)
+	if moved_in <= band_in:
+		return ""
+	return "%s: a model moved %.2f\" - the pull-back allowance is %.2f\" (+%.2f\" over)." % [
+		unit.get_name(), moved_in, band_in, moved_in - band_in]
 
 
 ## True while `gu`'s owner places the rest after a push, drags a post-melee move, or places after a fall: its drags pass
@@ -1716,6 +1742,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				var why := str(r["reason"])
 				if bad_kind == "wound_alloc":   # the core's sentence is unit ids and slot numbers: say it by name
 					why = _alloc_refusal(main, str(bad["id"]))
+				elif bad_kind == "post_melee" and _pullback_band_in > 0.0 and why.find("the pull-back allowance is") != -1:
+					var tight := _pullback_refusal(main, str(bad["id"]), str(bad.get("option", "")), _pullback_band_in)
+					if tight != "":
+						why = tight
+					_pullback_band_in = 0.0
 				main._log_rule_event(BattleLog.Category.COMBAT if bad_kind == "wound_alloc" else BattleLog.Category.MOVEMENT,
 					why, ai)
 				main._show_toast(why)
@@ -7037,6 +7068,7 @@ static func reset_all(main) -> void:
 	_beat_actor = null
 	_shooting = null
 	_skip_post_melee = ""
+	_pullback_band_in = 0.0
 	_resolved.clear()   # one-core-beats/human-door
 	_committed.clear()
 	_resolved_unit.clear()
