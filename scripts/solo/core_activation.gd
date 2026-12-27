@@ -4934,7 +4934,9 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 	var said: bool = named and s.get("overrun", false)
 	s.erase("pick_line")
 	var before: Array = s.get("said_drop", [])   # a line a drop said is not said again, by a further drag or by the step
-	s["said_drop"] = lines.map(func(l: Dictionary) -> String: return str(l["text"]))
+	# the naming says the overrun alone: what it keeps quiet (how the charge ends) is left for the step to say
+	s["said_drop"] = lines.filter(func(l: Dictionary) -> bool: return not named or str(l["rule"]) == "move_overrun" or str(l["text"]) in before) \
+		.map(func(l: Dictionary) -> String: return str(l["text"]))
 	for line in lines:
 		var rule := str(line["rule"])
 		if rule == "move_overrun": s["overrun"] = true
