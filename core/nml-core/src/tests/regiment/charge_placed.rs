@@ -47,7 +47,7 @@ fn charge_over(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>) -> Ac
 
 /// `rolled`: the inches the unit's Bounding roll gave at the activation's start.
 fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rolled: f64) -> ActStep {
-    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
+    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }; 4];
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
     let target = st.roster.keys[1].clone();
     let mut inputs = vec![Input::Begin];
@@ -245,4 +245,67 @@ fn a_charge_short_of_where_it_could_stand_is_refused() {
 fn without_a_way_for_any_model_no_charge_is_declared() {
     let why = refused(charge(&walls(0.5), Some(([0.0, AT_WALLS], 180.0))));
     assert!(!why.contains("as close as the block can come"), "{why}");
+}
+
+/// RG-16c: a pose within 0.1" of the closest end counts, and the block then stands on that end, not where it was let go.
+#[test]
+fn a_short_charge_dropped_a_little_off_stands_on_the_exact_end() {
+    let st = walls(1.2);
+    for (dx, dz) in [(0.0, 0.05), (0.05, 0.0)] {
+        let step = charge(&st, Some(([dx * IN2M, AT_WALLS + dz * IN2M], 180.0)));
+        assert!(matches!(step, ActStep::Done { .. }), "{dx} {dz}: {step:?}");
+        let (after, _) = done(step);
+        let pose = after.regiment[0].expect("a block");
+        // beside: a block that does not turn cannot end there, so it stands on the closest end itself
+        assert!((pose.anchor[2] - (AT_WALLS - BASE_M)).abs() < 1e-6 && pose.anchor[0].abs() < 1e-6, "{dx} {dz}: {pose:?}");
+    }
+    assert!(refused(charge(&st, Some(([0.0, AT_WALLS + 0.11 * IN2M], 180.0)))).contains("as close as the block can come"));
+}
+
+/// The scene of the joined Hero: four models and their Hero in one row charge from `at_z` inches, one unit of two groups stands in
+/// front of them and leaves 1.2" open just where the Hero is, and each unit has its own rules.
+fn hero_walls(at_z: f64, host_rule: &str, hero_rule: &str) -> State {
+    let mut st = duel(4, 5, [0.0, at_z], 180.0);
+    let mut list = vec![st.profiles.list[0].clone(); 4];
+    (list[0].special_rules, list[3].special_rules) = (vec![host_rule.into()], vec![hero_rule.into()]);
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    let keys = st.roster.keys.clone();
+    st.roster = std::rc::Rc::new(crate::state::Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 2, 3] });
+    (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![3], vec![], vec![], vec![]]), std::rc::Rc::new(vec![None, None, None, Some(0)]));
+    let (slots, depth) = crate::regiment::hero_block_seats([BASE_M; 2], 4, 9, &[[BASE_M; 2]], 5);
+    let world = |s: &[f64; 2]| [-s[0], 0.0, at_z * IN2M - s[1]];
+    (st.positions[0], st.positions[3]) = (slots[..4].iter().map(world).collect(), vec![world(&slots[4])]);
+    st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: std::f64::consts::PI, anchor: [0.0, 0.0, at_z * IN2M - depth / 2.0], frontage: 5, start_models: 9 });
+    (st.alive[0], st.alive[3], st.wounds[0], st.wounds[3]) = (4, 1, vec![1; 4], vec![1]);
+    put(&mut st, 2, 10, 5, [0.0, 4.0], 0.0);
+    st.alive[2] = 10;
+    let hero_x = st.positions[3][0][0];
+    for (i, p) in st.positions[2].iter_mut().enumerate() {
+        let side = if i < 5 { -1.0 } else { 1.0 };
+        *p = [hero_x + side * ((0.6 + 0.5 * BASE_IN + (i % 5) as f64 * BASE_IN) * IN2M), 0.0, 4.0 * IN2M];
+    }
+    st.radii = std::rc::Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
+    st
+}
+
+/// RG-15d: one model's way is judged by that model's own rules. Behind the opening lies a wall (only Flying crosses it)
+/// or a forest (6" at most, unless Strider or Flying).
+#[test]
+fn a_joined_hero_s_way_is_asked_by_the_hero_s_own_rules() {
+    let st = hero_walls(8.0, "", "");
+    let x = st.positions[3][0][0] / IN2M;
+    let wall = piece_board(0, &[], &[[[(x - 1.5) * IN2M, 2.5 * IN2M], [(x + 1.5) * IN2M, 2.5 * IN2M]]], &[]);
+    let forest = piece_board(crate::terrain::FOREST, &[[(x / 3.0).floor() + 12.0, 12.0]], &[], &[]);
+    let short = |at_z: f64, t: &Terrain, host: &str, hero: &str| {
+        let st = hero_walls(at_z, host, hero);
+        matches!(charge_over(&st, t, Some(([0.0, (4.0 + BASE_IN) * IN2M], 180.0))), ActStep::Done { .. })
+    };
+    assert!(!short(8.0, &wall, "", ""), "a wall bars the only way");
+    assert!(!short(8.0, &wall, "Flying", ""), "the host flies, the Hero who has the way does not");
+    assert!(short(8.0, &wall, "", "Flying"), "the Hero flies");
+    let (near, far) = (5.0 + 1.5 * BASE_IN, 8.0 + 1.5 * BASE_IN);
+    assert!(short(near, &forest, "", ""), "5\" through the forest is a way");
+    assert!(!short(far, &forest, "", ""), "8\" through the forest is none");
+    assert!(short(far, &forest, "", "Strider"), "unless the Hero is a Strider");
+    assert!(!short(far, &forest, "Strider", ""), "the host's Strider does not carry the Hero");
 }
