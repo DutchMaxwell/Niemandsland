@@ -7,6 +7,7 @@ use crate::acts::PENDING_EPOCH_PROTECTION_TEST_OCCURRENCE as NEW;
 
 const OLD: u32 = NEW - 1;
 const PROTECT: &str = "feat:protection:dangerous:b";
+const PROTECT_SECOND: &str = "feat:protection:dangerous#2:b";
 
 fn carrier() -> (State, Vec<UnitStatic>) {
     carrier_key("b")
@@ -41,8 +42,38 @@ fn carrier_key(key: &str) -> (State, Vec<UnitStatic>) {
     (st, stats)
 }
 
+fn carrier_pair() -> (State, Vec<UnitStatic>) {
+    let (mut st, mut stats) = carrier_key("b");
+    let mut keys = st.roster.keys.clone();
+    keys[3] = "b#2".into();
+    st.roster = Rc::new(crate::state::Roster {
+        index: keys.iter().enumerate().map(|(i, k)| (k.clone(), i)).collect(),
+        keys,
+        profile: st.roster.profile.clone(),
+    });
+    let mut list = st.profiles.list.clone();
+    list[3] = list[2].clone();
+    stats[3] = UnitStatic::build_for(&mut crate::rules::Registries::new(&repo_root()), &list[3], 199);
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    st.alive[3] = 3;
+    st.positions[3] = vec![[14.0 * IN2M, 0.0, 0.0], [14.02 * IN2M, 0.0, 0.0], [14.04 * IN2M, 0.0, 0.0]];
+    st.radii = Rc::new(vec![vec![IN2M; 2], vec![IN2M], vec![IN2M; 3], vec![IN2M; 3]]);
+    st.wounds[3] = vec![1; 3];
+    st.in_cover[3] = true;
+    st.act_moved_round[3] = 0;
+    st.kits[3] = st.kits[2].clone();
+    st.kit_names[3] = st.kit_names[2].clone();
+    (st, stats)
+}
+
+fn dangerous_at(st: &mut State, stats: &[UnitStatic], i: usize, epoch: u32, tray: &mut Tray, shot: &mut ShootResult) -> i64 {
+    dangerous_regeneration(stats, st, i, 1, Cover::Recorded(None), Seams { rules_epoch: epoch, hero_attach: true, ..Default::default() }, tray, shot).0
+}
+
 fn dangerous(st: &mut State, stats: &[UnitStatic], epoch: u32, tray: &mut Tray, shot: &mut ShootResult) -> i64 {
-    dangerous_regeneration(stats, st, 2, 1, Cover::Recorded(None), Seams { rules_epoch: epoch, hero_attach: true, ..Default::default() }, tray, shot).0
+    dangerous_at(st, stats, 2, epoch, tray, shot)
 }
 
 #[test]
@@ -66,7 +97,7 @@ fn a_declined_protection_feat_is_asked_again_on_the_way_back_243() {
         let (mut st, stats) = carrier();
         let mut tray = Tray::supplied(vec![vec![5]]);
         tray.offer_free(PROTECT.into(), Some("keep".into()));
-        tray.offer_free(format!("{PROTECT}#2"), Some("use".into()));
+        tray.offer_free(PROTECT_SECOND.into(), Some("use".into()));
         let mut shot = ShootResult::default();
         let first = dangerous(&mut st, &stats, epoch, &mut tray, &mut shot);
         let second = dangerous(&mut st, &stats, epoch, &mut tray, &mut shot);
@@ -76,7 +107,7 @@ fn a_declined_protection_feat_is_asked_again_on_the_way_back_243() {
         let choices = &tray.feed().unwrap().free_choices;
         assert_eq!(choices.len(), 2);
         assert_eq!(choices[0].id, PROTECT);
-        assert_eq!(choices[1].id, format!("{PROTECT}#2"));
+        assert_eq!(choices[1].id, PROTECT_SECOND);
         assert_eq!(choices[1].reached.as_ref().map(|(_, k)| k.as_str()), second_reached.then_some("b"));
     }
 }
@@ -93,7 +124,7 @@ fn a_declined_protection_feat_still_asks_the_second_occurrence_unanswered_243() 
     assert!(shot.rolls.is_empty() && st.feats_used[2].is_empty());
     let choices = &tray.feed().unwrap().free_choices;
     assert_eq!(choices.len(), 2, "{choices:?}");
-    assert_eq!(choices[1].id, format!("{PROTECT}#2"));
+    assert_eq!(choices[1].id, PROTECT_SECOND);
     assert!(choices[1].answer.is_none());
     assert_eq!(choices[1].reached.as_ref().map(|(_, k)| k.as_str()), Some("b"));
 }
@@ -121,7 +152,7 @@ fn a_retry_derives_the_same_occurrence_ids_and_answers_243() {
         let (mut st, stats) = carrier();
         let mut tray = Tray::supplied(vec![vec![5]]);
         tray.offer_free(PROTECT.into(), Some("keep".into()));
-        tray.offer_free(format!("{PROTECT}#2"), Some("use".into()));
+        tray.offer_free(PROTECT_SECOND.into(), Some("use".into()));
         let mut shot = ShootResult::default();
         let a = dangerous(&mut st, &stats, NEW, &mut tray, &mut shot);
         let b = dangerous(&mut st, &stats, NEW, &mut tray, &mut shot);
@@ -146,4 +177,24 @@ fn a_carrier_key_ending_in_a_hash_suffix_spends_its_own_feat_243() {
         assert_eq!(st.feats_used[2], [PROTECTION_FEAT], "epoch {epoch}");
         assert_eq!(tray.feed().unwrap().free_choices[0].reached.as_ref().map(|(_, k)| k.as_str()), Some("b#2"), "epoch {epoch}");
     }
+}
+
+#[test]
+fn a_unit_named_b_hash_2_is_asked_for_itself_not_answered_by_bs_second_test_243() {
+    let (mut st, stats) = carrier_pair();
+    let mut tray = Tray::supplied(vec![vec![5]]);
+    tray.offer_free(PROTECT.into(), Some("keep".into()));
+    tray.offer_free(PROTECT_SECOND.into(), Some("use".into()));
+    tray.offer_free("feat:protection:dangerous:b#2".into(), Some("keep".into()));
+    let mut shot = ShootResult::default();
+    let b_first = dangerous_at(&mut st, &stats, 2, NEW, &mut tray, &mut shot);
+    let b_second = dangerous_at(&mut st, &stats, 2, NEW, &mut tray, &mut shot);
+    let other = dangerous_at(&mut st, &stats, 3, NEW, &mut tray, &mut shot);
+    assert_eq!((b_first, b_second, other), (1, 0, 1));
+    assert_eq!(st.feats_used[2], [PROTECTION_FEAT]);
+    assert!(st.feats_used[3].is_empty());
+    assert_eq!(shot.rolls.iter().filter(|r| r.target == 5).count(), 1);
+    let choices = &tray.feed().unwrap().free_choices;
+    assert_eq!(choices.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![PROTECT, PROTECT_SECOND, "feat:protection:dangerous:b#2"]);
+    assert_eq!(choices[2].reached.as_ref().map(|(_, k)| k.as_str()), Some("b#2"));
 }

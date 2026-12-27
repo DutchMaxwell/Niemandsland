@@ -27,8 +27,7 @@ impl ProtectionTests {
         }
         let n = self.seen.iter().filter(|t| t.attack == attack && t.owner == owner)
             .map(|t| t.n).max().unwrap_or(0) + 1;
-        let base = Feat::Protection.id(attack, owner);
-        let id = if n == 1 { base } else { format!("{base}#{n}") };
+        let id = if n == 1 { Feat::Protection.id(attack, owner) } else { Feat::Protection.id(&format!("{attack}#{n}"), owner) };
         self.seen.push(SeenTest { attack: attack.to_string(), owner: owner.to_string(), n, id: id.clone() });
         (id, false)
     }
@@ -49,7 +48,11 @@ pub(crate) fn occurrence(tray: &mut Tray, state: &State, host: usize, attack: &s
     let (id, reused) = feed.protection_tests.begin(attack, &owner, fresh);
     if !reused && id != base && !spent {
         let exists = feed.free_choices.iter().any(|c| c.id == id);
-        let had_prior = feed.free_choices.iter().any(|c| c.id == base || c.id.starts_with(&format!("{base}#")));
+        let had_prior = feed.free_choices.iter().any(|c| {
+            let Some(rest) = c.id.strip_prefix("feat:protection:") else { return false };
+            let Some((attack_part, owner_part)) = rest.split_once(':') else { return false };
+            attack_part.split('#').next() == Some(attack) && owner_part == owner
+        });
         if !exists && had_prior {
             feed.free_choices.push(FreeChoice {
                 defense_unit: None, id: id.clone(), hints: Vec::new(), answer: None, reached: None,
