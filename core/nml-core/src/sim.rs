@@ -49,6 +49,7 @@ use crate::acts::{
     EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_79_EV_MOVED_ROUND, EPOCH_83_LONE_HERO_TARGET, EPOCH_88_SPLIT_LONE_HERO,
     EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_137_TOUGH_OWNER_PICKS,
     EPOCH_181_JOINED_HERO_TARGET_HOST, EPOCH_199_MARK_GRANTS,
+    PENDING_EPOCH_DANGEROUS_MORALE_END,
 };
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
@@ -668,10 +669,8 @@ fn land_wounds_in_order(state: &mut State, ti: usize, mut left: i64, mut order: 
             state.wounds[ti].remove(s);
             remove_position_or_log(state, ti, s, "land_wounds");
             state.kit_remove(ti, s);
-            // radii stay aligned with positions or the base-edge measure lies.
-            if s < state.radii[ti].len() {
-                Rc::make_mut(&mut state.radii)[ti].remove(s);
-            }
+            // radii and base turns stay aligned with positions or the base-edge measure lies.
+            state.remove_model_at(ti, s);
             if !order.is_empty() {
                 order.remove(0);
                 order.iter_mut().filter(|o| **o > s).for_each(|o| *o -= 1);
@@ -1149,9 +1148,7 @@ fn land_takedown_groups(
             state.wounds[u].remove(pick);
             remove_position_or_log(state, u, pick, "land_takedown_groups");
             state.kit_remove(u, pick);
-            if pick < state.radii[u].len() {
-                Rc::make_mut(&mut state.radii)[u].remove(pick);
-            }
+            state.remove_model_at(u, pick);
         }
         state.alive[u] = state.positions[u].len() as i64;
         let what = if killed { "killed" } else { "wounded" };
@@ -1269,10 +1266,8 @@ fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64
             state.wounds[m].remove(best);
             remove_position_or_log(state, m, best, "land_deadly_wounds");
             state.kit_remove(m, best);
-            // radii stay aligned with positions or the base-edge measure lies.
-            if !state.radii[m].is_empty() {
-                Rc::make_mut(&mut state.radii)[m].remove(best);
-            }
+            // radii and base turns stay aligned with positions or the base-edge measure lies.
+            state.remove_model_at(m, best);
             if epoch67 && best < max_of[ci].len() {
                 max_of[ci].remove(best);
             }
@@ -1352,7 +1347,8 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     };
     // Automatic play has no choice record. Later groups still share the first use.
     let covered = source != WoundSource::Terrain && shot.hazardous_protected.contains(&(host, cast));
-    def = with_protection(statics, state, host, attack, tray, def, covered);
+    let fresh = source == WoundSource::Terrain;
+    def = with_protection(statics, state, host, attack, epoch, tray, def, covered, fresh);
     let (left, rolled) = if source == WoundSource::Terrain && def.regen_named && def.regen_feat == 0 && !def.groups_valid() {
         (terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot), false)
     } else {
@@ -1924,7 +1920,7 @@ fn land_blast_spill(
             let un = &statics[next.roster.profile[nj]];
             let defense = if grants {
                 let attack = if melee { "melee" } else { "shoot" };
-                protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered)
+                protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered, false)
             } else {
                 ctx_live(ctx_of(un, next, nj), statics, next, nj, false, seams.rules_epoch)
             };
@@ -2439,7 +2435,7 @@ fn revive_radius(statics: &[UnitStatic], next: &State, u: usize) -> f64 {
 fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) {
     next.wounds[u].insert(0, back);
     next.positions[u].insert(0, spot);
-    Rc::make_mut(&mut next.radii)[u].insert(0, r);
+    next.insert_model_at(u, 0, r);
     next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
     next.alive[u] = next.positions[u].len() as i64;
 }
@@ -2471,14 +2467,11 @@ fn align_restored_slots(next: &mut State, shot: &mut ShootResult, u: usize, plac
     }
     let old_w: Vec<i64> = next.wounds[u][..r].to_vec();
     let old_p: Vec<[f64; 3]> = next.positions[u][..r].to_vec();
-    let old_r: Vec<f64> = next.radii[u][..r].to_vec();
-    let radii_u = &mut Rc::make_mut(&mut next.radii)[u];
-    for new_slot in 0..r {
-        let old_slot = perm[new_slot];
+    for (new_slot, &old_slot) in perm.iter().enumerate() {
         next.wounds[u][new_slot] = old_w[old_slot];
         next.positions[u][new_slot] = old_p[old_slot];
-        radii_u[new_slot] = old_r[old_slot];
     }
+    next.permute_models(u, r, &perm);
     for (j, &(rev_idx, _, _)) in placed.iter().enumerate() {
         let old_slot = perm[r - 1 - j];
         shot.revived[rev_idx] = (u, placed[r - 1 - old_slot].1);
@@ -3927,7 +3920,7 @@ const PROTECTION_FEAT: &str = "Protection Feat";
 /// `EPOCH_199_MARK_GRANTS`: live defender context for Breath/Storm/Surprise/Self-Destruct hits,
 /// through `protection_defense` (the volley/melee door; below 199 keeps plain `ctx_of` for replay).
 fn effect_hit_defense(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, seams: Seams, tray: &Tray,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, seams: Seams, tray: &mut Tray,
 ) -> Ctx {
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return ctx_of(&statics[state.roster.profile[ti]], state, ti);
@@ -3987,34 +3980,31 @@ pub(crate) fn offer_protection(state: &State, ti: usize, attack: &str, epoch: u3
 }
 
 fn protection_defense(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &mut Tray,
 ) -> Ctx {
+    let fresh = crate::dice::protection::fresh_attack(attack);
     protection_defense_for(statics, state, ti, attack,
-        matches!(attack, "melee" | "self_destruct" | "retaliate" | "deathstrike" | "retreating_strike"), epoch, tray, false)
+        matches!(attack, "melee" | "self_destruct" | "retaliate" | "deathstrike" | "retreating_strike"), epoch, tray, false, fresh)
 }
 
 /// Roll Protection Feat after Regeneration and before Self-Repair. Its owner can decline it.
 #[allow(clippy::too_many_arguments)]
 fn protection_defense_for(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray, covered: bool,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &mut Tray, covered: bool, fresh: bool,
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let def = ctx_live(base, statics, state, ti, melee, epoch);
-    with_protection(statics, state, ti, attack, tray, def, covered)
+    with_protection(statics, state, ti, attack, epoch, tray, def, covered, fresh)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn with_protection(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, tray: &Tray, mut def: Ctx, covered: bool,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &mut Tray, mut def: Ctx, covered: bool, fresh: bool,
 ) -> Ctx {
     // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
     let host = protection_host(state, ti);
-    let probe = tray.feed().filter(|f| !f.free_choices.is_empty()).and_then(|f| {
-        let id = Feat::Protection.id(attack, state.key(host));
-        f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
-    });
-    def.protection_choice = probe.map(|(index, _)| index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
     for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
@@ -4025,13 +4015,24 @@ fn with_protection(
             spent |= state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT);
         }
     }
-    // A previous group of this attack already paid for the whole unit.
-    let covered = covered || probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    let new_occurrence = rule_on(epoch, crate::acts::PENDING_EPOCH_PROTECTION_TEST_OCCURRENCE);
+    let (id, reused) = if new_occurrence {
+        crate::dice::protection::occurrence(tray, state, host, attack, fresh, spent)
+    } else {
+        (Feat::Protection.id(attack, state.key(host)), true)
+    };
+    let probe = tray.feed().filter(|f| !f.free_choices.is_empty()).and_then(|f| {
+        f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
+    });
+    // A previous group of this same test already paid for the whole unit.
+    let used = probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    let covered = covered || if new_occurrence { reused && used } else { used };
     if !covered && !crate::unit::most_models_of(with, total) { return def; }
     if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
         return def;
     }
+    def.protection_choice = probe.map(|(index, _)| index);
     if def.regeneration && (1..5).contains(&def.regen_target) { return def; }
     if !def.regeneration {
         def.regen_groups = [0; 4];
@@ -9542,7 +9543,7 @@ fn hazardous_self_wounds(
                     state.wounds[unit].remove(i);
                     remove_position_or_log(state, unit, i, "hazardous_self");
                     state.kit_remove(unit, i);
-                    if i < state.radii[unit].len() { Rc::make_mut(&mut state.radii)[unit].remove(i); }
+                    state.remove_model_at(unit, i);
                     state.alive[unit] = state.positions[unit].len() as i64;
                     let (alive, total) = std::iter::once(unit).chain(state.attached[unit].iter().copied())
                         .fold((0, 0), |(a, t), u| (a + state.alive[u], t + statics[state.roster.profile[u]].model_count));
@@ -10690,7 +10691,7 @@ fn expected_melee_morale(
         drop_carried(state, li);
         state.wounds[li].clear();
         state.positions[li].clear();
-        Rc::make_mut(&mut state.radii)[li].clear();
+        state.clear_models(li);
         state.kits_drop(li);
         state.alive[li] = 0;
     } else {
@@ -12588,7 +12589,7 @@ pub(crate) fn tray_morale_step(
                 drop_carried(state, u);
                 state.wounds[u].clear();
                 state.positions[u].clear();
-                Rc::make_mut(&mut state.radii)[u].clear();
+                state.clear_models(u);
                 state.kits_drop(u);
                 state.alive[u] = 0;
                 if u != i {
@@ -14525,7 +14526,7 @@ fn land_spell_model_wounds(
         state.wounds[u].remove(pick);
         remove_position_or_log(state, u, pick, "tray_spell_damage");
         state.kit_remove(u, pick);
-        if pick < state.radii[u].len() { Rc::make_mut(&mut state.radii)[u].remove(pick); }
+        state.remove_model_at(u, pick);
     }
     state.alive[u] = state.positions[u].len() as i64;
     let what = if killed { "killed" } else { "wounded" };
@@ -19436,7 +19437,9 @@ fn resolve_with(
     // `shooting_morale_trigger` the volley morale test above already uses; a
     // failure here is always Shaken, never a Rout (Rout exists only in melee).
     if let Some((alive_before, wounds_before)) = dangerous_morale_due {
-        if standing_member(&next, si, seams).is_some() {
+        let table_owns = rule_on(seams.rules_epoch, PENDING_EPOCH_DANGEROUS_MORALE_END)
+            && dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
+        if !table_owns && standing_member(&next, si, seams).is_some() {
             if let Some((tray, shot)) = dice.as_mut() {
                 let us = &statics[pi_s];
                 if shooting_morale_trigger(&next, statics, seams, us, si, alive_before, wounds_before) {
@@ -19639,7 +19642,7 @@ pub(crate) fn tray_effect_hits(
     if hits <= 0 {
         return (shot, 0, false);
     }
-    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray, false);
+    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray, false, true);
     let res = crate::dice::resolve_breath_attack_with_tray(hits, ap, &def, &ut.name, tray);
     if def.protection_choice.is_some() {
         finish_protection(statics, next, ti, res.caused > 0, seams.rules_epoch, &def, tray);
