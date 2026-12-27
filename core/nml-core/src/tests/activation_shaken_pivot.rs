@@ -261,3 +261,26 @@ fn a_declared_move_that_moved_nothing_is_idle() {
         assert_eq!(done(step), held, "{declared}");
     }
 }
+
+/// The table sends one trail for each model, an empty one for a model that did not walk. A drop within `DROP_FLOOR_IN` is no
+/// move either (`effective_kind`), and the idle block stays exactly where it stood.
+#[test]
+fn a_block_that_was_not_walked_is_idle() {
+    let (st, statics) = line("aofr");
+    let held = done(idle(&st, &statics, PIVOT, None));
+    let inch = INCHES_TO_METERS;
+    let step = |declared: i64, off: f64, trails: Vec<Vec<[f64; 2]>>| {
+        let at = st.positions[0].iter().map(|p| [p[0], p[1], p[2] + off * inch]).collect();
+        let t = [Input::Begin, Input::Placed { pose: None, at, trails }, intent(declared, None)];
+        step_activation(&statics, &st, "a", &Terrain::default(), seams(PIVOT), &t, true)
+    };
+    let way = |out: f64| st.positions[0].iter().map(|p| vec![[p[0], p[2]], [p[0], p[2] + out * inch], [p[0], p[2]]]).collect::<Vec<_>>();
+    for declared in [HOLD, ADVANCE, RUSH] {
+        for (off, trails) in [(0.0, vec![vec![]; 2]), (0.05, vec![vec![]; 2]), (0.0, way(0.0)), (0.0, vec![])] {
+            assert_eq!(done(step(declared, off, trails.clone())), held, "{declared} {off} {trails:?}");
+        }
+        for (off, trails) in [(0.2, vec![vec![]; 2]), (0.0, way(1.0)), (0.0, vec![vec![], way(1.0).remove(1)])] {
+            assert!(matches!(step(declared, off, trails), ActStep::Refused { reason, .. } if reason.contains("idle")), "{declared} {off}");
+        }
+    }
+}

@@ -227,3 +227,40 @@ func test_a_flying_block_that_recovers_tests_for_its_hero_on_foot(timeout := 300
 	assert_bool(att.is_shaken).is_false()
 	Harness._free_units(_main, [att, hero, foe])
 	await get_tree().process_frame
+
+
+## AoF: Regiments v3.6.1 p.8, p.12, p.14: the computer's Shaken block that stands in Dangerous terrain has ONE idle activation of
+## the core, with the test and the turn toward the enemy in it. RED: the empty trails of models that did not walk were read as a
+## way, the core refused the block and the table paid the test without the turn.
+@warning_ignore('unused_parameter')
+func test_a_shaken_block_in_dangerous_terrain_is_one_idle_call_with_its_turn(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 222
+	var side := SIDE.merged({"game_system": "aofr", "z_step_in": 1.0}, true)
+	var blade := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 10, "rules": []}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 10, "x_in": -10.0}, true), blade)
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 3, "x_in": 20.0}, true), blade)
+	att.unit_properties["regiment_mode"] = true
+	var tray := _main.opr_army_manager.form_regiment(att).tray as RegimentTray
+	await _runner.simulate_frames(4)
+	foe.is_activated = true
+	att.is_shaken = true
+	var painted := Harness._paint_cover(_main, att, _main.terrain_overlay.TerrainType.DANGEROUS)
+	var faced := tray.facing_dir()
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	_main.seed_tray_rng(7)
+	await assert_error(func() -> void: await preload("res://test/support/solo_harness.gd").activate_one_ai(_main)).is_success()
+	_main.battle_log.entry_added.disconnect(tap)
+	AiActRecorder.rules_epoch = before
+	Harness._unpaint_cover(_main, painted)
+	assert_array([CoreActivation.ai_runs, CoreActivation.ai_refusals]).override_failure_message("runs, refusals: %s" % str(lines)).is_equal([1, 0])
+	for once in ["Dangerous terrain test", "Shaken: Att turns", "recovers from Shaken"]:
+		assert_int(_count(lines, once)).override_failure_message("not once '%s': %s" % [once, str(lines)]).is_equal(1)
+	assert_bool(att.is_shaken).is_false()
+	assert_float(faced.dot(Vector3.RIGHT)).override_failure_message("it faced the enemy already").is_less(0.1)
+	assert_float(tray.facing_dir().dot(Vector3.RIGHT)).override_failure_message("the tray did not turn to the enemy").is_greater(0.9)
+	Harness._free_units(_main, [att, foe])
+	await get_tree().process_frame
