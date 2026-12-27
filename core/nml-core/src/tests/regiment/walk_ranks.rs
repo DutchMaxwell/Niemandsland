@@ -151,7 +151,8 @@ fn charge(ranks: Option<u8>) -> ActStep {
     let at: Vec<[f64; 3]> = st.positions[0].iter().map(|&p| end.to_world(b.to_local(p))).collect();
     let pose = BlockPose { anchor: end.to_world([0.0, b.half_extents[1]]), facing_rad: end.facing_rad, ranks };
     let statics = vec![crate::unit::UnitStatic { name: "Block".into(), ..Default::default() }];
-    let epoch = crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN;
+    // from this epoch the block also steps back as one after the melee
+    let epoch = crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION;
     let seams = crate::plan::table_step_seams(crate::io::Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() });
     let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
     let target = Some(st.roster.keys[1].clone());
