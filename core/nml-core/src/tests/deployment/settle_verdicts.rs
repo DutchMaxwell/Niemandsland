@@ -174,6 +174,24 @@ fn a_regiments_joined_hero_in_the_front_row_belongs_to_its_blocks_rectangle() {
 }
 
 #[test]
+fn a_loose_turned_oval_beside_a_wall_keeps_the_old_bounding_circle_verdict_at_199() {
+    let oval = SettleShapeGeom {
+        oval: true,
+        square: false,
+        radius: 0.0,
+        semi_x: 0.03,
+        semi_z: 0.0175,
+        yaw: crate::geom::base_turn(std::f32::consts::FRAC_PI_2, crate::acts::CURRENT_RULES_EPOCH),
+    };
+    let mut u = unit(&[(0.0, -0.45)]);
+    u.geoms = vec![oval];
+    let wall: crate::deployment::WallSeg = [[0.022, -0.55], [0.022, -0.35]];
+    let v = judge_with(&[u], &[1], &[wall], &[]);
+    assert_eq!(v[0].forbidden_rest, 1, "a loose turned oval keeps the old bounding-circle wall verdict: {v:?}");
+    assert_eq!(v[0].reasons(), vec!["forbidden rest"]);
+}
+
+#[test]
 fn a_square_base_in_the_zone_is_judged_by_its_corners_not_its_bounding_circle() {
     let square = SettleShapeGeom { oval: false, square: true, radius: 0.0, semi_x: 0.02, semi_z: 0.02, yaw: 0.0 };
     let mut u = unit(&[(0.0, -0.3298)]);

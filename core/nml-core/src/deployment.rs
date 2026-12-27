@@ -6502,8 +6502,14 @@ pub fn settle_verdicts(
     rules_epoch: u32,
 ) -> Vec<SettleVerdict> {
     assert!(sides.len() == units.len() && chain_in.len() == units.len(), "one side and one chain per unit");
+    let [bw_in, bd_in] = board.board_in();
+    let half = (
+        (if bw_in > 0.0 { bw_in } else { 48.0 }) * crate::IN2M * 0.5,
+        (if bd_in > 0.0 { bd_in } else { 48.0 }) * crate::IN2M * 0.5,
+    );
     let t = SETTLE_EDGE_TOL_M;
     let shapes: Vec<Vec<SettleShape>> = units.iter().map(|u| u.coherency_shapes(board, rules_epoch)).collect();
+    let offsets: Vec<usize> = shapes.iter().scan(0usize, |n, s| { let at = *n; *n += s.len(); Some(at) }).collect();
     let mut bases: Vec<JudgedBase> = Vec::new();
     let mut owners: Vec<(usize, usize)> = Vec::new();
     let mut blocks: Vec<i64> = Vec::new();
@@ -6528,8 +6534,9 @@ pub fn settle_verdicts(
             min_enemy_gap_in: f64::INFINITY,
         };
         let ((zx, zy), (ex, ey)) = (u.zone.pos, u.zone.end());
-        for s in &shapes[ui] {
+        for (i, s) in shapes[ui].iter().enumerate() {
             let (p, r) = ((s.center[0] as f64, s.center[1] as f64), s.bounding_radius());
+            let loose = blocks[offsets[ui] + i] < 0;
             let outside_zone = if s.square {
                 s.as_judged().outline().iter().any(|c| {
                     c.pos.0 < zx - t || c.pos.0 > ex + t || c.pos.1 < zy - t || c.pos.1 > ey + t
@@ -6540,9 +6547,23 @@ pub fn settle_verdicts(
                     || (!u.shapes.is_empty() && !zones_contain_base(&u.shapes, p, (r - t).max(0.0)))
             };
             v.out_of_zone += usize::from(outside_zone);
+            if loose {
+                // A loose base keeps the pre-block finish lines (bounding circle and the old edge distance):
+                // below 240 the geoms carry the turned-oval sign the other way round, and inner_circles reads it.
+                v.off_table += usize::from(p.0.abs() + r > half.0 + t || p.1.abs() + r > half.1 + t);
+                v.forbidden_rest += usize::from(world_forbidden(board, walls, p, r));
+                v.overlap_own += shapes[ui][i + 1..]
+                    .iter()
+                    .enumerate()
+                    .filter(|&(j, o)| blocks[offsets[ui] + i + 1 + j] < 0 && edge_distance_in(s, o) < -SETTLE_OVERLAP_TOL_IN)
+                    .count();
+            }
             for (uj, other) in shapes.iter().enumerate().filter(|&(uj, _)| uj != ui) {
-                for o in other {
+                for (k, o) in other.iter().enumerate() {
                     let g = edge_distance_in(s, o);
+                    if loose && blocks[offsets[uj] + k] < 0 {
+                        v.overlap_other += usize::from(g < -SETTLE_OVERLAP_TOL_IN);
+                    }
                     if sides[uj] != sides[ui] {
                         v.min_enemy_gap_in = v.min_enemy_gap_in.min(g);
                     }
@@ -6557,10 +6578,11 @@ pub fn settle_verdicts(
     }
     for (i, why) in stacked {
         let (ui, _) = owners[i];
+        let block_base = blocks[i] >= 0;
         match why {
-            Impossible::OffTable => out[ui].off_table += 1,
-            Impossible::Ground => out[ui].forbidden_rest += 1,
-            Impossible::Stacked { on } => {
+            Impossible::OffTable if block_base => out[ui].off_table += 1,
+            Impossible::Ground if block_base => out[ui].forbidden_rest += 1,
+            Impossible::Stacked { on } if block_base || blocks[on] >= 0 => {
                 let (uj, _) = owners[on];
                 if uj == ui {
                     if i < on {
@@ -6570,6 +6592,7 @@ pub fn settle_verdicts(
                     out[ui].overlap_other += 1;
                 }
             }
+            _ => {}
         }
     }
     out
