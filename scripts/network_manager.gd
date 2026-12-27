@@ -182,7 +182,7 @@ var connected_peers: Array[int] = []
 const HELD_WHILE_REBUILDING: Array[String] = [
 	"sync_model_wounds", "sync_regiment_wounds", "sync_unit_casts", "sync_unit_activation", "sync_round_advance",
 	"sync_model_marker", "sync_unit_marker", "sync_model_marker_value", "sync_unit_marker_value", "sync_spell_mods",
-	"sync_token_define", "sync_token_edit", "sync_objective_owner", "_rpc_set_game_phase", "sync_turn_state",
+	"sync_token_define", "sync_token_edit", "sync_objective_owner", "_rpc_set_game_phase", "_rpc_ready_withdrawn", "sync_turn_state",
 	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
 	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
@@ -428,6 +428,8 @@ func _on_peer_connected(id: int) -> void:
 
 
 func _on_peer_disconnected(id: int) -> void:
+	if id == HOST_PEER_ID:
+		cancel_army_replacement()
 	connected_peers.erase(id)   # first: an unknown id once logged "remaining peers: -1"
 	push_warning("[Network] Player disconnected: Peer ID %d (remaining peers: %d, rpc_errors=%d)" % [id, connected_peers.size(), _rpc_error_count])
 	validated_peers.erase(id)
@@ -467,6 +469,7 @@ func _on_connection_failed() -> void:
 
 
 func _on_server_disconnected() -> void:
+	cancel_army_replacement()
 	push_warning("[Network] === SERVER DISCONNECTED === (rpc_errors=%d, was_host=%s)" % [_rpc_error_count, is_host])
 	peer = null
 	multiplayer.multiplayer_peer = null
@@ -562,6 +565,7 @@ const HOST_ONLY_HANDLERS: PackedStringArray = [
 	"sync_player_roster",
 	"sync_slot_table",
 	"_rpc_set_game_phase",
+	"_rpc_ready_withdrawn",
 ]
 const ANY_PEER_HANDLERS: PackedStringArray = [
 	"_rpc_announce_version",
@@ -646,6 +650,7 @@ func _table_is_rebuilding() -> bool:
 ## A newer state, or a link drop that frees the restore lock on a half-built table: what was held is not run any more.
 ## `keep_armies`: another guest's army still on its way is in no state of the host yet, so a newer state keeps it.
 func drop_held_frames(keep_armies := false) -> void:
+	cancel_army_replacement()
 	_held_frames = _held_frames.filter(func(f: Array) -> bool: return keep_armies and f[0] != HOST_PEER_ID \
 			and f[1].get("t") == "rpc" and str(f[1]["p"].get("m", "")).begins_with("sync_army_"))
 
@@ -2119,6 +2124,8 @@ func ready_count() -> int:
 ## starts the game directly). Host records into its own roster and re-checks the gate; a guest reports
 ## the flag to the host.
 func set_local_ready(ready: bool) -> void:
+	if ready and _withdrawal_ticket != 0:
+		return
 	_local_ready = ready
 	if not is_multiplayer_active():
 		return
@@ -2128,12 +2135,44 @@ func set_local_ready(ready: bool) -> void:
 		_remote_call("_rpc_report_ready", [ready], 1)  # to host only
 
 
+## A start and a replacement can cross. Keep the occupied seat until the host
+## has withdrawn our vote during deployment. A late reply belongs to one request.
+signal _withdrawal_answer(accepted: bool)
+var _withdrawal_ticket := 0
+
+
+func withdraw_before_replacing_army() -> bool:
+	if _withdrawal_ticket != 0:
+		return false
+	_local_ready = false
+	_withdrawal_ticket = Time.get_ticks_usec()
+	get_tree().create_timer(VERSION_HANDSHAKE_TIMEOUT).timeout.connect(cancel_army_replacement.bind(_withdrawal_ticket))
+	_remote_call("_rpc_report_ready", [false, _withdrawal_ticket], HOST_PEER_ID)
+	var accepted: bool = await _withdrawal_answer
+	_withdrawal_ticket = 0
+	return accepted
+
+
+func cancel_army_replacement(ticket := 0) -> void:
+	if _withdrawal_ticket != 0 and (ticket == 0 or ticket == _withdrawal_ticket):
+		_withdrawal_answer.emit(false)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_ready_withdrawn(ticket: int) -> void:
+	if ticket != 0 and ticket == _withdrawal_ticket:
+		_withdrawal_answer.emit(true)
+
+
 ## RPC (guest -> host): a guest reports its ready flag. Host-only; ignored elsewhere.
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_report_ready(ready: bool) -> void:
+func _rpc_report_ready(ready: bool, ticket := 0) -> void:
 	if not is_host:
 		return
-	_host_record_ready(slot_for_peer(_get_sender()), ready)
+	var sender := _get_sender()
+	_host_record_ready(slot_for_peer(sender), ready)
+	if not ready and ticket > 0 and army_manager != null and army_manager.is_deployment_phase():
+		_remote_call("_rpc_ready_withdrawn", [ticket], sender)
 
 
 ## Host-only: record a slot's ready flag, notify the local UI, and — when every seated player is
@@ -2196,6 +2235,7 @@ func _retry_remote_start(_army: OPRApiClient.OPRArmy, _models: Array[Node3D]) ->
 
 ## Votes and a deferred start belong to this table. A clear, a load or teardown ends both.
 func reset_ready_state() -> void:
+	cancel_army_replacement()
 	if is_instance_valid(army_manager):
 		for retry in [_retry_ready_start, _retry_remote_start]:
 			if army_manager.army_spawned.is_connected(retry):

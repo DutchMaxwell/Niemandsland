@@ -15937,6 +15937,7 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 ## Guest side: the host dropped but the room is preserved. Wait for it to return (the
 ## host reclaims peer id 1 and re-syncs) instead of treating it as a full disconnect.
 func _on_host_paused() -> void:
+	network_manager.cancel_army_replacement()
 	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
 	GameMenu.set_status(network_status_label, "Host disconnected — waiting for reconnect…", HouseStyle.TONE_WARN)
 
@@ -17486,10 +17487,6 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned
-	# A Ready vote belongs to the old list. Withdraw it before even the first loading frame.
-	if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_local_ready():
-		network_manager.set_local_ready(false)
-		_update_game_phase_ui()
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the
 	# player may play on, the refusal for online rooms and saves follows in 0.3.15. Same major.minor
 	# (3.5.3 on 3.5.1) says nothing. The rules version is the maps' own _meta.core_version, never a
@@ -17516,10 +17513,25 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# Tell other peers we are loading so their object move/edit input is gated meanwhile
 	# (mirrors begin_restore/end_restore; cleared on every exit below).
 	network_manager.broadcast_peer_busy(true)
+	# Withdraw before the first loading frame. Keep an occupied seat until the
+	# host confirms that it has not already spent the vote on the old army.
+	var accepted := true
+	if network_manager.is_multiplayer_active():
+		if not network_manager.is_host and _army_seat_taken(player_id):
+			accepted = await network_manager.withdraw_before_replacing_army()
+		elif network_manager.is_local_ready():
+			network_manager.set_local_ready(false)
+		_update_game_phase_ui()
 	# Let the overlay render BEFORE the (synchronous) spawn blocks the main thread, so it
 	# is visible from the start instead of only appearing once loading is done.
 	await get_tree().process_frame
 	await get_tree().process_frame
+
+	if not accepted:
+		network_manager.broadcast_peer_busy(false)
+		_army_panel.done(panel_holder)
+		_show_toast("The battle has started with your previous army." if not opr_army_manager.is_deployment_phase() else "Army unchanged. The host did not confirm the replacement.")
+		return
 
 	# Spawn the army on tray (position determined by player ID).
 	# Awaitable: on-demand models are downloaded up front before spawning.

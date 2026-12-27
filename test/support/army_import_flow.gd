@@ -107,5 +107,16 @@ static func relay_ready(sender: Node, receiver: Node) -> void:
 	var frames: Array = sender.wire.duplicate()
 	sender.wire.clear()
 	for frame in frames:
-		if frame.t == "rpc" and frame.p.m in ["_rpc_report_ready", "_rpc_set_game_phase"]:
+		if frame.t == "rpc" and frame.p.m in ["_rpc_report_ready", "_rpc_set_game_phase", "_rpc_ready_withdrawn"]:
 			receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p))
+
+
+## Deliver the paced army from this guest, including the header and completion.
+static func relay_import(sender: Node, receiver: Node) -> int:
+	var delivered := 0
+	for frame in sender.wire:
+		if frame.t == "rpc" and str(frame.p.m).begins_with("sync_army_"):
+			receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p))
+			delivered += 1
+	sender.wire.clear()
+	return delivered
