@@ -41,13 +41,13 @@ func wire() -> Array:
 	return [_room, _count] if known() else []
 
 
-## A full table (its `attempt`) or a clear comes in at a guest. False for one that comes late or a second time: within a
-## room the count and the attempts only grow, and a full table with a count holds the clear of that count already.
+## A full table (its `attempt`, from 1) or a clear (0) comes in at a guest. False for one that names no table, for a clear of
+## another room than the one this guest knows (a full table of another room counts: its host has started the game again), and
+## for one that comes late or a second time: within a room the count and the attempts only grow, and a full table with a count
+## holds the clear of that count already.
 func arrives(number: Array, attempt := 0) -> bool:
-	if number.size() != 2:
-		return false   # it names no table: nothing is built or cleared for it
-	if number[0] == _newest[0] and number + [attempt] <= _newest:
-		print("[TableNumber] Older than what came before it, or a copy: %s" % str(number + [attempt]))
+	if number.size() != 2 or (attempt == 0 and place_of(number) < 0) or (number[0] == _newest[0] and number + [attempt] <= _newest):
+		print("[TableNumber] Of no table, of another room, older than what came before it, or a copy: %s" % str(number + [attempt]))
 		return false
 	_newest = number + [attempt]
 	return true

@@ -363,6 +363,34 @@ func test_only_the_host_clears_and_a_guest_asks() -> void:
 	assert_array(nm.table_number.wire()).is_equal(["a room", 5])
 
 
+class LineLogger extends Logger:
+	var lines: Array[String] = []
+
+	func _log_message(message: String, _error: bool) -> void:
+		lines.append(message)
+
+
+## A clear of another room, or one that names no table, leaves the table and its number, and writes one line. The clear with the
+## next number of this room clears.
+func test_a_clear_of_another_room_changes_nothing(number: Array, test_parameters := [[["another room", 6]], [[]]]) -> void:
+	var nm := _make_manager()
+	var seen: Array = []
+	nm.remote_table_clearing.connect(func() -> void: seen.append("cleared"))
+	nm.remote_table_cleared.connect(func() -> void: seen.append("empty"))
+	nm.table_number.take_over(["a room", 5])
+	var logger := LineLogger.new()
+	OS.add_logger(logger)
+	nm._on_raw_command(HOST, _rpc_frame("clear_objects_networked", [number, true]))
+	OS.remove_logger(logger)
+	assert_array(seen).override_failure_message("%s cleared the table" % [number]).is_empty()
+	assert_array(nm.table_number.wire()).is_equal(["a room", 5])
+	assert_int(logger.lines.filter(func(l: String) -> bool: return l.begins_with("[TableNumber]")).size()) \
+		.override_failure_message("one line says so: %s" % [logger.lines]).is_equal(1)
+	nm._on_raw_command(HOST, _rpc_frame("clear_objects_networked", [["a room", 6], true]))
+	assert_array(seen).is_equal(["cleared", "empty"])
+	assert_array(nm.table_number.wire()).is_equal(["a room", 6])
+
+
 # ===== every message names the table it was written for =====
 
 ## What was written for a table that is gone, for another room, or for no table at all changes nothing, at the host and at

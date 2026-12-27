@@ -61,7 +61,8 @@ func test_only_the_newest_attempt_counts_as_standing_and_only_once() -> void:
 	assert_bool(number.stands(4, 0)).override_failure_message("a peer that was sent nothing counted").is_false()
 
 
-## Within a room the count and the attempts only grow. Another room starts anew, and what names no table is no copy.
+## Within a room the count and the attempts only grow. The table of another room starts anew (the host has started the game
+## again), a clear of another room does not count at a guest that knows its room.
 func test_a_table_arrives_once_and_never_late() -> void:
 	var guest := TableNumber.new()
 	assert_bool(guest.arrives(["a room", 5], 11)).is_true()
@@ -69,6 +70,8 @@ func test_a_table_arrives_once_and_never_late() -> void:
 		assert_bool(guest.arrives(["a room", late[0]], late[1])).override_failure_message("%s arrived" % [late]).is_false()
 	assert_bool(guest.arrives(["a room", 5], 12)).override_failure_message("the same table after a lost link").is_true()
 	assert_bool(guest.arrives(["a room", 6], 13)).is_true()
+	guest.take_over(["a room", 6])
+	assert_bool(guest.arrives(["another", 7])).override_failure_message("a clear of another room").is_false()
 	assert_bool(guest.arrives(["another", 1], 1)).override_failure_message("the first table of another room").is_true()
 	assert_bool(guest.arrives([], 0)).override_failure_message("a table without a number").is_false()
 
