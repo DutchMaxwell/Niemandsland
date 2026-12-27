@@ -106,6 +106,7 @@ var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
+var _drag_turn: UndoManager.RotateAction
 var _release_positions := {}
 var _drop_separated := false
 var _hover_hint_obj: Node3D = null  # last emitted hover_changed target (dedupe)
@@ -855,6 +856,10 @@ func set_movement_cap(mode: int) -> void:
 	_movement_cap = mode
 	if _is_dragging:
 		_resolve_drag_caps()
+	else:
+		for obj in _selected_objects:
+			if is_instance_valid(obj) and obj is RegimentTray:
+				CoreActivation.preview_block(get_parent(), obj)
 
 
 ## A formation translates together, so its least remaining distance governs. Only the models
@@ -1521,6 +1526,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 		hover_changed.emit(null)
 	_drag_start_positions.clear()
 	_drag_start_rotations.clear()
+	_drag_turn = null
 	_drag_probe_top_y = SURFACE_PROBE_TOP_Y
 
 	# Measure-on-pickup ghost (UX polish): capture the origin silhouettes BEFORE the lift,
@@ -1594,6 +1600,11 @@ func _stop_dragging() -> void:
 		if _snapback_off_turn_drag():
 			_reset_drag_state()
 			return
+		# Publish one turn first so a translation comes off first.
+		if _drag_turn != null:
+			_drag_turn.drop_id = _drag_drop_id
+			undo_manager.push(_drag_turn)
+			rotation_committed.emit(_drag_turn._objects)
 		# The gates saw the centre we keep, with the facing chosen during the grab.
 		if click:
 			_restore_drag_start(false)
@@ -1891,6 +1902,7 @@ func _reset_drag_state() -> void:
 	_coherency_update_timer = 0.0
 	_drag_start_positions.clear()
 	_drag_start_rotations.clear()
+	_drag_turn = null
 	_drag_anchor_position = Vector3.ZERO
 	_drag_anchor_object = null
 	_drag_path_points = PackedVector2Array()
@@ -2333,6 +2345,7 @@ func _cancel_drag() -> void:
 	_coherency_update_timer = 0.0
 	_drag_start_positions.clear()
 	_drag_start_rotations.clear()
+	_drag_turn = null
 	_drag_anchor_position = Vector3.ZERO
 	_drag_anchor_object = null
 	_drag_path_points = PackedVector2Array()
@@ -2518,6 +2531,20 @@ func step_regiment_cursor_rotation(delta: float) -> void:
 	_rotate_regiments_to_cursor(delta)
 
 
+func snap_selected_rotation() -> bool:
+	var movable := _movable_selection()
+	if movable.is_empty() or (not _is_dragging and _drag_gate(movable).size() != movable.size()):
+		return false
+	begin_rotation_capture()
+	var before := _turn_snapshot(movable)
+	for obj in movable:
+		if not _is_dragging or _drag_start_positions.has(obj):
+			obj.rotation.y = RegimentTray.nearest_quarter_turn(obj.rotation.y)
+	var refused := _turn_refused(before)
+	commit_rotation_capture()
+	return not refused
+
+
 ## Rotate the selected regiment tray(s) to face the cursor (mouse-driven rotation).
 ## The tray's facing (+Z) turns toward the cursor's table position; the cumulative
 ## degrees rotated (vs the gesture's start) is shown in the rotation label. AoF:R
@@ -2662,6 +2689,12 @@ func commit_rotation_capture() -> void:
 	var from := _rotation_capture_pos
 	_rotation_capture_pos = {}
 	var turned_blocks: Array[GameUnit] = []
+	var grabbed := _is_dragging and drop_id >= 0
+	if grabbed:
+		# R and a later snap share one landing. A return to pickup yaw cancels the turn.
+		_drag_turn = null
+		for obj in _rotation_capture:
+			_rotation_capture[obj] = _drag_start_rotations.get(obj, _rotation_capture[obj])
 	for obj in from:
 		if not is_instance_valid(obj) or not obj is RegimentTray:
 			continue
@@ -2681,7 +2714,8 @@ func commit_rotation_capture() -> void:
 			turned_blocks.append(unit)
 		elif not displaced:
 			CoreActivation.forget_drop(unit, drop_id)
-	_formation_drop(from.keys(), from.values())
+	if not grabbed:
+		_formation_drop(from.keys(), from.values())
 	_turn_drop_id = -1
 	if undo_manager == null or _rotation_capture.is_empty():
 		_rotation_capture.clear()
@@ -2705,6 +2739,9 @@ func commit_rotation_capture() -> void:
 		var turn := UndoManager.RotateAction.new(objects, from_rot, to_rot, _network_manager, rot_peer)
 		turn.drop_id = drop_id
 		turn.blocks.assign(turned_blocks)
+		if grabbed:
+			_drag_turn = turn
+			return
 		undo_manager.push(turn)
 		rotation_committed.emit(objects)
 
@@ -5780,6 +5817,11 @@ func _turn_snapshot(movable: Array[Node3D]) -> Dictionary:
 
 
 func _turn_refused(before: Dictionary) -> bool:
+	if _is_dragging:
+		for obj in _drag_start_positions:
+			if is_instance_valid(obj) and obj is RegimentTray:
+				CoreActivation.preview_block(get_parent(), obj, true)
+		return false
 	if before.is_empty() or not _selection_refused(before.keys(), true, before):
 		return false
 	for piece in before:
