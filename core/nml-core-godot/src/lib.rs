@@ -941,6 +941,15 @@ impl NmlCore {
         nml_core::sim::fall_replace_needed(st, u, m)
     }
 
+    /// Does `unit` on handle `h` recover from Shaken as a regiment block, which may turn in its idle activation
+    /// (`nml_core::activation::recovers_as_block`)? False for an unknown handle or unit.
+    #[func]
+    fn recovers_as_block(&mut self, h: i64, unit: GString) -> bool {
+        let (Some(i), seams) = (self.index(h), self.seams_for_step()) else { return false };
+        let st = &self.slab[i].as_ref().unwrap().cap.state;
+        st.roster.index.get(&unit.to_string()).is_some_and(|&u| nml_core::activation::recovers_as_block(st, u, seams.rules_epoch))
+    }
+
     /// Where `unit`'s casualties on handle `h` stand back up if its owner brings them back (`nml_core::sim::revive_spots`):
     /// `[{"id": "dead:<member>:<k>", "at": Vector3}]`, each spot claimed before the next; a casualty with no legal spot is left out.
     /// The step's seams (the header's rules epoch), so the rings and the landing share one spot rule. Reads only, no die; empty for
@@ -3334,24 +3343,25 @@ impl NmlCore {
         })
     }
 
-    /// One row per live model: x, y, z, radius (metres), Tough, wounds left, has node.
+    /// One row per live model: x, y, z, radius (metres), Tough, wounds left, has node, its own unit flies.
     #[func]
     fn standing_dangerous(
         &self, rows: PackedFloat64Array, flags: VarDictionary, rules_epoch: i64, type_at: Callable,
     ) -> VarDictionary {
         use nml_core::dangerous::{standing_dangerous, StandingModel, StandingStatus};
-        let (models, tail) = rows.as_slice().as_chunks::<7>();
+        let (models, tail) = rows.as_slice().as_chunks::<8>();
         if !tail.is_empty() {
             return VarDictionary::new();
         }
         let members = models.iter().map(|m| StandingModel {
+            flying: m[7] != 0.0,
             base: (m[6] != 0.0).then_some(([m[0] as f32, m[1] as f32, m[2] as f32], m[3])),
             tough: m[4] as i64,
             wounds: m[5] as i64,
         });
         let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
         let status = StandingStatus {
-            aircraft: flag("aircraft"), flying: flag("flying"), reserve: flag("reserve"),
+            aircraft: flag("aircraft"), flying: flag("flying"), block: flag("block"), reserve: flag("reserve"),
             embarked: flag("embarked"), debuff: flag("debuff"),
         };
         let (models, dice) = standing_dangerous(members, status, u32::try_from(rules_epoch).unwrap_or(0), |p| {
@@ -4305,14 +4315,7 @@ impl NmlCore {
     }
 
     /// The slots `[x, z]` in metres in the tray's frame of a regiment's `n` models on `host` bases with its joined heroes'
-    /// bases `heroes` (`[width, depth]`, metres) at `frontage` (`deployment::regiment_block_slots`): the models first,
-    /// then one slot per hero; empty before the hero front-row epoch (the tray and `regiment_hero_spots` place them).
-    #[func]
-    fn regiment_block_slots(&self, host: Vector2, n: i64, heroes: PackedVector2Array, frontage: i64, rules_epoch: i64) -> PackedVector2Array {
-        self.regiment_block_seats(host, n, frontage, heroes, frontage, rules_epoch).get("slots").map_or_else(PackedVector2Array::new, |slots| slots.to())
-    }
-
-    /// `regiment_block_slots` and the depth the block stands on them, in one answer (`deployment::regiment_block_seats`):
+    /// bases `heroes` (`[width, depth]`, metres) at `frontage`: the models first, then one slot per hero. One answer holds
     /// `slots`, and `depth` in metres of all occupied ranks for these `n` models, a fitting hero's among them. The slots'
     /// origin is the middle of that depth, so the front edge lies `depth / 2` ahead. `n` models are left of `start_models`;
     /// the start decides which hero fits. Empty before the hero front-row epoch.

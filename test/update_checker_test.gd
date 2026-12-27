@@ -15,10 +15,32 @@ class LineLogger extends Logger:
 		lines.append(message.strip_edges())
 
 
+## UpdateChecker with the network replaced by a recorder; tests drive _on_request_completed.
+class ProbeChecker extends "res://scripts/update_checker.gd":
+	var requests: Array = []
+	var request_result: int = OK
+
+	func _request_releases(_headers: PackedStringArray) -> int:
+		requests.append(_releases_url())
+		return request_result
+
+
 func _make_checker() -> Node:
 	var checker: Node = auto_free(UpdateCheckerScript.new())
 	add_child(checker)
 	return checker
+
+
+func _make_probe() -> ProbeChecker:
+	var probe := ProbeChecker.new()
+	auto_free(probe)
+	add_child(probe)
+	return probe
+
+
+func _release_body(tag: String) -> PackedByteArray:
+	var release := {"tag_name": tag, "html_url": "https://example.com/releases/tag/" + tag, "assets": [], "body": "notes"}
+	return JSON.stringify([release]).to_utf8_buffer()
 
 
 # ===== Current version =====
@@ -196,3 +218,84 @@ func test_ready_prints_the_core_boot_line() -> void:
 	OS.remove_logger(logger)
 	var expected := CoreLoadNotice.boot_line(ClassDB.class_exists("NmlCore"))
 	assert_bool(logger.lines.has(expected)).is_true()
+
+
+# ===== Retry after a failed first try =====
+
+func test_a_timed_out_first_try_is_retried_once_and_offers_the_update() -> void:
+	var probe := _make_probe()
+	probe.set_enabled(true)
+	var logger := LineLogger.new()
+	OS.add_logger(logger)
+	probe.check_for_updates()
+	assert_int(probe.requests.size()).is_equal(1)
+	assert_str(probe.requests[0]).is_equal("%s?per_page=%d" % [UpdateCheckerScript.RELEASES_API_URL, UpdateCheckerScript.RELEASES_PER_PAGE])
+	assert_float(UpdateCheckerScript.REQUEST_TIMEOUT_SECONDS).is_equal_approx(20.0, 0.001)
+	assert_float(probe._retry_timer.wait_time).is_equal_approx(10.0, 0.001)
+	assert_bool(probe._retry_timer.is_stopped()).is_true()
+	probe._on_request_completed(HTTPRequest.RESULT_TIMEOUT, 0, PackedStringArray(), PackedByteArray())
+	assert_bool(probe._retry_timer.is_stopped()).is_false()
+	probe._retry_timer.stop()
+	probe._retry_timer.timeout.emit()
+	OS.remove_logger(logger)
+	assert_int(probe.requests.size()).is_equal(2)
+	assert_bool(logger.lines.has("update check failed: result %d, HTTP 0" % HTTPRequest.RESULT_TIMEOUT)).is_true()
+	assert_bool(logger.lines.has("update check: second try")).is_true()
+	var got: Array = []
+	probe.update_available.connect(func(version: String, _url: String, _notes: String) -> void: got.append(version))
+	probe._on_request_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _release_body("99.0.0.0-alpha"))
+	assert_array(got).is_equal(["99.0.0.0-alpha"])
+
+
+func test_leaving_the_menu_cancels_the_second_try() -> void:
+	var probe := _make_probe()
+	probe.set_enabled(true)
+	probe.check_for_updates()
+	probe._on_request_completed(HTTPRequest.RESULT_TIMEOUT, 0, PackedStringArray(), PackedByteArray())
+	assert_bool(probe._retry_timer.is_stopped()).is_false()
+	probe.cancel_menu_check()
+	assert_bool(probe._retry_timer.is_stopped()).is_true()
+	probe._retry_timer.timeout.emit()
+	assert_int(probe.requests.size()).is_equal(1)
+
+
+func test_returning_to_the_menu_keeps_the_running_request() -> void:
+	var probe := _make_probe()
+	probe.set_enabled(true)
+	probe.check_for_updates()
+	probe.cancel_menu_check()
+	probe.check_for_updates()
+	assert_int(probe.requests.size()).is_equal(1)
+	var got: Array = []
+	probe.update_available.connect(func(version: String, _url: String, _notes: String) -> void: got.append(version))
+	probe._on_request_completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _release_body("99.0.0.0-alpha"))
+	assert_array(got).is_equal(["99.0.0.0-alpha"])
+
+
+func test_a_player_who_switched_the_check_off_is_not_asked() -> void:
+	var probe := _make_probe()
+	probe.set_enabled(false)
+	probe.check_for_updates()
+	assert_int(probe.requests.size()).is_equal(0)
+	probe.set_enabled(true)
+	probe.check_for_updates()
+	assert_int(probe.requests.size()).is_equal(1)
+	probe._on_request_completed(HTTPRequest.RESULT_TIMEOUT, 0, PackedStringArray(), PackedByteArray())
+	probe.set_enabled(false)
+	probe._retry_timer.stop()
+	probe._retry_timer.timeout.emit()
+	assert_int(probe.requests.size()).is_equal(1)
+	probe.set_enabled(true)
+
+
+func test_a_failed_second_try_is_not_retried_again() -> void:
+	var probe := _make_probe()
+	probe.set_enabled(true)
+	probe.check_for_updates()
+	probe._on_request_completed(HTTPRequest.RESULT_TIMEOUT, 0, PackedStringArray(), PackedByteArray())
+	probe._retry_timer.stop()
+	probe._retry_timer.timeout.emit()
+	assert_int(probe.requests.size()).is_equal(2)
+	probe._on_request_completed(HTTPRequest.RESULT_TIMEOUT, 0, PackedStringArray(), PackedByteArray())
+	assert_int(probe.requests.size()).is_equal(2)
+	assert_bool(probe._retry_timer.is_stopped()).is_true()

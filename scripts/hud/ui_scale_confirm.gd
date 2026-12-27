@@ -53,6 +53,7 @@ func _init(sheet: Control) -> void:
 	buttons.add_child(_button("Revert", HouseStyle.BUTTON, revert))
 	words.add_child(buttons)
 	_card = HouseStyle.card(words)
+	_card.add_to_group(PromptCard.COVERING)
 	_card.theme = HouseStyle.theme()
 	centre.add_child(_card)
 	_card.hide()

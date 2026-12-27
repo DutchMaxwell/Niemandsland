@@ -18,11 +18,15 @@ pub struct StandingModel {
     pub base: Option<(crate::geom::V3, f64)>,
     pub tough: i64,
     pub wounds: i64,
+    /// Its own unit's Flying (the host's or the joined Hero's).
+    pub flying: bool,
 }
 
 pub struct StandingStatus {
     pub aircraft: bool,
+    /// The host's Flying, and whether it stands as a regiment block.
     pub flying: bool,
+    pub block: bool,
     pub reserve: bool,
     pub embarked: bool,
     pub debuff: bool,
@@ -37,13 +41,14 @@ pub fn standing_dangerous(
     epoch: u32,
     type_at: impl Fn(crate::geom::V3) -> i32,
 ) -> (i64, i64) {
-    if status.aircraft || status.flying || status.reserve || status.embarked {
+    if status.aircraft || status.reserve || status.embarked {
         return (0, 0);
     }
     let granted = status.debuff && rule_on(epoch, crate::acts::EPOCH_27_TERRAIN_DEBUFF);
     let (mut exposed, mut tough, mut remaining) = (0, 0, 0);
     for model in members {
         remaining += model.wounds.max(1);
+        if crate::sim::flies_over_dangerous(status.block, model.flying, status.flying, epoch) { continue; }
         let Some((at, radius)) = model.base else { continue };
         if granted || crate::terrain::base_in_terrain_at(at, crate::terrain::standing_radius(radius, epoch), crate::terrain::is_dangerous, &type_at) {
             exposed += 1;
