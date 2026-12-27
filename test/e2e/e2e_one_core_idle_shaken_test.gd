@@ -292,6 +292,9 @@ func _ten_recover(epoch: int, block: bool, dangerous: bool) -> Dictionary:
 	rec.merge({"calls": [CoreActivation.ai_runs - was[0], CoreActivation.ai_refusals - was[1]], "shaken": att.is_shaken,
 		"faces": tray.facing_dir() if block else Vector3.ZERO})
 	Harness._free_units(_main, [att, foe])
+	if block:   # the next case has a unit of the same id: it must not find this tray
+		_main.opr_army_manager.regiments.erase(att.unit_id)
+		tray.free()
 	SoloHarness.release_ai_board(_main, 0)
 	CoreActivation.reset_all(_main)   # the next case may be at another epoch
 	await get_tree().process_frame
