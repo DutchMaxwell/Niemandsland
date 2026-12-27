@@ -79,7 +79,7 @@ func _serve(replies: Array) -> Array:
 			var rq: Dictionary = rqs[answered]
 			seen.append([str(rq["kind"]), str(rq["purpose"])])
 			var faces: Array = replies[answered] if answered < replies.size() else [6]
-			_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": faces}, GUEST_PEER)
+			_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": faces}, GUEST_PEER)
 			answered += 1
 		if _flow_done:
 			break

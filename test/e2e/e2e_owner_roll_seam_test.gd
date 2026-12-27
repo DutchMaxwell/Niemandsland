@@ -34,6 +34,8 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	SoloHarness.instant(_main)   # instant tray faces (the headless sweep path), same faces contract
 	_real_net = _main.network_manager
+	_seam_done = false   # one suite object serves all cases
+	_seam_result = []
 
 
 func after_test() -> void:
@@ -161,7 +163,7 @@ func test_another_humans_unit_is_rolled_by_its_owner(timeout := 120000) -> void:
 	assert_int(int(rq["count"])).is_equal(2)
 	assert_int(int(rq["target"])).is_equal(4)
 	assert_bool(_seam_done).override_failure_message("the resolver must WAIT for the owner's faces").is_false()
-	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": [6, 1]}, GUEST_PEER)
+	_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": [6, 1]}, GUEST_PEER)
 	for _i in 20:
 		if _seam_done:
 			break
@@ -170,6 +172,53 @@ func test_another_humans_unit_is_rolled_by_its_owner(timeout := 120000) -> void:
 	assert_array(_seam_result).override_failure_message("the owner's faces, not a local roll").is_equal([6, 1])
 	assert_str(_log_text()).contains("Waiting for Guest — morale test")
 	assert_str(_log_text()).contains("Guest rolled their morale test")
+	_end_session()
+
+
+## An answer ends the wait only when it comes from the seat that was asked and names this question: this table's session, its
+## number, its occurrence. A third player's answer, one to an earlier table of the asker and one to another occurrence do
+## nothing, and the owner's own answer still counts after them.
+func test_an_answer_counts_only_from_who_was_asked(timeout := 120000) -> void:
+	assert_bool((_main.get_script() as Script).get_rpc_config().has("_rpc_roll_result")) \
+		.override_failure_message("another program can end the wait past the check").is_false()
+	_fake_session({1: 1, GUEST_PEER: 2, OTHER_PEER: 3}, {GUEST_PEER: "Guest"})
+	_run_seam(_unit(2, "Raiders"))
+	await _runner.simulate_frames(2)
+	var rq: Dictionary = (_requests()[0] as Array)[1]
+	var right := {"req": int(rq["req"]), "rs": str(rq["rs"]), "occ": "", "faces": [6, 1]}
+	for wrong: Array in [["another player", {}, OTHER_PEER], ["another table", {"rs": "older"}, GUEST_PEER],
+			["another occurrence", {"occ": "feat:protection:dangerous:b#2"}, GUEST_PEER], ["no seat", {}, 99]]:
+		_rejoin.route("roll_result", {"faces": [1, 1]}.merged(wrong[1]).merged(right), wrong[2])
+		await get_tree().create_timer(0.25).timeout
+		assert_bool(_seam_done).override_failure_message("the answer of %s ended the wait" % wrong[0]).is_false()
+	_rejoin.route("roll_result", right, GUEST_PEER)
+	for _i in 20:
+		if _seam_done:
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_array(_seam_result).is_equal([6, 1])
+	_end_session()
+
+
+## What the owner's table sends back names the question as it was asked, the first time and when it is asked again.
+func test_the_answer_carries_the_question_it_belongs_to(timeout := 120000) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	SoloHarness.instant(_main, false)   # with the card, as a player sees it
+	var rq := _choice_request(77, "game", _unit(1, "Ghost"), "feat:protection:dangerous:b#2")
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	for _i in 6:
+		if not _cards("protection feat").is_empty():
+			break
+		await get_tree().process_frame
+	(_cards("protection feat")[0] as PromptCard).resolve(true)
+	for _i in 30:
+		if not _results().is_empty():
+			break
+		await get_tree().create_timer(0.1).timeout
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	assert_array(_results().map(func(r: Array) -> Dictionary: return r[1])).is_equal([
+		{"req": 77, "rs": "game", "occ": "feat:protection:dangerous:b#2", "faces": ["use"]},
+		{"req": 77, "rs": "game", "occ": "feat:protection:dangerous:b#2", "faces": ["use"]}])
 	_end_session()
 
 
@@ -363,7 +412,7 @@ func test_a_roll_in_the_rejoin_window_waits_for_the_returning_owner(timeout := 1
 		_end_session()
 		return
 	var rq: Dictionary = _requests()[0][1]
-	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": [5, 2]}, GUEST_PEER)
+	_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": [5, 2]}, GUEST_PEER)
 	for _i in 30:
 		if _window_done:
 			break
@@ -536,7 +585,7 @@ func test_interference_waits_for_a_returning_owner(timeout := 120000) -> void:
 	var rq: Dictionary = sent[1]
 	assert_str(str(rq["kind"])).is_equal("choice")
 	assert_str(str((rq["ask"] as Dictionary)["choice"]["id"])).starts_with("interference:")
-	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": ["1"]}, GUEST_PEER)
+	_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": ["1"]}, GUEST_PEER)
 	for _i in 40:
 		if _interf_done:
 			break

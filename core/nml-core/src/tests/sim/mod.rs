@@ -87,6 +87,8 @@
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
+            caster_bearer: Vec::new(),
+            caster_committed: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
             regiment: Vec::new(),
@@ -1772,8 +1774,10 @@ mod ap_def_reads;
 mod band_parts;
 mod hero_drop;
 mod joined_allowance;
+mod charge_seeks_contact;
 mod joined_charge;
 mod joined_charge_offer;
+mod joined_charge_doors;
 mod breath_attack;
 mod breath_score;
 mod buff_consumption_bridge;

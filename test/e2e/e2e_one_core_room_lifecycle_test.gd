@@ -163,7 +163,7 @@ func test_a_start_sends_the_round_mark_and_one_log_line() -> void:
 	_net.wire.clear()
 	await _main.radial_menu_controller.card_start_activation(u)
 	assert_bool(CoreActivation.session_open(u.unit_id)).override_failure_message("no session").is_true()
-	assert_array(_names()).override_failure_message("frames: %s" % [_names()]).is_equal(["sync_unit_property", "sync_log_event"])
+	assert_array(_names()).override_failure_message("frames: %s" % [_names()]).is_equal(["sync_unit_property", "activation_start", "sync_log_event"])
 	assert_array(_args("sync_unit_property")).is_equal([[u.unit_id, "activation_started_round", _main.opr_army_manager.current_round]])
 	assert_array(_sent_lines()).is_equal(["Rifles begins its activation."])
 	assert_bool(u.is_activated).is_false()
@@ -223,7 +223,7 @@ func test_a_shot_asks_the_defenders_owner_and_the_end_is_announced() -> void:
 	assert_str(str(rq["kind"])).is_equal("defense")
 	assert_str(str(rq["unit"])).is_equal(foe.unit_id)
 	var rng_at_request: int = _main._tray_rng.state   # the attack dice were thrown here; the defense dice are the owner's
-	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": range(int(rq["count"])).map(func(_i: int) -> int: return 6)}, GUEST_PEER)
+	_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": range(int(rq["count"])).map(func(_i: int) -> int: return 6)}, GUEST_PEER)
 	for i in 300:
 		if done[0]:
 			break
