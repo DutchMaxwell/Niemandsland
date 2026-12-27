@@ -993,7 +993,9 @@ func _delete_block(
 	net.army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	net.army_manager.current_round = 1
 	net.army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	assert_bool(CoreActivation.open_session(sender, host)).is_true()
+	await sender.core_activation_start(host)
+	assert_bool(CoreActivation.session_open(host.unit_id)).is_true()
+	assert_bool(sender.save_manager.activation_start.is_empty()).is_false()
 	net.wire.clear()
 	guest.wire.clear()
 	var at: Transform3D = hero.models[0].node.global_transform
