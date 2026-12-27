@@ -7683,7 +7683,7 @@ func deploy_finish(dry_run: bool = false) -> Array:
 		var pid := int(unit.unit_properties.get("player_id", 0))
 		var kind := deploy_unit_kind(unit)
 		var block := -1
-		if _is_regiment(unit):
+		if _is_regiment(unit) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
 			block = next_block
 			next_block += 1
 		rows.append({"models": _deploy_base_rows(ms), "blocks": _deploy_square_flags(ms, block), "pos": pos,

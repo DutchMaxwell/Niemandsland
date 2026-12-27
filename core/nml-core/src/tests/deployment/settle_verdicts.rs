@@ -214,6 +214,27 @@ fn a_square_base_in_the_zone_is_judged_by_its_corners_not_its_bounding_circle() 
 }
 
 #[test]
+fn a_square_block_stands_at_the_facing_the_table_shows_at_222() {
+    use crate::deployment::settle_shape_geoms_blocks;
+    let spec = UnitSpec {
+        model_count: 1,
+        facing_rad: std::f64::consts::FRAC_PI_6,
+        model_shapes: vec![ModelShape { is_oval: false, w_mm: 25, d_mm: 50, tough: 1, n: 1 }],
+        ..Default::default()
+    };
+    let mut u = unit(&[(0.0, 0.0)]);
+    u.geoms = settle_shape_geoms_blocks(&spec, 222, &[0]);
+    u.blocks = vec![0];
+    u.zone = Rect::new(-0.9144, -0.6096, 1.8288, 1.2192);
+    u.shapes = crate::objectives::zones_of_list(&serde_json::json!([{"disc": {"c": [-0.5, 0.3], "r_in": 1.5}}]));
+    let v = judge(&[u.clone()], &[1]);
+    assert_eq!(v[0].out_of_zone, 0, "the table's 30 degrees fits the zone: {:?}", v[0]);
+    let mut mirrored = u;
+    mirrored.geoms[0].yaw = -(std::f64::consts::FRAC_PI_6 as f32);
+    assert_eq!(judge(&[mirrored], &[1])[0].out_of_zone, 1, "the mirrored 30 degrees does not fit the zone");
+}
+
+#[test]
 fn a_base_on_a_tray_model_overlaps_a_tray_model() {
     let v = judge_with(&[unit(&trio(0.0, -0.45))], &[1], &[], &[([0.0, -0.42], 0.016)]);
     assert_eq!(v[0].overlap_tray, 1, "{v:?}");

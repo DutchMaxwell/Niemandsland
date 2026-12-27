@@ -139,6 +139,24 @@ func test_a_skirmish_unit_is_settled_by_the_core_at_its_6_in_chain() -> void:
 	assert_bool(res.is_empty()).override_failure_message("a malformed query fails closed").is_true()
 
 
+## Before the block epoch a 25x50 regiment base is judged as the loose 50 mm round base main always used, not as a
+## 50x50 square: the neighbour at its corner is no overlap at 199, and the true 25x50 square is clear at 201.
+func test_a_regiment_base_is_loose_before_the_block_epoch() -> void:
+	var old_epoch := AiActRecorder.rules_epoch
+	var reg := _unit(2, "Regiment", [Vector3(0.0, 0, -0.45)], {
+		"base_is_square": true, "base_width_mm": 25, "base_depth_mm": 50, "base_size_round": 50})
+	var other := _unit(2, "Other", [Vector3(0.030, 0, -0.42)])
+	var solo := _solo([reg, other])
+	solo.army_manager.regiments[reg.unit_id] = true
+	AiActRecorder.rules_epoch = 199
+	var at_199 := solo.deploy_finish(true)
+	AiActRecorder.rules_epoch = 201
+	var at_201 := solo.deploy_finish(true)
+	AiActRecorder.rules_epoch = old_epoch
+	assert_array(at_199).override_failure_message("a 25x50 base at 199 must stay loose: %s" % [str(at_199)]).is_empty()
+	assert_array(at_201).override_failure_message("the true 25x50 square is clear at 201: %s" % [str(at_201)]).is_empty()
+
+
 ## PORT-REGIMENT: a regiment (a rank-and-file tray) is one rigid block the finish never reforms - not held, a fixed
 ## obstacle: the AI unit lying on it is pushed off, the tray stays where it stands.
 func test_a_regiment_is_a_fixed_tray_and_not_held() -> void:

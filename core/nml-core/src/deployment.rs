@@ -3644,7 +3644,8 @@ pub fn settle_shape_geoms_blocks(spec: &UnitSpec, rules_epoch: u32, blocks: &[i6
     for g in &spec.model_shapes {
         for _ in 0..g.n {
             let square = blocks.get(i).copied().unwrap_or(-1) >= 0;
-            out.push(SettleShapeGeom::build_kind(g.is_oval, square, g.w_mm, g.d_mm, g.tough, turn));
+            let yaw = if square { spec.facing_rad } else { turn };
+            out.push(SettleShapeGeom::build_kind(g.is_oval, square, g.w_mm, g.d_mm, g.tough, yaw));
             i += 1;
         }
     }
@@ -5701,7 +5702,7 @@ impl JudgedBase {
     }
 
     /// Circles inside the base that fill it, `(centre, radius)` in metres, for the ground tests that read circles: one for a
-    /// round base, a row along the longer axis for an oval or a square one, and a square one's corners.
+    /// round base, a row along the longer axis for an oval or a square one.
     fn inner_circles(&self) -> Vec<((f64, f64), f64)> {
         if !self.oval && !self.square {
             return vec![(self.pos, self.radius)];
@@ -5712,12 +5713,10 @@ impl JudgedBase {
         let fits = |at: f64| if self.square || at == 0.0 { short } else { short * (1.0 - at * at / (long * long - short * short)).sqrt() };
         let (s, c) = f64::from(self.yaw).sin_cos();
         let axis = if self.semi_x >= self.semi_z { (c, -s) } else { (s, c) };
-        let row = [-1.0, -0.5, 0.0, 0.5, 1.0].map(|k: f64| {
+        [-1.0, -0.5, 0.0, 0.5, 1.0].map(|k: f64| {
             let at = k * reach;
             ((self.pos.0 + axis.0 * at, self.pos.1 + axis.1 * at), fits(at))
-        });
-        let corners = if self.square { self.outline() } else { Vec::new() };
-        row.into_iter().chain(corners.iter().map(|p| (p.pos, 0.0))).collect()
+        }).into_iter().collect()
     }
 }
 
@@ -5747,7 +5746,16 @@ fn impossible_rest_on(bases: &[JudgedBase], block: &[i64], board: &Terrain, wall
         if b.pos.0.abs() + ex > half[0] || b.pos.1.abs() + ez > half[1] {
             return Some(Impossible::OffTable);
         }
-        if b.inner_circles().iter().any(|&(p, r)| world_forbidden(board, walls, p, r)) {
+        if b.square {
+            let rect = b.rect();
+            let grown = crate::terrain::Obb { he: [rect.he[0] + 0.002, rect.he[1] + 0.002], ..rect.clone() };
+            if walls.iter().any(|&[a, c]| crate::regiment_terrain::crosses_rect(
+                &grown, [a[0] as f64, a[1] as f64], [c[0] as f64, c[1] as f64]))
+                || crate::regiment_terrain::any_point(&rect, |p| board.type_at([p[0] as f32, 0.0, p[1] as f32]) == CONTAINER)
+            {
+                return Some(Impossible::Ground);
+            }
+        } else if b.inner_circles().iter().any(|&(p, r)| world_forbidden(board, walls, p, r)) {
             return Some(Impossible::Ground);
         }
         let inner = b.inset(SETTLE_EDGE_TOL_M);
@@ -6571,7 +6579,7 @@ pub fn settle_verdicts(
             }
             for (tp, tr) in tray {
                 let (dx, dy) = ((s.center[0] - tp[0]) as f64, (s.center[1] - tp[1]) as f64);
-                v.overlap_tray += usize::from(((dx * dx + dy * dy).sqrt() - r - tr) / crate::IN2M < -SETTLE_OVERLAP_TOL_IN);
+                v.overlap_tray += usize::from((if s.square { crate::regiment::obb_signed_disc_gap_m(&s.as_judged().rect(), [tp[0] as f64, tp[1] as f64], *tr) / crate::IN2M } else { ((dx * dx + dy * dy).sqrt() - r - tr) / crate::IN2M }) < -SETTLE_OVERLAP_TOL_IN);
             }
         }
         out.push(v);

@@ -20,7 +20,7 @@ const RAISED_M: f64 = 0.005;
 const SAMPLE_M: f64 = 0.25 * crate::IN2M;
 
 /// Is any point of `r`, shrunk by the touch slack, one that `on` names? Sampled on a grid, corners and edges included.
-fn any_point(r: &Obb, on: impl Fn([f64; 2]) -> bool) -> bool {
+pub(crate) fn any_point(r: &Obb, on: impl Fn([f64; 2]) -> bool) -> bool {
     let he = r.he.map(|h| (h - TOUCH_M).max(0.0));
     let [across, along] = he.map(|h| (2.0 * h / SAMPLE_M).ceil().max(1.0) as i32);
     let (s, c) = r.yaw.sin_cos();
@@ -144,7 +144,7 @@ pub(crate) fn block_terrain(state: &State, si: usize, name: &str, seams: Seams, 
 }
 
 /// Does the segment `a`-`b` enter rectangle `r` (shrunk by `TOUCH_M`)?
-fn crosses_rect(r: &Obb, a: [f64; 2], b: [f64; 2]) -> bool {
+pub(crate) fn crosses_rect(r: &Obb, a: [f64; 2], b: [f64; 2]) -> bool {
     let he = [(r.he[0] - TOUCH_M).max(0.0), (r.he[1] - TOUCH_M).max(0.0)];
     let v = |p: [f64; 2]| [p[0] as f32, p[1] as f32];
     obb_holds_m(r.c, he, r.yaw, a) || obb_holds_m(r.c, he, r.yaw, b)

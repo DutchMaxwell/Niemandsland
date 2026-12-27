@@ -96,3 +96,11 @@ fn a_wall_is_measured_against_the_true_base() {
     assert_eq!(one(round(0.0, 0.0), &beside), vec![], "6.5 mm clear of a round base");
     assert_eq!(one(round(0.0, 0.01), &beside), vec![(0, Impossible::Ground)]);
 }
+
+/// A wall across the corner of a 40 mm square base is found by its rectangle, not only by its centre circle and corners.
+#[test]
+fn a_wall_across_a_square_bases_corner_is_forbidden() {
+    let diagonal = walled(serde_json::json!([[[0.0, 0.036], [0.036, 0.0]]]));
+    let forty = JudgedBase { square: true, radius: 0.020, semi_x: 0.020, semi_z: 0.020, ..round(0.0, 0.0) };
+    assert_eq!(impossible_rest(&[forty], &[-1], &diagonal), vec![(0, Impossible::Ground)]);
+}
