@@ -16399,11 +16399,16 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 		if terrain_overlay and terrain_overlay.has_method("update_objectives"):
 			var world_objs: Array[Vector3] = []
 			var owners: Array[int] = []
+			var table_inches: Array[Vector2] = []
 			for obj in objectives:
 				if obj is Array and obj.size() >= 3:
 					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
 					owners.append(int(obj[3]) if obj.size() >= 4 else 0)
+					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
 			terrain_overlay.update_objectives(world_objs, owners)
+			if map_layout_editor != null:
+				map_layout_editor.set_objectives_from_table_inches(table_inches)
+				map_layout_editor.grid_container.queue_redraw()
 
 	if settings.has("terrain_layout"):
 		var layout = settings["terrain_layout"]

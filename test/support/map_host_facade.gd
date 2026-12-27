@@ -8,6 +8,8 @@ static func install(main: Node, net: Node) -> void:
 	main.save_manager.network_manager = net
 	if main.radial_menu_controller != null:
 		main.radial_menu_controller.network_manager = net
+	if not net.remote_table_settings_changed.is_connected(main._on_remote_table_settings_changed):
+		net.remote_table_settings_changed.connect(main._on_remote_table_settings_changed)
 
 
 static func joined_by_dialog(main: Node) -> void:

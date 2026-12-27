@@ -693,6 +693,104 @@ func test_a_guest_defender_pick_still_places_a_marker() -> void:
 	assert_array(_objectives_sent(wire)).override_failure_message("the defender pick did not reach the host").is_not_empty()
 
 
+## A guest's defender marker stays on both tables through a rejoin: the host keeps it in its editor too.
+func test_a_guest_defender_marker_survives_a_rejoin_on_both_tables() -> void:
+	await _open_offline()
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	MapHost.set_pick(_main, "defender")
+	await Boot.settle(get_tree())
+	await _click(Vector2i(8, 8))
+	await Boot.settle(get_tree())
+	var guest_sent := _objectives_sent(wire)
+	assert_array(guest_sent).override_failure_message("the guest defender pick sent no objectives").is_not_empty()
+	var objectives: Array = (guest_sent.back() as Dictionary)["objectives"]
+	assert_int(objectives.size()).is_equal(1)
+	var guest_obj: Vector3 = _main.terrain_overlay.get_objectives()[0]
+
+	_ed.mission_objectives.clear()
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives([])
+	wire.is_host = true
+	MapHost.deliver_objectives(_main, 2, objectives)
+	await Boot.settle(get_tree())
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the host editor did not keep the guest's marker").is_equal(1)
+	assert_int(_main.terrain_overlay.get_objectives().size()).override_failure_message("the host view lost the guest's marker").is_equal(1)
+
+	var table: Dictionary = _main.save_manager._serialize_table()
+	var host_objs: Array = table.get("mission_objectives", [])
+	assert_int(host_objs.size()).override_failure_message("the host's rejoin state has no marker").is_equal(1)
+
+	_ed.mission_objectives.clear()
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives([])
+	wire.is_host = false
+	_main.save_manager._deserialize_table(table)
+	await Boot.settle(get_tree())
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the rejoin lost the marker in the guest editor").is_equal(1)
+	var guest_after: Array = _main.terrain_overlay.get_objectives()
+	assert_int(guest_after.size()).override_failure_message("the rejoin lost the marker on the guest table").is_equal(1)
+	if not guest_after.is_empty():
+		assert_bool((guest_after[0] as Vector3).is_equal_approx(guest_obj)).override_failure_message("the rejoin moved the marker").is_true()
+
+
+## A host marker added during a guest pick survives the guest's next click: both tables hold A, B and C.
+func test_a_host_marker_added_during_a_guest_pick_survives_the_next_guest_click() -> void:
+	await _open_offline()
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	MapHost.set_pick(_main, "defender")
+	await Boot.settle(get_tree())
+	await _click(Vector2i(8, 8))
+	await Boot.settle(get_tree())
+	var guest_sent := _objectives_sent(wire)
+	var guest_a_packet: Array = (guest_sent.back() as Dictionary)["objectives"]
+	var a_world: Vector3 = _main.terrain_overlay.get_objectives()[0]
+	var a_in := Vector2(a_world.x, a_world.z) / 0.0254
+
+	_ed.mission_objectives.clear()
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives([])
+	wire.is_host = true
+	MapHost.deliver_objectives(_main, 2, guest_a_packet)
+	await Boot.settle(get_tree())
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the host editor did not keep A").is_equal(1)
+
+	var b_in := Vector2(1.5, 1.5)
+	_ed.set_objectives_from_table_inches([a_in, b_in])
+	_ed.grid_container.queue_redraw()
+	MapHost.objectives_changed(_main, _ed.mission_objectives)
+	await Boot.settle(get_tree())
+	var host_packets := _objectives_sent(wire)
+	assert_array(host_packets).override_failure_message("the host did not send A and B").is_not_empty()
+	var host_packet: Array = (host_packets.back() as Dictionary)["objectives"]
+	assert_int(host_packet.size()).is_equal(2)
+
+	wire.is_host = false
+	_ed.mission_objectives.clear()
+	_ed._update_objectives_status()
+	_main.terrain_overlay.update_objectives([])
+	MapHost.deliver_objectives(_main, 1, host_packet)
+	await Boot.settle(get_tree())
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest editor did not keep the host's marker").is_equal(2)
+	MapHost.set_pick(_main, "defender")
+	await Boot.settle(get_tree())
+	await _click(Vector2i(16, 8))
+	await Boot.settle(get_tree())
+	var guest_packet: Array = (_objectives_sent(wire).back() as Dictionary)["objectives"]
+	assert_int(guest_packet.size()).override_failure_message("the guest click did not send A, B and C").is_equal(3)
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest table does not hold A, B and C").is_equal(3)
+	assert_int(_main.terrain_overlay.get_objectives().size()).override_failure_message("the guest view does not hold A, B and C").is_equal(3)
+
+	wire.is_host = true
+	MapHost.deliver_objectives(_main, 2, guest_packet)
+	await Boot.settle(get_tree())
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the host editor lost a marker after the guest's click").is_equal(3)
+	assert_int(_main.terrain_overlay.get_objectives().size()).override_failure_message("the host view lost a marker after the guest's click").is_equal(3)
+
+
 ## An unfinished custom-zone drawing ends when the editor closes or the player becomes a guest: the defender click
 ## places a marker and reaches the host; neither vertex list changes.
 func test_a_guest_defender_marker_does_not_continue_an_unfinished_zone_drawing() -> void:
