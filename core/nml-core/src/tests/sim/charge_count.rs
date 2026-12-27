@@ -11,6 +11,7 @@ fn plain(help: &str, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>, crate::te
     let (mut st, mut statics) = facing(&[], &[], 0, gap, epoch);
     (st.alive[1], st.positions[1], st.wounds[1]) = (0, Vec::new(), Vec::new());
     Rc::make_mut(&mut st.radii)[1].clear();
+    (Rc::make_mut(&mut st.attached)[0], Rc::make_mut(&mut st.attached_to)[1]) = (Vec::new(), None); // a unit that never had a Hero
     statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
     match help {
         "Rapid Charge Mark" => { statics[0].rapid_charge_grant_in = 4.0; st.buffs[2].push(rapid_charge_mark()); }
@@ -83,7 +84,9 @@ fn the_reply_shoots_after_the_whole_advance() {
 #[test]
 fn the_log_names_the_inches_of_this_charge() {
     for (help, epoch, said) in [("Versatile Reach", NEW - 1, 12), ("Versatile Reach", NEW, 14), ("nothing", NEW, 12)] {
-        let (st, statics, ground) = plain(help, if help == "nothing" { 11.5 } else { 13.5 }, epoch);
+        let (mut st, statics, ground) = plain(help, if help == "nothing" { 11.0 } else { 13.5 }, epoch);
+        let first = st.positions[0][0];
+        st.positions[0][1] = [first[0] - 1.3 * IN2M, 0.0, first[2]]; // right behind the first, so he closes in after the landing
         let mut action = buff_action(None);
         (action.kind, action.charge) = (CHARGE, Some("b".into()));
         let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &ground, super::joined_allowance::seams(epoch),
