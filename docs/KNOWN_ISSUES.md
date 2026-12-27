@@ -102,7 +102,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Online against NACHTMAHR.** If you play together against NACHTMAHR, the game makes only one of you wait during its activation. The other player can still activate a unit, move or shoot. Both of you should wait for NACHTMAHR to finish its activation. **0.3.18**
 - **Lost connection during NACHTMAHR’s turn.** If you play together against NACHTMAHR and lose the connection as it activates its last units of the round, one to three of those units may miss all or part of their activation. **0.3.18**
 - **Push during a drag.** If the other player is dragging a unit when you push it, the game undoes the push. **0.3.18**
-- **A click that says “moved back”.** If you click your own unit outside your turn, the game says it moved back. The unit stays put. This also happens on a shared table. **0.3.18**
 - **Wound question left open.** After two minutes the game places any wounds you left unplaced. The question stays open and blocks selection. Right-click once to close it. **0.3.18**
 - **Question card after a lost connection.** A card left behind by a lost link closes when you rejoin. If the link drops just as the question’s two minutes run out, it can stay open although the game has made the choice for you.
 - **Closing and reopening the game.** If you close and reopen the game as a guest during your unit’s activation, you may be able to move it again. **0.3.18**
