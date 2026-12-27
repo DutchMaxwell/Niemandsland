@@ -1673,7 +1673,6 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     {
         return ActStep::Refused { index: at_intent, reason: format!("Shaken: {name} must stay idle.") };
     }
-    let placed = placed.filter(|_| !recovering);   // an idle block stays exactly where it stood
     if rush_blocks_shooting(kind) && shoot.is_some() {
         let own_qs = rule_on(seams.rules_epoch, crate::acts::EPOCH_149_HUMAN_QUICK_SHOT)
             && at.is_some_and(|si| !crate::sim::rush_shooters(statics, state, si, seams.rules_epoch).0.is_empty());

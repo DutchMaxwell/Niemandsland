@@ -268,7 +268,7 @@ fn a_declared_move_that_moved_nothing_is_idle() {
 }
 
 /// The table sends one trail for each model, an empty one for a model that did not walk. A drop within `DROP_FLOOR_IN` is no
-/// move either (`effective_kind`), and the idle block stays exactly where it stood.
+/// move either (`effective_kind`): a Hold leaves the block exactly where it stood.
 #[test]
 fn a_block_that_was_not_walked_is_idle() {
     let (st, statics) = line("aofr");
