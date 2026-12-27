@@ -20,6 +20,7 @@ use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
+mod block_turn;
 pub(crate) mod shaken;
 
 /// One thing the table tells the core during an activation, in order.
@@ -396,7 +397,9 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
     });
     // A Hero's trail can end back at its start. Compare the same models as step_recorded.
     let whole = placed.and_then(|p| with_heroes(state, si, p.len(), rules_epoch));
-    let kind = effective_kind(declared, &whole.as_ref().unwrap_or(state).positions[si], placed);
+    let pose = t.iter().rev().find_map(|input| match input { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
+    let stood = placed.map_or(declared, |p| block_turn::kind(state, si, declared, p, pose, rules_epoch));
+    let kind = effective_kind(stood, &whole.as_ref().unwrap_or(state).positions[si], placed);
     let profile = &statics[state.roster.profile[si]];
     if !rush_blocks_shooting(kind)
         || !crate::sim::rush_shooters(statics, state, si, rules_epoch).0.is_empty()
@@ -1094,7 +1097,8 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
     }
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
-            return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
+            let mode = block_turn::kind(state, si, drop.mode, &drop.placed, Some(pose), seams.rules_epoch);
+            return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, mode), enforce, slack_in);
         }
     }
     check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
@@ -1735,7 +1739,13 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     // the unit, and a unit that stays with its Hero is a Hold.
     let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams.rules_epoch));
     let start = at.map_or(&[][..], |i| whole.as_ref().unwrap_or(state).positions[i].as_slice());
-    let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
+    let block_pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
+    // A block that only turned has held: that is also the declared Hold an Indirect waiver asks for.
+    let stood = match (at, &placed) {
+        (Some(i), Some((p, _))) => block_turn::kind(state, i, declared, p, block_pose, seams.rules_epoch),
+        _ => declared,
+    };
+    let kind = if teleport.is_some() { declared } else { effective_kind(stood, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     if exited && declared == CHARGE && enforce {
@@ -2049,7 +2059,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let reached_shots = std::cell::RefCell::new(Vec::new());
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
-            tray.indirect_held = crate::unit::indirect_hold(declared, seams.rules_epoch);
+            tray.indirect_held = crate::unit::indirect_hold(stood, seams.rules_epoch);
             for &(target, model) in &picks {
                 tray.offer_split_takedown(target, model);
             }
@@ -7784,6 +7794,10 @@ mod token_drain_tests;
 #[cfg(test)]
 #[path = "tests/activation_shaken_pivot.rs"]
 mod shaken_pivot_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_block_turn.rs"]
+mod block_turn_tests;
 
 #[cfg(test)]
 #[path = "tests/activation_split_takedown.rs"]
