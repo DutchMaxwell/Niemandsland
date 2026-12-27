@@ -1773,6 +1773,7 @@ mod band_parts;
 mod hero_drop;
 mod joined_allowance;
 mod charge_count;
+mod charge_counts_the_hero;
 mod joined_charge;
 mod joined_charge_offer;
 mod breath_attack;
