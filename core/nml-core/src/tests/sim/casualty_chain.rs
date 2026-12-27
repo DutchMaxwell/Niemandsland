@@ -195,7 +195,7 @@ fn two_models_with_a_joined_hero_keep_their_chain_from_the_chain_count_epoch() {
     assert_eq!(survivor_x(e), vec![0.0574], "one wound lands: the middle model stays beside the Hero");
 }
 
-/// The table's door (`NmlCore.casualty_chain_order` -> `casualty::chain_order_over`) carries no epoch, so it keeps its own
+/// The table's door (`NmlCore.casualty_chain_order` -> `casualty::chain_order_over`) uses the epoch only for base turns. It keeps its own
 /// short cut on the casualty unit's count at every epoch: the same three bodies with an order of two slots come back in value
 /// order. Only `chain_casualty_order` from `EPOCH_183_CHAIN_CASUALTY_COUNT` runs the pick over the whole group.
 #[test]

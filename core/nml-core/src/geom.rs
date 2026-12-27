@@ -268,16 +268,8 @@ pub const SHAPE_EPSILON_M: f64 = 0.00001;
 /// is what the table does: `shape_for_model` (:267-278) has no RECT branch and
 /// measures a `base_is_square` unit off `base_size_round`.
 ///
-/// FACING: `shape_for_model` takes `yaw` from `model.node.global_rotation.y`,
-/// and the capture carries no per-model rotation. It does not have to: nothing
-/// on the AI path ever writes a model node's rotation (`SoloController` only
-/// ever assigns `global_position`; the oval alignment
-/// `OPRArmyManager._align_to_oval_long_axis` :2539 turns the GLB CHILD inside
-/// the wrapper, never the wrapper the ModelInstance points at). So every AI-
-/// moved base stands yaw 0 — axis-aligned, `base_w_mm` along world X and
-/// `base_d_mm` along world Z — and that is what the header's two axes mean.
-/// The field is kept because the math is the table's whole function, and a
-/// hand-dragged model in a human game DOES turn (`ObjectManager` :1597).
+/// The profile gives the local axes. A loose oval keeps its facing through a
+/// move, so a candidate uses the living model's recorded yaw (State::shape_at).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum BaseShape {
     #[default]
@@ -345,7 +337,7 @@ impl Footprint {
     /// centre to the boundary along the unit world-XZ direction `dir`. The
     /// ellipse radius along a local direction is `(a*b) / sqrt(b^2 lx^2 + a^2 lz^2)`.
     #[inline]
-    fn support_extent(self, dir: [f32; 2]) -> f64 {
+    pub(crate) fn support_extent(self, dir: [f32; 2]) -> f64 {
         let (sx, sz, yaw) = match self {
             Footprint::Round(r) => return r,
             Footprint::Oval { sx, sz, yaw } => (sx, sz, yaw),
@@ -408,16 +400,34 @@ pub fn edge_gap_shaped_in(
     b_shape: BaseShape,
     default_radius: f64,
 ) -> f64 {
-    if matches!(a_shape, BaseShape::Round) && matches!(b_shape, BaseShape::Round) {
+    edge_gap_by_model_in(a_pos, a_radii, |_| a_shape, b_pos, b_radii, |_| b_shape, default_radius)
+}
+
+/// Each side is one profile, but its models may face different directions.
+/// For a slice of a unit, map the slice index back to the living model.
+pub(crate) fn edge_gap_by_model_in(
+    a_pos: &[[f64; 3]],
+    a_radii: &[f64],
+    a_shape: impl Fn(usize) -> BaseShape,
+    b_pos: &[[f64; 3]],
+    b_radii: &[f64],
+    b_shape: impl Fn(usize) -> BaseShape,
+    default_radius: f64,
+) -> f64 {
+    if a_pos.is_empty() || b_pos.is_empty() {
+        return f64::INFINITY;
+    }
+    if matches!(a_shape(0), BaseShape::Round) && matches!(b_shape(0), BaseShape::Round) {
         return edge_gap_in(a_pos, a_radii, b_pos, b_radii, default_radius);
     }
     let mut best = f64::INFINITY;
     for (ai, pa) in a_pos.iter().enumerate() {
         let pa = to_f32(*pa);
         let ra = a_radii.get(ai).copied().unwrap_or(default_radius);
+        let sa = a_shape(ai);
         for (bi, pb) in b_pos.iter().enumerate() {
             let rb = b_radii.get(bi).copied().unwrap_or(default_radius);
-            let gap = pair_gap_m(pa, ra, a_shape, to_f32(*pb), rb, b_shape);
+            let gap = pair_gap_m(pa, ra, sa, to_f32(*pb), rb, b_shape(bi));
             if gap < best {
                 best = gap;
             }
