@@ -17044,7 +17044,9 @@ pub(crate) fn band_parts(
     let vr_on = seams.versatile_reach || rule_on(seams.rules_epoch, 1);
     let vr = versatile_reach_charge_in(statics, next, si, kind, ci, bounding_in, vr_on, seams.rules_epoch);
     let gs = grounded_speed_bonus_in(statics, state, si, cover, seams.rules_epoch, kind);
-    let feat = speed_feat_band_in(statics, next, si, kind, seams);
+    // The unit spends its squad's Speed Feat; a joined Hero's own one is not used yet.
+    let joined = next.attached_to[si].is_some() && crate::model_allowance::by_member(next, si, seams.rules_epoch);
+    let feat = if joined { 0.0 } else { speed_feat_band_in(statics, next, si, kind, seams) };
     let buff = live_move_bonus_in(next, statics, si, kind, seams.rules_epoch);
     let grant = solo_move_grant_delta_in(statics, next, si, kind, seams.rules_epoch, seams.bands_prefolded, trace);
     let rapid_mark = rapid_charge_mark_bonus_in(statics, next, si, ci, kind, seams.rules_epoch);
@@ -17058,7 +17060,9 @@ pub(crate) fn band_parts(
         CHARGE => b.rush,
         _ => 0.0,
     };
-    let cmd = command_musician_in(statics, next, si, kind, seams.rules_epoch).0;
+    let moving = matches!(kind, ADVANCE | RUSH | CHARGE);
+    let cmd = command_musician_in(statics, next, si, kind, seams.rules_epoch).0
+        + if moving { crate::model_allowance::musician_beside_in(next, si, seams.rules_epoch) } else { 0.0 };
     BandParts { base, bounding: bounding_in, vr, gs, feat, buff, grant, rapid_mark, cmd }
 }
 
@@ -17245,7 +17249,9 @@ fn resolve_with(
     // EPOCH_19 — the granted SOLO move family, folded for real at the spend
     // (see `solo_move_grant_delta_in`): the same live read the census loop
     // below only logs below the gate.
-    let parts = band_parts(statics, state, &next, si, kind, ci, bounding_in, cover, seams, true);
+    let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch,
+        |u| band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, false).total());
+    let parts = band_parts(statics, state, &next, slowest, kind, ci, bounding_in, cover, seams, true);
     let (gs_in, feat_in, rapid_mark_in) = (parts.gs, parts.feat, parts.rapid_mark);
     if feat_in != 0.0 {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
@@ -17259,7 +17265,9 @@ fn resolve_with(
         );
     }
     let band_in = parts.total();
-    if let (Some(line), Some((tray, shot))) = (command_musician_in(statics, &next, si, kind, seams.rules_epoch).1, dice.as_mut()) {
+    let musician = command_musician_in(statics, &next, si, kind, seams.rules_epoch).1
+        .or_else(|| (parts.cmd > 0.0).then(|| format!("Musician: {} moves +1\"", statics[pi_s].name))); // another member's (AoF)
+    if let (Some(line), Some((tray, shot))) = (musician, dice.as_mut()) {
         // ruling D17: the Musician's inch, given, taken back or gone with its bearer
         say_rule(tray, "musician", state.player[si], || line.clone());
         shot.log.push(line);
@@ -17295,7 +17303,7 @@ fn resolve_with(
         if let Some((_, shot)) = dice.as_mut() {
             shot.log.push(format!(
                 "Grounded Speed: {} \u{2014} +{gs_in:.0}\" band (most models within 1\" of terrain)",
-                statics[pi_s].name
+                statics[if slowest == si { pi_s } else { next.roster.profile[slowest] }].name
             ));
         }
     }

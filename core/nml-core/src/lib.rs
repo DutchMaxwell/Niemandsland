@@ -37,6 +37,7 @@ pub mod limited;
 pub mod logline;
 pub mod menu;
 pub mod mission;
+pub mod model_allowance;
 pub mod mods;
 pub mod mv;
 pub mod objectives;
