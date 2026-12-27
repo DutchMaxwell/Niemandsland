@@ -175,20 +175,30 @@ fn a_regiments_joined_hero_in_the_front_row_belongs_to_its_blocks_rectangle() {
 
 #[test]
 fn a_loose_turned_oval_beside_a_wall_keeps_the_old_bounding_circle_verdict_at_199() {
-    let oval = SettleShapeGeom {
-        oval: true,
-        square: false,
-        radius: 0.0,
-        semi_x: 0.03,
-        semi_z: 0.0175,
-        yaw: crate::geom::base_turn(std::f32::consts::FRAC_PI_2, crate::acts::CURRENT_RULES_EPOCH),
+    let spec = UnitSpec {
+        model_shapes: vec![ModelShape { is_oval: true, w_mm: 60, d_mm: 35, tough: 1, n: 1 }],
+        facing_rad: std::f64::consts::FRAC_PI_2,
+        ..Default::default()
     };
     let mut u = unit(&[(0.0, -0.45)]);
-    u.geoms = vec![oval];
+    u.geoms = settle_shape_geoms(&spec, crate::acts::CURRENT_RULES_EPOCH);
     let wall: crate::deployment::WallSeg = [[0.022, -0.55], [0.022, -0.35]];
-    let v = judge_with(&[u], &[1], &[wall], &[]);
+    let v = settle_verdicts(&[u], &[1], &[9.0], &empty_board(), &[wall], &[], crate::acts::CURRENT_RULES_EPOCH);
     assert_eq!(v[0].forbidden_rest, 1, "a loose turned oval keeps the old bounding-circle wall verdict: {v:?}");
     assert_eq!(v[0].reasons(), vec!["forbidden rest"]);
+}
+
+#[test]
+fn loose_round_bases_that_touch_at_the_tolerance_keep_the_old_overlap_warning_at_199() {
+    let shape = |mm: i64| ModelShape { is_oval: false, w_mm: mm, d_mm: mm, tough: 1, n: 1 };
+    let spec = |mm: i64| UnitSpec { model_shapes: vec![shape(mm)], facing_rad: 0.0, ..Default::default() };
+    let mut a = unit(&[(0.0, -0.5)]);
+    let mut b = unit(&[(0.0625, -0.5)]);
+    a.geoms = settle_shape_geoms(&spec(51), crate::acts::CURRENT_RULES_EPOCH);
+    b.geoms = settle_shape_geoms(&spec(75), crate::acts::CURRENT_RULES_EPOCH);
+    let v = settle_verdicts(&[a, b], &[1, 1], &[9.0, 9.0], &empty_board(), &[], &[], crate::acts::CURRENT_RULES_EPOCH);
+    assert_eq!(v[0].overlap_other, 1, "the first loose round base keeps the overlap at the old tolerance: {v:?}");
+    assert_eq!(v[0].reasons(), vec!["overlaps another unit"]);
 }
 
 #[test]

@@ -3558,9 +3558,9 @@ impl SettleShapeGeom {
         let (oval, radius, semi_x, semi_z) = if square {
             (false, 0.0, w_mm as f64 / 2000.0, d_mm as f64 / 2000.0)
         } else if is_oval {
-            (true, 0.0, w_mm as f64 / 2000.0 * scale, d_mm as f64 / 2000.0 * scale)
+            (true, 0.0, (w_mm as f64 / 2.0) * 0.001 * scale, (d_mm as f64 / 2.0) * 0.001 * scale)
         } else {
-            (false, long / 2000.0 * scale, 0.0, 0.0)
+            (false, long / 2.0 * 0.001 * scale, 0.0, 0.0)
         };
         SettleShapeGeom { oval, square, radius, semi_x, semi_z, yaw: yaw as f32 }
     }

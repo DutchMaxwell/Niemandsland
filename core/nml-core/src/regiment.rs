@@ -625,7 +625,8 @@ pub fn obb_signed_gap_m(a: &Obb, b: &Obb) -> f64 {
 /// The closest-point gap (metres) between a rectangle and a round base of radius `r_m` centred on `c`; 0 when they touch
 /// or overlap.
 pub fn obb_disc_gap_m(a: &Obb, c: [f64; 2], r_m: f64) -> f64 {
-    obb_signed_disc_gap_m(a, c, r_m).max(0.0)
+    let d = if obb_holds_m(a.c, a.he, a.yaw, c) { 0.0 } else { edges(a).iter().map(|&(p, q)| point_seg_m(c, p, q)).fold(f64::INFINITY, f64::min) };
+    (d - r_m).max(0.0)
 }
 
 /// The signed edge gap (metres) between a rectangle and a round base of radius `r_m` centred on `c`; negative when the
@@ -646,7 +647,19 @@ pub fn obb_signed_disc_gap_m(a: &Obb, c: [f64; 2], r_m: f64) -> f64 {
 /// own x and z, turned by `yaw` (Godot's `rotation.y`); 0 when they touch or overlap. It is the widest strip that fits
 /// between the two over all directions: 64 of them, the best one refined.
 pub fn obb_oval_gap_m(a: &Obb, c: [f64; 2], semi: [f64; 2], yaw: f64) -> f64 {
-    obb_signed_oval_gap_m(a, c, semi, yaw).max(0.0)
+    let (corners, (s, co)) = (edges(a).map(|e| e.0), yaw.sin_cos());
+    let strip = |k: f64| {
+        let (uz, ux) = (k * std::f64::consts::TAU / 64.0).sin_cos();
+        let oval = (semi[0] * (ux * co - uz * s)).hypot(semi[1] * (ux * s + uz * co));
+        corners.iter().map(|p| (p[0] - c[0]) * ux + (p[1] - c[1]) * uz).fold(f64::INFINITY, f64::min) - oval
+    };
+    let mut k = (0..64).map(f64::from).max_by(|&i, &j| strip(i).total_cmp(&strip(j))).unwrap_or(0.0);
+    let mut step = 0.5;
+    for _ in 0..40 {
+        k = [k - step, k, k + step].into_iter().max_by(|&i, &j| strip(i).total_cmp(&strip(j))).unwrap_or(k);
+        step *= 0.6;
+    }
+    strip(k).max(0.0)
 }
 
 /// The signed strip (metres) between a rectangle and an oval base; negative when the oval overlaps the rectangle.
