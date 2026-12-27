@@ -33,11 +33,12 @@ pub struct Ask<'a> {
 }
 
 /// The distance of a charge as the table hands it over: inches for the whole unit, or `{unit key: inches}` where a joined Hero and his squad
-/// go each their own (`activation_bands`' `charge_own`). `None`: not a finite nonnegative number, or a key the board does not know.
+/// go each their own (`activation_bands`' `charge_own`). `None`: not a finite nonnegative number, a key the board does not know, or no entry.
 pub fn given(state: &State, band: &Variant) -> Option<ChargeBand> {
     let inches = |v: &Variant| v.try_to::<f64>().or_else(|_| v.try_to::<i64>().map(|i| i as f64)).ok().filter(|x| x.is_finite() && *x >= 0.0);
     let Ok(own) = band.try_to::<VarDictionary>() else { return inches(band).map(Into::into) };
-    own.iter_shared().map(|(unit, v)| Some((*state.roster.index.get(unit.to_string().as_str())?, inches(&v)?))).collect::<Option<Vec<_>>>().map(|own| ChargeBand { far_in: f64::INFINITY, own })
+    own.iter_shared().map(|(unit, v)| Some((*state.roster.index.get(unit.to_string().as_str())?, inches(&v)?))).collect::<Option<Vec<_>>>()
+        .filter(|own| !own.is_empty()).map(|own| ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own })
 }
 
 /// `given` for a move: members with the same distance move as one.
