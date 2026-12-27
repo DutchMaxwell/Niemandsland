@@ -1177,6 +1177,16 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     Check::Ok { lines: drop_line.chain(jump_lines).chain([LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail }]).collect() }
 }
 
+/// Is unit `si`'s placed Charge judged by the block search (spec RG-16c)? The search needs the board.
+pub(crate) fn judged_as_block_charge(state: &State, si: usize, seams: Seams, terrain: &Terrain) -> bool {
+    terrain.is_valid() && crate::mv::block::closes_as_block(state, si, seams.rules_epoch)
+}
+
+/// The inches that search is given on the activation step, for the check and the landing alike.
+pub(crate) fn block_charge_band_in(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain) -> f64 {
+    allowance(statics, state, si, seams, terrain).charge + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN
+}
+
 /// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
 /// one block (`regiment_move::check`), then asks the block's terrain (`regiment_terrain::block_terrain`, the mover's
 /// reading too). The host's walk over both legs, climbs included, is held to the
@@ -1197,6 +1207,24 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     };
     let ((s, c), a, deep) = (pose.facing_rad.sin_cos(), pose.anchor, b.half_extents[1]);
     let to = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
+    // a drop that also names where the models stand must stand them where the pose puts them
+    let off = |(a, z): (&[f64; 3], &[f64; 3])| (a[0] - z[0]).hypot(a[2] - z[2]) > PLACED_OFF_POSE_IN * INCHES_TO_METERS;
+    let stray = |want: &[[f64; 3]]| !drop.placed.is_empty() && (drop.placed.len() != want.len() || drop.placed.iter().zip(want).any(off));
+    let astray = || Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
+    // From 205 a player's charge is judged as the computer's own: the search's end, or one as good (spec RG-16c).
+    if let Some(ti) = drop.target.filter(|_| kind == CHARGE && judged_as_block_charge(state, si, seams, terrain)) {
+        match crate::mv::block::placed_charge(state, terrain, si, ti, &pose, full + slack_in, seams.rules_epoch) {
+            Some(Ok(land)) => {
+                if crate::regiment_move::stood(state, si, to).is_some_and(|st| stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| st.positions[u].clone()).collect::<Vec<_>>())) {
+                    return astray();
+                }
+                let line = |text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None };
+                return Check::Ok { lines: land.notes.lines.into_iter().map(line).collect() };
+            }
+            Some(Err(reason)) if enforce => return Check::Refused { reason },
+            _ => {}
+        }
+    }
     // not enforced: the path is solved at any length, the overrun below names itself in one line
     let reach = if enforce { full + slack_in } else { f64::MAX };
     // AoF: Regiments army books 3.6.1, Quick Shot: a Rush may move sideways or back too, up to half its move
@@ -1211,10 +1239,8 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         Ok(walk) => walk,
         Err(reason) => return Check::Refused { reason },
     };
-    // a drop that also names where the models stand must stand them where the pose puts them
-    let off = |(a, z): (&[f64; 3], &[f64; 3])| (a[0] - z[0]).hypot(a[2] - z[2]) > PLACED_OFF_POSE_IN * INCHES_TO_METERS;
-    if !drop.placed.is_empty() && (drop.placed.len() != mv.placed.len() || drop.placed.iter().zip(&mv.placed).any(off)) {
-        return Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
+    if stray(&mv.placed) {
+        return astray();
     }
     let (mut lines, walked, difficult, strode) = (walk.lines, walk.walked_in, walk.difficult, walk.strode);
     let (x, ahead) = (walked.into_iter().fold(0.0, f64::max), mv.path.ahead());
@@ -1861,7 +1887,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         // From `EPOCH_115_PLACED_CHARGE` the placed CHARGE is the landing (sim.rs), so it must reach base contact; below it
         // the core makes its own charge move and the placement is not checked for contact (recorded replays unchanged).
-        if kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
+        // A block's charge passed the search's own check above; its target may still have to close up, so no gap is read here.
+        let searched = enforce && pose.is_some() && judged_as_block_charge(state, si, seams, terrain);
+        if kind == CHARGE && !searched && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
             if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = placed_state(state, si, p, seams);
                 // Only live placement brings landing geometry. Check contact after the same validated jump as combat.

@@ -308,6 +308,8 @@ fn seats_at(state: &State, u: usize, start_frontage: usize, frontage: usize) -> 
 }
 
 /// The slots of block `u`'s own models, now `b`, as they stand with its living joined heroes: the places its frame reads.
+/// The tests hold the door's places against them; a move keeps each model where it stands.
+#[cfg(test)]
 pub(crate) fn own_slots(state: &State, u: usize, b: &Block) -> Vec<[f64; 2]> {
     let (seats, heroes) = seats_at(state, u, usize::from(b.start_frontage), usize::from(b.frontage));
     let bases: Vec<[f64; 2]> = heroes.iter().map(|&h| base_m(state, h).into()).collect();
