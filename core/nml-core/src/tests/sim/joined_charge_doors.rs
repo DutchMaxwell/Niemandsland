@@ -95,6 +95,9 @@ fn a_table_of_distances_names_exactly_the_living_members() {
         (None, 0, &[(0, 12.0), (2, 12.0)], NEW, format!("{} does not charge with {}", name(2), name(0))),
         (Some(1), 0, &both, NEW, format!("{} does not charge with {}", name(1), name(0))),
         (None, 0, &both, NEW - 1, format!("{} does not charge with {}", name(1), name(0))),
+        (None, 0, &[(0, 12.0), (1, 16.0), (0, 12.0)], NEW, format!("more than one distance for a member of {}", name(0))),
+        (None, 0, &[(0, 12.0), (0, 16.0)], NEW - 1, format!("more than one distance for a member of {}", name(0))),
+        (None, 2, &[(2, 12.0), (2, 12.0)], NEW, format!("more than one distance for a member of {}", name(2))),
         (None, 2, &[(2, 12.0), (0, 1.0)], NEW, format!("{} does not charge with {}", name(0), name(2))),
     ] {
         assert_eq!(read(fallen, u, own, epoch), Err(wanted), "{own:?} for {u} at {epoch}, fallen {fallen:?}");

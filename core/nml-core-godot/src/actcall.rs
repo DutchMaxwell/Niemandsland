@@ -414,8 +414,7 @@ pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, ta
 /// the caller's band of each once Versatile Reach is picked, `gap_in` the gap of the one the door's other numbers belong to.
 fn each_own(d: &mut VarDictionary, state: &State, versus: Option<&nml_core::activation::ChargeVs>) {
     let Some((c, gap)) = versus.and_then(|c| Some((c, c.gap?))) else { return };
-    d.set("gap_in", gap);
-    d.set("versatile_in", c.versatile);
+    for (k, v) in [("gap_in", gap), ("versatile_in", c.versatile)] { d.set(k, v); }
     d.set("charge_own", &own_of(state, &c.own));
     d.set("picked_own", &own_of(state, &c.picked));
 }

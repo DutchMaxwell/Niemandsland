@@ -138,8 +138,8 @@ func _terrain(walls: Array = [], cells: Array = []) -> Dictionary:
 			"grid_size_inches": 3.0, "inches_to_meters": IN2M}}
 
 
-## Why each of the five doors that read a charge distance refuses `band` for u0 against u1 on the board `st`, "" where it reads it.
-func _doors_say(st: Dictionary, band: Variant, epoch: int) -> Dictionary:
+## Why each of the five doors that read a charge distance refuses `band` for `me` against u1 on the board `st`, "" where it reads it.
+func _doors_say(st: Dictionary, band: Variant, epoch: int, me := "u0") -> Dictionary:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var profiles := {}
 	for uid: String in st["units"]:
@@ -149,20 +149,22 @@ func _doors_say(st: Dictionary, band: Variant, epoch: int) -> Dictionary:
 	assert_bool(core.reach_board_adopt(h)).is_true()
 	var to := Vector3(8.0 * IN2M, 0.0, 0.0)
 	var origins := PackedVector3Array()
-	for uid: String in ["u0", "u2"]:
+	for uid: String in [me, "u2"]:
 		for at: Array in (st["units"][uid]["positions"] if st["units"].has(uid) else []):
 			origins.append(Vector3(at[0], at[1], at[2]))
 	var answers := {
-		"charge_vs_board": core.charge_vs_board("u0", "u1", band, epoch),
-		"charge_reach": core.charge_reach(h, "u0", "u1", band, epoch),
-		"charge_gate": core.charge_gate(h, "u0", "u1", band, 8.0, Vector3.ZERO, to, true, epoch),
-		"unit_move": core.unit_move(h, "u0", CoreActivation.CAP_CHARGE, to, "u1", band, false, 40, epoch, false),
-		"charge_close_in": core.charge_close_in(h, "u0", "u1", origins, band, epoch)}
+		"charge_vs_board": core.charge_vs_board(me, "u1", band, epoch),
+		"charge_reach": core.charge_reach(h, me, "u1", band, epoch),
+		"charge_gate": core.charge_gate(h, me, "u1", band, 8.0, Vector3.ZERO, to, true, epoch),
+		"unit_move": core.unit_move(h, me, CoreActivation.CAP_CHARGE, to, "u1", band, false, 40, epoch, false),
+		"charge_close_in": core.charge_close_in(h, me, "u1", origins, band, epoch)}
 	core.release(h)
 	var said := {}
 	for door: String in answers:
 		var why := str(answers[door].get("reason", ""))
-		said[door] = why if why.contains("band_in must be") or why.contains("no distance for") or why.contains("does not charge with") else ""
+		var about_the_distance := ["band_in must be", "no distance for", "more than one distance", "does not charge with"].any(
+			func(start: String) -> bool: return why.contains(start))
+		said[door] = why if about_the_distance else ""
 	return said
 
 
@@ -201,6 +203,17 @@ func test_a_table_of_distances_names_exactly_the_living_members(band: Dictionary
 	st["units"]["u0"]["attached"] = ["u2"]
 	st["units"]["u2"] = hero
 	assert_dict(_doors_say(st, band, epoch)).is_equal(_all_say(why))
+
+
+## A member under two spellings of his key has two distances: refused, also where both are the same number.
+@warning_ignore("unused_parameter")
+func test_a_member_named_twice_is_refused(second: float, test_parameters := [[16.0], [12.0]]) -> void:
+	var st := _board_state(8.0)
+	st["units"]["1"] = st["units"]["u0"]
+	st["units"]["1"]["profile"].merge({"unit_id": "1", "name": "1"}, true)
+	st["units"].erase("u0")
+	assert_dict(_doors_say(st, {"1": 12.0, 1: second}, AiActRecorder.rules_epoch, "1")) \
+		.is_equal(_all_say("more than one distance for a member of 1"))
 
 
 func test_core_charge_reach_door_judges_open_wall_and_difficult_corridors() -> void:
