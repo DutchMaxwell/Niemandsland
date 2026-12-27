@@ -1892,7 +1892,7 @@ func _receive_coordinate(payload: Dictionary, peer: int) -> void:
 	if bearer == null or receiver == null or bearer.is_activated or unit_owner_slot(bearer.unit_properties) != _slot_for_peer(peer):
 		return
 	_ensure_solo_controller()
-	if _hotseat_verb_refused(bearer) or _solo_coordinate_gate(bearer) != "":
+	if _hotseat_verb_refused(bearer, _slot_for_peer(peer)) or _solo_coordinate_gate(bearer) != "":
 		return
 	var offer := solo_controller.coordinate_candidates(bearer)
 	var reservation := solo_controller.coordinate_hand_off(offer, receiver, false)
@@ -2143,7 +2143,7 @@ func _solo_activation_open() -> bool:
 	return true
 
 
-func solo_begin_pass(unit: GameUnit) -> void:
+func solo_begin_pass(unit: GameUnit, acting_slot := 0) -> void:
 	var two := _solo_engine_automatic()
 	if two:
 		_ensure_solo_controller()
@@ -2158,7 +2158,7 @@ func solo_begin_pass(unit: GameUnit) -> void:
 	# itself is not an activation, so it needs no session of its own.
 	if _solo_activation_open():
 		return
-	if _hotseat_verb_refused(u):
+	if _hotseat_verb_refused(u, acting_slot):
 		return
 	if _deployment_gate_refuses_start():
 		return   # the gate writes its own refusal line
@@ -2200,7 +2200,7 @@ func _request_delayed_action(payload: Dictionary, peer: int) -> void:
 		return
 	var u := opr_army_manager.get_game_unit_by_id(str(payload.get("unit", "")))
 	if u != null and unit_owner_slot(u.unit_properties) == _slot_for_peer(peer):
-		await solo_begin_pass(u)
+		await solo_begin_pass(u, _slot_for_peer(peer))
 
 
 ## D22 (NML-984): YOUR half of the Speed Feat family (NACHTMAHR's is its endgame spend in
@@ -4009,9 +4009,35 @@ func hotseat_log_refusal(text: String) -> void:
 		battle_log.log_event(BattleLog.Category.GENERAL, text)
 
 
+## Online, only the unit's own seat may start, end or mark its activation. `acting_slot` > 0 is
+## the already-validated sender of a host-side request (a guest's own unit); 0 means this table.
+func _activation_owner_refused(unit: GameUnit, acting_slot := 0) -> bool:
+	if unit == null:
+		return false
+	if acting_slot > 0:
+		return unit_owner_slot(unit.unit_properties) != acting_slot
+	if object_manager != null and object_manager.has_method("_activation_owner_refused"):
+		return bool(object_manager.call("_activation_owner_refused", unit))
+	return false
+
+
+func _activation_owner_refusal_text(unit: GameUnit) -> String:
+	return "%s belongs to the other player" % unit.get_name()
+
+
+func _refuse_foreign_activation(unit: GameUnit) -> bool:
+	if not _activation_owner_refused(unit):
+		return false
+	hotseat_log_refusal(_activation_owner_refusal_text(unit))
+	return true
+
+
 ## Guard for the combat verbs (Shoot/Fight/Cast/Pass): true means the caller must stop.
-func _hotseat_verb_refused(unit: GameUnit) -> bool:
+func _hotseat_verb_refused(unit: GameUnit, acting_slot := 0) -> bool:
 	if _coordinate_blocks(unit):
+		return true
+	if _activation_owner_refused(unit, acting_slot):
+		hotseat_log_refusal(_activation_owner_refusal_text(unit))
 		return true
 	var refusal := hotseat_turn_refusal(unit_owner_slot(unit.unit_properties))
 	if refusal == "":
@@ -4112,6 +4138,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true
 	if _solo_game_finished:
 		return true   # handled: do not fall through to a manual activation
+	if _refuse_foreign_activation(gu):
+		return true
 	if _solo_resuming_reply:
 		_solo_show_toast("Wait for the computer to finish its interrupted activation.")
 		return true
@@ -7096,6 +7124,8 @@ func _solo_models_with_rule(unit: GameUnit, rule: String) -> Vector2i:
 func begin_activation(unit: GameUnit) -> bool:
 	if _solo_game_finished:
 		return false
+	if _refuse_foreign_activation(unit):
+		return false
 	_solo_snapshot_activation_wounds(unit)
 	if unit == null or opr_army_manager == null or solo_controller == null:
 		return false
@@ -9607,6 +9637,8 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	unit = _solo_combat_unit(unit)   # X1: a joined hero's intent belongs to its host unit
 	if _solo_game_finished or unit == null:
 		return
+	if _refuse_foreign_activation(unit):
+		return
 	# X1 belt-and-braces for a stale radial: the menu may have been built before the unit activated.
 	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
 	var refusal: String = CoreActivation.rules_core().targeting_refusal(
@@ -9790,6 +9822,8 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 ## before-attacking beats; execute_intent's source == "player" branch already skips the spell plan and
 ## the overkill ledger for the same reason).
 func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null) -> void:
+	if _refuse_foreign_activation(unit):
+		return
 	if CoreActivation.attack_pending(self) or _core_door_defect(unit, "_run_player_intent"):
 		return
 	var ghosted: int = solo_controller._moving_models(unit).size()
@@ -10094,6 +10128,8 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 ## boost dialog and the AI's counter only name their payers (`boost_sources`, `interference_sources`), a human foe slot is asked
 ## through the core's `interference:` choice (`pools`), and the core pays every token (`CoreActivation.human_cast`).
 func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
+	if _refuse_foreign_activation(unit):
+		return
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
 	if (CoreActivation.cast_payers(solo_controller, member, [threshold])[threshold] as Array).is_empty():   # GF v3.6.1 p.2 Caster: the core prices the attempt
@@ -10616,6 +10652,8 @@ func _solo_split_commit() -> void:
 	_solo_deploy_ui_hide()
 	_solo_end_targeting()
 	if attacker == null or a == null or b == null or _core_door_defect(attacker, "_solo_split_commit"):
+		return
+	if _refuse_foreign_activation(attacker):
 		return
 	if _shaken_attack_refused(attacker):
 		return
@@ -11409,6 +11447,8 @@ func _human_charge_starts(attacker: GameUnit) -> Dictionary:
 
 func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false, declared := -1) -> void:
 	if attacker == null or target == null or dice_roller_control == null or CoreActivation.attack_pending(self):
+		return
+	if _refuse_foreign_activation(attacker):
 		return
 	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
 		return
