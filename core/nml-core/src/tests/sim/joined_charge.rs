@@ -1,5 +1,5 @@
-//! A joined Hero and his squad charge each with their own distance (GF / AoF Core Rules v3.6.1 p. 2, Hero; p. 9, Charge). Every case
-//! is played both ways round: the Hero has the rule and the squad has not, then the other way.
+//! A joined Hero and his squad charge each with their own distance (GF / AoF Core Rules v3.6.1 p. 2, Hero; Advanced Rulebook v3.6.0
+//! p. 9, Charge Moves). Every case is played both ways round: the Hero has the rule and the squad has not, then the other way.
 use super::joined_allowance::{joined, seams};
 use super::*;
 use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
