@@ -228,3 +228,51 @@ fn without_a_board_the_way_is_the_straight_one() {
         assert!((walked - 8.0_f64.sqrt()).abs() < 0.01, "epoch {epoch}: {walked}");
     }
 }
+
+/// A Regiments block: nine 25 mm models five abreast and a joined Hero on a 50 mm base, 13 cells in three ranks. Answers the
+/// game and the placement: `ahead` inches on, a turn of 90 degrees, `aside` inches on.
+fn placed_block(ahead: f64, aside: f64) -> (Game, Input) {
+    let (mut st, mut stats) = crate::sim::tests::volley_landings::volley_line();
+    let mut list = st.profiles.list.clone();
+    for (unit, mm) in [(0, 25.0), (1, 50.0)] {
+        let p = &mut list[st.roster.profile[unit]];
+        (p.game_system, p.base_w_mm, p.base_d_mm) = ("aofr".into(), mm, mm);
+    }
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    (st.wounds[0], st.alive[0], stats[0].model_count) = (vec![1; 9], 9, 9);
+    stats[0].bounding_place = Some(crate::unit::PlaceSpec { name: "Bounding".into(), dice: 1, plus: 0.0 });
+    std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 9];
+    st.positions[0] = (0..9).map(|i| [f64::from(i % 3) * 0.025, 0.0, -f64::from(i / 3) * 0.025]).collect();
+    st.positions[1] = vec![[0.075, 0.0, -0.0125]];
+    st.positions[2] = vec![[0.0, 0.0, 14.0 * IN2M], [0.03, 0.0, 14.0 * IN2M]];
+    (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![1], vec![], vec![], vec![]]), std::rc::Rc::new(vec![None, Some(0), None, None]));
+    st.regiment = vec![None; 4];
+    st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: 0.0, anchor: [0.0; 3], frontage: 5, start_models: 9 });
+    let from = crate::regiment::block(&st, 0).unwrap();
+    assert!((from.half_extents[1] - 0.0375).abs() < 1e-9, "three ranks: {:?}", from.half_extents);
+    let centre = [from.centre[0] + aside * IN2M, from.centre[1], from.centre[2] + ahead * IN2M];
+    let to = crate::regiment::Block { centre, facing_rad: std::f64::consts::FRAC_PI_2, ..from };
+    let at = st.positions[0].iter().chain(&st.positions[1]).map(|p| to.to_world(from.to_local(*p))).collect();
+    let pose = Some(crate::activation::BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad });
+    ((st, stats, flat_board()), Placed { pose, at, trails: vec![] })
+}
+
+/// The block is measured in its own formation, the Hero in it: a pivot is no step, and 0.2" on, a turn and 1.6" on are
+/// 1.8" of a roll of 2, so it holds and may shoot. Asked of the open placement and of the activation's end.
+#[test]
+fn a_block_with_a_large_hero_keeps_its_depth() {
+    let seams = Seams { rules_epoch: ON, moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true, ..melee_seams() };
+    for (ahead, aside, steps) in [(0.0, 0.0, false), (0.2, 1.6, true)] {
+        let ((st, stats, ground), placed) = placed_block(ahead, aside);
+        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 2.0 };
+        let mut t = vec![Begin, paid, placed];
+        assert_eq!(crate::activation::stepped_on_hold(&st, 0, RUSH, &t, seams, &ground), steps, "open, {aside}");
+        let refusal = crate::activation::rush_shot_refusal_at(&stats, &st, 0, RUSH, &t, seams, &ground);
+        assert_eq!(refusal.is_none(), steps, "aim, {aside}: {refusal:?}");
+        t.push(Intent { kind: RUSH, shoot: steps.then(|| "b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None });
+        let end = drive_charge_at(seams, &stats, &st, &ground, t, |_, n| vec![6; n]);
+        assert!(matches!(end, ActStep::Done { .. }), "end, {aside}: {end:?}");
+        let want: Vec<String> = steps.then(|| "Bounding: a moves 1.8\" and still holds".to_string()).into_iter().collect();
+        assert_eq!(told(&end).0, want, "{aside}");
+    }
+}

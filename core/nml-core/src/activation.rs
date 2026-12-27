@@ -391,15 +391,15 @@ pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, decla
 /// The kind the open placement of `t` makes of `declared`: the way walked under a rolled activation move first
 /// (`rolled_hold`: a walk out and home again is a move too), else the two ends (`effective_kind`).
 fn placed_kind(state: &State, si: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> (i64, Way) {
-    let placed = t.iter().rev().find_map(|x| match x { Input::Placed { at, .. } => Some(at.as_slice()), _ => None });
+    let placed = t.iter().rev().find_map(|x| match x { Input::Placed { at, pose, .. } => Some((at.as_slice(), pose.is_some())), _ => None });
     // A Hero's trail can end back at its start. Compare the same models as step_recorded.
-    let whole = placed.and_then(|p| with_heroes(state, si, p.len(), seams.rules_epoch));
-    let state = whole.as_ref().unwrap_or(state);
-    let way = rolled_hold::way(state, si, declared, t, seams, terrain);
+    let whole = placed.and_then(|(p, _)| with_heroes(state, si, p.len(), seams.rules_epoch));
+    let joined = whole.as_ref().unwrap_or(state);
+    let way = rolled_hold::way(if placed.is_some_and(|p| p.1) { state } else { joined }, si, declared, t, seams, terrain); // a block keeps its formation
     let kind = match way {
         Way::Stepped(_) => HOLD,
         Way::Over => declared,
-        Way::Unmeasured => effective_kind(declared, &state.positions[si], placed),
+        Way::Unmeasured => effective_kind(declared, &joined.positions[si], placed.map(|p| p.0)),
     };
     (kind, way)
 }
