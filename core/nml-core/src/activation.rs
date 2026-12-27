@@ -1177,6 +1177,16 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     Check::Ok { lines: drop_line.chain(jump_lines).chain([LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail }]).collect() }
 }
 
+/// Is unit `si`'s placed Charge judged by the block search (spec RG-16c)? The search needs the board.
+pub(crate) fn judged_as_block_charge(state: &State, si: usize, seams: Seams, terrain: &Terrain) -> bool {
+    terrain.is_valid() && crate::mv::block::closes_as_block(state, si, seams.rules_epoch)
+}
+
+/// The inches that search is given on the activation step, for the check and the landing alike.
+pub(crate) fn block_charge_band_in(statics: &[UnitStatic], state: &State, si: usize, bounding_in: f64, seams: Seams, terrain: &Terrain) -> f64 {
+    allowance(statics, state, si, seams, terrain).charge + bounding_in + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN
+}
+
 /// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
 /// one block (`regiment_move::check`), then asks the block's terrain (`regiment_terrain::block_terrain`, the mover's
 /// reading too). The host's walk over both legs, climbs included, is held to the
@@ -1188,15 +1198,34 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     use crate::regiment_move::{check, Band, Mode, Pose};
     let us = &statics[state.roster.profile[si]];
     let al = allowance(statics, state, si, seams, terrain);
+    // spec RG-07: the inches rolled at the activation's start (Bounding) are part of every move band
     let (mode, full) = match kind {
         HOLD => (Mode::Hold, 0.0),
-        ADVANCE => (Mode::Advance, al.advance),
-        RUSH => (Mode::Rush, al.rush),
-        CHARGE => (Mode::Charge, al.charge),
+        ADVANCE => (Mode::Advance, al.advance + drop.bounding_in),
+        RUSH => (Mode::Rush, al.rush + drop.bounding_in),
+        CHARGE => (Mode::Charge, al.charge + drop.bounding_in),
         _ => return Check::Refused { reason: "movement mode not declared".to_string() },
     };
     let ((s, c), a, deep) = (pose.facing_rad.sin_cos(), pose.anchor, b.half_extents[1]);
     let to = Pose { centre: [a[0] - s * deep, a[1], a[2] - c * deep], facing_rad: pose.facing_rad };
+    // a drop that also names where the models stand must stand them where the pose puts them
+    let off = |(a, z): (&[f64; 3], &[f64; 3])| (a[0] - z[0]).hypot(a[2] - z[2]) > PLACED_OFF_POSE_IN * INCHES_TO_METERS;
+    let stray = |want: &[[f64; 3]]| !drop.placed.is_empty() && (drop.placed.len() != want.len() || drop.placed.iter().zip(want).any(off));
+    let astray = || Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
+    // From 205 a player's charge is judged as the computer's own: the search's end, or one as good (spec RG-16c).
+    if let Some(ti) = drop.target.filter(|_| kind == CHARGE && judged_as_block_charge(state, si, seams, terrain)) {
+        match crate::mv::block::placed_charge(state, terrain, si, ti, &pose, full + slack_in, seams.rules_epoch) {
+            Some(Ok(land)) => {
+                if crate::regiment_move::stood(state, si, to).is_some_and(|st| stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| st.positions[u].clone()).collect::<Vec<_>>())) {
+                    return astray();
+                }
+                let line = |text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None };
+                return Check::Ok { lines: land.notes.lines.into_iter().map(line).collect() };
+            }
+            Some(Err(reason)) if enforce => return Check::Refused { reason },
+            _ => {}
+        }
+    }
     // not enforced: the path is solved at any length, the overrun below names itself in one line
     let reach = if enforce { full + slack_in } else { f64::MAX };
     // AoF: Regiments army books 3.6.1, Quick Shot: a Rush may move sideways or back too, up to half its move
@@ -1211,10 +1240,8 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         Ok(walk) => walk,
         Err(reason) => return Check::Refused { reason },
     };
-    // a drop that also names where the models stand must stand them where the pose puts them
-    let off = |(a, z): (&[f64; 3], &[f64; 3])| (a[0] - z[0]).hypot(a[2] - z[2]) > PLACED_OFF_POSE_IN * INCHES_TO_METERS;
-    if !drop.placed.is_empty() && (drop.placed.len() != mv.placed.len() || drop.placed.iter().zip(&mv.placed).any(off)) {
-        return Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
+    if stray(&mv.placed) {
+        return astray();
     }
     let (mut lines, walked, difficult, strode) = (walk.lines, walk.walked_in, walk.difficult, walk.strode);
     let (x, ahead) = (walked.into_iter().fold(0.0, f64::max), mv.path.ahead());
@@ -1624,7 +1651,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     let state = left.as_ref().unwrap_or(state);
     let recovering = at.is_some_and(|i| state.shaken[i] && shaken::block_at(state, i, seams.rules_epoch).is_some());
-    if recovering && (declared != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
+    // `kind`, not `declared`: the table declares Advance at every Start, and a unit that did not move stayed idle.
+    if recovering && (kind != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
         || charge.is_some() || teleport.is_some() || !casts.is_empty()
         || placed.as_ref().is_some_and(|(p, trails)| p != start || !trails.is_empty()))
     {
@@ -1861,7 +1889,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         // From `EPOCH_115_PLACED_CHARGE` the placed CHARGE is the landing (sim.rs), so it must reach base contact; below it
         // the core makes its own charge move and the placement is not checked for contact (recorded replays unchanged).
-        if kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
+        // A block's charge passed the search's own check above; its target may still have to close up, so no gap is read here.
+        let searched = enforce && pose.is_some() && judged_as_block_charge(state, si, seams, terrain);
+        if kind == CHARGE && !searched && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
             if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = placed_state(state, si, p, seams);
                 // Only live placement brings landing geometry. Check contact after the same validated jump as combat.
@@ -2284,6 +2314,8 @@ pub struct UnitDelta {
     /// can lose models in the same activation and still step (Hazardous self-wounds land in the volley, `sim.rs`
     /// `land_hazardous_self`, before `tray_hit_and_run`): its survivors ride too. Empty when nothing moved.
     pub positions: Vec<[f64; 3]>,
+    /// AoF: Regiments (spec RG-16d): the pose of a living block that turned or moved, for the table's tray.
+    pub pose: Option<crate::state::RegimentPose>,
     /// P4.0-4d: the table-owned per-activation ledger AFTER — the fatigue flag and the unspent spell
     /// tokens. A plain activation changes neither; carrying them makes a table/core split visible.
     pub fatigued: bool,
@@ -2558,7 +2590,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
         let beat_buffs_left = beat_buffs_left_of(after, u);
         let teleport_used = after.beat_teleported == Some(u);
         let offered: Vec<_> = after.step_offered.iter().filter(|o| o.0 == u && o.2).map(|(_, r, _)| (r.name.to_string(), r.scope.to_string())).collect();
-        if b != a || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
+        if b != a || before.regiment.get(u) != after.regiment.get(u) || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
             || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u] || before.lends[u] != after.lends[u]
             || stamps_changed || pools_changed || !offered.is_empty()
             || before.versatile_pick_mode[u] != after.versatile_pick_mode[u]
@@ -2593,6 +2625,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
                 moved,
                 unknown,
                 positions: if moved { a.clone() } else { Vec::new() },
+                pose: after.regiment.get(u).copied().flatten().filter(|_| before.regiment.get(u) != after.regiment.get(u) && after.alive[u] > 0),
                 fatigued: after.fatigued[u],
                 casts: after.casts[u],
                 lends: after.lends[u],

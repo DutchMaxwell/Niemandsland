@@ -37,12 +37,40 @@ const EPOCHS: &[(&str, u32)] = epochs![
 
 #[test]
 fn every_reserved_gate_is_exercised() {
-    // Read names only. Rust supplies the values, including aliases and non-contiguous additions.
-    let words: Vec<_> = include_str!("../../acts.rs").split(|c: char| c.is_whitespace() || c == ':')
-        .filter(|w| !w.is_empty()).collect();
-    let declared: BTreeSet<_> = words.windows(2)
-        .filter(|w| w[0] == "const" && w[1].starts_with("PENDING_EPOCH_AOFR_")).map(|w| w[1]).collect();
-    assert_eq!(declared, EPOCHS.iter().map(|&(name, _)| name).collect());
+    // Read names only from the actual pending and frozen inventory: acts.rs plus every
+    // pending/*.rs file, with frozen EPOCH_<n>_* constants inside the 200-239 block.
+    // Rust supplies the values, including aliases and non-contiguous additions.
+    let mut texts = vec![include_str!("../../acts.rs").to_string()];
+    let pending = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pending");
+    if let Ok(entries) = std::fs::read_dir(pending) {
+        for entry in entries.flatten() {
+            if entry.path().extension().is_some_and(|ext| ext == "rs") {
+                texts.push(std::fs::read_to_string(entry.path()).unwrap_or_default());
+            }
+        }
+    }
+    let mut declared = BTreeSet::new();
+    for text in &texts {
+        let words: Vec<_> = text.split(|c: char| c.is_whitespace() || c == ':')
+            .filter(|w| !w.is_empty()).collect();
+        for pair in words.windows(2) {
+            if pair[0] != "const" {
+                continue;
+            }
+            let name = pair[1];
+            if name.starts_with("PENDING_EPOCH_AOFR_") {
+                declared.insert(name.to_string());
+            } else if let Some(rest) = name.strip_prefix("EPOCH_") {
+                if let Some((num, _)) = rest.split_once('_') {
+                    if num.parse::<u32>().is_ok_and(|n| (200..=239).contains(&n)) {
+                        declared.insert(name.to_string());
+                    }
+                }
+            }
+        }
+    }
+    let expected: BTreeSet<String> = EPOCHS.iter().map(|&(name, _)| name.to_string()).collect();
+    assert_eq!(declared, expected);
 }
 
 fn board(system: &str, seed: i64) -> State {

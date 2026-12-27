@@ -436,3 +436,18 @@ fn a_flying_block_crosses_a_wall() {
     st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
     assert!(matches!(go(&st, &walled(-4.0), NEW, RUSH, vec![], pose(0.0, 0.0, 0.0)), Check::Ok { .. }));
 }
+
+/// RG-07: the inches rolled at the activation's start (Bounding) are part of a block's move band; a Hold gets none.
+#[test]
+fn the_rolled_inches_count_for_a_blocks_move_too() {
+    let (st, t) = (table(0.0, 0.0), board(&[]));
+    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
+    let seams = Seams { rules_epoch: NEW, ..Seams::default() };
+    let go = |mode: i64, z: f64, bounding_in: f64| {
+        check_move(&statics, &st, 0, seams, &t, &Drop { mode, pose: Some(pose(0.0, z, 0.0)), bounding_in, ..Default::default() }, true)
+    };
+    assert!(refused(go(ADVANCE, 8.0, 0.0)).contains("beyond the Advance move"));
+    assert!(matches!(go(ADVANCE, 8.0, 2.0), Check::Ok { .. }), "6\" and 2\" rolled");
+    assert!(matches!(go(RUSH, 14.0, 2.0), Check::Ok { .. }), "12\" and 2\" rolled");
+    assert!(matches!(go(HOLD, 1.0, 2.0), Check::Refused { .. }), "a Hold steps nowhere");
+}
