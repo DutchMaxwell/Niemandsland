@@ -2101,7 +2101,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             }
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
-                tray.place_free(t.iter().any(|x| matches!(x, Input::Placed { free: true, .. })));
+                tray.place_free(t.iter().rev().find_map(|x| match x { Input::Placed { free, .. } => Some(*free), _ => None }).unwrap_or(false));
                 if let Some(pose) = pose {
                     tray.place_pose(pose);
                 }

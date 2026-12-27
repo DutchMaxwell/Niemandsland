@@ -143,10 +143,13 @@ fn the_switched_off_limit_is_told_by_the_row() {
             let way = Drawn { free: switched_off, ..way };
             assert_eq!(open(st, statics, &way, NEW).1, stood, "limit off: {switched_off}");
             let (at, trails) = rows(st, &way);
-            let row = Input::Placed { at, trails, pose: None, free: switched_off };
+            let row = |free| Input::Placed { at: at.clone(), trails: trails.clone(), pose: None, free };
             let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true, no_defender_step: true, teleport: None };
-            let answer = step_activation(statics, st, "a", &super::lent_moves::open_ground(), seams(NEW), &[Input::Begin, row, charge], !switched_off);
-            assert_eq!(matches!(answer, ActStep::NeedRoll { .. }), stood.is_some(), "limit off: {switched_off}: {answer:?}");
+            // of two rows the last one counts
+            for told in [vec![Input::Begin, row(switched_off), charge.clone()], vec![Input::Begin, row(!switched_off), row(switched_off), charge]] {
+                let answer = step_activation(statics, st, "a", &super::lent_moves::open_ground(), seams(NEW), &told, !switched_off);
+                assert_eq!(matches!(answer, ActStep::NeedRoll { .. }), stood.is_some(), "limit off: {switched_off}, {} inputs: {answer:?}", told.len());
+            }
         }
     }
 }
