@@ -894,7 +894,9 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 	if u == null or CoreActivation.replacing(u):
 		return 0.0
 	var main := get_parent()
-	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id):
+	# A block moves as one tray. Its ledger has one walk per drop, keyed by the tray.
+	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id) \
+			and not (node is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
 		var paths := CoreActivation.pickup_paths(main, u)
 		return priced_walk_inches(paths[node], node) if paths.has(node) else 0.0
 	if move_trails != null and move_trails.ledger != null:
@@ -2061,6 +2063,13 @@ func _resolve_drop_separation() -> bool:
 	if movable.is_empty():
 		return false
 
+	# In an open block move the core checks the exact proposed face. A loose-base
+	# contact snap can push that face sideways before it is checked.
+	if movable.size() == 1 and movable[0] is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		var host := _activation_unit_of(movable[0])
+		if host != null and CoreActivation.session_open(host.unit_id) and not CoreActivation.last_move_open(host):
+			return false
+
 	# Node ids being dragged (loose models + tray members) — excluded as obstacles so a
 	# multi-select group doesn't push against itself.
 	var dragged_ids: Dictionary = {}
@@ -2500,14 +2509,21 @@ func step_regiment_cursor_rotation(delta: float) -> void:
 ## degrees rotated (vs the gesture's start) is shown in the rotation label. AoF:R
 ## v3.5.1 p.8 "Pivoting" — the player decides if the resulting pivot is legal.
 func _rotate_regiments_to_cursor(delta: float) -> void:
+	if _group_turn_refused:
+		return
 	var cursor := get_cursor_table_position()
 	if cursor == Vector3.ZERO:
 		return
 	var any_rotated := false
 	var first_delta_deg := 0.0
 	var found_first := false
-	for obj in _selected_objects:
-		if not (obj is RegimentTray) or not is_instance_valid(obj):
+	var movable := _movable_selection()
+	if not _is_dragging and _drag_gate(movable).size() != movable.size():
+		_group_turn_refused = true
+		return
+	var before := _turn_snapshot(movable)
+	for obj in movable:
+		if not obj is RegimentTray or (_is_dragging and not _drag_start_positions.has(obj)):
 			continue
 		var tray := obj as RegimentTray
 		var to_cursor := Vector2(cursor.x - tray.global_position.x, cursor.z - tray.global_position.z)
@@ -2522,6 +2538,8 @@ func _rotate_regiments_to_cursor(delta: float) -> void:
 				first_delta_deg = deg
 				found_first = true
 			any_rotated = true
+	if _turn_refused(before):
+		return
 	# Show the cumulative degrees on the first rotated tray (mirrors the spin label).
 	if any_rotated:
 		set_rotation_label(first_delta_deg)
@@ -5649,19 +5667,21 @@ func _set_object_dimmed(obj: Node3D, dimmed: bool) -> void:
 func rotate_selected_group(angle_degrees: float) -> void:
 	# Only OWN (or unowned) objects rotate; another player's selected models stay put.
 	var movable := _movable_selection()
-	if movable.size() >= 2:   # one-core P3 step 65: a group turn moves models; one model's own turn only faces it
+	if movable.size() >= 2 or (movable.size() == 1 and movable[0] is RegimentTray):
 		if _group_turn_refused:
 			return   # held Shift+R calls this every frame: the refusal's toast and line come once per gesture
 		movable = _drag_gate(movable)
 		if movable.is_empty():
 			_group_turn_refused = true
 			return
+	var before := _turn_snapshot(movable)
 	if movable.size() < 2:
 		# Single object or no movable selection - just rotate the object itself
 		if movable.size() == 1:
 			var obj = movable[0]
 			if is_instance_valid(obj):
 				obj.rotate_y(deg_to_rad(angle_degrees))
+				_turn_refused(before)
 		return
 
 	# First movable object is the pivot (_movable_selection only returns valid nodes).
@@ -5690,3 +5710,28 @@ func rotate_selected_group(angle_degrees: float) -> void:
 
 			# Apply new position (keep individual model rotation unchanged)
 			obj.global_position = pivot_pos + new_offset
+	_turn_refused(before)
+
+
+## During a pickup the release checks the whole gesture. Otherwise a group pivot
+## must roll back every displaced piece if one of its units cannot move.
+func _turn_snapshot(movable: Array[Node3D]) -> Dictionary:
+	var before := {}
+	if not _is_dragging and movable.any(func(obj): return obj is RegimentTray):
+		for obj in movable:
+			before[obj] = obj.global_transform
+	return before
+
+
+func _turn_refused(before: Dictionary) -> bool:
+	if before.is_empty():
+		return false
+	var moved := before.keys().filter(func(obj) -> bool:
+		return is_instance_valid(obj) and not obj.global_transform.is_equal_approx(before[obj]))
+	if not _selection_refused(moved, true):
+		return false
+	for piece in before:
+		if is_instance_valid(piece):
+			piece.global_transform = before[piece]
+	_group_turn_refused = true
+	return true
