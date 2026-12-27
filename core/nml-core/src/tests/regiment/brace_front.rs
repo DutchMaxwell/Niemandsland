@@ -113,3 +113,20 @@ fn the_estimate_counts_the_same_brace() {
         assert_eq!(price(15, 15, Some(side), NEW), none, "{side:?}");
     }
 }
+
+/// A Fatigued block braces nobody on the tray, and the computer reckons so. Loose models and the epoch below keep their price.
+#[test]
+fn the_estimate_knows_that_a_fatigued_block_does_not_brace() {
+    let price = |bearers: i64, fatigued: bool, block: bool, epoch: u32| {
+        let (mut st, mut statics) = braced(10, bearers);
+        if !block { st.regiment = vec![None; 4]; }
+        st.fatigued[0] = fatigued;
+        statics.iter_mut().for_each(|u| (u.ctx.rules_epoch, u.ctx.v36_rules) = (epoch, true));
+        let seams = Seams { rules_epoch: epoch, ..Seams::default() };
+        ChargeClosest::uniform(true).into_side(None).estimate(&statics, &st, 1, 0, seams, 7.0, &mut Scratch::default()).0
+    };
+    assert_eq!(price(10, true, true, NEW), price(0, true, true, NEW), "a Fatigued block");
+    assert!(price(10, false, true, NEW) < price(0, false, true, NEW) - 0.1, "a fresh one braces");
+    assert_eq!(price(10, true, true, NEW - 1), price(10, false, true, NEW - 1), "one epoch below");
+    assert_eq!(price(10, true, false, NEW), price(10, false, false, NEW), "loose models");
+}

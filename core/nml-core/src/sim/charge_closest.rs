@@ -76,7 +76,10 @@ impl ChargeClosest {
         if !self.is_parried(&def) {
             def.parry_dice = 0;
         }
-        if !self.is_braced(seams.rules_epoch) {
+        // As on the tray: a Fatigued block braces nobody. Loose units keep the price they had.
+        let tired = next.fatigued[ti] && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BRACE_FRONT)
+            && crate::regiment::striking_rows_count(next, ti).is_some();
+        if tired || !self.is_braced(seams.rules_epoch) {
             def.brace_models = 0;
         }
         let split = !self.exceptions.is_empty() && seams.hero_attach && !seams.no_engage_fold;
