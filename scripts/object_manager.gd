@@ -753,8 +753,7 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 var host_free_move: bool = false
 
 
-## In multiplayer you may only select/move your OWN models. Returns the foreign
-## owner's player slot if `obj` is an OPR model owned by a DIFFERENT player, else 0.
+## Whose unit or model this is; 0 when nobody owns it.
 func _owner_slot_of(obj: Object) -> int:
 	if obj == null:
 		return 0
@@ -769,6 +768,8 @@ func _owner_slot_of(obj: Object) -> int:
 	return 0
 
 
+## In multiplayer you may only select/move your OWN models. Returns the foreign
+## owner's player slot if `obj` is an OPR model owned by a DIFFERENT player, else 0.
 ## Fail-open by design: outside multiplayer, and for terrain / unowned props / any
 ## object whose owner can't be read, this returns 0 so nobody is ever locked out
 ## of their own pieces. Owner identity uses the stable player slot, not peer_id.
