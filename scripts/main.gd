@@ -17484,6 +17484,9 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 			return
 		if not _army_import_allowed(player_id) or held != opr_army_manager.get_game_units_for_player(player_id):
 			return
+	# A second import must not clear the first one's busy flag while the host decides.
+	if network_manager.awaiting_army_withdrawal():
+		return
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned

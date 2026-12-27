@@ -2124,7 +2124,7 @@ func ready_count() -> int:
 ## starts the game directly). Host records into its own roster and re-checks the gate; a guest reports
 ## the flag to the host.
 func set_local_ready(ready: bool) -> void:
-	if ready and _withdrawal_ticket != 0:
+	if ready and awaiting_army_withdrawal():
 		return
 	_local_ready = ready
 	if not is_multiplayer_active():
@@ -2141,8 +2141,12 @@ signal _withdrawal_answer(accepted: bool)
 var _withdrawal_ticket := 0
 
 
+func awaiting_army_withdrawal() -> bool:
+	return _withdrawal_ticket != 0
+
+
 func withdraw_before_replacing_army() -> bool:
-	if _withdrawal_ticket != 0:
+	if awaiting_army_withdrawal():
 		return false
 	_local_ready = false
 	_withdrawal_ticket = Time.get_ticks_usec()

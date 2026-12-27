@@ -24,6 +24,11 @@ class Guest:
 	var wire := []
 	var sent: Array[Dictionary] = []
 	var full_stream := false
+	var busy := []
+
+	func broadcast_peer_busy(loading: bool) -> void:
+		busy.append(loading)
+		super.broadcast_peer_busy(loading)
 
 	func is_multiplayer_active() -> bool:
 		return true
@@ -570,6 +575,29 @@ func _occupy_guest() -> Array:
 func _replace_guest(army: OPRApiClient.OPRArmy, done: Array) -> void:
 	await Import.accept(_main, army)
 	done.append(true)
+
+
+func test_occupied_guest_keeps_busy_during_a_second_replacement_attempt() -> void:
+	var original: Node = _main.network_manager
+	await _occupy_guest()
+	_guest.busy.clear()
+	var done := []
+	var second := _replacement_list(false)
+	var third := _replacement_list(false)
+	_replace_guest(second, done)
+	await Import.accept(_main, third)
+	assert_array(done).is_empty()
+	assert_array(_guest.busy).is_equal([true])
+	Import.relay_ready(_guest, _host)
+	Import.relay_ready(_host, _guest)
+	var deadline := Time.get_ticks_msec() + 20000
+	while done.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_array(done).is_equal([true])
+	assert_array(_guest.busy).is_equal([true, false])
+	await _relay_roster()
+	assert_array(_roster(_host.army_manager)).is_equal(_roster(_armies))
+	_main.network_manager = original
 
 
 ## A start on the way to the guest races its withdrawal in the other direction.
