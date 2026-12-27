@@ -1,0 +1,94 @@
+//! What the computer is offered and what it fears of a plain unit (army books 3.6.1: Rapid Charge mark, Versatile Reach, Speed Feat,
+//! Grounded Speed): the menu counts the inches the charge itself counts.
+use super::joined_charge::{charged_over, facing, rapid_charge_mark, wood};
+use super::*;
+use crate::acts::PENDING_EPOCH_CHARGE_COUNT as NEW;
+
+const HELP: [&str; 5] = ["nothing", "Rapid Charge Mark", "Versatile Reach", "Speed Feat", "Grounded Speed"];
+
+/// The squad of `facing` without its Hero, `gap` inches before the enemy, with `help` on its side; the ground it stands on.
+fn plain(help: &str, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>, crate::terrain::Terrain) {
+    let (mut st, mut statics) = facing(&[], &[], 0, gap, epoch);
+    (st.alive[1], st.positions[1], st.wounds[1]) = (0, Vec::new(), Vec::new());
+    Rc::make_mut(&mut st.radii)[1].clear();
+    statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
+    match help {
+        "Rapid Charge Mark" => { statics[0].rapid_charge_grant_in = 4.0; st.buffs[2].push(rapid_charge_mark()); }
+        "Versatile Reach" => statics[0].versatile_reach_charge_in = Some(2.0),
+        "Speed Feat" => {
+            (st.round, st.rounds_total) = (4, 4);
+            statics[0].speed_feat = Some(crate::unit::SpeedFeatSpec { name: "Speed Feat".into(), advance_mod: 2.0, rush_mod: 4.0 });
+        }
+        "Grounded Speed" => {
+            st.positions[..3].iter_mut().flatten().for_each(|p| p[0] += 1.6 * IN2M); // beside the wood, not in it
+            statics[0].grounded_speed = Some(crate::unit::GroundedSpeedSpec { advance_mod: 2, rush_mod: 4, terrain_within_in: 1.0 });
+        }
+        _ => {}
+    }
+    (st, statics, if help == "Grounded Speed" { wood(-3, 0) } else { super::lent_moves::open_ground() })
+}
+
+/// The gate, the check of the nearest enemy and the menu the shipped search picks from, with the way round walls and units.
+fn offered(st: &State, statics: &[UnitStatic], ground: &crate::terrain::Terrain) -> [bool; 3] {
+    let gap = geom::edge_gap_in(&st.positions[0], &st.radii[0], &st.positions[2], &st.radii[2], DEFAULT_BASE_RADIUS_M).max(0.0);
+    let tuning = crate::menu::Tuning { charge_needs_path: true, ..Default::default() };
+    [!crate::gate::charge_illegal(st, statics, ground, 0, 2, gap, None, None), valid_charge_target(st, statics, Some(ground), 0, 2),
+        crate::menu::candidates_tuned(st, ground, statics, 0, &mut Scratch::default(), tuning).iter().any(|c| c.kind == CHARGE)]
+}
+
+/// Half inch by half inch from 11.5 to 17: from 254 what is offered is fought and the other way round. One epoch below nobody was
+/// offered more than his printed twelve.
+#[test]
+fn a_plain_unit_is_offered_the_charge_it_can_make() {
+    for help in HELP {
+        for epoch in [NEW - 1, NEW] {
+            let mut furthest = 0.0f64;
+            for half in 0..12 {
+                let gap = 11.5 + f64::from(half) * 0.5;
+                let (st, statics, ground) = plain(help, gap, epoch);
+                let (_, fought) = charged_over(&ground, &st, &statics, epoch);
+                let seen = offered(&st, &statics, &ground);
+                assert_eq!(seen, [fought && (epoch >= NEW || gap <= 12.0); 3], "{help}, {gap} inches, epoch {epoch}");
+                if fought { furthest = furthest.max(gap); }
+            }
+            assert_eq!(furthest > 12.0, help != "nothing", "{help} at {epoch}: {furthest}");
+        }
+    }
+}
+
+/// What the computer fears: the enemy who gets there with those inches strikes, one epoch below he was not counted.
+#[test]
+fn the_reply_counts_the_same_inches() {
+    for help in &HELP[1..] {
+        for (epoch, feared) in [(NEW - 1, false), (NEW, true)] {
+            let (st, statics, ground) = plain(help, 13.5, epoch);
+            let (gap, reach) = speed_charge_in(&statics, &st, Some(&ground), 0, 2, epoch);
+            assert_eq!(gap <= reach, feared, "{help} at {epoch}: {gap} of {reach}");
+        }
+    }
+}
+
+/// Beside a wood Grounded Speed takes the enemy two inches further before he shoots.
+#[test]
+fn the_reply_shoots_after_the_whole_advance() {
+    for (epoch, inches) in [(NEW - 1, 6.0), (NEW, 8.0)] {
+        let (st, statics, ground) = plain("Grounded Speed", 20.0, epoch);
+        assert_eq!(reply_advance_in(&statics, &st, Some(&ground), 0), inches, "at {epoch}");
+        let (st, statics, ground) = plain("nothing", 20.0, epoch);
+        assert_eq!(reply_advance_in(&statics, &st, Some(&ground), 0), 6.0, "at {epoch}, no rule");
+    }
+}
+
+/// The battle log names the inches this charge had, not always twelve.
+#[test]
+fn the_log_names_the_inches_of_this_charge() {
+    for (help, epoch, said) in [("Versatile Reach", NEW - 1, 12), ("Versatile Reach", NEW, 14), ("nothing", NEW, 12)] {
+        let (st, statics, ground) = plain(help, if help == "nothing" { 11.5 } else { 13.5 }, epoch);
+        let mut action = buff_action(None);
+        (action.kind, action.charge) = (CHARGE, Some("b".into()));
+        let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &ground, super::joined_allowance::seams(epoch),
+            &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+        let line = shot.log.iter().find(|l| l.contains("close in to base contact")).unwrap_or_else(|| panic!("{help} at {epoch}: {:?}", shot.log));
+        assert!(line.contains(&format!("up to {said}\"")), "{help} at {epoch}: {line}");
+    }
+}
