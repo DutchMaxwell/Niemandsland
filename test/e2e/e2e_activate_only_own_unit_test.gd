@@ -481,3 +481,40 @@ func test_the_host_cannot_disembark_the_guests_unit(timeout := 120000) -> void:
 		.override_failure_message("the host disembarked the guest's cargo").is_equal(truck)
 	assert_bool(cargo.is_activated).override_failure_message("the host spent the guest's activation on disembark").is_false()
 	assert_int(_net.wire.size()).override_failure_message("the refused disembark sent frames: %s" % [_net.wire]).is_equal(0)
+
+
+func _regiment(pid: int, uname: String, x_in: float) -> Array:
+	var u := _plain(pid, uname, x_in)
+	u.unit_properties.merge({"regiment_mode": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	var tray: RegimentTray = _main.opr_army_manager.form_regiment(u).tray
+	return [u, tray]
+
+
+func test_a_guest_cannot_activate_the_hosts_regiment_through_its_tray(timeout := 120000) -> void:
+	_room(true, 2, {1: 1, GUEST_PEER: 2})
+	var host := _regiment(1, "HostBlock", 0.0)
+	var own := _regiment(2, "GuestBlock", 12.0)
+	var host_tray: RegimentTray = host[1]
+	var own_tray: RegimentTray = own[1]
+	assert_bool(_main.object_manager._activation_owner_refused(host_tray)) \
+		.override_failure_message("the host's block tray is not refused to the guest").is_true()
+	assert_bool(_main.object_manager._activation_owner_refused(own_tray)) \
+		.override_failure_message("the guest's own block tray is refused").is_false()
+	await _open_radial(host[0])
+	var item := _radial_item("toggle_activate")
+	assert_object(item).override_failure_message("the wheel offers no Activate entry on the host's block").is_not_null()
+	if item == null:
+		return
+	assert_bool(item.enabled).override_failure_message("the wheel's Activate on the host's block is still enabled").is_false()
+	assert_str(item.tooltip).override_failure_message("the greyed Activate does not name the other player: %s" % item.tooltip) \
+		.is_equal("HostBlock belongs to the other player")
+	_menu().close()
+	await _open_radial(own[0])
+	var own_item := _radial_item("toggle_activate")
+	assert_object(own_item).override_failure_message("the wheel offers no Activate entry on the guest's own block").is_not_null()
+	if own_item == null:
+		return
+	assert_bool(own_item.enabled).override_failure_message("the guest's own block lost its Activate entry").is_true()
+	await _click_radial("toggle_activate")
+	assert_bool(CoreActivation.session_open((own[0] as GameUnit).unit_id)) \
+		.override_failure_message("the guest's own block did not start").is_true()
