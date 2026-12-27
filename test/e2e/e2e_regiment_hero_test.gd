@@ -989,7 +989,10 @@ func _delete_block(
 	var enemy := _list(false, 25)
 	enemy.player_id = 2
 	enemy.units.resize(1)
-	await Import.accept(sender, enemy)
+	# As in _transfer, start with a fielded army. P1 cannot import on P2's behalf.
+	net.army_manager.armies[enemy.player_id] = enemy
+	await net.army_manager.spawn_army(enemy)
+	assert_int(net.army_manager.get_game_units_for_player(2).size()).is_equal(1)
 	net.army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	net.army_manager.current_round = 1
 	net.army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING

@@ -59,6 +59,8 @@ func _list(hero_first: bool, base_mm: int) -> OPRApiClient.OPRArmy:
 
 func _camera() -> Camera3D:
 	var camera := Camera3D.new()
+	# The test teleports this camera. Its pointer ray must use the new pose immediately.
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_main.add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 0.9
