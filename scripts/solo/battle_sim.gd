@@ -319,7 +319,7 @@ static func _los_key(army: OPRArmyManager, los_of: Callable, los_env: Variant) -
 				models.append_array([node.get_instance_id(), node.global_position, node.global_rotation.y,
 					SoloController.model_base_radius_m(m), SoloController.sight_axes_mm(m)])
 		board.append([uid, u.get_instance_id(), SoloController.unit_in_reserve(u), SoloController.is_passenger(u),
-			(host as GameUnit).get_instance_id() if host is GameUnit else 0, heroes, SoloController.is_aircraft(u), models])
+			SoloController.on_army_tray(u, army), (host as GameUnit).get_instance_id() if host is GameUnit else 0, heroes, SoloController.is_aircraft(u), models])
 	return board
 
 
@@ -346,6 +346,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		if not dormant and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 			var host_gu: Variant = u.get_attached_to()
 			dormant = host_gu is GameUnit and SoloController.unit_in_reserve(host_gu as GameUnit)
+		if not dormant:
+			dormant = SoloController.on_army_tray(u, army)
 		var aboard := SoloController.is_passenger(u)
 		var dormant_wounds: Array = []
 		for m in u.models:

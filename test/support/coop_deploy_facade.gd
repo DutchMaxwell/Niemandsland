@@ -1,0 +1,58 @@
+extends RefCounted
+## Test facade for Piece 2a (guided co-op deployment, online Ready handoff, stale Ready reset, away-partner tray probe).
+
+
+static func begin_deploy_side(main: Node, ai_edge: Variant = "neg_z") -> void:
+	main._solo_deploy_fsm = {
+		"phase": "main",
+		"winner_is_ai": false,
+		"human_out": false,
+		"human_scouts": PackedStringArray(),
+		"w": 72.0,
+		"d": 48.0,
+		"seed": 7,
+	}
+	await main._solo_deploy_begin_side(ai_edge)
+
+
+static func deploy_fsm(main: Node) -> Dictionary:
+	return main._solo_deploy_fsm
+
+
+static func set_deploy_fsm(main: Node, fsm: Dictionary) -> void:
+	main._solo_deploy_fsm = fsm
+
+
+static func deploy_panel_button(main: Node, label_contains: String) -> Button:
+	var ui: Node = main._solo_deploy_ui
+	if ui == null or not is_instance_valid(ui):
+		return null
+	for b in ui.find_children("*", "Button", true, false):
+		var btn := b as Button
+		if btn != null and btn.visible and btn.text.contains(label_contains):
+			return btn
+	return null
+
+
+static func press_ready(main: Node) -> void:
+	main._on_start_game_pressed()
+
+
+static func toggle_ai_seat(main: Node, pressed: bool, seat: int) -> void:
+	main._on_solo_ai_toggled(pressed, seat)
+
+
+static func deliver_command(main: Node, cmd_type: String, payload: Variant, from_peer: int = 1) -> void:
+	await main._on_network_command(cmd_type, payload, from_peer)
+
+
+static func deploy_done_tail(main: Node) -> void:
+	main._solo_deploy_done_tail()
+
+
+static func pending_replies(main: Node) -> int:
+	return int(main._solo_pending_replies)
+
+
+static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
+	return main._engine_enemy(attacker, target)
