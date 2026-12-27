@@ -3,7 +3,7 @@
 //! who walks on it. One epoch below the squad's rules spoke for its Hero.
 use super::joined_allowance::joined;
 use super::joined_passage::{board, ruled};
-use super::*;
+use super::{joined_charge, joined_charge_offer, *};
 use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
 use crate::mv::step::{Landing, MoveRules};
 use crate::terrain::{Terrain, DANGEROUS, FOREST};
@@ -106,6 +106,48 @@ fn a_flyer_may_start_in_dangerous_ground() {
             let mut on = unit(squad, hero, epoch);
             on.0.positions[1][0][0] = -0.5 * IN2M;
             assert_eq!(tested(&on, &start, epoch), [dice; 2], "squad {squad:?}, Hero {hero:?}, epoch {epoch}");
+        }
+    }
+}
+
+/// A charge over ten inches, the enemy before the Hero: a wood across the whole table, or one that only he has before him.
+#[test]
+fn the_wood_holds_a_charge_for_the_one_it_slows() {
+    for (hero_only, squad, hero, below, now) in [(false, STRIDER, STRIDER, true, true), (false, STRIDER, NONE, true, false), (false, NONE, STRIDER, false, false),
+        (false, NONE, NONE, false, false), (true, NONE, STRIDER, false, true), (true, NONE, FLYING, false, true), (true, NONE, NONE, false, false)] {
+        for (epoch, wanted) in [(NEW - 1, below), (NEW, now)] {
+            let (mut st, statics) = joined_charge_offer::board(squad, hero, 1, 10.0, epoch);
+            st.positions[..3].iter_mut().flatten().for_each(|p| p[2] -= 1.2 * IN2M); // the squad stays clear of the wood before its Hero
+            ruled(&mut st, |_, _| ());
+            let rows = if hero_only { 15..25 } else { 5..25 };
+            let t = board(vec![], rows.map(|z| [16.0, f64::from(z), f64::from(FOREST)]).collect());
+            let told = format!("wood before the Hero alone {hero_only}, squad {squad:?}, Hero {hero:?}, epoch {epoch}");
+            let (far, fought) = joined_charge::charged_over(&t, &st, &statics, epoch);
+            assert_eq!(fought, wanted, "{told}: {far:?}");
+            assert_eq!(joined_charge_offer::offered_over(&t, true, &st, &statics, epoch), wanted, "offered, {told}");
+            // what the search asks beside the charge itself: is a way of eleven inches cut to six?
+            let (from, to) = (geom::centre(&st.positions[0]), [(11.0 * IN2M) as f32, 0.0, geom::centre(&st.positions[0])[2]]);
+            if !hero_only {
+                let cut = [crate::gate::reach_capped(&st, &t, 0, 11.0, from, to, epoch), crate::playout::rush_dominated(&st, &statics, &t, 0, geom::to_f64(to), epoch)];
+                assert_eq!(cut, [!wanted; 2], "a way of eleven inches, {told}");
+            }
+        }
+    }
+}
+
+/// A unit that a spell treats as in Difficult or Dangerous Terrain: one member who has no answer to it is enough.
+#[test]
+fn a_spell_that_names_the_ground_asks_every_member() {
+    for (squad, hero, below, now) in [(STRIDER, STRIDER, (false, true), (false, true)), (STRIDER, NONE, (false, true), (true, true)), (NONE, STRIDER, (true, true), (true, true)),
+        (FLYING, FLYING, (false, false), (false, false)), (FLYING, NONE, (false, false), (true, true)), (FLYING, STRIDER, (false, false), (false, true))] {
+        for (epoch, held) in [(NEW - 1, below), (NEW, now)] {
+            let (mut st, mut statics) = unit(squad, hero, epoch);
+            statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
+            for ground in [mods::DIFFICULT_TERRAIN_GRANT, mods::DANGEROUS_TERRAIN_GRANT] {
+                st.buffs[0].push(mods::LiveMod { grants_rule: Rc::from(ground), attackers: false, name: Rc::from("Mire"), ..joined_charge::rapid_charge_mark() });
+            }
+            let (difficult, wounds) = terrain_debuff_folds(&statics, &st, 0);
+            assert_eq!((difficult, wounds > 0.0), held, "squad {squad:?}, Hero {hero:?}, epoch {epoch}");
         }
     }
 }

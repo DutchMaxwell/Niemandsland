@@ -16037,15 +16037,13 @@ pub(crate) fn terrain_debuff_folds(
     let Some(us) = statics.get(state.roster.profile[si]) else {
         return (false, 0.0);
     };
-    let sr = acting_rules(state, si, us.rules_epoch);
-    let flying = sr.iter().any(|r| r == "Flying");
-    let strider = sr.iter().any(|r| r == "Strider");
-    let difficult = !(flying || strider)
+    // One member whom the ground holds is enough for the unit's cap, and one who does not fly for its test.
+    let all = |rules: &[&str]| crate::model_allowance::all_have(state, si, rules, us.rules_epoch);
+    let difficult = !all(&["Flying", "Strider"])
         && mods::granted_terrain_debuff(
             state, si, mods::DIFFICULT_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF,
         );
-    // One who does not fly is enough for the unit's test.
-    let danger_loss = if crate::model_allowance::all_have(state, si, &["Flying"], us.rules_epoch)
+    let danger_loss = if all(&["Flying"])
         || !mods::granted_terrain_debuff(
             state, si, mods::DANGEROUS_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF,
         )
