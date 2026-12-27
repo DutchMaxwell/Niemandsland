@@ -30,7 +30,7 @@ class WireNet extends "res://scripts/network_manager.gd":
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return active
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
-		wire.append({"t": type, "p": payload, "to": target_peer})
+		wire.append({"t": type, "p": payload, "to": target_peer, "n": number_for(type, payload)})
 		return true
 	var human_slots: Array = []   # the slots a human peer plays (their units are asked through the wire)
 	func slot_has_human_peer(slot: int) -> bool:
@@ -528,7 +528,7 @@ func guest_leaves() -> void:
 
 ## The guest's answer frame to the owner request `req`, through the host's command receive door.
 func answer_owner(req: int, faces: Array) -> void:
-	main._on_network_command("roll_result", {"req": req, "faces": faces}, 2)
+	main._on_network_command("roll_result", preload("res://test/support/owner_resend_harness.gd").answer_frame(main, req, faces), 2)
 
 
 ## Pin the table to the pending rules epoch `n` and record the pin (R-FT1); teardown restores the shipped epoch.

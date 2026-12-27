@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const FLOW := preload("res://test/support/army_import_flow.gd")
 const GUEST := 2
+const ROOM := "a room"
 const OLD := 5   # numbers of two imports
 const NEW := 6
 const HOST := 1
@@ -83,14 +84,38 @@ func test_ready_goes_with_the_army_that_never_came(way: String, counts: bool,
 		test_parameters := [["timeout", false], ["refused", false], ["left", false], ["stands", true]]) -> void:
 	var main := await _host()
 	var nm: Node = main.network_manager
-	_send(nm, "sync_army_header", [2, "List", 1 if way == "refused" else 0])
+	_send(nm, "sync_army_header", [2, "List", 1 if way == "refused" else 0, NEW])
 	assert_dict(nm.armies_on_their_way).override_failure_message("fixture: the header was refused").is_equal({2: GUEST})
-	_send(nm, "_rpc_report_ready", [true])
+	_send(nm, "_rpc_report_ready", [true, 1, NEW])
 	await _runner.simulate_frames(2)
 	assert_bool(bool(nm._ready_by_slot.get(2, false))).override_failure_message("counted before the army stood").is_false()
-	await _ends(main, way)
+	await _ends(main, way, NEW)
 	assert_array(nm._held_frames).is_empty()
 	assert_bool(bool(nm._ready_by_slot.get(2, false))).override_failure_message("%s: Ready counted %s" % [way, not counts]).is_equal(counts)
+
+
+## The host clears the table while its own army is still going out, and sends no more of it. The guest hears the clear at once
+## or while it still builds something: then its table is empty and the loading panel closed, nobody waits for the rest.
+func test_the_hosts_clear_ends_its_own_unfinished_army(building: bool, test_parameters := [[false], [true]]) -> void:
+	var main := await _host()
+	var nm: Node = main.network_manager
+	nm.is_host = false
+	nm.table_number.take_over([ROOM, 3])
+	var cleared: Array = []
+	nm.remote_table_cleared.connect(func() -> void: cleared.append(nm.table_number.wire()))
+	var lock: int = (await main.save_manager.begin_restore()) if building else 0
+	_send(nm, "sync_army_header", [1, "Long", 3, NEW], HOST, 3)
+	_send(nm, "clear_objects_networked", [[ROOM, 4], true], HOST, 4)
+	if building:
+		assert_array(cleared).override_failure_message("cleared under the restore").is_empty()
+		main.save_manager.end_restore(lock)
+	await _runner.simulate_frames(4)
+	assert_array(cleared).override_failure_message("the clear waits for the army").is_equal([[ROOM, 4]])
+	assert_bool(FLOW.army_syncing(main)).override_failure_message("the panel waits for the army").is_false()
+	assert_dict(nm.armies_on_their_way).is_empty()
+	_comes(nm, "Next", NEW + 1, 1, HOST)
+	await _ends(main, "stands", NEW + 1, HOST)
+	assert_str(FLOW.remote_army_name(main, 1)).is_equal("Next")
 
 
 ## The host puts a new army in place of its own, the guest is Ready, the host starts, and that army does not come through at
@@ -105,7 +130,7 @@ func test_a_guest_waits_for_the_table_of_an_army_that_never_came(way: String, as
 	_comes(nm, "Old", OLD, 1, HOST)
 	await _ends(main, "stands", OLD, HOST)
 	assert_array(_names(main, 1)).is_equal(["Old"])
-	table.merge({"_host_version": nm.get_game_version(), "table_number": ["a room", 1], "attempt": 9}, true)
+	table.merge({"_host_version": nm.get_game_version(), "table_number": [ROOM, 1], "attempt": 9}, true)
 	(table["game_state"] as Dictionary)["game_phase"] = PLAYING
 	nm.set_local_ready(true)
 	_comes(nm, "New", NEW, 2 if way == "refused" else 1, HOST)
@@ -194,6 +219,7 @@ func _host() -> Node:
 	await _runner.simulate_frames(4)
 	main.network_manager.is_host = true
 	main.network_manager.peer_to_slot = {1: 1, GUEST: 2}
+	main.network_manager.slot_to_peer = {1: 1, 2: GUEST}
 	return main
 
 
@@ -220,5 +246,7 @@ func _ends(main: Node, way: String, number := 0, from := GUEST) -> void:
 	assert_dict(nm.armies_on_their_way).is_empty()
 
 
-func _send(nm: Node, method: String, args: Array, from := GUEST) -> void:
-	nm._on_raw_command(from, MPCommand.encode("rpc", 1, {"m": method, "a": args}))
+## A message of `from`, for the table that stands here or for the host's table `count`.
+func _send(nm: Node, method: String, args: Array, from := GUEST, count := -1) -> void:
+	var number: Array = nm.table_number.wire() if count < 0 else [ROOM, count]
+	nm._on_raw_command(from, MPCommand.encode("rpc", 1, {"m": method, "a": args}, number))

@@ -406,8 +406,7 @@ func test_the_retired_card_lines_show_for_the_right_units(timeout := 300000) -> 
 			bad.append("%s: WOUNDS box %s, tough %s" % [pair[0], "WOUNDS" in t, tough])
 		shown["wounds"] += int("WOUNDS" in t)
 		var opr := gu.source_data as OPRApiClient.OPRUnit
-		var base := ("%dx%dmm oval" % [opr.base_width_mm, opr.base_depth_mm]) if opr.base_is_oval \
-			else ("%dmm round" % opr.base_size_round)
+		var base := opr.get_base_text()
 		if not base in t:
 			bad.append("%s: base %s missing" % [pair[0], base])
 		shown["base"] += int(base in t)
