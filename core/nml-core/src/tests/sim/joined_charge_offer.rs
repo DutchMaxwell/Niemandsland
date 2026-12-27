@@ -18,7 +18,9 @@ fn offered(st: &State, statics: &[UnitStatic], epoch: u32) -> bool {
     let gate = !crate::gate::charge_illegal(st, statics, &ground, 0, 2, squad_gap, None, None);
     assert_eq!(valid_charge_target(st, statics, 0, 2), gate, "the check of the nearest enemy and the gate agree");
     let offer = gate && crate::menu::charge_executes_at(st, &ground, statics, 0, 2, epoch);
-    let menu = crate::menu::candidates(st, &ground, statics, 0).iter().any(|c| c.action.kind == CHARGE);
+    // as the shipped search asks it: with the way round walls and units
+    let tuning = crate::menu::Tuning { charge_needs_path: true, ..Default::default() };
+    let menu = crate::menu::candidates_tuned(st, &ground, statics, 0, &mut Scratch::default(), tuning).iter().any(|c| c.kind == CHARGE);
     assert_eq!(menu, offer, "the menu and the gate agree");
     offer
 }
@@ -90,4 +92,17 @@ fn versatile_reach_lengthens_its_bearers_alone() {
     assert_eq!(bands(&[], &[], &[0, 1], NEW), 14.0, "both have it");
     assert_eq!([bands(&["Slow"], &[], &[0], NEW), bands(&[], &["Slow"], &[1], NEW)], [10.0, 10.0], "the slower one has it");
     assert_eq!(bands(&[], &[], &[0], NEW - 1), 14.0, "below the epoch the unit's pick counts for all");
+}
+
+/// The rough look for Difficult Terrain on the straight way and 4 inches to either side starts where the member stands. A wood that begins
+/// before the Hero closes all three ways to him and leaves the squad one; the squad cannot pay the 13 inches, so the gate refuses.
+#[test]
+fn the_look_for_difficult_ground_starts_at_the_member() {
+    let cells = (15..25).map(|z| [16.0, f64::from(z), f64::from(crate::terrain::FOREST)]).collect();
+    let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+    let wood = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain { cells, cell_params, ..Default::default() });
+    let (st, statics) = board(&[], &["Fast"], 1, 13.0, NEW);
+    let capped = |u: usize| crate::gate::difficult_capped(&st, &wood, 0, 13.0, geom::centre(&st.positions[u]), geom::centre(&st.positions[2]), NEW, true);
+    assert_eq!([capped(0), capped(1)], [false, true], "the wood lies before the Hero");
+    assert!(crate::gate::charge_illegal(&st, &statics, &wood, 0, 2, 13.0, None, None));
 }
