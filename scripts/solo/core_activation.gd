@@ -5391,6 +5391,28 @@ static func result_pending(main, drag: GameUnit = null) -> bool:
 	return true
 
 
+## M15: from epoch 244 a human-owned unit with a synced pending Dangerous-wound Morale Test holds Next Round. An AI-owned
+## unit, a dead unit, or one whose owner has left the table does not hold it.
+static func next_round_morale_hold(main) -> bool:
+	if not _defer_dangerous_morale() or main == null or main.opr_army_manager == null:
+		return false
+	var round_no := int(main.opr_army_manager.current_round)
+	for raw in main.opr_army_manager.get_all_game_units():
+		var gu := raw as GameUnit
+		if gu == null or SoloController.unit_gone(gu) or _JOURNAL.dangerous_pending(gu, round_no).is_empty():
+			continue
+		if main._solo_is_ai_unit(gu):
+			continue
+		var owner := int(gu.unit_properties.get("player_id", 0))
+		var seated: bool = main._solo_i_own_unit(gu) \
+			or (main.network_manager != null and main.network_manager.slot_has_human_peer(owner))
+		if not seated:
+			continue
+		main._show_toast("End the activation of %s first: a Morale Test is due." % gu.get_name())
+		return true
+	return false
+
+
 ## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
 ## the table snapshots at begin_activation, as the `paid` entry's `wounds_start`; the core counts the wounds the unit took since
 ## from its own board. {} = no snapshot.
@@ -5694,7 +5716,11 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if attack_pending(main):
 		return true
 	if gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace"):
-		return fall_lock(main, gu)
+		if fall_lock(main, gu):
+			return true
+		if _defer_dangerous_morale():
+			return await _end_last_move(main, gu)
+		return false
 	if last_move_open(gu):   # its joined Hero has no End of its own
 		return await _close_last_move(main, gu) if _sessions.has(gu.unit_id) else last_move_only(main, gu)
 	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or SoloController.combined_alive(gu) == 0:

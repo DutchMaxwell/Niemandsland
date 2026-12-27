@@ -296,6 +296,25 @@ func press_start() -> void:
 	await E2EBoot.settle(_tree)
 
 
+## The top bar's Next Round as a player clicks it: refresh its state, press it, then press the confirmation's OK
+## button. False when the button is unavailable.
+func confirm_next_round() -> bool:
+	main._update_round_button()
+	var bar := main.get_node("UI/HUD/TopBar") as TopBar
+	bar.refresh()
+	var button: Button = bar.items()["next"]
+	if not button.is_visible_in_tree() or button.disabled:
+		return false
+	button.pressed.emit()
+	await runner.simulate_frames(2)
+	var card := SoloHarness.action_confirm(main)
+	if card == null:
+		return false
+	card.ok_button.pressed.emit()
+	await runner.simulate_frames(4)
+	return true
+
+
 ## A ladder-free x-ledge of the generated board `seed_value` that drops `drop_in` inches: [high, low] cell centres in
 
 

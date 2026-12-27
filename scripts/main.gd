@@ -13350,6 +13350,8 @@ func _do_next_round(asked_in := 0) -> void:
 		return
 	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self):
 		return
+	if CoreActivation.next_round_morale_hold(self):
+		return
 	_solo_hide_toast(true)   # the player's own Next Round closes NACHTMAHR's sticky explanation (maintainer 18.12.)
 	# 3.3b: in an Automatic online room only the host advances; a guest asks the host instead of
 	# advancing its own state (removes the any_peer double advance).

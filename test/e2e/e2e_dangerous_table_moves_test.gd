@@ -9,6 +9,8 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rule
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
 const SAVE := "user://test_dangerous_table_moves.json"
 const GROUND := "%s takes one Dangerous terrain test for the whole unit"
+const FALL_LOCK := "Place the other models within 1 in of Runner's model that fell"
+const JOURNAL := preload("res://scripts/activation_journal.gd")
 
 var _t: SkirmishTable
 var _runner: GameUnit
@@ -32,7 +34,7 @@ func _table(seat: String, sys: String, rules: Array, models := 1, tough := 9, gu
 	if seat == "G":
 		_t.net.is_host = false
 	_t.main.child_entered_tree.connect(func(node: Node) -> void:
-		if node is PromptCard:   # the questions of other rules are answered with no
+		if node is PromptCard and not (node as PromptCard).ok_button.text.begins_with("Next Round"):
 			node.call_deferred("resolve", false))
 	_runner = _t.unit(sys, 1, "Runner", models, tough, 0.0, -1.2 * (models - 1), gun, rules)
 	_runner.unit_properties["faction_folder"] = {"aof": "high_elves", "aofs": "dark_elves"}.get(sys, "custodian_brothers")
@@ -467,3 +469,208 @@ func test_the_computers_dash_is_tested() -> void:
 	assert_int(tests.size()).override_failure_message("one test, for the Dash:\n" + _said()).is_equal(1)
 	assert_bool(_t.lines.find(tests[0] if not tests.is_empty() else "") > dash).override_failure_message(
 		"its own move was not clear:\n" + _said()).is_true()
+
+
+func _solo_pending_danger(epoch: int) -> void:
+	await _table("S", "gf", ["Hit & Run"], 3, 1, {}, 12.0, epoch)
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		if int(u.unit_properties.get("player_id", 0)) == 2:
+			u.is_activated = true
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 0.0, 4.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 0])).is_true()
+	assert_bool(await CoreActivation.ground_test(_t.main, _runner)).override_failure_message(_said()).is_true()
+	assert_int(_runner.get_alive_count()).override_failure_message(_said()).is_equal(1)
+	_t.main.seed_tray_rng(1)
+	await _t.shoot(_runner, _guard)
+	assert_bool(CoreActivation.last_move_open(_runner)).override_failure_message("no Hit & Run step after the shot:\n" + _said()).is_true()
+	SoloHarness.hold_ai_reply(_t.main, true)
+
+
+## M15: Next Round does not skip the activation's Morale Test due from its Dangerous wounds; after End it advances.
+func test_next_round_waits_for_the_pending_morale() -> void:
+	await _solo_pending_danger(244)
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("no pending wound snapshot").is_false()
+	SoloHarness.hold_ai_reply(_t.main, false)
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable").is_true()
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message(_said()).is_equal(1)
+	assert_bool(CoreActivation.session_open(_runner.unit_id)).is_true()
+	assert_bool(CoreActivation.last_move_open(_runner)).override_failure_message("the refused Next Round closed the step:\n" + _said()).is_true()
+	assert_bool(_t.toast_shows("End the activation of Runner first: a Morale Test is due.")).override_failure_message(_said()).is_true()
+	assert_int(_morale_tests("Runner")).override_failure_message("the refused Next Round rolled morale:\n" + _said()).is_equal(0)
+	await _end_with([6])
+	await _over()
+	assert_int(_morale_tests("Runner")).override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("the pending snapshot was not cleared").is_false()
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable after End").is_true()
+	await _until("the round does not advance", func() -> bool: return _t.main.opr_army_manager.current_round == 2)
+
+
+## The hold starts at epoch 244: the older rules let Next Round move on as they did.
+func test_next_round_before_244_does_not_wait_for_the_pending_morale() -> void:
+	await _solo_pending_danger(243)
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("the old epoch kept no pending snapshot").is_true()
+	SoloHarness.hold_ai_reply(_t.main, false)
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable").is_true()
+	await _until("the round does not advance", func() -> bool: return _t.main.opr_army_manager.current_round == 2)
+
+
+func _online_pending_case(leave: bool, marked: bool) -> void:
+	await _table("O", "gf", [], 1, 3, {}, 12.0, 244)
+	_t.seat_guest(20.0)
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		u.is_activated = true
+	if marked:
+		JOURNAL.note_dangerous_pending(_t.main, _guard, 1, [2, 2], true)
+	if leave:
+		_t.guest_leaves()
+		await _t.runner.simulate_frames(2)
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable").is_true()
+
+
+## M15 online host: a seated guest's synced pending mark holds; an absent owner or no mark does not.
+func test_next_round_holds_a_guest_units_pending_morale(leave: bool, marked: bool, test_parameters := [
+		[false, true], [true, true], [false, false]]) -> void:
+	await _online_pending_case(leave, marked)
+	if marked and not leave:
+		assert_int(_t.main.opr_army_manager.current_round).override_failure_message(_said()).is_equal(1)
+		assert_bool(JOURNAL.dangerous_pending(_guard, 1).is_empty()).is_false()
+		assert_bool(_t.toast_shows("End the activation of Guard first: a Morale Test is due.")).override_failure_message(_said()).is_true()
+	else:
+		await _until("the round does not advance", func() -> bool: return _t.main.opr_army_manager.current_round == 2)
+
+
+## An AI-owned unit's mark is not a player's activation waiting on its Morale Test.
+func test_next_round_does_not_hold_an_ai_units_pending_morale() -> void:
+	await _table("S", "gf", [], 1, 3, {}, 12.0, 244)
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		if int(u.unit_properties.get("player_id", 0)) == 2:
+			u.is_activated = true
+	JOURNAL.note_dangerous_pending(_t.main, _guard, 1, [2, 2], true)
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable").is_true()
+	await _until("the round does not advance", func() -> bool: return _t.main.opr_army_manager.current_round == 2)
+
+
+## A seed whose tray rolls a failed jump (the first die a 1) with no fall wound (the six fall dice 4+).
+func _seed_fall(main_node: Node) -> bool:
+	for s in range(1, 100000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		if rng.randi_range(1, 6) != 1:
+			continue
+		var clear := true
+		for i in 5:
+			rng.randi_range(1, 6)
+		for i in 6:
+			if rng.randi_range(1, 6) <= 3:
+				clear = false
+				break
+		if clear:
+			main_node.seed_tray_rng(s)
+			return true
+	return false
+
+
+func _fall_table(epoch: int, dash: bool, danger := true) -> Array:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(epoch)
+	SoloHarness.generated_board(_t.main, 7, "")
+	var l := SkirmishTable.ledge(7, 6.0)
+	assert_array(l).override_failure_message("board 7 has no 6 in ledge").is_not_empty()
+	if l.is_empty():
+		return []
+	_runner = _t.unit("gff", 1, "Runner", 4, 1, 0.0, 0.0, {}, ["Dash"] if dash else [])
+	_t.unit("gff", 2, "Guard", 1, 18, 12.0, 0.0, BLADE)
+	var spots := [Vector3.ZERO, Vector3(-1.35 * INCH, 0, 0), Vector3(-0.675 * INCH, 0, 1.169 * INCH),
+		Vector3(-0.675 * INCH, 0, -1.169 * INCH)]
+	for i in _runner.models.size():
+		(_runner.models[i] as ModelInstance).node.global_position = l[0] + spots[i]
+	if danger:
+		var o: Node3D = _t.main.terrain_overlay
+		o.grid_cells[o.world_to_cell(l[0])] = TerrainRules.TerrainType.DANGEROUS
+	return [l[0], l[1]]
+
+
+## M15: after a fall's regroup, End goes on with the Dash and the Morale Test the activation still owes, without a second jump.
+func test_a_fall_regroup_keeps_the_end_sequence(dash: bool, test_parameters := [[false], [true]]) -> void:
+	var l := await _fall_table(244, dash)
+	if l.is_empty():
+		return
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 0, 0])).is_true()
+	assert_bool(await CoreActivation.ground_test(_t.main, _runner)).override_failure_message(_said()).is_true()
+	assert_int(_runner.get_alive_count()).override_failure_message(_said()).is_equal(2)
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("no pending wound snapshot").is_false()
+	var dropper := _runner.get_alive_models()[0]
+	_t.main.seed_tray_rng(0)
+	assert_bool(_seed_fall(_t.main)).is_true()
+	_runner.unit_properties["moved_round"] = 1
+	await _t.drop(dropper, l[1], 3.0)
+	await _t.press(_runner, "End activation")
+	assert_int(_t.count("Falling: Runner model")).override_failure_message(_said()).is_equal(1)
+	assert_int(_t.count(FALL_LOCK)).override_failure_message(_said()).is_equal(1)
+	assert_bool(_runner.is_activated).is_false()
+	assert_bool(CoreActivation.fall_pending(_runner.unit_id)).is_true()
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).is_false()
+	var jumps := _t.count("Jump: Runner model")
+	assert_bool(await _t.press(_runner, "Place for me")).override_failure_message("no Place for me:\n" + _said()).is_true()
+	if dash:
+		await _t.end(_runner)
+		await _until("no Dash", func() -> bool: return _t.count("Dash: Runner rolled") == 1)
+		assert_bool(_runner.is_activated).override_failure_message("the End closed under the Dash:\n" + _said()).is_false()
+		assert_bool(CoreActivation.last_move_open(_runner)).override_failure_message("no Dash:\n" + _said()).is_true()
+		assert_int(_morale_tests("Runner")).override_failure_message("morale before the Dash:\n" + _said()).is_equal(0)
+		assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).is_false()
+		var v := Vector2(l[1].x - dropper.node.global_position.x, l[1].z - dropper.node.global_position.z)
+		var step_in := clampf(v.length() / INCH * 0.5, 0.2, 0.5)
+		var dir := v.normalized() if v.length() > 0.001 else Vector2(1, 0)
+		await _t.walk(_runner, dir.x * step_in, dir.y * step_in, CoreActivation.CAP_ADVANCE)
+		await _end_with([6])
+		await _over()
+	else:
+		await _end_with([6])
+		await _over()
+	assert_int(_morale_tests("Runner")).override_failure_message("one Morale Test:\n" + _said()).is_equal(1)
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("the pending snapshot was not cleared").is_false()
+	assert_int(_t.count("Jump: Runner model")).override_failure_message("the fall's jump rolled again:\n" + _said()).is_equal(jumps)
+
+
+## No Dangerous wounds, no test: after the regroup the End closes as it did before.
+func test_a_fall_regroup_without_a_test_closes() -> void:
+	var l := await _fall_table(244, false, false)
+	if l.is_empty():
+		return
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	var dropper := _runner.get_alive_models()[0]
+	assert_bool(_seed_fall(_t.main)).is_true()
+	_runner.unit_properties["moved_round"] = 1
+	await _t.drop(dropper, l[1], 3.0)
+	await _t.press(_runner, "End activation")
+	assert_int(_t.count(FALL_LOCK)).override_failure_message(_said()).is_equal(1)
+	assert_bool(await _t.press(_runner, "Place for me")).override_failure_message("no Place for me:\n" + _said()).is_true()
+	assert_int(_morale_tests("Runner")).is_equal(0)
+	await _t.end(_runner)
+	assert_bool(_runner.is_activated).override_failure_message("the End did not close:\n" + _said()).is_true()
+	assert_bool(CoreActivation.last_move_open(_runner)).is_false()
+	assert_int(_morale_tests("Runner")).override_failure_message("a Morale Test was due:\n" + _said()).is_equal(0)
+
+
+## The resumed End sequence starts at epoch 244: the older rules still close after the regroup as before.
+func test_a_fall_regroup_before_244_does_not_resume_the_end_sequence() -> void:
+	var l := await _fall_table(243, true)
+	if l.is_empty():
+		return
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 0, 0])).is_true()
+	assert_bool(await CoreActivation.ground_test(_t.main, _runner)).override_failure_message(_said()).is_true()
+	var dropper := _runner.get_alive_models()[0]
+	assert_bool(_seed_fall(_t.main)).is_true()
+	_runner.unit_properties["moved_round"] = 1
+	await _t.drop(dropper, l[1], 3.0)
+	await _t.press(_runner, "End activation")
+	assert_bool(CoreActivation.fall_pending(_runner.unit_id)).is_true()
+	assert_bool(await _t.press(_runner, "Place for me")).override_failure_message("no Place for me:\n" + _said()).is_true()
+	await _t.end(_runner)
+	assert_bool(_runner.is_activated).override_failure_message("the old epoch kept the End open:\n" + _said()).is_true()
+	assert_bool(CoreActivation.last_move_open(_runner)).is_false()
+	assert_int(_t.count("Dash: Runner rolled")).override_failure_message("the old epoch opened a Dash:\n" + _said()).is_equal(0)
