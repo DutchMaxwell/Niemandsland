@@ -4818,8 +4818,8 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	return true
 
 
-## The inches the farthest model walked in the open last move: its drops in the ledger since it opened plus the drag in flight;
-## a model with no recorded walk counts its straight distance.
+## Measure each block at the tray centre and each model outside the ranks at its own base.
+## Count drops since the last move opened plus the current drag, falling back to straight distance.
 static func _walked_in(main, gu: GameUnit) -> float:
 	var last := _last_move(gu)
 	var length_in := func(p: PackedVector2Array) -> float:
@@ -4833,16 +4833,20 @@ static func _walked_in(main, gu: GameUnit) -> float:
 		var id := int(entries[i]["model"])
 		walked[id] = float(walked.get(id, 0.0)) + float(entries[i].get("inches", length_in.call(entries[i]["points"])))
 	var now: Dictionary = main.object_manager.drag_paths()
-	var x := 0.0
+	var pieces := {}
 	for m in (main._solo_combat_unit(gu) as GameUnit).get_alive_models_with_attached():
-		var id := int(m.node.get_meta("network_id", 0))
+		var tray := m.node.get_parent() as RegimentTray
+		pieces[tray if tray != null and tray.in_ranks(m.node) else m.node] = true
+	var x := 0.0
+	for piece: Node3D in pieces:
+		var id := int(piece.get_meta("network_id", 0))
 		var live_in := 0.0
 		if now.has(id):
-			live_in = main.object_manager.priced_walk_inches(now[id], m.node) \
+			live_in = main.object_manager.priced_walk_inches(now[id], piece) \
 					if main.object_manager.has_method("priced_walk_inches") else float(length_in.call(now[id]))
 		var w: float = float(walked.get(id, 0.0)) + live_in
 		if w == 0.0 and (last["from"] as Dictionary).has(id):
-			w = (last["from"][id] as Vector2).distance_to(Vector2(m.node.global_position.x, m.node.global_position.z)) * METERS_TO_INCHES
+			w = (last["from"][id] as Vector2).distance_to(Vector2(piece.global_position.x, piece.global_position.z)) * METERS_TO_INCHES
 		x = maxf(x, w)
 	return x
 
@@ -5794,8 +5798,11 @@ const STOOD_IN := 0.1
 
 static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false) -> void:
 	var from := {}
-	for m in gu.get_alive_models_with_attached():
+	var models := gu.get_alive_models_with_attached()
+	for m in models:
 		from[int(m.node.get_meta("network_id", 0))] = Vector2(m.node.global_position.x, m.node.global_position.z)
+	for tray: RegimentTray in RegimentTray.trays_of(models):
+		from[int(tray.get_meta("network_id", 0))] = Vector2(tray.global_position.x, tray.global_position.z)
 	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "from": from, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
 		"mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	_sessions[gu.unit_id]["dice"] = true

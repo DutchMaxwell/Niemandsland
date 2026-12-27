@@ -507,10 +507,15 @@ func _walk_to(tray: RegimentTray, at_m: Vector3) -> void:
 	assert_vector(tray.global_position).is_equal_approx(at_m, Vector3.ONE * 0.002)
 
 
-func _on_table(target_in: float, mode: int) -> Array[RegimentTray]:
-	AiActRecorder.rules_epoch = BLOCK_MOVE
-	var army := _list(false, 25)
+func _on_table(target_in: float, mode: int, step_base_mm := -1, epoch := BLOCK_MOVE) -> Array[RegimentTray]:
+	AiActRecorder.rules_epoch = epoch
+	var army := _list(false, step_base_mm if step_base_mm > 0 else 25)
 	_equip(army.units[0], true)
+	if step_base_mm >= 0:
+		if step_base_mm == 0:
+			army.units.resize(1)
+		for unit in army.units:
+			unit.special_rules.append("Hit & Run Shooter")
 	await Import.accept(_main, army)
 	var guards := _armies.get_game_unit(army.units[0])
 	var tray: RegimentTray = _armies.regiments[guards.unit_id].tray
@@ -539,7 +544,7 @@ func _on_table(target_in: float, mode: int) -> Array[RegimentTray]:
 	SoloHarness.lesson_paused(_main, true)
 	_play(RulesAutomation.Level.AUTOMATIC)
 	GraphicsSettings.enforce_movement_limit = true
-	AiActRecorder.rules_epoch = BLOCK_MOVE
+	AiActRecorder.rules_epoch = epoch
 	assert_bool(CoreActivation.open_session(_main, guards)).is_true()
 	_main.object_manager.select_objects([tray])
 	_main.object_manager.set_movement_cap(mode)
@@ -562,6 +567,60 @@ func _walked(tray: RegimentTray, from_m: Vector3, inches: float, pickups := 1) -
 	assert_array(ledger.entries_for_unit(hero.unit_id)).is_empty()
 	assert_bool(CoreActivation.has_moved(_main, unit)).is_true()
 	assert_float(_main.object_manager.spent_move_inches(tray)).is_equal_approx(inches, 0.07)
+
+
+func _after_shooting(limit: bool, base_mm: int, epoch: int) -> RegimentTray:
+	var blocks := await _on_table(10.0, CoreActivation.CAP_ADVANCE, base_mm, epoch)
+	var guards := UnitUtils.get_game_unit(blocks[0])
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	GraphicsSettings.enforce_movement_limit = limit
+	_main.seed_tray_rng(1)
+	await SoloHarness.fire(_main, guards, enemy)
+	await Boot.settle(get_tree(), 3)
+	assert_object(CoreActivation.last_target).is_same(enemy)
+	assert_bool(CoreActivation.last_move_open(guards)).is_true()
+	_main.object_manager.select_objects([blocks[0]])
+	return blocks[0]
+
+
+func test_a_turn_leaves_the_whole_step_after_shooting(
+	epoch: int, limit: bool, test_parameters := [[199, true], [BLOCK_MOVE, true], [BLOCK_MOVE, false]]
+) -> void:
+	var tray := await _after_shooting(limit, 25 if epoch == BLOCK_MOVE else 0, epoch)
+	var guards := UnitUtils.get_game_unit(tray)
+	var start := tray.global_position
+	var facing := tray.facing_dir()
+	_main.object_manager.rotate_selected_group(90.0)
+	await Boot.settle(get_tree(), 3)
+	assert_float(facing.dot(tray.facing_dir())).is_equal_approx(0.0, 0.001)
+	assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_not_equal(1)
+	var direction := tray.facing_dir()
+	for leg: float in [1.0, 2.0, 0.2]:
+		await _drag(tray, direction * (leg * INCH_M))
+		var walked := tray.global_position.distance_to(start) / INCH_M
+		var expected := 1.0 if leg == 1.0 else (3.2 if leg == 0.2 and not limit else 3.0)
+		assert_float(walked).is_equal_approx(expected, 0.01)
+		assert_bool(_logged("allowance is")).is_equal(leg == 0.2)
+		assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_equal(1)
+	assert_bool(_logged('moved 3.2"')).is_true()
+	await _main.radial_menu_controller.card_end_activation(guards)
+	assert_bool(CoreActivation.last_move_open(guards)).is_false()
+	assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_equal(1)
+	assert_bool(_logged('steps up to 3.0" after shooting')).is_true()
+
+
+func test_a_hero_beside_the_ranks_still_has_to_reach_its_new_place() -> void:
+	var tray := await _after_shooting(true, 60, BLOCK_MOVE)
+	var guards := UnitUtils.get_game_unit(tray)
+	var hero: Node3D = guards.get_attached_heroes()[0].models[0].node
+	var before := tray.global_transform
+	var spot := hero.global_position
+	_main.object_manager.rotate_selected_group(90.0)
+	await Boot.settle(get_tree(), 3)
+	assert_bool(_logged('allowance is 3.0"')).is_true()
+	_same(tray, before)
+	assert_vector(hero.global_position).is_equal_approx(spot, Vector3.ONE * 1e-5)
+	assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_not_equal(1)
 
 
 func test_a_later_shot_lock_restores_the_first_blocks_last_placement() -> void:
