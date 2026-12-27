@@ -234,3 +234,28 @@ fn versatile_reach_names_itself_once() {
         assert!(said.len() == times && said.iter().all(|l| l.starts_with("Versatile Reach: a") && l.ends_with(" picks +2\" when charging")), "{walked} of {gap}: {said:?}");
     }
 }
+
+/// A charge recorded at an old epoch, without trails, on a table without a scale is played as ever: nobody rebuilds its way for this rule,
+/// which would never end there.
+#[test]
+fn an_old_recorded_charge_is_not_walked_again() {
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut st, statics) = facing(&[], &[], 0, 5.0, 198);
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]));
+        st.positions[1] = vec![[-30.0 * IN2M, 0.0, -20.0 * IN2M]];
+        (st.positions[0], st.alive[0]) = (vec![[-IN2M, 0.0, -IN2M]], 1);
+        st.wounds[0].truncate(1);
+        Rc::make_mut(&mut st.radii)[0].truncate(1);
+        st.positions[2] = vec![[3.2 * IN2M, 0.0, IN2M]];
+        let mut action = buff_action(None);
+        (action.kind, action.charge, action.dest) = (CHARGE, Some("b".into()), Some([IN2M, 0.0, IN2M]));
+        let mut tray = Tray::supplied_with(vec![], true);
+        tray.place(vec![[IN2M, 0.0, IN2M]], vec![]);
+        // the Dangerous test of these games reads only where a model ends
+        let seams = Seams { tray_exact: false, ..seams(198) };
+        let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &crate::terrain::Terrain::default(), seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+        done.send(!shot.rolls.is_empty()).unwrap();
+    });
+    assert_eq!(wait.recv_timeout(std::time::Duration::from_secs(30)), Ok(true), "the charge is fought");
+}
