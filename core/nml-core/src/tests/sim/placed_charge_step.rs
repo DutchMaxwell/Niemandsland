@@ -40,7 +40,10 @@ fn named(st: &State, statics: &[UnitStatic], drawn: &Drawn, board: &crate::terra
     let mut action = buff_action(None);
     (action.kind, action.charge, action.dest) = (CHARGE, Some("b".into()), Some(placed[0]));
     action.traced = (drawn.rolled_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: drawn.rolled_in as i64 }]);
-    if drawn.stays { (placed.truncate(st.positions[0].len()), trails.truncate(st.positions[0].len())); }
+    if drawn.stays {
+        placed.truncate(st.positions[0].len());
+        trails.truncate(st.positions[0].len());
+    }
     let mut tray = Tray::supplied_with(vec![], true);
     tray.place(placed, trails);
     tray.place_free(drawn.free);
