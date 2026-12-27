@@ -6070,9 +6070,9 @@ pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: 
 }
 
 /// Lead ruling R1: an enemy is a valid CHARGE target of `from` when it is not an Aircraft and within `from`'s live charge band.
-pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: usize, e: usize) -> bool {
+pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, from: usize, e: usize) -> bool {
     !state.aircraft[e]
-        && crate::gate::member_charges(state, statics, from, e).into_iter().any(|(_, gap, band)| gap <= band)
+        && crate::gate::member_charges(state, statics, board, from, e).into_iter().any(|(_, gap, band)| gap <= band)
 }
 
 pub(crate) fn valid_shot_target_on(
@@ -6087,7 +6087,7 @@ pub(crate) fn valid_shot_target_on(
 pub(crate) fn valid_charge_target_on(
     state: &State, board: Option<&Terrain>, statics: &[UnitStatic], from: usize, e: usize, seams: Seams,
 ) -> bool {
-    valid_charge_target(state, statics, from, e)
+    valid_charge_target(state, statics, board, from, e)
         && board.is_none_or(|t| crate::menu::charge_executes_at(state, t, statics, from, e, seams.rules_epoch))
 }
 
@@ -14921,10 +14921,10 @@ const REPLY_CHARGE_IN: f64 = 12.0;
 /// The Advance band the v2 reply shoots after (GF p.7: Advance moves 6" and may still fire).
 const REPLY_ADVANCE_IN: f64 = 6.0;
 
-/// Inventory T03: the gap and the live charge reach of enemy `e` against `m` (`gate::charge_band_in`). Of a joined unit whose members move
+/// Inventory T03: the gap and the live charge reach of enemy `e` against `m` (`gate::own_charge_in`). Of a joined unit whose members move
 /// by their own rules the one with the most to spare.
 fn speed_charge_in(statics: &[UnitStatic], state: &State, e: usize, m: usize, rules_epoch: u32) -> (f64, f64) {
-    let of = |who: usize| (range_gap_in(state, &state.positions[who], who, m).max(0.0), crate::gate::charge_band_in(state, statics, who, m));
+    let of = |who: usize| (range_gap_in(state, &state.positions[who], who, m).max(0.0), crate::gate::own_charge_in(state, statics, None, who, m));
     crate::model_allowance::members(state, e, rules_epoch).into_iter().map(of).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).unwrap_or(of(e))
 }
 
@@ -15923,6 +15923,14 @@ pub fn live_bands_of(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f
     if !crate::model_allowance::by_member(state, i, epoch) { return own_live_bands(statics, state, i); }
     let own = |m: usize| own_live_bands(statics, state, m);
     crate::model_allowance::members(state, i, epoch).into_iter().map(own).fold((f64::INFINITY, f64::INFINITY), |a, b| (a.0.min(b.0), a.1.min(b.1)))
+}
+
+/// The inches one member of a joined unit has for a charge at `ti`, as the charge itself counts them (`band_parts`: mark on the target, Versatile
+/// Reach, Speed Feat, Grounded Speed on `board`). Only the inches a Bounding unit rolls are not known before the charge.
+pub(crate) fn landing_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, u: usize, ti: usize, rules_epoch: u32) -> f64 {
+    let seams = Seams { rules_epoch, hero_attach: true, movement: true, ..Seams::default() };
+    let inches = band_parts(statics, state, state, u, CHARGE, Some(ti), 0.0, board.map_or(Cover::Recorded(None), Cover::Board), seams, false).total();
+    if terrain_debuff_folds(statics, state, u).0 { inches.min(crate::gate::DIFFICULT_MOVE_CAP_IN) } else { inches }
 }
 
 /// `live_bands_of` for `i` alone, a squad or a joined Hero, with the inch of a Musician beside him.

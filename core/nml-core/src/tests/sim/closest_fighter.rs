@@ -164,8 +164,8 @@ fn the_hero_measures_to_enemies_within_the_faster_units_reach() {
     st.bands[0].rush = 16.0;
     st.positions[2][0][0] = 17.0 * IN2M;
     st.positions[3][0][0] = -16.0 * IN2M;
-    assert!(crate::sim::valid_charge_target(&st, &units, 0, 3));
-    assert!(!crate::sim::valid_charge_target(&st, &units, 1, 3));
+    assert!(crate::sim::valid_charge_target(&st, &units, None, 0, 3));
+    assert!(!crate::sim::valid_charge_target(&st, &units, None, 1, 3));
     let closest = ChargeClosest::measure(&units, &st, 0, 2, seams, Cover::Recorded(None));
     assert!(closest.for_member(0));
     assert!(!closest.for_member(1));
