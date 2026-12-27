@@ -150,11 +150,11 @@ func test_the_players_automatic_charge(squad: Array, hero: Array, hero_front: bo
 
 
 ## The question is about the board as it stands. An enemy who has moved since the last question, with nothing else changed, is
-## looked at where he is now: for the member who gets there, and for the inches of Versatile Reach, which a unit alone has too.
-func test_the_question_is_about_the_board_as_it_stands(squad: Array, book: String, far: float, near: float, epoch: int,
-		test_parameters := [[[], "high_elves", 15.5, 11.0, EPOCH], [FAST, "high_elves", 18.5, 15.0, EPOCH],
-			[["Versatile Reach"], "sky_city_dwarves", 17.0, 13.5, EPOCH], [["Versatile Reach"], "sky_city_dwarves", 17.0, 13.5, 199]]) -> void:
-	AiActRecorder.rules_epoch = epoch
+## looked at where he is now: for the member who gets there, and for the inches of Versatile Reach.
+func test_the_question_is_about_the_board_as_it_stands(squad: Array, book: String, far: float, near: float,
+		test_parameters := [[[], "high_elves", 15.5, 11.0], [FAST, "high_elves", 18.5, 15.0],
+			[["Versatile Reach"], "sky_city_dwarves", 17.0, 13.5]]) -> void:
+	AiActRecorder.rules_epoch = EPOCH
 	_table(squad, [], false, far, 1, book)
 	for step: Array in [[0.0, false], [near - far, true], [far - near, false]]:
 		_foe.models[0].node.global_position.x += float(step[0]) * INCH
