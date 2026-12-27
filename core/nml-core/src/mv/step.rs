@@ -2170,13 +2170,29 @@ pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &
     let origin: Vec<[f64; 3]> = if lined { was.iter().map(|m| start.positions[m.unit][m.model]).collect() }
         else { from.iter().map(|m| state.positions[m.unit][m.model]).collect() };
     let mut band = band.into();
-    if !ignores_difficult(state, si, self.rules_epoch)
-        && from.iter().enumerate().any(|(i, m)| way_enters_difficult(state, t, si, *m, origin[i], state.positions[m.unit][m.model], self.rules_epoch)) {
+    if from.iter().enumerate().any(|(i, m)| way_enters_difficult(state, t, self.mover_rules(state, si, m), *m, origin[i], state.positions[m.unit][m.model], self.rules_epoch)) {
         band = band.within(super::close_in::DIFFICULT_CAP_IN);
     }
     let left = |(i, own): (usize, f64)| if lined { own } else { (own - arcs.get(i).copied().unwrap_or(own)).max(0.0) };
     let budget = from.iter().map(|m| band.of(m.unit)).enumerate().map(left).collect();
     self.charge_close_in_from(state, t, si, ti, origin, budget, band.far_in, hero_attach, toll)
+}
+
+/// The unit whose rules mover `m` of unit `si` goes by: his own where a joined Hero and his squad move each by their own, else the unit's.
+fn mover_rules(self, state: &State, si: usize, m: &Mover) -> usize {
+    if crate::model_allowance::by_member(state, si, self.rules_epoch) { m.unit } else { si }
+}
+
+/// What each mover's way crosses. Flying and Traversal cross other units from `PENDING_EPOCH_JOINED_MOVEMENT` (GF / AoF Core Rules
+/// v3.6.1 p. 13, Flying; army books v3.6.1, Traversal); `held`: the move is held to 6", so Difficult ground is open to everybody.
+fn passages(self, state: &State, si: usize, movers: &[Mover], held: bool) -> Vec<super::close_in::Passage> {
+    let crosses = rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_MOVEMENT) && matches!(state.profile(si).game_system.as_str(), "gf" | "aof");
+    movers.iter().map(|m| {
+        let at = self.mover_rules(state, si, m);
+        let has = |rule: &str| acting_rules(state, at, self.rules_epoch).iter().any(|r| r == rule);
+        let flying = has("Flying");
+        super::close_in::Passage { flying, units: crosses && (flying || has("Traversal")), difficult_ok: held || ignores_difficult(state, at, self.rules_epoch) }
+    }).collect()
 }
 
 /// `charge_close_in_state` with the origins (WORLD metres, movers order) and the allowances (inches) given - what the table's
@@ -2190,13 +2206,10 @@ pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usi
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ti));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); }
     if origin.len() != from.len() || budget.len() != from.len() { return 0; }
-    let rules = acting_rules(state, si, self.rules_epoch);
-    let flying = rules.iter().any(|r| r == "Flying");
-    let ignores = ignores_difficult(state, si, self.rules_epoch);
     let n = super::close_in::CloseIn {
+        ways: self.passages(state, si, &from, band_in <= super::close_in::DIFFICULT_CAP_IN + 1e-6),
         t, movers: from.iter().map(|m| (m.unit, m.model)).collect(), foes: to.iter().map(|m| (m.unit, m.model)).collect(),
-        origin, budget, chain_in: state.book(si).chain_in_at(self.rules_epoch), flying,
-        difficult_ok: ignores || band_in <= super::close_in::DIFFICULT_CAP_IN + 1e-6,
+        origin, budget, chain_in: state.book(si).chain_in_at(self.rules_epoch),
         whole_base: rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), toll,
     }.run(state);
     if n > 0 { crate::sim::stamp_moved(state, si, hero_attach, self.rules_epoch); }
@@ -2216,12 +2229,11 @@ pub(crate) fn pile_in_state(self, state: &mut State, t: &Terrain, si: usize, ti:
     // close-in as the chargers (any free contact point on any charging model, routed around walls and bases).
     if rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) {
         if !t.is_valid() { return 0; }
-        let flying = acting_rules(state, ti, self.rules_epoch).iter().any(|r| r == "Flying");
         return super::close_in::CloseIn {
-            t, movers: dm.iter().map(|m| (m.unit, m.model)).collect(), foes: cm.iter().map(|m| (m.unit, m.model)).collect(),
-            origin: dm.iter().map(|m| state.positions[m.unit][m.model]).collect(), budget: vec![PILE_IN_MAX_IN; dm.len()], chain_in: state.book(ti).chain_in_at(self.rules_epoch), flying,
             // a 3" step never passes the 6" of Difficult and Unstable ground
-            difficult_ok: true,
+            ways: self.passages(state, ti, &dm, true),
+            t, movers: dm.iter().map(|m| (m.unit, m.model)).collect(), foes: cm.iter().map(|m| (m.unit, m.model)).collect(),
+            origin: dm.iter().map(|m| state.positions[m.unit][m.model]).collect(), budget: vec![PILE_IN_MAX_IN; dm.len()], chain_in: state.book(ti).chain_in_at(self.rules_epoch),
             whole_base: rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS), toll: Toll::Unstable,
         }.run(state);
     }
