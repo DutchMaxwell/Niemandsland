@@ -30,11 +30,12 @@ pub(crate) fn members(state: &State, u: usize, rules_epoch: u32) -> Vec<usize> {
 }
 
 /// The distance of `u`'s charge from `own`, the inches per member a caller hands over: exactly the living `members`, each once; a unit with
-/// one distance may name itself. The error says who is missing, or who has fallen, is a stranger or has no distance of his own.
+/// one distance may name itself. The error says who is missing or named twice, or who has fallen, is a stranger or has no distance of his own.
 pub fn charge_of_members(state: &State, u: usize, rules_epoch: u32, own: Vec<(usize, f64)>) -> Result<ChargeBand, String> {
     let living = members(state, u, rules_epoch);
     if let Some(o) = own.iter().find(|o| !living.contains(&o.0)) { return Err(format!("{} does not charge with {}", state.key(o.0), state.key(u))); }
     if let Some(m) = living.iter().find(|m| own.iter().all(|o| o.0 != **m)) { return Err(format!("no distance for {}", state.key(*m))); }
+    if own.len() != living.len() { return Err(format!("more than one distance for a member of {}", state.key(u))); }
     Ok(if own.len() == 1 { own[0].1.into() } else { ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own } })
 }
 
