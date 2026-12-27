@@ -322,6 +322,28 @@ func test_two_tables_in_a_row_end_on_the_newest(link_drops: bool, test_parameter
 		.override_failure_message("the guest reports another table than the newest").is_equal([int(states[1].get("attempt", -1))])
 
 
+## The same at the very frame that counts: the build waits one frame before it sets a figure, and its table goes in it.
+func test_a_build_stopped_while_it_waits_sets_no_last_figure() -> void:
+	await _table("O")
+	var saver: Node = _t.main.save_manager
+	for goes: bool in [false, true]:
+		var figure: Dictionary = saver._serialize_object((_unit("Foe").models[0] as ModelInstance).node)
+		figure["network_id"] = 987654 + int(goes)
+		saver._deserialize_game_units([_unit("Foe").to_dict()])
+		var generation: int = await saver.begin_restore()
+		var landed: Array = []
+		var set_one := func() -> void: landed.append(await saver._deserialize_object(figure, generation))
+		set_one.call()
+		assert_array(landed).override_failure_message("fixture: the figure stood within the same step").is_empty()
+		if goes:
+			saver.reset_restore_lock()   # the link drops
+		await E2EBoot.settle(get_tree())
+		saver.end_restore(generation)
+		assert_array(landed).override_failure_message("table gone: %s" % goes).is_equal([not goes])
+		assert_bool(_t.main.object_manager.find_by_network_id(987654 + int(goes)) != null) \
+			.override_failure_message("table gone: %s, the last figure" % goes).is_equal(not goes)
+
+
 ## A full table that comes late or a second time, through the guest's receiver, changes nothing: the build of the newest
 ## goes on, what is held for it stays held, and nothing is built or reported again.
 func test_a_late_full_table_changes_nothing(new_count: bool, building: bool,
@@ -340,7 +362,8 @@ func test_a_late_full_table_changes_nothing(new_count: bool, building: bool,
 	_t.net.wire.clear()
 	_t.net.table_rebuilding = _t.real_net().table_rebuilding
 	_t.net.army_manager = _t.main.opr_army_manager
-	var from_host := func(type: String, what: Variant) -> void: _t.net._on_raw_command(1, MPCommand.encode(type, 1, what))
+	var from_host := func(type: String, what: Variant) -> void:
+		_t.net._on_raw_command(1, MPCommand.encode(type, 1, what, states[1]["table_number"] if type == "rpc" else []))
 	var mine := _unit("Mine").unit_id
 	from_host.call("sync_game_state", {"state": states[1]})
 	from_host.call("rpc", {"m": "sync_unit_casts", "a": [mine, 3]})   # sent after the newest table

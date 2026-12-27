@@ -653,6 +653,11 @@ pub struct State {
     /// kept like `cmd_bearer`. EMPTY (or a unit past its end) = the Musician rides with `cmd_bearer` (one model carries
     /// both, every record before it). Read through `musician_bearer`.
     pub cmd_musician: Vec<Option<usize>>,
+    /// Caster Group (pending epoch 246): per unit, the CURRENT slot of the model that carries the unit's Caster rule,
+    /// `None` once the last bearer falls; EMPTY = no unit carries one (every record before it).
+    pub caster_bearer: Vec<Option<usize>>,
+    /// Caster Group: per unit, true once this group's first cast attempt has locked its bearer for the game.
+    pub caster_committed: Vec<bool>,
     /// (slot, rule) for every rule a model lends through an item: its auras (names ending " Aura", from the kit's `auras`)
     /// and the other rules its item gives (the kit's `carries`). Shifts with `kit_remove`.
     pub bearers: Vec<Rc<Vec<(usize, String)>>>,
@@ -1043,6 +1048,7 @@ impl State {
                 other => other,
             };
         }
+        crate::caster_group::compact(self, u, i);
         crate::mods::sync_lent(self, u);   // from here on every reader takes the rules that are left to the joined unit
     }
 
@@ -1091,6 +1097,7 @@ impl State {
             }
         }
         crate::mods::sync_lent(self, u);   // from here on every reader takes the rules that are left to the joined unit
+        crate::caster_group::sync(self, u, self.command_epoch);
     }
 
     /// Did `u` arrive from reserve this round? GF and AoF Core Rules v3.6.1 p. 2, Hero: a joined Hero arrives with its unit, and only

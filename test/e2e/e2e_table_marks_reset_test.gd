@@ -264,3 +264,18 @@ func test_a_first_join_from_an_own_table_clears_its_marks(timeout := 120000) -> 
 	await ReplacedTable.join_from_own_table(_main)
 	await E2EBoot.settle(get_tree())
 	_assert_clean("a first join from an own table")
+
+
+## The clear of a table that stands already, a second copy or one that the full table held before it came, takes nothing
+## that was placed since. An older one takes nothing either.
+func test_a_late_clear_takes_nothing_from_the_table_that_stands(count: int, test_parameters := [[6], [5]]) -> void:
+	await ReplacedTable.receive_table(_main, false, 5)
+	await ReplacedTable.remote_clear_on(_main, 6)
+	await E2EBoot.settle(get_tree())
+	_marks()
+	var stains := _stain_nodes()
+	await ReplacedTable.remote_clear_on(_main, count)
+	await E2EBoot.settle(get_tree())
+	assert_int(_main.pinned_rulers.ruler_count()).override_failure_message("the late clear took the new ruler").is_equal(1)
+	assert_int(_stain_nodes()).override_failure_message("the late clear took the new stains").is_equal(stains)
+	assert_int(int(_main.network_manager.table_number.wire()[1])).override_failure_message("the count went back").is_equal(6)
