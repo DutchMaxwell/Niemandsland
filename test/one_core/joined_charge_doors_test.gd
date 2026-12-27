@@ -1,0 +1,129 @@
+extends GdUnitTestSuite
+## A joined Hero and his squad charge each with their own distance at the table too (GF / AoF Core Rules v3.6.1 p. 2, Hero;
+## `openspec/changes/joined-model-movement`): what the computer and the player's automatic charge may declare, and where the
+## models then stand. Real: the main scene, joined game units, the table's capture, the NmlCore extension.
+
+const Boot := preload("res://test/e2e/e2e_boot.gd")
+const INCH := 0.0254
+const EPOCH := 248
+const FAST := ["Fast"]
+
+var _runner: GdUnitSceneRunner
+var _root_before: Array
+var _main: Node
+var _sc: SoloController
+var _epoch: int
+var _squad: GameUnit
+var _hero: GameUnit
+var _foe: GameUnit
+
+
+func before_test() -> void:
+	_epoch = AiActRecorder.rules_epoch
+	Boot.arm_harness_mode()
+	_root_before = Boot.root_children(get_tree())
+	_runner = scene_runner(Boot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	SoloHarness.instant(_main)
+	_sc = _main.solo_controller
+
+
+func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch
+	Boot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _unit(player: int, uname: String, at: Array, rules: Array) -> GameUnit:
+	var u := Boot.make_unit(_main, player, uname, at.map(func(p: Vector2) -> Vector3: return Vector3(p.x, 0, p.y) * INCH))
+	u.unit_properties.merge({"game_system": "aof", "faction_folder": "high_elves", "special_rules": rules})
+	var blade := OPRApiClient.OPRWeapon.new()
+	blade.name = "Blade"
+	blade.attacks = 1
+	blade.count = at.size()
+	var data := OPRApiClient.OPRUnit.new()
+	data.weapons.assign([blade])
+	u.source_type = "opr"
+	u.source_data = data
+	_sc.army_manager.game_units[u.unit_id] = u
+	return u
+
+
+## Two models and their Hero in one rank, one enemy `gap` inches between the bases in front of the Hero (`hero_front`) or of
+## the first of the squad.
+func _table(squad: Array, hero: Array, hero_front: bool, gap: float, player := 2, book := "high_elves") -> void:
+	_squad = _unit(player, "Squad", [Vector2(0, 0), Vector2(0, 1.5)], squad)
+	_hero = _unit(player, "Hero", [Vector2(0, 3)], ["Hero"] + hero)
+	for u: GameUnit in [_squad, _hero]:
+		u.unit_properties["faction_folder"] = book
+	EquipmentDistributor.attach_hero_to_unit(_hero, _squad)
+	var bases := 2.0 * SoloController.model_base_radius_m(_squad.models[0]) / INCH
+	_foe = _unit(3 - player, "Foe", [Vector2(gap + bases, 3.0 if hero_front else 0.0)], [])
+
+
+func _at(u: GameUnit) -> Array:
+	return u.models.map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+
+
+## The furthest any model of `u` stands from `was`, in inches.
+func _walked(u: GameUnit, was: Array) -> float:
+	var far := 0.0
+	for i in was.size():
+		far = maxf(far, Vector2(_at(u)[i].x - was[i].x, _at(u)[i].z - was[i].z).length() / INCH)
+	return far
+
+
+## 13 inches: one Fast member is enough, whoever he is. One epoch below the squad's distance decides.
+func test_the_member_with_the_distance_makes_the_charge_legal(squad: Array, hero: Array, hero_front: bool, before: bool,
+		test_parameters := [[[], FAST, true, false], [FAST, [], false, true], [[], [], false, false]]) -> void:
+	_table(squad, hero, hero_front, 13.0)
+	for epoch in [EPOCH - 1, EPOCH]:
+		AiActRecorder.rules_epoch = epoch
+		var reach := 16.0 if FAST in [squad] else 12.0
+		var legal: bool = before if epoch < EPOCH else not (squad + hero).is_empty()
+		var why := _sc.charge_illegal_why(_squad, _foe, reach)
+		assert_bool(why.is_empty()).override_failure_message("%s %s at %d: %s" % [squad, hero, epoch, why]).is_equal(legal)
+
+
+## The computer declares that charge, reaches the enemy, and nobody walks further than his own distance.
+func test_the_computer_charges_with_the_faster_member(squad: Array, hero: Array, hero_front: bool, limit: Array,
+		test_parameters := [[[], FAST, true, [12.0, 16.0]], [FAST, [], false, [16.0, 12.0]]]) -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	_table(squad, hero, hero_front, 13.0)
+	var was := [_at(_squad), _at(_hero)]
+	assert_object(_sc.activate_next_ai_unit()).is_same(_squad)
+	assert_int(int(_sc.last_report.action)).is_equal(AiDecision.Action.CHARGE)
+	assert_float(CoreActivation.melee_gap_in(_squad, _foe)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
+	for i in 2:
+		assert_float(_walked([_squad, _hero][i], was[i])).override_failure_message("member %d" % i).is_less_equal(limit[i] + 0.1)
+
+
+## So does the player's automatic charge.
+func test_the_players_automatic_charge(squad: Array, hero: Array, hero_front: bool, limit: Array,
+		test_parameters := [[[], FAST, true, [12.0, 16.0]], [FAST, [], false, [16.0, 12.0]]]) -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	_table(squad, hero, hero_front, 13.0, 1)
+	var was := [_at(_squad), _at(_hero)]
+	var intent := _sc.player_intent(_squad, AiDecision.Action.CHARGE, _foe)
+	assert_str(str(intent.get("refused", ""))).is_empty()
+	_sc.execute_intent(intent, ActIntent.blank_report(_squad))
+	assert_float(CoreActivation.melee_gap_in(_squad, _foe)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
+	for i in 2:
+		assert_float(_walked([_squad, _hero][i], was[i])).override_failure_message("member %d" % i).is_less_equal(limit[i] + 0.1)
+
+
+## Versatile Reach on the Hero alone: his two inches reach the enemy, the squad keeps its own twelve.
+func test_versatile_reach_of_the_hero_alone() -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	_table([], ["Versatile Reach"], true, 13.5, 1, "sky_city_dwarves")
+	var was := _at(_squad)
+	var intent := _sc.player_intent(_squad, AiDecision.Action.CHARGE, _foe)
+	assert_str(str(intent.get("refused", ""))).is_empty()
+	assert_float(float(intent["versatile_in"])).is_equal(2.0)
+	_sc.execute_intent(intent, ActIntent.blank_report(_squad))
+	assert_float(CoreActivation.melee_gap_in(_squad, _foe)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
+	assert_float(_walked(_squad, was)).is_less_equal(12.1)

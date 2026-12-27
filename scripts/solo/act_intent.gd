@@ -12,7 +12,7 @@ extends RefCounted
 ## `goal`             : Vector3 world point the move steers toward.
 ## `band_in`          : inches available for an ADVANCE/RUSH this activation (0 for HOLD/CHARGE).
 ## `charge_band_in`   : the melee-shrouding-adjusted CHARGE reach (0 unless action == CHARGE).
-## `charge_own`       : {unit key: inches} where a joined Hero and his squad charge each their own distance, else {}.
+## `charge_own`       : {unit key: inches} where Hero and squad charge each their own way, or {}.
 ## `shoot`            : whether the decided action opens the shooting gate at all.
 ## `shoot_range_in`   : longest weapon range in inches (0 = no ranged weapon).
 ## `quick_shot`       : true when the unit may shoot after a RUSH (army-book Quick Shot).
