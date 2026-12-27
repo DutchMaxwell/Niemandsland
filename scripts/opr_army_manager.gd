@@ -901,7 +901,8 @@ static func _release_unit_anchor(occupied: Dictionary, anchors: Dictionary, unit
 ## re-rank the block and refresh the counter. Callers handle undo.
 ## Local edits broadcast once. Restoring a snapshot or receiving a peer's
 ## counter and picks must pass false to avoid sending the state back.
-func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null, broadcast: bool = true) -> void:
+## `said`: the rules core has logged this loss, and that line travels. The table that receives the counter logs none of its own.
+func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null, broadcast: bool = true, said := false) -> void:
 	if regiment == null or regiment.game_unit == null or not is_instance_valid(regiment.tray):
 		return
 	var gu := regiment.game_unit as GameUnit
@@ -913,8 +914,8 @@ func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null,
 	if not members.nodes.is_empty():
 		regiment.tray.reform(members.nodes, members.footprints)
 	if broadcast and network_manager != null and network_manager.is_multiplayer_active():
-		network_manager.broadcast_regiment_wounds(gu.unit_id, taken, regiment.picked)
-	if taken != taken_before:
+		network_manager.broadcast_regiment_wounds(gu.unit_id, taken, regiment.picked, said)
+	if taken != taken_before and (broadcast or not said):
 		regiment_wounds_applied.emit(gu.get_name(), taken - taken_before, pool - taken, pool)
 
 
