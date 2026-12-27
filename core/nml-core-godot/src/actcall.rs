@@ -403,13 +403,28 @@ pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, ta
     d.set("shroud", &shroud);
     let lines: VarArray = b.lines.iter().map(|l| l.as_str().to_variant()).collect();
     d.set("lines", &lines);
+    if !b.reach_own.is_empty() {
+        d.set("reach_own", &own_of(state, &b.reach_own));
+    }
+    each_own(&mut d, state, b.versus.as_ref());
     d
 }
 
+/// Where a joined Hero and his squad go each their own distance (`{unit key: inches}`): `charge_own` the charge band of each, `picked_own`
+/// the caller's band of each once Versatile Reach is picked, `gap_in` the gap of the one the door's other numbers belong to.
+fn each_own(d: &mut VarDictionary, state: &State, versus: Option<&nml_core::activation::ChargeVs>) {
+    let Some((c, gap)) = versus.and_then(|c| Some((c, c.gap?))) else { return };
+    d.set("gap_in", gap);
+    d.set("versatile_in", c.versatile);
+    d.set("charge_own", &own_of(state, &c.own));
+    d.set("picked_own", &own_of(state, &c.picked));
+}
+
 /// `NmlCore.charge_vs_board`: `nml_core::activation::charge_vs` of `unit` against `target`, or `not_ok`.
-pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, band_in: f64, rules_epoch: u32) -> VarDictionary {
+pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, band_in: &Variant, rules_epoch: u32) -> VarDictionary {
     let (Some(&si), Some(&ti)) = (state.roster.index.get(unit), state.roster.index.get(target)) else { return not_ok("unknown unit") };
-    let c = nml_core::activation::charge_vs(statics, state, si, ti, band_in, rules_epoch);
+    let Some(band) = crate::movecall::given(state, band_in) else { return not_ok(crate::movecall::NO_BAND) };
+    let c = nml_core::activation::charge_vs(statics, state, si, ti, band, rules_epoch);
     let mut d = VarDictionary::new();
     d.set("ok", true);
     for (k, v) in [("rapid_mark_in", c.rapid_mark), ("charge", c.charge), ("charge_band", c.charge_band), ("versatile_in", c.versatile)] {
@@ -417,6 +432,16 @@ pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &
     }
     let shroud: VarArray = c.shroud.into_iter().flatten().map(|v| v.to_variant()).collect();
     d.set("shroud", &shroud);
+    each_own(&mut d, state, Some(&c));
+    d
+}
+
+/// `{unit key: inches}` for the members of a joined unit.
+pub fn own_of(state: &State, own: &[(usize, f64)]) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    for &(u, inches) in own {
+        d.set(state.roster.keys[u].as_str(), inches);
+    }
     d
 }
 
@@ -503,12 +528,13 @@ pub fn dash_step_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
 }
 
 /// `NmlCore.charge_close_in`'s answer: the charger's units after `close_in::table_charge_close_in`.
-pub fn close_in_of(state: &State, terrain: &Terrain, charger: &str, target: &str, origins: &PackedVector3Array, band_in: f64,
+pub fn close_in_of(state: &State, terrain: &Terrain, charger: &str, target: &str, origins: &PackedVector3Array, band_in: &Variant,
     rules_epoch: u32) -> VarDictionary {
     let Some(&c) = state.roster.index.get(charger) else { return not_ok(&format!("unknown unit {charger}")) };
     let Some(&t) = state.roster.index.get(target) else { return not_ok(&format!("unknown unit {target}")) };
+    let Some(band) = crate::movecall::band_of(state, band_in) else { return not_ok(crate::movecall::NO_BAND) };
     let o: Vec<[f64; 3]> = origins.as_slice().iter().map(|v| [f64::from(v.x), f64::from(v.y), f64::from(v.z)]).collect();
-    let Some((n, end)) = nml_core::mv::close_in::table_charge_close_in(state, terrain, c, t, &o, band_in, nml_core::mv::close_route::Toll::Free, rules_epoch) else {
+    let Some((n, end)) = nml_core::mv::close_in::table_charge_close_in(state, terrain, c, t, &o, &band, nml_core::mv::close_route::Toll::Free, rules_epoch) else {
         return not_ok("the origins do not line up with the charger's models");
     };
     units_moved(&end, c, n)
