@@ -1753,13 +1753,9 @@ func _deploy_drop_refused(as_dropped: bool, check_only := false) -> bool:
 ## The living models of the drag in flight: the loose ones, and the whole block of a regiment's tray.
 func _dragged_models() -> Array:
 	var out: Array = []
-	for obj in _selected_objects:
-		if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
-			continue
+	for obj in _selected_objects.filter(func(o): return is_instance_valid(o) and _drag_start_positions.has(o)):
 		for node: Node in [obj] + (obj.get_children() if obj is RegimentTray else []):
-			if not node.has_meta("model_instance"):
-				continue
-			var model := node.get_meta("model_instance") as ModelInstance
+			var model := node.get_meta("model_instance", null) as ModelInstance
 			if model != null and model.is_alive:
 				out.append(model)
 	return out
@@ -1767,10 +1763,9 @@ func _dragged_models() -> Array:
 
 ## The models a drop or turn of `unit` is judged by: the drag in flight, or the turned unit and its joined heroes.
 func _drop_models(unit: GameUnit) -> Array:
-	if _is_dragging:
-		var dragged := _dragged_models()
-		if not dragged.is_empty():
-			return dragged
+	var dragged: Array = _dragged_models() if _is_dragging else []
+	if not dragged.is_empty():
+		return dragged
 	var out: Array = []
 	for m: ModelInstance in unit.get_alive_models_with_attached():
 		if m != null and m.node != null and is_instance_valid(m.node):
