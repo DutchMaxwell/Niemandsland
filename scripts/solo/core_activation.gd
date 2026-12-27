@@ -4685,7 +4685,7 @@ static func close_session(main, unit_id: String) -> void:
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core != null:
 		core.release(int(_sessions[unit_id]["handle"]))
-	var tray: RegimentTray = _sessions[unit_id].get("block_tray")
+	var tray: Variant = _sessions[unit_id].get("block_tray")
 	if is_instance_valid(tray):
 		tray.path_preview = {}
 	_free_fall_ring(_sessions[unit_id])
@@ -5038,7 +5038,7 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 	# Naming a charge target aligns the last accepted pose. A new release proposes one more leg.
 	var path := {}
 	var target_id: String = drop.get("target", "")
-	if core != null and drop.has("pose") and _sessions[gu.unit_id].has("block_tray") and not whole_unit_shaken(gu) \
+	if core != null and drop.has("pose") and is_instance_valid(_sessions[gu.unit_id].get("block_tray")) and not whole_unit_shaken(gu) \
 			and (target_id.is_empty() or AiActRecorder.rules_epoch >= BLOCK_CHARGE_ALIGN):
 		path = _block_path(main, _sessions[gu.unit_id].block_tray, drop.mode, drop.pose if target_id.is_empty() else {}, target_id)
 		if not path.get("ok", false) and main.object_manager._strict_movement_enforced():

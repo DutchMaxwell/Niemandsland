@@ -145,6 +145,20 @@ func _placements_for(guards: GameUnit) -> Array:
 	return tape.filter(func(e: Dictionary) -> bool: return e.t == "placed")
 
 
+func test_close_after_the_regiment_tray_was_freed() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var unit := UnitUtils.get_game_unit(blocks[0])
+	_pivot(blocks[0], [30.0])
+	var session: Dictionary = CoreActivation._sessions[unit.unit_id]
+	var drop_id: int = session.drops.back().id
+	_main.object_manager.select_objects([])
+	blocks[0].free()
+	CoreActivation.forget_drop(unit, drop_id)
+	assert_array(session.get("drops", [])).is_empty()
+	CoreActivation.close_session(_main, unit.unit_id)
+	assert_bool(CoreActivation.session_open(unit.unit_id)).is_false()
+
+
 func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	epoch: int,
 	degrees: float,
