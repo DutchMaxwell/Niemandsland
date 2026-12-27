@@ -17351,10 +17351,14 @@ func _solo_request_ai_seat(pressed: bool, player_id: int) -> bool:
 
 
 func _reset_ready_on_seat_change() -> void:
-	if network_manager != null and network_manager.is_multiplayer_active() \
-			and opr_army_manager != null and opr_army_manager.is_deployment_phase():
-		network_manager.reset_ready_state()
-		_update_game_phase_ui()
+	if opr_army_manager == null or not opr_army_manager.is_deployment_phase():
+		return
+	var voted: Array = network_manager._ready_by_slot.keys().filter(func(s: Variant) -> bool:
+		return bool(network_manager._ready_by_slot[s]) and (int(s) == 1 or network_manager.slot_to_peer.has(int(s))))
+	network_manager._ready_by_slot.clear()
+	if not voted.is_empty():
+		network_manager._take_back_ready(voted)
+	_update_game_phase_ui()
 
 
 ## Host-authoritative push of computer seats and co-op state to every peer.
@@ -17379,7 +17383,6 @@ func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, drop_mission: bool =
 	if drop_mission:
 		_solo_drop_ai_queues()
 		_solo_drop_mission_state("no AI seat left")
-	_reset_ready_on_seat_change()
 	_rebuild_roster()
 	_solo_sync_difficulty()
 	_refresh_solo_panel.call_deferred()

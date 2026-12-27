@@ -589,7 +589,9 @@ static func off_field(u: GameUnit) -> bool:
 ## True while the battle is in PLAYING phase and every living model of `u` stands on an army tray.
 ## A unit dragged past the table edge (not on a tray) stays on the field.
 static func on_army_tray(u: GameUnit, army: OPRArmyManager = null) -> bool:
-	var living: Array = u.get_alive_models() if u != null else []
+	if u == null or is_passenger(u) or waits_in_reserve(u):
+		return false
+	var living: Array = u.get_alive_models()
 	if living.is_empty():
 		return false
 	if army == null:
@@ -599,12 +601,11 @@ static func on_army_tray(u: GameUnit, army: OPRArmyManager = null) -> bool:
 		army = p.get("opr_army_manager") as OPRArmyManager if p != null and is_instance_valid(p) else null
 	if army == null or army.is_deployment_phase() or army.army_trays.is_empty():
 		return false
-	var fb := Vector2.ONE * (OPRArmyManager.TRAY_SIZE_INCHES * OPRArmyManager.INCHES_TO_METERS)
 	return living.all(func(m: ModelInstance) -> bool:
 		return m.node != null and is_instance_valid(m.node) and army.army_trays.values().any(func(t: Variant) -> bool:
-			if not (t is Node3D and is_instance_valid(t)):
+			if not (t is Node3D and is_instance_valid(t) and (t as Node3D).has_meta("tray_size")):
 				return false
-			var sz: Vector2 = (t as Node3D).get_meta("tray_size", fb)
+			var sz: Vector2 = (t as Node3D).get_meta("tray_size")
 			var d: Vector3 = m.node.global_position - (t as Node3D).global_position
 			return absf(d.x) <= sz.x * 0.5 and absf(d.z) <= sz.y * 0.5))
 

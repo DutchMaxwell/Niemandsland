@@ -67,3 +67,12 @@ static func last_toast(main: Node) -> String:
 	if lbl == null or not is_instance_valid(lbl):
 		return ""
 	return (lbl as Label).text
+
+
+static func wire_ready_taken_back(main: Node, net: Node) -> void:
+	if not net.ready_taken_back.is_connected(main._on_ready_taken_back):
+		net.ready_taken_back.connect(main._on_ready_taken_back)
+
+
+static func ready_asked_again(main: Node) -> String:
+	return str(main._ready_asked_again)

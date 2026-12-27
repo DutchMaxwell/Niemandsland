@@ -45,7 +45,7 @@ class WiredNet extends "res://scripts/network_manager.gd":
 
 	func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
 		sent.append({"t": "rpc", "m": method, "a": args, "to": target_peer})
-		if method not in ["_rpc_report_ready", "_rpc_set_game_phase"]:
+		if method not in ["_rpc_report_ready", "_rpc_set_game_phase", "_rpc_ready_taken_back"]:
 			return
 		for pid in peers_by_id:
 			if int(pid) == my_peer:
@@ -108,16 +108,20 @@ func _boot_pair() -> Dictionary:
 	hnet.connected_peers = [42]
 	hnet.validated_peers = {42: true}
 	hnet.peer_to_slot = {1: 1, 42: 2}
+	hnet.slot_to_peer = {1: 1, 2: 42}
 	hnet.army_manager = hmain.opr_army_manager
 	gnet.is_host = false
 	gnet.my_slot = 2
 	gnet.my_peer = 42
 	gnet.peer_to_slot = {1: 1, 42: 2}
+	gnet.slot_to_peer = {1: 1, 2: 42}
 	gnet.army_manager = gmain.opr_army_manager
 	hnet.peers_by_id = {1: hnet, 42: gnet}
 	gnet.peers_by_id = {1: hnet, 42: gnet}
 	hnet.remote_game_phase_changed.connect(hmain._on_remote_game_phase_changed)
 	gnet.remote_game_phase_changed.connect(gmain._on_remote_game_phase_changed)
+	DeployFacade.wire_ready_taken_back(hmain, hnet)
+	DeployFacade.wire_ready_taken_back(gmain, gnet)
 	hmain.network_manager = hnet
 	hmain.radial_menu_controller.network_manager = hnet
 	hmain.object_manager._network_manager = hnet
@@ -253,31 +257,55 @@ func test_changing_ai_seat_during_deployment_resets_stale_ready_votes() -> void:
 
 	_make(hmain, 1, "Host Squad", 0.0)
 	_make(gmain, 2, "Guest Squad", 0.0)
-	_make(hmain, 3, "P3 Undeployed", 48.0)
+	var p3_u := _make(hmain, 3, "P3 Unit", 0.0)
 
-	# P3 not ticked yet: host votes Ready cleanly.
-	DeployFacade.press_ready(hmain)
-	assert_bool(hnet.is_local_ready()).is_true()
-	assert_bool(hnet.is_slot_ready(1)).is_true()
+	# Both peers have already imported armies (host #3, guest #7) and host has an in-flight stream #4.
+	hnet._my_army = 3
+	hnet.armies_here = {1: 3, 2: 7}
+	hnet._armies_out = {4: true}
+	gnet._my_army = 7
 
-	# Now host ticks "AI plays P3" during deployment: stale Ready votes must be cleared on host and guest!
+	# Guest votes Ready before the host toggles the computer seat.
+	DeployFacade.press_ready(gmain)
+	assert_bool(gnet.is_local_ready()).is_true()
+	assert_bool(hnet.is_slot_ready(2)).is_true()
+
+	# Host ticks "AI plays P3" during deployment: Ready votes go back via _take_back_ready,
+	# while armies_here, _my_army, and _armies_out stay intact on both peers!
 	DeployFacade.toggle_ai_seat(hmain, true, 3)
-	assert_bool(hnet.is_local_ready()).override_failure_message(
-		"changing an AI seat during deployment must reset host's stale Ready vote").is_false()
-	assert_bool(hnet.is_slot_ready(1)).override_failure_message(
+	assert_bool(hnet.is_slot_ready(2)).override_failure_message(
 		"changing an AI seat during deployment must clear host's ready roster").is_false()
+	assert_bool(gnet.is_local_ready()).override_failure_message(
+		"host taking back Ready must clear guest's local Ready via _rpc_ready_taken_back").is_false()
+	assert_int(int(hnet.armies_here.get(2, 0))).override_failure_message(
+		"seat-change vote reset must NOT erase host's armies_here").is_equal(7)
+	assert_bool(hnet._armies_out.has(4)).override_failure_message(
+		"seat-change vote reset must NOT stop in-flight army transfers").is_true()
+	assert_int(int(gnet._my_army)).override_failure_message(
+		"seat-change vote reset must NOT erase guest's _my_army").is_equal(7)
+	assert_str(DeployFacade.ready_asked_again(gmain)).is_equal(
+		"The table has changed. Press Ready again.")
+
 	var sync_msgs := hnet.sent.filter(func(e: Dictionary) -> bool: return str(e["t"]) == "sync_ai_slots")
 	assert_int(sync_msgs.size()).is_equal(1)
 	if not sync_msgs.is_empty():
-		gnet._local_ready = true
 		await DeployFacade.deliver_command(gmain, "sync_ai_slots", sync_msgs[0]["p"], 1)
-		assert_bool(gnet.is_local_ready()).override_failure_message(
-			"receiving sync_ai_slots during deployment must reset guest's local Ready").is_false()
+	assert_int(int(gnet._my_army)).override_failure_message(
+		"receiving sync_ai_slots must NOT erase guest's _my_army").is_equal(7)
 
-	# Guest now presses Ready: battle must NOT start (host's stale vote was cleared).
+	# Both players vote Ready again with their kept army numbers: battle starts cleanly!
 	DeployFacade.press_ready(gmain)
+	assert_bool(hnet.is_slot_ready(2)).override_failure_message(
+		"guest's new Ready after seat switch must match host's armies_here without re-importing").is_true()
 	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message(
-		"battle must stay in DEPLOYMENT after stale host Ready was cleared").is_true()
+		"battle must stay in DEPLOYMENT until host also votes Ready").is_true()
+	DeployFacade.press_ready(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message(
+		"battle must start on host once both peers vote Ready again").is_false()
+	assert_bool(gmain.opr_army_manager.is_deployment_phase()).override_failure_message(
+		"battle must start on guest once both peers vote Ready again").is_false()
+	assert_object(p3_u).is_not_null()
 
 
 func test_away_partner_tray_off_field_and_table_edge_control() -> void:
