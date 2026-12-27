@@ -5370,7 +5370,7 @@ func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
 		var pos := model.node.global_position if placed else Vector3.ZERO
 		var radius := model_base_radius_m(model) if placed else 0.0
 		rows.append_array(PackedFloat64Array([pos.x, pos.y, pos.z, radius,
-			model.wounds_max, model.wounds_current, int(placed), int(flies.call(model.unit))]))
+			model.wounds_max, model.wounds_current, int(placed), int(flies.call(model.unit if model.unit != null else unit))]))
 	return CoreActivation.rules_core().standing_dangerous(rows, flags, AiActRecorder.rules_epoch, terrain_type_at)
 
 

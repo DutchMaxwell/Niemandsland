@@ -217,7 +217,7 @@ func test_a_flying_block_that_recovers_tests_for_its_hero_on_foot(timeout := 300
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
 	_main.seed_tray_rng(7)
-	await _main._solo_activate_one_ai()
+	await preload("res://test/support/solo_harness.gd").activate_one_ai(_main)
 	_main.battle_log.entry_added.disconnect(tap)
 	AiActRecorder.rules_epoch = before
 	Harness._unpaint_cover(_main, painted)
