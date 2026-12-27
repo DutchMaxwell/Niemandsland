@@ -49,6 +49,7 @@ use crate::acts::{
     EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_79_EV_MOVED_ROUND, EPOCH_83_LONE_HERO_TARGET, EPOCH_88_SPLIT_LONE_HERO,
     EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_137_TOUGH_OWNER_PICKS,
     EPOCH_181_JOINED_HERO_TARGET_HOST, EPOCH_199_MARK_GRANTS,
+    PENDING_EPOCH_DANGEROUS_MORALE_END,
 };
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
@@ -19434,7 +19435,9 @@ fn resolve_with(
     // `shooting_morale_trigger` the volley morale test above already uses; a
     // failure here is always Shaken, never a Rout (Rout exists only in melee).
     if let Some((alive_before, wounds_before)) = dangerous_morale_due {
-        if standing_member(&next, si, seams).is_some() {
+        let table_owns = rule_on(seams.rules_epoch, PENDING_EPOCH_DANGEROUS_MORALE_END)
+            && dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
+        if !table_owns && standing_member(&next, si, seams).is_some() {
             if let Some((tray, shot)) = dice.as_mut() {
                 let us = &statics[pi_s];
                 if shooting_morale_trigger(&next, statics, seams, us, si, alive_before, wounds_before) {

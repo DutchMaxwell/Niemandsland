@@ -5301,6 +5301,12 @@ impl NmlCore {
         self.deploy_call("deploy_place", || deploycall::place(&query_json.to_string(), &terrain))
     }
 
+    /// Which bases on the table cannot physically stand where they are during deployment (`deploycall::impossible`).
+    #[func]
+    fn impossible_rest(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
+        self.deploy_call("impossible_rest", || deploycall::impossible(&query_json.to_string(), &terrain))
+    }
+
     /// The deployment finish (`deployment::deploy_finish_fixed` + `settle_verdicts`): see `deploycall::settle`.
     #[func]
     fn deploy_settle(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {

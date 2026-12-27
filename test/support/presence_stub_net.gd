@@ -3,10 +3,11 @@ extends Node
 ## (15 Hz, whenever a room is active) calls them; a FakeNet without them crashed a suite that ran long enough for the timer
 ## to fire. A FakeNet extends this file instead of Node.
 ## It also answers what main asks every network part while an army or a table goes out: the numbers of the imports, the seat
-## of a peer, and the end of an import.
+## of a peer, the end of an import, and the number of the table.
 
 var army_numbers: Dictionary = {}
 var armies_here: Dictionary = {}
+var table_number := TableNumber.new()
 
 
 func slot_for_peer(_peer_id: int) -> int:
@@ -15,6 +16,18 @@ func slot_for_peer(_peer_id: int) -> int:
 
 func army_is_over(_slot: int, _came: bool) -> void:
 	pass
+
+
+func follows_a_host() -> bool:
+	return false
+
+
+func ask_for_the_table() -> void:
+	pass
+
+
+func send_command(_type: String, _payload: Variant = {}, _target_peer: int = 0) -> bool:
+	return true
 
 
 func _get_sender() -> int:
