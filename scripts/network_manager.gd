@@ -1432,6 +1432,7 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	regiment.tray.global_position = tray_pos
 	regiment.tray.rotation.y = tray_yaw
 	regiment.tray.place_members(members)
+	regiment.tray.path_preview = {}
 
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
