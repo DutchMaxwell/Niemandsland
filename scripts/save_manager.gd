@@ -218,7 +218,7 @@ func _serialize_objects() -> Array:
 		return objects
 
 	for child in object_manager.get_children():
-		if not child is Node3D:
+		if not child is Node3D or child.is_queued_for_deletion():
 			continue
 		if not child.is_in_group("selectable"):
 			continue
@@ -304,7 +304,7 @@ func _serialize_game_units() -> Array:
 		# Add node positions for each model
 		var model_positions: Array = []
 		for model in game_unit.models:
-			if model.node and is_instance_valid(model.node):
+			if model.node and is_instance_valid(model.node) and not model.node.is_queued_for_deletion():
 				# A parked dead loose model is saved at its REVIVE spot (its original table position),
 				# not the tray slot — restore places it there and the post-load hook re-parks it (G4).
 				var is_dead: bool = bool(model.node.get_meta("deleted", false))

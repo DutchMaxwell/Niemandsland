@@ -222,10 +222,10 @@ class Seat:
 		return true
 
 	func get_my_player_slot() -> int:
-		return 1 if is_host else 2
+		return slot_for_peer(get_my_peer_id())
 
 	func get_my_peer_id() -> int:
-		return get_my_player_slot()
+		return 1 if is_host else 2
 
 	func _is_session_host() -> bool:
 		return is_host
@@ -768,6 +768,92 @@ func test_return_reanimation_uses_the_reformed_slot() -> void:
 	_living_slots(tray, guards, hero)
 
 
+func _press_delete(table: Node) -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_DELETE
+	key.physical_keycode = KEY_DELETE
+	key.pressed = true
+	table.get_viewport().push_input(key)
+
+
+func _still_formed(host: GameUnit, hero: GameUnit, tray: RegimentTray, pose: Transform3D) -> void:
+	assert_int(host.get_alive_count()).is_equal(10)
+	assert_int(hero.get_alive_count()).is_equal(1)
+	assert_bool(_armies.regiments.has(host.unit_id)).is_true()
+	assert_array(host.get_attached_heroes()).is_equal([hero])
+	assert_object(hero.get_attached_to()).is_same(host)
+	assert_object(hero.models[0].node.get_parent()).is_same(tray)
+	assert_bool(tray.is_queued_for_deletion()).is_false()
+	assert_bool(tray.global_transform.is_equal_approx(pose)).is_true()
+
+
+func test_only_the_owner_can_remove_a_block(
+	slot: int, path: String, test_parameters := [
+		[1, "key"], [2, "key"], [1, "wheel"], [2, "wheel"], [1, "wire"], [2, "wire"]
+	]
+) -> void:
+	AiActRecorder.rules_epoch = HERO_FRONT
+	var mine := _list(false, 25)
+	mine.player_id = slot
+	var theirs := _list(true, 25)
+	theirs.player_id = 3 - slot
+	await Import.accept(_main, mine)
+	await Import.accept(_main, theirs)
+	var own := _armies.get_game_unit(mine.units[0])
+	var host := _armies.get_game_unit(theirs.units[1])
+	var hero := _armies.get_game_unit(theirs.units[0])
+	var tray: RegimentTray = _armies.regiments[host.unit_id].tray
+	var pose := tray.global_transform
+	var original: Node = _main.network_manager
+	# Swap seats so neither table can use the peer ID as the owner.
+	var actor := _seat(_main, slot == 1 if path == "wire" else slot == 2)
+	actor.peer_to_slot[1] = 2
+	actor.peer_to_slot[2] = 1
+	var wheel: RadialMenuController = _main.radial_menu_controller
+	wheel.network_manager = actor
+	if path == "wire":
+		var remote := Seat.new()
+		remote.is_host = slot == 2
+		remote.peer_to_slot[1] = 2
+		remote.peer_to_slot[2] = 1
+		remote.broadcast_unit_delete(host)
+		assert_int(remote.relay(actor, "sync_unit_delete")).is_equal(1)
+		remote.broadcast_unit_delete(own)
+		assert_int(remote.relay(actor, "sync_unit_delete")).is_equal(1)
+		remote.free()
+	else:
+		if path == "wheel":
+			wheel.open_menu(Vector2(160, 160), [host.models[0].node])
+			assert_bool(wheel.is_menu_open()).is_true()
+			wheel.close_menu()
+			wheel.radial_menu.action_selected.emit("delete_unit", {"game_unit": host})
+			wheel.radial_menu.action_selected.emit("delete_unit", {"game_unit": own})
+		else:
+			_main.object_manager.select_objects([tray, _armies.regiments[own.unit_id].tray])
+			assert_int(_main.object_manager.get_selected_objects().size()).is_equal(2)
+			_press_delete(_main)
+		var sent := actor.wire.filter(func(f): return f.t == "rpc" and f.p.m == "sync_unit_delete")
+		assert_int(sent.size()).is_equal(1)
+	assert_int(own.get_alive_count()).is_zero()
+	assert_bool(_armies.regiments.has(own.unit_id)).is_false()
+	_still_formed(host, hero, tray, pose)
+	wheel.network_manager = original
+	_armies.network_manager = original
+	_main.network_manager = original
+
+
+func _no_saved_block(table: Node, uid: String, hero_id: String) -> void:
+	var state: Dictionary = table.save_manager.serialize_game_state()
+	assert_array(state.objects.filter(func(obj): return obj.get("game_unit_id") == uid)).is_empty()
+	assert_int(state.objects.filter(func(obj): return obj.get("game_unit_id") == hero_id).size()).is_equal(1)
+	for unit in state.game_units:
+		if unit.unit_id == uid:
+			assert_bool(unit.has("regiment")).is_false()
+			assert_bool(unit.model_positions.all(func(p): return p == null)).is_true()
+		if unit.unit_id == hero_id:
+			assert_str(unit.unit_properties.attached_to).is_empty()
+
+
 func _delete_block(
 	sender: Node, guest: Seat, host: GameUnit, hero: GameUnit, source: RegimentTray
 ) -> void:
@@ -776,13 +862,13 @@ func _delete_block(
 	var at: Transform3D = hero.models[0].node.global_transform
 	sender.object_manager.select_objects([source])
 	assert_array(sender.object_manager.get_selected_objects()).is_equal([source])
-	var key := InputEventKey.new()
-	key.keycode = KEY_DELETE
-	key.physical_keycode = KEY_DELETE
-	key.pressed = true
-	sender.get_viewport().push_input(key)
+	_press_delete(sender)
 	assert_int(net.relay(guest, "sync_unit_delete")).is_equal(1)
+	for table in [sender, _main]:
+		_no_saved_block(table, host.unit_id, hero.unit_id)
 	await Boot.settle(get_tree(), 3)
+	for table in [sender, _main]:
+		_no_saved_block(table, host.unit_id, hero.unit_id)
 	for manager: OPRArmyManager in [net.army_manager, _armies]:
 		assert_int(manager.get_game_unit_by_id(host.unit_id).get_alive_count()).is_zero()
 		assert_bool(manager.regiments.has(host.unit_id)).is_false()
