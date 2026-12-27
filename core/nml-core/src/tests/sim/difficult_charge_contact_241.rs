@@ -179,3 +179,38 @@ fn close_charge_caps_the_other_mover_after_a_snap_into_difficult_ground_241() {
     let way_b = moved_in(st.positions[0][1], geom::to_f64(land.end[1]));
     assert!(way_b <= 6.0 + 0.01, "the cap belongs to the unit in close_charge too: B walked {way_b} in");
 }
+
+/// When the whole unit stays within the 6" cap, a crossing follower is not dropped: A closes 0.34" on clear ground, B
+/// follows by the same amount and only its base edge touches the forest (both finish at 5.34"), by the state and the
+/// landing path alike.
+#[test]
+fn a_short_crossing_follower_moves_when_everyone_fits_under_the_cap_241() {
+    let t = board(&[[15, 17, FOREST]]);
+    let (st, _) = scene(&[[1.5, 5.0], [0.2, 5.2]], TARGET);
+    let rules = MoveRules { rules_epoch: NEW };
+    let arcs = [5.0, 5.0];
+    let mut next = st.clone();
+    let snap = rules.snap_charge_state_per_model(&mut next, &t, 0, 1, &arcs, BAND, true);
+    assert!(snap.is_some_and(|s| s.0 > 0.0), "both models follow the short contact step: {snap:?}");
+    let step = snap.expect("a snap").0;
+    assert!(step > 0.0 && step < 0.5, "fixture: a short final contact step, got {step}");
+    assert!(moved_in(st.positions[0][0], next.positions[0][0]) > 0.0, "the picked mover A closes in");
+    assert!(moved_in(st.positions[0][1], next.positions[0][1]) > 0.0, "the crossing follower B moves too");
+    assert!(in_difficult(&st, &t, next.positions[0][1]), "fixture: B's edge touches the forest");
+    assert!(!in_difficult(&st, &t, next.positions[0][0]), "fixture: A stays on clear ground");
+    assert!(arcs.iter().all(|a| a + step <= 6.0 + 0.01), "fixture: the whole unit stays within the cap");
+
+    let end = (0..2).map(|i| geom::to_f32(st.positions[0][i])).collect();
+    let mut land = Landing { sidestep_spent: false, shorten_covered: true,
+        movers: vec![Mover { unit: 0, model: 0 }, Mover { unit: 0, model: 1 }], end,
+        budget_in: BAND, arc_in: 5.0, climb_in: 0.0, dangerous: vec![false; 2],
+        trails: vec![vec![[0.0, 0.0], [5.0, 0.0]], vec![[0.0, 0.0], [5.0, 0.0]]],
+        call: None, charge_cut: false, notes: Default::default(), pose: None, hit: None };
+    let snap_land = land.snap_charge_on(&st, &t, 0, 1, NEW);
+    assert!(snap_land.is_some_and(|s| s > 0.0), "the landing path takes the same short step: {snap_land:?}");
+    let end_a = geom::to_f64(land.end[0]);
+    let end_b = geom::to_f64(land.end[1]);
+    assert!(moved_in(st.positions[0][0], end_a) > 0.0, "the landing moves A");
+    assert!(moved_in(st.positions[0][1], end_b) > 0.0, "the landing moves the crossing follower B");
+    assert!(in_difficult(&st, &t, end_b), "fixture: B's edge touches the forest on the landing path");
+}

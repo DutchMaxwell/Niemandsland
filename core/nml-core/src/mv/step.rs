@@ -417,7 +417,7 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band_in: f6
         let own_over = |i: usize| arcs.get(i).copied().unwrap_or(0.0) + step_in > DIFFICULT_MOVE_CAP_IN + eps;
         let over = touched && (0..n).any(|j| if moving[j] { own_over(j) } else { arcs.get(j).copied().unwrap_or(0.0) > DIFFICULT_MOVE_CAP_IN + eps });
         let over_cap = |i: usize| over && crosses(i, &moving);
-        let drop = (0..n).find(|&i| i != p && moving[i] && crosses(i, &moving))
+        let drop = (0..n).find(|&i| i != p && moving[i] && over_cap(i))
             .or_else(|| (0..n).find(|&i| touched && moving[i] && own_over(i)))
             .or_else(|| (0..n).find(|&i| moving[i] && (over_cap(i)
             || (0..n).any(|j| !moving[j] && overlap(end(i, &moving), from[i], at(j), from[j]))
