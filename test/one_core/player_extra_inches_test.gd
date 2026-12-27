@@ -196,9 +196,21 @@ func test_versatile_reach_is_measured_from_where_the_models_stand_now() -> void:
 	assert_int(_said("Charger charges Foe")).override_failure_message("\n".join(_lines)).is_equal(1)
 
 
-## The same with the player's own hand: he picks the unit up, asks, picks it up again in the same activation and asks again. A
-## board taken to replay his move has the unit back on its start: it never answers for where the unit stands now.
+## The same with the player's own hand: he picks the unit up, asks, picks it up again in the same activation and asks again.
 func test_versatile_reach_after_a_second_pick_up() -> void:
+	await _picked_up_twice()
+
+
+## A board taken to replay the unit's move has it back on its start. It never answers for where the unit stands now.
+func test_versatile_reach_never_reads_a_board_of_the_start() -> void:
+	var pair := await _picked_up_twice()
+	pair[1].unit_properties["act_moved_round"] = 1   # something else has changed: the next board taken would be stored
+	_main.solo_controller._core_node_ready().release(CoreActivation.capture(_main, false, pair[0]))
+	_asked(pair[0], pair[1], true)
+
+
+## A unit drawn by hand from 17" to 13.5" in two pick-ups of one activation, asked after each.
+func _picked_up_twice() -> Array:
 	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
 	var foe := _unit(2, "Foe", 17.0 + EDGE_IN, "aofs", "dark_elves", [])
 	var hand := SkirmishTable.over(self, _main, _runner)
@@ -208,9 +220,7 @@ func test_versatile_reach_after_a_second_pick_up() -> void:
 		await hand.walk(gu, step[0], 0.0, CoreActivation.CAP_CHARGE)
 		assert_float(was - CoreActivation.melee_gap_in(gu, foe)).override_failure_message("the drag").is_equal_approx(step[0], 0.05)
 		_asked(gu, foe, step[1])
-	foe.unit_properties["act_moved_round"] = 1   # something else has changed, so the next board taken is stored
-	_main.solo_controller._core_node_ready().release(CoreActivation.capture(_main, false, gu))
-	_asked(gu, foe, true)
+	return [gu, foe]
 
 
 ## The table is read again only after somebody moved: with the core's stored board taken away a second question finds none.

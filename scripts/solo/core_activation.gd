@@ -671,8 +671,8 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
 	var h := int(core.capture_plain(plain))
-	if h != 0:
-		_reach_adopt(sc, core, h, 0 if stamp.is_valid() else _places(sc))   # a stamp may have put a unit back on its start
+	if h != 0 and not stamp.is_valid():   # a stamp may have put a unit back on its start
+		_reach_adopt(sc, core, h)
 	return h
 
 
@@ -6347,10 +6347,11 @@ static func _reach_board(sc: SoloController, placed := false) -> Object:
 ## reach depends on the units on the table, their rules, alive models, joined heroes, reserve state, the
 ## moved-this-round stamp and spell records, and the round, a charge's answers also on where the models stand
 ## (`_places`: the inches of Versatile Reach), so the AI's many reach reads within one decision share one capture.
-## `places`: `_places` of the board `h`, 0 when it need not show where the models stand now.
-static func _reach_adopt(sc: SoloController, core: Object, h: int, places: int) -> void:
+## A board that a `stamp` has rewritten is never adopted.
+static func _reach_adopt(sc: SoloController, core: Object, h: int) -> void:
 	var sig := _reach_signature(sc)
-	if _reach_core_id == core.get_instance_id() and _reach_sig == sig and places in [0, _reach_places]:
+	var places := _places(sc)
+	if _reach_core_id == core.get_instance_id() and _reach_sig == sig and _reach_places == places:
 		return
 	if bool(core.reach_board_adopt(h)):
 		_reach_sig = sig
