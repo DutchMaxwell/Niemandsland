@@ -29,6 +29,8 @@ pub(crate) fn members(state: &State, u: usize, rules_epoch: u32) -> Vec<usize> {
 
 /// The furthest one model may go this activation, per declared mode (inches): `model` of `member`, the squad's or the Hero's index.
 /// A model that has fallen or never was goes nowhere.
+/// All living models of one member have one answer: no army book of 3.6.1 lets a unit of several models buy an item with a movement
+/// rule for only some of them, so the one wearer who differs from the unit is the Hero.
 pub fn model_allowance(statics: &[UnitStatic], state: &State, member: usize, model: usize, seams: Seams, terrain: &Terrain) -> Allowance {
     if state.wounds[member].get(model).is_none_or(|&w| w <= 0) {
         return Allowance { advance: 0.0, rush: 0.0, charge: 0.0, widened_by: Vec::new() };
