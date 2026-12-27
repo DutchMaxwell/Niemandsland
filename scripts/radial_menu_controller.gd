@@ -264,7 +264,6 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 				var emb_items: Array = RadialMenu.create_embarked_model_menu(
 					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_ride))
 				_apply_foreign_unit_refusal(emb_ride, emb_items)
-				_apply_not_started_refusal(emb_ride, emb_items)
 				radial_menu.open(screen_position, emb_items, context)
 		return
 
@@ -419,8 +418,7 @@ func _apply_not_started_refusal(unit: GameUnit, items: Array) -> void:
 				item.enabled = false
 				item.tooltip = reason
 		elif item.id in ["solo_shoot", "solo_fight", "solo_auto_charge", "solo_auto_advance", "solo_auto_rush",
-				"solo_cast", "solo_spot", "solo_speed_feat", "solo_pass", "solo_second_wind",
-				"disembark", "stay_embarked"] or item.id.begins_with("embark_") or item.id.begins_with("unload_cargo_"):
+				"solo_cast", "solo_spot", "solo_speed_feat", "solo_pass", "solo_second_wind"]:
 			item.enabled = false
 			item.tooltip = reason
 
@@ -431,7 +429,7 @@ func _battle_not_started_refused() -> bool:
 		and bool(main_node.call("_online_deployment_running"))
 
 
-func _refuse_not_started_activation(unit: GameUnit) -> bool:
+func _refuse_not_started_activation() -> bool:
 	var main_node := get_node_or_null("/root/Main")
 	return main_node != null and main_node.has_method("_refuse_not_started_activation") \
 		and bool(main_node.call("_refuse_not_started_activation"))
@@ -706,7 +704,7 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 			return
 		if _refuse_foreign_activation(game_unit):
 			return
-		if _refuse_not_started_activation(game_unit):
+		if _refuse_not_started_activation():
 			return
 		# Step 2.T2a: on a hotseat Automatic table only the side on turn may activate.
 		var slot: int = int(game_unit.unit_properties.get("player_id", 1))
@@ -903,8 +901,6 @@ func _solo_activation_rules(unit: GameUnit, commit := "") -> bool:
 	if unit == null:
 		return true
 	if _refuse_foreign_activation(unit):
-		return false
-	if _refuse_not_started_activation(unit):
 		return false
 	var main_node := get_node_or_null("/root/Main")
 	if main_node != null and main_node.has_method("core_door_refused") and main_node.call("core_door_refused", unit):

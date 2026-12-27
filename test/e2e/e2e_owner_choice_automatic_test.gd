@@ -75,6 +75,15 @@ func _ask_one(row: Dictionary, faces: Array) -> void:
 	var false_lines := _t.lines.filter(func(l: String) -> bool: return l.find("no answer") != -1)
 	assert_array(false_lines).override_failure_message("%s with %s must not read as no answer: %s" % [
 		row["kind"], str(faces), str(false_lines)]).is_empty()
+	var raw_lines := _t.lines.filter(func(l: String) -> bool: return l.find("zzz-not-an-option") != -1)
+	assert_array(raw_lines).override_failure_message("%s with %s printed the raw answer: %s" % [
+		row["kind"], str(faces), str(raw_lines)]).is_empty()
+	if not faces.is_empty() and not CoreActivation.answer_fits(str(row["id"]), row["options"] as Array, str(faces[0])):
+		var fitted := _t.lines.filter(func(l: String) -> bool: return l.find("does not fit any more") != -1)
+		assert_array(fitted).override_failure_message("%s with %s wrote no invalid-answer line: %s" % [
+			row["kind"], str(faces), str(_t.lines)]).is_not_empty()
+		if row["kind"] == "feat" and not fitted.is_empty():
+			assert_str(str(fitted[0])).contains("is kept for later")
 
 
 func test_an_explicit_automatic_is_not_a_missing_answer(timeout := 300000) -> void:

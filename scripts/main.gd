@@ -7177,7 +7177,7 @@ func begin_activation(unit: GameUnit) -> bool:
 		return false
 	if _refuse_foreign_activation(unit):
 		return false
-	if _refuse_not_started_activation():
+	if _online_deployment_running():
 		return false
 	_solo_snapshot_activation_wounds(unit)
 	if unit == null or opr_army_manager == null or solo_controller == null:
@@ -8107,19 +8107,6 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## the timeout) leaves the core's automatic pick (or `"keep"` for feats and once-per-game tag cards) and
 ## says so in ONE battle-log line; an explicit Automatic leaves the same pick without that line, and an
 ## answer the core does not take is named as refused. The caller validates the returned option too.
-## The pick the core takes when the owner gave no usable answer (Automatic, invalid, timeout).
-func _owner_choice_fallback(id: String, options: Array, ctx: Dictionary) -> String:
-	if id.begins_with("feat:") or bool(ctx.get("keep", false)):
-		return "keep"
-	if id.begins_with("reckless_piercing:"):
-		return "skip"
-	if id.begins_with("post_melee:") and id.ends_with(":step"):
-		return "stay"
-	if id.begins_with("post_melee:") and id.ends_with(":target"):
-		return "auto"
-	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[2]) == "block" else ""
-
-
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}) -> String:
 	if _solo_is_ai_unit(unit) or _solo_i_own_unit(unit):
 		return await _solo_choice_local(unit, id, options, wounds, ctx)
@@ -8143,31 +8130,48 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			if CoreActivation.answer_fits(id, options, option):
 				return option
 			if not option.is_empty():
-				_log_rule_event(BattleLog.Category.COMBAT, "%s: %s's answer \"%s\" was not accepted — the core's automatic pick stands" % [
-					_solo_owner_name(unit), unit.get_name(), option], true)
+				var owner_name := _solo_owner_name(unit)
+				if id.begins_with("feat:") or bool(ctx.get("keep", false)):
+					_log_rule_event(BattleLog.Category.COMBAT, "%s: the answer for %s does not fit any more — %s is kept for later" % [
+						owner_name, unit.get_name(), CoreActivation.feat_rule_name(id) if id.begins_with("feat:") else str(ctx.get("title", purpose))], true)
+				else:
+					_log_rule_event(BattleLog.Category.COMBAT, "%s: the answer for %s does not fit any more — the automatic pick stands" % [
+						owner_name, unit.get_name()], true)
 			return _owner_choice_fallback(id, options, ctx)
 	if id.begins_with("feat:") or bool(ctx.get("keep", false)):
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no answer from %s - %s is kept for later" % [
 			unit.get_name(), _solo_owner_name(unit), CoreActivation.feat_rule_name(id) if id.begins_with("feat:") else str(ctx.get("title", purpose))], true)
-		return "keep"
-	if id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
+	elif id.begins_with("interference:"):   # CC-14a (O3): the table's own words for a foe nobody answers for
 		_log_rule_event(BattleLog.Category.COMBAT, ("%s: %s's seat is empty — no interference" if owner_peer == 0
 			else "%s: no answer from %s — no interference") % [purpose, _solo_owner_name(unit)], true)
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
 	elif id.begins_with("reckless_piercing:"):
-		return "skip"   # nobody answers: the unit does not gamble, and the core says so
+		pass   # nobody answers: the unit does not gamble, and the core says so
 	elif id.begins_with("post_melee:") and id.ends_with(":step"):
-		return "stay"   # No volunteer for the optional step. The core logs the decline.
+		pass   # No volunteer for the optional step. The core logs the decline.
 	elif id.begins_with("post_melee:") and id.ends_with(":target"):
-		return "auto"
+		pass
 	elif id.begins_with("post_melee:") and battle_log != null:
 		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
 	# A block's step is never asked twice: without an answer the core takes it ("" would be asked again).
+	return _owner_choice_fallback(id, options, ctx)
+
+
+## The pick the core takes when the owner gave no usable answer (Automatic, invalid, timeout).
+func _owner_choice_fallback(id: String, options: Array, ctx: Dictionary) -> String:
+	if id.begins_with("feat:") or bool(ctx.get("keep", false)):
+		return "keep"
+	if id.begins_with("reckless_piercing:"):
+		return "skip"
+	if id.begins_with("post_melee:") and id.ends_with(":step"):
+		return "stay"
+	if id.begins_with("post_melee:") and id.ends_with(":target"):
+		return "auto"
 	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[2]) == "block" else ""
 
 

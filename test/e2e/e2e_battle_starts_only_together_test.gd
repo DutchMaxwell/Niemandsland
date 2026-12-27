@@ -7,10 +7,13 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const Deploy := preload("res://test/support/deployment_sides_facade.gd")
+const Import := preload("res://test/support/army_import_flow.gd")
 const INCH := 0.0254
 const NOT_STARTED := "The battle has not started yet. Press Ready when your army is deployed."
 
 var _t: SkirmishTable
+var _second: Node3D
+var _second_net: SkirmishTable.WireNet
 
 
 func before_test() -> void:
@@ -21,12 +24,18 @@ func after_test() -> void:
 	if _t != null:
 		_t.teardown()
 	_t = null
+	_second = null
+	_second_net = null
 
 
 func _plain(pid: int, uname: String, x_in: float) -> GameUnit:
-	var u := ParityTable._make_unit(_t.main, {"player": pid, "name": uname, "models": 2, "x_in": x_in, "z_step_in": 1.2,
-		"quality": 4, "defense": 4, "tough": 1, "game_system": "gf", "faction_folder": "robot_legions", "rules": []},
-		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 2, "rules": []})
+	return _plain_on(_t.main, pid, uname, x_in)
+
+
+func _plain_on(main_node: Node, pid: int, uname: String, x_in: float, rules: Array = [], models := 2) -> GameUnit:
+	var u := ParityTable._make_unit(main_node, {"player": pid, "name": uname, "models": models, "x_in": x_in, "z_step_in": 1.2,
+		"quality": 4, "defense": 4, "tough": 1, "game_system": "gf", "faction_folder": "robot_legions", "rules": rules},
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": models, "rules": []})
 	for i in u.models.size():
 		(u.models[i] as ModelInstance).model_index = i
 		(u.models[i] as ModelInstance).node.set_meta("network_id", 900 + 10 * pid + i)
@@ -49,6 +58,8 @@ func _present(gu: GameUnit) -> void:
 		var cv := _t.main.unit_dock.get("_presented") as CardVisual
 		return _t.main.unit_dock.get_presented_unit() == gu and (cv == null or not cv.is_processing()))
 	await E2EBoot.settle(get_tree())
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 func _button(text: String = "Activate") -> Button:
@@ -111,6 +122,13 @@ func _click_radial(id: String) -> void:
 	var m := _menu()
 	if m == null or not m.is_open():
 		return
+	var tier = m.get("_tier")
+	if tier != null:
+		for it in (tier as Array):
+			if (it as RadialMenu.RadialMenuItem).id == id:
+				E2EBoot.motion_canvas(m.get_viewport(), _radial_reach("more"))
+				await _t.runner.simulate_frames(1)
+				break
 	var at := _radial_reach(id)
 	if at == Vector2.INF:
 		return
@@ -119,6 +137,8 @@ func _click_radial(id: String) -> void:
 	E2EBoot.click_canvas(m.get_viewport(), at, true)
 	E2EBoot.click_canvas(m.get_viewport(), at, false)
 	await E2EBoot.settle(get_tree())
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 func _toast() -> String:
@@ -126,11 +146,11 @@ func _toast() -> String:
 	return "" if t == null else t.text
 
 
-## Frames that could change the match; a mouse pointer sync from clicking is not one.
+## Frames that could change the match; a mouse pointer or camera sync from clicking is not one.
 func _sent() -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool:
 		var m := str(f.get("p", {}).get("m", "")) if f.get("t") == "rpc" else ""
-		return m != "sync_cursor_position")
+		return m not in ["sync_cursor_position", "sync_camera_position", "sync_camera_direction"])
 
 
 func _guide_phase() -> String:
@@ -238,3 +258,213 @@ func test_offline_deployment_still_starts_the_battle(timeout := 120000) -> void:
 	await _click_radial("toggle_activate")
 	assert_int(_t.main.opr_army_manager.game_phase) \
 		.override_failure_message("offline deployment no longer starts the battle").is_equal(OPRArmyManager.GamePhase.PLAYING)
+
+
+# ===== Transport loading is a deployment step =====
+
+func _wire_table(table: Node3D, net: SkirmishTable.WireNet, slot: int, host: bool, fresh: bool) -> void:
+	net.active = true
+	net.is_host = host
+	net.my_slot = slot
+	net.human_slots = [1, 2]
+	net.peer_to_slot = {1: 1, 2: 2}
+	net.slot_to_peer = {1: 1, 2: 2}
+	net.connected_peers.assign([3 - slot])
+	net.validated_peers[3 - slot] = true
+	net.army_manager = table.opr_army_manager
+	net.wire.clear()
+	if table.network_manager != net:
+		table.set_meta("real_net", table.network_manager)
+		table.network_manager = net
+	table.radial_menu_controller.network_manager = net
+	if fresh:
+		for pair in SkirmishTable.RECEIVE_DOORS:
+			if net.has_signal(pair[0]) and table.has_method(pair[1]):
+				net.connect(pair[0], Callable(table, pair[1]))
+	net.ready_taken_back.connect(table._on_ready_taken_back)
+	Import.wire_ready(table, net)
+	table.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	table.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	table.opr_army_manager.current_round = 1
+	table.solo_ai_slots = {}
+	table._solo_rapid_round_one_done = true
+	SoloHarness.instant(table)
+	SoloHarness.fast(table)
+	SoloHarness.auto_saves(table)
+	SoloHarness.lesson_paused(table)
+	SoloHarness.controller(table)
+	SoloHarness.turn_token(table, slot)
+
+
+func _two_tables(actor_slot: int) -> Array:
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	_t.main.add_child(viewport)
+	_second = (load(E2EBoot.MAIN_SCENE) as PackedScene).instantiate()
+	viewport.add_child(_second)
+	await E2EBoot.settle(get_tree(), 6)
+	_second_net = auto_free(SkirmishTable.WireNet.new())
+	_wire_table(_t.main, _t.net, actor_slot, actor_slot == 1, false)
+	_wire_table(_second, _second_net, 3 - actor_slot, actor_slot == 2, true)
+	var host_net: SkirmishTable.WireNet = _t.net if actor_slot == 1 else _second_net
+	var guest_net: SkirmishTable.WireNet = _second_net if actor_slot == 1 else _t.net
+	host_net.table_number.open_room()
+	guest_net.table_number.take_over(host_net.table_number.wire())
+	host_net.reset_ready_state()
+	guest_net.reset_ready_state()
+	var own := {}
+	var other := {}
+	for table in [_t.main, _second]:
+		var cargo := _plain_on(table, actor_slot, "OwnRifles", 0.0)
+		_plain_on(table, 3 - actor_slot, "OtherGuards", 12.0)
+		var truck := _plain_on(table, actor_slot, "Truck", 0.04, ["Transport(6)"], 1)
+		var reserve := _plain_on(table, actor_slot, "ReserveTruck", 20.0, ["Transport(6)"], 1)
+		reserve.unit_properties["ambush_reserve"] = true
+		var entry := {"cargo": cargo, "truck": truck, "reserve": reserve}
+		if table == _t.main:
+			own = entry
+		else:
+			other = entry
+	return [actor_slot, own, other, _t.net, _second_net]
+
+
+func _find_radial(needle: String, reserve: bool) -> RadialMenu.RadialMenuItem:
+	var m := _menu()
+	for it in m._items:
+		var ri := it as RadialMenu.RadialMenuItem
+		if ri.id.begins_with("embark_") and bool(str(ri.label).contains("(reserve)")) == reserve \
+				and str(ri.label).contains(needle):
+			return ri
+	var tier = m.get("_tier")
+	for it in (tier if tier != null else []):
+		var ri := it as RadialMenu.RadialMenuItem
+		if ri.id.begins_with("embark_") and bool(str(ri.label).contains("(reserve)")) == reserve \
+				and str(ri.label).contains(needle):
+			return ri
+	return null
+
+
+func _relay_embarks(from: SkirmishTable.WireNet, to: SkirmishTable.WireNet) -> int:
+	var sent := 0
+	var frames: Array = from.wire.duplicate(true)
+	from.wire.clear()
+	for f: Dictionary in frames:
+		var m := str(f.get("p", {}).get("m", "")) if f.get("t") == "rpc" else ""
+		if m == "sync_unit_embark":
+			to._on_raw_command(from.my_slot, MPCommand.encode(f["t"], 1, f["p"], f.get("n", [])))
+			sent += 1
+	return sent
+
+
+func _carry_ready(from: SkirmishTable.WireNet, to: SkirmishTable.WireNet) -> void:
+	var frames: Array = from.wire.duplicate(true)
+	from.wire.clear()
+	for f: Dictionary in frames:
+		var m := str(f.get("p", {}).get("m", "")) if f.get("t") == "rpc" else ""
+		if m in ["_rpc_report_ready", "_rpc_ready_withdrawn", "_rpc_ready_taken_back", "_rpc_set_game_phase"]:
+			to._on_raw_command(from.my_slot, MPCommand.encode(f["t"], 1, f["p"], f.get("n", [])))
+
+
+func _load_transport(slot: int) -> void:
+	var tables: Array = await _two_tables(slot)
+	var own: Dictionary = tables[1]
+	var other: Dictionary = tables[2]
+	var actor_net: SkirmishTable.WireNet = tables[3]
+	var other_net: SkirmishTable.WireNet = tables[4]
+	var cargo := own["cargo"] as GameUnit
+	var truck := own["truck"] as GameUnit
+	var reserve := own["reserve"] as GameUnit
+	var other_cargo := other["cargo"] as GameUnit
+	var other_truck := other["truck"] as GameUnit
+	var other_reserve := other["reserve"] as GameUnit
+	var other_phase: int = _second.opr_army_manager.game_phase
+
+	await _present(cargo)
+	await _open_radial(cargo)
+	var beside_item := _find_radial("Truck", false)
+	assert_object(beside_item).override_failure_message("the deployment wheel hides loading beside a transport").is_not_null()
+	if beside_item == null:
+		return
+	assert_bool(beside_item.enabled).override_failure_message("loading beside a transport is greyed in online deployment").is_true()
+	actor_net.wire.clear()
+	await _click_radial(beside_item.id)
+	assert_object(_t.main.opr_army_manager.transport_of(cargo)) \
+		.override_failure_message("embark beside a transport was refused in online deployment (item=%s open=%s toast=%s lines=%s)" % [
+			beside_item.id, str(_menu() != null and _menu().is_open()), _toast(), str(_t.lines)]).is_equal(truck)
+	assert_bool(cargo.is_activated).override_failure_message("loading in deployment spent the activation").is_false()
+	assert_int(_t.main.opr_army_manager.game_phase) \
+		.override_failure_message("loading started this table's battle").is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+	assert_str(_toast()).override_failure_message("loading in deployment showed a start refusal: %s" % _toast()) \
+		.is_empty()
+	assert_int(_relay_embarks(actor_net, other_net)).override_failure_message("embark sent no sync frame").is_equal(1)
+	await E2EBoot.settle(get_tree(), 2)
+	assert_object(_second.opr_army_manager.transport_of(other_cargo)) \
+		.override_failure_message("the other table did not show the unit aboard").is_equal(other_truck)
+	assert_int(other_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+
+	await _present(truck)
+	await _open_radial(truck)
+	var unload := _radial_item("unload_cargo_0")
+	assert_object(unload).override_failure_message("the wheel hides unloading during online deployment").is_not_null()
+	if unload == null:
+		return
+	assert_bool(unload.enabled).override_failure_message("unloading is greyed in online deployment").is_true()
+	actor_net.wire.clear()
+	await _click_radial("unload_cargo_0")
+	assert_object(_t.main.opr_army_manager.transport_of(cargo)) \
+		.override_failure_message("unload was refused in online deployment").is_null()
+	assert_bool(cargo.is_activated).override_failure_message("unload in deployment started an activation").is_false()
+	assert_str(_toast()).override_failure_message("unload in deployment showed a start refusal: %s" % _toast()) \
+		.is_empty()
+	assert_int(_relay_embarks(actor_net, other_net)).override_failure_message("unload sent no sync frame").is_equal(1)
+	await E2EBoot.settle(get_tree(), 2)
+	assert_object(_second.opr_army_manager.transport_of(other_cargo)) \
+		.override_failure_message("the other table still shows the unit aboard").is_null()
+
+	await _present(cargo)
+	await _open_radial(cargo)
+	var reserve_item := _find_radial("ReserveTruck", true)
+	assert_object(reserve_item).override_failure_message("the deployment wheel hides loading into Ambush reserve").is_not_null()
+	if reserve_item == null:
+		return
+	assert_bool(reserve_item.enabled).override_failure_message("loading into Ambush reserve is greyed online").is_true()
+	actor_net.wire.clear()
+	await _click_radial(reserve_item.id)
+	assert_object(_t.main.opr_army_manager.transport_of(cargo)) \
+		.override_failure_message("loading into Ambush reserve was refused online").is_equal(reserve)
+	assert_int(_t.main.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+	assert_int(_relay_embarks(actor_net, other_net)).override_failure_message("reserve embark sent no sync frame").is_equal(1)
+	await E2EBoot.settle(get_tree(), 2)
+	assert_object(_second.opr_army_manager.transport_of(other_cargo)) \
+		.override_failure_message("the other table did not show the unit aboard the reserve transport").is_equal(other_reserve)
+	assert_int(_second.opr_army_manager.game_phase).is_equal(OPRArmyManager.GamePhase.DEPLOYMENT)
+
+	var host_main: Node = _t.main if slot == 1 else _second
+	var guest_main: Node = _second if slot == 1 else _t.main
+	var host_net: SkirmishTable.WireNet = _t.net if slot == 1 else _second_net
+	var guest_net: SkirmishTable.WireNet = _second_net if slot == 1 else _t.net
+	host_net.wire.clear()
+	guest_net.wire.clear()
+	guest_main._on_start_game_pressed()
+	await E2EBoot.settle(get_tree(), 2)
+	_carry_ready(guest_net, host_net)
+	host_main._on_start_game_pressed()
+	await E2EBoot.settle(get_tree(), 2)
+	_carry_ready(host_net, guest_net)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_int(_t.main.opr_army_manager.game_phase) \
+		.override_failure_message("this table's battle did not start after both pressed Ready").is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_int(_second.opr_army_manager.game_phase) \
+		.override_failure_message("the other table's battle did not start after both pressed Ready").is_equal(OPRArmyManager.GamePhase.PLAYING)
+	assert_object(_t.main.opr_army_manager.transport_of(cargo)) \
+		.override_failure_message("the battle started without the unit aboard its reserve transport").is_equal(reserve)
+	assert_object(_second.opr_army_manager.transport_of(other_cargo)) \
+		.override_failure_message("the other table started without the unit aboard its reserve transport").is_equal(other_reserve)
+
+
+func test_host_loads_transports_before_the_battle(timeout := 120000) -> void:
+	await _load_transport(1)
+
+
+func test_guest_loads_transports_before_the_battle(timeout := 120000) -> void:
+	await _load_transport(2)
