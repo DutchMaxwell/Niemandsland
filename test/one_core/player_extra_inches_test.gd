@@ -188,6 +188,7 @@ func test_versatile_reach_charges_two_inches_farther_by_drag_and_by_target() -> 
 func test_versatile_reach_is_measured_from_where_the_models_stand_now() -> void:
 	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
 	var foe := _unit(2, "Foe", 17.0 + EDGE_IN, "aofs", "dark_elves", [])
+	await _start(gu)
 	for step: Array in [[0.0, false], [-3.5, true], [3.5, false], [-3.5, true]]:
 		foe.models[0].node.global_position.x += float(step[0]) * INCH
 		_asked(gu, foe, step[1])
