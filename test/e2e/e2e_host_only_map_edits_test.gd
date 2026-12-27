@@ -1036,3 +1036,47 @@ func test_a_forced_guest_close_leaves_the_host_view_alone() -> void:
 	assert_dict(_main.terrain_overlay.grid_cells).override_failure_message("the forced close changed the guest view's terrain").is_equal(overlay_cells)
 	assert_array(_main.terrain_overlay.get_objectives()).override_failure_message("the forced close changed the guest view's objectives").is_equal(overlay_objs)
 	assert_array(_terrain_sent(wire)).override_failure_message("the forced close sent terrain_layout").is_empty()
+
+
+## A guest removal written for the old table does not touch the marker and holder of the save the host loaded.
+func test_a_guest_removal_for_an_old_table_leaves_the_loaded_marker_and_holder() -> void:
+	await _open_offline()
+	var wire := _guest_wire(true)
+	wire.table_number.open_room()
+	var old_number := wire.table_number.wire()
+	var a_in := Vector2.ZERO
+	_set_objectives_local([a_in], [1])
+	var a_world: Vector3 = _main.terrain_overlay.get_objectives()[0]
+	assert_int(_main.terrain_overlay.get_objective_owners()[0]).override_failure_message("the host marker has no holder").is_equal(1)
+	assert_int(_main.save_manager.save_game(MAP_FILE)).is_equal(OK)
+	assert_int(await _main.save_manager.load_game(MAP_FILE)).is_equal(OK)
+	await Boot.settle(get_tree())
+	assert_bool(wire.table_number.wire() != old_number).override_failure_message("the host load did not raise the table number").is_true()
+	assert_int(_main.terrain_overlay.get_objectives().size()).override_failure_message("the load lost the marker").is_equal(1)
+	assert_int(_main.terrain_overlay.get_objective_owners()[0]).override_failure_message("the load lost the holder").is_equal(1)
+
+	# The guest's removal names the table that stood before the load.
+	var lists_before := _objectives_sent(wire).size()
+	MapHost.deliver_objective_edit(_main, 2, {"add": [], "remove": [[a_world.x, a_world.y, a_world.z]]}, old_number)
+	await Boot.settle(get_tree())
+	assert_int(_main.terrain_overlay.get_objectives().size()).override_failure_message("the old table's removal reached the loaded table").is_equal(1)
+	assert_bool(_has_objective(_main.terrain_overlay.get_objectives(), a_world)).override_failure_message("the loaded marker is gone").is_true()
+	assert_int(_main.terrain_overlay.get_objective_owners()[0]).override_failure_message("the loaded marker lost its holder").is_equal(1)
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the old table's removal cleared the editor marker").is_equal(1)
+	assert_int(_objectives_sent(wire).size() - lists_before).override_failure_message("the host echoed the dropped edit").is_equal(0)
+
+
+## A guest's Clear Table only asks the host for its table; it sends no objective edit and clears nothing itself.
+func test_a_guests_clear_table_asks_the_host_without_an_objective_edit() -> void:
+	await _open_offline()
+	var wire := _guest_wire(false)
+	wire.table_number.open_room()
+	var number := wire.table_number.wire()
+	_set_objectives_local([Vector2.ZERO])
+	var edits_before := _objective_edits(wire).size()
+	await MapHost.clear_table(_main)
+	assert_int(_objective_edits(wire).size() - edits_before).override_failure_message("the guest's Clear Table sent an objective edit").is_equal(0)
+	var asks := wire.sent.filter(func(s: Array) -> bool: return str(s[0]) == "request_clear_table")
+	assert_int(asks.size()).override_failure_message("the guest's Clear Table did not ask the host").is_equal(1)
+	assert_array(asks[0][1]).override_failure_message("the guest asked for another table").is_equal([number])
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest cleared its own table before the host's answer").is_equal(1)

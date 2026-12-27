@@ -76,8 +76,8 @@ static func deliver_objectives(main: Node, from_peer: int, objectives: Array) ->
 	main.network_manager._on_raw_command(from_peer, frame)
 
 
-static func deliver_objective_edit(main: Node, from_peer: int, edit: Dictionary) -> void:
-	var frame := MPCommand.encode("objective_edit", 1, edit)
+static func deliver_objective_edit(main: Node, from_peer: int, edit: Dictionary, number: Array = []) -> void:
+	var frame := MPCommand.encode("objective_edit", 1, edit, number)
 	main.network_manager._on_raw_command(from_peer, frame)
 
 
