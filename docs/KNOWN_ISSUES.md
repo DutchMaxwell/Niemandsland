@@ -99,9 +99,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **A click that says “moved back”.** If you click your own unit outside your turn, the game says it moved back. The unit stays put. This also happens on a shared table. **0.3.18**
 - **Wound question left open.** After two minutes the game places any wounds you left unplaced. The question stays open and blocks selection. Right-click once to close it. **0.3.18**
 - **Question card after a lost connection.** A card left behind by a lost link closes when you rejoin. If the link drops just as the question’s two minutes run out, it can stay open although the game has made the choice for you.
-- **Closing and reopening the game.** If you close and reopen the game as a guest during your unit’s activation, you may be able to move it again. **0.3.18**
 - **Attacking twice.** If the connection drops during an attack after the first wounds have been placed, the attacking unit may be able to repeat the attack when you rejoin. **0.3.18**
-- **Acting twice.** If your unit finishes acting just before the game detects a lost connection, the other player still sees it as ready to activate. It may act again when you rejoin. **0.3.18**
 - **The other player’s battle log.** The other player sees every roll described as an attack. Even a successful save reads as a hit. The result on the table is correct. **0.3.18**
 
 ### 0.3.16 compared with 0.3.15

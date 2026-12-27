@@ -113,7 +113,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"retreating_strike_round",     # The round this unit spent Retreating Strike (int)
 	"reckless_backfire_round",      # Reckless Piercing: the round enemies carry AP(+1) against it (int)
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
-	"hit_and_run_round", "strafe_round", "shot_round",
+	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
 	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
 	"spawn_offered_round", "spawn_spent",   # per model and rule
 	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
@@ -1368,6 +1368,8 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 		return
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
+	if is_host and game_unit and activated and game_unit.is_activated and game_unit.activation_round == activation_round:
+		return   # an End told again after a lost connection: it has passed the turn on already
 	if game_unit:
 		var sender := _get_sender()
 		if activated and sender != 0 and sender != HOST_PEER_ID:
@@ -1662,6 +1664,10 @@ func sync_unit_delete(unit_id: String) -> void:
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		if is_multiplayer_active():
+			var slot := slot_for_peer(_get_sender())
+			if slot <= 0 or slot != int(game_unit.unit_properties.get("player_id", 0)):
+				return
 		for model in game_unit.models:
 			model.is_alive = false
 			model.wounds_current = 0
@@ -1670,6 +1676,7 @@ func sync_unit_delete(unit_id: String) -> void:
 					army_manager.object_manager.deselect_object(model.node)
 				model.node.queue_free()
 		remote_unit_deleted.emit(game_unit)
+		army_manager.retire_regiment(game_unit)
 
 
 ## RPC: Sync object rotation (unreliable for performance)

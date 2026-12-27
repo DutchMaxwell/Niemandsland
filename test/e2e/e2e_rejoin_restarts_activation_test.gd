@@ -25,13 +25,14 @@ func after_test() -> void:
 func _row(id: String, called: String, size: int) -> Dictionary:
 	return {"id": id, "selectionId": id + "s", "name": called, "size": size, "cost": 100, "quality": 2, "defense": 5, "rules": [],
 		"items": [], "upgrades": [], "selectedUpgrades": [], "weapons": [], "loadout": [{"type": "ArmyBookWeapon", "id": id + "w",
-		"name": "Rifle", "range": 24, "attacks": 2, "count": size, "specialRules": []}]}
+		"name": "Rifle", "range": 24, "attacks": 2, "count": size, "specialRules": []}, {"type": "ArmyBookWeapon", "id": id + "b",
+		"name": "Blade", "range": 0, "attacks": 2, "count": size, "specialRules": []}]}
 
 
 ## This table is the guest. Its unit Mine stands at z = 12 in with Other beside it, the host's ten Foes at `foe_z`.
-func _table(system := "gf", hero := false) -> void:
+func _table(system := "gf", hero := false, mine := _row("a", "Mine", 5)) -> void:
 	_t = await SkirmishTable.boot(self, "O")
-	var units := [_row("a", "Mine", 5), _row("c", "Other", 5)]
+	var units := [mine, _row("c", "Other", 5)]
 	await _t.import_data({"id": "l1", "name": "One", "gameSystem": system, "specialRules": [], "units": units + ([HERO] if hero else [])}, 1)
 	await _t.import_data({"id": "l2", "name": "Two", "gameSystem": system, "specialRules": [], "units": [_row("b", "Foe", 10)]}, 2)
 	_t.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
@@ -101,6 +102,12 @@ func _log() -> String:
 	return "\n".join(_t.lines)
 
 
+func _until(done: Callable) -> void:
+	var until := Time.get_ticks_msec() + 15000
+	while not done.call() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+
+
 func _said(words: String) -> int:
 	return _t.lines.filter(func(l: String) -> bool: return l.contains(words)).size()
 
@@ -111,11 +118,11 @@ func _frames(method: String) -> Array:
 
 ## Mine shoots at Foe: seven to nine of its ten dice hit. The other player's dice are all 1; its first
 ## question of the kind `open_at` stays open.
-func _shoot(open_at := "") -> void:
-	assert_bool(SkirmishTable.next_dice(_t.main, [0, 0, 0, 0, 0, 0, 0, 1])).is_true()
+func _shoot(open_at := "", melee := false, dice := [0, 0, 0, 0, 0, 0, 0, 1]) -> void:
+	assert_bool(SkirmishTable.next_dice(_t.main, dice)).is_true()
 	var ended: Array = []
 	(func() -> void:
-		await StrafeFacade.human_attack(_t.main, _unit("Mine"), _unit("Foe"))
+		await StrafeFacade.human_attack(_t.main, _unit("Mine"), _unit("Foe"), melee)
 		ended.append(true)).call()
 	var until := Time.get_ticks_msec() + 20000
 	while ended.is_empty() and Time.get_ticks_msec() < until:
@@ -147,6 +154,269 @@ func test_the_cut_activation_begins_again_at_its_start(system: String, hero: boo
 	assert_float(_z("Mine")).override_failure_message("the walk of the new start:\n" + _log()).is_equal(7.0)
 	await _walk(-5.0)
 	assert_float(_z("Mine")).override_failure_message("more than its Advance:\n" + _log()).is_equal(6.0)
+
+
+## The guest's game was closed and opened again: it remembers nothing, the host does.
+func _closed(starts: Array) -> void:
+	var state := _host_table(starts)
+	_forget()
+	await _rejoin(state)
+
+
+## The host's table after it was told `starts`.
+func _host_table(starts: Array) -> Dictionary:
+	_t.net.is_host = true
+	CoreActivation._told_starts = {}
+	for f: Dictionary in starts:
+		CoreActivation.on_start_told(_t.main, bytes_to_var(var_to_bytes(f["p"])), 2)
+	var state := _state()
+	CoreActivation._told_starts = {}
+	return state
+
+
+func _forget() -> void:
+	for id: String in CoreActivation._sessions.keys():
+		CoreActivation.close_session(_t.main, id, false)
+
+
+func _told() -> Array:
+	return _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "activation_start")
+
+
+func test_a_game_opened_again_begins_at_the_start(system: String, test_parameters := [["gf"], ["aof"]]) -> void:
+	await _table(system)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var start := _at("Mine")
+	var told := _told()
+	assert_int(told.size()).override_failure_message("the host was not told where it began").is_equal(1)
+	await _walk(-5.0)
+	assert_array(_at("Mine")).override_failure_message("fixture: it did not walk").is_not_equal(start)
+	await _closed(told)
+	assert_array(_at("Mine")).override_failure_message(_log()).is_equal(start)
+	assert_int(_said(AGAIN)).is_equal(1)
+
+
+## Two states overlap: in the first one Mine is under way, in the second it has ended and Other is. The second one counts.
+func test_a_game_opened_again_takes_the_newest_states_word() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var first := _host_table(_told())
+	await _t.end(_unit("Mine"))
+	assert_bool(_unit("Mine").is_activated).override_failure_message("fixture: it did not end").is_true()
+	_t.net.wire.clear()
+	assert_bool(await _t.start(_unit("Other"))).override_failure_message(_log()).is_true()
+	var start := _at("Other")
+	await _t.walk(_unit("Other"), 0.0, -5.0, CoreActivation.CAP_ADVANCE)
+	assert_array(_at("Other")).override_failure_message("fixture: it did not walk").is_not_equal(start)
+	var second := _host_table(_told())
+	_forget()
+	ArmyImportFlow.join(_t.main, first)
+	await _rejoin(second)
+	assert_array(_at("Other")).override_failure_message(_log()).is_equal(start)
+	assert_int(_said("Other" + AGAIN)).is_equal(1)
+	assert_int(_said("Mine" + AGAIN)).is_equal(0)
+
+
+## The control: it had ended, so the host keeps no start of it, and a start for a table that is gone counts nothing.
+func test_an_ended_activation_leaves_no_start_at_the_host() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	var stood := _at("Mine")
+	CoreActivation.close_session(_t.main, _unit("Mine").unit_id)
+	var told := _told()
+	assert_int(told.size()).is_equal(3)   # its start, its walk, and that it is over
+	await _closed(told)
+	assert_array(_at("Mine")).override_failure_message(_log()).is_equal(stood)
+	assert_int(_said(AGAIN)).is_equal(0)
+	_t.net.is_host = true
+	var old: Dictionary = (told[0]["p"] as Dictionary).merged({"table": ["another room", 3]}, true)
+	CoreActivation.on_start_told(_t.main, old, 2)
+	assert_dict(CoreActivation.told_start(2)).is_empty()
+
+
+## The guest's End went into a dead connection. `seen` steps of the activation had reached the host before.
+func _end_unheard(seen: int) -> void:
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	if seen == 1:
+		_host_state(seen)
+	await _walk(-5.0)
+	if seen == 2:
+		_host_state(seen)
+	await _t.end(_unit("Mine"))
+	assert_bool(_unit("Mine").is_activated).override_failure_message("fixture: it did not end\n" + _log()).is_true()
+	await _rejoin(_host_saw)
+
+
+var _host_saw: Dictionary
+
+## The host's table as it stands after the first `seen` things it was told.
+func _host_state(seen: int) -> void:
+	var told := _told()
+	assert_int(told.size()).override_failure_message("fixture: told %s" % [told.map(func(f: Dictionary) -> int: return int(f["p"]["told"]))]).is_equal(seen)
+	_t.net.is_host = true
+	for f: Dictionary in told:
+		CoreActivation.on_start_told(_t.main, bytes_to_var(var_to_bytes(f["p"])), 2)
+	_host_saw = _state()
+	_t.net.is_host = false
+	CoreActivation._told_starts = {}
+
+
+func test_an_end_the_host_never_heard_is_told_again() -> void:
+	await _table()
+	await _end_unheard(2)
+	assert_bool(_unit("Mine").is_activated).override_failure_message("it may act twice:\n" + _log()).is_true()
+	assert_float(_z("Mine")).is_equal(7.0)
+	assert_int(_said(AGAIN)).is_equal(0)
+	assert_array(_frames("sync_unit_activation").map(func(f: Dictionary) -> Array: return f["p"]["a"].slice(0, 2))) \
+		.override_failure_message("the host was not told").is_equal([[_unit("Mine").unit_id, true]])
+
+
+## Two rebuilds from the same state before the End: the mark is there after each of them.
+func test_an_end_is_told_again_after_each_rebuild() -> void:
+	await _table()
+	await _end_unheard(2)
+	await _rejoin(_host_saw)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+	assert_int(_said(AGAIN)).is_equal(0)
+
+
+## The End was lost and the next unit's Start and walk with it: the first has ended, the second has not begun.
+func test_an_end_and_the_next_start_are_lost_together() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	_host_state(2)
+	var other := _at("Other")
+	await _t.end(_unit("Mine"))
+	assert_bool(await _t.start(_unit("Other"))).override_failure_message(_log()).is_true()
+	await _t.walk(_unit("Other"), 0.0, -5.0, CoreActivation.CAP_ADVANCE)
+	await _rejoin(_host_saw)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+	assert_float(_z("Mine")).is_equal(7.0)
+	assert_bool(_unit("Other").is_activated).is_false()
+	assert_array(_at("Other")).is_equal(other)
+	assert_int(_said(AGAIN)).is_equal(0)
+
+
+## The host keeps what it was told of the open activation when another unit of that player changes its mark.
+func test_another_units_mark_leaves_the_open_start_alone() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	_t.net.is_host = true
+	CoreActivation.on_start_told(_t.main, bytes_to_var(var_to_bytes(_told()[0]["p"])), 1)
+	CoreActivation.forget_end(_t.main, _unit("Other"))
+	assert_str(str(CoreActivation.told_start(1).get("unit"))).is_equal(_unit("Mine").unit_id)
+	CoreActivation.forget_end(_t.main, _unit("Mine"))
+	assert_dict(CoreActivation.told_start(1)).is_empty()
+
+
+## Its last walk was lost too: the End belongs to a place the host never saw, so the activation begins again.
+func test_an_end_after_a_walk_the_host_never_saw_is_dropped() -> void:
+	await _table()
+	await _end_unheard(1)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_false()
+	assert_float(_z("Mine")).is_equal(12.0)
+	assert_array(_frames("sync_unit_activation")).is_empty()
+
+
+## A turn is undone and made again with Ctrl+Y: that is a step of its own. Lost together with the End, the End does not count;
+## with only the End lost, it is told again.
+func test_a_turn_made_again_is_a_step(heard: bool, test_parameters := [[false], [true]]) -> void:
+	await _table()
+	var om: Node3D = _t.main.object_manager
+	om._network_manager = _t.net
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var turned: Node3D = _unit("Mine").models[0].node
+	var yaw := turned.rotation.y
+	om._deselect_all()
+	om._add_to_selection(turned)
+	om.begin_rotation_capture()
+	turned.rotation.y += 0.7
+	om.commit_rotation_capture()
+	_t.main._undo()
+	assert_float(turned.rotation.y).override_failure_message("fixture: undo did not take it").is_equal_approx(yaw, 0.001)
+	if not heard:
+		_host_state(3)
+	_t.main._redo()
+	assert_float(turned.rotation.y).override_failure_message("fixture: redo did not make it").is_equal_approx(yaw + 0.7, 0.001)
+	if heard:
+		_host_state(4)
+	await _t.end(_unit("Mine"))
+	om._network_manager = _t.real_net()
+	await _rejoin(_host_saw)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(heard)
+	assert_float(_unit("Mine").models[0].node.rotation.y).is_equal_approx(yaw + (0.7 if heard else 0.0), 0.001)
+
+
+## The host has loaded another file of the same battle and the guest joins anew with the room code: the start and the End
+## this guest still remembers belong to the table that is gone. So does a start it remembers from a return that broke off
+## while the old table was built (`broken_off`).
+func test_a_start_and_an_end_belong_to_their_table(ended: bool, broken_off: bool, test_parameters := [[false, false], [true, false],
+		[false, true]]) -> void:
+	await _table()
+	_t.net.table_number.open_room()
+	var other: Array = _t.net.table_number.wire()
+	other[1] += 1
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	if ended:
+		_host_state(2)
+		_host_saw["open_start"]["table"] = other   # the other file was left in the middle of that activation too
+		await _t.end(_unit("Mine"))
+		assert_bool(_unit("Mine").is_activated).override_failure_message("fixture: it did not end").is_true()
+	else:
+		_put("Mine", 0.0, 2.0)
+		_host_saw = _state()
+	_host_saw["table_number"] = other
+	if broken_off:
+		CoreActivation.note_cut(_t.main, false, {})
+		CoreActivation.reset_all(_t.main)
+	_t.net.table_number.leave_room()
+	await _rejoin(_host_saw)
+	assert_bool(_unit("Mine").is_activated).override_failure_message("the End of another table counted:\n" + _log()).is_false()
+	assert_float(_z("Mine")).override_failure_message("the start of another table counted").is_equal(12.0 if ended else 2.0)
+
+
+## Nobody of the unit is left when its player comes back: there is nothing to begin again.
+func test_a_unit_that_is_gone_does_not_begin_again() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	for m: ModelInstance in _unit("Mine").models:
+		m.is_alive = false
+	await _rejoin()
+	assert_int(_said(AGAIN)).is_equal(0)
+	assert_bool(_unit("Mine").is_activated).is_false()
+
+
+## A second copy of one activation's end comes after the next one has begun: the host still knows where that one began.
+func test_a_late_end_leaves_the_next_start_at_the_host() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	CoreActivation.close_session(_t.main, _unit("Mine").unit_id)
+	var ended: Dictionary = _told().back()
+	assert_bool(await _t.start(_unit("Other"))).override_failure_message(_log()).is_true()
+	var from := _at("Other")
+	await _t.walk(_unit("Other"), 0.0, -5.0, CoreActivation.CAP_ADVANCE)
+	assert_array(_at("Other")).override_failure_message("fixture: it did not walk").is_not_equal(from)
+	await _closed(_told() + [ended])
+	assert_array(_at("Other")).override_failure_message(_log()).is_equal(from)
+
+
+## The host sends its table once more before it hears that the unit went back: the guest takes the walk back again.
+func test_a_second_state_from_before_the_way_back_takes_the_walk_back_again() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var from := _at("Mine")
+	var told := _told()
+	await _walk(-5.0)
+	var state := _host_table(told)
+	assert_array(_at("Mine")).override_failure_message("fixture: it did not walk").is_not_equal(from)
+	for turn in 2:
+		await _rejoin(state.duplicate(true))
+		assert_array(_at("Mine")).override_failure_message("state %d:\n%s" % [turn + 1, _log()]).is_equal(from)
+	assert_int(_said("Mine" + AGAIN)).is_equal(2)
 
 
 ## Another unit may act first: the cut one stands at its start before anybody can take that place.
@@ -331,8 +601,9 @@ func test_a_shot_that_waits_for_its_saves_begins_again() -> void:
 	assert_bool(_unit("Mine").is_activated).is_true()
 
 
-## The link breaks at the morale test: the fallen stay, and the unit has one walk from its start, not a second one on top.
-func test_a_shot_that_has_landed_leaves_one_walk() -> void:
+## The link breaks at the morale test: the shot has landed, so it is made. The fallen stay, the unit stays where it shot from,
+## and neither a second shot nor a second walk is left, only its End.
+func test_a_shot_that_has_landed_is_made() -> void:
 	await _table()
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
 	await _walk(-5.0)
@@ -340,13 +611,73 @@ func test_a_shot_that_has_landed_leaves_one_walk() -> void:
 	var left := _unit("Foe").get_alive_count()
 	assert_int(left).override_failure_message(_log()).is_between(1, 3)
 	await _rejoin()
-	assert_int(_unit("Foe").get_alive_count()).is_equal(left)
-	assert_float(_z("Mine")).override_failure_message(_log()).is_equal(12.0)
-	assert_int(_said("Mine" + AGAIN)).is_equal(1)
+	await _only_end_is_left(7.0, left)
+
+
+## The link breaks before the strike back: the blows have landed, so the melee is made, also with the link gone.
+func test_a_melee_that_has_landed_is_made() -> void:
+	await _table()
+	_put("Foe", 0.0, 7.0)
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
-	await _walk(-5.0)
-	await _walk(-5.0)
-	assert_float(_z("Mine")).override_failure_message("more than its Advance:\n" + _log()).is_equal(6.0)
+	await _walk(-3.9, CoreActivation.CAP_CHARGE)
+	var stood := _z("Mine")
+	await _shoot("attack", true)
+	var left := _unit("Foe").get_alive_count()
+	assert_int(left).override_failure_message("fixture: no wound before the strike back:\n" + _log()).is_between(1, 9)
+	await _rejoin()
+	await _only_end_is_left(stood, left)
+
+
+## Firefight: a lone charger goes down a ledge into base contact with a Foe that strikes first (Counter). Returns its start.
+func _down_a_ledge() -> Vector3:
+	await _table("gff", false, _row("a", "Mine", 1).merged({"rules": [{"name": "Tough", "rating": 6}], "bases": {"round": "32"}}, true))
+	_t.main.table.setup_table(Vector2(4, 4))
+	_t.main._lay_generated_board(GeneratedBoard.resolve("tiefwerk", 7))   # the door refuses one under standing models
+	var ledge := SkirmishTable.ledge(7, 6.0)
+	((_unit("Foe").source_data as OPRApiClient.OPRUnit).weapons[1] as OPRApiClient.OPRWeapon).special_rules.assign(["Counter"])
+	(_unit("Foe").models[0] as ModelInstance).node.global_position = ledge[1] + Vector3(0.0, 0.0, 1.27 * INCH)
+	var charger: ModelInstance = _unit("Mine").models[0]
+	charger.node.global_position = ledge[0]
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	_t.main.object_manager.set_movement_cap(CoreActivation.CAP_CHARGE)
+	assert_bool(await _t.drop(charger, ledge[1], 3.0)).override_failure_message("fixture: the drop was refused:\n" + _log()).is_true()
+	return ledge[0]
+
+
+## Its jump fails: it falls and loses Wounds, and the link breaks while its Morale Test rolls. That is terrain on its own way:
+## no attack is made, the unit begins again at its start, and the Wounds stay lost.
+func test_a_fall_on_the_way_into_combat_is_no_attack() -> void:
+	var start := await _down_a_ledge()
+	SoloHarness.instant(_t.main, false)
+	var tray: DiceTray = _t.main.dice_roller_control
+	tray.roll_started.connect(func() -> void:   # the jump and the fall lie at once, the Morale die rolls on
+		if tray.dice_count == 6 and tray._rolling:   # faces that are shown say `roll_started` too
+			tray.show_faces.call_deferred(range(6).map(func(_i: int) -> int: return _t.main._tray_rng.randi_range(1, 6))))
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 0, 0, 0, 0, 0, 1, 1, 1, 4, 0, 0])).is_true()   # six for the jump, six for the fall
+	StrafeFacade.human_attack(_t.main, _unit("Mine"), _unit("Foe"), true)
+	await _until(func() -> bool: return _unit("Mine").models[0].wounds_current < 6)
+	var left: int = _unit("Mine").models[0].wounds_current
+	assert_int(left).override_failure_message("fixture: no fall:\n" + _log()).is_between(1, 3)
+	await _rejoin()
+	assert_int(_said("Mine" + AGAIN)).override_failure_message(_log()).is_equal(1)
+	assert_vector(_unit("Mine").models[0].node.global_position).is_equal_approx(start, Vector3.ONE * 0.001)
+	assert_int(_unit("Mine").models[0].wounds_current).is_equal(left)
+
+
+## The unit stands at `z` with its activation open again: it cannot attack or walk any more, and its End ends it.
+func _only_end_is_left(z: float, left: int) -> void:
+	assert_int(_unit("Foe").get_alive_count()).is_equal(left)
+	assert_float(_z("Mine")).override_failure_message(_log()).is_equal(z)
+	assert_int(_said("Mine" + AGAIN)).is_equal(0)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var asked := _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll").size()
+	await StrafeFacade.human_attack(_t.main, _unit("Mine"), _unit("Foe"))
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message("it attacked twice:\n" + _log()).is_equal(left)
+	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll").size()).is_equal(asked)
+	await _walk(-3.0)
+	assert_float(_z("Mine")).override_failure_message("it walked again:\n" + _log()).is_equal(z)
+	await _t.end(_unit("Mine"))
+	assert_bool(_unit("Mine").is_activated).override_failure_message("its End does not end it:\n" + _log()).is_true()
 
 
 ## The shot is over and only the step after it is left: the unit stays where it shot from, and its End offers the step again.

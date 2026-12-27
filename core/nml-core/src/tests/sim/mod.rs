@@ -1774,6 +1774,7 @@ mod ap_def_reads;
 mod band_parts;
 mod hero_drop;
 mod joined_allowance;
+mod charge_seeks_contact;
 mod joined_charge;
 mod joined_charge_offer;
 mod joined_charge_doors;
