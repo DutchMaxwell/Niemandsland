@@ -38,7 +38,12 @@ fn done(step: ActStep) -> (State, Vec<LogLine>) {
     let ActStep::Done { state, lines, landings, volley_fired, .. } = step else {
         panic!("expected idle recovery, got {step:?}")
     };
-    assert!(state.activated[0] && !state.shaken[0] && !volley_fired && landings.is_empty());
+    assert!(state.activated[0] && !state.shaken[0] && !volley_fired);
+    // Only a turn lands, with the pose the block stands in now: the table's tray turns with it.
+    let turned = lines.iter().any(|l| l.rule == "shaken" && l.text.contains(" turns "));
+    let poses: Vec<_> = landings.iter().filter_map(|l| l.pose).collect();
+    assert_eq!(poses, state.regiment[0].filter(|_| turned).into_iter().collect::<Vec<_>>(), "{landings:?}");
+    assert!((turned || landings.is_empty()) && landings.iter().all(|l| l.models.is_empty() && l.moved_to == state.positions[l.unit]), "{landings:?}");
     (state, lines)
 }
 

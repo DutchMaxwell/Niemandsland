@@ -16671,7 +16671,7 @@ fn land_melee_positions(next: &State, unit: usize, tray: &mut Tray) {
 }
 
 /// The same for a unit that turned or moved as one block: its landing carries the pose it stands in now.
-fn land_block(next: &State, unit: usize, tray: &mut Tray) {
+pub(crate) fn land_block(next: &State, unit: usize, tray: &mut Tray) {
     land_standing(next, unit, next.regiment.get(unit).copied().flatten(), tray);
 }
 

@@ -261,6 +261,7 @@ func test_a_shaken_block_in_dangerous_terrain_is_one_idle_call_with_its_turn(tim
 		assert_int(_count(lines, once)).override_failure_message("not once '%s': %s" % [once, str(lines)]).is_equal(1)
 	assert_bool(att.is_shaken).is_false()
 	assert_float(faced.dot(Vector3.RIGHT)).override_failure_message("it faced the enemy already").is_less(0.1)
-	assert_float(tray.facing_dir().dot(Vector3.RIGHT)).override_failure_message("the tray did not turn to the enemy").is_greater(0.9)
+	assert_float(tray.facing_dir().dot(Vector3.RIGHT)) \
+		.override_failure_message("the tray did not turn to the enemy, it faces %s" % tray.facing_dir()).is_greater(0.9)
 	Harness._free_units(_main, [att, foe])
 	await get_tree().process_frame
