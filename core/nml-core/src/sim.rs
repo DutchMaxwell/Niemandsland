@@ -17700,14 +17700,11 @@ fn resolve_with(
                 &crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), ..Default::default() }),
             _ => Vec::new(),
         };
-        // A Charge put there by hand pays its last step, unless the players let it run over (Enforce off): then it is free as before.
-        if let (Cover::Board(t), Some(ti), CHARGE) = (cover, ci, kind) {
+        // A Charge put there by hand pays its last step, unless the players had the movement limit off: then it is free.
+        if let (Cover::Board(t), Some(ti), CHARGE, false) = (cover, ci, kind, dice.as_ref().is_some_and(|d| d.0.placed_free())) {
             let drop = crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), bounding_in,
                 target: Some(ti), named: true, ..Default::default() };
-            by_hand = crate::activation::PlacedCharge::of(statics, &next, si, seams, t, &drop).filter(|c| {
-                let mut after = crate::activation::placed_state(&next, si, &p, seams);
-                c.step(&mut after, si, ti, seams, t).is_some_and(|step| step.0 >= 0.0)
-            });
+            by_hand = crate::activation::PlacedCharge::of(statics, &next, si, seams, t, &drop);
         }
         if seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si) {
             let mut at = host_n;

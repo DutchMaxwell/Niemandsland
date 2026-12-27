@@ -14,9 +14,11 @@ const REFUSED := "of the Charge is left"
 var _t: SkirmishTable
 var _unit: GameUnit
 var _foe: GameUnit
+var _limit: bool = GraphicsSettings.enforce_movement_limit
 
 
 func after_test() -> void:
+	GraphicsSettings.enforce_movement_limit = _limit
 	if _t != null:
 		_t.teardown()
 	_t = null
@@ -154,3 +156,47 @@ func test_a_fast_hero_pays_his_own_step() -> void:
 	assert_float(_x(_unit)).override_failure_message("the Hero's drag: " + _said()).is_equal_approx(12.8, 0.05)
 	await _t.aim(squad, _foe, true)
 	assert_bool(squad.is_activated).override_failure_message(_said()).is_true()
+
+
+## A Fast Hero in front of his slower unit, both drawn as far as they go, the enemy 0.8 inches before the Hero. With the movement limit on
+## he steps up alone; with it off the last step is free for everybody, as the way was.
+@warning_ignore("unused_parameter")
+func test_the_switched_off_limit_frees_the_last_step(limit: bool, ahead: float, test_parameters := [[true, 1.6], [false, 0.8]]) -> void:
+	await _table("H", "gf", 13.6, ["Fast"])
+	GraphicsSettings.enforce_movement_limit = limit
+	var squad := await _joined()
+	await _t.walk(squad, 12.0, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
+	await _t.walk(squad, 12.8, 0.0, CoreActivation.CAP_CHARGE, _unit.get_alive_models())
+	await _t.aim(squad, _foe, true)
+	assert_bool(squad.is_activated).override_failure_message(_said()).is_true()
+	assert_float(_x(_unit) - _x(squad)).override_failure_message(_said()).is_equal_approx(ahead, 0.05)
+
+
+## The Hero stays where he is, 0.8 inches before the enemy, and his unit walks twelve inches to stand one inch further: he alone steps up.
+func test_a_hero_nobody_moved_pays_the_step_himself() -> void:
+	await _table("H", "gf", 0.8)
+	var squad := await _joined()
+	await _t.walk(squad, -5.4, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
+	await _t.walk(squad, 6.4, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
+	assert_float(_x(squad)).override_failure_message("the unit's drag: " + _said()).is_equal_approx(1.0, 0.05)
+	await _t.aim(squad, _foe, true)
+	assert_bool(squad.is_activated).override_failure_message(_said()).is_true()
+	assert_float(_x(_unit) - _x(squad)).override_failure_message(_said()).is_equal_approx(-0.2, 0.05)
+
+
+## Versatile Reach is named once in the battle log, whether the drag or only the last step needs its inches.
+@warning_ignore("unused_parameter")
+func test_versatile_reach_is_named_once(walked: float, gap: float, test_parameters := [[12.0, 12.8], [12.5, 13.3]]) -> void:
+	await _table("H", "gf", gap, ["Versatile Reach"], EPOCH, "battle_brothers")
+	await _start()
+	await _charge(walked)
+	assert_int(_t.lines.filter(func(l: String) -> bool: return "Versatile Reach: Walkers picks +2" in l).size()) \
+		.override_failure_message(_said()).is_equal(1)
+
+
+## `_unit` joins a squad beside him as its Hero, and the squad's activation is open.
+func _joined() -> GameUnit:
+	var squad := _t.unit("gf", 1, "Squad", 2, 3, START, 2.0, BLADE.merged({"count": 2}, true))
+	EquipmentDistributor.attach_hero_to_unit(_unit, squad)
+	assert_bool(await _t.start(squad)).override_failure_message(_said()).is_true()
+	return squad
