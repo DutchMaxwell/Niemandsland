@@ -4,6 +4,7 @@
 use super::*;
 use super::shared36_support::*;
 use crate::activation::{order_check, step_activation, ActStep, CastInput, Input};
+use crate::rules::Registries;
 use crate::spell::{cast_target, CAST_BASE_TARGET};
 use crate::terrain::Terrain;
 
@@ -120,4 +121,27 @@ fn spell_amplifier_grants_plus_one_to_casting_rolls() {
     let end = tray_cast(&statics, &mut st, 0, &c, &[("a".into(), 1)], Cover::Recorded(None), seams_now(), &mut tray, &mut shot);
     assert_eq!(end, CastEnd::Landed, "roll of 3 lands at 3+ with Spell Amplifier");
     assert_eq!(shot.rolls[0].target, 3, "cast roll target lowered from 4+ to 3+");
+}
+
+/// The 3.6.1 spell map at `PENDING_EPOCH_AOFR_SPELLS` (217) must win on a warm cache in either
+/// direction: old then new and new then old on the same `Registries` instance.
+#[test]
+fn aofr_spell_cache_switches_in_both_orders() {
+    let ep = crate::acts::PENDING_EPOCH_AOFR_SPELLS;
+    let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
+    let kind = |reg: &mut Registries, epoch: u32| {
+        reg.set_rules_epoch(epoch);
+        reg.spells_for("aofr", "change_disciples")
+            .iter()
+            .find(|s| s.name == "Shifting Form")
+            .expect("Shifting Form")
+            .effect_kind
+            .clone()
+    };
+    let mut old_first = Registries::new(&root);
+    assert_eq!(kind(&mut old_first, ep - 1), "debuff", "old cache first");
+    assert_eq!(kind(&mut old_first, ep), "utility", "then 3.6.1");
+    let mut new_first = Registries::new(&root);
+    assert_eq!(kind(&mut new_first, ep), "utility", "3.6.1 cache first");
+    assert_eq!(kind(&mut new_first, ep - 1), "debuff", "then old");
 }

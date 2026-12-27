@@ -37,6 +37,7 @@ const CRACKLE_UNIT_SIZE := 0.35     # audible only near a burning ruin
 
 # === Private variables ===
 
+static var _synthesised := {}   # name -> AudioStream, see _fallback()
 var _enabled := false
 var _volume_offset_db := 0.0  # context attenuation (menu plays quieter than in-game)
 var _timer: Timer = null
@@ -56,12 +57,13 @@ var _library: AmbienceLibrary = null
 func _ready() -> void:
 	_rng.randomize()  # ambience-only randomness; nothing here is gameplay-synced
 
-	# Pre-synthesize the fallback streams once (never inside _process or the timer
+	# Pre-synthesize the fallback streams (never inside _process or the timer
 	# callback); the CC0 recordings replace them asynchronously (_swap_in_recordings).
 	for i in WAR_STREAM_VARIANTS:
-		_artillery_streams.append(AmbienceSynth.make_artillery_rumble(100 + i))
-		_mg_streams.append(AmbienceSynth.make_distant_mg(200 + i))
-	_thunder_streams.append(AmbienceSynth.make_thunder(1.0, 7))
+		var rumble := AmbienceSynth.make_artillery_rumble.bind(100 + i)
+		_artillery_streams.append(_fallback("artillery_%d" % i, rumble))
+		_mg_streams.append(_fallback("mg_%d" % i, AmbienceSynth.make_distant_mg.bind(200 + i)))
+	_thunder_streams.append(_fallback("thunder", AmbienceSynth.make_thunder.bind(1.0, 7)))
 
 	_war_player = AudioStreamPlayer3D.new()
 	_war_player.bus = AudioManager.BUS_AMBIENCE
@@ -74,14 +76,14 @@ func _ready() -> void:
 
 	_rain_player = AudioStreamPlayer.new()
 	_rain_player.bus = AudioManager.BUS_AMBIENCE
-	_rain_player.stream = AmbienceSynth.make_rain_loop()
+	_rain_player.stream = _fallback("rain", AmbienceSynth.make_rain_loop)
 	_rain_player.volume_db = SILENT_DB
 	add_child(_rain_player)
 
 	for i in MAX_FIRE_CRACKLE_EMITTERS:
 		var crackle := AudioStreamPlayer3D.new()
 		crackle.bus = AudioManager.BUS_AMBIENCE
-		crackle.stream = AmbienceSynth.make_fire_crackle_loop()
+		crackle.stream = _fallback("crackle", AmbienceSynth.make_fire_crackle_loop)
 		crackle.volume_db = CRACKLE_VOLUME_DB
 		crackle.unit_size = CRACKLE_UNIT_SIZE
 		add_child(crackle)
@@ -161,6 +163,14 @@ func update_fire_crackle(fire_positions: Array) -> void:
 			crackle.stop()
 
 # === Private ===
+
+## A synthesised stream, made once per program: the menu and every table use the same ones (their
+## seeds are fixed), and making them all takes the main thread more than a tenth of a second.
+static func _fallback(stream_name: String, make: Callable) -> AudioStream:
+	if not _synthesised.has(stream_name):
+		_synthesised[stream_name] = make.call()
+	return _synthesised[stream_name]
+
 
 ## Download the CC0 recordings in the background and hot-swap them in when ready.
 func _fetch_recordings() -> void:
