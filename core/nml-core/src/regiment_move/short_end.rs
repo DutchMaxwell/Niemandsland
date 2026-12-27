@@ -47,7 +47,8 @@ fn ahead(p: Pose, m: f64) -> Pose {
 const SAME_GAP_M: f64 = 1e-5;
 
 /// The nearest the block can come to the target facing `square` (metres, and the move there): ahead, the one pivot, ahead
-/// as far as it may.
+/// as far as it may. The pivot is tried every quarter inch only, so an end behind a very narrow lane can be missed: the
+/// judge is then milder by that much and never refuses a legal end.
 fn closest_end(state: &State, charger: usize, square: f64, reach_m: f64, legal: &dyn Fn(Pose) -> Option<BlockMove>,
     gap_m: &dyn Fn(&BlockMove) -> f64) -> Option<(f64, BlockMove)> {
     let from = Pose::from(&block(state, charger)?);
