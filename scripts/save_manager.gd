@@ -857,14 +857,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 			var models: Array = data.get("prop_models", [])
 			if not army_manager or models.is_empty() or not models.all(func(m): return m is Dictionary):
 				return false
-			var figures := []
-			for look: Dictionary in models:
-				var figure := army_manager.create_model_from_properties(look, int(look.get("tough", 0)), str(look.get("glb_name", "")))
-				if look.has("offset"):
-					figure.position = _array_to_vector3(look.offset)
-					figure.rotation_degrees = _array_to_vector3(look.angles)
-				figures.append(figure)
-			spawned_obj = ObjectManager.detached_prop(models, figures)
+			spawned_obj = object_manager.detached_prop(models, army_manager)
 			object_manager.add_child(spawned_obj)
 			spawned_obj.global_position = position
 		"miniature":
@@ -886,11 +879,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 			spawned_obj.set_meta("network_id", net_id)
 		# Restore a persisted delete (hidden) state for generic objects. A hidden/deleted object
 		# also drops its collision so it isn't measured/selected at its old spot (dead-base bug).
-		var was_visible := bool(data.get("visible", true))
-		spawned_obj.visible = was_visible
-		spawned_obj.set_meta("deleted", not was_visible)
-		if not was_visible and spawned_obj is CollisionObject3D:
-			spawned_obj.collision_layer = 0
+		DeletedState.apply(spawned_obj, not bool(data.get("visible", true)))
 		return true
 
 	return false
