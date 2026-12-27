@@ -76,9 +76,9 @@ pub fn block(state: &State, u: usize) -> Option<Block> {
     let start_files = files.min(usize::from(pose.start_models).max(1));
     // a Hero in the front row pushes models back, so the last occupied rank is the one of all of them together
     let now = if living_heroes(state, u).next().is_none() { alive.div_ceil(files) } else { seats_at(state, u, start_files, files).0.ranks() };
-    // a walk keeps the depth it was judged with (`walked`), never more than the unit's own dead could have filled
-    let dead = usize::from(pose.start_models).saturating_sub(alive) + state.attached[u].iter().filter(|&&h| state.alive[h] <= 0).count();
-    let ranks = state.walk_ranks.filter(|&(i, _)| i == u).map_or(now, |(_, r)| usize::from(r).clamp(now, now + dead.div_ceil(files)));
+    // a walk keeps the depth it was judged with (`walked`): at least what stands now, at most the full block
+    let ranks = state.walk_ranks.filter(|&(i, _)| i == u)
+        .map_or(now, |(_, r)| usize::from(r).clamp(now, full_ranks(state, u, start_files, files).max(now)));
     let (w, d) = base_m(state, u);
     let half_extents = [start_files as f64 * w / 2.0, ranks as f64 * d / 2.0];
     let (s, c) = pose.facing_rad.sin_cos();
@@ -87,9 +87,30 @@ pub fn block(state: &State, u: usize) -> Option<Block> {
     Some(Block { centre, facing_rad: pose.facing_rad, frontage: pose.frontage, start_frontage: start_files as u8, half_extents })
 }
 
+/// The ranks of the full block: everybody who started, every joined Hero who stands in the row seated too, dead or alive.
+fn full_ranks(state: &State, u: usize, start_files: usize, files: usize) -> usize {
+    let heroes: Vec<[f64; 2]> = state.attached.get(u).into_iter().flatten().map(|&h| base_m(state, h).into()).collect();
+    let started = state.regiment.get(u).copied().flatten().map_or(0, |p| usize::from(p.start_models));
+    Seats::new(base_m(state, u).into(), started, &heroes, start_files, files).ranks()
+}
+
+/// Whether a block that ends facing `facing_rad` has turned since the start `state` holds: the walk's own decision.
+pub fn turns(state: &State, u: usize, facing_rad: f64) -> bool {
+    state.regiment.get(u).copied().flatten().is_some_and(|start| {
+        let off = (facing_rad - start.facing_rad).rem_euclid(std::f64::consts::TAU);
+        off.min(std::f64::consts::TAU - off) > crate::regiment_move::EPS_RAD
+    })
+}
+
+/// The pose of a walk's `trace` whose depth the whole walk is read with: the last one that turns and names its ranks. A
+/// straight walk reads the same at every depth.
+pub fn turned_with(state: &State, u: usize, trace: &[crate::activation::BlockPose]) -> Option<crate::activation::BlockPose> {
+    trace.iter().rev().copied().find(|p| p.ranks.is_some() && turns(state, u, p.facing_rad))
+}
+
 /// `state` with block unit `u` read at the depth its walk was judged with, when the drop's pose names one: a rank lost to
 /// the walk's own Dangerous test changes neither its path nor its length (AoF: Regiments Advanced Rules v3.6.1).
-pub(crate) fn walked(state: &State, u: usize, pose: Option<crate::activation::BlockPose>) -> Cow<'_, State> {
+pub fn walked(state: &State, u: usize, pose: Option<crate::activation::BlockPose>) -> Cow<'_, State> {
     pose.and_then(|p| p.ranks).map_or(Cow::Borrowed(state), |r| Cow::Owned(State { walk_ranks: Some((u, r)), ..state.clone() }))
 }
 

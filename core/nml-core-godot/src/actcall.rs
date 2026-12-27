@@ -633,9 +633,12 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
             let mut d = VarDictionary::new();
             d.set("ok", true);
             d.set("lines", &lines_of(&lines));
-            // a block's drop: the ranks it was judged with, for the pose the table keeps of the walk (`BlockPose::ranks`)
-            if let Some(ranks) = drop.pose.and_then(|p| p.ranks.or_else(|| nml_core::regiment::ranks(state, si))) {
-                d.set("ranks", i64::from(ranks));
+            // a block's drop: the ranks it was judged with and whether it turned, for the pose the table keeps of the walk
+            if let Some(pose) = drop.pose.filter(|_| nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
+                if let Some(ranks) = nml_core::regiment::ranks(&nml_core::regiment::walked(state, si, Some(pose)), si) {
+                    d.set("ranks", i64::from(ranks));
+                }
+                d.set("turned", nml_core::regiment::turns(state, si, pose.facing_rad));
             }
             d
         }

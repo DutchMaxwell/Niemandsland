@@ -4960,15 +4960,13 @@ static func _block_drop_pose(main, gu: GameUnit) -> Dictionary:
 
 
 ## AoF: Regiments: after a drop that turned the block, a later drop of the same activation is read with the ranks that
-## turn was made with, so a model lost in between does not change the walk already made. A straight walk reads the same
-## at every depth and hands nothing on.
-static func _hand_on_ranks(s: Dictionary, tray: Node, pose: Dictionary) -> void:
+## turn was made with, so a model lost in between does not change the walk already made. Whether it turned is the core's
+## answer; a straight walk reads the same at every depth and hands nothing on.
+static func _hand_on_ranks(s: Dictionary, pose: Dictionary) -> void:
 	var prior := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
 	var walked: Dictionary = prior[0].get("pose", {}) if not prior.is_empty() else {}
-	for row: Array in s.get("start_trays", []):
-		if walked.has("ranks") and is_instance_valid(row[0]) and row[0] == tray \
-				and absf(angle_difference(float(row[2]), float(walked["facing"]))) > 0.01:
-			pose["ranks"] = walked["ranks"]
+	if walked.get("turned", false) and walked.has("ranks"):
+		pose["ranks"] = walked["ranks"]
 
 
 ## The core's drop check of `gu`'s placement (an open session): every alive model where it stands now, at `mode`, with the walked
@@ -4986,7 +4984,7 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 	var drop := {"mode": mode, "positions": PackedVector3Array(at), "trails": trails}
 	var pose := _block_drop_pose(main, gu)
 	if not pose.is_empty():
-		_hand_on_ranks(s, _regiment_of(gu).tray, pose)
+		_hand_on_ranks(s, pose)
 		drop["pose"] = pose
 	var r := _check_drop(main, gu, drop)
 	if check_only or r.has("accepted") or (r.has("trace") and main.object_manager.turn_in_progress()):
@@ -5010,7 +5008,8 @@ static func place(main, gu: GameUnit, mode: int, now: Dictionary, check_only := 
 	s["transcript"] = (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed") \
 		+ [{"t": "placed", "positions": at, "trails": session_trails(main, gu, now, false, at)}]
 	if not pose.is_empty():
-		if r.has("ranks"): pose["ranks"] = r["ranks"]   # the depth this walk was judged with stays with it
+		for k in ["ranks", "turned"]:   # what the walk was judged with stays with it
+			if r.has(k): pose[k] = r[k]
 		s["transcript"][-1]["pose"] = pose
 		if r.has("trace"):
 			s["transcript"][-1]["trace"] = r.trace

@@ -176,5 +176,44 @@ fn a_charge_that_loses_a_rank_on_the_way_still_lands_and_fights() {
     let front = b.to_world([0.0, b.half_extents[1]]);
     // flush on the target's front, then the drawn melee's 1" separation
     assert!(front[0].hypot(front[2] - BASE - IN2M) < 1e-4, "{front:?}");
-    refused(charge(None));
+    // the player's own 45 degrees; without the number the block is read as shallow as it stands now and turns 48
+    assert!(lines.iter().any(|t| t == "Pivot: Block turns 45 degrees (up to 90)"), "{lines:?}");
+    let ActStep::Done { lines, .. } = charge(None) else { panic!("the charge stands: {:?}", charge(None)) };
+    assert!(lines.iter().any(|t| t.text == "Pivot: Block turns 48 degrees (up to 90)"), "no number");
+}
+
+/// The ranks a pose naming `named` is read with: `alive` of `n` guards five wide, with a Hero on a `hero` base who is
+/// alive or dead.
+fn read_with(n: usize, alive: usize, hero: Option<(f64, bool)>, named: u8) -> u8 {
+    let mut st = six(hero.map(|(w, _)| w));
+    let one = st.positions[0][0];
+    st.positions[0] = vec![one; alive];
+    st.alive[0] = alive as i64;
+    if hero.is_some_and(|(_, lives)| !lives) {
+        st.positions[1].clear();
+        st.alive[1] = 0;
+    }
+    if let Some(pose) = st.regiment[0].as_mut() {
+        pose.start_models = n as u16;
+    }
+    let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z], facing_rad: 0.0, ranks: Some(named) };
+    crate::regiment::ranks(&crate::regiment::walked(&st, 0, Some(pose)), 0).expect("a block")
+}
+
+/// The most a number can say is the full block: everybody who started, every joined Hero in the row seated too.
+#[test]
+fn a_number_is_cut_to_the_full_block() {
+    // a 75 mm Hero stands three ranks deep among five guards; with the Hero dead one rank is left
+    assert_eq!(read_with(5, 5, Some((0.075, false)), 3), 3);
+    assert_eq!(read_with(5, 5, Some((0.075, false)), 255), 3);
+    // ten guards never stood deeper than two ranks, however many are dead
+    assert_eq!([3, 255].map(|named| read_with(10, 9, None, named)), [2, 2]);
+    // a Hero too wide to stand in the ranks adds none
+    assert_eq!(read_with(5, 5, Some((0.032, false)), 2), 1);
+}
+
+/// A number below the depth of now is read as the depth of now.
+#[test]
+fn a_number_is_never_below_the_ranks_that_stand() {
+    assert_eq!(read_with(10, 9, None, 1), 2);
 }

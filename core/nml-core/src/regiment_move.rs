@@ -86,7 +86,7 @@ const SIDE_OR_BACK: f64 = 0.5;
 
 // Two poses can each have rounded through a Godot Vector3 (f32) at the table boundary.
 const EPS_M: f64 = 2.0 * f32::EPSILON as f64;
-const EPS_RAD: f64 = 2.0 * f32::EPSILON as f64;
+pub(crate) const EPS_RAD: f64 = 2.0 * f32::EPSILON as f64;
 
 /// Find a legal pair of straight legs with at most one centre pivot. Each leg uses the same
 /// direction relative to the block. The band and total distance are in inches.

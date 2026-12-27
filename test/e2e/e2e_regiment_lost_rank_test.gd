@@ -108,11 +108,34 @@ func _turned_walk(turn_deg: float, cap: int, walk_in := WALK_IN) -> void:
 		.is_equal(_guards.models.size())
 
 
-func _ahead_of_the_walk(turn_deg: float) -> void:
+## The block walks `inches` on, straight ahead, and stands there.
+func _walk_on(inches: float) -> void:
+	var tray := _tray(_guards)
+	var goal: Vector3 = tray.global_position + tray.facing_dir() * inches * INCH
+	await _drag(tray, goal - tray.global_position)
+	assert_float(Vector2(tray.global_position.x, tray.global_position.z).distance_to(Vector2(goal.x, goal.z))) \
+		.override_failure_message("the walk on was not taken:\n" + _said()).is_less(0.1 * INCH)
+
+
+## Ten foes in two ranks, their front flush against the Guards' front after `inches` on a `turn_deg` turn.
+func _foes_after(turn_deg: float, inches: float) -> void:
+	_target = await _import(2, {"id": "foes", "selectionId": "f", "name": "Target", "size": 10, "bases": {"square": "25"}})
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.6).timeout
+	var tray := _tray(_guards)
+	var way: Vector3 = tray.facing_dir().rotated(Vector3.UP, deg_to_rad(turn_deg))
+	var front := tray.global_position + way * (inches * INCH + tray.front_edge_offset(_guards))
+	var foes := _tray(_target)
+	foes.rotation.y = tray.global_rotation.y + deg_to_rad(turn_deg) + PI
+	var spot := front + way * foes.front_edge_offset(_target)
+	foes.global_position = Vector3(spot.x, foes.global_position.y, spot.z)
+	await get_tree().physics_frame
+
+
+func _ahead_of_the_walk(turn_deg: float, inches := WALK_IN + 10.0) -> void:
 	var tray := _tray(_guards)
 	var way: Vector3 = tray.facing_dir().rotated(Vector3.UP, deg_to_rad(turn_deg))
 	_target = _t.unit("aofr", 2, "Target", 1, 18, 0.0, 0.0, BLADE)
-	_target.models[0].node.global_position = tray.global_position + way * (WALK_IN + 10.0) * INCH
+	_target.models[0].node.global_position = tray.global_position + way * inches * INCH
 
 
 ## The activation finished: the back rank fell to the walk's test, the path was said once and nothing was refused.
@@ -155,6 +178,42 @@ func test_a_block_that_lost_its_rank_to_its_spell_still_ends() -> void:
 	assert_int(_guards.get_alive_count()).override_failure_message(_said()).is_equal(3)
 	await _end()
 	_stands()
+
+
+## Turn and walk, the spell takes the back rank, walk on: the walk already made keeps the depth of its turn.
+func test_a_block_walks_on_after_its_spell_took_the_rank() -> void:
+	await _table()
+	_ahead_of_the_walk(35.0, 12.0)
+	await _turned_walk(35.0, ObjectManager.MovementCap.ADVANCE, 3.0)
+	_three_ones()
+	await SoloHarness.cast(_t.main, _guards, TEMPEST, [_target])
+	await Boot.settle(get_tree(), 6)
+	assert_int(_guards.get_alive_count()).override_failure_message(_said()).is_equal(3)
+	await _walk_on(2.0)
+	await _end()
+	_stands()
+
+
+## The same as a charge: after the spell's loss the block walks on into contact, or already stands in it, and the target
+## is named.
+func test_a_charge_is_named_after_the_spell_took_the_rank(first: float, then: float, test_parameters := [[3.0, 2.0], [5.0, 0.0]]) -> void:
+	await _table()
+	_t.need_epoch(205)
+	await _foes_after(35.0, first + then)
+	await _turned_walk(35.0, ObjectManager.MovementCap.CHARGE, first)
+	_three_ones()
+	await SoloHarness.cast(_t.main, _guards, TEMPEST, [_target])
+	await Boot.settle(get_tree(), 6)
+	assert_int(_guards.get_alive_count()).override_failure_message(_said()).is_equal(3)
+	if then > 0.0:
+		await _walk_on(then)
+	await SoloHarness.human_charge(_t.main, _guards, _target)
+	await Boot.settle(get_tree(), 6)
+	assert_str(_said()).contains("Charge: Guards hits Target in the FRONT")
+	assert_str(_said()).contains("Melee result:")
+	await _end()
+	assert_bool(_guards.is_activated).override_failure_message(_said()).is_true()
+	assert_str(_said()).not_contains("at most one pivot")
 
 
 ## A charge with a 45 degree turn that ends flush on a block's front, loses its rear rank on the way and then fights:
