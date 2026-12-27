@@ -1,7 +1,7 @@
 //! Preview a rigid block from a single captured start. Each pickup must extend the same legal path.
 use super::{block, charge_end, check, Band, BlockMove, BlockPath, Ground, Mode, Obb, Pose, State, EPS_M, EPS_RAD, MOVE_TURN_RAD, SNAP_M};
 use crate::activation::{difficult_caps, PLAYER_DROP_SLACK_IN};
-use crate::{acts, io::Seams, regiment_terrain::{block_terrain, may_stand, may_sweep}, terrain::Terrain, unit::UnitStatic};
+use crate::{acts, io::Seams, regiment_terrain::block_terrain, terrain::Terrain, unit::UnitStatic};
 
 pub struct Preview {
     pub accepted: Vec<Pose>,
@@ -32,8 +32,22 @@ fn extends(old: BlockPath, next: BlockPath) -> bool {
 
 /// The ordered centre poses omit Start. A named target requests contact and free alignment after the last pickup.
 #[allow(clippy::too_many_arguments)]
-pub fn preview(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [f64; 2], mode: Mode,
-               band_in: f64, trace: &[Pose], target: Option<(usize, bool)>) -> Result<Preview, &'static str> {
+pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrain, half_m: [f64; 2], mode: Mode,
+               rolled: f64, trace: &[Pose], target: Option<usize>, seams: Seams) -> Result<Preview, &'static str> {
+    let al = crate::activation::allowance(statics, state, u, seams, terrain);
+    let band = match mode {
+        Mode::Hold => 0.,
+        Mode::Advance => al.advance + rolled,
+        Mode::Rush => al.rush + rolled,
+        Mode::Charge => al.charge + rolled,
+    };
+    let named = target.map(|v| (v, crate::activation::block_charge_band_in(statics, state, u, rolled, seams, terrain)));
+    follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [f64; 2], mode: Mode,
+               band_in: f64, trace: &[Pose], target: Option<(usize, f64)>) -> Result<Preview, &'static str> {
     let rules_epoch = state.command_epoch;
     let since = if target.is_some() { acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN } else { acts::PENDING_EPOCH_AOFR_BLOCK_MOVE };
     if !acts::rule_on(rules_epoch, since) { return Err("block movement is unavailable at this rules epoch"); }
@@ -51,8 +65,7 @@ pub fn preview(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half
     let turn = if mode == Mode::Hold { std::f64::consts::PI } else { MOVE_TURN_RAD };
     let quick = mode == Mode::Rush && acts::rule_on(rules_epoch, acts::PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH)
         && crate::sim::has_quick_shot(us, state, u);
-    let reach = full + PLAYER_DROP_SLACK_IN;
-    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
+    let band = |reach| if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
     let table = Obb { c: [0.; 2], he: half_m, yaw: 0., kind: crate::terrain::NONE, slabs: Vec::new() };
     // A pure pivot has no walking leg. Test the bases where the next leg would start,
     // with the same per-member exemptions and Hero epoch as block_terrain.
@@ -67,12 +80,14 @@ pub fn preview(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half
     let initial = if full > cap && capped_here(state) { cap } else { full };
     let mut out = Preview { accepted: vec![], pose: from, target_pose: None, spent_in: 0., left_in: initial, spent_rad: 0., left_rad: turn, reason: None };
     let mut previous = None;
-    let flies = |i: usize| state.profile(i).special_rules.iter().any(|r| r == "Flying");
-    let cost = |mv: &BlockMove, prior: Option<BlockPath>| {
+    let prefix = |mv: &BlockMove, prior: Option<BlockPath>| {
         if prior.is_some_and(|p| !extends(p, mv.path)) { return Err(format!("{}: cannot change an earlier leg or pivot twice", us.name)); }
+        Ok(())
+    };
+    let accept = |out: &mut Preview, mv: &BlockMove, searched: bool| -> Result<(), String> {
         let path = &mv.path;
-        if !super::turns_inside(state, u, path.pivot_m, path.from.facing_rad, path.turn_rad, &table)
-            || !mv.rects.iter().all(|r| crate::regiment::obb_inside(r, &table))
+        if !searched && (!super::turns_inside(state, u, path.pivot_m, path.from.facing_rad, path.turn_rad, &table)
+            || !mv.rects.iter().all(|r| crate::regiment::obb_inside(r, &table)))
         {
             return Err(format!("{}: the block leaves the table", us.name));
         }
@@ -82,38 +97,36 @@ pub fn preview(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half
         let spent = if spent * crate::IN2M <= EPS_M { 0. } else { spent };
         let limit = if mv.path.ahead() { full } else { full / 2. };
         let limit = if walk.difficult { limit.min(cap) } else { limit };
-        if spent > limit + PLAYER_DROP_SLACK_IN { return Err(format!("{}: the path exceeds the {limit:.1}\" allowance", us.name)); }
-        let long = !(walk.difficult || walk.strode || flies(u)) && spent > cap + 1e-3;
-        Ok((spent, limit, long))
+        if !searched && spent > limit + PLAYER_DROP_SLACK_IN { return Err(format!("{}: the path exceeds the {limit:.1}\" allowance", us.name)); }
+        // A pivot is free even after a long clear leg. Only a further walk starts on the turned bases.
+        let [x, _, z] = path.to.centre;
+        let at_pivot = path.turn_rad.abs() > EPS_RAD && (x - path.pivot_m[0]).hypot(z - path.pivot_m[2]) <= EPS_M;
+        let capped = limit > cap && (spent == 0. || at_pivot) && super::stood(state, u, path.to).is_some_and(|st| capped_here(&st));
+        let usable = if capped { cap } else { limit };
+        out.spent_in = spent;
+        out.left_in = (usable - spent).max(0.);
+        out.spent_rad = path.turn_rad.abs();
+        out.left_rad = if out.spent_rad > EPS_RAD { 0. } else { turn };
+        out.pose = mv.path.to;
+        out.accepted.push(out.pose);
+        Ok(())
     };
     let result = (|| -> Result<(), String> {
-        let mut accept = |mv: &BlockMove, prior: Option<BlockPath>| -> Result<(), String> {
-            let (spent, limit, _) = cost(mv, prior)?;
-            let path = &mv.path;
-            // A pivot is free even after a long clear leg. Only a further walk starts on the turned bases.
-            let [x, _, z] = path.to.centre;
-            let at_pivot = path.turn_rad.abs() > EPS_RAD && (x - path.pivot_m[0]).hypot(z - path.pivot_m[2]) <= EPS_M;
-            let capped = limit > cap && (spent == 0. || at_pivot) && super::stood(state, u, path.to).is_some_and(|st| capped_here(&st));
-            let usable = if capped { cap } else { limit };
-            out.spent_in = spent;
-            out.left_in = (usable - spent).max(0.);
-            out.spent_rad = path.turn_rad.abs();
-            out.left_rad = if out.spent_rad > EPS_RAD { 0. } else { turn };
-            out.pose = mv.path.to;
-            out.accepted.push(out.pose);
-            Ok(())
-        };
         for &to in trace {
-            let mv = check(state, u, &us.name, to, mode, band)?;
-            accept(&mv, previous)?;
+            let mv = check(state, u, &us.name, to, mode, band(full + PLAYER_DROP_SLACK_IN))?;
+            prefix(&mv, previous)?;
+            accept(&mut out, &mv, false)?;
             previous = Some(mv.path);
         }
-        if let Some((v, holds)) = target {
-            let way = |mv: &BlockMove| cost(mv, previous).map(|(_, _, long)| long);
-            let sweeps = |rects: &[Obb], i: usize, long: bool| may_sweep(terrain, rects, flies(i), long, rules_epoch);
-            let ground = Ground { table: table.clone(), way: &way, stands: &|st, i| may_stand(st, i, seams, terrain), sweeps: &sweeps };
-            let end = charge_end(state, u, v, &us.name, band, holds, &ground)?;
-            accept(&end.approach, previous)?;
+        if let Some((v, reach)) = target {
+            let end = crate::mv::block::with_charge_ground(state, terrain, u, v, reach, rules_epoch, |ground, name, holds| {
+                let way = |mv: &BlockMove| {
+                    prefix(mv, previous)?;
+                    (ground.way)(mv)
+                };
+                charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, ..ground })
+            })?;
+            accept(&mut out, &end.approach, true)?;
             out.pose = end.charger;
             out.target_pose = end.target;
         }
@@ -140,16 +153,21 @@ mod tests {
         st
     }
 
-    fn path(st: &super::State, poses: &[Pose], mode: Mode, target: Option<(usize, bool)>) -> Result<super::Preview, &'static str> {
+    fn path(st: &super::State, poses: &[Pose], mode: Mode, target: Option<(usize, f64)>) -> Result<super::Preview, &'static str> {
         let us = crate::unit::UnitStatic::build(&mut Default::default(), st.profile(0));
-        super::preview(st, 0, &us, &crate::terrain::Terrain::absent(), [1.; 2], mode, 6., poses, target)
+        use crate::terrain::{CellParams, PlainTerrain, Terrain};
+        let terrain = Terrain::build(&PlainTerrain {
+            cell_params: CellParams { table_size_feet: [6., 4.], grid_size_inches: 3., inches_to_meters: IN2M, ..Default::default() },
+            ..Default::default()
+        });
+        super::follow(st, 0, &us, &terrain, [1.; 2], mode, 6., poses, target)
     }
 
     #[test]
     fn corner_must_stay_on_the_table_between_two_legal_headings() {
         let st = board();
         let us = crate::unit::UnitStatic::build(&mut Default::default(), st.profile(0));
-        let turn = |deg, half| super::preview(&st, 0, &us, &crate::terrain::Terrain::absent(),
+        let turn = |deg, half| super::follow(&st, 0, &us, &crate::terrain::Terrain::absent(),
             [half, 1.], Mode::Hold, 0., &[pose(0., 0., deg)], None).unwrap();
         for deg in [-90., 90., 180.] {
             assert!(turn(deg, 0.015).reason.is_some(), "corner leaves during {deg} degrees");
@@ -201,7 +219,7 @@ mod tests {
         let ground = super::Ground { table: super::Obb { c: [0.; 2], he: [1.; 2], yaw: 0., kind: crate::terrain::NONE, slabs: vec![] },
             way: &|_| Ok(false), stands: &|_, _| true, sweeps: &|_, _, _| true };
         let direct = super::charge_end(&st, 0, 2, "u", 6., true, &ground).unwrap();
-        let hit = path(&st, &[pose(0., 1., 0.)], Mode::Charge, Some((2, true))).unwrap();
+        let hit = path(&st, &[pose(0., 1., 0.)], Mode::Charge, Some((2, 6.))).unwrap();
         assert_eq!(hit.reason, None);
         assert_eq!(hit.pose, direct.charger);
         assert_eq!(hit.target_pose, direct.target);

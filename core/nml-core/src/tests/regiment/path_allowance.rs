@@ -1,6 +1,6 @@
 //! A pickup and a player drop must agree, including the joined Hero's own walk.
 use super::{block_move::piece_board, charge_reach::{facing_off, put, BASE_M}, *};
-use crate::{activation::{allowance, check_move, BlockPose, Check, Drop}, io::Seams,
+use crate::{activation::{check_move, BlockPose, Check, Drop}, io::Seams,
     regiment_move::{trace::preview, Mode, Pose}, terrain::FOREST, unit::UnitStatic};
 
 fn line(rule: &str) -> (State, Vec<UnitStatic>, Seams) {
@@ -34,15 +34,13 @@ fn pickups_match_the_player_at_both_distance_gates() {
     let forest = piece_board(FOREST, &[[13., 13.]], &[], &[]);
     let clear = piece_board(0, &[], &[], &[]);
     for (mode, kind, terrain) in [(Mode::Advance, crate::sim::ADVANCE, &clear), (Mode::Rush, crate::sim::RUSH, &forest)] {
-        let al = allowance(&stats, &st, 0, seams, terrain);
-        let full = if mode == Mode::Rush { al.rush } else { al.advance };
         for (inches, legal) in [(6.005, true), (6.015, false)] {
             let p = pickup(inches, 0.);
             let front = BlockPose { anchor: [0., 0., p.centre[2] + BASE_M], facing_rad: 0. };
             let drop = Drop { mode: kind, pose: Some(front), ..Default::default() };
             let passed = matches!(check_move(&stats, &st, 0, seams, terrain, &drop, true), Check::Ok { .. });
             assert_eq!(passed, legal, "drop {kind} {inches}");
-            let reply = preview(&st, 0, &stats[0], terrain, [24. * IN2M; 2], mode, full, &[p], None).unwrap();
+            let reply = preview(&st, 0, &stats, terrain, [24. * IN2M; 2], mode, 0., &[p], None, seams).unwrap();
             assert_eq!(reply.reason.is_none(), passed, "pickup {kind} {inches}: {:?}", reply.reason);
             if legal { assert_eq!(reply.left_in, 0.); }
         }
@@ -55,8 +53,7 @@ fn usable_rush_before_a_leg_counts_the_host_and_hero() {
         let (st, stats, seams) = line(rule);
         for x in [12., 13.] {
             let forest = piece_board(FOREST, &[[x, 12.]], &[], &[]);
-            let full = allowance(&stats, &st, 0, seams, &forest).rush;
-            let path = |trace: &[Pose]| preview(&st, 0, &stats[0], &forest, [24. * IN2M; 2], Mode::Rush, full, trace, None).unwrap();
+            let path = |trace: &[Pose]| preview(&st, 0, &stats, &forest, [24. * IN2M; 2], Mode::Rush, 0., trace, None, seams).unwrap();
             assert_eq!(path(&[]).left_in, limit, "{rule} {x}");
             let refused = path(&[pickup(14., 0.)]);
             assert!(refused.reason.is_some());
@@ -77,10 +74,9 @@ fn pivot_after_a_clear_leg_caps_only_the_next_walk() {
     for (walked, row, left) in [(4., 14., 2.), (7., 15., 0.)] {
         // The extra width swings a file across the forest edge only during the pivot.
         let forest = piece_board(FOREST, &[[12., row]], &[], &[]);
-        let full = allowance(&stats, &st, 0, seams, &forest).rush;
         let straight = pickup(walked - 1., 0.);
         let turned = Pose { facing_rad: std::f64::consts::FRAC_PI_2, ..straight };
-        let path = |trace: &[Pose]| preview(&st, 0, &stats[0], &forest, [24. * IN2M; 2], Mode::Rush, full, trace, None).unwrap();
+        let path = |trace: &[Pose]| preview(&st, 0, &stats, &forest, [24. * IN2M; 2], Mode::Rush, 0., trace, None, seams).unwrap();
         assert!((path(&[straight]).left_in - (12. - walked)).abs() < 1e-6);
         let pivot = path(&[straight, turned]);
         assert!(pivot.reason.is_none(), "{:?}", pivot.reason);

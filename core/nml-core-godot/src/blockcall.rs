@@ -32,26 +32,17 @@ pub fn path(statics: &[UnitStatic], state: &State, terrain: &Terrain, seams: nml
         Some("charge") => Mode::Charge,
         _ => return Err("unknown movement mode"),
     };
-    let al = nml_core::activation::allowance(statics, state, u, seams, terrain);
-    // As on a drop, include the inches rolled at activation start once for the whole trace.
     let rolled = spec.get("bounding_in").map_or(0.0, |v| plain::num(&v));
-    let band = match mode {
-        Mode::Hold => 0.,
-        Mode::Advance => al.advance + rolled,
-        Mode::Rush => al.rush + rolled,
-        Mode::Charge => al.charge + rolled,
-    };
     let half = spec.get("half_m").and_then(|v| v.try_to::<Vector2>().ok()).ok_or("half_m needs a Vector2")?;
     let trace = spec.get("trace").filter(|v| v.get_type() == VariantType::ARRAY).ok_or("trace needs an array")?;
     let poses = plain::any_array(&trace).iter_shared().map(|v| centre(b, v)).collect::<Option<Vec<_>>>().ok_or("invalid block pose")?;
-    let holds = spec.get("target_holds").map(|v| v.try_to::<bool>()).transpose().map_err(|_| "target_holds needs a bool")?;
     let target = if spec.contains_key("target") {
-        let v = id("target")?;
-        Some((v, holds.unwrap_or(false) || statics[state.roster.profile[v]].unmovable))
+        let name = string("target").ok_or("unknown unit or target")?;
+        Some(nml_core::activation::Drop::default().against(state, &name, seams).target.ok_or("unknown unit or target")?)
     } else { None };
-    let out = preview(state, u, &statics[state.roster.profile[u]], terrain, [half.x as f64, half.y as f64], mode, band, &poses, target)?;
+    let out = preview(state, u, statics, terrain, [half.x as f64, half.y as f64], mode, rolled, &poses, target, seams)?;
     let accepted = out.accepted.iter().map(|&p| front(b, p).to_variant()).collect::<VarArray>();
-    let other = out.target_pose.and_then(|p| Some(front(block(state, target?.0)?, p)));
+    let other = out.target_pose.and_then(|p| Some(front(block(state, target?)?, p)));
     Ok(vdict! {
         "ok" => out.reason.is_none(), "reason" => out.reason.as_deref().unwrap_or(""),
         "accepted" => &accepted, "pose" => &front(b, out.pose), "target_pose" => &other.map_or_else(Variant::nil, |d| d.to_variant()),

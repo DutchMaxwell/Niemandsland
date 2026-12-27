@@ -56,7 +56,7 @@ func before_test() -> void:
 			core.set_game_header(
 				{
 					"profiles": {"a": units.a.profile, "b": units.b.profile},
-					"terrain": null,
+					"terrain": {"cell_params": {"table_size_feet": [6, 4]}},
 					"knobs": {"rules_epoch": 221}
 				}
 			)
@@ -157,7 +157,7 @@ func test_illegal_first_leg_returns_start_even_when_the_end_is_legal() -> void:
 func test_charge_stops_at_contact_without_changing_either_unit() -> void:
 	var start: Dictionary = core.plain_of(h)
 	var charge := _spec([_pose(2)])
-	charge.merge({"mode": "charge", "target": "b", "target_holds": true}, true)
+	charge.merge({"mode": "charge", "target": "b"}, true)
 	var hit: Dictionary = core.block_path(h, charge)
 	assert_bool(hit.ok).override_failure_message(str(hit)).is_true()
 	assert_float(hit.pose.anchor.z).is_equal_approx(10 * INCH - DEPTH, 0.0001)
@@ -197,3 +197,90 @@ func test_a_turn_checks_the_corner_between_headings_in_both_directions() -> void
 		assert_float(stop.left_rad).is_equal_approx(PI, 0.0001)
 		spec.half_m.x = 0.023
 		assert_bool(core.block_path(h, spec).ok).is_true()
+
+
+func _enemy(gap: float, x: float = 0.0, id: String = "b") -> Dictionary:
+	var unit := _unit(id, 2, gap + 2 * DEPTH / INCH, PI)
+	unit.positions[0][0] = x
+	unit.anchor[0] = x
+	return unit
+
+
+func _charge(units: Dictionary, forest: Array, target: String = "b", rolled := 0.0) -> Dictionary:
+	core.release(h)
+	var profiles := {}
+	for id in units:
+		profiles[id] = units[id].profile
+	var terrain := {"cell_params": {"table_size_feet": [6, 4]}, "sandbox": forest}
+	var knobs := {"rules_epoch": 222, "hero_attach": true}
+	var header := {"profiles": profiles, "terrain": terrain, "knobs": knobs}
+	assert_bool(core.set_game_header(header)).is_true()
+	h = core.capture_plain({"round": 1, "rounds_total": 4, "scoring": "end", "units": units})
+	assert_int(h).override_failure_message(str(core.last_error())).is_greater(0)
+	var spec := _spec([])
+	spec.merge({"mode": "charge", "target": target, "bounding_in": rolled}, true)
+	return core.block_path(h, spec)
+
+
+func _compare(
+	hit: Dictionary, target: String, pose: Dictionary, legal: bool, rolled := 0.0
+) -> void:
+	var drop := {"mode": 3, "target": target, "pose": pose, "bounding_in": rolled}
+	var actual: Dictionary = core.check_move(h, "a", drop, true)
+	var why := "preview %s, drop %s" % [hit, actual]
+	assert_bool(actual.ok).override_failure_message(why).is_equal(legal)
+	assert_bool(hit.ok).override_failure_message(why).is_equal(actual.ok)
+
+
+func test_naming_a_joined_hero_uses_the_living_host_in_reach() -> void:
+	var units := {"a": _unit("a", 1, 0, 0), "b": _enemy(11.99), "hero": _enemy(11.99, 0.09, "hero")}
+	units.hero.profile.special_rules = ["Hero"]
+	units.hero.attached_to = "b"
+	units.b.attached = ["hero"]
+	var hit := _charge(units, [], "hero")
+	_compare(hit, "hero", _pose(11.99), true)
+	if hit.ok:
+		assert_float(hit.pose.anchor.z).is_equal_approx(11.99 * INCH + DEPTH, 0.0001)
+
+
+func test_difficult_approach_uses_the_same_six_inch_limit() -> void:
+	var forest := [{"c": [0, 0.08], "he": [0.2, 0.02], "type": 2}]
+	for gap in [6.0, 6.005]:
+		var hit := _charge({"a": _unit("a", 1, 0, 0), "b": _enemy(gap)}, forest)
+		# A slight turn can make contact even if a straight walk would exceed six inches.
+		_compare(hit, "b", hit.pose, true)
+		assert_float(hit.spent_in).override_failure_message(str(hit)).is_less_equal(6.001)
+
+
+func test_named_charge_counts_the_roll_once_and_refuses_cumbersome_in_preview() -> void:
+	var a := _unit("a", 1, 0, 0)
+	for gap in [13.0, 15.0]:
+		var hit := _charge({"a": a, "b": _enemy(gap)}, [], "b", 2.0)
+		_compare(hit, "b", _pose(gap), gap == 13.0, 2.0)
+	a.profile.special_rules = ["Cumbersome"]
+	assert_bool(_charge({"a": a, "b": _enemy(4)}, []).ok).is_false()
+
+
+func test_strider_crosses_difficult_only_on_the_closing_slide() -> void:
+	var a := _unit("a", 1, 0, 0)
+	a.merge(
+		{"alive": 2, "wounds": [1, 1], "radii": [DEPTH, DEPTH], "frontage": 2, "start_models": 2},
+		true
+	)
+	a.positions = [[-DEPTH, 0, 0], [DEPTH, 0, 0]]
+	a.profile.merge({"model_count": 2, "wounds_max": [1, 1]}, true)
+	var forest := [{"c": [0.055, 8 * INCH], "he": [0.015, 0.012], "type": 2}]
+	for strides in [false, true]:
+		a.profile.special_rules = ["Strider"] if strides else []
+		var hit := _charge({"a": a, "b": _enemy(8, 0.035)}, forest)
+		assert_bool(hit.ok).override_failure_message(str(hit)).is_true()
+		if hit.ok:
+			_compare(hit, "b", hit.pose, true)
+			# Strider slides across the patch. Otherwise the enemy must close the gap.
+			assert_float(hit.accepted.back().anchor.x).is_equal_approx(0.0, 0.0001)
+			assert_bool(hit.target_pose == null).override_failure_message(str(hit)).is_equal(
+				strides
+			)
+			assert_bool(hit.pose.anchor.x > 0.015).override_failure_message(str(hit)).is_equal(
+				strides
+			)
