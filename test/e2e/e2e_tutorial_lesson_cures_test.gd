@@ -48,8 +48,9 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 	func get_game_version() -> String:
 		return "e2e-test-version"
 
-	func send_command(command: String, data: Dictionary, _peer: int) -> void:
+	func send_command(command: String, data: Variant = {}, _peer: int = 0) -> bool:
 		sent.append({"t": command, "p": data})
+		return true
 
 	func slot_for_peer(peer: int) -> int:
 		return peer
@@ -103,6 +104,7 @@ func _director_refs() -> Dictionary:
 		"radial_menu": rmc.radial_menu,
 		"wounds_dialog": rmc.wounds_dialog,
 		"casts_dialog": rmc.casts_dialog,
+		"battle_log_panel": main.battle_log_panel,
 		"marker_dialog": rmc.marker_dialog,
 		"table": main.table,
 		"map_layout": main.map_layout_editor,
@@ -1091,3 +1093,49 @@ func test_a_button_under_the_card_gets_the_click(timeout := 120000) -> void:
 	Boot.click_canvas(vp, at, false)
 	await _runner.simulate_frames(3)
 	assert_int(presses[0]).override_failure_message("the card's box swallowed the click on the button beneath it").is_equal(1)
+
+
+func test_lesson_leaves_casts_and_the_open_log_visible_at_large_scale(timeout := 120000) -> void:
+	await _load_board()
+	var director := await _director_at_t06_step("casts")
+	var window := get_tree().root
+	var old_scale := window.content_scale_factor
+	window.content_scale_factor = 1.5
+	await _center_director_target(director)
+	var model := _master_brother_model()
+	assert_bool(await _right_click_model_node(model.node)).is_true()
+	assert_bool(await _pick(main.radial_menu_controller.radial_menu, "casts")).is_true()
+	await Boot.settle(get_tree())
+	var dialog: CastsDialog = main.radial_menu_controller.casts_dialog
+	var coach := _coach_of(director)
+	assert_bool(dialog.visible).is_true()
+	var first_size := coach._card.size
+	for factor in [1.5, 1.25, 2.0, 1.5]:
+		window.content_scale_factor = factor
+		await Boot.settle(get_tree(), 5)
+		_assert_lesson_clear(coach, _panel_rect(dialog))
+	assert_vector(coach._card.size).is_equal(first_size)
+	var unit: GameUnit = model.unit
+	var before := unit.casts_current
+	await _click_control_settle(dialog.plus_button)
+	assert_int(unit.casts_current).is_equal(before + 1)
+	await _click_control_settle(dialog.close_button)
+	var log_panel: BattleLogPanel = main.battle_log_panel
+	log_panel.set_open(true)
+	await Boot.settle(get_tree())
+	assert_bool(log_panel.is_visible_in_tree()).is_true()
+	_assert_lesson_clear(coach, log_panel.get_global_rect())
+	log_panel.set_open(false)
+	window.content_scale_factor = old_scale
+	await Boot.settle(get_tree())
+	assert_bool(coach._has_target).is_true()
+	assert_float(coach._skip_lesson_btn.get_global_rect().end.x).is_equal_approx(
+		window.get_visible_rect().get_center().x - HouseStyle.GAP_ROW * 0.5, 1.0)
+
+
+func _assert_lesson_clear(coach: TutorialCoachMark, panel: Rect2) -> void:
+	assert_bool(panel.has_area()).is_true()
+	for item: Control in [coach._card, coach._skip_lesson_btn, coach._end_btn]:
+		var rect := item.get_global_rect()
+		assert_bool(rect.intersects(panel)).override_failure_message("Lesson %s covers %s" % [rect, panel]).is_false()
+		assert_bool(item.get_viewport_rect().encloses(rect)).is_true()

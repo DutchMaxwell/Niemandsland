@@ -29,7 +29,7 @@ use nml_core::{
 /// writes, minus the two this port does not model (see `DROPPED`). Bit `i` of a
 /// capture mask says "the plain form carried key `i`", so `plain_of` writes back
 /// exactly the key set that came in — `state_to_plain` is `if su.has(k)` too.
-pub const UNIT_KEYS: [&str; 28] = [
+pub const UNIT_KEYS: [&str; 29] = [
     "alive",
     "wounds",
     "radii",
@@ -68,6 +68,8 @@ pub const UNIT_KEYS: [&str; 28] = [
     "start_models",
     // The accumulator pool of a caster that is a Spell Accumulator too: appended, no bit moves.
     "lends",
+    // M5: per-model base turn in radians (Godot's `rotation.y`); appended, no bit moves.
+    "base_turns",
 ];
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
@@ -603,11 +605,14 @@ pub fn build_state(
         positions: Vec::with_capacity(n),
         wounds: Vec::with_capacity(n),
         radii: Rc::new(Vec::with_capacity(n)),
+        base_turns: Rc::new(Vec::with_capacity(n)),
         kits: Vec::with_capacity(n),
         kit_names: Vec::with_capacity(n),
         command_epoch: rules_epoch,
         cmd_bearer: Vec::with_capacity(n),
         cmd_musician: Vec::with_capacity(n),
+        caster_bearer: Vec::new(),
+        caster_committed: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
@@ -711,6 +716,7 @@ pub fn build_state(
         st.positions.push(darr(&u, "positions").iter_shared().map(|v| vec3(&v)).collect());
         st.wounds.push(darr(&u, "wounds").iter_shared().map(|v| int(&v)).collect());
         Rc::make_mut(&mut st.radii).push(darr(&u, "radii").iter_shared().map(|v| num(&v)).collect());
+        Rc::make_mut(&mut st.base_turns).push(darr(&u, "base_turns").iter_shared().map(|v| num(&v)).collect());
         // Tray-exact S2: the capture writes `kits` (aligned with positions); same refusal as io.rs.
         // From epoch 75 only (`seam_reads_kits`): an older record replays without them, as it was played.
         let (kits, kit_names) = nml_core::io::carry_kits(st.kits.len(), raw_kits(&u), st.model_slots(st.kits.len()), rules_epoch);
@@ -949,6 +955,13 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
                 a.push(&r.to_variant());
             }
             u.set("radii", &a);
+        }
+        if has("base_turns") {
+            let mut a = VarArray::new();
+            for t in st.base_turns.get(i).map(Vec::as_slice).unwrap_or(&[]) {
+                a.push(&t.to_variant());
+            }
+            u.set("base_turns", &a);
         }
         if has("in_cover") {
             u.set("in_cover", st.in_cover[i]);

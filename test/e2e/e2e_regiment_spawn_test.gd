@@ -18,6 +18,16 @@ var _flips: Array
 var _votes: Array
 
 
+class WaitingModels:
+	extends ModelLibrary
+	signal resume
+	var waiting := false
+
+	func ensure_models(_specs: Array) -> void:
+		waiting = true
+		await resume
+
+
 class Guest:
 	extends "res://scripts/network_manager.gd"
 	var my_slot := 1
@@ -46,7 +56,7 @@ class Guest:
 		return true
 
 	func send_command(type: String, payload: Variant = {}, _target: int = 0) -> bool:
-		wire.append({"t": type, "p": payload})
+		wire.append({"t": type, "p": payload, "n": number_for(type, payload)})
 		return true
 
 	func broadcast_army_batched(
@@ -474,8 +484,7 @@ func _deliver_start_during_import(_placed: int, _total: int, clear: bool) -> voi
 	assert_bool(_guest.army_manager.is_deployment_phase()).is_true()
 	assert_array(_published).is_empty()
 	if clear:
-		_guest.remote_table_clearing.emit()
-		await preload("res://test/support/replaced_table_facade.gd").clear_table(_main)
+		preload("res://test/support/replaced_table_facade.gd").remote_clear_on(_main, 1, _guest)
 
 
 func test_guest_keeps_the_start_only_for_the_importing_table(
@@ -597,6 +606,50 @@ func test_occupied_guest_keeps_busy_during_a_second_replacement_attempt() -> voi
 	assert_array(_guest.busy).is_equal([true, false])
 	await _relay_roster()
 	assert_array(_roster(_host.army_manager)).is_equal(_roster(_armies))
+	_main.network_manager = original
+
+
+## A new vote can follow the header or arrive while the host is fetching the models.
+func test_occupied_guest_votes_before_the_host_finishes_the_army(
+	during_models: bool, test_parameters := [[false], [true]]
+) -> void:
+	var original: Node = _main.network_manager
+	var first := await _occupy_guest()
+	var models := WaitingModels.new()
+	_host.add_child(models)
+	_host.army_manager.model_library = models
+	var second := _replacement_list(false)
+	if second.faction_folder.is_empty():
+		second.faction_folder = "patrol"
+	var done := []
+	_replace_guest(second, done)
+	Import.relay_ready(_guest, _host)
+	_host.set_local_ready(true)
+	Import.relay_ready(_host, _guest)
+	var deadline := Time.get_ticks_msec() + 20000
+	while done.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_array(done).is_equal([true])
+	assert_int(Import.relay_import(_guest, _host)).is_equal(1)
+	if not during_models:
+		_guest.set_local_ready(true)
+		Import.relay_ready(_guest, _host)
+	while _guest.sent.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_int(Import.relay_import(_guest, _host)).is_equal(3)
+	assert_bool(models.waiting).is_true()
+	if during_models:
+		_guest.set_local_ready(true)
+		Import.relay_ready(_guest, _host)
+	assert_array(_starts).is_empty()
+	assert_array(_roster(_host.army_manager)).is_equal(first)
+	models.resume.emit()
+	while Import.army_syncing(_host.get_parent()) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	await _assert_both_play_once()
+	var current := _roster(_armies)
+	assert_bool(first == current).is_false()
+	assert_array(_roster(_host.army_manager)).is_equal(current)
 	_main.network_manager = original
 
 

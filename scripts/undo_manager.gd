@@ -253,6 +253,7 @@ class MoveAction extends UndoableAction:
 ## take-back would read as a glitch). NOT redoable — a redone take-back would re-place
 ## the models without their proof, so it never enters the redo stack.
 class MoveTakebackAction extends UndoableAction:
+	const MOVE_MARKS := ["moved_round", "act_moved_round"]
 	var unit_key: String = ""
 	var _models: Array[Node3D] = []
 	var _from_pos: Array[Vector3] = []
@@ -264,10 +265,7 @@ class MoveTakebackAction extends UndoableAction:
 	var _net: Node = null
 	var _log: Node = null
 	var _moved_unit: GameUnit = null
-	var _had_moved_round: bool = false
-	var _previous_moved_round: Variant = null
-	var _had_act_moved_round: bool = false
-	var _previous_act_moved_round: Variant = null
+	var _previous_marks: Dictionary[GameUnit, Dictionary] = {}
 
 	func _init(models: Array[Node3D], from_pos: Array[Vector3], from_rot: Array[float],
 			owner_slot: int, p_unit_key: String, unit_name: String, drop_id: int,
@@ -284,30 +282,35 @@ class MoveTakebackAction extends UndoableAction:
 		_net = network_manager
 		_log = battle_log
 		_moved_unit = moved_unit
-		if _moved_unit != null:
-			_had_moved_round = _moved_unit.unit_properties.has("moved_round")
-			_previous_moved_round = _moved_unit.unit_properties.get("moved_round")
-			_had_act_moved_round = _moved_unit.unit_properties.has("act_moved_round")
-			_previous_act_moved_round = _moved_unit.unit_properties.get("act_moved_round")
+		if moved_unit != null:
+			_remember_marks(moved_unit)
+			for model in models:
+				if model is RegimentTray:
+					for hero: GameUnit in model.carried_heroes():
+						_remember_marks(hero)
 		peer_id = owner_peer_id
 		redoable = false
 		description = "Take back move (%s)" % unit_name
 	func gone() -> bool: return _models.all(_is_gone)
 
+	func _remember_marks(unit: GameUnit) -> void:
+		var previous := {}
+		for key in MOVE_MARKS:
+			if unit.unit_properties.has(key):
+				previous[key] = unit.unit_properties[key]
+		_previous_marks[unit] = previous
+
 	func undo() -> void:
-		if _moved_unit != null and is_instance_valid(_moved_unit):
-			if _had_moved_round:
-				_moved_unit.unit_properties["moved_round"] = _previous_moved_round
-			else:
-				_moved_unit.unit_properties.erase("moved_round")
-			# MP: the other table's copy still says the unit moved (null = erase)
-			if _had_act_moved_round:
-				_moved_unit.unit_properties["act_moved_round"] = _previous_act_moved_round
-			else:
-				_moved_unit.unit_properties.erase("act_moved_round")
-			if _net != null and _net.has_method("broadcast_unit_property"):
-				_net.broadcast_unit_property(_moved_unit, "moved_round", _previous_moved_round if _had_moved_round else null)
-				_net.broadcast_unit_property(_moved_unit, "act_moved_round", _previous_act_moved_round if _had_act_moved_round else null)
+		for unit in _previous_marks:
+			var previous := _previous_marks[unit]
+			for key in MOVE_MARKS:
+				if previous.has(key):
+					unit.unit_properties[key] = previous[key]
+				else:
+					unit.unit_properties.erase(key)
+				# A null value erases the mark on the other table.
+				if _net != null and _net.has_method("broadcast_unit_property"):
+					_net.broadcast_unit_property(unit, key, previous.get(key))
 		for i in _models.size():
 			var obj: Node3D = _models[i]
 			if _is_gone(obj):
@@ -339,6 +342,8 @@ class MoveTakebackAction extends UndoableAction:
 
 ## Rotates a set of objects between recorded start and end Y rotations (radians).
 class RotateAction extends UndoableAction:
+	var blocks: Array[GameUnit] = []   # the regiments turned, and the drop their turn recorded in an open activation
+	var drop_id: int = -1
 	var _objects: Array[Node3D] = []
 	var _from: Array[float] = []
 	var _to: Array[float] = []
@@ -354,6 +359,10 @@ class RotateAction extends UndoableAction:
 
 	func undo() -> void:
 		_apply(_from)
+		for unit in blocks:
+			CoreActivation.forget_drop(unit, drop_id)
+			if unit != null and CoreActivation.session_open(unit.unit_id):
+				redoable = false   # as a taken-back move: a redone turn would stand there without its drop check
 
 	func redo() -> void:
 		_apply(_to)

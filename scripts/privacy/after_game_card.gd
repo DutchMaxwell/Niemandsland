@@ -18,6 +18,7 @@ var _status: Label = null
 
 func _ready() -> void:
 	layer = LAYER
+	add_to_group(PromptCard.COVERING)
 	var parts := HouseStyle.overlay_sheet(_t("card_title"), WIDTH)
 	(parts["close"] as Button).pressed.connect(hide)
 	var box: VBoxContainer = parts["body"]

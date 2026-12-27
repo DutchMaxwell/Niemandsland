@@ -80,5 +80,6 @@ pub(crate) fn recover(
             detail: None,
         });
         shot.log.push(text);
+        crate::sim::land_block(state, u, tray); // the table's tray turns with its models
     }
 }

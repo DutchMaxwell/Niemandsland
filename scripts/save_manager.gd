@@ -35,6 +35,9 @@ var radial_menu_controller: Node  # Reference for token/marker visualization aft
 ## then left out of a save and ignored on load.
 var ai_slots_getter: Callable  # () -> Array: sorted slot ids
 var ai_slots_setter: Callable  # (slots: Array) -> void: adopts the designation wholesale
+## Whether this table is a co-op table (pinned on host room setup, saved beside solo_ai_slots).
+var coop_table_getter: Callable  # () -> bool
+var coop_table_setter: Callable  # (coop: Variant) -> void (bool when saved, null for legacy saves)
 ## The Solo mission id lives on main.gd (_solo_mission_id, "" = Duel); the save carries it together with
 ## SoloController's mission scoring state so a loaded game keeps scoring by its own mission (audit S1-15).
 ## Both stay unset in a bare SaveManager (unit tests): no id travels and a load hands none back.
@@ -218,7 +221,7 @@ func _serialize_objects() -> Array:
 		return objects
 
 	for child in object_manager.get_children():
-		if not child is Node3D:
+		if not child is Node3D or child.is_queued_for_deletion():
 			continue
 		if not child.is_in_group("selectable"):
 			continue
@@ -304,7 +307,7 @@ func _serialize_game_units() -> Array:
 		# Add node positions for each model
 		var model_positions: Array = []
 		for model in game_unit.models:
-			if model.node and is_instance_valid(model.node):
+			if model.node and is_instance_valid(model.node) and not model.node.is_queued_for_deletion():
 				# A parked dead loose model is saved at its REVIVE spot (its original table position),
 				# not the tray slot — restore places it there and the post-load hook re-parks it (G4).
 				var is_dead: bool = bool(model.node.get_meta("deleted", false))
@@ -398,10 +401,21 @@ func save_game(path: String) -> Error:
 	# reasoning as rule_state in _deserialize_game_state).
 	if ai_slots_getter.is_valid():
 		state["solo_ai_slots"] = ai_slots_getter.call()
+	if coop_table_getter.is_valid():
+		state["coop_table"] = bool(coop_table_getter.call())
 	# P4.0-7 (D5): a save mid-activation stores the activation's START snapshot, so a load rewinds instead of resuming
 	# a half-run volley. Outside an activation the serializer above stands untouched (byte-identical save).
 	if not activation_start.is_empty():
-		state["game_units"] = activation_start["game_units"]
+		# Permanent Delete retires the tray but leaves a dead host in the army.
+		# Skip that block and keep its released Hero where it stands now.
+		var rows: Array = activation_start.game_units
+		var live := {}
+		for unit in state.game_units:
+			live[unit.unit_id] = unit
+		var retired := rows.filter(func(u): return u.has("regiment") and not live.get(u.unit_id, {}).has("regiment"))
+		var gone := retired.map(func(u): return u.unit_id)
+		state.game_units = rows.filter(func(u): return u.unit_id not in gone).map(func(u):
+			return live.get(u.unit_id, u) if u.unit_properties.attached_to in gone else u)
 		var gs: Dictionary = (activation_start["game_state"] as Dictionary).duplicate(true)
 		gs["core_activation_restart"] = activation_unit
 		state["game_state"] = gs
@@ -606,6 +620,8 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# key (a save from an older build) leaves the live designation alone.
 	if ai_slots_setter.is_valid() and state.get("solo_ai_slots") is Array:
 		ai_slots_setter.call(state["solo_ai_slots"])
+	if coop_table_setter.is_valid():
+		coop_table_setter.call(state["coop_table"] if state.get("coop_table") is bool else null)
 
 	# Restore token/marker visualizations for all loaded game units
 	_restore_markers_after_load()
@@ -765,11 +781,11 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 
 	for obj_data in objects_data:
 		if generation >= 0 and restore_superseded(generation):
-			break   # a connection drop handed the table to the re-sync — stop spawning into it
+			break   # a connection drop or a newer table took this one's place — stop spawning into it
 		if not obj_data is Dictionary:
 			continue
 
-		var success = await _deserialize_object(obj_data)
+		var success = await _deserialize_object(obj_data, generation)
 		if success:
 			loaded_count += 1
 
@@ -784,7 +800,7 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 
 
 ## Deserialize and spawn a single object (async for TTS downloads)
-func _deserialize_object(data: Dictionary) -> bool:
+func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 	var obj_type = data.get("type", "")
 	var position = _array_to_vector3(data.get("position", [0, 0, 0]))
 	var rotation = _array_to_vector3(data.get("rotation", [0, 0, 0]))
@@ -827,6 +843,8 @@ func _deserialize_object(data: Dictionary) -> bool:
 				# Heartbeat tick right before a possibly first-time synchronous GLTF parse.
 				if is_inside_tree():
 					await get_tree().process_frame
+				if generation >= 0 and restore_superseded(generation):
+					return false   # overtaken in this very frame: the figure belongs to the table that is gone
 				spawned_obj = army_manager.create_model_from_properties(props, model_tough, str(data.get("glb_name", "")))
 				if spawned_obj:
 					object_manager.add_child(spawned_obj)
@@ -841,6 +859,9 @@ func _deserialize_object(data: Dictionary) -> bool:
 			return false
 		"tts_import":
 			spawned_obj = await _spawn_tts_object(data, position)
+			if spawned_obj != null and generation >= 0 and restore_superseded(generation):
+				spawned_obj.queue_free()
+				return false
 		"custom_model":
 			var model_path = data.get("model_path", "")
 			if not model_path.is_empty():

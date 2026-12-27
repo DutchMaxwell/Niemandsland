@@ -30,7 +30,7 @@ class WireNet extends "res://scripts/network_manager.gd":
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return active
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
-		wire.append({"t": type, "p": payload, "to": target_peer})
+		wire.append({"t": type, "p": payload, "to": target_peer, "n": number_for(type, payload)})
 		return true
 	var human_slots: Array = []   # the slots a human peer plays (their units are asked through the wire)
 	func slot_has_human_peer(slot: int) -> bool:
@@ -55,6 +55,13 @@ class WireNet extends "res://scripts/network_manager.gd":
 		connected_peers.clear()
 		peer_to_slot.clear()
 		slot_to_peer.clear()
+		table_number.leave_room()
+
+	## What `_process` does with the messages held during a rebuild. This net stands outside the tree, nobody calls it there.
+	func hand_out_held() -> void:
+		while not _held_frames.is_empty() and not _table_is_rebuilding():
+			var held: Array = _held_frames.pop_front()
+			_deliver(held[0], held[1])
 
 	## Replay only the requested guest writes on a host without those local properties.
 	func replay_on_host(u: GameUnit, keys: Array, keep_previous := false) -> Array:
@@ -490,6 +497,7 @@ func seat_guest(timeout_s: float) -> void:
 	net.peer_to_slot = {1: 1, 2: 2}
 	net.slot_to_peer = {1: 1, 2: 2}
 	net.connected_peers.assign([2])
+	net.table_number.open_room()
 	main._owner_requests_instance().timeout_s = timeout_s
 
 
@@ -501,7 +509,7 @@ func guest_leaves() -> void:
 
 ## The guest's answer frame to the owner request `req`, through the host's command receive door.
 func answer_owner(req: int, faces: Array) -> void:
-	main._on_network_command("roll_result", {"req": req, "faces": faces}, 2)
+	main._on_network_command("roll_result", preload("res://test/support/owner_resend_harness.gd").answer_frame(main, req, faces), 2)
 
 
 ## Pin the table to the pending rules epoch `n` and record the pin (R-FT1); teardown restores the shipped epoch.

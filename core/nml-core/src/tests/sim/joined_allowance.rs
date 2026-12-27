@@ -8,7 +8,7 @@ use crate::terrain::{CellParams, PlainTerrain, Terrain, FOREST};
 const GAMES: [&str; 2] = ["gf", "aof"];
 
 /// Squad "a" of two models and its Hero "ah" behind them, the enemy far off; each entry captured with its own printed rules.
-fn joined(system: &str, faction: &str, squad: &[&str], hero: &[&str], epoch: u32) -> (State, Vec<UnitStatic>) {
+pub(super) fn joined(system: &str, faction: &str, squad: &[&str], hero: &[&str], epoch: u32) -> (State, Vec<UnitStatic>) {
     let (mut st, statics) = buff_line();
     st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
     st.attached_to = Rc::new(vec![None, Some(0), None, None]);
@@ -30,7 +30,7 @@ fn joined(system: &str, faction: &str, squad: &[&str], hero: &[&str], epoch: u32
     (st, statics)
 }
 
-fn seams(epoch: u32) -> Seams {
+pub(super) fn seams(epoch: u32) -> Seams {
     Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, movement: true, ..Seams::default() }
 }
 

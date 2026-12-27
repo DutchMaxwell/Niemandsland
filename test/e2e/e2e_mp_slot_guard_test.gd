@@ -47,6 +47,7 @@ func _go_multiplayer(peer_to_slot: Dictionary) -> void:
 	_server = ENetMultiplayerPeer.new()
 	assert_int(_server.create_server(TEST_PORT)).is_equal(OK)
 	_main.get_tree().get_multiplayer().multiplayer_peer = _server
+	_main.network_manager.is_host = true
 	_main.network_manager.peer_to_slot = peer_to_slot
 	assert_bool(_main.network_manager.is_multiplayer_active()).is_true()
 
