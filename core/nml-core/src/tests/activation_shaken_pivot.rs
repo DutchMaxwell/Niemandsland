@@ -289,3 +289,13 @@ fn a_block_that_was_not_walked_is_idle() {
         }
     }
 }
+
+/// The table asks before it lets a unit recover without the core: only a Shaken block turns, and only from the epoch on.
+#[test]
+fn only_a_shaken_block_recovers_as_one() {
+    let ((mut st, _), (loose, _)) = (line("aofr"), line("aof"));
+    let ask = |st: &State, epoch: u32| recovers_as_block(st, 0, epoch);
+    assert_eq!([ask(&st, PIVOT), ask(&st, PIVOT - 1), ask(&loose, PIVOT)], [true, false, false]);
+    st.shaken[0] = false;
+    assert!(!ask(&st, PIVOT));
+}

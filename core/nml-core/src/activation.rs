@@ -418,6 +418,12 @@ pub fn effective_kind(declared: i64, start: &[[f64; 3]], placed: Option<&[[f64; 
     }
 }
 
+/// AoF: Regiments (Advanced Rules v3.6.1 p.12): does unit `u` recover from Shaken as a block, which may turn in its idle activation
+/// (`PENDING_EPOCH_AOFR_SHAKEN_PIVOT`)? The table asks it too, before it lets a unit recover without the core.
+pub fn recovers_as_block(state: &State, u: usize, rules_epoch: u32) -> bool {
+    state.shaken[u] && shaken::block_at(state, u, rules_epoch).is_some()
+}
+
 /// Does every model of `placed` stand within `DROP_FLOOR_IN` (horizontal) of its `start`?
 fn stood_still(start: &[[f64; 3]], placed: &[[f64; 3]]) -> bool {
     placed.len() == start.len() && placed.iter().zip(start).all(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) / INCHES_TO_METERS <= DROP_FLOOR_IN)
@@ -1659,7 +1665,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         crate::lent::moved(statics, left.insert(state.clone()), i, ADVANCE);
     }
     let state = left.as_ref().unwrap_or(state);
-    let recovering = at.is_some_and(|i| state.shaken[i] && shaken::block_at(state, i, seams.rules_epoch).is_some());
+    let recovering = at.is_some_and(|i| recovers_as_block(state, i, seams.rules_epoch));
     // `kind`, not `declared`: the table declares Advance at every Start, and a unit that did not move stayed idle.
     if recovering && (kind != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
         || charge.is_some() || teleport.is_some() || !casts.is_empty()

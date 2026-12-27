@@ -941,6 +941,15 @@ impl NmlCore {
         nml_core::sim::fall_replace_needed(st, u, m)
     }
 
+    /// Does `unit` on handle `h` recover from Shaken as a regiment block, which may turn in its idle activation
+    /// (`nml_core::activation::recovers_as_block`)? False for an unknown handle or unit.
+    #[func]
+    fn recovers_as_block(&mut self, h: i64, unit: GString) -> bool {
+        let (Some(i), seams) = (self.index(h), self.seams_for_step()) else { return false };
+        let st = &self.slab[i].as_ref().unwrap().cap.state;
+        st.roster.index.get(&unit.to_string()).is_some_and(|&u| nml_core::activation::recovers_as_block(st, u, seams.rules_epoch))
+    }
+
     /// Where `unit`'s casualties on handle `h` stand back up if its owner brings them back (`nml_core::sim::revive_spots`):
     /// `[{"id": "dead:<member>:<k>", "at": Vector3}]`, each spot claimed before the next; a casualty with no legal spot is left out.
     /// The step's seams (the header's rules epoch), so the rings and the landing share one spot rule. Reads only, no die; empty for

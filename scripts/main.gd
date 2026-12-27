@@ -1312,6 +1312,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and CoreActivation.surprise_due(self, unit):
 			if takes: report["core_surprise"] = true
 			else: await CoreActivation.run_surprise(self, unit)   # the core did not take the unit: its chance is gone all the same
+		if takes and CoreActivation.rules_core().recovers_as_block(_solo_core_ai_h, unit.unit_id):
+			report["core_turn"] = true   # AoF: Regiments v3.6.1 p.12: the block may turn while it recovers
 		if int(report.get("dangerous_dice", 0)) > 0:
 			# P4.D-36: a plain unit's idle Dangerous test is the core's - one call, a Hold that tests and recovers
 			if takes:
@@ -1321,8 +1323,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if SoloController.unit_gone(unit):
 				return unit
-		elif takes and report.has("core_surprise"):
-			# The core's one idle call spends the Shaken Surprise Attack chance and recovers (GF p.1, 199).
+		elif takes and (report.has("core_surprise") or report.has("core_turn")):
+			# The core's one idle call spends the Shaken Surprise Attack chance (GF p.1, 199), turns a block and recovers.
 			await _solo_ai_core_call(unit, report, null, [])
 		elif not CoreActivation.rules_core().idle_shaken_recovery(CoreActivation.whole_unit_shaken(unit), int(report.get("action", -1)),
 				bool(report.get("shoot", false)), bool(report.get("aircraft", false))):
@@ -5994,7 +5996,7 @@ func _solo_ai_activation_start(unit: GameUnit, report: Dictionary) -> bool:
 ## pays an owed test first, on the table, so a refusal costs nothing but the old order.
 func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, shots: Array, rest: Array = []) -> bool:
 	var owed := report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats") \
-		or report.has("core_surprise")   # CC-13a: the casts are owed too; H-5: the beats; the Surprise Attack burst
+		or report.has("core_surprise") or report.has("core_turn")   # CC-13a: the casts are owed too; H-5: the beats; the Surprise Attack burst
 	if CoreActivation.recapture_due(self, unit, report, target):   # D-PAR3 15b: the board with the table's casts and beats on it
 		solo_controller._core_node_ready().release(_solo_core_ai_h)
 		_solo_core_ai_h = CoreActivation.capture(self, true, unit)
