@@ -858,6 +858,8 @@ func _solo_auto_available(game_unit: GameUnit) -> bool:
 	var main_node := get_node_or_null("/root/Main")
 	if main_node == null or game_unit == null:
 		return false
+	if SoloController.auto_move_spent(main_node, game_unit):
+		return false
 	return bool(main_node.call("solo_auto_available", game_unit)) if main_node.has_method("solo_auto_available") else false
 
 

@@ -24,9 +24,12 @@ func before_test() -> void:
 	_am = _main.opr_army_manager
 
 
-func _deploy(early_pick := false, joined := false) -> void:
+func _deploy(early_pick := false, joined := false, hero_mm := 0) -> void:
 	var path := "res://test/fixtures/regiment_geckos.json" if joined else LIST
-	var army := _am.api_client.build_army_offline(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if hero_mm > 0:
+		data.units[0].bases.square = str(hero_mm)
+	var army := _am.api_client.build_army_offline(data)
 	army.player_id = 1
 	_am.armies[1] = army
 	if early_pick:
@@ -318,6 +321,76 @@ func _check_hero(hero: GameUnit, target: Vector3) -> void:
 	assert_float(hero.models[0].node.global_position.distance_to(target)).is_less(0.00001)
 
 
+func test_turn_then_land_with_front_hero(timeout := 90000) -> void:
+	await _paired_landing(25, true)
+
+
+func test_turn_then_land_with_side_hero(timeout := 90000) -> void:
+	await _paired_landing(60, true)
+
+
+func test_push_without_pose_with_front_hero(timeout := 90000) -> void:
+	await _paired_landing(25, false)
+
+
+func test_push_without_pose_with_side_hero(timeout := 90000) -> void:
+	await _paired_landing(60, false)
+
+
+## Replay the core's host then Hero packets. Only the turning host has a pose.
+## Check both tables before the final delta can hide a misplaced tray.
+func _paired_landing(hero_mm: int, turn: bool) -> void:
+	AiActRecorder.rules_epoch = 214
+	await _deploy(false, true, hero_mm)
+	var hero: GameUnit = _unit.get_attached_heroes()[0]
+	_am.apply_regiment_wounds(_reg, 4)
+	assert_int(_unit.get_alive_models().size()).is_equal(6)
+	var tray := _reg.tray as RegimentTray
+	var rider: Node3D = hero.models[0].node
+	assert_object(rider.get_parent()).is_same(tray)
+	assert_int(tray.frontage).is_equal(5)
+	assert_bool(absf(rider.position.x) > 0.0625).is_equal(hero_mm == 60)
+	var pose := tray.core_pose()
+	var centre := tray.global_position
+	var shift := Vector3(0.03, 0, 0.04)
+	var yaw := PI * 0.5 if turn else 0.0
+	pose.unit = _unit.unit_id
+	pose.anchor = centre + shift + (pose.anchor - centre).rotated(Vector3.UP, yaw)
+	pose.facing += yaw
+	var steps := []
+	for gu: GameUnit in [_unit, hero]:
+		var positions := []
+		for model: ModelInstance in gu.get_alive_models():
+			positions.append(centre + shift + (model.node.global_position - centre).rotated(Vector3.UP, yaw))
+		var packet := {"unit": gu.unit_id, "moved_to": positions, "models": []}
+		if turn and gu == _unit:
+			packet.pose = pose
+		steps.append(packet)
+	var peer := await _load_copy(_main.save_manager.serialize_game_state())
+	var initial := tray.core_pose()
+	initial.unit = _unit.unit_id
+	_check_pose(peer, initial)
+	assert_object(peer.game_units[hero.unit_id].models[0].node.get_parent()).is_same(peer.regiments[_unit.unit_id].tray)
+	var net := LogPeer.new()
+	auto_free(net)
+	net.army_manager = peer
+	var sc: SoloController = _main.solo_controller
+	var old_net := sc.network_manager
+	sc.network_manager = net
+	await CoreActivation.land_step(_main, _unit, steps, _capture(_unit) + _capture(hero), {})
+	sc.network_manager = old_net
+	for army: OPRArmyManager in [_am, peer]:
+		var actual: Dictionary = army.regiments[_unit.unit_id].tray.core_pose()
+		_check_pose(army, pose)
+		assert_int(actual.frontage).is_equal(pose.frontage)
+		assert_int(actual.start_models).is_equal(pose.start_models)
+		for packet in steps:
+			var alive: Array = army.game_units[packet.unit].get_alive_models()
+			assert_int(alive.size()).is_equal(packet.moved_to.size())
+			for i in alive.size():
+				assert_vector(alive[i].node.global_position).is_equal_approx(packet.moved_to[i], Vector3.ONE * 0.00001)
+
+
 ## The defender turns to face a stationary charger. Capture the reliable packet
 ## before the final delta or the next attack can conceal a missed pivot.
 func test_defender_turn_survives_replay_save_and_next_shot(timeout := 90000) -> void:
@@ -410,6 +483,7 @@ func _load_copy(state: Dictionary) -> OPRArmyManager:
 	save.object_manager = objects
 	save._deserialize_game_units(state.game_units)
 	await save._deserialize_objects(state.objects)
+	save._restore_hero_attachments_after_load()
 	save._restore_regiments_after_load()
 	return copy
 
@@ -439,3 +513,48 @@ func test_final_delta_turns_stationary_block_with_unchanged_positions(timeout :=
 	CoreActivation.land_delta(_main, [{"unit": _unit.unit_id, "alive": 10, "unknown": false,
 		"shaken": false, "positions": places, "pose": pose}], start, {})
 	_check_pose(_am, pose)
+
+
+func test_harassing_turn_after_a_shot_on_both_tables(timeout := 90000) -> void:
+	AiActRecorder.rules_epoch = 214
+	await _drop_block(JSON.parse_string(FileAccess.get_file_as_string(LIST)), 1, Vector3(0.15, 0, 0.12))
+	var data := FileAccess.get_file_as_string("res://test/fixtures/regiment_dark_shooters.json")
+	var shooter := await _drop_block(JSON.parse_string(data), 2, Vector3(-0.15, 0, -0.05))
+	SoloHarness.start(_main, [2], 1)
+	_am.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_am.current_round = 2
+	SoloHarness.instant(_main)
+	var sc: SoloController = _main.solo_controller
+	var core: Object = sc._core_node_ready()
+	var h := CoreActivation.capture_sc(sc)
+	var result: Dictionary = core.hit_and_run(h, shooter.unit_id, true, true)
+	core.release(h)
+	assert_bool(result.get("moved", false)).is_true()
+	if not result.get("moved", false):
+		return
+	var ps: Array = result.units[shooter.unit_id]
+	var tray: RegimentTray = _am.regiments[shooter.unit_id].tray
+	var rank: Vector3 = shooter.models[4].node.global_position - shooter.models[0].node.global_position
+	var yaw := rank.signed_angle_to(ps[4] - ps[0], Vector3.UP)
+	assert_float(absf(yaw)).is_greater(0.01)
+	var expected := tray.core_pose()
+	expected.unit = shooter.unit_id
+	expected.facing += yaw
+	var centre: Vector3 = ps[2]
+	centre.y = tray.global_position.y
+	expected.anchor = centre + tray.facing_dir().rotated(Vector3.UP, yaw) * tray.front_edge_offset(shooter)
+	assert_bool(result.has("pose")).is_true()
+	var peer := await _load_copy(_main.save_manager.serialize_game_state())
+	var net := LogPeer.new()
+	auto_free(net)
+	net.army_manager = peer
+	var old_net := sc.network_manager
+	sc.network_manager = net
+	var moved := CoreActivation.hit_and_run(sc, shooter, true, true)
+	sc.network_manager = old_net
+	assert_bool(moved).is_true()
+	for army: OPRArmyManager in [_am, peer]:
+		_check_pose(army, expected)
+		var alive: Array = army.game_units[shooter.unit_id].get_alive_models()
+		for i in ps.size():
+			assert_vector(alive[i].node.global_position).is_equal_approx(ps[i], Vector3.ONE * 0.00001)

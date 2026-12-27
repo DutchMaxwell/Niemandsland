@@ -302,22 +302,23 @@ func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int,
 			member.global_position = Vector3(spot.x, member.global_position.y, spot.y)
 	return true
 
-## A landing (the core's move answer) set the members' world positions, but the members are
-## this tray's children and the tray is the block: a later re-rank (`reform`) lays them out
-## around the tray. So the tray goes under the live members' centroid, its height and facing
-## kept, and every member keeps its world transform: the core's positions stand.
+## Earlier rules centred a landed block on its surviving host models.
 func follow_members(members: Array) -> void:
 	if members.is_empty():
 		return
 	var centroid := Vector3.ZERO
 	for m in members:
 		centroid += (m as Node3D).global_position
-	centroid /= float(members.size())
+	_move_under(centroid / float(members.size()))
+
+
+## Move only the tray on the table plane. The landed bases keep their world transforms.
+func _move_under(centre: Vector3) -> void:
 	var kept := {}
 	for c in get_children():
 		if c is Node3D and c.has_meta(MEMBER_META):
 			kept[c] = (c as Node3D).global_transform
-	global_position = Vector3(centroid.x, global_position.y, centroid.z)
+	global_position = Vector3(centre.x, global_position.y, centre.z)
 	for c: Node3D in kept:
 		c.global_transform = kept[c]
 
@@ -332,12 +333,20 @@ static func trays_of(models: Array) -> Array:
 	return trays.keys()
 
 
-## The trays of the regiments among the landed `models` (ModelInstance) follow their members.
-static func follow_landing(models: Array) -> void:
+## A push translates the whole block. One host base gives its displacement even
+## after losses. A joined Hero lands separately and cannot move the tray again.
+static func follow_landing(models: Array, shifts: Dictionary) -> void:
 	for tray: RegimentTray in trays_of(models):
 		var reg: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
-		if reg != null and reg.game_unit != null:
+		if reg == null or reg.game_unit == null:
+			continue
+		if AiActRecorder.rules_epoch < HERO_FRONT_EPOCH:
 			tray.follow_members(collect_members(reg.game_unit).nodes)
+			continue
+		for model in reg.game_unit.get_alive_models():
+			if shifts.has(model):
+				tray._move_under(tray.global_position + shifts[model])
+				break
 
 
 ## The tray of the block a core move answer poses (`pose`: unit, facing, anchor) stands there,

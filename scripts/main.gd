@@ -11723,6 +11723,8 @@ func _solo_set_fatigued(unit: GameUnit) -> void:
 ## Solo auto-game round change (goal 003 P1). Gated on an active Solo AI so manual/MP games keep managing
 ## their own markers by hand. Fires with the NEW round number.
 func _on_solo_round_advanced(_round_number: int) -> void:
+	if move_trails:
+		move_trails.on_round_advance()
 	_cancel_table_coordinate()
 	_close_own_questions()
 	if not _solo_core_round_begin_pending:
@@ -13498,8 +13500,6 @@ func _on_remote_round_advanced() -> void:
 
 func _refresh_after_round_advance() -> void:
 	_refresh_round_visuals()
-	if move_trails:
-		move_trails.on_round_advance()
 	if undo_manager != null:
 		undo_manager.expire_move_takebacks()
 
@@ -14227,7 +14227,7 @@ func _on_movement_cap_pressed(mode: int) -> void:
 	if gu != null and object_manager._is_dragging:
 		_update_movement_cap_display()   # one-core P3 step 33, O11 (a): a press during a drag is ignored
 		return
-	if gu != null and CoreActivation.has_moved(self, gu, CoreActivation.back_rows(gu)):   # step 33: a switch after a model moved resets, after a yes
+	if gu != null and CoreActivation.group_has_moved(self, gu, CoreActivation.back_rows(gu)):   # step 33: a switch after a model moved resets, after a yes
 		var ok: bool = await _solo_ask("Change movement mode?",
 			"Changing the movement mode puts %s back where it started this activation. Continue?" % gu.get_name(),
 			"Reset and switch", "Keep")
@@ -15015,6 +15015,12 @@ func _log_move_summaries(summaries: Array) -> void:
 			var suffix := " incl. %.1f\" climb — %s" % [climb_in, OPRApiClient.rules_cite(_solo_rules_system())] if climb_in > 0.05 else ""
 			battle_log.log_event(BattleLog.Category.MOVEMENT,
 				"%s: %d of %d models move %.0f\"%s" % [unit_name, count, alive, max_in, suffix])
+
+
+func _close_group_trails(unit: GameUnit) -> void:
+	var host := CoreActivation.acting(unit)
+	for member: GameUnit in [host] + host.get_attached_heroes():
+		move_trails.on_activation_done(member.unit_id)
 
 
 ## Path painting: a drag dropped — commit each moved model's traversed path as a visible
@@ -20867,7 +20873,7 @@ func _init_radial_menu() -> void:
 	if radial_menu_controller.has_signal("unit_activated"):
 		radial_menu_controller.unit_activated.connect(func(gu) -> void:
 			if gu != null and move_trails != null:
-				move_trails.on_activation_done(gu.unit_id)
+				_close_group_trails(gu)
 			if undo_manager != null:
 				undo_manager.expire_move_takebacks())
 	# Auto-suppress chalk while the game is in the deployment phase (deployment isn't
@@ -21054,7 +21060,7 @@ func _on_remote_activation_updated(game_unit: GameUnit) -> void:
 	# Marked Activated remotely = that unit's activation is done — its trails fade
 	# (same rule as the local toggle, so both tables stay in step).
 	if move_trails != null and game_unit != null and game_unit.is_activated:
-		move_trails.on_activation_done(game_unit.unit_id)
+		_close_group_trails(game_unit)
 		if undo_manager != null:
 			undo_manager.expire_move_takebacks()   # #162: the game moved on
 	if _hosts_two_people() and not _solo_engine_automatic() and game_unit != null and game_unit.is_activated:
@@ -21099,7 +21105,7 @@ func _on_remote_unit_marker_updated(game_unit: GameUnit, marker_name: String, ad
 			game_unit.is_activated = add
 			radial_menu_controller._update_activated_markers(game_unit)
 			if move_trails != null and add:
-				move_trails.on_activation_done(game_unit.unit_id)
+				_close_group_trails(game_unit)
 				if undo_manager != null:
 					undo_manager.expire_move_takebacks()   # #162: the game moved on
 		_:
