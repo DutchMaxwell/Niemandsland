@@ -284,3 +284,12 @@ func test_strider_crosses_difficult_only_on_the_closing_slide() -> void:
 			assert_bool(hit.pose.anchor.x > 0.015).override_failure_message(str(hit)).is_equal(
 				strides
 			)
+
+
+func test_charge_preview_and_drop_share_the_player_tolerance() -> void:
+	for rolled in [0.0, 1.0]:
+		for extra in [0.04, 0.005]:
+			var gap: float = 12.0 + rolled + extra
+			var units := {"a": _unit("a", 1, 0, 0), "b": _enemy(gap)}
+			var hit := _charge(units, [], "b", rolled)
+			_compare(hit, "b", hit.pose if hit.ok else _pose(gap), extra < 0.01, rolled)

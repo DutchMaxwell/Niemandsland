@@ -41,7 +41,7 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
         Mode::Rush => al.rush + rolled,
         Mode::Charge => al.charge + rolled,
     };
-    let named = target.map(|v| (v, crate::activation::block_charge_band_in(statics, state, u, rolled, seams, terrain)));
+    let named = target.map(|v| (v, al.charge_reach(rolled, PLAYER_DROP_SLACK_IN)));
     follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named)
 }
 
@@ -51,7 +51,8 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
     let rules_epoch = state.command_epoch;
     let since = if target.is_some() { acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN } else { acts::PENDING_EPOCH_AOFR_BLOCK_MOVE };
     if !acts::rule_on(rules_epoch, since) { return Err("block movement is unavailable at this rules epoch"); }
-    let from = Pose::from(&block(state, u).ok_or("not a regiment block")?);
+    let start = block(state, u).ok_or("not a regiment block")?;
+    let from = Pose::from(&start);
     if !half_m.iter().all(|v| v.is_finite() && *v > 0.) || !band_in.is_finite() || band_in < 0. {
         return Err("invalid table bounds or movement allowance");
     }
@@ -126,6 +127,12 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
                 };
                 charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, ..ground })
             })?;
+            // A fixed pivot can leave fewer models in contact than the unrestricted drop requires.
+            if previous.is_some() {
+                let frame = crate::regiment::Block { centre: end.charger.centre, facing_rad: end.charger.facing_rad, ..start };
+                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad };
+                crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or("not a regiment block")??;
+            }
             accept(&mut out, &end.approach, true)?;
             out.pose = end.charger;
             out.target_pose = end.target;
