@@ -57,6 +57,7 @@ var _quick_roll_button: BaseButton = null
 var _radial_menu: Node = null
 var _wounds_dialog: Node = null
 var _casts_dialog: Node = null
+var _battle_log_panel: BattleLogPanel
 var _marker_dialog: Node = null
 var _step_timer: SceneTreeTimer = null   # timed banner steps (T-06 "read")
 var _table: Node = null
@@ -138,6 +139,7 @@ func setup(refs: Dictionary) -> void:
 	_radial_menu = refs.get("radial_menu", null)
 	_wounds_dialog = refs.get("wounds_dialog", null)
 	_casts_dialog = refs.get("casts_dialog", null)
+	_battle_log_panel = refs.get("battle_log_panel")
 	_marker_dialog = refs.get("marker_dialog", null)
 	_table = refs.get("table", null)
 	_map_layout = refs.get("map_layout", null)
@@ -1075,6 +1077,7 @@ func _track_spotlight() -> void:
 		return
 	var step := flow.current_step()
 	var target := String(step.get("target", TutorialFlow.TARGET_NONE))
+	_coach.window_rect = _open_window_rect()
 	if target == TutorialFlow.TARGET_NONE or target == TutorialFlow.TARGET_START_GAME:
 		return
 	if _card_steps_aside():
@@ -1095,7 +1098,7 @@ func _track_spotlight() -> void:
 		_coach.set_target_rect(rect)
 
 
-## True while the radial menu or one of the three windows it opens is visible.
+## Let the player read and use the menu or window until it closes.
 func _card_steps_aside() -> bool:
 	var menu: Variant = null
 	if is_instance_valid(_radial_controller):
@@ -1104,10 +1107,18 @@ func _card_steps_aside() -> bool:
 		menu = _radial_menu
 	if is_instance_valid(menu) and menu.has_method("is_open") and bool(menu.is_open()):
 		return true
+	return _coach.window_rect.has_area()
+
+
+func _open_window_rect() -> Rect2:
 	for dialog in [_wounds_dialog, _casts_dialog, _marker_dialog]:
-		if is_instance_valid(dialog) and dialog is CanvasItem and (dialog as CanvasItem).visible:
-			return true
-	return false
+		if is_instance_valid(dialog) and dialog is CanvasItem and dialog.is_visible_in_tree():
+			var panel := dialog.get_node_or_null("Panel") as Control
+			if panel != null:
+				return panel.get_global_rect()
+	if is_instance_valid(_battle_log_panel) and _battle_log_panel.is_open() and _battle_log_panel.is_visible_in_tree():
+		return _battle_log_panel.get_global_rect()
+	return Rect2()
 
 
 ## Project the cached model visuals to one merged screen rect (their real AABBs — the

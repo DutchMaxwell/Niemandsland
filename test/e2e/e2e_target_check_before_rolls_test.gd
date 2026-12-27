@@ -8,6 +8,7 @@ extends "res://test/support/real_clicks_suite.gd"
 const ARMY_DAEMONS := "Q59-nh6A1AhRBrLR"
 const ARMY_SKY_CITY := "AcDXPPXmWrgHChlS"
 const ARMY_JACKALS := "BKi_hJaJflN8ZorH"
+const OwnerResend := preload("res://test/support/owner_resend_harness.gd")
 const Shot := preload("res://test/support/shot_facade.gd")
 
 
@@ -188,7 +189,7 @@ func _answer_guest_rolls(seen: Dictionary) -> void:
 		else:
 			faces.resize(int(p.get("count", 0)))
 			faces.fill(6)
-		_guest.command_received.emit("roll_result", {"req": req, "faces": faces}, 1)
+		_guest.command_received.emit("roll_result", OwnerResend.answer_frame(_t.main, req, faces), int(frame["to"]))
 
 
 func _wait_guest_log(needle: String, since: int, seen: Dictionary, ms := 20000) -> bool:

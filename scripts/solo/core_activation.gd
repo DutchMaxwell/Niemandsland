@@ -7135,14 +7135,14 @@ static var _cut: Dictionary = {}
 
 
 ## The host sends the same table again under an open activation: remember where it began. Another table (`gone`) forgets it.
-## A regiment stays where it walked to: the way back knows its models, not their tray.
+## A regiment's way back is that of its tray.
 static func note_cut(main, gone: bool) -> void:
 	if gone:
 		_cut = {}
 		return
 	for id: String in _sessions:
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(id)
-		if gu == null or main.opr_army_manager.regiments.has(id):
+		if gu == null:
 			continue
 		var rows := {}
 		for row in back_rows(gu):
@@ -7165,9 +7165,12 @@ static func restart_cut(main) -> void:
 	var here: Array = gu.get_alive_models_with_attached().filter(func(m: ModelInstance) -> bool:
 		return m.node != null and s["rows"].has(int(m.node.get_meta("network_id", 0))))
 	var from: Array = here.map(func(m: ModelInstance) -> Array: return s["rows"][int(m.node.get_meta("network_id", 0))])
+	var trays: Array = RegimentTray.trays_of(here).filter(func(t: RegimentTray) -> bool: return s["rows"].has(int(t.get_meta("network_id", 0))))
 	_sessions[gu.unit_id] = s.merged({"start_own": here, "start_pos": from.map(func(r: Array) -> Vector3: return r[0]),
+		"start_trays": trays.map(func(t: RegimentTray) -> Array: return [t] + s["rows"][int(t.get_meta("network_id", 0))]),
 		"start_rot": from.map(func(r: Array) -> float: return r[1]), "transcript": []})
-	if has_moved(main, gu):
+	if has_moved(main, gu) or back_rows(gu).any(func(row: Array) -> bool: return row[0].global_position.distance_to(row[1]) > 0.001 \
+			or absf(angle_difference(row[0].rotation.y, row[2])) > 0.001):   # 1 mm, 0.06 degrees: a small turn alone goes back too
 		reset_to_start(main, gu, "")
 	_sessions.erase(gu.unit_id)
 	main._log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % gu.get_name())

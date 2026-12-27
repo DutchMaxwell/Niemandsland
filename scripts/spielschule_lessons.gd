@@ -273,6 +273,12 @@ static func steps_for(chapter_id: String) -> Array:
 	return []
 
 
+## The tag of the squad a chapter cannot go on without ("" = the chapter has none). Once no model of it is left the
+## lesson card offers a new try instead of the remaining steps.
+static func must_survive(chapter_id: String) -> String:
+	return "alpha" if chapter_id == "S-06" else ""
+
+
 ## How the solo AI behaves on a chapter's table: "none" (no AI present), "hold" (the AI activates
 ## but never moves or shoots — the lesson puppet, D-TUT-3), "live" (the real AI, the finale only).
 static func ai_mode(chapter_id: String) -> String:
