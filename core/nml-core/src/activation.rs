@@ -1183,8 +1183,8 @@ pub(crate) fn judged_as_block_charge(state: &State, si: usize, seams: Seams, ter
 }
 
 /// The inches that search is given on the activation step, for the check and the landing alike.
-pub(crate) fn block_charge_band_in(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain) -> f64 {
-    allowance(statics, state, si, seams, terrain).charge + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN
+pub(crate) fn block_charge_band_in(statics: &[UnitStatic], state: &State, si: usize, bounding_in: f64, seams: Seams, terrain: &Terrain) -> f64 {
+    allowance(statics, state, si, seams, terrain).charge + bounding_in + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN
 }
 
 /// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
@@ -1198,11 +1198,12 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     use crate::regiment_move::{check, Band, Mode, Pose};
     let us = &statics[state.roster.profile[si]];
     let al = allowance(statics, state, si, seams, terrain);
+    // spec RG-07: the inches rolled at the activation's start (Bounding) are part of every move band
     let (mode, full) = match kind {
         HOLD => (Mode::Hold, 0.0),
-        ADVANCE => (Mode::Advance, al.advance),
-        RUSH => (Mode::Rush, al.rush),
-        CHARGE => (Mode::Charge, al.charge),
+        ADVANCE => (Mode::Advance, al.advance + drop.bounding_in),
+        RUSH => (Mode::Rush, al.rush + drop.bounding_in),
+        CHARGE => (Mode::Charge, al.charge + drop.bounding_in),
         _ => return Check::Refused { reason: "movement mode not declared".to_string() },
     };
     let ((s, c), a, deep) = (pose.facing_rad.sin_cos(), pose.anchor, b.half_extents[1]);

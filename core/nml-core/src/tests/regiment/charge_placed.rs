@@ -42,10 +42,18 @@ fn charge(st: &State, to: Option<([f64; 2], f64)>) -> ActStep {
 }
 
 fn charge_over(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>) -> ActStep {
+    charge_rolled(st, terrain, to, 0.0)
+}
+
+/// `rolled`: the inches the unit's Bounding roll gave at the activation's start.
+fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rolled: f64) -> ActStep {
     let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
     let target = st.roster.keys[1].clone();
     let mut inputs = vec![Input::Begin];
+    if rolled > 0.0 {
+        inputs.push(Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: rolled });
+    }
     if let Some(([x, z], deg)) = to {
         let yaw: f64 = deg.to_radians();
         let at = check(st, 0, "Block", Pose { centre: [x, 0.0, z], facing_rad: yaw }, Mode::Charge, 40.0).map_or_else(|_| placed(st, [x, z], deg), |mv| mv.placed);
@@ -183,4 +191,16 @@ fn a_way_the_search_misses_does_not_refuse_the_player_s_own_end() {
     let end = [0.6 * IN2M, 13.0 * IN2M - BASE_M];
     let (after, _) = done(charge_over(&st, &t, Some((end, 0.0))));
     stands(&after, 0, end, 0.0);
+}
+
+/// RG-07: the inches rolled at the start count for a placed charge too, on the check and on the landing.
+#[test]
+fn a_placed_charge_reaches_as_far_as_its_rolled_inches() {
+    let st = duel(10, 5, [0.0, FRONT_Z / IN2M + 13.0], 180.0);
+    let board = crate::mv::step::tests::board(vec![]);
+    let at = Some(([0.0, FRONT_Z], 180.0));
+    assert!(matches!(charge_over(&st, &board, at), ActStep::Refused { .. }), "13\" is beyond the 12\" band");
+    let (after, _) = done(charge_rolled(&st, &board, at, 2.0));
+    let pose = after.regiment[0].expect("a block");
+    assert!((pose.anchor[2] - BASE_M).abs() < 1e-6, "the landing stands flush on the front: {pose:?}");
 }
