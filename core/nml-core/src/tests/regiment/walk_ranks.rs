@@ -160,7 +160,7 @@ fn charge(ranks: Option<u8>) -> ActStep {
         Input::Intent { kind: crate::sim::CHARGE, shoot: None, charge: target, split: None, no_step: true, no_defender_step: true, teleport: None }];
     loop {
         match step_activation(&statics, &st, &st.roster.keys[0], &crate::mv::step::tests::board(vec![]), seams, &inputs, true) {
-            ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces(vec![1; faces])),
+            ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces(vec![6; faces])),   // morale passed: the block stays
             done => return done,
         }
     }
