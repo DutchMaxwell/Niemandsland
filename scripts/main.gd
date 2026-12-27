@@ -14722,6 +14722,43 @@ func _on_battle_log_dropped(moves: Array) -> void:
 	# (release-test finding C3: only own movements were logged).
 	if network_manager != null and network_manager.is_multiplayer_active():
 		network_manager.broadcast_move_log(summaries)
+	if not _is_placement_phase():
+		for unit_name in per_unit:
+			var moved_gu := UnitUtils.get_game_unit((per_unit[unit_name] as Dictionary).get("node") as Node3D)
+			if moved_gu != null:
+				_warn_cumbersome_drop(moved_gu, float((per_unit[unit_name] as Dictionary)["max_in"]))
+
+
+## A Cumbersome unit dragged by hand past its Advance allowance or sent into a charge is named in the
+## battle log and on the other table, with a toast; the move stands (warn and allow).
+func _warn_cumbersome_drop(gu: GameUnit, moved_in: float) -> void:
+	if gu == null or _solo_is_ai_unit(gu) or not cumbersome_active(gu):
+		return
+	var walked := moved_in
+	for row in CoreActivation.start_rows(gu):
+		var node: Node3D = row[0]
+		var from: Vector3 = row[1]
+		if is_instance_valid(node):
+			walked = maxf(walked, Vector2(node.global_position.x - from.x, node.global_position.z - from.z).length() * ObjectManager.METERS_TO_INCHES)
+	var bands := CoreActivation.bands(self, gu)
+	if bands.is_empty():
+		bands = SoloController.move_bands_for_unit(gu, movement_range_controller, false)
+	var beyond := walked > float(bands.get("advance", 6.0)) + 0.05
+	var charged := int(object_manager._movement_cap) == CoreActivation.CAP_CHARGE
+	if not charged:
+		var pid := unit_owner_slot(gu.unit_properties)
+		for other in opr_army_manager.game_units.values():
+			var foe := other as GameUnit
+			if foe == null or foe.is_destroyed() or unit_owner_slot(foe.unit_properties) == pid:
+				continue
+			if CoreActivation.own_base_gap_in(gu, foe) <= 0.2:
+				charged = true
+				break
+	if not beyond and not charged:
+		return
+	_warn_table_rule("⚠ %s %s — Cumbersome: may only Hold or Advance (%s); the move stands" % [
+		gu.get_name(), "charged" if charged else "moved %.1f\"" % walked,
+		OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 
 
 ## Write a RULES line into the battle log and send it to the other peers (NML-946).
