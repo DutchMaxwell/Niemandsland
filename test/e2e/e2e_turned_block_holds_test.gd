@@ -153,3 +153,52 @@ func test_an_indirect_gun_fires_after_a_turn_on_the_spot_and_not_after_a_step(mo
 	assert_int(_t.count("Brutes fires at Foe")).override_failure_message(_said() + _t.toast_text()).is_equal(fires)
 	assert_bool(_said().contains("no model has line of sight") or _t.toast_shows("line of sight")).override_failure_message(_said()) \
 		.is_equal(fires == 0)
+
+
+## A hand that shook while turning: grab, drift 0.05", turn 60 degrees, release, End. The table takes back every drift under
+## 0.1" at the release, so the block ends turned on its start centre - a single base and a block with a short last rank alike,
+## here and at the table the frames are sent to.
+func test_a_drift_while_turning_ends_on_the_start_centre(models: int, test_parameters := [[1], [8]]) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.need_epoch(222)
+	_block = _t.unit("aofr", 1, "Brutes", models, 1, 0.0, 0.0)
+	_t.unit("aofr", 2, "Foe", 1, 1, 20.0, 14.0)
+	for m: ModelInstance in _block.models:
+		m.node.add_to_group("miniature")
+	for key in ["base_size_round", "base_width_mm", "base_depth_mm"]:
+		_block.unit_properties[key] = 25
+	_block.unit_properties["regiment_mode"] = true
+	_tray = _t.main.opr_army_manager.form_regiment(_block).tray as RegimentTray
+	_tray.set_meta("network_id", 9001)   # an imported tray has one: without it no frame names the tray
+	_t.main.object_manager._network_manager = _t.net   # the harness swaps the door of main and the card only
+	await _t.runner.simulate_frames(4)
+	assert_bool(await _t.start(_block)).override_failure_message(_said()).is_true()
+	var from := _tray.global_transform
+	var local: Array = _block.models.map(func(m: ModelInstance) -> Vector3: return from.affine_inverse() * m.node.global_position)
+	var box := AABB(local[0], Vector3.ZERO)
+	for p: Vector3 in local:
+		box = box.expand(p)
+	var centre := box.get_center()
+	var om: Node3D = _t.main.object_manager
+	var cam: Camera3D = _t.main.get_viewport().get_camera_3d()
+	var at := from.origin * Vector3(1, 0, 1)
+	om.select_objects([_tray])
+	om._start_dragging(cam.unproject_position(at))
+	om._update_drag(cam.unproject_position(at + Vector3.RIGHT * 0.05 * INCH))
+	om.begin_rotation_capture()
+	om.rotate_selected_group(60.0)
+	om.commit_rotation_capture()
+	om._stop_dragging()
+	await get_tree().create_timer(0.4).timeout
+	await _t.end(_block)
+	await Boot.settle(get_tree(), 5)
+	assert_float(absf(rad_to_deg(angle_difference(from.basis.get_euler().y, _tray.rotation.y)))).is_equal_approx(60.0, 0.05)
+	assert_float((_tray.global_transform * centre).distance_to(from * centre)).override_failure_message(_said()).is_less(0.02 * INCH)
+	# The other table: the last place sent for the tray is the start (its turn travels with main's held-key broadcast).
+	var sent := _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f.t) == "rpc" and str(f.p.m) == "move_objects_batch_networked" and int(f.p.a[0][0]) == 9001)
+	assert_array(sent).override_failure_message(_said()).is_not_empty()
+	if not sent.is_empty():
+		var sent_at: Array = sent.back().p.a[0]
+		assert_float(Vector3(sent_at[1], sent_at[2], sent_at[3]).distance_to(from.origin)).is_less(0.02 * INCH)
+	for i in _block.models.size():
+		assert_float((_block.models[i] as ModelInstance).node.global_position.distance_to(_tray.global_transform * (local[i] as Vector3))).is_less(0.02 * INCH)
