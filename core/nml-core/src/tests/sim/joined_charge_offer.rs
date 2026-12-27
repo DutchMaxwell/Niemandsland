@@ -195,3 +195,22 @@ fn a_unit_treated_as_in_difficult_terrain_is_offered_six_inches() {
         assert_eq!((offered(&st, &statics, NEW), near, fought), (wanted, wanted, wanted), "{gap} inches: {far:?}");
     }
 }
+
+/// Melee Shrouding of the target takes 3 inches from each member's own charge, and from the offer.
+#[test]
+fn a_shrouded_target_shortens_the_offer() {
+    let mut cut = 0;
+    for (squad, hero) in [(&[][..], &["Fast"][..]), (&["Fast"], &[]), (&["Fast"], &["Fast"]), (&[], &[])] {
+        for front in [0, 1] {
+            for gap in [8.0, 9.5, 10.0, 12.0, 12.5, 13.5, 15.0] {
+                let (mut st, statics) = board(squad, hero, front, gap, NEW);
+                let clear = offered(&st, &statics, NEW);
+                st.shroud[2] = Some([3.0, 6.0]);
+                let (far, fought) = charged(&st, &statics, NEW);
+                assert_eq!(offered(&st, &statics, NEW), fought, "squad {squad:?}, Hero {hero:?}, enemy before {front} at {gap}: {far:?}");
+                cut += usize::from(clear && !fought);
+            }
+        }
+    }
+    assert!(cut > 0, "the shroud never took a charge away");
+}
