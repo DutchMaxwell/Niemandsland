@@ -183,6 +183,51 @@ func test_versatile_reach_charges_two_inches_farther_by_drag_and_by_target() -> 
 	assert_int(_said("Versatile Reach: Charger picks")).override_failure_message("a charge within the band picks nothing").is_equal(0)
 
 
+## The two inches are measured from where the models stand now. An enemy asked at 17" who then stands at 13.5", with nothing else
+## changed, is charged; back at 17" he is not. RED before: the answer came from the board of the first question.
+func test_versatile_reach_is_measured_from_where_the_models_stand_now() -> void:
+	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
+	var foe := _unit(2, "Foe", 17.0 + EDGE_IN, "aofs", "dark_elves", [])
+	for step: Array in [[0.0, false], [-3.5, true], [3.5, false], [-3.5, true]]:
+		foe.models[0].node.global_position.x += float(step[0]) * INCH
+		_asked(gu, foe, step[1])
+	await SoloHarness.auto_verb(_main, gu, AiDecision.Action.CHARGE, foe)
+	assert_int(_said("Versatile Reach: Charger picks +2\" when charging")).override_failure_message("\n".join(_lines)).is_equal(1)
+	assert_int(_said("Charger charges Foe")).override_failure_message("\n".join(_lines)).is_equal(1)
+
+
+## The same with the player's own hand: he picks the unit up, asks, picks it up again in the same activation and asks again.
+func test_versatile_reach_after_a_second_pick_up() -> void:
+	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
+	var foe := _unit(2, "Foe", 17.0 + EDGE_IN, "aofs", "dark_elves", [])
+	var hand := SkirmishTable.over(self, _main, _runner)
+	await _start(gu)
+	for step: Array in [[1.0, false], [2.5, true]]:
+		var was := CoreActivation.melee_gap_in(gu, foe)
+		await hand.walk(gu, step[0], 0.0, CoreActivation.CAP_CHARGE)
+		assert_float(was - CoreActivation.melee_gap_in(gu, foe)).override_failure_message("the drag").is_equal_approx(step[0], 0.05)
+		_asked(gu, foe, step[1])
+
+
+## The table is read again only after somebody moved: with the core's stored board taken away a second question finds none.
+func test_a_question_nobody_moved_for_reads_the_table_once() -> void:
+	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
+	var foe := _unit(2, "Foe", 13.5 + EDGE_IN, "aofs", "dark_elves", [])
+	var other := _unit(2, "Other", -30.0, "aofs", "dark_elves", [])
+	var picks := func(target: GameUnit) -> float: return float(CoreActivation.charge_band_vs(_main.solo_controller, gu, target, 12.0)["versatile_in"])
+	assert_array([picks.call(foe), picks.call(other)]).is_equal([2.0, 0.0])
+	_main.solo_controller._core_node_ready().reach_board_clear()
+	assert_array([picks.call(foe), picks.call(other)]).is_equal([0.0, 0.0])
+	other.models[0].node.global_position.x += INCH
+	assert_array([picks.call(foe), picks.call(other)]).is_equal([2.0, 0.0])
+
+
+## May `gu` charge `foe` from where both stand? Asked for the player's automatic charge.
+func _asked(gu: GameUnit, foe: GameUnit, reaches: bool) -> void:
+	var why := str(_main.solo_controller.player_intent(gu, AiDecision.Action.CHARGE, foe).get("refused", ""))
+	assert_bool(why.is_empty()).override_failure_message("%.1f in: %s" % [CoreActivation.melee_gap_in(gu, foe), why]).is_equal(reaches)
+
+
 func test_a_marked_enemy_is_charged_four_inches_farther_by_drag() -> void:
 	assert_dict(await _charge("dark_elves", [], 15.0, [], true)).is_equal({"cap": 16.0, "aside": false, "target": "", "drop": true, "fought": 1})
 	assert_bool(bool((await _charge("dark_elves", [], 15.0))["drop"])).override_failure_message("no mark").is_false()
