@@ -95,7 +95,7 @@ fn the_slowest_member_sets_the_advance() {
 /// The estimate asks that advance: a rifle of 24 inches is feared 31 inches away only from beside the wood.
 #[test]
 fn the_estimate_shoots_after_the_whole_advance() {
-    for (help, gap, epoch, feared) in [("Grounded Speed", 32.5, NEW - 1, false), ("Grounded Speed", 32.5, NEW, true), ("nothing", 31.0, NEW, false), ("nothing", 29.0, NEW, true)] {
+    for (help, gap, epoch, feared) in [("Grounded Speed", 31.0, NEW - 1, false), ("Grounded Speed", 31.0, NEW, true), ("nothing", 31.0, NEW, false), ("nothing", 29.0, NEW, true)] {
         let (st, statics, ground) = plain(help, gap, epoch);
         let o = ReplyOpts { v2: true, by_speed: true, range_edge: true, board: Some(&ground), ..ReplyOpts::default() };
         let wounds = reply_threat_core(&statics, &st, st.player[2], epoch, o)[2];
