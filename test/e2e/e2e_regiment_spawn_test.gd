@@ -434,3 +434,44 @@ func test_clear_cancels_the_wait_for_ready_before_the_next_army() -> void:
 		Import.relay_ready(_guest, _host)
 		await _assert_both_play_once()
 	_main.network_manager = original
+
+
+## The host has spent both votes. Its start travels in the opposite direction
+## to the guest's withdrawal and arrives in the middle of the guest's build.
+func _deliver_start_during_import(_placed: int, _total: int, clear: bool) -> void:
+	Import.relay_ready(_guest, _host)
+	Import.relay_ready(_host, _guest)
+	assert_bool(_host.army_manager.is_deployment_phase()).is_false()
+	assert_bool(_guest.army_manager.is_deployment_phase()).is_true()
+	assert_array(_published).is_empty()
+	if clear:
+		_guest.remote_table_clearing.emit()
+		await preload("res://test/support/replaced_table_facade.gd").clear_table(_main)
+
+
+func test_guest_keeps_the_start_only_for_the_importing_table(
+	clear: bool, test_parameters := [[false], [true]]
+) -> void:
+	var original: Node = _main.network_manager
+	await _seat_players(false)
+	_click(await _start_button())
+	Import.relay_ready(_guest, _host)
+	_host.set_local_ready(true)
+	var play := OPRArmyManager.GamePhase.PLAYING
+	assert_array(_flips).is_equal([[1, play]])
+	assert_int(_host.ready_count()).is_zero()
+	var army := _list()
+	army.player_id = 2
+	_armies.spawn_progress.connect(_deliver_start_during_import.bind(clear), CONNECT_ONE_SHOT)
+	await Import.accept(_main, army)
+	assert_bool(_guest.is_local_ready()).is_false()
+	if clear:
+		assert_array(_published).is_empty()
+		await _spawn(_list())
+		await Boot.settle(get_tree(), 3)
+		assert_array(_flips).is_equal([[1, play]])
+		assert_bool(_guest.army_manager.is_deployment_phase()).is_true()
+	else:
+		await _assert_both_play_once()
+	assert_int(_published.size()).is_equal(1)
+	_main.network_manager = original
