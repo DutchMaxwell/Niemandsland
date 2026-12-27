@@ -1201,13 +1201,13 @@ impl State {
     /// `align_restored_slots` does; a non-empty turn list moves with its radii.
     pub(crate) fn permute_models(&mut self, u: usize, r: usize, perm: &[usize]) {
         let old_r: Vec<f64> = self.radii[u][..r].to_vec();
-        for new_slot in 0..r {
-            Rc::make_mut(&mut self.radii)[u][new_slot] = old_r[perm[new_slot]];
+        for (new_slot, &old_slot) in perm.iter().take(r).enumerate() {
+            Rc::make_mut(&mut self.radii)[u][new_slot] = old_r[old_slot];
         }
         if self.base_turns.get(u).is_some_and(|t| !t.is_empty() && t.len() >= r) {
             let old_t: Vec<f64> = self.base_turns[u][..r].to_vec();
-            for new_slot in 0..r {
-                Rc::make_mut(&mut self.base_turns)[u][new_slot] = old_t[perm[new_slot]];
+            for (new_slot, &old_slot) in perm.iter().take(r).enumerate() {
+                Rc::make_mut(&mut self.base_turns)[u][new_slot] = old_t[old_slot];
             }
         }
     }

@@ -2465,8 +2465,7 @@ fn align_restored_slots(next: &mut State, shot: &mut ShootResult, u: usize, plac
     }
     let old_w: Vec<i64> = next.wounds[u][..r].to_vec();
     let old_p: Vec<[f64; 3]> = next.positions[u][..r].to_vec();
-    for new_slot in 0..r {
-        let old_slot = perm[new_slot];
+    for (new_slot, &old_slot) in perm.iter().enumerate() {
         next.wounds[u][new_slot] = old_w[old_slot];
         next.positions[u][new_slot] = old_p[old_slot];
     }
