@@ -164,8 +164,8 @@ The inches extend that model's own distance for this activation, as they do for 
 may Advance 9, S 7. Difficult Terrain still holds the whole move to 6. A step of its own before the action, with its
 own 6-inch limit, would change every unit and is not part of this change.
 
-Use the separate activation timing change for Hold. At that boundary each offer precedes every action, including
-Hold, unless the unit is Shaken. A Shaken unit stays idle. A player can decline the roll or use less than it gives.
+Use the separate activation timing change for Hold. At that boundary each roll precedes every action, including
+Hold, unless the unit is Shaken. A Shaken unit stays idle. The roll is made once at the start, as for a plain unit, and a player may use none of it.
 Reopening a preview or returning to the same committed decision cannot give a second throw for the same name.
 
 **Vanguard, Drakesworn and Fanatic.** After deployment, offer the second placement to eligible bases once.

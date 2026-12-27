@@ -102,9 +102,9 @@ enhancements SHALL raise those bonuses to 8 and 4 respectively.
 
 ### Requirement: Joined bearers share an activation roll by name
 From epoch 249 in Grimdark Future and Age of Fantasy, joined bearers SHALL pick Bounding first,
-else the longest reach among Nimble, Rapid Blink, Wave-Step and Wolfborn. Each name SHALL get one
-offer and its own shared roll on acceptance. Only enhanced bearers use the second die. The inches
-SHALL extend only each bearer's own distance, as for a plain unit. Previews SHALL reuse rolls.
+else the longest reach among Nimble, Rapid Blink, Wave-Step and Wolfborn. Each name SHALL be
+rolled once, at the start, as for a plain unit. Only enhanced bearers use the second die. The inches
+SHALL extend only each bearer's own distance, and a player MAY use none of them. Previews SHALL reuse rolls.
 Epoch 250 separately opens Hold. Shaken units stay idle.
 
 #### Scenario: Two names and two rolls
@@ -115,9 +115,9 @@ Epoch 250 separately opens Hold. Shaken units stay idle.
 - **WHEN** the Hero has Bounding and Nimble and the squad uses Nimble
 - **THEN** only Bounding lengthens the Hero's move even if the squad rolls higher
 
-#### Scenario: The squad declines
-- **WHEN** only the squad has Wolfborn and the player declines the offer before rolling
-- **THEN** no die is spent and neither the squad nor the Hero moves further than without it
+#### Scenario: The squad uses none of its inches
+- **WHEN** only the squad has Wolfborn, its roll is made once at the start and the player moves the squad 6 inches on an Advance
+- **THEN** that move is legal, no second roll is offered and the Hero moves no further than without it
 
 ### Requirement: Joined placements preserve the other bases
 From epoch 249 in Grimdark Future and Age of Fantasy, a unit with a joined Hero SHALL place only
