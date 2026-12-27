@@ -208,6 +208,25 @@ func test_a_rejoin_of_the_host_keeps_the_other_tables_question() -> void:
 		.override_failure_message("the other table's question is gone:\n" + _said()).is_equal(1)
 
 
+## A question left open by the cut closes when the host's table number shows it was replaced while the guest was away.
+func test_a_question_left_open_by_the_cut_closes_when_the_hosts_table_changed() -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	ReplacedTable.receive_rules_proposal(_t.main, 2)
+	await get_tree().process_frame
+	var cards := func() -> Array:
+		return _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and not c.is_queued_for_deletion())
+	assert_int((cards.call() as Array).size()).override_failure_message("no question is open:\n" + _said()).is_equal(1)
+	_t.net.is_host = false   # from here on this table is the guest's, with no number yet
+	_t.net.table_number.leave_room()
+	await ReplacedTable.receive_table(_t.main, false, 1)
+	await E2EBoot.settle(get_tree())
+	assert_int((cards.call() as Array).size()).override_failure_message("the same table dropped the question").is_equal(1)
+	await ReplacedTable.receive_table(_t.main, false, 2)   # the host replaced its table while the guest was cut off
+	await E2EBoot.settle(get_tree())
+	assert_array(cards.call()).override_failure_message("the old question stands on the new table").is_empty()
+
+
 ## An incoming save has no model rings. A rejoin keeps it open, but even a replacement
 ## without request_cancelled must close the card before any roll or reply.
 func test_a_guest_keeps_the_save_card_only_until_the_host_loads() -> void:
@@ -232,14 +251,114 @@ func test_a_guest_keeps_the_save_card_only_until_the_host_loads() -> void:
 	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "roll_result")).is_empty()
 
 
-## Only the host's load marks its table as a new one; a join or rejoin sends the same table.
+## Only the host's load marks its table as a new one; a join or rejoin sends the same table. Every full sync also
+## carries the host's table number, so a returning guest can tell a replacement it missed while away.
 func test_the_host_says_whether_its_table_is_a_new_one(after_load: bool, test_parameters := [[true], [false]]) -> void:
 	await _table("O")
 	_t.seat_guest(30.0)
 	ReplacedTable.send_table(_t.main, after_load)
 	var frames: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state")
 	assert_int(frames.size()).is_equal(1)
-	assert_bool(bool(((frames[0]["p"] as Dictionary)["state"] as Dictionary).get("table_replaced", false))).is_equal(after_load)
+	var state: Dictionary = (frames[0]["p"] as Dictionary)["state"]
+	assert_bool(bool(state.get("table_replaced", false))).is_equal(after_load)
+	assert_array(state.get("table_number", [])).override_failure_message("the host's table number is missing").has_size(2)
+
+
+## The number the host sends a joining peer now: [identity of the room, count].
+func _sent_number() -> Array:
+	ReplacedTable.send_table(_t.main, false)
+	var frames: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state")
+	var state: Dictionary = (frames.back()["p"] as Dictionary)["state"]
+	var number: Array = state.get("table_number", [])
+	assert_array(number).override_failure_message("the host sends no table number").has_size(2)
+	return number if number.size() == 2 else ["", -1]
+
+
+## The host counts every table it replaces: a load, Clear Table, and loading the same save again. The room stays the same.
+func test_the_host_counts_every_table_it_replaces() -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	var before := _sent_number()
+	for how: String in ["load", "clear", "load"]:
+		await _drop(how)
+		var after := _sent_number()
+		assert_int(after[1]).override_failure_message("%s did not count a new table" % how).is_equal(int(before[1]) + 1)
+		assert_str(after[0]).override_failure_message("%s changed the room's identity" % how).is_equal(str(before[0]))
+		before = after
+
+
+## The host's full tables reach a guest faster than it builds them, or its link drops in the middle of a build and the
+## return brings the next one: it stops the older one, ends with the newest and reports only that one as standing.
+func test_two_tables_in_a_row_end_on_the_newest(link_drops: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	ReplacedTable.send_table(_t.main, true)
+	_unit("Foe").unit_properties["name"] = "Second"
+	ReplacedTable.send_table(_t.main, true)
+	var states: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state") \
+		.map(func(f: Dictionary) -> Dictionary: return ((f["p"] as Dictionary)["state"] as Dictionary).duplicate(true))
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.wire.clear()
+	var ended: Array = []
+	ReplacedTable.build_full_table(_t.main, states[0], ended)
+	assert_array(ended).override_failure_message("fixture: the first table was built within one step").is_empty()
+	await get_tree().process_frame   # the first figure of the older table is being built
+	if link_drops:
+		ReplacedTable.link_drops(_t.main)
+	await ReplacedTable.build_full_table(_t.main, states[1], ended)
+	await E2EBoot.settle(get_tree())
+	var names: Array = _t.main.opr_army_manager.get_all_game_units().map(func(u: GameUnit) -> String: return u.get_name())
+	names.sort()
+	assert_array(names).override_failure_message("the guest did not end with the newest table").is_equal(["Mine", "Second"])
+	var figures: int = _t.main.object_manager.get_children().filter(func(n: Node) -> bool: return n.is_in_group("opr_unit") \
+		and not n.is_queued_for_deletion()).size()
+	assert_int(figures).override_failure_message("%d figures stand for two units: the older build went on" % figures).is_equal(2)
+	var over: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" \
+		and str(f["p"]["m"]) == "sync_peer_busy" and not f["p"]["a"][0])
+	assert_int(over.size()).override_failure_message("the older table was built to its end as well").is_equal(2 if link_drops else 1)
+	var reports: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "table_stands")
+	assert_array(reports.map(func(f: Dictionary) -> int: return int(f["p"]["attempt"]))) \
+		.override_failure_message("the guest reports another table than the newest").is_equal([int(states[1].get("attempt", -1))])
+
+
+## A full table that comes late or a second time, through the guest's receiver, changes nothing: the build of the newest
+## goes on, what is held for it stays held, and nothing is built or reported again.
+func test_a_late_full_table_changes_nothing(new_count: bool, building: bool,
+		test_parameters := [[true, true], [true, false], [false, true], [false, false]]) -> void:
+	await _table("O")
+	_t.seat_guest(30.0)
+	ReplacedTable.send_table(_t.main, true)
+	_unit("Foe").unit_properties["name"] = "Second"
+	if new_count:
+		_t.net.table_number.raise()
+	ReplacedTable.send_table(_t.main, true)
+	var states: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "sync_game_state") \
+		.map(func(f: Dictionary) -> Dictionary: return ((f["p"] as Dictionary)["state"] as Dictionary).duplicate(true))
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.wire.clear()
+	_t.net.table_rebuilding = _t.real_net().table_rebuilding
+	_t.net.army_manager = _t.main.opr_army_manager
+	var from_host := func(type: String, what: Variant) -> void: _t.net._on_raw_command(1, MPCommand.encode(type, 1, what))
+	var mine := _unit("Mine").unit_id
+	from_host.call("sync_game_state", {"state": states[1]})
+	from_host.call("rpc", {"m": "sync_unit_casts", "a": [mine, 3]})   # sent after the newest table
+	if not building:
+		await _t.main.save_manager.restore_settled()
+		await E2EBoot.settle(get_tree())
+		_t.net.hand_out_held()
+		assert_int(_unit("Mine").casts_current).override_failure_message("fixture: the held message was not handed out").is_equal(3)
+	from_host.call("sync_game_state", {"state": states[0]})
+	from_host.call("sync_game_state", {"state": states[1]})
+	await _t.main.save_manager.restore_settled()
+	await E2EBoot.settle(get_tree())
+	_t.net.hand_out_held()
+	assert_object(_unit("Second")).override_failure_message("the older table was built over the newest").is_not_null()
+	assert_int(_unit("Mine").casts_current).override_failure_message("what was held for the newest table is lost").is_equal(3)
+	var reports: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "table_stands")
+	assert_array(reports.map(func(f: Dictionary) -> int: return int(f["p"]["attempt"]))) \
+		.override_failure_message("the guest built a table that came late or twice").is_equal([int(states[1]["attempt"])])
 
 
 ## The other table's Clear Table cannot be waited for. The shot that wakes after it takes no further step, and the core

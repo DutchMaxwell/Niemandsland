@@ -1,6 +1,8 @@
 extends RefCounted
 ## Test facade: what a replaced table drops (load, Clear Table, lost link), reached through main.gd.
 
+const ROOM := "a room"   # the identity of the host's room in a planted table number
+
 
 ## The HUD menu's Clear Table, confirmed.
 static func clear_table(main: Node) -> void:
@@ -69,17 +71,44 @@ static func battleborn_recovery(main: Node) -> void:
 
 ## The other table's Clear Table arriving here: the receiving method of the network manager, then the removal it asks
 ## for (under test the main scene is not at the path the method removes from).
-static func remote_clear(table: SkirmishTable) -> void:
-	table.real_net().clear_objects_networked()
-	table.main.object_manager.clear_all_objects(false)
+static func remote_clear(table: SkirmishTable, count := 1) -> void:
+	remote_clear_on(table.main, count, table.real_net())
+
+
+## The same live clear at a main scene; `count` is the host's after the clear (negative sends no number).
+static func remote_clear_on(main: Node, count := -1, net: Node = null) -> void:
+	var n: Node = net if net != null else main.network_manager
+	n.callv("clear_objects_networked", [] if count < 0 else [[ROOM, count]])
+	main.object_manager.clear_all_objects(false)
 
 
 ## The host's table arriving at a guest: `replaced` as after the host's load, else as on its join or rejoin.
-static func receive_table(main: Node, replaced: bool) -> void:
+## `count` is the host's; negative sends no number. `room` is the identity of the room it is sent from.
+static func receive_table(main: Node, replaced: bool, count := -1, room := ROOM) -> void:
 	var state := {"_host_version": main.network_manager.get_game_version(), "table": {}}
 	if replaced:
 		state["table_replaced"] = true
+	if count >= 0:
+		state["table_number"] = [room, count]
 	await main._rpc_sync_game_state(state)
+
+
+## The link closes without a word; the way back starts.
+static func link_drops(main: Node) -> void:
+	main._on_relay_connection_lost()
+
+
+## A full table of the host as it arrives; `ended` grows when its build is over, finished or not.
+static func build_full_table(main: Node, state: Dictionary, ended: Array = []) -> void:
+	await main._rpc_sync_game_state(state)
+	ended.append(state.get("attempt", 0))
+
+
+## A guest's fresh Join from a table of its own: the host's first state replaces that table.
+static func join_from_own_table(main: Node) -> void:
+	if main.has_method("_join_a_new_table"):
+		main._join_a_new_table()
+	await receive_table(main, false)
 
 
 ## The two ways a host sends its table: after its load to all, or to one peer that joins or rejoins.

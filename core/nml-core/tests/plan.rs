@@ -706,8 +706,8 @@ fn g4b_a_fallen_hero_stops_lending_its_rules_to_its_host() {
 /// What the per-activation rebuild COSTS. `ProfileCache` hands back the same
 /// table while nothing moves, so this is paid once per hero death / rule grant,
 /// not once per activation — but the number belongs in the record either way.
-/// The bound is deliberately loose: it can only trip on a real regression, not
-/// on a busy machine.
+/// The bound is deliberately loose and reads the best of several rounds: it
+/// measures the rebuild's work, not a busy machine's load.
 #[test]
 fn the_per_activation_rebuild_is_cheap() {
     use nml_core::{Registries, StaticsCache};
@@ -717,16 +717,21 @@ fn the_per_activation_rebuild_is_cheap() {
     // warm the registry maps: the first build pays for reading the mechanics
     // JSON, which a mid-game rebuild never pays again.
     let _ = StaticsCache::new().get(&mut reg, &c.profiles);
-    let t0 = std::time::Instant::now();
+    const ROUNDS: u32 = 5;
     const N: u32 = 20;
-    for _ in 0..N {
-        let mut fresh = StaticsCache::new();
-        let _ = fresh.get(&mut reg, &c.acts[1].state.profiles);
+    let mut per = f64::INFINITY;
+    for _ in 0..ROUNDS {
+        let t0 = std::time::Instant::now();
+        for _ in 0..N {
+            let mut fresh = StaticsCache::new();
+            let _ = fresh.get(&mut reg, &c.acts[1].state.profiles);
+        }
+        per = per.min(t0.elapsed().as_secs_f64() * 1e6 / f64::from(N));
     }
-    let per = t0.elapsed().as_secs_f64() * 1e6 / f64::from(N);
     println!(
-        "M2-5b rebuild cost: {:.1} us for {} unit profiles (search itself: ~9000 us/activation)",
+        "M2-5b rebuild cost: {:.1} us best of {} rounds for {} unit profiles (search itself: ~9000 us/activation)",
         per,
+        ROUNDS,
         c.profiles.list.len()
     );
     assert!(per < 20_000.0, "a rebuild that costs {per:.0} us is a regression, not a cache miss");

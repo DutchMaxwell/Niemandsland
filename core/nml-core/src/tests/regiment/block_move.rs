@@ -244,7 +244,7 @@ fn the_step_after_an_attack_names_its_pivot_too() {
 
 /// The 4 ft board of 3" cells with `cells` of `kind` (cell `i` spans `3 (i - 12)` to `3 (i - 11)` inches) and `walls`.
 /// `solid` lists tier-grid cells (16 x 16 of 3", row-major, cell (8, 8) from the centre outward) as an intact building.
-fn piece_board(kind: i32, cells: &[[f64; 2]], walls: &[[[f64; 2]; 2]], solid: &[u16]) -> Terrain {
+pub(super) fn piece_board(kind: i32, cells: &[[f64; 2]], walls: &[[[f64; 2]; 2]], solid: &[u16]) -> Terrain {
     let typed: Vec<[f64; 3]> = cells.iter().map(|c| [c[0], c[1], f64::from(kind)]).collect();
     let mut plain: crate::terrain::PlainTerrain = serde_json::from_value(serde_json::json!({
         "cells": typed, "sandbox": [], "walls": walls,
@@ -296,4 +296,46 @@ fn a_block_stops_short_of_a_building() {
     let (moved_in, lines) = advanced_on(&st, &house, 12.0, 20.0);
     assert!(moved_in < 3.0, "the house starts 3\" ahead: {moved_in}");
     assert!(lines.iter().any(|l| l.starts_with("Terrain: ")), "{lines:?}");
+}
+
+/// RED: a joined Hero beside the block counts with his printed base. The square around his half diagonal stood 0.6" out
+/// beyond a 25 x 50 mm base, so a legal end 1.2" from a neighbour or 0.1" inside the table was refused.
+#[test]
+fn a_hero_beside_the_block_counts_with_his_printed_base() {
+    const SMALL: f64 = 0.020; // no whole number of these fits into the Hero's base, so he stands beside the block
+    let (hero_w, hero_d) = (0.025, 0.050);
+    // a block of ten on 20 mm bases, five wide, its frame centre `x` along the table, the Hero's front level with its own
+    let at = |x: f64| {
+        let mut st = table("aofr", 10);
+        let (mut list, mut roster) = (st.profiles.list.clone(), (*st.roster).clone());
+        (list[0].base_w_mm, list[0].base_d_mm) = (20.0, 20.0);
+        let mut hero = list[0].clone();
+        (hero.base_w_mm, hero.base_d_mm) = (25.0, 50.0);
+        roster.profile = vec![0, list.len(), 0, 0];
+        list.push(hero);
+        (st.roster, st.profiles) = (std::rc::Rc::new(roster), std::rc::Rc::new(Profiles { list, index: Default::default() }));
+        (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![1], Vec::new(), Vec::new(), Vec::new()]), std::rc::Rc::new(vec![None, Some(0), None, None]));
+        let frame = Block { centre: [x, 0.0, 0.0], facing_rad: 0.0, frontage: 5, start_frontage: 5, half_extents: [2.5 * SMALL, SMALL] };
+        st.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [x, 0.0, SMALL], frontage: 5, start_models: 10 });
+        st.positions[0] = slot_offsets(&[[SMALL, SMALL]; 10], 5).into_iter().map(|l| frame.to_world(l)).collect();
+        st.positions[1] = vec![frame.to_world([2.5 * SMALL + hero_w / 2.0, SMALL - hero_d / 2.0])];
+        let radii = std::rc::Rc::make_mut(&mut st.radii);
+        (radii[0], radii[1], radii[2]) = (vec![SMALL / 2.0; 10], vec![(hero_w / 2.0).hypot(hero_d / 2.0)], vec![IN2M]);
+        st
+    };
+    // how far the printed base of the Hero reaches from the frame centre
+    let reach = 2.5 * SMALL + hero_w;
+    let ahead = |x: f64| Pose { centre: [x, 0.0, 3.0 * IN2M], facing_rad: 0.0 };
+
+    let mut st = at(0.0);
+    put(&mut st, 2, (reach + 2.2 * IN2M) / IN2M, 3.0);
+    let near = check(&st, 0, "a", ahead(0.0), Mode::Advance, 6.0);
+    assert!(near.is_ok(), "1.2\" from the neighbour: {near:?}");
+
+    let edge = 36.0 * IN2M - reach - 0.1 * IN2M;
+    let st = at(edge);
+    let mv = check(&st, 0, "a", ahead(edge), Mode::Advance, 6.0).unwrap();
+    let seams = crate::sim::Seams { rules_epoch: NEW, ..Default::default() };
+    let inside = crate::regiment_terrain::block_terrain(&st, 0, "a", seams, &board(), &mv).map(|_| ());
+    assert!(inside.is_ok(), "0.1\" inside the table: {inside:?}");
 }

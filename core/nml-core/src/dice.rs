@@ -30,6 +30,7 @@ use crate::activation::{CastInput, ConsolidatePlan};
 use crate::combat::modified_hit_target;
 pub(crate) mod versatile_defense;
 mod feat;
+pub(crate) mod protection;
 pub use feat::Feat;
 use crate::acts::{rule_on, EPOCH_73_V36};
 use crate::combat::{
@@ -186,7 +187,7 @@ impl Tray {
     /// marks the tray starved. A 6 always passes a Morale test, so Mind Control
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
@@ -803,6 +804,8 @@ pub struct Feed {
     pub blast_choices: Vec<BlastChoice>,
     /// Step 29d: the transcript's free-answer choices (`push_to:`), `Tray::offer_free`.
     pub free_choices: Vec<FreeChoice>,
+    /// Stable Protection Feat test occurrences of this supplied tray (`dice::protection`).
+    pub(crate) protection_tests: crate::dice::protection::ProtectionTests,
     /// Attack id, spread keys (target first), index of the first epoch 199 remainder and how to handle those picks.
     blast_at: Option<(String, Vec<String>, usize, BlastPicks)>,
     /// The attack (`blast_at`'s id) of every Blast remainder so far.
@@ -3716,10 +3719,7 @@ pub(crate) fn ignore_tracking(
             pool += bypass;
         }
         if let Some(index) = protection.filter(|_| slot == 1 && pool > 0) {
-            let Some(choice) = tray.feed().and_then(|f| f.free_choices.get(index)) else { continue };
-            let id = choice.id.clone();
-            let Some((attack, owner)) = id.strip_prefix("feat:protection:").and_then(|s| s.split_once(':')) else { continue };
-            if tray.feat_choice(Feat::Protection, attack, owner, def_owner, def.side) != Some(true) {
+            if crate::dice::protection::feat_choice_at(tray, index, def_owner, def.side) != Some(true) {
                 continue;
             }
         }
@@ -4859,7 +4859,7 @@ pub fn impact_pools_with(att: &Ctx, def: &Ctx, hero_dice: (i64, i64)) -> [(i64, 
     // Impact event (arm `counter-in-melee`). The switch is read ONCE here.
     let trace_counter = rule_on(att.rules_epoch, EPOCH_73_V36)
         && crate::mv::plain_memo::trace_rules_on();
-    let models = att.models.max(0);
+    let models = att.impact_models.unwrap_or(att.models).max(0);
     let heavy_raw = att.heavy_impact * att.heavy_impact_bearers.unwrap_or(models) + hero_dice.1;
     let counter_cut = def
         .counter_models

@@ -276,8 +276,8 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 		# AoF:R v3.5.1 p.9); Tough(X>1) units keep the classic per-model wound
 		# tracking, so they fall through to the standard model/unit menu.
 		if first_obj.has_meta(RegimentTray.MEMBER_META):
-			var tray = first_obj.get_meta(RegimentTray.MEMBER_META)
-			if tray and is_instance_valid(tray) and army_manager:
+			var tray := RegimentTray.host_tray(first_obj)
+			if tray != null and army_manager:
 				var regiment: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
 				var toughs: Array = []
 				if regiment and regiment.game_unit:
@@ -1118,6 +1118,10 @@ func _revive_fallen(context: Dictionary) -> void:
 
 ## Revive every dead model of a unit in place (visible + collision + boundary + wounds), broadcast.
 func _revive_unit_models(game_unit: GameUnit) -> void:
+	var reg := army_manager.regiments.get(game_unit.unit_id) as Regiment if army_manager != null else null
+	if reg != null and is_instance_valid(reg.tray) and Regiment.is_pooled_tough1(_collect_toughs(game_unit)):
+		_revive_fallen({"game_unit": game_unit, "regiment_tray": reg.tray})
+		return
 	var pid: int = int(game_unit.unit_properties.get("player_id", 1))
 	var revived := 0
 	for model in game_unit.models:
@@ -1126,7 +1130,7 @@ func _revive_unit_models(game_unit: GameUnit) -> void:
 		revived += 1
 		model.reset_wounds()
 		# Loose models come back from the tray (restore material + spot); regiment models un-hide.
-		if model.node != null and model.node.has_meta(RegimentTray.MEMBER_META):
+		if RegimentTray.host_tray(model.node) != null:
 			OPRArmyManager.set_model_alive_state(model.node, true)
 		elif army_manager != null:
 			army_manager.set_loose_model_dead(model.node, pid, false)
@@ -1182,7 +1186,7 @@ func _revive_selected_dead(context: Dictionary) -> void:
 func _revive_single_model(model: ModelInstance, game_unit: GameUnit) -> void:
 	var pid: int = int(game_unit.unit_properties.get("player_id", 1))
 	model.reset_wounds()
-	if model.node != null and model.node.has_meta(RegimentTray.MEMBER_META):
+	if RegimentTray.host_tray(model.node) != null:
 		OPRArmyManager.set_model_alive_state(model.node, true)
 	elif army_manager != null:
 		army_manager.set_loose_model_dead(model.node, pid, false)
@@ -1258,16 +1262,10 @@ func card_revive(unit: GameUnit) -> void:
 func card_open_wounds(unit: GameUnit) -> void:
 	if unit == null or unit.models.is_empty():
 		return
-	var anchor: Node3D = null
-	for m in unit.models:
-		if m.node != null and is_instance_valid(m.node):
-			anchor = m.node
-			break
-	if anchor != null and anchor.has_meta(RegimentTray.MEMBER_META) and Regiment.is_pooled_tough1(_collect_toughs(unit)):
-		var tray = anchor.get_meta(RegimentTray.MEMBER_META)
-		if is_instance_valid(tray):
-			_open_regiment_wounds_dialog({"regiment_tray": tray})
-			return
+	var reg := army_manager.regiments.get(unit.unit_id) as Regiment if army_manager != null else null
+	if reg != null and is_instance_valid(reg.tray) and Regiment.is_pooled_tough1(_collect_toughs(unit)):
+		_open_regiment_wounds_dialog({"regiment_tray": reg.tray})
+		return
 	var target: ModelInstance = null
 	for m in unit.models:
 		if m.is_alive:
@@ -1344,7 +1342,7 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 
 	# On death/revive: a REGIMENT model keeps AoF:R rank-removal in the block (hidden + reform); a
 	# LOOSE model is parked desaturated on its owner's army tray (revive-only) instead of hidden.
-	var in_regiment: bool = model.node != null and model.node.has_meta(RegimentTray.MEMBER_META)
+	var in_regiment: bool = RegimentTray.host_tray(model.node) != null
 	var pid: int = int(model.unit.unit_properties.get("player_id", 1)) if model.unit != null else 1
 	if new_wounds <= 0 and not model.is_alive:
 		if in_regiment:
@@ -1352,11 +1350,13 @@ func _on_wounds_changed(model: ModelInstance, new_wounds: int) -> void:
 		elif army_manager != null:
 			army_manager.set_loose_model_dead(model.node, pid, true, model.unit.unit_id if model.unit != null else "")
 		model_deleted.emit(model)
-	# Show model if revived
+	# Show model if revived — only a model that was parked before the change may return to the table;
+	# a wound step on a living model must not announce a revival or close a landing ring.
 	elif new_wounds > 0:
 		if in_regiment:
 			OPRArmyManager.set_model_alive_state(model.node, true)
-		elif army_manager != null:
+		elif army_manager != null and model.node != null and is_instance_valid(model.node) \
+				and bool(model.node.get_meta("deleted", false)):
 			army_manager.set_loose_model_dead(model.node, pid, false)
 		# (Token park/revive cleanup runs off the set_loose_model_dead choke-point signal — J9.)
 
@@ -1380,10 +1380,8 @@ func _on_wounds_dialog_closed() -> void:
 func _reform_regiment_for_model(model: ModelInstance) -> void:
 	if model == null or model.node == null or not is_instance_valid(model.node):
 		return
-	if not model.node.has_meta(RegimentTray.MEMBER_META):
-		return
-	var tray = model.node.get_meta(RegimentTray.MEMBER_META)
-	if is_instance_valid(tray) and tray.has_method("reform_from_unit"):
+	var tray := RegimentTray.host_tray(model.node)
+	if tray != null:
 		tray.reform_from_unit(model.unit)
 
 
@@ -1568,7 +1566,7 @@ func _update_activated_markers(unit: GameUnit) -> void:
 	var token_node = _get_unit_token_node(unit)
 	if not token_node:
 		return
-	_update_token(token_node, unit, "ActivatedMarker", unit.is_activated)
+	_update_token(token_node, unit, "ActivatedMarker", unit.is_activated and not _hero_marker_suppressed(unit))
 
 
 ## Updates the regiment pooled-wound marker for a unit. The token sits on the unit

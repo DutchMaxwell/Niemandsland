@@ -32,5 +32,6 @@ static func ask_models(player_id: int, count: int) -> bool:
 static func _ask(question: String) -> bool:
 	var card := PromptCard.new("Replace the army?", question, "Replace", "Keep")
 	card.layer = LAYER
+	card.add_to_group(PromptCard.COVERING)
 	(Engine.get_main_loop() as SceneTree).root.add_child(card)
 	return bool(await card.answer())

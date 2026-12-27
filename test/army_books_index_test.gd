@@ -83,6 +83,37 @@ func test_index_is_rebuilt_from_the_rules_3_6_1_books() -> void:
 			"%s keeps a pre-3.6 slug" % spec).is_equal(parts[2])
 
 
+func test_aofr_daemon_books_import_by_uid_and_both_spellings_cold_and_cached() -> void:
+	var books := [
+		["yxVDySKYQYRhdEgA", "change", "Daemons of Change"],
+		["CuyCCyZTIHo5rc0Z", "lust", "Daemons of Lust"],
+		["vJuokTQpJWj3_MrJ", "plague", "Daemons of Plague"],
+		["Q59-nh6A1AhRBrLR", "war", "Daemons of War"],
+	]
+	for spec: Array in books:
+		var uid: String = spec[0]
+		var bare := "daemons_of_%s" % spec[1]
+		var prefixed := "rift_" + bare
+		var entry := OPRApiClient.book_index_entry(uid, "aofr")
+		assert_str(str(entry.get("faction_folder", ""))).is_equal(bare)
+		assert_str(str(entry.get("book_name", ""))).is_equal(spec[2])
+		var army := _client().build_army_offline(_tts_payload(uid, "aofr", "aofr_%s" % spec[1]))
+		assert_str(army.faction_folder).is_equal(bare)
+		SpellsRegistry.reset_cache()
+		var cold_prefixed := SpellsRegistry.spells_for("aofr", prefixed)
+		assert_array(cold_prefixed).is_not_empty()
+		assert_array(SpellsRegistry.spells_for("aofr", bare)).is_equal(cold_prefixed)
+		SpellsRegistry.reset_cache()
+		var cold_bare := SpellsRegistry.spells_for("aofr", bare)
+		assert_array(cold_bare).is_not_empty()
+		assert_array(SpellsRegistry.spells_for("aofr", prefixed)).is_equal(cold_bare)
+		assert_array(cold_bare).is_equal(cold_prefixed)
+	# The combined empty parent book and a wrong-system id resolve nothing.
+	assert_dict(OPRApiClient.book_index_entry("iyUdWzeRKZ5I4deV", "aofr")).is_empty()
+	assert_dict(OPRApiClient.book_index_entry("iyUdWzeRKZ5I4deV", "aof")).is_empty()
+	assert_dict(OPRApiClient.book_index_entry(GF_ALIEN_HIVES, "aofr")).is_empty()
+
+
 func test_index_carries_the_new_voidspace_stalkers_row() -> void:
 	var entry := OPRApiClient.book_index_entry(GF_VOIDSPACE_STALKERS, "gf")
 	assert_str(str(entry.get("book_name", ""))).is_equal("Voidspace Stalkers")

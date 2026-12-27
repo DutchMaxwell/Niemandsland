@@ -24,6 +24,8 @@ var _seam_done := false
 
 
 func before_test() -> void:
+	# A named host, as on a machine with a saved player name: opening a room registers it on every such machine.
+	ProjectSettings.set_setting("niemandsland/player_name", "Ada")
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -35,6 +37,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	ProjectSettings.set_setting("niemandsland/player_name", "")
 	if _main != null:
 		_main.network_manager = _real_net
 	if _net != null:
@@ -49,15 +52,21 @@ func _fake_session(peer_to_slot: Dictionary, names: Dictionary) -> void:
 	var src := GDScript.new()
 	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\n" \
 		+ "func is_multiplayer_active() -> bool:\n\treturn true\n" \
-		+ "func get_my_player_slot() -> int:\n\treturn 1\n" \
+		+ "var my_slot: int = 1\n" \
+		+ "func get_my_player_slot() -> int:\n\treturn my_slot\n" \
 		+ "func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:\n" \
 		+ "\tsent.append([type, payload, target_peer])\n\treturn true\n" \
-		+ "func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = \"\") -> void:\n" \
-		+ "\tpass\n" \
+		+ "var told: Array = []\n" \
+		+ "func broadcast_log_event(_category: int, text: String, _ai: bool = false, _detail: String = \"\") -> void:\n" \
+		+ "\ttold.append(text)\n" \
 		+ "func push_roster_to_peer(_peer_id: int) -> void:\n\tpass\n" \
+		+ "func seed_host_identity() -> void:\n\tpass\n" \
 		+ "func push_slot_table_to_peer(_peer_id: int) -> void:\n\tpass\n" \
 		+ "func push_busy_state_to_peer(_peer_id: int) -> void:\n\tpass\n" \
-		+ "func sync_rulers_to_peer(_peer_id: int) -> void:\n\tpass\n"
+		+ "func sync_rulers_to_peer(_peer_id: int) -> void:\n\tpass\n" \
+		# The real two ask the scene tree's `multiplayer`, which an off-tree double does not have (null).
+		+ "func set_host_name(player_name: String) -> void:\n\tplayer_names[1] = player_name\n" \
+		+ "func broadcast_player_name(_player_name: String) -> void:\n\tpass\n"
 	assert_int(src.reload()).is_equal(OK)
 	_net = src.new()
 	_net.peer_to_slot = peer_to_slot
@@ -717,6 +726,84 @@ func test_releasing_a_pending_request_sends_request_cancelled(timeout := 120000)
 	_end_session()
 
 
+## The strike-back question of the guest's unit, pending at the host.
+func _start_strike_back_question() -> int:
+	var unit := _unit(2, "Guard")
+	var before: Array = _rejoin.pending_ids()
+	_rejoin.owner_choice(unit, "strike_back:a:%s" % unit.unit_id, ["strike", "hold"], "strike-back choice")
+	for _i in 20:
+		await get_tree().process_frame
+		for req in _rejoin.pending_ids():
+			if not before.has(req):
+				return int(req)
+	return 0
+
+
+## The cancel of a released question is lost with the owner's link, so its card stayed open and its answer counted for
+## nothing: the host says it again once that seat is back, and names on both tables what was picked meanwhile.
+func test_a_question_released_for_an_absent_owner_is_cancelled_again_after_the_rejoin(timeout := 120000) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(5.0)
+	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
+	var req := await _start_strike_back_question()
+	assert_int(req).is_greater(0)
+	_net.connected_peers.clear()
+	_rejoin.release(GUEST_PEER)
+	await _settle_requests()
+	var back := GUEST_PEER + 1
+	await _rejoin_into_slot(back, 2)
+	var again := _cancellations().filter(func(c: Array) -> bool: return int(c[2]) == back)
+	assert_int(again.size()).override_failure_message(
+		"the returning owner must be told once that the question is over").is_equal(1)
+	if not again.is_empty():
+		assert_int(int((again[0][1] as Dictionary).get("req", 0))).is_equal(req)
+	var line := "Guard: strike-back choice answered automatically while the link was down - it strikes back"
+	assert_str(_log_text()).contains(line)
+	assert_array(_net.told).contains([line])
+	await _rejoin_into_slot(back + 1, 2)
+	assert_int(_cancellations().filter(func(c: Array) -> bool: return int(c[2]) == back + 1).size()).override_failure_message(
+		"it is said once, not again at every join").is_equal(0)
+	_end_session()
+
+
+## A kept cancel belongs to its table and its room: once either is gone, a later join hears nothing about it.
+func test_a_kept_cancel_does_not_outlive_its_table_or_room(gone: String,
+		test_parameters := [["table_replaced"], ["new_room"]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(5.0)
+	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
+	var req := await _start_strike_back_question()
+	assert_int(req).is_greater(0)
+	_net.connected_peers.clear()
+	_rejoin.release(GUEST_PEER)
+	await _settle_requests()
+	var sent_before := _cancellations().size()
+	if gone == "table_replaced":
+		_rejoin.replace_table()
+	else:
+		_rejoin.open_new_room()
+		assert_str(str(_net.player_names.get(1, ""))).override_failure_message("the new room registers the host by name").is_equal("Ada")
+	await _rejoin_into_slot(GUEST_PEER + 1, 2)
+	assert_int(_cancellations().size()).override_failure_message(
+		"a cancel from the last %s was said again" % ("table" if gone == "table_replaced" else "room")).is_equal(sent_before)
+	assert_str(_log_text()).not_contains("while the link was down")
+	_end_session()
+
+
+## A question released while its owner is there (the table was replaced) is cancelled at once: a later join repeats nothing.
+func test_a_question_released_with_its_owner_present_is_not_repeated(timeout := 120000) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(5.0)
+	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
+	await _start_strike_back_question()
+	_rejoin.release(0)
+	await _settle_requests()
+	await _rejoin_into_slot(GUEST_PEER + 1, 2)
+	assert_int(_cancellations().size()).is_equal(1)
+	assert_str(_log_text()).not_contains("while the link was down")
+	_end_session()
+
+
 ## #1886: an open save PromptCard closes on `request_cancelled` for its id (ignoring a mismatched id),
 ## rolls no stray dice and sends no stale `roll_result`.
 func test_request_cancelled_closes_open_save_card_and_sends_no_stale_reply(timeout := 120000) -> void:
@@ -747,6 +834,34 @@ func test_request_cancelled_closes_open_save_card_and_sends_no_stale_reply(timeo
 		"a cancelled card must not send a stale roll_result").is_equal(0)
 	assert_int(_rejoin.dice_log_count()).override_failure_message(
 		"a cancelled save card must not roll dice").is_equal(dice_before)
+	_end_session()
+
+
+## A copy of a question that was sent again arrives after its asker has cancelled it, or the cancel overtakes the first copy:
+## no card opens. The same number from another asker is another question.
+func test_a_cancelled_question_stays_closed(card_was_open: bool, test_parameters := [[true], [false]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Host"})
+	SoloHarness.auto_saves(_main, false)
+	var rq := _save_request(88, _unit(1, "Rifles"))
+	rq["rs"] = "s1"
+	if card_was_open:
+		_rejoin.owner_receives(rq, GUEST_PEER)
+		for _i in 6:
+			await get_tree().process_frame
+		assert_int(_cards("incoming fire").size()).override_failure_message("fixture: no card").is_equal(1)
+	_rejoin.cancel_on_wire(88, "s1", GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message("the cancelled question opened again").is_equal(0)
+	assert_int(_results().size()).is_equal(0)
+	rq["rs"] = "s2"
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message("another table's question is not asked").is_equal(1)
 	_end_session()
 
 
@@ -869,3 +984,187 @@ func test_ending_an_online_session_releases_pending_owner_requests(timeout := 12
 		"_end_online_session() must release pending owner requests").is_true()
 	assert_bool(wire.waiters.is_empty()).is_true()
 	assert_bool(bool((out["reply"] as Dictionary).get("done", true))).is_false()
+
+
+func _wait_for_choice_request(id: String, peer: int) -> Dictionary:
+	for _i in 120:
+		for s in _requests():
+			var p: Dictionary = (s as Array)[1]
+			var c: Dictionary = (p.get("ask", {}) as Dictionary).get("choice", {})
+			if int((s as Array)[2]) == peer and str(c.get("id", "")) == id:
+				return p
+		await get_tree().process_frame
+	return {}
+
+
+## M18: the second Protection Feat question of one unit survives a real disconnect and rejoin. The first question is
+## declined; the second is pending when the owner's socket goes and returns under a new peer id, so the host sends the
+## same request again. The answer spends the feat once and the receipt reaches both tables once.
+func test_a_real_disconnect_on_the_second_protection_feat_question_spends_once(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	_rejoin.set_timeout(5.0)
+	SoloHarness.instant(_main, false)
+	var unit := _unit(2, "Ghost")
+	unit.unit_properties["game_system"] = "gf"
+	unit.unit_properties["faction_folder"] = "robot_legions"
+	unit.unit_properties["special_rules"] = ["Protection Feat"]
+	var first := {"done": false, "answer": ""}
+	(func() -> void:
+		first["answer"] = await _rejoin.owner_choice(unit, "feat:protection:dangerous:b", ["use", "keep"], "Protection Feat")
+		first["done"] = true).call()
+	var first_rq := await _wait_for_choice_request("feat:protection:dangerous:b", GUEST_PEER)
+	assert_dict(first_rq).override_failure_message("the first question is sent").is_not_empty()
+	if first_rq.is_empty():
+		_end_session()
+		return
+	_net.my_slot = 2
+	_rejoin.owner_receives(first_rq, GUEST_PEER)
+	for _i in 6:
+		if not _cards("protection feat").is_empty():
+			break
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message("the first question opens its card").is_equal(1)
+	(_cards("protection feat")[0] as PromptCard).resolve(false)
+	_net.my_slot = 1
+	_rejoin.answer(int(first_rq["req"]), ["keep"], GUEST_PEER)
+	for _i in 30:
+		if bool(first["done"]):
+			break
+		await get_tree().create_timer(0.1).timeout
+	for _i in 10:
+		if _cards("protection feat").is_empty():
+			break
+		await get_tree().process_frame
+	assert_str(str(first["answer"])).override_failure_message("the first answer is kept").is_equal("keep")
+	var second := {"done": false, "answer": ""}
+	(func() -> void:
+		second["answer"] = await _rejoin.owner_choice(unit, "feat:protection:dangerous:b#2", ["use", "keep"], "Protection Feat")
+		second["done"] = true).call()
+	var second_rq := await _wait_for_choice_request("feat:protection:dangerous:b#2", GUEST_PEER)
+	assert_dict(second_rq).override_failure_message("the second question is sent").is_not_empty()
+	if second_rq.is_empty():
+		_end_session()
+		return
+	_net.my_slot = 2
+	_rejoin.owner_receives(second_rq, GUEST_PEER)
+	for _i in 6:
+		if not _cards("protection feat").is_empty():
+			break
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message("the second question opens its card").is_equal(1)
+	_net.my_slot = 1
+	# The owner's socket drops during the second question and returns under a new peer id in the same slot: the pending
+	# request is not aborted and the host sends it again to the returning seat.
+	var table: Dictionary = (_net.peer_to_slot as Dictionary).duplicate()
+	table.erase(GUEST_PEER)
+	table[REJOIN_PEER] = 2
+	_net.peer_to_slot = table
+	_net.connected_peers = Array([REJOIN_PEER], TYPE_INT, "", null)
+	_rejoin.peer_joined(REJOIN_PEER)
+	var resent: Dictionary = {}
+	for _i in 20:
+		for s in _requests():
+			if int((s as Array)[2]) == REJOIN_PEER and int(((s as Array)[1] as Dictionary).get("req", 0)) == int(second_rq["req"]):
+				resent = (s as Array)[1]
+		if not resent.is_empty():
+			break
+		await get_tree().process_frame
+	assert_dict(resent).override_failure_message("the pending second question is sent again after the rejoin").is_not_empty()
+	if not resent.is_empty():
+		assert_str(str((resent.get("ask", {}) as Dictionary).get("choice", {}).get("id", ""))).override_failure_message(
+			"the re-sent question keeps its occurrence").is_equal("feat:protection:dangerous:b#2")
+	(_cards("protection feat")[0] as PromptCard).resolve(true)
+	_rejoin.answer(int(second_rq["req"]), ["use"], REJOIN_PEER)
+	for _i in 30:
+		if bool(second["done"]):
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_str(str(second["answer"])).override_failure_message("the second answer is use").is_equal("use")
+	# The table lands the core's single use once; the receipt is said once on this table and broadcast once to the other.
+	var flag := CoreActivation._ignore_flag("Protection Feat")
+	CoreActivation._land_feats(_main, unit, {"feats_used": ["Protection Feat"]})
+	CoreActivation._land_feats(_main, unit, {"feats_used": ["Protection Feat"]})
+	var line := "Protection Feat: Ghost spends its once-per-game ignore roll"
+	assert_bool(bool(unit.unit_properties.get(flag, false))).override_failure_message("the feat is spent").is_true()
+	assert_int(_log_text().count(line)).override_failure_message("the spend receipt is said once on this table").is_equal(1)
+	assert_int((_net.told as Array).filter(func(l: Variant) -> bool: return str(l) == line).size()).override_failure_message(
+		"the spend receipt reaches the other table once").is_equal(1)
+	_end_session()
+
+
+func _choice_request(req: int, rs: String, unit: GameUnit, id: String) -> Dictionary:
+	return {"req": req, "rs": rs, "unit": unit.unit_id, "kind": "choice", "count": 0, "target": 0,
+		"purpose": "Protection Feat", "ask": {"choice": {"id": id, "options": ["use", "keep"],
+			"wounds": 0, "ctx": {}}}}
+
+
+## M18: two Protection Feat tests are separate occurrences. Even when a request id repeats, the answer stored for the
+## first test never replays for the second; a cancel for the second closes only its card, keeps the first answer and
+## stores no stale answer for the dropped test. One use is sent once, one receipt stays.
+func test_owner_answers_and_cancels_are_scoped_to_the_protection_occurrence(timeout := 120000) -> void:
+	assert_bool(_seam_exists()).is_true()
+	if not _seam_exists():
+		return
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Host"})
+	SoloHarness.instant(_main, false)
+	var unit := _unit(1, "Ghost")
+	var first_id := "feat:protection:dangerous:b"
+	var second_id := "feat:protection:dangerous:b#2"
+	var first := _choice_request(501, "occ", unit, first_id)
+	_rejoin.owner_receives(first, GUEST_PEER)
+	for _i in 6:
+		if not _cards("protection feat").is_empty():
+			break
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message("first test card opens").is_equal(1)
+	(_cards("protection feat")[0] as PromptCard).resolve(true)
+	for _i in 30:
+		if _results().size() >= 1:
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_array((_results()[0] as Array)[1].get("faces", [])).is_equal(["use"])
+	var second := _choice_request(501, "occ", unit, second_id)
+	_rejoin.owner_receives(second, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_results().size()).override_failure_message(
+		"the first saved answer must not replay for the second occurrence").is_equal(1)
+	assert_int(_cards("protection feat").size()).override_failure_message(
+		"the second occurrence asks its own card").is_equal(1)
+	_rejoin.cancel_on_wire(501, "occ", GUEST_PEER, second_id)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message(
+		"the cancel closes the second occurrence card").is_equal(0)
+	assert_int(_results().size()).override_failure_message(
+		"a cancelled second occurrence sends no answer").is_equal(1)
+	_rejoin.owner_receives(second, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message(
+		"a late copy opened the cancelled second occurrence again").is_equal(0)
+	var third := _choice_request(501, "occ", unit, "feat:protection:dangerous:b#3")
+	_rejoin.owner_receives(third, GUEST_PEER)
+	for _i in 6:
+		if not _cards("protection feat").is_empty():
+			break
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message(
+		"the cancel of the second occurrence closed the third").is_equal(1)
+	(_cards("protection feat")[0] as PromptCard).resolve(false)
+	for _i in 30:
+		if _results().size() >= 2:
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_array((_results()[1] as Array)[1].get("faces", [])).is_equal(["keep"])
+	_rejoin.owner_receives(first, GUEST_PEER)
+	for _i in 30:
+		if _results().size() >= 3:
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_array((_results()[2] as Array)[1].get("faces", [])).override_failure_message(
+		"the first occurrence still replays its own saved use").is_equal(["use"])
+	_end_session()

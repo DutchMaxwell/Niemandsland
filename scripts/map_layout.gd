@@ -230,6 +230,11 @@ signal system_requested(system_id: String)
 # Signal to notify terrain_overlay of deployment changes
 signal deployment_type_changed(type: int)
 
+const GUEST_LOCK_TOOLTIP := "Only the host edits the map."
+var _guest_locked := false
+var _guest_lock_saved: Array[Dictionary] = []
+var _system_locked_reason := ""
+
 @onready var grid_container: Control = %GridContainer
 @onready var rotation_slider: HSlider = %RotationSlider
 @onready var rotation_label: Label = %RotationLabel
@@ -315,6 +320,46 @@ func _ready() -> void:
 	_style_header_chrome()
 	_update_stats()
 	_update_recommendations()
+
+
+## A guest has no editing rights: the map belongs to the host while this player is a guest.
+func set_guest_locked(locked: bool) -> void:
+	if locked == _guest_locked:
+		return
+	_guest_locked = locked
+	if locked:
+		_guest_lock_saved.clear()
+		for c: Control in _guest_lock_controls():
+			var key := "disabled" if c is BaseButton else "editable"
+			_guest_lock_saved.append({"control": c, "key": key, "value": c.get(key), "tooltip": c.tooltip_text})
+			c.set(key, key == "disabled")
+			c.tooltip_text = GUEST_LOCK_TOOLTIP
+	else:
+		for entry: Dictionary in _guest_lock_saved:
+			var c := entry["control"] as Control
+			if is_instance_valid(c):
+				c.set(str(entry["key"]), entry["value"])
+				c.tooltip_text = str(entry["tooltip"])
+		_guest_lock_saved.clear()
+		_update_undo_redo_buttons()
+		_sync_symmetry_checks()
+		if _system_option:
+			_system_option.disabled = not _system_locked_reason.is_empty()
+			_system_option.tooltip_text = _system_locked_reason if not _system_locked_reason.is_empty() else "The game system of this table: it sets the terrain, boards and army lists on offer. A change never removes pieces already placed."
+
+
+func _guest_lock_controls() -> Array[Control]:
+	var out: Array[Control] = []
+	for b: Control in [save_button, load_button, clear_button]:
+		if b != null:
+			out.append(b)
+	var panel := get_node_or_null("MarginContainer/VBox/MainContent/LeftPanelContainer/LeftPanelScroll/LeftPanel")
+	if panel != null:
+		for node: Node in panel.find_children("*", "Control", true, false):
+			var c := node as Control
+			if c is BaseButton or c is Slider or c is SpinBox or c is LineEdit:
+				out.append(c)
+	return out
 
 
 ## Dress the scene-defined header in the house style: theme on the root, variants on title + buttons.
@@ -758,8 +803,9 @@ func set_game_system(id: String, locked_reason: String) -> void:
 		return
 	_system_option.select(GameSystem.IDS.find(_terrain_system))
 	_update_recommendations()
-	_system_option.disabled = not locked_reason.is_empty()
-	_system_option.tooltip_text = locked_reason if not locked_reason.is_empty() else "The game system of this table: it sets the terrain, boards and army lists on offer. A change never removes pieces already placed."
+	_system_locked_reason = locked_reason
+	_system_option.disabled = not locked_reason.is_empty() or _guest_locked
+	_system_option.tooltip_text = GUEST_LOCK_TOOLTIP if _guest_locked else (locked_reason if not locked_reason.is_empty() else "The game system of this table: it sets the terrain, boards and army lists on offer. A change never removes pieces already placed.")
 
 
 # ==============================================================================
@@ -1157,7 +1203,7 @@ func _push_undo() -> void:
 	_update_undo_redo_buttons()
 
 
-## Remember the state at the start of a paint stroke; it becomes an undo step only if the stroke changed something.
+## Remember the state at the start of a paint stroke or vertex drag; it becomes an undo step only if it changed something.
 func _begin_stroke() -> void:
 	_stroke_snapshot = _snapshot()
 
@@ -1190,9 +1236,9 @@ func redo() -> void:
 
 func _update_undo_redo_buttons() -> void:
 	if _undo_btn:
-		_undo_btn.disabled = _undo_stack.is_empty()
+		_undo_btn.disabled = _undo_stack.is_empty() or _guest_locked
 	if _redo_btn:
-		_redo_btn.disabled = _redo_stack.is_empty()
+		_redo_btn.disabled = _redo_stack.is_empty() or _guest_locked
 
 
 func _on_wall_variant_selected(index: int) -> void:
@@ -1229,7 +1275,7 @@ func _sync_symmetry_checks() -> void:
 	for check in _symmetry_checks:
 		if is_instance_valid(check):
 			check.set_pressed_no_signal(point_symmetry_enabled)
-			check.disabled = custom_zone_editing
+			check.disabled = custom_zone_editing or _guest_locked
 
 
 func _on_close_pressed() -> void:
@@ -1255,6 +1301,7 @@ func _on_clear_pressed() -> void:
 		return  # nothing to clear
 	if get_node_or_null("ClearConfirm") != null:
 		return
+	_finish_active_gesture()
 	var parts := HouseStyle.overlay_sheet("Clear terrain?", 420)
 	var root: Control = parts["root"]
 	root.name = "ClearConfirm"
@@ -1485,11 +1532,14 @@ func _on_save_file_selected(path: String) -> void:
 
 
 func _on_load_file_selected(path: String) -> void:
+	if _guest_locked:
+		return
 	if (placed_pieces.is_empty() and free_cells.is_empty() and free_walls.is_empty() and mission_objectives.is_empty()) \
 			or get_node_or_null("LoadConfirm") != null:
 		if get_node_or_null("LoadConfirm") == null and not load_layout(path):
 			push_error("Failed to load layout")
 		return
+	_finish_active_gesture()
 	var parts := HouseStyle.overlay_sheet("Load this map?", 420)
 	var root: Control = parts["root"]
 	root.name = "LoadConfirm"
@@ -1963,8 +2013,40 @@ func _is_valid_inch_pos(inch_pos: Vector2) -> bool:
 	return expanded_rect.has_point(screen_pos)
 
 
+## The editor's questions sit over the grid, so their buttons must not also press the map beneath them.
+func _question_open() -> bool:
+	return get_node_or_null("ClearConfirm") != null or get_node_or_null("LoadConfirm") != null
+
+
+## End the running pointer gesture once when a question opens, keeping its one undo step.
+func _finish_active_gesture() -> void:
+	_is_panning = false
+	if is_painting:
+		_end_stroke()
+		is_painting = false
+	if _dragging_piece:
+		_dragging_piece = false
+		_drag_pushed = false
+	if _dragging_vertex:
+		_end_stroke()
+		_finish_vertex_drag()
+
+
+func _finish_vertex_drag() -> void:
+	_dragging_vertex = false
+	_dragging_player = 0
+	_dragging_index = -1
+	if _custom_zone_status_label:
+		_custom_zone_status_label.text = "P1: %d vertices | P2: %d vertices" % [
+			custom_zone_vertices_p1.size(), custom_zone_vertices_p2.size()
+		]
+	deployment_type_changed.emit(DeploymentType.CUSTOM)
+
+
 func _input(event: InputEvent) -> void:
 	if not visible:
+		return
+	if _question_open():
 		return
 	if defender_marker_target > 0 and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_on_close_pressed(); get_viewport().set_input_as_handled(); return
@@ -2008,7 +2090,7 @@ func _input(event: InputEvent) -> void:
 	var mouse_in_grid = container_rect.has_point(local_mouse)
 
 	# Keyboard shortcuts (skip while a text field is focused so filenames type normally)
-	if event is InputEventKey and event.pressed and not event.echo \
+	if not _guest_locked and event is InputEventKey and event.pressed and not event.echo \
 			and not (get_viewport().gui_get_focus_owner() is LineEdit):
 		var placing := _terrain_tab_open and (editor_mode == EditorMode.PLACE_PREFAB or editor_mode == EditorMode.MOVE_PIECES)
 		if event.ctrl_pressed and event.keycode == KEY_Y:
@@ -2069,6 +2151,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
+				if _guest_locked and defender_marker_target <= 0:
+					return
 				# Check if clicking on an existing vertex (for dragging)
 				# Allow dragging whenever custom zones are selected (not just during editing)
 				var has_custom_zones = deployment_type == DeploymentType.CUSTOM and (
@@ -2081,6 +2165,7 @@ func _input(event: InputEvent) -> void:
 						_dragging_vertex = true
 						_dragging_player = vertex_hit.player
 						_dragging_index = vertex_hit.index
+						_begin_stroke()
 						if _custom_zone_status_label:
 							_custom_zone_status_label.text = "Dragging P%d vertex %d..." % [
 								vertex_hit.player, vertex_hit.index + 1
@@ -2120,15 +2205,8 @@ func _input(event: InputEvent) -> void:
 			else:
 				# Mouse released
 				if _dragging_vertex:
-					_dragging_vertex = false
-					_dragging_player = 0
-					_dragging_index = -1
-					if _custom_zone_status_label:
-						_custom_zone_status_label.text = "P1: %d vertices | P2: %d vertices" % [
-							custom_zone_vertices_p1.size(), custom_zone_vertices_p2.size()
-						]
-					# Emit signal to update 3D terrain overlay
-					deployment_type_changed.emit(DeploymentType.CUSTOM)
+					_end_stroke()
+					_finish_vertex_drag()
 				if is_painting:
 					_end_stroke()
 				is_painting = false
@@ -2136,7 +2214,7 @@ func _input(event: InputEvent) -> void:
 				_drag_pushed = false
 
 		# Right-click to remove walls in PLACE_WALLS mode
-		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed and not _guest_locked:
 			if editor_mode == EditorMode.PLACE_WALLS and _terrain_tab_open:
 				var edge := _get_edge_at_screen_pos(event.global_position)
 				if edge.x >= 0:
@@ -2144,7 +2222,7 @@ func _input(event: InputEvent) -> void:
 					_update_modular_status()
 				get_viewport().set_input_as_handled()
 
-	elif event is InputEventMouseMotion:
+	elif event is InputEventMouseMotion and not _guest_locked:
 		if _dragging_vertex:
 			_move_vertex_to_screen_pos(event.global_position)
 		elif _dragging_piece:

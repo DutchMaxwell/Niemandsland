@@ -38,6 +38,9 @@ static var mission_roles: Dictionary = {}
 ## The edge the AI side deployed along ("neg_z", "pos_z", "neg_x", "pos_x"; "" = no deployment ran): the activation
 ## sections run along it. Set when the side's deployment begins; carried by the save with the mission state.
 static var ai_deploy_edge: String = ""
+## The sides as picked at the roll-off ({"axis", "flipped"}; {} = none), for the save and the state push to a guest.
+## The hand switch "Flip Zone Colours" is each screen's own view and never comes here.
+static var deploy_sides: Dictionary = {}
 
 
 ## R7a: the AI roll-off winner takes the +25 % side where the mission grants one, else defends.
@@ -119,6 +122,7 @@ static func mission_state_to_dict(mission_id: String) -> Dictionary:
 		"destroy_seq": mission_destroy_seq.duplicate(),
 		"roles": mission_roles.duplicate(),
 		"ai_edge": ai_deploy_edge,
+		"sides": deploy_sides.duplicate(),
 	}
 
 
@@ -150,6 +154,9 @@ static func mission_state_from_dict(data: Dictionary) -> String:
 		mission_roles = {"attacker": roles["attacker"], "defender": roles["defender"]}
 	var edge: Variant = data.get("ai_edge", "")
 	ai_deploy_edge = edge if edge is String and edge in ["neg_z", "pos_z", "neg_x", "pos_x"] else ""
+	var sides: Variant = data.get("sides")
+	var drawn: bool = sides is Dictionary and sides.get("axis") in ["z", "x"] and sides.get("flipped") is bool
+	deploy_sides = (sides as Dictionary).duplicate() if drawn else {}
 	var id: Variant = data.get("id", "")
 	return id if id is String else ""
 
@@ -2560,6 +2567,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var charge_from := charge_from_in(unit, target, enemy_dist_in) if action == AiDecision.Action.CHARGE else enemy_dist_in
 	var tcentre := unit_centre(target) if target != null else unit_centre(unit)
 	_player_move = (source == "player")
+	last_charge_close_in = 0
 	var dang := 0
 	var move_inches := 0.0   # A4: what THIS move actually requested — not the raw band (the kite/
 			# arrival branches deliberately ask for less; only a further, gate-driven shortfall is a cap)
@@ -2608,6 +2616,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		_rule_note(report, last_move_toll_note, true)
 	report["dangerous_models"] = dang
 	report["dangerous_dice"] = last_dangerous_dice   # Bug 23: Tough-weighted (p.12 "as many dice as Tough")
+	report["close_in"] = last_charge_close_in
 	# Instrument the objective outcome (field-test finding 1: the harness logged enemy distance but NEVER the
 	# model-to-marker distance, so "did the AI actually contest?" was unmeasurable). Record the post-move gap
 	# from the unit's NEAREST model to its NEAREST marker and whether it now sits in seize range (≤3", p.2).
@@ -2702,8 +2711,8 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 
 ## Automodus step 1.2: the executor scratch fields a preview_intent run may touch, restored afterwards.
 const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_in", "last_dangerous_dice", "last_dangerous_unstable_unit",
-	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "board_clamp_notes", "_rest_walls_cache",
-	"_rest_walls_frame", "_move_extra", "_sidestep_budget"]
+	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "last_charge_close_in", "board_clamp_notes",
+	"_rest_walls_cache", "_rest_walls_frame", "_move_extra", "_sidestep_budget"]
 
 
 ## Automodus step 1.2 (#1828): the landing preview is the ONE executor in a sandbox, never a second
@@ -5348,18 +5357,20 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 
 
 ## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
-## A living model without a node adds wounds to the joined total but cannot trigger the test.
+## A living model without a node adds wounds to the joined total but cannot trigger the test. Each row says whether
+## its own unit flies: the core asks a regiment block member by member (AoF: Regiments v3.6.1 p.16).
 func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
+	var flies := func(u: GameUnit) -> bool: return u.has_special_rule("Flying")
 	var flags := {"aircraft": is_aircraft(unit), "reserve": off_field(unit),
 		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
-		"flying": unit.has_special_rule("Flying"), "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
+		"flying": flies.call(unit), "block": _is_regiment(unit), "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
 	var rows := PackedFloat64Array()
 	for model: ModelInstance in unit.get_alive_models_with_attached():
 		var placed := is_instance_valid(model.node)
 		var pos := model.node.global_position if placed else Vector3.ZERO
 		var radius := model_base_radius_m(model) if placed else 0.0
 		rows.append_array(PackedFloat64Array([pos.x, pos.y, pos.z, radius,
-			model.wounds_max, model.wounds_current, int(placed)]))
+			model.wounds_max, model.wounds_current, int(placed), int(flies.call(model.unit if model.unit != null else unit))]))
 	return CoreActivation.rules_core().standing_dangerous(rows, flags, AiActRecorder.rules_epoch, terrain_type_at)
 
 
@@ -5856,7 +5867,7 @@ func _has_los(unit: GameUnit, target_unit: GameUnit) -> bool:
 
 ## Set each model node to its planned world position (Y preserved) + broadcast the batch. `models` is the
 ## node-filtered list the positions were planned from (_moving_models), so indices align 1:1.
-func _apply_model_positions(models: Array, new_positions: Array, floors: Array = []) -> void:
+func _apply_model_positions(models: Array, new_positions: Array, floors: Array = [], pose: Dictionary = {}) -> void:
 	var batch: Array = []
 	for i in range(mini(models.size(), new_positions.size())):
 		var node := (models[i] as ModelInstance).node
@@ -5875,8 +5886,12 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 			batch.append(node.global_position.y)
 			batch.append(node.global_position.z)
 	if _preview_depth == 0:   # a preview puts the members back itself (regiments reach none yet: "moves by hand")
-		RegimentTray.follow_landing(models)
-		RegimentTray.broadcast_poses(network_manager, models)   # the members are tray children: the batch cannot reach them
+		# Send one reliable tray update, including the resolved facing before the next strike.
+		if pose.is_empty():
+			RegimentTray.follow_landing(models)
+			RegimentTray.broadcast_poses(network_manager, models)
+		else:
+			RegimentTray.stand_at_core_pose(models, pose, network_manager)
 	if _preview_depth == 0 and network_manager != null and not batch.is_empty() \
 			and network_manager.has_method("broadcast_move_batch"):
 		network_manager.broadcast_move_batch(batch)
@@ -7209,6 +7224,8 @@ func charge_path_probe(unit: GameUnit, target: GameUnit, band_in: float) -> Dict
 ## The charge snap of the last move, in inches: the core move door (`NmlCore.unit_move`) snaps a charge into base
 ## contact itself (GF/AoF 3.6 Charge Moves) and reports `snap_in`; CoreActivation.unit_move stores it here.
 var last_core_snap_in := 0.0
+## The models the door's charge close-in moved on the last move (`close_in`); execute_intent reports it as `close_in`.
+var last_charge_close_in := 0
 
 
 ## Pure given the unit: its alive models' world positions (static so the MP hover LOS path in
@@ -7653,6 +7670,7 @@ func deploy_finish(dry_run: bool = false) -> Array:
 	var units: Array = []
 	var rows: Array = []
 	var tray: Array = []   # bases still on a side tray (reserves, undeployed): obstacles only
+	var next_block := 0
 	for u in army_manager.get_all_game_units():
 		var unit := u as GameUnit
 		var ms: Array = _moving_models(unit) if unit != null and unit.get_alive_count() > 0 else []
@@ -7670,8 +7688,13 @@ func deploy_finish(dry_run: bool = false) -> Array:
 		var zone: Rect2 = _deploy_zone_of.get(unit, Rect2(-half, half * 2.0))
 		var pid := int(unit.unit_properties.get("player_id", 0))
 		var kind := deploy_unit_kind(unit)
-		rows.append({"models": _deploy_base_rows(ms), "pos": pos, "zone": [zone.position.x, zone.position.y,
-			zone.size.x, zone.size.y], "side": pid, "fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
+		var block := -1
+		if _is_regiment(unit) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+			block = next_block
+			next_block += 1
+		rows.append({"models": _deploy_base_rows(ms), "blocks": _deploy_square_flags(ms, block), "pos": pos,
+			"zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y], "side": pid,
+			"fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
 			"flying": kind["ignores_terrain"], "skirmish": kind["skirmish"],
 			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node),
 			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
@@ -7724,6 +7747,12 @@ func deploy_finish(dry_run: bool = false) -> Array:
 	emit_signal("deploy_settle_illegal", offenders)
 	face_army_at_enemy()   # the cleanup nudged models; the human may have placed more since
 	return offenders
+
+
+## One block number per model for the core finish: a regiment's own models and its joined Heroes carry the block's
+## number (a square/rect base, measured as one rigid block); -1 marks a loose model.
+func _deploy_square_flags(models: Array, block: int) -> Array:
+	return models.map(func(_m: ModelInstance) -> int: return block)
 
 
 ## One `[is_oval, w_mm, d_mm, tough]` row per model, the base the core's deployment doors measure.

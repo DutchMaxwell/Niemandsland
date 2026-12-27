@@ -35,8 +35,11 @@ Flow on launch:
    the release page instead (`OS.shell_open`). **Later** dismisses it;
    **Skip this version** persists so that exact version is never offered again.
 
-Everything is best-effort: offline, rate-limited, or malformed responses end the
-check quietly and the menu simply carries on.
+Everything is best-effort and the menu simply carries on. A check that fails (no answer, or
+an HTTP status other than 200 and 404) logs `update check failed: result …, HTTP …` and is
+tried once more ten seconds later, which logs `update check: second try`. There is no third
+try, and leaving the startup menu drops the pending one. A 404 (no releases yet) or a response
+that is not a release list ends the check quietly.
 
 ## Windows updates and the rules core
 
@@ -92,7 +95,8 @@ every start.
 
 ## Privacy
 
-The check is a single unauthenticated `GET` to the public GitHub API. No telemetry,
+The check is one unauthenticated `GET` to the public GitHub API, and one more if the first
+fails. No telemetry,
 identifiers, or game data are sent. Players can turn it off (persisted in
 `user://update_check.cfg`, key `update_check/enabled`) or skip a specific version from
 the prompt.

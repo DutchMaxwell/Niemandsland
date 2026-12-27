@@ -6,7 +6,7 @@ Age of Fantasy: Regiments (`aofr`) is offered at the table, but it plays as Age 
 is a table tray (`regiment_mode`) whose facing exists only as the tray's `rotation.y`; the rules core has no facing, no
 blocks and no rows, and measures square bases as circles. Exactly one Regiments outcome rule lives in the core (back-row
 casualties, epoch 131). Everything the AoF: Regiments Advanced Rules v3.6.1 adds on top of AoF - facing and arcs, block
-movement with one pivot, front-arc shooting, charge alignment, two front rows striking, no strike back from the flank,
+movement with one pivot, front-arc shooting, charge alignment, two striking rows, no strike back from the flank,
 full rows in the melee result, flank morale, Regiments wordings of Impact, Brace, Parry and Ambush - is not played. Since
 #5270 the AI's block lands on its tray, but the AI still moves loose models and the peer copy and pose are missing.
 
@@ -32,9 +32,9 @@ ADR 0006).
 - **Deployment and Ambush.** A block is checked as one unit inside its zone; a hand-placed break is warned
   and allowed like every deployment rule break, and the opponent places only legal blocks. Regiments Ambush arrives within 1" of a
   table edge (today it plays AoF's "anywhere over 9"").
-- **Charge, melee and morale.** The charged facing is decided at declaration; chargers align flush; only the two front
-  rows strike; a unit charged in the flank or rear cannot strike back; the melee result adds the enemy's full rows; flank
-  and rear morale tests take -1 / -2; Impact counts the charger's two front rows; Brace counts the front rows against a
+- **Charge, melee and morale.** The charged facing is decided at declaration; chargers align flush; only the first two
+  rows, the striking rows, strike; a unit charged in the flank or rear cannot strike back; the melee result adds the enemy's full rows; flank
+  and rear morale tests take -1 / -2; Impact counts the charger's striking rows; Brace counts the striking rows against a
   front charge only; Parry works against a front charge only; consolidation may pivot instead of moving; a Shaken
   regiment may turn while it recovers; a separating charger moves straight back.
 - **Shooting.** Only models whose own front arc holds the target shoot.

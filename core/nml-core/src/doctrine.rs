@@ -160,6 +160,7 @@ pub fn synth_state(a: &Value, b: &Value, zone_a: &Zone, zone_b: &Zone, markers: 
         positions: spots,
         wounds,
         radii: Rc::new(radii),
+        base_turns: Rc::new(vec![Vec::new(); n]),
         kits: Vec::new(),
         kit_names: Vec::new(),
         command_epoch: crate::acts::CURRENT_RULES_EPOCH,

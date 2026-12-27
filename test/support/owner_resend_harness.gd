@@ -27,6 +27,21 @@ func owner_roll(unit: GameUnit, count: int, target: int, kind: String, purpose: 
 	return await _main._owner_roll(unit, count, target, kind, purpose, ask)
 
 
+## One owner choice through the production seam (`main._owner_choice`): another human's unit is asked on its owner's machine.
+func owner_choice(unit: GameUnit, id: String, options: Array, purpose: String) -> String:
+	return await _main._owner_choice(unit, id, options, purpose)
+
+
+## The table is replaced (a load, Clear Table) through the production handler.
+func replace_table() -> void:
+	_main._end_play_on_replaced_table()
+
+
+## This table opens a new room, as the lobby reports it.
+func open_new_room(code: String = "ABCDEF") -> void:
+	_main.internet_lobby.room_code_ready.emit(code)
+
+
 ## The owner is asked to place a new unit (`main._reinforcement_owner_spots`): the automatic spots when nobody answers.
 func owner_spots(unit: GameUnit, auto_spots: Array) -> Array:
 	return await _main._reinforcement_owner_spots(unit, [], auto_spots)
@@ -72,8 +87,11 @@ func release(peer_id: int = 0) -> void:
 
 
 ## A `request_cancelled` command arrives on the owner's command channel (#1886).
-func cancel_on_wire(req: int, rs: String, peer: int) -> void:
-	_main._on_network_command("request_cancelled", {"req": req, "rs": rs}, peer)
+func cancel_on_wire(req: int, rs: String, peer: int, occurrence: String = "") -> void:
+	var payload := {"req": req, "rs": rs}
+	if not occurrence.is_empty():
+		payload["occ"] = occurrence
+	_main._on_network_command("request_cancelled", payload, peer)
 
 
 ## Number of dice-log rows currently rendered on the table.

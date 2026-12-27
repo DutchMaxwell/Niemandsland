@@ -650,7 +650,6 @@ pub fn mint_template_slot(
     st.wound_frac.push(0.0);
     st.positions.push(Vec::new());
     st.wounds.push(Vec::new());
-    Rc::make_mut(&mut st.radii).push(Vec::new());
     st.kits.push(Rc::new(Vec::new()));
     st.bearers.push(Rc::default());
     st.carried_rules.push(Rc::default());
@@ -668,6 +667,7 @@ pub fn mint_template_slot(
             || crate::rules::has_special_rule(&p.special_rules, "Flying"),
     );
     st.charge_probe_r.push(p.base_radius.max(DEFAULT_BASE_RADIUS_M));
+    st.push_empty_models();
     st.buffs.push(Vec::new());
     st.vs_mark_round.push(-1);
     st.hit_and_run_round.push(-1);
