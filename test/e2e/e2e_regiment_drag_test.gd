@@ -59,6 +59,8 @@ func _list(hero_first: bool, base_mm: int) -> OPRApiClient.OPRArmy:
 
 func _camera() -> Camera3D:
 	var camera := Camera3D.new()
+	# The test teleports this camera. Its pointer ray must use the new pose immediately.
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_main.add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 0.9
@@ -86,6 +88,18 @@ func _play(level: int) -> void:
 	_armies.game_phase = OPRArmyManager.GamePhase.PLAYING
 
 
+func _until(what: String, ready: Callable) -> void:
+	var deadline := Time.get_ticks_msec() + 8000
+	while not ready.call() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(ready.call()).override_failure_message(what).is_true()
+
+
+func _down(tray: RegimentTray) -> bool:
+	var drop: Tween = tray.get_meta("drop_tween") if tray.has_meta("drop_tween") else null
+	return not tray.has_meta("drag_lift") and (drop == null or not drop.is_running())
+
+
 func _drag(
 	tray: RegimentTray,
 	drag_m: Vector3,
@@ -101,20 +115,21 @@ func _drag(
 	var manager: ObjectManager = _main.object_manager
 	# The import panel can still take a click near the centre as it fades out.
 	var loading := func(node: Node) -> bool: return node is LoadingOverlay
-	var deadline := Time.get_ticks_msec() + 3000
-	while get_tree().root.get_children().any(loading) and Time.get_ticks_msec() < deadline:
-		await get_tree().process_frame
-	assert_bool(get_tree().root.get_children().any(loading)).is_false()
+	await _until(
+		"Import panel still open", func(): return not get_tree().root.get_children().any(loading)
+	)
 	manager.select_objects(selection)
-	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var at := camera.unproject_position(pick.global_position)
 	var origin := camera.project_ray_origin(at)
 	var ray := PhysicsRayQueryParameters3D.create(
 		origin, origin + camera.project_ray_normal(at) * 3.0
 	)
-	var hit := camera.get_world_3d().direct_space_state.intersect_ray(ray)
-	assert_object(hit.get("collider")).is_same(pick)
+	var space := camera.get_world_3d().direct_space_state
+	await _until(
+		"Cannot pick the first warrior",
+		func(): return space.intersect_ray(ray).get("collider") == pick
+	)
 	var to := camera.unproject_position(pick.global_position + drag_m)
 
 	Boot.motion_canvas(viewport, at)
@@ -123,7 +138,6 @@ func _drag(
 		[tray] if selection.is_empty() else selection
 	)
 	Boot.motion_canvas(viewport, to, to - at)
-	await Boot.settle(get_tree(), 2)
 	if turn:
 		manager.step_regiment_cursor_rotation(0.1)
 	if hold_turn:
@@ -163,12 +177,7 @@ func _drag(
 		manager.commit_rotation_capture()
 		_remaining(tray, "90°")
 	Boot.click_canvas(viewport, to, false)
-	await get_tree().create_timer(0.3).timeout
-	# A slow frame can expire the timer before the tray finishes settling.
-	if tray.has_meta("drop_tween"):
-		var drop: Tween = tray.get_meta("drop_tween")
-		if drop.is_running():
-			await drop.finished
+	await _until("Tray did not settle after the drag", func(): return _down(tray))
 
 
 func _remaining(tray: RegimentTray, text: String) -> void:
@@ -230,18 +239,18 @@ func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	var initial := tray.rotation.y
 	var camera := _main.get_viewport().get_camera_3d()
 	camera.global_position = start + Vector3.UP * 1.5
-	await Boot.settle(get_tree(), 3)
 	var aim := start + tray.facing_dir().rotated(Vector3.UP, deg_to_rad(degrees)) * 0.1
+	aim.y = 0.0
 	Boot.motion_canvas(camera.get_viewport(), camera.unproject_position(aim))
 	manager._start_dragging(camera.unproject_position(start))
 	assert_bool(tray.has_meta("drag_lift")).is_true()
-	# R uses the display pointer, even on a headless display.
-	var pointer := manager.get_cursor_table_position()
-	camera.global_position += Vector3(aim.x - pointer.x, 0, aim.z - pointer.z)
-	await Boot.settle(get_tree(), 2)
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
 	key.pressed = true
+	# R reads the viewport pointer. Aim and turn in one frame, before another motion can move the tray.
+	var pointer := manager.get_cursor_table_position()
+	camera.global_position += aim - pointer
+	assert_vector(manager.get_cursor_table_position()).is_equal_approx(aim, Vector3.ONE * 1e-5)
 	manager._unhandled_input(key)
 	manager._process(0.2)
 	key.pressed = false
@@ -251,7 +260,7 @@ func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	# Only the refusal case advances. An on-the-spot turn counts as Hold.
 	tray.global_position.z += (0.15 if degrees > 90.0 else 0.05) * 0.0254
 	manager._stop_dragging()
-	await Boot.settle(get_tree(), 3)
+	await _until("Tray did not settle after the turn", func(): return _down(tray))
 	assert_vector(tray.global_position).is_equal(start)
 	var rows := _placements_for(guards)
 	if epoch >= BLOCK_MOVE and degrees > 90.0:
@@ -582,11 +591,17 @@ func _on_table(
 	epoch := BLOCK_MOVE,
 	wall := false,
 	forest := false,
-	preselect := false
+	preselect := false,
+	step_base_mm := -1
 ) -> Array[RegimentTray]:
 	AiActRecorder.rules_epoch = epoch
-	var army := _list(false, 25)
+	var army := _list(false, step_base_mm if step_base_mm > 0 else 25)
 	_equip(army.units[0], true)
+	if step_base_mm >= 0:
+		army.faction_folder = "sky_city_dwarves"
+		if step_base_mm == 0:
+			army.units.resize(1)
+		army.units[0].special_rules.append("Hit & Run Shooter Aura")
 	await Import.accept(_main, army)
 	var guards := _armies.get_game_unit(army.units[0])
 	var tray: RegimentTray = _armies.regiments[guards.unit_id].tray
@@ -652,6 +667,73 @@ func _walked(tray: RegimentTray, from_m: Vector3, inches: float, pickups := 1) -
 	assert_array(ledger.entries_for_unit(hero.unit_id)).is_empty()
 	assert_bool(CoreActivation.has_moved(_main, unit)).is_true()
 	assert_float(_main.object_manager.spent_move_inches(tray)).is_equal_approx(inches, 0.07)
+
+
+func _after_shooting(limit: bool, base_mm: int, epoch: int) -> RegimentTray:
+	var blocks := await _on_table(10.0, CoreActivation.CAP_ADVANCE, epoch, false, false, false, base_mm)
+	var guards := UnitUtils.get_game_unit(blocks[0])
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	GraphicsSettings.enforce_movement_limit = limit
+	_main.seed_tray_rng(1)
+	await SoloHarness.fire(_main, guards, enemy)
+	await Boot.settle(get_tree(), 3)
+	assert_object(CoreActivation.last_target).is_same(enemy)
+	assert_bool(CoreActivation.last_move_open(guards)).is_true()
+	_main.object_manager.select_objects([blocks[0]])
+	return blocks[0]
+
+
+func test_a_turn_leaves_the_whole_step_after_shooting(
+	epoch: int,
+	limit: bool,
+	test_parameters := [[199, true], [BLOCK_MOVE, true], [BLOCK_MOVE, false]]
+) -> void:
+	var tray := await _after_shooting(limit, 25 if epoch == BLOCK_MOVE else 0, epoch)
+	var guards := UnitUtils.get_game_unit(tray)
+	var start := tray.global_position
+	var facing := tray.facing_dir()
+	_main.object_manager.rotate_selected_group(90.0)
+	await Boot.settle(get_tree(), 3)
+	assert_float(facing.dot(tray.facing_dir())).is_equal_approx(0.0, 0.001)
+	assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_not_equal(1)
+	var direction := tray.facing_dir()
+	for leg: float in [1.0, 2.0, 0.2]:
+		await _drag(tray, direction * (leg * INCH_M))
+		var walked := tray.global_position.distance_to(start) / INCH_M
+		var expected := 1.0 if leg == 1.0 else (3.2 if leg == 0.2 and not limit else 3.0)
+		assert_float(walked).is_equal_approx(expected, 0.01)
+		assert_bool(_logged("allowance is")).is_equal(leg == 0.2)
+		assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_equal(1)
+	assert_bool(_logged('moved 3.2"')).is_true()
+	await _main.radial_menu_controller.card_end_activation(guards)
+	assert_bool(CoreActivation.last_move_open(guards)).is_false()
+	assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_equal(1)
+	assert_bool(_logged('steps up to 3.0" after shooting')).is_true()
+
+
+func test_a_hero_beside_the_ranks_rides_the_tray_through_a_free_pivot() -> void:
+	var tray := await _after_shooting(true, 60, BLOCK_MOVE)
+	var guards := UnitUtils.get_game_unit(tray)
+	var hero: Node3D = guards.get_attached_heroes()[0].models[0].node
+	var start := tray.global_position
+	var facing := tray.facing_dir()
+	var spot := hero.global_position
+	_main.object_manager.select_objects([_main.object_manager._regiment_root(hero)])
+	_main.object_manager.rotate_selected_group(90.0)
+	await Boot.settle(get_tree(), 3)
+	assert_float(facing.dot(tray.facing_dir())).is_equal_approx(0.0, 0.001)
+	assert_float(spot.distance_to(hero.global_position)).is_greater(3.0 * INCH_M)
+	assert_int(guards.unit_properties.get("hit_and_run_round", -1)).is_not_equal(1)
+	var step := tray.facing_dir() * INCH_M
+	await _drag(tray, step)
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(1.0, 0.01)
+	assert_bool(_logged("allowance is")).is_false()
+	await _drag(tray, step * 2.2)
+	assert_bool(_logged('moved 3.2"')).is_true()
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(1.0, 0.01)
+	await _main.radial_menu_controller.card_end_activation(guards)
+	assert_bool(CoreActivation.last_move_open(guards)).is_false()
+	assert_bool(_logged('steps up to 1.0" after shooting')).is_true()
 
 
 func test_a_later_shot_lock_restores_the_first_blocks_last_placement() -> void:
