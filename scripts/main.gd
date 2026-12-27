@@ -1617,12 +1617,10 @@ func _solo_begin_rapid_ambush_round_one() -> void:
 	if _solo_rapid_round_one_done or solo_controller == null or solo_ai_slots.is_empty():
 		return
 	_solo_rapid_round_one_done = true
-	var human_held: Array = _deploy_human_units().filter(func(u: Variant) -> bool:
-		var gu := u as GameUnit
-		return gu != null and not SoloController.unit_gone(gu) and SoloController.unit_in_reserve(gu)) if is_coop_table() \
-		else solo_controller.human_reserve_units()
-	var held := {solo_controller.ai_slot: _arrival_ai_held(), solo_controller.human_slot: human_held}
-	if int(_arrival_ask(1, solo_controller.ai_slot, 0, held, {}).get("slot", 0)) == 0:
+	var ai_side: int = side_for_slot(solo_controller.ai_slot)
+	var hu_side: int = 3 - ai_side
+	var held := {ai_side: _arrival_ai_held(), hu_side: _arrival_human_held()}
+	if int(_arrival_ask(1, ai_side, 0, held, {}).get("slot", 0)) == 0:
 		return   # no Rapid Ambush on either side — no beat and no log noise
 	# B12 alternation opener: "starting with the player that activates next" — round 1's first turn
 	# belongs to the roll-off winner (GF v3.5.1 p.7), which is what this flag encodes.
@@ -3861,7 +3859,7 @@ func _set_ambush_placing(slot: int) -> void:
 		return
 	_ambush_placing = slot
 	_ambush_hosting = slot != 0 and _turn_is_host()
-	if _hosts_two_people() and (slot == 0 or _solo_engine_automatic()):
+	if (_hosts_two_people() or (_online_ai_room() and _turn_is_host())) and (slot == 0 or _solo_engine_automatic()):
 		network_manager.send_command("ambush_placing", {"slot": slot}, 0)
 
 
@@ -3945,12 +3943,19 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int, open := {}) -> voi
 func _place_ambush_for(slot: int, round_number: int, pool: Array) -> Array:
 	var controller := solo_controller
 	var saved_ai := controller.ai_slot
-	_solo_set_active_side(3 - slot)
+	var saved_human := controller.human_slot
+	if is_coop_table():
+		controller.human_slot = slot
+	else:
+		_solo_set_active_side(3 - slot)
 	_log_rule_event(BattleLog.Category.GENERAL,
 		"P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
 	var placed := await _solo_ambush_human_turn(round_number, pool)
 	if is_instance_valid(controller) and controller == solo_controller:
-		_solo_set_active_side(saved_ai)
+		if is_coop_table():
+			controller.human_slot = saved_human
+		else:
+			_solo_set_active_side(saved_ai)
 	return placed
 
 
@@ -4031,7 +4036,7 @@ func _online_ambush_arrivals(round_number: int, opener: int, open := {}) -> void
 ## 3.4b: this machine OWNs `slot` — run its own Ambush prompt, then tell the host it is done.
 ## Started fire-and-forget from _on_network_command (a bare statement); the host waits on the answer.
 func _online_ambush_owner_turn(payload: Dictionary) -> void:
-	if not _online_turn_room():
+	if not (_online_turn_room() or _online_ai_room()):
 		return
 	_ensure_solo_controller()   # the owner's geometry controller: a guest that has not acted yet holds none
 	if solo_controller == null:
@@ -4040,7 +4045,8 @@ func _online_ambush_owner_turn(payload: Dictionary) -> void:
 	var round_number := int(payload.get("round", 0))
 	var generation := _ambush_generation
 	var held: Array = _arrival_held_of(slot)
-	var pool: Array = _arrival_ready_units(_arrival_ask(round_number, slot, 0, {slot: held}, {}), held)
+	var ask_side: int = side_for_slot(slot) if is_coop_table() else slot
+	var pool: Array = _arrival_ready_units(_arrival_ask(round_number, ask_side, 0, {ask_side: held}, {}), held)
 	if not pool.is_empty():
 		_set_ambush_placing(slot)
 		await _place_ambush_for(slot, round_number, pool)
@@ -4436,6 +4442,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		_solo_game_finished = false
 		var human_slot: int = 1 if ai_slot != 1 else 2
 		solo_controller.setup(opr_army_manager, network_manager, movement_range_controller, human_slot, ai_slot)
+		solo_controller.side_units_of = _side_units_for_slot
 		solo_controller.deploy_settle_illegal.connect(_on_deploy_settle_illegal)
 		# Bound the per-model any-angle search (see MovementPlanner.fast_planner). The UNBOUNDED planner
 		# floods ~1000 cells per blocked search over an O(V²) open list → interactive AI turns took MINUTES
@@ -12244,9 +12251,75 @@ func _take_open_arrivals() -> Dictionary:
 ## silent "Keep waiting", which is why the prompt "never fired" in test game 2). B8: every placement
 ## searches around ALL standing bases (both sides), so a reserve can no longer land on its own army.
 ## `open`: the place a loaded file was saved at (`_note_arrivals`); its reserve dice are thrown and its answers stand.
+func _side_units_for_slot(slot: int) -> Array:
+	if opr_army_manager == null:
+		return []
+	if not is_coop_table():
+		return opr_army_manager.get_game_units_for_player(slot)
+	var want := side_for_slot(slot)
+	return opr_army_manager.get_all_game_units().filter(func(u: Variant) -> bool:
+		return u is GameUnit and side_for_slot(unit_owner_slot((u as GameUnit).unit_properties)) == want)
+
+
+func _arrival_human_held() -> Array:
+	if solo_controller == null:
+		return []
+	if not is_coop_table():
+		return solo_controller.human_reserve_units()
+	return _deploy_human_units().filter(func(u: Variant) -> bool:
+		var gu := u as GameUnit
+		return gu != null and not SoloController.unit_gone(gu) and SoloController.unit_in_reserve(gu))
+
+
+func _coop_ambush_human_turn(round_number: int, ready: Array, last_placer: int, generation: int) -> Dictionary:
+	var by_owner := {}
+	for u in ready:
+		var owner := unit_owner_slot((u as GameUnit).unit_properties)
+		if owner > 0:
+			(by_owner.get_or_add(owner, []) as Array).append(u)
+	var seats: Array = by_owner.keys().filter(func(o: Variant) -> bool:
+		return int(o) == _local_slot() or _solo_peer_for_slot(int(o)) != 0)
+	seats.sort()
+	if seats.size() > 1 and seats.has(last_placer):
+		seats.erase(last_placer)
+		seats.append(last_placer)
+	for owner_v in seats:
+		var owner := int(owner_v)
+		var pool: Array = by_owner[owner]
+		_set_ambush_placing(owner)
+		if owner == _local_slot():
+			var placed: Array = await _place_ambush_for(owner, round_number, pool)
+			if not placed.is_empty():
+				return {"placed": placed, "placer": owner}
+			continue
+		var peer: int = _solo_peer_for_slot(owner)
+		_ambush_turn_waiters[owner] = false
+		network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": owner}, peer)
+		_ambush_turn_waited_s = 0.0
+		while not _ambush_turn_waiters.get(owner, true) and _ambush_turn_waited_s < _ambush_turn_timeout_s and _solo_peer_for_slot(owner) != 0:
+			await get_tree().create_timer(0.1).timeout
+			if generation != _ambush_generation:
+				return {"placed": [], "placer": last_placer}
+			_ambush_turn_waited_s += 0.1
+		var answered := bool(_ambush_turn_waiters.get(owner, false))
+		_ambush_turn_waiters.erase(owner)
+		if not answered:
+			_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [owner, round_number], true)
+			continue
+		var landed: Array = pool.filter(func(u: Variant) -> bool:
+			var gu := u as GameUnit
+			return gu != null and is_instance_valid(gu) and not SoloController.unit_in_reserve(gu) \
+				and int(gu.unit_properties.get("ambush_arrived_round", 0)) == round_number)
+		if not landed.is_empty():
+			return {"placed": landed, "placer": owner}
+	return {"placed": [], "placer": last_placer}
+
+
 func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	if solo_controller == null or table == null or opr_army_manager == null or not _turn_is_host():
 		return
+	if not solo_controller.side_units_of.is_valid():
+		solo_controller.side_units_of = _side_units_for_slot
 	var generation := _ambush_generation
 	await _solo_mission_reserve_rolls(round_number, not open.is_empty())   # D8a: a roles mission's reserve dice; no-op otherwise
 	if generation != _ambush_generation:
@@ -12259,32 +12332,37 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	var ai_enemies: Array = solo_controller.arrival_projection_of(solo_controller.human_slot)["enemies"]   # the core's rings
 	var ai_slot: int = solo_controller.ai_slot
 	var hs: int = solo_controller.human_slot
+	var ai_side: int = side_for_slot(ai_slot)
+	var hu_side: int = 3 - ai_side
 	# The core door names each hand-over (arrival_turn): it names "the player that activates next" from the side that
 	# took the last activation (the fact handed here), the sides alternate, and a side that keeps waiting or finds no
 	# legal spot is passed for the rest of the round.
-	var last_activator: int = ai_slot if _solo_ai_took_last_activation else hs
+	var last_activator: int = ai_side if _solo_ai_took_last_activation else hu_side
 	var passed: Dictionary = open.get("passed", {})
 	var last := int(open.get("last", 0))
+	var last_human_placer: int = int(open.get("last_human_placer", 0))
 	while true:
 		if generation != _ambush_generation:
 			return
 		_note_arrivals(round_number, last, passed)
-		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
+		var held := {ai_side: _arrival_ai_held(), hu_side: [] if human_is_ai else _arrival_human_held()}
 		var step := _arrival_ask(round_number, 0, last, held, passed, last_activator, AiActRecorder.rules_epoch)
-		var slot := int(step.get("slot", 0))
-		_set_ambush_placing(slot)
-		if _scenario_mode:
-			lesson_placement_turn.emit("ambush", slot, round_number, Array(step.get("ready", [])))
-		if slot == 0:
+		var side_turn := int(step.get("slot", 0))
+		if side_turn == 0:
+			_set_ambush_placing(0)
 			break
-		last = slot
-		if slot == ai_slot:
+		var display_slot: int = ai_slot if side_turn == ai_side else hs
+		_set_ambush_placing(display_slot)
+		if _scenario_mode:
+			lesson_placement_turn.emit("ambush", display_slot, round_number, Array(step.get("ready", [])))
+		last = side_turn
+		if side_turn == ai_side:
 			# Ambush Beacon: the arriving side's OWN live beacon models (recomputed each beat — a beacon
 			# that just walked in counts). The controller tries their circles first, waiver and all.
 			var ai_beacons: Array = solo_controller.beacon_points(solo_controller.ai_slot)
 			var unit: GameUnit = solo_controller.arrive_one_ambush_unit(arrival_zone, ai_enemies, occupied, round_number, ai_beacons)
 			if unit == null:
-				passed[ai_slot] = true   # no legal spot for any AI reserve right now
+				passed[ai_side] = true   # no legal spot for any AI reserve right now
 			else:
 				if _scenario_mode:
 					lesson_placement_result.emit("ambush", unit, {})
@@ -12297,11 +12375,18 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 				_note_arrivals(round_number, last, passed)   # it has landed: a file saved in the pause asks the other side
 				await _solo_pace_attention()
 		else:
-			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
-			while _lesson_retry.is_valid() and await _lesson_retry.call():
-				placed = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
+			var ready: Array = _arrival_ready_units(step, held[hu_side])
+			var placed: Array = []
+			if is_coop_table():
+				var res := await _coop_ambush_human_turn(round_number, ready, last_human_placer, generation)
+				placed = res["placed"] as Array
+				last_human_placer = int(res["placer"])
+			else:
+				placed = await _solo_ambush_human_turn(round_number, ready)
+				while _lesson_retry.is_valid() and await _lesson_retry.call():
+					placed = await _solo_ambush_human_turn(round_number, ready)
 			if placed.is_empty():
-				passed[hs] = true   # "None this round — keep waiting"
+				passed[hu_side] = true   # "None this round — keep waiting"
 			elif bool(step["refresh_blockers"]):
 				occupied = solo_controller.occupied_from_live_bases()
 				ai_enemies = solo_controller.arrival_projection_of(hs)["enemies"]
@@ -12315,7 +12400,9 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	if held_ai > 0 and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"AI Ambush: %d unit(s) held back — no clear spot (may arrive a later round)" % held_ai, true)
-	var held_h: int = solo_controller.human_reserve_ready(round_number)
+	var held_h: int = _arrival_human_held().filter(func(u: Variant) -> bool:
+		return bool(SoloController.arrival_window_of(u as GameUnit, round_number).get("now", false))).size() if is_coop_table() \
+		else solo_controller.human_reserve_ready(round_number)
 	if held_h > 0 and not human_is_ai and battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"%d of your Ambush unit(s) stay in reserve — you'll be asked again next round." % held_h, false)
@@ -15834,6 +15921,7 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	network_manager.sync_rulers_to_peer(peer_id)
 	if keep_agreed:
 		network_manager.send_command("restore_rules_automation", {}, peer_id)
+	if keep_agreed or _online_ai_room():
 		for slot: int in _ambush_turn_waiters:   # its open arrival question went with the table this push replaced
 			if not _ambush_turn_waiters[slot] and _solo_peer_for_slot(slot) == peer_id:
 				network_manager.send_command("request_ambush_turn", {"round": opr_army_manager.current_round, "slot": slot}, peer_id)
@@ -17295,7 +17383,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			_do_next_round(int(request.get("round", 0)))
 	elif type == "ambush_placing" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:
 		var slot := int(payload.get("slot", 0))
-		if slot in [0, 1, 2] and slot != _ambush_placing:
+		if slot >= 0 and slot != _ambush_placing:
 			_cancel_ambush()
 			_ambush_placing = slot
 	elif type == "request_ambush_turn" and _from_peer == 1 and not _turn_is_host() and payload is Dictionary:

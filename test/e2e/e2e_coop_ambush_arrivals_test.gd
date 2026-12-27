@@ -1,0 +1,378 @@
+extends GdUnitTestSuite
+## E2E proof for Piece 2c: Ambush arrivals for two human partners against NACHTMAHR on seat 3.
+## Covers: partner's reserve asked at partner's table (checked against AI P3, not P1),
+## alternation with NACHTMAHR (one unit per team turn), last human placer asked second next time,
+## away partner keeping reserves intact until returning in a later round, and NACHTMAHR respecting
+## newly landed partner units.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const AmbushFacade := preload("res://test/support/coop_ambush_facade.gd")
+const INCH := 0.0254
+
+
+class WiredAmbushNet extends "res://scripts/network_manager.gd":
+	var sent: Array = []
+	var my_slot := 1
+	var my_peer := 1
+	var active := true
+	var peers_by_id: Dictionary = {}   # peer_id -> WiredAmbushNet
+	var main_by_peer: Dictionary = {}  # peer_id -> Main
+	var on_command_sent: Callable = Callable()
+
+	func is_multiplayer_active() -> bool:
+		return active
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return active
+
+	func get_my_peer_id() -> int:
+		return my_peer
+
+	func get_my_player_slot() -> int:
+		return my_slot
+
+	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
+		sent.append({"t": type, "p": payload, "to": target_peer})
+		if on_command_sent.is_valid():
+			on_command_sent.call(my_peer, type, payload, target_peer)
+		for pid in peers_by_id:
+			if int(pid) == my_peer:
+				continue
+			if target_peer != 0 and int(pid) != target_peer:
+				continue
+			var dst_main: Node = main_by_peer.get(int(pid))
+			if dst_main != null and is_instance_valid(dst_main):
+				AmbushFacade.deliver_command(dst_main, type, payload, my_peer)
+		return true
+
+	func broadcast_unit_visible(gu: GameUnit, _vis: bool) -> void:
+		var reserve := bool(gu.unit_properties.get("ambush_reserve", false))
+		var arrived_rnd := int(gu.unit_properties.get("ambush_arrived_round", 0))
+		for pid in peers_by_id:
+			if int(pid) == my_peer:
+				continue
+			var other: WiredAmbushNet = peers_by_id[pid]
+			if other.army_manager != null:
+				var ogu: GameUnit = other.army_manager.get_game_unit_by_id(gu.unit_id)
+				if ogu != null:
+					ogu.unit_properties["ambush_reserve"] = reserve
+					if arrived_rnd > 0:
+						ogu.unit_properties["ambush_arrived_round"] = arrived_rnd
+					for i in mini(gu.models.size(), ogu.models.size()):
+						var sm: ModelInstance = gu.models[i]
+						var dm: ModelInstance = ogu.models[i]
+						if sm.node != null and dm.node != null:
+							dm.node.global_position = sm.node.global_position
+
+	func broadcast_unit_property(gu: GameUnit, key: String, value: Variant) -> void:
+		if gu == null:
+			return
+		for pid in peers_by_id:
+			if int(pid) == my_peer:
+				continue
+			var other: WiredAmbushNet = peers_by_id[pid]
+			if other.army_manager != null:
+				var ogu: GameUnit = other.army_manager.get_game_unit_by_id(gu.unit_id)
+				if ogu != null:
+					ogu.unit_properties[key] = value
+
+	func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = "") -> void:
+		pass
+
+	func _remote_call(_method: String, _args: Array, _target_peer: int = 0) -> void:
+		pass
+
+
+var _tables: Array = []
+var _root_before: Array
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_tables.clear()
+
+
+func after_test() -> void:
+	for t in _tables:
+		if is_instance_valid(t["main"]):
+			CoreActivation.reset_all(t["main"])
+			t["main"].network_manager = t["real_net"]
+			t["main"].radial_menu_controller.network_manager = t["real_net"]
+			t["main"].object_manager._network_manager = t["real_net"]
+	for t in _tables:
+		if is_instance_valid(t["net"]):
+			t["net"].free()
+	_tables.clear()
+	SoloController.mission_reset("end", {})
+	await E2EBoot.settle(get_tree())
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+
+
+func _boot_pair() -> Dictionary:
+	var hrun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var hmain: Node = hrun.scene()
+	var grun: GdUnitSceneRunner = scene_runner(E2EBoot.MAIN_SCENE)
+	var gmain: Node = grun.scene()
+	await hrun.simulate_frames(4)
+	var hreal: Node = hmain.network_manager
+	var greal: Node = gmain.network_manager
+	var hnet: WiredAmbushNet = auto_free(WiredAmbushNet.new())
+	var gnet: WiredAmbushNet = auto_free(WiredAmbushNet.new())
+	hnet.is_host = true
+	hnet.my_slot = 1
+	hnet.my_peer = 1
+	hnet.connected_peers = [42]
+	hnet.validated_peers = {42: true}
+	hnet.peer_to_slot = {1: 1, 42: 2}
+	hnet.slot_to_peer = {1: 1, 2: 42}
+	hnet.army_manager = hmain.opr_army_manager
+	gnet.is_host = false
+	gnet.my_slot = 2
+	gnet.my_peer = 42
+	gnet.peer_to_slot = {1: 1, 42: 2}
+	gnet.slot_to_peer = {1: 1, 2: 42}
+	gnet.army_manager = gmain.opr_army_manager
+	hnet.peers_by_id = {1: hnet, 42: gnet}
+	gnet.peers_by_id = {1: hnet, 42: gnet}
+	hnet.main_by_peer = {1: hmain, 42: gmain}
+	gnet.main_by_peer = {1: hmain, 42: gmain}
+	hmain.network_manager = hnet
+	hmain.radial_menu_controller.network_manager = hnet
+	hmain.object_manager._network_manager = hnet
+	gmain.network_manager = gnet
+	gmain.radial_menu_controller.network_manager = gnet
+	gmain.object_manager._network_manager = gnet
+	hmain.solo_ai_slots = {3: true}
+	hmain.solo_coop_table = true
+	gmain.solo_ai_slots = {3: true}
+	gmain.solo_coop_table = true
+	hmain.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	gmain.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	hmain.opr_army_manager.current_round = 2
+	gmain.opr_army_manager.current_round = 2
+	AmbushFacade.set_ambush_timeout(hmain, 3.0)
+	_tables.append({"runner": hrun, "main": hmain, "net": hnet, "real_net": hreal})
+	_tables.append({"runner": grun, "main": gmain, "net": gnet, "real_net": greal})
+	return {"hmain": hmain, "gmain": gmain, "hnet": hnet, "gnet": gnet}
+
+
+func _make_both(hmain: Node, gmain: Node, pid: int, uname: String, x_in: float, z_in: float = 0.0,
+		rules: Array = [], reserve: bool = false) -> Dictionary:
+	var hu := ParityTable._make_unit(hmain, {
+		"player": pid, "name": uname, "models": 1, "x_in": x_in, "z_step_in": 1.2,
+		"tough": 1, "quality": 4, "defense": 4, "game_system": "gf",
+		"faction_folder": "battle_brothers", "rules": rules,
+	}, {})
+	(hu.models[0] as ModelInstance).node.global_position = Vector3(x_in * INCH, 0.0, z_in * INCH)
+	var gu := ParityTable._make_unit(gmain, {
+		"player": pid, "name": uname, "models": 1, "x_in": x_in, "z_step_in": 1.2,
+		"tough": 1, "quality": 4, "defense": 4, "game_system": "gf",
+		"faction_folder": "battle_brothers", "rules": rules,
+	}, {})
+	gmain.opr_army_manager.game_units.erase(gu.unit_id)
+	gu.unit_id = hu.unit_id
+	gmain.opr_army_manager.game_units[gu.unit_id] = gu
+	(gu.models[0] as ModelInstance).node.global_position = Vector3(x_in * INCH, 0.0, z_in * INCH)
+	if reserve:
+		hu.unit_properties["ambush_reserve"] = true
+		gu.unit_properties["ambush_reserve"] = true
+	return {"h": hu, "g": gu}
+
+
+func _sync_unit_pos_to_host(gu: GameUnit, hu: GameUnit) -> void:
+	(hu.models[0] as ModelInstance).node.global_position = (gu.models[0] as ModelInstance).node.global_position
+
+
+func _drive_panel_once(main: Node, unit_to_place: GameUnit, land_pos: Vector3, mirror_unit: GameUnit = null,
+		record_log: Array = [], tag: String = "") -> void:
+	for _i in 120:
+		await get_tree().process_frame
+		if not is_instance_valid(main):
+			return
+		if AmbushFacade.deploy_panel_visible(main):
+			if not tag.is_empty():
+				record_log.append(tag)
+			if unit_to_place != null:
+				(unit_to_place.models[0] as ModelInstance).node.global_position = land_pos
+				if mirror_unit != null:
+					_sync_unit_pos_to_host(unit_to_place, mirror_unit)
+				var btn := AmbushFacade.deploy_panel_button(main, "Unit placed")
+				if btn != null:
+					btn.pressed.emit()
+					return
+			else:
+				var wbtn := AmbushFacade.deploy_panel_button(main, "None this round")
+				if wbtn != null:
+					wbtn.pressed.emit()
+					return
+
+
+func test_partner_ambush_reserve_asked_at_partners_table_and_alternates_with_ai() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredAmbushNet = pair["hnet"]
+
+	# Live P1 at (-10, 0), live P3 AI at (+18, 0). Only P2 and AI P3 have Ambush reserves!
+	_make_both(hmain, gmain, 1, "Host Live", -10.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 18.0, 0.0)
+	var p2_drop := _make_both(hmain, gmain, 2, "Partner Drop", -48.0, 0.0, ["Ambush"], true)
+	var ai_drop := _make_both(hmain, gmain, 3, "AI Drop", 48.0, 0.0, ["Ambush"], true)
+
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	hmain.solo_controller.ambush_reserve = [ai_drop["h"]]
+	SoloHarness.start(gmain, [3], 1)
+	SoloHarness.instant(gmain)
+	SoloHarness.fast(gmain)
+	AmbushFacade.set_ai_took_last(hmain, true)
+
+	# Drive guest's table: land Partner Drop right beside Host Live (-6, 0) — legal because P1 is
+	# partner (NOT enemy), and >20" from AI Live (+18, 0)!
+	var ask_log: Array = []
+	_drive_panel_once(gmain, p2_drop["g"], Vector3(-6.0 * INCH, 0.0, 0.0), p2_drop["h"], ask_log, "P2")
+
+	await AmbushFacade.run_arrivals(hmain, 2)
+	await E2EBoot.settle(get_tree(), 4)
+
+	var reqs := hnet.sent.filter(func(e: Dictionary) -> bool: return str(e["t"]) == "request_ambush_turn")
+	assert_int(reqs.size()).override_failure_message(
+		"host must ask P2's table via request_ambush_turn for P2's reserve").is_greater_equal(1)
+	if not reqs.is_empty():
+		assert_int(int(reqs[0]["to"])).is_equal(42)
+		assert_int(int((reqs[0]["p"] as Dictionary).get("slot", 0))).is_equal(2)
+	assert_bool(SoloController.unit_in_reserve(p2_drop["g"])).override_failure_message(
+		"Partner Drop must land and clear ambush_reserve at guest").is_false()
+	assert_bool(SoloController.unit_in_reserve(p2_drop["h"])).override_failure_message(
+		"Partner Drop reserve release must reach host").is_false()
+	assert_bool(SoloController.unit_in_reserve(ai_drop["h"])).override_failure_message(
+		"NACHTMAHR reserve must also arrive in alternation").is_false()
+	# NACHTMAHR's landed unit must stay >9" clear of P2's newly landed Partner Drop!
+	var ai_pos: Vector3 = ((ai_drop["h"] as GameUnit).models[0] as ModelInstance).node.global_position
+	var p2_pos: Vector3 = ((p2_drop["h"] as GameUnit).models[0] as ModelInstance).node.global_position
+	var dist_in := Vector2(ai_pos.x - p2_pos.x, ai_pos.z - p2_pos.z).length() / INCH
+	assert_float(dist_in).override_failure_message(
+		"NACHTMAHR arrival must respect P2's newly landed unit (>9\" away)").is_greater(8.5)
+
+
+func test_both_partners_hold_reserves_one_per_team_turn_and_last_placer_asked_second() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+
+	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
+	var p1_a := _make_both(hmain, gmain, 1, "Host Drop A", -48.0, -4.0, ["Ambush"], true)
+	var p1_b := _make_both(hmain, gmain, 1, "Host Drop B", -48.0, 4.0, ["Ambush"], true)
+	var p2_d := _make_both(hmain, gmain, 2, "Partner Drop", -48.0, 0.0, ["Ambush"], true)
+	var ai_d := _make_both(hmain, gmain, 3, "AI Drop", 48.0, 0.0, ["Ambush"], true)
+
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	hmain.solo_controller.ambush_reserve = [ai_d["h"]]
+	SoloHarness.start(gmain, [3], 1)
+	SoloHarness.instant(gmain)
+	SoloHarness.fast(gmain)
+	AmbushFacade.set_ai_took_last(hmain, true)
+
+	# Watcher coroutine: drives whichever table opens its Ambush panel, recording order!
+	var order: Array = []
+	var h_placed := [false, false]
+	var g_placed := [false]
+	var running := [true]
+	var watcher := func() -> void:
+		while running[0]:
+			await get_tree().process_frame
+			if not is_instance_valid(hmain) or not is_instance_valid(gmain):
+				return
+			if not h_placed[0] and AmbushFacade.deploy_panel_visible(hmain):
+				order.append("P1")
+				h_placed[0] = true
+				((p1_a["h"] as GameUnit).models[0] as ModelInstance).node.global_position = Vector3(-16.0 * INCH, 0.0, -6.0 * INCH)
+				var b1 := AmbushFacade.deploy_panel_button(hmain, "Unit placed")
+				if b1 != null:
+					b1.pressed.emit()
+				await get_tree().process_frame
+				await get_tree().process_frame
+			elif not g_placed[0] and AmbushFacade.deploy_panel_visible(gmain):
+				order.append("P2")
+				g_placed[0] = true
+				((p2_d["g"] as GameUnit).models[0] as ModelInstance).node.global_position = Vector3(-16.0 * INCH, 0.0, 6.0 * INCH)
+				_sync_unit_pos_to_host(p2_d["g"], p2_d["h"])
+				var b2 := AmbushFacade.deploy_panel_button(gmain, "Unit placed")
+				if b2 != null:
+					b2.pressed.emit()
+				await get_tree().process_frame
+				await get_tree().process_frame
+			elif h_placed[0] and not h_placed[1] and AmbushFacade.deploy_panel_visible(hmain):
+				order.append("P1")
+				h_placed[1] = true
+				((p1_b["h"] as GameUnit).models[0] as ModelInstance).node.global_position = Vector3(-12.0 * INCH, 0.0, 0.0)
+				var b3 := AmbushFacade.deploy_panel_button(hmain, "Unit placed")
+				if b3 != null:
+					b3.pressed.emit()
+				await get_tree().process_frame
+				await get_tree().process_frame
+	watcher.call()
+
+	await AmbushFacade.run_arrivals(hmain, 2)
+	running[0] = false
+	await E2EBoot.settle(get_tree(), 4)
+
+	# Team turn 1: P1 placed Host Drop A (ends team turn -> AI lands AI Drop).
+	# Team turn 2: P1 placed last, so P2 MUST be asked FIRST (places Partner Drop).
+	# Team turn 3: P1 places Host Drop B.
+	assert_array(order).override_failure_message(
+		"partner who placed last must be asked second next time (P1 -> P2 -> P1)").is_equal(["P1", "P2", "P1"])
+	assert_bool(SoloController.unit_in_reserve(p1_a["h"])).is_false()
+	assert_bool(SoloController.unit_in_reserve(p2_d["h"])).is_false()
+	assert_bool(SoloController.unit_in_reserve(p1_b["h"])).is_false()
+	assert_bool(SoloController.unit_in_reserve(ai_d["h"])).is_false()
+
+
+func test_away_partner_keeps_reserves_for_next_round_without_stalling() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredAmbushNet = pair["hnet"]
+
+	_make_both(hmain, gmain, 1, "Host Live", -18.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 18.0, 0.0)
+	var away_drop := _make_both(hmain, gmain, 2, "Away Drop", -48.0, 0.0, ["Ambush"], true)
+	var ai_drop := _make_both(hmain, gmain, 3, "AI Drop", 48.0, 0.0, ["Ambush"], true)
+
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	hmain.solo_controller.ambush_reserve = [ai_drop["h"]]
+	SoloHarness.start(gmain, [3], 1)
+	SoloHarness.instant(gmain)
+	SoloHarness.fast(gmain)
+	AmbushFacade.set_ai_took_last(hmain, true)
+
+	# Round 2: P2 is AWAY (disconnected): host must not stall, Away Drop stays in reserve, AI arrives.
+	hnet.connected_peers = []
+	hnet.peer_to_slot = {1: 1}
+	hnet.slot_to_peer = {1: 1}
+	await AmbushFacade.run_arrivals(hmain, 2)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(SoloController.unit_in_reserve(away_drop["h"])).override_failure_message(
+		"away partner's reserve must stay in reserve in round 2").is_true()
+	assert_bool(SoloController.unit_in_reserve(ai_drop["h"])).override_failure_message(
+		"NACHTMAHR must still land while partner is away").is_false()
+
+	# Round 3: P2 returns! Host now asks P2 for Away Drop and P2 places it.
+	hnet.connected_peers = [42]
+	hnet.peer_to_slot = {1: 1, 42: 2}
+	hnet.slot_to_peer = {1: 1, 2: 42}
+	hmain.opr_army_manager.current_round = 3
+	gmain.opr_army_manager.current_round = 3
+	_drive_panel_once(gmain, away_drop["g"], Vector3(-12.0 * INCH, 0.0, 0.0), away_drop["h"])
+	await AmbushFacade.run_arrivals(hmain, 3)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(SoloController.unit_in_reserve(away_drop["h"])).override_failure_message(
+		"returned partner must be asked again in round 3 and land Away Drop").is_false()
