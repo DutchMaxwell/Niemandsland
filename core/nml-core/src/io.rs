@@ -1346,7 +1346,15 @@ pub(crate) fn state_of(
         st.earliest_arrival_round.push(u.earliest_arrival_round);
         st.wound_frac.push(u.wound_frac);
         st.positions.push(u.positions);
-        st.wounds.push(u.wounds);
+        let alive = u.alive.max(0) as usize;
+        let mut wounds = u.wounds;
+        if wounds.is_empty() && alive > 0 {
+            let wm = &st.profiles.list[st.roster.profile[ui]].wounds_max;
+            let d = wm.len().saturating_sub(alive);
+            wounds = wm.get(d..).map(|s| s.to_vec()).unwrap_or_default();
+            if wounds.len() < alive { wounds.resize(alive, 1); }
+        }
+        st.wounds.push(wounds);
         Rc::make_mut(&mut st.radii).push(u.radii);
         Rc::make_mut(&mut st.base_turns).push(u.base_turns);
         let auras = u.kits.iter().map(|k| [k.auras.clone(), k.carries.clone()].concat()).collect();
@@ -1411,9 +1419,11 @@ pub(crate) fn state_of(
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear(); // no regiment pose: the state every record before them builds
     }
+    let cast_log = st.cast_events.len();
     for i in 0..n {
         crate::caster_group::sync(&mut st, i, rules_epoch);
     }
+    st.cast_events.truncate(cast_log);
     st.attached = Rc::new(
         attached_keys
             .iter()

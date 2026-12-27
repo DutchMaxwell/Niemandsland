@@ -41,7 +41,7 @@ fn profiles(system: &str) -> Rc<Profiles> {
 fn board(system: &str) -> State {
     let mut st = four_unit_line();
     let keys = vec!["a".to_string(), "ah".to_string(), "b".to_string(), "bh".to_string()];
-    let index = keys.iter().enumerate().map(|(i, k)| (k.clone(), i)).collect();
+    let index: HashMap<String, usize> = keys.iter().enumerate().map(|(i, k)| (k.clone(), i)).collect();
     st.roster = Rc::new(Roster { keys, index, profile: vec![0, 1, 1, 1] });
     st.profiles = profiles(system);
     st.round = 1;
@@ -271,4 +271,156 @@ fn a_mage_council_regiment_is_a_caster_group_at_246() {
     let old = reload(&st, "aofr", E - 1, false);
     assert!(!unit_eligible(&old, 0, E - 1), "below 246 the book is unchanged");
     assert_eq!(old.casts[0], 4);
+}
+
+fn three_carriers(system: &str, epoch: u32) -> State {
+    let mut st = board(system);
+    st.wounds[0] = vec![1, 1, 1];
+    st.positions[0].truncate(3);
+    st.alive[0] = 3;
+    st.casts[0] = 3;
+    st.caster_bearer[0] = Some(0);
+    st.caster_committed[0] = true;
+    st.command_epoch = epoch;
+    st
+}
+
+#[test]
+fn a_volley_that_kills_every_carrier_retires_the_pool_at_once() {
+    let mut st = three_carriers("gf", E);
+    crate::sim::land_wounds_with(&mut st, 0, 3, false, E);
+    assert_eq!(st.alive[0], 0);
+    assert_eq!(bearer(&st, 0, E), None, "the dead group keeps no bearer");
+    assert_eq!(st.casts[0], 0, "the dead group keeps no pool");
+    assert!(committed(&st, 0, E), "the commitment flag is preserved");
+    assert!(st.cast_events.iter().any(|e| {
+        e.get("rule").and_then(|v| v.as_str()) == Some("Caster Group")
+            && e.get("log").and_then(|v| v.as_str()).is_some_and(|l| l.contains("retired"))
+    }), "the retirement is logged: {:?}", st.cast_events);
+
+    let mut old = three_carriers("gf", E - 1);
+    crate::sim::land_wounds_with(&mut old, 0, 3, false, E - 1);
+    assert_eq!(old.casts[0], 3, "below 246 the unit-level pool stays");
+    assert_eq!(old.caster_bearer[0], None, "the removed bearer slot stays cleared");
+}
+
+#[test]
+fn a_rout_of_two_living_carriers_retires_the_pool_at_once() {
+    let rout = |epoch: u32| {
+        let mut st = board("aof");
+        st.wounds[0] = vec![1, 1];
+        st.positions[0].truncate(2);
+        st.alive[0] = 2;
+        st.casts[0] = 2;
+        st.caster_bearer[0] = Some(0);
+        st.caster_committed[0] = true;
+        st.command_epoch = epoch;
+        st.wounds[0].clear();
+        st.positions[0].clear();
+        st.clear_models(0);
+        st.kits_drop(0);
+        st.alive[0] = 0;
+        st
+    };
+    let st = rout(E);
+    assert_eq!(bearer(&st, 0, E), None);
+    assert_eq!(st.casts[0], 0);
+    assert!(committed(&st, 0, E));
+    assert!(st.cast_events.iter().any(|e| {
+        e.get("rule").and_then(|v| v.as_str()) == Some("Caster Group")
+            && e.get("log").and_then(|v| v.as_str()).is_some_and(|l| l.contains("retired"))
+    }), "the rout is logged: {:?}", st.cast_events);
+
+    let old = rout(E - 1);
+    assert_eq!(old.caster_bearer[0], Some(0), "below 246 sync stays idle");
+    assert_eq!(old.casts[0], 2);
+}
+
+#[test]
+fn a_replacement_line_names_both_models_and_the_moved_tokens() {
+    let mut st = board("gf");
+    st.caster_bearer[0] = Some(0);
+    st.caster_committed[0] = true;
+    st.casts[0] = 3;
+    let before = st.clone();
+    let mut tray = crate::dice::Tray::supplied(vec![]);
+    crate::sim::land_wounds_with(&mut st, 0, 1, false, E);
+    assert_eq!(bearer(&st, 0, E), Some(0), "the next living model takes over");
+    let logs: Vec<String> = st.cast_events.iter().filter_map(|e| {
+        if e.get("rule").and_then(|v| v.as_str()) == Some("Caster Group") { e.get("log")?.as_str().map(String::from) } else { None }
+    }).collect();
+    assert_eq!(logs.len(), 1, "one replacement line: {:?}", logs);
+    assert!(logs[0].contains("model 1") && logs[0].contains("model 2")
+        && logs[0].contains("3 spell tokens"), "{:?}", logs[0]);
+    emit_logs(&before, &st, &mut tray);
+    let lines = tray.all_lines();
+    assert_eq!(lines.len(), 1, "the tray carries the core line once: {:?}", lines);
+    assert_eq!(lines[0].rule, "Caster Group");
+    assert_eq!(lines[0].text, logs[0]);
+}
+
+#[test]
+fn a_record_without_wounds_fills_the_living_rows_in_the_reader() {
+    let st = board("aof");
+    let mut plain = plain_of(&st);
+    plain["units"]["a"].as_object_mut().unwrap().remove("wounds");
+    plain["units"]["a"]["alive"] = serde_json::json!(3);
+    let mut cache = ProfileCache::new(profiles("aof"));
+    let mut roster = None;
+    let loaded = state_from_json_with_epoch(&plain.to_string(), &mut cache, &mut roster, E).expect("state");
+    assert_eq!(loaded.wounds[0], vec![1, 1, 1], "the reader fills one row per living model");
+    assert_eq!(bearer(&loaded, 0, E), Some(0), "the missing bearer recovers on those rows");
+    assert_eq!(loaded.casts[0], 4);
+}
+
+fn hero_profile(system: &str) -> Profile {
+    serde_json::from_value(serde_json::json!({
+        "unit_id": "hero", "name": "Acolyte", "quality": 4, "defense": 5, "tough": 1,
+        "wounds_max": [1], "model_count": 1, "special_rules": ["Hero", "Caster(2)"],
+        "game_system": system, "faction_folder": "battle_brothers", "caster_value": 2, "base_radius": 0.016
+    }))
+    .unwrap()
+}
+
+fn hero_board_and_statics(system: &str) -> (State, Vec<UnitStatic>) {
+    let mut st = board(system);
+    let keys = vec!["a".to_string(), "ah".to_string(), "b".to_string(), "bh".to_string()];
+    let index: HashMap<String, usize> = keys.iter().enumerate().map(|(i, k)| (k.clone(), i)).collect();
+    st.roster = Rc::new(Roster { keys, index: index.clone(), profile: vec![0, 1, 2, 2] });
+    let list = vec![profile(system), hero_profile(system), foe(system)];
+    let idx = HashMap::from([("a".to_string(), 0), ("ah".to_string(), 1), ("b".to_string(), 2), ("bh".to_string(), 2)]);
+    st.profiles = Rc::new(Profiles { list, index: idx });
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    st.casts = vec![2, 2, 0, 0];
+    st.caster_bearer[0] = Some(1);
+    st.caster_committed[0] = true;
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    let statics = st.profiles.list.iter().map(|p| UnitStatic::build_for(&mut reg, p, E)).collect();
+    (st, statics)
+}
+
+#[test]
+fn a_hero_with_its_own_caster_keeps_its_pool_through_a_group_cast_and_a_round_change() {
+    let (mut st, statics) = hero_board_and_statics("aof");
+    let c = crate::activation::CastInput {
+        seq: 0, caster: "a".into(), spell: "bolt".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, ..Default::default()
+    };
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let mut tray = crate::dice::Tray::supplied(vec![vec![1]]);
+    let mut shot = crate::dice::ShootResult::default();
+    let end = crate::sim::tray_cast(&statics, &mut st, 0, &c, &[("a".into(), 1)], crate::sim::Cover::Recorded(None), seams, &mut tray, &mut shot);
+    assert_eq!(end, crate::sim::CastEnd::Failed);
+    assert_eq!(st.casts[0], 1, "the group pays from its own pool");
+    assert_eq!(st.casts[1], 2, "the Hero's Caster(X) pool is untouched");
+    assert_eq!(bearer(&st, 0, E), Some(1));
+    st.wounds[0] = vec![1, 1, 1];
+    st.alive[0] = 3;
+    st.caster_bearer[0] = Some(0);
+    crate::rollout::round_start_refresh(&statics, &mut st, 0);
+    crate::rollout::round_start_refresh(&statics, &mut st, 1);
+    assert_eq!(st.casts[0], 3, "the group refills to its three living carriers");
+    assert_eq!(st.casts[1], 4, "the Hero refills its own Caster(2) pool");
+    assert_eq!(bearer(&st, 0, E), Some(0));
 }
