@@ -5357,18 +5357,20 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 
 
 ## GF Core Rules v3.6.1 p.1, Dangerous Terrain. The core samples the standing bases.
-## A living model without a node adds wounds to the joined total but cannot trigger the test.
+## A living model without a node adds wounds to the joined total but cannot trigger the test. Each row says whether
+## its own unit flies: the core asks a regiment block member by member (AoF: Regiments v3.6.1 p.16).
 func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
+	var flies := func(u: GameUnit) -> bool: return u.has_special_rule("Flying")
 	var flags := {"aircraft": is_aircraft(unit), "reserve": off_field(unit),
 		"embarked": army_manager != null and army_manager.transport_of(unit) != null,
-		"flying": unit.has_special_rule("Flying"), "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
+		"flying": flies.call(unit), "block": _is_regiment(unit), "debuff": CoreActivation.chain_has_special_rule(unit, "Dangerous Terrain")}
 	var rows := PackedFloat64Array()
 	for model: ModelInstance in unit.get_alive_models_with_attached():
 		var placed := is_instance_valid(model.node)
 		var pos := model.node.global_position if placed else Vector3.ZERO
 		var radius := model_base_radius_m(model) if placed else 0.0
 		rows.append_array(PackedFloat64Array([pos.x, pos.y, pos.z, radius,
-			model.wounds_max, model.wounds_current, int(placed)]))
+			model.wounds_max, model.wounds_current, int(placed), int(flies.call(model.unit if model.unit != null else unit))]))
 	return CoreActivation.rules_core().standing_dangerous(rows, flags, AiActRecorder.rules_epoch, terrain_type_at)
 
 
@@ -5865,7 +5867,7 @@ func _has_los(unit: GameUnit, target_unit: GameUnit) -> bool:
 
 ## Set each model node to its planned world position (Y preserved) + broadcast the batch. `models` is the
 ## node-filtered list the positions were planned from (_moving_models), so indices align 1:1.
-func _apply_model_positions(models: Array, new_positions: Array, floors: Array = []) -> void:
+func _apply_model_positions(models: Array, new_positions: Array, floors: Array = [], pose: Dictionary = {}) -> void:
 	var batch: Array = []
 	for i in range(mini(models.size(), new_positions.size())):
 		var node := (models[i] as ModelInstance).node
@@ -5884,8 +5886,12 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 			batch.append(node.global_position.y)
 			batch.append(node.global_position.z)
 	if _preview_depth == 0:   # a preview puts the members back itself (regiments reach none yet: "moves by hand")
-		RegimentTray.follow_landing(models)
-		RegimentTray.broadcast_poses(network_manager, models)   # the members are tray children: the batch cannot reach them
+		# Send one reliable tray update, including the resolved facing before the next strike.
+		if pose.is_empty():
+			RegimentTray.follow_landing(models)
+			RegimentTray.broadcast_poses(network_manager, models)
+		else:
+			RegimentTray.stand_at_core_pose(models, pose, network_manager)
 	if _preview_depth == 0 and network_manager != null and not batch.is_empty() \
 			and network_manager.has_method("broadcast_move_batch"):
 		network_manager.broadcast_move_batch(batch)

@@ -34,6 +34,15 @@ func test_a_list_of_another_system_is_refused_before_anything_is_stored() -> voi
 	assert_array(_texts(m)).is_equal(["Import refused: Ratmen is a list for Age of Fantasy, this table plays Grimdark Future: Firefight."])
 
 
+func test_a_matching_list_cannot_start_loading_before_the_network_manager_exists() -> void:
+	var m := _main()
+	m.opr_army_manager.table_system = "aof"
+	await m._on_opr_army_imported(_army("aof", "Ratmen"), 1)
+	assert_int(m.opr_army_manager.armies.size()).is_equal(0)
+	assert_int(m.opr_army_manager.game_units.size()).is_equal(0)
+	assert_array(_texts(m)).is_empty()
+
+
 func test_the_first_list_names_a_table_that_has_no_system() -> void:
 	var m := _main()
 	assert_bool(m._admit_list_system(_army("aofs", "Duelists"))).is_true()

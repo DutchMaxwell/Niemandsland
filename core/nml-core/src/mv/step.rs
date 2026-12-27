@@ -921,7 +921,7 @@ pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Ve
 /// block between two legs is walked by nobody, so every leg is read on its own and their lengths add up.
 pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<Vec<[f64; 2]>>], budget_in: f64, hero_attach: bool, rules_epoch: u32) -> Landing {
     let flying = acting_rules(state, si, rules_epoch).iter().any(|r| r == "Flying");
-    let ledges_w = world_ledges_of(t, flying, rules_epoch);
+    let (ledges_w, over) = (world_ledges_of(t, flying, rules_epoch), crate::sim::over_dangerous(state, si, rules_epoch));
     let movers: Vec<Mover> = movers_of(state, si).into_iter().filter(|m| hero_attach || m.unit == si).collect();
     // `movers` is host first, then each joined hero (`movers_of`), the order a chain placement sends its trails in.
     let legs_of = |i: usize| legs.get(i).map_or(&[][..], |l| l.as_slice());
@@ -942,7 +942,7 @@ pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<
             // Rules 3.6 (`EPOCH_73_V36`), as the move solver's `crosses_dangerous` and `Landing::dangerous`:
             // a model whose own walked move is over 6" and meets an Unstable ruin takes the same test.
             let walked_in = legs_of(i).iter().flat_map(|leg| leg.windows(2)).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum::<f64>() / IN2M;
-            !flying && (crosses(terrain::is_dangerous)
+            !over.contains(&movers[i].unit) && (crosses(terrain::is_dangerous)
                 || (rule_on(rules_epoch, EPOCH_73_V36) && walked_in > UNSTABLE_MOVE_IN + UNSTABLE_SLACK_IN && crosses(terrain::is_unstable)))
         }).collect(),
         trails: inch.into_iter().map(|own| own.concat()).collect(),
@@ -2975,7 +2975,7 @@ pub(crate) mod tests {
     /// A 6x4 ft board with ONE painted DANGEROUS cell at the origin. `type_at`
     /// indexes `floor(x / cell_m + half_grid)`, and a 72"x48" table's grid is 30
     /// cells wide, so the cell holding world (0, 0) is (15, 15).
-    fn dangerous_board() -> Terrain {
+    pub(crate) fn dangerous_board() -> Terrain {
         Terrain::build(&PlainTerrain {
             cells: vec![[15.0, 15.0, terrain::DANGEROUS as f64]],
             sandbox: Vec::<Obb>::new(),

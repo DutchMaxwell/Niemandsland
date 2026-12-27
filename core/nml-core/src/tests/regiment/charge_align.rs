@@ -165,13 +165,14 @@ fn fight_on(st: State, epoch: u32, rules: &[&str], t: &Terrain) -> (State, Vec<S
 
 /// As `fight_on`; with `hero` unit 3 stands in the fight too, joined to the target.
 fn fight_as(st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool) -> (State, Vec<String>) {
-    fight_out(st, epoch, rules, t, hero, [None, None], |_, _, faces| {
+    let (after, log, _) = fight_out(st, epoch, rules, t, hero, [None, None], |_, _, faces| {
         let mut rolled = vec![1; faces];
         if hero && faces == 11 {
             rolled[10] = 6; // the test of the joined Hero passes, so he is left standing
         }
         rolled
-    })
+    });
+    (after, log)
 }
 
 /// `fight_with` where `face(kind, target)` names what every die of a roll shows; `placed` is the player's own drop of "a".
@@ -181,12 +182,13 @@ pub(super) fn fight_rolling(st: State, epoch: u32, rules: &[&str], placed: Optio
 
 /// `fight_rolling` where the table also names a question of the melee (`ask`), after the declaration.
 pub(super) fn fight_asking(st: State, epoch: u32, rules: &[&str], placed: Option<Input>, ask: Option<Input>, mut face: impl FnMut(&str, i64) -> u8) -> (State, Vec<String>) {
-    fight_out(st, epoch, rules, &board(), false, [placed, ask], |kind, target, faces| vec![face(kind, target); faces])
+    let (after, log, _) = fight_out(st, epoch, rules, &board(), false, [placed, ask], |kind, target, faces| vec![face(kind, target); faces]);
+    (after, log)
 }
 
 /// The fight behind all of these: `around` holds the inputs before and after the declaration, `roll(kind, target, faces)`
-/// the dice of one roll.
-fn fight_out(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool, around: [Option<Input>; 2], mut roll: impl FnMut(&str, i64, usize) -> Vec<u8>) -> (State, Vec<String>) {
+/// the dice of one roll. Returns the state after it, its log and what the table is told to stand anew.
+fn fight_out(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool, around: [Option<Input>; 2], mut roll: impl FnMut(&str, i64, usize) -> Vec<u8>) -> (State, Vec<String>, Vec<crate::sim::Landing>) {
     const NAMES: [&str; 4] = ["a", "b", "c", "d"];
     let n = if hero { 4 } else { 3 };
     let system = st.profiles.list[0].game_system.clone();
@@ -219,7 +221,7 @@ fn fight_out(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool,
     loop {
         match step_activation(&statics, &st, "a", t, seams, &inputs, true) {
             ActStep::NeedRoll { faces, kind, target, .. } => inputs.push(Input::Faces(roll(kind, target, faces))),
-            ActStep::Done { state, lines, .. } => return (state, lines.into_iter().map(|l| l.text).collect()),
+            ActStep::Done { state, lines, landings, .. } => return (state, lines.into_iter().map(|l| l.text).collect(), landings),
             other => panic!("{other:?}"),
         }
     }
@@ -314,6 +316,16 @@ pub(super) fn no_room_in_front() -> State {
     start.positions[2] = slot_offsets(&[[BASE, BASE]; 5], 5).into_iter().map(|l| rank.to_world(l)).collect();
     start.alive[2] = 5;
     start
+}
+
+/// The target that turns onto its charger reaches the table with the pose it stands in then, so its tray turns with it.
+#[test]
+fn a_target_that_turned_lands_with_its_pose() {
+    let start = no_room_in_front();
+    let (after, _, landings) = fight_out(start.clone(), NEW, &[], &board(), false, [None, None], |_, _, faces| vec![1; faces]);
+    let turned: Vec<_> = landings.iter().filter(|l| l.unit == 1).map(|l| (l.pose, l.moved_to.clone())).collect();
+    assert_eq!(turned.first(), Some(&(after.regiment[1], after.positions[1].clone())), "{turned:?}");
+    assert_ne!(after.regiment[1], start.regiment[1]);
 }
 
 /// A rank of five stands an inch before the target's front, so no block fits flush between them. The charger comes past it

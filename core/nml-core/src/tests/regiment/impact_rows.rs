@@ -22,7 +22,7 @@ fn impact_dice(system: &str, epoch: u32, fatigued: bool) -> Vec<i64> {
     st.fatigued[0] = fatigued;
     let mut tray = Tray::seeded(27);
     let mut shot = ShootResult::default();
-    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
+    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, &ChargeClosest::default(), Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
     shot.rolls.iter().filter(|r| r.kind == "attack" && r.target == 2).map(|r| r.count).collect()
 }
 
@@ -48,7 +48,7 @@ fn impact_dice_with(epoch: u32, impact: i64, heavy: i64, entries: &[(&str, &[usi
     item_carriers(&mut st, 15, entries);
     let mut tray = Tray::seeded(27);
     let mut shot = ShootResult::default();
-    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
+    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, &ChargeClosest::default(), Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
     shot.rolls.iter().filter(|r| r.kind == "attack" && r.target == 2).map(|r| r.count).collect()
 }
 
@@ -89,7 +89,7 @@ fn impact_lines(epoch: u32, entries: &[(&str, &[usize])], hero_impact: i64) -> V
     item_carriers(&mut st, 15, entries);
     let mut tray = Tray::supplied(Vec::new());
     let mut shot = ShootResult::default();
-    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
+    impact_phase(&statics, &mut st, 0, 1, &mut tray, &mut shot, 7.0, &ChargeClosest::default(), Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
     tray.all_lines().into_iter().map(|l| l.text).filter(|l| l.contains("Impact(")).map(|l| l.split(" →").next().unwrap_or_default().to_string()).collect()
 }
 

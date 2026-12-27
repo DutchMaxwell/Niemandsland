@@ -1,0 +1,119 @@
+{
+  "id": "saurians",
+  "name": "Saurians",
+  "gameSystem": "aofr",
+  "forceOrg": true,
+  "pointsLimit": 1000,
+  "listPoints": 155,
+  "modelCount": 10,
+  "activationCount": 1,
+  "units": [
+    {
+      "id": "kpjfnHa",
+      "selectionId": "kpjfnHa-5",
+      "name": "Saurian Warriors",
+      "customName": "",
+      "size": 10,
+      "cost": 155,
+      "quality": 4,
+      "defense": 4,
+      "bases": {
+        "round": "32",
+        "square": "30"
+      },
+      "rules": [
+        {
+          "name": "Primal",
+          "label": "Primal"
+        },
+        {
+          "name": "Fearless",
+          "label": "Fearless"
+        }
+      ],
+      "items": [],
+      "weapons": [
+        {
+          "name": "Hand Weapon",
+          "type": "ArmyBookWeapon",
+          "range": 0,
+          "attacks": 1,
+          "count": 10,
+          "specialRules": [
+            {
+              "name": "Parry",
+              "type": "ArmyBookRule",
+              "rating": 1
+            }
+          ],
+          "label": "Hand Weapon"
+        }
+      ],
+      "loadout": [
+        {
+          "name": "Hand Weapon",
+          "type": "ArmyBookWeapon",
+          "range": 0,
+          "attacks": 1,
+          "count": 10,
+          "specialRules": [
+            {
+              "name": "Parry",
+              "type": "ArmyBookRule",
+              "rating": 1
+            }
+          ],
+          "label": "Hand Weapon"
+        }
+      ],
+      "upgrades": [
+        "D1",
+        "G1",
+        "Wo23Mo3E"
+      ],
+      "combined": false,
+      "joinToUnit": null,
+      "armyId": "BubhE1kUpgYbqZvW",
+      "role_tags": [
+        "melee",
+        "objective_holder"
+      ],
+      "selectedUpgrades": [
+        {
+          "upgrade": {
+            "uid": "K7vBaqU",
+            "variant": "upgrade",
+            "model": true,
+            "affects": {
+              "type": "up to",
+              "value": 3
+            },
+            "select": {
+              "type": "exactly",
+              "value": 1
+            },
+            "targets": [],
+            "isCommandGroup": true
+          },
+          "option": {
+            "uid": "7Z-Dh2z",
+            "label": "Sergeant",
+            "gains": [
+              {
+                "type": "ArmyBookRule",
+                "name": "Sergeant",
+                "count": 1
+              }
+            ],
+            "costs": [
+              {
+                "unitId": "kpjfnHa",
+                "cost": 5
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
