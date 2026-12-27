@@ -55,9 +55,10 @@ func _unit(player: int, uname: String, at: Array, rules: Array) -> GameUnit:
 
 ## Two models and their Hero in one rank, one enemy `gap` inches between the bases in front of the Hero (`hero_front`) or of
 ## the first of the squad.
-func _table(squad: Array, hero: Array, hero_front: bool, gap: float, player := 2, book := "high_elves") -> void:
-	_squad = _unit(player, "Squad", [Vector2(0, 0), Vector2(0, 1.5)], squad)
-	_hero = _unit(player, "Hero", [Vector2(0, 3)], ["Hero"] + hero)
+## `behind`: one file instead, the Hero as its last man.
+func _table(squad: Array, hero: Array, hero_front: bool, gap: float, player := 2, book := "high_elves", behind := false) -> void:
+	_squad = _unit(player, "Squad", [Vector2(0, 0), Vector2(-1.8, 0) if behind else Vector2(0, 1.5)], squad)
+	_hero = _unit(player, "Hero", [Vector2(-3.6, 0) if behind else Vector2(0, 3)], ["Hero"] + hero)
 	for u: GameUnit in [_squad, _hero]:
 		u.unit_properties["faction_folder"] = book
 	EquipmentDistributor.attach_hero_to_unit(_hero, _squad)
@@ -89,6 +90,24 @@ func test_the_member_with_the_distance_makes_the_charge_legal(squad: Array, hero
 		assert_bool(why.is_empty()).override_failure_message("%s %s at %d: %s" % [squad, hero, epoch, why]).is_equal(legal)
 
 
+## Nobody lends his reach. The Fast Hero in front could touch an enemy 15.5 inches away, but the squad cannot stay with him; the
+## Fast Hero at the end of the file is more than his 16 inches away, though the plain man in front is only 13. Neither the
+## table's check nor the player's automatic charge nor a charge the computer has picked goes through.
+func test_nobody_lends_his_reach(behind: bool, gap: float, test_parameters := [[false, 15.5], [true, 13.0]]) -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	_table([], FAST, not behind, gap, 2, "high_elves", behind)
+	assert_str(_sc.charge_illegal_why(_squad, _foe, 12.0)).is_not_empty()
+	assert_str(str(_sc.player_intent(_squad, AiDecision.Action.CHARGE, _foe).get("refused", ""))).is_not_empty()
+	assert_int(int(_picked_charge().get("action", -1))).is_not_equal(AiDecision.Action.CHARGE)
+
+
+## The computer's activation of the squad with a charge its search has picked.
+func _picked_charge() -> Dictionary:
+	_sc._planner_intent = {"unit": _squad, "round": 1, "target": _foe, "action": {"kind": AiDecision.Action.CHARGE},
+		"expectation": {"before": 0.4, "after": 0.5}, "why": "picked charge"}
+	return _sc._act(_squad)
+
+
 ## The computer carries out a charge its search has picked: the table declares it, the unit reaches the enemy, and nobody walks
 ## further than his own distance. The pick is handed in, because which move is best stays the search's free choice.
 func test_the_computer_charges_with_the_faster_member(squad: Array, hero: Array, hero_front: bool, limit: Array,
@@ -96,9 +115,7 @@ func test_the_computer_charges_with_the_faster_member(squad: Array, hero: Array,
 	AiActRecorder.rules_epoch = EPOCH
 	_table(squad, hero, hero_front, 13.0)
 	var was := [_at(_squad), _at(_hero)]
-	_sc._planner_intent = {"unit": _squad, "round": 1, "target": _foe, "action": {"kind": AiDecision.Action.CHARGE},
-		"expectation": {"before": 0.4, "after": 0.5}, "why": "picked charge"}
-	var report := _sc._act(_squad)
+	var report := _picked_charge()
 	assert_int(int(report.get("action", -1))).override_failure_message(str(report)).is_equal(AiDecision.Action.CHARGE)
 	assert_float(CoreActivation.melee_gap_in(_squad, _foe)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
 	for i in 2:
