@@ -55,6 +55,13 @@ class WireNet extends "res://scripts/network_manager.gd":
 		connected_peers.clear()
 		peer_to_slot.clear()
 		slot_to_peer.clear()
+		table_number.leave_room()
+
+	## What `_process` does with the messages held during a rebuild. This net stands outside the tree, nobody calls it there.
+	func hand_out_held() -> void:
+		while not _held_frames.is_empty() and not _table_is_rebuilding():
+			var held: Array = _held_frames.pop_front()
+			_deliver(held[0], held[1])
 
 	## Replay only the requested guest writes on a host without those local properties.
 	func replay_on_host(u: GameUnit, keys: Array, keep_previous := false) -> Array:
@@ -509,6 +516,7 @@ func seat_guest(timeout_s: float) -> void:
 	net.peer_to_slot = {1: 1, 2: 2}
 	net.slot_to_peer = {1: 1, 2: 2}
 	net.connected_peers.assign([2])
+	net.table_number.open_room()
 	main._owner_requests_instance().timeout_s = timeout_s
 
 

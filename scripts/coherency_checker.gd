@@ -57,6 +57,11 @@ class CoherencyResult:
 
 static var _core: Object = null
 
+static func _on_tray(model: ModelInstance, tray: RegimentTray) -> bool:
+	var node := model.node
+	return is_instance_valid(node) and node.get_parent() == tray and is_same(node.get_meta(RegimentTray.MEMBER_META, false), tray)
+
+
 ## The unit's coherency as the rules core judges it (`NmlCore.unit_coherency`, nml_core::coherency::unit_report): GF/AoF
 ## v3.6.0 p.11, one uninterrupted chain of 1" links and every model within its rules book's chain of all others (the
 ## core's `RulesRegistry.book_chain_in` for every unit: 9", an AoF: Skirmish unit 6"); p.12, 3" links between models at a
@@ -68,6 +73,11 @@ static func check_unit_coherency(game_unit: GameUnit) -> CoherencyResult:
 	var models = game_unit.get_alive_models_with_attached()
 	if models.size() <= 1:
 		return result
+	# A formed block moves as one piece. A vacant slot between survivors cannot break its coherency.
+	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		var tray := RegimentTray.host_tray(models[0].node)
+		if tray != null and UnitUtils.get_game_unit(tray) == game_unit and models.all(_on_tray.bind(tray)):
+			return result
 	var bases: Array = []
 	var lost: Array = []   # alive models whose node is gone: INF from everything, as the old table read them
 	for m in models:

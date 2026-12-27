@@ -86,6 +86,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         positions: vec![vec![[0.0, 0.0, 0.0]], vec![[12.0 * IN2M, 0.0, 0.0]]],
         wounds: vec![vec![1]; 2],
         radii: Rc::new(vec![vec![IN2M]; 2]),
+        base_turns: Rc::new(vec![Vec::new(); 2]),
         kits: Vec::new(),
         kit_names: Vec::new(),
         command_epoch: nml_core::acts::CURRENT_RULES_EPOCH,

@@ -631,6 +631,10 @@ pub struct State {
     pub positions: Vec<Vec<[f64; 3]>>,
     pub wounds: Vec<Vec<i64>>,
     pub radii: Rc<Vec<Vec<f64>>>,
+    /// Per living model, its base's turn in radians (Godot's `rotation.y`), slot-aligned with
+    /// `positions`/`wounds`/`radii`. An EMPTY list for a unit, or a missing one, means every
+    /// model stands straight (0).
+    pub base_turns: Rc<Vec<Vec<f64>>>,
     /// Tray-exact series S1: per living model, what the table's `casualty_order`
     /// reads (`Kit`), slot-aligned with `positions`/`wounds`/`radii`. An EMPTY
     /// list means the state carried none (every record before the key), and so
@@ -1142,6 +1146,70 @@ impl State {
     /// attached hero (its own roster slot) answers with its own base.
     pub fn base_shape(&self, i: usize) -> geom::BaseShape {
         self.profile(i).shape()
+    }
+    /// The footprint of model `model` of unit `i`: its oval base turned by its recorded base turn from
+    /// `PENDING_EPOCH_TURNED_OVAL_BASE` on; below it (or with no turn recorded) the unturned `base_shape`.
+    pub fn shape_at(&self, i: usize, model: usize) -> geom::BaseShape {
+        if !crate::acts::rule_on(self.command_epoch, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE) {
+            return self.base_shape(i);
+        }
+        match self.base_shape(i) {
+            geom::BaseShape::Oval { w_mm, d_mm, .. } => {
+                let yaw = self.base_turns.get(i).and_then(|t| t.get(model)).copied().unwrap_or(0.0);
+                geom::BaseShape::Oval { w_mm, d_mm, yaw: geom::base_turn(yaw as f32, self.command_epoch) }
+            }
+            other => other,
+        }
+    }
+    /// Drop model `slot` of unit `u` from both per-model lists, as a casualty does.
+    pub(crate) fn remove_model_at(&mut self, u: usize, slot: usize) {
+        if slot < self.radii[u].len() {
+            Rc::make_mut(&mut self.radii)[u].remove(slot);
+        }
+        if self.base_turns.get(u).is_some_and(|t| slot < t.len()) {
+            Rc::make_mut(&mut self.base_turns)[u].remove(slot);
+        }
+    }
+    /// Insert a revived model at `slot` of unit `u`: its radius `r`, and its turn 0 (straight) only
+    /// when the unit already carries a turn list.
+    pub(crate) fn insert_model_at(&mut self, u: usize, slot: usize, r: f64) {
+        Rc::make_mut(&mut self.radii)[u].insert(slot, r);
+        if let Some(len) = self.base_turns.get(u).map(Vec::len).filter(|&len| len > 0) {
+            Rc::make_mut(&mut self.base_turns)[u].insert(slot.min(len), 0.0);
+        }
+    }
+    /// Clear both per-model lists of unit `u` when it leaves the table.
+    pub(crate) fn clear_models(&mut self, u: usize) {
+        Rc::make_mut(&mut self.radii)[u].clear();
+        if self.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
+            Rc::make_mut(&mut self.base_turns)[u].clear();
+        }
+    }
+    /// Replace unit `u`'s model radii with a fresh full-strength list; fresh models stand straight
+    /// (empty turn list).
+    pub(crate) fn replace_models(&mut self, u: usize, radii: Vec<f64>) {
+        Rc::make_mut(&mut self.radii)[u] = radii;
+        if self.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
+            Rc::make_mut(&mut self.base_turns)[u].clear();
+        }
+    }
+    /// Add one new unit slot with no models yet; it carries no turns (absent means straight).
+    pub(crate) fn push_empty_models(&mut self) {
+        Rc::make_mut(&mut self.radii).push(Vec::new());
+    }
+    /// Permute the first `r` model slots of unit `u` by `perm` (new slot -> old slot), as
+    /// `align_restored_slots` does; a non-empty turn list moves with its radii.
+    pub(crate) fn permute_models(&mut self, u: usize, r: usize, perm: &[usize]) {
+        let old_r: Vec<f64> = self.radii[u][..r].to_vec();
+        for (new_slot, &old_slot) in perm.iter().take(r).enumerate() {
+            Rc::make_mut(&mut self.radii)[u][new_slot] = old_r[old_slot];
+        }
+        if self.base_turns.get(u).is_some_and(|t| !t.is_empty() && t.len() >= r) {
+            let old_t: Vec<f64> = self.base_turns[u][..r].to_vec();
+            for (new_slot, &old_slot) in perm.iter().take(r).enumerate() {
+                Rc::make_mut(&mut self.base_turns)[u][new_slot] = old_t[old_slot];
+            }
+        }
     }
     /// `BattleSim.sees` battle_sim.gd:683-686 — no matrix means everyone sees
     /// everyone; a present matrix defaults an unlisted key to `true`.

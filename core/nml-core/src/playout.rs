@@ -267,7 +267,7 @@ impl<'a> Policy<'a> {
             for action in self.policy_candidates(state, i, sc) {
                 let next = self.resolve(state, &action)?;
                 let s = if rich {
-                    let incoming = reply_threat_opts(self.statics, &next, player, self.seams.reply_opts());
+                    let incoming = reply_threat_opts(self.statics, &next, player, self.seams.reply_opts(Some(self.terrain)));
                     score_with(&next, self.statics, player, &incoming, self.fit)
                 } else {
                     score_with(&next, self.statics, player, NO_INCOMING, self.fit)

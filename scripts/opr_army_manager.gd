@@ -496,16 +496,32 @@ func form_regiment(game_unit) -> Regiment:
 	regiments[game_unit.unit_id] = regiment
 	# A landing can precede the end of the army tray drop. Seed the pool and
 	# picked indices from those same instances, including any partial wounds.
+	# A casualty parked before formation belongs to this tray, without a live slot.
+	for model: ModelInstance in game_unit.models:
+		if not model.is_alive and is_instance_valid(model.node):
+			_unpark_model(model.node, int(props.get("player_id", 1)))
+			set_model_alive_state(model.node, false)
+			model.node.reparent(tray)
+	refresh_regiment_pool(game_unit.unit_id, true)
+	return regiment
+
+
+## Formation and Reanimation already know which models survived. Count the host
+## without redistributing the wounds or including an attached Hero.
+func refresh_regiment_pool(unit_id: String, forming := false) -> void:
+	var regiment := regiments.get(unit_id) as Regiment
+	if regiment == null or (not forming and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
+		return
+	var game_unit := regiment.game_unit as GameUnit
 	var alive: Array = game_unit.get_alive_models()
 	var left := alive.map(func(m: ModelInstance) -> int: return m.wounds_current)
 	regiment.wounds_taken = Regiment.pool_max(_regiment_toughs(game_unit))
 	for wounds in left:
 		regiment.wounds_taken -= int(wounds)
-	regiment.picked = CoreActivation._regiment_picks(game_unit, alive, left)
+	regiment.picked = CoreActivation._regiment_picks(game_unit, alive, left, regiment.picked)
 	game_unit.unit_properties["regiment_wounds_taken"] = regiment.wounds_taken
 	if radial_menu_controller != null and radial_menu_controller.has_method("update_regiment_wound_token"):
 		radial_menu_controller.update_regiment_wound_token(game_unit, regiment.wounds_taken)
-	return regiment
 
 
 ## Rebuild a regiment movement-tray block on load: create the tray at the saved
@@ -734,6 +750,14 @@ static func _get_dead_shader() -> Shader:
 	return _dead_shader
 
 
+func _unpark_model(node: Node3D, player_id: int) -> void:
+	_restore_model_material(node)
+	_release_dead_slot(player_id, node)
+	if node.has_meta("revive_transform"):
+		node.global_transform = node.get_meta("revive_transform")
+		node.remove_meta("revive_transform")
+
+
 ## Park a dead loose model on its owner's tray (dead=true) or return it to its stored table spot
 ## (dead=false). Keeps the node visible + raycastable; the "deleted" meta gates it to revive-only.
 ## `unit_id` groups a unit's dead models into one contiguous block on the tray (G2); "" falls back to
@@ -754,11 +778,14 @@ func set_loose_model_dead(node: Node3D, player_id: int, dead: bool, unit_id: Str
 		if slot != Vector3.ZERO:
 			node.global_position = slot
 	else:
-		_restore_model_material(node)
-		_release_dead_slot(player_id, node)
-		if node.has_meta("revive_transform"):
-			node.global_transform = node.get_meta("revive_transform")
-			node.remove_meta("revive_transform")
+		_unpark_model(node, player_id)
+	# Rejoin after un-parking. A save already restored its exact slots before parking the dead.
+	if not dead or node.has_meta(RegimentTray.MEMBER_META):
+		var unit := UnitUtils.get_game_unit(node)
+		var host := unit.get_attached_to() as GameUnit if unit != null else null
+		var reg := regiments.get(host.unit_id) as Regiment if host != null else null
+		if reg != null and is_instance_valid(reg.tray):
+			reg.tray.reform_from_unit(host)
 	# Choke point (J9): every path that parks/un-parks a loose model runs through here, so token
 	# cleanup/re-derivation is driven once from this signal instead of at each call site.
 	loose_model_dead_changed.emit(node, dead)

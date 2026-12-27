@@ -440,6 +440,12 @@ fn walked(trail: &[[f64; 2]]) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Allowance { pub advance: f64, pub rush: f64, pub charge: f64, pub widened_by: Vec<String> }
 
+impl Allowance {
+    pub(crate) fn charge_reach(&self, rolled_in: f64, slack_in: f64) -> f64 {
+        self.charge + rolled_in + slack_in
+    }
+}
+
 /// The unit's `Allowance` at its activation start in `state`; Bounding is 0.0 here (gap G2).
 pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain) -> Allowance {
     let parts = [ADVANCE, RUSH, CHARGE].map(|k| band_parts(statics, state, state, si, k, None, 0.0, Cover::Board(terrain), seams, false));
@@ -605,9 +611,12 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
     let ti = ti.into();
     let si = standing_member(state, si, seams).unwrap_or(si);
     let us = &statics[state.roster.profile[si]];
+    // Versatile Reach moves only the models that have it, where the members move by their own rules.
+    let reaches = |u: usize| !model_allowance::by_member(state, u, seams.rules_epoch)
+        || statics[state.roster.profile[u]].versatile_reach_charge_in.is_some();
     let own = |k: i64, u: usize| BandParts {
         feat: if u != si { 0.0 } else if k == ADVANCE { feat[0] } else { feat[1] },
-        vr: if k == CHARGE { vr_in } else { 0.0 },
+        vr: if k == CHARGE && reaches(u) { vr_in } else { 0.0 },
         ..band_parts(statics, state, state, u, k, ti, bounding_in, Cover::Board(terrain), seams, false)
     };
     let at = |k: i64| model_allowance::slowest(state, si, seams.rules_epoch, |u| own(k, u).total());
@@ -922,7 +931,7 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 
 /// GF p.11: Difficult terrain caps the WHOLE unit once any model's path crosses it (or the unit carries the Difficult
 /// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres.
-fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
+pub(crate) fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
     let rules = &state.profile(si).special_rules;
     !rules.iter().any(|r| r == "Flying" || r == "Strider") && meets_difficult(state, si, terrain, paths, rules_epoch)
 }
@@ -975,7 +984,7 @@ fn straight_flight(path: &[[f64; 2]]) -> bool {
 /// Float noise of the distance check, in inches (the trail arrives as f32 world points).
 const MOVE_NOISE_IN: f64 = 1e-3;
 /// A player's own drop: the book gives no tolerance, 0.01" is float noise only.
-const PLAYER_DROP_SLACK_IN: f64 = 0.01;
+pub(crate) const PLAYER_DROP_SLACK_IN: f64 = 0.01;
 
 /// How far a placed model may stand from where the block's end pose puts it (our tray-layout slack).
 const PLACED_OFF_POSE_IN: f64 = 0.1;
@@ -1004,11 +1013,26 @@ fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Opt
     }
     let mut all = state.clone();
     for h in state.attached[si].clone() {
+        let (own_len, hero_len) = (all.positions[si].len(), all.positions[h].len());
         let at = std::mem::take(&mut all.positions[h]);
         all.positions[si].extend(at);
         let radii = std::rc::Rc::make_mut(&mut all.radii);
         let base = std::mem::take(&mut radii[h]);
         radii[si].extend(base);
+        let own_t = all.base_turns.get(si).map_or(0, Vec::len);
+        let hero_t = all.base_turns.get(h).map_or(0, Vec::len);
+        if own_t > 0 || hero_t > 0 {
+            if all.base_turns.len() < all.radii.len() {
+                std::rc::Rc::make_mut(&mut all.base_turns).resize(all.radii.len(), Vec::new());
+            }
+            let turns = std::rc::Rc::make_mut(&mut all.base_turns);
+            let mut merged = std::mem::take(&mut turns[si]);
+            merged.resize(own_len, 0.0);
+            let mut hero = std::mem::take(&mut turns[h]);
+            hero.resize(hero_len, 0.0);
+            merged.extend(hero);
+            turns[si] = merged;
+        }
     }
     Some(all)
 }
@@ -1239,7 +1263,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     let astray = || Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
     // From 205 a player's charge is judged as the computer's own: the search's end, or one as good (spec RG-16c).
     if let Some(ti) = drop.target.filter(|_| kind == CHARGE && judged_as_block_charge(state, si, seams, terrain)) {
-        match crate::mv::block::placed_charge(state, terrain, si, ti, &pose, full + slack_in, seams.rules_epoch) {
+        match crate::mv::block::placed_charge(state, terrain, si, ti, &pose, al.charge_reach(drop.bounding_in, slack_in), seams.rules_epoch) {
             Some(Ok(land)) => {
                 if crate::regiment_move::stood(state, si, to).is_some_and(|st| stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| st.positions[u].clone()).collect::<Vec<_>>())) {
                     return astray();
