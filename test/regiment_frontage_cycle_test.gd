@@ -138,7 +138,11 @@ func test_cycle_no_op_when_only_one_live_model() -> void:
 	assert_int(tray.frontage).is_equal(1)
 
 
-func test_cycle_preserves_tray_transform() -> void:
+func test_cycle_keeps_yaw_and_the_epoch_anchor(
+	epoch: int, test_parameters := [[199], [200]]
+) -> void:
+	var previous := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
 	var am := _army_manager()
 	var gu := _game_unit(10)
 	var tray := _formed_regiment(am, gu, 5)
@@ -146,10 +150,19 @@ func test_cycle_preserves_tray_transform() -> void:
 	tray.rotation.y = 0.75
 	var pos_before := tray.global_position
 	var rot_before := tray.rotation.y
+	var front_before: Vector3 = tray.core_pose().anchor
 
 	am.cycle_selected_regiment_frontage([tray])
+	AiActRecorder.rules_epoch = previous
 
-	assert_vector(tray.global_position).is_equal_approx(pos_before, APPROX)
+	assert_int(tray.frontage).is_equal(4)
+	if epoch < 200:
+		assert_vector(tray.global_position).is_equal_approx(pos_before, APPROX)
+	else:
+		# Ten models form three ranks instead of two. The centre moves back half a base.
+		assert_vector(tray.core_pose().anchor).is_equal_approx(front_before, APPROX)
+		var centre := pos_before - tray.facing_dir() * (CELL / 2)
+		assert_vector(tray.global_position).is_equal_approx(centre, APPROX)
 	assert_float(tray.rotation.y).is_equal_approx(rot_before, 0.0001)
 
 
