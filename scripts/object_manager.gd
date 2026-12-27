@@ -1526,7 +1526,6 @@ func _start_dragging(screen_pos: Vector2) -> void:
 		hover_changed.emit(null)
 	_drag_start_positions.clear()
 	_drag_start_rotations.clear()
-	_drag_turn = null
 	_drag_probe_top_y = SURFACE_PROBE_TOP_Y
 
 	# Measure-on-pickup ghost (UX polish): capture the origin silhouettes BEFORE the lift,
@@ -1578,12 +1577,21 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	drag_preview.emit(_drag_anchor_object)
 
 
+func _end_grab_turn() -> void:
+	if _turn_drop_id >= 0:
+		_is_rotating = false
+		if get_parent() != null and "_is_group_rotating" in get_parent():
+			get_parent()._is_group_rotating = false
+		commit_rotation_capture()
+
+
 func _stop_dragging() -> void:
 	# The drop ends the origin preview whatever else happens below (ghost is drag-scoped).
 	if pickup_ghosts != null:
 		pickup_ghosts.end()
 	clear_landing_preview()
 	if _is_dragging and not _selected_objects.is_empty():
+		_end_grab_turn()
 		# Check the same landing that undo and the network see. A refused drop
 		# restores the entire selection without a tutorial event or trail.
 		var moved := _drag_moved_at_all()
@@ -2312,26 +2320,8 @@ func _cancel_drag() -> void:
 	if not _is_dragging:
 		return
 
-	# Restore all objects to their original positions
-	var restore_batch: Array = []
-	for obj in _selected_objects:
-		if is_instance_valid(obj) and _drag_start_positions.has(obj):
-			obj.global_position = _drag_start_positions[obj]
-			if obj.has_meta("network_id"):
-				restore_batch.append(int(obj.get_meta("network_id")))
-				restore_batch.append(obj.global_position.x)
-				restore_batch.append(obj.global_position.y)
-				restore_batch.append(obj.global_position.z)
-			if obj.has_meta("drag_lift"):   # set down: the height reading must not take the lift off again
-				obj.remove_meta("drag_lift")
-			# Re-enable physics for rigid bodies
-			if obj is RigidBody3D:
-				obj.freeze = false
-
-	# The drag was streamed to the peers (~20 Hz, lifted): tell them the objects are back where they started,
-	# otherwise the other table keeps the last streamed position (the drop branch is skipped after a cancel).
-	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
-		_network_manager.broadcast_move_batch(restore_batch)
+	_end_grab_turn()
+	_restore_drag_start(_drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray))
 
 	# Cancelled = no move executed: the live ribbons vanish, nothing is committed.
 	if move_trails != null:
@@ -2340,17 +2330,7 @@ func _cancel_drag() -> void:
 		pickup_ghosts.end()
 	clear_landing_preview()
 
-	_is_dragging = false
-	_move_broadcast_timer = 0.0
-	_coherency_update_timer = 0.0
-	_drag_start_positions.clear()
-	_drag_start_rotations.clear()
-	_drag_turn = null
-	_drag_anchor_position = Vector3.ZERO
-	_drag_anchor_object = null
-	_drag_path_points = PackedVector2Array()
-	_strict_cap_meters = 0.0
-	_destroy_drag_line()
+	_reset_drag_state()
 
 
 # ===== Path painting helpers (move trails) =====
@@ -5821,7 +5801,6 @@ func _turn_refused(before: Dictionary) -> bool:
 		for obj in _drag_start_positions:
 			if is_instance_valid(obj) and obj is RegimentTray:
 				CoreActivation.preview_block(get_parent(), obj, true)
-		return false
 	if before.is_empty() or not _selection_refused(before.keys(), true, before):
 		return false
 	for piece in before:

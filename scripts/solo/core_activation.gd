@@ -4685,7 +4685,7 @@ static func close_session(main, unit_id: String) -> void:
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core != null:
 		core.release(int(_sessions[unit_id]["handle"]))
-	var tray: RegimentTray = _sessions[unit_id].get("block_tray")
+	var tray: Variant = _sessions[unit_id].get("block_tray")
 	if is_instance_valid(tray):
 		tray.path_preview = {}
 	if not _sessions[unit_id].get("start_trays", []).is_empty() and main != null and main.undo_manager != null:
@@ -5040,7 +5040,7 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 	# Naming a charge target aligns the last accepted pose. A new release proposes one more leg.
 	var path := {}
 	var target_id: String = drop.get("target", "")
-	if core != null and drop.has("pose") and _sessions[gu.unit_id].has("block_tray") and not whole_unit_shaken(gu) \
+	if core != null and drop.has("pose") and is_instance_valid(_sessions[gu.unit_id].get("block_tray")) and not whole_unit_shaken(gu) \
 			and (target_id.is_empty() or AiActRecorder.rules_epoch >= BLOCK_CHARGE_ALIGN):
 		path = _block_path(main, _sessions[gu.unit_id].block_tray, drop.mode, drop.pose if target_id.is_empty() else {}, target_id)
 		if not path.get("ok", false) and main.object_manager._strict_movement_enforced():
@@ -5251,11 +5251,13 @@ static func _restore_drop(s: Dictionary, d: Dictionary) -> void:
 		+ ([row] if row is Dictionary else [])
 	for k in DROP_STATE_KEYS:
 		s.erase(k)
-	for k in (d.get("state", {}) as Dictionary):
-		s[k] = d["state"][k]
-	var tray: RegimentTray = s.get("block_tray")
+	s.merge(d.get("state", {}), true)
+	var tray: Variant = s.get("block_tray")
 	if is_instance_valid(tray) and tray.is_inside_tree():
-		preview_block(tray.get_node_or_null("/root/Main"), tray)
+		var main: Node = tray.get_node_or_null("/root/Main")
+		preview_block(main, tray)
+		if d.has("withdrawn") and main != null and main.undo_manager != null:
+			main.undo_manager.drop_gone_actions()
 
 
 ## Takes back one drop's placement in the moving unit's open session first, then in its host's: restores the
@@ -5284,11 +5286,6 @@ static func forget_drop(unit: GameUnit, drop_id: int, redo: Variant = null) -> b
 				redo[unit] = {"base": drops[i - 1], "before": d, "after": _drop_snapshot(s, drop_id), "handle": s.handle}
 			d["withdrawn"] = true
 			_restore_drop(s, d)
-			var tray: RegimentTray = s.get("block_tray")
-			if is_instance_valid(tray) and tray.is_inside_tree():
-				var main := tray.get_node_or_null("/root/Main")
-				if main != null and main.undo_manager != null:
-					main.undo_manager.drop_gone_actions()
 			drops.remove_at(i)
 			if drops.is_empty():
 				s.erase("drops")

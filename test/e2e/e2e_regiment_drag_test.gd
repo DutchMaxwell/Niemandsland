@@ -193,6 +193,20 @@ func _placements_for(guards: GameUnit) -> Array:
 	return tape.filter(func(e: Dictionary) -> bool: return e.t == "placed")
 
 
+func test_close_after_the_regiment_tray_was_freed() -> void:
+	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
+	var unit := UnitUtils.get_game_unit(blocks[0])
+	_pivot(blocks[0], [30.0])
+	var session: Dictionary = CoreActivation._sessions[unit.unit_id]
+	var drop_id: int = session.drops.back().id
+	_main.object_manager.select_objects([])
+	blocks[0].free()
+	CoreActivation.forget_drop(unit, drop_id)
+	assert_array(session.get("drops", [])).is_empty()
+	CoreActivation.close_session(_main, unit.unit_id)
+	assert_bool(CoreActivation.session_open(unit.unit_id)).is_false()
+
+
 func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	epoch: int,
 	degrees: float,
@@ -1195,8 +1209,28 @@ func test_redo_checks_the_live_march_before_turning_the_tray() -> void:
 	_same(tray, straight)
 
 
-func test_one_grab_one_turn_undo(paid: bool, test_parameters := [[false], [true]]) -> void:
-	var tray := (await _on_table(22.0, ObjectManager.MovementCap.ADVANCE, 201))[0]
+func test_one_grab_one_turn_undo(
+	paid: bool,
+	delay: int,
+	deploy: bool,
+	cancel: bool,
+	test_parameters := [
+		[false, -1, false, false],
+		[true, -1, false, false],
+		[false, 0, false, false],
+		[true, 3, false, false],
+		[false, 0, true, false],
+		[false, 3, true, false],
+		[false, 3, true, true]
+	]
+) -> void:
+	var tray: RegimentTray
+	if deploy:
+		tray = await _import_block(1)
+		AiActRecorder.rules_epoch = 199
+		await Boot.settle(get_tree(), 4)
+	else:
+		tray = (await _on_table(22.0, ObjectManager.MovementCap.ADVANCE, 201))[0]
 	var unit := UnitUtils.get_game_unit(tray)
 	var om: ObjectManager = _main.object_manager
 	var cam := _main.get_viewport().get_camera_3d()
@@ -1222,9 +1256,33 @@ func test_one_grab_one_turn_undo(paid: bool, test_parameters := [[false], [true]
 	om._unhandled_input(key)
 	assert_float(rad_to_deg(angle_difference(yaw, tray.rotation.y))).is_equal_approx(55.0, 0.1)
 	await _snap([tray])
-	om._stop_dragging()
+	if delay >= 0:
+		key.pressed = true
+		om._unhandled_input(key)
+		om._process(0.2)
+	if cancel:
+		om._cancel_drag()
+	else:
+		om._stop_dragging()
+	if delay >= 0:
+		cam.global_position += Vector3(0.1, 0, 0.1)
+		if delay:
+			await Boot.settle(get_tree(), delay)
+		key.pressed = false
+		om._unhandled_input(key)
 	await Boot.settle(get_tree(), 3)
-	assert_float(rad_to_deg(angle_difference(yaw, tray.rotation.y))).is_equal_approx(90.0, 0.1)
+	if cancel:
+		_same(tray, pickup)
+		assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
+		return
+	assert_float(rad_to_deg(angle_difference(yaw, tray.rotation.y))).is_equal_approx(
+		55.0 if delay >= 0 else 90.0, 0.1
+	)
+	if deploy:
+		assert_str(om.undo_manager.undo_for(peer)).starts_with("Rotate")
+		_same(tray, pickup)
+		assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
+		return
 	var rows := _placements_for(unit)
 	assert_array(rows).has_size(1)
 	if not rows.is_empty():
