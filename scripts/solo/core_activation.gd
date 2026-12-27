@@ -5997,7 +5997,8 @@ static func charge_close_in(main, charger: GameUnit, target: GameUnit) -> Array:
 	if h == 0:
 		return []
 	var core: Object = sc._core_node_ready()
-	var r: Dictionary = core.charge_close_in(h, charger.unit_id, target.unit_id, origins, sc.last_move_budget_in,
+	var r: Dictionary = core.charge_close_in(h, charger.unit_id, target.unit_id, origins,
+		sc.last_move_budget_in if sc.last_move_budget_own.is_empty() else sc.last_move_budget_own,
 		AiActRecorder.rules_epoch)
 	core.release(h)
 	return _land_core_moves(main, charger, r, "charge close-in")
@@ -6075,7 +6076,8 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 		player := false) -> Dictionary:
 	var core: Object = sc._core_node_ready()
 	var target_id := target.unit_id if target != null else ""
-	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target_id, band_in,
+	var each_own := kind == CAP_CHARGE and not sc._charge_own.is_empty()
+	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target_id, sc._charge_own if each_own else band_in,
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 	const CAP := SoloController.DIFFICULT_MOVE_CAP_IN
 	if player or kind not in [CAP_ADVANCE, CAP_RUSH] or not r.get("ok", false) or not r["moved"] or r["budget_in"] <= CAP:
@@ -6135,6 +6137,7 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
 			"radius_m": SoloController.model_base_radius_m(models[i])})
 	sc.last_move_budget_in = float(r["budget_in"])
+	sc.last_move_budget_own = r.get("budget_own", {})
 	sc.last_move_climb_in = float(r["climb_in"])
 	sc.last_core_snap_in = float(r["snap_in"]) if r.get("snap_in") != null else 0.0
 	sc.last_dangerous_dice = int(n["dangerous_dice"])
@@ -6183,12 +6186,17 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 ## attackers-side Rapid Charge grant as the core's charge reads it (`rapid_mark_in`; a Mark, or a spell debuff such as World
 ## of Pain), then the target's Melee Shrouding (`charge_band`; `shroud` = [penalty_in, floor_in] or []). `versatile_in`: the
 ## Versatile Reach inches that would reach it from there, in none of the bands. The reach board carries spell records, the
-## moved-this-round stamp and the round. No board: `band_in` unchanged.
-static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float) -> Dictionary:
-	var out := {"rapid_mark_in": 0.0, "charge": band_in, "charge_band": band_in, "shroud": [], "versatile_in": 0.0}
+## moved-this-round stamp and the round. No board: `band_in` unchanged. `gap_in`: the gap the band is held against.
+## Where a joined Hero and his squad charge each their own distance, `band_in` may be {unit key: inches}; the numbers are
+## then those of the one with the most to spare, `charge_own` has each one's band, `picked_own` each one's `band_in` with
+## Versatile Reach picked.
+static func charge_band_vs(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: Variant) -> Dictionary:
+	var far := far_in(band_in)
+	var out := {"rapid_mark_in": 0.0, "charge": far, "charge_band": far, "shroud": [], "versatile_in": 0.0}
 	var core := _reach_board(sc) if unit != null and target != null else null
 	if core == null:
 		return out
+	out["gap_in"] = melee_gap_in(unit, target)
 	var r: Dictionary = core.charge_vs_board(unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch)
 	if bool(r.get("ok", false)):
 		out.merge(r, true)
@@ -6531,13 +6539,18 @@ static func charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit, b
 	return out
 
 
+## The furthest any model goes: `band_in` is inches for the whole unit, or {unit key: inches}.
+static func far_in(band_in: Variant) -> float:
+	return float((band_in as Dictionary).values().max()) if band_in is Dictionary else float(band_in)
+
+
 ## The charge declaration gate (`NmlCore.charge_gate`): the rules core judges Aircraft, the band, the p.11 difficult cap
 ## and - when those pass - the executable corridor, on the board as it stands. `band_in` is the caller's charge reach with
 ## Melee Shrouding and the attackers-side Rapid Charge grant folded (`charge_band_vs` / `activation_bands`), `gap_in` its nearest base-to-base gap. A pair with no
 ## live shapes skips the corridor, as `charge_reach` does. Answers the door's dictionary (`clause` "" = legal); `ok` false
 ## (no board) answers clause "core". Pure read on models, RNG, decisions and move caches. `h`: the caller's open board (it
 ## frees it), 0 = capture one here.
-static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float, gap_in: float, h := 0) -> Dictionary:
+static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: Variant, gap_in: float, h := 0) -> Dictionary:
 	var own := h == 0
 	if own:
 		h = capture_sc(sc)
@@ -6550,7 +6563,7 @@ static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, ba
 		if own:
 			core.release(h)
 	if not bool(r.get("ok", false)):
-		return {"ok": false, "clause": "core", "probed": false, "reachable": false, "effective_band_in": band_in,
+		return {"ok": false, "clause": "core", "probed": false, "reachable": false, "effective_band_in": far_in(band_in),
 			"reason": str(r.get("reason", "the core could not read the board"))}
 	return r
 

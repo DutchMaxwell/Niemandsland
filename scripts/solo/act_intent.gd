@@ -12,6 +12,7 @@ extends RefCounted
 ## `goal`             : Vector3 world point the move steers toward.
 ## `band_in`          : inches available for an ADVANCE/RUSH this activation (0 for HOLD/CHARGE).
 ## `charge_band_in`   : the melee-shrouding-adjusted CHARGE reach (0 unless action == CHARGE).
+## `charge_own`       : {unit key: inches} where a joined Hero and his squad charge each their own distance, else {}.
 ## `shoot`            : whether the decided action opens the shooting gate at all.
 ## `shoot_range_in`   : longest weapon range in inches (0 = no ranged weapon).
 ## `quick_shot`       : true when the unit may shoot after a RUSH (army-book Quick Shot).
@@ -25,6 +26,7 @@ static func make(unit: GameUnit, action: int, target: GameUnit, goal: Vector3, b
 	return {
 		"unit": unit, "action": action, "target": target, "goal": goal, "band_in": band_in,
 		"charge_band_in": float(extra.get("charge_band_in", 0.0)),
+		"charge_own": extra.get("charge_own", {}),
 		"shoot": shoot, "shoot_range_in": float(extra.get("shoot_range_in", 0.0)),
 		"quick_shot": bool(extra.get("quick_shot", false)),
 		"enemy_dist_in": float(extra.get("enemy_dist_in", 0.0)),
