@@ -654,7 +654,9 @@ pub fn land_wounds_with(state: &mut State, ti: usize, left: i64, exact: bool, ru
     } else {
         Vec::new()
     };
-    land_wounds_in_order(state, ti, left, order)
+    let left = land_wounds_in_order(state, ti, left, order);
+    crate::caster_group::sync(state, ti, rules_epoch);
+    left
 }
 
 /// `land_wounds_with`'s landing loop over an explicit removal `order` (empty = slot 0 first).
@@ -863,6 +865,7 @@ fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams:
             None => land_deadly_counted(state, ti, 1, x, seams, forced_n),
         };
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -898,6 +901,7 @@ pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut
         }
         left -= 1 - land_wounds_in_order(state, u, 1, vec![i]);
     }
+    crate::caster_group::sync(state, ti, rules_epoch);
     tray.say(|| LogLine { rule: "wound_alloc", category: Category::Combat, side: state.player[ti],
         text: format!("{}: the owner allocates {} wound{}", state.key(ti), alloc.used, if alloc.used == 1 { "" } else { "s" }), detail: None });
     left
@@ -1276,6 +1280,7 @@ fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64
     for &m in &chain {
         state.alive[m] = state.positions[m].len() as i64;
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -2436,6 +2441,7 @@ fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) 
     next.wounds[u].insert(0, back);
     next.positions[u].insert(0, spot);
     next.insert_model_at(u, 0, r);
+    crate::caster_group::inserted_front(next, u);
     next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
     next.alive[u] = next.positions[u].len() as i64;
 }
@@ -14208,6 +14214,11 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
             );
         }
     }
+    if crate::caster_group::commit(state, ci, seams.rules_epoch) {
+        if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
+            cast_say(tray, side, format!("Caster Group: model {} of {} is the caster for the rest of the game.", b + 1, caster));
+        }
+    }
     tray.owner_next(Some(ci));
     let faces = tray.roll(1);
     let hit = crate::dice::faces_to_hits(&faces, target as u8) > 0;
@@ -14684,6 +14695,9 @@ fn tray_spell_damage(
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
     let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
+    if model_landed.is_some() {
+        crate::caster_group::sync(state, ti, seams.rules_epoch);
+    }
     let w = if model_landed.is_some() { 0 } else { w };
     let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
     let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, &shot.deadly_groups), tray) } else { None };
@@ -17670,6 +17684,7 @@ fn resolve_with(
     // The skirmish Falling rule: the unit's (alive, wounds) before its first fall wound, for the end-of-activation test.
     let mut fall_morale_due: Option<(i64, i64)> = None;
     // One-core P3: a supplied placement IS the move — every model lands where the player put it.
+    let mut by_hand: Option<crate::activation::PlacedCharge> = None;
     if let Some(p) = placed {
         // One-core P3 step 61: the walked paths the tray carries become the move's landing, so the Dangerous test
         // below reads each model's route, not only its end (`dangerous_dice`'s end-only arm); a climb names its rule.
@@ -17698,6 +17713,12 @@ fn resolve_with(
                 &crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), ..Default::default() }),
             _ => Vec::new(),
         };
+        // A Charge put there by hand pays its last step, unless the players had the movement limit off: then it is free.
+        if let (Cover::Board(t), Some(ti), CHARGE, false) = (cover, ci, kind, dice.as_ref().is_some_and(|d| d.0.placed_free())) {
+            let drop = crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), bounding_in,
+                target: Some(ti), named: true, ..Default::default() };
+            by_hand = crate::activation::PlacedCharge::of(statics, &next, si, seams, t, &drop);
+        }
         if seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si) {
             let mut at = host_n;
             for h in next.attached[si].clone() {
@@ -17762,6 +17783,7 @@ fn resolve_with(
                         // they are lost.
                         let (take, models) = (w.min(next.wounds[si].get(slot).copied().unwrap_or(0)), next.positions[si].len());
                         land_wounds_in_order(&mut next, si, take, vec![slot]);
+                        crate::caster_group::sync(&mut next, si, seams.rules_epoch);
                         if next.positions[si].len() < models {
                             gone.push(m);
                         }
@@ -19026,14 +19048,19 @@ fn resolve_with(
             // A gap already inside the contact epsilon snaps for free.
             // #183 (`EPOCH_77_CHARGE_CAP`, main.gd `snap_charge_per_model`): each model spends its OWN leftover; the
             // fight needs the picked model's snap to land (a negative snap is the falls-short).
-            let per_model = charge_arcs.as_ref().filter(|_| rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP)
+            let last_step = by_hand.as_ref().zip(match cover { Cover::Board(t) => Some(t), _ => None }).map(|(c, t)| {
+                let mut trial = next.clone();
+                let snap = c.step(&mut trial, si, ti, seams, t);
+                (snap.filter(|s| s.0 >= 0.0).map(|s| (trial, s)), snap.map_or(0.0, |s| s.0))
+            });
+            let per_model = last_step.or_else(|| charge_arcs.as_ref().filter(|_| rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP)
                 && seams.movement && !seams.plain_only).and_then(|(arcs, band)| {
                 let Cover::Board(t) = cover else { return None };
                 let mut trial = next.clone();
                 let snap = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
                     .snap_charge_state_per_model(&mut trial, t, si, ti, arcs, band, seams.hero_attach);
                 Some((snap.filter(|s| s.0 >= 0.0).map(|s| (trial, s)), snap.map_or(0.0, |s| s.0)))
-            });
+            }));
             if engage_gap_in <= MELEE_ENGAGE_IN && per_model.as_ref().map_or(engage_gap_in <= BASE_CONTACT_EPSILON_IN
                     || engage_gap_in <= charge_remaining_in + BASE_CONTACT_EPSILON_IN, |t| t.0.is_some())
             {
@@ -19069,8 +19096,9 @@ fn resolve_with(
                 }
                 if seams.movement && !seams.plain_only {
                     // the log names how far this charge might go; below the epoch always the printed twelve
-                    let far_in = charge_arcs.as_ref().filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT)).map_or(12.0, |a| a.1.far_in);
-                    if !rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP) || charge_arcs.is_none() {
+                    let far_in = by_hand.as_ref().map(|c| c.band.far_in).or(charge_arcs.as_ref().map(|a| a.1.far_in))
+                        .filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT)).unwrap_or(12.0);
+                    if !rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP) || (charge_arcs.is_none() && by_hand.is_none()) {
                         said_snap.0 = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
                             .snap_charge_state(&mut next, si, ti, charge_remaining_in, seams.hero_attach).unwrap_or(0.0);
                     }
@@ -19310,6 +19338,7 @@ fn resolve_with(
                                 // table lands only landings, so without it the pushed model stayed alive there.
                                 let (at, wounds) = (next.positions[ti].clone(), next.wounds[ti].clone());
                                 land_wounds_in_order(&mut next, ti, take, vec![p.model]);
+                                crate::caster_group::sync(&mut next, ti, seams.rules_epoch);
                                 if let Some(l) = landing_of(&next, ti, &at, &wounds, &tray.dead_slots(ti)) {
                                     tray.land(|| l);   // the push line names the wounds, the table says the loss (as the fall's)
                                 }

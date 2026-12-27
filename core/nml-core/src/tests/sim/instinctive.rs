@@ -328,7 +328,7 @@ fn book_199_furious_tribes_must_shoot_near_and_hit_on_three() {
                 Input::Placed {
                     at: vec![[-6.0 * IN2M, 0.0, 0.0], [-6.0 * IN2M, 0.0, 1.5 * IN2M]],
                     trails: vec![],
-                    pose: None,
+                    pose: None, free: false,
                 },
                 Input::Intent {
                     kind: ADVANCE, shoot: Some("far".into()), split: None, charge: None,
@@ -388,7 +388,7 @@ fn book_199_furious_tribes_must_shoot_near_and_hit_on_three() {
         // keeps pre-move Near as the fixed target: Near shoots with +1, Far is refused, and Near without moving shoots with +1.
         let adv_at = |at_x: f64, who: &str| vec![
             Input::Begin,
-            Input::Placed { at: vec![[at_x * IN2M, 0.0, 0.0], [at_x * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None },
+            Input::Placed { at: vec![[at_x * IN2M, 0.0, 0.0], [at_x * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None, free: false },
             Input::Intent { kind: ADVANCE, shoot: Some(who.into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
         ];
         let r_near_moved = step_activation(&statics, &st, "att", &board, s199, &adv_at(-6.0, "near"), false);
@@ -406,7 +406,7 @@ fn book_199_furious_tribes_must_shoot_near_and_hit_on_three() {
         let (st_far, statics_far, _) = instinctive_fixture(26.0, 29.0);
         let adv_in = |who: &str| vec![
             Input::Begin,
-            Input::Placed { at: vec![[6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None },
+            Input::Placed { at: vec![[6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None, free: false },
             Input::Intent { kind: ADVANCE, shoot: Some(who.into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
         ];
         assert!(matches!(step_activation(&statics_far, &st_far, "att", &board, s199, &adv_in("near"), false), ActStep::NeedRoll { target: 3, .. }),

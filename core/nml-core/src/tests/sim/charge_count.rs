@@ -118,3 +118,23 @@ fn the_log_names_the_inches_of_this_charge() {
         assert!(line.contains(&format!("up to {said}\"")), "{help} at {epoch}: {line}");
     }
 }
+
+/// So does the line about a charge drawn by hand: the first model has an inch left for the half inch into contact, the second none after its
+/// detour, so it stays.
+#[test]
+fn the_log_names_the_inches_of_a_charge_drawn_by_hand() {
+    for (epoch, said) in [(NEW - 1, 12), (NEW, 14)] {
+        let (st, statics, ground) = plain("Versatile Reach", 13.5, epoch);
+        let from = st.positions[0].clone();
+        let placed: Vec<[f64; 3]> = from.iter().map(|p| [p[0] + 13.0 * IN2M, p[1], p[2]]).collect();
+        let trails = from.iter().zip(&placed).zip([0.0, 0.5]).map(|((a, b), back)| vec![[a[0], a[2]], [a[0] - back * IN2M, a[2]], [b[0], b[2]]]).collect();
+        let mut action = buff_action(None);
+        (action.kind, action.charge, action.dest) = (CHARGE, Some("b".into()), Some(placed[0]));
+        let mut tray = Tray::seeded(9);
+        tray.place(placed, trails);
+        let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &ground, super::joined_allowance::seams(epoch),
+            &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+        let line = shot.log.iter().find(|l| l.contains("stay at their band")).unwrap_or_else(|| panic!("at {epoch}: {:?}", shot.log));
+        assert!(line.contains(&format!("up to {said}\"")), "at {epoch}: {line}");
+    }
+}
