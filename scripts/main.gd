@@ -3627,8 +3627,10 @@ func side_for_slot(owner_slot: int) -> int:
 
 
 func _pin_coop_from_host_setup() -> void:
-	if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host: solo_coop_table = not solo_ai_slots.is_empty()
-	elif solo_ai_slots.is_empty(): solo_coop_table = false
+	if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
+		solo_coop_table = not solo_ai_slots.is_empty()
+	elif solo_ai_slots.is_empty():
+		solo_coop_table = false
 
 
 ## Plan 3.3a: the host owns the token; a guest only mirrors what the host broadcasts.
@@ -15576,7 +15578,8 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	var coop_before := solo_coop_table
 	_solo_release_slot_to_human(network_manager.slot_for_peer(peer_id))
 	_pin_coop_from_host_setup()
-	if slot_released or solo_coop_table != coop_before: _solo_broadcast_ai_slots()
+	if slot_released or solo_coop_table != coop_before:
+		_solo_broadcast_ai_slots()
 	# A rejoin keeps an agreed Automatic room and the host re-sends it; only a NEW player never agreed.
 	var keep_agreed: bool = network_manager.is_rejoin(peer_id) and solo_ai_slots.is_empty() \
 		and opr_army_manager.rules_automation == RulesAutomation.Level.AUTOMATIC
@@ -17120,7 +17123,8 @@ static func apply_ai_slots_sync(target: Dictionary, slots: Array) -> void:
 
 
 func _solo_request_ai_seat(pressed: bool, player_id: int) -> bool:
-	if _turn_is_host(): return false
+	if _turn_is_host():
+		return false
 	network_manager.send_command("ask_ai_seat", {"slot": player_id, "on": pressed}, 1)
 	_refresh_solo_panel.call_deferred()
 	return true
@@ -17135,10 +17139,12 @@ func _reset_ready_on_seat_change() -> void:
 
 ## Host-authoritative push of computer seats and co-op state to every peer.
 func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
-	if network_manager == null or not network_manager.is_multiplayer_active() or not network_manager.is_host: return
+	if network_manager == null or not network_manager.is_multiplayer_active() or not network_manager.is_host:
+		return
 	_reset_ready_on_seat_change()
 	var payload := {"slots": ai_slots_sync_payload(solo_ai_slots), "coop": solo_coop_table}
-	if drop_mission: payload["drop_mission"] = true
+	if drop_mission:
+		payload["drop_mission"] = true
 	network_manager.send_command("sync_ai_slots", payload, 0)
 
 
@@ -17146,8 +17152,10 @@ func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, drop_mission: bool = false) -> void:
 	apply_ai_slots_sync(solo_ai_slots, slots)
-	if coop is bool: solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
-	elif solo_ai_slots.is_empty(): solo_coop_table = false
+	if coop is bool:
+		solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
+	elif solo_ai_slots.is_empty():
+		solo_coop_table = false
 	if drop_mission:
 		_solo_drop_ai_queues()
 		_solo_drop_mission_state("no AI seat left")
@@ -17162,7 +17170,8 @@ func _adopt_saved_ai_slots(slots: Array) -> void:
 
 
 func _adopt_saved_coop_table(coop: Variant) -> void:
-	solo_coop_table = (bool(coop) if coop is bool else (network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host)) and not solo_ai_slots.is_empty()
+	var host_online: bool = network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host
+	solo_coop_table = (bool(coop) if coop is bool else host_online) and not solo_ai_slots.is_empty()
 
 
 ## Called on the host when a client requests the current game state.
@@ -17650,7 +17659,8 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# without the checkbox clears a stale designation. Online, guests ask the host instead of writing locally.
 	var was_designated: bool = solo_ai_slots.has(player_id)
 	if not _turn_is_host():
-		if was_designated != ai_controlled: _solo_request_ai_seat(ai_controlled, player_id)
+		if was_designated != ai_controlled:
+			_solo_request_ai_seat(ai_controlled, player_id)
 	elif ai_controlled:
 		solo_ai_slots[player_id] = true
 	else:
@@ -18709,7 +18719,11 @@ func _on_solo_grade_selected(grade: String) -> void:
 
 
 func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> void:
-	if player_id <= 0 or (ask_peer == 0 and _solo_request_ai_seat(pressed, player_id)): return
+	if player_id <= 0 or (ask_peer == 0 and _solo_request_ai_seat(pressed, player_id)):
+		return
+	if ask_peer > 0 and save_manager != null and save_manager.is_restore_in_flight():
+		network_manager.send_command("ask_ai_seat", {"refused": "An army is currently loading — try again once it finishes"}, ask_peer)
+		return
 	# #196 — a slot a connected human occupies can never be handed to NACHTMAHR.
 	if pressed and network_manager != null and network_manager.slot_has_human_peer(player_id):
 		if ask_peer > 0:
@@ -18723,7 +18737,8 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> vo
 	if pressed:
 		solo_ai_slots[player_id] = true
 		_solo_game_finished = false   # (re)designating an AI army starts a fresh solo match
-		if not was_set: _solo_log_rule_inventory(player_id)   # handoff transparency: what the AI understands, black on white
+		if not was_set:
+			_solo_log_rule_inventory(player_id)   # handoff transparency: what the AI understands, black on white
 	else:
 		solo_ai_slots.erase(player_id)
 		if was_set and solo_ai_slots.is_empty():
@@ -18731,7 +18746,8 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> vo
 			_solo_drop_mission_state("no AI seat left")
 			dropped_last = true
 	_pin_coop_from_host_setup()
-	if was_set != pressed: _solo_broadcast_ai_slots(dropped_last)
+	if was_set != pressed:
+		_solo_broadcast_ai_slots(dropped_last)
 	_update_round_button()
 	_solo_sync_difficulty()
 	_rebuild_roster()
