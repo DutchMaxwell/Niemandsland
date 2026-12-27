@@ -196,6 +196,7 @@ var _lines: Array = []
 var _drag_path_points: PackedVector2Array = PackedVector2Array()
 var _drag_anchor_object: Node3D = null
 var _drag_drop_id: int = -1
+var _turn_drop_id := -1
 ## D2a floor picking: the ray-probe start height for every settle/lift this drag. Reset to
 ## SURFACE_PROBE_TOP_Y (the top) at drag start; the mouse wheel steps it down/up while
 ## dragging a model so the player can pick which floor of a multi-storey ruin to land on.
@@ -929,6 +930,14 @@ func _prior_readout_inches() -> float:
 func _resolve_drag_caps() -> void:
 	_movement_cap_meters = _compute_movement_cap_meters()
 	_strict_cap_meters = _compute_strict_cap_meters()
+	if _drag_anchor_object is RegimentTray and _drag_start_positions.size() == 1:
+		var path := CoreActivation.preview_block(get_parent(), _drag_anchor_object)
+		if path.has("left_in"):
+			_walked_before_drag = float(path.spent_in) / METERS_TO_INCHES
+			_path_cap = _strict_movement_enforced()
+			_movement_cap_meters = float(path.left_in) / METERS_TO_INCHES if _path_cap else 0.0
+			_strict_cap_meters = _movement_cap_meters
+			return
 	var full := _strict_cap_meters if _strict_cap_meters > 0.0 else _movement_cap_meters
 	if _free_play and full > 0.0:
 		full = _free_play_budget()
@@ -1752,7 +1761,7 @@ func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
 	var checked := {}
 	var refused := false
 	if _is_dragging or pieces.size() > 1:
-		_drag_drop_id = Time.get_ticks_usec()
+		_drag_drop_id = _turn_drop_id if not _is_dragging and _turn_drop_id >= 0 else Time.get_ticks_usec()
 	for obj in pieces:
 		if not is_instance_valid(obj) or (before.has(obj) and obj.global_transform.is_equal_approx(before[obj])):
 			continue
@@ -1799,6 +1808,8 @@ func _restore_drag_start(restore_facing: bool) -> void:
 		obj.global_position = _drag_start_positions[obj]
 		if restore_facing:
 			obj.rotation.y = float(_drag_start_rotations.get(obj, obj.rotation.y))
+			if obj is RegimentTray and not obj.path_preview.is_empty():
+				CoreActivation.preview_block(get_parent(), obj)
 			if obj.has_meta("network_id"):
 				turned_back.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
 		if obj.has_meta("network_id"):
@@ -1817,7 +1828,7 @@ func _restore_drag_start(restore_facing: bool) -> void:
 
 
 func drag_drop_id() -> int:
-	return _drag_drop_id
+	return _drag_drop_id if _drag_drop_id >= 0 else _turn_drop_id
 
 ## One-core P3 step 66: the drag in flight, per dragged model (network id) that moved more than the 0.1" floor, the path
 ## its drop will record: the anchor's simplified path shifted to the model's base, its position now appended.
@@ -2613,6 +2624,8 @@ func begin_rotation_capture() -> void:
 	_rotation_capture.clear()
 	_rotation_capture_pos.clear()
 	_group_turn_refused = false
+	# Only while a block turns: a group turn of loose models records its own drop, which this gesture never takes back.
+	_turn_drop_id = Time.get_ticks_usec() if _selected_objects.any(func(o): return o is RegimentTray) else -1
 	for obj in _selected_objects:
 		if is_instance_valid(obj):
 			_rotation_capture[obj] = obj.rotation.y
@@ -2638,11 +2651,38 @@ func set_rotation_label(degrees: float) -> void:
 	_show_rotation_label(degrees)
 
 
-## Commits a rotate gesture as one undoable RotateAction. No-op if nothing rotated.
+func turn_in_progress() -> bool:
+	return not _rotation_capture_pos.is_empty() and not _is_dragging
+
+
+## Commit one placement for a gesture, even if the group moved without changing its final heading.
 func commit_rotation_capture() -> void:
+	var drop_id := _turn_drop_id
 	_hide_rotation_label()
-	_formation_drop(_rotation_capture_pos.keys(), _rotation_capture_pos.values())   # a group turn moves models
-	_rotation_capture_pos.clear()
+	var from := _rotation_capture_pos
+	_rotation_capture_pos = {}
+	var turned_blocks: Array[GameUnit] = []
+	for obj in from:
+		if not is_instance_valid(obj) or not obj is RegimentTray:
+			continue
+		var turned := absf(angle_difference(_rotation_capture[obj], obj.rotation.y)) > ROTATION_UNDO_EPSILON_RAD
+		var displaced: bool = not obj.global_position.is_equal_approx(from[obj])
+		var check_only := not displaced and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+		var unit := _drag_unit_of(obj)
+		if not _is_dragging and not obj.path_preview.is_empty() and not CoreActivation.whole_unit_shaken(unit) \
+				and (_group_turn_refused or ((turned or displaced) and _drop_refused(get_parent(), obj, unit, check_only))):
+			obj.rotation.y = _rotation_capture[obj]
+			obj.global_position = from[obj]
+			CoreActivation.preview_block(get_parent(), obj)
+			if obj.has_meta("network_id") and _network_manager and _network_manager.is_multiplayer_active():
+				_network_manager.broadcast_rotation_batch([obj.get_meta("network_id"), obj.rotation.y])
+			CoreActivation.forget_drop(unit, drop_id)
+		elif turned:
+			turned_blocks.append(unit)
+		elif not displaced:
+			CoreActivation.forget_drop(unit, drop_id)
+	_formation_drop(from.keys(), from.values())
+	_turn_drop_id = -1
 	if undo_manager == null or _rotation_capture.is_empty():
 		_rotation_capture.clear()
 		return
@@ -2662,7 +2702,10 @@ func commit_rotation_capture() -> void:
 	_rotation_capture.clear()
 	if rotated and not objects.is_empty():
 		var rot_peer: int = _network_manager.get_my_peer_id() if _network_manager else 0
-		undo_manager.push(UndoManager.RotateAction.new(objects, from_rot, to_rot, _network_manager, rot_peer))
+		var turn := UndoManager.RotateAction.new(objects, from_rot, to_rot, _network_manager, rot_peer)
+		turn.drop_id = drop_id
+		turn.blocks.assign(turned_blocks)
+		undo_manager.push(turn)
 		rotation_committed.emit(objects)
 
 
@@ -3060,6 +3103,8 @@ func _update_drag(screen_pos: Vector2) -> void:
 				var new_z: float = obj_start.z + delta_xz.z
 				var surface_y: float = _surface_y_under(Vector3(new_x, 0.0, new_z), exclude_rids, _drag_probe_top_y)
 				obj.global_position = Vector3(new_x, surface_y + drag_lift_height, new_z)
+				if obj is RegimentTray:
+					CoreActivation.preview_block(get_parent(), obj, true)
 
 		# Broadcast positions throttled to ~20 Hz to avoid relay rate limit
 		_move_broadcast_timer += get_process_delta_time()
@@ -5395,7 +5440,7 @@ func _formation_drop(objects: Array, from: Array) -> void:
 	var main := get_node_or_null("/root/Main")
 	if main == null or not main.has_method("core_drag_blocked"):
 		return
-	var drop_id: int = Time.get_ticks_msec()
+	var drop_id: int = _turn_drop_id if _turn_drop_id >= 0 else Time.get_ticks_msec()
 	var moves: Array = []
 	for i in objects.size():
 		if not is_instance_valid(objects[i]):
