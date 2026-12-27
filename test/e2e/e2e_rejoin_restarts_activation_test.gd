@@ -281,18 +281,25 @@ func test_an_ended_activation_stays_ended() -> void:
 	assert_int(_said(AGAIN)).is_equal(0)
 
 
-## The control: a regiment's block and its tray stay together where they walked to.
-func test_a_regiment_stays_on_its_tray() -> void:
+## A regiment's block goes back to its start together with its tray, turned as it stood there: no second full move.
+func test_a_regiment_goes_back_with_its_tray(dz_in: float, turn: float, test_parameters := [[-4.0, 0.3], [0.0, 0.02]]) -> void:
 	await _table("aofr")
 	var tray := ModelInstance.new()
 	tray.node = _t.main.opr_army_manager.form_regiment(_unit("Mine")).tray
+	tray.node.set_meta("network_id", 7001)
 	assert_bool(await _t.start(_unit("Mine"))).is_true()
-	await _t.walk(_unit("Mine"), 0.0, -4.0, CoreActivation.CAP_ADVANCE, [tray])
-	var stood := [_at("Mine"), snappedf(tray.node.global_position.z, 0.0001)]
+	var start := [_at("Mine"), snappedf(tray.node.global_position.z, 0.0001), snappedf(tray.node.rotation.y, 0.001)]
+	if dz_in != 0.0:
+		await _t.walk(_unit("Mine"), 0.0, dz_in, CoreActivation.CAP_ADVANCE, [tray])
+		assert_float(tray.node.global_position.z).override_failure_message("fixture: the block did not walk").is_not_equal(start[1])
+	tray.node.rotation.y += turn   # a small one leaves every figure within the 0.1 in that count as no move
 	await _rejoin()
 	var again: Node3D = (_t.main.opr_army_manager.regiments[_unit("Mine").unit_id] as Regiment).tray
-	assert_array([_at("Mine"), snappedf(again.global_position.z, 0.0001)]).override_failure_message(_log()).is_equal(stood)
-	assert_int(_said(AGAIN)).is_equal(0)
+	assert_array([_at("Mine"), snappedf(again.global_position.z, 0.0001), snappedf(again.rotation.y, 0.001)]) \
+		.override_failure_message(_log()).is_equal(start)
+	assert_int(_said(AGAIN)).is_equal(1)
+	assert_array(_frames("move_object_networked").map(func(f: Dictionary) -> int: return int(f["p"]["a"][0]))) \
+		.override_failure_message("the other table was not told about the tray").contains([7001])
 
 
 ## It left its transport in this activation: it stays out, and goes back to where it got out, never to the tray.

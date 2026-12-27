@@ -8,6 +8,7 @@ func bind(runner: LessonRunner, armies: OPRArmyManager) -> void:
 	runner.step_changed.connect(_show_step.bind(armies))
 	runner.chapter_completed.connect(_clear.unbind(1))
 	runner.chapter_skipped.connect(_clear)
+	runner.chapter_lost.connect(_clear)
 
 
 func _clear() -> void:

@@ -5,6 +5,7 @@ extends Node
 signal step_changed(index: int, total: int, step: Dictionary)
 signal chapter_completed(chapter_id: String)
 signal chapter_skipped
+signal chapter_lost
 
 ## Poll every frame (0.0). A lesson gate can be TRANSIENT: activating the last unit of a side makes the
 ## solo alternation end the round in the same pump, clearing `activated` before a coarse poll would see
@@ -20,6 +21,7 @@ var _base: Dictionary = {}
 var _elapsed := 0.0
 var _active := false
 var _skipped := false
+var _lost := false
 
 
 func setup(chapter_id: String, facts: Variant, progress: SpielschuleProgress) -> void:
@@ -36,6 +38,7 @@ func setup(chapter_id: String, facts: Variant, progress: SpielschuleProgress) ->
 
 func begin() -> void:
 	_skipped = false
+	_lost = false
 	_index = 0
 	_elapsed = 0.0
 	if _steps.is_empty():
@@ -54,7 +57,15 @@ func _process(delta: float) -> void:
 	if _elapsed < POLL_SECONDS:
 		return
 	_elapsed = 0.0
-	if LessonChecks.passes(_steps[_index], _facts.snapshot(), _base):
+	var now: Dictionary = _facts.snapshot()
+	var squad: Dictionary = now.get("tags", {}).get(SpielschuleLessons.must_survive(_chapter_id), {})
+	if int(squad.get("alive", 1)) == 0:
+		_active = false
+		_lost = true
+		set_process(false)
+		chapter_lost.emit()
+		return
+	if LessonChecks.passes(_steps[_index], now, _base):
 		_advance()
 
 func skip_step() -> void:
@@ -87,9 +98,10 @@ func _advance() -> void:
 	chapter_completed.emit(_chapter_id)
 
 
-## Practice steps still need input after the final round. The live finale needs the match result.
+## Practice steps still need input after the final round, and a lost lesson keeps its card. The live finale needs the
+## match result.
 func keeps_table_open() -> bool:
-	return _active and SpielschuleLessons.ai_mode(_chapter_id) != "live"
+	return (_active or _lost) and SpielschuleLessons.ai_mode(_chapter_id) != "live"
 
 
 func current_index() -> int:

@@ -253,11 +253,12 @@ func test_an_army_that_never_came_takes_its_ready_along() -> void:
 	var model: ModelInstance = made[1]
 	nm.is_host = true
 	nm.peer_to_slot = {HOST: 1, GUEST: 2, 4: 3}
+	nm.slot_to_peer = {1: HOST, 2: GUEST, 3: 4}
 	var seen: Array = []
 	nm.command_received.connect(func(kind: String, _p: Variant, _from: int) -> void: seen.append(kind))
 	nm.armies_on_their_way[3] = 4   # the third player's own list is still on its way
-	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [2, "List", 1]))
-	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [true]))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [2, "List", 1, 7]))
+	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [true, 1, 7]))   # ready with that very import
 	nm._on_raw_command(GUEST, MPCommand.encode("aura_ready", 1, {}))
 	nm._on_raw_command(GUEST, _rpc_frame("sync_unit_activation", ["new", true, 1]))
 	nm._on_raw_command(GUEST, _rpc_frame("move_object_networked", [2 * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE + 1, 0.1, 0.0, 0.1]))

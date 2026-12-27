@@ -509,7 +509,7 @@ func guest_leaves() -> void:
 
 ## The guest's answer frame to the owner request `req`, through the host's command receive door.
 func answer_owner(req: int, faces: Array) -> void:
-	main._on_network_command("roll_result", {"req": req, "faces": faces}, 2)
+	main._on_network_command("roll_result", preload("res://test/support/owner_resend_harness.gd").answer_frame(main, req, faces), 2)
 
 
 ## Pin the table to the pending rules epoch `n` and record the pin (R-FT1); teardown restores the shipped epoch.
