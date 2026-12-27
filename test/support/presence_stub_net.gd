@@ -26,6 +26,14 @@ func ask_for_the_table() -> void:
 	pass
 
 
+func ask_host_to_clear(_asked_on: Array) -> bool:
+	return false
+
+
+func broadcast_clear(_stays_empty := false) -> void:
+	pass
+
+
 func send_command(_type: String, _payload: Variant = {}, _target_peer: int = 0) -> bool:
 	return true
 

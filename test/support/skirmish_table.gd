@@ -30,7 +30,7 @@ class WireNet extends "res://scripts/network_manager.gd":
 	func _validate_rpc_ready(_context: String = "") -> bool:
 		return active
 	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
-		wire.append({"t": type, "p": payload, "to": target_peer})
+		wire.append({"t": type, "p": payload, "to": target_peer, "n": number_for(type, payload)})
 		return true
 	var human_slots: Array = []   # the slots a human peer plays (their units are asked through the wire)
 	func slot_has_human_peer(slot: int) -> bool:
