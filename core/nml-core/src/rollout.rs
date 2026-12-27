@@ -165,7 +165,7 @@ impl<'a> Rollout<'a> {
         for action in self.policy.policy_candidates(cur, recv, sc) {
             let next = self.policy.resolve(cur, &action)?;
             let s = if rich {
-                let incoming = reply_threat_opts(self.statics(), &next, player, self.policy.seams.reply_opts());
+                let incoming = reply_threat_opts(self.statics(), &next, player, self.policy.seams.reply_opts(Some(self.policy.terrain)));
                 score_with(&next, self.statics(), player, &incoming, self.policy.fit)
             } else {
                 score_with(&next, self.statics(), player, NO_INCOMING, self.policy.fit)
@@ -209,7 +209,7 @@ impl<'a> Rollout<'a> {
         if end.round >= end.rounds_total {
             return Vec::new();
         }
-        reply_threat_opts(self.statics(), end, player, self.policy.seams.reply_opts())
+        reply_threat_opts(self.statics(), end, player, self.policy.seams.reply_opts(Some(self.policy.terrain)))
     }
 
     /// The leaf's hand score: the LAST state of `ends` (the rollout hands back exactly one, the
@@ -649,7 +649,6 @@ pub fn mint_template_slot(
     st.wound_frac.push(0.0);
     st.positions.push(Vec::new());
     st.wounds.push(Vec::new());
-    Rc::make_mut(&mut st.radii).push(Vec::new());
     st.kits.push(Rc::new(Vec::new()));
     st.bearers.push(Rc::default());
     st.carried_rules.push(Rc::default());
@@ -667,6 +666,7 @@ pub fn mint_template_slot(
             || crate::rules::has_special_rule(&p.special_rules, "Flying"),
     );
     st.charge_probe_r.push(p.base_radius.max(DEFAULT_BASE_RADIUS_M));
+    st.push_empty_models();
     st.buffs.push(Vec::new());
     st.vs_mark_round.push(-1);
     st.hit_and_run_round.push(-1);

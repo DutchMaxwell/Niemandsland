@@ -590,7 +590,7 @@ pub fn not_ok(reason: &str) -> VarDictionary {
 
 /// An AoF: Regiments block's end pose `{"anchor": Vector3, "facing": float}`: its front edge's centre (world metres) and
 /// the tray's Godot yaw (radians).
-fn block_pose(p: Variant) -> Option<nml_core::activation::BlockPose> {
+pub(crate) fn block_pose(p: Variant) -> Option<nml_core::activation::BlockPose> {
     let p = p.try_to::<VarDictionary>().ok()?;
     let a = p.get("anchor")?.try_to::<Vector3>().ok()?;
     Some(nml_core::activation::BlockPose { anchor: [a.x as f64, a.y as f64, a.z as f64], facing_rad: p.get("facing")?.try_to::<f64>().ok()? })

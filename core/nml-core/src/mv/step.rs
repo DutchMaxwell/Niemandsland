@@ -2794,6 +2794,7 @@ pub(crate) mod tests {
                 .map(|u| u.iter().map(|p| geom::to_f64(*p)).collect())
                 .collect(),
             radii: Rc::new(radii_m),
+            base_turns: Rc::new(vec![Vec::new(); n]),
             kits: Vec::new(),
             kit_names: Vec::new(),
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
