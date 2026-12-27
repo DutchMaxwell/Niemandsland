@@ -28,7 +28,7 @@ const INCH := 0.0254
 ## to accept the payload (the version handshake) and to report its loading gate. A LIVE session also
 ## makes main's _process presence loop fire at ~15 Hz, so the cursor/camera senders have to exist
 ## here too — without them the first frame after the join takes the whole headless run down.
-class FakeNet extends Node:
+class FakeNet extends "res://test/support/presence_stub_net.gd":
 	var is_host := false
 	var busy_calls: Array = []
 	func is_multiplayer_active() -> bool:
@@ -39,12 +39,6 @@ class FakeNet extends Node:
 		return "e2e-test-version"
 	func broadcast_peer_busy(busy: bool) -> void:
 		busy_calls.append(busy)
-	func broadcast_cursor_position(_pos: Vector3) -> void:
-		pass
-	func broadcast_camera_direction(_yaw: float, _pitch: float, _zoom: float) -> void:
-		pass
-	func broadcast_camera_position(_pos: Vector3) -> void:
-		pass
 
 var _runner: GdUnitSceneRunner
 var _main: Node
