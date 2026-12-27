@@ -1606,11 +1606,6 @@ func _stop_dragging() -> void:
 				if click:
 					obj.global_position = _drag_start_positions[obj]
 				_release_positions[obj] = obj.global_position
-		# A click near an enemy must not snap into contact and spend a move.
-		if STACKED_DROP_GOES_BACK and _deploy_drop_refused(true):
-			_restore_drag_start(true)
-			_reset_drag_state()
-			return
 		_drop_separated = moved and _resolve_drop_separation()
 		_refuse_drops_on_painted_terrain()
 		if _snapback_off_turn_drag():
@@ -1765,24 +1760,15 @@ func _activation_unit_of(node: Node3D) -> GameUnit:
 	return host if host != gu and CoreActivation.session_open(host.unit_id) else gu
 
 
-## A deployment drop of a model on another model: true = it goes back to where the drag started, false = it slides beside
-## the other one, as in the battle. The table edge, impassable ground and regiment blocks do not depend on it.
-const STACKED_DROP_GOES_BACK := false
-
-
-## main's answer (and its line) whether this drop goes back in deployment; `as_dropped` = asked before the slide.
-func _deploy_drop_refused(as_dropped: bool, check_only := false) -> bool:
-	var main := get_node_or_null("/root/Main")
-	return main != null and main.has_method("deploy_drop_refused") and _drag_moved_at_all() \
-		and bool(main.call("deploy_drop_refused", _dragged_models(), as_dropped, check_only))
-
 
 ## The living models of the drag in flight: the loose ones, and the whole block of a regiment's tray.
 func _dragged_models() -> Array:
 	var out: Array = []
 	for obj in _selected_objects.filter(func(o): return is_instance_valid(o) and _drag_start_positions.has(o)):
 		for node: Node in [obj] + (obj.get_children() if obj is RegimentTray else []):
-			var model := node.get_meta("model_instance", null) as ModelInstance
+			if not node.has_meta("model_instance"):
+				continue
+			var model := node.get_meta("model_instance") as ModelInstance
 			if model != null and model.is_alive:
 				out.append(model)
 	return out
@@ -1853,7 +1839,7 @@ func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) ->
 	if main.has_method("attacked_unit_drag_refused"):
 		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in(), check_only):
 			return true
-	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", _drop_models(unit), false, check_only)
+	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", _drop_models(unit), check_only)
 
 
 func _restore_drag_start(restore_facing: bool) -> void:

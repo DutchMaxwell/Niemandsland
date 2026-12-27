@@ -7,8 +7,8 @@ extends RefCounted
 
 
 ## {ModelInstance: [the core's kind, why in words]} over every unit with a base on the table; {} =
-## all can stand. `together`: models not measured against each other, as the ones of one drag.
-static func breaks(main, together: Array = []) -> Dictionary:
+## all can stand.
+static func breaks(main) -> Dictionary:
 	var army: OPRArmyManager = main.opr_army_manager
 	if army == null or main.table == null:
 		return {}
@@ -26,7 +26,7 @@ static func breaks(main, together: Array = []) -> Dictionary:
 		for m: ModelInstance in alive:
 			models.append(m)
 			q["bases"].append(main._judged_base(m))
-			q["blocks"].append(army.regiments.size() if together.has(m) else block)
+			q["blocks"].append(block)
 	if models.is_empty():
 		return {}
 	var core: Object = CoreActivation.rules_core()

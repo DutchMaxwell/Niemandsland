@@ -656,3 +656,11 @@ func test_drop_takeback_restores_separate_marks_for_host_and_hero() -> void:
 	assert_int(guards.unit_properties.get("act_moved_round", -1)).is_equal(previous)
 	assert_int(hero.unit_properties.get("moved_round", -1)).is_equal(previous)
 	assert_bool(hero.unit_properties.has("act_moved_round")).is_false()
+
+
+## A deployment drag of a regiment's tray prints no engine error: the tray has children that are no figures.
+func test_a_deployment_tray_drag_prints_no_engine_error(timeout := 120000) -> void:
+	var tray := await _import_block(1)
+	assert_bool(tray.get_children().any(func(c: Node) -> bool: return not c.has_meta("model_instance"))) \
+		.override_failure_message("the tray has no child that is no figure").is_true()
+	await assert_error(func() -> void: await _drag(tray, -tray.global_position)).is_success()

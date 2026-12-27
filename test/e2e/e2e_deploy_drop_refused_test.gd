@@ -143,7 +143,7 @@ func test_a_drop_onto_impassable_ground_goes_back_with_two_players(timeout := 12
 	_assert_back(u, HOME, "impassable terrain")
 
 
-## With the switch at false a figure dropped on another figure slides beside it when there is room.
+## A figure dropped on another figure slides beside it when there is room.
 func test_a_model_dropped_on_another_one_slides_beside_it(timeout := 120000) -> void:
 	_unit(1, "Stander", [Vector3.ZERO])
 	var u := _unit(1, "Newcomer", [HOME])

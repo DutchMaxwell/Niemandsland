@@ -4047,16 +4047,15 @@ func _hotseat_verb_refused(unit: GameUnit, acting_slot := 0) -> bool:
 
 
 ## Whether a deployment DROP goes back to where the drag started: one of the dragged `models` cannot physically stand where
-## it is (`DeployRest`). A drop with no base over the table carries its models back to the tray and stands. `as_dropped`:
-## asked before the table's slide, which still parts models carried in together. Logs the line and toasts; true means the
-## drop commits nothing. `check_only` = only ask: neither moves nor logs.
-func deploy_drop_refused(models: Array, as_dropped := false, check_only := false) -> bool:
+## it is (`DeployRest`). A drop with no base over the table carries its models back to the tray and stands. Logs the line
+## and toasts; true means the drop commits nothing. `check_only` = only ask: neither moves nor logs.
+func deploy_drop_refused(models: Array, check_only := false) -> bool:
 	if not _human_deployment() and str(_solo_deploy_fsm.get("phase", "done")) == "done":
 		return false
 	var own := models.filter(func(m: ModelInstance) -> bool: return m != null and m.unit != null and not _solo_is_ai_unit(m.unit))
 	if not own.any(DeployRest.over_table.bind(self)):
 		return false
-	var bad := DeployRest.breaks(self, models if as_dropped else [])
+	var bad := DeployRest.breaks(self)
 	var stuck := own.filter(func(m: ModelInstance) -> bool: return bad.has(m))
 	if not stuck.is_empty() and not check_only:
 		_warn_table_rule("⚠ %s %s; the drop goes back" % [(stuck[0].unit as GameUnit).get_name(), bad[stuck[0]][1]])
