@@ -4,7 +4,13 @@
 use super::charge_reach::{facing_off, put, BASE_IN, BASE_M, TOUCH_IN};
 use super::*;
 use crate::regiment::{block, gap_in, obb_gap_m, overlaps, Arc, Block};
-use crate::regiment_move::{charge_end, charge_pose, ChargeEnd, Pose};
+use crate::regiment_move::{charge_pose, ChargeEnd, Ground, Pose};
+
+/// `regiment_move::charge_end` over open ground.
+fn charge_end(st: &State, charger: usize, target: usize, name: &str, band: f64, holds: bool, table: &Obb) -> Result<ChargeEnd, String> {
+    let ground = Ground { table: table.clone(), way: &|_| Ok(false), stands: &|_, _| true, sweeps: &|_, _, _| true };
+    crate::regiment_move::charge_end(st, charger, target, name, band, holds, &ground)
+}
 use crate::terrain::Obb;
 
 const OVERLAP_M: f64 = 0.0005;
@@ -69,10 +75,10 @@ fn the_shuffle_stops_beside_another_unit() {
 }
 
 /// The target's rear stands half an inch from the table's edge, and one rank of five comes along the edge onto its left
-/// flank. The least shuffle would hang the rank over the edge, so it shuffles on until its end just reaches it, still
-/// with the most frontage. RED: the edge not read; no place tried that just reaches it.
+/// flank. Its closing turn would swing the rank over the edge, which no turn may (AoF: Regiments Advanced Rules v3.6.1,
+/// General Movement), so it stays as it came into contact, and the charge still lands. RED: the turn not read.
 #[test]
-fn the_shuffle_stops_at_the_table_edge() {
+fn the_closing_turn_never_swings_over_the_table_edge() {
     let (half, deep) = (2.5 * BASE_IN, 0.5 * BASE_IN);
     let edge_in = TABLE.he[1] / IN2M;
     let mut st = facing_off(10, 5, 5, [0.0, 0.0], 0.0);
@@ -83,10 +89,8 @@ fn the_shuffle_stops_at_the_table_edge() {
     put(&mut st, 0, 5, 5, [x, -edge_in + 1.3], -15.0);
     let end = charge_end(&st, 0, 1, "A", 12.0, true, &TABLE).unwrap();
     assert_eq!((end.side, end.target), (Some(Arc::FlankLeft), None), "{end:?}");
+    assert_eq!(end.charger, end.approach.path.to, "no closing turn over the edge");
     assert!(end.approach.rects.iter().all(|r| crate::regiment::obb_inside(r, &TABLE)), "the way itself stays on the table");
-    let [cx, _, cz] = end.charger.centre.map(|m| m / IN2M);
-    assert!((cx - half - deep).abs() < 1e-6 && (cz + edge_in - half).abs() < 1e-6, "its end on the edge: {end:?}");
-    assert_eq!(in_contact(&after(&st, &end), 1, 0), 2, "both ranks of the flank in contact");
 }
 
 /// A rank of five stands an inch before the target's front, so no block fits flush between them. The charger comes past
@@ -128,6 +132,7 @@ fn a_flush_pose_makes_room_for_joined_heroes() {
     let mut st = facing_off(10, 10, 5, [10.0, 0.0], 270.0);
     (st.attached, st.attached_to) = (Rc::new(vec![vec![3], vec![2], vec![], vec![]]), Rc::new(vec![None, None, Some(1), Some(0)]));
     let r = st.radii[2][0];
+    super::own_base(&mut st, &[2, 3], 2.0 * r); // no whole number of 25 mm bases: neither Hero stands in a row
     let (a, t) = (block(&st, 0).unwrap(), block(&st, 1).unwrap());
     (st.positions[2], st.alive[2]) = (vec![t.to_world([t.half_extents[0] + r, 0.0])], 1);
     (st.positions[3], st.alive[3]) = (vec![a.to_world([0.0, a.half_extents[1] + 0.5 * IN2M - r])], 1);
@@ -150,4 +155,59 @@ fn a_lone_target_keeps_the_contact_pose_and_an_unreachable_one_is_refused() {
     put(&mut blocked, 2, 1, 1, [0.0, 6.0], 0.0);
     let why = format!("A: a block may never move through another unit ({})", blocked.roster.keys[2]);
     assert_eq!(charge_end(&blocked, 0, 1, "A", 12.0, false, &TABLE).unwrap_err(), why);
+}
+
+/// A Hero beside the target makes its row stand off centre; the target's help is counted on the charger's front. The charger may not slide, the target not on the straight way.
+#[test]
+fn a_target_with_an_off_centre_row_is_brought_to_the_charger_s_front() {
+    let mut st = facing_off(10, 10, 5, [4.9, 10.0], 180.0);
+    (st.attached, st.attached_to) = (Rc::new(vec![vec![], vec![2], vec![], vec![]]), Rc::new(vec![None, None, Some(1), None]));
+    let r = 0.02;
+    super::own_base(&mut st, &[2], 2.0 * r); // no whole number of 25 mm bases: the Hero stands beside the block
+    let t = block(&st, 1).unwrap();
+    (st.positions[2], st.alive[2]) = (vec![t.to_world([t.half_extents[0] + r, t.half_extents[1] - r])], 1);
+    st.radii = Rc::new((0..4).map(|u| vec![if u == 2 { r } else { BASE_M / 2.0 }; st.positions[u].len()]).collect());
+    // the charger may not slide at all and comes in off the target's right end, two of its five on the front
+    let straight = std::cell::Cell::new(false);
+    let way = |mv: &crate::regiment_move::BlockMove| {
+        let off = (mv.path.to.centre[0] / IN2M).abs();
+        straight.set(mv.path.turn_rad == 0.0);
+        (straight.get() || (3.4..3.8).contains(&off)).then_some(false).ok_or_else(|| "not this way".to_string())
+    };
+    let aside = |o: &Obb| straight.get() && (o.c[0] - o.he[0] < -2.47 * IN2M || o.c[0] + o.he[0] > 6.5 * IN2M);
+    let ground = Ground { table: TABLE.clone(), way: &way, stands: &|_, _| true, sweeps: &|swept, u, _| u != 0 && !swept.iter().any(aside) };
+    let end = crate::regiment_move::charge_end(&st, 0, 1, "A", 12.0, false, &ground).unwrap();
+    let e = after(&st, &end);
+    assert!(end.target.is_some(), "{end:?}");
+    // what the turn is for: all five models of the charger's front touch, on the Hero's side of the row too
+    assert_eq!(touching_chargers(&e), 5, "{end:?}");
+}
+
+/// The models of the charger's front row that share a stretch of edge with a target model, not only a corner.
+fn touching_chargers(st: &State) -> usize {
+    let charger = block(st, 0).unwrap();
+    let theirs: Vec<([f64; 2], f64)> = std::iter::once(1).chain(st.attached[1].iter().copied())
+        .flat_map(|u| st.positions[u].iter().map(move |&p| (charger.to_local(p), st.radii[u][0]))).collect();
+    st.positions[0].iter().filter(|&&p| {
+        let [across, ahead] = charger.to_local(p);
+        theirs.iter().any(|&([x, z], half)| (x - across).abs() < BASE_M / 2.0 + half - 1e-6 && (z - ahead - BASE_M / 2.0 - half).abs() <= TOUCH_IN * IN2M)
+    }).count()
+}
+
+/// RED: the target's help was taken because more of ITS models touched, though the charger gained none. Two 50 mm bases
+/// reach the target's front with one model, over two of the target's; neither block may slide.
+#[test]
+fn a_target_does_not_help_when_the_charger_gains_nothing() {
+    let big = 0.05;
+    let mut st = facing_off(10, 4, 2, [2.53, 10.0], 180.0);
+    super::own_base(&mut st, &[0], big);
+    let frame = Block { half_extents: [big, big], ..block(&st, 0).unwrap() };
+    st.positions[0] = crate::regiment::slot_offsets(&[[big, big]; 4], 2).into_iter().map(|l| frame.to_world(l)).collect();
+    st.radii = Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
+    st.regiment[0].as_mut().unwrap().anchor = frame.to_world([0.0, big]);
+    let way = |mv: &crate::regiment_move::BlockMove| (mv.path.turn_rad == 0.0).then_some(false).ok_or_else(|| "not this way".to_string());
+    let ground = Ground { table: TABLE.clone(), way: &way, stands: &|_, _| true,
+        sweeps: &|swept, u, _| u == 1 && swept.iter().all(|o| o.c[0] + o.he[0] < 2.47 * IN2M) };
+    let end = crate::regiment_move::charge_end(&st, 0, 1, "A", 12.0, false, &ground).unwrap();
+    assert_eq!(end.target, None, "{end:?}");
 }
