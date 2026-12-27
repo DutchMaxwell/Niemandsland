@@ -3,7 +3,7 @@
 use super::*;
 use crate::acts::PENDING_EPOCH_AOFR_FRONT_ARC_SHOOTING as ARC;
 use crate::regiment::{block, gap_in, shooting_arc, slot_offsets, Arc, Block};
-use crate::regiment_move::charge_reach;
+use super::charge_reach::charge_reach;
 use crate::state::RegimentPose;
 
 const W_M: f64 = 0.025;
