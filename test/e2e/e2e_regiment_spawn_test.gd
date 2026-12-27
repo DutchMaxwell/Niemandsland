@@ -19,8 +19,35 @@ var _votes: Array
 
 
 class Guest:
-	extends SkirmishTable.WireNet
+	extends "res://scripts/network_manager.gd"
+	var my_slot := 1
+	var wire := []
 	var sent: Array[Dictionary] = []
+	var full_stream := false
+	var busy := []
+
+	func broadcast_peer_busy(loading: bool) -> void:
+		busy.append(loading)
+		super.broadcast_peer_busy(loading)
+
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func get_my_player_slot() -> int:
+		return my_slot
+
+	func get_my_peer_id() -> int:
+		return my_slot
+
+	func _is_session_host() -> bool:
+		return is_host
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return true
+
+	func send_command(type: String, payload: Variant = {}, _target: int = 0) -> bool:
+		wire.append({"t": type, "p": payload})
+		return true
 
 	func broadcast_army_batched(
 		units: Array[Dictionary],
@@ -29,6 +56,8 @@ class Guest:
 		_name: String,
 		_rules: Dictionary
 	) -> void:
+		if full_stream:
+			await super.broadcast_army_batched(units, _objects, _player, _name, _rules)
 		sent.append_array(units)
 
 
@@ -433,4 +462,201 @@ func test_clear_cancels_the_wait_for_ready_before_the_next_army() -> void:
 		_guest.set_local_ready(true)
 		Import.relay_ready(_guest, _host)
 		await _assert_both_play_once()
+	_main.network_manager = original
+
+
+## The host has spent both votes. Its start travels in the opposite direction
+## to the guest's withdrawal and arrives in the middle of the guest's build.
+func _deliver_start_during_import(_placed: int, _total: int, clear: bool) -> void:
+	Import.relay_ready(_guest, _host)
+	Import.relay_ready(_host, _guest)
+	assert_bool(_host.army_manager.is_deployment_phase()).is_false()
+	assert_bool(_guest.army_manager.is_deployment_phase()).is_true()
+	assert_array(_published).is_empty()
+	if clear:
+		_guest.remote_table_clearing.emit()
+		await preload("res://test/support/replaced_table_facade.gd").clear_table(_main)
+
+
+func test_guest_keeps_the_start_only_for_the_importing_table(
+	clear: bool, test_parameters := [[false], [true]]
+) -> void:
+	var original: Node = _main.network_manager
+	await _seat_players(false)
+	_click(await _start_button())
+	Import.relay_ready(_guest, _host)
+	_host.set_local_ready(true)
+	var play := OPRArmyManager.GamePhase.PLAYING
+	assert_array(_flips).is_equal([[1, play]])
+	assert_int(_host.ready_count()).is_zero()
+	var army := _list()
+	army.player_id = 2
+	_armies.spawn_progress.connect(_deliver_start_during_import.bind(clear), CONNECT_ONE_SHOT)
+	await Import.accept(_main, army)
+	assert_bool(_guest.is_local_ready()).is_false()
+	if clear:
+		assert_array(_published).is_empty()
+		await _spawn(_list())
+		await Boot.settle(get_tree(), 3)
+		assert_array(_flips).is_equal([[1, play]])
+		assert_bool(_guest.army_manager.is_deployment_phase()).is_true()
+	else:
+		await _assert_both_play_once()
+	assert_int(_published.size()).is_equal(1)
+	_main.network_manager = original
+
+
+func _replacement_list(first: bool) -> OPRApiClient.OPRArmy:
+	var host := {
+		"id": "guards",
+		"selectionId": "a",
+		"name": "Guards" if first else "Spears",
+		"size": 10,
+		"bases": {"square": "25"}
+	}
+	var hero := {
+		"id": "captain",
+		"selectionId": "b",
+		"joinToUnit": "a",
+		"name": "Captain",
+		"size": 1,
+		"bases": {"square": "25"},
+		"rules": ["Hero", "Tough(3)"]
+	}
+	var army := _armies.api_client.build_army_offline(
+		{"gameSystem": "aofr", "name": "First" if first else "Second", "units": [host, hero]}
+	)
+	army.player_id = 2
+	return army
+
+
+func _relay_roster() -> void:
+	var deadline := Time.get_ticks_msec() + 10000
+	while _guest.sent.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_int(Import.relay_import(_guest, _host)).is_equal(4)
+	_guest.sent.clear()
+	var table := _host.get_parent()
+	while Import.army_syncing(table) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_bool(Import.army_syncing(table)).is_false()
+
+
+func _roster(manager: OPRArmyManager) -> Array:
+	assert_int(manager.get_game_units_for_player(2).size()).is_equal(2)
+	assert_int(manager.regiments.size()).is_equal(1)
+	if manager.regiments.size() != 1:
+		return []
+	var regiment: Regiment = manager.regiments.values()[0]
+	var guards: GameUnit = regiment.game_unit
+	var attached := guards.get_attached_heroes()
+	assert_int(attached.size()).is_equal(1)
+	if attached.is_empty():
+		return []
+	var hero: GameUnit = attached[0]
+	assert_object(hero.models[0].node.get_parent()).is_same(regiment.tray)
+	assert_bool(hero.models[0].node.has_meta(RegimentTray.MEMBER_META)).is_true()
+	return [guards.get_name(), guards.unit_id, hero.unit_id, regiment.tray.get_meta("network_id")]
+
+
+func _occupy_guest() -> Array:
+	await _seat_players(false)
+	_guest.full_stream = true
+	Import.wire_army_receivers(_host.get_parent(), _host)
+	await Import.accept(_main, _replacement_list(true))
+	await _relay_roster()
+	var first := _roster(_armies)
+	assert_array(_roster(_host.army_manager)).is_equal(first)
+	_guest.set_local_ready(true)
+	Import.relay_ready(_guest, _host)
+	return first
+
+
+func _replace_guest(army: OPRApiClient.OPRArmy, done: Array) -> void:
+	await Import.accept(_main, army)
+	done.append(true)
+
+
+func test_occupied_guest_keeps_busy_during_a_second_replacement_attempt() -> void:
+	var original: Node = _main.network_manager
+	await _occupy_guest()
+	_guest.busy.clear()
+	var done := []
+	var second := _replacement_list(false)
+	var third := _replacement_list(false)
+	_replace_guest(second, done)
+	await Import.accept(_main, third)
+	assert_array(done).is_empty()
+	assert_array(_guest.busy).is_equal([true])
+	Import.relay_ready(_guest, _host)
+	Import.relay_ready(_host, _guest)
+	var deadline := Time.get_ticks_msec() + 20000
+	while done.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_array(done).is_equal([true])
+	assert_array(_guest.busy).is_equal([true, false])
+	await _relay_roster()
+	assert_array(_roster(_host.army_manager)).is_equal(_roster(_armies))
+	_main.network_manager = original
+
+
+## A start on the way to the guest races its withdrawal in the other direction.
+func test_occupied_guest_starts_with_the_same_army_on_both_tables(
+	start_wins: bool, test_parameters := [[true], [false]]
+) -> void:
+	var original: Node = _main.network_manager
+	var first := await _occupy_guest()
+	if start_wins:
+		_host.set_local_ready(true)
+	var done := []
+	_replace_guest(_replacement_list(false), done)
+	Import.relay_ready(_guest, _host)
+	if not start_wins:
+		_host.set_local_ready(true)
+	await Boot.settle(get_tree(), 5)
+	Import.relay_ready(_host, _guest)
+	var deadline := Time.get_ticks_msec() + 20000
+	while done.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	assert_array(done).is_equal([true])
+	if _published.size() > 1:
+		await _relay_roster()
+	if not start_wins:
+		_guest.set_local_ready(true)
+		Import.relay_ready(_guest, _host)
+	await _assert_both_play_once()
+	var current := _roster(_armies)
+	assert_array(_roster(_host.army_manager)).is_equal(current)
+	assert_bool(first == current).is_equal(start_wins)
+	assert_int(_published.size()).is_equal(1 if start_wins else 2)
+	_main.network_manager = original
+
+
+func test_occupied_guest_drops_replacement_when_the_connection_ends(
+	host_left: bool, test_parameters := [[true], [false]]
+) -> void:
+	var original: Node = _main.network_manager
+	var first := await _occupy_guest()
+	var done := []
+	_replace_guest(_replacement_list(false), done)
+	Import.relay_ready(_guest, _host)
+	if host_left:
+		Import.host_paused(_main)
+	else:
+		Import.link_lost(_main)
+	await Boot.settle(get_tree(), 5)
+	assert_array(done).is_equal([true])
+	# A reply already in flight cannot revive the cancelled replacement.
+	Import.relay_ready(_host, _guest)
+	var deadline := Time.get_ticks_msec() + 5000
+	var root := get_tree().root
+	while (
+		not root.find_children("*", "LoadingOverlay", true, false).is_empty()
+		and Time.get_ticks_msec() < deadline
+	):
+		await get_tree().process_frame
+	assert_array(root.find_children("*", "LoadingOverlay", true, false)).is_empty()
+	assert_array(_roster(_armies)).is_equal(first)
+	assert_array(_flips).is_empty()
+	assert_int(_published.size()).is_equal(1)
 	_main.network_manager = original
