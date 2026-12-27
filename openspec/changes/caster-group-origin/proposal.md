@@ -15,14 +15,14 @@ choose one.
 - A Caster Group unit of `gf` or `aof` names one living model of the unit that carries Caster Group itself
   as its bearer at deployment. A joined Hero or any other model without the rule can never be the bearer,
   also not as the last model alive. Both seats see the bearer on the unit card before any cast.
-- The rating X is the number of living carriers of the rule in the unit; it is not the six-token cap of
-  the core rules. Unspent tokens of the caster are lost at the end of the round. A Hero with its own
-  Caster(X) keeps its own spells and tokens, apart from the group's pool.
-- The owner may designate another living carrier of the rule until this group's first attempt is
-  committed. Cancelling a designation before this group's first die leaves the current bearer unlocked.
-- The first committed cast attempt of this group locks the bearer when its cast die is rolled, even when
-  the cast then fails. The lock lasts for the game; a failed roll locks the bearer too. When the bearer
-  dies, one replacement is chosen, also after the lock.
+- The rating X counts all living carriers of the rule in the unit. Like every caster under the core
+  rules, the group can hold at most six spell tokens. Unspent tokens expire at the end of the round.
+  A Hero with its own Caster(X) keeps its own spells and tokens apart from the group's pool.
+- Before starting the unit's activation, the owner may use the preview to choose another living carrier
+  until this group's first committed attempt. Cancelling before the first roll leaves the bearer unlocked.
+- Rolling this group's first cast die locks the bearer for the game, even if the spell fails.
+  If the bearer dies, the replacement inherits the lock. Reviving the former bearer does not undo
+  the handover.
 - A direct cast measures range and line of sight from the bearer's own base. Spell Conduit is an army
   book rule: a cast through a conduit requires the bearer within 12 inches of a model with Spell Conduit
   in another friendly unit that is not Shaken; range and line of sight to the target are then both taken

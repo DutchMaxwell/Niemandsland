@@ -23,9 +23,13 @@ apart from the group's pool. The skirmish books' Caster Group reading SHALL stay
 - **THEN** the Hero keeps its own spells and tokens apart from the group's pool and is not the group's bearer
 
 ### Requirement: The caster's rating and token pool
-The bearer's rating X SHALL be the number of living carriers of Caster Group in the unit, not the six-token
-cap of the core rules. The unit's spell tokens SHALL form one pool, unspent tokens SHALL be lost at the end
-of the round, and when no carrier lives the pool SHALL retire.
+The bearer's rating X SHALL equal the number of living carriers of Caster Group in the unit.
+Like every caster under the core rules, the group SHALL hold at most six spell tokens in its one pool.
+Unspent tokens SHALL expire at the end of the round. When no carrier lives the pool SHALL retire.
+
+#### Scenario: Ten carriers share six tokens
+- **WHEN** a Caster Group starts a round with ten living carriers
+- **THEN** the bearer's rating X is ten and the group's pool holds six spell tokens
 
 #### Scenario: No carrier lives
 - **WHEN** the last living model carrying Caster Group dies and only models without the rule remain
@@ -42,10 +46,10 @@ other model SHALL be substituted for it.
 - **THEN** both seats see the same bearer on the unit card and the aim preview uses that model
 
 ### Requirement: The owner may change the bearer until this group's first committed attempt
-Until this group's first attempt is committed, the owner SHALL be able to designate another living carrier
-of Caster Group in the unit as the bearer through a preview. The token pool SHALL stay with the unit and
-move with the designation, and the legal targets SHALL be revalidated for the new bearer. Cancelling a
-designation before this group's first die SHALL leave the current bearer unlocked.
+Until this group's first committed attempt, the owner SHALL be able to choose another living carrier
+through the preview only before starting the unit's activation. The unit's pool SHALL move with the
+designation, and legal targets SHALL be revalidated for the new bearer. Cancelling before this group's
+first die SHALL leave the current bearer unlocked.
 
 #### Scenario: Change, cancel, change
 - **WHEN** the owner designates a second carrier, cancels, and designates a third
@@ -65,10 +69,11 @@ after the bearer's death SHALL inherit it. The battle log SHALL name the bearer 
 - **THEN** the bearer stays locked for the rest of the game
 
 ### Requirement: The bearer dies and is replaced immediately
-When the bearer dies, including before this group's first attempt, the rules SHALL choose the new default
-immediately among the living carriers and show it to both seats; one replacement SHALL be chosen, also after
-the lock. The owner SHALL be asked before further actions and the default SHALL stand on no answer. A sole
-survivor SHALL be automatic, and the commitment flag SHALL be preserved.
+When the bearer dies, the default replacement SHALL take over at once, even before this group's first
+attempt, and reviving the fallen bearer SHALL NOT return the role to it. Both seats SHALL see the new
+default. A sole surviving carrier SHALL take over automatically. With several carriers left, the owner
+SHALL be asked before further actions and the default SHALL stand on no answer. The final replacement
+SHALL inherit the commitment flag.
 
 #### Scenario: The default dies before targeting
 - **WHEN** the default bearer dies before this group's first attempt and the unit has two surviving carriers

@@ -23,19 +23,19 @@ rule to a single picked model of the unit.
 
 ## Decisions
 
-### Lead rulings (26 December)
+### Rulings
 
 - R1: In `gf` and `aof` only, one living model of a Caster Group unit that carries the rule itself is its
   caster. The skirmish books' Caster Group reading (Caster(1) with an accumulating pool) stays unchanged.
 - R2: At deployment the default bearer is visible to both seats on the unit card, before any cast.
-- R3: The owner may change the bearer through a preview until this group's first committed attempt.
-  Cancelling before this group's first die leaves the visible designation unlocked.
+- R3: Before starting the unit's activation, the owner may change the bearer through the preview
+  until this group's first committed attempt. Cancelling before the first roll leaves the bearer unlocked.
 - R4: This group's first committed cast attempt locks the bearer when its cast die is rolled, even if the
   cast fails. Another caster's roll does not lock this group.
 - R5: When the bearer dies, including before this group's first attempt, the next default is chosen immediately and
   shown; one replacement is chosen, also after the lock. The remaining token pool moves once to the final
   bearer. A sole survivor is automatic. The owner is asked before further actions and the default stands
-  on no answer.
+  on no answer. A revived former bearer does not reclaim the role.
 - R6: One token pool per unit; all tokens transfer to the replacement bearer. When no carrier of the rule
   lives the pool is gone.
 - R7: Spell Conduit is an army book rule, not a core rule. A cast through a conduit requires the bearer
@@ -50,10 +50,10 @@ rule to a single picked model of the unit.
 
 ### Rulebook readings
 
-- The caster's rating X is the number of living models of the unit that carry the rule themselves (Caster
-  Group; the bearer is one of them). This rating is not the six-token cap of the core rules; the two are
-  named apart. Unspent tokens of the caster are lost at the end of the round; the pool resets at round
-  start to the living carriers, and no longer resets on a change of bearer.
+- The caster's rating X counts all living models in the unit that carry Caster Group, including the
+  bearer. At the start of each round the group gets X tokens up to the core limit of six. Like every
+  caster, the group can never hold more than six tokens. Changing the bearer does not refill the pool.
+  Unspent tokens expire at the end of the round.
 - The caster's own base measures range to a target and line of sight to it; a joined Hero or the host is
   never substituted for the bearer. A Hero with its own Caster(X) keeps its own spells and tokens, apart
   from the group's pool.

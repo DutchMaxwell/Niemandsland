@@ -21,11 +21,10 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Speed Debuff.** A group can escape the penalty entirely. If a Hero has joined it,
   the whole group can be slowed. Even on a lone model, Slow can wear off at the wrong time.
   A fix is planned for 0.3.18.
-- **Caster Group.** In Grimdark Future and Age of Fantasy, the game chooses the caster for you.
-  One model can be in range and another can see
-  the target, so the game can allow a spell that no single model could cast.
-  A Caster Group of more than six models holds more than six spell tokens.
-  A fix is planned for 0.3.18.
+- **Caster Group.** In Grimdark Future and Age of Fantasy, the game picks
+  your caster for you. It can let you cast a spell when one model is in range
+  and only another can see the target. With seven or more models, your group
+  can get more than six spell tokens. A fix is planned for 0.3.18.
 - **Parry.** When you can block only some melee hits, the game cancels the hits
   it expects to do the most damage. You cannot choose which hits to block.
   A fix is planned for 0.3.18.
