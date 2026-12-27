@@ -527,6 +527,7 @@ var _vanguard := VanguardPlacement.new(self)   # a player's free placement after
 var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
+var _ready_asked_again := ""   # this player's Ready was taken back: what they read until they press it again
 var _roll_off_button: Button = null   # a hand-placed online table's "Roll off" (the guided solo flow has its own on the strip)
 var _roll_off: DeploymentRollOffFlow = null   # the online roll-off's wire half, built on first use (_roll_off_wire)
 var _roll_off_table: DeploymentRollOffTable = null   # this table's die display/log/apply half of the roll-off
@@ -726,6 +727,9 @@ func _ready() -> void:
 	# Deployment ready-sync: the host's authoritative deployment->playing transition + the ready tally.
 	network_manager.remote_game_phase_changed.connect(_on_remote_game_phase_changed)
 	network_manager.ready_state_changed.connect(_on_ready_state_changed)
+	network_manager.ready_taken_back.connect(_on_ready_taken_back)
+	network_manager.undeployed_seats = func() -> Array:
+		return _units_still_on_tray().map(func(u: GameUnit) -> int: return int(u.unit_properties.get("player_id", 0)))
 	network_manager.remote_army_header_received.connect(_on_remote_army_header)
 	network_manager.remote_army_unit_received.connect(_on_remote_army_unit)
 	network_manager.remote_army_complete_received.connect(_on_remote_army_complete)
@@ -8285,7 +8289,7 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 	var key: String = ActivationJournal.request_key(str(rq.get("rs", "")), req, ActivationJournal.occurrence_of(rq))
 	if req > 0 and _solo_owner_answers.has(key):
 		# #1882 part 2: the host re-sent after its rejoin — replay the stored answer, no new card.
-		network_manager.send_command("roll_result", {"req": req, "faces": _solo_owner_answers[key]}, from_peer)
+		_send_owner_answer(rq, _solo_owner_answers[key], from_peer)
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT, "Answer sent again after the host's rejoin", true)
 		return
@@ -8332,7 +8336,13 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		_solo_owner_answers[key] = faces
 		while _solo_owner_answers.size() > OWNER_ANSWER_HISTORY:
 			_solo_owner_answers.erase(_solo_owner_answers.keys()[0])
-	network_manager.send_command("roll_result", {"req": req, "faces": faces}, from_peer)
+	_send_owner_answer(rq, faces, from_peer)
+
+
+## The answer names the question as it was asked: the asker's session, its number and its occurrence.
+func _send_owner_answer(rq: Dictionary, faces: Array, to_peer: int) -> void:
+	network_manager.send_command("roll_result", {"req": int(rq.get("req", 0)), "rs": str(rq.get("rs", "")),
+		"occ": ActivationJournal.occurrence_of(rq), "faces": faces}, to_peer)
 
 
 func _bind_owner_cancel(cancel_fn: Callable) -> String:
@@ -8372,8 +8382,7 @@ func _cancel_remote_question(key: String) -> void:
 	if cancel_fn is Callable and (cancel_fn as Callable).is_valid():
 		(cancel_fn as Callable).call()
 
-## Resolver side: the owner's faces arrived — release the waiting roll.
-@rpc("any_peer", "call_remote", "reliable")
+## Resolver side: the owner's faces arrived — release the waiting roll. Only this table calls it, after `is_answered_by`.
 func _rpc_roll_result(req: int, faces: Array) -> void:
 	_owner_requests_instance().on_result(req, faces)
 
@@ -13253,7 +13262,7 @@ func _process(delta: float) -> void:
 	# Handle continuous group rotation (Shift+R held; add Ctrl to reverse).
 	# Regiment movement-tray blocks rotate by MOUSE control (cursor-follow), not a
 	# continuous spin — object_manager._rotate_regiments_to_cursor handles that path.
-	if _is_group_rotating:
+	if _is_group_rotating and object_manager.turn_is_held():
 		if object_manager.is_selection_regiment_only():
 			object_manager.step_regiment_cursor_rotation(delta)
 		else:
@@ -17129,7 +17138,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "request_roll" and payload is Dictionary:
 		_rpc_request_roll(payload, _from_peer)
 	elif type == "roll_result" and payload is Dictionary:
-		_rpc_roll_result(int(payload.get("req", 0)), payload.get("faces", []))
+		if _owner_requests_instance().is_answered_by(payload, _from_peer):
+			_rpc_roll_result(int(payload.get("req", 0)), payload.get("faces", []))
 	elif type == "request_cancelled" and payload is Dictionary:
 		_rpc_request_cancelled(int(payload.get("req", 0)), str(payload.get("rs", "")), str(payload.get("occ", "")))
 	elif type == "coordinate_activation" and payload is Dictionary:
@@ -17843,6 +17853,8 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	network_manager.broadcast_peer_busy(false)  # load done — release the other peer's gate
 	print("Spawned %d models for army '%s' on Player %d's tray" % [spawned.size(), army.name, player_id])
 	_army_panel.done(panel_holder)
+	_ready_asked_again = ""   # whatever it asked for: a new list needs a Ready of its own
+	_update_game_phase_ui()
 	if army.game_system_abbrev == "aofr" and spawned.is_empty():
 		return   # The table or this seat was cleared during the import.
 
@@ -19935,6 +19947,15 @@ func _on_ready_state_changed(_all_ready: bool, _count: int, _total: int) -> void
 	_update_game_phase_ui()
 
 
+## The table of this player's Ready is gone, or a unit of theirs is on the tray again: the line under the button says so
+## until they press it.
+func _on_ready_taken_back(no_army: bool) -> void:
+	_ready_asked_again = "Your army did not reach the host. Import it again." if no_army else "The table has changed. Press Ready again."
+	if not network_manager.is_multiplayer_active():
+		_ready_asked_again = ""   # the end of a session asks for nothing
+	_update_game_phase_ui()
+
+
 ## Refresh the Start-Game / Ready button label + the MP status line from the current phase and MP
 ## ready state. Hidden once play has begun.
 func _update_game_phase_ui() -> void:
@@ -19946,6 +19967,7 @@ func _update_game_phase_ui() -> void:
 	if _roll_off_button != null:
 		_update_roll_off_button(playing)
 	if playing:
+		_ready_asked_again = ""
 		_start_game_button.visible = false
 		if _game_phase_status_label != null:
 			_game_phase_status_label.visible = false
@@ -19958,6 +19980,8 @@ func _update_game_phase_ui() -> void:
 		_start_game_button.text = "Cancel Ready" if ready else "Ready"
 		_start_game_button.tooltip_text = "Signal you have finished deploying. Play begins when both players are ready."
 		if _game_phase_status_label != null:
+			if ready:
+				_ready_asked_again = ""
 			if ready and network_manager.is_host:
 				# Host sees the live tally (it tracks both sides); a guest just knows it is waiting.
 				_game_phase_status_label.text = "Waiting for other player (%d/%d)" % [
@@ -19965,6 +19989,9 @@ func _update_game_phase_ui() -> void:
 				_game_phase_status_label.visible = true
 			elif ready:
 				_game_phase_status_label.text = "Waiting for other player…"
+				_game_phase_status_label.visible = true
+			elif not _ready_asked_again.is_empty():
+				_game_phase_status_label.text = _ready_asked_again
 				_game_phase_status_label.visible = true
 			else:
 				# #322 — multiplayer is manual-first BY DESIGN, but nothing said so, and new MP

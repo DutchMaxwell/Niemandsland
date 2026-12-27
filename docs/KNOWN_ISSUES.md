@@ -85,13 +85,11 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 
 ### Online play
 
-- **Loading a game after clicking Ready.** If a guest clicks “Ready” just before the host loads a saved game, the click can reach the host after the load. When the host clicks “Ready”, the battle can start with one of the guest’s units still on the tray. Wait for the host to finish loading before clicking “Ready”. **0.3.18**
 - **Editing the map together.** “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**
 - **Leaving a room.** Leaving deliberately keeps your seat and army. The table waits for you.
 - **Disconnecting during a drag.** The two screens can show the model in different places
   until the next move or until you rejoin.
 - **Reanimation after a lost connection.** If the host disconnects while the guest chooses which models to bring back, the choice closes and that Reanimation is lost for the round. To bring a model back by hand, right-click it on the army tray and choose Revive. **0.3.18**
-- **Regiments after a lost connection.** If a guest disconnects while moving a regiment, it reappears where the other player last saw it when the guest rejoins. In our test that was beside the table. The models no longer move together. **0.3.18**
 - **Regiments online.** You cannot play Age of Fantasy: Regiments online yet. The other player cannot see your regiment move. When you deploy it, it stays beside the table on their screen. 0.3.16 has this fault too. **0.3.18**
 - **Loss of a rule.** Each player’s game records lost rules separately. One player can miss
   the message in the battle log.

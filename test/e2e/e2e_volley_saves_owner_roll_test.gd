@@ -97,7 +97,7 @@ func _serve() -> Array:
 			var faces: Array = []
 			for _f in int(rq.get("count", 1)):
 				faces.append(3)
-			_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": faces}, HOST_PEER)
+			_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": faces}, HOST_PEER)
 			answered += 1
 		if _flow_done:
 			break
