@@ -1361,6 +1361,79 @@ def test_the_arrival_round_gate_holds_a_unit_back():
     assert len(late["units"]["p1_a"]["positions"]) == 2
 
 
+def _arrival_core(system, rules, epoch):
+    unit = {
+        "unit_id": "u", "name": "u", "quality": 4, "defense": 4, "tough": 1,
+        "wounds_max": [1], "model_count": 1, "base_radius": 0.02,
+        "game_system": system, "faction_folder": "dwarves", "special_rules": rules,
+        "weapons": [], "move_bands": {"advance": 6.0, "rush": 12.0},
+    }
+    core = nml_core.load(str(REPO))
+    core.set_header({"profiles": {"u": unit}, "knobs": {
+        "horizon": 1, "rule_vocab_version": nml_core.RULE_VOCAB_VERSION, "rules_epoch": epoch,
+    }})
+    return core
+
+
+def _reserve_plain(key="u"):
+    return {"units": {key: {
+        "player": 1, "positions": [], "wounds": [], "radii": [], "alive": 0,
+        "dormant": True, "dormant_models": 1, "dormant_wounds": [1],
+        "earliest_arrival_round": 2, "ambush_arrived_round": -1, "activated": False,
+    }}}
+
+
+def _edge_gap_in(u, base_r):
+    x, z = u["positions"][0][0], u["positions"][0][2]
+    return (min(36.0 * sp.IN2M - abs(x), 24.0 * sp.IN2M - abs(z)) - base_r) / sp.IN2M
+
+
+def test_a_reserve_arrival_uses_the_edge_band_reach_at_its_original_stamp():
+    """K15b: the self-play arrival passes the unit's own edge reach, so an
+    AoF: Regiments Infiltrate or Ambush unit lands inside its band; the old
+    stamp, where the band is zero, keeps the old central arrival."""
+    for system, rules, epoch, old_epoch, band_in in (
+        ("aofr", ["Infiltrate"], 220, 219, 6.0),
+        ("aofr", ["Ambush"], 204, 203, 1.0),
+    ):
+        reads = _arrival_core(system, rules, epoch).arrival_reads()
+        assert abs(reads["u"]["edge_band_m"] - band_in * sp.IN2M) < 1e-9
+        plain = _reserve_plain()
+        assert sp._arrive_reserves(plain, reads, None, [[0.0, 0.0, 0.0]], 1, 2, rules_epoch=epoch) == 1
+        assert _edge_gap_in(plain["units"]["u"], reads["u"]["base_r"]) <= band_in + 1e-6
+
+        old_reads = _arrival_core(system, rules, old_epoch).arrival_reads()
+        assert old_reads["u"]["edge_band_m"] == 0.0
+        old = _reserve_plain()
+        assert sp._arrive_reserves(old, old_reads, None, [[0.0, 0.0, 0.0]], 1, 2, rules_epoch=old_epoch) == 1
+        assert _edge_gap_in(old["units"]["u"], old_reads["u"]["base_r"]) > band_in
+
+
+def test_a_mission_reserve_keeps_its_own_zone_without_the_edge_reach():
+    reads = _arrival_core("aofr", ["Infiltrate"], 220).arrival_reads()
+    plain = _reserve_plain()
+    cfg = {"from_round": 1, "arrive_on": 1, "gates": {"min_from_enemy_in": 0, "min_from_marker_in": 0}}
+    mission = {"keys": {"u"}, "cfg": cfg, "rng": nml_core.Rng(1),
+               "zones": [{"disc": {"c": [0.0, 0.0], "r_in": 6.0}}]}
+    assert sp._arrive_reserves(plain, reads, None, [[0.0, 0.0, 0.0]], 1, 2,
+                               mission=mission, rules_epoch=220) == 1
+    x, z = plain["units"]["u"]["positions"][0][0], plain["units"]["u"]["positions"][0][2]
+    assert (x * x + z * z) ** 0.5 <= 6.0 * sp.IN2M + 1e-6, "lands inside the mission zone"
+    assert _edge_gap_in(plain["units"]["u"], reads["u"]["base_r"]) > 6.0, "not pulled to the edge band"
+
+
+def test_a_reserve_with_no_edge_placement_stays_in_reserve():
+    reads = _arrival_core("aofr", ["Infiltrate"], 220).arrival_reads()
+    reads["blocker"] = dict(reads["u"])
+    plain = _reserve_plain()
+    plain["units"]["blocker"] = {
+        "player": 2, "positions": [[0.0, 0.0, 0.0]], "wounds": [1],
+        "radii": [5.0], "alive": 1, "ambush_arrived_round": -1,
+    }
+    assert sp._arrive_reserves(plain, reads, None, [[0.0, 0.0, 0.0]], 1, 2, rules_epoch=220) == 0
+    assert plain["units"]["u"]["dormant"] and plain["units"]["u"]["positions"] == []
+
+
 # ------------------------------------------------------- the magic telemetry, 12b ---
 #
 # Plan G step 12b: the rest of test/core_selfplay_magic_stamp_test.gd's twins (12a is the first half; the

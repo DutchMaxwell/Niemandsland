@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## exist yet, and a SCRIPT ERROR would not count as a red test.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const GUEST := 2
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -40,6 +41,26 @@ func _toast_visible() -> bool:
 func _toast_text() -> String:
 	var t := _toast()
 	return "" if t == null else t.text
+
+
+func _game_version() -> String:
+	return str(_main.network_manager.get_game_version())
+
+
+func _rules_version() -> String:
+	return str(_main.network_manager.get_rules_version())
+
+
+func _frame(method: String, args: Array) -> PackedByteArray:
+	return MPCommand.encode("rpc", 1, {"m": method, "a": args})
+
+
+func _announce(version: String, rules: Variant = null) -> void:
+	if not get_tree().get_multiplayer().has_multiplayer_peer():
+		get_tree().get_multiplayer().multiplayer_peer = OfflineMultiplayerPeer.new()
+	if rules != null:
+		_main.network_manager._on_raw_command(GUEST, _frame("_rpc_announce_rules_version", [rules]))
+	_main.network_manager._on_raw_command(GUEST, _frame("_rpc_announce_version", [version, "guest-token"]))
 
 
 func test_a_refused_save_says_why_on_screen() -> void:
@@ -75,3 +96,46 @@ func test_a_refusal_stays_up_longer_than_a_plain_notice() -> void:
 	assert_float(refusal_s) \
 		.override_failure_message("REFUSAL_TOAST_HIDE_S is missing: a refusal would fade with the plain notice") \
 		.is_greater(float(consts.get("SOLO_TOAST_HIDE_S", 6.0)))
+
+
+func test_host_hears_of_another_game_version() -> void:
+	_announce("0.3.13.0")
+	await _runner.simulate_frames(2)
+	assert_bool(_toast_visible()) \
+		.override_failure_message("the host saw no notice for a refused guest") \
+		.is_true()
+	assert_str(_toast_text()).is_equal("A player could not join: their game is 0.3.13.0, yours is %s. Both need the same version." % _game_version())
+
+
+func test_host_hears_of_other_rules() -> void:
+	_announce(_game_version(), "3.5.1")
+	await _runner.simulate_frames(2)
+	assert_bool(_toast_visible()) \
+		.override_failure_message("the host saw no notice for another rules version") \
+		.is_true()
+	assert_str(_toast_text()).is_equal("A player could not join: their rules are 3.5.1, yours are %s. Both need the same version." % _rules_version())
+
+
+func test_host_hears_of_missing_rules() -> void:
+	_announce(_game_version())
+	await _runner.simulate_frames(2)
+	assert_bool(_toast_visible()) \
+		.override_failure_message("the host saw no notice for a guest without a rules version") \
+		.is_true()
+	assert_str(_toast_text()).is_equal("A player could not join: their rules are unknown, yours are %s. Both need the same version." % _rules_version())
+
+
+func test_host_notice_cleans_an_overlong_guest_version() -> void:
+	_announce("secr\n\tet" + "x".repeat(30))
+	await _runner.simulate_frames(2)
+	assert_bool(_toast_visible()).override_failure_message("the host saw no notice for an overlong version").is_true()
+	var shown := "secret" + "x".repeat(18)
+	assert_str(_toast_text()).is_equal("A player could not join: their game is %s, yours is %s. Both need the same version." % [shown, _game_version()])
+
+
+func test_a_fitting_guest_raises_no_host_notice() -> void:
+	_announce(_game_version(), _rules_version())
+	await _runner.simulate_frames(2)
+	assert_bool(_toast_visible()) \
+		.override_failure_message("a matching guest raised a refusal notice: %s" % _toast_text()) \
+		.is_false()

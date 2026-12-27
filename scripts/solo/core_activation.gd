@@ -1403,7 +1403,8 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	var alive := gu.get_alive_models_with_attached()
 	var before: Array = alive.map(func(m: ModelInstance) -> Vector3: return m.node.global_position if m.node != null else Vector3.ZERO)
 	# A Regiments block (third hint "block") steps as one: its tray is dragged or turned, and goes back here too.
-	var trays: Array = RegimentTray.trays_of(alive) if hints.size() >= 3 and str(hints[2]) == "block" else []
+	var block := hints.size() >= 3 and str(hints[2]) == "block"   # answered "pose:..." or "auto", never ""
+	var trays: Array = RegimentTray.trays_of(alive) if block else []
 	var tray: RegimentTray = trays[0] if not trays.is_empty() else null
 	var stood: Transform3D = tray.global_transform if tray != null else Transform3D.IDENTITY
 	replace_pick = {"unit": gu, "band": band, "out": []}
@@ -1421,7 +1422,7 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	while out.is_empty() and is_instance_valid(main) and main.is_inside_tree() and is_same(replace_pick.get("out"), out):
 		await main.get_tree().process_frame
 	if not is_same(replace_pick.get("out"), out):
-		return ""   # A load or teardown discarded this choice. Never restore its old positions.
+		return "auto" if block else ""   # A load or teardown discarded this choice. Never restore its old positions.
 	replace_pick = {}
 	main.answer_stands()
 	if not step and not out.is_empty() and str(out[0]) == "auto" and main.battle_log != null:
@@ -1439,7 +1440,9 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 			var p: Vector3 = main.object_manager.resting_position(nd) if main.object_manager != null else nd.global_position
 			spots.append("%d:%f,%f,%f" % [k, p.x, p.y, p.z])
 		nd.global_position = before[k]
-	if ok and not pose.is_empty():   # the core judges the step: move or turn, never both
+	if block:   # the core judges the step: move or turn, never both
+		if not ok or pose.is_empty():
+			return "auto"
 		var anchor: Vector3 = pose["anchor"]
 		return "pose:%f;%f,%f" % [float(pose["facing"]), anchor.x, anchor.z]
 	return ";".join(spots) if ok else ("stay" if step else "")
@@ -3756,12 +3759,13 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 	done[wkey] = core_w
 	if int(answer["landed"]) == 0:
 		return
-	main._core_said_losses = bool(entry.get("loss_line", false))   # the core said the wounds line: the pool's signal stays quiet
+	var said := bool(entry.get("loss_line", false))
+	main._core_said_losses = said   # the core said the wounds line: the pool's signal stays quiet
 	if bool(answer["check_split"]):
 		if int(answer["keep_wounds"]) >= 0:
-			main.opr_army_manager.apply_regiment_wounds(reg, int(answer["keep_wounds"]))
+			main.opr_army_manager.apply_regiment_wounds(reg, int(answer["keep_wounds"]), null, true, said)
 		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, bool(answer["lethal"]))
-	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w))
+	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w), true, said)
 	main._core_said_losses = false
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
@@ -6058,6 +6062,15 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 
 
+## The door's charge close-in sentence (GF / AoF 3.6 Charge Moves), worded as the melee's close-in line: for a charge
+## that closes in and ends before the melee. Empty when `closed` <= 0.
+static func charge_close_in_line(who: String, closed: int) -> String:
+	if closed <= 0:
+		return ""
+	return "%s: %d model%s close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)" % [
+		who, closed, "" if closed == 1 else "s"]
+
+
 ## Lands the core's legal answer `r` for `unit` (see `unit_move`); `record` false writes no `move` decision (the caller's
 ## own action record names the move). Returns the answer unchanged.
 static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in: float, goal: Vector3, player := false,
@@ -6074,6 +6087,7 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	sc.last_flow_order = []
 	sc.last_move_paths = []
 	sc.last_core_snap_in = 0.0
+	sc.last_charge_close_in = int(r.get("close_in", 0))
 	var n: Dictionary = r["notes"]
 	if not bool(r["moved"]):   # no placement or crossing test; a block may still have turned on the spot
 		if r.has("pose") and sc._preview_depth == 0:
@@ -6099,10 +6113,6 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 			" as ordered" if player and float(n["stall_toll"]) >= float(n["stall_cap"]) else "",
 			float(n["stall_toll"]), "<" if float(n["stall_toll"]) < float(n["stall_cap"]) else ">=", float(n["stall_cap"])]
 	sc.board_clamp_notes.append_array(move_notes(unit.get_name(), n, float(r["budget_in"])))
-	var closed := int(r.get("close_in", 0))
-	if closed > 0:   # the door's charge close-in (GF / AoF 3.6 Charge Moves), worded as the melee's close-in line
-		sc.board_clamp_notes.append("%s: %d model%s close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)" % [
-			unit.get_name(), closed, "" if closed == 1 else "s"])
 	var data := {"band_in": band_in, "budget_in": r["budget_in"], "arc_in": r["arc_in"], "achieved_in": r["arc_in"],
 		"dangerous_models": r["dangerous"], "door": "core",
 		"goal_gap_in": MoveIntent.distance_inches(MoveIntent.anchor_of(was), goal)}
@@ -6600,6 +6610,8 @@ static func human_strafing(main, moves: Array) -> void:
 			if not main.is_inside_tree():
 				return
 			await main.get_tree().process_frame
+			if not is_instance_valid(main):
+				return   # the battle was ended while the dice lay on the tray
 		var gu := unit as GameUnit
 		if is_core_unit(main, gu) and session_open(gu.unit_id):
 			if not table_struck(gu):
