@@ -63,6 +63,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	DeploymentCatalog.reset_cache()   # a defender's pick registers a zone style at run time
 	_offline_peer()
 	if _main != null and is_instance_valid(_main):
 		_main.network_manager = _real_net

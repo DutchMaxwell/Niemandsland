@@ -9,6 +9,7 @@ extends GdUnitTestSuite
 
 func before_test() -> void:
 	MissionCatalog.reset_cache()
+	DeploymentCatalog.reset_cache()   # an earlier suite may have left a style of its own table
 
 
 ## The game's marker placement (main.mission_markers -> NmlCore.mission_marker_positions) on a board without
