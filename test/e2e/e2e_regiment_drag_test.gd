@@ -206,7 +206,9 @@ func test_wrong_turn_restores_the_tray_and_members_then_manual_walks() -> void:
 	assert_float(tray.global_position.distance_to(pose.origin)).is_greater(0.08)
 
 
-func test_live_turn_after_a_full_advance_keeps_the_facing_and_the_first_leg() -> void:
+func test_live_turn_after_a_full_advance_keeps_the_facing_and_the_first_leg(
+	pick_up_again: bool, test_parameters := [[true], [false]]
+) -> void:
 	AiActRecorder.rules_epoch = 199
 	var army := _list(false, 25)
 	army.units.resize(1)
@@ -230,7 +232,7 @@ func test_live_turn_after_a_full_advance_keeps_the_facing_and_the_first_leg() ->
 	var saved := _placements_for(guards).duplicate(true)
 	assert_int(saved.size()).is_equal(1)
 
-	# Pick the front rank on the diagonal. R aims at the cursor without moving the tray.
+	# Aim across the front rank. R can turn the selected tray with or without a second pickup.
 	camera.global_position = at + Vector3.UP * 1.5
 	await Boot.settle(get_tree(), 3)
 	var viewport := camera.get_viewport()
@@ -238,8 +240,10 @@ func test_live_turn_after_a_full_advance_keeps_the_facing_and_the_first_leg() ->
 	var pick := camera.unproject_position(aim)
 	var facing := tray.rotation.y
 	Boot.motion_canvas(viewport, pick)
-	Boot.click_canvas(viewport, pick, true)
-	assert_bool(tray.has_meta("drag_lift")).is_true()
+	assert_array(_main.object_manager.get_selected_objects()).is_equal([tray])
+	if pick_up_again:
+		Boot.click_canvas(viewport, pick, true)
+	assert_bool(tray.has_meta("drag_lift")).is_equal(pick_up_again)
 	# R reads the display pointer, which stays at the origin on a headless display.
 	var pointer: Vector3 = _main.object_manager.get_cursor_table_position()
 	camera.global_position += Vector3(aim.x - pointer.x, 0, aim.z - pointer.z)
@@ -254,7 +258,8 @@ func test_live_turn_after_a_full_advance_keeps_the_facing_and_the_first_leg() ->
 	viewport.push_input(key)
 	var chosen := tray.rotation.y
 	assert_float(rad_to_deg(angle_difference(facing, chosen))).is_equal_approx(45.0, 0.1)
-	Boot.click_canvas(viewport, pick, false)
+	if pick_up_again:
+		Boot.click_canvas(viewport, pick, false)
 	await Boot.settle(get_tree(), 3)
 	assert_vector(tray.global_position).is_equal_approx(at, Vector3.ONE * 1e-5)
 	assert_float(tray.rotation.y).is_equal_approx(chosen, 0.00001)

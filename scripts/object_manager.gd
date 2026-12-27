@@ -1747,14 +1747,14 @@ func _snapback_off_turn_drag() -> bool:
 
 ## A selection may include scenery, whole blocks and several loose models of one
 ## unit. Each unit gets one decision, even if the player picked it up last.
-func _selection_refused(pieces: Array, moved: bool) -> bool:
+func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
 	var main := get_node_or_null("/root/Main")
 	var checked := {}
 	var refused := false
 	if _is_dragging or pieces.size() > 1:
 		_drag_drop_id = Time.get_ticks_usec()
 	for obj in pieces:
-		if not is_instance_valid(obj):
+		if not is_instance_valid(obj) or (before.has(obj) and obj.global_transform.is_equal_approx(before[obj])):
 			continue
 		var unit := _drag_unit_of(obj)
 		if unit == null or checked.has(unit):
@@ -1764,6 +1764,9 @@ func _selection_refused(pieces: Array, moved: bool) -> bool:
 			continue
 		checked[unit] = true
 		var check_only := not moved and not _turn_moves_bases(obj, unit, turn)
+		# A keyboard turn can pivot one tray in place while carrying the others around it.
+		if before.has(obj) and obj is RegimentTray and obj.global_position.is_equal_approx(before[obj].origin):
+			check_only = AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
 		if _drop_refused(main, obj, unit, check_only):
 			# A later veto restores the entire selection, including any earlier placement.
 			for earlier in checked:
@@ -5724,11 +5727,7 @@ func _turn_snapshot(movable: Array[Node3D]) -> Dictionary:
 
 
 func _turn_refused(before: Dictionary) -> bool:
-	if before.is_empty():
-		return false
-	var moved := before.keys().filter(func(obj) -> bool:
-		return is_instance_valid(obj) and not obj.global_transform.is_equal_approx(before[obj]))
-	if not _selection_refused(moved, true):
+	if before.is_empty() or not _selection_refused(before.keys(), true, before):
 		return false
 	for piece in before:
 		if is_instance_valid(piece):
