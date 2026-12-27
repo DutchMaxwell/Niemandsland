@@ -123,6 +123,19 @@ pub(crate) fn placed_charge(state: &State, t: &Terrain, si: usize, ci: usize, po
 fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_epoch: u32,
     ask: impl FnOnce(&Ground, &str, bool) -> Result<ChargeEnd, String>) -> Option<Result<Landing, String>> {
     let b = regiment::block(state, si)?;
+    Some(with_charge_ground(state, t, si, ci, band_in, rules_epoch, |ground, name, holds| ask(&ground, name, holds)).map(|end| {
+        let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
+        let mut landing = Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) };
+        if end.held {
+            landing.notes.lines.push(format!("Immobile: {} does not turn to meet the charge", state.profile(ci).name));
+        }
+        landing
+    }))
+}
+
+/// Run a charge search on the same board and per-member terrain rules for previews and landings.
+pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_epoch: u32,
+    ask: impl FnOnce(Ground, &str, bool) -> R) -> R {
     let table = Obb { c: [0.0; 2], he: t.board_in().map(|side| side * 0.5 * IN2M), yaw: 0.0, kind: terrain::NONE, slabs: Vec::new() };
     let printed = state.profile(ci);
     let holds = [&printed.special_rules, &printed.item_grants].into_iter().any(|rules| crate::rules::has_special_rule(rules, "Immobile"));
@@ -139,14 +152,7 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
     // each base by its own unit's rules (Flying, ADV p.16; Strider)
     let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, flies(u), long && !strides(u), rules_epoch);
     let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
-    Some(ask(&ground, name, holds).map(|end| {
-        let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
-        let mut landing = Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) };
-        if end.held {
-            landing.notes.lines.push(format!("Immobile: {} does not turn to meet the charge", printed.name));
-        }
-        landing
-    }))
+    ask(ground, name, holds)
 }
 
 /// The closing move of block `b` (unit `u`, standing where `state` has it) as its models walk it from `from`, where its

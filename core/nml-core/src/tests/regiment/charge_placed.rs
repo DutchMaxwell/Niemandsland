@@ -204,3 +204,20 @@ fn a_placed_charge_reaches_as_far_as_its_rolled_inches() {
     let pose = after.regiment[0].expect("a block");
     assert!((pose.anchor[2] - BASE_M).abs() < 1e-6, "the landing stands flush on the front: {pose:?}");
 }
+
+#[test]
+fn charge_after_a_pickup_must_match_the_unrestricted_contact() {
+    use crate::regiment_move::trace::preview;
+    let mut st = duel(10, 5, [5., 7.], 180.);
+    st.command_epoch = 222;
+    let terrain = crate::mv::step::tests::board(vec![]);
+    let seams = Seams { rules_epoch: 222, ..Default::default() };
+    let statics = [UnitStatic { name: "Block".into(), ..Default::default() }];
+    // The sampled pivot fixes a way with three models in contact. A free approach brings five.
+    let pickup = Pose { centre: [5. * IN2M, 0., 7. * IN2M], facing_rad: 199.9391084_f64.to_radians() };
+    let hit = preview(&st, 0, &statics, &terrain, [0.9144, 0.6096], Mode::Charge, 0., &[pickup], Some(1), seams).unwrap();
+    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact, as many models as the block can bring there"));
+    assert_eq!(hit.accepted, [pickup]);
+    assert_eq!(hit.pose, pickup);
+    assert!(hit.target_pose.is_none());
+}
