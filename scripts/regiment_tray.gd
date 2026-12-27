@@ -66,6 +66,14 @@ static func host_tray(node: Node3D) -> RegimentTray:
 	return tray if host == null or host.get_model_for_node(node) != null else null
 
 
+## A drop and its take-back must mark the same living Heroes as the block move.
+func carried_heroes() -> Array:
+	var host := UnitUtils.get_game_unit(self)
+	if host == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		return []
+	return host.get_attached_heroes().filter(func(hero: GameUnit): return hero.get_alive_count() > 0)
+
+
 ## Only live members travel in a pose. After the last host falls a surviving Hero
 ## keeps the world transform of its resolved slot and can move independently.
 func release_absent_members() -> void:

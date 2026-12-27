@@ -19994,6 +19994,11 @@ func _on_units_dropped(moves: Array) -> void:
 				if host != null:
 					_sync_unit_property(host, "moved_round", opr_army_manager.current_round)
 					_sync_unit_property(host, "act_moved_round", opr_army_manager.current_round)
+			var tray := (moves[index] as Dictionary).get("node") as RegimentTray
+			if tray != null:
+				for hero: GameUnit in tray.carried_heroes():
+					_sync_unit_property(hero, "moved_round", opr_army_manager.current_round)
+					_sync_unit_property(hero, "act_moved_round", opr_army_manager.current_round)
 	await CoreActivation.human_strafing(self, moves)
 
 
