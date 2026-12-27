@@ -968,7 +968,8 @@ func _resolve_drag_caps() -> void:
 	_strict_cap_meters = _compute_strict_cap_meters()
 	if _drag_anchor_object is RegimentTray and _drag_start_positions.size() == 1:
 		var path := CoreActivation.preview_block(get_parent(), _drag_anchor_object)
-		if path.has("left_in"):
+		# A Shaken block has a turn guide only. Its drop still explains why it cannot walk.
+		if path.has("accepted") and path.has("left_in"):
 			_walked_before_drag = float(path.spent_in) / METERS_TO_INCHES
 			_path_cap = _strict_movement_enforced()
 			_movement_cap_meters = float(path.left_in) / METERS_TO_INCHES if _path_cap else 0.0
@@ -5898,6 +5899,9 @@ func _turn_refused(before: Dictionary) -> bool:
 			if is_instance_valid(obj) and obj is RegimentTray:
 				CoreActivation.preview_block(get_parent(), obj, true)
 	if before.is_empty() or not _selection_refused(before.keys(), true, before):
+		for obj in before:
+			if is_instance_valid(obj) and obj is RegimentTray and CoreActivation.whole_unit_shaken(_drag_unit_of(obj)):
+				CoreActivation.preview_block(get_parent(), obj)
 		return false
 	for piece in before:
 		if is_instance_valid(piece):

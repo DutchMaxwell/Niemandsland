@@ -4968,7 +4968,17 @@ static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, targe
 ## The guide reads this same answer while the mouse is down and at rest.
 static func preview_block(main, tray: RegimentTray, moving := false) -> Dictionary:
 	var gu := UnitUtils.get_game_unit(tray)
-	if gu == null or not _sessions.get(gu.unit_id, {}).has("block_tray") or main == null or whole_unit_shaken(gu):
+	if gu == null or not session_open(gu.unit_id) or main == null:
+		return {}
+	if whole_unit_shaken(gu):   # a Shaken block has a turn guide only: what is left of its 90 degrees from the start
+		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+			for row: Array in _sessions[gu.unit_id].get("start_trays", []):
+				if row[0] == tray:
+					var used := absf(angle_difference(row[2], tray.rotation.y))
+					tray.path_preview = {"ok": true, "spent_in": 0.0, "left_in": 0.0, "left_rad": maxf(0.0, PI / 2.0 - used)}
+					return tray.path_preview
+		return {}
+	if not _sessions[gu.unit_id].has("block_tray"):
 		return {}
 	return _block_path(main, tray, declared_mode(main, gu), _block_drop_pose(main, gu) if moving else {})
 
