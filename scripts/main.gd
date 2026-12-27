@@ -3942,6 +3942,7 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int, open := {}) -> voi
 
 ## The shared table and the online owner use the same tray, beacons and enemy rings.
 func _place_ambush_for(slot: int, round_number: int, pool: Array) -> Array:
+	var generation := _ambush_generation
 	var controller := solo_controller
 	var saved_ai := controller.ai_slot
 	var saved_human := controller.human_slot
@@ -3952,7 +3953,7 @@ func _place_ambush_for(slot: int, round_number: int, pool: Array) -> Array:
 	_log_rule_event(BattleLog.Category.GENERAL,
 		"P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
 	var placed := await _solo_ambush_human_turn(round_number, pool)
-	if is_instance_valid(controller) and controller == solo_controller:
+	if generation == _ambush_generation and is_instance_valid(controller) and controller == solo_controller:
 		if is_coop_table():
 			controller.human_slot = saved_human
 		else:
@@ -12250,8 +12251,7 @@ func _take_open_arrivals() -> Dictionary:
 	var hpassed := {}
 	for slot in open.get("human_passed", []):
 		hpassed[int(slot)] = true
-	return open.merged({"passed": passed, "human_passed": hpassed}, true) \
-		if int(open.get("round", 0)) == opr_army_manager.current_round else {}
+	return open.merged({"passed": passed, "human_passed": hpassed}, true) if int(open.get("round", 0)) == opr_army_manager.current_round else {}
 
 
 func _side_units_for_slot(slot: int) -> Array:
@@ -12261,10 +12261,8 @@ func _side_units_for_slot(slot: int) -> Array:
 
 
 func _arrival_human_held() -> Array:
-	if not is_coop_table():
-		return solo_controller.human_reserve_units()
-	return _deploy_human_units().filter(func(u: Variant) -> bool:
-		return not SoloController.unit_gone(u as GameUnit) and SoloController.unit_in_reserve(u as GameUnit))
+	return _side_units_for_slot(solo_controller.human_slot).filter(func(u: Variant) -> bool:
+		return u is GameUnit and not SoloController.unit_gone(u as GameUnit) and SoloController.unit_in_reserve(u as GameUnit))
 
 
 func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, ctx: Dictionary) -> Array:
@@ -12276,47 +12274,40 @@ func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, c
 			(by_owner.get_or_add(owner, []) as Array).append(u)
 	var seats: Array = by_owner.keys().filter(func(o: Variant) -> bool:
 		return int(o) == _local_slot() or _solo_peer_for_slot(int(o)) != 0)
+	ctx["missed"] = by_owner.size() > seats.size()
 	seats.sort()
-	var last_placer: int = int(ctx["last_placer"])
-	if seats.size() > 1 and seats.has(last_placer):
-		seats.erase(last_placer)
-		seats.append(last_placer)
-	for owner_v in seats:
-		var owner := int(owner_v)
-		var pool: Array = by_owner[owner]
-		_note_arrivals(round_number, int(ctx["last"]), ctx["passed"], 1, last_placer, human_passed)
+	if seats.size() > 1 and seats.has(ctx["last_placer"]):
+		seats.erase(ctx["last_placer"])
+		seats.append(ctx["last_placer"])
+	for owner: int in seats:
+		_note_arrivals(round_number, int(ctx["last"]), ctx["passed"], 1, int(ctx["last_placer"]), human_passed)
 		_set_ambush_placing(owner)
+		var placed: Array = []
 		if owner == _local_slot():
-			var placed: Array = await _place_ambush_for(owner, round_number, pool)
+			placed = await _place_ambush_for(owner, round_number, by_owner[owner])
 			if generation != _ambush_generation:
 				return []
-			if not placed.is_empty():
-				ctx["last_placer"] = owner
-				return placed
-			human_passed[owner] = true
-			continue
-		_ambush_turn_waiters[owner] = false
-		network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": owner}, _solo_peer_for_slot(owner))
-		_ambush_turn_waited_s = 0.0
-		while not _ambush_turn_waiters.get(owner, true) \
-				and _ambush_turn_waited_s < _ambush_turn_timeout_s \
-				and _solo_peer_for_slot(owner) != 0:
-			await get_tree().create_timer(0.1).timeout
-			if generation != _ambush_generation:
-				return []
-			_ambush_turn_waited_s += 0.1
-		var answered := bool(_ambush_turn_waiters.get(owner, false))
-		_ambush_turn_waiters.erase(owner)
-		if not answered:
-			_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [owner, round_number], true)
-			continue
-		var landed: Array = pool.filter(func(u: Variant) -> bool:
-			var gu := u as GameUnit
-			return gu != null and is_instance_valid(gu) and not SoloController.unit_in_reserve(gu) \
-				and int(gu.unit_properties.get("ambush_arrived_round", 0)) == round_number)
-		if not landed.is_empty():
+		else:
+			_ambush_turn_waiters[owner] = false
+			network_manager.send_command("request_ambush_turn", {"round": round_number, "slot": owner}, _solo_peer_for_slot(owner))
+			_ambush_turn_waited_s = 0.0
+			while not _ambush_turn_waiters.get(owner, true) and _ambush_turn_waited_s < _ambush_turn_timeout_s \
+					and _solo_peer_for_slot(owner) != 0:
+				await get_tree().create_timer(0.1).timeout
+				if generation != _ambush_generation:
+					return []
+				_ambush_turn_waited_s += 0.1
+			var answered := bool(_ambush_turn_waiters.get(owner, false))
+			_ambush_turn_waiters.erase(owner)
+			if not answered:
+				ctx["missed"] = true
+				_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): no answer — skipped" % [owner, round_number], true)
+				continue
+			placed = (by_owner[owner] as Array).filter(func(u: GameUnit) -> bool:
+				return not SoloController.unit_in_reserve(u) and int(u.unit_properties.get("ambush_arrived_round", 0)) == round_number)
+		if not placed.is_empty():
 			ctx["last_placer"] = owner
-			return landed
+			return placed
 		human_passed[owner] = true
 	return []
 
@@ -12331,8 +12322,6 @@ func _coop_ambush_human_turn(round_number: int, ready: Array, generation: int, c
 func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	if solo_controller == null or table == null or opr_army_manager == null or not _turn_is_host():
 		return
-	if not solo_controller.side_units_of.is_valid():
-		solo_controller.side_units_of = _side_units_for_slot
 	var generation := _ambush_generation
 	await _solo_mission_reserve_rolls(round_number, not open.is_empty())   # D8a: a roles mission's reserve dice; no-op otherwise
 	if generation != _ambush_generation:
@@ -12353,7 +12342,8 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 	var last_activator: int = ai_side if _solo_ai_took_last_activation else hu_side
 	var passed: Dictionary = open.get("passed", {})
 	var last := int(open.get("last", 0))
-	var coop_ctx := {"last_placer": int(open.get("last_human_placer", 0)), "human_passed": open.get("human_passed", {})}
+	var hu_missed := false
+	var coop_ctx := {"last_placer": int(open.get("last_human_placer", 0)), "human_passed": open.get("human_passed", {}), "passed": passed}
 	while true:
 		if generation != _ambush_generation:
 			return
@@ -12366,15 +12356,18 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 			lesson_placement_turn.emit("ambush", 0 if slot == 0 else (ai_slot if slot == ai_side else hs), round_number, Array(step.get("ready", [])))
 		if slot == 0:
 			break
-		last = slot
 		if slot == ai_side:
 			# Ambush Beacon: the arriving side's OWN live beacon models (recomputed each beat — a beacon
 			# that just walked in counts). The controller tries their circles first, waiver and all.
 			var ai_beacons: Array = solo_controller.beacon_points(solo_controller.ai_slot)
 			var unit: GameUnit = solo_controller.arrive_one_ambush_unit(arrival_zone, ai_enemies, occupied, round_number, ai_beacons)
+			last = slot
 			if unit == null:
 				passed[ai_side] = true   # no legal spot for any AI reserve right now
+				if hu_missed:
+					passed[hu_side] = true
 			else:
+				hu_missed = false
 				if _scenario_mode:
 					lesson_placement_result.emit("ambush", unit, {})
 				_solo_set_unit_visible(unit, true)   # reveal — this arrival is its ONE placement (finding 4)
@@ -12387,13 +12380,17 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 				await _solo_pace_attention()
 		else:
 			coop_ctx["last"] = last
-			coop_ctx["passed"] = passed
 			var placed: Array = await _coop_ambush_human_turn(round_number, _arrival_ready_units(step, held[hu_side]), generation, coop_ctx) \
 				if is_coop_table() else await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hu_side]))
 			while not is_coop_table() and _lesson_retry.is_valid() and await _lesson_retry.call():
 				placed = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hu_side]))
+			last = slot
 			if placed.is_empty():
-				passed[hu_side] = true   # "None this round — keep waiting"
+				if is_coop_table() and bool(coop_ctx.get("missed", false)) \
+						and not passed.has(ai_side) and not (held[ai_side] as Array).is_empty():
+					hu_missed = true
+				else:
+					passed[hu_side] = true   # "None this round — keep waiting"
 			elif bool(step["refresh_blockers"]):
 				occupied = solo_controller.occupied_from_live_bases()
 				ai_enemies = solo_controller.arrival_projection_of(hs)["enemies"]

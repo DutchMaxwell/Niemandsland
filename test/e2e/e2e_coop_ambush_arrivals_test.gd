@@ -573,3 +573,147 @@ func test_offline_solo_with_ai_on_seat_3_still_asks_human_reserves() -> void:
 	await E2EBoot.settle(get_tree(), 4)
 	assert_bool(SoloController.unit_in_reserve(p1_drop["h"])).override_failure_message(
 		"offline solo game with AI on seat 3 must still ask P1 for P1's Ambush reserves").is_false()
+
+
+func test_save_during_open_human_question_resumes_human_before_ai_second_drop() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+
+	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
+	var p1_a := _make_both(hmain, gmain, 1, "Host Drop A", -48.0, 0.0, ["Ambush"], true)
+	var ai_d := _make_both(hmain, gmain, 3, "AI Drop D", 48.0, 0.0, ["Ambush"], true)
+	var ai_e := _make_both(hmain, gmain, 3, "AI Drop E", 48.0, 4.0, ["Ambush"], true)
+
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	hmain.solo_controller.ambush_reserve = [ai_d["h"], ai_e["h"]]
+	SoloHarness.start(gmain, [3], 1)
+	SoloHarness.instant(gmain)
+	SoloHarness.fast(gmain)
+	# Human took last activation -> AI activates next -> AI places D first, then opens human prompt with E waiting!
+	AmbushFacade.set_ai_took_last(hmain, false)
+
+	var save_path := "user://coop_2c_open_q.nml"
+	var saved_now := [false]
+	var running := [true]
+	var watcher := func() -> void:
+		while running[0]:
+			await get_tree().process_frame
+			if not is_instance_valid(hmain):
+				return
+			if not saved_now[0] and AmbushFacade.deploy_panel_visible(hmain):
+				saved_now[0] = true
+				# AI Drop D has landed and AI Drop E is still waiting while P1's question is open.
+				hmain.save_manager.save_game(save_path)
+				var wbtn := AmbushFacade.deploy_panel_button(hmain, "None this round")
+				if wbtn != null:
+					wbtn.pressed.emit()
+				running[0] = false
+	watcher.call()
+
+	await AmbushFacade.run_arrivals(hmain, 2)
+	running[0] = false
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(saved_now[0]).is_true()
+
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	assert_bool(parsed is Dictionary).is_true()
+	var saved_open: Dictionary = ((parsed as Dictionary).get("game_state", {}) as Dictionary).get("rule_state", {}).get("open_arrivals", {})
+	assert_int(int(saved_open.get("last", 0))).override_failure_message(
+		"saving during an open human question after AI's drop must keep last == 2 (AI), not 1").is_equal(2)
+
+	# Resume from the exact saved open_arrivals with AI Drop E still waiting: human MUST place BEFORE AI Drop E!
+	var ai_e2 := _make_both(hmain, gmain, 3, "AI Drop E2", 48.0, 8.0, ["Ambush"], true)
+	hmain.solo_controller.ambush_reserve = [ai_e2["h"]]
+	var resume_open := {"last": int(saved_open.get("last", 0)), "passed": {},
+		"last_human_placer": int(saved_open.get("last_human_placer", 0)), "human_passed": {}}
+	var ai_still_waiting_when_human_asked := [false]
+	var running2 := [true]
+	var watcher2 := func() -> void:
+		while running2[0]:
+			await get_tree().process_frame
+			if not is_instance_valid(hmain):
+				return
+			if AmbushFacade.deploy_panel_visible(hmain):
+				ai_still_waiting_when_human_asked[0] = SoloController.unit_in_reserve(ai_e2["h"])
+				((p1_a["h"] as GameUnit).models[0] as ModelInstance).node.global_position = Vector3(-14.0 * INCH, 0.0, 0.0)
+				var b1 := AmbushFacade.deploy_panel_button(hmain, "Unit placed")
+				if b1 != null:
+					b1.pressed.emit()
+				running2[0] = false
+	watcher2.call()
+
+	await AmbushFacade.run_arrivals(hmain, 2, resume_open)
+	running2[0] = false
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(ai_still_waiting_when_human_asked[0]).override_failure_message(
+		"resuming a save made during an open human question must let human place before AI's next drop").is_true()
+
+
+func test_partner_timeout_not_a_side_pass_reoffers_after_ai_places_without_looping() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+
+	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
+	var p1_a := _make_both(hmain, gmain, 1, "Host Drop A", -48.0, 0.0, ["Ambush"], true)
+	var p2_c := _make_both(hmain, gmain, 2, "Partner Drop C", -48.0, 4.0, ["Ambush"], true)
+	var ai_e := _make_both(hmain, gmain, 3, "AI Drop E", 48.0, 0.0, ["Ambush"], true)
+
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	hmain.solo_controller.ambush_reserve = [ai_e["h"]]
+	SoloHarness.start(gmain, [3], 1)
+	SoloHarness.instant(gmain)
+	SoloHarness.fast(gmain)
+	AmbushFacade.set_ai_took_last(hmain, true)
+	AmbushFacade.set_ambush_timeout(hmain, 0.25)
+
+	# Offer 1: P1 explicitly clicks "None this round"; P2 ignores its prompt until timeout (missed, NOT passed).
+	# AI then places E; afterwards P2 MUST be offered again (P1 stays skipped) and places C!
+	var hnet: WiredAmbushNet = pair["hnet"]
+	var p1_offers := [0]
+	var p2_placed := [false]
+	var running := [true]
+	var driver := func() -> void:
+		while running[0]:
+			await get_tree().process_frame
+			if not is_instance_valid(hmain) or not is_instance_valid(gmain):
+				return
+			if AmbushFacade.deploy_panel_visible(hmain):
+				p1_offers[0] += 1
+				var w1 := AmbushFacade.deploy_panel_button(hmain, "None this round")
+				if w1 != null:
+					w1.pressed.emit()
+				await get_tree().process_frame
+				await get_tree().process_frame
+			var p2_reqs := hnet.sent.filter(func(e: Dictionary) -> bool: return e.get("t") == "request_ambush_turn").size()
+			if p2_reqs >= 2 and not p2_placed[0] and AmbushFacade.deploy_panel_visible(gmain):
+				p2_placed[0] = true
+				# Second offer after AI placed E: P2 now places Partner Drop C!
+				var spot := Vector3(-12.0 * INCH, 0.0, 4.0 * INCH)
+				((p2_c["g"] as GameUnit).models[0] as ModelInstance).node.global_position = spot
+				((p2_c["h"] as GameUnit).models[0] as ModelInstance).node.global_position = spot
+				var bg := AmbushFacade.deploy_panel_button(gmain, "Unit placed")
+				if bg != null:
+					bg.pressed.emit()
+	driver.call()
+
+	await AmbushFacade.run_arrivals(hmain, 2)
+	running[0] = false
+	await E2EBoot.settle(get_tree(), 4)
+	var total_p2_reqs := hnet.sent.filter(func(e: Dictionary) -> bool: return e.get("t") == "request_ambush_turn").size()
+	assert_int(p1_offers[0]).override_failure_message(
+		"P1 who explicitly passed must not be asked again after AI places").is_equal(1)
+	assert_int(total_p2_reqs).override_failure_message(
+		"P2 who timed out must be offered again after AI places its next unit").is_equal(2)
+	assert_bool(SoloController.unit_in_reserve(ai_e["h"])).is_false()
+	assert_bool(SoloController.unit_in_reserve(p2_c["h"])).override_failure_message(
+		"P2 must land Partner Drop C on the second offer after AI placed").is_false()
+	assert_bool(SoloController.unit_in_reserve(p1_a["h"])).is_true()
