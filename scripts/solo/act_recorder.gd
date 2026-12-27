@@ -474,7 +474,7 @@ static func active() -> bool:
 ## `school_world` (NML-1073 M3-0): optional SchoolTerrain dict, used only as
 ## a terrain fallback when `terrain_cb` is invalid.
 static func begin(state: Dictionary, me: int, pool: Array, terrain_cb: Callable,
-		school_world: Dictionary = {}) -> Dictionary:
+		school_world: Dictionary = {}, owner: int = 0) -> Dictionary:
 	var f := _dump_stream()
 	if f == null or _count >= _max:
 		return {}
@@ -488,7 +488,7 @@ static func begin(state: Dictionary, me: int, pool: Array, terrain_cb: Callable,
 			pool_keys.append(str(k))
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
 	_stamp_gate_reads(state, plain)
-	return {"kind": "act", "round": int(state["round"]), "player": me,
+	var out := {"kind": "act", "round": int(state["round"]), "player": me,
 		"statics": {"opener_seat": AiPlanner.opener_seat, "playout_search": AiPlanner.playout_search,
 			"fit_mode": false, "playout_net": {},
 			"policy_mode": AiPlanner.policy_mode},
@@ -496,6 +496,9 @@ static func begin(state: Dictionary, me: int, pool: Array, terrain_cb: Callable,
 		"charge_gate": (state.get("charge_illegal", Callable()) as Callable).is_valid(),
 		"charge_illegal": _charge_illegal_matrix(state),
 		"charge_illegal_grid": _charge_illegal_grid(state), "pool": pool_keys}
+	if owner > 0 and owner != me:
+		out["owner"] = owner
+	return out
 
 
 ## Post-pick write (OUTPUT): call once the final core pick is settled.
@@ -523,12 +526,15 @@ static func finish(pending: Dictionary, pick: Dictionary) -> void:
 ## No-op when the seam is off, when the line cap is hit, or before the header exists (line 1 must
 ## stay the header; a game whose very FIRST activation is auto-played would otherwise start the
 ## file with an act line, which no reader expects).
-static func auto(act: int, round_no: int, player: int, unit: String, action: int) -> void:
+static func auto(act: int, round_no: int, player: int, unit: String, action: int, owner: int = 0) -> void:
 	var f := _dump_stream()
 	if f == null or _count >= _max or not _header_written:
 		return
-	f.store_line(JSON.stringify({"kind": "auto", "act": act, "round": round_no,
-		"player": player, "unit": unit, "action": action}, "", true, true))
+	var row := {"kind": "auto", "act": act, "round": round_no,
+		"player": player, "unit": unit, "action": action}
+	if owner > 0 and owner != player:
+		row["owner"] = owner
+	f.store_line(JSON.stringify(row, "", true, true))
 	f.flush()   # a same-process reader (the unit test) must see the line without a close()
 	_count += 1
 
@@ -1114,7 +1120,8 @@ static func _stamp_gate_reads(state: Dictionary, plain: Dictionary) -> void:
 		if not sh.is_empty():
 			pu["shroud"] = sh
 		pu["ledger"] = _ledger_of(u)
-		var slot := str(int(u.unit_properties.get("player_id", 0)))
+		var su: Dictionary = state["units"][key]
+		var slot := str(int(su.get("owner", u.unit_properties.get("player_id", 0))))
 		if state.get("second_wind_start", {}).has(slot):
 			pu.ledger["second_wind_start"] = int(state.second_wind_start[slot])
 			pu.ledger["second_wind_uses"] = state.second_wind_uses[slot]

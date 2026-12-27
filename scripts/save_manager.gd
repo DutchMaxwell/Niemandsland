@@ -35,6 +35,9 @@ var radial_menu_controller: Node  # Reference for token/marker visualization aft
 ## then left out of a save and ignored on load.
 var ai_slots_getter: Callable  # () -> Array: sorted slot ids
 var ai_slots_setter: Callable  # (slots: Array) -> void: adopts the designation wholesale
+## Whether this table is a co-op table (pinned on host room setup, saved beside solo_ai_slots).
+var coop_table_getter: Callable  # () -> bool
+var coop_table_setter: Callable  # (coop: Variant) -> void (bool when saved, null for legacy saves)
 ## The Solo mission id lives on main.gd (_solo_mission_id, "" = Duel); the save carries it together with
 ## SoloController's mission scoring state so a loaded game keeps scoring by its own mission (audit S1-15).
 ## Both stay unset in a bare SaveManager (unit tests): no id travels and a load hands none back.
@@ -398,6 +401,8 @@ func save_game(path: String) -> Error:
 	# reasoning as rule_state in _deserialize_game_state).
 	if ai_slots_getter.is_valid():
 		state["solo_ai_slots"] = ai_slots_getter.call()
+	if coop_table_getter.is_valid():
+		state["coop_table"] = bool(coop_table_getter.call())
 	# P4.0-7 (D5): a save mid-activation stores the activation's START snapshot, so a load rewinds instead of resuming
 	# a half-run volley. Outside an activation the serializer above stands untouched (byte-identical save).
 	if not activation_start.is_empty():
@@ -607,6 +612,8 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# key (a save from an older build) leaves the live designation alone.
 	if ai_slots_setter.is_valid() and state.get("solo_ai_slots") is Array:
 		ai_slots_setter.call(state["solo_ai_slots"])
+	if coop_table_setter.is_valid():
+		coop_table_setter.call(state["coop_table"] if state.get("coop_table") is bool else null)
 
 	# Restore token/marker visualizations for all loaded game units
 	_restore_markers_after_load()

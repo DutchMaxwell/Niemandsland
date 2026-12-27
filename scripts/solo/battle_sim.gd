@@ -327,7 +327,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		objective_owner_of: Callable = Callable(), round_no: int = 1,
 		rounds_total: int = 4, cover_of: Callable = Callable(),
 		los_of: Callable = Callable(), terrain_at: Callable = Callable(), viewer: int = 0,
-		los_env: Variant = null) -> Dictionary:
+		los_env: Variant = null, coop: bool = false, ai_slots: Array = []) -> Dictionary:
 	var units := {}
 	for uid in army.game_units:
 		var u: GameUnit = army.game_units[uid]
@@ -374,6 +374,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 				attached.append((hero as GameUnit).unit_id)
 		var attached_to_u: Variant = u.get_attached_to()
 		var attached_to: String = (attached_to_u as GameUnit).unit_id if attached_to_u is GameUnit else ""
+		var owner_slot := int(u.unit_properties.get("player_id", 0))
 		units[uid] = {
 			"unit": u,
 			"radii": radii,
@@ -386,7 +387,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			# a playout advances rounds and the lock has to expire with them.
 			"aircraft": SoloController.is_aircraft(u),
 			"ambush_arrived_round": int(u.unit_properties.get("ambush_arrived_round", -1)),
-			"player": int(u.unit_properties.get("player_id", 0)),
+			"player": TeamSides.side_for(owner_slot, coop, ai_slots),
+			"owner": owner_slot,
 			"positions": positions,
 			"alive": wounds.size(),
 			"wounds": wounds,
@@ -442,14 +444,14 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 	for k in units:
 		var od: Variant = (units[k]["unit"] as GameUnit).source_data
 		if od is OPRApiClient.OPRUnit and not (od as OPRApiClient.OPRUnit).selection_id.is_empty():
-			by_sel["%d|%s" % [int(units[k]["player"]), (od as OPRApiClient.OPRUnit).selection_id]] = k
+			by_sel["%d|%s" % [int(units[k]["owner"]), (od as OPRApiClient.OPRUnit).selection_id]] = k
 	for k in units:
 		var su: Dictionary = units[k]
 		if not String(su["attached_to"]).is_empty():
 			continue
 		var od: Variant = (su["unit"] as GameUnit).source_data
 		var join_to: String = (od as OPRApiClient.OPRUnit).join_to_unit if od is OPRApiClient.OPRUnit else ""
-		var key := "%d|%s" % [int(su["player"]), join_to]
+		var key := "%d|%s" % [int(su["owner"]), join_to]
 		if join_to.is_empty() or not by_sel.has(key):
 			continue
 		su["attached_to"] = by_sel[key]
@@ -537,6 +539,8 @@ static func state_to_plain(state: Dictionary, with_profile := true, gather: Game
 		for k in _UNIT_DYNAMIC:
 			if su.has(k):
 				pu[k] = su[k]
+		if su.has("owner") and int(su["owner"]) != int(su.get("player", 0)):
+			pu["owner"] = int(su["owner"])
 		for k in ["facing", "anchor", "frontage", "start_models"]:
 			if su.has(k):
 				pu[k] = _plain_vec3(su[k]) if k == "anchor" else su[k]
