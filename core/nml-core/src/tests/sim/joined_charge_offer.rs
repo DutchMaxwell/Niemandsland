@@ -84,7 +84,7 @@ fn versatile_reach_lengthens_its_bearers_alone() {
     let bands = |squad: &[&str], hero: &[&str], bearers: &[usize], epoch: u32| {
         let (st, mut statics) = board(squad, hero, 0, 13.0, epoch);
         bearers.iter().for_each(|&u| statics[u].versatile_reach_charge_in = Some(2.0));
-        crate::activation::activation_bands(&statics, &st, 0, 2, 0.0, [0.0; 2], 2.0, super::joined_allowance::seams(epoch), &ground).charge_band
+        crate::activation::activation_bands(&statics, &st, 0, None, 0.0, [0.0; 2], 2.0, super::joined_allowance::seams(epoch), &ground).charge_band
     };
     assert_eq!([bands(&[], &[], &[0], NEW), bands(&[], &[], &[1], NEW)], [12.0, 12.0], "one has it");
     assert_eq!(bands(&[], &[], &[0, 1], NEW), 14.0, "both have it");
