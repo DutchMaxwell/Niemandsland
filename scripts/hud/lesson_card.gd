@@ -6,6 +6,7 @@ signal continue_pressed
 signal skip_pressed
 signal leave_pressed
 signal stay_pressed
+signal retry_pressed
 signal action_pressed(fixture: String)
 
 var chapter_title := ""
@@ -22,6 +23,7 @@ var _skip: Button
 var _leave: Button
 var _chapter_list: Button
 var _stay: Button
+var _retry: Button
 
 
 func _ready() -> void:
@@ -54,6 +56,7 @@ func _ready() -> void:
 	_continue = _add_button(content, "ContinueButton", "Continue", HouseStyle.PRIMARY)
 	_skip = _add_button(content, "SkipButton", "Skip step", HouseStyle.BUTTON)
 	_leave = _add_button(content, "LeaveButton", "Leave lesson", HouseStyle.BUTTON)
+	_retry = _add_button(content, "RetryButton", "Try again", HouseStyle.PRIMARY)
 	_chapter_list = _add_button(content, "ChapterListButton", "Chapter list", HouseStyle.PRIMARY)
 	_stay = _add_button(content, "StayButton", "Stay on the table", HouseStyle.BUTTON)
 	_continue.pressed.connect(func() -> void: continue_pressed.emit())
@@ -61,6 +64,7 @@ func _ready() -> void:
 	_leave.pressed.connect(func() -> void: leave_pressed.emit())
 	_chapter_list.pressed.connect(func() -> void: leave_pressed.emit())
 	_stay.pressed.connect(func() -> void: stay_pressed.emit())
+	_retry.pressed.connect(func() -> void: retry_pressed.emit())
 	_action.pressed.connect(func() -> void: action_pressed.emit(_action_fixture))
 	_continue.hide()
 	_action.hide()
@@ -95,6 +99,7 @@ func set_beside_grid(beside: bool) -> void:
 
 
 func show_step(index: int, total: int, step: Dictionary) -> void:
+	_retry.hide()
 	_header.text = ("TRIAL BY FIRE · " + chapter_title).to_upper()
 	_step_text.text = String(step.get("text", ""))
 	var rule := String(step.get("rule", ""))
@@ -124,7 +129,15 @@ func show_skipped() -> void:
 	_show_result(chapter_title, "Chapter skipped. You can try it again from the chapter list.")
 
 
+## The chapter's squad is gone: no further step, only a new try or the chapter list.
+func show_lost() -> void:
+	_show_result(chapter_title, "Your squad was wiped out, so this lesson cannot go on. Try again starts the lesson over.")
+	_stay.hide()
+	_retry.show()
+
+
 func _show_result(title: String, message: String) -> void:
+	_retry.hide()
 	_header.text = ("TRIAL BY FIRE · " + title).to_upper()
 	_step_text.text = message
 	_rule.hide()

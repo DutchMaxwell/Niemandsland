@@ -231,11 +231,8 @@ func _update_content() -> void:
 		if model_inst and model_inst.wounds_max > 1:
 			stats_text += " | [color=#%s]Tough(%d)[/color]" % [_warn, model_inst.wounds_max]
 
-	# Add base size (oval or round)
-	if _current_unit.base_is_oval:
-		stats_text += " | [color=#%s]%dx%dmm oval[/color]" % [_muted, _current_unit.base_width_mm, _current_unit.base_depth_mm]
-	else:
-		stats_text += " | [color=#%s]%dmm round[/color]" % [_muted, _current_unit.base_size_round]
+	# Add base size (round, oval, square or rectangular)
+	stats_text += " | [color=#%s]%s[/color]" % [_muted, _current_unit.get_base_text()]
 	stats_label.text = stats_text
 
 	# Weapons

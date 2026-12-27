@@ -278,7 +278,7 @@ pub(crate) fn toll(&self) -> Toll {
         }
         let pose = ChargePose { state, positions: &self.end };
         if rule_on(rules_epoch, EPOCH_77_CHARGE_CAP) { // #183: each model spends its OWN leftover (GF 3.6 p.9)
-            let (snap, delta, moving) = pose.snap_per_model(&self.movers, &movers_of(state, target), &self.arcs(), &self.band(), t, si, rules_epoch)?;
+            let (snap, delta, moving) = pose.snap_per_model(&self.movers, &movers_of(state, target), &self.arcs(), &self.band(), t, si, rules_epoch, None)?;
             for (p, _) in self.end.iter_mut().zip(&moving).filter(|(_, m)| **m) { *p = geom::add(*p, delta); }
             return Some(snap);
         }
@@ -312,7 +312,7 @@ fn pos_of(state: &State, m: Mover) -> V3 {
 }
 
 /// `_moving_models` :5375 — own models first, then each attached hero's.
-pub(super) fn movers_of(state: &State, u: usize) -> Vec<Mover> {
+pub(crate) fn movers_of(state: &State, u: usize) -> Vec<Mover> {
     let mut out: Vec<Mover> =
         (0..state.positions[u].len()).map(|model| Mover { unit: u, model }).collect();
     for &h in state.attached[u].iter() {
@@ -393,10 +393,11 @@ fn nearest(&self, from: &[Mover], to: &[Mover]) -> (f64, V2) {
 
 /// #183 `SoloController.snap_charge_per_model`: the picked model closes its residual, movers whose own leftover covers
 /// the snap go with it, one that would land on a staying or foreign base stays (fixed point, lowest index first).
-/// `(snap, delta, moving)`; snap < 0 = the residual when no model may close or the picked one must stay.
+/// `(snap, delta, moving)`; snap < 0 = the residual when no model may close or the picked one must stay. `tried` (a charge put
+/// down by hand): the models that had to stay already; the next one whose own step reaches is picked instead.
 #[allow(clippy::too_many_arguments)]
 fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band: &ChargeBand, t: Option<&Terrain>, acting: usize,
-    rules_epoch: u32) -> Option<(f64, V3, Vec<bool>)> {
+    rules_epoch: u32, tried: Option<&[usize]>) -> Option<(f64, V3, Vec<bool>)> {
     let (state, n, eps) = (self.state, from.len(), crate::sim::BASE_CONTACT_EPSILON_IN);
     let at = |i: usize| self.positions.get(i).copied().unwrap_or_else(|| pos_of(state, from[i]));
     let near: Vec<(f64, V2)> = (0..n).map(|i| ChargePose { state, positions: &[at(i)] }.nearest(&from[i..=i], to)).collect();
@@ -405,7 +406,9 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band: &Char
     if low > crate::sim::MELEE_ENGAGE_IN { return None; }
     let stay = |snap: f64| Some((snap, [0.0; 3], vec![false; n]));
     let bands: Vec<f64> = from.iter().map(|m| band.of(m.unit)).collect();
-    let Some(p) = snap_pick(&res, arcs, &bands).filter(|&p| near[p].1 != [0.0, 0.0]) else { return stay(-low); };
+    let mut open = res.clone();
+    tried.into_iter().flatten().for_each(|&i| open[i] = f64::INFINITY);
+    let Some(p) = snap_pick(&open, arcs, &bands).filter(|&p| near[p].1 != [0.0, 0.0]) else { return stay(-low); };
     let gap = res[p];
     if gap <= eps { return stay(0.0); }
     let delta = geom::mul([near[p].1[0], 0.0, near[p].1[1]], gap * IN2M);
@@ -429,7 +432,12 @@ fn snap_per_model(&self, from: &[Mover], to: &[Mover], arcs: &[f64], band: &Char
             .or_else(|| (0..n).find(|&i| moving[i] && (over_cap(i)
             || (0..n).any(|j| !moving[j] && overlap(end(i, &moving), from[i], at(j), from[j]))
             || ext.iter().any(|e| overlap(end(i, &moving), from[i], pos_of(state, *e), *e)))));
-        match drop { None => break, Some(d) if d == p => return stay(-gap), Some(d) => moving[d] = false }
+        match drop {
+            None => break,
+            Some(d) if d == p => return tried.and_then(|tried| self.snap_per_model(from, to, arcs, band, t, acting, rules_epoch, Some(&[tried, &[p]].concat())))
+                .filter(|next| next.0 >= 0.0).or_else(|| stay(-gap)),
+            Some(d) => moving[d] = false,
+        }
     }
     Some((gap, delta, moving))
 }
@@ -2128,10 +2136,23 @@ impl MoveRules {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn snap_charge_state_per_model(self, state: &mut State, t: &Terrain, si: usize, ci: usize, arcs: &[f64], band: impl Into<ChargeBand>,
     hero_attach: bool) -> Option<(f64, usize)> {
+    self.snap_own_steps(state, t, si, ci, arcs, &band.into(), hero_attach, None)
+}
+
+/// The same for a charge the player put down by hand: where the nearest model may not take its step, the next one is asked.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn snap_placed_charge(self, state: &mut State, t: &Terrain, si: usize, ci: usize, arcs: &[f64], band: &ChargeBand,
+    hero_attach: bool) -> Option<(f64, usize)> {
+    self.snap_own_steps(state, t, si, ci, arcs, band, hero_attach, Some(&[]))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn snap_own_steps(self, state: &mut State, t: &Terrain, si: usize, ci: usize, arcs: &[f64], band: &ChargeBand, hero_attach: bool,
+    tried: Option<&[usize]>) -> Option<(f64, usize)> {
     if let Some(snap) = super::block::block_snap(state, si, ci, self.rules_epoch) { return Some((snap, 0)); }
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ci));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ci); }
-    let (snap, delta, moving) = ChargePose { state, positions: &[] }.snap_per_model(&from, &to, arcs, &band.into(), Some(t), si, self.rules_epoch)?;
+    let (snap, delta, moving) = ChargePose { state, positions: &[] }.snap_per_model(&from, &to, arcs, band, Some(t), si, self.rules_epoch, tried)?;
     for (m, _) in from.iter().zip(&moving).filter(|(_, mv)| **mv) {
         state.positions[m.unit][m.model] = geom::to_f64(geom::add(pos_of(state, *m), delta));
     }
@@ -2338,13 +2359,19 @@ fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci
         })
     }
 
-/// Does the judge (`legal::move_new_illegal`) accept this charge landing? Where the members go each their own distance the unit must
-/// also end together, unless it started apart.
+/// Is this charge asked for free contact spots when its plan ends short, and for its coherency? Where the members go each their own
+/// distance, and from `PENDING_EPOCH_CHARGE_SEEKS_CONTACT` everywhere.
+fn seeks_contact(self, land: &Landing) -> bool {
+    !land.notes.own.is_empty() || rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_SEEKS_CONTACT)
+}
+
+/// Does the judge (`legal::move_new_illegal`) accept this charge landing? One that `seeks_contact` must also end together, unless the
+/// unit started apart.
 fn charge_allowed(self, state: &State, t: &Terrain, land: &Landing) -> bool {
     let coherent = |s: &State| self.unit_coherent_now(s, t, land.movers[0].unit, true);
     let landed = || { let mut after = state.clone(); land.place(&mut after); after };
     super::legal::move_new_illegal(state, t, land, true, false, self.rules_epoch).1.is_empty()
-        && (land.notes.own.is_empty() || coherent(&landed()) || !coherent(state))
+        && (!self.seeks_contact(land) || coherent(&landed()) || !coherent(state))
 }
 
 /// The close-in on a charge's landing, on ground that costs nothing first; while the judge refuses the landing either way,
@@ -2573,7 +2600,9 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
             if clauses.is_empty() { clauses.push("residual_over_remaining"); }
             failed = clauses.join(",");
         }
-        if hero_attach && (!short || !land.notes.own.is_empty()) && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
+        // The plan sends every model to a spot of its own round the target, and one that runs out of inches on the way may end where
+        // the next one should stand. The close-in then looks for the free spots.
+        if hero_attach && (!short || self.seeks_contact(&land)) && rule_on(self.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
             match self.landed_charge(state, t, &land, si, ci) {
                 Some(l) => (land, short, failed) = (l, false, String::new()),
                 None if short => {}
@@ -2800,6 +2829,8 @@ pub(crate) mod tests {
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
             cmd_bearer: Vec::new(),
             cmd_musician: Vec::new(),
+            caster_bearer: Vec::new(),
+            caster_committed: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
             regiment: Vec::new(),

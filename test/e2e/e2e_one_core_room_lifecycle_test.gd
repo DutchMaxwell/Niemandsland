@@ -223,7 +223,7 @@ func test_a_shot_asks_the_defenders_owner_and_the_end_is_announced() -> void:
 	assert_str(str(rq["kind"])).is_equal("defense")
 	assert_str(str(rq["unit"])).is_equal(foe.unit_id)
 	var rng_at_request: int = _main._tray_rng.state   # the attack dice were thrown here; the defense dice are the owner's
-	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": range(int(rq["count"])).map(func(_i: int) -> int: return 6)}, GUEST_PEER)
+	_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": range(int(rq["count"])).map(func(_i: int) -> int: return 6)}, GUEST_PEER)
 	for i in 300:
 		if done[0]:
 			break

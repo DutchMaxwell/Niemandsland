@@ -342,6 +342,8 @@ class MoveTakebackAction extends UndoableAction:
 
 ## Rotates a set of objects between recorded start and end Y rotations (radians).
 class RotateAction extends UndoableAction:
+	var blocks: Array[GameUnit] = []   # the regiments turned, and the drop their turn recorded in an open activation
+	var drop_id: int = -1
 	var _objects: Array[Node3D] = []
 	var _from: Array[float] = []
 	var _to: Array[float] = []
@@ -357,6 +359,10 @@ class RotateAction extends UndoableAction:
 
 	func undo() -> void:
 		_apply(_from)
+		for unit in blocks:
+			CoreActivation.forget_drop(unit, drop_id)
+			if unit != null and CoreActivation.session_open(unit.unit_id):
+				redoable = false   # as a taken-back move: a redone turn would stand there without its drop check
 
 	func redo() -> void:
 		_apply(_to)

@@ -82,7 +82,7 @@ fn speed_move_reports_the_executed_band_even_when_the_declaration_falls_back_to_
     ] {
         let t = vec![
             Input::Begin,
-            Input::Placed { at: vec![[inches * crate::IN2M, 0.0, 0.0]], trails: vec![], pose: None },
+            Input::Placed { at: vec![[inches * crate::IN2M, 0.0, 0.0]], trails: vec![], pose: None, free: false },
             Input::Intent { kind, shoot: None, split: None, charge: (kind == CHARGE).then(|| "b".into()),
                 no_step: true, no_defender_step: true, teleport: None },
         ];
@@ -294,7 +294,7 @@ fn live_charge_tests_contact_after_the_landing_but_checks_the_walk_separately() 
         let x = walk * crate::IN2M;
         let t = [
             Input::Begin,
-            Input::Placed { at: vec![[x, 0.0, 0.0]], trails: vec![], pose: None },
+            Input::Placed { at: vec![[x, 0.0, 0.0]], trails: vec![], pose: None, free: false },
             Input::TeleportSpace { from: [x as f32, 0.0, 0.0], table },
             Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true,
                 no_defender_step: true, teleport: Some([land * crate::IN2M, 0.0]) },
