@@ -2310,6 +2310,19 @@ static func _should_auto_face(obj: Node3D) -> bool:
 	return true
 
 
+## Another player's table loads: input is blocked, the release of the mouse button and of R included. So what is held goes back
+## to where it was picked up, at every table, and no gesture waits for an end that would never come.
+func end_held_input() -> void:
+	if _is_rotating:
+		commit_rotation_capture()
+	_is_rotating = false
+	_cancel_drag()
+	_is_box_selecting = false
+	_destroy_box_select_rect()
+	if _is_measuring:
+		_stop_measuring(get_viewport().get_mouse_position())
+
+
 ## Cancel drag and restore all objects to their original positions
 func _cancel_drag() -> void:
 	if not _is_dragging:
@@ -3681,16 +3694,24 @@ func _is_networked() -> bool:
 			and _network_manager.is_multiplayer_active()
 
 
-## Find a spawned object by its network_id (unique: OPR uses slot*STRIDE + counter). Used by the
-## restore path to make a doubly-delivered model idempotent — spawn exactly once. Linear scan;
-## fine at army sizes (tens of models). Returns null if none matches.
+## Every piece on the table by its network_id: what stands on the table itself, and the figures of each regiment block,
+## which are children of their tray. A piece that is on its way out answers to nothing any more.
+func pieces_by_number() -> Dictionary:
+	var out := {}
+	var pieces := get_children()
+	for tray in pieces.filter(func(c: Node) -> bool: return c is RegimentTray):
+		pieces.append_array(tray.get_children().filter(func(c: Node) -> bool: return c.has_meta(RegimentTray.MEMBER_META)))
+	for piece in pieces:
+		if piece is Node3D and piece.has_meta("network_id") and not piece.is_queued_for_deletion() \
+				and not piece.get_parent().is_queued_for_deletion():
+			out[int(piece.get_meta("network_id"))] = piece
+	return out
+
+
+## Find a spawned object by its network_id (unique: OPR uses slot*STRIDE + counter), a regiment's figure included. Used
+## by the restore path to make a doubly-delivered model idempotent — spawn exactly once. Null if none matches.
 func find_by_network_id(net_id: int) -> Node3D:
-	if net_id < 0:
-		return null
-	for child in get_children():
-		if child is Node3D and child.has_meta("network_id") and int(child.get_meta("network_id")) == net_id:
-			return child
-	return null
+	return pieces_by_number().get(net_id) if net_id >= 0 else null
 
 
 ## Spawn a miniature at the given position
