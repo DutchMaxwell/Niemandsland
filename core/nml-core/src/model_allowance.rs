@@ -35,8 +35,7 @@ pub fn charge_of_members(state: &State, u: usize, rules_epoch: u32, own: Vec<(us
     let living = members(state, u, rules_epoch);
     if let Some(o) = own.iter().find(|o| !living.contains(&o.0)) { return Err(format!("{} does not charge with {}", state.key(o.0), state.key(u))); }
     if let Some(m) = living.iter().find(|m| own.iter().all(|o| o.0 != **m)) { return Err(format!("no distance for {}", state.key(*m))); }
-    let far_in = own.iter().map(|o| o.1).fold(0.0, f64::max);
-    Ok(if own.len() == 1 { far_in.into() } else { ChargeBand { far_in, own } })
+    Ok(if own.len() == 1 { own[0].1.into() } else { ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own } })
 }
 
 /// The furthest one model may go this activation, per declared mode (inches): `model` of `member`, the squad's or the Hero's index.
