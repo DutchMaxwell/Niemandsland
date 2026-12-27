@@ -17,6 +17,7 @@ var radial_menu: RadialMenu = null
 
 ## Reference to the object manager for selection info
 var object_manager: Node = null
+var _selected_trays: Array[RegimentTray] = []
 
 ## Reference to the undo/redo history (injected by main.gd)
 var undo_manager: UndoManager = null
@@ -145,6 +146,10 @@ func _ready() -> void:
 func initialize(p_object_manager: Node, p_army_manager: OPRArmyManager) -> void:
 	object_manager = p_object_manager
 	army_manager = p_army_manager
+	# By signal, not by class: the `-s` tools compile this file before the autoloads exist (see core_activation.gd).
+	if object_manager != null and object_manager.has_signal("selection_changed") \
+			and not object_manager.selection_changed.is_connected(_show_selected_trays):
+		object_manager.selection_changed.connect(_show_selected_trays)
 
 	# J9: parked-model token cleanup runs off ONE choke-point signal (see _on_loose_model_dead_changed),
 	# so the MP receive path + save/late-join restore get it too — not just the local call sites.
@@ -187,6 +192,23 @@ func initialize(p_object_manager: Node, p_army_manager: OPRArmyManager) -> void:
 		marker_dialog.marker_value_changed.connect(_on_marker_dialog_value_changed)
 		marker_dialog.marker_edited.connect(_on_marker_dialog_marker_edited)
 		marker_dialog.token_library = token_library
+
+
+## Only change trays entering or leaving the selection, preserving a manual F toggle.
+func _show_selected_trays(objects: Array[Node3D]) -> void:
+	var trays: Array[RegimentTray] = []
+	for obj in objects:
+		if not is_instance_valid(obj):
+			continue
+		var tray := obj as RegimentTray if obj is RegimentTray else RegimentTray.host_tray(obj)
+		if tray and not trays.has(tray):
+			trays.append(tray)
+			if not _selected_trays.has(tray):
+				tray.set_turn_selected(true)
+	for tray in _selected_trays:
+		if is_instance_valid(tray) and not trays.has(tray):
+			tray.set_turn_selected(false)
+	_selected_trays = trays
 
 
 ## Opens the radial menu for the current selection at the given position.

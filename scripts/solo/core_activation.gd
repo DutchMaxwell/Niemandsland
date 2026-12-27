@@ -7108,10 +7108,9 @@ static func _moved_model(start_models: Array, gu: GameUnit, to: Array) -> ModelI
 
 
 ## One-core P3 step 32 (the snap-back answer): `gu` back where its open activation started. Every model that is still
-## alive goes to the session's start position and facing through the existing take-back, built once per drop of this
-## round in the unit's ledger (drags and step 65a's formation drops alike; the models ride the first, so each moves and
-## turns once on the wire) and run, never pushed: it broadcasts the move and the rotation, erases that drop's chalk and
-## ledger entries and sends their undo. Then moved_round is what it was before the Start, no Ctrl+Z can take back a reset
+## alive goes to its starting position and facing. Restore each tray before its members. The first take-back
+## sends loose models individually. Each drop clears its chalk and ledger entries on both tables,
+## then each regiment travels in one pose. Restore moved_round to its value before Start. No Ctrl+Z can undo a reset
 ## move, the transcript loses its placed inputs, and a non-empty `line` is ONE rule line (log + broadcast). The caller
 ## never runs it during a drag (O11 a); a unit without a session is a no-op.
 static func reset_to_start(main, gu: GameUnit, line: String) -> void:
@@ -7122,10 +7121,24 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 	var nodes: Array[Node3D] = []
 	var at: Array[Vector3] = []
 	var rot: Array[float] = []
+	# Restore trays before their members, locally. Only loose models take the per-model
+	# network path below. The other table gets the whole block once the drops are gone.
+	var block: Array[Node3D] = []
+	var block_at: Array[Vector3] = []
+	var block_rot: Array[float] = []
 	for row in back_rows(gu):
-		nodes.append(row[0])
-		at.append(row[1])
-		rot.append(row[2])
+		var node: Node3D = row[0]
+		if node is RegimentTray or node.get_parent() is RegimentTray:
+			block.append(node)
+			block_at.append(row[1])
+			block_rot.append(row[2])
+		else:
+			nodes.append(node)
+			at.append(row[1])
+			rot.append(row[2])
+	if not block.is_empty():
+		UndoManager.MoveTakebackAction.new(block, block_at, block_rot, 0, gu.unit_id, gu.get_name(),
+			-1, null, null, null).undo()
 	var round_no: int = main.opr_army_manager.current_round
 	var units: Array = [gu] + gu.get_attached_heroes()   # a joined hero's models record their drops under its own key
 	var drops: Array = []   # [unit, drop id] of this round
@@ -7149,6 +7162,8 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 		main.undo_manager.expire_move_takebacks(u.unit_id)
 	s["transcript"] = (s["transcript"] as Array).filter(func(t: Dictionary) -> bool: return str(t.get("t", "")) != "placed")
 	s.erase("drops")
+	if not block.is_empty():
+		RegimentTray.broadcast_poses(main.network_manager, s["start_own"])
 	if not line.is_empty():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, line)
 
