@@ -5595,9 +5595,7 @@ static func _ground_morale(main, gu: GameUnit) -> void:
 	if s.has("fought") or s.has("morale_taken"):
 		_JOURNAL.clear_dangerous_pending(main, gu)
 		return
-	var was: Array = s.get("ground_before", [])
-	if was.is_empty():
-		was = s.get("late_before", [])
+	var was: Array = s.get("ground_before", s.get("late_before", []))
 	if was.is_empty() or SoloController.unit_gone(gu):
 		_JOURNAL.clear_dangerous_pending(main, gu)
 		return
@@ -5618,6 +5616,18 @@ static func _note_morale(main, gu: GameUnit, answer: Dictionary, notes: Dictiona
 		if _defer_dangerous_morale() and main != null and main.opr_army_manager != null \
 				and _sessions.has(gu.unit_id) and is_same(notes, _sessions[gu.unit_id]):
 			_JOURNAL.note_dangerous_taken(main, gu, int(main.opr_army_manager.current_round))
+
+
+## The End of an activation whose last move is open or already resolved: the old epoch rolls morale before the move, 244 after.
+static func _end_last_move(main, gu: GameUnit, morale_first := false) -> bool:
+	if _defer_dangerous_morale():
+		if _open_last_move(main, gu):
+			return true
+		await _ground_morale(main, gu)
+		return false
+	if morale_first:
+		await _ground_morale(main, gu)
+	return _open_last_move(main, gu)
 
 
 ## Step 69: the units whose End is running through the core (unit_id -> true).
@@ -5642,21 +5652,11 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or SoloController.combined_alive(gu) == 0:
 		return false
 	if last_target != null or table_struck(gu):
-		if not _defer_dangerous_morale():
-			return _open_last_move(main, gu)
-		if _open_last_move(main, gu):
-			return true
-		await _ground_morale(main, gu)
-		return false
+		return await _end_last_move(main, gu)
 	if _ending.has(gu.unit_id):
 		return true
 	if _resolved_before(main, gu):
-		if not _defer_dangerous_morale():
-			return _open_last_move(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
-		if _open_last_move(main, gu):
-			return true
-		await _ground_morale(main, gu)
-		return false
+		return await _end_last_move(main, gu)   # one-core-beats 2.3: not run again; a Dash not yet taken this round still opens
 	var mode := declared_mode(main, gu)
 	var no_charge := mode == AiDecision.Action.CHARGE   # a move under Charge that ends without a charge is a Rush
 	if no_charge:
@@ -5709,13 +5709,7 @@ static func _end_aside(main, gu: GameUnit) -> bool:
 	var dec := str(instinctive_check(main.solo_controller, gu, AiDecision.Action.HOLD).get("declined", ""))
 	if not dec.is_empty():
 		main._log_rule_event(BattleLog.Category.COMBAT, dec)
-	if not _defer_dangerous_morale():
-		await _ground_morale(main, gu)
-		return _open_last_move(main, gu)
-	if _open_last_move(main, gu):
-		return true
-	await _ground_morale(main, gu)
-	return false
+	return await _end_last_move(main, gu, true)
 
 
 ## The last move of a player's activation while it is open ({} = none): the step after a shot, or a Dash. {rule, in, step, from,

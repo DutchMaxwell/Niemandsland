@@ -36,15 +36,11 @@ const DANGEROUS_TAKEN := "dangerous_morale_taken"
 
 ## The pending snapshot for `round_no`: {"round", "before": [alive, wounds], "own"}, or {} for another round.
 static func dangerous_pending(gu: GameUnit, round_no: int) -> Dictionary:
-	if gu == null:
-		return {}
-	var p: Variant = gu.unit_properties.get(DANGEROUS_PENDING)
+	var p: Variant = gu.unit_properties.get(DANGEROUS_PENDING) if gu != null else null
 	if not (p is Dictionary) or int((p as Dictionary).get("round", -1)) != round_no:
 		return {}
 	var before: Variant = (p as Dictionary).get("before")
-	if not (before is Array) or (before as Array).size() != 2:
-		return {}
-	return p as Dictionary
+	return p as Dictionary if before is Array and (before as Array).size() == 2 else {}
 
 
 ## Keep the first snapshot of the round: the unit's own test stands before a later step or Dash.
@@ -77,18 +73,13 @@ static func restore_dangerous(main, gu: GameUnit, s: Dictionary, round_no: int) 
 	if gu == null:
 		return
 	var raw: Variant = gu.unit_properties.get(DANGEROUS_PENDING)
-	if raw is Dictionary and int((raw as Dictionary).get("round", -1)) != round_no:
-		main._sync_unit_property(gu, DANGEROUS_PENDING, null)
-	elif raw != null and not (raw is Dictionary):
+	if raw != null and (not (raw is Dictionary) or int((raw as Dictionary).get("round", -1)) != round_no):
 		main._sync_unit_property(gu, DANGEROUS_PENDING, null)
 	if gu.unit_properties.has(DANGEROUS_TAKEN) and int(gu.unit_properties.get(DANGEROUS_TAKEN, -1)) != round_no:
 		main._sync_unit_property(gu, DANGEROUS_TAKEN, null)
 	var p := dangerous_pending(gu, round_no)
 	if not p.is_empty():
 		var before: Array = p["before"]
-		if bool(p.get("own", false)):
-			s["ground_before"] = [int(before[0]), int(before[1])]
-		else:
-			s["late_before"] = [int(before[0]), int(before[1])]
+		s["ground_before" if bool(p.get("own", false)) else "late_before"] = [int(before[0]), int(before[1])]
 	if int(gu.unit_properties.get(DANGEROUS_TAKEN, -1)) == round_no:
 		s["morale_taken"] = true
