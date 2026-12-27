@@ -4955,6 +4955,13 @@ static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> Strin
 	return str(r.get("reason", ""))
 
 
+## AoF: Regiments v3.6.1, Charge Moves: a block with no way into contact may still declare its charge and ends short, so a
+## player's block that has placed its drop may name a target beyond the engage distance; `charge_target_refusal` answers.
+static func may_name_short(gu: GameUnit) -> bool:
+	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_CHARGE_ALIGN and _regiment_of(gu) != null \
+		and (_sessions.get(gu.unit_id, {}).get("transcript", []) as Array).any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
+
+
 ## Step 66 (MOVE_GAPS 5): per alive model of `gu` (get_alive_models() order) the path it walked this activation, as the
 ## core's drop check takes it: this unit's ledger entries since its session opened (drop order, each join point once) and
 ## then the drag in flight (`now`: model id -> path, ObjectManager.drag_paths(); a refused drop is never recorded). A model

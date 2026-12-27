@@ -442,6 +442,9 @@ const EPOCH_199_MARK_GRANTS := 199
 ## Mirror of the core's `PENDING_EPOCH_AOFR_BLOCK_MOVE`: from it an AoF: Regiments square or rectangular base carries
 ## its own width and depth to the core (`BattleSim._unit_profile`, `SoloController._deploy_base_rows`).
 const EPOCH_AOFR_BLOCK_MOVE := 201
+## Mirror of the core's `PENDING_EPOCH_AOFR_CHARGE_ALIGN`: from it a charging block aligns to its target, and may name a
+## target it has no way to reach (`CoreActivation.may_name_short`).
+const EPOCH_AOFR_CHARGE_ALIGN := 205
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
