@@ -3930,7 +3930,7 @@ func _online_rapid_ambush_round_one(opener: int) -> void:
 	if solo_controller == null:
 		return
 	_solo_rapid_round_one_done = true
-	_set_aside_offtable_ambush()
+	_set_aside_offtable_ambush(true)
 	await _online_ambush_arrivals(1, opener)
 
 
@@ -19246,8 +19246,8 @@ static func _tray_names(units: Array, cap: int = 6) -> String:
 ## order, host-driven) the HOST sets both sides aside and the reserve flag rides the visibility message to the guest;
 ## a guest never sets aside on its own. Any other multiplayer table keeps no flag (nobody would clear it).
 ## The mark follows the table: a human unit standing on the table is not in reserve, one still on its
-## tray is. A mission reserve is not Ambush and keeps its mark.
-func _set_aside_offtable_ambush() -> void:
+## tray is. A mission reserve is not Ambush and keeps its mark. Only a start releases it, not the switch.
+func _set_aside_offtable_ambush(release := false) -> void:
 	if opr_army_manager == null or table == null:
 		return
 	var online: bool = _online_turn_room() and _turn_is_host()
@@ -19262,7 +19262,7 @@ func _set_aside_offtable_ambush() -> void:
 	var by_slot := {}
 	var humans: Array = opr_army_manager.get_all_game_units().filter(func(u: Variant) -> bool:
 		return u is GameUnit and not _solo_is_ai_unit(u as GameUnit))   # the AI's own set-aside is deploy_begin's
-	for gu: GameUnit in humans:
+	for gu: GameUnit in (humans if release else []):
 		if SoloController.unit_gone(gu) or not SoloController.unit_in_reserve(gu) \
 				or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, trect):
 			continue
@@ -19328,7 +19328,7 @@ func _deployment_gate_refuses_start() -> bool:
 			var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
 			_table_warn_deployment(own)
 			_vanguard.settle(own)
-		_set_aside_offtable_ambush()   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
+		_set_aside_offtable_ambush(true)   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
 		# the books' Re-Deployment is answered before the game starts (the engine's tables): two humans at one screen or online,
 		# against the computer once every unit of both sides stands (the books: after all other units are deployed)
 		var all_down: bool = solo_controller != null and solo_controller.deploy_pending() + solo_controller.deploy_scouts_pending() == 0

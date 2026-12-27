@@ -38,8 +38,9 @@ static func destroy_unit(main: Node, gu: GameUnit) -> void:
 
 
 ## The host's set-aside of off-table Ambush units (online: both sides, the flag synced to the guest).
-static func set_aside_offtable_ambush(main: Node) -> void:
-	main._set_aside_offtable_ambush()
+## `release`: a start caller (Ready/Start gate, host's post-entry pass), never an automation switch.
+static func set_aside_offtable_ambush(main: Node, release := false) -> void:
+	main._set_aside_offtable_ambush(release)
 
 
 ## The host's round-start Ambush handshake for an online room, `opener` first.

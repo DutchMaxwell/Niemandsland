@@ -193,7 +193,7 @@ func test_a_partial_squad_follows_the_start_gates_on_table_test() -> void:
 	for i in 4:
 		(crowded.models[i] as ModelInstance).node.global_position = Vector3(-0.2, 0.0, 0.04 * i)
 	crowded.unit_properties["ambush_reserve"] = true
-	Reserve.set_aside_offtable_ambush(_t.main)
+	Reserve.set_aside_offtable_ambush(_t.main, true)
 	assert_bool(SoloController.unit_in_reserve(split)) \
 		.override_failure_message("a partial squad whose formation centre is off the table lost its mark").is_true()
 	assert_bool(SoloController.unit_in_reserve(crowded)) \
@@ -243,6 +243,55 @@ func test_solo_guided_start_button_releases_a_held_ambush_unit_placed_on_the_tab
 		.override_failure_message("a placed Ambush unit kept the mark after Start; round 1 refuses it and round 2 asks for its arrival") \
 		.is_false()
 	assert_str(_log_text()).contains("Stalkers deploys normally — Ambush not used")
+
+
+## Switching Rules automation off and on during play is not a start: a held squad placed on the table keeps
+## its mark, writes no release line and is still offered in the next round (hot-seat).
+func test_switching_automation_off_and_on_during_play_keeps_a_placed_held_squad_hotseat() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.main.opr_army_manager.current_round = 2
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	var held := _t.unit("gff", 1, "Stalkers", 1, 3, 0.0, 0.0, {}, ["Ambush"])
+	held.unit_properties["ambush_reserve"] = true
+	_t.lines.clear()
+	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.MANUAL, "Player 1")).is_true()
+	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.AUTOMATIC, "Player 1")).is_true()
+	assert_bool(SoloController.unit_in_reserve(held)) \
+		.override_failure_message("turning automation off and on released the held squad") \
+		.is_true()
+	assert_str(_log_text()).not_contains("Stalkers deploys normally")
+	assert_bool(Reserve.held_of(_t.main, 1).has(held)) \
+		.override_failure_message("the held squad is no longer offered in the next round") \
+		.is_true()
+	assert_bool(SoloController.may_arrive_this_round(held, 2)).is_true()
+
+
+## The same during play online: the held guest squad keeps its mark, no release frame or line is sent,
+## and the next round still offers it.
+func test_switching_automation_off_and_on_during_play_keeps_a_placed_held_squad_online() -> void:
+	await _room()
+	_t.main.opr_army_manager.current_round = 2
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	var held := _t.unit("gff", 2, "Stalkers", 1, 3, 0.0, 0.0, {}, ["Ambush"])
+	held.unit_properties["ambush_reserve"] = true
+	_t.lines.clear()
+	var since := _t.net.wire.size()
+	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.MANUAL, "P1")).is_true()
+	assert_bool(_t.main.set_rules_automation(RulesAutomation.Level.AUTOMATIC, "P1")).is_true()
+	_t.net.command_received.emit("confirm_rules_automation", {}, GUEST_PEER)
+	await _t.runner.simulate_frames(2)
+	assert_int(int(_t.main.opr_army_manager.rules_automation)).is_equal(RulesAutomation.Level.AUTOMATIC)
+	assert_bool(SoloController.unit_in_reserve(held)) \
+		.override_failure_message("turning automation off and on online released the held guest squad") \
+		.is_true()
+	assert_str(_log_text()).not_contains("Stalkers deploys normally")
+	assert_bool(_visibility_frame(held, false, since)) \
+		.override_failure_message("a release frame went to the guest on an automation switch") \
+		.is_false()
+	assert_bool(Reserve.held_of(_t.main, 2).has(held)) \
+		.override_failure_message("the held guest squad is no longer offered in the next round") \
+		.is_true()
+	assert_bool(SoloController.may_arrive_this_round(held, 2)).is_true()
 
 
 ## A solo guided deployment with no NACHTMAHR units left and one held Ambush unit on the player's tray,
