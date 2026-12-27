@@ -109,6 +109,22 @@ fn units_and_walls_stop_a_move_but_not_a_turn() {
     assert!(step(&alone(), &wall, 180.0, 0.0, 0.0).is_ok(), "a turn crosses it");
 }
 
+/// The way is read without holes: a diagonal move of 1.95", and the tip of a wall that the block's rear corner brushes by
+/// 0.7 mm half way between two readings a tenth of an inch apart. Both ends are clear of it.
+#[test]
+fn the_tip_of_a_wall_beside_the_way_stops_a_move() {
+    let away = 1.95 * IN2M / 2f64.sqrt(); // on each axis
+    let at = away * 10.5 / 20.0;
+    let tip = [2.5 * BASE + at - 0.0007, -BASE + at + 0.0007];
+    let wall = |inset: f64| {
+        let tip = [tip[0] + inset, tip[1] - inset];
+        crate::mv::step::tests::board(vec![[tip, [tip[0] + 0.1, tip[1] - 0.1]]])
+    };
+    let go = |t: &Terrain| step(&alone(), t, 0.0, away / IN2M, away / IN2M);
+    assert!(go(&wall(0.0)).unwrap_err().contains("wall"));
+    assert!(go(&wall(0.0015)).is_ok(), "a wall that ends beside the way stops nothing");
+}
+
 /// No part of a base leaves the table, at the end or anywhere on the circle of a turn.
 #[test]
 fn the_table_edge_stops_a_move_and_a_turn() {

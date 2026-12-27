@@ -10,9 +10,9 @@ use crate::state::State;
 use crate::terrain::{Obb, Terrain};
 use crate::{Seams, IN2M};
 
-/// The longest move, and the step its way is read at (our reading: finer than any base).
+/// The longest move, and our slack (metres) for bases that only touch. The way of a move is read in steps no longer than
+/// this slack.
 const MOVE_IN: f64 = 3.0;
-const SAMPLE_IN: f64 = 0.1;
 const TOUCH_M: f64 = 0.0005;
 const EPS: f64 = 1e-6;
 
@@ -41,7 +41,7 @@ pub(crate) fn post_melee_block(state: &State, u: usize, name: &str, to: Pose, se
     }
     let next = stood(state, u, Pose { centre: to.centre, facing_rad: b.facing_rad }).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let (from, ends) = (standing_rects(state, u), standing_rects(&next, u));
-    let samples = (away / SAMPLE_IN).ceil() as usize;
+    let samples = (away * IN2M / TOUCH_M).ceil() as usize;
     let mut way: Vec<Obb> = Vec::new();
     for k in 1..=samples {
         let f = k as f64 / samples as f64;
