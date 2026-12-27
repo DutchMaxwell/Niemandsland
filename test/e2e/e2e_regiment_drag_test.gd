@@ -152,6 +152,8 @@ func test_close_after_the_regiment_tray_was_freed() -> void:
 	var session: Dictionary = CoreActivation._sessions[unit.unit_id]
 	var drop_id: int = session.drops.back().id
 	_main.object_manager.select_objects([])
+	for model in unit.models:
+		model.node.reparent(blocks[0].get_parent())
 	blocks[0].free()
 	CoreActivation.forget_drop(unit, drop_id)
 	assert_array(session.get("drops", [])).is_empty()
