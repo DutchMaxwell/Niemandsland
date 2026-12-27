@@ -38,6 +38,7 @@ use nml_core::{
 };
 
 mod actcall;
+mod blockcall;
 mod boardcall;
 mod movecall;
 mod mvcall;
@@ -880,6 +881,19 @@ impl NmlCore {
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
         slot.cap.state.roster.index.get(&unit.to_string()).map_or(0.0, |&si| nml_core::activation::charge_most(&slot.statics, &slot.cap.state, si, bounding_in, seams, terrain))
+    }
+
+    /// Preview the entire regiment trace against the captured start, without advancing state or dice.
+    #[func]
+    fn block_path(&self, h: i64, spec: VarDictionary) -> VarDictionary {
+        let Some(slot) = usize::try_from(h).ok().and_then(|n| n.checked_sub(1)).and_then(|i| self.slab.get(i)?.as_ref()) else {
+            return actcall::not_ok("unknown handle");
+        };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let base = self.header.as_ref().map(|h| nml_core::plan::seams_of(&h.knobs)).or(self.seams).unwrap_or_default();
+        let seams = Seams { rules_epoch: slot.cap.state.command_epoch, human_seats: self.human_seats, ..step_seams(base) };
+        blockcall::path(&slot.statics, &slot.cap.state, terrain, seams, &spec).unwrap_or_else(actcall::not_ok)
     }
 
     /// One-core P3: the move check of one drop of `unit` on handle `h`. `drop` = `{"mode": int (1 Advance, 2 Rush, 3 Charge),

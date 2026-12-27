@@ -905,7 +905,7 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 
 /// GF p.11: Difficult terrain caps the WHOLE unit once any model's path crosses it (or the unit carries the Difficult
 /// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres.
-fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
+pub(crate) fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
     let rules = &state.profile(si).special_rules;
     !rules.iter().any(|r| r == "Flying" || r == "Strider") && meets_difficult(state, si, terrain, paths, rules_epoch)
 }
@@ -958,7 +958,7 @@ fn straight_flight(path: &[[f64; 2]]) -> bool {
 /// Float noise of the distance check, in inches (the trail arrives as f32 world points).
 const MOVE_NOISE_IN: f64 = 1e-3;
 /// A player's own drop: the book gives no tolerance, 0.01" is float noise only.
-const PLAYER_DROP_SLACK_IN: f64 = 0.01;
+pub(crate) const PLAYER_DROP_SLACK_IN: f64 = 0.01;
 
 /// How far a placed model may stand from where the block's end pose puts it (our tray-layout slack).
 const PLACED_OFF_POSE_IN: f64 = 0.1;
