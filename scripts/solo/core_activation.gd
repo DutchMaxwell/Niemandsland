@@ -3795,9 +3795,9 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 	main._core_said_losses = said   # the core said the wounds line: the pool's signal stays quiet
 	if bool(answer["check_split"]):
 		if int(answer["keep_wounds"]) >= 0:
-			main.opr_army_manager.apply_regiment_wounds(reg, int(answer["keep_wounds"]), null, true, said)
+			main.opr_army_manager.apply_regiment_wounds(reg, int(answer["keep_wounds"]), null, true, said, true)
 		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, bool(answer["lethal"]))
-	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w), true, said)
+	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w), true, said, true)
 	main._core_said_losses = false
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
