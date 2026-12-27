@@ -56,7 +56,7 @@ class Guest:
 		return true
 
 	func send_command(type: String, payload: Variant = {}, _target: int = 0) -> bool:
-		wire.append({"t": type, "p": payload})
+		wire.append({"t": type, "p": payload, "n": number_for(type, payload)})
 		return true
 
 	func broadcast_army_batched(
@@ -484,8 +484,7 @@ func _deliver_start_during_import(_placed: int, _total: int, clear: bool) -> voi
 	assert_bool(_guest.army_manager.is_deployment_phase()).is_true()
 	assert_array(_published).is_empty()
 	if clear:
-		_guest.remote_table_clearing.emit()
-		await preload("res://test/support/replaced_table_facade.gd").clear_table(_main)
+		preload("res://test/support/replaced_table_facade.gd").remote_clear_on(_main, 1, _guest)
 
 
 func test_guest_keeps_the_start_only_for_the_importing_table(

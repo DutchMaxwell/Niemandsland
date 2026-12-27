@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const RollOffFacade := preload("res://test/support/roll_off_facade.gd")
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const Reserve := preload("res://test/support/reserve_facade.gd")
 const TRAY_P1 := Vector3(-5.0, 0.0, 0.0)
 const TRAY_P2 := Vector3(5.0, 0.0, 0.0)
@@ -340,6 +341,10 @@ func test_a_room_by_hand_forgets_the_turn_with_the_table(me: int, test_parameter
 	_room(me)
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(2)
 	await _f.clear_table()
+	if me == 2:   # a guest asks the host, the table clears with the host's answer
+		assert_array(_frames("request_clear_table")).override_failure_message("the host was not asked").has_size(1)
+		assert_int(RoundHarness.hotseat_side_on_turn(_main)).override_failure_message("the guest cleared its own table").is_equal(2)
+		ReplacedTable.remote_clear_on(_main, 1, _real_net)
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).is_equal(1)
 
 
