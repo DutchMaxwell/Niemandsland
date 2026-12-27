@@ -47,7 +47,11 @@ fn a_declaration_is_judged_member_by_member() {
     let (st, _) = facing(&[], &["Fast"], 1, 13.0, NEW);
     assert!(!clauses(&st, own(12.0, 16.0)).out_of_band, "the Hero in front pays with his sixteen");
     assert!(clauses(&st, own(12.0, 12.0)).out_of_band);
-    assert!(clauses(&st, own(16.0, 12.0)).out_of_band == (crate::gate::own_gap_in(&st, 0, 2) > 16.0), "the squad pays its own gap");
+    // the squad stands beside the Hero, so its own gap is a little more than the unit's 13 inches
+    let far = crate::gate::own_gap_in(&st, 0, 2);
+    assert!(far > 13.1, "{far}");
+    assert!(clauses(&st, own(13.05, 12.0)).out_of_band, "the squad pays its own gap, not the Hero's");
+    assert!(!clauses(&st, own(far, 12.0)).out_of_band);
     assert!(clauses(&st, 12.0.into()).out_of_band && !clauses(&st, 13.0.into()).out_of_band);
 }
 
@@ -63,4 +67,10 @@ fn versatile_reach_is_picked_for_its_bearers() {
         let vs = charge_vs(&statics, &st, 0, 2, 12.0, NEW);
         assert_eq!((vs.versatile, vs.picked), (inches, vec![(0, picked[0]), (1, picked[1])]), "{gap} inches");
     }
+    // the Fast squad gets there, so the Hero has nothing to pick
+    let (st, mut statics) = facing(&["Fast"], &[], 1, 13.5, NEW);
+    statics.iter_mut().for_each(|s| s.rules_epoch = NEW);
+    (statics[1].versatile_reach_charge_in, statics[1].melee) = (Some(2.0), statics[0].melee.clone());
+    let vs = charge_vs(&statics, &st, 0, 2, 16.0, NEW);
+    assert_eq!((vs.versatile, vs.picked), (0.0, vec![(0, 16.0), (1, 12.0)]));
 }
