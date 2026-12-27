@@ -162,7 +162,9 @@ func _doors_say(st: Dictionary, band: Variant, epoch: int, me := "u0") -> Dictio
 	var said := {}
 	for door: String in answers:
 		var why := str(answers[door].get("reason", ""))
-		said[door] = why if ["band_in must be", "no distance for", "more than one distance", "does not charge with"].any(why.contains) else ""
+		var about_the_distance := ["band_in must be", "no distance for", "more than one distance", "does not charge with"].any(
+			func(start: String) -> bool: return why.contains(start))
+		said[door] = why if about_the_distance else ""
 	return said
 
 
