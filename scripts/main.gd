@@ -307,6 +307,7 @@ var movement_range_controller: Node = null  # MovementRangeController (Advance/R
 var landing_preview: LandingPreview = null  # Automodus landing ghosts + shooting lines (display-only)
 var solo_controller: SoloController = null   # Solo/AI — drives the designated AI army (F11 = whole side)
 var solo_ai_slots: Dictionary = {}           # player_id -> true: armies the Solo AI controls (goal 001)
+var solo_coop_table: bool = false            # pinned on host room setup; survives disconnects and saves
 var _solo_interactive_grade: String = SoloGrade.base_preset(SoloGrade.load_saved())  # strongest shipped solo preset ("nachtmahr")
                                                   # WITHOUT a grade active_difficulty()==null
                                                   # → the naive baseline AI (no position solver, no knobs).
@@ -1009,6 +1010,8 @@ func _ready() -> void:
 	save_manager.radial_menu_controller = radial_menu_controller
 	save_manager.ai_slots_getter = func() -> Array: return ai_slots_sync_payload(solo_ai_slots)
 	save_manager.ai_slots_setter = _adopt_saved_ai_slots   # the same adopt + roster + grade + panel refresh a late joiner runs
+	save_manager.coop_table_getter = func() -> bool: return solo_coop_table
+	save_manager.coop_table_setter = _adopt_saved_coop_table
 	save_manager.solo_mission_id_getter = func() -> String: return _solo_mission_id
 	save_manager.roll_off_getter = roll_off_result
 	save_manager.table_turn_getter = func() -> Array:
@@ -3618,6 +3621,27 @@ func _online_turn_room() -> bool:
 ## Online co-op (#673): a live room with an AI seat. The host owns the round advance and turn debt.
 func _online_ai_room() -> bool:
 	return network_manager != null and network_manager.is_multiplayer_active() and not solo_ai_slots.is_empty()
+
+
+## True while this table is pinned as a co-op table (survives disconnects, guest leaves and offline loads).
+func is_coop_table() -> bool:
+	return solo_coop_table and not solo_ai_slots.is_empty()
+
+
+## Projected team side for `owner_slot`: 0 neutral, owner outside co-op, 1 human partners, 2 computer in co-op.
+func side_for_slot(owner_slot: int) -> int:
+	return TeamSides.side_for(owner_slot, is_coop_table(), solo_ai_slots.keys())
+
+
+func _is_host_online() -> bool:
+	return network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host
+
+
+func _pin_coop_from_host_setup() -> void:
+	if _is_host_online():
+		solo_coop_table = not solo_ai_slots.is_empty()
+	elif solo_ai_slots.is_empty():
+		solo_coop_table = false
 
 
 ## Plan 3.3a: the host owns the token; a guest only mirrors what the host broadcasts.
@@ -15667,7 +15691,12 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	# #196 — the slot belongs to a HUMAN now: strip any AI designation it carried (e.g. a
 	# solo session that rolled into hosting), BEFORE the state push, so the guest never
 	# receives a table where NACHTMAHR claims its army.
+	var slot_released := solo_ai_slots.has(network_manager.slot_for_peer(peer_id))
+	var coop_before := solo_coop_table
 	_solo_release_slot_to_human(network_manager.slot_for_peer(peer_id))
+	_pin_coop_from_host_setup()
+	if slot_released or solo_coop_table != coop_before:
+		_solo_broadcast_ai_slots()
 	# A rejoin keeps an agreed Automatic room and the host re-sends it; only a NEW player never agreed.
 	var keep_agreed: bool = network_manager.is_rejoin(peer_id) and solo_ai_slots.is_empty() \
 		and opr_army_manager.rules_automation == RulesAutomation.Level.AUTOMATIC
@@ -15838,6 +15867,7 @@ func _on_internet_room_ready(code: String) -> void:
 	if network_manager and multiplayer.is_server():
 		network_manager.is_host = multiplayer.is_server()
 		network_manager.seed_host_identity()
+		_pin_coop_from_host_setup()
 	_clamp_rules_online("the online room")   # plan 1.4: a room created from an Automatic local game is Manual
 	_register_local_name()
 
@@ -17076,8 +17106,18 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		if network_manager.table_number.stands(_from_peer, attempt):
 			print("[StateSync] The table of peer %d stands (attempt %d)" % [_from_peer, attempt])
 	elif type == "sync_ai_slots" and payload is Dictionary \
-			and (payload as Dictionary).get("slots") is Array:
-		_rpc_sync_ai_slots((payload as Dictionary)["slots"])
+			and (payload as Dictionary).get("slots") is Array \
+			and _from_peer == 1 and not _turn_is_host():
+		var p := payload as Dictionary
+		_rpc_sync_ai_slots(p["slots"], p.get("coop"), bool(p.get("drop_mission", false)))
+	elif type == "ask_ai_seat" and payload is Dictionary:
+		var p := payload as Dictionary
+		if _from_peer > 1 and _is_host_online():
+			_on_solo_ai_toggled(bool(p.get("on", false)), int(p.get("slot", 0)), _from_peer)
+		elif _from_peer == 1 and not _turn_is_host() \
+				and not str(p.get("refused", "")).is_empty():
+			_solo_show_toast(str(p["refused"]))
+			_refresh_solo_panel.call_deferred()
 	elif type == "match_over" and payload is Dictionary and _from_peer == 1 \
 			and (_online_turn_room() or _online_ai_room()) and not _turn_is_host():
 		_finish_match_once(str(payload.get("text", "")))
@@ -17193,6 +17233,7 @@ func _settle_room_after_load() -> void:
 	for slot: int in solo_ai_slots.keys():
 		if network_manager.slot_has_human_peer(slot):
 			_solo_release_slot_to_human(slot)
+	_pin_coop_from_host_setup()
 	if not (_load_found_agreed_level and _online_turn_room()):
 		_clamp_rules_online("the loaded game")
 		_rules_start_asked = false
@@ -17225,19 +17266,35 @@ static func apply_ai_slots_sync(target: Dictionary, slots: Array) -> void:
 			target[pid] = true
 
 
-## #673 co-op: push the current designation to every peer. The designating client is the
-## authority (any_peer — a guest may designate its own co-op AI army); every other peer adopts
-## without re-broadcasting (the sender already reached everyone).
-func _solo_broadcast_ai_slots() -> void:
-	if network_manager == null or not network_manager.is_multiplayer_active():
+func _solo_request_ai_seat(pressed: bool, player_id: int) -> bool:
+	if _turn_is_host():
+		return false
+	network_manager.send_command("ask_ai_seat", {"slot": player_id, "on": pressed}, 1)
+	_refresh_solo_panel.call_deferred()
+	return true
+
+
+## Host-authoritative push of computer seats and co-op state to every peer.
+func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
+	if not _is_host_online():
 		return
-	network_manager.send_command("sync_ai_slots", {"slots": ai_slots_sync_payload(solo_ai_slots)}, 0)
+	var payload := {"slots": ai_slots_sync_payload(solo_ai_slots), "coop": solo_coop_table}
+	if drop_mission:
+		payload["drop_mission"] = true
+	network_manager.send_command("sync_ai_slots", payload, 0)
 
 
 ## Receive path (command channel, below @rpc — see _rpc_sync_game_state for the convention).
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_sync_ai_slots(slots: Array) -> void:
+func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, drop_mission: bool = false) -> void:
 	apply_ai_slots_sync(solo_ai_slots, slots)
+	if coop is bool:
+		solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
+	elif solo_ai_slots.is_empty():
+		solo_coop_table = false
+	if drop_mission:
+		_solo_drop_ai_queues()
+		_solo_drop_mission_state("no AI seat left")
 	_rebuild_roster()
 	_solo_sync_difficulty()
 	_refresh_solo_panel.call_deferred()
@@ -17245,6 +17302,10 @@ func _rpc_sync_ai_slots(slots: Array) -> void:
 
 func _adopt_saved_ai_slots(slots: Array) -> void:
 	_rpc_sync_ai_slots(slots)
+
+
+func _adopt_saved_coop_table(coop: Variant) -> void:
+	solo_coop_table = (bool(coop) if coop is bool else _is_host_online()) and not solo_ai_slots.is_empty()
 
 
 ## Sync full game state to a specific peer
@@ -17259,6 +17320,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	state["_host_version"] = network_manager.get_game_version()
 	# #673 co-op: late joiners adopt the host's (broadcast-synced) AI-slot designation on join.
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)
+	state["coop_table"] = solo_coop_table
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	_number_full_table(state, [peer_id])
 	state["ambush_placing"] = _ambush_placing
@@ -17289,6 +17351,7 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 	_number_full_table(state, network_manager.connected_peers)
 	state["roll_off"] = roll_off_result()
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)   # as at a join: the file names its own computer seats
+	state["coop_table"] = solo_coop_table
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 	if _online_turn_room():
 		network_manager.send_command("restore_rules_automation", {}, 0)   # as at a rejoin
@@ -17485,7 +17548,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# #673 co-op: a late joiner adopts the designation that rode the full-state push (the join
 	# happens after any import, so the @rpc broadcast was missed — this is the join-time catch-up).
 	if state.get("solo_ai_slots") is Array:
-		_rpc_sync_ai_slots(state["solo_ai_slots"])
+		_rpc_sync_ai_slots(state["solo_ai_slots"], state.get("coop_table"))
 	_solo_restore_coordinate_hold()
 	var owed := _solo_coordinate_hold_id != 0 and _online_ai_room()
 	if owed:
@@ -17752,15 +17815,17 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 		_army_panel.done(panel_holder)
 		return
 	# Solo (goal 001): remember the designation; the Solo panel + F11 read it. Re-importing the slot
-	# without the checkbox clears a stale designation.
+	# without the checkbox clears a stale designation. Online, guests ask the host instead of writing locally.
 	var was_designated: bool = solo_ai_slots.has(player_id)
-	if ai_controlled:
+	if not _turn_is_host():
+		if was_designated != ai_controlled:
+			_solo_request_ai_seat(ai_controlled, player_id)
+	elif ai_controlled:
 		solo_ai_slots[player_id] = true
 	else:
 		solo_ai_slots.erase(player_id)
-	# #673 co-op: the designation is per-client state — broadcast it on an actual CHANGE so the
-	# peers adopt it (and so the other clients' own imports never clobber a live designation).
-	if was_designated != ai_controlled:
+	if was_designated != ai_controlled and _turn_is_host():
+		_pin_coop_from_host_setup()
 		_solo_broadcast_ai_slots()
 	_rebuild_roster()
 	_solo_sync_difficulty()   # give the AI slot its grade → position solver + knobs run (not the naive baseline)
@@ -18864,21 +18929,36 @@ func _on_solo_grade_selected(grade: String) -> void:
 	_solo_sync_difficulty()
 
 
-func _on_solo_ai_toggled(pressed: bool, player_id: int) -> void:
+func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> void:
+	if player_id <= 0 or (ask_peer == 0 and _solo_request_ai_seat(pressed, player_id)):
+		return
+	if ask_peer > 0 and save_manager != null and save_manager.is_restore_in_flight():
+		network_manager.send_command("ask_ai_seat", {"refused": "An army is currently loading — try again once it finishes"}, ask_peer)
+		return
 	# #196 — a slot a connected human occupies can never be handed to NACHTMAHR.
 	if pressed and network_manager != null and network_manager.slot_has_human_peer(player_id):
+		if ask_peer > 0:
+			network_manager.send_command("ask_ai_seat", {"refused": "P%d is a connected human player — NACHTMAHR can't take that slot" % player_id}, ask_peer)
+			return
 		_solo_show_toast("P%d is a connected human player — NACHTMAHR can't take that slot" % player_id)
 		_refresh_solo_panel.call_deferred()   # snap the checkbox back to off
 		return
+	var was_set := solo_ai_slots.has(player_id)
+	var dropped_last := false
 	if pressed:
 		solo_ai_slots[player_id] = true
 		_solo_game_finished = false   # (re)designating an AI army starts a fresh solo match
-		_solo_log_rule_inventory(player_id)   # handoff transparency: what the AI understands, black on white
+		if not was_set:
+			_solo_log_rule_inventory(player_id)   # handoff transparency: what the AI understands, black on white
 	else:
 		solo_ai_slots.erase(player_id)
-		if solo_ai_slots.is_empty():
+		if was_set and solo_ai_slots.is_empty():
 			_solo_drop_ai_queues()   # #1719: the last tick off leaves no AI deployment/arrival queue behind
 			_solo_drop_mission_state("no AI seat left")
+			dropped_last = true
+	_pin_coop_from_host_setup()
+	if was_set != pressed:
+		_solo_broadcast_ai_slots(dropped_last)
 	_update_round_button()
 	_solo_sync_difficulty()
 	_rebuild_roster()
