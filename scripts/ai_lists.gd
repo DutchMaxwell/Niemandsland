@@ -10,6 +10,7 @@ const CACHE_DIR := "user://ai_lists_cache_v36" # offline replay of fetched 3.6 l
 ## The list generator's retired German strength words, which the CDN list names still carry ("Orc Marauders
 ## kriegsherr 800pts"). The game UI is English only, so the table drops them from every army name it shows.
 const GERMAN_GRADE_WORDS := ["rekrut", "kriegsherr", "albtraum"]
+var manifest_cached := false   # the last manifest() fell back to the user cache after a failed CDN fetch
 
 
 ## `army_name` without the generator's German strength word: "Orc Marauders kriegsherr 800pts" -> "Orc Marauders 800pts".
@@ -57,6 +58,7 @@ func cache_write(file: String, text: String) -> void:
 
 ## The list index: bundle -> CDN (fresh, refreshes the cache) -> user cache (offline). {} when absent.
 func manifest() -> Dictionary:
+	manifest_cached = false
 	var text := FileAccess.get_file_as_string("%s/_manifest.json" % DIR)
 	if text.is_empty():
 		text = await fetch_text("%s/_manifest.json" % CDN_PATH)
@@ -64,6 +66,7 @@ func manifest() -> Dictionary:
 			cache_write("_manifest.json", text)
 		else:
 			text = FileAccess.get_file_as_string("%s/_manifest.json" % CACHE_DIR)
+			manifest_cached = not text.is_empty()
 	if text.is_empty():
 		return {}
 	var parsed: Variant = JSON.parse_string(text)

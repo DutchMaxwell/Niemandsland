@@ -329,3 +329,78 @@ func test_enter_on_a_focused_who_card_creates_the_table() -> void:
 	await get_tree().process_frame
 	assert_int(created[0]).override_failure_message("Enter did not create the table").is_equal(1)
 	assert_int(pressed[0]).override_failure_message("Enter pressed the card").is_equal(0)
+
+
+## E8: a stale cached index says so and offers Retry; after Retry the picked game's lists appear and the pick stays.
+class Lists extends "res://scripts/ai_lists.gd":
+	var manifests: Array = []
+	var cached: Array = []
+
+	func manifest() -> Dictionary:
+		set("manifest_cached", bool(cached.pop_front()) if not cached.is_empty() else false)
+		return manifests.pop_front() if not manifests.is_empty() else {}
+
+
+func _with_lists(opponent: Variant, lists: Node) -> Control:
+	opponent.lists = lists
+	var step: Control = auto_free(SetupOpponentStep.new())
+	step.size = Vector2(1920, 1080)
+	add_child(step)
+	step.setup(opponent, ["Age of Fantasy: Regiments", "Urban ruins", "72 × 48 in", "Empty table"])
+	return step
+
+
+func _wait_frames(check: Callable, limit := 60) -> bool:
+	for _i in limit:
+		if check.call():
+			return true
+		await get_tree().process_frame
+	return bool(check.call())
+
+
+func test_the_retry_button_reloads_a_stale_index_without_leaving_the_page() -> void:
+	var opponent: Variant = SetupOpponent.new()
+	assert_bool(opponent.has_method("retry")).override_failure_message("no manifest retry").is_true()
+	if not opponent.has_method("retry"):
+		return
+	var lists: Node = auto_free(Lists.new())
+	lists.manifests = [{"aofr_beastmen": {"name": "Beastmen", "system": "aofr", "lists": [
+		{"points": 1000, "file": "aofr_beastmen_1000.json"}, {"points": 2000, "file": "aofr_beastmen_2000.json"}]}}]
+	lists.cached = [false]
+	opponent.set_system("aofr")
+	opponent.set_manifest({"aof_goblins": {"name": "Goblins", "system": "aof", "lists": [
+		{"points": 1000, "file": "aof_goblins_1000.json"}]}}, true)
+	var step := _with_lists(opponent, lists)
+	var retry := step.find_child("RetryLists", true, false) as Button
+	assert_object(retry).override_failure_message("no Retry button").is_not_null()
+	if retry == null:
+		return
+	assert_bool(retry.is_visible_in_tree()).is_true()
+	assert_array(_texts(step)).contains(["NACHTMAHR's lists are from the last connection."])
+	retry.pressed.emit()
+	assert_bool(await _wait_frames(func() -> bool: return opponent.faction == "aofr_beastmen")).is_true()
+	assert_str(_rail_value(step, "OPPONENT")).is_equal("NACHTMAHR · Beastmen · 2000")
+	assert_bool(retry.is_visible_in_tree()).is_false()
+	assert_array(_texts(step)).not_contains(["NACHTMAHR's lists are from the last connection."])
+
+
+func test_a_retry_keeps_the_chosen_faction_and_points_while_they_still_exist() -> void:
+	var opponent: Variant = SetupOpponent.new()
+	if not opponent.has_method("retry"):
+		return
+	var lists: Node = auto_free(Lists.new())
+	lists.manifests = [{"aof_goblins": {"name": "Goblins", "system": "aof", "lists": [
+		{"points": 1000, "file": "aof_goblins_1000.json"}]}, "aof_orcs": {"name": "Orcs", "system": "aof", "lists": [
+		{"points": 2000, "file": "aof_orcs_2000.json"}]}}]
+	lists.cached = [false]
+	opponent.set_system("aof")
+	opponent.set_manifest({"aof_goblins": {"name": "Goblins", "system": "aof", "lists": [
+		{"points": 1000, "file": "aof_goblins_1000.json"}, {"points": 2000, "file": "aof_goblins_2000.json"}]}}, true)
+	opponent.choose_faction("aof_goblins")
+	opponent.choose_bracket(0)
+	var step := _with_lists(opponent, lists)
+	(step.find_child("RetryLists", true, false) as Button).pressed.emit()
+	assert_bool(await _wait_frames(func() -> bool: return not opponent.can_retry())).is_true()
+	assert_str(opponent.faction).is_equal("aof_goblins")
+	assert_int(opponent.bracket).is_equal(0)
+	assert_str(_rail_value(step, "OPPONENT")).is_equal("NACHTMAHR · Goblins · 1000")

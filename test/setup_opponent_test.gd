@@ -12,8 +12,36 @@ const MANIFEST := {
 }
 
 
+var _cleanup: Array = []
+
+
 func after_test() -> void:
 	ProjectSettings.set_setting(PendingOpponent.KEY, null)
+	for path: String in _cleanup:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_cleanup.clear()
+
+
+class Lists extends "res://scripts/ai_lists.gd":
+	var cdn: Dictionary = {}
+
+	func fetch_text(rel_path: String) -> String:
+		return str(cdn.get(rel_path, ""))
+
+
+func _cache(name: String, text: String) -> String:
+	var path := "%s/%s" % [AiLists.CACHE_DIR, name]
+	DirAccess.make_dir_recursive_absolute(AiLists.CACHE_DIR)
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+	_cleanup.append(path)
+	return path
+
+
+func _lists() -> Node:
+	return auto_free(Lists.new())
 
 
 func _model(system: String = "gf", manifest: Dictionary = MANIFEST) -> SetupOpponent:
@@ -145,3 +173,85 @@ func test_garbage_reads_as_the_defaults_and_a_lost_faction_falls_back() -> void:
 	assert_str(m.faction).is_equal("alien_hives")
 	assert_int(m.bracket).is_equal(0)
 	_clean_cfg()
+
+
+## E8: a stale cached manifest says so, Retry reloads it, and the picked faction/points stay when they still exist.
+func test_a_stale_cached_manifest_says_so_and_retries_to_the_new_index() -> void:
+	if FileAccess.file_exists("%s/_manifest.json" % AiLists.DIR):
+		return
+	var m: Variant = SetupOpponent.new()
+	assert_bool(m.has_method("retry")).override_failure_message("no manifest retry").is_true()
+	if not m.has_method("retry"):
+		return
+	_cache("_manifest.json", "{\"aof_goblins\": {\"name\": \"Goblins\", \"system\": \"aof\", \"lists\": []}}")
+	var lists: Node = _lists()
+	m.set_system("aofr")
+	m.lists = lists
+	m.set_manifest(await lists.manifest(), lists.manifest_cached)
+	assert_bool(m.solo_available()).is_false()
+	assert_str(m.off_line()).is_equal("NACHTMAHR's lists are from the last connection.")
+	assert_bool(m.can_retry()).is_true()
+	lists.cdn = {"ai_lists_v36/_manifest.json": "{\"aofr_beastmen\": {\"name\": \"Beastmen\", \"system\": \"aofr\", \"lists\": [{\"points\": 1000, \"file\": \"aofr_beastmen_1000.json\"}, {\"points\": 2000, \"file\": \"aofr_beastmen_2000.json\"}]}}"}
+	await m.retry()
+	assert_bool(m.solo_available()).is_true()
+	assert_str(m.label()).is_equal("NACHTMAHR · Beastmen · 2000")
+	assert_str(m.off_line()).is_equal("")
+	assert_bool(m.can_retry()).is_false()
+
+
+func test_a_retry_keeps_the_pick_while_it_is_still_offered() -> void:
+	if FileAccess.file_exists("%s/_manifest.json" % AiLists.DIR):
+		return
+	var m: Variant = SetupOpponent.new()
+	if not m.has_method("retry"):
+		return
+	_cache("_manifest.json", "{\"aof_goblins\": {\"name\": \"Goblins\", \"system\": \"aof\", \"lists\": [{\"points\": 1000, \"file\": \"aof_goblins_1000.json\"}, {\"points\": 2000, \"file\": \"aof_goblins_2000.json\"}]}}")
+	var lists: Node = _lists()
+	m.set_system("aof")
+	m.lists = lists
+	m.set_manifest(await lists.manifest(), lists.manifest_cached)
+	m.choose_faction("aof_goblins")
+	m.choose_bracket(0)
+	lists.cdn = {"ai_lists_v36/_manifest.json": "{\"aof_goblins\": {\"name\": \"Goblins\", \"system\": \"aof\", \"lists\": [{\"points\": 1000, \"file\": \"aof_goblins_1000.json\"}]}, \"aof_orcs\": {\"name\": \"Orcs\", \"system\": \"aof\", \"lists\": [{\"points\": 2000, \"file\": \"aof_orcs_2000.json\"}]}}"}
+	await m.retry()
+	assert_str(m.faction).is_equal("aof_goblins")
+	assert_int(m.bracket).is_equal(0)
+	assert_str(m.label()).is_equal("NACHTMAHR · Goblins · 1000")
+	assert_bool(m.can_retry()).is_false()
+
+
+## Guards for the two right cases: a) fresh index on an empty cache, d) warm cache with no network.
+func test_a_fresh_index_offers_the_systems_factions_and_points() -> void:
+	if FileAccess.file_exists("%s/_manifest.json" % AiLists.DIR):
+		return
+	_cache("_manifest.json", "{}")
+	var lists: Node = _lists()
+	lists.cdn = {"ai_lists_v36/_manifest.json": "{\"aofr_beastmen\": {\"name\": \"Beastmen\", \"system\": \"aofr\", \"lists\": [{\"points\": 1000, \"file\": \"aofr_beastmen_1000.json\"}, {\"points\": 2000, \"file\": \"aofr_beastmen_2000.json\"}, {\"points\": 3000, \"file\": \"aofr_beastmen_3000.json\"}]}}"}
+	var m: Variant = SetupOpponent.new()
+	if not m.has_method("retry"):
+		return
+	m.set_system("aofr")
+	m.lists = lists
+	m.set_manifest(await lists.manifest(), lists.manifest_cached)
+	assert_array(_names(m)).is_equal(["Beastmen"])
+	assert_array(m.brackets()).is_equal([1000, 2000, 3000])
+	assert_str(m.label()).is_equal("NACHTMAHR · Beastmen · 3000")
+	assert_str(m.off_line()).is_equal("")
+	assert_bool(m.can_retry()).is_false()
+
+
+func test_a_warm_cache_without_network_still_offers_the_systems_lists() -> void:
+	if FileAccess.file_exists("%s/_manifest.json" % AiLists.DIR):
+		return
+	_cache("_manifest.json", "{\"aofr_beastmen\": {\"name\": \"Beastmen\", \"system\": \"aofr\", \"lists\": [{\"points\": 1000, \"file\": \"aofr_beastmen_1000.json\"}, {\"points\": 2000, \"file\": \"aofr_beastmen_2000.json\"}, {\"points\": 3000, \"file\": \"aofr_beastmen_3000.json\"}]}}")
+	var lists: Node = _lists()
+	var m: Variant = SetupOpponent.new()
+	if not m.has_method("retry"):
+		return
+	m.set_system("aofr")
+	m.lists = lists
+	m.set_manifest(await lists.manifest(), lists.manifest_cached)
+	assert_array(_names(m)).is_equal(["Beastmen"])
+	assert_array(m.brackets()).is_equal([1000, 2000, 3000])
+	assert_str(m.off_line()).is_equal("NACHTMAHR's lists are from the last connection.")
+	assert_bool(m.can_retry()).is_true()

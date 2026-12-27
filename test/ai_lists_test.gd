@@ -102,3 +102,37 @@ func test_without_any_source_the_manifest_is_empty() -> void:
 	var probe: Node = auto_free(Probe.new())
 	assert_dict(await probe.manifest()).is_empty()
 	assert_array(probe.fetched).is_equal(["ai_lists_v36/_manifest.json"])
+
+
+func _write_manifest(text: String) -> void:
+	DirAccess.make_dir_recursive_absolute(NEW_CACHE)
+	var f := FileAccess.open("%s/_manifest.json" % NEW_CACHE, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+	_wrote_manifest = true
+
+
+func test_a_failed_manifest_fetch_falls_back_to_the_cache_and_marks_it_cached() -> void:
+	if FileAccess.file_exists("%s/_manifest.json" % AiLists.DIR):
+		return   # a dev bundle answers first; the fallback is proven on machines without it (CI)
+	_write_manifest("{\"aof_goblins\": {\"name\": \"Goblins\", \"system\": \"aof\", \"lists\": []}}")
+	var probe: Node = auto_free(Probe.new())
+	var m: Dictionary = await probe.manifest()
+	assert_str(str(m.get("aof_goblins", {}).get("name", ""))).is_equal("Goblins")
+	assert_bool(probe.get("manifest_cached") is bool).override_failure_message("no manifest_cached flag").is_true()
+	assert_bool(probe.get("manifest_cached") == true).override_failure_message("cache fallback not marked").is_true()
+
+
+func test_a_fresh_manifest_fetch_replaces_the_cached_index_and_clears_the_flag() -> void:
+	if FileAccess.file_exists("%s/_manifest.json" % AiLists.DIR):
+		return
+	_write_manifest("{\"aof_goblins\": {\"name\": \"Goblins\", \"system\": \"aof\", \"lists\": []}}")
+	var probe: Node = auto_free(Probe.new())
+	await probe.manifest()
+	probe.cdn = {"ai_lists_v36/_manifest.json":
+		"{\"aofr_beastmen\": {\"name\": \"Beastmen\", \"system\": \"aofr\", \"lists\": []}}"}
+	var m: Dictionary = await probe.manifest()
+	assert_str(str(m.get("aofr_beastmen", {}).get("name", ""))).is_equal("Beastmen")
+	assert_bool(probe.get("manifest_cached") is bool).override_failure_message("no manifest_cached flag").is_true()
+	assert_bool(bool(probe.get("manifest_cached"))).override_failure_message("fresh fetch marked cached").is_false()
+	assert_str(FileAccess.get_file_as_string("%s/_manifest.json" % NEW_CACHE)).contains("aofr_beastmen")
