@@ -5192,7 +5192,7 @@ static func can_select_hold(unit: GameUnit, main = null) -> bool:
 ## From EPOCH_199_MARK_GRANTS Rush or Charge on the selector is no action yet: a shot before a model moves is an Advance of zero
 ## inches (only Off declares the Hold that Indirect asks for), a shot after a move is no charge but a Rush.
 static func human_shot_mode(main, unit: GameUnit) -> int:
-	if block_has_held(main, unit):
+	if unit != null and block_has_held(main, unit):
 		return AiDecision.Action.HOLD
 	var cap := int(main.object_manager._movement_cap)
 	var picked: bool = cap in [CAP_RUSH, CAP_CHARGE] and pick_is_no_action()
