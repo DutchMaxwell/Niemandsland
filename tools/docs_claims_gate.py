@@ -8,6 +8,9 @@ reworded no longer matches its pattern and fails: update the pattern with it. Fi
 switches are checked by tools/docs_gate.py; the checks here are tested by
 tools/docs_claims_gate_test.py.
 
+The CHANGELOG section for `config/version` (or `[Unreleased]`) may not hold relative links, may
+not link to `main` and must stay at most 125,000 characters; code spans and fenced blocks are not links.
+
 Usage: python3 tools/docs_claims_gate.py   (from the repository root; exit 1 on any drift)
 """
 from __future__ import annotations
@@ -21,6 +24,60 @@ from collections.abc import Callable
 
 # A count may lag the tree by this fraction (5 %); a stale count beyond it fails.
 TOLERANCE = 0.05
+RELEASE_LIMIT = 125_000
+LINK_RE = re.compile(r"\]\(([^)\n]*)\)")
+MAIN_RE = re.compile(r"/(?:blob|tree)/main(?:/|$)")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", re.S)
+
+
+def _mask_code(text: str) -> str:
+    """Blank fenced code blocks and code spans, keeping newlines so line numbers stay true."""
+    out, fence = [], ""
+    for line in text.splitlines(keepends=True):
+        m = FENCE_RE.match(line)
+        if fence or m:
+            if m and (not fence or (m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence))):
+                fence = "" if fence else m.group(1)
+            out.append(re.sub(r"[^\n]", " ", line))
+        else:
+            out.append(line)
+    return CODE_SPAN_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), "".join(out))
+
+
+def release_section(changelog: str, version: str) -> tuple[str, int, str]:
+    """The section the release job extracts, with its heading line and label; [Unreleased] is the fallback."""
+    for label in (version, "Unreleased"):
+        if not label:
+            continue
+        m = re.search(rf"^## \[{re.escape(label)}\]", changelog, re.M)
+        if m is None:
+            continue
+        nxt = re.search(r"^## \[", changelog[m.end():], re.M)
+        end = m.end() + nxt.start() if nxt else len(changelog)
+        return changelog[m.start():end], changelog.count("\n", 0, m.start()) + 1, label
+    return "", 1, ""
+
+
+def release_text_errors(changelog: str, version: str) -> tuple[list[str], int, str]:
+    """Errors in the release section, its character count and label."""
+    section, heading, label = release_section(changelog, version)
+    if not section:
+        return [f"CHANGELOG.md: no section for [{version}] or [Unreleased]"], 0, ""
+    errs: list[str] = []
+    masked = _mask_code(section)
+    for m in LINK_RE.finditer(masked):
+        raw = m.group(1).strip()
+        target = raw[1:raw.index(">")] if raw.startswith("<") and ">" in raw else (raw.split()[0] if raw else "")
+        line = heading + masked.count("\n", 0, m.start())
+        if not re.match(r"https?://", target):
+            errs.append(f"CHANGELOG.md:{line}: relative link ({target}); write a full https address instead")
+        elif MAIN_RE.search(target):
+            errs.append(f"CHANGELOG.md:{line}: link to the main branch ({target}); write the address with the release tag instead")
+    if len(section) > RELEASE_LIMIT:
+        errs.append(f"CHANGELOG.md:{heading}: release section [{label}] has {len(section):,} characters; "
+                    f"GitHub allows at most {RELEASE_LIMIT:,}; shorten it")
+    return errs, len(section), label
 
 
 def claim_errors(docs: dict[str, str], claims: list[tuple[str, str, str]], live: dict[str, int | str]) -> list[str]:
@@ -113,10 +170,13 @@ def main() -> int:
     tracked = subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split()
     docs = {doc: _read(doc) for doc in sorted({c[0] for c in CLAIMS})}
     errs = claim_errors(docs, CLAIMS, live_values(tracked))
-    for e in errs:
+    version = re.search(r'^config/version="([^"]+)"', _read("project.godot"), re.M)
+    release_errs, count, label = release_text_errors(_read("CHANGELOG.md"), version.group(1) if version else "")
+    for e in errs + release_errs:
         print(f"::error::docs drift: {e}")
-    print(f"docs_claims_gate: {len(CLAIMS)} claims in {len(docs)} docs, {len(errs)} errors")
-    return 1 if errs else 0
+    print(f"release text section [{label or 'none'}]: {count:,} characters (limit {RELEASE_LIMIT:,})")
+    print(f"docs_claims_gate: {len(CLAIMS)} claims in {len(docs)} docs, {len(release_errs)} release errors, {len(errs)} errors")
+    return 1 if errs or release_errs else 0
 
 
 if __name__ == "__main__":
