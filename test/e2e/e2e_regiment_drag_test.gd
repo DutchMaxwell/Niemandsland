@@ -133,6 +133,59 @@ func _logged(part: String) -> bool:
 	return false
 
 
+func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
+	epoch: int, test_parameters := [[199], [AiActRecorder.EPOCH_AOFR_BLOCK_MOVE]]
+) -> void:
+	var tray := await _import_block(1)
+	var guards := UnitUtils.get_game_unit(tray)
+	await _drag(tray, -tray.global_position)
+	SoloHarness.start(_main, [2], 1)
+	SoloHarness.lesson_paused(_main, true)
+	_play(RulesAutomation.Level.AUTOMATIC)
+	GraphicsSettings.enforce_movement_limit = true
+	AiActRecorder.rules_epoch = epoch
+	assert_bool(CoreActivation.open_session(_main, guards)).is_true()
+	var manager: ObjectManager = _main.object_manager
+	manager.select_objects([tray])
+	manager.set_movement_cap(CoreActivation.CAP_ADVANCE)
+	var start := tray.global_position
+	var initial := tray.rotation.y
+	var camera := _main.get_viewport().get_camera_3d()
+	camera.global_position = start + Vector3.UP * 1.5
+	Boot.motion_canvas(
+		camera.get_viewport(), camera.unproject_position(start + Vector3.RIGHT * 0.1)
+	)
+	manager._start_dragging(camera.unproject_position(start))
+	assert_bool(tray.has_meta("drag_lift")).is_true()
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.pressed = true
+	manager._unhandled_input(key)
+	manager._process(0.2)
+	key.pressed = false
+	manager._unhandled_input(key)
+	var chosen := tray.rotation.y
+	assert_float(absf(chosen - initial)).is_greater(0.001)
+	tray.global_position.z += 0.05 * 0.0254
+	manager._stop_dragging()
+	await Boot.settle(get_tree(), 3)
+	assert_vector(tray.global_position).is_equal(start)
+	assert_float(tray.rotation.y).is_equal(chosen)
+	var tape: Array = CoreActivation._sessions[guards.unit_id]["transcript"]
+	var rows := tape.filter(func(e: Dictionary) -> bool: return e.t == "placed")
+	if epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		assert_array(rows).is_empty()
+		return
+	var models := CoreActivation.drag_models(guards)
+	assert_int(models.size()).is_greater_equal(5)
+	assert_int(rows.size()).is_equal(1)
+	if not rows.is_empty():
+		assert_int(rows[0].positions.size()).is_equal(models.size())
+		for i in models.size():
+			var standing := models[i].node.global_position
+			assert_vector(rows[0].positions[i]).is_equal_approx(standing, Vector3.ONE * 0.00001)
+
+
 func test_wrong_turn_restores_the_tray_and_members_then_manual_walks() -> void:
 	var tray := await _import_block(2)
 	_play(RulesAutomation.Level.AUTOMATIC)

@@ -4041,7 +4041,7 @@ func hotseat_off_turn_drag(unit: GameUnit) -> bool:
 ## Rules 3.6 (Fable A6/F6): a human unit that has already ATTACKED this activation is spent — a later
 ## free drag would let one activation both keep Hold's shot bonus and advance. Lock the move (the
 ## caller filters plain clicks) and name the refusal once.
-func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0) -> bool:
+func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0, check_only := false) -> bool:
 	if unit == null or opr_army_manager == null \
 			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or CoreActivation.replacing(unit):
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in
@@ -4051,7 +4051,7 @@ func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0) -> bool:
 	# declared mode. A unit that already shot this round keeps the shot lock below.
 	if CoreActivation.last_move_open(unit) or (int(unit.unit_properties.get("shot_round", -1)) != opr_army_manager.current_round \
 			and CoreActivation.session_open(unit.unit_id) and CoreActivation.on_move_path(self, unit)):
-		return CoreActivation.drop_refused(self, unit)
+		return CoreActivation.drop_refused(self, unit, check_only)
 	# Lead 09:16: narrow to a unit that SHOT this activation and did not fight — a melee
 	# survivor's containment/back-step drag must stay legal (`shot_round` is stamped by the
 	# shooting leg only, so a melee-only activation never has it).

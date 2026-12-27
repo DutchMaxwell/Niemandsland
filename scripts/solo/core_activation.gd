@@ -4782,13 +4782,13 @@ static func cancel(main, gu: GameUnit) -> void:
 ## (it reaches the other table) and toasted; true - the caller snaps the drag back and broadcasts the restore.
 ## Two defects are reported with push_error and the drop STANDS unchecked (a refusal would trap the unit with no way to
 ## move it): a selector that is not Advance, Rush or Charge (declared_mode), and an open session without its core.
-static func drop_refused(main, gu: GameUnit) -> bool:
+static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	if last_move_open(gu):
 		return _last_move_refused(main, gu)
 	var mode := declared_mode(main, gu)
 	if mode == 0:
 		return false   # declared_mode reported the defect
-	var r := place(main, gu, mode, main.object_manager.drag_paths())
+	var r := place(main, gu, mode, main.object_manager.drag_paths(), check_only)
 	if r.get("past_limit", false):
 		var legal := func() -> bool:
 			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true).get("ok", false))
@@ -4798,7 +4798,7 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 			if r.get("ok", false):
 				main._log_rule_event(BattleLog.Category.MOVEMENT, reason + " Move shortened.")
 	if r.is_empty() or bool(r.get("ok", false)):
-		if whole_unit_shaken(gu):
+		if not check_only and whole_unit_shaken(gu):
 			_sessions[gu.unit_id]["dragged_while_shaken"] = true
 		return false
 	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")

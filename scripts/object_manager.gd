@@ -1569,27 +1569,28 @@ func _stop_dragging() -> void:
 	if _is_dragging and not _selected_objects.is_empty():
 		# Check the same landing that undo and the network see. A refused drop
 		# restores the entire selection without a tutorial event or trail.
+		var moved := _drag_moved_at_all()
+		var click := not moved and (_drag_anchor_object is RegimentTray
+				or _drag_unit_of(_drag_anchor_object) != null)
 		for obj in _drag_start_positions:
 			if is_instance_valid(obj):
+				if click:
+					obj.global_position = _drag_start_positions[obj]
 				_release_positions[obj] = obj.global_position
 		# A click near an enemy must not snap into contact and spend a move.
-		var moved := _drag_moved_at_all()
 		_drop_separated = moved and _resolve_drop_separation()
 		_refuse_drops_on_painted_terrain()
 		if _snapback_off_turn_drag():
 			_reset_drag_state()
 			return
-		# Undo click drift but keep a turn with R. Automatic facing hasn't run yet.
-		if not moved and (_drag_anchor_object is RegimentTray
-				or _drag_unit_of(_drag_anchor_object) != null):
+		# The gates saw the centre we keep, with the facing chosen during the grab.
+		if click:
 			_restore_drag_start(false)
 			_finish_drop([])
 			_reset_drag_state()
 			return
 		if _drop_separated:
 			drop_separated.emit(true)
-		if _drag_drop_id < 0:
-			_drag_drop_id = Time.get_ticks_msec()
 
 		# Build batch of final positions for network broadcast
 		var drop_batch: Array = []
@@ -1747,32 +1748,52 @@ func _snapback_off_turn_drag() -> bool:
 func _selection_refused(pieces: Array, moved: bool) -> bool:
 	var main := get_node_or_null("/root/Main")
 	var checked := {}
+	var refused := false
+	if _is_dragging or pieces.size() > 1:
+		_drag_drop_id = Time.get_ticks_usec()
 	for obj in pieces:
 		if not is_instance_valid(obj):
 			continue
 		var unit := _drag_unit_of(obj)
 		if unit == null or checked.has(unit):
 			continue
+		var turn: float = obj.rotation.y - _drag_start_rotations.get(obj, obj.rotation.y)
+		if not moved and (not obj is RegimentTray or is_zero_approx(turn)):
+			continue
 		checked[unit] = true
-		var turned := obj is RegimentTray and not is_equal_approx(
-			obj.rotation.y, float(_drag_start_rotations.get(obj, obj.rotation.y)))
-		if _drop_refused(main, obj, unit, moved or turned):
+		var check_only := not moved and not _turn_moves_bases(obj, unit, turn)
+		if _drop_refused(main, obj, unit, check_only):
+			# A later veto restores the entire selection, including any earlier placement.
+			for earlier in checked:
+				CoreActivation.forget_drop(earlier, _drag_drop_id)
+			refused = true
+			break
+	if not _is_dragging:
+		_drag_drop_id = -1
+	return refused
+
+
+## Before block movement only a translated tray wrote a placement.
+func _turn_moves_bases(tray: RegimentTray, unit: GameUnit, turn: float) -> bool:
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		return false
+	for model in CoreActivation.drag_models(unit):
+		if not is_instance_valid(model.node) or model.node.get_parent() != tray:
+			continue
+		var at := Vector2(model.node.position.x, model.node.position.z)
+		if at.distance_to(at.rotated(turn)) * METERS_TO_INCHES > 0.1:
 			return true
 	return false
 
 
-## A pivot moves bases too. Use the same owner and the same gates with or without a pickup.
-func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, moved: bool) -> bool:
+## A pivot still needs permission even if no base travelled far enough to record a move.
+func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) -> bool:
 	if main == null or not main.has_method("hotseat_off_turn_drag"):
-		return false
-	if not moved:
 		return false
 	if main.call("hotseat_off_turn_drag", unit):
 		return true
 	if main.has_method("attacked_unit_drag_refused"):
-		if _is_dragging and _drag_drop_id < 0:
-			_drag_drop_id = Time.get_ticks_msec()
-		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in()):
+		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in(), check_only):
 			return true
 	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", unit)
 
