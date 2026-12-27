@@ -16912,7 +16912,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_rpc_sync_game_state(payload.get("state", {}))
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array:
-		_rpc_sync_ai_slots((payload as Dictionary)["slots"], (payload as Dictionary).get("coop"))
+		_rpc_sync_ai_slots((payload as Dictionary)["slots"], (payload as Dictionary).get("coop"), true)
 	elif type == "match_over" and payload is Dictionary and _from_peer == 1 \
 			and (_online_turn_room() or _online_ai_room()) and not _turn_is_host():
 		_finish_match_once(str(payload.get("text", "")))
@@ -17075,9 +17075,13 @@ func _solo_broadcast_ai_slots() -> void:
 
 ## Receive path (command channel, below @rpc — see _rpc_sync_game_state for the convention).
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_sync_ai_slots(slots: Array, coop: Variant = null) -> void:
+func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, from_network: bool = false) -> void:
 	apply_ai_slots_sync(solo_ai_slots, slots)
-	if coop is bool:
+	if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
+		_pin_coop_from_host_setup()
+		if from_network:
+			_solo_broadcast_ai_slots()
+	elif coop is bool:
 		solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
 	elif solo_ai_slots.is_empty():
 		solo_coop_table = false

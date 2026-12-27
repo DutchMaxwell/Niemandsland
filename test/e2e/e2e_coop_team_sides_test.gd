@@ -93,6 +93,10 @@ func _last_sent(fake: FakeNet, cmd_type: String) -> Dictionary:
 	return {}
 
 
+func _sent_of(fake: FakeNet, cmd_type: String) -> Array:
+	return fake.sent.filter(func(e: Dictionary) -> bool: return str(e["t"]) == cmd_type)
+
+
 func test_host_toggle_pins_coop_and_broadcasts_ai_slots_to_guest() -> void:
 	var host := await _boot(1, true)
 	var guest := await _boot(2, false)
@@ -228,3 +232,77 @@ func test_unticking_last_ai_clears_coop_and_broadcasts() -> void:
 	await CoopFacade.deliver_command(gmain, "sync_ai_slots", clear_msg["p"], 1)
 	assert_bool(hmain.is_coop_table()).is_false()
 	assert_bool(gmain.is_coop_table()).is_false()
+
+
+func test_guest_ticking_ai_seat_lets_host_pin_coop_without_ring() -> void:
+	var host := await _boot(1, true)
+	var guest := await _boot(2, false)
+	var hmain: Node = host["main"]
+	var gmain: Node = guest["main"]
+	var hnet: FakeNet = host["fake"]
+	var gnet: FakeNet = guest["fake"]
+
+	CoopFacade.toggle_ai_seat(gmain, true, 3)
+	var guest_msgs := _sent_of(gnet, "sync_ai_slots")
+	assert_int(guest_msgs.size()).is_equal(1)
+
+	await CoopFacade.deliver_command(hmain, "sync_ai_slots", guest_msgs[0]["p"], 42)
+	assert_array(hmain.solo_ai_slots.keys()).is_equal([3])
+	assert_bool(hmain.is_coop_table()).override_failure_message(
+		"host must pin co-op itself when a guest ticks an AI seat").is_true()
+	var host_msgs := _sent_of(hnet, "sync_ai_slots")
+	assert_int(host_msgs.size()).override_failure_message(
+		"host must broadcast the authoritative seats + coop result back to the room").is_equal(1)
+	if host_msgs.is_empty():
+		return
+	assert_int(int(host_msgs[0]["to"])).is_equal(0)
+	assert_bool(bool(host_msgs[0]["p"].get("coop", false))).is_true()
+
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", host_msgs[0]["p"], 1)
+	for m in [hmain, gmain]:
+		assert_array(m.solo_ai_slots.keys()).is_equal([3])
+		assert_bool(m.is_coop_table()).is_true()
+		assert_int(m.side_for_slot(1)).is_equal(1)
+		assert_int(m.side_for_slot(2)).is_equal(1)
+		assert_int(m.side_for_slot(3)).is_equal(2)
+	assert_int(_sent_of(gnet, "sync_ai_slots").size()).is_equal(1)
+	assert_int(_sent_of(hnet, "sync_ai_slots").size()).is_equal(1)
+
+
+func test_guest_unticking_last_ai_seat_clears_coop_on_both_without_ring() -> void:
+	var host := await _boot(1, true)
+	var guest := await _boot(2, false)
+	var hmain: Node = host["main"]
+	var gmain: Node = guest["main"]
+	var hnet: FakeNet = host["fake"]
+	var gnet: FakeNet = guest["fake"]
+
+	CoopFacade.toggle_ai_seat(hmain, true, 3)
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", _last_sent(hnet, "sync_ai_slots")["p"], 1)
+	assert_bool(hmain.is_coop_table()).is_true()
+	assert_bool(gmain.is_coop_table()).is_true()
+	hnet.sent.clear()
+	gnet.sent.clear()
+
+	CoopFacade.toggle_ai_seat(gmain, false, 3)
+	var guest_msgs := _sent_of(gnet, "sync_ai_slots")
+	assert_int(guest_msgs.size()).is_equal(1)
+
+	await CoopFacade.deliver_command(hmain, "sync_ai_slots", guest_msgs[0]["p"], 42)
+	assert_array(hmain.solo_ai_slots.keys()).is_empty()
+	assert_bool(hmain.is_coop_table()).is_false()
+	var host_msgs := _sent_of(hnet, "sync_ai_slots")
+	assert_int(host_msgs.size()).override_failure_message(
+		"host must broadcast the cleared seats + coop=false back to the room").is_equal(1)
+	if host_msgs.is_empty():
+		return
+	assert_int(int(host_msgs[0]["to"])).is_equal(0)
+	assert_bool(bool(host_msgs[0]["p"].get("coop", true))).is_false()
+
+	await CoopFacade.deliver_command(gmain, "sync_ai_slots", host_msgs[0]["p"], 1)
+	for m in [hmain, gmain]:
+		assert_array(m.solo_ai_slots.keys()).is_empty()
+		assert_bool(m.is_coop_table()).is_false()
+		assert_int(m.side_for_slot(2)).is_equal(2)
+	assert_int(_sent_of(gnet, "sync_ai_slots").size()).is_equal(1)
+	assert_int(_sent_of(hnet, "sync_ai_slots").size()).is_equal(1)
