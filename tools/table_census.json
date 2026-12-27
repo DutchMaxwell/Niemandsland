@@ -149,6 +149,9 @@
       "adapters": {
         "scripts/hud/arrival_card.gd:_draw_ring": "HUD arrival card: shows the current step, decides nothing",
         "scripts/hud/arrival_card.gd:_init": "HUD arrival card: shows the current step, decides nothing",
+        "scripts/main.gd:_deploy_human_units": "collects the units of every human player's seat for the deployment guide via side_for_slot; decides nothing",
+        "scripts/main.gd:is_coop_table": "reads whether the table is pinned as co-op with an active computer seat; decides nothing",
+        "scripts/main.gd:side_for_slot": "maps a seat to its team side via TeamSides.side_for with the table's co-op flag and AI seats; decides nothing",
         "scripts/main.gd:_deployment_gate_refuses_start": "applies the answer of the core door deploy_start_refusal (asked in _units_still_on_tray): refuses the start while the core names units, words the toast and log line",
         "scripts/main.gd:_deployment_forbidden_rest": "asks the core door deploy_settle in dry run with every row fixed and returns the units whose verdict names forbidden rest; decides nothing",
         "scripts/main.gd:_solo_apply_mission_if_chosen": "applies the chosen mission's catalog data (rounds, scoring, marker metadata) and the core's marker placement to the table and logs it; decides nothing",
