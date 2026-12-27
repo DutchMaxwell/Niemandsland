@@ -1158,7 +1158,7 @@ func _restore_dead_parking_after_load() -> void:
 			var model = game_unit.models[i]
 			if model.node == null or not is_instance_valid(model.node):
 				continue
-			if model.node.has_meta("regiment_tray"):
+			if RegimentTray.host_tray(model.node) != null:
 				continue   # regiment casualties are restored by the regiment path, not parked loose
 			model.is_alive = false
 			var forced_slot: int = int((model_positions[i] as Dictionary).get("dead_slot", -1))
