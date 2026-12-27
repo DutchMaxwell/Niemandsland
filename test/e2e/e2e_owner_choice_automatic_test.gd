@@ -72,6 +72,11 @@ func _ask_one(row: Dictionary, faces: Array) -> void:
 	until = Time.get_ticks_msec() + 10000
 	while Time.get_ticks_msec() < until and not done[0]:
 		await get_tree().process_frame
+	var expected: String = str(_t.main._owner_choice_fallback(str(row["id"]), row["options"] as Array, {}))
+	if not faces.is_empty() and CoreActivation.answer_fits(str(row["id"]), row["options"] as Array, str(faces[0])):
+		expected = str(faces[0])
+	assert_str(str(answer[0])).override_failure_message("%s with %s answered %s, expected %s" % [
+		row["kind"], str(faces), str(answer[0]), expected]).is_equal(expected)
 	var false_lines := _t.lines.filter(func(l: String) -> bool: return l.find("no answer") != -1)
 	assert_array(false_lines).override_failure_message("%s with %s must not read as no answer: %s" % [
 		row["kind"], str(faces), str(false_lines)]).is_empty()
