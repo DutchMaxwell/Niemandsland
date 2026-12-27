@@ -2,6 +2,7 @@ extends Node
 ## Deterministic, command-driven peer used by run_two_instance.py.
 ## Test control travels through files; game state travels through the real relay.
 
+const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
 const STATE_WRITE_INTERVAL_S := 0.10
 const SPELL_UNIT := "mp2_spell"
 const FATIGUE_UNIT := "mp2_fatigue"
@@ -129,7 +130,7 @@ func _ready() -> void:
 	ProjectSettings.set_setting("niemandsland/internet_is_host", _role == "host")
 	ProjectSettings.set_setting("niemandsland/internet_relay_url", relay_url)
 	ProjectSettings.set_setting("niemandsland/internet_public", false)
-	if _role == "guest":
+	if _role != "host":
 		ProjectSettings.set_setting("niemandsland/internet_room_code", code)
 
 	_log("start relay=%s seed=%s" % [relay_url, str(_args.get("seed", "240904"))])
@@ -265,7 +266,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	var ok := true
 	var error := ""
 	var before_join: bool = action == "setup" and _role == "host" and _args.get("regiment-wounds") == "late"
-	if action not in ["quit", "snapshot", "leave_to_menu"] and not before_join and not _session_ready():
+	if action not in ["quit", "snapshot", "leave_to_menu", "confirm_clear"] and not before_join \
+			and not _session_ready():   # confirm_clear: a clear while one is away
 		ok = false
 		error = "session is not ready"
 	elif action not in ["setup", "quit", "snapshot", "leave_to_menu", "close_window", "answer_start_question", "answer_rules_card", "set_game_system", "lay_board", "roll_off"] and not _fixture_ready \
@@ -359,6 +361,16 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 			_main._vfx_emit({"k": "volley", "f": 1, "pairs": [[Vector3.ZERO, Vector3(0, 0, 0.3)]]})
 			_main._vfx_emit({"k": "pip", "t": 1, "at": Vector3(0, 0.03, 0.3), "n": 1})
 			_main._vfx_emit({"k": "seal_end", "sid": sid, "o": 0})
+	elif action == "mark":   # a ruler and a stain of this table alone: no other table sends them back
+		_main.pinned_rulers.add_ruler(1, _main.pinned_rulers.ruler_count() + 1, Vector3.ZERO, Vector3(0.3, 0.02, 0.0), 12.0, false)
+		_main.battlefield_stains.add_stain(Vector3(0.1, 0.0, 0.1), 0.02, false, 3)
+	elif action == "ask_clear":
+		ReplacedTable.open_clear_question(_main)
+	elif action == "confirm_clear":
+		var question := _find_card("Clear Table")
+		ok = question != null
+		if ok:
+			question.resolve(true)
 	elif action == "answer_start_question" or action == "answer_rules_card":
 		var card := _find_card("Play with rules automation?" if action == "answer_start_question" \
 				else "Turn on automatic rules?")
@@ -1473,6 +1485,10 @@ func _snapshot() -> Dictionary:
 		"phase": int(_main.opr_army_manager.game_phase) if _main != null else -1,
 		"one_core": {"received": _oc_received.duplicate(), "checks_ok": CoreActivation.checks_ok, "wound_prompt": _wa_prompt.duplicate(), "push_replace": _pr.duplicate(), "dangerous": _dang.duplicate()},
 	}
+	if _args.has("three-tables") and _main != null:
+		state["table_number"] = nm.table_number.wire() if nm != null and nm.get("table_number") != null else []
+		state["marks"] = _main.pinned_rulers.ruler_count() + _main.battlefield_stains.get_children().filter(
+			func(c: Node) -> bool: return not c is HazardsLibrary and not c.is_queued_for_deletion()).size()
 	if _main != null and _main.get("object_manager") != null:
 		for child in _main.object_manager.get_children():
 			if child is Node3D and child.has_meta("network_id") and not child.is_queued_for_deletion():

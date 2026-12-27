@@ -16,8 +16,13 @@ func _make_manager() -> Node:
 	return nm
 
 
-func _rpc_frame(method: String, args: Array) -> PackedByteArray:
-	return MPCommand.encode("rpc", 1, {"m": method, "a": args})
+func _rpc_frame(method: String, args: Array, number: Array = []) -> PackedByteArray:
+	return MPCommand.encode("rpc", 1, {"m": method, "a": args}, number)
+
+
+## A full table of the host; `attempt` keeps two of them apart.
+func _table_frame(number: Array = ["a room", 1], attempt := 1) -> PackedByteArray:
+	return MPCommand.encode("sync_game_state", 2, {"state": {"table_number": number, "attempt": attempt}})
 
 
 # ===== a guest that is rebuilding its table holds what changes it =====
@@ -59,7 +64,7 @@ func test_frames_held_for_an_overtaken_rebuild_are_dropped_with_the_next_state()
 	var nm: Node = made[0]
 	var model: ModelInstance = made[1]
 	nm._on_raw_command(HOST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
-	nm._on_raw_command(HOST, MPCommand.encode("sync_game_state", 2, {"state": {}}))
+	nm._on_raw_command(HOST, _table_frame())
 	rebuilding[0] = false
 	nm._process(0.0)
 	assert_int(model.wounds_current).override_failure_message("an older frame was laid over the newer state").is_equal(3)
@@ -89,7 +94,7 @@ func test_the_phase_waits_too_and_a_stranger_cannot_empty_the_queue() -> void:
 	nm.remote_game_phase_changed.connect(func(phase: int) -> void: phases.append(phase))
 	nm._on_raw_command(HOST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
 	nm._on_raw_command(HOST, _rpc_frame("_rpc_set_game_phase", [1]))
-	nm._on_raw_command(GUEST, MPCommand.encode("sync_game_state", 3, {"state": {}}))
+	nm._on_raw_command(GUEST, _table_frame())
 	assert_array(phases).override_failure_message("the older phase of the state would be laid over it").is_empty()
 	rebuilding[0] = false
 	nm._process(0.0)
@@ -119,7 +124,7 @@ func test_a_newer_state_keeps_only_another_guests_army_on_its_way() -> void:
 	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [3, "Other", 1]))
 	nm._on_raw_command(HOST, _rpc_frame("sync_army_header", [1, "Host", 1]))
 	nm._on_raw_command(GUEST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
-	nm._on_raw_command(HOST, MPCommand.encode("sync_game_state", 2, {"state": {}}))
+	nm._on_raw_command(HOST, _table_frame())
 	assert_array(nm._held_frames.map(func(f: Array) -> Array: return [f[0], f[1]["p"]["m"]])) \
 		.is_equal([[GUEST, "sync_army_header"]])
 	nm.drop_held_frames()   # this table's own link drop
@@ -203,6 +208,30 @@ func test_a_vote_is_taken_back_while_the_army_still_loads() -> void:
 	assert_bool(bool(nm._ready_by_slot[2])).override_failure_message("the vote for the old army counted after all").is_false()
 	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [true]))
 	assert_bool(bool(nm._ready_by_slot[2])).is_true()
+
+
+## What waits for an army belongs to the table it was written for: when the host has loaded another one meanwhile, a Ready that
+## waited, or one taken back late, says nothing about the new table.
+func test_what_waited_for_an_army_ends_with_its_table() -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	nm.is_host = true
+	nm.peer_to_slot = {HOST: 1, GUEST: 2, 4: 3}
+	nm.table_number.take_over(["a room", 5])
+	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [2, "List", 1], ["a room", 5]))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true], ["a room", 5]))
+	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [true], ["a room", 5]))
+	assert_int(nm._held_frames.size()).is_equal(2)
+	nm.table_number.raise()
+	nm.army_is_over(2, true)
+	nm._process(0.0)
+	assert_array(nm._held_frames).is_empty()
+	assert_int(model.wounds_current).override_failure_message("a wound of the old table").is_equal(3)
+	assert_bool(bool(nm._ready_by_slot.get(2, false))).override_failure_message("a vote for the old table").is_false()
+	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [true], ["a room", 6]))
+	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [false, 7], ["a room", 5]))
+	assert_bool(bool(nm._ready_by_slot.get(2, false))).override_failure_message("taken back for the old table").is_true()
 
 
 ## The answer to a withdrawal does not wait for the host's own army to stand at the guest.
@@ -298,7 +327,7 @@ func test_sync_game_state_from_guest_is_not_forwarded() -> void:
 	var seen: Array = []
 	nm.command_received.connect(func(type: String, _payload: Variant, _from: int) -> void:
 		seen.append(type))
-	nm._on_raw_command(GUEST, MPCommand.encode("sync_game_state", 1, {"state": {}}))
+	nm._on_raw_command(GUEST, _table_frame())
 	assert_int(seen.size()).is_equal(0)
 
 
@@ -307,8 +336,203 @@ func test_sync_game_state_from_host_is_forwarded() -> void:
 	var seen: Array = []
 	nm.command_received.connect(func(type: String, _payload: Variant, _from: int) -> void:
 		seen.append(type))
-	nm._on_raw_command(HOST, MPCommand.encode("sync_game_state", 1, {"state": {}}))
+	nm._on_raw_command(HOST, _table_frame())
 	assert_array(seen).is_equal(["sync_game_state"])
+
+
+# ===== Clear Table belongs to the host =====
+
+## Only the host's clear replaces the table; what a guest sends is a request, and only the host hears it.
+func test_only_the_host_clears_and_a_guest_asks() -> void:
+	var nm := _make_manager()
+	var cleared: Array = []
+	var asked: Array = []
+	nm.remote_table_clearing.connect(func() -> void: cleared.append(1))
+	nm.clear_table_requested.connect(func(number: Array, from: int) -> void: asked.append([number, from]))
+	nm._on_raw_command(GUEST, _rpc_frame("clear_objects_networked", [["a room", 4], true]))
+	assert_array(cleared).override_failure_message("a guest's clear emptied this table").is_empty()
+	assert_array(nm.table_number.wire()).override_failure_message("a guest's clear named this table").is_empty()
+	nm._on_raw_command(GUEST, _rpc_frame("request_clear_table", [["a room", 4]]))
+	assert_array(asked).override_failure_message("a guest took another guest's request").is_empty()
+	nm.is_host = true
+	nm._on_raw_command(GUEST, _rpc_frame("request_clear_table", [["a room", 4]]))
+	assert_array(asked).is_equal([[["a room", 4], GUEST]])
+	nm.is_host = false
+	nm._on_raw_command(HOST, _rpc_frame("clear_objects_networked", [["a room", 5], true]))
+	assert_int(cleared.size()).is_equal(1)
+	assert_array(nm.table_number.wire()).is_equal(["a room", 5])
+
+
+# ===== every message names the table it was written for =====
+
+## What was written for a table that is gone, for another room, or for no table at all changes nothing, at the host and at
+## a guest. The same message with this table's number does its work.
+func test_a_message_for_another_table_does_nothing(at_the_host: bool, test_parameters := [[true], [false]]) -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	nm.is_host = at_the_host
+	nm.table_number.take_over(["a room", 5])
+	for number: Array in [["a room", 4], ["another room", 5], ["another room", 6], []]:
+		nm._on_raw_command(GUEST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true], number))
+		nm._process(0.0)
+		assert_int(model.wounds_current).override_failure_message("%s changed the table" % [number]).is_equal(3)
+	nm._on_raw_command(GUEST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true], ["a room", 5]))
+	assert_int(model.wounds_current).is_equal(1)
+
+
+## Each kind of message there is, sent by the host and by a guest, planted with the number of the table before: none runs.
+## With this table's number every one of them does.
+func test_no_kind_of_message_reaches_another_table(at_the_host: bool, test_parameters := [[true], [false]]) -> void:
+	var nm: Heard = auto_free(Heard.new())
+	add_child(nm)
+	nm.is_host = at_the_host
+	nm.table_number.take_over(["a room", 5])
+	var kinds: Array = []
+	for method: String in Array(nm.ANY_PEER_HANDLERS) + ([] if at_the_host else Array(nm.HOST_ONLY_HANDLERS)):
+		kinds.append(["rpc", method])
+	var sends := RegEx.create_from_string("send_command\\(\"([a-z_]+)\"")
+	for path: String in ["network_manager.gd", "main.gd", "owner_requests.gd", "solo/core_activation.gd",
+			"solo/second_wind_prompt.gd", "solo/redeploy_setup.gd", "solo/solo_controller.gd", "hud/aura_pick_panel.gd"]:
+		for found: RegExMatch in sends.search_all(FileAccess.get_file_as_string("res://scripts/" + path)):
+			if found.get_string(1) != "rpc" and not (at_the_host and nm.HOST_ONLY_COMMAND_TYPES.has(found.get_string(1))):
+				kinds.append([found.get_string(1), found.get_string(1)])
+	kinds = kinds.filter(func(k: Array) -> bool: return not nm.WITHOUT_A_TABLE.has(k[1]))
+	assert_int(kinds.size()).override_failure_message("fixture: %s" % [kinds]).is_greater(60)
+	for number: Array in [["a room", 4], ["a room", 5]]:
+		nm.ran.clear()
+		for kind: Array in kinds:
+			nm._on_raw_command(HOST if not at_the_host else GUEST, MPCommand.encode(kind[0], 1, {"m": kind[1], "a": []}, number))
+		assert_array(nm.ran).is_equal([] if number[1] == 4 else kinds.map(func(k: Array) -> String: return k[1]))
+
+
+## Another guest stands on the host's new table already. What it sends waits until that table stands here, also behind the
+## host's own full table, and goes with it when a still newer one arrives first. A host waits for nothing.
+func test_a_message_for_a_table_on_its_way_waits_for_it(overtaken: bool, test_parameters := [[false], [true]]) -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	nm.table_number.take_over(["a room", 5])
+	nm._on_raw_command(GUEST + 1, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true], ["a room", 6]))
+	nm._on_raw_command(GUEST + 1, MPCommand.encode("request_roll", 2, {"req": 1}, ["a room", 6]))
+	var asked: Array = []
+	nm.command_received.connect(func(type: String, _what: Variant, _from: int) -> void: asked.append(type))
+	nm._process(0.0)
+	assert_int(model.wounds_current).override_failure_message("it did not wait for its table").is_equal(3)
+	nm._on_raw_command(HOST, _table_frame(["a room", 7 if overtaken else 6]))
+	nm.table_number.take_over(["a room", 7 if overtaken else 6])
+	nm._process(0.0)
+	assert_int(model.wounds_current).is_equal(3 if overtaken else 1)
+	assert_array(asked).is_equal(["sync_game_state"] if overtaken else ["sync_game_state", "request_roll"])
+	nm.is_host = true
+	nm._on_raw_command(GUEST, _rpc_frame("sync_model_wounds", ["u1", 0, 2, true], ["a room", 9]))
+	nm.table_number.take_over(["a room", 9])
+	nm._process(0.0)
+	assert_int(model.wounds_current).override_failure_message("a host waited for a guest's table").is_equal(3 if overtaken else 1)
+
+
+## A full table that names no number is not built: the guest asks the host for it again. A clear without one takes nothing.
+func test_a_table_without_a_number_is_asked_for_again() -> void:
+	var nm := _make_manager()
+	var peer := Transport.of(nm)
+	var seen: Array = []
+	nm.command_received.connect(func(type: String, _what: Variant, _from: int) -> void: seen.append(type))
+	nm.remote_table_clearing.connect(func() -> void: seen.append("cleared"))
+	nm._on_raw_command(HOST, _table_frame([]))
+	nm._on_raw_command(HOST, _rpc_frame("clear_objects_networked", [[], true]))
+	assert_array(seen).is_empty()
+	assert_array(peer.sent.map(func(f: Dictionary) -> String: return f["t"])).is_equal(["request_game_state"])
+	nm._on_raw_command(HOST, _table_frame())
+	assert_array(seen).is_equal(["sync_game_state"])
+
+
+## The number leaves with every command that is about the table, and with none of the others.
+func test_a_command_leaves_with_the_number_of_its_table() -> void:
+	var nm := _make_manager()
+	var peer := Transport.of(nm)
+	nm.table_number.take_over(["a room", 5])
+	nm.send_command("rpc", {"m": "sync_model_wounds", "a": []})
+	nm.send_command("roll_result", {"req": 1})
+	nm.send_command("rpc", {"m": "sync_chat_message", "a": ["hello"]})
+	assert_array(peer.sent.map(func(f: Dictionary) -> Array: return f.get("n", []))).is_equal([["a room", 5], ["a room", 5], []])
+
+
+## What needs no number is named one by one, and each name is one that travels.
+func test_what_names_no_table_is_sent_by_somebody() -> void:
+	var nm := _make_manager()
+	var source := "".join(["network_manager", "main"].map(func(n: String) -> String:
+		return FileAccess.get_file_as_string("res://scripts/%s.gd" % n)))
+	for what: String in nm.WITHOUT_A_TABLE:
+		assert_bool(source.contains("_remote_call(\"%s\"" % what) or source.contains("send_command(\"%s\"" % what)
+			or source.contains("== \"%s\"" % what)).override_failure_message("nobody sends %s" % what).is_true()
+
+
+## A manager that notes what would run instead of running it.
+class Heard extends "res://scripts/network_manager.gd":
+	var ran: Array = []
+
+	func _deliver(_from_peer: int, env: Dictionary) -> void:
+		ran.append(_name_of(env))
+
+
+## The sender of an army with its real pauses; what it sends is noted instead of sent: [name, table number, import number].
+class Paced extends "res://scripts/network_manager.gd":
+	var said: Array = []
+
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func _is_session_host() -> bool:
+		return true
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return true
+
+	func send_command(type: String, payload: Variant = {}, _target_peer: int = 0) -> bool:
+		said.append([_name_of({"t": type, "p": payload}), number_for(type, payload), (payload["a"] as Array)[-1]])
+		return true
+
+
+## An army goes out unit by unit. When its table is replaced in between, the rest of the old list is not sent: it would carry
+## the new table's number and build the army there.
+func test_an_army_is_sent_to_its_own_table_only(replaced: bool, test_parameters := [[true], [false]]) -> void:
+	var nm := Paced.new()
+	auto_free(nm)
+	add_child(nm)
+	nm.is_host = true
+	nm.table_number.take_over(["a room", 5])
+	var units: Array[Dictionary] = [_list_unit(1), _list_unit(1)]
+	var objects: Array[Array] = [[_list_object(1)], [_list_object(1)]]
+	nm.broadcast_army_batched(units, objects, 1, "List", {})
+	await get_tree().create_timer(0.35).timeout
+	var of := ["a room", 5]
+	var tables := func() -> Array: return nm.said.map(func(f: Array) -> Array: return f.slice(0, 2))
+	assert_array(tables.call()).override_failure_message("fixture: %s" % [nm.said]) \
+		.is_equal([["sync_army_header", of], ["sync_army_unit", of]])
+	if replaced:   # as Clear Table and a load do it
+		nm.table_number.raise()
+		nm.reset_ready_state()
+	await get_tree().create_timer(0.7).timeout
+	assert_array(tables.call().slice(2)).is_equal([] if replaced else [["sync_army_unit", of], ["sync_army_complete", of]])
+
+
+## The relay's transport, reduced to what the manager hands it.
+class Transport extends RelayMultiplayerPeer:
+	var sent: Array = []
+
+	static func of(nm: Node) -> Transport:
+		var peer := Transport.new()
+		var own := SceneMultiplayer.new()
+		nm.get_tree().set_multiplayer(own, nm.get_path())
+		own.multiplayer_peer = peer
+		return peer
+
+	func _get_connection_status() -> MultiplayerPeer.ConnectionStatus:
+		return MultiplayerPeer.CONNECTION_CONNECTED
+
+	func send_command(_target_peer: int, data: PackedByteArray) -> Error:
+		sent.append(MPCommand.decode(data))
+		return OK
 
 
 # ===== the allow-list is complete and every entry is a real handler =====
@@ -343,25 +567,6 @@ func test_allow_list_covers_every_remote_call_and_exists() -> void:
 			.override_failure_message("sent but not allow-listed: " + name).is_true()
 
 
-## The sender of an army with its real pauses; what it sends is noted instead of sent.
-class Paced extends "res://scripts/network_manager.gd":
-	var said: Array = []
-
-	func is_multiplayer_active() -> bool:
-		return true
-
-	func _is_session_host() -> bool:
-		return true
-
-	func _validate_rpc_ready(_context: String = "") -> bool:
-		return true
-
-	func send_command(_type: String, payload: Variant = {}, _target_peer: int = 0) -> bool:
-		var list: Array = payload["a"]
-		said.append([payload["m"], list[-1]])
-		return true
-
-
 ## A long list still goes out when its owner imports a short one: the rest of the long one is not sent, and every frame names
 ## its import.
 func test_a_newer_list_ends_the_one_still_going_out() -> void:
@@ -378,7 +583,7 @@ func test_a_newer_list_ends_the_one_still_going_out() -> void:
 	await get_tree().create_timer(1.2).timeout
 	assert_array(nm.said.map(func(f: Array) -> String: return f[0])).is_equal(["sync_army_header", "sync_army_unit",
 		"sync_army_header", "sync_army_unit", "sync_army_complete"])
-	var numbers := nm.said.map(func(f: Array) -> int: return f[1])
+	var numbers := nm.said.map(func(f: Array) -> int: return f[2])
 	assert_array(numbers).is_equal([numbers[0], numbers[0], numbers[2], numbers[2], numbers[2]])
 	assert_int(numbers[2]).is_greater(numbers[0])
 

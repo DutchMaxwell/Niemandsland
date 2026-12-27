@@ -70,4 +70,15 @@ func test_a_table_arrives_once_and_never_late() -> void:
 	assert_bool(guest.arrives(["a room", 5], 12)).override_failure_message("the same table after a lost link").is_true()
 	assert_bool(guest.arrives(["a room", 6], 13)).is_true()
 	assert_bool(guest.arrives(["another", 1], 1)).override_failure_message("the first table of another room").is_true()
-	assert_bool(guest.arrives([], 0)).is_true()
+	assert_bool(guest.arrives([], 0)).override_failure_message("a table without a number").is_false()
+
+
+## A clear counts like a table of its number: once, and not after a full table that holds it already.
+func test_a_clear_arrives_once_and_before_the_table_that_holds_it() -> void:
+	var guest := TableNumber.new()
+	guest.arrives(["a room", 5], 11)
+	assert_bool(guest.arrives(["a room", 5])).override_failure_message("the table of this count holds the clear").is_false()
+	assert_bool(guest.arrives(["a room", 6])).is_true()
+	assert_bool(guest.arrives(["a room", 6])).override_failure_message("a second copy of the clear").is_false()
+	assert_bool(guest.arrives(["a room", 5], 12)).override_failure_message("a table from before the clear").is_false()
+	assert_bool(guest.arrives(["a room", 6], 13)).override_failure_message("the table after the clear").is_true()
