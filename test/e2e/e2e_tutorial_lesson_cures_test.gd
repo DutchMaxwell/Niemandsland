@@ -48,8 +48,9 @@ class FakeNet extends "res://test/support/presence_stub_net.gd":
 	func get_game_version() -> String:
 		return "e2e-test-version"
 
-	func send_command(command: String, data: Dictionary, _peer: int) -> void:
+	func send_command(command: String, data: Variant = {}, _peer: int = 0) -> bool:
 		sent.append({"t": command, "p": data})
+		return true
 
 	func slot_for_peer(peer: int) -> int:
 		return peer
