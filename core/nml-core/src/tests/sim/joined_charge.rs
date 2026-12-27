@@ -41,7 +41,7 @@ fn charged_over(board: &crate::terrain::Terrain, st: &State, statics: &[UnitStat
 }
 
 /// A table with a wood across its whole width, `from` to `to` inches before the units (whole cells of 3 inches).
-fn wood(from: i32, to: i32) -> crate::terrain::Terrain {
+pub(super) fn wood(from: i32, to: i32) -> crate::terrain::Terrain {
     let cells = (15 + from / 3..15 + to / 3).flat_map(|x| (5..25).map(move |z| [f64::from(x), f64::from(z), f64::from(crate::terrain::FOREST)])).collect();
     let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
     let board = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain { cells, cell_params, ..Default::default() });
