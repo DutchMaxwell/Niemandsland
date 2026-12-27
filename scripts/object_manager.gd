@@ -4798,11 +4798,21 @@ func sort_table(broadcast: bool = true) -> void:
 		push_warning("Sort Table: No units to reset")
 		return
 
-	# Reset status/wounds/markers/visibility, then animate models back to their
-	# import positions so the movement can be followed on the table.
-	for game_unit in all_units:
-		if game_unit and game_unit.has_method("reset_to_import_state"):
-			game_unit.reset_to_import_state()
+	# Reset status/wounds/markers/visibility, then animate the regiment blocks and the loose
+	# models back to where the import put them, so the movement can be followed on the table.
+	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
+	for game_unit in resettable:
+		game_unit.reset_to_import_state()
+	var in_blocks := {}
+	for regiment: Regiment in army_manager.regiments.values():
+		var host := regiment.game_unit as GameUnit
+		if host == null or host.models.is_empty() or not is_instance_valid(regiment.tray):
+			continue
+		for member: GameUnit in [host] + host.get_attached_heroes():
+			in_blocks[member.unit_id] = true
+		_sort_block_home(army_manager, regiment)
+	for game_unit in resettable:
+		if not in_blocks.has(game_unit.unit_id):
 			_animate_unit_to_import(game_unit)
 
 	# Clear selection
@@ -4823,6 +4833,27 @@ func sort_table(broadcast: bool = true) -> void:
 	# echo loop). Each peer re-runs the same reset to its synced import_positions.
 	if broadcast and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_sort_table()
+
+
+## A regiment goes home as one block (AoF: Regiments): its ranks closed again, a joined Hero back in its place, and the
+## tray where it formed at import - the middle of the unit's import spots - facing as it did then.
+func _sort_block_home(army_manager, regiment: Regiment) -> void:
+	var models: Array = (regiment.game_unit as GameUnit).models
+	var home := Vector3.ZERO
+	for model in models:
+		home += model.import_position
+	home /= float(models.size())
+	home.y = SORT_ANIM_RESTING_Y
+	var tray := regiment.tray as RegimentTray
+	# Re-form at home: a Hero's spot can be a row in world metres, not one that turns with the tray.
+	var was := tray.global_transform
+	tray.rotation.y = 0.0
+	tray.global_position = home
+	army_manager.apply_regiment_wounds(regiment, 0, null, false)   # each table sorts for itself
+	tray.global_transform = was
+	var move := create_tween().bind_node(tray).set_parallel(true).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	move.tween_property(tray, "global_position", home, SORT_ANIM_DURATION)
+	move.tween_property(tray, "rotation:y", tray.rotation.y - wrapf(tray.rotation.y, -PI, PI), SORT_ANIM_DURATION)
 
 
 ## Animates every model of a unit from its current spot back to its import
