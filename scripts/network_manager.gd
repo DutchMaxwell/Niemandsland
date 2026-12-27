@@ -2013,8 +2013,9 @@ signal remote_table_settings_changed(settings: Dictionary)
 
 ## RPC: Sync table settings (deployment type, visibility, biome, terrain layout,
 ## objectives, etc.). Accepted from any peer so guest table changes propagate, except the
-## host-owned keys: "game_system" (the table's game system) and "terrain_layout" (only
-## the host edits the map), dropped here at the one door every peer's settings come through.
+## host-owned keys: "game_system" (the table's game system), "terrain_layout" (only
+## the host edits the map) and "objectives" (a guest sends objective_edit edits instead),
+## dropped here at the one door every peer's settings come through.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_table_settings(settings: Dictionary) -> void:
 	if settings.has("game_system") and _get_sender() != HOST_PEER_ID:
@@ -2025,6 +2026,10 @@ func sync_table_settings(settings: Dictionary) -> void:
 		print("[Network] Ignored terrain_layout from peer %d: only the host edits the map" % _get_sender())
 		settings = settings.duplicate()
 		settings.erase("terrain_layout")
+	if settings.has("objectives") and _get_sender() != HOST_PEER_ID:
+		print("[Network] Ignored objectives from peer %d: the host is the only writer" % _get_sender())
+		settings = settings.duplicate()
+		settings.erase("objectives")
 	print("[Network] Received table settings: %s" % str(settings))
 	remote_table_settings_changed.emit(settings)
 
