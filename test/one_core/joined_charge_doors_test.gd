@@ -101,6 +101,17 @@ func test_nobody_lends_his_reach(behind: bool, gap: float, test_parameters := [[
 	assert_int(int(_picked_charge().get("action", -1))).is_not_equal(AiDecision.Action.CHARGE)
 
 
+## The grades that play by the decision tree, without the search: it sees the charge the Fast Hero can make, and neither of the
+## two that nobody can.
+func test_the_decision_tree_sees_the_same_charges(behind: bool, gap: float, charges: bool,
+		test_parameters := [[false, 13.0, true], [false, 15.5, false], [true, 13.0, false]]) -> void:
+	AiActRecorder.rules_epoch = EPOCH
+	_table([], FAST, not behind, gap, 2, "high_elves", behind)
+	_sc.set_difficulty(2, SoloDifficulty.for_grade("finsternis", 7))
+	var report := _sc._act(_squad)
+	assert_bool(int(report.get("action", -1)) == AiDecision.Action.CHARGE).override_failure_message(str(report)).is_equal(charges)
+
+
 ## The computer's activation of the squad with a charge its search has picked.
 func _picked_charge() -> Dictionary:
 	_sc._planner_intent = {"unit": _squad, "round": 1, "target": _foe, "action": {"kind": AiDecision.Action.CHARGE},
