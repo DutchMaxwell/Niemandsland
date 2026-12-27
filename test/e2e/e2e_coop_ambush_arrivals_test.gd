@@ -578,21 +578,47 @@ func test_offline_solo_with_ai_on_seat_3_still_asks_human_reserves() -> void:
 func test_save_during_open_human_question_resumes_human_before_ai_second_drop() -> void:
 	var pair := await _boot_pair()
 	var hmain: Node = pair["hmain"]
-	var gmain: Node = pair["gmain"]
-
-	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
-	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
-	var p1_a := _make_both(hmain, gmain, 1, "Host Drop A", -48.0, 0.0, ["Ambush"], true)
-	var ai_d := _make_both(hmain, gmain, 3, "AI Drop D", 48.0, 0.0, ["Ambush"], true)
-	var ai_e := _make_both(hmain, gmain, 3, "AI Drop E", 48.0, 4.0, ["Ambush"], true)
+	var am: OPRArmyManager = hmain.opr_army_manager
+	var army1 = await am.api_client._parse_tts_api_response(
+		FileAccess.get_file_as_string("res://assets/tutorial/tutorial_army_p1.json"))
+	army1.player_id = 1
+	am.armies[1] = army1
+	await am.spawn_army(army1)
+	var army3 = await am.api_client._parse_tts_api_response(
+		FileAccess.get_file_as_string("res://assets/tutorial/tutorial_army_p2.json"))
+	army3.player_id = 3
+	am.armies[3] = army3
+	await am.spawn_army(army3)
+	am.settle_spawn_drop()
+	var p1_units: Array = am.get_game_units_for_player(1).filter(func(u: GameUnit) -> bool: return not u.is_attached())
+	var p3_units: Array = am.get_game_units_for_player(3).filter(func(u: GameUnit) -> bool: return not u.is_attached())
+	assert_int(p1_units.size()).is_greater_equal(3)
+	assert_int(p3_units.size()).is_greater_equal(3)
+	var p1_a: GameUnit = p1_units[1]
+	var p2_live: GameUnit = p1_units[2]
+	var ai_d: GameUnit = p3_units[1]
+	var ai_e: GameUnit = p3_units[2]
+	p2_live.unit_properties["player_id"] = 2
+	for u_any in am.get_all_game_units():
+		var gu := u_any as GameUnit
+		gu.unit_properties["special_rules"] = []
+		gu.unit_properties["ambush_reserve"] = false
+	for i in p1_units.size():
+		if p1_units[i] != p1_a:
+			E2EBoot.place_unit_at(p1_units[i], Vector3(-20.0 * INCH, 0.0, float(i) * 4.0 * INCH))
+	for j in p3_units.size():
+		if p3_units[j] != ai_d and p3_units[j] != ai_e:
+			E2EBoot.place_unit_at(p3_units[j], Vector3(20.0 * INCH, 0.0, float(j) * 4.0 * INCH))
+	for res_u in [p1_a, ai_d, ai_e]:
+		(res_u as GameUnit).unit_properties["special_rules"] = ["Ambush"]
+		(res_u as GameUnit).unit_properties["ambush_reserve"] = true
 
 	SoloHarness.start(hmain, [3], 1)
 	SoloHarness.instant(hmain)
 	SoloHarness.fast(hmain)
-	hmain.solo_controller.ambush_reserve = [ai_d["h"], ai_e["h"]]
-	SoloHarness.start(gmain, [3], 1)
-	SoloHarness.instant(gmain)
-	SoloHarness.fast(gmain)
+	hmain.solo_controller.ambush_reserve = [ai_d, ai_e]
+	am.game_phase = OPRArmyManager.GamePhase.PLAYING
+	am.current_round = 2
 	# Human took last activation -> AI activates next -> AI places D first, then opens human prompt with E waiting!
 	AmbushFacade.set_ai_took_last(hmain, false)
 
@@ -607,7 +633,7 @@ func test_save_during_open_human_question_resumes_human_before_ai_second_drop() 
 			if not saved_now[0] and AmbushFacade.deploy_panel_visible(hmain):
 				saved_now[0] = true
 				# AI Drop D has landed and AI Drop E is still waiting while P1's question is open.
-				hmain.save_manager.save_game(save_path)
+				assert_int(hmain.save_manager.save_game(save_path)).is_equal(OK)
 				var wbtn := AmbushFacade.deploy_panel_button(hmain, "None this round")
 				if wbtn != null:
 					wbtn.pressed.emit()
@@ -620,38 +646,54 @@ func test_save_during_open_human_question_resumes_human_before_ai_second_drop() 
 	assert_bool(saved_now[0]).is_true()
 
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 	assert_bool(parsed is Dictionary).is_true()
 	var saved_open: Dictionary = ((parsed as Dictionary).get("game_state", {}) as Dictionary).get("rule_state", {}).get("open_arrivals", {})
 	assert_int(int(saved_open.get("last", 0))).override_failure_message(
 		"saving during an open human question after AI's drop must keep last == 2 (AI), not 1").is_equal(2)
 
-	# Resume from the exact saved open_arrivals with AI Drop E still waiting: human MUST place BEFORE AI Drop E!
-	var ai_e2 := _make_both(hmain, gmain, 3, "AI Drop E2", 48.0, 8.0, ["Ambush"], true)
-	hmain.solo_controller.ambush_reserve = [ai_e2["h"]]
-	var resume_open := {"last": int(saved_open.get("last", 0)), "passed": {},
-		"last_human_placer": int(saved_open.get("last_human_placer", 0)), "human_passed": {}}
-	var ai_still_waiting_when_human_asked := [false]
+	# Resume through the REAL player load path (save_manager.load_game) with AI Drop E still waiting:
+	# load_game restores Host Drop A and AI Drop E from the file and resumes open_arrivals automatically.
+	var ai_e_id := ai_e.unit_id
+	var p1_a_id := p1_a.unit_id
+	var ai_still_waiting_when_human_placed := [false]
+	var human_actually_placed := [false]
 	var running2 := [true]
 	var watcher2 := func() -> void:
 		while running2[0]:
 			await get_tree().process_frame
 			if not is_instance_valid(hmain):
 				return
-			if AmbushFacade.deploy_panel_visible(hmain):
-				ai_still_waiting_when_human_asked[0] = SoloController.unit_in_reserve(ai_e2["h"])
-				((p1_a["h"] as GameUnit).models[0] as ModelInstance).node.global_position = Vector3(-14.0 * INCH, 0.0, 0.0)
-				var b1 := AmbushFacade.deploy_panel_button(hmain, "Unit placed")
-				if b1 != null:
-					b1.pressed.emit()
-				running2[0] = false
+			if not human_actually_placed[0] and AmbushFacade.deploy_panel_visible(hmain):
+				var loaded_e: GameUnit = hmain.opr_army_manager.get_game_unit_by_id(ai_e_id)
+				var loaded_a: GameUnit = hmain.opr_army_manager.get_game_unit_by_id(p1_a_id)
+				if loaded_e != null and loaded_a != null:
+					ai_still_waiting_when_human_placed[0] = SoloController.unit_in_reserve(loaded_e)
+					E2EBoot.place_unit_at(loaded_a, Vector3(-26.0 * INCH, 0.0, -8.0 * INCH))
+					var b1 := AmbushFacade.deploy_panel_button(hmain, "Unit placed")
+					if b1 != null:
+						human_actually_placed[0] = true
+						b1.pressed.emit()
+						running2[0] = false
 	watcher2.call()
 
-	await AmbushFacade.run_arrivals(hmain, 2, resume_open)
+	# Keep the second in-process scene from clearing /root/Main/OPRArmyManager when syncing the load.
+	var hnet: WiredAmbushNet = pair["hnet"]
+	hnet.connected_peers = []
+	assert_int(await hmain.save_manager.load_game(save_path)).is_equal(OK)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	for _i in 120:
+		if human_actually_placed[0] and not AmbushFacade.deploy_panel_visible(hmain):
+			break
+		await get_tree().process_frame
 	running2[0] = false
-	await E2EBoot.settle(get_tree(), 4)
-	assert_bool(ai_still_waiting_when_human_asked[0]).override_failure_message(
-		"resuming a save made during an open human question must let human place before AI's next drop").is_true()
+	await E2EBoot.settle(get_tree(), 6)
+	var after_a: GameUnit = hmain.opr_army_manager.get_game_unit_by_id(p1_a_id)
+	assert_bool(human_actually_placed[0]).override_failure_message(
+		"loading the saved file must reopen the human placement prompt").is_true()
+	assert_bool(ai_still_waiting_when_human_placed[0]).override_failure_message(
+		"after real load_game, the human must place while AI Drop E is still waiting in reserve").is_true()
+	assert_bool(after_a != null and not SoloController.unit_in_reserve(after_a)).override_failure_message(
+		"Host Drop A must actually land on the table after resuming from the real save file").is_true()
 
 
 func test_partner_timeout_not_a_side_pass_reoffers_after_ai_places_without_looping() -> void:
@@ -717,3 +759,84 @@ func test_partner_timeout_not_a_side_pass_reoffers_after_ai_places_without_loopi
 	assert_bool(SoloController.unit_in_reserve(p2_c["h"])).override_failure_message(
 		"P2 must land Partner Drop C on the second offer after AI placed").is_false()
 	assert_bool(SoloController.unit_in_reserve(p1_a["h"])).is_true()
+
+
+func test_round_one_missed_rapid_ambush_with_round_two_ai_reserve_ends_without_looping() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+	var hnet: WiredAmbushNet = pair["hnet"]
+
+	hmain.opr_army_manager.current_round = 1
+	gmain.opr_army_manager.current_round = 1
+	_make_both(hmain, gmain, 1, "Host Live", -20.0, 0.0)
+	_make_both(hmain, gmain, 3, "AI Live", 20.0, 0.0)
+	var p1_rapid := _make_both(hmain, gmain, 1, "Host Rapid", -48.0, 0.0, ["Rapid Ambush"], true)
+	var p2_rapid := _make_both(hmain, gmain, 2, "Partner Rapid", -48.0, 4.0, ["Rapid Ambush"], true)
+	var ai_r2 := _make_both(hmain, gmain, 3, "AI Round 2 Ambush", 48.0, 0.0, ["Ambush"], true)
+
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	hmain.solo_controller.ambush_reserve = [ai_r2["h"]]
+	SoloHarness.start(gmain, [3], 1)
+	SoloHarness.instant(gmain)
+	SoloHarness.fast(gmain)
+	AmbushFacade.set_ai_took_last(hmain, true)
+	AmbushFacade.set_ambush_timeout(hmain, 0.15)
+
+	# Part A (frame-guarded so a RED loop terminates cleanly): Round 1, host passes Rapid Ambush,
+	# silent P2 times out on Rapid Ambush, AI holds only round-2 Ambush -> must end after 1 offer (no loop!).
+	var aborted := [false]
+	var running := [true]
+	var guard := func() -> void:
+		var frames := 0
+		while running[0]:
+			await get_tree().process_frame
+			frames += 1
+			if not is_instance_valid(hmain):
+				return
+			if AmbushFacade.deploy_panel_visible(hmain):
+				var w1 := AmbushFacade.deploy_panel_button(hmain, "None this round")
+				if w1 != null:
+					w1.pressed.emit()
+			var reqs := hnet.sent.filter(func(e: Dictionary) -> bool: return e.get("t") == "request_ambush_turn").size()
+			if reqs >= 2 or frames > 120:
+				aborted[0] = true
+				AmbushFacade.cancel_ambush(hmain)
+				running[0] = false
+	guard.call()
+
+	await AmbushFacade.run_arrivals(hmain, 1)
+	running[0] = false
+	await E2EBoot.settle(get_tree(), 4)
+	var p2_reqs := hnet.sent.filter(func(e: Dictionary) -> bool: return e.get("t") == "request_ambush_turn").size()
+	assert_bool(aborted[0]).override_failure_message(
+		"round-1 missed Rapid Ambush with only round-2 AI reserve must end without looping").is_false()
+	assert_int(p2_reqs).override_failure_message(
+		"lone human side must not be re-offered when AI placed nothing in between").is_equal(1)
+	if aborted[0]:
+		return   # avoid synchronous infinite loop in Part B during a RED run
+
+	# Part B: partner is absent (disconnected) holding Rapid Ambush in round 1 with only round-2 AI reserve ->
+	# ends cleanly without looping, and both Rapid Ambush and AI round-2 Ambush stay in reserve.
+	hnet.peer_to_slot = {1: 1}
+	hnet.sent.clear()
+	var running_b := [true]
+	var pass_host := func() -> void:
+		while running_b[0]:
+			await get_tree().process_frame
+			if not is_instance_valid(hmain):
+				return
+			if AmbushFacade.deploy_panel_visible(hmain):
+				var w1 := AmbushFacade.deploy_panel_button(hmain, "None this round")
+				if w1 != null:
+					w1.pressed.emit()
+				running_b[0] = false
+	pass_host.call()
+	await AmbushFacade.run_arrivals(hmain, 1)
+	running_b[0] = false
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(SoloController.unit_in_reserve(p1_rapid["h"])).is_true()
+	assert_bool(SoloController.unit_in_reserve(p2_rapid["h"])).is_true()
+	assert_bool(SoloController.unit_in_reserve(ai_r2["h"])).is_true()

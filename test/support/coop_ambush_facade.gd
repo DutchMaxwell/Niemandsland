@@ -44,3 +44,7 @@ static func set_ai_took_last(main: Node, val: bool) -> void:
 
 static func set_ambush_timeout(main: Node, seconds: float) -> void:
 	main._ambush_turn_timeout_s = seconds
+
+
+static func cancel_ambush(main: Node) -> void:
+	main._cancel_ambush()

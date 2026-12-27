@@ -12387,7 +12387,7 @@ func _solo_alternate_ambush_arrivals(round_number: int, open := {}) -> void:
 			last = slot
 			if placed.is_empty():
 				if is_coop_table() and bool(coop_ctx.get("missed", false)) \
-						and not passed.has(ai_side) and not (held[ai_side] as Array).is_empty():
+						and not hu_missed and not bool(step.get("alone", false)):
 					hu_missed = true
 				else:
 					passed[hu_side] = true   # "None this round — keep waiting"
