@@ -90,6 +90,11 @@ static func load_save(main: Node, path: String) -> Error:
 	return await main._load_player_save(path)
 
 
+## The list of another player's army that was built here last.
+static func remote_army_name(main: Node, slot: int) -> String:
+	return main._remote_army_names.get(slot, "")
+
+
 static func toast(main: Node) -> String:
 	return main._plain_toast.text if is_instance_valid(main._plain_toast) else ""
 

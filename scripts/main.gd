@@ -320,6 +320,8 @@ var _rules_proposal_pending := false         # online: waiting for the other pla
 var _rules_agreement_mode := 0               # 0 idle, 1 proposing, 2 confirming (plan 3.0)
 var _rules_proposal_timed_out := false       # the confirm card was closed by the 30 s timer, not by a button
 var _rules_agreement_card: PromptCard = null # the open confirm card, so a timeout can close it
+var _rules_proposer_peer := 0                # who asked, while this table is confirming
+var _rules_proposal_serial := 0              # counts accepted proposals: a waiter of an older one must not ask
 var _rules_proposal_timer: Timer = null      # one 30 s timer, used by whichever side is waiting
 var _rules_start_asked := false              # the host's start question was shown once in this room
 var _states_arrived := 0   # the full states the host has sent this guest
@@ -1312,6 +1314,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and CoreActivation.surprise_due(self, unit):
 			if takes: report["core_surprise"] = true
 			else: await CoreActivation.run_surprise(self, unit)   # the core did not take the unit: its chance is gone all the same
+		if takes and solo_controller._core_node_ready().recovers_as_block(_solo_core_ai_h, unit.unit_id):
+			report["core_turn"] = true   # AoF: Regiments v3.6.1 p.12: the block may turn while it recovers
 		if int(report.get("dangerous_dice", 0)) > 0:
 			# P4.D-36: a plain unit's idle Dangerous test is the core's - one call, a Hold that tests and recovers
 			if takes:
@@ -1321,8 +1325,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if SoloController.unit_gone(unit):
 				return unit
-		elif takes and report.has("core_surprise"):
-			# The core's one idle call spends the Shaken Surprise Attack chance and recovers (GF p.1, 199).
+		elif takes and (report.has("core_surprise") or report.has("core_turn")):
+			# The core's one idle call spends the Shaken Surprise Attack chance (GF p.1, 199), turns a block and recovers.
 			await _solo_ai_core_call(unit, report, null, [])
 		elif not CoreActivation.rules_core().idle_shaken_recovery(CoreActivation.whole_unit_shaken(unit), int(report.get("action", -1)),
 				bool(report.get("shoot", false)), bool(report.get("aircraft", false))):
@@ -5994,7 +5998,7 @@ func _solo_ai_activation_start(unit: GameUnit, report: Dictionary) -> bool:
 ## pays an owed test first, on the table, so a refusal costs nothing but the old order.
 func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, shots: Array, rest: Array = []) -> bool:
 	var owed := report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats") \
-		or report.has("core_surprise")   # CC-13a: the casts are owed too; H-5: the beats; the Surprise Attack burst
+		or report.has("core_surprise") or report.has("core_turn")   # CC-13a: the casts are owed too; H-5: the beats; the Surprise Attack burst
 	if CoreActivation.recapture_due(self, unit, report, target):   # D-PAR3 15b: the board with the table's casts and beats on it
 		solo_controller._core_node_ready().release(_solo_core_ai_h)
 		_solo_core_ai_h = CoreActivation.capture(self, true, unit)
@@ -7899,6 +7903,7 @@ var _solo_owner_open: Dictionary = {}      # request id -> true while its card/r
 var _solo_owner_cancel: Dictionary = {}    # request key -> Callable closing its open card/dialog
 var _own_questions := 0                   # numbers the questions this table asks its own player ("own:<n>" in _solo_owner_cancel)
 var _solo_owner_cancelled: Dictionary = {} # request key -> true once request_cancelled closed it
+var _solo_owner_withdrawn: Dictionary = {} # request key -> true: its asker needs no answer any more, for good
 var _solo_owner_active_key := ""           # bound synchronously into the prompt awaited by _rpc_request_roll
 
 ## Forwarding properties: the wire's state keeps its old names for every caller and test.
@@ -8227,8 +8232,9 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		return
 	while _solo_owner_cancelled.has(key):   # asked again before the card a rebuild dropped has ended
 		await get_tree().process_frame
-	if req > 0 and _solo_owner_open.has(key):
-		return   # a duplicate must not open a second card
+	var withdrawn: bool = _solo_owner_withdrawn.has(key) or _solo_owner_withdrawn.has(ActivationJournal.request_key(str(rq.get("rs", "")), req))
+	if req > 0 and (_solo_owner_open.has(key) or withdrawn):
+		return   # a duplicate must not open a second card, nor a late copy one that was cancelled
 	var unit := opr_army_manager.get_game_unit_by_id(str(rq.get("unit", "")))
 	if unit == null or not _solo_i_own_unit(unit):
 		return   # not ours (stale state) — the resolver's timeout fallback covers the loss
@@ -8293,6 +8299,7 @@ func _close_own_questions() -> void:
 func _rpc_request_cancelled(req: int, rs: String, occurrence: String = "") -> void:
 	if req <= 0:
 		return
+	_solo_owner_withdrawn[ActivationJournal.request_key(rs, req, occurrence)] = true
 	var keys: Array = _solo_owner_open.keys() + _solo_owner_cancel.keys()
 	for key in ActivationJournal.matching_keys(keys, rs, req, occurrence):
 		_cancel_remote_question(str(key))
@@ -12839,6 +12846,7 @@ func _show_toast(text: String) -> void:
 ## in object_manager / _unhandled_key_input). Camera/pan/zoom/chat stay usable throughout.
 func _on_session_busy_changed(busy: bool) -> void:
 	if busy:
+		object_manager.end_held_input()
 		_show_peer_busy_banner()
 	else:
 		_hide_peer_busy_banner()
@@ -13683,20 +13691,54 @@ func _on_rules_proposal(from_peer: int) -> void:
 	if _rules_agreement_card != null and is_instance_valid(_rules_agreement_card):
 		return
 	_rules_agreement_mode = 2
+	_rules_proposer_peer = from_peer
+	_rules_proposal_serial += 1
+	var serial := _rules_proposal_serial
 	_rules_proposal_timed_out = false
+	_start_rules_agreement_timer()   # the proposer's clock runs whether or not the card can show yet
+	await PromptCard.uncovered(get_tree())
+	if serial != _rules_proposal_serial or _rules_agreement_mode != 2:
+		return   # dropped or timed out while it waited, or a later request has taken its place
 	var card := PromptCard.new("Turn on automatic rules?",
 		"%s asks to turn Rules automation on for both players. Both must agree." % _peer_display_name(from_peer),
 		"Agree", "Not now")
 	card.add_to_group(&"table_question")   # a replaced table takes its questions with it, unanswered
 	add_child(card)
 	_rules_agreement_card = card
-	_start_rules_agreement_timer()
 	var accept: Variant = await card.answer(false)
+	if _rules_agreement_card != card:
+		return   # the proposal ended while the card stood: nothing is answered
 	_rules_agreement_card = null
 	if _rules_proposal_timed_out:
 		_rules_proposal_timed_out = false
 		return
 	_on_rules_agreement_response(bool(accept), from_peer)
+
+
+## The other side can no longer answer or be answered: the proposal ends without an answer and the rules stay as they were.
+func _end_rules_proposal(why: String) -> void:
+	if _rules_agreement_mode == 0:
+		return
+	var card := _rules_agreement_card
+	_rules_agreement_card = null
+	_cancel_rules_proposal()
+	if card != null and is_instance_valid(card):
+		card.resolve(false)   # closes it; its waiter sees that the card is no longer the proposal's
+	_log_rules_line("%s — rules stay manual" % why)
+
+
+## `peer_id` has gone: the proposal it made, or ours when nobody is left to answer it.
+func _end_rules_proposal_after_flush(peer_id: int) -> void:
+	await get_tree().process_frame   # a rejoin in the same frame is no leave (#1882)
+	if network_manager == null or network_manager.connected_peers.has(peer_id):
+		return
+	if (_rules_agreement_mode == 2 and peer_id == _rules_proposer_peer) \
+			or (_rules_agreement_mode == 1 and network_manager.connected_peers.is_empty()):
+		_end_rules_proposal("The other player left before the rules question was answered")
+
+
+func _end_rules_proposal_with_the_connection() -> void:
+	_end_rules_proposal("The connection ended before the rules question was answered")
 
 
 ## The answer to a proposal: Agree applies Automatic here, logs the agreed line and tells the proposer;
@@ -15455,6 +15497,7 @@ func _on_net_join_confirmed() -> void:
 
 func _on_disconnect_pressed() -> void:
 	_joining_new_table = false
+	_end_rules_proposal_with_the_connection()
 	network_manager.disconnect_game()
 	_update_network_ui(false, false)
 	_reconnect_failure_shown = false
@@ -15488,6 +15531,7 @@ func _on_network_disconnected() -> void:
 		# Only an unanswered guest passes. A local prompt stays open and a received reply still counts.
 		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
+	_end_rules_proposal_with_the_connection()
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
 
@@ -15572,6 +15616,11 @@ func _rules_start_can_be_agreed() -> bool:
 ## Rules switch changes it later. A rejoin or reconnect finds the flag set and never asks again.
 func _ask_rules_start_question() -> void:
 	_rules_start_asked = true
+	await PromptCard.uncovered(get_tree())
+	if not _rules_start_can_be_agreed():   # the room changed while it waited
+		if network_manager.connected_peers.is_empty():
+			_rules_start_asked = false
+		return
 	var card := PromptCard.new("Play with rules automation?",
 		"The game can roll and apply the rules it models for both players. The other player has to agree too.",
 		"Yes", "Not now")
@@ -15648,6 +15697,7 @@ func _on_player_left(peer_id: int) -> void:
 	# real departure, one frame later).
 	_release_owner_waiters_after_flush(peer_id)
 	_drop_streams_after_flush(peer_id)
+	_end_rules_proposal_after_flush(peer_id)
 	var player_count = network_manager.connected_peers.size()
 	if network_manager.is_host:
 		network_status_label.text = "Hosting (%d players)" % player_count
@@ -15896,6 +15946,7 @@ func _on_internet_failed(reason: String) -> void:
 
 
 func _on_internet_disconnected() -> void:
+	_end_rules_proposal_with_the_connection()
 	_update_network_ui(false, false)
 	if not _reconnect_failure_shown:
 		GameMenu.set_status(network_status_label, "Offline", HouseStyle.TONE_MUTED)
@@ -15915,6 +15966,7 @@ func _on_relay_connection_lost() -> void:
 	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
 	network_manager.broadcast_peer_busy(false)
 	_army_panel.done("join")   # a re-sync opens it again; without a rejoin nobody else would close it
+	_end_rules_proposal_with_the_connection()   # an answer sent now may never arrive
 	_drop_streams(network_manager.is_host)   # only the host's table is not pushed to it again
 	var role := "host" if network_manager.is_host else "guest"
 	push_warning("[Network] Connection lost — attempting to rejoin the room (%s)…" % role)
@@ -15957,6 +16009,7 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 func _on_host_paused() -> void:
 	network_manager.cancel_army_replacement()
 	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
+	_end_rules_proposal("The host's connection dropped before the rules question was answered")
 	GameMenu.set_status(network_status_label, "Host disconnected — waiting for reconnect…", HouseStyle.TONE_WARN)
 
 
@@ -17095,6 +17148,7 @@ func _request_game_state() -> void:
 
 ## Sync full game state to a specific peer
 func _sync_state_to_peer(peer_id: int) -> void:
+	network_manager.armies_here.erase(network_manager.slot_for_peer(peer_id))   # its player gets this very table
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
 	# #1875: a REMOTE army has no object here, so only its header name is known. Merge it into the
 	# pushed names — without it the guest rebuilds its own tray (and the "AI plays P<n>" row) as "Army".
@@ -17716,7 +17770,7 @@ func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) 
 	_is_army_syncing = true  # pause our presence broadcasts while we build the incoming army (Fix A)
 	print("[ArmySync] Header: '%s' — expecting %d units (player_id=%d)" % [army_name, unit_count, player_id])
 	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": [],
-		"peer": network_manager._get_sender()}
+		"peer": network_manager._get_sender(), "number": network_manager.army_numbers.get(player_id, 0)}
 	# Same overlay as a self-import, so receiving an army looks identical to loading one.
 	_army_panel.open(get_tree(), "stream:%d" % player_id, "LOADING ARMY")
 	# Arm the inactivity timeout: if the host goes silent before the complete RPC, the guest
@@ -17769,7 +17823,6 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	_incoming_armies.erase(player_id)
 	var units: Array = buf.units
 	var object_groups: Array = buf.objects
-	var peer: int = network_manager._get_sender()
 
 	# Tell other peers we are loading so their object move/edit input is gated while we build
 	# the incoming army (mirrors begin_restore/end_restore; cleared after end_restore below).
@@ -17785,7 +17838,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	elif _army_replace_locked(player_id):
 		reason = ARMY_LOCK_REASON
 	if not reason.is_empty():
-		_refuse_army_stream(restore_gen, peer, player_id, reason)
+		_refuse_army_stream(restore_gen, buf, player_id, reason)
 		return
 
 	# 1. Download every model before touching the old army.
@@ -17818,10 +17871,10 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 
 	# 2. Recheck after the download. Remote units have no local OPRArmy.
 	if save_manager.restore_superseded(restore_gen):
-		_stream_panel_done(player_id)
+		_stream_panel_done(player_id, false, buf.number)
 		return
 	if _army_replace_locked(player_id):
-		_refuse_army_stream(restore_gen, peer, player_id, ARMY_LOCK_REASON)
+		_refuse_army_stream(restore_gen, buf, player_id, ARMY_LOCK_REASON)
 		return
 	opr_army_manager.merge_rule_descriptions(rule_descriptions)
 	_note_remote_list_system(units, buf.army_name)
@@ -17858,27 +17911,28 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	_refresh_cited_hints()   # after the spawned models register their units, so the resolved system sees them
 
-	_finish_army_stream(restore_gen, player_id)
+	_finish_army_stream(restore_gen, player_id, buf.number, true)
 	print("[ArmySync] Army built for player_id=%d (%d units)" % [player_id, units.size()])
 
 
-func _refuse_army_stream(restore_gen: int, peer: int, slot: int, reason: String) -> void:
-	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [peer, slot, reason])
+func _refuse_army_stream(restore_gen: int, buf: Dictionary, slot: int, reason: String) -> void:
+	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [buf.peer, slot, reason])
 	_show_toast(reason)
-	_finish_army_stream(restore_gen, slot)
+	_finish_army_stream(restore_gen, slot, buf.number, false)
 
 
-func _finish_army_stream(restore_gen: int, slot: int) -> void:
+func _finish_army_stream(restore_gen: int, slot: int, number: int, came: bool) -> void:
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)
-	_stream_panel_done(slot)
+	_stream_panel_done(slot, came, number)
 
 
-## The army for `slot` no longer loads - unless a new one for that seat is already on its way.
-func _stream_panel_done(slot: int) -> void:
+## The army for `slot` no longer loads - unless a new one for that seat is already on its way. `came`: it stands here now.
+func _stream_panel_done(slot: int, came: bool, number: int = network_manager.army_numbers.get(slot, 0)) -> void:
 	if _incoming_armies.is_empty():
 		_is_army_syncing = false  # nothing arrives any more: resume presence broadcasts (Fix A)
-	if not _incoming_armies.has(slot):
+	if not _incoming_armies.has(slot) and number == network_manager.army_numbers.get(slot, 0):
+		network_manager.army_is_over(slot, came)
 		_army_panel.done("stream:%d" % slot)
 
 
@@ -17911,7 +17965,7 @@ func _abort_import_await(player_id: int) -> void:
 	push_warning("[ArmySync] Import from player_id=%d timed out after %.0fs — aborting, session recoverable" % [player_id, IMPORT_AWAIT_TIMEOUT_SEC])
 	_import_await_guard.clear(player_id)
 	_incoming_armies.erase(player_id)
-	_stream_panel_done(player_id)   # the panel stays for whatever else still loads
+	_stream_panel_done(player_id, false)   # the panel stays for whatever else still loads
 	_show_toast("⚠ Army import from another player timed out — ask them to import again")
 
 
@@ -17931,7 +17985,7 @@ func _drop_streams(say: bool, peer := -1) -> void:
 		if peer == -1 or _incoming_armies[slot].peer == peer:
 			_import_await_guard.clear(slot)
 			_incoming_armies.erase(slot)
-			_stream_panel_done(slot)
+			_stream_panel_done(slot, false)
 			dropped = true
 	if dropped and say:
 		_show_toast("⚠ An army was cut off while arriving — ask them to import again")

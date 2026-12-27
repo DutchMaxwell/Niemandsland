@@ -126,6 +126,126 @@ func test_a_newer_state_keeps_only_another_guests_army_on_its_way() -> void:
 	assert_array(nm._held_frames).is_empty()
 
 
+func _list_unit(seat: int) -> Dictionary:
+	return {"unit_id": "new", "unit_properties": {"player_id": seat}, "models": [{"properties": {"player_id": seat}}]}
+
+
+func _list_object(seat: int) -> Dictionary:
+	return {"type": "opr_unit", "game_unit_id": "new", "network_id": seat * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE + 1, "model_index": 0}
+
+
+## The own table is free again before the list has reached the others: what its owner does then names units that nobody else
+## has built yet. It waits for the army, at the host too, and runs in order once the army stands.
+func test_what_an_owner_does_waits_until_the_army_stands() -> void:
+	for host: bool in [true, false]:
+		var sender := GUEST if host else HOST
+		var seat := 2 if host else 1
+		var made := _guest_with_unit([false])
+		var nm: Node = made[0]
+		var model: ModelInstance = made[1]
+		nm.is_host = host
+		nm.peer_to_slot = {HOST: 1, GUEST: 2, 4: 3}
+		var seen: Array = []
+		nm.remote_army_unit_received.connect(func(_u: Dictionary, _o: Array, _s: int) -> void: seen.append("unit"))
+		nm.remote_army_complete_received.connect(func(_s: int, _r: Dictionary, _p: Array) -> void: seen.append("complete"))
+		nm.remote_move_log_received.connect(func(_s: Array) -> void: seen.append("not held"))
+		nm._on_raw_command(sender, _rpc_frame("sync_army_header", [seat, "List", 1]))
+		nm._on_raw_command(sender, _rpc_frame("sync_model_wounds", ["u1", 0, 2, true]))
+		nm._on_raw_command(sender, _rpc_frame("sync_army_unit", [_list_unit(seat), [_list_object(seat)], seat]))
+		nm._on_raw_command(sender, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
+		nm._on_raw_command(sender, _rpc_frame("sync_army_complete", [seat, {}, []]))
+		nm._process(0.0)
+		assert_array(seen).override_failure_message("host=%s: the army waited behind its owner's moves" % host) \
+			.is_equal(["unit", "complete"])
+		assert_int(model.wounds_current).override_failure_message(
+			"host=%s: played before the army stood, it is lost" % host).is_equal(3)
+		nm.army_is_over(seat, true)   # main: the army stands
+		nm._process(0.0)
+		assert_int(model.wounds_current).override_failure_message("host=%s: lost or out of order" % host).is_equal(1)
+		assert_array(nm._held_frames).is_empty()
+
+
+## Ready counts once the army stands, and nobody else waits for a list that is not theirs.
+func test_ready_waits_for_the_army_and_the_others_do_not() -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	nm.is_host = true
+	nm.peer_to_slot = {HOST: 1, GUEST: 2, 4: 3}
+	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [2, "List", 1]))
+	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [true]))
+	nm._on_raw_command(4, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
+	assert_int(model.wounds_current).override_failure_message("the third player waited").is_equal(1)
+	assert_bool(bool(nm._ready_by_slot.get(2, false))).override_failure_message("ready without its army").is_false()
+	nm.army_is_over(2, true)
+	nm._process(0.0)
+	assert_bool(bool(nm._ready_by_slot.get(2, false))).is_true()
+
+
+## A player who replaces an army that still loads at the host takes their Ready back first and waits for the host's answer: the
+## answer comes at once, and the older vote does not count when that army stands. A new vote counts.
+func test_a_vote_is_taken_back_while_the_army_still_loads() -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	nm.is_host = true
+	nm.peer_to_slot = {HOST: 1, GUEST: 2, 4: 3}
+	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [2, "List", 1]))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
+	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [true]))
+	nm._ready_by_slot[2] = true
+	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [false, 7]))
+	assert_bool(bool(nm._ready_by_slot[2])).override_failure_message("the withdrawal waits for the old army").is_false()
+	assert_int(model.wounds_current).override_failure_message("what names a unit overtook its army").is_equal(3)
+	nm.army_is_over(2, true)
+	nm._process(0.0)
+	assert_int(model.wounds_current).is_equal(1)
+	assert_bool(bool(nm._ready_by_slot[2])).override_failure_message("the vote for the old army counted after all").is_false()
+	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [true]))
+	assert_bool(bool(nm._ready_by_slot[2])).is_true()
+
+
+## The answer to a withdrawal does not wait for the host's own army to stand at the guest.
+func test_the_answer_to_a_withdrawal_passes_the_hosts_army() -> void:
+	var nm: Node = _guest_with_unit([false])[0]
+	var answers: Array = []
+	nm._withdrawal_answer.connect(func(accepted: bool) -> void: answers.append(accepted))
+	nm._withdrawal_ticket = 7
+	nm._on_raw_command(HOST, _rpc_frame("sync_army_header", [1, "Host", 1]))
+	nm._on_raw_command(HOST, _rpc_frame("_rpc_ready_withdrawn", [7]))
+	assert_array(answers).override_failure_message("the answer waits for the host's army").is_equal([true])
+
+
+## The army never came (timeout, refused, its owner left): their Ready was for a table nobody else has. What names the lost
+## army does nothing here, everything else they did is played, and so is what a third player sent.
+func test_an_army_that_never_came_takes_its_ready_along() -> void:
+	var made := _guest_with_unit([false])
+	var nm: Node = made[0]
+	var model: ModelInstance = made[1]
+	nm.is_host = true
+	nm.peer_to_slot = {HOST: 1, GUEST: 2, 4: 3}
+	var seen: Array = []
+	nm.command_received.connect(func(kind: String, _p: Variant, _from: int) -> void: seen.append(kind))
+	nm.armies_on_their_way[3] = 4   # the third player's own list is still on its way
+	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [2, "List", 1]))
+	nm._on_raw_command(GUEST, _rpc_frame("_rpc_report_ready", [true]))
+	nm._on_raw_command(GUEST, MPCommand.encode("aura_ready", 1, {}))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_unit_activation", ["new", true, 1]))
+	nm._on_raw_command(GUEST, _rpc_frame("move_object_networked", [2 * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE + 1, 0.1, 0.0, 0.1]))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_model_wounds", ["u1", 0, 1, true]))
+	nm._on_raw_command(GUEST, MPCommand.encode("request_cancelled", 1, {}))
+	nm._on_raw_command(4, _rpc_frame("_rpc_report_ready", [true]))
+	nm.army_is_over(2, false)
+	nm._process(0.0)
+	assert_bool(bool(nm._ready_by_slot.get(2, false))).override_failure_message("ready against the old table").is_false()
+	assert_array(seen).is_equal(["request_cancelled"])
+	assert_int(model.wounds_current).override_failure_message("the rest was lost").is_equal(1)
+	assert_int(nm._held_frames.size()).override_failure_message("the third player's Ready went along").is_equal(1)
+	nm.army_is_over(3, true)
+	nm._process(0.0)
+	assert_bool(bool(nm._ready_by_slot.get(3, false))).is_true()
+
+
 # ===== unlisted methods (inherited engine methods included) never run =====
 
 func test_unlisted_engine_method_set_is_refused() -> void:
@@ -221,3 +341,61 @@ func test_allow_list_covers_every_remote_call_and_exists() -> void:
 	for name: String in sent:
 		assert_bool(host_only.has(name) or any_peer.has(name)) \
 			.override_failure_message("sent but not allow-listed: " + name).is_true()
+
+
+## The sender of an army with its real pauses; what it sends is noted instead of sent.
+class Paced extends "res://scripts/network_manager.gd":
+	var said: Array = []
+
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func _is_session_host() -> bool:
+		return true
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return true
+
+	func send_command(_type: String, payload: Variant = {}, _target_peer: int = 0) -> bool:
+		var list: Array = payload["a"]
+		said.append([payload["m"], list[-1]])
+		return true
+
+
+## A long list still goes out when its owner imports a short one: the rest of the long one is not sent, and every frame names
+## its import.
+func test_a_newer_list_ends_the_one_still_going_out() -> void:
+	var nm := Paced.new()
+	auto_free(nm)
+	add_child(nm)
+	nm.is_host = true
+	var units: Array[Dictionary] = [_list_unit(1), _list_unit(1), _list_unit(1)]
+	var objects: Array[Array] = [[_list_object(1)], [_list_object(1)], [_list_object(1)]]
+	nm.broadcast_army_batched(units, objects, 1, "Long", {})
+	await get_tree().create_timer(0.35).timeout
+	assert_array(nm.said).override_failure_message("fixture: %s" % [nm.said]).has_size(2)
+	nm.broadcast_army_batched(units.slice(0, 1), objects.slice(0, 1), 1, "Short", {})
+	await get_tree().create_timer(1.2).timeout
+	assert_array(nm.said.map(func(f: Array) -> String: return f[0])).is_equal(["sync_army_header", "sync_army_unit",
+		"sync_army_header", "sync_army_unit", "sync_army_complete"])
+	var numbers := nm.said.map(func(f: Array) -> int: return f[1])
+	assert_array(numbers).is_equal([numbers[0], numbers[0], numbers[2], numbers[2], numbers[2]])
+	assert_int(numbers[2]).is_greater(numbers[0])
+
+
+## What is left of an older import neither fills nor ends the newer one.
+func test_an_old_import_neither_fills_nor_ends_a_new_one() -> void:
+	var nm := _make_manager()
+	nm.is_host = true
+	nm.peer_to_slot = {1: 1, GUEST: 2}
+	var units: Array = []
+	var ends: Array = []
+	nm.remote_army_unit_received.connect(func(_unit: Dictionary, objects: Array, _slot: int) -> void: units.append(objects.size()))
+	nm.remote_army_complete_received.connect(func(_slot: int, rules: Dictionary, _spells: Array) -> void: ends.append(rules))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [2, "Long", 2, 5]))
+	nm._on_raw_command(GUEST, _rpc_frame("sync_army_header", [2, "Short", 1, 6]))
+	for number: int in [5, 6]:
+		nm._on_raw_command(GUEST, _rpc_frame("sync_army_unit", [_list_unit(2), [_list_object(2)], 2, number]))
+		nm._on_raw_command(GUEST, _rpc_frame("sync_army_complete", [2, {"import": number}, [], number]))
+	assert_array(units).is_equal([1])
+	assert_array(ends).is_equal([{"import": 6}])
