@@ -527,6 +527,24 @@ func _walked(tray: RegimentTray, from_m: Vector3, inches: float, pickups := 1) -
 	assert_float(_main.object_manager.spent_move_inches(tray)).is_equal_approx(inches, 0.07)
 
 
+func test_a_later_shot_lock_restores_the_first_blocks_last_placement() -> void:
+	var blocks := await _on_table(15.0, ObjectManager.MovementCap.ADVANCE)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	await _drag(tray, tray.facing_dir() * INCH_M)
+	var saved := _placements_for(guards).duplicate(true)
+	assert_int(saved.size()).is_equal(1)
+	var first := tray.global_transform
+	var second := blocks[1].global_transform
+	UnitUtils.get_game_unit(blocks[1]).unit_properties.shot_round = _armies.current_round
+	_main.object_manager.select_objects(blocks)
+	_main.object_manager.rotate_selected_group(7.0)
+	assert_bool(_logged("has already shot")).is_true()
+	_same(tray, first)
+	_same(blocks[1], second)
+	assert_array(_placements_for(guards)).is_equal(saved)
+
+
 func test_drop_advance_brings_the_target_into_bow_range() -> void:
 	var blocks := await _on_table(22.0, ObjectManager.MovementCap.ADVANCE)
 	var tray := blocks[0]
