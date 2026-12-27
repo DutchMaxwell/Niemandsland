@@ -130,7 +130,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
             // A fixed pivot can leave fewer models in contact than the unrestricted drop requires.
             if previous.is_some() {
                 let frame = crate::regiment::Block { centre: end.charger.centre, facing_rad: end.charger.facing_rad, ..start };
-                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad };
+                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None };
                 crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or("not a regiment block")??;
             }
             accept(&mut out, &end.approach, true)?;
