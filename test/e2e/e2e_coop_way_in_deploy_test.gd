@@ -336,3 +336,68 @@ func test_away_partner_tray_off_field_and_table_edge_control() -> void:
 	assert_int(int(back_du.get("alive", -1))).is_equal(1)
 	assert_object(p1_u).is_not_null()
 	assert_object(p3_ai).is_not_null()
+
+
+func test_online_host_f11_in_deployment_keeps_phase_and_guide_unchanged() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+
+	hmain.solo_ai_slots = {3: true}
+	hmain.solo_coop_table = true
+	gmain.solo_ai_slots = {3: true}
+	gmain.solo_coop_table = true
+	_make(hmain, 1, "Host Trooper", -6.0)
+	_make(gmain, 2, "Guest Tray Squad", -48.0)
+	_make(hmain, 2, "Guest Tray Squad", -48.0)
+	var ai_u := _make(hmain, 3, "AI Trooper", 6.0)
+	SoloHarness.start(hmain, [3], 1)
+	SoloHarness.instant(hmain)
+	SoloHarness.fast(hmain)
+	DeployFacade.set_deploy_fsm(hmain, {
+		"phase": "main",
+		"winner_is_ai": false,
+		"human_turn": true,
+		"human_out": false,
+		"human_scouts": PackedStringArray(),
+	})
+	var pos_before: Vector3 = (ai_u.models[0] as ModelInstance).node.global_position
+
+	await DeployFacade.press_f11(hmain)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_str(DeployFacade.last_toast(hmain)).contains("Finish the current deployment step first.")
+	assert_bool(hmain.opr_army_manager.is_deployment_phase()).override_failure_message(
+		"host F11 in online deployment must keep host in DEPLOYMENT").is_true()
+	assert_bool(gmain.opr_army_manager.is_deployment_phase()).override_failure_message(
+		"host F11 in online deployment must keep guest in DEPLOYMENT").is_true()
+	assert_str(str(DeployFacade.deploy_fsm(hmain).get("phase", ""))).is_equal("main")
+	assert_bool(bool(DeployFacade.deploy_fsm(hmain).get("human_turn", false))).is_true()
+	assert_bool(ai_u.is_activated).is_false()
+	assert_vector((ai_u.models[0] as ModelInstance).node.global_position).is_equal(pos_before)
+
+
+func test_online_guest_f11_in_play_does_nothing() -> void:
+	var pair := await _boot_pair()
+	var hmain: Node = pair["hmain"]
+	var gmain: Node = pair["gmain"]
+
+	hmain.solo_ai_slots = {3: true}
+	hmain.solo_coop_table = true
+	gmain.solo_ai_slots = {3: true}
+	gmain.solo_coop_table = true
+	hmain.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	gmain.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
+	_make(gmain, 1, "Host Trooper", -8.0)
+	_make(gmain, 2, "Guest Trooper", -6.0)
+	var g_ai := _make(gmain, 3, "AI Trooper", 8.0)
+	SoloHarness.start(gmain, [3], 1)
+	SoloHarness.instant(gmain)
+	SoloHarness.fast(gmain)
+	var pos_before: Vector3 = (g_ai.models[0] as ModelInstance).node.global_position
+
+	await DeployFacade.press_f11(gmain)
+	await E2EBoot.settle(get_tree(), 4)
+	assert_bool(g_ai.is_activated).override_failure_message(
+		"guest F11 in play must not activate any computer unit").is_false()
+	assert_vector((g_ai.models[0] as ModelInstance).node.global_position).override_failure_message(
+		"guest F11 in play must not move any computer unit").is_equal(pos_before)

@@ -56,3 +56,14 @@ static func pending_replies(main: Node) -> int:
 
 static func engine_enemy(main: Node, attacker: GameUnit, target: GameUnit) -> bool:
 	return main._engine_enemy(attacker, target)
+
+
+static func press_f11(main: Node) -> void:
+	await main._run_solo_ai_turn()
+
+
+static func last_toast(main: Node) -> String:
+	var lbl: Variant = main._solo_toast
+	if lbl == null or not is_instance_valid(lbl):
+		return ""
+	return (lbl as Label).text

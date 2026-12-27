@@ -1169,6 +1169,12 @@ func _dismiss_transition_overlay() -> void:
 func _run_solo_ai_turn() -> void:
 	if save_manager != null and save_manager.is_restore_in_flight():   # half a table stands while a game loads
 		return
+	if network_manager != null and network_manager.is_multiplayer_active():
+		if not _turn_is_host():
+			return
+		if opr_army_manager != null and opr_army_manager.is_deployment_phase():
+			_solo_show_toast("Finish the current deployment step first.")
+			return
 	# F11 is a FOURTH door into play, and it is player-facing — the import dialog and the Solo panel both
 	# advertise it. Ungated it was the worst of them: _solo_ensure_playing_phase() below deploys the AI's
 	# remainder and flips to PLAYING, and then the whole AI side runs at once against a human army that
