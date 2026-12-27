@@ -5,6 +5,7 @@ const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
 const RollOff := preload("res://test/support/roll_off_facade.gd")
 const HERO_FRONT := 200  # The core's AoF:R Hero front-row epoch.
+const BLOCK_MOVE := AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
 
 var _before: Array
 var _runner: GdUnitSceneRunner
@@ -140,7 +141,9 @@ func _placements_for(guards: GameUnit) -> Array:
 
 
 func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
-	epoch: int, test_parameters := [[199], [AiActRecorder.EPOCH_AOFR_BLOCK_MOVE]]
+	epoch: int,
+	degrees: float,
+	test_parameters := [[199, 45.0], [BLOCK_MOVE, 45.0], [BLOCK_MOVE, 1.0], [BLOCK_MOVE, 109.0]]
 ) -> void:
 	var tray := await _import_block(1)
 	var guards := UnitUtils.get_game_unit(tray)
@@ -158,11 +161,15 @@ func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	var initial := tray.rotation.y
 	var camera := _main.get_viewport().get_camera_3d()
 	camera.global_position = start + Vector3.UP * 1.5
-	Boot.motion_canvas(
-		camera.get_viewport(), camera.unproject_position(start + Vector3.RIGHT * 0.1)
-	)
+	await Boot.settle(get_tree(), 3)
+	var aim := start + tray.facing_dir().rotated(Vector3.UP, deg_to_rad(degrees)) * 0.1
+	Boot.motion_canvas(camera.get_viewport(), camera.unproject_position(aim))
 	manager._start_dragging(camera.unproject_position(start))
 	assert_bool(tray.has_meta("drag_lift")).is_true()
+	# R uses the display pointer, even on a headless display.
+	var pointer := manager.get_cursor_table_position()
+	camera.global_position += Vector3(aim.x - pointer.x, 0, aim.z - pointer.z)
+	await Boot.settle(get_tree(), 2)
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_R
 	key.pressed = true
@@ -171,20 +178,33 @@ func test_grab_turn_and_tiny_drift_records_only_the_settled_bases(
 	key.pressed = false
 	manager._unhandled_input(key)
 	var chosen := tray.rotation.y
-	assert_float(absf(chosen - initial)).is_greater(0.001)
+	assert_float(rad_to_deg(angle_difference(initial, chosen))).is_equal_approx(degrees, 0.1)
 	tray.global_position.z += 0.05 * 0.0254
 	manager._stop_dragging()
 	await Boot.settle(get_tree(), 3)
 	assert_vector(tray.global_position).is_equal(start)
-	assert_float(tray.rotation.y).is_equal(chosen)
 	var rows := _placements_for(guards)
-	if epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+	if epoch >= BLOCK_MOVE and degrees > 90.0:
+		assert_float(tray.rotation.y).is_equal(initial)
+		assert_bool(_logged("one pivot of up to 90 degrees")).is_true()
+		assert_bool(_logged("Drop refused")).is_true()
+		assert_array(rows).is_empty()
+		return
+	assert_float(tray.rotation.y).is_equal_approx(chosen, 0.00001)
+	assert_bool(_logged("Drop refused")).is_false()
+	if epoch < BLOCK_MOVE:
 		assert_array(rows).is_empty()
 		return
 	var models := CoreActivation.drag_models(guards)
 	assert_int(models.size()).is_greater_equal(5)
 	assert_int(rows.size()).is_equal(1)
 	if not rows.is_empty():
+		var pose: Dictionary = rows[0].get("pose", {})
+		var settled := tray.core_pose()
+		assert_vector(pose.anchor).is_equal_approx(settled.anchor, Vector3.ONE * 0.00001)
+		assert_float(pose.facing).is_equal_approx(settled.facing, 0.00001)
+		assert_int(pose.frontage).is_equal(settled.frontage)
+		assert_int(pose.start_models).is_equal(settled.start_models)
 		assert_int(rows[0].positions.size()).is_equal(models.size())
 		for i in models.size():
 			var standing := models[i].node.global_position
@@ -207,7 +227,9 @@ func test_wrong_turn_restores_the_tray_and_members_then_manual_walks() -> void:
 
 
 func test_live_turn_after_a_full_advance_keeps_the_facing_and_the_first_leg(
-	pick_up_again: bool, test_parameters := [[true], [false]]
+	pick_up_again: bool,
+	dash: bool,
+	test_parameters := [[true, false], [false, false], [true, true], [false, true]]
 ) -> void:
 	AiActRecorder.rules_epoch = 199
 	var army := _list(false, 25)
@@ -231,6 +253,9 @@ func test_live_turn_after_a_full_advance_keeps_the_facing_and_the_first_leg(
 	assert_float(at.distance_to(from) / 0.0254).is_equal_approx(6.0, 0.01)
 	var saved := _placements_for(guards).duplicate(true)
 	assert_int(saved.size()).is_equal(1)
+	if dash:
+		CoreActivation._begin_last_move(_main, guards, 1.0, "Dash", "One inch remains")
+		assert_bool(CoreActivation.last_move_open(guards)).is_true()
 
 	# Aim across the front rank. R can turn the selected tray with or without a second pickup.
 	camera.global_position = at + Vector3.UP * 1.5
@@ -254,16 +279,23 @@ func test_live_turn_after_a_full_advance_keeps_the_facing_and_the_first_leg(
 	key.pressed = true
 	viewport.push_input(key)
 	await Boot.settle(get_tree(), 3)
-	key.pressed = false
-	viewport.push_input(key)
 	var chosen := tray.rotation.y
 	assert_float(rad_to_deg(angle_difference(facing, chosen))).is_equal_approx(45.0, 0.1)
+	assert_array(_placements_for(guards)).is_equal(saved)
+	key.pressed = false
+	viewport.push_input(key)
 	if pick_up_again:
 		Boot.click_canvas(viewport, pick, false)
 	await Boot.settle(get_tree(), 3)
 	assert_vector(tray.global_position).is_equal_approx(at, Vector3.ONE * 1e-5)
 	assert_float(tray.rotation.y).is_equal_approx(chosen, 0.00001)
 	assert_bool(_logged("Drop refused")).is_false()
+	assert_bool(_logged("Dash allowance")).is_false()
+	assert_array(_placements_for(guards)).is_equal(saved)
+	_main.object_manager.undo_manager.undo()
+	await Boot.settle(get_tree(), 3)
+	assert_float(tray.rotation.y).is_equal_approx(facing, 0.00001)
+	assert_vector(tray.global_position).is_equal_approx(at, Vector3.ONE * 1e-5)
 	assert_array(_placements_for(guards)).is_equal(saved)
 
 
@@ -450,7 +482,6 @@ func test_a_ruin_first_in_the_selection_still_obeys_the_slower_block() -> void:
 	assert_vector(rear.global_position - rear_start).is_equal_approx(leg, Vector3.ONE * 0.001)
 
 
-const BLOCK_MOVE := AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
 const INCH_M := 0.0254
 
 

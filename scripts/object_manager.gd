@@ -1763,10 +1763,10 @@ func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
 		if not moved and (not obj is RegimentTray or is_zero_approx(turn)):
 			continue
 		checked[unit] = true
-		var check_only := not moved and not _turn_moves_bases(obj, unit, turn)
 		# A keyboard turn can pivot one tray in place while carrying the others around it.
-		if before.has(obj) and obj is RegimentTray and obj.global_position.is_equal_approx(before[obj].origin):
-			check_only = AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
+		var pivot := not moved or (obj is RegimentTray and before.has(obj)
+				and obj.global_position.is_equal_approx(before[obj].origin))
+		var check_only := pivot and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
 		if _drop_refused(main, obj, unit, check_only):
 			# A later veto restores the entire selection, including any earlier placement.
 			for earlier in checked:
@@ -1778,20 +1778,7 @@ func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
 	return refused
 
 
-## Before block movement only a translated tray wrote a placement.
-func _turn_moves_bases(tray: RegimentTray, unit: GameUnit, turn: float) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
-		return false
-	for model in CoreActivation.drag_models(unit):
-		if not is_instance_valid(model.node) or model.node.get_parent() != tray:
-			continue
-		var at := Vector2(model.node.position.x, model.node.position.z)
-		if at.distance_to(at.rotated(turn)) * METERS_TO_INCHES > 0.1:
-			return true
-	return false
-
-
-## A pivot still needs permission even if no base travelled far enough to record a move.
+## A pivot still needs permission even before block movement.
 func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) -> bool:
 	if main == null or not main.has_method("hotseat_off_turn_drag"):
 		return false

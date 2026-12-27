@@ -68,10 +68,8 @@ static func host_tray(node: Node3D) -> RegimentTray:
 
 ## A drop and its take-back must mark the same living Heroes as the block move.
 func carried_heroes() -> Array:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
-		return []
 	var host := UnitUtils.get_game_unit(self)
-	if host == null:
+	if host == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
 		return []
 	return host.get_attached_heroes().filter(func(hero: GameUnit): return hero.get_alive_count() > 0)
 

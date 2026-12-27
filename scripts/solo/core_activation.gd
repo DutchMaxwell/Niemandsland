@@ -4792,10 +4792,10 @@ static func cancel(main, gu: GameUnit) -> void:
 ## Two defects are reported with push_error and the drop STANDS unchecked (a refusal would trap the unit with no way to
 ## move it): a selector that is not Advance, Rush or Charge (declared_mode), and an open session without its core.
 static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
-	if last_move_open(gu):
-		return _last_move_refused(main, gu)
 	# Before block movement, measuring a pivot from each soldier's trail charges the outer ranks for turning.
 	if check_only and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE: return false
+	if last_move_open(gu):
+		return _last_move_refused(main, gu)
 	var mode := declared_mode(main, gu)
 	if mode == 0:
 		return false   # declared_mode reported the defect
@@ -4888,10 +4888,9 @@ static func _block_drop_pose(main, gu: GameUnit) -> Dictionary:
 	var reg := _regiment_of(gu)
 	if reg == null or reg.game_unit != gu or not is_instance_valid(reg.tray):
 		return {}
-	var tray := reg.tray as RegimentTray
-	var pose := tray.core_pose()
+	var pose := (reg.tray as RegimentTray).core_pose()
 	if not pose.is_empty():
-		pose.anchor.y = main.object_manager.resting_position(tray).y
+		pose.anchor.y = main.object_manager.resting_position(reg.tray).y
 	return pose
 
 
