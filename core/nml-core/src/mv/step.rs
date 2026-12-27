@@ -312,7 +312,7 @@ fn pos_of(state: &State, m: Mover) -> V3 {
 }
 
 /// `_moving_models` :5375 — own models first, then each attached hero's.
-pub(super) fn movers_of(state: &State, u: usize) -> Vec<Mover> {
+pub(crate) fn movers_of(state: &State, u: usize) -> Vec<Mover> {
     let mut out: Vec<Mover> =
         (0..state.positions[u].len()).map(|model| Mover { unit: u, model }).collect();
     for &h in state.attached[u].iter() {

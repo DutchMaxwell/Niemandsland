@@ -10,7 +10,8 @@ use crate::landing::Landing;
 use crate::logline::{Category, LogLine};
 use crate::model_allowance::{self, model_allowance};
 use crate::mods::LiveMod;
-use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
+use crate::mv::charge_band::ChargeBand;
+use crate::mv::step::{leg_crosses, MoveRules, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
 use crate::sim::{band_parts, standing_member, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
@@ -716,7 +717,7 @@ pub fn stand_after_exit(state: &State, unit: &str, mut remaining: &[[f64; 3]], s
 }
 
 /// `state` with unit `si` (and its joined Heroes, when `placed` names them too) standing at `placed`.
-fn placed_state(state: &State, si: usize, placed: &[[f64; 3]], seams: Seams) -> State {
+pub(crate) fn placed_state(state: &State, si: usize, placed: &[[f64; 3]], seams: Seams) -> State {
     let mut after = state.clone();
     let mut at = after.positions[si].len();
     if seams.hero_attach && placed.len() == placed_chain_len(&after, si) {
@@ -1054,13 +1055,57 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
             return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
         }
     }
-    check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
+    let mut walk = Walk::default();
+    let check = check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut walk);
+    let target = drop.target.filter(|_| enforce && drop.named && matches!(check, Check::Ok { .. }));
+    match target.and_then(|t| Some((t, PlacedCharge::walked(state, si, seams, drop, walk)?))) {
+        Some((t, by_hand)) => by_hand.refusal(statics, state, si, t, seams, terrain).map_or(check, |reason| Check::Refused { reason }),
+        None => check,
+    }
+}
+
+/// A Charge the player put on the table by hand, from `PENDING_EPOCH_PLACED_CHARGE_STEP`: where each model stands, the inches it walked
+/// there and what each member of the unit may go. The step from there into base contact belongs to the same charge.
+pub(crate) struct PlacedCharge { ends: Vec<[f64; 3]>, used_in: Vec<f64>, band: ChargeBand }
+
+impl PlacedCharge {
+    /// `drop` as such a charge at its target. `None` below the epoch, and for a block, whose own end is judged.
+    pub(crate) fn of(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop) -> Option<Self> {
+        let whole = with_heroes(state, si, drop.placed.len(), seams.rules_epoch);
+        let (moved, si, mut walk) = (whole.as_ref().unwrap_or(state), standing_member(state, si, seams).unwrap_or(si), Walk::default());
+        check_models(statics, state, moved, si, seams, terrain, drop, false, 0.0, &mut walk);
+        Self::walked(state, si, seams, drop, walk)
+    }
+
+    fn walked(state: &State, si: usize, seams: Seams, drop: &Drop, walk: Walk) -> Option<Self> {
+        let judged = drop.mode == CHARGE && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_PLACED_CHARGE_STEP)
+            && !crate::mv::block::closes_as_block(state, si, seams.rules_epoch) && walk.used_in.len() == drop.placed.len();
+        judged.then(|| PlacedCharge { ends: drop.placed.clone(), used_in: walk.used_in, band: ChargeBand::of_members(walk.bands) })
+    }
+
+    /// The step into base contact with `ti` on `after`, the board the charge stands on: the inches it took (below zero: nobody could pay
+    /// or make it) and how many models stayed. A model a fall or a loss moved elsewhere has nothing left.
+    pub(crate) fn step(&self, after: &mut State, si: usize, ti: usize, seams: Seams, terrain: &Terrain) -> Option<(f64, usize)> {
+        let used = |at: [f64; 3]| self.ends.iter().position(|e| *e == at).map_or(f64::INFINITY, |i| (self.used_in[i] - PLAYER_DROP_SLACK_IN).max(0.0));
+        let arcs: Vec<f64> = crate::mv::step::movers_of(after, si).iter().map(|m| used(after.positions[m.unit][m.model])).collect();
+        MoveRules { rules_epoch: seams.rules_epoch }.snap_charge_state_per_model(after, terrain, si, ti, &arcs, &self.band, seams.hero_attach)
+    }
+
+    /// Why the charge ends short of `ti`, for the player. `None`: a model pays the step, or the unit is not close enough to be asked.
+    fn refusal(&self, statics: &[UnitStatic], state: &State, si: usize, ti: usize, seams: Seams, terrain: &Terrain) -> Option<String> {
+        let mut after = placed_state(state, si, &self.ends, seams);
+        let short = -self.step(&mut after, si, ti, seams, terrain)?.0;
+        let left = self.used_in.iter().map(|used| (self.band.far_in - used).max(0.0)).fold(0.0, f64::max);
+        let name = |u: usize| &statics[state.roster.profile[u]].name;
+        (short > 0.0).then(|| format!("{}: {short:.1}\" short of {} - at most {left:.1}\" of the Charge is left.", name(si), name(ti)))
+    }
 }
 
 /// What the models of one checked drop walked: each one's inches (climbs and drops included), whether Difficult
 /// terrain caps the move, and whether only Strider keeps a walking unit out of that cap.
 #[derive(Default)]
-pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool }
+/// `bands`: the inches each member of the unit was allowed.
+pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub bands: Vec<(usize, f64)> }
 
 /// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared.
 pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64) -> Option<LogLine> {
@@ -1197,7 +1242,9 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     };
     // The drop is judged by the model furthest past its own limit; where one distance holds for all, by the furthest one.
     let walked = model_allowance::walked_by_member(state, si, start.len(), &walk.used_in, seams.rules_epoch).unwrap_or_else(|| vec![(si, 0, x)]);
-    let (x, (who, a, vr_in, capped, y)) = walked.into_iter().map(|(who, model, x)| (x, limit(who, model)))
+    let judged: Vec<_> = walked.into_iter().map(|(who, model, x)| (x, limit(who, model))).collect();
+    walk.bands = judged.iter().map(|(_, l)| (l.0, l.4)).collect();
+    let (x, (who, a, vr_in, capped, y)) = judged.into_iter()
         .max_by(|p, q| (p.0 - p.1.4).total_cmp(&(q.0 - q.1.4))).expect("at least the unit itself");
     let name = &statics[state.roster.profile[who]].name;
     // Rules-must-log: the drop names itself once (the biggest of the unit's models).
