@@ -16044,7 +16044,8 @@ pub(crate) fn terrain_debuff_folds(
         && mods::granted_terrain_debuff(
             state, si, mods::DIFFICULT_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF,
         );
-    let danger_loss = if flying
+    // One who does not fly is enough for the unit's test.
+    let danger_loss = if crate::model_allowance::all_have(state, si, &["Flying"], us.rules_epoch)
         || !mods::granted_terrain_debuff(
             state, si, mods::DANGEROUS_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF,
         )
@@ -16498,9 +16499,7 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
         let end = movers.iter().map(|m| geom::to_f32(next.positions[m.unit][m.model])).collect();
         return Some(PostMeleeSep { movers, end, dist_in: 0.0, separated_1in: true });
     }
-    let rules = acting_rules(next, si, seams.rules_epoch);
-    let flying = rules.iter().any(|r| r == "Flying");
-    let traversal = rules.iter().any(|r| r == "Traversal");
+    let (flying, traversal) = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).passes(next, si);
     let walls: Vec<[[f32; 2]; 2]> = if flying {
         Vec::new()
     } else {

@@ -331,7 +331,7 @@ pub(crate) fn rush_dominated(
     if dist_in <= advance_in + 1e-6 {
         return true;
     }
-    if crate::sim::ignores_difficult(state, unit, rules_epoch) || !terrain.is_valid() {
+    if crate::model_allowance::all_ignore_difficult(state, unit, rules_epoch) || !terrain.is_valid() {
         return false;
     }
     let probe_r = state.charge_probe_r[unit];

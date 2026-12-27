@@ -29,6 +29,17 @@ pub(crate) fn members(state: &State, u: usize, rules_epoch: u32) -> Vec<usize> {
     std::iter::once(host).chain(state.attached[host].iter().copied()).filter(|&m| state.alive[m] > 0).collect()
 }
 
+/// Does unit `u` have one of `rules` for a way it goes together? Where the members move by their own rules every living one needs it (GF /
+/// AoF Core Rules v3.6.1 p. 2, Hero), else the acting member answers for all.
+pub(crate) fn all_have(state: &State, u: usize, rules: &[&str], rules_epoch: u32) -> bool {
+    members(state, u, rules_epoch).into_iter().all(|m| crate::sim::acting_rules(state, m, rules_epoch).iter().any(|r| rules.contains(&r.as_str())))
+}
+
+/// Does Difficult Terrain hold no member of unit `u`?
+pub(crate) fn all_ignore_difficult(state: &State, u: usize, rules_epoch: u32) -> bool {
+    members(state, u, rules_epoch).into_iter().all(|m| crate::sim::ignores_difficult(state, m, rules_epoch))
+}
+
 /// The distance of `u`'s charge from `own`, the inches per member a caller hands over: exactly the living `members`, each once; a unit with
 /// one distance may name itself. The error says who is missing or named twice, or who has fallen, is a stranger or has no distance of his own.
 pub fn charge_of_members(state: &State, u: usize, rules_epoch: u32, own: Vec<(usize, f64)>) -> Result<ChargeBand, String> {

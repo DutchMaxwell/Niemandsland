@@ -9,7 +9,7 @@ use crate::mv::step::{Landing, Mover};
 use crate::terrain::{CellParams, PlainTerrain, Terrain};
 
 /// The rules of the units, and who ignores Difficult Terrain as the table stamps it on every one of them.
-fn ruled(st: &mut State, rules: impl Fn(usize, &mut Profile)) {
+pub(super) fn ruled(st: &mut State, rules: impl Fn(usize, &mut Profile)) {
     let mut list = st.profiles.list.clone();
     list.iter_mut().enumerate().for_each(|(u, p)| rules(u, p));
     st.charge_no_difficult = list.iter().map(|p| crate::unit::charge_ignores_difficult(&p.special_rules)).collect();
@@ -38,7 +38,7 @@ fn table(rules: &[&str], hero: bool, epoch: u32) -> State {
     st
 }
 
-fn board(walls: Vec<[[f64; 2]; 2]>, cells: Vec<[f64; 3]>) -> Terrain {
+pub(super) fn board(walls: Vec<[[f64; 2]; 2]>, cells: Vec<[f64; 3]>) -> Terrain {
     let cell_params = CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
     Terrain::build(&PlainTerrain { walls, cells, cell_params, ..Default::default() })
 }
