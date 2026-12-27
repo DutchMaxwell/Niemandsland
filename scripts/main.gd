@@ -1312,7 +1312,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS and CoreActivation.surprise_due(self, unit):
 			if takes: report["core_surprise"] = true
 			else: await CoreActivation.run_surprise(self, unit)   # the core did not take the unit: its chance is gone all the same
-		if takes and CoreActivation.rules_core().recovers_as_block(_solo_core_ai_h, unit.unit_id):
+		if takes and solo_controller._core_node_ready().recovers_as_block(_solo_core_ai_h, unit.unit_id):
 			report["core_turn"] = true   # AoF: Regiments v3.6.1 p.12: the block may turn while it recovers
 		if int(report.get("dangerous_dice", 0)) > 0:
 			# P4.D-36: a plain unit's idle Dangerous test is the core's - one call, a Hold that tests and recovers
