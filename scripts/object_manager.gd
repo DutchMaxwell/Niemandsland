@@ -755,23 +755,32 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 var host_free_move: bool = false
 
 
+## Whose unit or model this is; 0 when nobody owns it.
+func _owner_slot_of(obj: Object) -> int:
+	if obj == null:
+		return 0
+	if obj is GameUnit:
+		return int((obj as GameUnit).unit_properties.get("player_id", 0))
+	if obj.has_meta("opr_player_id"):
+		return int(obj.get_meta("opr_player_id"))
+	if obj is Node3D:
+		var gu := UnitUtils.get_game_unit(obj)
+		if gu != null:
+			return int(gu.unit_properties.get("player_id", 0))
+	return 0
+
+
 ## In multiplayer you may only select/move your OWN models. Returns the foreign
 ## owner's player slot if `obj` is an OPR model owned by a DIFFERENT player, else 0.
 ## Fail-open by design: outside multiplayer, and for terrain / unowned props / any
 ## object whose owner can't be read, this returns 0 so nobody is ever locked out
 ## of their own pieces. Owner identity uses the stable player slot, not peer_id.
-func _foreign_owner_slot(obj: Node) -> int:
+func _foreign_owner_slot(obj: Object) -> int:
 	if obj == null or not _network_manager or not _network_manager.is_multiplayer_active():
 		return 0
 	if host_free_move:
 		return 0
-	var owner := 0
-	if obj.has_meta("opr_player_id"):
-		owner = int(obj.get_meta("opr_player_id"))
-	elif obj is Node3D:
-		var gu := UnitUtils.get_game_unit(obj)
-		if gu != null:
-			owner = int(gu.unit_properties.get("player_id", 0))
+	var owner := _owner_slot_of(obj)
 	if owner <= 0:
 		return 0
 	# Solo (goal 001): a designated AI army is never "foreign" — the human owns the physical table and
@@ -789,6 +798,24 @@ func _foreign_owner_slot(obj: Node) -> int:
 	if my_slot <= 0:
 		return 0
 	return owner if owner != my_slot else 0
+
+
+## Activation rights in multiplayer belong to the unit's own seat only. Unlike the drag gate this
+## does not fail open for free move or a pending slot, and a designated AI unit stays with the
+## computer turn. Owner identity is the stable player slot.
+func _activation_owner_refused(obj: Object) -> bool:
+	if obj == null or not _network_manager or not _network_manager.is_multiplayer_active():
+		return false
+	var owner := _owner_slot_of(obj)
+	var main_node := get_node_or_null("/root/Main")
+	if main_node != null and main_node.get("solo_ai_slots") is Dictionary \
+			and (main_node.get("solo_ai_slots") as Dictionary).has(owner) \
+			and not _network_manager.slot_has_human_peer(owner):
+		return false
+	var my_slot: int = _network_manager.get_my_player_slot()
+	if my_slot <= 0:
+		return true
+	return owner != my_slot
 
 
 ## Add an object to the current selection. Another player's models may be selected (to

@@ -84,6 +84,63 @@ func test_a_file_for_another_size_is_refused_and_changes_nothing() -> void:
 	DirAccess.remove_absolute(path)
 
 
+## A layout file that is no JSON gets the refusal line, not the size line, and changes nothing.
+func test_a_non_json_layout_file_is_refused_with_its_own_line() -> void:
+	var layout := _layout()
+	if layout == null:
+		return
+	var path := "user://setup_layout_not_json.json"
+	FileAccess.open(path, FileAccess.WRITE).store_string("this is not a layout")
+	var line := "This layout file cannot be read. Nothing was changed."
+	assert_str(layout.call("load_file", path)).is_equal(line)
+	assert_str(str(layout.get("way"))).is_equal("empty")
+	assert_str(layout.call("label")).is_equal("Empty table")
+	assert_int(int((layout.call("facts") as Dictionary).pieces)).is_equal(0)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func test_a_table_size_with_a_list_is_refused_without_a_script_error() -> void:
+	var layout := _layout()
+	if layout == null:
+		return
+	var path := "user://setup_layout_bad_size.json"
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
+		"res://test/fixtures/setup_layout/three_pieces_6x4.json"))
+	var size: Dictionary = data.table_size
+	size["x"] = []
+	FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(data))
+	var line := "This layout file cannot be read. Nothing was changed."
+	assert_str(layout.call("load_file", path)).is_equal(line)
+	assert_str(str(layout.get("way"))).is_equal("empty")
+	assert_str(layout.call("label")).is_equal("Empty table")
+	assert_int(int((layout.call("facts") as Dictionary).pieces)).is_equal(0)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## A refused layout file says so and changes nothing: not the way, not the pieces, not the note.
+func test_a_refused_layout_file_returns_a_line_and_changes_nothing() -> void:
+	var layout := _layout()
+	if layout == null:
+		return
+	var path := "user://setup_layout_unknown_piece.json"
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
+		"res://test/fixtures/setup_layout/three_pieces_6x4.json"))
+	data.placed_pieces[0].prefab_key = "piece_from_the_future"
+	FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(data))
+	var line := "This layout file cannot be read. Nothing was changed."
+	assert_str(layout.call("load_file", path)).is_equal(line)
+	assert_str(str(layout.get("way"))).is_equal("empty")
+	assert_str(layout.call("label")).is_equal("Empty table")
+	assert_int(int((layout.call("facts") as Dictionary).pieces)).is_equal(0)
+	assert_str(layout.call("load_file", "res://test/fixtures/setup_layout/three_pieces_6x4.json")).is_empty()
+	var pieces := int((layout.call("facts") as Dictionary).pieces)
+	assert_str(layout.call("load_file", path)).is_equal(line)
+	assert_str(str(layout.get("way"))).is_equal("file")
+	assert_str(layout.call("label")).is_equal("Loaded layout")
+	assert_int(int((layout.call("facts") as Dictionary).pieces)).is_equal(pieces)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
 ## A new table size wipes the editor's map, so an edited layout goes back to the default way and the row says why.
 ## Red before: the way stayed "edited" over an empty editor and Create table laid out a bare table.
 func test_a_new_size_resets_an_edited_layout_and_says_so() -> void:
