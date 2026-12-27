@@ -1,0 +1,466 @@
+{
+ "id": "excerpt-regiments-base-text",
+ "name": "Regiments base text excerpt",
+ "gameSystem": "aofr",
+ "forceOrg": false,
+ "pointsLimit": 0,
+ "listPoints": 0,
+ "modelCount": 13,
+ "activationCount": 3,
+ "units": [
+  {
+   "id": "pISnWKF",
+   "selectionId": "pISnWKF-0",
+   "name": "Vale Defender",
+   "customName": "",
+   "size": 1,
+   "cost": 85,
+   "quality": 5,
+   "defense": 5,
+   "bases": {
+    "round": "32",
+    "square": "30"
+   },
+   "rules": [
+    {
+     "name": "Hero",
+     "label": "Hero"
+    },
+    {
+     "name": "Tough",
+     "rating": 3,
+     "label": "Tough(3)"
+    },
+    {
+     "name": "Vale Oath",
+     "label": "Vale Oath"
+    }
+   ],
+   "items": [
+    {
+     "type": "ArmyBookItem",
+     "name": "Enchanter",
+     "count": 1,
+     "content": [
+      {
+       "type": "ArmyBookRule",
+       "name": "Caster",
+       "rating": 2
+      }
+     ],
+     "label": "Enchanter"
+    }
+   ],
+   "weapons": [
+    {
+     "name": "Strike",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 1,
+     "count": 1,
+     "specialRules": [],
+     "label": "Strike"
+    },
+    {
+     "name": "Holy Grenades",
+     "type": "ArmyBookWeapon",
+     "range": 9,
+     "attacks": 1,
+     "count": 1,
+     "specialRules": [
+      {
+       "name": "Blast",
+       "type": "ArmyBookRule",
+       "rating": 3
+      },
+      {
+       "name": "Assault",
+       "type": "ArmyBookRule"
+      },
+      {
+       "name": "Bane",
+       "type": "ArmyBookRule"
+      }
+     ],
+     "label": "Holy Grenades"
+    }
+   ],
+   "loadout": [
+    {
+     "name": "Strike",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 1,
+     "count": 1,
+     "specialRules": [],
+     "label": "Strike"
+    },
+    {
+     "name": "Holy Grenades",
+     "type": "ArmyBookWeapon",
+     "range": 9,
+     "attacks": 1,
+     "count": 1,
+     "specialRules": [
+      {
+       "name": "Blast",
+       "type": "ArmyBookRule",
+       "rating": 3
+      },
+      {
+       "name": "Assault",
+       "type": "ArmyBookRule"
+      },
+      {
+       "name": "Bane",
+       "type": "ArmyBookRule"
+      }
+     ],
+     "label": "Holy Grenades"
+    },
+    {
+     "type": "ArmyBookItem",
+     "name": "Enchanter",
+     "count": 1,
+     "content": [
+      {
+       "type": "ArmyBookRule",
+       "name": "Caster",
+       "rating": 2
+      }
+     ],
+     "label": "Enchanter"
+    }
+   ],
+   "upgrades": [
+    "B1",
+    "5Iha-zmu"
+   ],
+   "combined": false,
+   "joinToUnit": "12YYSzn-1",
+   "selectedUpgrades": []
+  },
+  {
+   "id": "dT_81QU",
+   "selectionId": "dT_81QU-4",
+   "name": "Mounted Peasants",
+   "customName": "",
+   "size": 10,
+   "cost": 160,
+   "quality": 5,
+   "defense": 6,
+   "bases": {
+    "round": "60x35",
+    "square": "50x25"
+   },
+   "rules": [
+    {
+     "name": "Fast",
+     "label": "Fast"
+    },
+    {
+     "name": "Vale Oath",
+     "label": "Vale Oath"
+    }
+   ],
+   "items": [],
+   "weapons": [
+    {
+     "name": "Bow",
+     "type": "ArmyBookWeapon",
+     "range": 24,
+     "attacks": 1,
+     "count": 10,
+     "specialRules": [],
+     "label": "Bow"
+    },
+    {
+     "name": "Strike",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 1,
+     "count": 10,
+     "specialRules": [],
+     "label": "Strike"
+    }
+   ],
+   "loadout": [
+    {
+     "name": "Bow",
+     "type": "ArmyBookWeapon",
+     "range": 24,
+     "attacks": 1,
+     "count": 10,
+     "specialRules": [],
+     "label": "Bow"
+    },
+    {
+     "name": "Strike",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 1,
+     "count": 10,
+     "specialRules": [],
+     "label": "Strike"
+    }
+   ],
+   "upgrades": [
+    "C1",
+    "G1"
+   ],
+   "combined": false,
+   "joinToUnit": null,
+   "selectedUpgrades": []
+  },
+  {
+   "id": "veteran-raptor",
+   "selectionId": "veteran-raptor-0",
+   "name": "Saurian Veteran",
+   "customName": "",
+   "size": 1,
+   "cost": 0,
+   "quality": 3,
+   "defense": 3,
+   "bases": {
+    "round": "32",
+    "square": "30"
+   },
+   "rules": [
+    {
+     "name": "Hero",
+     "label": "Hero"
+    }
+   ],
+   "items": [
+    {
+     "type": "ArmyBookItem",
+     "name": "Raptor",
+     "count": 1,
+     "bases": {
+      "round": "60x35",
+      "square": "50x25"
+     },
+     "content": [
+      {
+       "type": "ArmyBookRule",
+       "name": "Fast"
+      }
+     ]
+    }
+   ],
+   "weapons": [
+    {
+     "name": "Heavy Hand Weapon",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 3,
+     "count": 1,
+     "specialRules": [],
+     "label": "Heavy Hand Weapon"
+    }
+   ],
+   "loadout": [
+    {
+     "name": "Heavy Hand Weapon",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 3,
+     "count": 1,
+     "specialRules": [],
+     "label": "Heavy Hand Weapon"
+    },
+    {
+     "name": "Raptor",
+     "type": "ArmyBookItem",
+     "count": 1,
+     "bases": {
+      "round": "60x35",
+      "square": "50x25"
+     },
+     "content": [
+      {
+       "type": "ArmyBookRule",
+       "name": "Fast"
+      }
+     ],
+     "label": "Raptor"
+    }
+   ],
+   "upgrades": [],
+   "combined": false,
+   "joinToUnit": null,
+   "selectedUpgrades": []
+  },
+  {
+   "id": "FY3khTw",
+   "selectionId": "FY3khTw-3",
+   "name": "Slimey Beast",
+   "customName": "",
+   "size": 1,
+   "cost": 305,
+   "quality": 4,
+   "defense": 3,
+   "bases": {
+    "round": "120x92",
+    "square": "100x60"
+   },
+   "rules": [
+    {
+     "name": "Fear",
+     "rating": 2,
+     "label": "Fear(2)"
+    },
+    {
+     "name": "Flying",
+     "label": "Flying"
+    },
+    {
+     "name": "Tough",
+     "rating": 12,
+     "label": "Tough(12)"
+    },
+    {
+     "name": "Bestial",
+     "label": "Bestial"
+    }
+   ],
+   "items": [],
+   "weapons": [
+    {
+     "name": "Grasping Tongue",
+     "type": "ArmyBookWeapon",
+     "range": 9,
+     "attacks": 1,
+     "count": 1,
+     "specialRules": [
+      {
+       "name": "AP",
+       "type": "ArmyBookRule",
+       "rating": 1
+      },
+      {
+       "name": "Blast",
+       "type": "ArmyBookRule",
+       "rating": 3
+      },
+      {
+       "name": "Reliable",
+       "type": "ArmyBookRule"
+      },
+      {
+       "name": "Assault",
+       "type": "ArmyBookRule"
+      }
+     ],
+     "label": "Grasping Tongue"
+    },
+    {
+     "name": "Acid Maw",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 8,
+     "count": 1,
+     "specialRules": [
+      {
+       "name": "Shred",
+       "type": "ArmyBookRule"
+      }
+     ],
+     "label": "Acid Maw"
+    },
+    {
+     "name": "Spiked Tail",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 1,
+     "count": 1,
+     "specialRules": [
+      {
+       "name": "AP",
+       "type": "ArmyBookRule",
+       "rating": 4
+      },
+      {
+       "name": "Deadly",
+       "type": "ArmyBookRule",
+       "rating": 3
+      }
+     ],
+     "label": "Spiked Tail"
+    }
+   ],
+   "loadout": [
+    {
+     "name": "Grasping Tongue",
+     "type": "ArmyBookWeapon",
+     "range": 9,
+     "attacks": 1,
+     "count": 1,
+     "specialRules": [
+      {
+       "name": "AP",
+       "type": "ArmyBookRule",
+       "rating": 1
+      },
+      {
+       "name": "Blast",
+       "type": "ArmyBookRule",
+       "rating": 3
+      },
+      {
+       "name": "Reliable",
+       "type": "ArmyBookRule"
+      },
+      {
+       "name": "Assault",
+       "type": "ArmyBookRule"
+      }
+     ],
+     "label": "Grasping Tongue"
+    },
+    {
+     "name": "Acid Maw",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 8,
+     "count": 1,
+     "specialRules": [
+      {
+       "name": "Shred",
+       "type": "ArmyBookRule"
+      }
+     ],
+     "label": "Acid Maw"
+    },
+    {
+     "name": "Spiked Tail",
+     "type": "ArmyBookWeapon",
+     "range": 0,
+     "attacks": 1,
+     "count": 1,
+     "specialRules": [
+      {
+       "name": "AP",
+       "type": "ArmyBookRule",
+       "rating": 4
+      },
+      {
+       "name": "Deadly",
+       "type": "ArmyBookRule",
+       "rating": 3
+      }
+     ],
+     "label": "Spiked Tail"
+    }
+   ],
+   "upgrades": [
+    "B0skK"
+   ],
+   "combined": false,
+   "joinToUnit": null,
+   "selectedUpgrades": []
+  }
+ ],
+ "specialRules": [],
+ "forceOrgErrors": []
+}

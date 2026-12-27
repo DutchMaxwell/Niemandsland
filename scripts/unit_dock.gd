@@ -602,8 +602,7 @@ static func retired_card_lines(unit: GameUnit) -> Dictionary:
 	if unit.source_type == "opr":
 		opr = unit.source_data as OPRApiClient.OPRUnit
 	if opr != null:
-		out["base"] = ("%dx%dmm oval" % [opr.base_width_mm, opr.base_depth_mm]) if opr.base_is_oval \
-			else ("%dmm round" % opr.base_size_round)
+		out["base"] = opr.get_base_text()
 	var heroes: Array[String] = []
 	for hero in unit.get_attached_heroes():
 		if hero is GameUnit:
