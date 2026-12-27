@@ -273,7 +273,7 @@ fn book_199_furious_tribes_must_shoot_near_and_hit_on_three() {
             let mut next = st.clone();
             tray_charge_closest(
                 &s, &mut next, 1, 0, seams, &mut tray, &mut shot, 6.0, &ChargeClosest::uniform(true),
-                Cover::Recorded(None), 0, 2, 2,
+                Cover::Recorded(None), 0, 2, 2, None,
             );
             shot.rolls
                 .iter()

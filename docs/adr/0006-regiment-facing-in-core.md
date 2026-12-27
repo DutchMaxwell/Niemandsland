@@ -1,17 +1,16 @@
 # 0006. A regiment's facing is rules-core state; the tray is its view
 
-- Status: Proposed (becomes Accepted with the first task of the change `aofr-361`)
-- Date: 2026-12-21
+- Status: Accepted
+- Date: 2026-12-21, accepted 2026-12-26
 
 ## Context
 
 Age of Fantasy: Regiments (`aofr`) is played in blocks that face a direction. Facing decides which models move how far,
 which models shoot, which side a charge hits, who strikes back and how morale is tested (AoF: Regiments Advanced Rules
-v3.6.1). Today the facing exists only on the table: a Regiments unit is a tray (`scripts/regiment_tray.gd`) whose
-`rotation.y` is the facing, the arcs are drawn from the block's centre (`scripts/regiment_facing_visualizer.gd`
-`classify_arc`; its flank names already follow the unit's own left and right). The rules core (`core/nml-core`) has no facing, no
-blocks and no rows, and measures every base as a circle. A rule that depends on facing can therefore only be applied by
-the table, which ADR 0001 (rulebook parity) rules out for engine play, and the opponent cannot plan with facing.
+v3.6.1). Before this decision the facing existed only on the table: a Regiments unit was a tray
+(`scripts/regiment_tray.gd`) whose `rotation.y` was the facing. The rules core (`core/nml-core`) had no facing, no blocks
+and no rows, and measured every base as a circle. A rule that depends on facing could therefore only be applied by the
+table, which ADR 0001 (rulebook parity) rules out for engine play, and the opponent could not plan with facing.
 
 ## Decision
 
@@ -21,14 +20,22 @@ the table, which ADR 0001 (rulebook parity) rules out for engine play, and the o
   reaches block logic only through that function.
 - One convention for the whole code base: facing = yaw in the table plane as Godot `rotation.y`; front = local +Z; the
   unit's right = local -X. Arcs are drawn from the block's **corners** with 45-degree rays; a point on a front-corner
-  ray belongs to the front arc, a point on a rear-corner ray to the flank. `regiment::arc_of` is the only implementation; the table's `classify_arc` becomes a display of the
-  core's answer.
+  ray belongs to the front arc, a point on a rear-corner ray to the flank. `regiment::arc_of` decides every rule. The
+  table's `classify_arc` uses the same construction to draw and to name a side in the measuring tool, and decides nothing.
 - A block moves and pivots as one oriented rectangle, its frame (`regiment::frame`, reusing `terrain.rs` Obb): the full
   frontage wide, back to the rear of the last occupied rank. Its anchor is the centre of the front edge, kept in the
   plain state and never derived from the surviving models. Every distance is measured from the block's real bases (each
   an oriented rectangle aligned with the block), never from an empty corner of the frame. Loose units keep their discs.
 - The tray is the view: the table captures the tray pose into the plain state, sends human pivots to the core's move
   door, and lands the core's pose on the tray (`scripts/solo/battle_sim.gd`, `scripts/solo/core_activation.gd`).
+- A Hero whose base does not fit into the formation stands beside the front rank. It belongs to the unit and moves with it,
+  but it is no part of the frame, the anchor or the frontage.
+- The side a charge hit is no state. It is the side the charger stands on when its charge has landed; the activation finds
+  it, uses it for the melee that follows and forgets it. A replay finds it again.
+- Losses close the ranks and change neither facing, anchor nor starting frontage. Rows are counted from the living models
+  whenever a rule asks.
+- What is a choice in the book stays the owner's (strike back, consolidation, the turn while Shaken); what follows from the
+  poses is counted by the core and never asked (the charged facing, the charged side, a Hero's place).
 - Every rule that reads facing is gated by its own rules epoch AND by `block().is_some()` (ADR 0002), so records without
   facing and every other game system replay byte-identically.
 
