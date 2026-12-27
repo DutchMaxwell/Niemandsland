@@ -14018,6 +14018,7 @@ func _current_roll_context() -> Dictionary:
 		DiceRules.CTX_REROLL_MODE: _pending_reroll_mode,
 		DiceRules.CTX_REROLL_COUNT: _pending_reroll_count,
 		DiceRules.CTX_PURPOSE: _next_roll_purpose,
+		DiceRules.CTX_ROLL_KIND: _next_roll_kind,
 	}
 
 
@@ -14932,13 +14933,19 @@ func _battle_log_unit_name(node: Node3D) -> String:
 ## Battle-Log line for a roll: WHO + the face results (+ hits when a success target is set). Local and
 ## remote both funnel through _add_dice_log_entry, which carries the right player name ("You" locally,
 ## the peer's display name remotely) — so this is the single dice-log seam.
-func _log_battle_dice(player_name: String, faces: Array, context: Dictionary) -> void:
+func _log_battle_dice(player_name: String, faces: Array, context: Dictionary, from_peer := false) -> void:
 	if battle_log == null or faces.is_empty():
 		return
 	if game_record_collector != null:
 		game_record_collector.on_dice_rolled(faces, context)   # PR B1: observed dice faces
 	var kind := _next_roll_kind   # consume-on-log (Bug 16): exactly ONE line carries the save wording
-	_next_roll_kind = "attack"
+	if from_peer:
+		# The sender's kind rides the roll context; consume it once per roll, leaving the
+		# local pending kind alone (a peer roll must not eat or borrow it).
+		kind = str(context.get(DiceRules.CTX_ROLL_KIND, "attack"))
+		context.erase(DiceRules.CTX_ROLL_KIND)
+	else:
+		_next_roll_kind = "attack"
 	if bool(context.get(DiceRules.CTX_TRAP_ROLL, false)):
 		return   # Both tables get the core trap total. Raw D6 faces belong in the dice history only.
 	var target: int = int(context.get(DiceRules.CTX_TARGET, DiceRules.TARGET_NONE))
@@ -14952,10 +14959,10 @@ func _log_battle_dice(player_name: String, faces: Array, context: Dictionary) ->
 ## Adds a visual dice-roll entry to the log: a header (time, player, formula,
 ## reroll tag), a per-face icon strip (6 down to 1) and, when a success target
 ## is set, the success count.
-func _add_dice_log_entry(player_name: String, faces: Array[int], context: Dictionary, tags: Array[int]) -> void:
+func _add_dice_log_entry(player_name: String, faces: Array[int], context: Dictionary, tags: Array[int], from_peer := false) -> void:
 	if bool(context.get(DiceRules.CTX_TRAP_ROLL, false)):
 		player_name = "Trap"
-	_log_battle_dice(player_name, faces, context)   # Battle Log: who + faces (+ hits) — local AND remote
+	_log_battle_dice(player_name, faces, context, from_peer)   # Battle Log: who + faces (+ hits) — local AND remote
 	var target: int = context.get(DiceRules.CTX_TARGET, DiceRules.TARGET_NONE)
 	var modifier: int = context.get(DiceRules.CTX_MODIFIER, 0)
 	var reroll_mode: int = context.get(DiceRules.CTX_REROLL_MODE, DiceRules.REROLL_NONE)
@@ -16147,7 +16154,7 @@ func _on_remote_dice_rolled(peer_id: int, results: Array, context: Dictionary, t
 	for v: Variant in tags:
 		color_tags.append(int(v))
 
-	_add_dice_log_entry(_peer_display_name(peer_id), faces, context, color_tags)
+	_add_dice_log_entry(_peer_display_name(peer_id), faces, context, color_tags, true)
 
 	# Show 3D dice visualization for remote roll. The 3D tray is shared between
 	# local and remote rolls, so show_faces() respawns the dice and preempts any

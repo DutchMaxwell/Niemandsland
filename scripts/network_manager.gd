@@ -1776,12 +1776,13 @@ func sync_camera_direction(yaw: float, pitch: float, zoom: float) -> void:
 
 
 ## RPC: Sync dice roll event (reliable — everyone must see the result). `tags` carries the
-## per-die colour tag so the mirrored result keeps the sender's colours. Same-version-only
-## (the handshake partitions cross-release play), so the extra arg needs no back-compat shim.
+## per-die colour tag so the mirrored result keeps the sender's colours; `context` carries the
+## sender's evaluation and roll kind, consumed by the receiver from its own copy.
+## Same-version-only (the handshake partitions cross-release play), so the extra arg needs no back-compat shim.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_dice_roll(results: Array, context: Dictionary, tags: Array) -> void:
 	var sender = _get_sender()
-	remote_dice_rolled.emit(sender, results, context, tags)
+	remote_dice_rolled.emit(sender, results, context.duplicate(true), tags)
 
 
 ## RPC: Sync cup composition — the number of dice + their per-die colour tags (die order).
