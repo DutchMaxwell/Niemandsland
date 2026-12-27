@@ -4840,8 +4840,8 @@ static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	return true
 
 
-## The inches the farthest model walked in the open last move: its drops in the ledger since it opened plus the drag in flight;
-## a model with no recorded walk counts its straight distance.
+## Measure every member of a tray at its centre and each loose model at its own base.
+## Count drops since the last move opened plus the current drag, falling back to straight distance.
 static func _walked_in(main, gu: GameUnit) -> float:
 	var last := _last_move(gu)
 	var length_in := func(p: PackedVector2Array) -> float:
@@ -4855,16 +4855,20 @@ static func _walked_in(main, gu: GameUnit) -> float:
 		var id := int(entries[i]["model"])
 		walked[id] = float(walked.get(id, 0.0)) + float(entries[i].get("inches", length_in.call(entries[i]["points"])))
 	var now: Dictionary = main.object_manager.drag_paths()
-	var x := 0.0
+	var pieces := {}
 	for m in (main._solo_combat_unit(gu) as GameUnit).get_alive_models_with_attached():
-		var id := int(m.node.get_meta("network_id", 0))
+		var tray := m.node.get_parent() as RegimentTray
+		pieces[tray if tray != null else m.node] = true
+	var x := 0.0
+	for piece: Node3D in pieces:
+		var id := int(piece.get_meta("network_id", 0))
 		var live_in := 0.0
 		if now.has(id):
-			live_in = main.object_manager.priced_walk_inches(now[id], m.node) \
+			live_in = main.object_manager.priced_walk_inches(now[id], piece) \
 					if main.object_manager.has_method("priced_walk_inches") else float(length_in.call(now[id]))
 		var w: float = float(walked.get(id, 0.0)) + live_in
 		if w == 0.0 and (last["from"] as Dictionary).has(id):
-			w = (last["from"][id] as Vector2).distance_to(Vector2(m.node.global_position.x, m.node.global_position.z)) * METERS_TO_INCHES
+			w = (last["from"][id] as Vector2).distance_to(Vector2(piece.global_position.x, piece.global_position.z)) * METERS_TO_INCHES
 		x = maxf(x, w)
 	return x
 
@@ -5942,8 +5946,11 @@ const STOOD_IN := 0.1
 
 static func _begin_last_move(main, gu: GameUnit, inches: float, rule: String, what: String, step := false) -> void:
 	var from := {}
-	for m in gu.get_alive_models_with_attached():
+	var models := gu.get_alive_models_with_attached()
+	for m in models:
 		from[int(m.node.get_meta("network_id", 0))] = Vector2(m.node.global_position.x, m.node.global_position.z)
+	for tray: RegimentTray in RegimentTray.trays_of(models):
+		from[int(tray.get_meta("network_id", 0))] = Vector2(tray.global_position.x, tray.global_position.z)
 	_sessions[gu.unit_id]["last_move"] = {"rule": rule, "in": inches, "step": step, "from": from, "was": int(gu.unit_properties.get("hit_and_run_round", -1)),
 		"mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	_sessions[gu.unit_id]["dice"] = true
@@ -7148,14 +7155,14 @@ static var _cut: Dictionary = {}
 
 
 ## The host sends the same table again under an open activation: remember where it began. Another table (`gone`) forgets it.
-## A regiment stays where it walked to: the way back knows its models, not their tray.
+## A regiment's way back is that of its tray.
 static func note_cut(main, gone: bool) -> void:
 	if gone:
 		_cut = {}
 		return
 	for id: String in _sessions:
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(id)
-		if gu == null or main.opr_army_manager.regiments.has(id):
+		if gu == null:
 			continue
 		var rows := {}
 		for row in back_rows(gu):
@@ -7178,9 +7185,12 @@ static func restart_cut(main) -> void:
 	var here: Array = gu.get_alive_models_with_attached().filter(func(m: ModelInstance) -> bool:
 		return m.node != null and s["rows"].has(int(m.node.get_meta("network_id", 0))))
 	var from: Array = here.map(func(m: ModelInstance) -> Array: return s["rows"][int(m.node.get_meta("network_id", 0))])
+	var trays: Array = RegimentTray.trays_of(here).filter(func(t: RegimentTray) -> bool: return s["rows"].has(int(t.get_meta("network_id", 0))))
 	_sessions[gu.unit_id] = s.merged({"start_own": here, "start_pos": from.map(func(r: Array) -> Vector3: return r[0]),
+		"start_trays": trays.map(func(t: RegimentTray) -> Array: return [t] + s["rows"][int(t.get_meta("network_id", 0))]),
 		"start_rot": from.map(func(r: Array) -> float: return r[1]), "transcript": []})
-	if has_moved(main, gu):
+	if has_moved(main, gu) or back_rows(gu).any(func(row: Array) -> bool: return row[0].global_position.distance_to(row[1]) > 0.001 \
+			or absf(angle_difference(row[0].rotation.y, row[2])) > 0.001):   # 1 mm, 0.06 degrees: a small turn alone goes back too
 		reset_to_start(main, gu, "")
 	_sessions.erase(gu.unit_id)
 	main._log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % gu.get_name())

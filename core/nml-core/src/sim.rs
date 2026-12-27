@@ -654,7 +654,9 @@ pub fn land_wounds_with(state: &mut State, ti: usize, left: i64, exact: bool, ru
     } else {
         Vec::new()
     };
-    land_wounds_in_order(state, ti, left, order)
+    let left = land_wounds_in_order(state, ti, left, order);
+    crate::caster_group::sync(state, ti, rules_epoch);
+    left
 }
 
 /// `land_wounds_with`'s landing loop over an explicit removal `order` (empty = slot 0 first).
@@ -863,6 +865,7 @@ fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams:
             None => land_deadly_counted(state, ti, 1, x, seams, forced_n),
         };
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -898,6 +901,7 @@ pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut
         }
         left -= 1 - land_wounds_in_order(state, u, 1, vec![i]);
     }
+    crate::caster_group::sync(state, ti, rules_epoch);
     tray.say(|| LogLine { rule: "wound_alloc", category: Category::Combat, side: state.player[ti],
         text: format!("{}: the owner allocates {} wound{}", state.key(ti), alloc.used, if alloc.used == 1 { "" } else { "s" }), detail: None });
     left
@@ -1276,6 +1280,7 @@ fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64
     for &m in &chain {
         state.alive[m] = state.positions[m].len() as i64;
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -2436,6 +2441,7 @@ fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) 
     next.wounds[u].insert(0, back);
     next.positions[u].insert(0, spot);
     next.insert_model_at(u, 0, r);
+    crate::caster_group::inserted_front(next, u);
     next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
     next.alive[u] = next.positions[u].len() as i64;
 }
@@ -14208,6 +14214,11 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
             );
         }
     }
+    if crate::caster_group::commit(state, ci, seams.rules_epoch) {
+        if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
+            cast_say(tray, side, format!("Caster Group: model {} of {} is the caster for the rest of the game.", b + 1, caster));
+        }
+    }
     tray.owner_next(Some(ci));
     let faces = tray.roll(1);
     let hit = crate::dice::faces_to_hits(&faces, target as u8) > 0;
@@ -14684,6 +14695,9 @@ fn tray_spell_damage(
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
     let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
+    if model_landed.is_some() {
+        crate::caster_group::sync(state, ti, seams.rules_epoch);
+    }
     let w = if model_landed.is_some() { 0 } else { w };
     let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
     let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, &shot.deadly_groups), tray) } else { None };
@@ -17750,6 +17764,7 @@ fn resolve_with(
                         // they are lost.
                         let (take, models) = (w.min(next.wounds[si].get(slot).copied().unwrap_or(0)), next.positions[si].len());
                         land_wounds_in_order(&mut next, si, take, vec![slot]);
+                        crate::caster_group::sync(&mut next, si, seams.rules_epoch);
                         if next.positions[si].len() < models {
                             gone.push(m);
                         }
@@ -19319,6 +19334,7 @@ fn resolve_with(
                                 // table lands only landings, so without it the pushed model stayed alive there.
                                 let (at, wounds) = (next.positions[ti].clone(), next.wounds[ti].clone());
                                 land_wounds_in_order(&mut next, ti, take, vec![p.model]);
+                                crate::caster_group::sync(&mut next, ti, seams.rules_epoch);
                                 if let Some(l) = landing_of(&next, ti, &at, &wounds, &tray.dead_slots(ti)) {
                                     tray.land(|| l);   // the push line names the wounds, the table says the loss (as the fall's)
                                 }

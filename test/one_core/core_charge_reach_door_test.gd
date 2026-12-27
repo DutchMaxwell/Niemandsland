@@ -9,6 +9,7 @@ extends GdUnitTestSuite
 
 const IN2M := 0.0254
 const FULL_HEIGHT_WALL := [[Vector2(0.18, -0.60), Vector2(0.18, 0.60)]]
+const NO_BAND := "band_in must be a finite nonnegative number of inches"
 
 
 ## Minimal stub core forwarding header/capture to the real core and answering `charge_reach` with a scripted verdict.
@@ -135,6 +136,84 @@ func _terrain(walls: Array = [], cells: Array = []) -> Dictionary:
 	return {"cells": cells, "sandbox": [], "walls": walls,
 		"cell_params": {"table_size_feet": [4.0, 4.0], "grid_rotation_degrees": 0.0,
 			"grid_size_inches": 3.0, "inches_to_meters": IN2M}}
+
+
+## Why each of the five doors that read a charge distance refuses `band` for `me` against u1 on the board `st`, "" where it reads it.
+func _doors_say(st: Dictionary, band: Variant, epoch: int, me := "u0") -> Dictionary:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var profiles := {}
+	for uid: String in st["units"]:
+		profiles[uid] = st["units"][uid]["profile"]
+	assert_bool(core.set_game_header({"profiles": profiles, "terrain": _terrain(), "knobs": {"rules_epoch": epoch}})).is_true()
+	var h: int = core.capture_plain(st)
+	assert_bool(core.reach_board_adopt(h)).is_true()
+	var to := Vector3(8.0 * IN2M, 0.0, 0.0)
+	var origins := PackedVector3Array()
+	for uid: String in [me, "u2"]:
+		for at: Array in (st["units"][uid]["positions"] if st["units"].has(uid) else []):
+			origins.append(Vector3(at[0], at[1], at[2]))
+	var answers := {
+		"charge_vs_board": core.charge_vs_board(me, "u1", band, epoch),
+		"charge_reach": core.charge_reach(h, me, "u1", band, epoch),
+		"charge_gate": core.charge_gate(h, me, "u1", band, 8.0, Vector3.ZERO, to, true, epoch),
+		"unit_move": core.unit_move(h, me, CoreActivation.CAP_CHARGE, to, "u1", band, false, 40, epoch, false),
+		"charge_close_in": core.charge_close_in(h, me, "u1", origins, band, epoch)}
+	core.release(h)
+	var said := {}
+	for door: String in answers:
+		var why := str(answers[door].get("reason", ""))
+		var about_the_distance := ["band_in must be", "no distance for", "more than one distance", "does not charge with"].any(
+			func(start: String) -> bool: return why.contains(start))
+		said[door] = why if about_the_distance else ""
+	return said
+
+
+func _all_say(why: String) -> Dictionary:
+	return {"charge_vs_board": why, "charge_reach": why, "charge_gate": why, "unit_move": why, "charge_close_in": why}
+
+
+## A charge distance is one number, or one per member of a joined unit ({unit key: inches}); a unit alone may name itself. A
+## table without an entry, with a stranger or with something that is no distance is refused: it never reads as "no limit".
+@warning_ignore("unused_parameter")
+func test_a_distance_the_charge_doors_cannot_read_is_refused(band: Variant, why: String, test_parameters := [
+		[12.0, ""], [12, ""], [{"u0": 12.0}, ""], [{"u0": 12}, ""], [{}, "no distance for u0"],
+		[{"nobody": 12.0}, "nobody does not charge with u0"], [{"u0": 12.0, "nobody": 12.0}, "nobody does not charge with u0"],
+		[{"u1": 12.0}, "u1 does not charge with u0"], [{"u0": -1.0}, NO_BAND], [{"u0": INF}, NO_BAND], [{"u0": "far"}, NO_BAND],
+		["far", NO_BAND], [null, NO_BAND]]) -> void:
+	assert_dict(_doors_say(_board_state(8.0), band, AiActRecorder.rules_epoch)).is_equal(_all_say(why))
+
+
+## The table counts for one attacker at one epoch: exactly the living members of his unit. Nobody is lent another one's distance,
+## also not where all the entries are the same number.
+@warning_ignore("unused_parameter")
+func test_a_table_of_distances_names_exactly_the_living_members(band: Dictionary, epoch: int, hero_lives: bool, why: String,
+		test_parameters := [
+		[{"u0": 12.0, "u2": 16.0}, 248, true, ""], [{"u0": 12.0, "u2": 12.0}, 248, true, ""],
+		[{"u2": 16.0}, 248, true, "no distance for u0"], [{"u0": 12.0}, 248, true, "no distance for u2"],
+		[{"u0": 12.0, "u1": 12.0}, 248, true, "u1 does not charge with u0"],
+		[{"u0": 12.0, "u1": 12.0, "u2": 12.0}, 248, true, "u1 does not charge with u0"],
+		[{"u0": 12.0, "u2": 16.0}, 248, false, "u2 does not charge with u0"], [{"u0": 12.0}, 248, false, ""],
+		[{"u0": 12.0, "u2": 16.0}, 247, true, "u2 does not charge with u0"], [{"u0": 12.0}, 247, true, ""]]) -> void:
+	var st := _board_state(8.0)
+	var hero: Dictionary = (st["units"]["u0"] as Dictionary).duplicate(true)
+	hero.merge({"attached_to": "u0", "positions": [[0.0, 0.0, 1.5 * IN2M]]}, true)
+	hero["profile"].merge({"unit_id": "u2", "name": "u2", "special_rules": ["Hero"]}, true)
+	if not hero_lives:
+		hero.merge({"positions": [], "radii": [], "alive": 0, "wounds": [0]}, true)
+	st["units"]["u0"]["attached"] = ["u2"]
+	st["units"]["u2"] = hero
+	assert_dict(_doors_say(st, band, epoch)).is_equal(_all_say(why))
+
+
+## A member under two spellings of his key has two distances: refused, also where both are the same number.
+@warning_ignore("unused_parameter")
+func test_a_member_named_twice_is_refused(second: float, test_parameters := [[16.0], [12.0]]) -> void:
+	var st := _board_state(8.0)
+	st["units"]["1"] = st["units"]["u0"]
+	st["units"]["1"]["profile"].merge({"unit_id": "1", "name": "1"}, true)
+	st["units"].erase("u0")
+	assert_dict(_doors_say(st, {"1": 12.0, 1: second}, AiActRecorder.rules_epoch, "1")) \
+		.is_equal(_all_say("more than one distance for a member of 1"))
 
 
 func test_core_charge_reach_door_judges_open_wall_and_difficult_corridors() -> void:

@@ -10,7 +10,7 @@ var _room := ""   # empty outside a room, and at a guest until the host's first 
 var _count := 0
 var _attempts := 0               # the full tables this host has sent
 var _building: Dictionary = {}   # peer id -> the attempt it has not reported as standing
-var _newest := ["", 0, 0]        # at a guest: room, count and attempt of the newest full table that came in
+var _newest := ["", 0, 0]        # at a guest: room, count and attempt of the newest table or clear that came in
 
 
 ## The host has a room. The identity is drawn by chance, no clock and no file decides it; a room that is only returned
@@ -41,16 +41,26 @@ func wire() -> Array:
 	return [_room, _count] if known() else []
 
 
-## A full table comes in at a guest. False for one that comes late or a second time: within a room the count and the
-## attempts only grow.
-func arrives(number: Array, attempt: int) -> bool:
-	if number.size() != 2:
-		return true   # it names no table, `take_over` says so
-	if number[0] == _newest[0] and number + [attempt] <= _newest:
-		print("[TableNumber] Older than what came before it, or a copy: %s" % str(number + [attempt]))
+## A full table (its `attempt`, from 1) or a clear (0) comes in at a guest. False for one that names no table, for a clear of
+## another room than the one this guest knows (a full table of another room counts: its host has started the game again), and
+## for one that comes late or a second time: within a room the count and the attempts only grow, and a full table with a count
+## holds the clear of that count already.
+func arrives(number: Array, attempt := 0) -> bool:
+	if number.size() != 2 or (attempt == 0 and place_of(number) < 0) or (number[0] == _newest[0] and number + [attempt] <= _newest):
+		print("[TableNumber] Of no table, of another room, older than what came before it, or a copy: %s" % str(number + [attempt]))
 		return false
 	_newest = number + [attempt]
 	return true
+
+
+## Which table a message was written for, seen from this one: 0 this one, 1 one that is still on its way to this guest,
+## -1 one that is gone, one of another room, or none at all.
+func place_of(number: Array) -> int:
+	if number == wire():
+		return 0
+	if number.size() != 2 or (known() and number[0] != _room):
+		return -1
+	return 1 if not known() or number[1] > _count else -1
 
 
 ## A guest takes over the number that came with the host's table or clear. True when it names another table than the one
@@ -71,6 +81,11 @@ func sent_to(peers: Array) -> int:
 	for peer: int in peers:
 		_building[peer] = _attempts
 	return _attempts
+
+
+## Whether `peer` still builds the newest full table it was sent.
+func builds(peer: int) -> bool:
+	return _building.has(peer)
 
 
 ## A guest reports that the table of `attempt` stands. False for an attempt that a newer one has overtaken.
