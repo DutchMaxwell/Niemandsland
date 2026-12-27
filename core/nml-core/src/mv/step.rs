@@ -2184,7 +2184,7 @@ fn mover_rules(self, state: &State, si: usize, m: &Mover) -> usize {
 }
 
 /// What each mover's way crosses. Flying and Traversal cross other units from `PENDING_EPOCH_JOINED_MOVEMENT` (GF / AoF Core Rules
-/// v3.6.1 p. 13, Flying; army books v3.6.1, Traversal); `held`: the move is held to 6", so Difficult ground is open to everybody.
+/// v3.6.1 p. 2, Flying; army books v3.6.1, Traversal); `held`: the move is held to 6", so Difficult ground is open to everybody.
 fn passages(self, state: &State, si: usize, movers: &[Mover], held: bool) -> Vec<super::close_in::Passage> {
     let crosses = rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_MOVEMENT) && matches!(state.profile(si).game_system.as_str(), "gf" | "aof");
     movers.iter().map(|m| {
