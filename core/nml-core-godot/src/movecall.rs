@@ -271,13 +271,18 @@ fn answer(state: &State, t: &Terrain, land: &Landing) -> VarDictionary {
     d.set("notes", &notes_of(&land.notes));
     // AoF: Regiments: the block's pose after the move (from the block-move epoch), for the table's tray.
     if let Some((u, pose)) = land.pose {
-        let mut block = VarDictionary::new();
-        block.set("unit", &GString::from(state.key(u)));
-        block.set("facing", pose.facing_rad);
-        block.set("anchor", Vector3::new(pose.anchor[0] as f32, pose.anchor[1] as f32, pose.anchor[2] as f32));
-        d.set("pose", &block);
+        d.set("pose", &pose_dict(state, u, &pose));
     }
     d
+}
+
+/// The pose block `u` stands in: `{unit, facing, anchor}`, the anchor the middle of its front edge (world metres).
+pub(crate) fn pose_dict(state: &State, u: usize, pose: &nml_core::state::RegimentPose) -> VarDictionary {
+    let mut block = VarDictionary::new();
+    block.set("unit", &GString::from(state.key(u)));
+    block.set("facing", pose.facing_rad);
+    block.set("anchor", Vector3::new(pose.anchor[0] as f32, pose.anchor[1] as f32, pose.anchor[2] as f32));
+    block
 }
 
 fn notes_of(n: &MoveNotes) -> VarDictionary {

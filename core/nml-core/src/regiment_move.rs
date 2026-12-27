@@ -519,6 +519,8 @@ pub struct ChargeEnd {
     pub via: Pose,
     /// The models of the closing block's row in contact, 0 where nobody closed up.
     pub models: usize,
+    /// The target would have turned and brought more models into contact, but it is Immobile (spec RG-11, RG-16d).
+    pub held: bool,
 }
 
 /// Do block `u`'s frames at `a` and `b` agree within `PLACED_TOL_IN` at every corner?
@@ -584,7 +586,7 @@ fn charge_sides(state: &State, charger: usize, target: usize) -> Vec<Option<Arc>
 /// no flush pair anywhere the charger stays as it came into contact. `Err` when no side can be reached: not offered.
 pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band: impl Into<Band>, target_holds: bool, ground: &Ground) -> Result<ChargeEnd, String> {
     let band = band.into();
-    let (mut touched, mut why) = (None, None);
+    let (mut touched, mut why, mut held) = (None, None, false);
     for side in charge_sides(state, charger, target) {
         let wall = side.and_then(|arc| side_rect(state, target, arc));
         // alone first: stop at a closing as good as the best place along this side
@@ -600,7 +602,7 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
         // every place along the side, blocked or not: fewer models than that and the target may have to turn
         let all = wall.as_ref().and_then(|wall| most_contact(state, charger, Arc::Front, wall));
         let short = alone.as_ref().is_none_or(|(_, c)| all.is_some_and(|all| c.models < all));
-        let turned = side.filter(|_| short && !target_holds).and_then(|arc| {
+        let turned = side.filter(|_| short).and_then(|arc| {
             // what counts is how many of the charger's front models touch, in this end as in the one alone
             let enough = all.map(|models| (models, 0));
             let found = closing_ways(state, charger, target, side, name, band, ground, None, enough, &|there, _| {
@@ -611,15 +613,17 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
         // the help is taken only when the charger's number grows; alone it stands closed up, or else as it came in
         let without = alone.as_ref().map_or_else(|| stood(state, charger, way.path.to).map_or(0, |st| touching(&st, charger, target)), |(_, a)| a.models);
         let fewer = |c: &Closing| c.models > without;
-        if let Some((approach, c)) = turned.filter(|(_, c)| fewer(c)) {
-            return Ok(ChargeEnd { side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, approach });
+        let turned = turned.filter(|(_, c)| fewer(c));
+        held |= target_holds && turned.is_some();
+        if let Some((approach, c)) = turned.filter(|_| !target_holds) {
+            return Ok(ChargeEnd { side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, held, approach });
         }
         if let Some((approach, c)) = alone {
-            return Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, approach });
+            return Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, held, approach });
         }
-        touched.get_or_insert(ChargeEnd { side, charger: way.path.to, target: None, via: way.path.to, models: 0, approach: way });
+        touched.get_or_insert(ChargeEnd { side, charger: way.path.to, target: None, via: way.path.to, models: 0, held, approach: way });
     }
-    touched.ok_or(why.unwrap_or_default())
+    touched.map(|end| ChargeEnd { held, ..end }).ok_or(why.unwrap_or_default())
 }
 
 /// A player's charge that ends where `charger` was `placed` (spec RG-16c; AoF: Regiments Advanced Rules v3.6.1, Charge
@@ -636,7 +640,7 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
     // no contact from the search, which samples its ways: the dropped place is one more, with its own approach and slide
     if answer.as_ref().map_or(true, |a| a.models == 0) {
         if let Some(own) = own_end(state, charger, target, name, band, ground, placed) {
-            return own;
+            return own.map(|end| ChargeEnd { held: answer.as_ref().is_ok_and(|a| a.held), ..end });
         }
     }
     let answer = answer?;
@@ -660,8 +664,8 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
     })?;
     let (approach, c) = found.1.ok_or_else(|| too_few(name))?;
     Ok(match answer.target {
-        Some(_) => ChargeEnd { side: answer.side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, approach },
-        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: c.models, approach },
+        Some(_) => ChargeEnd { side: answer.side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, held: answer.held, approach },
+        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: c.models, held: answer.held, approach },
     })
 }
 
@@ -681,7 +685,7 @@ fn own_end(state: &State, charger: usize, target: usize, name: &str, band: Band,
             (own.models > 0 && best.models <= own.models).then_some(own)
         });
         if let Ok((_, Some((approach, c)))) = found {
-            return Some(Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, approach }));
+            return Some(Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, held: false, approach }));
         }
     }
     more.get().then(|| Err(too_few(name)))
@@ -804,7 +808,7 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
         legs.push(own);
     }
     for v in (0..state.units()).filter(|v| !members.contains(v) && state.alive[*v] > 0 && !state.positions[*v].is_empty()) {
-        let other = &state.roster.keys[v];
+        let other = &state.profile(v).name;
         if crate::regiment::rects_hit(&ends, state, v, OVERLAP_M) {
             return Err(format!("{name}: the block would end on {other}"));
         }
@@ -904,7 +908,7 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
             blocked.get_or_insert(to);
         }
     }
-    let no_way = if turned_in { format!("{name}: found no way onto the charged side of {} within the Charge move", state.roster.keys[target]) } else { refuse(Refusal::PivotLimit) };
+    let no_way = if turned_in { format!("{name}: found no way onto the charged side of {} within the Charge move", state.profile(target).name) } else { refuse(Refusal::PivotLimit) };
     Err(ground_says.or_else(|| blocked.and_then(|to| check(state, charger, name, to, Mode::Charge, band).err())).unwrap_or(no_way))
 }
 
@@ -1157,7 +1161,7 @@ mod tests {
         let mut st = table(10, 0.0, 0.0, 0.0);
         // the block is 5 bases (4.9in) wide and 2 deep (1.97in): turned 90, it reaches 2.46in ahead of its centre
         put(&mut st, 2, 0.0, 2.2);
-        assert!(go(&st, 0.0, 0.0, 90.0, Advance, 6.0).unwrap_err().contains("would end on b"));
+        assert!(go(&st, 0.0, 0.0, 90.0, Advance, 6.0).unwrap_err().contains(&format!("would end on {}", st.profile(1).name)));
         put(&mut st, 2, 2.0, 4.6);
         assert!(go(&st, 0.0, 0.0, 90.0, Advance, 6.0).is_ok());
     }
@@ -1169,7 +1173,7 @@ mod tests {
         // the block is 2 bases deep (-0.98in to 0.98in): a 1in disc at 3in ahead stands 1in clear of start and end
         put(&mut st, 2, 0.0, 3.0);
         for (mode, to) in [(Advance, 6.0), (Charge, 9.0)] {
-            assert!(go(&st, 0.0, to, 0.0, mode, 12.0).unwrap_err().contains("never move through another unit (b)"), "{mode:?}");
+            assert!(go(&st, 0.0, to, 0.0, mode, 12.0).unwrap_err().contains(&format!("never move through another unit ({})", st.profile(1).name)), "{mode:?}");
         }
         // beside the path: the block's side is 2.46in out, the disc's edge 1.04in past it
         put(&mut st, 2, 4.5, 3.0);
@@ -1186,14 +1190,14 @@ mod tests {
         let front = 6.0 + BASE / 2.0 / IN2M; // the front edge after 6in ahead
         put(&mut st, 2, 0.0, front + 0.5 + 1.0);
         let near = go(&st, 0.0, 6.0, 0.0, Advance, 6.0).unwrap_err();
-        assert!(near.contains("ends 0.50\" from b - never within 1\" of another unit unless charging"), "{near}");
+        assert!(near.contains(&format!("ends 0.50\" from {} - never within 1\" of another unit unless charging", st.profile(1).name)), "{near}");
         assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).is_ok());
         put(&mut st, 2, 0.0, front + 1.0 + 1.0);
         assert!(go(&st, 0.0, 6.0, 0.0, Advance, 6.0).is_ok(), "exactly 1in");
         put(&mut st, 2, 0.0, front + 1.0);
         assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).is_ok(), "a charge ends flush");
         put(&mut st, 2, 0.0, front + 1.0 - 0.05);
-        assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).unwrap_err().contains("would end on b"));
+        assert!(go(&st, 0.0, 6.0, 0.0, Charge, 12.0).unwrap_err().contains(&format!("would end on {}", st.profile(1).name)));
     }
 
     /// A drag 0.005in off the ahead line or 0.1 degree past the limit snaps onto the legal pose; 0.02in off does not.

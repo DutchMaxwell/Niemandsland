@@ -1183,8 +1183,8 @@ pub(crate) fn judged_as_block_charge(state: &State, si: usize, seams: Seams, ter
 }
 
 /// The inches that search is given on the activation step, for the check and the landing alike.
-pub(crate) fn block_charge_band_in(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain) -> f64 {
-    allowance(statics, state, si, seams, terrain).charge + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN
+pub(crate) fn block_charge_band_in(statics: &[UnitStatic], state: &State, si: usize, bounding_in: f64, seams: Seams, terrain: &Terrain) -> f64 {
+    allowance(statics, state, si, seams, terrain).charge + bounding_in + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN
 }
 
 /// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
@@ -1198,11 +1198,12 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     use crate::regiment_move::{check, Band, Mode, Pose};
     let us = &statics[state.roster.profile[si]];
     let al = allowance(statics, state, si, seams, terrain);
+    // spec RG-07: the inches rolled at the activation's start (Bounding) are part of every move band
     let (mode, full) = match kind {
         HOLD => (Mode::Hold, 0.0),
-        ADVANCE => (Mode::Advance, al.advance),
-        RUSH => (Mode::Rush, al.rush),
-        CHARGE => (Mode::Charge, al.charge),
+        ADVANCE => (Mode::Advance, al.advance + drop.bounding_in),
+        RUSH => (Mode::Rush, al.rush + drop.bounding_in),
+        CHARGE => (Mode::Charge, al.charge + drop.bounding_in),
         _ => return Check::Refused { reason: "movement mode not declared".to_string() },
     };
     let ((s, c), a, deep) = (pose.facing_rad.sin_cos(), pose.anchor, b.half_extents[1]);
@@ -2312,6 +2313,8 @@ pub struct UnitDelta {
     /// can lose models in the same activation and still step (Hazardous self-wounds land in the volley, `sim.rs`
     /// `land_hazardous_self`, before `tray_hit_and_run`): its survivors ride too. Empty when nothing moved.
     pub positions: Vec<[f64; 3]>,
+    /// AoF: Regiments (spec RG-16d): the pose of a living block that turned or moved, for the table's tray.
+    pub pose: Option<crate::state::RegimentPose>,
     /// P4.0-4d: the table-owned per-activation ledger AFTER — the fatigue flag and the unspent spell
     /// tokens. A plain activation changes neither; carrying them makes a table/core split visible.
     pub fatigued: bool,
@@ -2586,7 +2589,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
         let beat_buffs_left = beat_buffs_left_of(after, u);
         let teleport_used = after.beat_teleported == Some(u);
         let offered: Vec<_> = after.step_offered.iter().filter(|o| o.0 == u && o.2).map(|(_, r, _)| (r.name.to_string(), r.scope.to_string())).collect();
-        if b != a || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
+        if b != a || before.regiment.get(u) != after.regiment.get(u) || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
             || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u] || before.lends[u] != after.lends[u]
             || stamps_changed || pools_changed || !offered.is_empty()
             || before.versatile_pick_mode[u] != after.versatile_pick_mode[u]
@@ -2621,6 +2624,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
                 moved,
                 unknown,
                 positions: if moved { a.clone() } else { Vec::new() },
+                pose: after.regiment.get(u).copied().flatten().filter(|_| before.regiment.get(u) != after.regiment.get(u) && after.alive[u] > 0),
                 fatigued: after.fatigued[u],
                 casts: after.casts[u],
                 lends: after.lends[u],
