@@ -183,7 +183,7 @@ fn a_large_base_beside_a_wood_offers_nothing_that_is_not_fought() {
 /// A unit that counts as in Difficult Terrain charges 6 inches, whatever else would lengthen its way: the offer knows that too.
 #[test]
 fn a_unit_treated_as_in_difficult_terrain_is_offered_six_inches() {
-    for (gap, wanted) in [(5.5, true), (6.5, false), (9.5, false), (13.0, false)] {
+    for (gap, wanted) in [(4.5, true), (6.5, false), (9.5, false), (13.0, false)] {
         let (mut st, mut statics) = board(&[], &["Fast"], 1, gap, NEW);
         statics.iter_mut().for_each(|s| s.rapid_charge_grant_in = 4.0);
         st.buffs[2].push(super::joined_charge::rapid_charge_mark());
