@@ -16,7 +16,7 @@ const ActivationJournal := preload("res://scripts/activation_journal.gd")
 
 var timeout_s := SOLO_REMOTE_SAVE_TIMEOUT_S  # tests shorten it; play never does
 var waiters: Dictionary = {}  # request id -> {"faces": Array, "done": bool}
-var unheard: Array = []  # released while the owner could not hear it: {"req", "slot", "line", "occ"}
+var unheard: Array = []  # released while the owner could not hear it
 var session := "%08x%08x" % [randi(), Time.get_ticks_usec() & 0xffffffff]
 var seq := 0
 
@@ -114,7 +114,11 @@ func request(owner_peer: int, rq: Dictionary) -> Dictionary:
 	var reply: Dictionary = waiters.get(req, {})
 	if not bool(reply.get("done", false)) and not bool(reply.get("aborted", false)):
 		reply["aborted"] = true
-		_send_cancelled(req, int(reply.get("peer", owner_peer)), ActivationJournal.occurrence_of(reply.get("payload", {})))
+		_send_cancelled(
+			req,
+			int(reply.get("peer", owner_peer)),
+			ActivationJournal.occurrence_of(reply.get("payload", {}))
+		)
 	waiters.erase(req)
 	return reply
 
@@ -140,7 +144,9 @@ func release(peer: int = 0) -> void:
 		if peer == 0 or target == peer:
 			if not bool(waiter.get("done", false)) and not bool(waiter.get("aborted", false)):
 				waiter["aborted"] = true
-				_send_cancelled(int(req), target, ActivationJournal.occurrence_of(waiter.get("payload", {})))
+				_send_cancelled(
+					int(req), target, ActivationJournal.occurrence_of(waiter.get("payload", {}))
+				)
 				_keep_if_unheard(int(req), waiter)
 
 
@@ -159,7 +165,14 @@ func _keep_if_unheard(req: int, waiter: Dictionary) -> void:
 	)
 	var said := "%s: %s answered automatically while the link was down%s"
 	var line := said % [rq.get("who", "A unit"), rq.get("purpose", ""), pick]
-	unheard.append({"req": req, "slot": int(waiter.get("slot", 0)), "line": line, "occ": ActivationJournal.occurrence_of(rq)})
+	unheard.append(
+		{
+			"req": req,
+			"slot": int(waiter.get("slot", 0)),
+			"line": line,
+			"occ": ActivationJournal.occurrence_of(rq)
+		}
+	)
 
 
 ## The seat is back: close the card it was left with and say, on both tables, what happened
