@@ -7903,6 +7903,7 @@ var _solo_owner_open: Dictionary = {}      # request id -> true while its card/r
 var _solo_owner_cancel: Dictionary = {}    # request key -> Callable closing its open card/dialog
 var _own_questions := 0                   # numbers the questions this table asks its own player ("own:<n>" in _solo_owner_cancel)
 var _solo_owner_cancelled: Dictionary = {} # request key -> true once request_cancelled closed it
+var _solo_owner_withdrawn: Dictionary = {} # request key -> true: its asker needs no answer any more, for good
 var _solo_owner_active_key := ""           # bound synchronously into the prompt awaited by _rpc_request_roll
 
 ## Forwarding properties: the wire's state keeps its old names for every caller and test.
@@ -8231,8 +8232,9 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		return
 	while _solo_owner_cancelled.has(key):   # asked again before the card a rebuild dropped has ended
 		await get_tree().process_frame
-	if req > 0 and _solo_owner_open.has(key):
-		return   # a duplicate must not open a second card
+	var withdrawn: bool = _solo_owner_withdrawn.has(key) or _solo_owner_withdrawn.has(ActivationJournal.request_key(str(rq.get("rs", "")), req))
+	if req > 0 and (_solo_owner_open.has(key) or withdrawn):
+		return   # a duplicate must not open a second card, nor a late copy one that was cancelled
 	var unit := opr_army_manager.get_game_unit_by_id(str(rq.get("unit", "")))
 	if unit == null or not _solo_i_own_unit(unit):
 		return   # not ours (stale state) — the resolver's timeout fallback covers the loss
@@ -8297,6 +8299,7 @@ func _close_own_questions() -> void:
 func _rpc_request_cancelled(req: int, rs: String, occurrence: String = "") -> void:
 	if req <= 0:
 		return
+	_solo_owner_withdrawn[ActivationJournal.request_key(rs, req, occurrence)] = true
 	var keys: Array = _solo_owner_open.keys() + _solo_owner_cancel.keys()
 	for key in ActivationJournal.matching_keys(keys, rs, req, occurrence):
 		_cancel_remote_question(str(key))
@@ -12843,6 +12846,7 @@ func _show_toast(text: String) -> void:
 ## in object_manager / _unhandled_key_input). Camera/pan/zoom/chat stay usable throughout.
 func _on_session_busy_changed(busy: bool) -> void:
 	if busy:
+		object_manager.end_held_input()
 		_show_peer_busy_banner()
 	else:
 		_hide_peer_busy_banner()
@@ -17144,6 +17148,7 @@ func _request_game_state() -> void:
 
 ## Sync full game state to a specific peer
 func _sync_state_to_peer(peer_id: int) -> void:
+	network_manager.armies_here.erase(network_manager.slot_for_peer(peer_id))   # its player gets this very table
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
 	# #1875: a REMOTE army has no object here, so only its header name is known. Merge it into the
 	# pushed names — without it the guest rebuilds its own tray (and the "AI plays P<n>" row) as "Army".
@@ -17765,7 +17770,7 @@ func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) 
 	_is_army_syncing = true  # pause our presence broadcasts while we build the incoming army (Fix A)
 	print("[ArmySync] Header: '%s' — expecting %d units (player_id=%d)" % [army_name, unit_count, player_id])
 	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": [],
-		"peer": network_manager._get_sender()}
+		"peer": network_manager._get_sender(), "number": network_manager.army_numbers.get(player_id, 0)}
 	# Same overlay as a self-import, so receiving an army looks identical to loading one.
 	_army_panel.open(get_tree(), "stream:%d" % player_id, "LOADING ARMY")
 	# Arm the inactivity timeout: if the host goes silent before the complete RPC, the guest
@@ -17818,7 +17823,6 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	_incoming_armies.erase(player_id)
 	var units: Array = buf.units
 	var object_groups: Array = buf.objects
-	var peer: int = network_manager._get_sender()
 
 	# Tell other peers we are loading so their object move/edit input is gated while we build
 	# the incoming army (mirrors begin_restore/end_restore; cleared after end_restore below).
@@ -17834,7 +17838,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	elif _army_replace_locked(player_id):
 		reason = ARMY_LOCK_REASON
 	if not reason.is_empty():
-		_refuse_army_stream(restore_gen, peer, player_id, reason)
+		_refuse_army_stream(restore_gen, buf, player_id, reason)
 		return
 
 	# 1. Download every model before touching the old army.
@@ -17867,10 +17871,10 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 
 	# 2. Recheck after the download. Remote units have no local OPRArmy.
 	if save_manager.restore_superseded(restore_gen):
-		_stream_panel_done(player_id)
+		_stream_panel_done(player_id, false, buf.number)
 		return
 	if _army_replace_locked(player_id):
-		_refuse_army_stream(restore_gen, peer, player_id, ARMY_LOCK_REASON)
+		_refuse_army_stream(restore_gen, buf, player_id, ARMY_LOCK_REASON)
 		return
 	opr_army_manager.merge_rule_descriptions(rule_descriptions)
 	_note_remote_list_system(units, buf.army_name)
@@ -17907,27 +17911,28 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
 	_refresh_cited_hints()   # after the spawned models register their units, so the resolved system sees them
 
-	_finish_army_stream(restore_gen, player_id)
+	_finish_army_stream(restore_gen, player_id, buf.number, true)
 	print("[ArmySync] Army built for player_id=%d (%d units)" % [player_id, units.size()])
 
 
-func _refuse_army_stream(restore_gen: int, peer: int, slot: int, reason: String) -> void:
-	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [peer, slot, reason])
+func _refuse_army_stream(restore_gen: int, buf: Dictionary, slot: int, reason: String) -> void:
+	push_warning("[ArmySync] Refused army from peer %d for seat %d: %s" % [buf.peer, slot, reason])
 	_show_toast(reason)
-	_finish_army_stream(restore_gen, slot)
+	_finish_army_stream(restore_gen, slot, buf.number, false)
 
 
-func _finish_army_stream(restore_gen: int, slot: int) -> void:
+func _finish_army_stream(restore_gen: int, slot: int, number: int, came: bool) -> void:
 	save_manager.end_restore(restore_gen)
 	network_manager.broadcast_peer_busy(false)
-	_stream_panel_done(slot)
+	_stream_panel_done(slot, came, number)
 
 
-## The army for `slot` no longer loads - unless a new one for that seat is already on its way.
-func _stream_panel_done(slot: int) -> void:
+## The army for `slot` no longer loads - unless a new one for that seat is already on its way. `came`: it stands here now.
+func _stream_panel_done(slot: int, came: bool, number: int = network_manager.army_numbers.get(slot, 0)) -> void:
 	if _incoming_armies.is_empty():
 		_is_army_syncing = false  # nothing arrives any more: resume presence broadcasts (Fix A)
-	if not _incoming_armies.has(slot):
+	if not _incoming_armies.has(slot) and number == network_manager.army_numbers.get(slot, 0):
+		network_manager.army_is_over(slot, came)
 		_army_panel.done("stream:%d" % slot)
 
 
@@ -17960,7 +17965,7 @@ func _abort_import_await(player_id: int) -> void:
 	push_warning("[ArmySync] Import from player_id=%d timed out after %.0fs — aborting, session recoverable" % [player_id, IMPORT_AWAIT_TIMEOUT_SEC])
 	_import_await_guard.clear(player_id)
 	_incoming_armies.erase(player_id)
-	_stream_panel_done(player_id)   # the panel stays for whatever else still loads
+	_stream_panel_done(player_id, false)   # the panel stays for whatever else still loads
 	_show_toast("⚠ Army import from another player timed out — ask them to import again")
 
 
@@ -17980,7 +17985,7 @@ func _drop_streams(say: bool, peer := -1) -> void:
 		if peer == -1 or _incoming_armies[slot].peer == peer:
 			_import_await_guard.clear(slot)
 			_incoming_armies.erase(slot)
-			_stream_panel_done(slot)
+			_stream_panel_done(slot, false)
 			dropped = true
 	if dropped and say:
 		_show_toast("⚠ An army was cut off while arriving — ask them to import again")
