@@ -199,7 +199,7 @@ fn the_computers_step_out_of_a_melee_is_tested() {
 /// The table rolled the test of the charge itself (`Paid`): the moves after the melee are other moves and have their own.
 #[test]
 fn a_paid_charge_does_not_pay_for_the_step() {
-    let paid = Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
+    let paid = Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() };
     // Mines everywhere: "a" charges, moves back and steps. Flying, it leaves the step of "b" alone.
     for (side, pays, want) in [(0, false, vec![30, 30, 30]), (0, true, vec![30, 30]), (2, false, vec![6]), (2, true, vec![6])] {
         let mut g = game(6.0, side);

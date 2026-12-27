@@ -63,7 +63,7 @@ pub mod sim;
 pub mod spell;
 pub mod spell_ev;
 pub mod step;
-pub(crate) mod start_rolls;
+pub mod start_rolls;
 pub mod state;
 mod strike_back_pick;
 pub mod terrain;

@@ -7,24 +7,34 @@ use crate::rng::GodotRng;
 use crate::state::State;
 use crate::unit::{bounding_roll, PlaceSpec, UnitStatic};
 
-/// The rolled inches of each member of a unit.
+/// The rolled inches of a unit: one number, or each bearer's own under his unit key.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct StartInches {
-    /// What everybody has who is not in `own`.
-    all: f64,
-    own: Vec<(usize, f64)>,
+pub struct StartInches {
+    pub unit: f64,
+    pub own: Vec<(String, f64)>,
+}
+
+impl From<f64> for StartInches {
+    fn from(inches: f64) -> Self { StartInches { unit: inches, own: Vec::new() } }
 }
 
 impl StartInches {
-    /// `inches` rolled by the unit `si` itself: its Hero has no part in them where he goes by his own rules.
-    pub(crate) fn of_unit(state: &State, si: usize, inches: f64, rules_epoch: u32) -> Self {
-        if asks_each(state, si, rules_epoch) { StartInches { all: 0.0, own: vec![(si, inches)] } } else { StartInches { all: inches, own: Vec::new() } }
+    /// The inches of the member `u` of the unit `si`. One number is the roll of `si` itself: where the members roll for themselves nobody
+    /// else has a part in it.
+    pub fn of(&self, state: &State, si: usize, u: usize, rules_epoch: u32) -> f64 {
+        let own = |(k, inches): &(String, f64)| (k == state.key(u)).then_some(*inches);
+        let none = !self.own.is_empty() || (u != si && asks_each(state, si, rules_epoch));
+        self.own.iter().find_map(own).unwrap_or(if none { 0.0 } else { self.unit }).max(0.0)
     }
 
-    /// The inches of the member `u`.
-    pub(crate) fn of(&self, u: usize) -> f64 {
-        self.own.iter().find(|(m, _)| *m == u).map_or(self.all, |(_, inches)| *inches)
+    /// The same inches as the rolls of a recorded act.
+    pub(crate) fn traced(&self) -> Vec<crate::io::TracedRoll> {
+        let roll = |unit: Option<String>, inches: f64| crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: inches as i64, unit };
+        let unit = (self.unit > 0.0).then(|| roll(None, self.unit));
+        unit.into_iter().chain(self.own.iter().map(|(k, inches)| roll(Some(k.clone()), *inches))).collect()
     }
+
+    pub fn is_none(&self) -> bool { self.unit == 0.0 && self.own.is_empty() }
 }
 
 /// Does each member of `si`'s unit roll for himself?
@@ -51,7 +61,7 @@ pub(crate) fn roll_each(statics: &[UnitStatic], state: &State, si: usize, rules_
         }
         let faces = rolled.iter().find(|(n, _)| *n == name).map_or(&[][..], |(_, faces)| faces);
         let inches = faces.iter().take(spec.dice.max(1) as usize).sum::<i64>() as f64 + spec.plus;
-        out.own.push((u, inches));
+        out.own.push((state.key(u).to_string(), inches));
         lines.push(format!("{}: {} +{inches:.0}\" on every move band this activation", spec.name, stat(u).name));
     }
     (out, lines)
