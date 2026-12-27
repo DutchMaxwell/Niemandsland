@@ -18,7 +18,7 @@ fn asked(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (
 fn each_member_gets_the_distance_the_gate_reads() {
     for (squad, hero) in [(&[][..], &["Fast"][..]), (&["Fast"], &[]), (&["Fast"], &["Fast"]), (&[], &["Slow"]), (&["Musician"], &[]), (&[], &["Musician"])] {
         let (st, statics, vs) = asked(squad, hero, 1, 13.0, NEW);
-        let gate: Vec<(usize, f64)> = crate::gate::member_charges(&st, &statics, 0, 2).into_iter().map(|(m, _, band)| (m, band)).collect();
+        let gate: Vec<(usize, f64)> = crate::gate::member_charges(&st, &statics, None, 0, 2).into_iter().map(|(m, _, band)| (m, band)).collect();
         // the caller hands over the squad's distance, the inch of a Musician beside it included
         assert_eq!(charge_vs(&statics, &st, 0, 2, gate[0].1, NEW).own, gate, "squad {squad:?}, Hero {hero:?}");
         assert_eq!(asked(squad, hero, 1, 13.0, NEW - 1).2.own, vec![], "squad {squad:?}, Hero {hero:?}, below the epoch");
