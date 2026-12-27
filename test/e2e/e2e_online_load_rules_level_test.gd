@@ -130,7 +130,7 @@ func test_both_tables_play_by_the_same_level(agreed: bool, file_level: int, gues
 	if after == MANUAL:
 		(_cards(QUESTION)[0] as PromptCard).ok_button.pressed.emit()
 		await _t.runner.simulate_frames(2)
-		_receive([{"t": "confirm_rules_automation", "p": {}}], 2)
+		_receive([{"t": "confirm_rules_automation", "p": {"id": _proposals().back().p.get("id", 0)}}], 2)
 	assert_int(_level()).is_equal(AUTOMATIC)
 	var mine := _unit("Mine")
 	assert_bool(await _t.start(mine)).is_true()
@@ -217,7 +217,7 @@ func test_a_seat_a_player_holds_is_no_computer_seat(agreed: bool, test_parameter
 	if not agreed:
 		(_cards(QUESTION)[0] as PromptCard).ok_button.pressed.emit()
 		await _t.runner.simulate_frames(2)
-		_receive([{"t": "confirm_rules_automation", "p": {}}], 2)
+		_receive([{"t": "confirm_rules_automation", "p": {"id": _proposals().back().p.get("id", 0)}}], 2)
 	var mine := _unit("Mine")
 	assert_bool(await _t.start(mine)).override_failure_message("%s" % [_t.lines]).is_true()
 	await _t.end(mine)

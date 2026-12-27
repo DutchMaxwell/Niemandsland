@@ -142,9 +142,9 @@ differs, the End SHALL be dropped and the host SHALL settle the activation as if
 
 ### Requirement: The host settles an interrupted activation once
 When a connection is lost while a guest's activation is open, the host alone SHALL settle it from its own record,
-once: when that guest's table stands again, or 25 seconds after the first loss the host has seen. That time SHALL NOT
-start again. A report that reaches the host together with the end of the time SHALL count. Until then nobody SHALL
-begin another activation, and the host's screen SHALL say whom the table waits for.
+once: when that guest's table stands again, or when the guest is away 25 seconds after the first loss the host has
+seen. That time SHALL NOT start again. A report that reaches the host together with the end of the time SHALL count.
+Until then nobody SHALL begin another activation, and the host's screen SHALL say whom the table waits for.
 
 #### Scenario: The guest closes the game
 - **WHEN** a guest closes the game during their unit's activation, starts it again and joins with the room code after ten seconds
@@ -157,6 +157,20 @@ begin another activation, and the host's screen SHALL say whom the table waits f
 #### Scenario: Both connections, one after the other
 - **WHEN** the guest's connection is lost, ten seconds later the host's as well, and the host is back 28 seconds after the first loss while another guest has kept the room open
 - **THEN** the host settles the activation before anybody can play on, and no new time begins
+
+### Requirement: Who is connected in time is back in time
+A guest whose connection stands again within the 25 seconds is back. The host SHALL wait for the report that their
+table stands, 60 seconds from the return of the connection at the most; a table that has not reported by then counts
+like a guest who is away. A report SHALL count only when it names the newest full table the host has sent to that
+guest.
+
+#### Scenario: A large table takes its time
+- **WHEN** the guest's connection stands again after 20 seconds and their table is built 30 seconds later
+- **THEN** the host has waited for it and settles the activation with the guest there
+
+#### Scenario: A table that never reports
+- **WHEN** the guest's connection stands again after 20 seconds and 60 seconds later their table has not reported
+- **THEN** the host settles the activation as for a guest who stays away
 
 ### Requirement: The relay decides whether the room lives
 A room SHALL be over for everybody whom the relay tells so, whatever time is left elsewhere, and for a participant
@@ -192,8 +206,9 @@ it SHALL count as an effect; wounds from terrain on its own walk SHALL NOT.
 
 ### Requirement: Who is back finishes their attack
 The host's table SHALL finish such an attack from its record. It SHALL ask the attacker for every throw and choice of
-their attack that is still open once the attacker's table stands. When it does not stand at the end of the 25 seconds,
-those throws and choices SHALL NOT be made by anybody.
+their attack that is still open once the attacker's table stands. When the attacker is away at the end of the 25
+seconds, or their table has not reported in its time, those throws and choices SHALL NOT be made by anybody, also when
+the attacker comes back before the attack is finished.
 
 #### Scenario: Half a volley, and the attacker stays away
 - **WHEN** two of three weapons of a guest's unit have killed three models at the host, the connection is lost before the third is thrown, and the guest is not back after 25 seconds
