@@ -2,8 +2,20 @@ extends RefCounted
 ## Test facade for Piece 2c (co-op Ambush arrivals for two human partners + NACHTMAHR on seat 3).
 
 
-static func run_arrivals(main: Node, round_number: int) -> void:
-	await main._solo_alternate_ambush_arrivals(round_number)
+static func run_arrivals(main: Node, round_number: int, open: Dictionary = {}) -> void:
+	await main._solo_alternate_ambush_arrivals(round_number, open)
+
+
+static func take_open_arrivals(main: Node) -> Dictionary:
+	return main._take_open_arrivals()
+
+
+static func note_arrivals(main: Node, round_number: int, last: int, passed: Dictionary,
+		opener: int = 1, last_human_placer: int = 0, human_passed: Dictionary = {}) -> void:
+	if last_human_placer > 0 or not human_passed.is_empty():
+		main._note_arrivals(round_number, last, passed, opener, last_human_placer, human_passed)
+	else:
+		main._note_arrivals(round_number, last, passed, opener)
 
 
 static func deliver_command(main: Node, cmd_type: String, payload: Variant, from_peer: int = 1) -> void:
