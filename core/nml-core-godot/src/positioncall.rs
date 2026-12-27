@@ -63,7 +63,7 @@ pub fn run(input: &VarDictionary, fast: bool, guard: i64) -> Result<VarDictionar
             let mut land = (step::MoveRules { rules_epoch })
                 .charge_move(state, &terrain, si, *target, band, true, fast, guard)
                 .ok_or_else(|| "Stage A charge needs a board and live models".to_string())?;
-            snap_in = land.snap_charge(state, *target, rules_epoch);
+            snap_in = land.snap_charge_on(state, &terrain, si, *target, rules_epoch);
             Some(land)
         }
         _ => return Err("Stage A action kind must be HOLD/ADVANCE/RUSH/CHARGE".into()),

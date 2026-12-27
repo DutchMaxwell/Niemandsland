@@ -15,6 +15,13 @@ const BASE_META := &"ruin_shell_base"
 ## Meta on a batched mesh: its UV2 holds each face's own 0..1 UV (UV holds the baked panel UV).
 const FACE_UV2_META := &"ruin_shell_face_uv2"
 
+## A face's corners, UV and triangles as a QuadMesh of 1 by 1 lays them, facing +Z. Written out and not asked from a QuadMesh:
+## a mesh answers from the graphics card, three waits for every face. A ruin board has hundreds of faces, and beside another
+## program that keeps the card busy these waits added up to a frozen game of more than ten seconds.
+const CORNERS: Array[Vector2] = [Vector2(0.5, -0.5), Vector2(-0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]
+const CORNER_UVS: Array[Vector2] = [Vector2(1, 1), Vector2(0, 1), Vector2(1, 0), Vector2(0, 0)]
+const TRIANGLES: Array[int] = [0, 1, 2, 1, 3, 2]
+
 ## base material -> {"vertex", "normal", "tangent", "uv", "uv2", "index"} arrays of the batched faces.
 var _groups := {}
 
@@ -35,21 +42,16 @@ func add_quad(size: Vector2, pos: Vector3, rot: Vector3, mat: Material) -> void:
 		_groups[base] = {"vertex": PackedVector3Array(), "normal": PackedVector3Array(), "tangent": PackedFloat32Array(),
 			"uv": PackedVector2Array(), "uv2": PackedVector2Array(), "index": PackedInt32Array()}
 	var group: Dictionary = _groups[base]
-	var quad := QuadMesh.new()
-	quad.size = size
-	var arrays := quad.get_mesh_arrays()
 	var xf := Transform3D(Basis.from_euler(rot), pos)
 	var first: int = group.vertex.size()
-	var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
-	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-	for i in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
-		group.vertex.append(xf * arrays[Mesh.ARRAY_VERTEX][i])
-		group.normal.append((xf.basis * arrays[Mesh.ARRAY_NORMAL][i]).normalized())
-		var t := xf.basis * Vector3(tangents[i * 4], tangents[i * 4 + 1], tangents[i * 4 + 2])
-		group.tangent.append_array([t.x, t.y, t.z, tangents[i * 4 + 3]])
-		group.uv.append(uvs[i] * uv_scale + uv_offset)
-		group.uv2.append(uvs[i])
-	for index: int in arrays[Mesh.ARRAY_INDEX]:
+	var along := xf.basis.x
+	for i in CORNERS.size():
+		group.vertex.append(xf * Vector3(CORNERS[i].x * size.x, CORNERS[i].y * size.y, 0.0))
+		group.normal.append(xf.basis.z.normalized())
+		group.tangent.append_array([along.x, along.y, along.z, 1.0])
+		group.uv.append(CORNER_UVS[i] * uv_scale + uv_offset)
+		group.uv2.append(CORNER_UVS[i])
+	for index in TRIANGLES:
 		group.index.append(first + index)
 
 

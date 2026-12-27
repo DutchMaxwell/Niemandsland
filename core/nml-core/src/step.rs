@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn need_roll_carries_only_landings_before_the_starve() {
         use crate::landing::LandedModel;
-        let landing = |unit: usize| Landing { unit, models: vec![LandedModel { at: [1.0, 0.0, 2.0], slot: 0, wounds_left: 0, dead: true }], loss_line: false, moved_to: Vec::new() };
+        let landing = |unit: usize| Landing { unit, models: vec![LandedModel { at: [1.0, 0.0, 2.0], slot: 0, wounds_left: 0, dead: true }], loss_line: false, moved_to: Vec::new(), pose: None };
         let run = |t: &mut Tray| {
             t.land(|| landing(0));
             let faces = t.roll(1);
