@@ -899,7 +899,7 @@ static func _release_unit_anchor(occupied: Dictionary, anchors: Dictionary, unit
 
 ## Clamp wounds to the pool, apply casualties (back rank first, AoF:R v3.5.1 p.9),
 ## re-rank the block and refresh the counter. Callers handle undo.
-## Local edits broadcast once. Restoring a snapshot or receiving a peer's
+## Local edits broadcast once. Receiving a peer's
 ## counter and picks must pass false to avoid sending the state back.
 ## `said`: the rules core has logged this loss, and that line travels. The table that receives the counter logs none of its own.
 func apply_regiment_wounds(regiment: Regiment, wounds_taken: int, picked = null, broadcast: bool = true, said := false) -> void:
