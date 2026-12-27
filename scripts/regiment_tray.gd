@@ -233,7 +233,8 @@ func restore_saved_slots(host: GameUnit, saved: Dictionary) -> void:
 		start_models = int(count)
 	measure_saved_slots(host, collect_members(host), false)
 	var front = saved.get("anchor")
-	if use_front and front is Array and front.size() == 3 and front.all(func(n): return n is float or n is int):
+	if use_front and front is Array and front.size() == 3 \
+			and front.all(func(n): return n is float or n is int):
 		var anchor := Vector3(front[0], front[1], front[2])
 		var depth := (anchor - global_position).dot(facing_dir())
 		if is_finite(depth) and depth > 0.0 and not is_equal_approx(depth, _half_depth_m):
