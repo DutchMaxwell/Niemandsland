@@ -1010,11 +1010,26 @@ fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Opt
     }
     let mut all = state.clone();
     for h in state.attached[si].clone() {
+        let (own_len, hero_len) = (all.positions[si].len(), all.positions[h].len());
         let at = std::mem::take(&mut all.positions[h]);
         all.positions[si].extend(at);
         let radii = std::rc::Rc::make_mut(&mut all.radii);
         let base = std::mem::take(&mut radii[h]);
         radii[si].extend(base);
+        let own_t = all.base_turns.get(si).map_or(0, Vec::len);
+        let hero_t = all.base_turns.get(h).map_or(0, Vec::len);
+        if own_t > 0 || hero_t > 0 {
+            if all.base_turns.len() < all.radii.len() {
+                std::rc::Rc::make_mut(&mut all.base_turns).resize(all.radii.len(), Vec::new());
+            }
+            let turns = std::rc::Rc::make_mut(&mut all.base_turns);
+            let mut merged = std::mem::take(&mut turns[si]);
+            merged.resize(own_len, 0.0);
+            let mut hero = std::mem::take(&mut turns[h]);
+            hero.resize(hero_len, 0.0);
+            merged.extend(hero);
+            turns[si] = merged;
+        }
     }
     Some(all)
 }

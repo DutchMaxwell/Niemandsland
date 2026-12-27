@@ -226,3 +226,29 @@ func test_state_from_plain_is_a_copy() -> void:
 	(back["units"]["Grunts"] as Dictionary)["positions"][0] = Vector3(9, 9, 9)
 	assert_int(int((state["units"]["Grunts"] as Dictionary)["alive"])).is_equal(1)
 	assert_that((state["units"]["Grunts"] as Dictionary)["positions"][0]).is_equal(Vector3.ZERO)
+
+
+## M6: from PENDING_EPOCH_TURNED_OVAL_BASE (240) capture writes each living oval model's turn, slot-aligned
+## with radii; below it, or for a non-oval base, the key is absent.
+func test_capture_writes_base_turns_only_for_oval_bases_from_epoch_240() -> void:
+	var epoch0: int = AiActRecorder.rules_epoch
+	var oval := _unit(1, [Vector3.ZERO, Vector3(2.0 * IN2M, 0, 0)], "Oval")
+	oval.unit_properties.merge({"base_is_oval": true, "base_width_mm": 60, "base_depth_mm": 35}, true)
+	(oval.models[0] as ModelInstance).node.rotation.y = 0.25
+	(oval.models[1] as ModelInstance).node.rotation.y = -0.75
+	var square := _unit(2, [Vector3(10.0 * IN2M, 0, 0)], "Square")
+	square.unit_properties.merge({"base_is_square": true, "base_width_mm": 25, "base_depth_mm": 25}, true)
+	(square.models[0] as ModelInstance).node.rotation.y = 0.7
+	var army := _army([oval, square])
+	AiActRecorder.rules_epoch = BattleSim.TURNED_OVAL_BASE_EPOCH - 1
+	var old := BattleSim.capture(army)
+	assert_bool((old["units"]["Oval"] as Dictionary).has("base_turns")).is_false()
+	assert_bool((old["units"]["Square"] as Dictionary).has("base_turns")).is_false()
+	AiActRecorder.rules_epoch = BattleSim.TURNED_OVAL_BASE_EPOCH
+	var state := BattleSim.capture(army)
+	AiActRecorder.rules_epoch = epoch0
+	assert_array((state["units"]["Oval"] as Dictionary).get("base_turns", []) as Array).is_equal([0.25, -0.75])
+	assert_bool((state["units"]["Square"] as Dictionary).has("base_turns")).is_false()
+	var plain := BattleSim.state_to_plain(state, false)
+	assert_array((plain["units"]["Oval"] as Dictionary).get("base_turns", []) as Array).is_equal([0.25, -0.75])
+	assert_bool((plain["units"]["Square"] as Dictionary).has("base_turns")).is_false()
