@@ -8,7 +8,7 @@ use crate::mv::step::{Landing, MoveNotes, MoveRules, Mover};
 
 /// Squad "a" (two models) and its Hero "ah" side by side, one enemy "b" that never dies `gap` inches in front of the member `front`.
 /// The rules are read from the High Elves' book.
-fn facing(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
+pub(super) fn facing(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
     facing_of("aof", "high_elves", squad, hero, front, gap, epoch)
 }
 
