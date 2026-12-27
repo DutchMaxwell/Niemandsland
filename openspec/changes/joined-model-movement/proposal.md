@@ -10,11 +10,15 @@ player activates one unit, but needs to know what each of its models can do.
 
 - For 0.3.18, give each living model its own inches, route, charge contact and optional moves. Apply the same rule
   whichever side of the join supplies the ability. Keep the unit's action, shared conditions and final coherency.
-- Check Difficult Terrain for the whole move. Once it applies, even the fastest companion has a six-inch ceiling.
+- Limit everyone to 6 inches per move when a model without Flying or Strider moves through Difficult Terrain.
+  Keep the unit's normal Dangerous Terrain test and wound allocation when a non-flyer triggers it.
+- Correct the final charge route across intervening units for plain flyers and Traversal bearers too.
+- Resolve activation moves by rule name and follow-ups by participant. Preserve the distinction between
+  moving and placing a model. Keep unit-wide grants such as Musician unit-wide.
 - Show the same remaining distance and legal path on both tables that the rules core accepts. Give the computer
   the same limits. Record who moved, the shared choices and dice, and why a limit applied.
-- Preserve recorded play across rules epochs 248 and 249. The [design](design.md) separates the ruling from
-  questions about the interaction of specific rules.
+- Preserve earlier recordings at 248 (`PENDING_EPOCH_JOINED_MOVEMENT`) and 249
+  (`PENDING_EPOCH_JOINED_EXTRA_MOVES`). The [design](design.md) lists the printed names and worked examples.
 
 ## Capabilities
 
@@ -31,7 +35,8 @@ None.
 
 Firefight and Skirmish have no joined Hero. Regiments moves a block as one. None changes here. This change does
 not redefine joining, grant sources, the strength of the computer's search, wound allocation or the action on
-which a rule is offered. In particular, opening the activation move on Hold is a separate change.
+which a rule is offered. Opening the activation move on Hold is separate at 250 (`PENDING_EPOCH_BOUNDING_ON_HOLD`).
+Attack resolution for joined models and the application of Repel are outside this change.
 
 ## Impact
 

@@ -15,8 +15,33 @@ A **leg** runs between successive points on one model's trail. A **snap** closes
 
 The examples use the 3.6.1 movement, terrain, melee and special rules of both games and the corresponding army
 book abilities. Distances are in inches. H is the Hero and S is each relevant squad model. Pairs always give
-**H then S**. Swap the rule while keeping the geometry legal, except where a refusal is the point. Examples
-marked Q illustrate the open recommendations at the end. Those readings still need confirmation.
+**H then S**. Swap the rule while keeping the geometry legal, except where a refusal is the point. Each row below groups
+names by effect. Keep distinct names for grants and rolls. Enhancements replace the matching effect.
+
+| Printed names | Effect in inches |
+| --- | --- |
+| Fast, Slow | Add or subtract 2 on Advance and 4 on Rush or Charge for the bearer. |
+| Swift | Ignore Slow on that model. |
+| Grounded Speed | Add 2 and 4 for bearers when the unit meets the terrain majority at activation. |
+| Agile, Scurry, Lustbound | Add 1 on Advance and 2 on Rush or Charge. |
+| Enhanced Agile, Enhanced Scurry, Enhanced Lustbound | Raise those bonuses to 2 and 4. |
+| Musician (Age of Fantasy) | Add 1 on move actions for the entire unit, including its Hero. |
+| Flying | Pass through terrain and units. Ignore personal terrain exposure. |
+| Traversal | Pass through friendly and enemy units. |
+| Strider | Ignore personal Difficult Terrain exposure. |
+| Versatile Reach | Pick one benefit at activation for all bearers, 4 more shooting range or 2 more charge distance. |
+| Highborn, Royal Legion | Add 4 when shooting and 2 when charging. |
+| Enhanced Highborn, Enhanced Royal Legion | Raise those bonuses to 8 and 4. |
+| Bounding | At activation move up to D3 + 1. |
+| Nimble, Rapid Blink, Wave-Step, Wolfborn | At activation move up to D3. |
+| Enhanced Nimble, Enhanced Rapid Blink, Enhanced Wave-Step, Enhanced Wolfborn | Use 2D3 for the corresponding move. |
+| Vanguard, Drakesworn, Fanatic | After deployment place within 9, more than 9 from non-Vanguard enemies. |
+| Teleport | Place within 3 on Advance or Charge, 6 on Rush. |
+| Ethereal | Place within 6 and reduce personal Advance, Rush and Charge by 6 for this activation. |
+| Hit & Run, Guerrilla, Harassing | Move up to 3 after shooting or being in melee. |
+| Hit & Run Shooter | Move up to 3 after shooting only. |
+| Hit & Run Fighter | Move up to 3 after being in melee only. |
+| Enhanced Hit & Run, Enhanced Guerrilla, Enhanced Harassing | Raise the step to 6 if most models in the unit have the matching base rule. |
 
 ## Ordinary movement
 
@@ -29,12 +54,14 @@ then the same pair for S. Charge uses the Rush figure before charge-only changes
 | --- | --- | --- |
 | Fast | 8/16 and 6/12 | 6/12 and 8/16 |
 | Slow, printed or from an item | 4/8 and 6/12 | 6/12 and 4/8 |
-| Agile | 7/14 and 6/12 | 6/12 and 7/14 |
-| Agile with Enhanced Agile | 8/16 and 6/12 | 6/12 and 8/16 |
-| Scurry | 7/14 and 6/12 | 6/12 and 7/14 |
-| Scurry with Enhanced Scurry | 8/16 and 6/12 | 6/12 and 8/16 |
+| Agile, Scurry or Lustbound | 7/14 and 6/12 | 6/12 and 7/14 |
+| Same with its matching enhancement | 8/16 and 6/12 | 6/12 and 8/16 |
+| Musician in Age of Fantasy | 7/13 and 7/13 | 7/13 and 7/13 |
 | Swift when both have Slow | 6/12 and 4/8 | 4/8 and 6/12 |
 | Grounded Speed with a majority near terrain | 8/16 and 6/12 | 6/12 and 8/16 |
+
+A grant covering the bearer and its unit includes both sides of the join. Count Musician once, including
+when the recorded allowances already contain the bonus.
 
 An item that supplies Slow affects its wearer even among identical squad models with different equipment.
 Two sources of Slow still mean one Slow. Swift can suppress that name on the same bearer. A separate Speed
@@ -56,22 +83,29 @@ footprint, table edge, clear ground, other bases and the distance required from 
 | --- | --- | --- |
 | Flying, 4 across a wall and a unit, clear rest | H may cross, S must go round | S may cross, H must go round |
 | Traversal, 4 through another unit | H may cross, S must go round | S may cross, H must go round |
-| Strider, bearer alone crosses Difficult over 8 inches (Q1) | H can go 8, S retains 12 | S can go 8, H retains 12 |
-| Flying, same Difficult route (Q1) | H can go 8, S retains 12 | S can go 8, H retains 12 |
+| Strider, bearer alone crosses Difficult over 8 inches | H can go 8, S retains 12 | S can go 8, H retains 12 |
+| Flying, same Difficult route | H can go 8, S retains 12 | S can go 8, H retains 12 |
+
+The same passage rules apply to a plain unit. Flying already clears walls in close-in. The final
+route check still treats intervening units as obstacles even for Flying and Traversal. Task 1.4
+corrects this for plain and joined units together. For a joined unit ask each mover separately.
 
 Traversal leaves walls and both terrain effects intact. Strider changes only Difficult Terrain. Flying also
 ignores Dangerous Terrain. No passage rule grants a resting place inside a wall or another base.
 
-**Difficult Terrain.** One model in the terrain or crossing it caps the entire unit at 6 in total for that
-move. Check every starting footprint and every leg. Under Q1 a single unprotected model in
-or crossing Difficult binds everyone, including a Strider or flyer on clear ground. Thus a plain squad model
-entering after 5 limits its flying or Strider Hero to 6. A plain Hero starting inside does the same to the
-entire flying or Strider squad. Two models may each go 6. Their inches are never added together. A Slow Advance
+**Difficult Terrain.** A model without Flying or Strider moving through the patch imposes a 6-inch
+ceiling on every member for that move. Count the first step out of a patch. A stationary base inside
+triggers nothing. A plain Hero can stay there while a flying or Strider squad travels 8 on a coherent route.
+If the Hero walks even 0.5 there, the squad too must stop by 6. Reverse the rules and a stationary plain
+squad permits the Hero's 8, but any squad member walking through the patch caps the Hero at 6.
+Each separate move checks its own ceiling. A 6-inch Charge through the patch leaves a later Hit & Run
+step its own 3. A Nimble step of 2 through it leaves a subsequent Rush through it up to 6. A placement
+crosses no terrain. Two models may each go 6. Their inches are never added together. A Slow Advance
 still ends by 4. Picking up again or leaving the patch cannot restart the allowance. If someone has gone 7,
 refuse a later leg that would introduce the cap unless the earlier path is revised. Apply the same test to a
 simultaneous proposal regardless of model order.
 
-**Dangerous Terrain (Q2).** Separate the trigger from the size of the test. For each move that calls for a test,
+**Dangerous Terrain.** Separate the trigger from the size of the test. For each move that calls for a test,
 collect exposed bases from their actual paths. Also check those activating in danger, even on a stationary Hold.
 Ignore a flyer's exposure. A Strider or Traversal model still counts. If the set is empty, roll nothing.
 Otherwise make one unit test for that event, counting remaining wounds across all living members once. Each 1
@@ -82,15 +116,20 @@ Take H with 2 wounds left out of 3 and two squad models with 1 each. H flying ac
 causes no roll. A squad model walking across either or both triggers 4 dice. Swap Flying to S and a crossing
 by S alone costs zero dice, while H standing in danger at activation triggers 4. With Strider or Traversal
 instead, either side crossing triggers 4. Two 1s on those four dice give two wounds before protection.
+Allocate normally, Hero last. The plain Hero's walk can therefore kill a flying squad member. With Flying
+on H, a plain squad member's walk still puts H's remaining wounds in the count.
 
 ## Charge and melee
 
-Use the bases of the declared target. Under Q7 offer a charge when at least one attacker can make legal contact within
+Use the bases of the declared target. Offer a charge when at least one attacker can make legal contact within
 its own allowance and the unit can finish coherently. A short straight gap through a blocked route is insufficient.
 Measure from the actual positions after any legal optional step. Recheck on a changed route and at the drop.
 Do not mix one attacker's gap with another's reach. For Versatile Reach, make one choice for the activation. The
 charge choice adds 2 only to bearers. The shooting choice instead extends their 18-inch shot to 22 while plain
 companions keep 18. Swap H and S and the extended shot switches sides.
+Highborn and Royal Legion require no choice. With either on H the shooting ranges are (22, 18) and
+charge limits (14, 12). On S they become (18, 22) and (12, 14). With the matching enhancement those
+pairs become (26, 18) and (16, 12) or (18, 26) and (12, 16). Never rely on a future roll or placement.
 
 - At a clear 13-inch gap, H with Versatile Reach can pay 12.75 and snap 0.25 out of 14. S spends up to 12
   and can finish short. Reverse the rule and S can make that contact while H stops by 12. If the sole open
@@ -112,24 +151,29 @@ companions keep 18. Swap H and S and the extended shot switches sides.
 Keep non-bearers fixed, including for collisions and coherency. Check the whole proposed result before applying
 it. A refused attempt changes no positions, costs or uses. Keep any roll already committed.
 
-**At activation.** Offer the Bounding family once if a live bearer qualifies. Declining before acceptance rolls
-nothing. Acceptance fixes one roll for the unit. On a D3 of 2, Bounding gives up to 3, while Nimble, Rapid
-Blink, Wave-Step and Wolfborn each give up to 2. Thus the limits H then S are (3, 0) or (0, 3) for Bounding,
-and (2, 0) or (0, 2) for each other name. With Bounding on H and Nimble on S they are (3, 2), reversed to
-(2, 3) on exchange. Q3 covers enhancements and overlapping names. Each eligible base can take its step once.
-Do not add spent inches to the ordinary walk or turn unused inches into someone else's charge distance.
+**At activation.** For each living bearer select the same name as for a plain unit before rolling.
+Bounding wins, otherwise use the longest reach under the existing selection order. A model with Bounding
+and enhanced Nimble uses Bounding alone. Offer each selected name separately. Declining a name spends no
+dice. Everyone using that name shares its roll. If that name needs two dice, ordinary bearers use the first
+and enhanced bearers use both. Each model gets at most one step.
 
-Use the separate activation timing change for Hold. At that boundary this offer precedes every action, including
+With Bounding rolling 2 and Nimble rolling 1 independently, H with Bounding and S with Nimble get (3, 1).
+Exchange the names for (1, 3). Two Nimble squad members both get 1. For each D3 name other than Bounding, a roll of 2
+gives (2, 0) or (0, 2). With the matching enhancement and dice 2 and 3 the limits are (5, 0) or (0, 5).
+The step has its own distance. Spare inches cannot extend an ordinary walk or charge.
+
+Use the separate activation timing change for Hold. At that boundary each offer precedes every action, including
 Hold, unless the unit is Shaken. A Shaken unit stays idle. A player can skip the step or use less than the roll.
-Reopening a preview or returning to the same committed decision cannot give a second throw.
+Reopening a preview or returning to the same committed decision cannot give a second throw for the same name.
 
-**Vanguard.** After deployment, offer the second placement to eligible bases once. Measure each from its own
+**Vanguard, Drakesworn and Fanatic.** After deployment, offer the second placement to eligible bases once.
+Measure each from its own
 deployed footprint. H can take an 8-inch placement with S fixed. Swap the rule and S can take 8 with H fixed.
 For example, line up nine touching 1-inch bases. Start H just alongside the first and finish alongside the
 last, 1 inch from the row measured centre to centre. In reverse translate the row 8 along its length so that
-the opposite end now stands beside H. The whole base must fit within 9 of its old position (Q4).
+the opposite end now stands beside H. The whole base must fit within 9 of its old position.
 A final gap of exactly 9 to a non-Vanguard enemy fails. A gap of 9.1 passes that check.
-Keep the existing enemy filter, Scout restrictions and mission gates. No ordinary move or round
+Keep the existing classification of a mixed enemy, the enemy filter, Scout restrictions and mission gates. No ordinary move or round
 use is spent at setup.
 
 **Teleport and Ethereal.** Use a placement before attacking, at most once per activation for each eligible
@@ -140,20 +184,26 @@ clearance checks. Examples assume a clear, coherent finish.
 - Teleport on Advance or Charge allows a placement of 3, on Rush 6. With the Hero alone the placement limits
   are (3, 0) or (6, 0). With the squad alone they are (0, 3) or (0, 6). No walk is debited. A 3.1 placement
   on Advance fails. Hold supplies no Teleport.
-- Ethereal allows a placement up to 6. After a successful placement of 2, ordinary Advance limits become
+- Ethereal allows a placement wholly within 6, even on Hold. If a bearer also has Teleport, choose
+  one placement for that activation. On Hold a 5-inch placement by H alone or S alone preserves Hold
+  and stationary benefits for both. After a successful placement of 2, ordinary Advance limits become
   (0, 6) or (6, 0), and Rush or Charge limits (6, 12) or (12, 6). Deduct 6 from the mover's ordinary
   allowance only once. Choosing Later preserves the earlier trail. A bearer already 7 into a plain Rush
-  cannot now pay, while one 5 into it can land and has at most 1 left (Q4). A blocked landing costs nothing.
+  cannot now pay, while one 5 into it can land and has at most 1 left. Apply the cost before any terrain ceiling.
+  A blocked landing costs nothing.
   Neither ability grants a free charge snap.
 
-**Hit & Run.** After shooting or taking part in melee, including as defender, a surviving eligible bearer
-may move up to 3. Hit & Run Shooter opens only after shooting. A volley that misses still counts. Under Q5,
-when H alone qualifies and fires, limits are (3, 0). When the squad alone qualifies and fires, they are
-(0, 3). If one squad model takes 2 and a second declines, the first has spent its use for the round and
-the second retains its own. A later melee cannot reopen a spent Hit & Run. Shooter alone gives (0, 0) after
-melee in either arrangement. A dead bearer's use cannot pass to a survivor. Preserve the majority condition
-of Enhanced Hit & Run. With two qualifying models out of three and the enhancement active, their limit is 6
-and the third stays put. One out of three with Hit & Run still gets the ordinary 3.
+**Hit & Run and related steps.** A surviving bearer must itself have shot, even if it missed, or have
+been in melee, even as a defender declining to strike back. Apply the trigger printed for that name.
+When only H fired and has Hit & Run Shooter, limits are (3, 0). Exchange roles for (0, 3). If only
+a neighbour fired, both are zero. Hit & Run Fighter gives (0, 0) after shooting and (3, 0) or (0, 3)
+after melee. Hit & Run, Guerrilla and Harassing permit either trigger. One positive step spends all
+these permissions on that bearer for this round. If one squad model takes 2 and a second declines, the first has spent
+its use for the round and the second retains its own. A later melee cannot reopen a spent Hit & Run.
+Hit & Run Shooter alone gives (0, 0) after melee in either arrangement. A dead bearer's use cannot pass to a survivor.
+Preserve the majority condition for each matching enhancement. When both squad members qualify out of
+three and the enhancement applies, each may go 6 while the Hero stays put. If H and one squad model
+qualify instead, both get 6 while the other squad model stays put. One out of three with Hit & Run still gets the ordinary 3.
 
 ## Action, movement and charge
 
@@ -170,7 +220,10 @@ Remember the declared action, each actual journey and the unit's completed charg
 - Once H alone makes contact at 13, or S alone does so, the unit has charged. Apply charge conditions to
   eligible participants with their own rules and melee reach. A model 4 away cannot strike merely because
   its unit charged. A refused charge confers no charge effect. Defender close-in cannot turn the defender
-  into the charger. Q6 addresses placements and the distinction between charging and touching.
+  into the charger. A model 2 away can still fight if its melee reach permits it.
+- A manual move or a rule that moves a model counts. Setup and placements do not. Teleport by H for 3
+  with S still, or by S for 3 with H still, leaves the unit stationary. A subsequent 1-inch walk by
+  the other member marks that model and the unit as moved. The placed model itself still counts as stationary.
 
 ## From the first preview to the recorded move
 
@@ -183,7 +236,8 @@ On Advance with Fast H and Slow S, let H take two legs of 2 and 1 while S waits.
 Undo the last leg for (6, 4), redo it and rejoin the table for (5, 4). A rigid drag of both for 5 on clear
 ground trims to 4, while H alone can still spend 5 if coherency permits. Swap the traits and walk S instead
 for (4, 5). Only the models in the hand constrain a rigid translation by their personal remainders. A fixed
-model still matters for collision, terrain limits and coherency. If a wall first stops the plain model at 2
+model still matters for collision, coherency and any terrain limit already triggered.
+If a wall first stops the plain model at 2
 on a 4-inch path, moving both stops there, moving only the flyer can reach 4 in either arrangement.
 
 The computer can try fewer routes. It must submit each candidate to the same checks, including the actual
@@ -205,19 +259,19 @@ seats. On undo or reconnect restore the corresponding authoritative state, inclu
 each applied rule, its recipient, choice, distance or roll and consequence in the battle log. A preview must
 not consume randomness or emit a second resolution.
 
-Both rules epochs ship in 0.3.18. The proposed division follows the two kinds of movement.
+The pending constants for 0.3.18 are as follows.
 
-| Recording | Behaviour in the two games for a joined unit |
-| --- | --- |
-| Through 247 | Retain the former movement, including any earlier corrections already active at that stamp. |
-| 248 | Tasks 1.1–1.5 change ordinary allowances, routes, terrain and charges. Extra moves still use their earlier rules. |
-| 249 | Tasks 2.1–2.5 also change activation moves, setup, placements and follow-ups by bearer. |
-| 250 | The separate activation timing change opens the family on Hold. Retain the previous action gates below it. |
+| Rules epoch | Pending constant | Effect in these two games |
+| --- | --- | --- |
+| 248 | `PENDING_EPOCH_JOINED_MOVEMENT` | Ordinary moves and charges by bearer, plus the plain close-in correction in task 1.4. |
+| 249 | `PENDING_EPOCH_JOINED_EXTRA_MOVES` | Extra moves and placements by bearer. |
+| 250 | `PENDING_EPOCH_BOUNDING_ON_HOLD` | Separate timing change allowing activation moves on Hold. |
 
 Read the recording's epoch before resolving grants for movement, drawing dice or writing state. Below each
 boundary replay the affected behaviour byte for byte, including positions, random sequence and log. Keep
-the earlier final-step terrain and corrected-route checks at their own boundaries. Outside these two games
-or without a join, keep the existing movement for each epoch.
+the earlier final-step terrain and corrected-route checks at their own boundaries. Keep other systems unchanged.
+For plain units preserve the existing movement apart from the stated
+close-in correction and separate Hold timing change.
 
 - **One-way door once recorded.** Tasks 1.1, 1.2 and 1.4 affect legal actions, contact, casualties and all later
   dice in joined games. Tasks 2.1, 2.2, 2.3 and 2.5 affect the setup position, use history and subsequent attacks.
@@ -225,40 +279,3 @@ or without a join, keep the existing movement for each epoch.
 - **Two-way door.** Tasks 1.3, 1.5 and 2.4 affect advice, search and placement on either seat. They can be replaced
   independently while the accepted move and recorded answer stay the same. A stale ring or a lost fixed base
   can still mislead a player, so compare both tables and the computer with the committed result.
-
-## Open questions and recommendations
-
-The individual bearer, the unit ceiling and final coherency are settled. The following readings of interactions
-are proposals. Confirm them before implementing the affected cases.
-
-1. **Which contact counts for Difficult Terrain, and for how long?** The literal unit trigger could count even
-   a lone Strider or flyer. Recommend honouring that base's exemption when identifying a trigger. Once another
-   model triggers the limit, cap even exempt companions. Count all legs and corrections of a single move
-   together. Treat a separately granted move as a fresh move with its own terrain check, but keep the same ceiling
-   across pickups within one move. For a placement check the destination, not the gap crossed. A walk starting there
-   is subject to the usual starting check.
-2. **Whose wounds count for danger?** The crossing is personal but the test describes destroying a unit.
-   Recommend one test per triggering event using all remaining wounds, including stationary models and flyers,
-   with normal allocation. Counting only exposed models or only unprotected models would give fewer dice.
-   For a placement use the existing landing check without creating a swept path.
-3. **How do different activation dice coexist?** Recommend one shared roll with a first D3 and a second D3
-   only if a qualifying enhancement needs it. On 2 and 3, ordinary Nimble gives 2, Bounding 3 and enhanced
-   Nimble, Rapid Blink, Wave-Step or Wolfborn 5. Swap the recipients without changing the dice. If several
-   names cover one base, use its largest entitlement once, without stacking separate steps.
-4. **What can be placed and when?** Recommend measuring full containment from the old footprint, keeping the
-   current unit classification for a mixed Vanguard enemy, and allowing Ethereal on Hold before attacking.
-   Teleport names its actions explicitly. For a bearer with both names recommend one placement choice.
-   Check already paid travel against the reduced allowance before accepting a late Ethereal placement.
-   Apply the reduction to the ordinary allowance before any terrain ceiling, even for a short placement.
-5. **Who took part, and what spends a follow-up?** Recommend requiring that the bearer actually fired for a
-   shooting trigger. Count surviving members of a unit in melee even when they declined to strike back.
-   Share one use across overlapping Hit & Run permissions per model per round and spend it only on positive
-   movement. A missed shot qualifies, a neighbour's shot alone does not.
-6. **Which movement facts transfer?** Recommend counting positive in-game relocations, including placements
-   and defender close-in, for unit stillness, excluding setup. Keep a model's own movement separate. Treat
-   a successful charge as the unit's action even for a bearer ending 2 away that can fight without touching.
-   Continue to check explicit contact or model travel separately when a rule requires it.
-7. **Does a gap suffice to declare a charge?** The distance test alone leaves a blocked route unresolved.
-   Recommend requiring one legal way to contact and a coherent finish, preserving existing close-in order.
-   Recheck from the positions actually reached after an optional move. Never assume a future die result or
-   an unconfirmed placement to make up missing inches.
