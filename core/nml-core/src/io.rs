@@ -228,6 +228,13 @@ pub(crate) struct PlainUnit {
     /// `cmd_bearer`.
     #[serde(default)]
     cmd_musician: Option<i64>,
+    /// Caster Group (pending epoch 246): the bearer's current slot, -1 = cleared/none; absent = never set (the core names
+    /// the default bearer for an eligible new game).
+    #[serde(default)]
+    caster_bearer: Option<i64>,
+    /// Caster Group: true once this group's first cast attempt committed the bearer; absent = false.
+    #[serde(default)]
+    caster_committed: bool,
     /// `State::carried_rules`; absent = counted off the kits (a game's first state), none without kits.
     #[serde(default)]
     carried_rules: std::collections::BTreeMap<String, i64>,
@@ -961,8 +968,9 @@ impl Seams {
     }
 
     /// The reply-threat readings these seams ask for (`sim::reply_threat_opts`).
-    pub fn reply_opts(&self) -> crate::sim::ReplyOpts {
+    pub fn reply_opts<'a>(&self, board: Option<&'a crate::terrain::Terrain>) -> crate::sim::ReplyOpts<'a> {
         crate::sim::ReplyOpts {
+            board,
             v2: self.reply_v2,
             skip_activated: self.reply_skip_activated,
             hold_gate: self.reply_hold_gate,
@@ -1234,6 +1242,8 @@ pub(crate) fn state_of(
         command_epoch: rules_epoch,
         cmd_bearer: Vec::with_capacity(n),
         cmd_musician: Vec::with_capacity(n),
+        caster_bearer: Vec::with_capacity(n),
+        caster_committed: Vec::with_capacity(n),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
@@ -1356,6 +1366,12 @@ pub(crate) fn state_of(
             Some(b) if b < 0 => None,
             Some(b) => Some(b as usize),
         });
+        st.caster_bearer.push(match u.caster_bearer {
+            Some(b) if b < 0 => Some(crate::caster_group::CLEARED),
+            Some(b) => Some(b as usize),
+            None => None,
+        });
+        st.caster_committed.push(u.caster_committed);
         st.regiment.push(match (u.facing, u.anchor, u.frontage) {
             (Some(facing_rad), Some(anchor), Some(frontage)) if frontage > 0 => Some(crate::state::RegimentPose {
                 facing_rad, anchor, frontage,
@@ -1395,6 +1411,9 @@ pub(crate) fn state_of(
     }
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear(); // no regiment pose: the state every record before them builds
+    }
+    for i in 0..n {
+        crate::caster_group::sync(&mut st, i, rules_epoch);
     }
     st.attached = Rc::new(
         attached_keys
@@ -1764,6 +1783,14 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         // KIT-BEARER-NAME: the Musician's own bearer, only where it is not the Banner's (a record without one keeps its bytes)
         if let Some(m) = st.cmd_musician.get(i).copied().filter(|m| Some(*m) != st.cmd_bearer.get(i).copied()) {
             u.insert("cmd_musician".into(), m.map_or(-1, |b| b as i64).into());
+        }
+        if crate::caster_group::unit_eligible(st, i, st.command_epoch) {
+            if let Some(entry) = st.caster_bearer.get(i) {
+                u.insert("caster_bearer".into(), entry.filter(|&b| b != crate::caster_group::CLEARED).map_or(-1, |b| b as i64).into());
+            }
+            if st.caster_committed.get(i).copied().unwrap_or(false) {
+                u.insert("caster_committed".into(), true.into());
+            }
         }
         if let Some(c) = st.carried_rules.get(i).filter(|c| !c.is_empty()) {
             u.insert("carried_rules".into(), serde_json::json!(**c));

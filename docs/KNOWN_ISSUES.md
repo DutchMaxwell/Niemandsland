@@ -62,7 +62,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Dangerous terrain and the path taken.** If the game nudges a model at the end of a move, the Dangerous Terrain test still follows the planned path. In 14,507 recorded moves, the game skipped five tests and rolled one it did not need. **0.3.18**
 - **Difficult terrain and charges.** On a charge longer than 6″, NACHTMAHR or Auto move can take the last step into Difficult Terrain. We saw this in none of the 1,426 charges played. **0.3.18**
 - **Auto move that stays put.** The battle log says “advances” even when an Auto move ends where it began. On rare occasions it also repeats the distances from the previous move. **0.3.18**
-- **Lesson 6 with a large interface.** At 1.50x or higher, the lesson card can hide the minus and plus buttons and the points in CASTS. At 2.00x it can also cover half of each button marked minus or plus in WOUNDS. The buttons still work. For this lesson, set “UI Scale” to 1.00x in Settings, then click “Apply” and “Keep”. **0.3.18**
 - **Clearing the table during an army import.** Using “Clear Table” while the game is still setting up an army can leave some units behind. Online, either player can clear the table and you may each see different units. Wait for the import to finish, click “Clear Table” again, then import the army again. **0.3.18**
 - **Saving before the battle starts.** In guided solo play, save before “Start Deployment” or once round 1 begins. During deployment, CONTINUE keeps the mission and the sides as drawn, but you may need to roll again and pick roles. If you chose the left or right edge, choose it again after “Start Deployment”.
   After CONTINUE, use “Start Deployment” for round 1 Growth markers and Rapid Ambush arrivals.
@@ -86,14 +85,11 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 
 ### Online play
 
-- **Loading a game after clicking Ready.** If a guest clicks “Ready” just before the host loads a saved game, the click can reach the host after the load. When the host clicks “Ready”, the battle can start with one of the guest’s units still on the tray. Wait for the host to finish loading before clicking “Ready”. **0.3.18**
-- **Activating the other player’s unit.** With “Rules automation” on, clicking “Activate” on the other player’s unit marks it as activated on both screens and passes the turn. The owner can click the “Activated” chip to remove the mark, but the turn stays with the player who received it. Activate only your own units. **0.3.18**
 - **Editing the map together.** “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**
 - **Leaving a room.** Leaving deliberately keeps your seat and army. The table waits for you.
 - **Disconnecting during a drag.** The two screens can show the model in different places
   until the next move or until you rejoin.
 - **Reanimation after a lost connection.** If the host disconnects while the guest chooses which models to bring back, the choice closes and that Reanimation is lost for the round. To bring a model back by hand, right-click it on the army tray and choose Revive. **0.3.18**
-- **Regiments after a lost connection.** If a guest disconnects while moving a regiment, it reappears where the other player last saw it when the guest rejoins. In our test that was beside the table. The models no longer move together. **0.3.18**
 - **Regiments online.** You cannot play Age of Fantasy: Regiments online yet. The other player cannot see your regiment move. When you deploy it, it stays beside the table on their screen. 0.3.16 has this fault too. **0.3.18**
 - **Loss of a rule.** Each player’s game records lost rules separately. One player can miss
   the message in the battle log.
@@ -103,9 +99,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **A click that says “moved back”.** If you click your own unit outside your turn, the game says it moved back. The unit stays put. This also happens on a shared table. **0.3.18**
 - **Wound question left open.** After two minutes the game places any wounds you left unplaced. The question stays open and blocks selection. Right-click once to close it. **0.3.18**
 - **Question card after a lost connection.** A card left behind by a lost link closes when you rejoin. If the link drops just as the question’s two minutes run out, it can stay open although the game has made the choice for you.
-- **Closing and reopening the game.** If you close and reopen the game as a guest during your unit’s activation, you may be able to move it again. **0.3.18**
 - **Attacking twice.** If the connection drops during an attack after the first wounds have been placed, the attacking unit may be able to repeat the attack when you rejoin. **0.3.18**
-- **Acting twice.** If your unit finishes acting just before the game detects a lost connection, the other player still sees it as ready to activate. It may act again when you rejoin. **0.3.18**
 - **The other player’s battle log.** The other player sees every roll described as an attack. Even a successful save reads as a hit. The result on the table is correct. **0.3.18**
 
 ### 0.3.16 compared with 0.3.15

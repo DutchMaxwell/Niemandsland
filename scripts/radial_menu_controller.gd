@@ -261,8 +261,10 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 					emb_tr = army_manager.transport_of(emb_ride)
 			if emb_tr != null:
 				context["disembark_unit"] = emb_ride
-				radial_menu.open(screen_position, RadialMenu.create_embarked_model_menu(
-					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_ride)), context)
+				var emb_items: Array = RadialMenu.create_embarked_model_menu(
+					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_ride))
+				_apply_foreign_unit_refusal(emb_ride, emb_items)
+				radial_menu.open(screen_position, emb_items, context)
 		return
 
 	var game_unit = UnitUtils.get_game_unit(first_obj)
@@ -294,8 +296,9 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 						_apply_attack_refusal(game_unit, solo_items)
 						for si in range(solo_items.size()):
 							items.insert(si, solo_items[si])
-					_apply_computer_unit_refusal(game_unit, items)   # this branch opens its own wheel
+					_apply_unit_refusals(game_unit, items)   # this branch opens its own wheel
 					_append_second_wind(game_unit, items)
+					_apply_foreign_unit_refusal(game_unit, items)
 					radial_menu.open(screen_position, items, context)
 					return
 
@@ -341,7 +344,8 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 			_append_transport_items(game_unit, context, items)
 		_apply_attack_refusal(game_unit, items)
 		_append_second_wind(game_unit, items)
-		_apply_computer_unit_refusal(game_unit, items)
+		_apply_unit_refusals(game_unit, items)
+		_apply_foreign_unit_refusal(game_unit, items)
 	elif UnitUtils.is_terrain(first_obj):
 		context["terrain"] = first_obj
 		items = RadialMenu.create_terrain_menu()
@@ -365,7 +369,12 @@ func _apply_attack_refusal(unit: GameUnit, items: Array) -> void:
 
 ## Solo (acceptance 0.3.16): NACHTMAHR plays its own units, so its wheel offers no Activate, no Remove and no Frontage. The entries
 ## stay in place, greyed, with the reason as their tooltip; the Activated chip on the unit card still corrects the marker.
-func _apply_computer_unit_refusal(unit: GameUnit, items: Array) -> void:
+func _apply_unit_refusals(unit: GameUnit, items: Array) -> void:
+	if unit != null and army_manager != null and army_manager.regiments.has(unit.unit_id) and not _may_retire_regiment(unit):
+		for item in items:
+			if item.id == "delete_unit":
+				item.enabled = false
+				item.tooltip = "Only the owner can remove this regiment."
 	if unit == null or not _is_ai_unit(unit):
 		return
 	var by_hand := HandWounds.is_open(get_node_or_null("/root/Main"), unit)
@@ -379,6 +388,25 @@ func _apply_computer_unit_refusal(unit: GameUnit, items: Array) -> void:
 		elif item.id == "regiment_frontage":
 			item.enabled = false
 			item.tooltip = AI_UNIT_FRONTAGE_REFUSAL
+
+
+## Online, only the unit's own seat may start, end or mark its activation. The entries stay in
+## place, greyed with the same reason the transport gate uses; taking a mark back stays open.
+func _apply_foreign_unit_refusal(unit: GameUnit, items: Array) -> void:
+	if unit == null or not _foreign_activation_refused(unit):
+		return
+	var reason := _foreign_activation_reason(unit)
+	var marking := not CoreActivation.acting(unit).is_activated
+	for item in items:
+		if item.id == "toggle_activate":
+			if marking:
+				item.enabled = false
+				item.tooltip = reason
+		elif item.id in ["solo_shoot", "solo_fight", "solo_auto_charge", "solo_auto_advance", "solo_auto_rush",
+				"solo_cast", "solo_spot", "solo_speed_feat", "solo_pass", "solo_second_wind",
+				"disembark", "stay_embarked"] or item.id.begins_with("embark_") or item.id.begins_with("unload_cargo_"):
+			item.enabled = false
+			item.tooltip = reason
 
 
 ## Acceptance 0.3.16: the doors past the wheel (the B key's re-form, the Delete key) refuse a unit NACHTMAHR plays as the
@@ -648,6 +676,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 			main_node.hotseat_log_refusal(reason)
 			main_node._solo_show_toast(reason)
 			return
+		if _refuse_foreign_activation(game_unit):
+			return
 		# Step 2.T2a: on a hotseat Automatic table only the side on turn may activate.
 		var slot: int = int(game_unit.unit_properties.get("player_id", 1))
 		if main_node != null and main_node.has_method("hotseat_turn_refusal"):
@@ -842,6 +872,8 @@ func _solo_auto_available(game_unit: GameUnit) -> bool:
 func _solo_activation_rules(unit: GameUnit, commit := "") -> bool:
 	if unit == null:
 		return true
+	if _refuse_foreign_activation(unit):
+		return false
 	var main_node := get_node_or_null("/root/Main")
 	if main_node != null and main_node.has_method("core_door_refused") and main_node.call("core_door_refused", unit):
 		return false
@@ -976,24 +1008,37 @@ func delete_objects(objects: Array) -> void:
 	objects_deleted.emit(nodes)
 
 
-## Delete an entire regiment unit (all its models + the tray). Mirrors `_delete_unit`
-## but resolves the GameUnit from the tray's Regiment companion. Used by the Delete
-## key when a movement-tray block is selected (left-click selects the tray).
+func _may_retire_regiment(unit: GameUnit) -> bool:
+	if network_manager == null or not network_manager.is_multiplayer_active():
+		return true
+	var owner := int(unit.unit_properties.get("player_id", 0))
+	return owner > 0 and owner == network_manager.get_my_player_slot()
+
+
+## The Delete key and radial Remove both retire only the host and its tray.
 func _delete_whole_regiment(tray: RegimentTray) -> void:
 	var regiment: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
 	var game_unit: GameUnit = regiment.game_unit if regiment else null
 	if game_unit == null:
 		tray.queue_free()
 		return
+	if not _may_retire_regiment(game_unit):
+		return
 	for model in game_unit.models:
 		model.is_alive = false
 		model.wounds_current = 0
-		if model.node and is_instance_valid(model.node):
+		if is_instance_valid(model.node):
+			if object_manager:
+				object_manager.deselect_object(model.node)
 			model.node.queue_free()
+	unit_deleted.emit(game_unit)
+	if army_manager:
+		army_manager.retire_regiment(game_unit)
+	else:
+		tray.release_absent_members()
+		tray.queue_free()
 	if network_manager:
 		network_manager.broadcast_unit_delete(game_unit)
-	tray.queue_free()
-	unit_deleted.emit(game_unit)
 
 
 func _delete_model(context: Dictionary) -> void:
@@ -1038,6 +1083,9 @@ func _delete_unit(context: Dictionary) -> void:
 	var game_unit = context.get("game_unit") as GameUnit
 	if not game_unit:
 		return
+	var tray := RegimentTray.host_tray(game_unit.models[0].node) if not game_unit.models.is_empty() else null
+	if tray != null and not _may_retire_regiment(game_unit):
+		return
 
 	# NML-105: deleting a LOADED transport is table admin, not rules destruction — the cargo
 	# disembarks cleanly first (no Shaken, no test), so no unit ever vanishes inside a wreck.
@@ -1048,28 +1096,12 @@ func _delete_unit(context: Dictionary) -> void:
 
 	# A LOOSE unit is not destroyed permanently: every model is parked (desaturated) on the tray,
 	# revivable as a whole by right-clicking any of them. A regiment keeps the old permanent delete.
-	var is_regiment: bool = not game_unit.models.is_empty() and game_unit.models[0].node != null \
-		and game_unit.models[0].node.has_meta(RegimentTray.MEMBER_META)
-	if not is_regiment:
-		for model in game_unit.models:
-			if model.node != null and is_instance_valid(model.node):
-				_kill_loose_to_tray(model, game_unit)
+	if tray != null:
+		_delete_whole_regiment(tray)
 		return
-
-	# Regiment / fallback: permanent delete.
 	for model in game_unit.models:
-		model.is_alive = false
-		model.wounds_current = 0
-		if model.node and is_instance_valid(model.node):
-			if object_manager:
-				object_manager.deselect_object(model.node)
-			model.node.queue_free()
-
-	unit_deleted.emit(game_unit)
-
-	# Broadcast unit deletion to remote peers
-	if network_manager:
-		network_manager.broadcast_unit_delete(game_unit)
+		if is_instance_valid(model.node):
+			_kill_loose_to_tray(model, game_unit)
 
 
 func _delete_terrain(context: Dictionary) -> void:
@@ -1205,7 +1237,23 @@ func card_toggle_activation(unit: GameUnit) -> void:
 
 ## The primary action starts a player's turn. The separate Activated chip corrects a marker.
 func card_can_start_activation(unit: GameUnit) -> bool:
-	return unit != null and not CoreActivation.acting(unit).is_activated and not match_finished.call() and not _is_ai_unit(unit)
+	return unit != null and not CoreActivation.acting(unit).is_activated and not match_finished.call() \
+		and not _is_ai_unit(unit) and not _foreign_activation_refused(unit)
+
+
+func _foreign_activation_refused(unit: GameUnit) -> bool:
+	return object_manager != null and object_manager.has_method("_activation_owner_refused") \
+		and bool(object_manager.call("_activation_owner_refused", unit))
+
+
+func _foreign_activation_reason(unit: GameUnit) -> String:
+	return "%s belongs to the other player" % unit.get_name()
+
+
+func _refuse_foreign_activation(unit: GameUnit) -> bool:
+	var main_node := get_node_or_null("/root/Main")
+	return main_node != null and main_node.has_method("_refuse_foreign_activation") \
+		and bool(main_node.call("_refuse_foreign_activation", unit))
 
 
 ## D23 stage 2: the card's "Activate" button — the committed start (main.begin_activation, then the unit
@@ -1218,6 +1266,8 @@ func card_start_activation(unit: GameUnit) -> void:
 ## One-core P3 step 36: the card's "End activation" - the one door that ends an activation (a unit already spent is left).
 func card_end_activation(unit: GameUnit) -> void:
 	if unit != null and not CoreActivation.acting(unit).is_activated:
+		if _refuse_foreign_activation(unit):
+			return
 		await _toggle_activation({"game_unit": unit})   # step 69b: the door asks the core (CoreActivation.end) itself
 
 
@@ -2772,6 +2822,8 @@ func _embark_unit(context: Dictionary) -> void:
 	var tr := context.get("embark_target") as GameUnit
 	if unit == null or tr == null or army_manager == null:
 		return
+	if _refuse_foreign_activation(unit):
+		return
 	var gate: Dictionary = army_manager.can_embark(unit, tr)
 	if not bool(gate.get("ok", false)):
 		_transport_log("%s cannot embark: %s" % [str(unit.unit_properties.get("name", "unit")), str(gate.get("reason", ""))])
@@ -2807,6 +2859,8 @@ func _embark_unit(context: Dictionary) -> void:
 ## keeps it inside). Headless/batch (tests, harness, AI) fall through to the direct placer.
 func _begin_disembark_ghost(unit: GameUnit) -> void:
 	if unit == null or army_manager == null:
+		return
+	if _refuse_foreign_activation(unit):
 		return
 	var tr := army_manager.transport_of(unit)
 	if tr == null:
@@ -2880,6 +2934,8 @@ func _begin_disembark_ghost(unit: GameUnit) -> void:
 
 func _disembark_unit(unit: GameUnit, override_spots: Array = []) -> void:
 	if unit == null or army_manager == null:
+		return
+	if _refuse_foreign_activation(unit):
 		return
 	var tr := army_manager.transport_of(unit)
 	if tr == null:
@@ -2977,6 +3033,8 @@ func _consume_transport_activation(unit: GameUnit, verb: String) -> void:
 ## a running game there is nothing to spend and the click just gets its feedback line.
 func _stay_embarked(unit: GameUnit) -> void:
 	if unit == null or army_manager == null or army_manager.transport_of(unit) == null:
+		return
+	if _refuse_foreign_activation(unit):
 		return
 	if not _transport_activation_open(unit, "stay aboard"):
 		return

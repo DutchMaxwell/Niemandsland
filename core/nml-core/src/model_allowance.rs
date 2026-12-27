@@ -4,6 +4,7 @@
 use crate::acts::{rule_on, PENDING_EPOCH_JOINED_MOVEMENT};
 use crate::activation::{allowance, Allowance};
 use crate::io::Seams;
+use crate::mv::charge_band::ChargeBand;
 use crate::sim::BandParts;
 use crate::state::State;
 use crate::terrain::Terrain;
@@ -26,6 +27,16 @@ pub(crate) fn members(state: &State, u: usize, rules_epoch: u32) -> Vec<usize> {
     if !by_member(state, u, rules_epoch) { return vec![u]; }
     let host = state.attached_to[u].unwrap_or(u);
     std::iter::once(host).chain(state.attached[host].iter().copied()).filter(|&m| state.alive[m] > 0).collect()
+}
+
+/// The distance of `u`'s charge from `own`, the inches per member a caller hands over: exactly the living `members`, each once; a unit with
+/// one distance may name itself. The error says who is missing or named twice, or who has fallen, is a stranger or has no distance of his own.
+pub fn charge_of_members(state: &State, u: usize, rules_epoch: u32, own: Vec<(usize, f64)>) -> Result<ChargeBand, String> {
+    let living = members(state, u, rules_epoch);
+    if let Some(o) = own.iter().find(|o| !living.contains(&o.0)) { return Err(format!("{} does not charge with {}", state.key(o.0), state.key(u))); }
+    if let Some(m) = living.iter().find(|m| own.iter().all(|o| o.0 != **m)) { return Err(format!("no distance for {}", state.key(*m))); }
+    if own.len() != living.len() { return Err(format!("more than one distance for a member of {}", state.key(u))); }
+    Ok(if own.len() == 1 { own[0].1.into() } else { ChargeBand { far_in: own.iter().map(|o| o.1).fold(0.0, f64::max), own } })
 }
 
 /// The furthest one model may go this activation, per declared mode (inches): `model` of `member`, the squad's or the Hero's index.
@@ -59,6 +70,11 @@ pub(crate) fn each_once(ways: &[(usize, BandParts)], inches: impl Fn(&BandParts)
         if once.iter().all(|way| way.1 != own) { once.push((u, own)); }
     }
     once
+}
+
+/// How far a charge of `u`'s unit may go: what `inches` says of each member who moves by his own rules, or of `u` alone.
+pub(crate) fn charge_band(state: &State, u: usize, rules_epoch: u32, inches: impl Fn(usize) -> f64) -> ChargeBand {
+    ChargeBand::of_members(members(state, u, rules_epoch).into_iter().map(|m| (m, inches(m))).collect())
 }
 
 /// Each member of `si`'s unit on a checked drop of `models` models: its index, its furthest model and that model's inches. The squad's

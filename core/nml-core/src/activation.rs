@@ -10,6 +10,7 @@ use crate::landing::Landing;
 use crate::logline::{Category, LogLine};
 use crate::model_allowance::{self, model_allowance};
 use crate::mods::LiveMod;
+use crate::mv::charge_band::ChargeBand;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
@@ -597,6 +598,9 @@ pub struct ActBands {
     /// Advance and Rush at capture, before any activation choices or grants. A Regroup capture already sampled terrain.
     pub gather: [f64; 2],
     pub lines: Vec<String>,
+    /// Where a joined Hero and his squad go each their own distance: each member's `reach`, and with a target what `charge_vs` makes of it.
+    /// The charge numbers above are then those of the member with the most to spare.
+    pub reach_own: Vec<(usize, f64)>, pub versus: Option<ChargeVs>,
 }
 
 /// Pass `None` to preview the chosen bands before choosing a target. No target can grant a mark or shrouding then.
@@ -611,15 +615,23 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
     let ti = ti.into();
     let si = standing_member(state, si, seams).unwrap_or(si);
     let us = &statics[state.roster.profile[si]];
+    // Versatile Reach moves only the models that have it, where the members move by their own rules.
+    let reaches = |u: usize| !model_allowance::by_member(state, u, seams.rules_epoch)
+        || statics[state.roster.profile[u]].versatile_reach_charge_in.is_some();
     let own = |k: i64, u: usize| BandParts {
         feat: if u != si { 0.0 } else if k == ADVANCE { feat[0] } else { feat[1] },
-        vr: if k == CHARGE { vr_in } else { 0.0 },
+        vr: if k == CHARGE && reaches(u) { vr_in } else { 0.0 },
         ..band_parts(statics, state, state, u, k, ti, bounding_in, Cover::Board(terrain), seams, false)
     };
     let at = |k: i64| model_allowance::slowest(state, si, seams.rules_epoch, |u| own(k, u).total());
     let (advance, rush, charge) = (own(ADVANCE, at(ADVANCE)), own(RUSH, at(RUSH)), own(CHARGE, at(CHARGE)));
     let shroud = ti.and_then(|target| target_shroud(statics, state, target, seams.rules_epoch));
     let total = charge.total();
+    let raw = |p: BandParts| BandParts { rapid_mark: 0.0, ..p }.total();
+    let reach_own = if !model_allowance::by_member(state, si, seams.rules_epoch) { Vec::new() } else {
+        model_allowance::members(state, si, seams.rules_epoch).into_iter().map(|u| (u, raw(own(CHARGE, u)))).collect()
+    };
+    let versus = ti.filter(|_| !reach_own.is_empty()).map(|t| charge_vs(statics, state, si, t, ChargeBand { far_in: f64::INFINITY, own: reach_own.clone() }, seams.rules_epoch));
     let mut lines = Vec::new();
     if let Some(g) = statics[state.roster.profile[at(ADVANCE)]].grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
         lines.push(if advance.gs != 0.0 || rush.gs != 0.0 {
@@ -631,11 +643,15 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && us.teleport.as_ref().is_some_and(|t| t.name == "Ethereal") {
         lines.push("Ethereal: not placed — no movement penalty this activation".to_string());
     }
-    ActBands {
+    let mut bands = ActBands {
         gather: [advance.base, rush.base],
-        advance: advance.total(), rush: rush.total(), reach: BandParts { rapid_mark: 0.0, ..charge }.total(), rapid_mark: charge.rapid_mark,
-        charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines,
+        advance: advance.total(), rush: rush.total(), reach: raw(charge), rapid_mark: charge.rapid_mark,
+        charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines, reach_own, versus,
+    };
+    if let Some(v) = &bands.versus {
+        (bands.reach, bands.rapid_mark, bands.charge, bands.charge_band) = (v.charge - v.rapid_mark, v.rapid_mark, v.charge, v.charge_band);
     }
+    bands
 }
 
 /// The Melee Shrouding `[penalty_in, floor_in]` that cuts a charge against `ti` (`None`: none applies): the captured pair,
@@ -652,7 +668,12 @@ fn target_shroud(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: 
 /// = `band_in` + it, `charge_band` that charge cut by the target's Melee Shrouding (`shroud`, `None` when none applied);
 /// `versatile` = the Versatile Reach inches that would reach it from there, in none of the bands (the pick is the caller's).
 #[derive(Debug, Clone, PartialEq)]
-pub struct ChargeVs { pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>, pub versatile: f64 }
+pub struct ChargeVs {
+    pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>, pub versatile: f64,
+    /// Where a joined Hero and his squad go each their own distance: the charge band of each, and the numbers above are those of the one
+    /// with the most to spare, `gap` inches from the target. `picked`: the caller's band of each once the bearers of Versatile Reach pick it.
+    pub own: Vec<(usize, f64)>, pub picked: Vec<(usize, f64)>, pub gap: Option<f64>,
+}
 
 /// Unit `si`'s charge band against enemy `e` with `bounding_in` rolled inches, uncut: every rule of a charge at that enemy counts
 /// (its attackers-side Rapid Charge grant, Versatile Reach); and the Versatile Reach inches in it.
@@ -730,13 +751,27 @@ fn placed_state(state: &State, si: usize, placed: &[[f64; 3]], seams: Seams) -> 
     after
 }
 
-/// `si`'s `ChargeVs` against `ti` in `state` for the caller's band `band_in` (inches) at `rules_epoch`.
-pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band_in: f64, rules_epoch: u32) -> ChargeVs {
-    let rapid_mark = crate::sim::rapid_charge_mark_bonus_in(statics, state, si, Some(ti), CHARGE, rules_epoch);
-    let charge = band_in + rapid_mark;
+/// `si`'s `ChargeVs` against `ti` in `state` for the caller's `band` at `rules_epoch`: inches for the whole unit, or each member's own. Of
+/// a joined unit whose members move by their own rules one number is the squad's, and the Hero's differs by what the two entries print.
+pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band: impl Into<ChargeBand>, rules_epoch: u32) -> ChargeVs {
+    let band = band.into();
     let shroud = target_shroud(statics, state, ti, rules_epoch);
-    ChargeVs { rapid_mark, charge, charge_band: shroud.map_or(charge, |[pen, floor]| crate::combat::shrouded_reach(charge, pen, floor)), shroud,
-        versatile: crate::sim::versatile_ring_in(statics, state, si, ti, charge) }
+    let printed = |u: usize| state.bands[u].charge.unwrap_or(state.bands[u].rush) + model_allowance::musician_beside_in(state, u, rules_epoch);
+    let one = |u: usize| {
+        let rapid_mark = crate::sim::rapid_charge_mark_bonus_in(statics, state, u, Some(ti), CHARGE, rules_epoch);
+        let charge = rapid_mark + if band.own.is_empty() { band.far_in + (printed(u) - printed(si)) } else { band.of(u) };
+        ChargeVs { rapid_mark, charge, charge_band: shroud.map_or(charge, |[pen, floor]| crate::combat::shrouded_reach(charge, pen, floor)), shroud,
+            versatile: crate::sim::versatile_ring_in(statics, state, u, ti, charge, rules_epoch), own: Vec::new(), picked: Vec::new(), gap: None }
+    };
+    if !model_allowance::by_member(state, si, rules_epoch) { return one(si); }
+    let all: Vec<(usize, ChargeVs)> = model_allowance::members(state, si, rules_epoch).into_iter().map(|u| (u, one(u))).collect();
+    let spare = |(u, c): &(usize, ChargeVs)| c.charge_band - crate::gate::own_gap_in(state, *u, ti, rules_epoch);
+    let (u, best) = all.iter().max_by(|p, q| spare(p).total_cmp(&spare(q))).expect("a member lives");
+    // Versatile Reach is picked only where nobody gets there without it.
+    let versatile = if spare(&(*u, best.clone())) >= 0.0 { 0.0 } else { all.iter().map(|(_, c)| c.versatile).fold(0.0, f64::max) };
+    let bears = |u: usize| statics[state.roster.profile[u]].versatile_reach_charge_in.is_some();
+    let picked = all.iter().map(|(u, c)| (*u, c.charge - c.rapid_mark + if bears(*u) { versatile } else { 0.0 })).collect();
+    ChargeVs { versatile, picked, own: all.iter().map(|(u, c)| (*u, c.charge_band)).collect(), gap: Some(crate::gate::own_gap_in(state, *u, ti, rules_epoch)), ..best.clone() }
 }
 
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's
@@ -6677,7 +6712,8 @@ mod tests {
         let (mut st, mut statics) = squad_line();
         let b = st.roster.index["b"];
         let epoch = seams().rules_epoch;
-        assert_eq!(charge_vs(&statics, &st, 0, b, 12.0, epoch), ChargeVs { rapid_mark: 0.0, charge: 12.0, charge_band: 12.0, shroud: None, versatile: 0.0 });
+        assert_eq!(charge_vs(&statics, &st, 0, b, 12.0, epoch), ChargeVs { rapid_mark: 0.0, charge: 12.0, charge_band: 12.0, shroud: None, versatile: 0.0,
+            own: Vec::new(), picked: Vec::new(), gap: None });
         statics[0].rapid_charge_grant_in = 4.0;
         for (scope, name) in [("", "World of Pain"), ("melee", "Rapid Charge Mark")] {
             st.buffs[b] = vec![crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,

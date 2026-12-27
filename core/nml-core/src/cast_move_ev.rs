@@ -26,7 +26,7 @@ use crate::geom;
 use crate::menu::{nearest_enemy, FUTILE_CHARGE_EV};
 use crate::rules::SpellModifier;
 use crate::sim::{
-    ctx_live, ctx_of, expected_strikes, live_bands_of, Scratch, DEFAULT_BASE_RADIUS_M,
+    ctx_live, ctx_of, expected_strikes, live_bands_of, Scratch,
 };
 use crate::state::State;
 use crate::unit::UnitStatic;
@@ -82,14 +82,7 @@ fn charge_usage(
     if state.aircraft[e] {
         return 0.0;
     }
-    let gap_in = geom::edge_gap_in(
-        &state.positions[i],
-        &state.radii[i],
-        &state.positions[e],
-        &state.radii[e],
-        DEFAULT_BASE_RADIUS_M,
-    )
-    .max(0.0);
+    let gap_in = crate::sim::unit_gap_in(state, i, e, state.command_epoch).max(0.0);
     let bands = &state.bands[i];
     let (_, rush_live) = live_bands_of(statics, state, i);
     let band = bands.charge.map_or(rush_live, |c| c + rush_live - bands.rush);
