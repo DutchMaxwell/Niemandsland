@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const TEST_CFG := "user://test_game_school_ch2.cfg"
+const ORDINARY_SAVE := "user://test_ch2_ordinary.nml"
 const FLAGS := ["niemandsland/scenario_mode", "niemandsland/scenario_path",
 	"niemandsland/scenario_chapter", "niemandsland/pending_load_path"]
 
@@ -36,11 +37,26 @@ func before_test() -> void:
 func after_test() -> void:
 	for flag in FLAGS:
 		ProjectSettings.set_setting(flag, _saved[flag])
-	if FileAccess.file_exists(TEST_CFG):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_CFG))
+	for path: String in [TEST_CFG, ORDINARY_SAVE]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	Boot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
+
+
+## The toolbox keeps a column free for the card. The card goes with the lesson, and the column with it.
+func test_s02_loading_an_ordinary_save_gives_the_toolbox_its_column_back(timeout := 60000) -> void:
+	var content: Node = _main.map_layout_editor.get_node("MarginContainer/VBox/MainContent")
+	assert_bool(content.has_node("LessonCardSpace")).override_failure_message("fixture: no column for the card").is_true()
+	assert_int(_main.save_manager.save_game(ORDINARY_SAVE)).is_equal(OK)
+	_main.load_game_dialog.file_selected.emit(ORDINARY_SAVE)
+	await Boot.settle(get_tree(), 30)
+
+	assert_bool(content.has_node("LessonCardSpace")).override_failure_message("the empty column stayed").is_false()
+	# The toolbox opens and closes as before, with no card left to move.
+	_main.map_layout_editor.visible = true
+	_main.map_layout_editor.visible = false
 
 
 func _wait_index(target: int) -> bool:
