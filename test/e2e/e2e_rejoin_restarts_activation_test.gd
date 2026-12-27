@@ -576,6 +576,7 @@ func test_a_regiment_goes_back_with_its_tray(dz_in: float, turn: float, test_par
 ## degrees from that start, not 90 more on top of the turn it had.
 func test_a_shaken_block_has_its_pivot_again() -> void:
 	await _table("aofr")
+	_t.need_epoch(214)   # the Shaken pivot
 	var tray: RegimentTray = _t.main.opr_army_manager.form_regiment(_unit("Mine")).tray
 	tray.set_meta("network_id", 7001)
 	_unit("Mine").is_shaken = true
