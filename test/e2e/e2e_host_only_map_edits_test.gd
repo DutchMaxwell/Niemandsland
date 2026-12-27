@@ -887,10 +887,11 @@ func test_a_guest_removing_a_marker_keeps_a_host_marker_added_at_the_same_time()
 	# The guest still has only A and removes it.
 	wire.is_host = false
 	_set_objectives_local([a_in])
+	var edits_before := _objective_edits(wire).size()
 	await _click(Vector2i(8, 8))
 	await Boot.settle(get_tree())
 	var edits := _objective_edits(wire)
-	assert_int(edits.size()).override_failure_message("the guest removal sent no edit").is_equal(1)
+	assert_int(edits.size() - edits_before).override_failure_message("the guest removal sent no edit").is_equal(1)
 	var edit: Dictionary = edits.back()[1]
 	assert_array(edit.get("add", [])).is_empty()
 	assert_int((edit.get("remove", []) as Array).size()).is_equal(1)
