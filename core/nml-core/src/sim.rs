@@ -535,6 +535,11 @@ fn fearless_models(statics: &[UnitStatic], state: &State, i: usize, seams: Seams
 /// slot and the round, so over many units and rounds it breaks `fail_p` of the
 /// time — the table's die — while one state still answers one way.
 fn morale_fails_expected(state: &State, statics: &[UnitStatic], i: usize, seams: Seams) -> bool {
+    morale_fails_expected_at(state, statics, i, 0, seams)
+}
+
+/// `morale_fails_expected` with `roll_mod` on the test's roll (AoF: Regiments, `regiment::flanking_morale`).
+fn morale_fails_expected_at(state: &State, statics: &[UnitStatic], i: usize, roll_mod: i64, seams: Seams) -> bool {
     if state.shaken[i] {
         // Inventory C08: an automatic fail is still a failed test; Fearless (all models) rolls its 4+ on it
         // (`dice::resolve_morale_with_tray`), so the Shaken Fearless unit breaks half the time, the dither standing in for the die.
@@ -543,7 +548,7 @@ fn morale_fails_expected(state: &State, statics: &[UnitStatic], i: usize, seams:
         }
         return true;
     }
-    let fail_p = morale_fail_chance(state, statics, i, seams);
+    let fail_p = morale_fail_chance(state, statics, i, roll_mod, seams);
     if seams.morale_by_probability {
         return fail_p > morale_dither(i, state.round);
     }
@@ -558,7 +563,7 @@ fn morale_fails_expected(state: &State, statics: &[UnitStatic], i: usize, seams:
 /// chance is exactly halved — one reading for the AI estimate and the forced
 /// test alike.
 fn morale_fail_chance(
-    state: &State, statics: &[UnitStatic], i: usize, seams: Seams,
+    state: &State, statics: &[UnitStatic], i: usize, roll_mod: i64, seams: Seams,
 ) -> f64 {
     if state.shaken[i] {
         let noisy = seams.fearless_roll_when_shaken && morale_fearless(statics, state, i, seams);
@@ -568,7 +573,7 @@ fn morale_fail_chance(
     if let Some((_, aura)) = hero_aura_quality(statics, state, i, quality, seams) {
         quality = aura;
     }
-    let fail_p = (morale_target(quality, state.morale_bonus[i]) - 1) as f64 / 6.0;
+    let fail_p = (morale_target(quality, state.morale_bonus[i] + roll_mod) - 1) as f64 / 6.0;
     if morale_fearless(statics, state, i, seams) {
         return fail_p * 0.5;
     }
@@ -7422,6 +7427,40 @@ fn lost_majority(state: &State, i: usize, rule: &str) -> bool {
         && !state.attached[i].iter().any(|&h| state.alive[h] > 0 && carries(h, &aura))
 }
 
+/// AoF: Regiments `PENDING_EPOCH_AOFR_IMPACT_ROWS`: a charging block's Impact rolls only for its living host models
+/// in its two striking rows (`regiment::striking_rows_count`; a Hero beside its block counts as 1). From the same epoch
+/// an item-carried Impact or Heavy Impact counts only its carriers in those rows (`carrier_slots` against
+/// `striking_rows_models`). Other systems, units without a block, and earlier epochs keep `None` = every living model.
+fn stamp_impact_models(mut c: Ctx, state: &State, i: usize, rules_epoch: u32) -> Ctx {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS) {
+        if let Some(models) = crate::regiment::striking_rows_count(state, i) {
+            c.impact_models = Some(models);
+            let rows = crate::regiment::striking_rows_models(state, i);
+            let item = |rule: &str| state.carried_at_start(i, rule) > 0 && state.kits.get(i).is_some_and(|k| !k.is_empty());
+            let carriers = |rule: &str| {
+                state.carrier_slots(i, rule).filter(|slot| rows.contains(&(i, *slot))).count() as i64
+            };
+            if item("Impact") {
+                c.impact_bearers = Some(carriers("Impact"));
+            }
+            if item("Heavy Impact") {
+                c.heavy_impact_bearers = Some(carriers("Heavy Impact"));
+            }
+        } else {
+            c.impact_models = None;
+        }
+    } else {
+        c.impact_models = None;
+        if c.impact_bearers.is_some() {
+            c.impact_bearers = Some(state.carrier_count(i, "Impact"));
+        }
+        if c.heavy_impact_bearers.is_some() {
+            c.heavy_impact_bearers = Some(state.carrier_count(i, "Heavy Impact"));
+        }
+    }
+    c
+}
+
 /// `ctx_of`, SHOOTING half: the static
 /// template with the snapshot's live `alive` and `in_cover` written over it.
 /// (`melee` only adds the fatigue flag, which no shooting call sets.)
@@ -7480,7 +7519,7 @@ fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
         c.no_retreat &= !lost_majority(state, i, "No Retreat");
         c.melee_evasion &= !lost_majority(state, i, "Melee Evasion");
     }
-    c
+    stamp_impact_models(c, state, i, c.rules_epoch)
 }
 
 /// NML block B2b — the live-buff fold on top of an already-built context. It
@@ -9164,7 +9203,7 @@ fn interference_pool(
 /// melee ctx carries `fatigued` (unmodified 6s to hit). A Shaken unit never
 /// charges, so on the charger's side the flag stays its own fatigue.
 fn ctx_of_melee(us: &UnitStatic, state: &State, i: usize, rules_epoch: u32) -> Ctx {
-    let mut c = ctx_of(us, state, i);
+    let mut c = stamp_impact_models(ctx_of(us, state, i), state, i, rules_epoch);
     // SHO-17 — the Guarded charge leg's shared 6" gate; 0.0 below the epoch keeps the old read.
     if rule_on(rules_epoch, EPOCH_73_V36) {
         c.guarded_charge_over_in = crate::combat::CHARGE_LONG_RANGE_IN;
@@ -10603,6 +10642,7 @@ fn expected_melee_morale(
     self_wounds: i64,
     phantom_on_su: f64,
     phantom_on_tu: f64,
+    charged_side: Option<crate::regiment::Arc>,
     seams: Seams,
 ) {
     let taken_by_su = su_before - wounds_left(state, si) + (phantom_on_su.round() as i64);
@@ -10626,7 +10666,8 @@ fn expected_melee_morale(
     };
     let Some(li) = melee_loser(state, si, ti, score_su, score_tu, seams) else { return };
     let ul = &statics[state.roster.profile[li]];
-    if !morale_side_alive(state, li, seams) || !morale_fails_expected(state, statics, li, seams) {
+    let flanked = crate::regiment::flanking_morale(charged_side.filter(|_| li == ti), seams.rules_epoch);
+    if !morale_side_alive(state, li, seams) || !morale_fails_expected_at(state, statics, li, flanked, seams) {
         return;
     }
     if below_half(state, statics, ul, li, seams) {
@@ -11746,11 +11787,19 @@ fn impact_phase(
     }
     // `EPOCH_116_HERO_IMPACT` — Impact is rolled per model carrying it and a joined hero is a model of the unit: each
     // living hero joined to the charger adds its own Impact / Heavy Impact dice. Below the epoch only the host rolls.
+    // From `PENDING_EPOCH_AOFR_IMPACT_ROWS` a block's joined hero must stand in its two striking rows or beside it
+    // (`regiment::striking_rows_count`; a Hero that does not fit counts as 1).
+    let hero_in_front = |h: usize| {
+        !rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS)
+            || crate::regiment::striking_rows_count(next, h).is_none_or(|n| n > 0)
+    };
     let hero_dice = if rule_on(rules_epoch, crate::acts::EPOCH_116_HERO_IMPACT) {
-        next.attached[si].iter().filter(|&&h| next.alive[h] > 0).fold((0, 0), |(p, hv), &h| {
-            let c = &statics[next.roster.profile[h]].ctx;
-            (p + c.impact.max(0) * next.alive[h], hv + c.heavy_impact.max(0) * next.alive[h])
-        })
+        next.attached[si].iter()
+            .filter(|&&h| next.alive[h] > 0 && hero_in_front(h))
+            .fold((0, 0), |(p, hv), &h| {
+                let c = &statics[next.roster.profile[h]].ctx;
+                (p + c.impact.max(0) * next.alive[h], hv + c.heavy_impact.max(0) * next.alive[h])
+            })
     } else {
         (0, 0)
     };
@@ -11782,12 +11831,20 @@ fn impact_phase(
         shot.impact_save = crate::dice::versatile_defense::pick(&melee_members(statics, next, &parts), &def, &ut.name,
             charge_from_in, true, &pools, None, tray, shot).map(|d| d.guarded);
     }
-    // The line names the host's rating; a host without the rule names its hero's (only reachable from `EPOCH_116_HERO_IMPACT`).
-    let rating_of = |host: i64, of: fn(&Ctx) -> i64| if host > 0 || hero_dice == (0, 0) { host } else {
-        next.attached[si].iter().filter(|&&h| next.alive[h] > 0).map(|&h| of(&statics[next.roster.profile[h]].ctx)).max().unwrap_or(0)
+    // The line names the host's rating when the host gives dice; otherwise the rating of the joined Hero that gives them
+    // (only reachable from `EPOCH_116_HERO_IMPACT`). A host whose item carriers all stand behind the striking rows gives none.
+    let host_models = |bearers: Option<i64>| bearers.unwrap_or(charger.impact_models.unwrap_or(charger.models)).max(0);
+    let rating_of = |host: i64, host_count: i64, of: fn(&Ctx) -> i64| {
+        let host_gives = if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_IMPACT_ROWS) { host > 0 && host_count > 0 } else { host > 0 };
+        if host_gives || hero_dice == (0, 0) { host } else {
+            next.attached[si].iter().filter(|&&h| next.alive[h] > 0 && hero_in_front(h)).map(|&h| of(&statics[next.roster.profile[h]].ctx)).max().unwrap_or(0)
+        }
     };
     let own = &statics[next.roster.profile[rules_member(next, si, rules_epoch)]].ctx; // a fallen squad rolls none of them
-    let meta = [("Impact", rating_of(own.impact, |c| c.impact)), ("Heavy Impact", rating_of(own.heavy_impact, |c| c.heavy_impact))];
+    let meta = [
+        ("Impact", rating_of(own.impact, host_models(charger.impact_bearers), |c| c.impact)),
+        ("Heavy Impact", rating_of(own.heavy_impact, host_models(charger.heavy_impact_bearers), |c| c.heavy_impact)),
+    ];
     let mut caused = 0;
     for (i, (dice, ap)) in pools.into_iter().enumerate() {
         let Some(at) = standing_member(next, ti, seams).filter(|_| dice > 0) else {
@@ -12288,6 +12345,7 @@ fn morale_bonus_source(us: &UnitStatic, bonus: i64) -> String {
 /// `morale_fails_expected`, with No Retreat's self-wounds landed regen-free
 /// ("can't be ignored") and the Rout half clearing the unit off the board
 /// exactly as `expected_melee_morale` does. A test shooting or melee caused.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)] // the cause/distance flags join the existing parity args
 fn tray_morale(
     state: &mut State,
@@ -12342,11 +12400,16 @@ pub(crate) fn tray_morale_for(
     cause: Option<&str>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
     over_in: Option<f64>, charge_from_in: Option<f64>,
 ) {
+    let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, ..Default::default() };
+    tray_morale_with(state, statics, i, args, seams, tray, shot);
+}
+
+/// The activation's morale test of unit `i` under `args`; whether its Hero tests for it (`use_hero`) is asked here.
+fn tray_morale_with(state: &mut State, statics: &[UnitStatic], i: usize, mut args: crate::round::MoraleArgs, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) {
     let root = morale_root(state, i, seams);
     let id = format!("hero_morale:{}", state.key(root));
     if owner_asked(state, i, seams) && !unit_shaken(state, i, seams) { tray.ask_two_way(&id); }   // Shaken: it fails without a die
-    let use_hero = !hero_morale_available(statics, state, i, seams) || tray.strike_back(&id, state.key(root)).unwrap_or(true);
-    let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero, ..Default::default() };
+    args.use_hero = !hero_morale_available(statics, state, i, seams) || tray.strike_back(&id, state.key(root)).unwrap_or(true);
     tray_morale_step(state, statics, i, &args, false, seams, tray, shot);
 }
 
@@ -12379,6 +12442,9 @@ pub(crate) fn tray_morale_step(
     // EPOCH_129_NO_RETREAT_UNIT: the activation's No Retreat dice count the joined heroes' wounds too, and land on them last.
     let unit_wounds = rule_on(seams.rules_epoch, crate::acts::EPOCH_129_NO_RETREAT_UNIT);
     ctx.side = state.player[i]; // the seat the morale dice lines (Fearless, No Retreat) are said for
+    // ahead of the Banner lines, which name the number the die has to show
+    let flanked = crate::regiment::flanking_morale(args.charged_side, seams.rules_epoch);
+    ctx.morale_bonus += flanked;
     let banner_dropped = drop_banner_for_cause(statics, state, i, melee, charged_by_enemy, cause, args.over_in, args.charge_from_in, shaken, seams, &mut ctx, shot, tray);
     let banner_dropped = banner_dropped + command_banner(statics, state, i, cause, shaken, seams, &mut ctx, shot, tray);
     if shaken && !state.shaken[i] {
@@ -12402,6 +12468,11 @@ pub(crate) fn tray_morale_step(
         ));
     }
     say_morale_bonus(statics, state, i, melee, cause, seams, &ctx, banner_dropped, tray);
+    if let (true, false, Some(side)) = (flanked != 0, shaken, args.charged_side) {
+        let line = format!("Flanking: {shown} was charged in the {} and gets {flanked} to its morale test roll (passes on {}+)", side.label(), morale_target(ctx.quality, ctx.morale_bonus));
+        shot.log.push(line.clone());
+        say_rule(tray, "morale", state.player[i], || line);
+    }
     // main.gd:8303 — the test die spends the morale once-mods it just used.
     // Placed after the call because `ctx` already carries the target it built.
     let (outcome, r) = crate::dice::resolve_morale_with_tray(
@@ -12566,7 +12637,7 @@ fn tray_charge_with_self_wounds(
     pre_melee_su: i64,
     pre_melee_tu: i64,
 ) -> Option<usize> {
-    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu);
+    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu, None);
     loser
 }
 
@@ -12594,6 +12665,7 @@ fn tray_charge_closest(
     charger_self_wounds: i64,
     pre_melee_su: i64,
     pre_melee_tu: i64,
+    charged_side: Option<crate::regiment::Arc>,
 ) -> (Option<usize>, MeleeCreditFlags) {
     let mut charger_self_wounds = charger_self_wounds;
     let mut defender_self_wounds = 0;
@@ -12601,6 +12673,13 @@ fn tray_charge_closest(
     // The table's announce line (`_solo_show_attack_announce`), after the pile-in and before any strike.
     let (sname, tname) = (statics[next.roster.profile[si]].name.clone(), statics[next.roster.profile[ti]].name.clone());
     say_melee(tray, next.player[si], format!("{sname} charges {tname}"));
+    // AoF: Regiments pp.10-11: charged in the flank or the rear it makes no strike at all, so nobody is asked about one.
+    let answers = crate::regiment::strikes_back(charged_side, seams.rules_epoch);
+    if let (false, Some(side)) = (answers, charged_side) {
+        let line = format!("Who Can Strike: {tname} was charged in the {} and may not strike back", side.label());
+        say_melee(tray, next.player[ti], line.clone());
+        shot.log.push(line);
+    }
     let granted_counter = |u: usize| crate::buff_grants::counter_in_melee(next, u, seams.rules_epoch);
     let strikes_first = |u: usize| granted_counter(u)
         || statics[next.roster.profile[u]].melee.iter().any(|p| p.counter && p.counter_strikes_first.unwrap_or(true));
@@ -12626,7 +12705,7 @@ fn tray_charge_closest(
     // the NON-counter weapons remain for the normal strike-back slot
     // (:8315). Below the epoch the core keeps its marker-only reading.
     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-    let wants_first = strikes_first(ti) || (seams.tray_exact && hero_counter);
+    let wants_first = answers && (strikes_first(ti) || (seams.tray_exact && hero_counter));
     let counter_blocked = v36 && (next.fatigued[ti] || next.shaken[ti]);
     // MEL-05e (`EPOCH_73_V36`, table twin `counter_strikes_first`): a chain whose every melee weapon is a spent Limited one has no
     // Counter weapon left to strike first with; it declines (the strike phase would roll no die for it either: lines only).
@@ -12709,7 +12788,7 @@ fn tray_charge_closest(
                 scourge_on_defender += s;
                 set_melee_fatigue(next, si, seams);
             }
-        } else if side_up(next, ti, seams) && side_up(next, si, seams) {
+        } else if answers && side_up(next, ti, seams) && side_up(next, si, seams) {
             // :8100 — and so does the strike-back, in both directions.
             // B13: the strike-back's lash-back credits the charger's tally.
             // MEL-PAR-B14 (`EPOCH_73_V36`, main.gd:10817-10823): a defender with no melee weapon at
@@ -18866,7 +18945,11 @@ fn resolve_with(
                 let (sname, tname) = (statics[pi_s].name.clone(), statics[next.roster.profile[ti]].name.clone());
                 // AoF: Regiments p.10: the facing the block hit, and the target's own turn where the charger could not close up
                 let closes = |u| crate::mv::block::closes_as_block(state, u, seams.rules_epoch);
-                if let Some(hit) = landing.as_ref().and_then(|land| land.hit) {
+                let hit = landing.as_ref().and_then(|land| land.hit);
+                // The side of the target's block this charge hit, for every rule of this melee that asks for it; `None` counts
+                // as the front: loose models, and a player's placed charge as long as its landing names no `hit`.
+                let charged_side = hit.map(|hit| hit.side);
+                if let Some(hit) = hit {
                     let turned = hit.target.and_then(|to| crate::regiment_move::stood(&next, ti, to));
                     let lines = [Some((si, format!("Charge: {sname} hits {tname} in the {}", hit.side.label()))),
                         turned.is_some().then(|| (ti, format!("Charge: {tname} turns to close up on {sname}")))];
@@ -18951,7 +19034,7 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
-                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
+                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu, charged_side);
                     if let Some(li) = li {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the
@@ -18961,13 +19044,11 @@ fn resolve_with(
                             let routed = chain_snapshot(&next, li, tray);
                             // MOR-09b: the loser's own charge keeps Banner but drops the
                             // Valiant share; only a unit that WAS charged keeps the band.
-                            if li == si {
-                                tray_morale_for(&mut next, statics, li, true, false, None,
-                                    seams, tray, shot, None, None);
-                            } else {
-                                tray_morale(&mut next, statics, li, true, seams, tray, shot, None,
-                                    Some(charge_from_in));
-                            }
+                            // Its side was hit only then, too (AoF: Regiments, Flanking).
+                            let charged = li != si;
+                            let args = crate::round::MoraleArgs { melee: true, charged_by_enemy: charged, charge_from_in: charged.then_some(charge_from_in),
+                                charged_side: charged_side.filter(|_| charged), ..Default::default() };
+                            tray_morale_with(&mut next, statics, li, args, seams, tray, shot);
                             land_chain_report(statics, &next, tray, li, routed);
                         }
                     }
@@ -19009,8 +19090,8 @@ fn resolve_with(
                         // fatigues the DEFENDER too.
                         // MEL-PAR-B14 (`EPOCH_73_V36`): no melee weapon at all means no expected
                         // strike-back and no expected fatigue either.
-                        if rule_on(seams.rules_epoch, EPOCH_73_V36) && chain_has_no_melee(statics, &next, ti) {
-                            // nothing to strike with — the fight leaves the defender un-Fatigued
+                        if !crate::regiment::strikes_back(charged_side, seams.rules_epoch) || (rule_on(seams.rules_epoch, EPOCH_73_V36) && chain_has_no_melee(statics, &next, ti)) {
+                            // no strike back, or nothing to strike with — the fight leaves the defender un-Fatigued
                         } else {
                             let (ev_back, phantom) = {
                                 let ut = &statics[next.roster.profile[ti]];
@@ -19037,7 +19118,7 @@ fn resolve_with(
                     // pre-move delta is 0 today; the term keeps this estimate's twin of
                     // `tray_charge_with_self_wounds` in step.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0);
-                    expected_melee_morale(&mut next, statics, si, su_before, ti, tu_before, self_wounds, phantom_on_su, phantom_on_tu, seams);
+                    expected_melee_morale(&mut next, statics, si, su_before, ti, tu_before, self_wounds, phantom_on_su, phantom_on_tu, charged_side, seams);
                 }
                 // Consolidation Moves (GF v3.5.1 p.9), seam-gated: one side
                 // wiped by the melee just resolved above (wounds or the

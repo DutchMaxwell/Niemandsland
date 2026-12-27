@@ -177,6 +177,7 @@ func test_live_manifest_arrives_while_the_main_loop_is_slow() -> void:
 	var ms := await _wait_for(got, "n", 30000)
 	assert_bool(lib.has_model("dlfix_probe", "Probe Unit")) \
 		.override_failure_message("live manifest not applied after %d ms at 1 FPS" % ms).is_true()
+	assert_bool(lib.live_catalogue).override_failure_message("the fetched catalogue was not marked as live").is_true()
 
 
 ## Without a total timeout, the stall guard is all that stands between a dead link and a loading

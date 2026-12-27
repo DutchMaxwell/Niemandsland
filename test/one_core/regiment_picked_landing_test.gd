@@ -112,6 +112,8 @@ func test_a_peer_shows_the_same_picked_model_dead() -> void:
 	var peer_net: Node = src.new()
 	_nets.append(peer_net)
 	peer_net.army_manager = peer
+	var logged := []   # each one is a loss line in the peer's own words
+	peer.regiment_wounds_applied.connect(func(_n: String, delta: int, _left: int, _pool: int) -> void: logged.append(delta))
 	await _land([_pick_landing(host[0], 1, 0)])
 	var syncs: Array = host_net.sent.filter(func(s: Array) -> bool: return s[0] == "sync_regiment_wounds")
 	assert_int(syncs.size()).override_failure_message("the host broadcast its counter").is_greater(0)
@@ -119,6 +121,11 @@ func test_a_peer_shows_the_same_picked_model_dead() -> void:
 	assert_array(_wounds(twin[0])).override_failure_message("the peer: %s, the host: %s" % [_wounds(twin[0]), _wounds(host[0])]) \
 		.is_equal(_wounds(host[0]))
 	assert_array(_wounds(host[0])).is_equal([1, 0, 1, 1, 1])
+	assert_array(logged).override_failure_message("the core's line of this loss travels, the peer writes a second one").is_empty()
+	SoloHarness.pooled_wounds(_main, host[0], 1)   # by hand: the core says nothing, so each table writes its own line
+	syncs = host_net.sent.filter(func(s: Array) -> bool: return s[0] == "sync_regiment_wounds")
+	peer_net.callv("sync_regiment_wounds", syncs[-1][1])
+	assert_array(logged).is_equal([1])
 	RosterSweep.free_units(_main, [host[0], twin[0]])
 	_main.network_manager = _real_net
 	_main.opr_army_manager.network_manager = _real_net
