@@ -1342,12 +1342,11 @@ func sync_model_wounds(unit_id: String, model_index: int, wounds: int, is_alive:
 			model.is_alive = is_alive
 
 			if model.node and is_instance_valid(model.node):
-				if model.node.has_meta("regiment_tray"):
+				var tray := RegimentTray.host_tray(model.node)
+				if tray != null:
 					# Regiments (AoF:R): hide + close/re-open ranks to match the host.
 					OPRArmyManager.set_model_alive_state(model.node, is_alive)
-					var _tray = model.node.get_meta("regiment_tray")
-					if is_instance_valid(_tray) and _tray.has_method("reform_from_unit"):
-						_tray.reform_from_unit(game_unit)
+					tray.reform_from_unit(game_unit)
 				else:
 					# Loose model: park on / return from the army tray, matching the host's slot so
 					# both sides show the identical desaturated casualty (T2 MP sync).

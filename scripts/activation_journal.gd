@@ -1,7 +1,8 @@
 extends RefCounted
 ## Scopes owner-request answers and cancellations to the activation occurrence they answer.
-## A protected feat test occurrence has its own choice id (`feat:protection:<attack>:<owner>[#n]`),
-## so an answer or a cancel kept for one occurrence never matches another when a request id repeats.
+## A protected feat test occurrence has its own choice id (`feat:protection:<attack>:<owner>`, or
+## `feat:protection:<attack>#<n>:<owner>` on a repeat), so an answer or a cancel kept for one
+## occurrence never matches another when a request id repeats.
 
 
 static func occurrence_of(request: Dictionary) -> String:

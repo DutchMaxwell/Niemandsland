@@ -5,6 +5,7 @@
 
 use crate::regiment::{arc_of, block, Arc, Block, Shapes};
 use crate::{state::State, terrain::Obb, IN2M};
+pub mod trace;
 
 /// Block centre in world metres and Godot facing in radians (local +Z ahead).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1069,7 +1070,7 @@ mod tests {
 
     /// Unit "a" (0) as a regiment block of `models` on 25 mm bases, five wide, its frame centre at `(x, z)` inches
     /// facing `deg`, each model in its slot; units 1-3 are 1"-radius discs parked far away (`put` moves one).
-    fn table(models: usize, x_in: f64, z_in: f64, deg: f64) -> crate::state::State {
+    pub(super) fn table(models: usize, x_in: f64, z_in: f64, deg: f64) -> crate::state::State {
         let mut st = crate::sim::tests::four_unit_line();
         let mut list = st.profiles.list.clone();
         (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);

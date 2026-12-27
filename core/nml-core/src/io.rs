@@ -213,6 +213,10 @@ pub(crate) struct PlainUnit {
     wounds: Vec<i64>,
     #[serde(default)]
     radii: Vec<f64>,
+    /// Per-model base turn in radians (Godot's `rotation.y`), slot-aligned with `positions`;
+    /// absent/empty = every model stands straight (0).
+    #[serde(default)]
+    base_turns: Vec<f64>,
     /// Tray-exact series S1, slot-aligned with `positions`; absent = none carried.
     #[serde(default)]
     kits: Vec<PlainKit>,
@@ -1224,6 +1228,7 @@ pub(crate) fn state_of(
         positions: Vec::with_capacity(n),
         wounds: Vec::with_capacity(n),
         radii: Rc::new(Vec::with_capacity(n)),
+        base_turns: Rc::new(Vec::with_capacity(n)),
         kits: Vec::with_capacity(n),
         kit_names: Vec::with_capacity(n),
         command_epoch: rules_epoch,
@@ -1334,6 +1339,7 @@ pub(crate) fn state_of(
         st.positions.push(u.positions);
         st.wounds.push(u.wounds);
         Rc::make_mut(&mut st.radii).push(u.radii);
+        Rc::make_mut(&mut st.base_turns).push(u.base_turns);
         let auras = u.kits.iter().map(|k| [k.auras.clone(), k.carries.clone()].concat()).collect();
         let (kits, kit_names) = carry_plain_kits(ui, u.kits, st.model_slots(ui));
         st.bearers.push(bearers_of(&kits, auras));
@@ -1722,6 +1728,9 @@ pub fn plain_of(st: &State) -> serde_json::Value {
         );
         u.insert("wounds".into(), Value::Array(st.wounds[i].iter().map(|&w| w.into()).collect()));
         u.insert("radii".into(), Value::Array(st.radii[i].iter().map(|&r| r.into()).collect()));
+        if let Some(turns) = st.base_turns.get(i).filter(|t| !t.is_empty()) {
+            u.insert("base_turns".into(), Value::Array(turns.iter().map(|&t| t.into()).collect()));
+        }
         // Tray-exact S1: written only when carried, so an old corpus keeps its bytes.
         if let (Some(kits), Some(names)) = (st.kits.get(i).filter(|k| !k.is_empty()), st.kit_names.get(i)) {
             let named = |w: u16| names.get(w as usize).cloned().unwrap_or_default();
@@ -2307,6 +2316,26 @@ mod tests {
         assert_eq!(*st.bearers[ui], vec![(1, "Courage Aura".to_string())]);
         assert_eq!(plain_of(&st)["units"][&key]["kits"], serde_json::Value::Array(kits));
         assert!(!plain_of(&state_of(LEDGER_PLAIN)).to_string().contains("\"kits\""));
+    }
+
+    /// M5: each model's base turn survives the JSON door; a state without the key keeps its bytes.
+    #[test]
+    fn base_turns_survive_the_round_trip_and_an_old_state_keeps_its_bytes() {
+        let mut v: serde_json::Value = serde_json::from_str(LEDGER_PLAIN).unwrap();
+        let key = "p1_0_a";
+        let u = &mut v["units"][key];
+        let p0 = u["positions"][0].clone();
+        u["positions"].as_array_mut().unwrap().push(serde_json::json!([p0[0].as_f64().unwrap() + crate::IN2M, p0[1], p0[2]]));
+        let (w0, r0) = (u["wounds"][0].clone(), u["radii"][0].clone());
+        u["wounds"].as_array_mut().unwrap().push(w0);
+        u["radii"].as_array_mut().unwrap().push(r0);
+        u["alive"] = serde_json::json!(2);
+        u["base_turns"] = serde_json::json!([0.25, -0.75]);
+        let st = state_of(&v.to_string());
+        assert_eq!(plain_of(&st)["units"][key]["base_turns"], serde_json::json!([0.25, -0.75]));
+        let old = plain_of(&state_of(LEDGER_PLAIN));
+        assert!(old["units"].as_object().unwrap().values().all(|u| u.get("base_turns").is_none()), "an old record gets no key");
+        assert!(!old.to_string().contains("base_turns"));
     }
 
     /// Tray-exact S1b: a `kits` list that does not cover exactly the unit's positions (a
