@@ -133,6 +133,7 @@ func test_activate_asks_and_the_answer_waits_through_a_cast_and_a_move() -> void
 		assert_object(_card()).override_failure_message("asked again at the spell").is_null()
 		var at: Vector3 = att.models[0].node.global_position
 		await SoloHarness.auto_verb(_main, att, AiDecision.Action.ADVANCE, units[1])
+		await RoundHarness.ai_reply_played(_main)
 		assert_object(_card()).override_failure_message("asked again at the move and the shot").is_null()
 		assert_int(_lines(from, "Gunners activated (you)")).override_failure_message("the activation did not end").is_equal(1)
 		assert_vector(att.models[0].node.global_position).override_failure_message("the unit did not move").is_not_equal(at)
@@ -155,6 +156,7 @@ func test_a_second_activation_in_the_round_is_not_asked_again() -> void:
 	await _answer(out, false)
 	SoloHarness.auto_saves(_main)
 	await SoloHarness.auto_verb(_main, att, AiDecision.Action.ADVANCE, units[1])
+	await RoundHarness.ai_reply_played(_main)
 	att.is_activated = false   # Second Wind: the same unit activates again in this round
 	var again: Dictionary = await _activate(att)
 	assert_object(again["card"]).override_failure_message("asked twice in one round").is_null()

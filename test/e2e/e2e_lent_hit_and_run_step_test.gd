@@ -84,6 +84,7 @@ func _next_round(open: GameUnit = null) -> void:
 			if not gu.is_activated:
 				assert_bool(gu == open or await _t.start(gu)).override_failure_message("%s cannot start:\n%s" % [gu.get_name(), _said()]).is_true()
 				await _t.end(gu)
+	await RoundHarness.ai_reply_played(_t.main)
 	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("the round goes on:\n" + _said()).is_equal(before + 1)
 
 

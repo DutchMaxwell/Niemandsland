@@ -139,7 +139,7 @@ mod landing_bar {
         let arcs = land.arcs();
         let mut m = Metrics { max_arc: arcs.iter().copied().fold(0.0, f64::max), ..Default::default() };
         let mut trial = st.clone();
-        let snap = mr.snap_charge_state_per_model(&mut trial, 0, 1, &arcs, land.budget_in, true);
+        let snap = mr.snap_charge_state_per_model(&mut trial, &t, 0, 1, &arcs, land.budget_in, true);
         if snap.is_some_and(|s| s.0 >= 0.0) {
             st = trial;
             m.fought = true;

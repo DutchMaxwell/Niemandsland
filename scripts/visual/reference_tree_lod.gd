@@ -21,7 +21,7 @@ static func with_lods(mesh: ArrayMesh) -> ArrayMesh:
 		var primitive := mesh.surface_get_primitive_type(s)
 		var lods := _welded_lods(arrays, step) if primitive == Mesh.PRIMITIVE_TRIANGLES else {}
 		out.add_surface_from_arrays(primitive, arrays, [], lods)
-		out.surface_set_material(s, mesh.surface_get_material(s))
+		LateMaterials.put(out, s, LateMaterials.surface(mesh, s))
 		out.surface_set_name(s, mesh.surface_get_name(s))
 	return out
 

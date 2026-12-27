@@ -322,5 +322,5 @@ static func _multimesh(parent: Node3D, name: String, mesh: Mesh, items: Array, m
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = name
 	mmi.multimesh = mm
-	mmi.material_override = material
+	LateMaterials.put(mmi, &"material_override", material)
 	parent.add_child(mmi)

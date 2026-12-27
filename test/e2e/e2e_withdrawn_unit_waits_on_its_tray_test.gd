@@ -59,6 +59,7 @@ func _ends(u: GameUnit, withdraws := true) -> void:
 	assert_object(_card()).override_failure_message("%s is asked: %s" % [u.get_name(), t.lines.slice(-3)]).is_not_null()
 	_card().resolve(withdraws)
 	await t.runner.simulate_frames(10)
+	await RoundHarness.ai_reply_played(t.main)
 	assert_bool(SoloController.unit_in_reserve(u)).is_equal(withdraws)
 
 

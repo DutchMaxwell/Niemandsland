@@ -332,6 +332,7 @@ func test_the_mark_keeps_through_a_re_mark_and_clears_with_cancel_round_and_rese
 	await E2EBoot.settle(get_tree(), 4)
 	assert_bool(not healer.is_activated and CoreActivation.resolved_by_core(_main, healer)) \
 		.override_failure_message("the un-mark dropped the mark").is_true()
+	await RoundHarness.ai_reply_played(_main)
 	assert_bool(await E2EBoot.start_activation(_main, healer)).override_failure_message("the re-mark opened no session").is_true()
 	assert_bool(CoreActivation.resolved_by_core(_main, healer)).override_failure_message("the re-mark dropped the mark").is_true()
 	_main.core_activation_cancel(healer)

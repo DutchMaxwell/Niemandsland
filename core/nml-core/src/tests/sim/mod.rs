@@ -81,6 +81,7 @@
             positions: xs.iter().map(|x| vec![[x * IN2M, 0.0, 0.0]]).collect(),
             wounds: vec![vec![1]; 4],
             radii: Rc::new(vec![vec![IN2M]; 4]),
+            base_turns: Rc::new(vec![Vec::new(); 4]),
             kits: Vec::new(),
             kit_names: Vec::new(),
             command_epoch: crate::acts::CURRENT_RULES_EPOCH,
@@ -450,7 +451,7 @@
             UnitStatic { ctx: Ctx { fear: 2, ..Ctx::default() }, quality: 6, ..UnitStatic::default() },
             UnitStatic { quality: 6, ..UnitStatic::default() },
         ];
-        expected_melee_morale(&mut st, &statics, 0, 10, 2, 10, 0, 0.0, 0.0, Seams { rules_epoch: CURRENT_RULES_EPOCH, ..Default::default() });
+        expected_melee_morale(&mut st, &statics, 0, 10, 2, 10, 0, 0.0, 0.0, None, Seams { rules_epoch: CURRENT_RULES_EPOCH, ..Default::default() });
         assert_eq!(st.alive[0], 1, "the Fear(2) unit dealt 1+2=3 > 2, it must not test morale");
         assert_eq!(st.alive[2], 0, "the plain unit lost the comparison and must rout");
     }
@@ -468,7 +469,7 @@
             UnitStatic { ctx: Ctx { fear: 2, ..Ctx::default() }, quality: 6, ..UnitStatic::default() },
             UnitStatic { quality: 6, ..UnitStatic::default() },
         ];
-        expected_melee_morale(&mut st, &statics, 0, 1, 2, 1, 0, 0.0, 0.0, Seams { rules_epoch, ..Default::default() });
+        expected_melee_morale(&mut st, &statics, 0, 1, 2, 1, 0, 0.0, 0.0, None, Seams { rules_epoch, ..Default::default() });
         st.alive[2]
     }
 
@@ -1770,6 +1771,7 @@ mod ap_def_record;
 mod ap_def_reads;
 mod band_parts;
 mod hero_drop;
+mod joined_allowance;
 mod breath_attack;
 mod breath_score;
 mod buff_consumption_bridge;
@@ -1955,7 +1957,7 @@ fn spend_exchange_wounded(state: &mut State, att: usize, def: usize, melee: bool
     mod fire_in_range;
     mod range_edge;
     #[path = "../regiment/mod.rs"]
-    mod regiment;
+    pub(crate) mod regiment;
 mod shaken_strikeback;
 mod second_wind;
 mod second_wind_score;
@@ -2166,6 +2168,9 @@ mod a_shortened_move_says_why_199;
 mod charge_close_in_ground_199;
 mod charge_finished_landing_199;
 mod charge_through_ground_199;
+mod dangerous_walked_path_242;
+mod difficult_charge_contact_241;
+mod protection_occurrence_243;
 mod leaving_the_ring_199;
 mod blast_remainder_choice;
 mod blast_spill_owner_choice;
@@ -2174,3 +2179,5 @@ mod passenger;
 mod picks_in_the_move;
 mod ap_rules_notes_199;
 mod save_hit_regen_notes_199;
+
+mod base_turns_stay;

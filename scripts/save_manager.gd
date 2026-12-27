@@ -199,6 +199,7 @@ func _serialize_table() -> Dictionary:
 				"offset_x": obj.get("offset", Vector2(0.5, 0.5)).x,
 				"offset_y": obj.get("offset", Vector2(0.5, 0.5)).y,
 				"object_type": obj.get("object_type", "tree"),
+				"angle_deg": obj.get("angle_deg", 0.0),
 			})
 		data["placed_objects"] = objects
 
@@ -577,13 +578,6 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	if object_manager:
 		object_manager._object_counter = maxi(object_manager._object_counter, int(state.get("object_counter", 0)))
 
-	# Rebuild Age of Fantasy: Regiments movement-tray blocks now that the model
-	# nodes exist and are wired to their loaded GameUnits.
-	_restore_regiments_after_load()
-
-	# Recreate each army's tray (the platform it stands on) — same gap as the late-joiner sync.
-	restore_army_trays_after_load(state.get("army_names", {}))
-
 	# Rebuild hero attachment (stored as unit_ids) into live GameUnit refs. MUST run before anything
 	# that walks the unit graph: dead-parking below reports each dead model through the battle-log
 	# seam, which asks SoloController.combined_alive() for the unit — and that iterates
@@ -591,6 +585,12 @@ func _load_game(path: String, held: Array, prepare_models: Callable) -> Error:
 	# GameUnit is a hard runtime error, and loading any save with an attached hero blew up there
 	# (maintainer: "beim Laden eines Autosaves stürzt Niemandsland ab").
 	_restore_hero_attachments_after_load()
+
+	# The host tray adopts its joined Heroes, so their references must be live first.
+	_restore_regiments_after_load()
+
+	# Recreate each army's tray (the platform it stands on) — same gap as the late-joiner sync.
+	restore_army_trays_after_load(state.get("army_names", {}))
 
 	# Re-park loose models saved dead (needs the trays above to exist so slots can be claimed).
 	_restore_dead_parking_after_load()
@@ -695,19 +695,16 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 				"cell": Vector2i(int(o.get("cell_x", 0)), int(o.get("cell_y", 0))),
 				"offset": Vector2(float(o.get("offset_x", 0.5)), float(o.get("offset_y", 0.5))),
 				"object_type": str(o.get("object_type", "tree")),
+				"angle_deg": float(o.get("angle_deg", 0.0)),
 			})
 
 	# Apply to map_layout_editor (stores raw data in 1" / cell coordinates)
 	if map_layout_editor:
-		map_layout_editor.table_size_feet = table_size
-		map_layout_editor.grid_cells = grid_cells
-		map_layout_editor.grid_rotation_degrees = grid_rotation
+		map_layout_editor.apply_synced_layout(grid_cells, wall_segments, placed_objects, grid_rotation, table_size)
 		map_layout_editor.deployment_type = deployment_type
 		map_layout_editor.custom_zone_vertices_p1 = custom_p1
 		map_layout_editor.custom_zone_vertices_p2 = custom_p2
 		map_layout_editor.mission_objectives = objectives
-		map_layout_editor.wall_segments = wall_segments
-		map_layout_editor.placed_objects = placed_objects
 
 	# Apply to 3D terrain overlay
 	if terrain_overlay:
@@ -1161,7 +1158,7 @@ func _restore_dead_parking_after_load() -> void:
 			var model = game_unit.models[i]
 			if model.node == null or not is_instance_valid(model.node):
 				continue
-			if model.node.has_meta("regiment_tray"):
+			if RegimentTray.host_tray(model.node) != null:
 				continue   # regiment casualties are restored by the regiment path, not parked loose
 			model.is_alive = false
 			var forced_slot: int = int((model_positions[i] as Dictionary).get("dead_slot", -1))

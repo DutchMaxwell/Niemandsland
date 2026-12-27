@@ -32,7 +32,7 @@ static func _rebuild(instance: MeshInstance3D, variant: int) -> void:
 	var fine_size := maxf(extent / (9.0 + float(variant % 4)), 0.0001)
 	var salt := variant * 97 + 13
 	for surface in instance.mesh.get_surface_count():
-		var mat := instance.mesh.surface_get_material(surface) as StandardMaterial3D
+		var mat := LateMaterials.surface(instance.mesh,surface) as StandardMaterial3D
 		if mat == null or mat.albedo_texture == null:
 			return
 		var source: Image = mat.albedo_texture.get_meta(CPU_IMAGE_META) if mat.albedo_texture.has_meta(CPU_IMAGE_META) else mat.albedo_texture.get_image()
@@ -86,9 +86,9 @@ static func _rebuild(instance: MeshInstance3D, variant: int) -> void:
 			bark.set_shader_parameter("wind_branch",extent * 0.02)
 			bark.set_shader_parameter("sway_bottom",box.position.y + box.size.y * 0.12)
 			bark.set_shader_parameter("sway_top",box.position.y + box.size.y * 0.72)
-			wood.set_material(bark)
 			wood.generate_tangents()
 			wood.commit(result)
+			LateMaterials.put(result,result.get_surface_count()-1,bark)
 	if leaf_count == 0:
 		return
 	var material := ShaderMaterial.new()
@@ -98,8 +98,8 @@ static func _rebuild(instance: MeshInstance3D, variant: int) -> void:
 	material.set_shader_parameter("foliage_tint",Vector3(1.0,0.96,0.74))
 	material.set_shader_parameter("wind_leaf",extent * 0.03)
 	material.set_shader_parameter("wind_strength",0.0)
-	leaves.set_material(material)
 	leaves.commit(result)
+	LateMaterials.put(result,result.get_surface_count()-1,material)
 	instance.mesh = result
 	print("REFERENCE_CANOPY_LEAVES ",leaf_count," variant=",variant)
 

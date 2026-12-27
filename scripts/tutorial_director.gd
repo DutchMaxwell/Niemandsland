@@ -79,6 +79,7 @@ var _orbit_acc: float = 0.0
 var _zoom_base: float = 1.0
 var _pan_acc: float = 0.0
 # Polled UI state edges.
+var _step_aside: bool = false   # the card stands at the top while a menu or dialog is open
 var _prev_menu_open: bool = false
 var _prev_import_open: bool = false
 var _prev_dock_open: bool = false
@@ -487,7 +488,7 @@ func late_bind_terrain_shelf(shelf: Node) -> void:
 
 # — Wave 3 handlers (T-08/T-09) —
 
-func _on_army_imported(_army: Variant, _player_id: int) -> void:
+func _on_army_imported(_army: Variant, _player_id: int, _ai_controlled: bool = false) -> void:
 	_on_event(TutorialFlow.Event.ARMY_IMPORTED)
 
 
@@ -537,7 +538,7 @@ func _on_loose_model_dead_changed(node: Node3D, dead: bool) -> void:
 		_on_event(TutorialFlow.Event.MODEL_REVIVED)
 
 
-func _on_movement_capped(_consumed_inches: float, _cap_inches: float, dry: bool) -> void:
+func _on_movement_capped(_consumed_inches: float, _cap_inches: float, dry: bool, _reason: String = "") -> void:
 	if dry:
 		_on_event(TutorialFlow.Event.MOVE_CAPPED)
 
@@ -627,6 +628,7 @@ func _enter_step() -> void:
 	var event := int(step.get("event", TutorialFlow.Event.NONE)) as TutorialFlow.Event
 	var target := String(step.get("target", TutorialFlow.TARGET_NONE))
 	var mask := bool(step.get("mask", false))
+	_step_aside = false
 
 	# Timed banner step (spec T-06 "read": no gate seam by design) — the step's event fires
 	# after its dwell, unless the flow moved on. One timer per entry; superseded timers noop.
@@ -942,10 +944,11 @@ func _state_already_satisfied(event: TutorialFlow.Event) -> bool:
 ## Pick the tutorial's highlighted unit: the local player's (player 1) unit with the
 ## most alive models, so the spotlight always has something real to point at.
 func _resolve_target_unit() -> void:
-	if _target_unit != null and _target_unit.get_alive_count() > 0 and not _target_nodes.is_empty():
+	if _target_unit != null and _target_unit.get_alive_count() > 0 and _has_valid_node(_target_nodes):
 		return
 	_target_unit = null
 	_target_nodes = []
+	_target_visuals = []
 	if _army_manager == null:
 		return
 	var units = _army_manager.get("game_units")
@@ -973,10 +976,11 @@ func _resolve_target_unit() -> void:
 ## The SECOND highlighted unit (T-02 multi step): the largest own unit that is not the
 ## primary target — same selection rules as _resolve_target_unit.
 func _resolve_second_unit() -> void:
-	if _second_unit != null and _second_unit.get_alive_count() > 0 and not _second_nodes.is_empty():
+	if _second_unit != null and _second_unit.get_alive_count() > 0 and _has_valid_node(_second_nodes):
 		return
 	_second_unit = null
 	_second_nodes = []
+	_second_visuals = []
 	if _army_manager == null:
 		return
 	var units = _army_manager.get("game_units")
@@ -997,6 +1001,13 @@ func _resolve_second_unit() -> void:
 		if model != null and is_instance_valid(model.node):
 			_second_nodes.append(model.node)
 	_second_visuals = _collect_visuals(_second_nodes)
+
+
+func _has_valid_node(nodes: Array) -> bool:
+	for node in nodes:
+		if is_instance_valid(node):
+			return true
+	return false
 
 
 ## All VisualInstance3D under the given nodes (cached per step; AABBs are then
@@ -1057,15 +1068,46 @@ func _dock_rect(method: String) -> Rect2:
 
 
 ## Keep the spotlight glued to a moving/animating target (dragged unit, tweening dock).
+## While the radial menu or a dialog it opened is visible, the card steps aside to the top
+## like a targetless step; once everything is closed the step returns to its target.
 func _track_spotlight() -> void:
 	if not is_instance_valid(_coach) or not _coach.visible:
 		return
-	var target := String(flow.current_step().get("target", TutorialFlow.TARGET_NONE))
-	if target == TutorialFlow.TARGET_NONE:
+	var step := flow.current_step()
+	var target := String(step.get("target", TutorialFlow.TARGET_NONE))
+	if target == TutorialFlow.TARGET_NONE or target == TutorialFlow.TARGET_START_GAME:
+		return
+	if _card_steps_aside():
+		if not _step_aside:
+			_step_aside = true
+			_coach.show_banner(String(step.get("text", "")))
+		return
+	if _step_aside:
+		_step_aside = false
+		var restored := _resolve_target_rect(target)
+		if restored == Rect2():
+			_coach.show_banner(String(step.get("text", "")))
+		else:
+			_coach.show_step(String(step.get("text", "")), restored, bool(step.get("mask", false)))
 		return
 	var rect := _resolve_target_rect(target)
 	if rect != Rect2():
 		_coach.set_target_rect(rect)
+
+
+## True while the radial menu or one of the three windows it opens is visible.
+func _card_steps_aside() -> bool:
+	var menu: Variant = null
+	if is_instance_valid(_radial_controller):
+		menu = _radial_controller.get("radial_menu")
+	if not is_instance_valid(menu):
+		menu = _radial_menu
+	if is_instance_valid(menu) and menu.has_method("is_open") and bool(menu.is_open()):
+		return true
+	for dialog in [_wounds_dialog, _casts_dialog, _marker_dialog]:
+		if is_instance_valid(dialog) and dialog is CanvasItem and (dialog as CanvasItem).visible:
+			return true
+	return false
 
 
 ## Project the cached model visuals to one merged screen rect (their real AABBs — the

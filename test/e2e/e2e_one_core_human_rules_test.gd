@@ -175,6 +175,7 @@ func test_after_a_volley_a_drag_moves_nothing_and_says_it_already_activated() ->
 	_main.seed_tray_rng(3)
 	await _main._run_human_attack(_att, _foe, false)
 	assert_int(int(_att.unit_properties.get("shot_round", -1))).override_failure_message("no volley").is_equal(1)
+	await RoundHarness.ai_reply_played(_main)
 	var at := _poses()
 	var before: int = _main.battle_log.entries().size()
 	await _drag(4.0)

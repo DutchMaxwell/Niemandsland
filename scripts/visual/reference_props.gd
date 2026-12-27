@@ -1,6 +1,7 @@
 extends Node3D
 ## Reference-only TRELLIS terrain props using the project's verified asset cache.
 const ReferenceMaterials = preload("res://scripts/visual/reference_materials.gd")
+static var _rocks := {}   # path of the file -> {scene, bounds}, see rock_from()
 var _rock: PackedScene
 var _bounds := AABB()
 var _tree_variants: Array[PackedScene] = []
@@ -54,6 +55,14 @@ func _load_asset(kind: String) -> Dictionary:
 		return {}
 	if kind == "oak":
 		return await _oak_on_worker(path)
+	return rock_from(path)
+
+
+## The rock of the file at `path`, packed, with its bounds; {} when the file is none. Kept for the whole program: parsing
+## it holds the main thread for a third of a second, and every return to the menu asks for the same one.
+static func rock_from(path: String) -> Dictionary:
+	if _rocks.has(path):
+		return _rocks[path]
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
 	if document.append_from_file(path,state)!=OK:
@@ -61,34 +70,31 @@ func _load_asset(kind: String) -> Dictionary:
 	var root := document.generate_scene(state)
 	if root==null:
 		return {}
-	if kind == "rock":
-		_rock_materials(root)
-		var rock_bounds := _mesh_bounds(root,Transform3D.IDENTITY,AABB())
-		if rock_bounds.size.y <= 0.0 or maxf(rock_bounds.size.x,rock_bounds.size.z) <= 0.0:
-			root.free()
-			return {}
-		_own(root,root)
-		var rock_packed := PackedScene.new()
-		rock_packed.pack(root)
+	_rock_materials(root)
+	var bounds := _mesh_bounds(root,Transform3D.IDENTITY,AABB())
+	if bounds.size.y <= 0.0 or maxf(bounds.size.x,bounds.size.z) <= 0.0:
 		root.free()
-		print("REFERENCE_TRELLIS_READY ",kind)
-		return {"scene":rock_packed,"bounds":rock_bounds}
-	root.free()
-	return {}
+		return {}
+	_own(root,root)
+	var scene := LateMaterials.packed(root)
+	if scene == null:
+		return {}
+	print("REFERENCE_TRELLIS_READY rock")
+	_rocks[path] = {"scene":scene,"bounds":bounds}
+	return _rocks[path]
 
 
 ## The oak's parse and canopy dressing take seconds. The table tree pass's worker job builds the oak exactly as
 ## this reference did on the main thread; running it on the worker pool keeps the main menu responsive.
-func _oak_on_worker(path: String) -> Dictionary:
+## Static: the menu can free this node meanwhile, and the job has to outlive it.
+static func _oak_on_worker(path: String) -> Dictionary:
 	var tree_pass: GDScript = load("res://scripts/visual/table_tree_pass.gd")
 	ReferenceMaterials.texture(tree_pass.LEAF_TEXTURE)   # the canopy reads it from this cache: fill it here
 	var job = tree_pass.SourceJob.new()
 	job.biome = "grassland"
 	job.hero_path = path
-	var task := WorkerThreadPool.add_task(job.run,false,"reference oak")
-	while not WorkerThreadPool.is_task_completed(task) and is_inside_tree():
-		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
+	var task := LateMaterials.start(job.run,"reference oak")
+	await LateMaterials.collect(task)
 	if job.result.is_empty():
 		return {}
 	print("REFERENCE_TRELLIS_READY oak")
@@ -138,13 +144,13 @@ func dress(presentation: Node3D,size: Vector2) -> void:
 	print("REFERENCE_TRELLIS_ROCKS ",placed)
 
 
-func _own(node: Node,root: Node) -> void:
+static func _own(node: Node,root: Node) -> void:
 	for child in node.get_children():
 		child.owner = root
 		_own(child,root)
 
 
-func _mesh_bounds(node: Node,xform: Transform3D,bounds: AABB) -> AABB:
+static func _mesh_bounds(node: Node,xform: Transform3D,bounds: AABB) -> AABB:
 	if node is Node3D:
 		xform = xform*node.transform
 	if node is MeshInstance3D and node.mesh!=null:
@@ -167,7 +173,7 @@ func _place_rock(point: Vector2,width: float,rng: RandomNumberGenerator) -> void
 	add_child(wrapper)
 
 
-func _rock_materials(node: Node) -> void:
+static func _rock_materials(node: Node) -> void:
 	if node is MeshInstance3D and node.mesh != null:
 		for i in node.mesh.get_surface_count():
 			var material := node.mesh.surface_get_material(i) as StandardMaterial3D

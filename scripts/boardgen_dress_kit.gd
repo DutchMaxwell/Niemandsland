@@ -13,7 +13,7 @@ var _kit: BoardgenKit
 var _force_stub := false
 var _specs: Dictionary = {}  # module name -> DressModuleSpec, built once here
 var _errors := PackedStringArray()  # what the manifest or a module could not give, one line each
-static var _meshes: Dictionary = {}  # GLB path -> parsed DressSurfaces, shared by every board
+static var _meshes := SharedStore.new()  # GLB path -> parsed DressSurfaces, shared by every board
 
 
 func _init(kit: BoardgenKit, force_stub := false, manifest_path := MANIFEST_PATH) -> void:
@@ -109,9 +109,7 @@ func surfaces(name: String) -> DressSurfaces:
 	if path.is_empty():
 		return null
 	var key := path + ("#" + variant if variant != "" else "")
-	if not _meshes.has(key):
-		_meshes[key] = _parse(path, variant, materials)
-	return _meshes[key]
+	return _meshes.fetch(key, _parse.bind(path, variant, materials))
 
 
 ## Empties the shared mesh cache, so the next `mesh()` parses its GLB again (tests: a GLB rewritten
@@ -204,7 +202,7 @@ static func _read_back(path: String) -> Array:
 	if doc.append_from_file(path, state) != OK:
 		push_warning("BoardgenDressKit: cannot parse %s" % path)
 		return []
-	var root := doc.generate_scene(state)
+	var root := LateMaterials.generate_scene(doc, state)
 	if root == null:
 		return []
 	var found := (
@@ -216,7 +214,7 @@ static func _read_back(path: String) -> Array:
 	var out := []
 	if src != null:
 		for s in src.get_surface_count():
-			var mat := src.surface_get_material(s)
+			var mat := LateMaterials.surface(src, s)
 			out.append([mat.resource_name if mat != null else "", src.surface_get_arrays(s)])
 	root.free()
 	return out

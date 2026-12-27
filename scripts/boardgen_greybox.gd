@@ -106,15 +106,13 @@ static func preview(table: Node, layout: Dictionary, kit_theme: String, is_curre
 	var deadline := Time.get_ticks_msec() + int(timeout_s * 1000.0)
 	while str(BoardgenKit.wait_state(table, kit_theme).get("state", "")) == "waiting":
 		await (Engine.get_main_loop() as SceneTree).process_frame
-		if not is_current.call() or Time.get_ticks_msec() > deadline or not is_instance_valid(table):
+		if not is_instance_valid(table) or not is_current.call() or Time.get_ticks_msec() > deadline:
 			return null
 	BoardgenKit.graphics()   # found on the main thread, for the build on the worker thread
 	var node := BoardgenGreybox.new()
-	var task := WorkerThreadPool.add_task(node.build.bind(layout), false, "setup preview board")
-	while not WorkerThreadPool.is_task_completed(task):
-		await (Engine.get_main_loop() as SceneTree).process_frame
-	WorkerThreadPool.wait_for_task_completion(task)
-	if not is_current.call() or not is_instance_valid(table):
+	var task := LateMaterials.start(node.build.bind(layout), "setup preview board")
+	await LateMaterials.collect(task)
+	if not is_instance_valid(table) or not is_current.call():   # the table first: who asked goes with it
 		node.free()
 		return null
 	return attach_built(table, node, false)   # the preview needs the board only: no setting round it (build time, the top-down shot's border)
@@ -379,7 +377,7 @@ func build(layout: Dictionary, dress: BoardgenDress = null) -> void:
 	mmi.multimesh = mm
 	_surfaces = mmi
 	_material = _make_material(layout, theme)
-	mmi.material_override = _material
+	LateMaterials.put(mmi, &"material_override", _material)
 	add_child(mmi)
 	_dress(layout, theme, ["Rails"], kit)
 	if theme["id"] == BoardgenTheme.RUIN_TOWN:

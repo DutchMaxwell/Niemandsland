@@ -22,6 +22,16 @@ class _FakeFrontageCore:
 	func regiment_frontage(_models: int) -> int:
 		return 4
 
+	func regiment_block_seats(
+		_host: Vector2,
+		_n: int,
+		_start: int,
+		_heroes: PackedVector2Array,
+		_frontage: int,
+		_epoch: int
+	) -> Dictionary:
+		return {}
+
 
 func _fps(n: int) -> Array:
 	var a: Array = []

@@ -148,8 +148,8 @@ fn a_unit_in_pure_contact_activates_without_a_test() {
             DangerousStep::Refused(why) => panic!("{why}"),
             _ => 0,
         };
-        let model = StandingModel { wounds: 3, tough: 3, base: Some((geom::to_f32(at), R)) };
-        let status = StandingStatus { aircraft: false, flying: false, reserve: false, embarked: false, debuff: false };
+        let model = StandingModel { wounds: 3, tough: 3, flying: false, base: Some((geom::to_f32(at), R)) };
+        let status = StandingStatus { aircraft: false, flying: false, block: false, reserve: false, embarked: false, debuff: false };
         assert_eq!(standing_dangerous([model].into_iter(), status, epoch, |p| t.type_at(p)).1, test, "{epoch} at {at:?}");
         test
     };

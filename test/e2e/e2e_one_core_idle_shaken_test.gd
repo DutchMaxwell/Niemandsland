@@ -189,3 +189,113 @@ func test_idle_shaken_activation_matches_one_die_per_model(timeout := 900000,
 		print("ONE_CORE_IDLE_SHAKEN_BAD ", b)
 	assert_int(hurt).override_failure_message("no seed was hurt by the test: nothing was compared").is_greater(0)
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 6))).is_empty()
+
+
+## AoF: Regiments v3.6.1 p.14, p.16: a flying block recovers while its joined Hero on foot stands in Dangerous terrain. The Hero
+## owes the test for the whole unit, ten wounds and his three.
+@warning_ignore('unused_parameter')
+func test_a_flying_block_that_recovers_tests_for_its_hero_on_foot(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 213
+	var side := SIDE.merged({"player": 2, "game_system": "aofr", "z_step_in": 1.0}, true)
+	var att := ParityTable._make_unit(_main, side.merged({"name": "Att", "models": 10, "x_in": -10.0, "rules": ["Flying"]}, true),
+		{"name": "Blade", "range_in": 0, "attacks": 1, "count": 10, "rules": []})
+	var hero := ParityTable._make_unit(_main, side.merged({"name": "Cap", "models": 1, "tough": 3, "x_in": -14.0}, true),
+		{"name": "Blade", "range_in": 0, "attacks": 1, "count": 1, "rules": []})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 3, "x_in": 20.0}, true),
+		{"name": "Blade", "range_in": 0, "attacks": 1, "count": 3, "rules": []})
+	hero.unit_properties["attached_to"] = att
+	att.unit_properties["attached_heroes"] = [hero]
+	att.unit_properties["regiment_mode"] = true
+	_main.opr_army_manager.form_regiment(att)
+	await _runner.simulate_frames(4)
+	foe.is_activated = true
+	att.is_shaken = true
+	var painted := Harness._paint_cover(_main, hero, _main.terrain_overlay.TerrainType.DANGEROUS)
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	_main.seed_tray_rng(7)
+	await preload("res://test/support/solo_harness.gd").activate_one_ai(_main)
+	_main.battle_log.entry_added.disconnect(tap)
+	AiActRecorder.rules_epoch = before
+	Harness._unpaint_cover(_main, painted)
+	assert_int(_count(lines, "takes one Dangerous terrain test for the whole unit (13 dice)")) \
+		.override_failure_message("not one test with 13 dice: %s" % str(lines)).is_equal(1)
+	assert_int(_count(lines, "recovers from Shaken")).override_failure_message(str(lines)).is_equal(1)
+	assert_bool(att.is_shaken).is_false()
+	Harness._free_units(_main, [att, hero, foe])
+	await get_tree().process_frame
+
+
+## AoF: Regiments v3.6.1 p.8, p.12, p.14: the computer's Shaken block that stands in Dangerous terrain has ONE idle activation of
+## the core, with the test and the turn toward the enemy in it. RED: the empty trails of models that did not walk were read as a
+## way, the core refused the block and the table paid the test without the turn.
+@warning_ignore('unused_parameter')
+func test_a_shaken_block_in_dangerous_terrain_is_one_idle_call_with_its_turn(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	_assert_turned(await _ten_recover(222, true, true), 1)
+
+
+## The same block on clear ground turns too. RED: there the table let it recover without the core, so it kept its facing.
+@warning_ignore('unused_parameter')
+func test_a_shaken_block_on_clear_ground_turns_in_one_idle_call(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	_assert_turned(await _ten_recover(222, true, false), 0)
+
+
+## One epoch below the turn, and for ten loose models, clear ground needs no call of the core, as before.
+@warning_ignore('unused_parameter')
+func test_no_block_turn_below_its_epoch_and_for_loose_models(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "NmlCore extension not loaded") -> void:
+	for case in [[213, true], [222, false]]:
+		var r := await _ten_recover(case[0], case[1], false)
+		assert_array([r.calls, r.shaken, _count(r.lines, "turns"), _count(r.lines, "recovers from Shaken")]) \
+			.override_failure_message("%s: %s" % [case, r]).is_equal([[0, 0], false, 0, 1])
+		assert_vector(r.faces).is_equal_approx(r.faced, Vector3.ONE * 0.001)
+
+
+func _assert_turned(r: Dictionary, tests: int) -> void:
+	assert_array([r.calls, r.shaken]).override_failure_message("[runs, refusals], shaken: %s" % r).is_equal([[1, 0], false])
+	assert_int(_count(r.lines, "Dangerous terrain test")).override_failure_message(str(r.lines)).is_equal(tests)
+	for once in ["Shaken: Att turns", "recovers from Shaken"]:
+		assert_int(_count(r.lines, once)).override_failure_message("not once '%s': %s" % [once, r.lines]).is_equal(1)
+	assert_float(r.faced.dot(Vector3.RIGHT)).override_failure_message("it faced the enemy already").is_less(0.1)
+	assert_float(r.faces.dot(Vector3.RIGHT)).override_failure_message("the tray faces %s, not the enemy" % r.faces).is_greater(0.9)
+
+
+## Ten Shaken models of the computer, as a `block` on its tray or loose, with the enemy at their side.
+func _ten_recover(epoch: int, block: bool, dangerous: bool) -> Dictionary:
+	var before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var side := SIDE.merged({"game_system": "aofr", "z_step_in": 1.0}, true)
+	var blade := {"name": "Blade", "range_in": 0, "attacks": 1, "count": 10, "rules": []}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 10, "x_in": -10.0}, true), blade)
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 3, "x_in": 20.0}, true), blade)
+	att.unit_properties["regiment_mode"] = block
+	var tray: RegimentTray = _main.opr_army_manager.form_regiment(att).tray if block else null
+	await _runner.simulate_frames(4)
+	foe.is_activated = true
+	att.is_shaken = true
+	var painted := Harness._paint_cover(_main, att, _main.terrain_overlay.TerrainType.DANGEROUS) if dangerous else {}
+	var rec := {"faced": tray.facing_dir() if block else Vector3.ZERO, "lines": []}
+	var tap := func(e: Dictionary) -> void: rec.lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	_main.seed_tray_rng(7)
+	var was := [CoreActivation.ai_runs, CoreActivation.ai_refusals]
+	await assert_error(func() -> void: await SoloHarness.activate_one_ai(_main)).is_success()
+	_main.battle_log.entry_added.disconnect(tap)
+	AiActRecorder.rules_epoch = before
+	if dangerous:
+		Harness._unpaint_cover(_main, painted)
+	rec.merge({"calls": [CoreActivation.ai_runs - was[0], CoreActivation.ai_refusals - was[1]], "shaken": att.is_shaken,
+		"faces": tray.facing_dir() if block else Vector3.ZERO})
+	Harness._free_units(_main, [att, foe])
+	if block:   # the next case has a unit of the same id: it must not find this tray
+		_main.opr_army_manager.regiments.erase(att.unit_id)
+		tray.free()
+	SoloHarness.release_ai_board(_main, 0)
+	CoreActivation.reset_all(_main)   # the next case may be at another epoch
+	await get_tree().process_frame
+	return rec

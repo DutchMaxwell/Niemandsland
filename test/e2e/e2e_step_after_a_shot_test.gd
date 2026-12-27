@@ -136,6 +136,7 @@ func _handed_over(seat: String) -> void:
 		while not _guard.is_activated and Time.get_ticks_msec() < until:
 			await get_tree().process_frame
 		assert_bool(_guard.is_activated).override_failure_message("no reply after End:\n" + _said()).is_true()
+		await RoundHarness.ai_reply_played(_t.main)   # what is refused from here on is refused by the rule, not by the wait
 
 
 func test_the_step_is_dragged_after_the_shot(seat: String, sys: String, rules: Array, faction: String, inches: int, test_parameters := [
@@ -511,6 +512,7 @@ func test_no_shot_gives_no_step(seat: String, walked: float, shoots: bool, test_
 	await _handed_over(seat)
 	assert_float(await _drag(2.0)).override_failure_message("it still steps:\n" + _said()).is_less(0.1)
 	assert_int(_stepped()).is_equal(0)
+	assert_bool(RoundHarness.ai_wait_shown(_t.main)).override_failure_message("held by the wait, not by the rule").is_false()
 
 
 ## A game from before the core said whether a weapon rolled: the shot counts as it always did there.

@@ -25,8 +25,8 @@ var _downloader: AssetDownloadManager
 var _modules: Dictionary = {}   # module name -> { url, sha256, size }
 var _base_url := ""
 static var _graphics: Node = null   # graphics(): the autoload as the main thread last found it
-static var _meshes: Dictionary = {}   # cached file PATH -> parsed Mesh, shared by every board
-static var _own_meshes: Dictionary = {}   # the same for own_mesh_or: the module's own materials kept
+static var _meshes := SharedStore.new()   # cached file PATH -> parsed Mesh, shared by every board
+static var _own_meshes := SharedStore.new()   # the same for own_mesh_or: the module's own materials kept
 static var _material: StandardMaterial3D
 
 
@@ -145,9 +145,12 @@ func mesh_or(module: String, fallback: Mesh = null) -> Mesh:
 	var path := cached_path(module)
 	if path.is_empty():
 		return fallback
-	if not _meshes.has(path):
-		_meshes[path] = _parse(path)
-	return _meshes[path] if _meshes[path] != null else fallback
+	var mesh: Mesh = _meshes.fetch(path, _parse.bind(path))
+	if mesh == null:
+		return fallback
+	for s in mesh.get_surface_count():   # again for whoever takes it: a preview that built it may not be settled yet
+		LateMaterials.put(mesh, s, material())
+	return mesh
 
 
 ## The module's mesh with the materials it was authored with (for scans that carry their own textures), LODs generated,
@@ -156,9 +159,8 @@ func own_mesh_or(module: String, fallback: Mesh = null) -> Mesh:
 	var path := cached_path(module)
 	if path.is_empty():
 		return fallback
-	if not _own_meshes.has(path):
-		_own_meshes[path] = _parse(path, false)
-	return _own_meshes[path] if _own_meshes[path] != null else fallback
+	var mesh: Mesh = _own_meshes.fetch(path, _parse.bind(path, false))
+	return mesh if mesh != null else fallback
 
 
 ## The one material of the whole kit: the vertex colour (tone x AO) times the instance colour (tint), both read as sRGB like the other boardgen kits.
@@ -183,13 +185,13 @@ static func _parse(path: String, shared := true) -> Mesh:
 	if doc.append_from_file(path, state) != OK:
 		push_warning("BoardgenKit: cannot parse %s" % path)
 		return null
-	var root := doc.generate_scene(state)
+	var root := LateMaterials.generate_scene(doc, state)
 	if root == null:
 		return null
 	var found := [root] if root is MeshInstance3D else root.find_children("*", "MeshInstance3D", true, false)   # a one-node glTF IS the mesh
 	var mesh: ArrayMesh = (found[0] as MeshInstance3D).mesh as ArrayMesh if not found.is_empty() else null
 	root.free()
-	return with_lods(mesh, shared).get_mesh() if mesh != null else null
+	return LateMaterials.built(with_lods(mesh, shared)) if mesh != null else null
 
 
 ## The mesh with its surfaces on the shared material (or, `shared` off, their own) and the LODs of the engine's simplifier (far
@@ -197,7 +199,7 @@ static func _parse(path: String, shared := true) -> Mesh:
 static func with_lods(mesh: ArrayMesh, shared := true) -> ImporterMesh:
 	var im := ImporterMesh.new()
 	for s in mesh.get_surface_count():
-		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(s), [], {}, material() if shared else mesh.surface_get_material(s))
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(s), [], {}, material() if shared else LateMaterials.surface(mesh, s))
 	im.generate_lods(25.0, 60.0, [])
 	return im
 
