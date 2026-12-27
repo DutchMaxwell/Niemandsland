@@ -132,6 +132,15 @@ func _spot(cell: Vector2i) -> Vector2:
 	return (_ed.grid_container as Control).get_global_transform_with_canvas() * local
 
 
+func _click_table_spot(x_in: float, z_in: float) -> void:
+	var inch: Vector2 = _ed._relic_world_to_inch(Vector3(x_in * 0.0254, 0.0, z_in * 0.0254))
+	var at: Vector2 = (_ed.grid_container as Control).get_global_transform() * _ed._inch_to_screen_pos(inch)
+	_point_at(at)
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	Boot.click_canvas(_main.get_viewport(), at, false)
+	await get_tree().process_frame
+
+
 func _point_at(at: Vector2) -> void:
 	var move := InputEventMouseMotion.new()
 	move.position = _main.get_viewport().get_screen_transform() * at
@@ -413,7 +422,8 @@ func test_a_mission_pick_open_at_a_rejoin_stays_open(kind: String, test_paramete
 	assert_array(_terrain_sent(wire)).is_empty()
 
 
-## The four mission picks still open for a guest and still reach the host.
+## The four mission picks still open for a guest. A defender marker, a reload drop and a secret pick go through
+## their question; the VIP pick ends by a real click in an edge band and takes its spot.
 func test_the_four_mission_picks_still_reach_the_host(kind: String, test_parameters := [["vip"], ["relic"], ["secret"], ["defender"]]) -> void:
 	var wire := _guest_wire(false)
 	MapHost.joined_by_dialog(_main)
@@ -422,10 +432,17 @@ func test_the_four_mission_picks_still_reach_the_host(kind: String, test_paramet
 	await Boot.settle(get_tree())
 	assert_bool(_ed.visible).override_failure_message("a guest cannot open the %s pick" % kind).is_true()
 	assert_bool(MapHost.pick_open(_main)).is_true()
-	MapHost.objectives_changed(_main, [])
-	await Boot.settle(get_tree())
-	var objectives := _settings_sent(wire).filter(func(s: Dictionary) -> bool: return s.has("objectives"))
-	assert_array(objectives).override_failure_message("the %s pick did not reach the host" % kind).is_not_empty()
+	if kind == "vip":
+		await _click_table_spot(10.0, -21.0)
+		await Boot.settle(get_tree())
+		assert_bool(MapHost.pick_open(_main)).override_failure_message("the VIP pick did not end with a real click").is_false()
+		assert_bool(_ed.visible).override_failure_message("the VIP pick stayed open after the click").is_false()
+		assert_array(_main.terrain_overlay.get_objectives()).override_failure_message("the VIP click set no marker").is_not_empty()
+	else:
+		MapHost.objectives_changed(_main, [])
+		await Boot.settle(get_tree())
+		var objectives := _settings_sent(wire).filter(func(s: Dictionary) -> bool: return s.has("objectives"))
+		assert_array(objectives).override_failure_message("the %s pick did not reach the host" % kind).is_not_empty()
 	assert_array(_terrain_sent(wire)).override_failure_message("a mission pick sent terrain_layout").is_empty()
 
 
@@ -674,3 +691,101 @@ func test_a_guest_defender_pick_still_places_a_marker() -> void:
 	await Boot.settle(get_tree())
 	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest defender pick placed no marker").is_equal(before + 1)
 	assert_array(_objectives_sent(wire)).override_failure_message("the defender pick did not reach the host").is_not_empty()
+
+
+## An unfinished custom-zone drawing ends when the editor closes or the player becomes a guest: the defender click
+## places a marker and reaches the host; neither vertex list changes.
+func test_a_guest_defender_marker_does_not_continue_an_unfinished_zone_drawing() -> void:
+	await _open_offline()
+	_ed._on_deployment_type_selected(2)
+	_ed.point_symmetry_enabled = true
+	_press("Start Drawing")
+	await Boot.settle(get_tree())
+	assert_bool(_ed.custom_zone_editing).override_failure_message("the custom zone drawing did not start").is_true()
+	_press("Close")
+	await Boot.settle(get_tree())
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	MapHost.set_pick(_main, "defender")
+	await Boot.settle(get_tree())
+	var p1_before: Array = _ed.custom_zone_vertices_p1.duplicate()
+	var p2_before: Array = _ed.custom_zone_vertices_p2.duplicate()
+	var before: int = _ed.mission_objectives.size()
+	await _click(Vector2i(10, 10))
+	await Boot.settle(get_tree())
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest defender pick placed no marker").is_greater(before)
+	assert_array(_ed.custom_zone_vertices_p1).override_failure_message("the defender click drew a P1 zone vertex").is_equal(p1_before)
+	assert_array(_ed.custom_zone_vertices_p2).override_failure_message("the defender click drew a P2 zone vertex").is_equal(p2_before)
+	assert_array(_objectives_sent(wire)).override_failure_message("the defender pick did not reach the host").is_not_empty()
+
+
+## A Clear or Load question open when the player joins is closed even while the editor is hidden, and its Yes
+## does nothing for a guest.
+func test_a_question_open_at_a_hidden_join_closes_and_its_yes_does_nothing(question: String, test_parameters := [["clear"], ["load"]]) -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	if question == "clear":
+		_press("Clear terrain")
+	else:
+		_ed.load_file_dialog.file_selected.emit(MAP_FIXTURE)
+	await get_tree().process_frame
+	var node_name := "ClearConfirm" if question == "clear" else "LoadConfirm"
+	var yes_name := "ConfirmClearButton" if question == "clear" else "ConfirmLoadButton"
+	var asked := _ed.get_node_or_null(node_name)
+	assert_object(asked).override_failure_message("the %s question did not open" % question).is_not_null()
+	var yes: Button = null
+	if asked != null:
+		yes = asked.find_child(yes_name, true, false) as Button
+	_press("Close")
+	await Boot.settle(get_tree())
+	var before := _map_text()
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	if is_instance_valid(yes):
+		yes.pressed.emit()
+	await Boot.settle(get_tree())
+	assert_object(_ed.get_node_or_null("ClearConfirm")).override_failure_message("the clear question outlived the join").is_null()
+	assert_object(_ed.get_node_or_null("LoadConfirm")).override_failure_message("the load question outlived the join").is_null()
+	assert_str(_map_text()).override_failure_message("the %s Yes changed the guest map" % question).is_equal(before)
+	assert_array(_terrain_sent(wire)).override_failure_message("the %s question sent terrain_layout" % question).is_empty()
+
+
+## A question open at a join is closed even when a mission pick keeps the editor open.
+func test_a_question_open_at_a_join_closes_while_a_pick_stays_open() -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_press("Clear terrain")
+	assert_object(_ed.get_node_or_null("ClearConfirm")).is_not_null()
+	MapHost.set_pick(_main, "vip")
+	await Boot.settle(get_tree())
+	assert_bool(MapHost.pick_open(_main)).is_true()
+	var before := _map_text()
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	assert_object(_ed.get_node_or_null("ClearConfirm")).override_failure_message("the clear question outlived the join").is_null()
+	assert_bool(MapHost.pick_open(_main)).override_failure_message("the join closed the VIP pick").is_true()
+	assert_bool(_ed.visible).override_failure_message("the join hid the editor during the VIP pick").is_true()
+	assert_str(_map_text()).override_failure_message("the join changed the guest map").is_equal(before)
+	assert_array(_terrain_sent(wire)).override_failure_message("the join sent terrain_layout").is_empty()
+
+
+## A forced guest close leaves the 3D view as the host sent it, not the guest editor's own map or objectives.
+func test_a_forced_guest_close_leaves_the_host_view_alone() -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.set_objectives_from_table_inches([Vector2(6, 6)])
+	_ed._update_objectives_status()
+	MapHost.deliver_terrain(_main, 1, _layout(Vector2i(2, 2), 2))
+	MapHost.deliver_objectives(_main, 1, [[1.0, 0.0, 2.0, 0]])
+	await Boot.settle(get_tree())
+	var overlay_cells: Dictionary = _main.terrain_overlay.grid_cells.duplicate(true)
+	var overlay_objs: Array = _main.terrain_overlay.get_objectives().duplicate()
+	assert_bool(not overlay_objs.is_empty()).override_failure_message("the host objective did not reach the view").is_true()
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	assert_dict(_main.terrain_overlay.grid_cells).override_failure_message("the forced close changed the guest view's terrain").is_equal(overlay_cells)
+	assert_array(_main.terrain_overlay.get_objectives()).override_failure_message("the forced close changed the guest view's objectives").is_equal(overlay_objs)
+	assert_array(_terrain_sent(wire)).override_failure_message("the forced close sent terrain_layout").is_empty()

@@ -67,6 +67,11 @@ static func deliver_terrain(main: Node, from_peer: int, layout: Dictionary) -> v
 	main.network_manager._on_raw_command(from_peer, frame)
 
 
+static func deliver_objectives(main: Node, from_peer: int, objectives: Array) -> void:
+	var frame := MPCommand.encode("rpc", 1, {"m": "sync_table_settings", "a": [{"objectives": objectives}]})
+	main.network_manager._on_raw_command(from_peer, frame)
+
+
 static func toast(main: Node) -> String:
 	var t: Label = main._solo_toast as Label
 	return t.text if is_instance_valid(t) and t.visible else ""

@@ -18268,8 +18268,8 @@ func _on_map_layout_closed() -> void:
 		_solo_relic_drop_active = {}
 		call_deferred("_solo_next_relic_drop_prompt")
 		return
-	# Update objectives on 3D terrain when closing
-	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
+	# Update objectives on 3D terrain when closing (the host owns the table; a guest's close leaves its view alone)
+	if not _is_guest_of_room() and map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		var world_objectives = map_layout_editor.get_objectives_for_overlay()
 		if terrain_overlay and terrain_overlay.has_method("update_objectives_keeping_owners"):
 			terrain_overlay.update_objectives_keeping_owners(world_objectives)   # captured markers stay captured
@@ -18345,13 +18345,13 @@ func _close_map_editor_for_guest() -> void:
 		map_layout_editor.save_file_dialog.hide()
 	if map_layout_editor.load_file_dialog:
 		map_layout_editor.load_file_dialog.hide()
-	if not map_layout_editor.visible or _map_pick_open():
-		return
 	for question: String in ["ClearConfirm", "LoadConfirm"]:
 		var node := map_layout_editor.get_node_or_null(question)
 		if node != null:
 			node.name = question + "Done"
 			node.queue_free()
+	if not map_layout_editor.visible or _map_pick_open():
+		return
 	map_layout_editor._on_close_pressed()
 	_solo_show_toast("Only the host edits the map.")
 
@@ -18419,6 +18419,8 @@ func _on_map_layout_updated(grid_cells: Dictionary, table_size: Vector2,
 	# This may be called during initialization before terrain_overlay exists
 	if not terrain_overlay:
 		return  # Silently ignore - will be updated when user closes map layout
+	if _is_guest_of_room():
+		return  # a guest never replaces the host's 3D map
 
 	if not terrain_overlay.has_method("update_overlay"):
 		push_warning("TerrainOverlay missing update_overlay method")

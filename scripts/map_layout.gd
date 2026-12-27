@@ -328,6 +328,7 @@ func set_guest_locked(locked: bool) -> void:
 		return
 	_guest_locked = locked
 	if locked:
+		_end_custom_zone_drawing()
 		_guest_lock_saved.clear()
 		for c: Control in _guest_lock_controls():
 			var key := "disabled" if c is BaseButton else "editable"
@@ -1279,6 +1280,7 @@ func _sync_symmetry_checks() -> void:
 
 
 func _on_close_pressed() -> void:
+	_end_custom_zone_drawing()
 	if defender_marker_target > 0:
 		_on_defender_markers_confirm_pressed(false); return
 	if relic_drop_active or marker_pick_active or vip_pick_active:
@@ -1289,7 +1291,8 @@ func _on_close_pressed() -> void:
 		layout_closed.emit()  # closing this prompt keeps the deterministic default
 		return
 	# Send final update to 3D view before closing
-	_emit_layout_update()
+	if not _guest_locked:
+		_emit_layout_update()
 	# Reset zoom and pan for next open
 	reset_zoom()
 	layout_closed.emit()
@@ -1318,6 +1321,8 @@ func _on_clear_pressed() -> void:
 	confirm.pressed.connect(func() -> void:
 		root.queue_free()
 		root.name = "ClearConfirmDone"
+		if _guest_locked:
+			return
 		_clear_terrain())
 	var cancel: Button = row.get_child(1)
 	cancel.name = "CancelClearButton"
@@ -1555,6 +1560,8 @@ func _on_load_file_selected(path: String) -> void:
 	confirm.pressed.connect(func() -> void:
 		root.name = "LoadConfirmDone"
 		root.queue_free()
+		if _guest_locked:
+			return
 		if not load_layout(path):
 			push_error("Failed to load layout"))
 	var cancel: Button = row.get_child(1)
@@ -2043,6 +2050,34 @@ func _finish_vertex_drag() -> void:
 	deployment_type_changed.emit(DeploymentType.CUSTOM)
 
 
+## Ends an unfinished custom-zone drawing without discarding the vertices already set.
+func _end_custom_zone_drawing() -> void:
+	if not custom_zone_editing and not _dragging_vertex:
+		return
+	custom_zone_editing = false
+	if _dragging_vertex:
+		_end_stroke()
+	_dragging_vertex = false
+	_dragging_player = 0
+	_dragging_index = -1
+	if _custom_zone_status_label:
+		_custom_zone_status_label.text = "Click grid to add zone vertices"
+	if _custom_zone_start_btn:
+		_custom_zone_start_btn.disabled = false
+	if _custom_zone_confirm_btn:
+		_custom_zone_confirm_btn.disabled = true
+	_sync_symmetry_checks()
+	if grid_container:
+		grid_container.queue_redraw()
+
+
+## A defender marker pick owns the click before any custom-zone drawing or terrain tool.
+func _place_defender_marker(screen_pos: Vector2) -> void:
+	var inch_pos := _get_inch_at_screen_pos(screen_pos)
+	if _is_valid_inch_pos(inch_pos):
+		_toggle_objective_at_position(inch_pos)
+
+
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
@@ -2153,6 +2188,10 @@ func _input(event: InputEvent) -> void:
 			if event.pressed:
 				if _guest_locked and defender_marker_target <= 0:
 					return
+				if defender_marker_target > 0:
+					if not Rect2(Vector2.ZERO, grid_container.size).has_point(grid_container.get_global_transform_with_canvas().affine_inverse() * event.position): return
+					_place_defender_marker(event.global_position)
+					return
 				# Check if clicking on an existing vertex (for dragging)
 				# Allow dragging whenever custom zones are selected (not just during editing)
 				var has_custom_zones = deployment_type == DeploymentType.CUSTOM and (
@@ -2241,6 +2280,9 @@ func terrain_tool_live() -> bool:
 
 
 func _paint_at_position(screen_pos: Vector2) -> void:
+	if defender_marker_target > 0:
+		_place_defender_marker(screen_pos)
+		return
 	# Check if we're editing custom deployment zones - use snap points
 	if custom_zone_editing:
 		var snap_result = _find_nearest_boundary_snap_point(screen_pos)
