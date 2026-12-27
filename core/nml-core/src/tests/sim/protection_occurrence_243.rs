@@ -134,7 +134,7 @@ fn retaliate_and_deathstrike_get_the_same_stable_occurrences_and_spend_gate_243(
     for attack in ["dangerous", "retaliate", "deathstrike"] {
         let (mut st, stats) = carrier();
         let mut tray = Tray::supplied(vec![]);
-        let base = format!("feat:protection:{attack}:b");
+        let base = Feat::Protection.id(attack, "b");
         tray.offer_free(base.clone(), Some("use".into()));
         let first = protection_defense(&stats, &st, 2, attack, NEW, &mut tray);
         let id1 = tray.feed().unwrap().free_choices[first.protection_choice.unwrap()].id.clone();
