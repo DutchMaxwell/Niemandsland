@@ -128,6 +128,8 @@ func test_the_computer_charges_with_the_faster_member(squad: Array, hero: Array,
 	var was := [_at(_squad), _at(_hero)]
 	var report := _picked_charge()
 	assert_int(int(report.get("action", -1))).override_failure_message(str(report)).is_equal(AiDecision.Action.CHARGE)
+	var said := (report["rule_notes"] as Array).filter(func(n: Dictionary) -> bool: return str(n["text"]).ends_with("move bands widened by Fast"))
+	assert_int(said.size()).override_failure_message(str(report["rule_notes"])).is_equal(1)
 	assert_float(CoreActivation.melee_gap_in(_squad, _foe)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
 	for i in 2:
 		assert_float(_walked([_squad, _hero][i], was[i])).override_failure_message("member %d" % i).is_less_equal(limit[i] + 0.1)

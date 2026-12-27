@@ -2655,6 +2655,11 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 	var holder := CoreActivation.rules_holder(unit)   # the squad fallen, the move is the Hero's: his rules are named
 	if bool(report["moved"]):
 		var widened := MovementRangeController.move_band_rule_names_for_props(holder.unit_properties)
+		for hero in unit.get_attached_heroes():   # a joined charge: the rules of everybody who had his own distance, once each
+			if hero is GameUnit and last_move_budget_own.has(hero.unit_id):
+				for rule in MovementRangeController.move_band_rule_names_for_props(hero.unit_properties):
+					if not widened.has(rule):
+						widened.append(rule)
 		if not widened.is_empty():
 			_rule_note(report, "%s: move bands widened by %s" % [unit.get_name(), ", ".join(widened)], true)
 	# Traversal (army-book: "May move through friendly and enemy units"): the move itself crossed bases
