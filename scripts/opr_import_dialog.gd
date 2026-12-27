@@ -52,6 +52,7 @@ var read_clipboard: Callable = DisplayServer.clipboard_get
 
 func _ready() -> void:
 	layer = LAYER
+	add_to_group(PromptCard.COVERING)
 	visibility_changed.connect(func() -> void:
 		if visible:
 			_fill_recent()
