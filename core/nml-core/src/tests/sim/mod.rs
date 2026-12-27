@@ -2166,6 +2166,7 @@ mod a_shortened_move_says_why_199;
 mod charge_close_in_ground_199;
 mod charge_finished_landing_199;
 mod charge_through_ground_199;
+mod dangerous_walked_path_242;
 mod difficult_charge_contact_241;
 mod leaving_the_ring_199;
 mod blast_remainder_choice;

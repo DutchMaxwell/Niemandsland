@@ -1921,6 +1921,10 @@ fn execute_from(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64],
         dangerous = starts.iter().zip(&planned).enumerate().map(|(i, (&a, &b))|
             self.crosses_dangerous(&[a, b], radii_m.get(i).copied().unwrap_or(0.0))).collect();
     }
+    if walked && rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_DANGEROUS_WALKED_PATH) {
+        dangerous = trails.iter().enumerate().map(|(i, leg)|
+            self.crosses_dangerous(leg, radii_m.get(i).copied().unwrap_or(0.0))).collect();
+    }
     if walked || (regroup_133 && arc_in * IN2M > OVERLAP_EPS_M) {
         self.danger_notes(&mut notes, route.as_ref().unwrap_or(&trails), radii_m);
     }
