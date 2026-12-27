@@ -137,6 +137,31 @@ func _terrain(walls: Array = [], cells: Array = []) -> Dictionary:
 			"grid_size_inches": 3.0, "inches_to_meters": IN2M}}
 
 
+## A charge distance is one number, or one per member of a joined unit ({unit key: inches}). A table without an entry, with a
+## unit the board does not know or with something that is no distance is refused: it never reads as "no limit".
+@warning_ignore("unused_parameter")
+func test_a_distance_the_charge_doors_cannot_read_is_refused(band: Variant, readable: bool, test_parameters := [
+		[12.0, true], [12, true], [{"u0": 12.0}, true], [{"u0": 12}, true],
+		[{}, false], [{"nobody": 12.0}, false], [{"u0": 12.0, "nobody": 12.0}, false], [{"u0": -1.0}, false], [{"u0": INF}, false],
+		[{"u0": "far"}, false], ["far", false], [null, false]]) -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var st := _board_state(8.0)
+	var profiles := {"u0": st["units"]["u0"]["profile"], "u1": st["units"]["u1"]["profile"]}
+	var epoch := AiActRecorder.rules_epoch
+	assert_bool(core.set_game_header({"profiles": profiles, "terrain": _terrain(), "knobs": {"rules_epoch": epoch}})).is_true()
+	var h: int = core.capture_plain(st)
+	var to := Vector3(8.0 * IN2M, 0.0, 0.0)
+	var answers := {
+		"charge_reach": core.charge_reach(h, "u0", "u1", band, epoch),
+		"charge_gate": core.charge_gate(h, "u0", "u1", band, 8.0, Vector3.ZERO, to, true, epoch),
+		"unit_move": core.unit_move(h, "u0", CoreActivation.CAP_CHARGE, to, "u1", band, false, 40, epoch, false),
+		"charge_close_in": core.charge_close_in(h, "u0", "u1", PackedVector3Array([Vector3.ZERO]), band, epoch)}
+	core.release(h)
+	for door: String in answers:
+		var said: String = str(answers[door].get("reason", ""))
+		assert_bool(said.contains("band_in must be")).override_failure_message("%s, %s: %s" % [door, band, answers[door]]).is_equal(not readable)
+
+
 func test_core_charge_reach_door_judges_open_wall_and_difficult_corridors() -> void:
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	assert_object(core).override_failure_message("NmlCore extension is not loaded").is_not_null()
