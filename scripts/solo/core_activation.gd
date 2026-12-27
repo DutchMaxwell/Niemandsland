@@ -2382,13 +2382,13 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 		landed_k.append(k)
 		landed_dead[uid] = landed_k
 		var m := dp[k] as ModelInstance
-		var in_regiment: bool = m.node != null and is_instance_valid(m.node) and m.node.has_meta(RegimentTray.MEMBER_META)
 		if main.radial_menu_controller != null:
 			main.radial_menu_controller._revive_single_model(m, gu)
 		else:
 			m.reset_wounds()
 		m.wounds_current = clampi(w, 1, maxi(m.wounds_max, 1))
 		m.is_alive = true
+		var in_regiment: bool = m.node != null and is_instance_valid(m.node) and m.node.has_meta(RegimentTray.MEMBER_META)
 		if not in_regiment and m.node != null and is_instance_valid(m.node):
 			m.node.global_position = surface_snap(main, d["at"] as Vector3)
 		models_back += 1
@@ -4783,13 +4783,15 @@ static func cancel(main, gu: GameUnit) -> void:
 ## (it reaches the other table) and toasted; true - the caller snaps the drag back and broadcasts the restore.
 ## Two defects are reported with push_error and the drop STANDS unchecked (a refusal would trap the unit with no way to
 ## move it): a selector that is not Advance, Rush or Charge (declared_mode), and an open session without its core.
-static func drop_refused(main, gu: GameUnit) -> bool:
+static func drop_refused(main, gu: GameUnit, check_only := false) -> bool:
 	if last_move_open(gu):
 		return _last_move_refused(main, gu)
+	# Before block movement, measuring a pivot from each soldier's trail charges the outer ranks for turning.
+	if check_only and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE: return false
 	var mode := declared_mode(main, gu)
 	if mode == 0:
 		return false   # declared_mode reported the defect
-	var r := place(main, gu, mode, main.object_manager.drag_paths())
+	var r := place(main, gu, mode, main.object_manager.drag_paths(), check_only)
 	if r.get("past_limit", false):
 		var legal := func() -> bool:
 			return bool(place(main, gu, mode, main.object_manager.drag_paths(), true).get("ok", false))
@@ -4799,7 +4801,7 @@ static func drop_refused(main, gu: GameUnit) -> bool:
 			if r.get("ok", false):
 				main._log_rule_event(BattleLog.Category.MOVEMENT, reason + " Move shortened.")
 	if r.is_empty() or bool(r.get("ok", false)):
-		if whole_unit_shaken(gu):
+		if not check_only and whole_unit_shaken(gu):
 			_sessions[gu.unit_id]["dragged_while_shaken"] = true
 		return false
 	main._log_rule_event(BattleLog.Category.MOVEMENT, str(r.get("reason", "")) + " Drop refused.")
