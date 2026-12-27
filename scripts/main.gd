@@ -167,6 +167,7 @@ var _solo_leg: String = "main"   # AI-G4 H1a: the activation leg a tray roll bel
 var _solo_act_flags: Dictionary = {}   # H-DANG-CUT: the board's `_solo_unit_flags` taken BEFORE the dangerous test, handed to the cast leg's `pre` diff
 var _next_roll_purpose: String = ""   # what the roll is about — tray label + MP context (community #170)
 var _next_roll_kind: String = "attack"   # Bug 16: "defense" words the dice-log line as "defends … blocks"
+var _last_local_roll_kind: String = "attack"   # the kind of the last logged LOCAL roll, kept for its hand reroll
 var _target_buttons: Array[Button] = []
 var _modifier_value_label: Label = null
 var _reroll_buttons: Dictionary = {}  # Dictionary[DiceRules.RerollMode, Button]
@@ -14025,6 +14026,14 @@ func _faces_in_order(per_dice: Dictionary) -> Array[int]:
 	return faces
 
 
+## The roll kind a local line carries: a hand reroll keeps the kind of the roll it belongs to;
+## every fresh throw reads the pending kind as before.
+func _local_roll_kind() -> String:
+	if _pending_reroll_mode != DiceRules.REROLL_NONE:
+		return _last_local_roll_kind
+	return _next_roll_kind
+
+
 ## Roll-context Dictionary (DiceRules.CTX_* keys) describing the local success
 ## selectors and any pending reroll — attached to the success column, the dice
 ## log and the multiplayer broadcast so all clients render the same evaluation.
@@ -14035,7 +14044,7 @@ func _current_roll_context() -> Dictionary:
 		DiceRules.CTX_REROLL_MODE: _pending_reroll_mode,
 		DiceRules.CTX_REROLL_COUNT: _pending_reroll_count,
 		DiceRules.CTX_PURPOSE: _next_roll_purpose,
-		DiceRules.CTX_ROLL_KIND: _next_roll_kind,
+		DiceRules.CTX_ROLL_KIND: _local_roll_kind(),
 	}
 
 
@@ -14953,13 +14962,14 @@ func _log_battle_dice(player_name: String, faces: Array, context: Dictionary, fr
 		return
 	if game_record_collector != null:
 		game_record_collector.on_dice_rolled(faces, context)   # PR B1: observed dice faces
-	var kind := _next_roll_kind   # consume-on-log (Bug 16): exactly ONE line carries the save wording
+	var kind := _local_roll_kind()   # consume-on-log (Bug 16): exactly ONE line carries the save wording
 	if from_peer:
 		# The sender's kind rides the roll context; consume it once per roll, leaving the
 		# local pending kind alone (a peer roll must not eat or borrow it).
 		kind = str(context.get(DiceRules.CTX_ROLL_KIND, "attack"))
 		context.erase(DiceRules.CTX_ROLL_KIND)
 	else:
+		_last_local_roll_kind = kind
 		_next_roll_kind = "attack"
 	if bool(context.get(DiceRules.CTX_TRAP_ROLL, false)):
 		return   # Both tables get the core trap total. Raw D6 faces belong in the dice history only.
@@ -15045,6 +15055,7 @@ func _clear_loaded_dice_display() -> void:
 	_last_faces = []
 	_last_color_tags = []
 	_last_roll_local = false
+	_last_local_roll_kind = "attack"
 	_remote_roll_context = {}
 	_populate_current_roll_column([], {})
 	_update_reroll_buttons()

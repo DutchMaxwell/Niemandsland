@@ -71,6 +71,17 @@ func _last_line() -> String:
 	return str(_t.lines[_t.lines.size() - 1])
 
 
+## A button reading `text` in row `row_name` of the dice panel, or null.
+func _row_button(row_name: String, text: String) -> Button:
+	var row := _t.main.find_child(row_name, true, false)
+	if row == null:
+		return null
+	for n in row.find_children("*", "Button", true, false):
+		if (n as Button).text == text:
+			return n as Button
+	return null
+
+
 ## Guest sees saves, morale and casting in the sender's words, with the sender's purpose and
 ## threshold; a local hit between them still reads as a local attack.
 func test_guest_rolls_say_what_they_are(timeout := 120000) -> void:
@@ -117,3 +128,93 @@ func test_guest_rolls_say_what_they_are(timeout := 120000) -> void:
 	await _peer_roll([4, 1], "attack", 4, "Shooting: Rifle")
 	assert_str(_last_line()).is_equal("%s: 4 1 → 1 hit (4+)" % PEER_NAME)
 	assert_str(_t.main.roll_purpose_label.text).is_equal("Shooting: Rifle")
+
+## A hand reroll keeps the kind of the roll it belongs to, on the sender's table and in the
+## broadcast the peer's table reads; a fresh hand throw behind it is an attack again.
+func test_a_hand_reroll_keeps_the_kind_of_its_roll(timeout := 240000) -> void:
+	_t.teardown()
+	_t = await SkirmishTable.boot(self, "O")
+	_t.net.player_names[PEER] = PEER_NAME
+	_t.lines.clear()
+
+	await _press_target(4)
+	var two := _row_button("DiceCountSelector", "2")
+	(
+		assert_object(two)
+			. override_failure_message("no quick-pick 2 button in the dice panel")
+			. is_not_null()
+	)
+	two.pressed.emit()
+	await _t.runner.simulate_frames(1)
+
+	# A local defense roll (2 dice at 4+, one six) reads as a block.
+	await SoloHarness.show_faces_of_kind(_t.main, [6, 3], 4, "You", "defense", "Defense save: Grunts")
+	assert_str(_last_line()).is_equal("You defend: 6 3 → 1 block (4+)")
+
+	var chip := _row_button("RerollRow", "6s")
+	(
+		assert_object(chip)
+			. override_failure_message("no 6s reroll button in the dice panel")
+			. is_not_null()
+	)
+	assert_bool(chip.disabled).override_failure_message("the 6s reroll button is disabled after a roll with a six").is_false()
+	var lines_before := _t.lines.size()
+	chip.pressed.emit()
+	var deadline := Time.get_ticks_msec() + 30000
+	while _t.lines.size() <= lines_before and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	(
+		assert_int(_t.lines.size())
+			. override_failure_message("the reroll never wrote a battle-log line")
+			. is_greater(lines_before)
+	)
+	var local_line := _last_line()
+	(
+		assert_bool(local_line.begins_with("You defend: ") and local_line.contains(" block") and not local_line.contains(" hit"))
+			. override_failure_message("the defense reroll reads as hits: " + local_line)
+			. is_true()
+	)
+
+	# The broadcast of the reroll carries the defense kind; the peer's table words it as blocks.
+	var wire_args: Array = []
+	for i in range(_t.net.wire.size() - 1, -1, -1):
+		var frame: Dictionary = _t.net.wire[i]
+		if str(frame.get("t", "")) == "rpc" and str((frame.get("p", {}) as Dictionary).get("m", "")) == "sync_dice_roll":
+			wire_args = (frame.get("p", {}) as Dictionary).get("a", [])
+			break
+	(
+		assert_int(wire_args.size())
+			. override_failure_message("the reroll did not broadcast a dice roll")
+			. is_equal(3)
+	)
+	var results: Array = wire_args[0]
+	var context: Dictionary = (wire_args[1] as Dictionary).duplicate(true)
+	var tags: Array = wire_args[2]
+	assert_str(str(context.get(DiceRules.CTX_ROLL_KIND, ""))).is_equal("defense")
+	_t.real_net().remote_dice_rolled.emit(PEER, results, context.duplicate(true), tags)
+	await _t.runner.simulate_frames(2)
+	var peer_line := _last_line()
+	(
+		assert_bool(peer_line.begins_with("%s defends: " % PEER_NAME) and peer_line.contains(" block") and not peer_line.contains(" hit"))
+			. override_failure_message("the peer's table reads the reroll as hits: " + peer_line)
+			. is_true()
+	)
+
+	# A fresh hand throw behind the reroll is an attack again.
+	var quick := _row_button("ButtonRow", "Quick")
+	(
+		assert_object(quick)
+			. override_failure_message("no Quick button in the dice panel")
+			. is_not_null()
+	)
+	lines_before = _t.lines.size()
+	quick.pressed.emit()
+	deadline = Time.get_ticks_msec() + 30000
+	while _t.lines.size() <= lines_before and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	var fresh_line := _last_line()
+	(
+		assert_bool(fresh_line.begins_with("You: ") and fresh_line.contains(" hit") and not fresh_line.contains("defend") and not fresh_line.contains("block"))
+			. override_failure_message("a fresh hand throw after a defense reroll does not read as hits: " + fresh_line)
+			. is_true()
+	)

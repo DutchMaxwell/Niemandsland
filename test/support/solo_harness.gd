@@ -267,6 +267,12 @@ static func show_spell_die(main: Node, kind: String, owner: String, face: int, t
 	main._solo_leg = previous
 
 
+## Show fixed faces on the tray as a roll of `kind` (the core's own roll seam), restoring the tray settings.
+static func show_faces_of_kind(main: Node, faces: Array, target: int, owner: String, kind: String,
+		purpose := "") -> Array:
+	return await main._solo_tray_show(faces, target, owner, kind, purpose)
+
+
 ## The tray's current roll as "count@target" (read in a `roll_finnished` handler:
 ## the roll's own dice and threshold).
 static func tray_roll(main: Node) -> String:
