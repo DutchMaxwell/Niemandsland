@@ -235,9 +235,7 @@ func _build_base_text() -> String:
 	var opr_unit := _get_opr_unit()
 	if not opr_unit:
 		return ""
-	if opr_unit.base_is_oval:
-		return "%dx%dmm oval" % [opr_unit.base_width_mm, opr_unit.base_depth_mm]
-	return "%dmm round" % opr_unit.base_size_round
+	return opr_unit.get_base_text()
 
 func _build_status_text() -> String:
 	var parts: Array[String] = []
