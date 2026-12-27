@@ -264,6 +264,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 				var emb_items: Array = RadialMenu.create_embarked_model_menu(
 					str(emb_tr.unit_properties.get("name", "transport")), RulesRegistry.system_of_unit(emb_ride))
 				_apply_foreign_unit_refusal(emb_ride, emb_items)
+				_apply_not_started_refusal(emb_ride, emb_items)
 				radial_menu.open(screen_position, emb_items, context)
 		return
 
@@ -299,6 +300,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 					_apply_computer_unit_refusal(game_unit, items)   # this branch opens its own wheel
 					_append_second_wind(game_unit, items)
 					_apply_foreign_unit_refusal(game_unit, items)
+					_apply_not_started_refusal(game_unit, items)
 					radial_menu.open(screen_position, items, context)
 					return
 
@@ -346,6 +348,7 @@ func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
 		_append_second_wind(game_unit, items)
 		_apply_computer_unit_refusal(game_unit, items)
 		_apply_foreign_unit_refusal(game_unit, items)
+		_apply_not_started_refusal(game_unit, items)
 	elif UnitUtils.is_terrain(first_obj):
 		context["terrain"] = first_obj
 		items = RadialMenu.create_terrain_menu()
@@ -402,6 +405,36 @@ func _apply_foreign_unit_refusal(unit: GameUnit, items: Array) -> void:
 				"disembark", "stay_embarked"] or item.id.begins_with("embark_") or item.id.begins_with("unload_cargo_"):
 			item.enabled = false
 			item.tooltip = reason
+
+
+## Online, during deployment the battle is not running yet: every activation verb is greyed with the reason.
+func _apply_not_started_refusal(unit: GameUnit, items: Array) -> void:
+	if unit == null or not _battle_not_started_refused():
+		return
+	var reason := str(get_node("/root/Main").call("_battle_not_started_reason"))
+	var marking := not CoreActivation.acting(unit).is_activated
+	for item in items:
+		if item.id == "toggle_activate":
+			if marking:
+				item.enabled = false
+				item.tooltip = reason
+		elif item.id in ["solo_shoot", "solo_fight", "solo_auto_charge", "solo_auto_advance", "solo_auto_rush",
+				"solo_cast", "solo_spot", "solo_speed_feat", "solo_pass", "solo_second_wind",
+				"disembark", "stay_embarked"] or item.id.begins_with("embark_") or item.id.begins_with("unload_cargo_"):
+			item.enabled = false
+			item.tooltip = reason
+
+
+func _battle_not_started_refused() -> bool:
+	var main_node := get_node_or_null("/root/Main")
+	return main_node != null and main_node.has_method("_online_deployment_running") \
+		and bool(main_node.call("_online_deployment_running"))
+
+
+func _refuse_not_started_activation(unit: GameUnit) -> bool:
+	var main_node := get_node_or_null("/root/Main")
+	return main_node != null and main_node.has_method("_refuse_not_started_activation") \
+		and bool(main_node.call("_refuse_not_started_activation"))
 
 
 ## Acceptance 0.3.16: the doors past the wheel (the B key's re-form, the Delete key) refuse a unit NACHTMAHR plays as the
@@ -673,6 +706,8 @@ func _toggle_activation(context: Dictionary, marker_correction := false) -> void
 			return
 		if _refuse_foreign_activation(game_unit):
 			return
+		if _refuse_not_started_activation(game_unit):
+			return
 		# Step 2.T2a: on a hotseat Automatic table only the side on turn may activate.
 		var slot: int = int(game_unit.unit_properties.get("player_id", 1))
 		if main_node != null and main_node.has_method("hotseat_turn_refusal"):
@@ -868,6 +903,8 @@ func _solo_activation_rules(unit: GameUnit, commit := "") -> bool:
 	if unit == null:
 		return true
 	if _refuse_foreign_activation(unit):
+		return false
+	if _refuse_not_started_activation(unit):
 		return false
 	var main_node := get_node_or_null("/root/Main")
 	if main_node != null and main_node.has_method("core_door_refused") and main_node.call("core_door_refused", unit):

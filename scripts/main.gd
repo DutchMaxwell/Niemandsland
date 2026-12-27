@@ -1535,6 +1535,8 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 ## chalk from #131, movement limits, phase UI) behaves. Idempotent; has_method-guarded so the call
 ## is inert on checkouts that predate the phase gate.
 func _solo_ensure_playing_phase() -> void:
+	if _online_deployment_running():
+		return   # online: the shared start (both Ready) begins the battle, never one table
 	# Safety fill-up: the game is starting while the AI still has queued deployments (the human
 	# began fighting mid-deployment) — the remainder deploys at once, logged, panel closed. Only for
 	# a designated AI seat (#1719): a queue without one is a ticked game's leftover, never NACHTMAHR's.
@@ -4064,12 +4066,32 @@ func _refuse_foreign_activation(unit: GameUnit) -> bool:
 	return true
 
 
+## Online, during deployment the battle is not running yet: only the shared start (both Ready) begins it.
+func _online_deployment_running() -> bool:
+	return network_manager != null and network_manager.is_multiplayer_active() \
+		and opr_army_manager != null and opr_army_manager.game_phase == OPRArmyManager.GamePhase.DEPLOYMENT
+
+
+func _battle_not_started_reason() -> String:
+	return "The battle has not started yet. Press Ready when your army is deployed."
+
+
+## True = an activation verb was refused because online deployment is still running (toast, no wire frame).
+func _refuse_not_started_activation() -> bool:
+	if not _online_deployment_running():
+		return false
+	_solo_show_toast(_battle_not_started_reason())
+	return true
+
+
 ## Guard for the combat verbs (Shoot/Fight/Cast/Pass): true means the caller must stop.
 func _hotseat_verb_refused(unit: GameUnit, acting_slot := 0) -> bool:
 	if _coordinate_blocks(unit):
 		return true
 	if _activation_owner_refused(unit, acting_slot):
 		hotseat_log_refusal(_activation_owner_refusal_text(unit))
+		return true
+	if _refuse_not_started_activation():
 		return true
 	var refusal := hotseat_turn_refusal(unit_owner_slot(unit.unit_properties))
 	if refusal == "":
@@ -4166,6 +4188,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if _solo_game_finished:
 		return true   # handled: do not fall through to a manual activation
 	if _refuse_foreign_activation(gu):
+		return true
+	if _refuse_not_started_activation():
 		return true
 	if _solo_resuming_reply:
 		_solo_show_toast("Wait for the computer to finish its interrupted activation.")
@@ -7153,6 +7177,8 @@ func begin_activation(unit: GameUnit) -> bool:
 		return false
 	if _refuse_foreign_activation(unit):
 		return false
+	if _refuse_not_started_activation():
+		return false
 	_solo_snapshot_activation_wounds(unit)
 	if unit == null or opr_army_manager == null or solo_controller == null:
 		return false
@@ -9687,6 +9713,8 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 		return
 	if _refuse_foreign_activation(unit):
 		return
+	if _refuse_not_started_activation():
+		return
 	# X1 belt-and-braces for a stale radial: the menu may have been built before the unit activated.
 	var turn: Variant = _hotseat_side_on_turn() if _solo_engine_automatic() else null
 	var refusal: String = CoreActivation.rules_core().targeting_refusal(
@@ -9871,6 +9899,8 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 ## the overkill ledger for the same reason).
 func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null) -> void:
 	if _refuse_foreign_activation(unit):
+		return
+	if _refuse_not_started_activation():
 		return
 	if CoreActivation.attack_pending(self) or _core_door_defect(unit, "_run_player_intent"):
 		return
@@ -10177,6 +10207,8 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 ## through the core's `interference:` choice (`pools`), and the core pays every token (`CoreActivation.human_cast`).
 func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
 	if _refuse_foreign_activation(unit):
+		return
+	if _refuse_not_started_activation():
 		return
 	var spell_name := str(entry.get("name", "?"))
 	var threshold := int(entry.get("threshold", 1))
@@ -10702,6 +10734,8 @@ func _solo_split_commit() -> void:
 	if attacker == null or a == null or b == null or _core_door_defect(attacker, "_solo_split_commit"):
 		return
 	if _refuse_foreign_activation(attacker):
+		return
+	if _refuse_not_started_activation():
 		return
 	if _shaken_attack_refused(attacker):
 		return
@@ -11497,6 +11531,8 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if attacker == null or target == null or dice_roller_control == null or CoreActivation.attack_pending(self):
 		return
 	if _refuse_foreign_activation(attacker):
+		return
+	if _refuse_not_started_activation():
 		return
 	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
 		return
