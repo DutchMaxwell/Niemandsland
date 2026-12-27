@@ -57,7 +57,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Illegal end position.** If you end beyond any legal move, for example farther than a Rush
   with Charge selected, the log can ask you to resolve activation rules by hand.
 - **Saved games and 0.3.16.** You can open a 0.3.17 save in 0.3.16. New features will not work there, and saving again can erase some of what those features recorded. If you open a 0.3.16 save in 0.3.17, play continues under the new rules.
-- **Dangerous terrain and Morale.** If your unit loses models to Dangerous terrain during its own move, it takes its Morale Test too early. It tests before the step after shooting or the Dash instead of at the end of its activation. If it fails, it loses its Dash. **0.3.18**
 - **Dangerous terrain and the path taken.** If the game nudges a model at the end of a move, the Dangerous Terrain test still follows the planned path. In 14,507 recorded moves, the game skipped five tests and rolled one it did not need. **0.3.18**
 - **Difficult terrain and charges.** On a charge longer than 6″, NACHTMAHR or Auto move can take the last step into Difficult Terrain. We saw this in none of the 1,426 charges played. **0.3.18**
 - **Auto move that stays put.** The battle log says “advances” even when an Auto move ends where it began. On rare occasions it also repeats the distances from the previous move. **0.3.18**
