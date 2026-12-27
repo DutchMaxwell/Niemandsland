@@ -47,8 +47,7 @@ static func dangerous_pending(gu: GameUnit, round_no: int) -> Dictionary:
 static func note_dangerous_pending(main, gu: GameUnit, round_no: int, before: Array, own: bool) -> void:
 	if gu == null or before.size() != 2 or not dangerous_pending(gu, round_no).is_empty():
 		return
-	main._sync_unit_property(gu, DANGEROUS_PENDING, {
-		"round": round_no, "before": [int(before[0]), int(before[1])], "own": own})
+	main._sync_unit_property(gu, DANGEROUS_PENDING, {"round": round_no, "before": [int(before[0]), int(before[1])], "own": own})
 
 
 static func note_dangerous_taken(main, gu: GameUnit, round_no: int) -> void:
@@ -62,10 +61,9 @@ static func clear_dangerous_pending(main, gu: GameUnit) -> void:
 
 
 static func clear_dangerous(main, gu: GameUnit) -> void:
-	if gu == null:
-		return
-	main._sync_unit_property(gu, DANGEROUS_PENDING, null)
-	main._sync_unit_property(gu, DANGEROUS_TAKEN, null)
+	if gu != null:
+		clear_dangerous_pending(main, gu)
+		main._sync_unit_property(gu, DANGEROUS_TAKEN, null)
 
 
 ## Put this round's pending snapshot and receipt back into an open session; stale keys are erased.
