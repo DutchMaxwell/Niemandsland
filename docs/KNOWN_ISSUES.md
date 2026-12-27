@@ -21,10 +21,10 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Speed Debuff.** A group can escape the penalty entirely. If a Hero has joined it,
   the whole group can be slowed. Even on a lone model, Slow can wear off at the wrong time.
   A fix is planned for 0.3.18.
-- **Caster Group.** In Grimdark Future and Age of Fantasy, the game chooses the caster for you.
-  One model can be in range and another can see
-  the target, so the game can allow a spell that no single model could cast.
-  A fix is planned for 0.3.18.
+- **Caster Group.** In Grimdark Future and Age of Fantasy, the game picks
+  your caster for you. It can let you cast a spell when one model is in range
+  and only another can see the target. With seven or more models, your group
+  can get more than six spell tokens. A fix is planned for 0.3.18.
 - **Parry.** When you can block only some melee hits, the game cancels the hits
   it expects to do the most damage. You cannot choose which hits to block.
   A fix is planned for 0.3.18.
@@ -74,7 +74,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   This won’t bring back the skipped markers, arrivals or Re-Deployment move. **0.3.18**
 - **Saving a map after loading a game.** “Save Terrain Layout” keeps all ground and walls, including those from the saved game. It keeps only the pieces you added after loading. Trees and blockers from the saved game are left out. Save the game to keep the whole map. **0.3.18**
 - **Unlocking a figure.** Once you lock a figure with L, you can’t click to select it, so pressing L again does nothing. This also happens in 0.3.16. Drag a box around just that figure and press L. **0.3.18**
-- **Pieces and effects after loading.** Copied figures come back as plain pawns, all pieces lose their locks and the trees in copied woods change places. This also happens in 0.3.16. A guest who was away while the host loaded or cleared the table comes back with the old rulers and stains. Shift+K clears your pinned rulers. If you host, it clears everyone’s. **0.3.18**
+- **Pieces and effects after loading.** Copied figures come back as plain pawns, all pieces lose their locks and the trees in copied woods change places. This also happens in 0.3.16. **0.3.18**
 - **Scenery shelf.** Clicking the table won’t place a piece. “Place” uses the last spot the mouse pointed to before you moved it over the shelf. If the mouse never crossed the table, the piece can land beside it, out of view. Move the mouse over the spot you want on the table first, then move it to the shelf and click “Place”. **0.3.18**
 - **Setting up again.** If you place a unit twice and undo the second placement with Ctrl+Z, the game still measures Vanguard’s 9″ from the second spot.
   **Workaround.** Set the unit down once more by hand.

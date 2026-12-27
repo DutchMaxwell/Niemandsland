@@ -585,6 +585,9 @@ fn board_of(terrain: &Variant, table_ft: [f64; 2]) -> Result<Terrain, String> {
 #[derive(Deserialize)]
 struct SettleRow {
     models: Vec<(bool, i64, i64, i64)>,
+    /// One block number per model: a regiment's own models and its joined Heroes share their block's number; -1 marks
+    /// a loose model. Shorter = loose. A non-negative number also marks the model's square/rect base.
+    #[serde(default)] blocks: Vec<i64>,
     pos: Vec<[f64; 2]>,
     zone: [f64; 4],
     side: i64,
@@ -597,6 +600,31 @@ struct SettleRow {
     #[serde(default)]
     zones: serde_json::Value,
     facing_rad: f64,
+}
+
+/// `deployment::impossible_rest` over every base on the table. `query_json`: `{"bases": [base...]` (as `NmlCore.deploy_break`
+/// reads one)`, "blocks": [the number of the regiment block each base is ranked in, -1 = loose], "table_ft"}`. Returns
+/// `{"bases": [[index, "off_table" | "ground" | "stacked", the base it stands on or -1]..]}`, empty = all can stand.
+pub fn impossible(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
+    use deployment::Impossible;
+    let q: serde_json::Value = parse(query_json)?;
+    let bases = crate::judged_bases(&q["bases"], true);
+    let blocks: Vec<i64> = parse(&q["blocks"].to_string())?;
+    if blocks.len() != bases.len() {
+        return Err(format!("{} block numbers for {} bases", blocks.len(), bases.len()));
+    }
+    let board = board_of(terrain, parse(&q["table_ft"].to_string())?)?;
+    let rows = deployment::impossible_rest(&bases, &blocks, &board).into_iter().map(|(i, why)| {
+        let (kind, on) = match why {
+            Impossible::OffTable => ("off_table", -1),
+            Impossible::Ground => ("ground", -1),
+            Impossible::Stacked { on } => ("stacked", on as i64),
+        };
+        varray![i as i64, kind, on].to_variant()
+    });
+    let mut d = VarDictionary::new();
+    d.set("bases", &rows.collect::<VarArray>());
+    Ok(d)
 }
 
 #[derive(Deserialize)]
@@ -623,7 +651,12 @@ pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Stri
         let mut spec = UnitSpec { model_count: u.models.len() as i64, facing_rad: u.facing_rad, model_shapes: model_shapes.collect(), ..UnitSpec::default() };
         spec.base_r_m = deploy_base_radius_of(&spec);
         spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
-        let geoms = deployment::settle_shape_geoms(&spec, q.rules_epoch);
+        let mut blocks: Vec<i64> = (0..u.models.len()).map(|k| u.blocks.get(k).copied().unwrap_or(-1)).collect();
+        let block_id = if blocks.iter().any(|&b| b >= 0) { i as i64 } else { -1 };
+        for b in blocks.iter_mut() {
+            *b = if *b >= 0 { block_id } else { -1 };
+        }
+        let geoms = deployment::settle_shape_geoms_blocks(&spec, q.rules_epoch, &blocks);
         if geoms.len() != u.pos.len() {
             return Err(format!("unit {i}: {} base rows for {} positions", geoms.len(), u.pos.len()));
         }
@@ -631,7 +664,7 @@ pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Stri
         let zone = Rect::new(u.zone[0], u.zone[1], u.zone[2], u.zone[3]);
         let chain_in = if u.skirmish { 6.0 } else { 9.0 };
         let shapes = if u.zones.is_null() { Vec::new() } else { zones_of_list(&u.zones) };
-        units.push(deployment::SettleUnit { models, geoms, zone, flying: u.flying, footprint: spec.footprint, chain_in, shapes });
+        units.push(deployment::SettleUnit { models, geoms, zone, flying: u.flying, footprint: spec.footprint, chain_in, shapes, blocks });
     }
     let fixed: Vec<bool> = q.units.iter().zip(&held).map(|(u, h)| u.fixed || u.regiment || h.is_some()).collect();
     let tray: Vec<([f32; 2], f64)> = q.tray.iter().map(|m| ([m[0] as f32, m[1] as f32], m[2])).collect();
