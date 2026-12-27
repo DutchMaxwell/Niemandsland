@@ -1,0 +1,152 @@
+//! The inches rolled at the start of an activation in a joined unit (army books v3.6.1: Bounding, Nimble, Rapid Blink, Wave-Step, Wolfborn;
+//! GF / AoF Core Rules v3.6.1 p. 2, Hero): one roll for each rule name, for its bearers alone. One epoch below the squad's roll was for all.
+use super::joined_allowance::seams;
+use super::joined_charge::facing;
+use super::*;
+use crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES as NEW;
+use crate::rng::GodotRng;
+use crate::start_rolls::roll_each;
+use crate::unit::{bounding_place_pick_at, PlaceSpec};
+
+/// The rule as its own army book has it.
+fn printed(system: &str, faction: &str, rules: &[&str]) -> Option<PlaceSpec> {
+    let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    reg.set_rules_epoch(NEW);
+    let profile = Profile { game_system: system.into(), faction_folder: faction.into(), special_rules: rules.iter().map(|r| r.to_string()).collect(), ..Default::default() };
+    bounding_place_pick_at(&mut reg, &profile, NEW)
+}
+
+/// Squad and Hero with the start rules of one book, the enemy `gap` inches before the Hero (`front` 1) or the squad (0).
+fn unit(system: &str, faction: &str, squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = facing(&[], &[], front, gap, epoch);
+    let mut list = st.profiles.list.clone();
+    list.iter_mut().for_each(|p| p.game_system = system.into());
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    for (u, rules) in [(0, squad), (1, hero)] {
+        statics[u].bounding_place = printed(system, faction, rules);
+        assert_eq!(statics[u].bounding_place.is_some(), !rules.is_empty(), "{faction} prints {rules:?}");
+    }
+    statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
+    (st, statics)
+}
+
+/// The inches of the squad and of the Hero, the lines, and how many dice were thrown.
+fn rolled(system: &str, faction: &str, squad: &[&str], hero: &[&str], seed: u64) -> ([f64; 2], Vec<String>, Vec<i64>) {
+    let (st, statics) = unit(system, faction, squad, hero, 1, 30.0, NEW);
+    let mut rng = GodotRng::new(seed);
+    let (inches, lines) = roll_each(&statics, &st, 0, NEW, &mut rng);
+    let (mut again, mut faces) = (GodotRng::new(seed), Vec::new());
+    while format!("{again:?}") != format!("{rng:?}") {
+        faces.push(again.randi_range(1, 3));
+        assert!(faces.len() < 9, "the stream is the plain D3 stream");
+    }
+    ([inches.of(0), inches.of(1)], lines, faces)
+}
+
+#[test]
+fn each_name_is_rolled_once_for_its_bearers() {
+    let (gf, aof) = ("gf", "aof");
+    for seed in 0..12 {
+        for (system, book, name) in [(gf, "elven_jesters", "Nimble"), (gf, "elven_jesters", "Rapid Blink"), (gf, "wolf_brothers", "Wolfborn"), (aof, "deep_sea_elves", "Wave-Step"),
+            (aof, "deep_sea_elves", "Nimble"), (gf, "goblin_reclaimers", "Bounding"), (aof, "halflings", "Bounding")] {
+            let plus = if name == "Bounding" { 1.0 } else { 0.0 };
+            let (both, lines, faces) = rolled(system, book, &[name], &[name], seed);
+            assert_eq!((both, faces.len()), ([faces[0] as f64 + plus; 2], 1), "{name}: one die for the two of them");
+            assert_eq!(lines, ["a", "ah"].map(|who| format!("{name}: {who} +{:.0}\" on every move band this activation", both[0])));
+            for bearer in [0, 1] {
+                let (squad, hero): (&[&str], &[&str]) = if bearer == 0 { (&[name], &[]) } else { (&[], &[name]) };
+                let (one, lines, faces) = rolled(system, book, squad, hero, seed);
+                assert_eq!((one[bearer], one[1 - bearer], faces.len(), lines.len()), (faces[0] as f64 + plus, 0.0, 1, 1), "{name} of {bearer} alone");
+            }
+        }
+        // two names, two rolls, the squad's first; swapped with the Hero
+        for (squad, hero) in [("Nimble", "Wolfborn"), ("Wolfborn", "Nimble")] {
+            let (inches, lines, faces) = rolled(gf, "wolf_brothers", &[squad], &[hero], seed);
+            assert_eq!((inches, faces.len()), ([faces[0] as f64, faces[1] as f64], 2), "{squad} and {hero}");
+            assert!(lines[0].starts_with(&format!("{squad}: a +")) && lines[1].starts_with(&format!("{hero}: ah +")), "{lines:?}");
+        }
+        // the Enhanced form adds a second die to the same roll, for its bearer alone
+        for (system, book, name) in [(gf, "wolf_brothers", "Wolfborn"), (gf, "elven_jesters", "Rapid Blink"), (aof, "deep_sea_elves", "Wave-Step")] {
+            let more = format!("Enhanced {name}");
+            for bearer in [0, 1] {
+                let (squad, hero): (&[&str], &[&str]) = if bearer == 0 { (&[name, &more], &[name]) } else { (&[name], &[name, &more]) };
+                let (inches, _, faces) = rolled(system, book, squad, hero, seed);
+                assert_eq!((inches[bearer], inches[1 - bearer], faces.len()), ((faces[0] + faces[1]) as f64, faces[0] as f64, 2), "{more} of {bearer}");
+            }
+        }
+        // Bounding goes before every other name of its bearer
+        let (inches, lines, faces) = rolled(aof, "deep_sea_elves", &["Nimble"], &["Nimble", "Wave-Step", "Enhanced Wave-Step"], seed);
+        assert_eq!((inches, faces.len(), lines.len()), ([faces[0] as f64, (faces[1] + faces[2]) as f64], 3, 2), "the longer reach of two names");
+    }
+}
+
+/// One activation of the computer: how far the squad and the Hero went, whether it fought, and its log.
+fn went(on: &(State, Vec<UnitStatic>), kind: i64, seed: u64, epoch: u32) -> ([f64; 2], bool, Vec<String>, State) {
+    let (st, statics) = on;
+    let mut action = buff_action(None);
+    action.kind = kind;
+    if kind == CHARGE { action.charge = Some("b".into()) } else { action.dest = Some([25.0 * IN2M, 0.0, 0.0]) }
+    let (after, shot) = resolve_stochastic_tray_on_board(statics, st, &action, &super::lent_moves::open_ground(), seams(epoch), &mut GodotRng::new(seed), &mut Tray::seeded(9)).unwrap();
+    let far = |u: usize| st.positions[u].iter().zip(&after.positions[u]).map(|(a, b)| (b[0] - a[0]).hypot(b[2] - a[2]) / IN2M).fold(0.0, f64::max);
+    ([far(0), far(1)], !shot.rolls.is_empty(), shot.log.clone(), after)
+}
+
+/// The inches a line of the log names for `who`.
+fn told(log: &[String], who: &str) -> Option<f64> {
+    log.iter().find_map(|l| l.split_once(&format!(": {who} +"))?.1.split('"').next()?.parse().ok())
+}
+
+/// A charge of more than twelve inches: the bearer of Bounding makes it when his roll is long enough, and nobody else goes further than his twelve.
+#[test]
+fn the_roll_lengthens_the_charge_of_its_bearer_alone() {
+    let (mut made, mut missed) = (0, 0);
+    for bearer in [0, 1] {
+        let (squad, hero): (&[&str], &[&str]) = if bearer == 0 { (&["Bounding"], &[]) } else { (&[], &["Bounding"]) };
+        for seed in 0..12 {
+            for gap in [13.5, 14.5, 15.5] {
+                let (far, fought, log, _) = went(&unit("aof", "high_elves", squad, hero, bearer, gap, NEW), CHARGE, seed, NEW);
+                let inches = told(&log, ["a", "ah"][bearer]).expect("the roll names its bearer");
+                assert_eq!(told(&log, ["ah", "a"][bearer]), None, "{log:?}");
+                assert_eq!(fought, gap <= 12.0 + inches + 0.01, "bearer {bearer}, {gap} inches, rolled {inches}: {far:?}");
+                assert!(far[1 - bearer] <= 12.05 && far[bearer] <= 12.05 + inches, "bearer {bearer}, rolled {inches}: {far:?}");
+                (made, missed) = (made + usize::from(fought), missed + usize::from(!fought));
+            }
+        }
+    }
+    assert!(made > 5 && missed > 5, "both happen: {made} made, {missed} missed");
+}
+
+/// The computer moves the group as one, so it goes as far as the slower of the two may: only a roll both share takes it further.
+#[test]
+fn the_group_goes_as_far_as_its_slower_member() {
+    for seed in 0..6 {
+        for (squad, hero, shared) in [(&["Nimble"][..], &["Nimble"][..], true), (&["Nimble"], &[], false), (&[], &["Nimble"], false)] {
+            let (far, _, log, _) = went(&unit("aof", "deep_sea_elves", squad, hero, 1, 40.0, NEW), ADVANCE, seed, NEW);
+            let more = if shared { told(&log, "a").expect("a line") } else { 0.0 };
+            assert!((far[0].max(far[1]) - 6.0 - more).abs() < 0.1, "squad {squad:?}, Hero {hero:?}, rolled {more}: {far:?}");
+        }
+    }
+}
+
+/// Below the epoch the squad's roll is everybody's and the Hero's rule rolls nothing; a unit without a Hero, or with a fallen one, is the same on both sides.
+#[test]
+fn below_the_epoch_and_without_a_hero_nothing_changes() {
+    for seed in 0..6 {
+        for (squad, hero, rolls) in [(&["Bounding"][..], &[][..], true), (&[], &["Bounding"], false)] {
+            let (_, _, log, _) = went(&unit("aof", "high_elves", squad, hero, 1, 40.0, NEW - 1), RUSH, seed, NEW - 1);
+            assert_eq!(log.iter().any(|l| l.starts_with("Bounding: on activation the unit moves up to")), rolls, "squad {squad:?}, Hero {hero:?}: {log:?}");
+        }
+        let plain = |epoch: u32| {
+            let mut on = unit("aof", "high_elves", &["Bounding"], &[], 0, 14.0, epoch);
+            (on.0.attached, on.0.attached_to) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]));
+            on.0.positions[1].clear();
+            (on.0.alive[1], on.0.wounds[1]) = (0, vec![]);
+            [ADVANCE, RUSH, CHARGE].map(|kind| { let (far, fought, log, after) = went(&on, kind, seed, epoch); (far, fought, log, after.positions) })
+        };
+        assert_eq!(plain(NEW), plain(NEW - 1), "no Hero");
+        let mut lost = unit("aof", "high_elves", &[], &["Bounding"], 0, 40.0, NEW);
+        lost.0.positions[1].clear();
+        (lost.0.alive[1], lost.0.wounds[1]) = (0, vec![]);
+        assert_eq!(told(&went(&lost, RUSH, seed, NEW).2, "ah"), None, "the last bearer has fallen");
+    }
+}

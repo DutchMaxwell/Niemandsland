@@ -17278,11 +17278,16 @@ fn resolve_with(
     // every corpus replays the plain reading, byte-exact. From EPOCH_73_V36
     // Every Bounding-primitive carrier spends the roll as a move instead (UX-17, UX-18).
     let mut move_d3_in = 0.0;
-    let hop_log = if rule_on(seams.rules_epoch, crate::acts::EPOCH_26_PLACE_D3)
+    let mut own_d3 = None;
+    let hop_log: Vec<String> = if rule_on(seams.rules_epoch, crate::acts::EPOCH_26_PLACE_D3)
         && bounding_bonus_in(action) == 0.0
         && matches!(kind, ADVANCE | RUSH | CHARGE)
     {
-        statics[pi_r].bounding_place.as_ref().and_then(|spec| {
+        if crate::start_rolls::asks_each(&next, si, seams.rules_epoch) {
+            let (inches, lines) = rng.as_deref_mut().map(|r| crate::start_rolls::roll_each(statics, &next, si, seams.rules_epoch, r)).unwrap_or_default();
+            own_d3 = Some(inches);
+            lines
+        } else { statics[pi_r].bounding_place.as_ref().and_then(|spec| {
             if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
                 bounding_move_in(spec, rng.as_deref_mut()).map(|(inches, line)| {
                     move_d3_in = inches;
@@ -17291,9 +17296,9 @@ fn resolve_with(
             } else {
                 place_d3_hop(&mut next, si, cover, spec, rng.as_deref_mut())
             }
-        })
+        }).into_iter().collect() }
     } else {
-        None
+        Vec::new()
     };
 
     // --- move (battle_sim.gd:575-596) ---
@@ -17301,6 +17306,7 @@ fn resolve_with(
     // rules (bands + the Musician bonus, solo_controller.gd:4966-4982), flattened
     // into the profile table at capture; RUSH and CHARGE share the rush band.
     let bounding_in = bounding_bonus_in(action) + move_d3_in;
+    let start_in = own_d3.unwrap_or_else(|| crate::start_rolls::StartInches::of_unit(&next, si, bounding_in, seams.rules_epoch));
     // Versatile Reach — the witness policy evaluated at the resolve seam, the
     // same seam Bounding rides (`sim::versatile_reach_charge_in`). CLASS FIX
     // (external review 03.09. item 3 / F9, `acts::rule_on`): a pre-epoch
@@ -17326,13 +17332,13 @@ fn resolve_with(
     // (see `solo_move_grant_delta_in`): the same live read the census loop
     // below only logs below the gate.
     let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch,
-        |u| band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, false).total());
-    let parts = band_parts(statics, state, &next, slowest, kind, ci, bounding_in, cover, seams, true);
+        |u| band_parts(statics, state, &next, u, kind, ci, start_in.of(u), cover, seams, false).total());
+    let parts = band_parts(statics, state, &next, slowest, kind, ci, start_in.of(slowest), cover, seams, true);
     // In a charge each member goes its own distance: what lengthened the way of a faster one is named too, and the squad spends its feat
     // although the Hero is the slower one (his own is not in his parts).
     let faster = if kind == CHARGE { crate::model_allowance::members(&next, si, seams.rules_epoch) } else { Vec::new() };
     let mut ways = vec![(slowest, parts)];
-    ways.extend(faster.into_iter().filter(|&u| u != slowest).map(|u| (u, band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, true))));
+    ways.extend(faster.into_iter().filter(|&u| u != slowest).map(|u| (u, band_parts(statics, state, &next, u, kind, ci, start_in.of(u), cover, seams, true))));
     let named = |inches: fn(&BandParts) -> f64| crate::model_allowance::each_once(&ways, inches);
     let called = |u: usize| &statics[state.roster.profile[u]].name;
     let feat_in = named(|p| p.feat).first().map_or(0.0, |way| way.1);
@@ -17407,7 +17413,7 @@ fn resolve_with(
     // EPOCH_26_PLACE_D3 — rules-must-log: ONE trace line per hop, naming the
     // rule and the rolled distance (`place_d3_hop` above), or per EPOCH_73_V36
     // rolled move (`bounding_move_in`).
-    if let Some(line) = hop_log {
+    for line in hop_log {
         // Rules 3.6 (row W1.TRACE) — the Bounding hop names itself once
         // (arm `bounding`), recorded band leg excluded by construction.
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
