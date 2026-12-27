@@ -423,7 +423,7 @@ fn each_own(d: &mut VarDictionary, state: &State, versus: Option<&nml_core::acti
 /// `NmlCore.charge_vs_board`: `nml_core::activation::charge_vs` of `unit` against `target`, or `not_ok`.
 pub fn charge_vs_of(statics: &[UnitStatic], state: &State, unit: &str, target: &str, band_in: &Variant, rules_epoch: u32) -> VarDictionary {
     let (Some(&si), Some(&ti)) = (state.roster.index.get(unit), state.roster.index.get(target)) else { return not_ok("unknown unit") };
-    let Some(band) = crate::movecall::given(state, band_in) else { return not_ok(crate::movecall::NO_BAND) };
+    let band = match crate::movecall::given(state, si, rules_epoch, band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
     let c = nml_core::activation::charge_vs(statics, state, si, ti, band, rules_epoch);
     let mut d = VarDictionary::new();
     d.set("ok", true);
@@ -532,7 +532,7 @@ pub fn close_in_of(state: &State, terrain: &Terrain, charger: &str, target: &str
     rules_epoch: u32) -> VarDictionary {
     let Some(&c) = state.roster.index.get(charger) else { return not_ok(&format!("unknown unit {charger}")) };
     let Some(&t) = state.roster.index.get(target) else { return not_ok(&format!("unknown unit {target}")) };
-    let Some(band) = crate::movecall::band_of(state, band_in) else { return not_ok(crate::movecall::NO_BAND) };
+    let band = match crate::movecall::band_of(state, c, rules_epoch, band_in) { Ok(band) => band, Err(why) => return not_ok(&why) };
     let o: Vec<[f64; 3]> = origins.as_slice().iter().map(|v| [f64::from(v.x), f64::from(v.y), f64::from(v.z)]).collect();
     let Some((n, end)) = nml_core::mv::close_in::table_charge_close_in(state, terrain, c, t, &o, &band, nml_core::mv::close_route::Toll::Free, rules_epoch) else {
         return not_ok("the origins do not line up with the charger's models");
