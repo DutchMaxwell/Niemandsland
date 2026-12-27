@@ -13163,20 +13163,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				object_manager.begin_rotation_capture()
 			_is_group_rotating = true
 			get_viewport().set_input_as_handled()
-		# Snap the WHOLE selection to the nearest 90° facing (Ctrl+R). Born as the AoF:R
-		# regiment pivot aid (v3.5.1 p.8 "Pivoting" — the four cardinal facings are the
-		# natural snap targets); extended to every selectable (maintainer 2026-07-20:
-		# units, single models and terrain want the same quick alignment). The player
-		# decides whether a snap is a legal pivot; this is a quick-alignment aid.
+		# Snap each movable piece to the nearest quarter turn.
 		elif event.keycode == KEY_R and event.ctrl_pressed and not event.shift_pressed:
-			object_manager.begin_rotation_capture()
-			var snapped: int = 0
-			for obj in object_manager.get_selected_objects():
-				if obj is Node3D and is_instance_valid(obj):
-					obj.rotation.y = RegimentTray.nearest_quarter_turn(obj.rotation.y)
-					snapped += 1
-			object_manager.commit_rotation_capture()
-			if snapped > 0:
+			if object_manager.snap_selected_rotation():
 				AudioManager.play_sfx(AudioManager.SFXType.MODEL_PLACE)
 			get_viewport().set_input_as_handled()
 		# Undo (Ctrl+Z)
@@ -15077,7 +15066,8 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 	# #162: a new drop expires every earlier take-back (one-step undo — the previous
 	# unit's activation moved on, per the grilled commit boundary), then arms this one.
 	if undoable and undo_manager != null and not takeback.is_empty():
-		undo_manager.expire_move_takebacks()
+		# Keep the turns just committed by this same drag.
+		undo_manager.expire_move_takebacks("", drop_id)
 		var peer: int = network_manager.get_my_peer_id() if network_manager != null else 0
 		for unit_id in takeback:
 			var tb: Dictionary = takeback[unit_id]
