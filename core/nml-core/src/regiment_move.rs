@@ -837,6 +837,7 @@ const AIMS: [f64; 7] = [0.0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75];
 /// (`Some`: the ground's reason) or passes over (`None`) is skipped and the search goes on. It tries quarter inches and the
 /// angles named, not every angle: a way through narrow gaps may stay unfound, so the reason says only that none was found.
 /// `toward`: a place each pivot aims at first (where a player dropped the block).
+#[allow(clippy::too_many_arguments)] // the search's inputs, each its own kind; a struct would only rename them
 pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>, toward: Option<[f64; 2]>, take: &dyn Fn(&BlockMove) -> Result<(), Option<String>>) -> Result<BlockMove, String> {
     use crate::regiment::{joined, obb_gap_m, rects_ahead_m, rects_gap_m, shapes};
     let band = band.into();
