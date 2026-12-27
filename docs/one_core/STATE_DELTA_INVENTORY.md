@@ -76,6 +76,8 @@ same commit as the struct change.
 | `command_epoch` | `AiActRecorder.rules_epoch` | no | no | no (fixed input that keeps bearer fields out of older Firefight games) |
 | `cmd_bearer` | not yet (AoF: Skirmish command groups) | no | no | yes - the table must carry it each call (CMD-ROUNDTRIP, table side) |
 | `cmd_musician` | not yet (AoF: Skirmish command groups, the Musician on its own model) | no | no | yes - the table must carry it each call beside `cmd_bearer` (KIT-BEARER-NAME, table side) |
+| `caster_bearer` | not yet (Caster Group, table side P6/P7) | no | no | yes - the table must carry it each call (Caster Group, table side) |
+| `caster_committed` | not yet (Caster Group, table side P6/P7) | no | no | yes - the table must carry it each call (Caster Group, table side) |
 | `bearers` | battle_sim.gd `_model_kit` (`auras` and `carries` of a `kits` entry) | no | no | no (capture input) |
 | `carried_rules` | battle_sim.gd `capture` (`AuraPicks.carried_entry`) | no | no | no (capture input) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
