@@ -380,6 +380,8 @@ func _transfer(
 			unit.regiment = {"frontage": 1, "network_id": 99001, "tray_rot_y": source.rotation.y}
 	await Import.join(_main, state)
 	_same_block(host, hero, source)
+	if not hero_first:
+		await _delete_block(sender, guest, host, hero, source)
 
 
 func test_host_first_on_receipt_then_replacement_rejoin_and_load() -> void:
@@ -764,6 +766,35 @@ func test_return_reanimation_uses_the_reformed_slot() -> void:
 	)
 	assert_int(landed.models).is_equal(1)
 	_living_slots(tray, guards, hero)
+
+
+func _delete_block(
+	sender: Node, guest: Seat, host: GameUnit, hero: GameUnit, source: RegimentTray
+) -> void:
+	var net: Seat = sender.network_manager
+	sender.radial_menu_controller.network_manager = net
+	var at: Transform3D = hero.models[0].node.global_transform
+	sender.object_manager.select_objects([source])
+	assert_array(sender.object_manager.get_selected_objects()).is_equal([source])
+	var key := InputEventKey.new()
+	key.keycode = KEY_DELETE
+	key.physical_keycode = KEY_DELETE
+	key.pressed = true
+	sender.get_viewport().push_input(key)
+	assert_int(net.relay(guest, "sync_unit_delete")).is_equal(1)
+	await Boot.settle(get_tree(), 3)
+	for manager: OPRArmyManager in [net.army_manager, _armies]:
+		assert_int(manager.get_game_unit_by_id(host.unit_id).get_alive_count()).is_zero()
+		assert_bool(manager.regiments.has(host.unit_id)).is_false()
+		var captain := manager.get_game_unit_by_id(hero.unit_id)
+		assert_bool(captain.is_attached()).is_false()
+		assert_int(captain.get_alive_count()).is_equal(1)
+		var rider: Node3D = captain.models[0].node
+		assert_bool(is_instance_valid(rider)).is_true()
+		if is_instance_valid(rider):
+			assert_object(rider.get_parent()).is_same(manager.object_manager)
+			assert_bool(rider.has_meta(RegimentTray.MEMBER_META)).is_false()
+			assert_bool(rider.global_transform.is_equal_approx(at)).is_true()
 
 
 func test_first_warrior_falls_while_the_army_is_dropping() -> void:
