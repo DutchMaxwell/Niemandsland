@@ -753,23 +753,32 @@ func _try_select_at_mouse(screen_pos: Vector2, alt_pressed: bool = false) -> voi
 var host_free_move: bool = false
 
 
+## Whose unit or model this is; 0 when nobody owns it.
+func _owner_slot_of(obj: Object) -> int:
+	if obj == null:
+		return 0
+	if obj is GameUnit:
+		return int((obj as GameUnit).unit_properties.get("player_id", 0))
+	if obj.has_meta("opr_player_id"):
+		return int(obj.get_meta("opr_player_id"))
+	if obj is Node3D:
+		var gu := UnitUtils.get_game_unit(obj)
+		if gu != null:
+			return int(gu.unit_properties.get("player_id", 0))
+	return 0
+
+
 ## In multiplayer you may only select/move your OWN models. Returns the foreign
 ## owner's player slot if `obj` is an OPR model owned by a DIFFERENT player, else 0.
 ## Fail-open by design: outside multiplayer, and for terrain / unowned props / any
 ## object whose owner can't be read, this returns 0 so nobody is ever locked out
 ## of their own pieces. Owner identity uses the stable player slot, not peer_id.
-func _foreign_owner_slot(obj: Node) -> int:
+func _foreign_owner_slot(obj: Object) -> int:
 	if obj == null or not _network_manager or not _network_manager.is_multiplayer_active():
 		return 0
 	if host_free_move:
 		return 0
-	var owner := 0
-	if obj.has_meta("opr_player_id"):
-		owner = int(obj.get_meta("opr_player_id"))
-	elif obj is Node3D:
-		var gu := UnitUtils.get_game_unit(obj)
-		if gu != null:
-			owner = int(gu.unit_properties.get("player_id", 0))
+	var owner := _owner_slot_of(obj)
 	if owner <= 0:
 		return 0
 	# Solo (goal 001): a designated AI army is never "foreign" — the human owns the physical table and
@@ -787,6 +796,24 @@ func _foreign_owner_slot(obj: Node) -> int:
 	if my_slot <= 0:
 		return 0
 	return owner if owner != my_slot else 0
+
+
+## Activation rights in multiplayer belong to the unit's own seat only. Unlike the drag gate this
+## does not fail open for free move or a pending slot, and a designated AI unit stays with the
+## computer turn. Owner identity is the stable player slot.
+func _activation_owner_refused(obj: Object) -> bool:
+	if obj == null or not _network_manager or not _network_manager.is_multiplayer_active():
+		return false
+	var owner := _owner_slot_of(obj)
+	var main_node := get_node_or_null("/root/Main")
+	if main_node != null and main_node.get("solo_ai_slots") is Dictionary \
+			and (main_node.get("solo_ai_slots") as Dictionary).has(owner) \
+			and not _network_manager.slot_has_human_peer(owner):
+		return false
+	var my_slot: int = _network_manager.get_my_player_slot()
+	if my_slot <= 0:
+		return true
+	return owner != my_slot
 
 
 ## Add an object to the current selection. Another player's models may be selected (to
@@ -894,7 +921,9 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 	if u == null or CoreActivation.replacing(u):
 		return 0.0
 	var main := get_parent()
-	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id):
+	# A block moves as one tray. Its ledger has one walk per drop, keyed by the tray.
+	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(u.unit_id) \
+			and not (node is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
 		var paths := CoreActivation.pickup_paths(main, u)
 		return priced_walk_inches(paths[node], node) if paths.has(node) else 0.0
 	if move_trails != null and move_trails.ledger != null:
@@ -1745,14 +1774,14 @@ func _snapback_off_turn_drag() -> bool:
 
 ## A selection may include scenery, whole blocks and several loose models of one
 ## unit. Each unit gets one decision, even if the player picked it up last.
-func _selection_refused(pieces: Array, moved: bool) -> bool:
+func _selection_refused(pieces: Array, moved: bool, before := {}) -> bool:
 	var main := get_node_or_null("/root/Main")
 	var checked := {}
 	var refused := false
 	if _is_dragging or pieces.size() > 1:
 		_drag_drop_id = Time.get_ticks_usec()
 	for obj in pieces:
-		if not is_instance_valid(obj):
+		if not is_instance_valid(obj) or (before.has(obj) and obj.global_transform.is_equal_approx(before[obj])):
 			continue
 		var unit := _drag_unit_of(obj)
 		if unit == null or checked.has(unit):
@@ -1761,7 +1790,10 @@ func _selection_refused(pieces: Array, moved: bool) -> bool:
 		if not moved and (not obj is RegimentTray or is_zero_approx(turn)):
 			continue
 		checked[unit] = true
-		var check_only := not moved and not _turn_moves_bases(obj, unit, turn)
+		# A keyboard turn can pivot one tray in place while carrying the others around it.
+		var pivot: bool = not moved or (obj is RegimentTray and before.has(obj)
+				and obj.global_position.is_equal_approx(before[obj].origin))
+		var check_only: bool = pivot and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE
 		if _drop_refused(main, obj, unit, check_only):
 			# A later veto restores the entire selection, including any earlier placement.
 			for earlier in checked:
@@ -1773,20 +1805,7 @@ func _selection_refused(pieces: Array, moved: bool) -> bool:
 	return refused
 
 
-## Before block movement only a translated tray wrote a placement.
-func _turn_moves_bases(tray: RegimentTray, unit: GameUnit, turn: float) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
-		return false
-	for model in CoreActivation.drag_models(unit):
-		if not is_instance_valid(model.node) or model.node.get_parent() != tray:
-			continue
-		var at := Vector2(model.node.position.x, model.node.position.z)
-		if at.distance_to(at.rotated(turn)) * METERS_TO_INCHES > 0.1:
-			return true
-	return false
-
-
-## A pivot still needs permission even if no base travelled far enough to record a move.
+## A pivot still needs permission even before block movement.
 func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) -> bool:
 	if main == null or not main.has_method("hotseat_off_turn_drag"):
 		return false
@@ -2060,6 +2079,13 @@ func _resolve_drop_separation() -> bool:
 	var movable := _movable_selection(true)
 	if movable.is_empty():
 		return false
+
+	# In an open block move the core checks the exact proposed face. A loose-base
+	# contact snap can push that face sideways before it is checked.
+	if movable.size() == 1 and movable[0] is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		var host := _activation_unit_of(movable[0])
+		if host != null and CoreActivation.session_open(host.unit_id) and not CoreActivation.last_move_open(host):
+			return false
 
 	# Node ids being dragged (loose models + tray members) — excluded as obstacles so a
 	# multi-select group doesn't push against itself.
@@ -2513,14 +2539,21 @@ func step_regiment_cursor_rotation(delta: float) -> void:
 ## degrees rotated (vs the gesture's start) is shown in the rotation label. AoF:R
 ## v3.5.1 p.8 "Pivoting" — the player decides if the resulting pivot is legal.
 func _rotate_regiments_to_cursor(delta: float) -> void:
+	if _group_turn_refused:
+		return
 	var cursor := get_cursor_table_position()
 	if cursor == Vector3.ZERO:
 		return
 	var any_rotated := false
 	var first_delta_deg := 0.0
 	var found_first := false
-	for obj in _selected_objects:
-		if not (obj is RegimentTray) or not is_instance_valid(obj):
+	var movable := _movable_selection()
+	if not _is_dragging and _drag_gate(movable).size() != movable.size():
+		_group_turn_refused = true
+		return
+	var before := _turn_snapshot(movable)
+	for obj in movable:
+		if not obj is RegimentTray or (_is_dragging and not _drag_start_positions.has(obj)):
 			continue
 		var tray := obj as RegimentTray
 		var to_cursor := Vector2(cursor.x - tray.global_position.x, cursor.z - tray.global_position.z)
@@ -2535,6 +2568,8 @@ func _rotate_regiments_to_cursor(delta: float) -> void:
 				first_delta_deg = deg
 				found_first = true
 			any_rotated = true
+	if _turn_refused(before):
+		return
 	# Show the cumulative degrees on the first rotated tray (mirrors the spin label).
 	if any_rotated:
 		set_rotation_label(first_delta_deg)
@@ -5710,19 +5745,21 @@ func _set_object_dimmed(obj: Node3D, dimmed: bool) -> void:
 func rotate_selected_group(angle_degrees: float) -> void:
 	# Only OWN (or unowned) objects rotate; another player's selected models stay put.
 	var movable := _movable_selection()
-	if movable.size() >= 2:   # one-core P3 step 65: a group turn moves models; one model's own turn only faces it
+	if movable.size() >= 2 or (movable.size() == 1 and movable[0] is RegimentTray):
 		if _group_turn_refused:
 			return   # held Shift+R calls this every frame: the refusal's toast and line come once per gesture
 		movable = _drag_gate(movable)
 		if movable.is_empty():
 			_group_turn_refused = true
 			return
+	var before := _turn_snapshot(movable)
 	if movable.size() < 2:
 		# Single object or no movable selection - just rotate the object itself
 		if movable.size() == 1:
 			var obj = movable[0]
 			if is_instance_valid(obj):
 				obj.rotate_y(deg_to_rad(angle_degrees))
+				_turn_refused(before)
 		return
 
 	# First movable object is the pivot (_movable_selection only returns valid nodes).
@@ -5751,3 +5788,24 @@ func rotate_selected_group(angle_degrees: float) -> void:
 
 			# Apply new position (keep individual model rotation unchanged)
 			obj.global_position = pivot_pos + new_offset
+	_turn_refused(before)
+
+
+## During a pickup the release checks the whole gesture. Otherwise a group pivot
+## must roll back every displaced piece if one of its units cannot move.
+func _turn_snapshot(movable: Array[Node3D]) -> Dictionary:
+	var before := {}
+	if not _is_dragging and movable.any(func(obj): return obj is RegimentTray):
+		for obj in movable:
+			before[obj] = obj.global_transform
+	return before
+
+
+func _turn_refused(before: Dictionary) -> bool:
+	if before.is_empty() or not _selection_refused(before.keys(), true, before):
+		return false
+	for piece in before:
+		if is_instance_valid(piece):
+			piece.global_transform = before[piece]
+	_group_turn_refused = true
+	return true

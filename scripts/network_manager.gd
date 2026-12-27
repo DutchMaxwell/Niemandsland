@@ -1298,6 +1298,11 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if game_unit:
+		var sender := _get_sender()
+		if activated and sender != 0 and sender != HOST_PEER_ID:
+			var owner_slot := int((game_unit as GameUnit).unit_properties.get("player_id", 0))
+			if int(peer_to_slot.get(sender, 0)) != owner_slot:
+				return
 		game_unit.take_activation(activated, activation_round)
 		remote_activation_updated.emit(game_unit)
 
@@ -1379,6 +1384,7 @@ func sync_model_wounds(unit_id: String, model_index: int, wounds: int, is_alive:
 					# Regiments (AoF:R): hide + close/re-open ranks to match the host.
 					OPRArmyManager.set_model_alive_state(model.node, is_alive)
 					tray.reform_from_unit(game_unit)
+					army_manager.refresh_regiment_pool(unit_id)
 				else:
 					# Loose model: park on / return from the army tray, matching the host's slot so
 					# both sides show the identical desaturated casualty (T2 MP sync).
