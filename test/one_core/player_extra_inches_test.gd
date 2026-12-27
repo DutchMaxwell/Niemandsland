@@ -196,7 +196,8 @@ func test_versatile_reach_is_measured_from_where_the_models_stand_now() -> void:
 	assert_int(_said("Charger charges Foe")).override_failure_message("\n".join(_lines)).is_equal(1)
 
 
-## The same with the player's own hand: he picks the unit up, asks, picks it up again in the same activation and asks again.
+## The same with the player's own hand: he picks the unit up, asks, picks it up again in the same activation and asks again. A
+## board taken to replay his move has the unit back on its start: it never answers for where the unit stands now.
 func test_versatile_reach_after_a_second_pick_up() -> void:
 	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
 	var foe := _unit(2, "Foe", 17.0 + EDGE_IN, "aofs", "dark_elves", [])
@@ -207,6 +208,9 @@ func test_versatile_reach_after_a_second_pick_up() -> void:
 		await hand.walk(gu, step[0], 0.0, CoreActivation.CAP_CHARGE)
 		assert_float(was - CoreActivation.melee_gap_in(gu, foe)).override_failure_message("the drag").is_equal_approx(step[0], 0.05)
 		_asked(gu, foe, step[1])
+	foe.unit_properties["act_moved_round"] = 1   # something else has changed, so the next board taken is stored
+	_main.solo_controller._core_node_ready().release(CoreActivation.capture(_main, false, gu))
+	_asked(gu, foe, true)
 
 
 ## The table is read again only after somebody moved: with the core's stored board taken away a second question finds none.
