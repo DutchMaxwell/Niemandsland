@@ -412,12 +412,27 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
 /// every other case is `declared`. A placement that does not match the unit's
 /// models is not proven still, so it stays `declared` for the move check.
 pub fn effective_kind(declared: i64, start: &[[f64; 3]], placed: Option<&[[f64; 3]]>) -> i64 {
-    let still = |p: &[[f64; 3]]| p.len() == start.len() && p.iter().zip(start).all(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) / INCHES_TO_METERS <= DROP_FLOOR_IN);
-    if (declared == ADVANCE || declared == RUSH) && placed.is_none_or(still) {
+    if (declared == ADVANCE || declared == RUSH) && placed.is_none_or(|p| stood_still(start, p)) {
         HOLD
     } else {
         declared
     }
+}
+
+/// AoF: Regiments (Advanced Rules v3.6.1 p.12): does unit `u` recover from Shaken as a block, which may turn in its idle activation
+/// (`PENDING_EPOCH_AOFR_SHAKEN_PIVOT`)? The table asks it too, before it lets a unit recover without the core.
+pub fn recovers_as_block(state: &State, u: usize, rules_epoch: u32) -> bool {
+    state.shaken[u] && shaken::block_at(state, u, rules_epoch).is_some()
+}
+
+/// Does every model of `placed` stand within `DROP_FLOOR_IN` (horizontal) of its `start`?
+fn stood_still(start: &[[f64; 3]], placed: &[[f64; 3]]) -> bool {
+    placed.len() == start.len() && placed.iter().zip(start).all(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) / INCHES_TO_METERS <= DROP_FLOOR_IN)
+}
+
+/// Is a model's trail (world XZ, metres) a way? The table sends an empty one for a model that did not walk; the floor is the drop's.
+fn walked(trail: &[[f64; 2]]) -> bool {
+    trail.windows(2).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum::<f64>() / INCHES_TO_METERS > DROP_FLOOR_IN
 }
 
 /// What a unit may move this activation per declared mode, in inches: the parts the real move
@@ -1660,11 +1675,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         crate::lent::moved(statics, left.insert(state.clone()), i, ADVANCE);
     }
     let state = left.as_ref().unwrap_or(state);
-    let recovering = at.is_some_and(|i| state.shaken[i] && shaken::block_at(state, i, seams.rules_epoch).is_some());
+    let recovering = at.is_some_and(|i| recovers_as_block(state, i, seams.rules_epoch));
     // `kind`, not `declared`: the table declares Advance at every Start, and a unit that did not move stayed idle.
     if recovering && (kind != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
         || charge.is_some() || teleport.is_some() || !casts.is_empty()
-        || placed.as_ref().is_some_and(|(p, trails)| p != start || !trails.is_empty()))
+        || placed.as_ref().is_some_and(|(p, trails)| !stood_still(start, p) || trails.iter().any(|w| walked(w))))
     {
         return ActStep::Refused { index: at_intent, reason: format!("Shaken: {name} must stay idle.") };
     }

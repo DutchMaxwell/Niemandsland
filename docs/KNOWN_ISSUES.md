@@ -80,14 +80,12 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Protection Feat on the way back.** If you use Protection Feat while charging across Dangerous terrain, it can also count for the Dangerous Terrain test on the 1″ move back. **0.3.18**
 - **Wrong reason for a refused shot.** If a rule such as Cumbersome stops a catapult from shooting after it moves, the game says the target is out of range. The game correctly refuses the shot but gives the wrong reason. **0.3.18**
 - **Destroyed charge target.** If NACHTMAHR destroys its charge target with a spell, the battle log says the charge fell infinitely short. Only the message is wrong.
-- **Regiment movement tray.** When you cancel an activation, the models return to their starting positions but the tray stays at the end of the move. **0.3.18**
 - **Regiments: moving and shooting.** In Age of Fantasy: Regiments, after you drag a regiment the game can refuse a shot even though the target is in range. 0.3.16 has this fault too. **0.3.18**
 - **Coordinate against NACHTMAHR.** Answer the Coordinate question before you activate another unit. If you leave it open and choose while NACHTMAHR responds to that activation, one of its units may act before the unit you chose. **0.3.18**
 
 ### Online play
 
 - **Loading a game after clicking Ready.** If a guest clicks “Ready” just before the host loads a saved game, the click can reach the host after the load. When the host clicks “Ready”, the battle can start with one of the guest’s units still on the tray. Wait for the host to finish loading before clicking “Ready”. **0.3.18**
-- **Army import hides a question.** If you host a game and the other player joins while you import an army, the question about rules automation opens behind the import window. Anything you type goes to that question. Use **From clipboard** to paste your link, or close the import window and answer the question first. **0.3.18**
 - **Activating the other player’s unit.** With “Rules automation” on, clicking “Activate” on the other player’s unit marks it as activated on both screens and passes the turn. The owner can click the “Activated” chip to remove the mark, but the turn stays with the player who received it. Activate only your own units. **0.3.18**
 - **Editing the map together.** “Clear Table” leaves the editor’s terrain in place, just as it did in 0.3.16. To remove it, use “Clear terrain” in the editor. **0.3.18**
 - **Leaving a room.** Leaving deliberately keeps your seat and army. The table waits for you.

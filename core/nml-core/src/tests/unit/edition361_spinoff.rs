@@ -248,6 +248,9 @@ fn aofr_361_counter_brace_and_parry_rows_gate_on_their_pending_epochs() {
     reg.set_rules_epoch(AOFR_PARRY);
     let parry = reg.rules_for("aofr").lookup("", "Parry").expect("Parry at 212");
     assert_eq!((parry.param_s("rating"), parry.param_b("front_only")), ("X", true));
+    // every aofr unit reads it, with or without the rule: a joined Hero may bear it
+    let front_only = |system: &str, epoch: u32| carrier(system, "high_elves", "Tough(3)", epoch).ctx.parry_front_only;
+    assert_eq!([front_only("aofr", AOFR_PARRY), front_only("aofr", AOFR_PARRY - 1), front_only("aof", AOFR_PARRY)], [true, false, false]);
     reg.set_rules_epoch(AOFR_OLD);
     assert_eq!(reg.rules_for("aofr").lookup("", "Counter").unwrap().param_i("impact_reduction_per_model", 0), 1);
     reg.set_rules_epoch(AOFR_NEW);
