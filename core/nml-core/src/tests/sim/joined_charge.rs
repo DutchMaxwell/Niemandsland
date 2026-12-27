@@ -281,3 +281,60 @@ fn the_squads_feat_is_spent_by_its_charge() {
         assert_eq!((after.feats_used[0].len(), shot.rolls.is_empty()), (1, false), "Hero {hero:?}: {:?}", shot.log);
     }
 }
+
+/// The computer's charge over `board`: was there a melee, and which lines of the log name `rule`?
+fn named(board: &crate::terrain::Terrain, st: &State, statics: &[UnitStatic], epoch: u32, rule: &str) -> (bool, Vec<String>) {
+    let mut action = buff_action(None);
+    (action.kind, action.charge) = (CHARGE, Some("b".into()));
+    let (_, shot) = resolve_stochastic_tray_on_board(statics, st, &action, board, seams(epoch), &mut crate::rng::GodotRng::new(0),
+        &mut Tray::seeded(9)).unwrap();
+    (!shot.rolls.is_empty(), shot.log.into_iter().filter(|l| l.contains(rule)).collect())
+}
+
+/// The faster member's inch from the other one's Musician (AoF army books 3.6.1) can decide the contact, so the log names it, once. The
+/// enemy stands 14.5 inches away: Agile alone goes 14.
+#[test]
+fn the_musicians_inch_of_the_faster_member_is_named() {
+    let board = super::lent_moves::open_ground();
+    let said = |who: &str| vec![format!("Musician: {who} moves +1\"")];
+    for (squad, hero, front, lines) in [(&["Musician"][..], &["Agile"][..], 1, said("ah")), (&["Agile"], &["Musician"], 0, said("a"))] {
+        let (st, statics) = facing_of("aof", "human_empire", squad, hero, front, 14.5, NEW);
+        assert_eq!(named(&board, &st, &statics, NEW, "Musician"), (true, lines), "squad {squad:?}, Hero {hero:?}");
+        let without = |rules: &[&'static str]| rules.iter().copied().filter(|&r| r != "Musician").collect::<Vec<_>>();
+        let (st, statics) = facing_of("aof", "human_empire", &without(squad), &without(hero), front, 14.5, NEW);
+        assert_eq!(named(&board, &st, &statics, NEW, "Musician"), (false, vec![]), "squad {squad:?}, Hero {hero:?}, but no Musician");
+        let (st, statics) = facing_of("aof", "human_empire", squad, hero, front, 12.0, NEW - 1);
+        assert_eq!(named(&board, &st, &statics, NEW - 1, "Musician").1, Vec::<String>::new(), "below the epoch the log stays as it was");
+    }
+}
+
+/// Grounded Speed (AoF Volcanic Dwarves 3.6.1) of the faster member alone, 13 inches: the slower one's 12 do not reach. Where both have it
+/// the log says it once, for the first of them.
+#[test]
+fn the_grounded_speed_of_the_faster_member_is_named() {
+    let board = wood(-3, 0);
+    let spec = crate::unit::GroundedSpeedSpec { advance_mod: 2, rush_mod: 4, terrain_within_in: 1.0 };
+    for (bearers, front, epoch, wanted) in [(&[0][..], 0, NEW, Some("a")), (&[1], 1, NEW, Some("ah")), (&[0, 1], 0, NEW, Some("a")),
+        (&[0, 1], 1, NEW, Some("a")), (&[], 0, NEW, None), (&[0], 0, NEW - 1, Some("a")), (&[1], 1, NEW - 1, None)] {
+        let (mut st, mut statics) = facing_of("aof", "volcanic_dwarves", &[], &[], front, 13.0, epoch);
+        st.positions[..3].iter_mut().flatten().for_each(|p| p[0] += 1.6 * IN2M); // beside the wood, not in it
+        bearers.iter().for_each(|&u| statics[u].grounded_speed = Some(spec.clone()));
+        let lines: Vec<String> = wanted.iter().map(|who| format!("Grounded Speed: {who} \u{2014} +4\" band (most models within 1\" of terrain)")).collect();
+        assert_eq!(named(&board, &st, &statics, epoch, "Grounded Speed"), (wanted.is_some(), lines), "{bearers:?} at {epoch}, enemy before {front}");
+    }
+}
+
+/// What the target's mark gives to both is said once, also where one of them is faster by a rule of his own.
+#[test]
+fn a_mark_for_both_members_is_named_once() {
+    for (squad, hero, front) in [(&[][..], &["Fast"][..], 1), (&["Fast"], &[], 0)] {
+        let (mut st, mut statics) = facing(squad, hero, front, 17.0, NEW);
+        statics[..2].iter_mut().for_each(|s| s.rapid_charge_grant_in = 4.0);
+        st.buffs[2].push(mods::LiveMod {
+            hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0, grants_rule: Rc::from("Rapid Charge"),
+            scope: Rc::from("melee"), model: false, attackers: true, once: true, game: false, name: Rc::from("Rapid Charge Mark"),
+        });
+        let (fought, lines) = named(&super::lent_moves::open_ground(), &st, &statics, NEW, "Rapid Charge Mark: +4\"");
+        assert_eq!((fought, lines.len()), (true, 1), "squad {squad:?}, Hero {hero:?}: {lines:?}");
+    }
+}

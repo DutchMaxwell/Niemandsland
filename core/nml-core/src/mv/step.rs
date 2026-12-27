@@ -2341,12 +2341,10 @@ fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci
 /// Does the judge (`legal::move_new_illegal`) accept this charge landing? Where the members go each their own distance the unit must
 /// also end together, unless it started apart.
 fn charge_allowed(self, state: &State, t: &Terrain, land: &Landing) -> bool {
-    let together = |land: &Landing| {
-        let (si, mut landed) = (land.movers[0].unit, state.clone());
-        land.place(&mut landed);
-        self.unit_coherent_now(&landed, t, si, true) || !self.unit_coherent_now(state, t, si, true)
-    };
-    super::legal::move_new_illegal(state, t, land, true, false, self.rules_epoch).1.is_empty() && (land.notes.own.is_empty() || together(land))
+    let coherent = |s: &State| self.unit_coherent_now(s, t, land.movers[0].unit, true);
+    let landed = || { let mut after = state.clone(); land.place(&mut after); after };
+    super::legal::move_new_illegal(state, t, land, true, false, self.rules_epoch).1.is_empty()
+        && (land.notes.own.is_empty() || coherent(&landed()) || !coherent(state))
 }
 
 /// The close-in on a charge's landing, on ground that costs nothing first; while the judge refuses the landing either way,
