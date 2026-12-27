@@ -199,6 +199,16 @@ func test_the_standing_caller_takes_both_counts_from_one_core_answer() -> void:
 	assert_dict(clear).is_equal({"models": 0, "dice": 0})
 
 
+## The core reads eight values for each model: one model is one row, eight are eight rows, below the epoch and from it. The
+## first model stands in the field, the test is for all.
+func test_one_and_eight_models_are_read_model_by_model() -> void:
+	for epoch in [212, 213]:
+		for n in [1, 8]:
+			AiActRecorder.rules_epoch = epoch
+			assert_dict(_table_counts(_unit("Line%d" % n, n, 0.0))).override_failure_message("%d models at %d" % [n, epoch]) \
+				.is_equal({"models": 1, "dice": n})
+
+
 ## AoF: Regiments Advanced Rules v3.6.1 p.14 and p.16: in a block each member answers with its own Flying, and one on foot is
 ## enough for the test of the whole unit. Below 213, and for a unit without a block, the host answers for its Hero.
 func test_in_a_block_each_member_answers_with_its_own_flying() -> void:
