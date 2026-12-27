@@ -77,6 +77,18 @@ func test_a_map_file_round_trips_a_tapered_wall_a_seeded_piece_and_a_turned_cont
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
 
 
+func test_a_1_3_file_reads_its_grid_cells_even_with_an_extra_free_cells() -> void:
+	var path := "user://map_layout_codec_1_3.json"
+	_write(path, {"version": "1.3", "table_size": {"x": 6, "y": 4}, "grid_rotation": 0.0, "deployment_type": 0,
+		"grid_cells": {"4,4": FOREST}, "custom_zones": {"player1": [], "player2": []},
+		"mission_objectives": [], "free_cells": {}})
+	var ed := await _ed()
+	assert_bool(ed.load_layout(path)).is_true()
+	assert_int(int(ed.free_cells.get(Vector2i(4, 4), -1))).is_equal(FOREST)
+	assert_int(ed.free_cells.size()).is_equal(1)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
 func test_an_older_map_file_loads_with_wall_defaults() -> void:
 	var path := "user://map_layout_codec_old.json"
 	_write(path, {
@@ -164,7 +176,8 @@ func test_an_unknown_version_or_missing_terrain_section_is_refused_and_keeps_und
 		"placed_pieces": [], "free_cells": {}, "free_walls": [],
 	}
 	missing_1_5.erase("free_walls")
-	for data: Dictionary in [{}, {"version": "1.7", "terrain": []}, missing_1_5]:
+	var broken_1_3 := {"version": "1.3", "table_size": {"x": 6, "y": 4}, "grid_cells": null, "free_cells": {}}
+	for data: Dictionary in [{}, {"version": "1.7", "terrain": []}, missing_1_5, broken_1_3]:
 		_write(FILE, data)
 		assert_bool(ed.load_layout(FILE)).override_failure_message("a non-map was loaded: %s" % [data]).is_false()
 		assert_dict(_state(ed)).override_failure_message("a refused load changed the map: %s" % [data]).is_equal(before)

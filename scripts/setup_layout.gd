@@ -150,6 +150,10 @@ func use_code(text: String) -> String:
 	return ""
 
 
+func _is_finite_number(value: Variant) -> bool:
+	return value is int or (value is float and is_finite(float(value)))
+
+
 ## A layout file saved in the editor; one made for another table size is refused with its line, nothing changes.
 func load_file(path: String) -> String:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -157,12 +161,11 @@ func load_file(path: String) -> String:
 		return "This layout file cannot be read. Nothing was changed."
 	var shape: Dictionary = data
 	var raw_size: Variant = shape.get("table_size")
-	if not raw_size is Dictionary: return "This layout file cannot be read. Nothing was changed."
-	var size: Dictionary = raw_size
-	var raw_x: Variant = size.get("x", 0)
-	var raw_y: Variant = size.get("y", 0)
-	if not ((raw_x is int or raw_x is float) and is_finite(float(raw_x)) and (raw_y is int or raw_y is float) and is_finite(float(raw_y))): return "This layout file cannot be read. Nothing was changed."
-	var feet := Vector2(float(raw_x), float(raw_y))
+	if not raw_size is Dictionary:
+		return "This layout file cannot be read. Nothing was changed."
+	if not _is_finite_number(raw_size.get("x", 0)) or not _is_finite_number(raw_size.get("y", 0)):
+		return "This layout file cannot be read. Nothing was changed."
+	var feet := Vector2(float(raw_size.get("x", 0)), float(raw_size.get("y", 0)))
 	if feet != editor.table_size_feet:
 		return "This layout is for a %s × %s ft table." % [String.num(feet.x).trim_suffix(".0"), String.num(feet.y).trim_suffix(".0")]
 	if not editor.load_layout(path):

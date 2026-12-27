@@ -14,9 +14,11 @@ static func decode(data: Variant) -> Dictionary:
 	if not data is Dictionary: return {}
 	var src: Dictionary = data
 	var version: Variant = src.get("version")
-	if not version is String or not TERRAIN_SECTIONS.has(str(version)): return {}
+	if not version is String or not TERRAIN_SECTIONS.has(str(version)):
+		return {}
 	for key: String in TERRAIN_SECTIONS[str(version)]:
-		if not src.has(key): return {}
+		if not src.has(key):
+			return {}
 	var raw_pieces: Variant = src.get("placed_pieces", [])
 	var raw_walls: Variant = src.get("free_walls", src.get("wall_segments", []))
 	if not raw_pieces is Array or not raw_walls is Array: return {}
@@ -30,7 +32,8 @@ static func decode(data: Variant) -> Dictionary:
 		var wall: Variant = _wall(raw)
 		if wall == null: return {}
 		walls.append(wall)
-	var cells: Variant = _cells(src.get("free_cells", src.get("grid_cells", {})))
+	var cells_key: String = "free_cells" if str(version) in ["1.5", "1.6"] else "grid_cells"
+	var cells: Variant = _cells(src[cells_key])
 	if cells == null: return {}
 	return {"pieces": pieces, "next_id": pieces.size() + 1, "free_cells": cells, "free_walls": walls}
 
