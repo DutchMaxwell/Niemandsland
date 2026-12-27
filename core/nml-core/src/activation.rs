@@ -1177,12 +1177,6 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     Check::Ok { lines: drop_line.chain(jump_lines).chain([LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail }]).collect() }
 }
 
-/// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
-/// one block (`regiment_move::check`), then asks the block's terrain (`regiment_terrain::block_terrain`, the mover's
-/// reading too). The host's walk over both legs, climbs included, is held to the
-/// allowance (half of it sideways or back) and to 6" once a leg crosses Difficult terrain. No part of a model leaves the
-/// table on a leg or at the end; the pivot is not checked against the edge (AoF: Regiments Advanced Rules v3.6.1,
-/// General Movement, Pivoting).
 /// Is unit `si`'s placed Charge judged by the block search (spec RG-16c)? The search needs the board.
 pub(crate) fn judged_as_block_charge(state: &State, si: usize, seams: Seams, terrain: &Terrain) -> bool {
     terrain.is_valid() && crate::mv::block::closes_as_block(state, si, seams.rules_epoch)
@@ -1193,6 +1187,12 @@ pub(crate) fn block_charge_band_in(statics: &[UnitStatic], state: &State, si: us
     allowance(statics, state, si, seams, terrain).charge + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN
 }
 
+/// AoF: Regiments: block `b` of unit `si` moves to `pose` by `kind` (a Hold only turns in place). The core checks it as
+/// one block (`regiment_move::check`), then asks the block's terrain (`regiment_terrain::block_terrain`, the mover's
+/// reading too). The host's walk over both legs, climbs included, is held to the
+/// allowance (half of it sideways or back) and to 6" once a leg crosses Difficult terrain. No part of a model leaves the
+/// table on a leg or at the end; the pivot is not checked against the edge (AoF: Regiments Advanced Rules v3.6.1,
+/// General Movement, Pivoting).
 #[allow(clippy::too_many_arguments)]
 fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, (b, pose, kind): (&crate::regiment::Block, BlockPose, i64), enforce: bool, slack_in: f64) -> Check {
     use crate::regiment_move::{check, Band, Mode, Pose};
