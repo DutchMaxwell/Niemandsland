@@ -1161,78 +1161,55 @@ impl State {
             other => other,
         }
     }
-    /// Apply one change to the two per-model geometry lists together (`radii` and `base_turns`) so a
-    /// casualty, revival, subset or fresh unit never leaves a turn on another model. A unit whose turn
-    /// list is EMPTY keeps it empty: absent turns mean straight, and old records stay byte-identical.
-    pub(crate) fn with_model_lists<R>(&mut self, f: impl FnOnce(&mut Vec<Vec<f64>>, &mut Vec<Vec<f64>>) -> R) -> R {
-        f(Rc::make_mut(&mut self.radii), Rc::make_mut(&mut self.base_turns))
-    }
     /// Drop model `slot` of unit `u` from both per-model lists, as a casualty does.
     pub(crate) fn remove_model_at(&mut self, u: usize, slot: usize) {
-        self.with_model_lists(|radii, turns| {
-            if slot < radii[u].len() {
-                radii[u].remove(slot);
-            }
-            if let Some(t) = turns.get_mut(u) {
-                if slot < t.len() {
-                    t.remove(slot);
-                }
-            }
-        });
+        if slot < self.radii[u].len() {
+            Rc::make_mut(&mut self.radii)[u].remove(slot);
+        }
+        if self.base_turns.get(u).is_some_and(|t| slot < t.len()) {
+            Rc::make_mut(&mut self.base_turns)[u].remove(slot);
+        }
     }
     /// Insert a revived model at `slot` of unit `u`: its radius `r`, and its turn 0 (straight) only
     /// when the unit already carries a turn list.
     pub(crate) fn insert_model_at(&mut self, u: usize, slot: usize, r: f64) {
-        self.with_model_lists(|radii, turns| {
-            radii[u].insert(slot, r);
-            if let Some(t) = turns.get_mut(u).filter(|t| !t.is_empty()) {
-                t.insert(slot.min(t.len()), 0.0);
-            }
-        });
+        Rc::make_mut(&mut self.radii)[u].insert(slot, r);
+        if let Some(len) = self.base_turns.get(u).map(Vec::len).filter(|&len| len > 0) {
+            Rc::make_mut(&mut self.base_turns)[u].insert(slot.min(len), 0.0);
+        }
     }
     /// Clear both per-model lists of unit `u` when it leaves the table.
     pub(crate) fn clear_models(&mut self, u: usize) {
-        self.with_model_lists(|radii, turns| {
-            radii[u].clear();
-            if let Some(t) = turns.get_mut(u) {
-                t.clear();
-            }
-        });
+        Rc::make_mut(&mut self.radii)[u].clear();
+        if self.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
+            Rc::make_mut(&mut self.base_turns)[u].clear();
+        }
     }
     /// Replace unit `u`'s model radii with a fresh full-strength list; fresh models stand straight
     /// (empty turn list).
     pub(crate) fn replace_models(&mut self, u: usize, radii: Vec<f64>) {
-        self.with_model_lists(|rs, turns| {
-            rs[u] = radii;
-            if let Some(t) = turns.get_mut(u) {
-                t.clear();
-            }
-        });
+        Rc::make_mut(&mut self.radii)[u] = radii;
+        if self.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
+            Rc::make_mut(&mut self.base_turns)[u].clear();
+        }
     }
-    /// Add one new unit slot with no models yet.
+    /// Add one new unit slot with no models yet; it carries no turns (absent means straight).
     pub(crate) fn push_empty_models(&mut self) {
-        self.with_model_lists(|radii, turns| {
-            radii.push(Vec::new());
-            turns.push(Vec::new());
-        });
+        Rc::make_mut(&mut self.radii).push(Vec::new());
     }
     /// Permute the first `r` model slots of unit `u` by `perm` (new slot -> old slot), as
     /// `align_restored_slots` does; a non-empty turn list moves with its radii.
     pub(crate) fn permute_models(&mut self, u: usize, r: usize, perm: &[usize]) {
-        self.with_model_lists(|radii, turns| {
-            let old_r: Vec<f64> = radii[u][..r].to_vec();
+        let old_r: Vec<f64> = self.radii[u][..r].to_vec();
+        for new_slot in 0..r {
+            Rc::make_mut(&mut self.radii)[u][new_slot] = old_r[perm[new_slot]];
+        }
+        if self.base_turns.get(u).is_some_and(|t| !t.is_empty() && t.len() >= r) {
+            let old_t: Vec<f64> = self.base_turns[u][..r].to_vec();
             for new_slot in 0..r {
-                radii[u][new_slot] = old_r[perm[new_slot]];
+                Rc::make_mut(&mut self.base_turns)[u][new_slot] = old_t[perm[new_slot]];
             }
-            if let Some(t) = turns.get_mut(u) {
-                if t.len() >= r {
-                    let old_t: Vec<f64> = t[..r].to_vec();
-                    for new_slot in 0..r {
-                        t[new_slot] = old_t[perm[new_slot]];
-                    }
-                }
-            }
-        });
+        }
     }
     /// `BattleSim.sees` battle_sim.gd:683-686 — no matrix means everyone sees
     /// everyone; a present matrix defaults an unlisted key to `true`.
