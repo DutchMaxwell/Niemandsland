@@ -79,12 +79,14 @@ var _pasted_nodes_scratch: Array = []  # collects the copies of ONE paste for ob
 var _is_rotating: bool = false
 var _rotation_broadcast_timer: float = 0.0
 var _move_broadcast_timer: float = 0.0
+var _held_unsent := false   # the held pieces moved since the last preview went out
 const ROTATION_BROADCAST_INTERVAL: float = 0.066  # ~15 Hz
 const MOVE_BROADCAST_INTERVAL: float = 0.05  # ~20 Hz
 
 # Undo capture: rotation.y per object snapshotted at the start of a rotate
 # gesture; committed as one RotateAction when the gesture ends.
 var _rotation_capture: Dictionary = {}
+var _turned_around: Array[Node3D] = []   # the pieces a group turn has moved, also when they end where they began
 var _rotation_capture_pos: Dictionary = {}   # one-core P3 step 65a: position per object at the gesture start
 var _group_turn_refused := false   # one-core P3 step 65: a refused group turn says why once per gesture
 # Minimum change before a gesture is recorded as undoable (avoids no-op entries).
@@ -391,6 +393,8 @@ func _process(delta: float) -> void:
 			_rotate_loose_to_cursor(delta)
 	else:
 		_rotation_broadcast_timer = 0.0
+	if _is_dragging:
+		_send_held(delta)
 
 
 ## Game-state gate — NOT a UI gate. Mouse OCCLUSION is the engine's job now (see _unhandled_input);
@@ -1533,6 +1537,9 @@ func _movable_selection(for_drag := false) -> Array[Node3D]:
 func _start_dragging(screen_pos: Vector2) -> void:
 	if _selected_objects.is_empty():
 		return
+	if turn_is_held():   # it ends with the pick-up, told and undoable; what R turns from here on belongs to the drag
+		commit_rotation_capture()
+		begin_rotation_capture()
 
 	# Only OWN (or unowned) objects are draggable; another player's models stay selected
 	# (for inspection / rings) but never move.
@@ -1777,8 +1784,17 @@ func _activation_unit_of(node: Node3D) -> GameUnit:
 func _snapback_off_turn_drag() -> bool:
 	if not _selection_refused(_drag_start_positions.keys(), _drag_moved_at_all()):
 		return false
+	_is_rotating = false   # the turn still held with R ends with the drag, and is not told again when the key comes up
+	for held in [_rotation_capture, _rotation_capture_pos, _turned_around]:
+		held.clear()
+	commit_rotation_capture()   # nothing of it is left to tell or to undo
 	_restore_drag_start(true)
 	return true
+
+
+## A turn is held, and no refused drop has ended it.
+func turn_is_held() -> bool:
+	return not _rotation_capture.is_empty()
 
 
 ## A selection may include scenery, whole blocks and several loose models of one
@@ -1824,6 +1840,22 @@ func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) ->
 		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in(), check_only):
 			return true
 	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", unit)
+
+
+## The held pieces for the other tables, throttled to ~20 Hz because of the relay's rate limit. Asked every frame, not with
+## the mouse: the last place goes out too when the mouse rests.
+func _send_held(delta: float) -> void:
+	_move_broadcast_timer += delta
+	if not _held_unsent or _move_broadcast_timer < MOVE_BROADCAST_INTERVAL or not _is_networked():
+		return
+	_move_broadcast_timer = 0.0
+	_held_unsent = false
+	var batch: Array = []
+	for obj in _drag_start_positions:
+		if is_instance_valid(obj) and obj.has_meta("network_id"):
+			batch.append_array([int(obj.get_meta("network_id")), obj.global_position.x, obj.global_position.y, obj.global_position.z])
+	if not batch.is_empty():
+		_network_manager.broadcast_move_batch(batch)
 
 
 func _restore_drag_start(restore_facing: bool) -> void:
@@ -2710,6 +2742,7 @@ func commit_rotation_capture() -> void:
 			CoreActivation.forget_drop(unit, drop_id)
 	_formation_drop(from.keys(), from.values())
 	_turn_drop_id = -1
+	_send_turned()
 	if undo_manager == null or _rotation_capture.is_empty():
 		_rotation_capture.clear()
 		return
@@ -2734,6 +2767,19 @@ func commit_rotation_capture() -> void:
 		turn.blocks.assign(turned_blocks)
 		undo_manager.push(turn)
 		rotation_committed.emit(objects)
+
+
+## The end of a turn for the other tables, the angle of every piece and the place of those a group turn has moved: the
+## preview goes out every 66 or 100 ms, so the last one is not in it.
+func _send_turned() -> void:
+	var batch: Array = []
+	for obj: Variant in _rotation_capture:
+		if is_instance_valid(obj) and obj.has_meta("network_id"):
+			batch.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
+	_broadcast_arrange_positions(_turned_around)
+	_turned_around.clear()
+	if not batch.is_empty() and _is_networked():
+		_network_manager.broadcast_rotation_batch(batch)
 
 
 ## Create (if needed) and show the rotation label with `degrees` (cumulative this
@@ -3133,26 +3179,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 				if obj is RegimentTray:
 					CoreActivation.preview_block(get_parent(), obj, true)
 
-		# Broadcast positions throttled to ~20 Hz to avoid relay rate limit
-		_move_broadcast_timer += get_process_delta_time()
-		if _move_broadcast_timer >= MOVE_BROADCAST_INTERVAL and _network_manager and _network_manager.is_multiplayer_active():
-			_move_broadcast_timer = 0.0
-			if _drag_start_positions.size() <= 1:
-				# Single object: use regular move broadcast
-				for obj in _drag_start_positions:
-					if is_instance_valid(obj) and obj.has_meta("network_id"):
-						_network_manager.broadcast_move(obj.get_meta("network_id"), obj.global_position)
-			else:
-				# Multiple objects: batch into a single RPC to avoid relay rate limit
-				var batch: Array = []
-				for obj in _drag_start_positions:
-					if is_instance_valid(obj) and obj.has_meta("network_id"):
-						batch.append(int(obj.get_meta("network_id")))
-						batch.append(obj.global_position.x)
-						batch.append(obj.global_position.y)
-						batch.append(obj.global_position.z)
-				if not batch.is_empty():
-					_network_manager.broadcast_move_batch(batch)
+		_held_unsent = true
 
 		# (The net path was already built + capped above; `head` is the anchor's painted tip.)
 		var current_anchor_pos = anchor.global_position
@@ -5793,6 +5820,8 @@ func rotate_selected_group(angle_degrees: float) -> void:
 
 			# Apply new position (keep individual model rotation unchanged)
 			obj.global_position = pivot_pos + new_offset
+			if not _turned_around.has(obj):
+				_turned_around.append(obj)
 	_turn_refused(before)
 
 

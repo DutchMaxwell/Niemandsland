@@ -107,6 +107,11 @@ static func wire_ready(main: Node, net: Node) -> void:
 	main._update_game_phase_ui()
 
 
+## This table is replaced by another one (a load, or the host's table with a new number).
+static func table_is_replaced(main: Node) -> void:
+	main._end_play_on_replaced_table()
+
+
 ## Deliver only the Ready and phase messages. The army stream has its own receiver tests.
 static func relay_ready(sender: Node, receiver: Node) -> void:
 	var frames: Array = sender.wire.duplicate()

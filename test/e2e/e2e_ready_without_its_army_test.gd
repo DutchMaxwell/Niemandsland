@@ -84,12 +84,12 @@ func test_ready_goes_with_the_army_that_never_came(way: String, counts: bool,
 		test_parameters := [["timeout", false], ["refused", false], ["left", false], ["stands", true]]) -> void:
 	var main := await _host()
 	var nm: Node = main.network_manager
-	_send(nm, "sync_army_header", [2, "List", 1 if way == "refused" else 0])
+	_send(nm, "sync_army_header", [2, "List", 1 if way == "refused" else 0, NEW])
 	assert_dict(nm.armies_on_their_way).override_failure_message("fixture: the header was refused").is_equal({2: GUEST})
-	_send(nm, "_rpc_report_ready", [true])
+	_send(nm, "_rpc_report_ready", [true, 1, NEW])
 	await _runner.simulate_frames(2)
 	assert_bool(bool(nm._ready_by_slot.get(2, false))).override_failure_message("counted before the army stood").is_false()
-	await _ends(main, way)
+	await _ends(main, way, NEW)
 	assert_array(nm._held_frames).is_empty()
 	assert_bool(bool(nm._ready_by_slot.get(2, false))).override_failure_message("%s: Ready counted %s" % [way, not counts]).is_equal(counts)
 
@@ -219,6 +219,7 @@ func _host() -> Node:
 	await _runner.simulate_frames(4)
 	main.network_manager.is_host = true
 	main.network_manager.peer_to_slot = {1: 1, GUEST: 2}
+	main.network_manager.slot_to_peer = {1: 1, 2: GUEST}
 	return main
 
 
