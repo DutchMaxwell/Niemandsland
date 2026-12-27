@@ -8,7 +8,7 @@ use crate::mv::step::{Landing, MoveNotes, MoveRules, Mover};
 
 /// Squad "a" (two models) and its Hero "ah" side by side, one enemy "b" that never dies `gap` inches in front of the member `front`.
 /// The rules are read from the High Elves' book.
-fn facing(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
+pub(super) fn facing(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
     facing_of("aof", "high_elves", squad, hero, front, gap, epoch)
 }
 
@@ -23,7 +23,7 @@ fn facing_of(system: &str, faction: &str, squad: &[&str], hero: &[&str], front: 
 }
 
 /// One charge of the computer on an open board: the furthest way of the squad and of the Hero in inches, and whether dice were rolled in a melee.
-fn charged(st: &State, statics: &[UnitStatic], epoch: u32) -> ([f64; 2], bool) {
+pub(super) fn charged(st: &State, statics: &[UnitStatic], epoch: u32) -> ([f64; 2], bool) {
     charged_over(&super::lent_moves::open_ground(), st, statics, epoch)
 }
 

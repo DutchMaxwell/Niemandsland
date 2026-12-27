@@ -4,6 +4,7 @@
 use crate::acts::{rule_on, PENDING_EPOCH_JOINED_MOVEMENT};
 use crate::activation::{allowance, Allowance};
 use crate::io::Seams;
+use crate::mv::charge_band::ChargeBand;
 use crate::sim::BandParts;
 use crate::state::State;
 use crate::terrain::Terrain;
@@ -59,6 +60,11 @@ pub(crate) fn each_once(ways: &[(usize, BandParts)], inches: impl Fn(&BandParts)
         if once.iter().all(|way| way.1 != own) { once.push((u, own)); }
     }
     once
+}
+
+/// How far a charge of `u`'s unit may go: what `inches` says of each member who moves by his own rules, or of `u` alone.
+pub(crate) fn charge_band(state: &State, u: usize, rules_epoch: u32, inches: impl Fn(usize) -> f64) -> ChargeBand {
+    ChargeBand::of_members(members(state, u, rules_epoch).into_iter().map(|m| (m, inches(m))).collect())
 }
 
 /// Each member of `si`'s unit on a checked drop of `models` models: its index, its furthest model and that model's inches. The squad's

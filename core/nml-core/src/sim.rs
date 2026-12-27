@@ -6072,8 +6072,7 @@ pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: 
 /// Lead ruling R1: an enemy is a valid CHARGE target of `from` when it is not an Aircraft and within `from`'s live charge band.
 pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: usize, e: usize) -> bool {
     !state.aircraft[e]
-        && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M)
-            <= crate::gate::charge_band_in(state, statics, from, e)
+        && crate::gate::member_charges(state, statics, from, e).into_iter().any(|(_, gap, band)| gap <= band)
 }
 
 pub(crate) fn valid_shot_target_on(
@@ -14922,13 +14921,11 @@ const REPLY_CHARGE_IN: f64 = 12.0;
 /// The Advance band the v2 reply shoots after (GF p.7: Advance moves 6" and may still fire).
 const REPLY_ADVANCE_IN: f64 = 6.0;
 
-/// Inventory T03: the enemy `e`'s live charge reach against `m` — the gate's own band (`charge` or the
-/// Rush band, Fast +4" / Slow -4" already in the bands), Melee-Shrouding folded.
-fn speed_charge_in(statics: &[UnitStatic], state: &State, e: usize, m: usize) -> f64 {
-    let bands = &state.bands[e];
-    let (_, rush_in) = live_bands_of(statics, state, e);
-    let band = bands.charge.map_or(rush_in, |c| c + rush_in - bands.rush);
-    crate::gate::melee_shroud_charge_in(band, state, statics, m)
+/// Inventory T03: the gap and the live charge reach of enemy `e` against `m` (`gate::charge_band_in`). Of a joined unit whose members move
+/// by their own rules the one with the most to spare.
+fn speed_charge_in(statics: &[UnitStatic], state: &State, e: usize, m: usize, rules_epoch: u32) -> (f64, f64) {
+    let of = |who: usize| (range_gap_in(state, &state.positions[who], who, m).max(0.0), crate::gate::charge_band_in(state, statics, who, m));
+    crate::model_allowance::members(state, e, rules_epoch).into_iter().map(of).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).unwrap_or(of(e))
 }
 
 /// E[max(0, w - X)] for X ~ Poisson(lambda): the wounds a unit of `w` keeps standing against an
@@ -15079,7 +15076,7 @@ fn reply_threat_core_with(
             // T03-T06: off = the fixed 12" / 6" bands on the centre distance; on = the enemy's live bands,
             // the base-edge gap for the charge, and no charge against an Aircraft.
             let (charge_gap, charge_reach) = if o.by_speed {
-                (range_gap_in(state, &state.positions[e], e, m).max(0.0), speed_charge_in(statics, state, e, m))
+                speed_charge_in(statics, state, e, m, rules_epoch)
             } else {
                 (d, REPLY_CHARGE_IN)
             };
@@ -15920,7 +15917,24 @@ fn solo_move_grant_delta_in(
 /// `mv::step::execute` caps the real move (`reach = band_in.min(
 /// DIFFICULT_MOVE_CAP_IN)`, mv/step.rs:691) — after the grant delta, on
 /// every arm, the early static one included.
+/// A joined Hero and his squad move together as far as the slower of them may (`model_allowance`).
 pub fn live_bands_of(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    if !crate::model_allowance::by_member(state, i, epoch) { return own_live_bands(statics, state, i); }
+    let own = |m: usize| own_live_bands(statics, state, m);
+    crate::model_allowance::members(state, i, epoch).into_iter().map(own).fold((f64::INFINITY, f64::INFINITY), |a, b| (a.0.min(b.0), a.1.min(b.1)))
+}
+
+/// `live_bands_of` for `i` alone, a squad or a joined Hero, with the inch of a Musician beside him.
+pub(crate) fn own_live_bands(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    let (advance, rush) = unit_live_bands(statics, state, i);
+    if !crate::model_allowance::by_member(state, i, epoch) { return (advance, rush); }
+    let inch = crate::model_allowance::musician_beside_in(state, i, epoch);
+    (advance + inch, rush + inch)
+}
+
+fn unit_live_bands(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
     // No-grants shortcut (`ctx_live` takes the same one): every `granted*` read needs a record with a
     // non-empty `grants_rule` on the joined chain, so with none the move-grant delta is exactly `0.0`
     // (`x + 0.0` is spelled out to keep the bit pattern) and no terrain debuff is carried (`difficult`

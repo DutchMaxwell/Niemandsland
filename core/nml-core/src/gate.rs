@@ -60,6 +60,13 @@ pub fn charge_illegal_tuned(
     if state.aircraft[victim] {
         return true;
     }
+    let b = to.unwrap_or_else(|| geom::centre(&state.positions[victim]));
+    let epoch = statics.get(state.roster.profile[attacker]).map_or(0, |s| s.rules_epoch);
+    if crate::model_allowance::by_member(state, attacker, epoch) {
+        // One member who gets there with his own distance is enough.
+        return !member_charges(state, statics, attacker, victim).into_iter().any(|(m, gap, band)| gap <= band
+            && !difficult_capped(state, terrain, attacker, gap, geom::centre(&state.positions[m]), b, epoch, honour_no_difficult));
+    }
     // evmove — the LIVE charge band: the spend fold's own shape (`sim.rs`'s
     // `band_in` accumulation) — `charge.unwrap_or(rush)` plus the RUSH-kind
     // delta, the charge inheriting the rush band (movement_range_controller
@@ -68,8 +75,6 @@ pub fn charge_illegal_tuned(
         return true;
     }
     let a = from.unwrap_or_else(|| geom::centre(&state.positions[attacker]));
-    let b = to.unwrap_or_else(|| geom::centre(&state.positions[victim]));
-    let epoch = statics.get(state.roster.profile[attacker]).map_or(0, |s| s.rules_epoch);
     difficult_capped(state, terrain, attacker, gap_in, a, b, epoch, honour_no_difficult)
 }
 
@@ -133,11 +138,20 @@ pub fn charge_probe_end(a: V3, b: V3, gap_in: f64) -> V3 {
     if dist <= reach { b } else { lerp(a, b, reach / dist) }
 }
 
+/// Each member of `attacker`'s unit (`model_allowance::members`): his index, his own models' gap to `victim` and how far his own charge at
+/// it may go, in inches.
+pub(crate) fn member_charges(state: &State, statics: &[UnitStatic], attacker: usize, victim: usize) -> Vec<(usize, f64, f64)> {
+    let epoch = statics.get(state.roster.profile[attacker]).map_or(0, |s| s.rules_epoch);
+    let gap = |m: usize| geom::edge_gap_in(&state.positions[m], &state.radii[m], &state.positions[victim], &state.radii[victim],
+        crate::menu::DEFAULT_BASE_RADIUS_M);
+    crate::model_allowance::members(state, attacker, epoch).into_iter().map(|m| (m, gap(m).max(0.0), charge_band_in(state, statics, m, victim))).collect()
+}
+
 /// The live charge reach of `attacker` against `victim` in inches: the spend fold's band (`charge` or the Rush band
 /// with the RUSH-kind delta) with Melee Shrouding folded — the number `charge_illegal_tuned` compares the gap with.
 pub(crate) fn charge_band_in(state: &State, statics: &[UnitStatic], attacker: usize, victim: usize) -> f64 {
     let bands = &state.bands[attacker];
-    let (_, rush_in) = crate::sim::live_bands_of(statics, state, attacker);
+    let (_, rush_in) = crate::sim::own_live_bands(statics, state, attacker);
     let band = bands.charge.map_or(rush_in, |c| c + rush_in - bands.rush);
     melee_shroud_charge_in(band, state, statics, victim)
 }
