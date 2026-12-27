@@ -2,7 +2,8 @@
 //! places passes the same check as the computer's. An end as good as the search's, on the same side with as many models in
 //! contact, is taken where the player put it; a pose within 0.1" of one stands exactly on it; any other is refused and
 //! nothing moves. The end poses are worked out by hand: the target's frame is 5 bases wide and 2 deep at the centre.
-use super::charge_reach::{facing_off, BASE_M};
+use super::block_move::piece_board;
+use super::charge_reach::{facing_off, put, BASE_IN, BASE_M};
 use crate::activation::{step_activation, ActStep, BlockPose, Input};
 use crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN as NEW;
 use crate::io::Seams;
@@ -10,6 +11,7 @@ use crate::regiment::Block;
 use crate::regiment_move::{check, Mode, Pose};
 use crate::sim::CHARGE;
 use crate::state::State;
+use crate::terrain::Terrain;
 use crate::unit::UnitStatic;
 use crate::IN2M;
 
@@ -36,9 +38,13 @@ fn duel(m: usize, files: u8, at: [f64; 2], deg: f64) -> State {
 /// The activation step of unit 0: with `to` a player drops its block there and declares the Charge, without it the
 /// computer declares alone. Every die shows 1.
 fn charge(st: &State, to: Option<([f64; 2], f64)>) -> ActStep {
+    charge_over(st, &crate::mv::step::tests::board(vec![]), to)
+}
+
+fn charge_over(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>) -> ActStep {
     let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
-    let (terrain, target) = (crate::mv::step::tests::board(vec![]), st.roster.keys[1].clone());
+    let target = st.roster.keys[1].clone();
     let mut inputs = vec![Input::Begin];
     if let Some(([x, z], deg)) = to {
         let yaw: f64 = deg.to_radians();
@@ -49,7 +55,7 @@ fn charge(st: &State, to: Option<([f64; 2], f64)>) -> ActStep {
     }
     inputs.push(Input::Intent { kind: CHARGE, shoot: None, charge: Some(target), split: None, no_step: true, no_defender_step: true, teleport: None });
     loop {
-        match step_activation(&statics, st, &st.roster.keys[0], &terrain, seams, &inputs, true) {
+        match step_activation(&statics, st, &st.roster.keys[0], terrain, seams, &inputs, true) {
             ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces(vec![1; faces])),
             done => return done,
         }
@@ -146,4 +152,35 @@ fn the_computer_s_end_dragged_by_a_player_gives_the_same_table() {
         let far = computer.positions[u].iter().zip(&player.positions[u]).map(|(a, z)| (a[0] - z[0]).hypot(a[2] - z[2])).fold(0.0, f64::max);
         assert!(far < 1e-4, "unit {u}: a model stands {far} m off the computer's");
     }
+}
+
+/// RG-16c: 3 files against 5. Beyond two base widths off the middle one file stands past the target; a drop within 0.1"
+/// of the last place with all three takes that place, one beyond does not.
+#[test]
+fn a_drop_beside_the_last_place_with_every_model_takes_it() {
+    let st = duel(6, 3, [0.0, 6.0], 180.0);
+    let edge = 2.0 * BASE_M;
+    let (after, _) = done(charge(&st, Some(([edge + 0.04 * IN2M, FRONT_Z], 180.0))));
+    stands(&after, 0, [edge, FRONT_Z], 180.0);
+    assert_eq!(refused(charge(&st, Some(([edge + 0.11 * IN2M, FRONT_Z], 180.0)))),
+        "Block: a charge ends in contact, as many models as the block can bring there");
+}
+
+/// RG-16c: two thin walls, each with a gap a hair wider than one base, that only a way on one slope passes. The search
+/// samples its aims and misses it; the player's own end is judged by itself, with its own approach and slide.
+#[test]
+fn a_way_the_search_misses_does_not_refuse_the_player_s_own_end() {
+    let mut st = duel(1, 1, [0.0, 6.0], 0.0);
+    put(&mut st, 0, 1, 1, [0.0, 0.0], 0.0);
+    put(&mut st, 1, 1, 1, [0.0, 13.0], 180.0);
+    st.bands[0].rush = 13.0;
+    let half_gap = (BASE_IN * 1.00125 + 0.01) / 2.0;
+    let walls: Vec<[[f64; 2]; 2]> = [(3.0, 0.15), (10.5, 0.525)].iter()
+        .flat_map(|&(z, x)| [[-20.0, x - half_gap], [x + half_gap, 20.0]].map(|[a, b]| [[a * IN2M, z * IN2M], [b * IN2M, z * IN2M]]))
+        .collect();
+    let t = piece_board(0, &[], &walls, &[]);
+    assert!(crate::mv::block::block_charge(&st, &t, 0, 1, 13.0, NEW).expect("a block").is_err(), "the search misses the way");
+    let end = [0.6 * IN2M, 13.0 * IN2M - BASE_M];
+    let (after, _) = done(charge_over(&st, &t, Some((end, 0.0))));
+    stands(&after, 0, end, 0.0);
 }

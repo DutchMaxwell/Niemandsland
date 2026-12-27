@@ -7,7 +7,7 @@ use crate::regiment_move::{Band, BlockMove};
 
 /// `regiment_move::charge_reach` over open ground.
 pub(super) fn charge_reach(st: &State, charger: usize, target: usize, side: Option<Arc>, name: &str, band: impl Into<Band>) -> Result<BlockMove, String> {
-    crate::regiment_move::charge_reach(st, charger, target, side, name, band, &|_| Ok(()))
+    crate::regiment_move::charge_reach(st, charger, target, side, name, band, None, &|_| Ok(()))
 }
 use crate::state::RegimentPose;
 use crate::terrain::Obb;
