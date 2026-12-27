@@ -5865,7 +5865,7 @@ func _has_los(unit: GameUnit, target_unit: GameUnit) -> bool:
 
 ## Set each model node to its planned world position (Y preserved) + broadcast the batch. `models` is the
 ## node-filtered list the positions were planned from (_moving_models), so indices align 1:1.
-func _apply_model_positions(models: Array, new_positions: Array, floors: Array = []) -> void:
+func _apply_model_positions(models: Array, new_positions: Array, floors: Array = [], pose: Dictionary = {}) -> void:
 	var batch: Array = []
 	for i in range(mini(models.size(), new_positions.size())):
 		var node := (models[i] as ModelInstance).node
@@ -5884,8 +5884,12 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 			batch.append(node.global_position.y)
 			batch.append(node.global_position.z)
 	if _preview_depth == 0:   # a preview puts the members back itself (regiments reach none yet: "moves by hand")
-		RegimentTray.follow_landing(models)
-		RegimentTray.broadcast_poses(network_manager, models)   # the members are tray children: the batch cannot reach them
+		# Send one reliable tray update, including the resolved facing before the next strike.
+		if pose.is_empty():
+			RegimentTray.follow_landing(models)
+			RegimentTray.broadcast_poses(network_manager, models)
+		else:
+			RegimentTray.stand_at_core_pose(models, pose, network_manager)
 	if _preview_depth == 0 and network_manager != null and not batch.is_empty() \
 			and network_manager.has_method("broadcast_move_batch"):
 		network_manager.broadcast_move_batch(batch)

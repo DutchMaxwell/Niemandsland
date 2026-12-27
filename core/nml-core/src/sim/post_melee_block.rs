@@ -1,0 +1,134 @@
+//! AoF: Regiments, the step of a block whose enemy is gone after a melee (Advanced Rules v3.6.1, p.11): a turn about
+//! its centre of up to 180 degrees, or a move of up to 3" in any direction, or nothing. Pure: it reads the state and
+//! answers the new one or the player's reason.
+
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+use crate::regiment::{block, rects_gap_m, rects_hit, Block};
+use crate::regiment_move::{standing_rects, stood, BlockMove, BlockPath, Pose};
+use crate::state::State;
+use crate::terrain::{Obb, Terrain};
+use crate::{Seams, IN2M};
+
+/// The longest move, and our slack (metres) for bases that only touch. The way of a move is read in steps no longer than
+/// this slack.
+const MOVE_IN: f64 = 3.0;
+const TOUCH_M: f64 = 0.0005;
+const EPS: f64 = 1e-6;
+
+/// Unit `u`'s block (named `name`) stepped to the pose `to`: a turn (same centre) or a move (same facing), never both.
+pub(crate) fn post_melee_block(state: &State, u: usize, name: &str, to: Pose, seams: Seams, terrain: &Terrain) -> Result<(State, Vec<String>), String> {
+    let b = block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
+    let turn = signed(to.facing_rad - b.facing_rad);
+    let away = (to.centre[0] - b.centre[0]).hypot(to.centre[2] - b.centre[2]) / IN2M;
+    let (turns, moves) = (turn.abs() > EPS, away > 0.001);
+    if !turns && !moves {
+        return Ok((state.clone(), Vec::new()));
+    }
+    let p = state.profile(u);
+    if [&p.special_rules, &p.item_grants].into_iter().any(|r| crate::rules::has_special_rule(r, "Immobile")) {
+        return Err(format!("{name}: Immobile - neither turns nor moves after a melee"));
+    }
+    if turns && moves {
+        return Err(format!("{name}: after a melee a block turns or moves, never both"));
+    }
+    if turns {
+        let next = turned(state, u, name, to.facing_rad, seams, terrain)?;
+        return Ok((next, vec![format!("Consolidation: {name} turns {:.0} degrees", turn.abs().to_degrees())]));
+    }
+    if away > MOVE_IN + 0.01 {
+        return Err(format!("{name}: {away:.1}\" - after a melee a block moves up to 3\""));
+    }
+    let next = stood(state, u, Pose { centre: to.centre, facing_rad: b.facing_rad }).ok_or_else(|| format!("{name}: not a regiment block"))?;
+    let (from, ends) = (standing_rects(state, u), standing_rects(&next, u));
+    let samples = (away * IN2M / TOUCH_M).ceil() as usize;
+    let mut way: Vec<Obb> = Vec::new();
+    for k in 1..=samples {
+        let f = k as f64 / samples as f64;
+        way.extend(from.iter().zip(&ends).map(|(a, z)| Obb { c: [a.c[0] + (z.c[0] - a.c[0]) * f, a.c[1] + (z.c[1] - a.c[1]) * f], ..a.clone() }));
+    }
+    stands(state, u, name, &way, &ends, "the block may never move through another unit")?;
+    on_ground(state, u, name, &next, seams, terrain, 0.0, way)?;
+    Ok((next, vec![format!("Consolidation: {name} moves {away:.1}\"")]))
+}
+
+/// Unit `u`'s block turned about its centre to `facing`, the short way. Units and terrain do not stop the turn, only
+/// the end place; no part of a base may leave the table on the way.
+pub(crate) fn turned(state: &State, u: usize, name: &str, facing: f64, seams: Seams, terrain: &Terrain) -> Result<State, String> {
+    let b = block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
+    let turn = signed(facing - b.facing_rad);
+    let next = stood(state, u, Pose { centre: b.centre, facing_rad: facing }).ok_or_else(|| format!("{name}: not a regiment block"))?;
+    let rects = standing_rects(state, u);
+    let both_ways = turn.abs() > PI - EPS;
+    if terrain.board_in()[0] > 0.0 && !(on_table_all_the_way(&b, &rects, turn, terrain) || (both_ways && on_table_all_the_way(&b, &rects, -turn, terrain))) {
+        return Err(format!("{name}: no part of a model may ever leave the table"));
+    }
+    let ends = standing_rects(&next, u);
+    stands(state, u, name, &[], &ends, "")?;
+    on_ground(state, u, name, &next, seams, terrain, turn, Vec::new())?;
+    Ok(next)
+}
+
+/// The angle in (-180, 180] degrees.
+fn signed(rad: f64) -> f64 {
+    let a = rad.rem_euclid(TAU);
+    if a > PI { a - TAU } else { a }
+}
+
+/// Does every corner of `rects` stay on the table while it circles the block's centre by `turn`? Each corner is read at
+/// both ends and wherever its circle reaches furthest toward an edge.
+fn on_table_all_the_way(b: &Block, rects: &[Obb], turn: f64, terrain: &Terrain) -> bool {
+    let half = terrain.board_in().map(|v| v * terrain.in2m() / 2.0 + EPS);
+    let c = [b.centre[0], b.centre[2]];
+    rects.iter().all(|r| {
+        let (s, k) = r.yaw.sin_cos();
+        [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)].into_iter().all(|(x, z)| {
+            let (lx, lz) = (x * r.he[0], z * r.he[1]);
+            let v = [r.c[0] + lx * k + lz * s - c[0], r.c[1] - lx * s + lz * k - c[1]];
+            let (radius, start) = (v[0].hypot(v[1]), v[0].atan2(v[1]));
+            let extremes = (-4..=4).map(|q| f64::from(q) * FRAC_PI_2 - start).filter(|t| t * turn >= 0.0 && t.abs() <= turn.abs());
+            extremes.chain([0.0, turn]).all(|t| {
+                let a = start + t;
+                (c[0] + radius * a.sin()).abs() <= half[0] && (c[1] + radius * a.cos()).abs() <= half[1]
+            })
+        })
+    })
+}
+
+/// No unit is crossed on `way`, and none is overlapped or nearer than 1" at `ends`.
+fn stands(state: &State, u: usize, name: &str, way: &[Obb], ends: &[Obb], crossing: &str) -> Result<(), String> {
+    for v in (0..state.units()).filter(|&v| v != u && !state.attached[u].contains(&v) && state.alive[v] > 0 && !state.positions[v].is_empty()) {
+        let other = &state.roster.keys[v];
+        if rects_hit(ends, state, v, TOUCH_M) {
+            return Err(format!("{name}: the block would end on {other}"));
+        }
+        if rects_hit(way, state, v, TOUCH_M) {
+            return Err(format!("{name}: {crossing} ({other})"));
+        }
+        if rects_gap_m(ends, state, v) / IN2M < 0.99 {
+            return Err(format!("{name}: ends within 1\" of {other}"));
+        }
+    }
+    Ok(())
+}
+
+/// The terrain's say, as for any block move: the table, the resting place, and on a move the walls and each model's way.
+#[allow(clippy::too_many_arguments)]
+fn on_ground(state: &State, u: usize, name: &str, next: &State, seams: Seams, terrain: &Terrain, turn: f64, way: Vec<Obb>) -> Result<(), String> {
+    if terrain.board_in()[0] <= 0.0 {
+        return Ok(()); // a header without a table size: no board to stand on or to leave
+    }
+    let b = block(state, u).ok_or_else(|| format!("{name}: not a regiment block"))?;
+    let members = std::iter::once(u).chain(state.attached[u].iter().copied());
+    let placed: Vec<[f64; 3]> = members.clone().flat_map(|m| next.positions[m].iter().copied()).collect();
+    let start: Vec<[f64; 3]> = members.flat_map(|m| state.positions[m].iter().copied()).collect();
+    let (from, to) = (Pose::from(&b), block(next, u).map_or(Pose::from(&b), |n| Pose::from(&n)));
+    let first = if turn == 0.0 { placed.clone() } else { start };
+    let mut rects = way;
+    rects.extend(standing_rects(next, u));
+    let mv = BlockMove {
+        path: BlockPath { from, pivot_m: to.centre, to, turn_rad: turn, distance_in: (to.centre[0] - from.centre[0]).hypot(to.centre[2] - from.centre[2]) / IN2M },
+        placed: placed.clone(), legs: Vec::new(), lines: Vec::new(), stages: [first, placed], rects,
+    };
+    crate::regiment_terrain::block_terrain(state, u, name, seams, terrain, &mv).map(|_| ())
+}

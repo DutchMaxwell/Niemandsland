@@ -1541,7 +1541,8 @@ pub const PENDING_EPOCH_AOFR_IMPACT_ROWS: u32 = 210;
 pub const PENDING_EPOCH_AOFR_BRACE_FRONT: u32 = 211;
 /// Reserved (AoF: Regiments): a regiment parries only to its front. Nothing reads it yet.
 pub const PENDING_EPOCH_AOFR_PARRY_FRONT: u32 = 212;
-/// Reserved (AoF: Regiments): a regiment pivots after a melee. Nothing reads it yet.
+/// Pending (AoF: Regiments): a regiment whose enemy is gone after a melee turns up to 180 degrees or moves up to 3" as one
+/// block (`sim::owner_step`). Below 213 its models consolidate one by one.
 pub const PENDING_EPOCH_AOFR_POST_MELEE_PIVOT: u32 = 213;
 /// AoF: Regiments Advanced Rules v3.6.1 p.12. A Shaken regiment may turn during idle recovery.
 pub const PENDING_EPOCH_AOFR_SHAKEN_PIVOT: u32 = 214;

@@ -2975,7 +2975,7 @@ pub(crate) mod tests {
     /// A 6x4 ft board with ONE painted DANGEROUS cell at the origin. `type_at`
     /// indexes `floor(x / cell_m + half_grid)`, and a 72"x48" table's grid is 30
     /// cells wide, so the cell holding world (0, 0) is (15, 15).
-    fn dangerous_board() -> Terrain {
+    pub(crate) fn dangerous_board() -> Terrain {
         Terrain::build(&PlainTerrain {
             cells: vec![[15.0, 15.0, terrain::DANGEROUS as f64]],
             sandbox: Vec::<Obb>::new(),
