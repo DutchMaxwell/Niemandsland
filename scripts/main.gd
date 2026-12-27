@@ -17485,11 +17485,14 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 		if not _army_import_allowed(player_id) or held != opr_army_manager.get_game_units_for_player(player_id):
 			return
 	# A second import must not clear the first one's busy flag while the host decides.
-	if network_manager.awaiting_army_withdrawal():
+	if network_manager != null and network_manager.awaiting_army_withdrawal():
 		return
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned
+	# A table still starting can reject a wrong system before it can announce the load to peers.
+	if network_manager == null:
+		return
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the
 	# player may play on, the refusal for online rooms and saves follows in 0.3.15. Same major.minor
 	# (3.5.3 on 3.5.1) says nothing. The rules version is the maps' own _meta.core_version, never a
