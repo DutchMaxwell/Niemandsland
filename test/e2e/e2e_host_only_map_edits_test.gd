@@ -156,6 +156,151 @@ func _paint(terrain: String, cell: Vector2i) -> void:
 	await _click(cell)
 
 
+func _real_click(control: Control) -> void:
+	assert_object(control).override_failure_message("no control to press").is_not_null()
+	if control == null:
+		return
+	var at := control.get_global_rect().get_center()
+	_point_at(at)
+	Boot.click_canvas(_main.get_viewport(), at, true)
+	Boot.click_canvas(_main.get_viewport(), at, false)
+	await get_tree().process_frame
+
+
+func _key(keycode: Key, ctrl := false, shift := false) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = keycode
+	ev.physical_keycode = keycode
+	ev.pressed = true
+	ev.ctrl_pressed = ctrl
+	ev.shift_pressed = shift
+	_main.get_viewport().push_input(ev)
+	var up := ev.duplicate() as InputEventKey
+	up.pressed = false
+	_main.get_viewport().push_input(up)
+	await get_tree().process_frame
+
+
+func _right_click_at(at: Vector2) -> void:
+	_point_at(at)
+	var vp := _main.get_viewport()
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_RIGHT
+		ev.pressed = pressed
+		ev.position = vp.get_screen_transform() * at
+		ev.global_position = ev.position
+		vp.push_input(ev)
+	await get_tree().process_frame
+
+
+func _wheel_at(at: Vector2, up := true) -> void:
+	_point_at(at)
+	var vp := _main.get_viewport()
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+	ev.pressed = true
+	ev.position = vp.get_screen_transform() * at
+	ev.global_position = ev.position
+	vp.push_input(ev)
+	await get_tree().process_frame
+
+
+func _middle_drag(from: Vector2, delta: Vector2) -> void:
+	_point_at(from)
+	var vp := _main.get_viewport()
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_MIDDLE
+	press.pressed = true
+	press.position = vp.get_screen_transform() * from
+	press.global_position = press.position
+	vp.push_input(press)
+	var to := from + delta
+	var motion := InputEventMouseMotion.new()
+	motion.position = vp.get_screen_transform() * to
+	motion.global_position = motion.position
+	motion.relative = vp.get_screen_transform() * delta
+	vp.push_input(motion)
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_MIDDLE
+	release.pressed = false
+	release.position = motion.position
+	release.global_position = release.position
+	vp.push_input(release)
+	await get_tree().process_frame
+
+
+func _edge_spot(cell: Vector2i, side: int) -> Vector2:
+	var rect: Rect2 = _ed._get_zoomed_grid_rect()
+	var size: Vector2 = rect.size / (_ed.table_size_feet * 12.0) * 3.0
+	var from_centre: Vector2 = (Vector2(cell) + Vector2(0.5, 0.5) - Vector2(_ed._calculate_grid_dimensions()) / 2.0) * size
+	match side:
+		0: from_centre += Vector2(0.0, -0.5 * size.y)
+		1: from_centre += Vector2(0.5 * size.x, 0.0)
+		2: from_centre += Vector2(0.0, 0.5 * size.y)
+		3: from_centre += Vector2(-0.5 * size.x, 0.0)
+	var local := rect.get_center() + from_centre.rotated(deg_to_rad(_ed.grid_rotation_degrees))
+	return (_ed.grid_container as Control).get_global_transform_with_canvas() * local
+
+
+func _lockable(control: Control) -> bool:
+	return control is BaseButton or control is Slider or control is SpinBox or control is LineEdit
+
+
+func _left_controls() -> Array[Control]:
+	var out: Array[Control] = []
+	var panel := _ed.get_node_or_null("MarginContainer/VBox/MainContent/LeftPanelContainer/LeftPanelScroll/LeftPanel")
+	if panel == null:
+		return out
+	for n: Node in panel.find_children("*", "Control", true, false):
+		if _lockable(n as Control):
+			out.append(n as Control)
+	return out
+
+
+func _is_locked(control: Control) -> bool:
+	if control is BaseButton:
+		return (control as BaseButton).disabled
+	if control is Slider:
+		return not (control as Slider).editable
+	if control is SpinBox:
+		return not (control as SpinBox).editable
+	if control is LineEdit:
+		return not (control as LineEdit).editable
+	return false
+
+
+func _assert_controls_locked() -> void:
+	for b: Button in [_ed.save_button, _ed.load_button, _ed.clear_button]:
+		assert_bool(b.disabled).override_failure_message("guest control %s is enabled" % b.name).is_true()
+		assert_str(b.tooltip_text).override_failure_message("guest control %s has no notice" % b.name).is_equal(TOOLTIP)
+	var controls := _left_controls()
+	assert_array(controls).override_failure_message("the left panel has no controls").is_not_empty()
+	for c: Control in controls:
+		assert_bool(_is_locked(c)).override_failure_message("guest left-panel control %s is enabled" % c.name).is_true()
+		assert_str(c.tooltip_text).override_failure_message("guest left-panel control %s has no notice" % c.name).is_equal(TOOLTIP)
+	assert_bool(_ed.close_button.disabled).override_failure_message("the guest cannot close the editor").is_false()
+
+
+func _guest_pick(kind: String, tab := "") -> WireNet:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.set_objectives_from_table_inches([Vector2.ZERO])
+	_ed._update_objectives_status()
+	if tab != "":
+		await _real_click(_ed.find_child("Tab%sButton" % tab, true, false) as Control)
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	MapHost.set_pick(_main, kind)
+	await Boot.settle(get_tree())
+	return wire
+
+
+func _objectives_sent(wire: WireNet) -> Array:
+	return _settings_sent(wire).filter(func(s: Dictionary) -> bool: return s.has("objectives"))
+
+
 func _map_text() -> String:
 	var rows: Array = _ed.grid_cells.keys().map(func(c: Vector2i) -> String: return "cell %s %d" % [c, _ed.grid_cells[c]])
 	rows.append_array(_ed.wall_segments.map(func(w: Dictionary) -> String:
@@ -367,3 +512,165 @@ func test_clear_table_and_a_loaded_save_leave_the_role_alone() -> void:
 	assert_bool(btn.disabled).override_failure_message("Clear Table gave the guest the map button").is_true()
 	assert_int(await _main.save_manager.load_game(MAP_FILE)).is_equal(ERR_UNAUTHORIZED)
 	assert_bool(btn.disabled).override_failure_message("loading a save gave the guest the map button").is_true()
+
+
+## While a pick is open on a guest, the header and left-panel controls stay disabled and real presses change nothing.
+func test_a_guest_pick_locks_the_map_controls(kind: String, test_parameters := [["vip"], ["relic"], ["secret"], ["defender"]]) -> void:
+	var wire: WireNet = await _guest_pick(kind)
+	var before_text := _map_text()
+	var before_objs: Array = _ed.mission_objectives.duplicate()
+	var before_rot: float = _ed.grid_rotation_degrees
+	if kind == "defender":
+		await _real_click(_ed._objectives_clear_btn)
+	else:
+		await _real_click(_ed.autogen_button)
+		await _real_click(_ed.rotation_slider)
+	await _real_click(_ed.clear_button)
+	var confirm := _ed.get_node_or_null("ClearConfirm")
+	if confirm != null:
+		await _real_click(confirm.find_child("ConfirmClearButton", true, false) as Control)
+	await _real_click(_ed.load_button)
+	await _real_click(_ed.save_button)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.save_file_dialog.visible).override_failure_message("%s opened the save dialog" % kind).is_false()
+	assert_bool(_ed.load_file_dialog.visible).override_failure_message("%s opened the load dialog" % kind).is_false()
+	assert_object(_ed.get_node_or_null("ClearConfirm")).override_failure_message("%s opened the clear question" % kind).is_null()
+	assert_str(_map_text()).override_failure_message("%s changed the guest's terrain" % kind).is_equal(before_text)
+	assert_array(_ed.mission_objectives).override_failure_message("%s changed the guest's objectives" % kind).is_equal(before_objs)
+	assert_float(_ed.grid_rotation_degrees).override_failure_message("%s turned the guest's grid" % kind).is_equal(before_rot)
+	assert_array(_objectives_sent(wire)).override_failure_message("%s sent objectives to the host" % kind).is_empty()
+	assert_array(_terrain_sent(wire)).override_failure_message("%s sent terrain to the host" % kind).is_empty()
+	_assert_controls_locked()
+
+
+## On the Objectives tab, a real press on Clear does not clear the guest's markers or send them to the host.
+func test_a_guest_pick_locks_the_objective_controls(kind: String, test_parameters := [["vip"], ["relic"], ["secret"]]) -> void:
+	var wire: WireNet = await _guest_pick(kind, "Objectives")
+	var before_text := _map_text()
+	var before_objs: Array = _ed.mission_objectives.duplicate()
+	await _real_click(_ed._objectives_clear_btn)
+	await Boot.settle(get_tree())
+	assert_array(_ed.mission_objectives).override_failure_message("%s cleared the guest's objectives" % kind).is_equal(before_objs)
+	assert_str(_map_text()).override_failure_message("%s changed the guest's terrain" % kind).is_equal(before_text)
+	assert_array(_objectives_sent(wire)).override_failure_message("%s sent objectives to the host" % kind).is_empty()
+	_assert_controls_locked()
+
+
+## The Deployment tab's controls are locked too: a real press neither toggles the zones nor opens the type menu.
+func test_a_guest_pick_locks_the_deployment_controls() -> void:
+	await _guest_pick("vip", "Deployment")
+	var before_show: bool = _ed.show_deployment_zones
+	var before_type: int = _ed.deployment_type
+	await _real_click(_ed.deployment_check)
+	await _real_click(_ed.deployment_type_option)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.show_deployment_zones).override_failure_message("the guest toggled the deployment zones").is_equal(before_show)
+	assert_int(_ed.deployment_type).override_failure_message("the guest changed the deployment type").is_equal(before_type)
+	assert_bool(_ed.deployment_type_option.get_popup().visible).override_failure_message("the guest opened the deployment menu").is_false()
+	_assert_controls_locked()
+
+
+## A FileDialog open offline is hidden when the player joins as a guest, and a late file pick reaches nobody.
+func test_a_guest_join_hides_an_open_file_dialog(which: String, test_parameters := [["load"], ["save"]]) -> void:
+	await _open_offline()
+	var button: Control = _ed.load_button if which == "load" else _ed.save_button
+	await _real_click(button)
+	await get_tree().process_frame
+	var dialog: FileDialog = _ed.load_file_dialog if which == "load" else _ed.save_file_dialog
+	assert_bool(dialog.visible).override_failure_message("the %s dialog did not open offline" % which).is_true()
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.visible).override_failure_message("the guest editor stayed open").is_false()
+	assert_bool(_ed.save_file_dialog.visible).override_failure_message("the save dialog outlived the join").is_false()
+	assert_bool(_ed.load_file_dialog.visible).override_failure_message("the load dialog outlived the join").is_false()
+	if which == "load":
+		var before := _map_text()
+		_ed.load_file_dialog.file_selected.emit(MAP_FIXTURE)
+		await Boot.settle(get_tree())
+		assert_str(_map_text()).override_failure_message("a late file pick loaded the guest map").is_equal(before)
+		assert_array(_objectives_sent(wire)).override_failure_message("a late file pick sent objectives to the host").is_empty()
+		assert_array(_terrain_sent(wire)).override_failure_message("a late file pick sent terrain to the host").is_empty()
+
+
+## While a guest is in a pick, a real Ctrl+Z stays out of the editor: the guest's terrain and markers do not move.
+func test_a_guest_pick_blocks_editor_keys() -> void:
+	var wire: WireNet = await _guest_pick("vip")
+	var before := _map_text()
+	await _key(KEY_Z, true)
+	await Boot.settle(get_tree())
+	assert_str(_map_text()).override_failure_message("a guest's Ctrl+Z changed the map").is_equal(before)
+	assert_array(_objectives_sent(wire)).override_failure_message("a guest's Ctrl+Z sent objectives to the host").is_empty()
+
+
+## While a guest is in a pick, a real right click neither removes a wall nor reaches the host.
+func test_a_guest_pick_blocks_right_click() -> void:
+	await _open_offline()
+	await _paint("Ruins", Vector2i(10, 10))
+	_ed.add_wall_segment(Vector2i(10, 10), 0, TerrainPrefabs.PROC_WALL_KEY)
+	_press("ModeWallsButton")
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	MapHost.set_pick(_main, "vip")
+	await Boot.settle(get_tree())
+	var before := _map_text()
+	assert_str(before).override_failure_message("the test wall was not placed").contains("wall")
+	var at := _edge_spot(Vector2i(10, 10), 0)
+	_point_at(at)
+	assert_that(_ed._get_edge_at_screen_pos(at)).override_failure_message("the mouse is not over the wall edge").is_equal(Vector3i(10, 10, 0))
+	await _right_click_at(at)
+	await Boot.settle(get_tree())
+	assert_str(_map_text()).override_failure_message("a guest's right click removed the wall").is_equal(before)
+	assert_array(_objectives_sent(wire)).override_failure_message("a guest's right click sent objectives to the host").is_empty()
+
+
+## The guest lock leaves the view and the way out alone: zoom, middle-button pan and Close still work.
+func test_a_guest_pick_still_zooms_pans_and_closes() -> void:
+	await _guest_pick("vip")
+	var at := _spot(Vector2i(10, 10))
+	var before_zoom: float = _ed.zoom_level
+	await _wheel_at(at, true)
+	assert_float(_ed.zoom_level).override_failure_message("a guest cannot zoom in the pick").is_greater(before_zoom)
+	var before_pan: Vector2 = _ed.pan_offset
+	await _middle_drag(at, Vector2(40, 0))
+	assert_bool(_ed.pan_offset.is_equal_approx(before_pan)).override_failure_message("a guest cannot pan the pick").is_false()
+	await _real_click(_ed.close_button)
+	await Boot.settle(get_tree())
+	assert_bool(_ed.visible).override_failure_message("a guest cannot close the pick").is_false()
+	assert_bool(MapHost.pick_open(_main)).override_failure_message("closing the pick left it open").is_false()
+
+
+## Ending the room gives the host/offline controls their states and tooltips back.
+func test_the_guest_lock_ends_with_the_role() -> void:
+	await _open_offline()
+	var snapshot: Array = []
+	for c: Control in [_ed.save_button, _ed.load_button, _ed.clear_button, _ed.close_button] + _left_controls():
+		var locked := _is_locked(c)
+		snapshot.append({"control": c, "locked": locked, "tooltip": c.tooltip_text})
+	_guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	MapHost.set_pick(_main, "vip")
+	await Boot.settle(get_tree())
+	_assert_controls_locked()
+	MapHost.disconnect_pressed(_main)
+	await Boot.settle(get_tree())
+	for entry: Dictionary in snapshot:
+		var c: Control = entry["control"]
+		assert_bool(_is_locked(c)).override_failure_message("%s stayed disabled after the role ended" % c.name).is_equal(bool(entry["locked"]))
+		assert_str(c.tooltip_text).override_failure_message("%s kept the guest notice" % c.name).is_equal(str(entry["tooltip"]))
+
+
+## The defender pick itself still works for a guest: a real map click places a marker and tells the host.
+func test_a_guest_defender_pick_still_places_a_marker() -> void:
+	var wire := _guest_wire(false)
+	MapHost.joined_by_dialog(_main)
+	await Boot.settle(get_tree())
+	MapHost.set_pick(_main, "defender")
+	await Boot.settle(get_tree())
+	var before: int = _ed.mission_objectives.size()
+	await _click(Vector2i(10, 10))
+	await Boot.settle(get_tree())
+	assert_int(_ed.mission_objectives.size()).override_failure_message("the guest defender pick placed no marker").is_equal(before + 1)
+	assert_array(_objectives_sent(wire)).override_failure_message("the defender pick did not reach the host").is_not_empty()
