@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## Sort Table with regiments: each movement tray goes home once, its ranks closed again, every model and a joined Hero
 ## at the place the import gave them. Real: the main scene, the list import, the Sort Table button and its question, the
-## other table's receive door, a real drag and Ctrl+Z.
+## other table's receive door, a real drag, the B key, the Wounds window's kill and Ctrl+Z.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const Import := preload("res://test/support/army_import_flow.gd")
@@ -149,3 +149,74 @@ func test_undo_after_the_sort_leaves_each_block_whole() -> void:
 		var seat := _tray(gu).to_local(models[i].node.global_position)   # the import faces 0, so its offsets are seats
 		assert_vector(seat).override_failure_message("model %d left its seat: %s" % [i, seat]) \
 			.is_equal_approx(was[i + 2] - was[0], Vector3.ONE * 0.002)
+
+
+## B narrows a block; Sort Table goes back to the width it was imported with, on tray, regiment and unit.
+func test_the_sort_restores_the_imported_width() -> void:
+	await _table()
+	var gu := _units[1]
+	var armies: OPRArmyManager = _t.main.opr_army_manager
+	var regiment: Regiment = armies.regiments[gu.unit_id]
+	armies.rules_automation = RulesAutomation.Level.MANUAL   # an automatic table keeps the imported width itself
+	_t.main.object_manager.select_objects([_tray(gu)])
+	_t.runner.simulate_key_pressed(KEY_B)
+	await _t.runner.simulate_frames(3)
+	assert_int(_tray(gu).frontage).is_equal(4)
+	_t.main._on_remote_sort_table()
+	await _sorted()
+	_assert_home("sorted after B")
+	assert_array([_tray(gu).frontage, regiment.frontage, int(gu.unit_properties.get("frontage", 0))]).is_equal([5, 5, 5])
+
+
+## Killed in the Wounds window: the model is parked off the table in grey.
+func _kill(model: ModelInstance) -> void:
+	var skin := MeshInstance3D.new()   # the grey goes on mesh surfaces; the test table's figures have none of their own
+	skin.mesh = BoxMesh.new()
+	model.node.add_child(skin)
+	model.wounds_current = 0
+	model.is_alive = false
+	_t.main.radial_menu_controller._on_wounds_changed(model, 0)
+	assert_int(_t.main.opr_army_manager.dead_slot_of(model.node)).is_greater(-1)
+	assert_bool(_grey(model)).is_true()
+
+
+func _grey(model: ModelInstance) -> bool:
+	return model.node.find_children("*", "MeshInstance3D", true, false).any(
+		func(mi: Node) -> bool: return mi.has_meta("dead_orig_override"))
+
+
+func _assert_back(model: ModelInstance) -> void:
+	assert_bool(model.is_alive and model.node.visible and not model.node.get_meta("deleted", false)).is_true()
+	assert_bool(_grey(model)).override_failure_message("it came back grey").is_false()
+	assert_int(_t.main.opr_army_manager.dead_slot_of(model.node)).override_failure_message("its casualty slot is taken") \
+		.is_equal(-1)
+	assert_bool(model.node.has_meta("revive_transform")).is_false()
+
+
+func test_a_dead_joined_hero_comes_back_whole() -> void:
+	await _table()
+	var model: ModelInstance = _units[0].get_attached_heroes()[0].models[0]
+	_kill(model)
+	_t.main._on_remote_sort_table()
+	await _sorted()
+	_assert_back(model)
+	_assert_home("sorted")
+
+
+## The same door for a model that belongs to no block.
+func test_a_dead_loose_model_comes_back_whole() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	var armies: OPRArmyManager = _t.main.opr_army_manager
+	armies.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	var army := armies.api_client.build_army_offline({"gameSystem": "gf", "name": "Patrol", "units": [
+		{"id": "c", "selectionId": "c", "name": "Champion", "size": 1, "bases": {"round": "32"}, "rules": ["Hero", "Tough(3)"]}]})
+	army.player_id = 1
+	await Import.accept(_t.main, army)
+	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.6).timeout
+	var model: ModelInstance = armies.get_game_unit(army.units[0]).models[0]
+	var home := model.node.global_position
+	_kill(model)
+	_t.main._on_remote_sort_table()
+	await _sorted()
+	_assert_back(model)
+	assert_vector(model.node.global_position).is_equal_approx(home, Vector3.ONE * 0.002)

@@ -4857,6 +4857,10 @@ func sort_table(broadcast: bool = true) -> void:
 	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
 	for game_unit in resettable:
 		game_unit.reset_to_import_state()
+		for model: ModelInstance in game_unit.models:
+			# a parked casualty comes back through the one door: its colour, its casualty slot and its stored spot
+			if is_instance_valid(model.node) and model.node.has_meta("revive_transform"):
+				army_manager.set_loose_model_dead(model.node, int(game_unit.unit_properties.get("player_id", 1)), false)
 	var in_blocks := {}
 	for regiment: Regiment in army_manager.regiments.values():
 		var host := regiment.game_unit as GameUnit
@@ -4899,6 +4903,11 @@ func _sort_block_home(army_manager, regiment: Regiment) -> void:
 	home /= float(models.size())
 	home.y = SORT_ANIM_RESTING_Y
 	var tray := regiment.tray as RegimentTray
+	# The window promises the state of the import: the width it was formed with, not the one B left.
+	var width: int = army_manager.import_frontage(models.size())
+	tray.frontage = width
+	regiment.frontage = width
+	(regiment.game_unit as GameUnit).unit_properties["frontage"] = width
 	# Re-form at home: a Hero's spot can be a row in world metres, not one that turns with the tray.
 	var was := tray.global_transform
 	tray.rotation.y = 0.0
