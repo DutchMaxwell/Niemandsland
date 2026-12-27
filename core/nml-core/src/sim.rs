@@ -17761,6 +17761,9 @@ fn resolve_with(
     // The computer's own move is judged as a player's: inside the rolled inches it is a Hold with that step.
     // A move without a planned way is measured by the drop's judge, as a player's is; a planned one holds that sum already.
     let straight = || {
+        // The judge only adds to the straight line and builds the board's ledges anew: ask it when a roll could keep a Hold.
+        let far = next.positions[si].iter().zip(&state.positions[si]).map(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) / IN2M).fold(0.0, f64::max);
+        if !crate::activation::rolled_hold::within_roll(kind, far, bounding_in, seams.rules_epoch) { return far; }
         let drop = crate::activation::Drop { mode: kind, placed: next.positions[si].clone(), ..Default::default() };
         let ground = match cover { Cover::Board(t) if t.is_valid() => t, _ => &Terrain::default() };
         crate::activation::rolled_hold::walked_in(state, si, &drop, seams, ground)

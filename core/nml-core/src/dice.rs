@@ -309,9 +309,7 @@ impl Tray {
     }
 
     pub(crate) fn keep_way(&mut self) {
-        if let Some(feed) = self.feed.as_mut() {
-            feed.walked_way = true;
-        }
+        if let Some(feed) = self.feed.as_mut() { feed.walked_way = true; }
     }
 
     pub(crate) fn keeps_way(&self) -> bool {
