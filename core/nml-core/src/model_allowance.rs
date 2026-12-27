@@ -4,6 +4,8 @@
 use crate::acts::{rule_on, PENDING_EPOCH_JOINED_MOVEMENT};
 use crate::activation::{allowance, Allowance};
 use crate::io::Seams;
+use crate::mv::charge_band::ChargeBand;
+use crate::sim::BandParts;
 use crate::state::State;
 use crate::terrain::Terrain;
 use crate::unit::UnitStatic;
@@ -48,6 +50,21 @@ pub(crate) fn musician_beside_in(state: &State, u: usize, rules_epoch: u32) -> f
 /// The member whose `inches` are the fewest: a unit that moves in one piece goes no further than he may.
 pub(crate) fn slowest(state: &State, u: usize, rules_epoch: u32, inches: impl Fn(usize) -> f64) -> usize {
     members(state, u, rules_epoch).into_iter().min_by(|&a, &b| inches(a).total_cmp(&inches(b))).unwrap_or(u)
+}
+
+/// The members whose way a rule lengthened and by how many inches, for the log. What the rule gives to several alike stands once, for the
+/// first of them.
+pub(crate) fn each_once(ways: &[(usize, BandParts)], inches: impl Fn(&BandParts) -> f64) -> Vec<(usize, f64)> {
+    let mut once: Vec<(usize, f64)> = Vec::new();
+    for (u, own) in ways.iter().map(|(u, parts)| (*u, inches(parts))).filter(|way| way.1 != 0.0) {
+        if once.iter().all(|way| way.1 != own) { once.push((u, own)); }
+    }
+    once
+}
+
+/// How far a charge of `u`'s unit may go: what `inches` says of each member who moves by his own rules, or of `u` alone.
+pub(crate) fn charge_band(state: &State, u: usize, rules_epoch: u32, inches: impl Fn(usize) -> f64) -> ChargeBand {
+    ChargeBand::of_members(members(state, u, rules_epoch).into_iter().map(|m| (m, inches(m))).collect())
 }
 
 /// Each member of `si`'s unit on a checked drop of `models` models: its index, its furthest model and that model's inches. The squad's
