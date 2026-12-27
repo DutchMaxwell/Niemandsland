@@ -4,6 +4,7 @@
 use crate::acts::{rule_on, PENDING_EPOCH_JOINED_MOVEMENT};
 use crate::activation::{allowance, Allowance};
 use crate::io::Seams;
+use crate::mv::charge_band::ChargeBand;
 use crate::state::State;
 use crate::terrain::Terrain;
 use crate::unit::UnitStatic;
@@ -48,6 +49,12 @@ pub(crate) fn musician_beside_in(state: &State, u: usize, rules_epoch: u32) -> f
 /// The member whose `inches` are the fewest: a unit that moves in one piece goes no further than he may.
 pub(crate) fn slowest(state: &State, u: usize, rules_epoch: u32, inches: impl Fn(usize) -> f64) -> usize {
     members(state, u, rules_epoch).into_iter().min_by(|&a, &b| inches(a).total_cmp(&inches(b))).unwrap_or(u)
+}
+
+/// How far a charge of `u`'s unit may go: `whole_in`, or where the members move by their own rules what `inches` says of each.
+pub(crate) fn charge_band(state: &State, u: usize, rules_epoch: u32, whole_in: f64, inches: impl Fn(usize) -> f64) -> ChargeBand {
+    if !by_member(state, u, rules_epoch) { return whole_in.into(); }
+    ChargeBand::of_members(members(state, u, rules_epoch).into_iter().map(|m| (m, inches(m))).collect())
 }
 
 /// Each member of `si`'s unit on a checked drop of `models` models: its index, its furthest model and that model's inches. The squad's
