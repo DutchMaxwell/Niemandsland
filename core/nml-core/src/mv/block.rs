@@ -141,7 +141,11 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
     let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
     Some(ask(&ground, name, holds).map(|end| {
         let hit = end.side.map(|side| ChargeHit { side, target: end.target, via: end.via });
-        Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) }
+        let mut landing = Landing { hit, ..land(state, t, si, &b, &end.approach, (end.via, end.charger), band_in, rules_epoch) };
+        if end.held {
+            landing.notes.lines.push(format!("Immobile: {} does not turn to meet the charge", printed.name));
+        }
+        landing
     }))
 }
 

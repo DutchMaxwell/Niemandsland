@@ -519,6 +519,8 @@ pub struct ChargeEnd {
     pub via: Pose,
     /// The models of the closing block's row in contact, 0 where nobody closed up.
     pub models: usize,
+    /// The target would have turned and brought more models into contact, but it is Immobile (spec RG-11, RG-16d).
+    pub held: bool,
 }
 
 /// Do block `u`'s frames at `a` and `b` agree within `PLACED_TOL_IN` at every corner?
@@ -584,7 +586,7 @@ fn charge_sides(state: &State, charger: usize, target: usize) -> Vec<Option<Arc>
 /// no flush pair anywhere the charger stays as it came into contact. `Err` when no side can be reached: not offered.
 pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band: impl Into<Band>, target_holds: bool, ground: &Ground) -> Result<ChargeEnd, String> {
     let band = band.into();
-    let (mut touched, mut why) = (None, None);
+    let (mut touched, mut why, mut held) = (None, None, false);
     for side in charge_sides(state, charger, target) {
         let wall = side.and_then(|arc| side_rect(state, target, arc));
         // alone first: stop at a closing as good as the best place along this side
@@ -600,7 +602,7 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
         // every place along the side, blocked or not: fewer models than that and the target may have to turn
         let all = wall.as_ref().and_then(|wall| most_contact(state, charger, Arc::Front, wall));
         let short = alone.as_ref().is_none_or(|(_, c)| all.is_some_and(|all| c.models < all));
-        let turned = side.filter(|_| short && !target_holds).and_then(|arc| {
+        let turned = side.filter(|_| short).and_then(|arc| {
             // what counts is how many of the charger's front models touch, in this end as in the one alone
             let enough = all.map(|models| (models, 0));
             let found = closing_ways(state, charger, target, side, name, band, ground, None, enough, &|there, _| {
@@ -611,15 +613,17 @@ pub fn charge_end(state: &State, charger: usize, target: usize, name: &str, band
         // the help is taken only when the charger's number grows; alone it stands closed up, or else as it came in
         let without = alone.as_ref().map_or_else(|| stood(state, charger, way.path.to).map_or(0, |st| touching(&st, charger, target)), |(_, a)| a.models);
         let fewer = |c: &Closing| c.models > without;
-        if let Some((approach, c)) = turned.filter(|(_, c)| fewer(c)) {
-            return Ok(ChargeEnd { side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, approach });
+        let turned = turned.filter(|(_, c)| fewer(c));
+        held |= target_holds && turned.is_some();
+        if let Some((approach, c)) = turned.filter(|_| !target_holds) {
+            return Ok(ChargeEnd { side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, held, approach });
         }
         if let Some((approach, c)) = alone {
-            return Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, approach });
+            return Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, held, approach });
         }
-        touched.get_or_insert(ChargeEnd { side, charger: way.path.to, target: None, via: way.path.to, models: 0, approach: way });
+        touched.get_or_insert(ChargeEnd { side, charger: way.path.to, target: None, via: way.path.to, models: 0, held, approach: way });
     }
-    touched.ok_or(why.unwrap_or_default())
+    touched.map(|end| ChargeEnd { held, ..end }).ok_or(why.unwrap_or_default())
 }
 
 /// A player's charge that ends where `charger` was `placed` (spec RG-16c; AoF: Regiments Advanced Rules v3.6.1, Charge
@@ -636,7 +640,7 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
     // no contact from the search, which samples its ways: the dropped place is one more, with its own approach and slide
     if answer.as_ref().map_or(true, |a| a.models == 0) {
         if let Some(own) = own_end(state, charger, target, name, band, ground, placed) {
-            return own;
+            return own.map(|end| ChargeEnd { held: answer.as_ref().is_ok_and(|a| a.held), ..end });
         }
     }
     let answer = answer?;
@@ -660,8 +664,8 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
     })?;
     let (approach, c) = found.1.ok_or_else(|| too_few(name))?;
     Ok(match answer.target {
-        Some(_) => ChargeEnd { side: answer.side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, approach },
-        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: c.models, approach },
+        Some(_) => ChargeEnd { side: answer.side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, held: answer.held, approach },
+        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: c.models, held: answer.held, approach },
     })
 }
 
@@ -681,7 +685,7 @@ fn own_end(state: &State, charger: usize, target: usize, name: &str, band: Band,
             (own.models > 0 && best.models <= own.models).then_some(own)
         });
         if let Ok((_, Some((approach, c)))) = found {
-            return Some(Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, approach }));
+            return Some(Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, held: false, approach }));
         }
     }
     more.get().then(|| Err(too_few(name)))

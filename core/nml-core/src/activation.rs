@@ -2312,6 +2312,8 @@ pub struct UnitDelta {
     /// can lose models in the same activation and still step (Hazardous self-wounds land in the volley, `sim.rs`
     /// `land_hazardous_self`, before `tray_hit_and_run`): its survivors ride too. Empty when nothing moved.
     pub positions: Vec<[f64; 3]>,
+    /// AoF: Regiments (spec RG-16d): the pose of a living block that turned or moved, for the table's tray.
+    pub pose: Option<crate::state::RegimentPose>,
     /// P4.0-4d: the table-owned per-activation ledger AFTER — the fatigue flag and the unspent spell
     /// tokens. A plain activation changes neither; carrying them makes a table/core split visible.
     pub fatigued: bool,
@@ -2586,7 +2588,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
         let beat_buffs_left = beat_buffs_left_of(after, u);
         let teleport_used = after.beat_teleported == Some(u);
         let offered: Vec<_> = after.step_offered.iter().filter(|o| o.0 == u && o.2).map(|(_, r, _)| (r.name.to_string(), r.scope.to_string())).collect();
-        if b != a || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
+        if b != a || before.regiment[u] != after.regiment[u] || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
             || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u] || before.lends[u] != after.lends[u]
             || stamps_changed || pools_changed || !offered.is_empty()
             || before.versatile_pick_mode[u] != after.versatile_pick_mode[u]
@@ -2621,6 +2623,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
                 moved,
                 unknown,
                 positions: if moved { a.clone() } else { Vec::new() },
+                pose: after.regiment[u].filter(|_| before.regiment[u] != after.regiment[u] && after.alive[u] > 0),
                 fatigued: after.fatigued[u],
                 casts: after.casts[u],
                 lends: after.lends[u],
