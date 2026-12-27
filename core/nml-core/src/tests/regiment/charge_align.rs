@@ -196,7 +196,7 @@ fn fight_out(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool,
     let list: Vec<Profile> = NAMES[..n].iter().zip(&models).map(|(name, n)| serde_json::from_value(serde_json::json!({
         "unit_id": name, "name": name, "game_system": system, "quality": 4, "defense": 4, "tough": 1, "model_count": n,
         "wounds_max": vec![1; *n], "base_w_mm": 25.0, "base_d_mm": 25.0, "special_rules": if *name == "b" { rules } else { &[] },
-        "weapons": [{"name": "Blade", "range": 0, "attacks": 1, "count": n}]
+        "weapons": [{"name": "Blade", "range": 0, "attacks": 1, "count": n, "rules": if *name == "b" && rules.contains(&"Counter") { vec!["Counter"] } else { vec![] }}]
     })).unwrap()).collect();
     let (donor, _) = vr_charge_line(6.0);
     let (positions, regiment) = (st.positions[..n].to_vec(), st.regiment[..n].to_vec());

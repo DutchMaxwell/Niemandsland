@@ -1,10 +1,10 @@
 //! `PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK` (AoF: Regiments Advanced Rules v3.6.1 pp. 10-11, Who Can Strike; p. 16, Counter;
 //! spec RG-15c, RG-18): a block charged in its flank or its rear makes no strike in that melee, first or back; its owner is
 //! not asked, and it is not Fatigued by it. Charged in the front everything stays with the owner.
-use super::charge_align::{duel, fight_asking};
+use super::charge_align::{duel, fight_asking, fight_rolling, frame, slots, HALF};
 use super::front_rows_strike::fight;
 use super::*;
-use crate::activation::Input;
+use crate::activation::{BlockPose, Input};
 use crate::acts::PENDING_EPOCH_AOFR_NO_SIDE_STRIKE_BACK as NEW;
 use crate::regiment::Arc;
 
@@ -110,5 +110,21 @@ fn the_expected_melee_has_no_strike_back_from_the_side_either() {
             let struck = answers || epoch == OLD;
             assert_eq!((after.fatigued[1], wounds_left(&after, 0) < 10), (struck, struck), "{at:?} at {epoch}");
         }
+    }
+}
+
+/// A charge the player sets by hand against a block with Counter: set flush on the right flank the block is charged there
+/// (RG-15c, RG-16c), so it strikes neither first nor back, and the log names the side; from the front it strikes first.
+#[test]
+fn a_placed_flank_charge_leaves_a_counter_block_no_strike() {
+    for (from, end, side) in [((-7.0, 0.0, 90.0), frame([-HALF[0] - HALF[1], 0.0], 90.0), Arc::FlankRight), ((0.0, 8.0, 180.0), frame([0.0, 2.0 * HALF[1]], 180.0), Arc::Front)] {
+        let pose = BlockPose { anchor: end.to_world([0.0, HALF[1]]), facing_rad: end.facing_rad };
+        let drop = Input::Placed { at: slots(&end), trails: Vec::new(), pose: Some(pose) };
+        let (after, log) = fight_rolling(duel("aofr", from.0, from.1, from.2), NEW, &["Counter"], Some(drop), |_, _| 1);
+        let label = side.label();
+        assert_eq!(log.iter().any(|l| l.starts_with("Counter")), side == Arc::Front, "{label}: {log:#?}");
+        assert_eq!(after.fatigued[1], side == Arc::Front, "{label}: {log:#?}");
+        assert!(log.contains(&format!("Charge: a hits b in the {label}")), "{label}: {log:#?}");
+        assert_eq!(log.contains(&format!("Who Can Strike: b was charged in the {label} and may not strike back")), side != Arc::Front, "{label}: {log:#?}");
     }
 }

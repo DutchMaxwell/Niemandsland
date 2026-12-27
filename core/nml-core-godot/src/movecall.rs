@@ -120,7 +120,7 @@ pub fn aircraft_move_of(state: &State, t: &Terrain, unit: &str, heading: [f32; 2
 pub fn charge_landing(state: &State, t: &Terrain, si: usize, ti: usize, band_in: f64, fast: bool, guard: i64, rules_epoch: u32)
     -> Option<(Landing, Option<f64>, usize)> {
     let mut land = MoveRules { rules_epoch }.charge_move(state, t, si, ti, band_in, true, fast, guard)?;
-    let snap = land.snap_charge(state, ti, rules_epoch);
+    let snap = land.snap_charge_on(state, t, si, ti, rules_epoch);
     MoveRules { rules_epoch }.close_charge(state, t, &mut land, si, ti);
     let n = land.notes.closed_in;
     Some((land, snap, n))
