@@ -19115,6 +19115,8 @@ static func _tray_names(units: Array, cap: int = 6) -> String:
 ## there BOTH human armies are set aside. Online (maintainer ruling 12.10., plan 3.4b option a: Ambush online in turn
 ## order, host-driven) the HOST sets both sides aside and the reserve flag rides the visibility message to the guest;
 ## a guest never sets aside on its own. Any other multiplayer table keeps no flag (nobody would clear it).
+## The mark follows the table: a human unit standing on the table is not in reserve, one still on its
+## tray is. A mission reserve is not Ambush and keeps its mark.
 func _set_aside_offtable_ambush() -> void:
 	if opr_army_manager == null or table == null:
 		return
@@ -19130,6 +19132,16 @@ func _set_aside_offtable_ambush() -> void:
 	var by_slot := {}
 	var humans: Array = opr_army_manager.get_all_game_units().filter(func(u: Variant) -> bool:
 		return u is GameUnit and not _solo_is_ai_unit(u as GameUnit))   # the AI's own set-aside is deploy_begin's
+	for gu: GameUnit in humans:
+		if SoloController.unit_gone(gu) or not SoloController.unit_in_reserve(gu) \
+				or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, trect):
+			continue
+		gu.unit_properties["ambush_reserve"] = false
+		if online:
+			network_manager.broadcast_unit_visible(gu, true)
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.GENERAL,
+				"%s deploys normally — Ambush not used (%s: 'may be set aside')." % [gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
 	for gu: GameUnit in SoloController.set_aside_ambush(opr_army_manager, humans,
 			func(g: GameUnit) -> bool: return not _unit_is_off_table(g, trect)):
 		if online:

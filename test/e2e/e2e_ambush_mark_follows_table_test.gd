@@ -1,0 +1,265 @@
+extends GdUnitTestSuite
+## Online Automatic (agreed room): Ready asks `_set_aside_offtable_ambush`, which marks every human Ambush unit
+## still on its tray as a reserve. A guest whose unit was marked may still place that unit on the table before
+## pressing Ready. When play begins the mark must follow the table: an Ambush unit standing on the table is
+## not in reserve (and the guest is told over the same visibility frame the mark rode), one left on the tray
+## stays marked and is asked for in round 2. A mission reserve is not touched.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Import := preload("res://test/support/army_import_flow.gd")
+const Reserve := preload("res://test/support/reserve_facade.gd")
+const RollOff := preload("res://test/support/roll_off_facade.gd")
+const INCH := 0.0254
+const GUEST_PEER := 2
+
+var _t: SkirmishTable
+
+
+func after_test() -> void:
+	if _t != null:
+		_t.teardown()
+	_t = null
+
+
+## An agreed Automatic online room seen from the host's table (slot 1), with a second, not yet ready seat (slot 2).
+func _room() -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	SoloHarness.instant(_t.main, false)   # the Ready gate is the human deployment path; batch skips it
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	_t.main.opr_army_manager.current_round = 1
+	_t.net.connected_peers.append(GUEST_PEER)
+	_t.net.validated_peers[GUEST_PEER] = true
+	_t.net.peer_to_slot = {1: 1, GUEST_PEER: 2}
+	_t.net.slot_to_peer = {1: 1, 2: GUEST_PEER}
+	_t.net.human_slots = [2]
+	Import.wire_ready(_t.main, _t.net)
+
+
+func _on_tray(pid: int, title: String, rules: Array = []) -> GameUnit:
+	return _t.unit("gff", pid, title, 1, 3, 60.0, 0.0, {}, rules)
+
+
+func _on_table(pid: int, title: String, x_in := -6.0) -> GameUnit:
+	return _t.unit("gff", pid, title, 1, 3, x_in, 0.0)
+
+
+## The guest pressed Ready on its own table: its guest -> host report reaches this host.
+func _guest_ready() -> void:
+	_t.net._on_raw_command(GUEST_PEER, MPCommand.encode("rpc", 1, {"m": "_rpc_report_ready", "a": [true]}))
+
+
+## A player's real drag of the unit from its tray onto the table at (target_x_in, target_z_in).
+func _drag_onto_table(gu: GameUnit, target_x_in := -6.0, target_z_in := 0.0) -> bool:
+	var from: Vector3 = (gu.models[0] as ModelInstance).node.global_position
+	var dx: float = target_x_in - from.x / INCH
+	var dz: float = target_z_in - from.z / INCH
+	await _t.walk(gu, dx, dz, ObjectManager.MovementCap.OFF)
+	var at: Vector3 = (gu.models[0] as ModelInstance).node.global_position
+	return absf(at.x / INCH - target_x_in) < 0.2 and absf(at.z / INCH - target_z_in) < 0.2
+
+
+## Whether a sync_unit_visible frame for `gu` carrying `reserve` went over the wire since `from`.
+func _visibility_frame(gu: GameUnit, reserve: bool, from := 0) -> bool:
+	for frame: Dictionary in _t.net.wire.slice(from):
+		if str(frame.get("t", "")) != "rpc":
+			continue
+		var p: Dictionary = frame.get("p", {})
+		if str(p.get("m", "")) != "sync_unit_visible":
+			continue
+		var a: Array = p.get("a", [])
+		if a.size() >= 3 and str(a[0]) == gu.unit_id and bool(a[2]) == reserve:
+			return true
+	return false
+
+
+func _log_text() -> String:
+	var out := ""
+	for e in _t.main.battle_log.entries():
+		out += str((e as Dictionary).get("text", e)) + "\n"
+	return out
+
+
+func _until(done: Callable, limit_ms := 8000) -> void:
+	var deadline := Time.get_ticks_msec() + limit_ms
+	while not done.call() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+
+
+## Red case: host presses Ready first, the guest drags its Ambush unit onto the table and presses Ready.
+## The battle starts; the placed unit stands free of the mark on both tables and may be activated in round 1,
+## while the Ambush unit left on the tray stays marked and is asked for in round 2.
+func test_host_ready_then_guest_drags_then_guest_ready_releases_the_placed_unit() -> void:
+	await _room()
+	_on_table(1, "Guard")
+	var placed := _on_tray(2, "Raiders", ["Ambush"])
+	var waiting := _on_tray(2, "Lurkers", ["Ambush"])
+	var own := _on_tray(1, "Reavers", ["Ambush"])
+
+	await _t.press_start()   # the host presses Ready first
+	assert_bool(SoloController.unit_in_reserve(placed)) \
+		.override_failure_message("precondition: the host's Ready marks the guest's off-table Ambush unit").is_true()
+	assert_bool(SoloController.unit_in_reserve(waiting)).is_true()
+	assert_bool(SoloController.unit_in_reserve(own)) \
+		.override_failure_message("precondition: the host's Ready marks its own off-table Ambush unit").is_true()
+	assert_bool(_visibility_frame(placed, true)) \
+		.override_failure_message("the mark did not ride the visibility frame to the guest").is_true()
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_true()
+
+	assert_bool(await _drag_onto_table(placed)) \
+		.override_failure_message("precondition: the guest's real drag of the marked unit onto the table must land")
+	assert_bool(await _drag_onto_table(own, -3.0, 0.0)) \
+		.override_failure_message("precondition: the host's own marked unit can still be dragged onto the table after Ready")
+
+	_guest_ready()
+	await _until(func() -> bool: return not _t.main.opr_army_manager.is_deployment_phase())
+	await E2EBoot.settle(get_tree(), 2)
+
+	# What stands on the table is no longer in reserve, on the host's table and on the guest's (the frame).
+	assert_bool(SoloController.unit_in_reserve(placed)) \
+		.override_failure_message("a unit that stands on the table kept the Ambush mark; it is refused round 1 and asked to arrive in round 2") \
+		.is_false()
+	assert_bool(_visibility_frame(placed, false)) \
+		.override_failure_message("the release never went over the wire the mark rode on") \
+		.is_true()
+	assert_str(_log_text()).contains("Raiders deploys normally — Ambush not used")
+	# What stays on the tray is still marked and waits for round 2 as before.
+	assert_bool(SoloController.unit_in_reserve(waiting)) \
+		.override_failure_message("the Ambush unit left on the tray lost its mark").is_true()
+	assert_bool(Reserve.held_of(_t.main, 2).has(waiting)) \
+		.override_failure_message("the round-2 arrival pool no longer holds the unit left on the tray").is_true()
+	assert_bool(_visibility_frame(waiting, false)) \
+		.override_failure_message("the unit left on the tray was released").is_false()
+
+	# Round-1 activation door: the host's own placed unit may be activated; a kept mark refuses it.
+	RoundHarness.apply_turn_token(_t.main, 1)
+	var handled: bool = await _t.main.core_activation_start(own)
+	assert_bool(handled).is_true()
+	assert_bool(CoreActivation.session_open(own.unit_id)) \
+		.override_failure_message("a placed Ambush unit could not be activated in round 1: %s" % _log_text()) \
+		.is_true()
+	await E2EBoot.settle(get_tree())
+
+
+## Own Ready, Cancel Ready, deploy the unit, Ready again: the mark set by the first Ready is released.
+func test_own_ready_cancel_deploy_ready_releases_the_mark() -> void:
+	await _room()
+	_on_table(1, "Guard")
+	var own := _on_tray(1, "Stalkers", ["Ambush"])
+	await _t.press_start()   # Ready on
+	assert_bool(SoloController.unit_in_reserve(own)).is_true()
+	assert_bool(_t.net.is_local_ready()).is_true()
+	await _t.press_start()   # Cancel Ready
+	assert_bool(_t.net.is_local_ready()).is_false()
+	assert_bool(await _drag_onto_table(own)) \
+		.override_failure_message("precondition: the own unit's real drag onto the table must land")
+	await _t.press_start()   # Ready again
+	assert_bool(SoloController.unit_in_reserve(own)) \
+		.override_failure_message("after Ready, Cancel Ready, deploy, Ready the mark stayed on the placed unit") \
+		.is_false()
+	assert_bool(_visibility_frame(own, false)) \
+		.override_failure_message("the release never went over the wire").is_true()
+	assert_str(_log_text()).contains("Stalkers deploys normally — Ambush not used")
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).is_true()   # the guest has not readied
+
+
+## A mission reserve that stands on the table keeps its reserve mark and writes no release line.
+func test_a_mission_reserve_on_the_table_is_not_released() -> void:
+	await _room()
+	var rescue := _on_table(2, "Rescue Team", -4.0)
+	rescue.unit_properties["ambush_reserve"] = true
+	rescue.unit_properties["mission_reserve"] = true
+	var since := _t.net.wire.size()
+	Reserve.set_aside_offtable_ambush(_t.main)
+	assert_bool(SoloController.unit_in_reserve(rescue)) \
+		.override_failure_message("a mission reserve was released as if it were Ambush").is_true()
+	assert_bool(_visibility_frame(rescue, false, since)) \
+		.override_failure_message("a mission reserve's mark left over the wire").is_false()
+	assert_str(_log_text()).not_contains("Rescue Team deploys normally")
+
+
+## A partial squad follows the start gate's own on-table test (the formation centre): one left off the table
+## keeps the mark, one whose centre stands on the table is released.
+func test_a_partial_squad_follows_the_start_gates_on_table_test() -> void:
+	await _room()
+	var split := _t.unit("gff", 2, "Outriders", 2, 3, 0.0, 0.0, {}, ["Ambush"])
+	for m in split.models:
+		(m as ModelInstance).node.global_position = Vector3(50.0, 0.0, 50.0)
+	(split.models[0] as ModelInstance).node.global_position = Vector3(0.1, 0.0, 0.0)
+	(split.models[1] as ModelInstance).node.global_position = Vector3(3.0, 0.0, 0.0)
+	split.unit_properties["ambush_reserve"] = true
+	var crowded := _t.unit("gff", 2, "Many", 5, 3, 0.0, 0.0, {}, ["Ambush"])
+	for m in crowded.models:
+		(m as ModelInstance).node.global_position = Vector3(3.0, 0.0, 0.0)
+	for i in 4:
+		(crowded.models[i] as ModelInstance).node.global_position = Vector3(-0.2, 0.0, 0.04 * i)
+	crowded.unit_properties["ambush_reserve"] = true
+	Reserve.set_aside_offtable_ambush(_t.main)
+	assert_bool(SoloController.unit_in_reserve(split)) \
+		.override_failure_message("a partial squad whose formation centre is off the table lost its mark").is_true()
+	assert_bool(SoloController.unit_in_reserve(crowded)) \
+		.override_failure_message("a partial squad whose formation centre stands on the table kept its mark").is_false()
+
+## The same mark in the solo guided deployment: NACHTMAHR has nothing left, the player drags a held
+## Ambush unit into the zone and closes the phase with the real Done button. The unit stands on the
+## table, so it is not in reserve and deploys normally.
+func test_solo_guided_done_releases_a_held_ambush_unit_placed_on_the_table() -> void:
+	var pair := await _solo_guided_with_held_ambush()
+	var held: GameUnit = pair[0]
+	var facade = pair[1]
+	assert_bool(await _drag_onto_table(held)) \
+		.override_failure_message("precondition: the real drag of the held Ambush unit onto the table must land") \
+		.is_true()
+	assert_bool(SoloController.unit_in_reserve(held)) \
+		.override_failure_message("precondition: the guided deployment marks the held Ambush unit") \
+		.is_true()
+	facade.press_strip()   # "✓ Done — close the phase"
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()) \
+		.override_failure_message("Done did not close the guided deployment") \
+		.is_false()
+	assert_bool(SoloController.unit_in_reserve(held)) \
+		.override_failure_message("a placed Ambush unit kept the mark after Done; round 1 refuses it and round 2 asks for its arrival") \
+		.is_false()
+	assert_str(_log_text()).contains("Stalkers deploys normally — Ambush not used")
+
+
+## The Start button during the guided deployment is the same close: the mark follows the table.
+func test_solo_guided_start_button_releases_a_held_ambush_unit_placed_on_the_table() -> void:
+	var pair := await _solo_guided_with_held_ambush()
+	var held: GameUnit = pair[0]
+	var facade = pair[1]
+	assert_bool(await _drag_onto_table(held)) \
+		.override_failure_message("precondition: the real drag of the held Ambush unit onto the table must land") \
+		.is_true()
+	assert_bool(SoloController.unit_in_reserve(held)) \
+		.override_failure_message("precondition: the guided deployment marks the held Ambush unit") \
+		.is_true()
+	facade.press_start_game()   # the Start button during guided deployment
+	await _t.runner.simulate_frames(2)
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()) \
+		.override_failure_message("Start did not close the guided deployment") \
+		.is_false()
+	assert_bool(SoloController.unit_in_reserve(held)) \
+		.override_failure_message("a placed Ambush unit kept the mark after Start; round 1 refuses it and round 2 asks for its arrival") \
+		.is_false()
+	assert_str(_log_text()).contains("Stalkers deploys normally — Ambush not used")
+
+
+## A solo guided deployment with no NACHTMAHR units left and one held Ambush unit on the player's tray,
+## waiting at the real Done/Start strip. Returns [held unit, RollOff facade].
+func _solo_guided_with_held_ambush() -> Array:
+	_t = await SkirmishTable.boot(self, "S")
+	SoloHarness.instant(_t.main, false)   # the Done/Start gate is the human deployment path
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	var held := _on_tray(1, "Stalkers", ["Ambush"])
+	var facade := RollOff.new(_t.main)
+	facade.set_solo_fsm({"phase": "side", "winner_is_ai": false, "human_turn": false,
+		"human_out": false, "objectives": [], "blocked_normal": Callable(), "blocked_flying": Callable(),
+		"seed": 5, "w": 1.8288, "d": 1.2192, "human_placed": {}, "outcome": []})
+	await facade.begin_side(false)
+	assert_bool(SoloController.unit_in_reserve(held)) \
+		.override_failure_message("precondition: the guided deployment side pick holds the Ambush unit") \
+		.is_true()
+	assert_str(facade.strip_button().text).is_equal("✓ Done — close the phase")
+	return [held, facade]
+
