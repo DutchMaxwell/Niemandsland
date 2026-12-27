@@ -65,6 +65,7 @@
     mod place_models;
     mod skirmish_a_setup;
     mod deploy_judge;
+    mod impossible_rest;
     mod scout_band;
     mod gate_break;
     mod turn_order;

@@ -250,7 +250,7 @@ func test_the_guest_does_not_pay_the_hosts_reply_again() -> void:
 	assert_int(_foes_done()).is_equal(1)
 	var sent := _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "sync_game_state")
 	assert_int(sent.size()).is_equal(1)
-	var state: Variant = JSON.parse_string(JSON.stringify(sent[0].p))
+	var state: Variant = bytes_to_var(var_to_bytes(sent[0].p))   # as the wire carries it
 	_t.teardown()
 	_t = await SkirmishTable.boot(self, "O")
 	SoloHarness.start(_t.main, [3])
