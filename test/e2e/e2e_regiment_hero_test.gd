@@ -441,9 +441,11 @@ func _front_rank(
 	assert_int(sender.save_manager.save_game(SAVE)).is_equal(OK)
 	assert_int(await Import.load_save(_main, SAVE)).is_equal(OK)
 	_front(_armies.regiments[host.unit_id].tray, anchor, 0.025)
+	_hidden_casualties(_armies.regiments[host.unit_id].tray)
 	Import.send_state(sender, 2)
 	await Import.join(_main, net.wire.back().p.state.duplicate(true))
 	_front(_armies.regiments[host.unit_id].tray, anchor, 0.025)
+	_hidden_casualties(_armies.regiments[host.unit_id].tray)
 	# One survivor still has the original files available to the 50 mm Hero.
 	net.army_manager.apply_regiment_wounds(reg, 9)
 	assert_int(net.relay(guest, "sync_regiment_wounds")).is_equal(1)
@@ -532,3 +534,17 @@ func test_life_resolved_casualties_release_absent_members_without_reforming() ->
 	assert_bool(captain.has_meta(RegimentTray.MEMBER_META)).is_false()
 	assert_object(captain.get_parent()).is_same(_main.object_manager)
 	assert_bool(captain.global_transform.is_equal_approx(resolved)).is_true()
+
+
+func _hidden_casualties(tray: RegimentTray) -> void:
+	var host: GameUnit = tray.get_meta("regiment").game_unit
+	assert_int(host.get_alive_count()).is_equal(4)
+	for model in host.models:
+		if model.is_alive:
+			continue
+		var node: CollisionObject3D = model.node
+		assert_object(node.get_parent()).is_same(tray)
+		assert_bool(node.has_meta(RegimentTray.MEMBER_META)).is_false()
+		assert_bool(node.visible).is_false()
+		assert_int(node.collision_layer).is_zero()
+		assert_int(_armies.dead_slot_of(node)).is_equal(-1)

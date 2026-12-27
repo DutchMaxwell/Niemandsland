@@ -54,6 +54,18 @@ func form(models: Array, footprints: Array, new_frontage: int, p_start_models: i
 	_start_models = models.size()
 	_layout(models, footprints)
 
+## Host casualties stay hidden under their tray for revival. A joined Hero has its
+## own wounds and uses the same casualty tray as a loose model.
+static func host_tray(node: Node3D) -> RegimentTray:
+	if not is_instance_valid(node):
+		return null
+	var tray := node.get_parent() as RegimentTray
+	if tray == null:
+		return null
+	var host := UnitUtils.get_game_unit(tray)
+	return tray if host == null or host.get_model_for_node(node) != null else null
+
+
 ## Only live members travel in a pose. After the last host falls a surviving Hero
 ## keeps the world transform of its resolved slot and can move independently.
 func release_absent_members() -> void:
