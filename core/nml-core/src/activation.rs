@@ -1084,6 +1084,13 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
+    if let Some((pose, b)) = drop.pose.zip(shaken::block_at(state, si, seams.rules_epoch).filter(|_| state.shaken[si])) {
+        let name = &statics[state.roster.profile[si]].name;
+        return match shaken::turn_by_hand(state, si, name, &b, pose, &drop.placed, seams, terrain) {
+            Ok(_) => Check::Ok { lines: Vec::new() }, // the End names the turn, as for the answered question
+            Err(reason) => Check::Refused { reason },
+        };
+    }
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
             return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
@@ -1714,6 +1721,16 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         Input::Placed { at, trails, .. } => Some((at.clone(), trails.clone())),
         _ => None,
     });
+    // AoF: Regiments (p.12): a Shaken block the player turned by hand has made its pivot with that turn. Nothing is placed;
+    // the turn is taken, logged and replayed as the answer to the pivot question.
+    let by_hand = at.filter(|&i| state.shaken[i]).and_then(|i| {
+        let from = shaken::block_at(state, i, seams.rules_epoch)?;
+        let pi = t.iter().rposition(|x| matches!(x, Input::Placed { .. }))?;
+        let Input::Placed { at: spots, pose: Some(pose), .. } = &t[pi] else { return None };
+        let deg = shaken::turn_by_hand(state, i, name, &from, *pose, spots, seams, terrain).ok()?;
+        Some((pi, format!("pivot:{deg}")))
+    });
+    let placed = placed.filter(|_| by_hand.is_none());
     // A placement that carries the joined Heroes is compared with where all of them started: a Hero drawn alone is a move of
     // the unit, and a unit that stays with its Hero is a Hold.
     let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams.rules_epoch));
@@ -1863,6 +1880,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             };
         }
     }
+    if let Some((pi, option)) = by_hand.clone() {
+        free.retain(|w| w.1 != shaken::pivot_id(unit));
+        free.push((pi, shaken::pivot_id(unit), Some(option)));
+    }
     let mut seams = seams;
     seams.no_dangerous |= paid_dangerous; // D-PAR3 14b: the table rolled this move's test (its end morale is the table's too)
     // An empty probe where the core opens no Takedown pick (fewer than two options) asks nothing: the automatic pick stands,
@@ -1935,7 +1956,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     }
     // AoF: Regiments: the placed block's end pose, read from `PENDING_EPOCH_AOFR_BLOCK_MOVE` for a unit with a block.
     let pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten()
-        .filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && at.is_some_and(|i| crate::regiment::block(state, i).is_some()));
+        .filter(|_| by_hand.is_none() && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && at.is_some_and(|i| crate::regiment::block(state, i).is_some()));
     // The sim moves every model of the block by the placement, so it names all of them.
     if let (Some(_), Some((p, _)), Some(si)) = (pose, &placed, at) {
         if p.len() != placed_chain_len(state, si) {
