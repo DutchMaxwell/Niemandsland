@@ -108,7 +108,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Closing and reopening the game.** If you close and reopen the game as a guest during your unit’s activation, you may be able to move it again. **0.3.18**
 - **Attacking twice.** If the connection drops during an attack after the first wounds have been placed, the attacking unit may be able to repeat the attack when you rejoin. **0.3.18**
 - **Acting twice.** If your unit finishes acting just before the game detects a lost connection, the other player still sees it as ready to activate. It may act again when you rejoin. **0.3.18**
-- **The other player’s battle log.** The other player sees every roll described as an attack. Even a successful save reads as a hit. The result on the table is correct. **0.3.18**
 
 ### 0.3.16 compared with 0.3.15
 
