@@ -13469,8 +13469,10 @@ func set_rules_automation(level: int, who: String) -> bool:
 		_cancel_rules_proposal()                # a pending proposal is dropped when Manual is taken
 		_clamp_rules_online(who)                # Manual online is unilateral and immediate (A1)
 		return true
+	var changed: bool = opr_army_manager.rules_automation != level
 	opr_army_manager.rules_automation = level
-	_log_rule_event(BattleLog.Category.GENERAL, "Rules automation: %s (changed by %s)" % [RulesAutomation.label(level), who])
+	if changed:
+		_log_rule_event(BattleLog.Category.GENERAL, "Rules automation: %s (changed by %s)" % [RulesAutomation.label(level), who])
 	_update_round_button()   # with the chip: Automatic holds the round, Manual frees it
 	_name_turn_on_automatic()
 	if level == RulesAutomation.Level.AUTOMATIC and _solo_hotseat_automatic() \
@@ -13724,9 +13726,12 @@ func _on_rules_agreement_declined(from_peer: int) -> void:
 
 func _apply_rules_automatic_agreed() -> void:
 	_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
+	var changed: bool = opr_army_manager == null \
+		or opr_army_manager.rules_automation != RulesAutomation.Level.AUTOMATIC
 	if opr_army_manager != null:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
-	_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
+	if changed:
+		_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
 	_update_round_button()
 	_name_turn_on_automatic()
 
@@ -14457,9 +14462,6 @@ func _setup_battle_log() -> void:
 			network_manager.remote_move_log_received.connect(_log_move_summaries)
 		if network_manager.has_signal("remote_log_event_received"):
 			network_manager.remote_log_event_received.connect(_on_remote_log_event)
-		if network_manager.has_signal("remote_round_advanced"):
-			network_manager.remote_round_advanced.connect(
-				func() -> void: battle_log.on_round_advanced(opr_army_manager.current_round))
 		if network_manager.has_signal("remote_activation_updated"):
 			network_manager.remote_activation_updated.connect(func(gu) -> void: _log_battle_activation(gu, true))
 		# NOTE: no remote_dice_rolled hook here — remote rolls reach _add_dice_log_entry (with the peer's
@@ -14486,8 +14488,6 @@ func _setup_game_record_collector() -> void:
 		opr_army_manager.armies_cleared.connect(game_record_collector.reset)
 	if object_manager != null:
 		object_manager.selection_dropped.connect(game_record_collector.on_selection_dropped)
-	if network_manager != null and network_manager.has_signal("remote_round_advanced"):
-		network_manager.remote_round_advanced.connect(func() -> void: game_record_collector.on_round_advanced(opr_army_manager.current_round))
 
 
 ## Export the Battle Log to a shareable user:// file (Battle Log panel Export button OR the F8 hotkey). When
@@ -16984,7 +16984,8 @@ func _on_sync_rules_automation(level: Variant, from_peer: int) -> void:
 func _set_rules_manual_logged(who: String) -> bool:
 	_rules_restored_in_sync = false
 	_load_found_agreed_level = false   # taken back, or a player joined who never agreed, while the file is being read
-	if opr_army_manager == null or opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
+	if opr_army_manager == null or not solo_ai_slots.is_empty() \
+			or opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
 		return false
 	opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	if battle_log != null:
