@@ -8,7 +8,7 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 const SAVE_PATH := "user://e2e_vfx_no_replay.nml"
 
-class FakeNet extends Node:
+class FakeNet extends "res://test/support/presence_stub_net.gd":
 	var sent: Array = []
 	func is_multiplayer_active() -> bool:
 		return true
@@ -20,12 +20,6 @@ class FakeNet extends Node:
 		sent.append([type, payload])
 		return true
 	func broadcast_peer_busy(_busy: bool) -> void:
-		pass
-	func broadcast_cursor_position(_pos: Vector3) -> void:
-		pass
-	func broadcast_camera_direction(_yaw: float, _pitch: float, _zoom: float) -> void:
-		pass
-	func broadcast_camera_position(_pos: Vector3) -> void:
 		pass
 
 var _runner: GdUnitSceneRunner

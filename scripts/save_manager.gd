@@ -772,11 +772,11 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 
 	for obj_data in objects_data:
 		if generation >= 0 and restore_superseded(generation):
-			break   # a connection drop handed the table to the re-sync — stop spawning into it
+			break   # a connection drop or a newer table took this one's place — stop spawning into it
 		if not obj_data is Dictionary:
 			continue
 
-		var success = await _deserialize_object(obj_data)
+		var success = await _deserialize_object(obj_data, generation)
 		if success:
 			loaded_count += 1
 
@@ -791,7 +791,7 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 
 
 ## Deserialize and spawn a single object (async for TTS downloads)
-func _deserialize_object(data: Dictionary) -> bool:
+func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 	var obj_type = data.get("type", "")
 	var position = _array_to_vector3(data.get("position", [0, 0, 0]))
 	var rotation = _array_to_vector3(data.get("rotation", [0, 0, 0]))
@@ -834,6 +834,8 @@ func _deserialize_object(data: Dictionary) -> bool:
 				# Heartbeat tick right before a possibly first-time synchronous GLTF parse.
 				if is_inside_tree():
 					await get_tree().process_frame
+				if generation >= 0 and restore_superseded(generation):
+					return false   # overtaken in this very frame: the figure belongs to the table that is gone
 				spawned_obj = army_manager.create_model_from_properties(props, model_tough, str(data.get("glb_name", "")))
 				if spawned_obj:
 					object_manager.add_child(spawned_obj)
@@ -848,6 +850,9 @@ func _deserialize_object(data: Dictionary) -> bool:
 			return false
 		"tts_import":
 			spawned_obj = await _spawn_tts_object(data, position)
+			if spawned_obj != null and generation >= 0 and restore_superseded(generation):
+				spawned_obj.queue_free()
+				return false
 		"custom_model":
 			var model_path = data.get("model_path", "")
 			if not model_path.is_empty():

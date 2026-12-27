@@ -59,7 +59,7 @@ fn automatic_protection_does_not_inherit_the_warding_gate() {
     let c = &mut stats[2].ctx;
     c.regen_gate_over_in = 9.0;
     (c.regen_groups[1], c.regen_names[1], c.regen_gated[1]) = (6, "Warding", true);
-    let def = protection_defense(&stats, &st, 2, "shoot", 199, &Tray::supplied(vec![]));
+    let def = protection_defense(&stats, &st, 2, "shoot", 199, &mut Tray::supplied(vec![]));
     assert_eq!(def.regen_names, ["regeneration", PROTECTION_FEAT, "Warding", ""]);
     assert!(def.gate_in_force());
     let shut = def.gate_shut();
@@ -146,7 +146,7 @@ fn protection_remembers_the_carriers_when_the_host_has_no_feat() {
     stats[2].ctx.regen_feat = 0;
     let mut tray = Tray::supplied(vec![]);
     tray.offer_free(ASK.into(), Some("use".into()));
-    let def = protection_defense(&stats, &st, 2, "shoot", 199, &tray);
+    let def = protection_defense(&stats, &st, 2, "shoot", 199, &mut tray);
     assert_eq!(def.regen_feat, 5);
     assert_eq!(tray.feat_choice(Feat::Protection, "shoot", "b", "Guard", 2), Some(true));
     finish_protection(&stats, &mut st, 2, true, 199, &def, &tray);
@@ -155,7 +155,7 @@ fn protection_remembers_the_carriers_when_the_host_has_no_feat() {
     // A new volley has a fresh tray even when the shooter names the same unit.
     let mut tray = Tray::supplied(vec![]);
     tray.offer_free(ASK.into(), Some("use".into()));
-    assert_eq!(protection_defense(&stats, &st, 2, "shoot", 199, &tray).regen_feat, 0);
+    assert_eq!(protection_defense(&stats, &st, 2, "shoot", 199, &mut tray).regen_feat, 0);
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn bypass_wounds_do_not_announce_a_protection_roll_when_kept() {
     let (st, stats) = protected("gf", "robot_legions", &[PROTECTION_FEAT, "Self-Repair"]);
     let mut tray = Tray::supplied(vec![vec![6]]);
     tray.offer_free(ASK.into(), Some("keep".into()));
-    let def = protection_defense(&stats, &st, 2, "shoot", 199, &tray);
+    let def = protection_defense(&stats, &st, 2, "shoot", 199, &mut tray);
     let mut rolls = vec![];
     assert_eq!(crate::dice::ignore_batch(1, 0, 1, &def, "Guard", &mut tray, &mut rolls), 0);
     assert_eq!(rolls.iter().map(|r| r.target).collect::<Vec<_>>(), [6]);
@@ -206,7 +206,7 @@ fn cast_at_joined_hero(host: bool, hero: bool) {
         assert_eq!(tray.all_lines().iter().filter(|l| l.text.contains("uses Protection Feat")).count(), 1);
         tray.offer_free(Feat::Protection.id("cast1", "b"), Some("use".into()));
         for ti in [2, 3] {
-            assert_eq!(protection_defense(&stats, &st, ti, "cast1", 199, &tray).regen_feat, 0);
+            assert_eq!(protection_defense(&stats, &st, ti, "cast1", 199, &mut tray).regen_feat, 0);
         }
     }
 }

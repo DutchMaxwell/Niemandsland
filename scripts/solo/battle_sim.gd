@@ -230,6 +230,8 @@ static func _living_centre(u: GameUnit) -> Variant:
 ## The core's `EPOCH_104_TWO_BEARERS` (acts.rs): from it the capture names the models that carry the Banner and the
 ## Musician; below it both ride the last model, as every record before it.
 const TWO_BEARERS_EPOCH := 104
+## Mirror of the core's `PENDING_EPOCH_TURNED_OVAL_BASE`: oval base turns are captured from this epoch on.
+const TURNED_OVAL_BASE_EPOCH := 240
 
 
 ## KIT-BEARER-NAME: the index in `u.models` of the model carrying `rule` (Banner or Musician) - the first whose equipment
@@ -334,6 +336,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 		var positions: Array = []
 		var wounds: Array = []
 		var radii: Array = []
+		var base_turns: Array = []
 		var kits: Array = []   # tray-exact S2: one _model_kit per living model, aligned with positions
 		# Arrivals S1: a unit still on the tray (Ambush reserve) enters the
 		# snapshot DORMANT — zero table presence (alive=0, so every existing
@@ -365,6 +368,8 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 				# holds the marker). Without this the sim's ring is a base
 				# radius too tight and it scores a rule the game does not have.
 				radii.append(SoloController.model_base_radius_m(m as ModelInstance))
+				if bool(u.unit_properties.get("base_is_oval", false)) and AiActRecorder.rules_epoch >= TURNED_OVAL_BASE_EPOCH:
+					base_turns.append(m.node.global_rotation.y)
 				kits.append(_model_kit(m as ModelInstance))
 		# NML-1073 S1: attachment as snapshot KEYS (not GameUnit refs — the plain-state
 		# encoder can't carry object references) — lets _spacing_fraction exempt a
@@ -409,7 +414,7 @@ static func capture(army: OPRArmyManager, objectives_provider: Callable = Callab
 			"fatigued": u.is_fatigued,
 			"activated": u.is_activated,
 			"casts": u.casts_current,
-		}.merged({"lends": u.pool.casts_current} if u.pool != null else {}).merged(AuraPicks.carried_entry(u))   # both only if held
+		}.merged({"lends": u.pool.casts_current} if u.pool != null else {}).merged(AuraPicks.carried_entry(u)).merged({"base_turns": base_turns} if not base_turns.is_empty() else {})   # each only if held
 		# AoF: Regiments pose from the tray's layout (`RegimentTray.core_pose`).
 		if not dormant and not positions.is_empty() and str(u.unit_properties.get("game_system", "")) == "aofr":
 			var raw_reg: Variant = army.regiments.get(u.unit_id) if army.regiments is Dictionary else null
@@ -521,7 +526,7 @@ static func mask_secret_for(mk: Dictionary, viewer: int) -> Dictionary:
 ## (positions as [x,y,z] full precision), plus one flattened STATIC "profile"
 ## per unit — the GameUnit-read data resolve()/score() close over (enumerated
 ## at _unit_profile below). One read per unit per call; no cache needed.
-const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "in_cover", "shaken", "fatigued",
+const _UNIT_DYNAMIC := ["alive", "wounds", "radii", "base_turns", "in_cover", "shaken", "fatigued",
 	"activated", "casts", "lends", "mods", "mods_base", "aircraft", "ambush_arrived_round",
 	"player", "morale_bonus", "dormant", "dormant_models", "dormant_wounds",
 	"earliest_arrival_round", "wound_frac",   # wound_frac: _apply_expected_wounds :1039/:1041
