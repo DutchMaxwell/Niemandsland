@@ -118,12 +118,12 @@ fn the_default_faces_the_nearest_living_enemy_unless_the_owner_declines() {
     let (mut st, statics) = line("aofr");
     st.positions[2] = vec![[0.5, 0.0, 0.0]; 2];
     let run = |st: &State| done(idle(st, &statics, PIVOT + 1, None));
-    for (x, z, deg) in [(1.5, 0.75, 63.0_f64), (0.75, 1.0, -27.0), (1.25, 0.75, 45.0)] {
+    for (x, z, said) in [(1.5, 0.75, "63.4"), (0.75, 1.0, "-26.6"), (1.25, 0.75, "45")] {
         st.positions[3] = vec![[x, 0.0, z]];
         let (after, lines) = run(&st);
         let turn = lines.iter().find(|l| l.rule == "shaken").unwrap();
-        assert_eq!(turn.text, format!("Shaken: Guard turns {deg} degrees and stays idle"));
-        assert_eq!(block(&after, 0).unwrap().facing_rad, deg.to_radians());
+        assert_eq!(turn.text, format!("Shaken: Guard turns {said} degrees and stays idle"));
+        assert!((block(&after, 0).unwrap().facing_rad - (x - 1.0_f64).atan2(z - 0.5)).abs() < 1e-9);
     }
     let (declined, lines) = done(idle(&st, &statics, PIVOT, Some("pivot:0")));
     assert_eq!(declined.regiment, st.regiment);
@@ -188,6 +188,34 @@ fn planning_and_seeded_recovery_turn_relative_to_the_current_facing_without_dice
     let (unchanged, lines) = done(idle(&st, &statics, PIVOT, None));
     assert_eq!(unchanged.positions, st.positions);
     assert!(!lines.iter().any(|l| l.rule == "shaken"));
+}
+
+/// The nearest enemy is the one with the smallest gap between the bases, not between the centres: a 25 mm base 5" straight
+/// ahead is 4.02" away, a 50 mm base 5.25" to the side only 3.77". The computer turns to the second, in planning and in
+/// play; an owner who says so stays.
+#[test]
+fn the_nearest_enemy_is_measured_from_base_to_base() {
+    let (mut st, statics) = line("aofr");
+    let inch = crate::IN2M;
+    let list = &mut Rc::get_mut(&mut st.profiles).unwrap().list;
+    for (v, mm) in [(2, 25.0), (3, 50.0)] {
+        (list[v].base_w_mm, list[v].base_d_mm) = (mm, mm);
+        Rc::make_mut(&mut st.radii)[v] = vec![mm / 2000.0; 2];
+    }
+    (st.positions[0], st.alive[0], st.wounds[0]) = (vec![[1.0, 0.0, 0.5]], 1, vec![1]);
+    (st.positions[1], st.alive[1]) = (vec![[0.2, 0.0, 0.2]], 1);
+    st.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [1.0, 0.0, 0.5125], frontage: 1, start_models: 1 });
+    (st.positions[2], st.alive[2]) = (vec![[1.0, 0.0, 0.5 + 5.0 * inch]], 1);
+    (st.positions[3], st.alive[3]) = (vec![[1.0 + 5.25 * inch, 0.0, 0.5]], 1);
+    let (stepped, lines) = done(idle(&st, &statics, PIVOT, None));
+    let action = crate::menu::Candidate::hold("a").action();
+    let planned = crate::sim::resolve_on_board(&statics, &st, &action, &Terrain::default(), seams(PIVOT)).unwrap();
+    for after in [&stepped, &planned] {
+        assert!((block(after, 0).unwrap().facing_rad.to_degrees() - 90.0).abs() < 1e-6, "{:?}", block(after, 0));
+    }
+    assert!(lines.iter().any(|l| l.text == "Shaken: Guard turns 90 degrees and stays idle"), "{lines:?}");
+    let (stayed, _) = done(idle(&st, &statics, PIVOT, Some("pivot:0")));
+    assert_eq!(stayed.regiment, st.regiment);
 }
 
 /// The line block with one enemy behind it: clear of it as it stands, within 1" of it turned a quarter.
