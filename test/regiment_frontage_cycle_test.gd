@@ -138,9 +138,15 @@ func test_cycle_no_op_when_only_one_live_model() -> void:
 	assert_int(tray.frontage).is_equal(1)
 
 
-func test_cycle_keeps_yaw_and_the_epoch_anchor(
-	epoch: int, test_parameters := [[199], [200]]
-) -> void:
+func test_cycle_keeps_yaw_and_centre_before_epoch_200() -> void:
+	_check_cycle_anchor(199)
+
+
+func test_cycle_keeps_yaw_and_front_from_epoch_200() -> void:
+	_check_cycle_anchor(200)
+
+
+func _check_cycle_anchor(epoch: int) -> void:
 	var previous := AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = epoch
 	var am := _army_manager()
