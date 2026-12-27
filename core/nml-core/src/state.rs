@@ -631,6 +631,10 @@ pub struct State {
     pub positions: Vec<Vec<[f64; 3]>>,
     pub wounds: Vec<Vec<i64>>,
     pub radii: Rc<Vec<Vec<f64>>>,
+    /// Per living model, its base's turn in radians (Godot's `rotation.y`), slot-aligned with
+    /// `positions`/`wounds`/`radii`. An EMPTY list for a unit, or a missing one, means every
+    /// model stands straight (0).
+    pub base_turns: Rc<Vec<Vec<f64>>>,
     /// Tray-exact series S1: per living model, what the table's `casualty_order`
     /// reads (`Kit`), slot-aligned with `positions`/`wounds`/`radii`. An EMPTY
     /// list means the state carried none (every record before the key), and so
