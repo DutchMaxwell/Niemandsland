@@ -27,9 +27,15 @@ const RELEASES_PAGE_URL: String = "https://github.com/DutchMaxwell/Niemandsland/
 ## Whether prereleases (the project's alpha/beta line) count as offerable updates.
 const INCLUDE_PRERELEASES: bool = true
 
+## Ask GitHub for the newest few releases only (the list is newest first).
+const RELEASES_PER_PAGE: int = 10
+
 ## Abort the request if the server has not answered within this many seconds, so a
 ## stalled connection can never keep the player waiting.
-const REQUEST_TIMEOUT_SECONDS: float = 8.0
+const REQUEST_TIMEOUT_SECONDS: float = 20.0
+
+## Wait this long before the single retry of a failed check.
+const RETRY_DELAY_SECONDS: float = 10.0
 
 ## GitHub rejects requests without a User-Agent; identify ourselves politely.
 const USER_AGENT: String = "Niemandsland-UpdateChecker"
@@ -58,7 +64,11 @@ signal update_available(latest_version: String, release_url: String, release_not
 # ===== Private state =====
 
 var _http: HTTPRequest
+var _retry_timer: Timer
 var _checking: bool = false
+var _menu_open: bool = false
+var _force: bool = false
+var _retry_used: bool = false
 
 # ===== Lifecycle =====
 
@@ -67,6 +77,11 @@ func _ready() -> void:
 	_http.timeout = REQUEST_TIMEOUT_SECONDS
 	add_child(_http)
 	_http.request_completed.connect(_on_request_completed)
+	_retry_timer = Timer.new()
+	_retry_timer.one_shot = true
+	_retry_timer.wait_time = RETRY_DELAY_SECONDS
+	_retry_timer.timeout.connect(_retry_request)
+	add_child(_retry_timer)
 	# Release 0925 option (b): a Windows install the 0.3.12.0 updater left without its core DLL heals once.
 	CoreSelfHeal.run(CoreSelfHeal.Ops.new(self), OS.get_name() == "Windows" and OS.has_feature("template"),
 			ClassDB.class_exists("NmlCore"))
@@ -84,7 +99,7 @@ func get_current_version() -> String:
 ## Kick off an asynchronous check. Never blocks; a newer release arrives via `update_available`.
 ## `force` ignores the user's opt-out (e.g. a manual "Check for updates" action).
 func check_for_updates(force: bool = false) -> void:
-	if _checking:
+	if _checking or (_retry_timer != null and not _retry_timer.is_stopped()):
 		return
 	if OS.has_feature("web"):
 		# Web/itch is always the latest deploy — nothing to check.
@@ -93,15 +108,19 @@ func check_for_updates(force: bool = false) -> void:
 		return
 	if _http == null:
 		return
-	var headers := PackedStringArray([
-		"User-Agent: %s" % USER_AGENT,
-		"Accept: application/vnd.github+json",
-		"X-GitHub-Api-Version: 2022-11-28",
-	])
-	var err := _http.request(RELEASES_API_URL, headers, HTTPClient.METHOD_GET)
-	if err != OK:
-		return  # the request could not start
-	_checking = true
+	_menu_open = true
+	_force = force
+	_retry_used = false
+	if _retry_timer != null:
+		_retry_timer.stop()
+	_send_request()
+
+
+## The player left the startup menu: stop the pending retry and ignore late answers.
+func cancel_menu_check() -> void:
+	_menu_open = false
+	if _retry_timer != null:
+		_retry_timer.stop()
 
 
 # ===== Preferences (persisted) =====
@@ -243,15 +262,57 @@ static func _compare_prerelease(a: PackedStringArray, b: PackedStringArray) -> i
 	return -1 if a.size() < b.size() else 1
 
 
+func _send_request() -> void:
+	_checking = true
+	var headers := PackedStringArray([
+		"User-Agent: %s" % USER_AGENT,
+		"Accept: application/vnd.github+json",
+		"X-GitHub-Api-Version: 2022-11-28",
+	])
+	var err := _request_releases(headers)
+	if err != OK:
+		_checking = false
+		_on_request_failed(err, 0)
+
+
+func _releases_url() -> String:
+	return "%s?per_page=%d" % [RELEASES_API_URL, RELEASES_PER_PAGE]
+
+
+func _request_releases(headers: PackedStringArray) -> int:
+	return _http.request(_releases_url(), headers, HTTPClient.METHOD_GET)
+
+
+func _retry_request() -> void:
+	if _retry_used or not _menu_open or _checking:
+		return
+	if not _force and not is_enabled():
+		return
+	_retry_used = true
+	print("update check: second try")
+	_send_request()
+
+
+func _on_request_failed(result: int, response_code: int) -> void:
+	print("update check failed: result %d, HTTP %d" % [result, response_code])
+	if _retry_used or not _menu_open or (not _force and not is_enabled()):
+		return
+	_retry_timer.start()
+
+
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	_checking = false
+	if not _menu_open:
+		return
 	if result != HTTPRequest.RESULT_SUCCESS:
-		return  # network error
+		_on_request_failed(result, response_code)
+		return
 	if response_code == HTTP_NOT_FOUND:
 		# Repository has no releases yet — nothing to offer.
 		return
 	if response_code != HTTP_OK:
-		return  # HTTP status other than 200/404
+		_on_request_failed(result, response_code)
+		return
 	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 	if not (parsed is Array):
 		return  # unexpected response format
