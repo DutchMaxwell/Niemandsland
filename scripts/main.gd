@@ -818,6 +818,7 @@ func _ready() -> void:
 	opr_army_manager.table = table
 	add_child(opr_army_manager)
 	opr_army_manager.table_system_changed.connect(func(_system: String) -> void: _apply_version_to_info_label())
+	opr_army_manager.table_system_changed.connect(func(_system: String) -> void: _refresh_cited_hints())
 
 	# Model caching (R2 download) progress — model_library is created in the manager's
 	# _ready above, so it exists now.
@@ -835,6 +836,7 @@ func _ready() -> void:
 	opr_army_manager.armies_cleared.connect(_solo_drop_ai_queues)
 	opr_army_manager.armies_cleared.connect(_solo_drop_mission_state.bind("the table was cleared"))   # …nor its mission
 	opr_army_manager.armies_cleared.connect(func() -> void: _solo_game_finished = false)   # …nor its result (a guest's clear too)
+	opr_army_manager.armies_cleared.connect(_refresh_cited_hints)
 
 	# Set army_manager reference on SaveManager for GameUnit serialization
 	save_manager.army_manager = opr_army_manager
@@ -4683,6 +4685,15 @@ func _solo_rules_system() -> String:
 	return RulesRegistry.normalize_system(str(army.game_system_abbrev))
 
 
+## The book and edition the table's hints name (CitedHints).
+func _hint_cite() -> String:
+	return OPRApiClient.rules_cite(_solo_rules_system())
+
+
+func _refresh_cited_hints() -> void:
+	CitedHints.refresh(self, _hint_cite())
+
+
 ## The table's game system: the value the table was set to, else the system of the first loaded list (lowest slot),
 ## else the default (PLAN_GAME_SYSTEM_SWITCH). Never "" - a caller can hand it straight to RulesRegistry / GameSystem.
 func _table_system() -> String:
@@ -8046,7 +8057,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
-	return ""
+	# A block's step is never asked twice: without an answer the core takes it ("" would be asked again).
+	return "auto" if id.begins_with("post_melee:") and options.size() >= 3 and str(options[2]) == "block" else ""
 
 
 ## P4.0-6: the answer on the choice's OWN machine. An AI unit (or the headless batch) keeps the core's
@@ -14252,8 +14264,8 @@ func _build_success_controls() -> void:
 	_modifier_value_label = HouseStyle.label("", HouseStyle.BODY)
 	_modifier_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_modifier_value_label.custom_minimum_size = Vector2(MODIFIER_VALUE_MIN_WIDTH, 0)
-	_modifier_value_label.tooltip_text = "Applied to every die. Natural 6 always succeeds," \
-		+ " natural 1 always fails (OPR Core Rules %s)." % OPRApiClient.rules_cite(_solo_rules_system())
+	CitedHints.bind(_modifier_value_label, "When counting successes on your roll, a natural 6 always succeeds" \
+		+ " and a natural 1 always fails (OPR Core Rules %s).", _hint_cite())
 	var stepper := HouseStyle.stepper([-1, 1], _modifier_value_label, _on_modifier_delta_pressed, "Modifier", true)
 	var modifier_row := HouseStyle.field_row("Modifier", stepper)
 	modifier_row.name = "ModifierRow"
@@ -14268,7 +14280,7 @@ func _build_reroll_row() -> void:
 		[DiceRules.RerollMode.FAILURES, "Fails", "Re-roll every die that failed the success target"],
 		[DiceRules.RerollMode.ONES, "1s", "Re-roll all natural 1s"],
 		[DiceRules.RerollMode.SIXES, "6s",
-			"Re-roll all natural 6s (OPR \"Bane\", %s: the target must re-roll unmodified Defense rolls of 6)" % OPRApiClient.rules_cite(_solo_rules_system())],
+			"Re-roll all natural 6s (OPR \"Bane\", %s: the target must re-roll unmodified Defense rolls of 6)"],
 		[DiceRules.RerollMode.ALL, "All", "Re-roll every die"],
 	]
 	var texts: Array = []
@@ -14279,7 +14291,10 @@ func _build_reroll_row() -> void:
 	for i: int in options.size():
 		var mode: int = options[i][0]
 		var btn := chips.get_child(i) as Button
-		btn.tooltip_text = options[i][2]
+		if mode == DiceRules.RerollMode.SIXES:
+			CitedHints.bind(btn, options[i][2], _hint_cite())
+		else:
+			btn.tooltip_text = options[i][2]
 		btn.disabled = true
 		btn.pressed.connect(_on_reroll_pressed.bind(mode))
 		_reroll_buttons[mode] = btn
@@ -15940,6 +15955,7 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 ## Guest side: the host dropped but the room is preserved. Wait for it to return (the
 ## host reclaims peer id 1 and re-syncs) instead of treating it as a full disconnect.
 func _on_host_paused() -> void:
+	network_manager.cancel_army_replacement()
 	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
 	GameMenu.set_status(network_status_label, "Host disconnected — waiting for reconnect…", HouseStyle.TONE_WARN)
 
@@ -16667,6 +16683,7 @@ func _on_load_completed(object_count: int) -> void:
 	# spawn and stayed empty after a save-load (UI handoff finding 4). Rebuild it from the restored units.
 	if unit_dock != null:
 		unit_dock.rebuild()
+	_refresh_cited_hints()   # a save without a system key names its system by its lists, after they are back
 	# A file replaces the table. Its units can reuse the previous table's IDs and round,
 	# so a discarded drag must not count as movement in a restarted activation.
 	if move_trails != null:
@@ -17262,6 +17279,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_solo_forget_drawn_sides()   # an earlier game's sides: the host's state says which there are now
 	save_manager._deserialize_game_state(state.get("game_state", {}))
 	_solo_restore_drawn_sides()
+	_refresh_cited_hints()
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	sync_scout_phase_overlay()
@@ -17489,13 +17507,15 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 			return
 		if not _army_import_allowed(player_id) or held != opr_army_manager.get_game_units_for_player(player_id):
 			return
+	# A second import must not clear the first one's busy flag while the host decides.
+	if network_manager != null and network_manager.awaiting_army_withdrawal():
+		return
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
 	if not _admit_list_system(army):
 		return   # a list of another game system than the table's: nothing stored, nothing spawned
-	# A Ready vote belongs to the old list. Withdraw it before even the first loading frame.
-	if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_local_ready():
-		network_manager.set_local_ready(false)
-		_update_game_phase_ui()
+	# A table still starting can reject a wrong system before it can announce the load to peers.
+	if network_manager == null:
+		return
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the
 	# player may play on, the refusal for online rooms and saves follows in 0.3.15. Same major.minor
 	# (3.5.3 on 3.5.1) says nothing. The rules version is the maps' own _meta.core_version, never a
@@ -17522,10 +17542,25 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# Tell other peers we are loading so their object move/edit input is gated meanwhile
 	# (mirrors begin_restore/end_restore; cleared on every exit below).
 	network_manager.broadcast_peer_busy(true)
+	# Withdraw before the first loading frame. Keep an occupied seat until the
+	# host confirms that it has not already spent the vote on the old army.
+	var accepted := true
+	if network_manager.is_multiplayer_active():
+		if not network_manager.is_host and _army_seat_taken(player_id):
+			accepted = await network_manager.withdraw_before_replacing_army()
+		elif network_manager.is_local_ready():
+			network_manager.set_local_ready(false)
+		_update_game_phase_ui()
 	# Let the overlay render BEFORE the (synchronous) spawn blocks the main thread, so it
 	# is visible from the start instead of only appearing once loading is done.
 	await get_tree().process_frame
 	await get_tree().process_frame
+
+	if not accepted:
+		network_manager.broadcast_peer_busy(false)
+		_army_panel.done(panel_holder)
+		_show_toast("The battle has started with your previous army." if not opr_army_manager.is_deployment_phase() else "Army unchanged. The host did not confirm the replacement.")
+		return
 
 	# Spawn the army on tray (position determined by player ID).
 	# Awaitable: on-demand models are downloaded up front before spawning.
@@ -17821,6 +17856,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	save_manager._restore_markers_after_load()
 	save_manager._restore_regiments_after_load()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
+	_refresh_cited_hints()   # after the spawned models register their units, so the resolved system sees them
 
 	_finish_army_stream(restore_gen, player_id)
 	print("[ArmySync] Army built for player_id=%d (%d units)" % [player_id, units.size()])
@@ -18601,7 +18637,7 @@ func _refresh_solo_panel() -> void:
 	solo_panel_box.add_child(points_advice)
 	var deploy_btn := Button.new()
 	deploy_btn.text = "Start Deployment"
-	deploy_btn.tooltip_text = "%s: the roll-off winner picks a table edge. Follow the mission's deployment phases or alternate one unit each, winner first. Scouts follow. The roll-off winner takes round 1's first turn." % OPRApiClient.rules_cite(_solo_rules_system())
+	CitedHints.bind(deploy_btn, "%s: the roll-off winner picks a table edge. Follow the mission's deployment phases or alternate one unit each, winner first. Scouts follow. The roll-off winner takes round 1's first turn.", _hint_cite())
 	deploy_btn.focus_mode = Control.FOCUS_NONE
 	deploy_btn.pressed.connect(_on_solo_deploy_pressed)
 	# Maintainer MP test: the guided deployment is a solo-game flow — in a multiplayer room
