@@ -106,3 +106,39 @@ fn the_computers_move_inside_the_roll_is_a_hold() {
     assert!(!run(ON - 1, 2.0).2, "an older game: a Rush does not shoot");
     assert!(!run(ON, 5.0).2, "beyond the roll");
 }
+
+/// A 4 x 4 board of 3" cells: a 3" tier east of x = 0 with a ladder in the row z -3..0. "a" stands 1" west of it, so a
+/// step 1" onto the tier is 2" of ground and 3" of ladder: 5" walked, as the drop's judge counts it.
+fn ladder() -> Game {
+    let (mut st, stats, _) = game(false);
+    st.positions[0] = vec![[-IN2M, 0.0, -1.5 * IN2M]];
+    st.positions[2] = vec![[5.0 * IN2M, 0.0, -1.5 * IN2M], [5.0 * IN2M, 0.0, -3.0 * IN2M]]; // "b" on the board, on the tier
+    (st, stats, crate::terrain::tier_board_for_test(4, 4, (0..16).map(|i| if i % 4 >= 2 { 3.0 } else { 0.0 }).collect(), vec![[5, 6]]))
+}
+
+#[test]
+fn a_climb_counts_toward_the_roll() {
+    let (st, stats, ground) = ladder();
+    for (roll, lines) in [(3.0, Vec::new()), (6.0, vec!["Bounding: Charger moves 5.0\" and still holds".to_string()])] {
+        let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
+        let placed = Placed { pose: None, at: vec![[IN2M, 0.0, -1.5 * IN2M]], trails: vec![] };
+        let intent = Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
+        let end = drive_charge_at(Seams { rules_epoch: ON, ..melee_seams() }, &stats, &st, &ground, vec![Begin, paid, placed, intent], |_, n| vec![6; n]);
+        assert_eq!(told(&end).0, lines, "roll {roll}");
+    }
+}
+
+#[test]
+fn the_computers_climb_counts_toward_the_roll() {
+    let (st, stats, ground) = ladder();
+    for (roll, lines) in [(1, 0), (3, 1)] {
+        // the recorded trace: faces plus a flat 2", so 3" and 5"
+        let traced = Some(vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: vec![roll], plus: 2 }]);
+        let act = crate::io::Action { kind: ADVANCE, unit: "a".into(), dest: Some([IN2M, 0.0, -1.5 * IN2M]), shoot: None, charge: None, patient: false, split: None, traced, teleport: None };
+        let (mut tray, mut rng) = (crate::dice::Tray::supplied(Vec::new()), crate::rng::GodotRng::new(0));
+        let seams = Seams { rules_epoch: ON, ..melee_seams() };
+        let (next, _) = crate::sim::resolve_stochastic_tray_on_board(&stats, &st, &act, &ground, seams, &mut rng, &mut tray).unwrap();
+        assert!((next.positions[0][0][0] / IN2M - 1.0).abs() < 0.1, "it climbed: {}", next.positions[0][0][0] / IN2M);
+        assert_eq!(tray.lines_upto(usize::MAX).iter().filter(|l| l.text.contains("still holds")).count(), lines, "roll {roll}");
+    }
+}

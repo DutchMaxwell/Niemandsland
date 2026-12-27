@@ -388,15 +388,13 @@ pub fn rush_shot_refusal(statics: &[UnitStatic], state: &State, si: usize, decla
 }
 
 /// Is the open placement of `t` a step inside the inches rolled at the start, so the unit still holds (`rolled_hold`)? The
-/// table asks it too: its sight and aim answers follow the Hold.
-pub fn stepped_on_hold(state: &State, si: usize, declared: i64, t: &[Input], rules_epoch: u32) -> bool {
+/// table asks it too: its sight and aim answers follow the Hold, and such a step refuses no shot.
+pub fn stepped_on_hold(state: &State, si: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> bool {
     let placed = t.iter().rev().find_map(|x| match x { Input::Placed { at, .. } => Some(at.len()), _ => None });
-    let whole = placed.and_then(|n| with_heroes(state, si, n, rules_epoch));
-    rolled_hold::step(state, si, declared, &whole.as_ref().unwrap_or(state).positions[si], t, rules_epoch).is_some()
+    let whole = placed.and_then(|n| with_heroes(state, si, n, seams.rules_epoch));
+    rolled_hold::step(whole.as_ref().unwrap_or(state), si, declared, t, seams, terrain).is_some()
 }
 
-/// Epoch-aware `rush_shot_refusal`: from `EPOCH_199_MARK_GRANTS` (199) an open post-Rush shot is also
-/// offered when an enemy carries a Quick Shot Mark (enforced per target when the shot intent names its target).
 pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], rules_epoch: u32) -> Option<String> {
     let placed = t.iter().rev().find_map(|input| match input {
         Input::Placed { at, .. } => Some(at.as_slice()),
@@ -405,7 +403,7 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
     // A Hero's trail can end back at its start. Compare the same models as step_recorded.
     let whole = placed.and_then(|p| with_heroes(state, si, p.len(), rules_epoch));
     let start = &whole.as_ref().unwrap_or(state).positions[si];
-    let kind = if rolled_hold::step(state, si, declared, start, t, rules_epoch).is_some() { HOLD } else { effective_kind(declared, start, placed) };
+    let kind = effective_kind(declared, start, placed);
     let profile = &statics[state.roster.profile[si]];
     if !rush_blocks_shooting(kind)
         || !crate::sim::rush_shooters(statics, state, si, rules_epoch).0.is_empty()
@@ -1695,7 +1693,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let start = at.map_or(&[][..], |i| whole.as_ref().unwrap_or(state).positions[i].as_slice());
     // A step inside the inches rolled at the start: the unit keeps its Hold and has moved (`activation::rolled_hold`).
     let stepped = at.filter(|_| teleport.is_none() && placed.is_some() && !t.contains(&Input::Exited))
-        .and_then(|i| rolled_hold::step(state, i, declared, start, t, seams.rules_epoch));
+        .and_then(|i| rolled_hold::step(whole.as_ref().unwrap_or(state), i, declared, t, seams, terrain));
     let kind = if stepped.is_some() { HOLD } else if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
