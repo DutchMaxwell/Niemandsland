@@ -341,6 +341,7 @@ class Run:
         self.redeploy_guest_only = False  # only the guest holds the rule, so it is asked before the host's gate ran
         self.redeploy_setup = False  # Re-Deployment before the start online: the sides take turns across machines
         self.regiment = False  # M4b: a core landing of the host's regiment reaches the guest's tray and members
+        self.regiment_wounds = ""
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
         self.proxy: StallProxy | None = None
         self.proxies: dict[str, StallProxy] = {}
@@ -380,7 +381,7 @@ class Run:
             proxied = (self.silence,)
         elif self.rejoin_race:
             proxied = ("host", "guest")  # one relay hiccup takes both links down
-        elif self.link_cut or self.guest_owed_cut:
+        elif self.link_cut or self.guest_owed_cut or self.regiment_wounds == "rejoin":
             proxied = ("host",)
         for role in proxied:
             self.proxies[role] = StallProxy(port)
@@ -397,6 +398,8 @@ class Run:
             timeout=40,
             clients=(host,),
         )
+        if self.regiment_wounds == "late":
+            self.command("host", "setup")
         guest = self._start_client("guest", urls["guest"], str(room))
         self.wait_value(
             "guest joined room",
@@ -435,8 +438,10 @@ class Run:
             "--seed",
             str(self.args.seed),
         ]
-        if self.link_cut or self.rejoin_race or self.guest_owed_cut:
+        if self.link_cut or self.rejoin_race or self.guest_owed_cut or self.regiment_wounds == "rejoin":
             cmd += ["--expect-link-cut"]
+        if self.regiment_wounds:
+            cmd += ["--regiment-wounds", self.regiment_wounds]
         if room:
             cmd += ["--code", room]
         if self.rules_online:
@@ -653,6 +658,9 @@ class Run:
             return
         if self.redeploy_setup:
             self.redeploy_setup_scenario()
+            return
+        if self.regiment_wounds:
+            self._regiment_wounds_scenario()
             return
         if self.regiment:
             self._regiment_landing_scenario()
@@ -1752,6 +1760,54 @@ class Run:
         pairs = [(host["tray"][:2], guest["tray"][:2])] + list(zip(host["members"], guest["members"]))
         return max(math.dist(a, b) for a, b in pairs)
 
+    def _regiment_wounds_scenario(self) -> None:
+        """Only the host forms the regiment. The guest rebuilds it from a full state on join or reconnect."""
+        self.wait_value("initial full state", self.guest_state_syncs, timeout=LINK_CUT_WAIT_S)
+        if self.regiment_wounds == "rejoin":
+            assert self.proxy is not None
+            self.command("host", "setup")
+            syncs = self.guest_state_syncs()
+            self.proxy.cut(LINK_CUT_S)
+            time.sleep(LINK_CUT_S)
+            self.proxy.restore()
+            self.wait_condition(
+                "full state after a real host reconnect",
+                lambda s: self.guest_state_syncs() > syncs and any(
+                    e["e"] in ("relay_reconnected", "host_rejoined") for e in s["host"]["link_events"]),
+                timeout=LINK_CUT_WAIT_S,
+            )
+        time.sleep(STATE_SYNC_SETTLE_S)
+
+        def matches(states: dict[str, dict], taken: int) -> bool:
+            for role in ("host", "guest"):
+                state = states.get(role, {})
+                block = self._unit(states, role, "mp2_reg_h1")
+                if not state.get("session_ready") or not state.get("watching"):
+                    return False
+                if block.get("frontage") != 5 or block.get("wounds_taken") != taken:
+                    return False
+                if [bool(p) for p in block["positions"]] != [True] * (10 - taken) + [False] * taken:
+                    return False
+            return True
+
+        before = self.wait_condition("ten models on both tables", lambda s: matches(s, 0))
+        self.command("host", "regiment_wound")
+        landed = self.wait_condition("one back-rank casualty on both tables", lambda s: matches(s, 1))
+        # A stale reply brought the casualty back after 12 seconds. Count from join through a fresh
+        # snapshot at least 15 seconds after both tables first agreed.
+        time.sleep(15)
+        self.command_both("snapshot")
+        after = self.wait_condition("fresh snapshots", lambda s: all(
+            state["last_seq"] == self.seq[role] for role, state in s.items()))
+        atomic_json(self.run_dir / "regiment-wounds.json", {"before": before, "landed": landed, "after": after})
+        counts = [{r: s[r]["reg_received"] for r in ("host", "guest")} for s in (before, landed, after)]
+        expected = {"host": {}, "guest": {"sync_regiment_wounds": 1}}
+        held = matches(after, 1)
+        result = f"regiment {self.regiment_wounds}, held after 15s={held}, received before/landed/after={counts}"
+        if not held or counts != [{"host": {}, "guest": {}}, expected, expected]:
+            raise HarnessFailure(result)
+        print(f"[mp2] PASS {result}")
+
     def _regiment_landing_scenario(self) -> None:
         """M4b: the host's AoF:R regiment moves through the core move door (as an AI Advance lands), then takes a wound;
         after each, the guest's tray and every member must stand within 1 mm of the host's. A forced mismatch then rewinds
@@ -2113,7 +2169,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--include-link-cut",
         action="store_true",
-        help="Also run step 23: the host's link is cut for LINK_CUT_S and restored (merge proof for #1866/#1867).",
+        help="Also run the host link cut and restore (#1866/#1867) and the late-join and rejoin regiment casualties.",
     )
     parser.add_argument(
         "--link-cut-only",
@@ -2154,12 +2210,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--include-regiment",
         action="store_true",
-        help="Also run M4b: a core landing of the host's regiment, a forced mismatch resend and a wound must match on the guest's table.",
+        help="Also run the regiment landing, mismatch resend and wound, plus casualties after late join and rejoin.",
     )
     parser.add_argument(
         "--regiment-only",
         action="store_true",
         help="Run only M4b, --repeat times: the regiment landing, mismatch resend and wound compared on both tables.",
+    )
+    parser.add_argument(
+        "--regiment-wounds",
+        choices=("late", "rejoin"),
+        help="Run only a regiment casualty after a late join or rejoin, checking both tables and traffic for 15s.",
     )
     parser.add_argument(
         "--include-one-core",
@@ -2251,7 +2312,7 @@ def main() -> int:
                  guest_answers_during_cut: bool = False, feat_marks: bool = False,
                  one_core: bool = False, game_system: bool = False, generated_board: str = "",
                  roll_off: bool = False, dangerous_alloc: bool = False, mission_reserves: bool = False,
-                 regiment: bool = False, vanguard: bool = False, ambush_redeploy: bool = False,
+                 regiment: bool = False, regiment_wounds: str = "", vanguard: bool = False, ambush_redeploy: bool = False,
                  redeploy_setup: bool = False, redeploy_guest_only: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = Run(args, run_dir)
@@ -2275,6 +2336,7 @@ def main() -> int:
         run.redeploy_guest_only = redeploy_guest_only
         run.generated_board = generated_board
         run.regiment = regiment
+        run.regiment_wounds = regiment_wounds
         try:
             print(f"[mp2] run {run_dir.name}: {run_dir}")
             run.start()
@@ -2343,6 +2405,12 @@ def main() -> int:
                 reference = run_once(root / f"second-wind-{number:02d}", False, reference)
             print(f"[mp2] RESULT PASS: second wind ({args.repeat} run(s))")
             return 0
+        if args.regiment_wounds:
+            for number in range(1, args.repeat + 1):
+                run_once(root / f"regiment-{args.regiment_wounds}-{number:02d}", False, None,
+                         regiment_wounds=args.regiment_wounds)
+            print(f"[mp2] RESULT PASS: regiment {args.regiment_wounds} ({args.repeat} run(s))")
+            return 0
         if args.regiment_only:
             for number in range(1, args.repeat + 1):
                 run_once(root / f"regiment-{number:02d}", False, None, regiment=True)
@@ -2400,6 +2468,9 @@ def main() -> int:
             run_once(root / "one-core-01", False, None, one_core=True)
         if args.include_regiment:
             run_once(root / "regiment-01", False, None, regiment=True)
+        if args.include_link_cut or args.include_regiment:
+            for join in ("late", "rejoin"):
+                run_once(root / f"regiment-{join}-01", False, None, regiment_wounds=join)
         if args.include_link_cut:
             run_once(root / "link-cut-01", False, None, link_cut=True)
         if args.guest_owed_cut:

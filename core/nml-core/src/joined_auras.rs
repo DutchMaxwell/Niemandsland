@@ -1,10 +1,10 @@
-//! GF / AoF army books 3.6.1, "<X> Aura": the bearer and its unit have X. The import hands the bare name to every member of a
+//! GF / AoF / AoF: Regiments army books 3.6.1, "<X> Aura": the bearer and its unit have X. The import hands the bare name to every member of a
 //! joined unit. Two things are left for every reader: some books know the rule under the aura's name only ("Precision Shooter
 //! Aura", "Rapid Charge Aura", "Increased Shooting Range Aura", "Thrust in Melee Aura"), and X ends with its last living bearer.
 //! A rule the item of one model gives is that model's too, in every game: it ends with the last living carrier. AoF: Regiments
-//! keeps its reading.
+//! reads them the same from `PENDING_EPOCH_AOFR_JOINED_AURA`.
 
-use crate::acts::{rule_on, EPOCH_199_MARK_GRANTS};
+use crate::acts::{rule_on, EPOCH_199_MARK_GRANTS, PENDING_EPOCH_AOFR_JOINED_AURA};
 use crate::rules::{book, Registries};
 use crate::unit::aura_gives;
 
@@ -40,14 +40,15 @@ impl Member {
     }
 }
 
-/// The rules `own` of `members[me]` as every reader takes them from `EPOCH_199_MARK_GRANTS`, each under the name the readers
-/// know; `None` = gone with its last bearer: a lent rule, or the aura of a fallen carrier. A lent name stays while a living member
-/// bears an aura that gives it. One the book has no row for is read under the aura's name; the bearer reads the aura already, and
-/// an Aura Channel row names what it gives.
+/// The rules `own` of `members[me]` as every reader takes them from `EPOCH_199_MARK_GRANTS` (AoF: Regiments from
+/// `PENDING_EPOCH_AOFR_JOINED_AURA`), each under the name the readers know; `None` = gone with its last bearer: a lent rule, or
+/// the aura of a fallen carrier. A lent name stays while a living member bears an aura that gives it. One the book has no row for
+/// is read under the aura's name; the bearer reads the aura already, and an Aura Channel row names what it gives.
 pub fn joined_aura_rules(
     reg: &mut Registries, system: &str, faction: &str, own: &[String], me: usize, members: &[Member], rules_epoch: u32,
 ) -> Vec<Option<String>> {
-    let on = rule_on(rules_epoch, EPOCH_199_MARK_GRANTS) && system != crate::regiment::REGIMENTS;
+    let on = rule_on(rules_epoch, EPOCH_199_MARK_GRANTS)
+        && (system != crate::regiment::REGIMENTS || rule_on(rules_epoch, PENDING_EPOCH_AOFR_JOINED_AURA));
     let joins = on && book(system).hero_aura_at(rules_epoch).joins;
     let Some(reader) = members.get(me).filter(|m| on && (m.alive || me == 0 && members.iter().any(|h| h.alive))) else { return own.iter().cloned().map(Some).collect() };
     reg.set_rules_epoch(rules_epoch);

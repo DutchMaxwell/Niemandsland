@@ -24,6 +24,9 @@ signal manifest_refreshed(model_count: int)
 var defer_refresh_until: Signal
 ## True only while the initial catalogue request is outstanding, including a failed fetch.
 var initial_refresh_pending := false
+## True once the live catalogue was applied. Only then does has_model() == false say that there is no miniature to
+## fetch; before that (offline, fetch failed) the key may simply not have arrived.
+var live_catalogue := false
 
 # === Constants ===
 
@@ -884,6 +887,7 @@ func _refresh_remote_manifest() -> void:
 			print("[ModelLibrary] MANIFEST OVERRIDE — applying local user://manifest_override.json (staged, offline)")
 			push_warning("[ModelLibrary] MANIFEST OVERRIDE — applying local user://manifest_override.json (staged, offline)")
 			apply_manifest_text(otext)
+			live_catalogue = true
 			manifest_refreshed.emit(_models.size())
 			return
 	# CI offline fixture: our own runners boot the real scene in every e2e suite (measured 107
@@ -923,6 +927,7 @@ func _refresh_remote_manifest() -> void:
 	if not defer_refresh_until.is_null():
 		await defer_refresh_until
 	apply_manifest_text(text)
+	live_catalogue = true
 	print("[ModelLibrary] live manifest applied: %d models" % _models.size())
 	manifest_refreshed.emit(_models.size())
 

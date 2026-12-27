@@ -15,7 +15,7 @@ const OLD: u32 = NEW - 1;
 /// A 25 mm square base (metres).
 const BASE: f64 = 0.025;
 /// Half the width and half the depth of a block of ten, five wide (metres).
-const HALF: [f64; 2] = [2.5 * BASE, BASE];
+pub(super) const HALF: [f64; 2] = [2.5 * BASE, BASE];
 /// The Charge band (inches).
 const BAND: f64 = 12.0;
 /// Our slack for "flush" (metres): a tenth of a millimetre.
@@ -23,7 +23,7 @@ const FLUSH_M: f64 = 1e-4;
 
 /// Units 0 (charger) and 1 (target) as `system` blocks of ten on 25 mm bases, five wide, the target at the board's centre
 /// facing +z, the charger's frame centre at `(x, z)` inches facing `deg`; units 2 and 3 parked far away, nobody joined.
-fn duel(system: &str, x_in: f64, z_in: f64, deg: f64) -> State {
+pub(super) fn duel(system: &str, x_in: f64, z_in: f64, deg: f64) -> State {
     let mut st = crate::sim::tests::four_unit_line();
     (st.attached, st.attached_to) = (std::rc::Rc::new(vec![Vec::new(); 4]), std::rc::Rc::new(vec![None; 4]));
     let mut list = st.profiles.list.clone();
@@ -50,11 +50,11 @@ fn put(st: &mut State, u: usize, x_in: f64, z_in: f64, deg: f64) {
     st.alive[u] = 10;
 }
 
-fn frame(centre: [f64; 2], deg: f64) -> Block {
+pub(super) fn frame(centre: [f64; 2], deg: f64) -> Block {
     Block { centre: [centre[0], 0.0, centre[1]], facing_rad: deg.to_radians(), frontage: 5, start_frontage: 5, half_extents: HALF }
 }
 
-fn slots(b: &Block) -> Vec<[f64; 3]> {
+pub(super) fn slots(b: &Block) -> Vec<[f64; 3]> {
     slot_offsets(&[[BASE, BASE]; 10], 5).into_iter().map(|l| b.to_world(l)).collect()
 }
 
@@ -102,7 +102,7 @@ fn a_flank_majority_ends_flush_on_that_flank() {
     assert_eq!(row.iter().filter(|front| !**front).count(), 3, "the setup: three of five in the flank arc");
     // the shuffle starts where the block came into contact: there it covers the whole flank already, so only the closing
     // turn is left (p.10: once the target is reached, pivot, then shuffle for the most frontage)
-    let met = crate::regiment_move::charge_reach(&st, 0, 1, Some(crate::regiment::Arc::FlankLeft), "a", BAND).unwrap().path.to;
+    let met = super::charge_reach::charge_reach(&st, 0, 1, Some(crate::regiment::Arc::FlankLeft), "a", BAND).unwrap().path.to;
     assert!(met.centre[2].abs() < HALF[0] - HALF[1], "the whole flank is covered at contact: {met:?}");
     assert_flush(&st, &frame([HALF[0] + HALF[1], met.centre[2]], -90.0), "left flank");
 }
@@ -154,32 +154,71 @@ fn fight(st: State, epoch: u32) -> (State, Vec<String>) {
 }
 
 /// `fight` with special rules on unit "b".
-fn fight_with(mut st: State, epoch: u32, rules: &[&str]) -> (State, Vec<String>) {
-    const NAMES: [&str; 3] = ["a", "b", "c"];
+fn fight_with(st: State, epoch: u32, rules: &[&str]) -> (State, Vec<String>) {
+    fight_on(st, epoch, rules, &board())
+}
+
+/// `fight_with` over ground `t`.
+fn fight_on(st: State, epoch: u32, rules: &[&str], t: &Terrain) -> (State, Vec<String>) {
+    fight_as(st, epoch, rules, t, false)
+}
+
+/// As `fight_on`; with `hero` unit 3 stands in the fight too, joined to the target.
+fn fight_as(st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool) -> (State, Vec<String>) {
+    fight_out(st, epoch, rules, t, hero, [None, None], |_, _, faces| {
+        let mut rolled = vec![1; faces];
+        if hero && faces == 11 {
+            rolled[10] = 6; // the test of the joined Hero passes, so he is left standing
+        }
+        rolled
+    })
+}
+
+/// `fight_with` where `face(kind, target)` names what every die of a roll shows; `placed` is the player's own drop of "a".
+pub(super) fn fight_rolling(st: State, epoch: u32, rules: &[&str], placed: Option<Input>, face: impl FnMut(&str, i64) -> u8) -> (State, Vec<String>) {
+    fight_asking(st, epoch, rules, placed, None, face)
+}
+
+/// `fight_rolling` where the table also names a question of the melee (`ask`), after the declaration.
+pub(super) fn fight_asking(st: State, epoch: u32, rules: &[&str], placed: Option<Input>, ask: Option<Input>, mut face: impl FnMut(&str, i64) -> u8) -> (State, Vec<String>) {
+    fight_out(st, epoch, rules, &board(), false, [placed, ask], |kind, target, faces| vec![face(kind, target); faces])
+}
+
+/// The fight behind all of these: `around` holds the inputs before and after the declaration, `roll(kind, target, faces)`
+/// the dice of one roll.
+fn fight_out(mut st: State, epoch: u32, rules: &[&str], t: &Terrain, hero: bool, around: [Option<Input>; 2], mut roll: impl FnMut(&str, i64, usize) -> Vec<u8>) -> (State, Vec<String>) {
+    const NAMES: [&str; 4] = ["a", "b", "c", "d"];
+    let n = if hero { 4 } else { 3 };
     let system = st.profiles.list[0].game_system.clone();
-    let models: Vec<usize> = st.positions[..3].iter().map(Vec::len).collect();
-    let list: Vec<Profile> = NAMES.iter().zip(&models).map(|(name, n)| serde_json::from_value(serde_json::json!({
+    let models: Vec<usize> = st.positions[..n].iter().map(Vec::len).collect();
+    let list: Vec<Profile> = NAMES[..n].iter().zip(&models).map(|(name, n)| serde_json::from_value(serde_json::json!({
         "unit_id": name, "name": name, "game_system": system, "quality": 4, "defense": 4, "tough": 1, "model_count": n,
         "wounds_max": vec![1; *n], "base_w_mm": 25.0, "base_d_mm": 25.0, "special_rules": if *name == "b" { rules } else { &[] },
         "weapons": [{"name": "Blade", "range": 0, "attacks": 1, "count": n}]
     })).unwrap()).collect();
     let (donor, _) = vr_charge_line(6.0);
-    let (positions, regiment) = (st.positions[..3].to_vec(), st.regiment[..3].to_vec());
+    let (positions, regiment) = (st.positions[..n].to_vec(), st.regiment[..n].to_vec());
     st = donor;
-    st.roster = Rc::new(Roster { keys: NAMES.map(String::from).to_vec(), index: NAMES.iter().enumerate().map(|(i, k)| (k.to_string(), i)).collect(), profile: vec![0, 1, 2] });
+    st.roster = Rc::new(Roster { keys: NAMES[..n].iter().map(|k| k.to_string()).collect(), index: NAMES[..n].iter().enumerate().map(|(i, k)| (k.to_string(), i)).collect(), profile: (0..n).collect() });
     st.profiles = Rc::new(Profiles { list: list.clone(), index: st.roster.index.clone() });
-    (st.player, st.attached, st.attached_to) = (vec![0, 1, 1], Rc::new(vec![vec![]; 3]), Rc::new(vec![None; 3]));
+    (st.player, st.attached, st.attached_to) = (vec![0, 1, 1, 1][..n].to_vec(), Rc::new(vec![vec![]; n]), Rc::new(vec![None; n]));
+    if hero {
+        Rc::make_mut(&mut st.attached)[1] = vec![3];
+        Rc::make_mut(&mut st.attached_to)[3] = Some(1);
+    }
     (st.positions, st.regiment, st.alive) = (positions, regiment, models.iter().map(|&n| n as _).collect());
     (st.wounds, st.radii) = (models.iter().map(|&n| vec![1; n]).collect(), Rc::new(models.iter().map(|&n| vec![BASE / 2.0; n]).collect()));
     let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
     let statics: Vec<UnitStatic> = list.iter().map(|p| UnitStatic::build_for(&mut reg, p, epoch)).collect();
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() });
-    let mut inputs = vec![Input::Begin, Input::Intent {
+    let intent = Input::Intent {
         kind: CHARGE, shoot: None, charge: Some("b".into()), split: None, no_step: true, no_defender_step: true, teleport: None,
-    }];
+    };
+    let [placed, ask] = around;
+    let mut inputs: Vec<Input> = std::iter::once(Input::Begin).chain(placed).chain([intent]).chain(ask).collect();
     loop {
-        match step_activation(&statics, &st, "a", &board(), seams, &inputs, true) {
-            ActStep::NeedRoll { faces, .. } => inputs.push(Input::Faces(vec![1; faces])),
+        match step_activation(&statics, &st, "a", t, seams, &inputs, true) {
+            ActStep::NeedRoll { faces, kind, target, .. } => inputs.push(Input::Faces(roll(kind, target, faces))),
             ActStep::Done { state, lines, .. } => return (state, lines.into_iter().map(|l| l.text).collect()),
             other => panic!("{other:?}"),
         }
@@ -224,7 +263,7 @@ fn dangerous_ground_is_read_leg_by_leg() {
     let mv = check(&st, 0, "A", end, Mode::Charge, BAND).expect("3\" ahead, a quarter turn, 4\" ahead");
     let crossed = |c: [f64; 2], he: f64| {
         let t = super::block_move::dangerous_board(c, [he; 2]);
-        let land = crate::mv::block::land(&st, &t, 0, &b, &mv, mv.path.to, BAND, NEW);
+        let land = crate::mv::block::land(&st, &t, 0, &b, &mv, (mv.path.to, mv.path.to), BAND, NEW);
         assert!((land.arc_in - 7.0).abs() < 1e-3, "3\" and 4\", nothing for the turn: {}", land.arc_in);
         land.dangerous.iter().any(|d| *d)
     };
@@ -233,14 +272,48 @@ fn dangerous_ground_is_read_leg_by_leg() {
     assert!(crossed([2.5 * IN2M, 3.0 * IN2M], 0.5 * IN2M), "on the second leg");
 }
 
-/// Another unit stands where the shuffle would end: the block closes up right beside it, still flush.
+/// Another unit stands where the shuffle would end: the block closes up right beside it, still flush. The target is
+/// Immobile; one that may move turns and slides instead, for the model the charger is short of.
 #[test]
 fn a_unit_in_the_way_of_the_shuffle_stops_it() {
     let mut st = duel("aofr", 2.5, 8.0, 180.0);
+    super::charge_ground::holding(&mut st);
     let lone = -1.5 * IN2M;
     (st.positions[2], st.regiment[2]) = (vec![[lone, 0.0, 2.0 * HALF[1]]], None);
     st.alive[2] = 1;
     assert_flush(&st, &frame([lone + BASE / 2.0 + HALF[0], 2.0 * HALF[1]], 180.0), "beside the other unit");
+}
+
+/// RED: the target that turns and slides makes a move of its own, and Dangerous ground under it is tested.
+#[test]
+fn a_target_that_slides_over_dangerous_ground_takes_its_test() {
+    let mut st = duel("aofr", 2.5, 8.0, 180.0);
+    let lone = -1.5 * IN2M;
+    (st.positions[2], st.regiment[2]) = (vec![[lone, 0.0, 2.0 * HALF[1]]], None);
+    st.alive[2] = 1;
+    let toll = |t: &Terrain| fight_on(st.clone(), NEW, &[], t).1.into_iter().filter(|l| l.contains("from dangerous terrain")).collect::<Vec<_>>();
+    assert_eq!(toll(&board()), Vec::<String>::new());
+    // beyond the target's right end, short of the charger
+    let patch = super::block_move::dangerous_board([3.6 * IN2M, -0.4 * IN2M], [0.3 * IN2M, 0.4 * IN2M]);
+    assert!(toll(&patch).iter().any(|l| l.starts_with("b takes")), "{:?}", toll(&patch));
+    let mut held = st.clone();
+    (held.positions[3], held.regiment[3], held.alive[3]) = (vec![[3.0 * BASE, 0.0, 0.5 * BASE]], None, 1);
+    // a target the test wipes out is neither struck nor strikes; a joined Hero who is left does both
+    let struck = |lines: &[String], who: &str| lines.iter().any(|l| l.starts_with(who));
+    let wiped = fight_on(st.clone(), NEW, &[], &patch).1;
+    assert!(!struck(&wiped, "a strikes") && !struck(&wiped, "b strikes"), "{wiped:?}");
+    let left = fight_as(held, NEW, &[], &patch, true).1;
+    assert!(struck(&left, "a strikes with Blade at d") && struck(&left, "d strikes with Blade at a"), "{left:?}");
+}
+
+/// A charge declared on the front of "b", where a rank of five ("c") an inch before it leaves no room for a flush block.
+pub(super) fn no_room_in_front() -> State {
+    let mut start = duel("aofr", 5.5, 8.0, 205.0);
+    let rank = Block { half_extents: [HALF[0], BASE / 2.0], ..frame([0.0, 2.5 * BASE], 0.0) };
+    start.regiment[2] = Some(RegimentPose { facing_rad: 0.0, anchor: rank.to_world([0.0, BASE / 2.0]), frontage: 5, start_models: 5 });
+    start.positions[2] = slot_offsets(&[[BASE, BASE]; 5], 5).into_iter().map(|l| rank.to_world(l)).collect();
+    start.alive[2] = 5;
+    start
 }
 
 /// A rank of five stands an inch before the target's front, so no block fits flush between them. The charger comes past it
@@ -248,11 +321,7 @@ fn a_unit_in_the_way_of_the_shuffle_stops_it() {
 /// so the charger hits its left flank, and the log names that side, not the front it was declared on.
 #[test]
 fn a_whole_charge_turns_the_target_or_hits_the_next_side() {
-    let mut start = duel("aofr", 5.5, 8.0, 205.0);
-    let rank = Block { half_extents: [HALF[0], BASE / 2.0], ..frame([0.0, 2.5 * BASE], 0.0) };
-    start.regiment[2] = Some(RegimentPose { facing_rad: 0.0, anchor: rank.to_world([0.0, BASE / 2.0]), frontage: 5, start_models: 5 });
-    start.positions[2] = slot_offsets(&[[BASE, BASE]; 5], 5).into_iter().map(|l| rank.to_world(l)).collect();
-    start.alive[2] = 5;
+    let start = no_room_in_front();
     let turn = "Charge: b turns to close up on a".to_string();
 
     let (after, log) = fight(start.clone(), NEW);

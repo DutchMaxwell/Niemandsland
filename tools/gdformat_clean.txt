@@ -76,6 +76,7 @@ test/regiment_save_test.gd
 test/regiment_tray_network_id_test.gd
 test/regiment_tray_test.gd
 test/regiment_wound_counter_test.gd
+test/regiment_wound_sync_test.gd
 test/rule_description_sync_test.gd
 test/solo_ai_slot_sync_test.gd
 test/solo_deploy_side_test.gd

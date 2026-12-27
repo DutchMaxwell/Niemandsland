@@ -72,6 +72,56 @@ func test_to_dict_stores_attachment_as_ids() -> void:
 	assert_str(JSON.stringify(hero_dict)).is_not_empty()
 
 
+func test_to_dict_keeps_parked_attachment_ids() -> void:
+	var host := _game_unit("H", "Squad")
+	host.unit_properties["attached_heroes"] = ["E"]
+	var hero := _game_unit("E", "Champion")
+	hero.unit_properties["attached_to"] = "H"
+
+	var host_dict := host.to_dict()
+	var hero_dict := hero.to_dict()
+
+	assert_array(host_dict["unit_properties"]["attached_heroes"]).contains(["E"])
+	assert_str(hero_dict["unit_properties"]["attached_to"]).is_equal("H")
+
+
+func test_parked_attachment_ids_survive_a_load() -> void:
+	var host := _game_unit("H", "Squad")
+	host.unit_properties["attached_heroes"] = ["E"]
+	var hero := _game_unit("E", "Champion")
+	hero.unit_properties["attached_to"] = "H"
+
+	var loaded_host := GameUnit.from_dict(JSON.parse_string(JSON.stringify(host.to_dict())))
+	var loaded_hero := GameUnit.from_dict(JSON.parse_string(JSON.stringify(hero.to_dict())))
+	var mgr := _mgr()
+	mgr.game_units["H"] = loaded_host
+	mgr.game_units["E"] = loaded_hero
+	var save_manager: SaveManager = auto_free(SaveManager.new())
+	save_manager.army_manager = mgr
+	save_manager._restore_hero_attachments_after_load()
+
+	assert_bool(loaded_hero.get_attached_to() == loaded_host).is_true()
+	assert_array(loaded_host.get_attached_heroes()).contains([loaded_hero])
+
+
+func test_to_dict_keeps_empty_attachment_text_empty() -> void:
+	var parked := _game_unit("P", "Squad")
+	parked.unit_properties["attached_to"] = ""
+	parked.unit_properties["attached_heroes"] = [""]
+
+	var dict := parked.to_dict()
+	assert_str(dict["unit_properties"]["attached_to"]).is_equal("")
+	assert_array(dict["unit_properties"]["attached_heroes"]).contains([""])
+
+
+func test_to_dict_without_hero_has_empty_attachment() -> void:
+	var lone := _game_unit("L", "Squad")
+
+	var dict := lone.to_dict()
+	assert_str(dict["unit_properties"]["attached_to"]).is_equal("")
+	assert_array(dict["unit_properties"]["attached_heroes"]).is_empty()
+
+
 func test_restore_hero_attachments_resolves_ids() -> void:
 	var mgr := _mgr()
 	var host := _game_unit("H", "Squad")

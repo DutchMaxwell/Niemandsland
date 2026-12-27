@@ -322,6 +322,13 @@ func test_shape_for_model_missing_node_returns_null() -> void:
 	assert_object(SeparationChecker.shape_for_model(model)).is_null()
 
 
+func test_shape_for_model_returns_null_after_leaving_the_table() -> void:
+	var model := ModelInstance.new()
+	model.node = _model_node(Vector3.ZERO)
+	remove_child(model.node)
+	assert_object(SeparationChecker.shape_for_model(model)).is_null()
+
+
 # ===== Retreat-ruler witness points (nearest_edge_points) =====
 ## The ruler LABEL must always agree with the distance math, so gap_inches ==
 ## edge_distance for every shape kind; the witness SEGMENT reproduces that gap exactly
