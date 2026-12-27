@@ -210,3 +210,65 @@ fn a_joined_hero_without_the_rule_never_takes_the_pool_or_bearer() {
     assert_eq!(bearer(&st, 1, E), None, "the Hero is not the group's bearer");
     assert_eq!(st.casts[1], 2, "the Hero's own tokens stay apart from the group's pool");
 }
+
+#[test]
+fn a_passenger_keeps_its_bearer_pool_and_lock_through_a_round_change_and_disembark() {
+    let mut st = board("aof");
+    st.positions[0].clear();
+    st.wounds[0] = vec![1, 1, 1];
+    st.alive[0] = 3;
+    st.casts[0] = 2;
+    st.caster_bearer[0] = Some(1);
+    st.caster_committed[0] = true;
+    let mut loaded = reload(&st, "aof", E, false);
+    let plain = plain_of(&loaded);
+    assert_eq!(plain["units"]["a"]["caster_bearer"], serde_json::json!(1), "the writer saves the passenger's bearer");
+    assert_eq!(plain["units"]["a"]["caster_committed"], serde_json::json!(true), "and its lock");
+    crate::rollout::round_start_refresh(&statics("aof"), &mut loaded, 0);
+    assert_eq!(bearer(&loaded, 0, E), Some(1), "a passenger keeps its bearer through the round change");
+    assert_eq!(loaded.casts[0], 3, "the round's balance is the living models, not zero");
+    assert!(committed(&loaded, 0, E), "the lock survives");
+    let plain = plain_of(&loaded);
+    assert_eq!(plain["units"]["a"]["caster_bearer"], serde_json::json!(1), "the round writer keeps the bearer");
+    loaded.positions[0] = vec![[0.0, 0.0, 0.0], [0.05, 0.0, 0.0], [0.10, 0.0, 0.0]];
+    sync(&mut loaded, 0, E);
+    let out = reload(&loaded, "aof", E, false);
+    assert_eq!(bearer(&out, 0, E), Some(1), "disembarked, the same model is still the bearer");
+    assert_eq!(out.casts[0], 3);
+    assert!(committed(&out, 0, E));
+    let old = reload(&st, "aof", E - 1, false);
+    assert_eq!(old.caster_bearer[0], Some(1), "at 245 the old reading stays on the unit");
+    assert_eq!(old.casts[0], 2);
+}
+
+#[test]
+fn a_passenger_without_the_caster_fields_takes_the_first_living_slot() {
+    let mut st = board("aof");
+    st.positions[0].clear();
+    st.wounds[0] = vec![1, 1, 1];
+    st.alive[0] = 3;
+    st.casts[0] = 2;
+    let mut loaded = reload(&st, "aof", E, true);
+    assert_eq!(bearer(&loaded, 0, E), Some(0), "a passenger with no fields still gets its default bearer");
+    assert_eq!(loaded.casts[0], 2, "the pool does not retire");
+    assert!(!committed(&loaded, 0, E));
+    let plain = plain_of(&loaded);
+    assert_eq!(plain["units"]["a"]["caster_bearer"], serde_json::json!(0));
+    loaded.positions[0] = vec![[0.0, 0.0, 0.0], [0.05, 0.0, 0.0], [0.10, 0.0, 0.0]];
+    sync(&mut loaded, 0, E);
+    let out = reload(&loaded, "aof", E, false);
+    assert_eq!(bearer(&out, 0, E), Some(0), "out of the transport the default bearer stands");
+    assert_eq!(out.casts[0], 2);
+}
+
+#[test]
+fn a_mage_council_regiment_is_a_caster_group_at_246() {
+    let st = board("aofr");
+    let loaded = reload(&st, "aofr", E, false);
+    assert!(unit_eligible(&loaded, 0, E), "aofr is a Caster Group book");
+    assert_eq!(bearer(&loaded, 0, E), Some(0), "a Mage Council has its bearer like the other books");
+    assert_eq!(loaded.casts[0], 4);
+    let old = reload(&st, "aofr", E - 1, false);
+    assert!(!unit_eligible(&old, 0, E - 1), "below 246 the book is unchanged");
+    assert_eq!(old.casts[0], 4);
+}

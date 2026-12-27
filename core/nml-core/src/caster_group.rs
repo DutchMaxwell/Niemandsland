@@ -9,10 +9,10 @@ use crate::state::{Profile, State};
 
 pub(crate) const CLEARED: usize = usize::MAX;
 
-/// Whether `profile` is a Caster Group unit this rule reads: `gf` or `aof` only, from the pending epoch on.
+/// Whether `profile` is a Caster Group unit this rule reads: `gf`, `aof` or `aofr`, from the pending epoch on.
 pub fn eligible(profile: &Profile, rules_epoch: u32) -> bool {
     rule_on(rules_epoch, PENDING_EPOCH_CASTER_GROUP)
-        && matches!(book(&profile.game_system).system, "gf" | "aof")
+        && matches!(book(&profile.game_system).system, "gf" | "aof" | "aofr")
         && has_special_rule(&profile.special_rules, "Caster Group")
 }
 
@@ -22,8 +22,15 @@ pub fn unit_eligible(state: &State, unit: usize, rules_epoch: u32) -> bool {
 }
 
 fn alive_slot(state: &State, unit: usize, slot: usize) -> bool {
-    slot < state.positions.get(unit).map_or(0, Vec::len)
-        && state.wounds.get(unit).and_then(|w| w.get(slot)).is_none_or(|&w| w > 0)
+    if let Some(w) = state.wounds.get(unit).filter(|w| !w.is_empty()) {
+        return w.get(slot).is_some_and(|&w| w > 0);
+    }
+    slot < state.alive.get(unit).copied().unwrap_or(0).max(0) as usize
+}
+
+fn slot_count(state: &State, unit: usize) -> usize {
+    state.wounds.get(unit).filter(|w| !w.is_empty())
+        .map_or_else(|| state.alive.get(unit).copied().unwrap_or(0).max(0) as usize, Vec::len)
 }
 
 /// The live caster bearer of `unit`, or `None` when the unit is not eligible or its last model has fallen.
@@ -46,7 +53,8 @@ pub fn sync(state: &mut State, unit: usize, rules_epoch: u32) {
     if state.caster_committed.len() <= unit {
         state.caster_committed.resize(unit + 1, false);
     }
-    if state.positions.get(unit).is_none_or(|p| p.is_empty()) {
+    let living = (0..slot_count(state, unit)).find(|&slot| alive_slot(state, unit, slot));
+    if living.is_none() {
         state.caster_bearer[unit] = None;
         if let Some(c) = state.casts.get_mut(unit) {
             *c = 0;
@@ -54,7 +62,7 @@ pub fn sync(state: &mut State, unit: usize, rules_epoch: u32) {
         return;
     }
     let cur = state.caster_bearer[unit].filter(|&slot| slot == CLEARED || alive_slot(state, unit, slot));
-    state.caster_bearer[unit] = cur.or_else(|| (0..state.positions[unit].len()).find(|&slot| alive_slot(state, unit, slot)));
+    state.caster_bearer[unit] = cur.or(living);
 }
 
 /// Lock the bearer on this group's first committed cast attempt (its cast die is rolled), even if it fails.
@@ -80,10 +88,32 @@ pub fn committed(state: &State, unit: usize, rules_epoch: u32) -> bool {
     unit_eligible(state, unit, rules_epoch) && state.caster_committed.get(unit).copied().unwrap_or(false)
 }
 
-/// Shift the bearer past a model removed from `unit` at `removed`; a bearer removed there is left for `sync` to replace.
+/// Shift the bearer past a model removed from `unit` at `removed`; a bearer removed there hands over at once (or the
+/// pool retires with the last model) from the pending epoch on. Every removal passes through `State::kit_remove`.
 pub fn compact(state: &mut State, unit: usize, removed: usize) {
     if let Some(entry) = state.caster_bearer.get_mut(unit) {
         *entry = entry.and_then(|s| if s == CLEARED { Some(s) } else if s == removed { None } else { Some(s - usize::from(s > removed)) });
+    }
+    if !rule_on(state.command_epoch, PENDING_EPOCH_CASTER_GROUP) || !unit_eligible(state, unit, state.command_epoch) {
+        return;
+    }
+    let remaining = state.wounds.get(unit).filter(|w| !w.is_empty()).map_or_else(
+        || state.alive.get(unit).copied().unwrap_or(1).saturating_sub(1) as usize, Vec::len);
+    let living = (0..remaining).find(|&slot| alive_slot(state, unit, slot));
+    if living.is_none() {
+        if let Some(entry) = state.caster_bearer.get_mut(unit) {
+            *entry = None;
+        }
+        if let Some(c) = state.casts.get_mut(unit) {
+            *c = 0;
+        }
+        return;
+    }
+    let cur = state.caster_bearer.get(unit).copied().flatten();
+    if !matches!(cur, Some(CLEARED)) && !cur.is_some_and(|slot| alive_slot(state, unit, slot)) {
+        if let Some(entry) = state.caster_bearer.get_mut(unit) {
+            *entry = living;
+        }
     }
 }
 
