@@ -17820,7 +17820,28 @@ fn resolve_with(
     }
     // E1 (`EPOCH_76_MOVE_FIXES`): the move that ran spends the Great Musician +1" (the band above already rode it).
     // Below 76 the row stays and rides every later move, the frozen replay reading.
-    // A Hold that stepped its rolled inches spends no move row.
+    // The computer's own move is judged as a player's: inside the rolled inches it is a Hold with that step.
+    // A move without a planned way is measured by the drop's judge, as a player's is; a planned one holds that sum already.
+    let straight = || {
+        // The judge only adds to the straight line and builds the board's ledges anew: ask it when a roll could keep a Hold.
+        let far = next.positions[si].iter().zip(&state.positions[si]).map(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) / IN2M).fold(0.0, f64::max);
+        if !crate::activation::rolled_hold::within_roll(kind, far, bounding_in, seams.rules_epoch) { return far; }
+        let drop = crate::activation::Drop { mode: kind, placed: next.positions[si].clone(), ..Default::default() };
+        let ground = match cover { Cover::Board(t) if t.is_valid() => t, _ => &Terrain::default() };
+        crate::activation::rolled_hold::walked_in(state, si, &drop, seams, ground)
+    };
+    let own_move = moved && dice.as_ref().is_none_or(|d| d.0.placed().is_none());
+    let walked = if own_move { landing.as_ref().map_or_else(straight, |l| l.arc_in) } else { 0.0 };
+    let kind = if own_move && crate::activation::rolled_hold::within_roll(kind, walked, bounding_in, seams.rules_epoch) {
+        if let Some((tray, _)) = dice.as_mut() {
+            let rule = statics[pi_r].bounding_place.as_ref().map_or("Bounding", |s| s.name.as_str());
+            let line = format!("{rule}: {} moves {walked:.1}\" and still holds", statics[pi_s].name);
+            say_rule(tray, "bounding", next.player[si], || line);
+        }
+        HOLD
+    } else {
+        kind
+    };
     if moved && !(kind == HOLD && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD)) && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
         spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));

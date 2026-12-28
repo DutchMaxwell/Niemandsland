@@ -42,12 +42,17 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
         Mode::Charge => al.charge + rolled,
     };
     let named = target.map(|v| (v, al.charge_reach(rolled, PLAYER_DROP_SLACK_IN)));
-    follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named)
+    // The rolled step a Hold keeps (`activation::rolled_hold`) may come with a turn as wide as a Hold's.
+    let stepping = matches!(mode, Mode::Advance | Mode::Rush) && block(state, u).is_some_and(|b| trace.iter().all(|p| {
+        let went_in = (p.centre[0] - b.centre[0]).hypot(p.centre[2] - b.centre[2]) / crate::IN2M;
+        crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, went_in, rolled, state.command_epoch)
+    }));
+    follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named, stepping)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [f64; 2], mode: Mode,
-               band_in: f64, trace: &[Pose], target: Option<(usize, f64)>) -> Result<Preview, &'static str> {
+               band_in: f64, trace: &[Pose], target: Option<(usize, f64)>, stepping: bool) -> Result<Preview, &'static str> {
     let rules_epoch = state.command_epoch;
     let since = if target.is_some() { acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN } else { acts::PENDING_EPOCH_AOFR_BLOCK_MOVE };
     if !acts::rule_on(rules_epoch, since) { return Err("block movement is unavailable at this rules epoch"); }
@@ -63,10 +68,10 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
     }
     let seams = Seams { rules_epoch, ..Seams::default() };
     let full = if mode == Mode::Hold { 0. } else { band_in };
-    let turn = if mode == Mode::Hold { std::f64::consts::PI } else { MOVE_TURN_RAD };
+    let turn = if mode == Mode::Hold || stepping { std::f64::consts::PI } else { MOVE_TURN_RAD };
     let quick = mode == Mode::Rush && acts::rule_on(rules_epoch, acts::PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH)
         && crate::sim::has_quick_shot(us, state, u);
-    let band = |reach| if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
+    let band = |reach| if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if stepping { Band::Stepping(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
     let table = Obb { c: [0.; 2], he: half_m, yaw: 0., kind: crate::terrain::NONE, slabs: Vec::new() };
     // A pure pivot has no walking leg. Test the bases where the next leg would start,
     // with the same per-member exemptions and Hero epoch as block_terrain.
@@ -167,7 +172,7 @@ mod tests {
             cell_params: CellParams { table_size_feet: [6., 4.], grid_size_inches: 3., inches_to_meters: IN2M, ..Default::default() },
             ..Default::default()
         });
-        super::follow(st, 0, &us, &terrain, [1.; 2], mode, 6., poses, target)
+        super::follow(st, 0, &us, &terrain, [1.; 2], mode, 6., poses, target, false)
     }
 
     #[test]
@@ -175,12 +180,25 @@ mod tests {
         let st = board();
         let us = crate::unit::UnitStatic::build(&mut Default::default(), st.profile(0));
         let turn = |deg, half| super::follow(&st, 0, &us, &crate::terrain::Terrain::absent(),
-            [half, 1.], Mode::Hold, 0., &[pose(0., 0., deg)], None).unwrap();
+            [half, 1.], Mode::Hold, 0., &[pose(0., 0., deg)], None, false).unwrap();
         for deg in [-90., 90., 180.] {
             assert!(turn(deg, 0.015).reason.is_some(), "corner leaves during {deg} degrees");
             assert!(turn(deg, 0.0125 * 2_f64.sqrt()).reason.is_none());
         }
         assert!(turn(5., 0.015).reason.is_none());
+    }
+
+    /// A step inside the rolled inches may come with a turn past 90 degrees; past the roll the Advance's 90 hold.
+    #[test]
+    fn a_rolled_step_may_turn_as_wide_as_a_hold() {
+        let mut st = board();
+        st.command_epoch = crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD;
+        let statics = vec![crate::unit::UnitStatic::default(); 4];
+        let go = |rolled, poses: &[Pose]| super::preview(&st, 0, &statics, &crate::terrain::Terrain::absent(), [1.; 2],
+            Mode::Advance, rolled, poses, None, Default::default()).unwrap().reason;
+        let stepped = [pose(0., 1., 0.), pose(0., 1., 135.)];
+        assert_eq!(go(2., &stepped), None);
+        assert!(go(0., &stepped).is_some(), "without a roll the Advance turns 90 at most");
     }
 
     #[test]

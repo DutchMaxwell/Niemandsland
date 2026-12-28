@@ -37,6 +37,8 @@ pub enum Band {
     Cumbersome(f64),
     /// A unit with Quick Shot: its Rush may go sideways or back too (AoF: Regiments army books 3.6.1, Quick Shot).
     Quick(f64),
+    /// The rolled step a Hold keeps (`activation::rolled_hold`): the block may turn by as much as a Hold turns, 180 degrees.
+    Stepping(f64),
     Immobile,
 }
 
@@ -110,7 +112,7 @@ fn decompose_within(from: Pose, to: Pose, mode: Mode, band_in: Band, eps_m: f64,
         Band::Immobile if mode != Hold => return Err(Immobile),
         Band::Immobile => 0.0,
         Band::Cumbersome(_) if matches!(mode, Rush | Charge) => return Err(Cumbersome),
-        Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) => n,
+        Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) | Band::Stepping(n) => n,
     };
     let [x, y, z] = from.centre;
     let (dx, dz) = (to.centre[0] - x, to.centre[2] - z);
@@ -125,7 +127,8 @@ fn decompose_within(from: Pose, to: Pose, mode: Mode, band_in: Band, eps_m: f64,
         let still = Legs { dir: [0.0; 2], first_m: 0.0, second_m: 0.0 };
         return if dx.hypot(dz) <= eps_m { Ok((path(from.centre, 0.0), still)) } else { Err(HoldTranslation) };
     }
-    if turn_rad.abs() > MOVE_TURN_RAD + eps_rad {
+    let widest = if matches!(band_in, Band::Stepping(_)) { std::f64::consts::PI } else { MOVE_TURN_RAD };
+    if turn_rad.abs() > widest + eps_rad {
         return Err(PivotLimit);
     }
 
@@ -821,7 +824,7 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
             return Err(format!("{name}: ends {gap_in:.2}\" from {other} - never within 1\" of another unit unless charging"));
         }
     }
-    let limit = if mode == Mode::Hold { 180 } else { 90 };
+    let (mode, limit) = if mode == Mode::Hold || matches!(band, Band::Stepping(_)) { (Mode::Hold, 180) } else { (mode, 90) };
     let lines = (path.turn_rad != 0.0).then(|| format!("Pivot: {name} turns {:.0} degrees ({mode:?}: up to {limit})", path.turn_rad.abs().to_degrees()));
     swept.extend(ends);
     Ok(BlockMove { path, placed, legs, lines: lines.into_iter().collect(), stages, rects: swept })
@@ -853,7 +856,7 @@ pub fn charge_reach(state: &State, charger: usize, target: usize, side: Option<A
     let b = block(state, charger).ok_or_else(|| format!("{name}: not a regiment block"))?;
     let from = Pose::from(&b);
     decompose(from, from, Mode::Charge, band).map_err(refuse)?; // a unit that may not Charge at all
-    let reach_m = match band { Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) => n * IN2M, Band::Immobile => 0.0 };
+    let reach_m = match band { Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) | Band::Stepping(n) => n * IN2M, Band::Immobile => 0.0 };
 
     // the charger's outline in its tray's frame, and at any pose
     let bases: Vec<Obb> = moved_bases(state, charger).into_iter().map(|(p, he)| { let l = b.to_local(p); rect([l[0], 0.0, l[1]], he, 0.0) }).collect();

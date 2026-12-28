@@ -141,12 +141,14 @@ func test_120_degrees_and_then_a_step_is_refused() -> void:
 	assert_bool(_t.toast_shows("up to 90")).override_failure_message(_said() + _t.toast_text()).is_true()
 
 
-## Bounding: a turn and a step inside the rolled inches are still a Hold, so a Rush shoots. Before 250 it is a Rush.
-func test_a_bounding_block_turns_steps_and_still_shoots(epoch: int, holds: bool, test_parameters := [[250, true], [249, false]]) -> void:
-	await _table(60.0, {}, ["Bounding"], false, 12.0, epoch)
+## Bounding: a turn and a step inside the rolled inches are still a Hold, so a Rush shoots, also after a turn past 90
+## degrees. Before 250 it is a Rush.
+func test_a_bounding_block_turns_steps_and_still_shoots(degrees: int, epoch: int, holds: bool,
+		test_parameters := [[60, 250, true], [120, 250, true], [60, 249, false]]) -> void:
+	await _table(float(degrees), {}, ["Bounding"], false, 12.0, epoch)
 	assert_float(CoreActivation.rolled_inches(_block)).override_failure_message("nothing rolled\n" + _said()).is_greater_equal(2.0)
 	Flow.set_mode(_t.main, ObjectManager.MovementCap.RUSH)
-	await _cursor_turn(60.0)
+	await _cursor_turn(float(degrees))
 	var was := _tray.global_position
 	await _drag(Vector3(sin(_tray.rotation.y), 0, cos(_tray.rotation.y)) * 0.8 * INCH)
 	assert_float(_tray.global_position.distance_to(was) / INCH).override_failure_message(_said() + _t.toast_text()).is_equal_approx(0.8, 0.1)

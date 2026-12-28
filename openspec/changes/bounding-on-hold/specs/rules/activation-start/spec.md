@@ -11,8 +11,8 @@ rule.
 - **THEN** it counts as a Hold: it can still fire past the wall as a holding unit, and it has moved this round
 
 #### Scenario: A block that turns and steps
-- **WHEN** a Regiments block with Bounding turns 90 degrees on the spot and walks 1 inch on a roll of 2
-- **THEN** it counts as a Hold and has moved this round
+- **WHEN** a Regiments block with Bounding turns on the spot and walks 1 inch on a roll of 2
+- **THEN** it counts as a Hold and has moved this round, also when the turn is past 90 degrees
 
 ### Requirement: How a rolled activation move is measured
 The distance SHALL be the walked path, climbs and paid drops included, not the straight line, and up to 0.1 inches over

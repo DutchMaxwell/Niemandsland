@@ -16,7 +16,7 @@ pub(crate) fn walked_in(state: &State, u: usize, drop: &Drop, seams: Seams, terr
         let centre = [pose.anchor[0] - s * deep, block.centre[1], pose.anchor[2] - c * deep];
         if (centre[0] - block.centre[0]).hypot(centre[2] - block.centre[2]) <= DROP_FLOOR_IN * INCHES_TO_METERS { return 0.0; } // a turn on the spot
         let (to, legs) = (crate::regiment_move::Pose { centre, facing_rad: pose.facing_rad }, crate::regiment_move::Mode::Advance);
-        return crate::regiment_move::check(state, u, "", to, legs, 1e9).map_or(f64::INFINITY, |m| m.path.distance_in);
+        return crate::regiment_move::check(state, u, "", to, legs, crate::regiment_move::Band::Stepping(1e9)).map_or(f64::INFINITY, |m| m.path.distance_in);
     }
     if state.positions[u].len() != drop.placed.len() { return f64::INFINITY; }
     super::walk_models(state, u, "", None, seams, terrain, drop, &mut Walk::default()).map_or(f64::INFINITY, |w| w.x)

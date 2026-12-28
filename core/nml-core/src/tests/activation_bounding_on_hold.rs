@@ -89,6 +89,24 @@ fn there_and_back_costs_the_way() {
     }
 }
 
+/// The computer's own move is judged as a player's: a Rush inside the roll is a Hold that may shoot.
+#[test]
+fn the_computers_move_inside_the_roll_is_a_hold() {
+    let (st, stats, ground) = game(false);
+    let run = |epoch: u32, to: f64| {
+        let traced = Some(vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: vec![2], plus: 0 }]);
+        let act = crate::io::Action { kind: RUSH, unit: "a".into(), dest: Some([-to * IN2M, 0.0, 0.0]), shoot: Some("b".into()), charge: None, patient: false, split: None, traced, teleport: None };
+        let (mut tray, mut rng) = (crate::dice::Tray::seeded(7), crate::rng::GodotRng::new(0));
+        let seams = Seams { rules_epoch: epoch, moved_shoot: true, ..melee_seams() };
+        let (next, shot) = crate::sim::resolve_stochastic_tray_on_board(&stats, &st, &act, &ground, seams, &mut rng, &mut tray).unwrap();
+        ((next.positions[0][0][0] / IN2M).abs(), next.moved_round[0] == next.round, shot.volley_fired)
+    };
+    let (walked, moved, fired) = run(ON, 2.0);
+    assert!((walked - 2.0).abs() < 0.01 && moved && fired, "{walked} {moved} {fired}");
+    assert!(!run(ON - 1, 2.0).2, "an older game: a Rush does not shoot");
+    assert!(!run(ON, 5.0).2, "beyond the roll");
+}
+
 /// A 4 x 4 board of 3" cells: a 3" tier east of x = 0 with a ladder in the row z -3..0. "a" stands 1" west of it, so a
 /// step 1" onto the tier is 2" of ground and 3" of ladder: 5" walked, as the drop's judge counts it.
 fn ladder() -> Game {
@@ -107,6 +125,21 @@ fn a_climb_counts_toward_the_roll() {
         let intent = Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
         let end = drive_charge_at(Seams { rules_epoch: ON, ..melee_seams() }, &stats, &st, &ground, vec![Begin, paid, placed, intent], |_, n| vec![6; n]);
         assert_eq!(told(&end).0, lines, "roll {roll}");
+    }
+}
+
+#[test]
+fn the_computers_climb_counts_toward_the_roll() {
+    let (st, stats, ground) = ladder();
+    for (roll, lines) in [(1, 0), (3, 1)] {
+        // the recorded trace: faces plus a flat 2", so 3" and 5"
+        let traced = Some(vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: vec![roll], plus: 2 }]);
+        let act = crate::io::Action { kind: ADVANCE, unit: "a".into(), dest: Some([IN2M, 0.0, -1.5 * IN2M]), shoot: None, charge: None, patient: false, split: None, traced, teleport: None };
+        let (mut tray, mut rng) = (crate::dice::Tray::supplied(Vec::new()), crate::rng::GodotRng::new(0));
+        let seams = Seams { rules_epoch: ON, ..melee_seams() };
+        let (next, _) = crate::sim::resolve_stochastic_tray_on_board(&stats, &st, &act, &ground, seams, &mut rng, &mut tray).unwrap();
+        assert!((next.positions[0][0][0] / IN2M - 1.0).abs() < 0.1, "it climbed: {}", next.positions[0][0][0] / IN2M);
+        assert_eq!(tray.lines_upto(usize::MAX).iter().filter(|l| l.text.contains("still holds")).count(), lines, "roll {roll}");
     }
 }
 
@@ -249,13 +282,13 @@ fn a_block_with_a_large_hero_keeps_its_depth() {
     }
 }
 
-/// A Bounding block that turns on the spot and steps the rolled inches holds and has moved;
+/// A Bounding block that turns on the spot and steps the rolled inches holds and has moved, at any angle a Hold may turn;
 /// past the roll the declared move stands (AoF: Regiments Advanced Rules v3.6.1, Hold and Pivoting).
-/// A turn past 90 degrees with a step is still refused, as an Advance turns 90 at most.
 #[test]
 fn a_block_that_turns_and_steps_holds_and_has_moved() {
     let seams = Seams { rules_epoch: ON, moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true, ..melee_seams() };
-    for (deg, ahead, held, moved) in [(90.0, 0.0, true, false), (90.0, 1.0, true, true), (135.0, 0.0, true, false), (90.0, 2.5, false, true)] {
+    for (deg, ahead, held, moved) in [(90.0, 0.0, true, false), (90.0, 1.0, true, true), (135.0, 0.0, true, false), (135.0, 1.0, true, true),
+        (90.0, 2.5, false, true)] {
         let ((st, stats, ground), placed) = turned_block(ahead, 0.0, deg);
         let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 2.0 };
         let mut t = vec![Begin, paid, placed.clone()];
@@ -265,6 +298,7 @@ fn a_block_that_turns_and_steps_holds_and_has_moved() {
         let Placed { pose, at, .. } = placed else { unreachable!() };
         let drop = crate::activation::Drop { mode: RUSH, placed: at, pose, bounding_in: 2.0, ..Default::default() };
         let gate = crate::activation::check_move(&stats, &st, 0, seams, &ground, &drop, true);
+        // a walk past the roll is a Rush, which may not turn past 90 degrees; this one turns 90
         assert!(matches!(gate, crate::activation::Check::Ok { .. }), "drag, {deg} {ahead}: {gate:?}");
         t.push(Intent { kind: RUSH, shoot: held.then(|| "b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None });
         let ActStep::Done { state, .. } = drive_charge_at(seams, &stats, &st, &ground, t, |_, n| vec![6; n]) else { panic!("end, {deg} {ahead}") };
