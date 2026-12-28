@@ -191,7 +191,7 @@ func test_a_hand_reroll_keeps_the_kind_of_its_roll(timeout := 240000) -> void:
 	var results: Array = wire_args[0]
 	var context: Dictionary = (wire_args[1] as Dictionary).duplicate(true)
 	var tags: Array = wire_args[2]
-	assert_str(str(context.get(DiceRules.CTX_ROLL_KIND, ""))).is_equal("defense")
+	assert_str(str(context.get("roll_kind", ""))).is_equal("defense")
 	_t.real_net().remote_dice_rolled.emit(PEER, results, context.duplicate(true), tags)
 	await _t.runner.simulate_frames(2)
 	var peer_line := _last_line()
