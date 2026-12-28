@@ -65,6 +65,8 @@ func test_guest_waits_for_host_marker_and_reserves_get_none() -> void:
 	t = await SkirmishTable.boot(self, "O", false)
 	var u := _carrier()
 	var reserve := _carrier("gff", "alien_hives", "Piercing Growth", 2)
+	for m in reserve.models:
+		(m as ModelInstance).node.global_position = Vector3(50.0, 0.0, 50.0)
 	reserve.unit_properties["ambush_reserve"] = true
 	t.net.is_host = false
 	_open()

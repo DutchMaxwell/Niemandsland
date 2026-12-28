@@ -21,10 +21,11 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **Speed Debuff.** A group can escape the penalty entirely. If a Hero has joined it,
   the whole group can be slowed. Even on a lone model, Slow can wear off at the wrong time.
   A fix is planned for 0.3.18.
-- **Caster Group.** In Grimdark Future and Age of Fantasy, the game picks
-  your caster for you. It can let you cast a spell when one model is in range
-  and only another can see the target. With seven or more models, your group
-  can get more than six spell tokens. A fix is planned for 0.3.18.
+- **Caster Group.** In Grimdark Future, Age of Fantasy and Age of Fantasy:
+  Regiments, the game picks your caster for you. It can let you cast a spell
+  when one model is in range and only another can see the target. With seven
+  or more models, your group can get more than six spell tokens. A fix is
+  planned for 0.3.18.
 - **Parry.** When you can block only some melee hits, the game cancels the hits
   it expects to do the most damage. You cannot choose which hits to block.
   A fix is planned for 0.3.18.
@@ -71,7 +72,6 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
   Select one of your units, click “Activated” on its card, then click “End activation”.
   Wait for NACHTMAHR to finish its turn, then click “Activated” again on the same unit so you can still use it.
   This won’t bring back the skipped markers, arrivals or Re-Deployment move. **0.3.18**
-- **Saving a map after loading a game.** “Save Terrain Layout” keeps all ground and walls, including those from the saved game. It keeps only the pieces you added after loading. Trees and blockers from the saved game are left out. Save the game to keep the whole map. **0.3.18**
 - **Unlocking a figure.** Once you lock a figure with L, you can’t click to select it, so pressing L again does nothing. This also happens in 0.3.16. Drag a box around just that figure and press L. **0.3.18**
 - **Pieces and effects after loading.** Copied figures come back as plain pawns, all pieces lose their locks and the trees in copied woods change places. This also happens in 0.3.16. **0.3.18**
 - **Scenery shelf.** Clicking the table won’t place a piece. “Place” uses the last spot the mouse pointed to before you moved it over the shelf. If the mouse never crossed the table, the piece can land beside it, out of view. Move the mouse over the spot you want on the table first, then move it to the shelf and click “Place”. **0.3.18**
@@ -99,9 +99,7 @@ Throughout this section, including **Online play**, a **0.3.18** mark means we p
 - **A click that says “moved back”.** If you click your own unit outside your turn, the game says it moved back. The unit stays put. This also happens on a shared table. **0.3.18**
 - **Wound question left open.** After two minutes the game places any wounds you left unplaced. The question stays open and blocks selection. Right-click once to close it. **0.3.18**
 - **Question card after a lost connection.** A card left behind by a lost link closes when you rejoin. If the link drops just as the question’s two minutes run out, it can stay open although the game has made the choice for you.
-- **Closing and reopening the game.** If you close and reopen the game as a guest during your unit’s activation, you may be able to move it again. **0.3.18**
 - **Attacking twice.** If the connection drops during an attack after the first wounds have been placed, the attacking unit may be able to repeat the attack when you rejoin. **0.3.18**
-- **Acting twice.** If your unit finishes acting just before the game detects a lost connection, the other player still sees it as ready to activate. It may act again when you rejoin. **0.3.18**
 - **The other player’s battle log.** The other player sees every roll described as an attack. Even a successful save reads as a hit. The result on the table is correct. **0.3.18**
 
 ### 0.3.16 compared with 0.3.15

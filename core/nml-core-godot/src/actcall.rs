@@ -190,6 +190,8 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
             },
             // AoF: Regiments: the block's end pose, optional (`block_pose`); a malformed one refuses the input
             pose: field("pose").map(block_pose).map(|p| p.map(Some)).unwrap_or(Some(None))?,
+            // `"free": true` = the players had the movement limit off; absent = false.
+            free: field("free").is_some_and(|v| plain::flag(&v)),
         },
         "cast" => Input::Cast(cast_of(&d)?),
         // meleefix: `{"t": "consolidate", "unit", "planner", "task", "marker", "lane", "spread", "runners"}`; `unit` is required.
@@ -501,6 +503,9 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d.set("ok", true);
     d.set("moved", a.moved);
     d.set("mixed", a.mixed);
+    if let Some(pose) = &a.pose {
+        d.set("pose", &crate::movecall::pose_dict(state, si, pose));
+    }
     if let Some(why) = a.refusal {
         d.set("refusal", why);
     }

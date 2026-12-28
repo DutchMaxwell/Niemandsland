@@ -3092,9 +3092,10 @@ impl NmlCore {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
     }
 
-    /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
-    /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
-    /// `view` is `AiEv.rules_view` (its `special_rules`, `alive` and `game_system`), read as its system's book at `rules_epoch`.
+    /// A unit's spell tokens (`caster_tokens`): `value` its Caster rating, `income` its income per round and starting
+    /// tokens, `group` whether it is a Caster Group, `refill` its tokens after the round-start refill from `current`
+    /// with the income `per_round` it holds. `view` is `AiEv.rules_view` (its `special_rules`, `alive` and
+    /// `game_system`), read as its system's book at `rules_epoch`.
     #[func]
     fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64, rules_epoch: i64) -> VarDictionary {
         let member = crate::plain::table_member(&view);
@@ -3105,6 +3106,7 @@ impl NmlCore {
         let group = nml_core::caster_tokens::is_group(rules);
         vdict! {
             "value" => nml_core::caster_tokens::value(rules, alive, system, epoch),
+            "income" => nml_core::caster_tokens::income(rules, alive, system, epoch),
             "group" => group,
             "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive, system, epoch),
             "lends" => nml_core::caster_tokens::lends_value(rules),
@@ -4185,10 +4187,10 @@ impl NmlCore {
         nml_core::casualty::attacker_pick_models(&casualty_models_of(&models), ep).map_or(-1, |i| i as i64)
     }
 
-    /// The table's casualty order with the survivors' chain kept (`SoloController.chain_casualty_order`):
-    /// `casualty::chain_order_over` on `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm]...] (the host's group,
+    /// The table's casualty order with the survivors' chain kept:
+    /// `casualty::chain_order_over` on `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw_rad?]...] (the host's group,
     /// joined heroes included), "order": [slot...] (the value order), "forced": [slot...] (wounded Tough bodies),
-    /// "max_chain_in", "max_picks" (-1 = all)}`; slots index `bases`. Returns the slots in removal order.
+    /// "rules_epoch" (optional, defaults to unturned), "max_chain_in", "max_picks" (-1 = all)}`; slots index `bases`. Returns the slots in removal order.
     #[func]
     fn casualty_chain_order(&self, query_json: GString) -> PackedInt64Array {
         use nml_core::casualty::{chain_order_over, ChainBase};
@@ -4196,9 +4198,12 @@ impl NmlCore {
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
         let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
         let slots = |k: &str| -> Vec<usize> { q[k].as_array().map_or(Vec::new(), |a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect()) };
+        let epoch = q["rules_epoch"].as_i64().unwrap_or(0);
+        let turned = nml_core::acts::rule_on(u32::try_from(epoch).unwrap_or(0), nml_core::acts::PENDING_EPOCH_TURNED_OVAL_BASE);
         let bases: Vec<ChainBase> = q["bases"].as_array().cloned().unwrap_or_default().iter().map(|b| {
             let (w, d) = (num(b, 4), num(b, 5));
-            let shape = if w > 0.0 && d > 0.0 { BaseShape::Oval { w_mm: w, d_mm: d, yaw: 0.0 } } else { BaseShape::Round };
+            let yaw = if turned { epoch_turn(num(b, 6), epoch) } else { 0.0 };
+            let shape = if w > 0.0 && d > 0.0 { BaseShape::Oval { w_mm: w, d_mm: d, yaw } } else { BaseShape::Round };
             ChainBase { p: [num(b, 0), num(b, 2), num(b, 1)], shape, r: num(b, 3) }
         }).collect();
         let mut forced = vec![false; bases.len()];

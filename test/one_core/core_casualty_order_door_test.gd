@@ -206,3 +206,18 @@ func test_real_core_answers_casualty_order_and_attacker_pick() -> void:
 	assert_bool(SoloController.attacker_pick_target(u).is_empty()).is_true()
 	assert_array(SoloController.casualty_order(null)).is_empty()
 	assert_int(SoloController.attacker_pick_model(null)).is_equal(-1)
+
+
+func test_casualty_chain_turns_each_oval_only_from_epoch_240() -> void:
+	# Slot 0 can go if the 60 x 30 mm oval reaches slot 2 along the +x, -z diagonal.
+	# At +45 degrees the gap is 22.6 mm. Straight it is 33.6 mm, so slot 1 goes instead.
+	var oval := [0, 0, 0, Vector2(0.030, 0.015).length(), 60, 30, PI / 4]
+	var query := {"bases": [[0.044, 0, 0, 0.0125], oval, [0.046, -0.046, 0, 0.0125]],
+		"order": [0, 1, 2], "max_picks": 1, "rules_epoch": 239}
+	assert_array(Array(AiEv.core.casualty_chain_order(JSON.stringify(query)))).is_equal([1, 0, 2])
+	query.rules_epoch = 240
+	assert_array(Array(AiEv.core.casualty_chain_order(JSON.stringify(query)))).is_equal([0, 1, 2])
+	oval[6] = -PI / 4
+	assert_array(Array(AiEv.core.casualty_chain_order(JSON.stringify(query)))).is_equal([1, 0, 2])
+	oval.pop_back()
+	assert_array(Array(AiEv.core.casualty_chain_order(JSON.stringify(query)))).is_equal([1, 0, 2])

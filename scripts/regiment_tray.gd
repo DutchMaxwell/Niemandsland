@@ -13,11 +13,26 @@ extends StaticBody3D
 
 const GROUP := "regiment_tray"
 const MEMBER_META := "regiment_tray"
+const HERO_FRONT_EPOCH := 200
 
 # === Public state ===
 
-var path_preview: Dictionary = {}
 var frontage: int = 5
+
+## Last read-only block path reply while the move is open. Empty on close.
+var path_preview: Dictionary = {}:
+	set(value):
+		path_preview = value
+		if turn_selected and _facing_viz:
+			_facing_viz.show_turn(value)
+
+## F can still toggle the sectors independently of the active turn readout.
+var turn_selected := false:
+	set(selected):
+		turn_selected = selected
+		set_arc_visible(selected)
+		if _facing_viz:
+			_facing_viz.show_turn(path_preview if selected else {})
 
 ## Starting size for the core and for the earlier, fixed-depth slot grid.
 var start_models: int = 0
@@ -52,7 +67,7 @@ func form(models: Array, footprints: Array, new_frontage: int, p_start_models: i
 	centroid /= float(models.size())
 	centroid.y = 0.0
 	global_position = centroid
-	_start_models = models.size()
+	_start_models = start_models
 	_layout(models, footprints)
 
 ## Host casualties stay hidden under their tray for revival. A joined Hero has its
@@ -125,8 +140,11 @@ func core_pose() -> Dictionary:
 	if gu == null or gu.models.is_empty():
 		return {}
 	var anchor := global_position + facing_dir() * front_edge_offset(gu)
+	var count := gu.models.size()
+	if AiActRecorder.rules_epoch >= HERO_FRONT_EPOCH and start_models > 0:
+		count = start_models
 	return {"facing": global_rotation.y, "anchor": anchor, "frontage": maxi(frontage, 1),
-		"start_models": gu.models.size()}
+		"start_models": count}
 
 
 ## Distance in metres from the tray's centre to the front edge. Earlier epochs
@@ -219,6 +237,24 @@ func reform_from_unit(game_unit) -> void:
 	start_models = maxi(start_models, game_unit.models.size())
 	reform(members.nodes, members.footprints)
 
+## Keep the saved centre and member positions. The front midpoint gives the
+## occupied half-depth along the tray's facing even after a rank disappeared.
+func restore_saved_slots(host: GameUnit, saved: Dictionary) -> void:
+	start_models = maxi(host.models.size(), 1)
+	var use_front := AiActRecorder.rules_epoch >= HERO_FRONT_EPOCH
+	var count = saved.get("start_models")
+	if use_front and (count is float or count is int) and count >= 1:
+		start_models = int(count)
+	measure_saved_slots(host, collect_members(host), false)
+	var front = saved.get("anchor")
+	if use_front and front is Array and front.size() == 3 \
+			and front.all(func(n): return n is float or n is int):
+		var anchor := Vector3(front[0], front[1], front[2])
+		var depth := (anchor - global_position).dot(facing_dir())
+		if is_finite(depth) and depth > 0.0 and not is_equal_approx(depth, _half_depth_m):
+			_half_depth_m = depth
+
+
 ## A save already has its tray centre. A resolved loss keeps the old front
 ## and the core's world positions, even when the new centre is a rank closer.
 func measure_saved_slots(host, members: Dictionary, keep_front: bool) -> void:
@@ -280,22 +316,23 @@ func seat_with_heroes(core: Object, game_unit, heroes: Array, rules_epoch: int,
 			member.global_position = Vector3(spot.x, member.global_position.y, spot.y)
 	return true
 
-## A landing (the core's move answer) set the members' world positions, but the members are
-## this tray's children and the tray is the block: a later re-rank (`reform`) lays them out
-## around the tray. So the tray goes under the live members' centroid, its height and facing
-## kept, and every member keeps its world transform: the core's positions stand.
+## Earlier rules centred a landed block on its surviving host models.
 func follow_members(members: Array) -> void:
 	if members.is_empty():
 		return
 	var centroid := Vector3.ZERO
 	for m in members:
 		centroid += (m as Node3D).global_position
-	centroid /= float(members.size())
+	_move_under(centroid / float(members.size()))
+
+
+## Move only the tray on the table plane. The landed bases keep their world transforms.
+func _move_under(centre: Vector3) -> void:
 	var kept := {}
 	for c in get_children():
 		if c is Node3D and c.has_meta(MEMBER_META):
 			kept[c] = (c as Node3D).global_transform
-	global_position = Vector3(centroid.x, global_position.y, centroid.z)
+	global_position = Vector3(centre.x, global_position.y, centre.z)
 	for c: Node3D in kept:
 		c.global_transform = kept[c]
 
@@ -310,12 +347,20 @@ static func trays_of(models: Array) -> Array:
 	return trays.keys()
 
 
-## The trays of the regiments among the landed `models` (ModelInstance) follow their members.
-static func follow_landing(models: Array) -> void:
+## A push translates the whole block. One host base gives its displacement even
+## after losses. A joined Hero lands separately and cannot move the tray again.
+static func follow_landing(models: Array, shifts: Dictionary) -> void:
 	for tray: RegimentTray in trays_of(models):
 		var reg: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
-		if reg != null and reg.game_unit != null:
+		if reg == null or reg.game_unit == null:
+			continue
+		if AiActRecorder.rules_epoch < HERO_FRONT_EPOCH:
 			tray.follow_members(collect_members(reg.game_unit).nodes)
+			continue
+		for model in reg.game_unit.get_alive_models():
+			if shifts.has(model):
+				tray._move_under(tray.global_position + shifts[model])
+				break
 
 
 ## The tray of the block a core move answer poses (`pose`: unit, facing, anchor) stands there,

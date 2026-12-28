@@ -23,6 +23,7 @@ const SAVE_VERSION = "1.7"  # 1.7: Transport(X) embark state (NML-105) — embar
 ## parse so a heartbeat always fires between parses. Tray reveal / hero-attach / regiment-form
 ## all run AFTER this loop, so finer yielding can't reveal models piecemeal or race attachment.
 const DESERIALIZE_YIELD_EVERY := 1
+const MapPieceData := preload("res://scripts/map_piece_data.gd")
 
 var object_manager: Node3D
 var table: Node3D
@@ -206,6 +207,15 @@ func _serialize_table() -> Dictionary:
 			})
 		data["placed_objects"] = objects
 
+		var source_pieces: Variant = map_layout_editor.get("placed_pieces")
+		var source_cells: Variant = map_layout_editor.get("free_cells")
+		var source_walls: Variant = map_layout_editor.get("free_walls")
+		if source_pieces is Array and source_cells is Dictionary and source_walls is Array:
+			var loaded: Variant = map_layout_editor.get("loaded_map")
+			var loaded_map_data: Dictionary = loaded if loaded is Dictionary else {}
+			data["map_model"] = MapPieceData.encode(
+				source_pieces, source_cells, source_walls, loaded_map_data)
+
 	# Terrain overlay display mode
 	if terrain_overlay:
 		data["overlay_mode"] = terrain_overlay.get_overlay_mode() if terrain_overlay.has_method("get_overlay_mode") else 0
@@ -221,7 +231,7 @@ func _serialize_objects() -> Array:
 		return objects
 
 	for child in object_manager.get_children():
-		if not child is Node3D:
+		if not child is Node3D or child.is_queued_for_deletion():
 			continue
 		if not child.is_in_group("selectable"):
 			continue
@@ -268,6 +278,9 @@ func _serialize_object(obj: Node3D) -> Dictionary:
 	elif obj.is_in_group("custom_model"):
 		data["type"] = "custom_model"
 		data["model_path"] = obj.get_meta("model_path", "")
+	elif obj.has_meta("prop_models"):
+		data["type"] = "model_prop"
+		data["prop_models"] = obj.get_meta("prop_models")
 	elif obj.is_in_group("miniature"):
 		data["type"] = "miniature"
 	elif obj.is_in_group("sandbox_terrain"):
@@ -307,7 +320,7 @@ func _serialize_game_units() -> Array:
 		# Add node positions for each model
 		var model_positions: Array = []
 		for model in game_unit.models:
-			if model.node and is_instance_valid(model.node):
+			if model.node and is_instance_valid(model.node) and not model.node.is_queued_for_deletion():
 				# A parked dead loose model is saved at its REVIVE spot (its original table position),
 				# not the tray slot — restore places it there and the post-load hook re-parks it (G4).
 				var is_dead: bool = bool(model.node.get_meta("deleted", false))
@@ -406,7 +419,16 @@ func save_game(path: String) -> Error:
 	# P4.0-7 (D5): a save mid-activation stores the activation's START snapshot, so a load rewinds instead of resuming
 	# a half-run volley. Outside an activation the serializer above stands untouched (byte-identical save).
 	if not activation_start.is_empty():
-		state["game_units"] = activation_start["game_units"]
+		# Permanent Delete retires the tray but leaves a dead host in the army.
+		# Skip that block and keep its released Hero where it stands now.
+		var rows: Array = activation_start.game_units
+		var live := {}
+		for unit in state.game_units:
+			live[unit.unit_id] = unit
+		var retired := rows.filter(func(u): return u.has("regiment") and not live.get(u.unit_id, {}).has("regiment"))
+		var gone := retired.map(func(u): return u.unit_id)
+		state.game_units = rows.filter(func(u): return u.unit_id not in gone).map(func(u):
+			return live.get(u.unit_id, u) if u.unit_properties.attached_to in gone else u)
 		var gs: Dictionary = (activation_start["game_state"] as Dictionary).duplicate(true)
 		gs["core_activation_restart"] = activation_unit
 		state["game_state"] = gs
@@ -644,6 +666,12 @@ func _deserialize_table(table_data: Dictionary) -> void:
 	_deserialize_map_layout(table_data, table_size)
 
 
+func _guest_view() -> bool:
+	if network_manager == null:
+		return false
+	return network_manager.is_multiplayer_active() and not network_manager.is_host
+
+
 ## Deserialize map layout data (terrain grid, deployment zones, objectives)
 func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> void:
 	var grid_rotation = float(table_data.get("grid_rotation", 0.0))
@@ -705,9 +733,17 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 				"angle_deg": float(o.get("angle_deg", 0.0)),
 			})
 
+	var model: Dictionary = {}
+	if not _guest_view() and table_data.has("map_model"):
+		model = MapPieceData.decode(table_data["map_model"])
+
 	# Apply to map_layout_editor (stores raw data in 1" / cell coordinates)
 	if map_layout_editor:
-		map_layout_editor.apply_synced_layout(grid_cells, wall_segments, placed_objects, grid_rotation, table_size)
+		if not model.is_empty() and map_layout_editor.has_method("apply_map_model"):
+			map_layout_editor.apply_map_model(model, grid_rotation, table_size)
+		else:
+			map_layout_editor.apply_synced_layout(
+				grid_cells, wall_segments, placed_objects, grid_rotation, table_size)
 		map_layout_editor.deployment_type = deployment_type
 		map_layout_editor.custom_zone_vertices_p1 = custom_p1
 		map_layout_editor.custom_zone_vertices_p2 = custom_p2
@@ -857,6 +893,13 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 			var model_path = data.get("model_path", "")
 			if not model_path.is_empty():
 				spawned_obj = object_manager.spawn_custom_model(model_path, position)
+		"model_prop":
+			var models: Array = data.get("prop_models", [])
+			if not army_manager or models.is_empty() or not models.all(func(m): return m is Dictionary):
+				return false
+			spawned_obj = object_manager.detached_prop(models, army_manager)
+			object_manager.add_child(spawned_obj)
+			spawned_obj.global_position = position
 		"miniature":
 			spawned_obj = object_manager.spawn_miniature(position, false, net_id)
 		"terrain":
@@ -876,11 +919,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 			spawned_obj.set_meta("network_id", net_id)
 		# Restore a persisted delete (hidden) state for generic objects. A hidden/deleted object
 		# also drops its collision so it isn't measured/selected at its old spot (dead-base bug).
-		var was_visible := bool(data.get("visible", true))
-		spawned_obj.visible = was_visible
-		spawned_obj.set_meta("deleted", not was_visible)
-		if not was_visible and spawned_obj is CollisionObject3D:
-			spawned_obj.collision_layer = 0
+		DeletedState.apply(spawned_obj, not bool(data.get("visible", true)))
 		return true
 
 	return false
@@ -1144,7 +1183,8 @@ func _restore_regiments_after_load() -> void:
 		var rot_y = float(reg_data.get("tray_rot_y", 0.0))
 		var wounds_taken = int(reg_data.get("wounds_taken", 0))
 		var saved_net_id = int(reg_data.get("network_id", -1))   # keep tray MP identity (bus 036)
-		army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id, reg_data.get("picked", {}))
+		army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id,
+			reg_data.get("picked", {}), reg_data)
 
 
 ## Re-park loose models that were saved dead (G4). Their nodes were restored at their revive spot
