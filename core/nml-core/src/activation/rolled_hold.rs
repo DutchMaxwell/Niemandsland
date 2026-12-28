@@ -7,15 +7,11 @@ pub(crate) fn within_roll(declared: i64, walked_in: f64, rolled_in: f64, rules_e
     rule_on(rules_epoch, PENDING_EPOCH_BOUNDING_ON_HOLD) && matches!(declared, HOLD | ADVANCE | RUSH) && rolled_in > 0.0 && walked_in <= rolled_in + DROP_FLOOR_IN
 }
 
-/// The inches `u`'s move to `drop.placed` walked, as the drop's judge counts them (`walk_models`: the furthest model's trail,
-/// climbs and paid drops in, an uncounted jump out; no trail: the straight line). A block placed by its pose spends what its two
-/// legs cost its models (paid ground in; the turn between them is no walk). A placement that does not match, or a way the judge refuses, proves no step.
-pub(crate) fn walked_in(state: &State, u: usize, drop: &Drop, seams: Seams, terrain: &Terrain) -> f64 {
-    walked_each(state, u, drop, seams, terrain).map_or(f64::INFINITY, |walked| walked.into_iter().map(|w| w.1).fold(0.0, f64::max))
-}
-
-/// The same for each model, with the member it belongs to; one entry for a unit that moves by its own rules. `None` proves no step.
-fn walked_each(state: &State, u: usize, drop: &Drop, seams: Seams, terrain: &Terrain) -> Option<Vec<(usize, f64)>> {
+/// The inches each model walked on `u`'s move to `drop.placed`, with the member it belongs to, as the drop's judge counts them
+/// (`walk_models`: the model's trail, climbs and paid drops in, an uncounted jump out; no trail: the straight line); one entry, the furthest
+/// model's, for a unit that moves by its own rules. A block placed by its pose spends what its two legs cost its models (paid ground in; the
+/// turn between them is no walk). `None` = a placement that does not match, or a way the judge refuses: it proves no step.
+pub(crate) fn walked_each(state: &State, u: usize, drop: &Drop, seams: Seams, terrain: &Terrain) -> Option<Vec<(usize, f64)>> {
     if let Some((block, pose)) = crate::regiment::block(state, u).zip(drop.pose) {
         let ((s, c), deep) = (pose.facing_rad.sin_cos(), block.half_extents[1]);
         let centre = [pose.anchor[0] - s * deep, block.centre[1], pose.anchor[2] - c * deep];
