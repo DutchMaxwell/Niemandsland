@@ -40,11 +40,14 @@ const ARC_COS_EPSILON := 0.000001
 
 var _arrow: MeshInstance3D = null
 var _arcs: Array[MeshInstance3D] = []
+var _turn_label: Label3D
+var _rear: float
 
 # === Public ===
 
 ## Local half width and half depth in metres. Adjacent wedges share a corner ray.
 func rebuild(half_extents: Vector2) -> void:
+	var showing := is_arc_visible()
 	_clear()
 	var directions: Array[Vector2] = [Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1)]
 	var colors := [COLOR_FRONT, COLOR_FLANK, COLOR_REAR, COLOR_FLANK]
@@ -64,6 +67,27 @@ func rebuild(half_extents: Vector2) -> void:
 	_add_arc_mesh(rays, COLOR_RAY)
 	_arrow = _build_arrow(half_extents.y)
 	add_child(_arrow)
+	set_arc_visible(showing)
+	_rear = -half_extents.y - 0.027
+	if _turn_label:
+		_turn_label.position.z = _rear
+
+
+## The core owns the angle budget, including the accepted prefix of a refused move.
+func show_turn(preview: Dictionary) -> void:
+	if not preview.has("left_rad"):
+		if _turn_label:
+			_turn_label.hide()
+		return
+	if not _turn_label:
+		_turn_label = MovementRangeController.range_label()
+		_turn_label.name = "TurnRemaining"
+		_turn_label.position = Vector3(0, ARROW_Y + 0.02, _rear)
+		add_child(_turn_label)
+	var degrees := roundi(rad_to_deg(preview.left_rad))
+	_turn_label.text = "%d°" % degrees
+	_turn_label.modulate = Color("ff544c") if degrees <= 0 or not preview.ok else Color("85efff")
+	_turn_label.show()
 
 
 ## Show or hide the four arc quadrants. The facing arrow stays visible regardless.

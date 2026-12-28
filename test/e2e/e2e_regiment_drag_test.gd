@@ -13,11 +13,14 @@ var _main: Node
 var _armies: OPRArmyManager
 var _epoch: int
 var _enforce: bool
+## Rules `_on_table` gives the first army on top: one list for the guards, one for their Hero.
+var _extra_rules: Array
 
 
 func before_test() -> void:
 	_epoch = AiActRecorder.rules_epoch
 	_enforce = GraphicsSettings.enforce_movement_limit
+	_extra_rules = []
 	Boot.arm_harness_mode()
 	_before = Boot.root_children(get_tree())
 	_runner = scene_runner(Boot.MAIN_SCENE)
@@ -106,7 +109,8 @@ func _drag(
 	turn := false,
 	selection: Array = [],
 	preview_in := -1.0,
-	hold_turn := false
+	hold_turn := false,
+	detour := false
 ) -> void:
 	var camera: Camera3D = _main.get_viewport().get_camera_3d()
 	var pick: Node3D = UnitUtils.get_game_unit(tray).models[0].node
@@ -137,6 +141,11 @@ func _drag(
 	assert_array(manager.get_selected_objects()).is_equal(
 		[tray] if selection.is_empty() else selection
 	)
+	if detour:
+		var via := camera.unproject_position(pick.global_position + Vector3.RIGHT * 3.0 * INCH_M)
+		Boot.motion_canvas(viewport, via, via - at)
+		await Boot.settle(get_tree(), 2)
+		at = via
 	Boot.motion_canvas(viewport, to, to - at)
 	if turn:
 		manager.step_regiment_cursor_rotation(0.1)
@@ -181,8 +190,11 @@ func _drag(
 
 
 func _remaining(tray: RegimentTray, text: String) -> void:
-	assert_bool(tray.path_preview.has("left_rad")).is_true()
-	assert_str("%d°" % roundi(rad_to_deg(tray.path_preview.get("left_rad", -1.0)))).is_equal(text)
+	var label := tray.find_child("TurnRemaining", true, false) as Label3D
+	assert_object(label).is_not_null()
+	if label != null:
+		assert_bool(label.is_visible_in_tree()).is_true()
+		assert_str(label.text).is_equal(text)
 
 
 func _same(tray: RegimentTray, pose: Transform3D) -> void:
@@ -602,6 +614,8 @@ func _on_table(
 		if step_base_mm == 0:
 			army.units.resize(1)
 		army.units[0].special_rules.append("Hit & Run Shooter Aura")
+	for i in _extra_rules.size():
+		army.units[i].special_rules.append_array(_extra_rules[i])
 	await Import.accept(_main, army)
 	var guards := _armies.get_game_unit(army.units[0])
 	var tray: RegimentTray = _armies.regiments[guards.unit_id].tray
@@ -790,6 +804,51 @@ func test_drop_advance_keeps_separation_and_restores_the_last_good_place() -> vo
 	await _drag(tray, tray.facing_dir() * (3.5 * INCH_M))
 	_same(tray, legal)
 	_walked(tray, start, 2.0)
+
+
+## The enemy's tray stands right in the way and clear of the end of the Rush. Every model goes by its own unit's rules.
+func test_a_drag_over_another_tray_asks_every_model(
+	extra: Array,
+	lands: bool,
+	test_parameters := [
+		[[["Flying"], ["Flying"]], true],
+		[[["Traversal"], ["Flying"]], true],
+		[[["Flying"], []], false],
+		[[], false],
+	]
+) -> void:
+	_extra_rules = extra
+	var blocks := await _on_table(5.0, ObjectManager.MovementCap.RUSH)
+	var tray := blocks[0]
+	var start := tray.global_transform
+	await _drag(tray, tray.facing_dir() * (11.0 * INCH_M))
+	if not lands:
+		_same(tray, start)
+		return
+	_walked(tray, start.origin, 11.0)
+	assert_bool(_logged("Flying: ")).is_true()
+	assert_bool(_logged("Traversal: ")).is_equal("Traversal" in extra[0])
+
+
+func test_charge_logs_the_walk_without_the_mouse_detour() -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222)
+	var tray := blocks[0]
+	var start := tray.global_position
+	await _drag(tray, tray.facing_dir() * (4.0 * INCH_M), false, [], -1.0, false, true)
+	assert_float(tray.global_position.distance_to(start) / INCH_M).is_equal_approx(4.0, 0.07)
+	assert_float(_main.object_manager.spent_move_inches(tray)).is_equal_approx(8.0, 0.07)
+	_preview(tray, 1, 4.0)
+	assert_bool(_logged('moves 4"')).is_true()
+	assert_bool(_logged('moves 8"')).is_false()
+
+
+func test_charge_sideways_says_how_to_turn() -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222)
+	var tray := blocks[0]
+	var start := tray.global_transform
+	await _drag(tray, tray.facing_dir().rotated(Vector3.UP, PI / 6) * (4.0 * INCH_M))
+	_same(tray, start)
+	assert_bool(_logged("Charge moves ahead only. Turn with R first")).is_true()
 
 
 func test_drop_charge_reaches_the_chosen_front() -> void:
@@ -1387,3 +1446,47 @@ func test_one_grab_one_turn_undo(
 		_remaining(tray, "180°")
 		assert_array(_placements_for(unit)).is_empty()
 	assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
+
+
+## A deployment drag of a regiment's tray prints no engine error: the tray has children that are no figures.
+func test_a_deployment_tray_drag_prints_no_engine_error(timeout := 120000) -> void:
+	var tray := await _import_block(1)
+	assert_bool(tray.get_children().any(func(c: Node) -> bool: return not c.has_meta("model_instance"))) \
+		.override_failure_message("the tray has no child that is no figure").is_true()
+	await assert_error(func() -> void: await _drag(tray, -tray.global_position)).is_success()
+
+
+func test_turn_in_hand_logs_only_the_accepted_drop(
+	refuse: bool,
+	# gdlint: ignore=unused-argument
+	test_parameters := [[false], [true]]
+) -> void:
+	var tray := (await _on_table(22.0, ObjectManager.MovementCap.ADVANCE))[0]
+	var start := tray.global_transform
+	var manager: ObjectManager = _main.object_manager
+	var cam := _main.get_viewport().get_camera_3d()
+	var moves := func() -> int:
+		var lines: Array = _main.battle_log.entries()
+		return lines.filter(func(e): return str(e.text).contains(" moves ")).size()
+	var before: int = moves.call()
+	manager._start_dragging(cam.unproject_position(tray.global_position))
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.pressed = true
+	manager._unhandled_input(key)
+	tray.global_position += tray.facing_dir() * (2.0 * INCH_M)
+	manager.rotate_selected_group(120.0 if refuse else 30.0)
+	key.pressed = false
+	manager._unhandled_input(key)
+	assert_int(moves.call()).is_equal(before)
+	manager._stop_dragging()
+	await _until("Tray did not settle after the drag", func(): return _down(tray))
+	if refuse:
+		_same(tray, start)
+		assert_bool(_logged("Drop refused.")).is_true()
+		assert_int(moves.call()).is_equal(before)
+	else:
+		var walk := tray.global_position.distance_to(start.origin) / INCH_M
+		assert_float(walk).is_equal_approx(2.0, 0.05)
+		assert_float(tray.global_basis.z.angle_to(start.basis.z)).is_equal_approx(PI / 6.0, 0.001)
+		assert_int(moves.call()).is_equal(before + 1)

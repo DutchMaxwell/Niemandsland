@@ -47,7 +47,7 @@ fn charge_over(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>) -> Ac
 
 /// `rolled`: the inches the unit's Bounding roll gave at the activation's start.
 fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rolled: f64) -> ActStep {
-    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
+    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }; 4];
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
     let target = st.roster.keys[1].clone();
     let mut inputs = vec![Input::Begin];
@@ -138,7 +138,7 @@ fn a_pose_within_the_tolerance_stands_exactly_on_the_end() {
 fn a_drop_short_of_every_end_is_refused_with_its_reason() {
     let st = duel(10, 5, [0.0, 6.0], 180.0);
     assert_eq!(refused(charge(&st, Some(([0.0, FRONT_Z + 0.5 * IN2M], 180.0)))),
-        "Block: a charge ends in contact, as many models as the block can bring there");
+        "Block: a charge ends in contact. 0 of 5 models in contact. Move 0.5\" closer.");
 }
 
 /// Flush on the front but with fewer models than the block can bring there: not as good, refused.
@@ -146,7 +146,7 @@ fn a_drop_short_of_every_end_is_refused_with_its_reason() {
 fn a_drop_with_fewer_models_in_contact_is_refused() {
     let st = duel(10, 5, [0.0, 6.0], 180.0);
     assert_eq!(refused(charge(&st, Some(([3.0 * BASE_M, FRONT_Z], 180.0)))),
-        "Block: a charge ends in contact, as many models as the block can bring there");
+        "Block: a charge ends in contact. 2 of 5 models in contact. Slide along the edge to reach more models.");
 }
 
 /// The computer's charge and a player's drop on the same end leave the same table.
@@ -171,7 +171,7 @@ fn a_drop_beside_the_last_place_with_every_model_takes_it() {
     let (after, _) = done(charge(&st, Some(([edge + 0.04 * IN2M, FRONT_Z], 180.0))));
     stands(&after, 0, [edge, FRONT_Z], 180.0);
     assert_eq!(refused(charge(&st, Some(([edge + 0.11 * IN2M, FRONT_Z], 180.0)))),
-        "Block: a charge ends in contact, as many models as the block can bring there");
+        "Block: a charge ends in contact. 2 of 3 models in contact. Slide along the edge to reach more models.");
 }
 
 /// RG-16c: two thin walls, each with a gap a hair wider than one base, that only a way on one slope passes. The search
@@ -216,8 +216,151 @@ fn charge_after_a_pickup_must_match_the_unrestricted_contact() {
     // The sampled pivot fixes a way with three models in contact. A free approach brings five.
     let pickup = Pose { centre: [5. * IN2M, 0., 7. * IN2M], facing_rad: 199.9391084_f64.to_radians() };
     let hit = preview(&st, 0, &statics, &terrain, [0.9144, 0.6096], Mode::Charge, 0., &[pickup], Some(1), seams).unwrap();
-    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact, as many models as the block can bring there"));
+    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact. 3 of 5 models in contact. Slide along the edge to reach more models."));
     assert_eq!(hit.accepted, [pickup]);
     assert_eq!(hit.pose, pickup);
     assert!(hit.target_pose.is_none());
+}
+
+/// Spec RG-15d's scene: a charger 5 wide, 6" from its target, and between them two units that leave `gap_in` open.
+fn walls(gap_in: f64) -> State {
+    let mut st = duel(10, 5, [0.0, 8.0], 180.0);
+    for (u, side) in [(2, -1.0), (3, 1.0)] {
+        put(&mut st, u, 5, 5, [side * (gap_in + 5.0 * BASE_IN) / 2.0, 4.0], 0.0);
+        st.alive[u] = 5;
+    }
+    st
+}
+
+/// The frame centre of the charger standing against those walls (metres).
+const AT_WALLS: f64 = (4.0 + 1.5 * BASE_IN) * IN2M;
+
+/// RG-15d: one model has a way through the gap, the block has none. The player's charge stands as close as the block can
+/// come, is logged, and no melee follows. The computer is offered none.
+#[test]
+fn a_charge_with_no_way_into_contact_ends_as_close_as_the_block_can_come() {
+    let st = walls(1.2);
+    let (after, lines) = done(charge(&st, Some(([0.0, AT_WALLS], 180.0))));
+    let pose = after.regiment[0].expect("a block");
+    assert!((pose.anchor[2] - (AT_WALLS - BASE_M)).abs() < 1e-6, "{pose:?}");
+    assert!(lines.iter().any(|l| l == "Block: no way into contact - the charge ends short of Block, no melee"), "{lines:?}");
+    assert_eq!((after.alive[0], after.alive[1]), (st.alive[0], st.alive[1]), "nobody strikes");
+    let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
+    let offered = crate::menu::charge_executes_at(&st, &crate::mv::step::tests::board(vec![]), &statics, 0, 1, NEW);
+    assert!(!offered, "the computer is offered no such charge");
+}
+
+#[test]
+fn a_charge_short_of_where_it_could_stand_is_refused() {
+    let st = walls(1.2);
+    assert_eq!(refused(charge(&st, Some(([0.0, AT_WALLS + 2.0 * IN2M], 180.0)))),
+        "Block: no way into contact - the charge ends square on the front of Block, as close as the block can come");
+}
+
+/// With the gap narrower than one base no model has a way: there is no charge to declare.
+#[test]
+fn without_a_way_for_any_model_no_charge_is_declared() {
+    let why = refused(charge(&walls(0.5), Some(([0.0, AT_WALLS], 180.0))));
+    assert!(!why.contains("as close as the block can come"), "{why}");
+}
+
+/// RG-16c: a pose within 0.1" of the closest end counts, and the block then stands on that end, not where it was let go.
+#[test]
+fn a_short_charge_dropped_a_little_off_stands_on_the_exact_end() {
+    let st = walls(1.2);
+    for (dx, dz) in [(0.0, 0.05), (0.05, 0.0)] {
+        let step = charge(&st, Some(([dx * IN2M, AT_WALLS + dz * IN2M], 180.0)));
+        assert!(matches!(step, ActStep::Done { .. }), "{dx} {dz}: {step:?}");
+        let (after, _) = done(step);
+        let pose = after.regiment[0].expect("a block");
+        // beside: a block that does not turn cannot end there, so it stands on the closest end itself
+        assert!((pose.anchor[2] - (AT_WALLS - BASE_M)).abs() < 1e-6 && pose.anchor[0].abs() < 1e-6, "{dx} {dz}: {pose:?}");
+    }
+    assert!(refused(charge(&st, Some(([0.0, AT_WALLS + 0.11 * IN2M], 180.0)))).contains("as close as the block can come"));
+}
+
+/// The scene of the joined Hero: four models and their Hero in one row charge from `at_z` inches, one unit of two groups stands in
+/// front of them and leaves 1.2" open just where the Hero is, and each unit has its own rules.
+fn hero_walls(at_z: f64, host_rule: &str, hero_rule: &str) -> State {
+    let mut st = duel(4, 5, [0.0, at_z], 180.0);
+    let mut list = vec![st.profiles.list[0].clone(); 4];
+    (list[0].special_rules, list[3].special_rules) = (vec![host_rule.into()], vec![hero_rule.into()]);
+    st.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: Default::default() });
+    let keys = st.roster.keys.clone();
+    st.roster = std::rc::Rc::new(crate::state::Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 2, 3] });
+    (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![3], vec![], vec![], vec![]]), std::rc::Rc::new(vec![None, None, None, Some(0)]));
+    let (slots, depth) = crate::regiment::hero_block_seats([BASE_M; 2], 4, 9, &[[BASE_M; 2]], 5);
+    let world = |s: &[f64; 2]| [-s[0], 0.0, at_z * IN2M - s[1]];
+    (st.positions[0], st.positions[3]) = (slots[..4].iter().map(world).collect(), vec![world(&slots[4])]);
+    st.regiment[0] = Some(crate::state::RegimentPose { facing_rad: std::f64::consts::PI, anchor: [0.0, 0.0, at_z * IN2M - depth / 2.0], frontage: 5, start_models: 9 });
+    (st.alive[0], st.alive[3], st.wounds[0], st.wounds[3]) = (4, 1, vec![1; 4], vec![1]);
+    put(&mut st, 2, 10, 5, [0.0, 4.0], 0.0);
+    st.alive[2] = 10;
+    let hero_x = st.positions[3][0][0];
+    for (i, p) in st.positions[2].iter_mut().enumerate() {
+        let side = if i < 5 { -1.0 } else { 1.0 };
+        *p = [hero_x + side * ((0.6 + 0.5 * BASE_IN + (i % 5) as f64 * BASE_IN) * IN2M), 0.0, 4.0 * IN2M];
+    }
+    st.radii = std::rc::Rc::new(st.positions.iter().map(|p| vec![BASE_M / 2.0; p.len()]).collect());
+    st
+}
+
+/// RG-15d: one model's way is judged by that model's own rules. Behind the opening lies a wall (only Flying crosses it)
+/// or a forest (6" at most, unless Strider or Flying).
+#[test]
+fn a_joined_hero_s_way_is_asked_by_the_hero_s_own_rules() {
+    let st = hero_walls(8.0, "", "");
+    let x = st.positions[3][0][0] / IN2M;
+    let wall = piece_board(0, &[], &[[[(x - 1.5) * IN2M, 2.5 * IN2M], [(x + 1.5) * IN2M, 2.5 * IN2M]]], &[]);
+    let forest = piece_board(crate::terrain::FOREST, &[[(x / 3.0).floor() + 12.0, 12.0]], &[], &[]);
+    let short = |at_z: f64, t: &Terrain, host: &str, hero: &str| {
+        let st = hero_walls(at_z, host, hero);
+        matches!(charge_over(&st, t, Some(([0.0, (4.0 + BASE_IN) * IN2M], 180.0))), ActStep::Done { .. })
+    };
+    assert!(!short(8.0, &wall, "", ""), "a wall bars the only way");
+    assert!(short(8.0, &wall, "Flying", ""), "the host's own models fly over the units and the wall");
+    assert!(short(8.0, &wall, "", "Flying"), "the Hero flies");
+    let (near, far) = (5.0 + 1.5 * BASE_IN, 8.0 + 1.5 * BASE_IN);
+    assert!(short(near, &forest, "", ""), "5\" through the forest is a way");
+    assert!(!short(far, &forest, "", ""), "8\" through the forest is none");
+    assert!(short(far, &forest, "", "Strider"), "unless the Hero is a Strider");
+    assert!(!short(far, &forest, "Strider", ""), "the host's Strider does not carry the Hero");
+}
+
+/// A unit bars the whole way. Who passes other units by his own rules still has a way, over it or through it, and the charge ends short
+/// because the rest of the block has none.
+#[test]
+fn a_model_that_passes_units_has_a_way_over_a_closed_line() {
+    let open = piece_board(0, &[], &[], &[]);
+    let short = |host: &str, hero: &str| {
+        let mut st = hero_walls(8.0, host, hero);
+        let hero_x = st.positions[3][0][0];
+        for (i, p) in st.positions[2].iter_mut().enumerate() { p[0] = hero_x + (i as f64 - 4.5) * BASE_M; }
+        charge_over(&st, &open, Some(([0.0, (4.0 + BASE_IN) * IN2M], 180.0)))
+    };
+    assert!(matches!(short("", ""), ActStep::Refused { .. }), "nobody has a way");
+    for (host, hero) in [("Flying", ""), ("", "Flying"), ("Traversal", ""), ("", "Traversal")] {
+        let (_, lines) = done(short(host, hero));
+        assert!(lines.iter().any(|l| l.contains("no way into contact")), "host {host:?}, Hero {hero:?}: {lines:?}");
+    }
+}
+
+/// Immobile and Cumbersome units may not Charge: naming a target for a placed block does not get around that, neither on a
+/// straight charge nor on one that would end short (spec RG-16c).
+#[test]
+fn a_block_that_may_not_charge_is_refused_with_its_target_named() {
+    use crate::activation::{check_move, Check, Drop};
+    let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
+    let board = crate::mv::step::tests::board(vec![]);
+    for (st, centre_z) in [(duel(10, 5, [0.0, 6.0], 180.0), FRONT_Z), (walls(1.2), AT_WALLS)] {
+        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI };
+        let drop = Drop { mode: CHARGE, pose: Some(pose), target: Some(1), ..Default::default() };
+        let ask = |statics: &[UnitStatic]| check_move(statics, &st, 0, seams, &board, &drop, true);
+        let free = UnitStatic { name: "Block".into(), ..Default::default() };
+        assert!(matches!(ask(&vec![free.clone(); 4]), Check::Ok { .. }), "{:?}", ask(&vec![free.clone(); 4]));
+        for (slow, why) in [(UnitStatic { unmovable: true, ..free.clone() }, "Immobile"), (UnitStatic { cumbersome: true, ..free.clone() }, "Cumbersome")] {
+            let answer = ask(&vec![slow; 4]);
+            assert!(matches!(&answer, Check::Refused { reason } if reason.starts_with(&format!("Block: {why} - may only Hold"))), "{why}: {answer:?}");
+        }
+    }
 }

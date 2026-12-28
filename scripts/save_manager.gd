@@ -23,6 +23,7 @@ const SAVE_VERSION = "1.7"  # 1.7: Transport(X) embark state (NML-105) — embar
 ## parse so a heartbeat always fires between parses. Tray reveal / hero-attach / regiment-form
 ## all run AFTER this loop, so finer yielding can't reveal models piecemeal or race attachment.
 const DESERIALIZE_YIELD_EVERY := 1
+const MapPieceData := preload("res://scripts/map_piece_data.gd")
 
 var object_manager: Node3D
 var table: Node3D
@@ -65,6 +66,24 @@ func _ready() -> void:
 
 ## Serialize current game state to dictionary
 func serialize_game_state() -> Dictionary:
+	return with_standing_block(_collect_game_state)
+
+
+## Run a save, an activation check or a correction synchronously at the confirmed positions.
+func with_standing_block(action: Callable) -> Variant:
+	var previews := {}
+	for tray in object_manager.get_children() if object_manager else []:
+		if tray is RegimentTray and not tray.preview.is_empty():
+			previews[tray] = {"pose": tray.global_transform, "picker": tray.preview.picker}
+			tray.global_transform = tray.stood
+	var result: Variant = action.call()
+	for tray in previews:
+		if is_instance_valid(tray) and tray.preview.get("picker") == previews[tray].picker:
+			tray.global_transform = previews[tray].pose
+	return result
+
+
+func _collect_game_state() -> Dictionary:
 	var state = {
 		"version": SAVE_VERSION,
 		# The rules the game was played under (0.3.15): load_game refuses a save from other rules. A new key,
@@ -205,6 +224,15 @@ func _serialize_table() -> Dictionary:
 				"angle_deg": obj.get("angle_deg", 0.0),
 			})
 		data["placed_objects"] = objects
+
+		var source_pieces: Variant = map_layout_editor.get("placed_pieces")
+		var source_cells: Variant = map_layout_editor.get("free_cells")
+		var source_walls: Variant = map_layout_editor.get("free_walls")
+		if source_pieces is Array and source_cells is Dictionary and source_walls is Array:
+			var loaded: Variant = map_layout_editor.get("loaded_map")
+			var loaded_map_data: Dictionary = loaded if loaded is Dictionary else {}
+			data["map_model"] = MapPieceData.encode(
+				source_pieces, source_cells, source_walls, loaded_map_data)
 
 	# Terrain overlay display mode
 	if terrain_overlay:
@@ -656,6 +684,12 @@ func _deserialize_table(table_data: Dictionary) -> void:
 	_deserialize_map_layout(table_data, table_size)
 
 
+func _guest_view() -> bool:
+	if network_manager == null:
+		return false
+	return network_manager.is_multiplayer_active() and not network_manager.is_host
+
+
 ## Deserialize map layout data (terrain grid, deployment zones, objectives)
 func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> void:
 	var grid_rotation = float(table_data.get("grid_rotation", 0.0))
@@ -717,9 +751,17 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 				"angle_deg": float(o.get("angle_deg", 0.0)),
 			})
 
+	var model: Dictionary = {}
+	if not _guest_view() and table_data.has("map_model"):
+		model = MapPieceData.decode(table_data["map_model"])
+
 	# Apply to map_layout_editor (stores raw data in 1" / cell coordinates)
 	if map_layout_editor:
-		map_layout_editor.apply_synced_layout(grid_cells, wall_segments, placed_objects, grid_rotation, table_size)
+		if not model.is_empty() and map_layout_editor.has_method("apply_map_model"):
+			map_layout_editor.apply_map_model(model, grid_rotation, table_size)
+		else:
+			map_layout_editor.apply_synced_layout(
+				grid_cells, wall_segments, placed_objects, grid_rotation, table_size)
 		map_layout_editor.deployment_type = deployment_type
 		map_layout_editor.custom_zone_vertices_p1 = custom_p1
 		map_layout_editor.custom_zone_vertices_p2 = custom_p2
@@ -1159,7 +1201,8 @@ func _restore_regiments_after_load() -> void:
 		var rot_y = float(reg_data.get("tray_rot_y", 0.0))
 		var wounds_taken = int(reg_data.get("wounds_taken", 0))
 		var saved_net_id = int(reg_data.get("network_id", -1))   # keep tray MP identity (bus 036)
-		army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id, reg_data.get("picked", {}))
+		army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id,
+			reg_data.get("picked", {}), reg_data)
 
 
 ## Re-park loose models that were saved dead (G4). Their nodes were restored at their revive spot

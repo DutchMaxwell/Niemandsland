@@ -42,6 +42,7 @@ pub mod model_allowance;
 pub mod mods;
 pub mod mv;
 pub mod objectives;
+pub mod parry_choice;
 pub mod pass_turn;
 pub mod plan;
 pub mod policy;

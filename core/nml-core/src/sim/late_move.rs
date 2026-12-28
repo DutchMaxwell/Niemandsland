@@ -3,9 +3,9 @@
 //! them and land the wounds. Below `EPOCH_199_MARK_GRANTS` only the move after a melee tests, and its wounds land by themselves.
 use super::*;
 
-/// What a solved move after an attack brings along: its own lines and the dice of its test.
+/// What a solved move after an attack brings along: its lines, test dice and any block pose after shooting.
 #[derive(Default)]
-pub(crate) struct Walked { pub lines: Vec<String>, pub dice: i64 }
+pub(crate) struct Walked { pub lines: Vec<String>, pub dice: i64, pub pose: Option<crate::state::RegimentPose> }
 
 /// The dice `unit` owes for going from `before` to `next`: only models that moved count. `walk` = the ways a planned move took.
 pub(crate) fn owed(statics: &[UnitStatic], before: &State, next: &State, unit: usize, seams: Seams, walk: Option<&crate::mv::step::Landing>,

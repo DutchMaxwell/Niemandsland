@@ -140,6 +140,7 @@ func test_previous_round_move_does_not_spend_speed(timeout := 120000) -> void:
 
 
 class Peer extends "res://test/support/presence_stub_net.gd":
+	var is_host := true
 	var frames: Array = []
 	func is_multiplayer_active() -> bool:
 		return true

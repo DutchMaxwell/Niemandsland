@@ -6,7 +6,9 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
+const MapHostFacade := preload("res://test/support/map_host_facade.gd")
 const StrafeFacade := preload("res://test/support/strafe_facade.gd")
+const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
 const INCH := 0.0254
 const AGAIN := ": the activation restarts from its start."
 const HERO := {"id": "h", "selectionId": "hs", "joinToUnit": "as", "name": "Captain", "size": 1, "cost": 50, "quality": 3, "defense": 3,
@@ -14,10 +16,12 @@ const HERO := {"id": "h", "selectionId": "hs", "joinToUnit": "as", "name": "Capt
 
 var _t: SkirmishTable
 var _asked := 0
+var _limit: bool = GraphicsSettings.enforce_movement_limit   # as the player has it; two cases switch it
 
 
 func after_test() -> void:
 	Engine.time_scale = 1.0
+	GraphicsSettings.enforce_movement_limit = _limit
 	if _t != null:
 		_t.teardown()
 	_t = null
@@ -28,6 +32,12 @@ func _row(id: String, called: String, size: int) -> Dictionary:
 		"items": [], "upgrades": [], "selectedUpgrades": [], "weapons": [], "loadout": [{"type": "ArmyBookWeapon", "id": id + "w",
 		"name": "Rifle", "range": 24, "attacks": 2, "count": size, "specialRules": []}, {"type": "ArmyBookWeapon", "id": id + "b",
 		"name": "Blade", "range": 0, "attacks": 2, "count": size, "specialRules": []}]}
+
+
+func _two_weapons() -> Dictionary:
+	var row := _row("a", "Mine", 5)
+	row["loadout"].append({"type": "ArmyBookWeapon", "id": "a2w", "name": "Pistol", "range": 24, "attacks": 1, "count": 5, "specialRules": []})
+	return row
 
 
 ## This table is the guest. Its unit Mine stands at z = 12 in with Other beside it, the host's ten Foes at `foe_z`.
@@ -574,8 +584,41 @@ func test_a_regiment_goes_back_with_its_tray(dz_in: float, turn: float, test_par
 	assert_array([_at("Mine"), snappedf(again.global_position.z, 0.0001), snappedf(again.rotation.y, 0.001)]) \
 		.override_failure_message(_log()).is_equal(start)
 	assert_int(_said(AGAIN)).is_equal(1)
-	assert_array(_frames("move_object_networked").map(func(f: Dictionary) -> int: return int(f["p"]["a"][0]))) \
-		.override_failure_message("the other table was not told about the tray").contains([7001])
+	var pose := [_unit("Mine").unit_id, again.global_position, again.rotation.y, (again as RegimentTray).member_offsets()]
+	assert_array(_frames("sync_regiment_pose").map(func(f: Dictionary) -> Array: return f["p"]["a"])) \
+		.override_failure_message("the other table needs the restored regiment pose exactly once").is_equal([pose])
+
+
+## A Shaken block the guest turned by hand stands as at Start after the rejoin, and has its one pivot again: up to 90
+## degrees from that start, not 90 more on top of the turn it had.
+func test_a_shaken_block_has_its_pivot_again() -> void:
+	await _table("aofr")
+	_t.need_epoch(214)   # the Shaken pivot
+	var tray: RegimentTray = _t.main.opr_army_manager.form_regiment(_unit("Mine")).tray
+	tray.set_meta("network_id", 7001)
+	_unit("Mine").is_shaken = true
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var start := tray.rotation.y
+	await _turn(tray, 60.0)
+	assert_float(rad_to_deg(angle_difference(start, tray.rotation.y))).override_failure_message(_log()).is_equal_approx(60.0, 0.1)
+	await _rejoin()
+	var again: RegimentTray = (_t.main.opr_army_manager.regiments[_unit("Mine").unit_id] as Regiment).tray
+	assert_float(rad_to_deg(angle_difference(start, again.rotation.y))).override_failure_message(_log()).is_equal_approx(0.0, 0.1)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _turn(again, 90.0)
+	await _turn(again, 10.0)   # past the pivot: refused
+	assert_float(rad_to_deg(angle_difference(start, again.rotation.y))).override_failure_message(_log()).is_equal_approx(90.0, 0.1)
+
+
+## One turn gesture, as the turn key makes it.
+func _turn(tray: RegimentTray, degrees: float) -> void:
+	var om: Node3D = _t.main.object_manager
+	om._deselect_all()
+	om._add_to_selection(tray)
+	om.begin_rotation_capture()
+	om.rotate_selected_group(degrees)
+	om.commit_rotation_capture()
+	await _t.runner.simulate_frames(3)
 
 
 ## It left its transport in this activation: it stays out, and goes back to where it got out, never to the tray.
@@ -694,8 +737,10 @@ func _as_host(told: Array) -> void:
 	assert_dict(CoreActivation.told_start(1)).override_failure_message("fixture: the host knows of no start").is_not_empty()
 
 
-## Runs `job` and answers every roll that the other player is asked for with ones. Returns the kinds it was asked.
-func _answered(job: Callable) -> Array:
+## Runs `job` and answers every roll that the other player is asked for with ones, and "Push?" with yes. Returns the kinds it was
+## asked. Asked for `gone_at`, player 1 loses the connection again, and their time is over; with `in_time` they are back after
+## half a second. `back`: at the first question player 1 is there again.
+func _answered(job: Callable, gone_at := "", back := {}, in_time := false) -> Array:
 	var kinds: Array = []
 	var ended: Array = []
 	_asked = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll").size()
@@ -707,9 +752,31 @@ func _answered(job: Callable) -> Array:
 		var open: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")
 		if _asked < open.size():
 			var p: Dictionary = open[_asked]["p"]
+			var from: int = open[_asked]["to"]
 			_asked += 1
 			kinds.append(str(p["kind"]))
-			_t.answer_owner(int(p["req"]), range(int(p["count"])).map(func(_i: int) -> int: return 1))
+			assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1) or gone_at.is_empty()).override_failure_message("a player who comes back now is not told that the attack is open").is_true()
+			if not back.is_empty() and kinds.size() == 1:
+				_t.net.peer_to_slot = back
+				await CoreActivation.settle_cut(_t.main, 1, false)
+			if str(p["kind"]) == gone_at:
+				_t.net.peer_to_slot = {2: 2}
+				_t.net.connected_peers.erase(1)
+				CoreActivation.wait_for_lost(_t.main)
+				_t.main._solo_release_owner_waiters(from)
+				if in_time:
+					gone_at = ""
+					await get_tree().create_timer(0.5).timeout
+					_t.net.peer_to_slot = {1: 1, 2: 2}
+					_t.net.connected_peers.append(1)
+					_t.main._resend_pending_owner_requests(1)
+					CoreActivation.settle_cut(_t.main, 1, false)
+				else:
+					await CoreActivation.settle_cut(_t.main, 1, true)   # their time is over while the host still settles
+				continue
+			var push: bool = str(p["ask"].get("choice", {}).get("id", "")).begins_with("push:")
+			_t.main._on_network_command("roll_result", OwnerResendHarness.answer_frame(_t.main, int(p["req"]),
+				["push"] if push else range(int(p["count"])).map(func(_i: int) -> int: return 1)), from)
 		await get_tree().process_frame
 	assert_array(ended).override_failure_message("it never ended\n" + _log()).is_not_empty()
 	return kinds
@@ -849,6 +916,590 @@ func test_a_second_loss_does_not_start_the_time_again() -> void:
 	assert_float(_z("Mine")).is_equal(12.0)
 
 
+## A player who is connected and has no seat yet is waited for by every roll: one who is gone is neither.
+func _attacker_is_here(here: bool) -> void:
+	_t.net.peer_to_slot = {1: 1, 2: 2} if here else {2: 2}
+	_t.net.connected_peers.erase(1)
+	if here:
+		_t.net.connected_peers.append(1)
+
+
+## The host's own link breaks, 28 seconds after the guest was first lost in this activation. `there`: the guest was back by then
+## and has lost nothing. Their time begins when the host is back; it ends when the relay does not name them any more, and it is
+## forgotten when it does (`named`) and their table stands. Not `there`: the time has gone on, nobody gets a new one.
+func test_the_hosts_own_loss_takes_no_time_from_a_guest(there: bool, named: bool, test_parameters := [[true, true], [true, false], [false, false]]) -> void:
+	await _cut_before_the_test()
+	_attacker_is_here(there)
+	CoreActivation._lost_since[1] = Time.get_ticks_msec() - 28000
+	ArmyImportFlow.link_lost(_t.main)
+	_t.net.wire.clear()
+	await _answered(func() -> void:
+		MapHostFacade.host_rejoined(_t.main)
+		_attacker_is_here(false)   # the seat is given up until its player has announced themselves again
+		ArmyImportFlow.player_left(_t.main, 1)
+		await get_tree().create_timer(2.0).timeout
+		assert_bool(CoreActivation.told_start(1).is_empty()).override_failure_message("whose time was over:\n" + _log()).is_equal(not there)
+		if named:
+			_attacker_is_here(true)
+			ArmyImportFlow.send_state(_t.main, 1)
+			ArmyImportFlow.table_stands(_t.main, 1, _attempt())
+			await _until(func() -> bool: return not _unit("Foe").unit_properties.has("morale_owed"))
+			if CoreActivation._lost_since.has(1):
+				CoreActivation._lost_since[1] -= 28000   # half a minute later
+			_attacker_is_here(false)
+			ArmyImportFlow.player_left(_t.main, 1)   # their own link, for the first time
+			await get_tree().create_timer(2.0).timeout
+			assert_dict(CoreActivation.told_start(1)).override_failure_message("the host's loss has cost them their time:\n" + _log()).is_not_empty()
+		await ArmyImportFlow.time_passes(get_tree(), 25.0))
+	assert_bool(_unit("Mine").is_activated).override_failure_message("nobody ended it:\n" + _log()).is_true()
+	assert_int(_frames("sync_turn_state").size()).override_failure_message("how often the turn went on").is_equal(1)
+
+
+## The acting guest leaves while the host is away, and nobody keeps the room. The host opens it again, and its link breaks once
+## more before the 25 seconds are over. The real relay link says who is there: the time goes on from the first return, the
+## host's table finishes the attack, and who comes later finds it finished. `between`: the guest came in before the second
+## break, so they have lost nothing and their time begins with the second return.
+func test_a_second_loss_of_the_host_gives_no_new_time(between: bool, test_parameters := [[false], [true]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	_attacker_is_here(true)
+	var relay := RelayMultiplayerPeer.new()
+	var hears := func(type: String, id: int) -> void: relay._process_control_message(JSON.stringify({"type": type, "peer_id": id, "code": "ABC123"}))
+	hears.call("room_created", 1)
+	hears.call("peer_connected", 5)   # the acting guest at the relay
+	relay.peer_left.connect(func(_id: int) -> void:
+		_attacker_is_here(false)
+		ArmyImportFlow.player_left(_t.main, 1))
+	relay.relay_connection_lost.connect(func() -> void: ArmyImportFlow.link_lost(_t.main))
+	relay.host_rejoined.connect(func() -> void: MapHostFacade.host_rejoined(_t.main))
+	var stands := func() -> void:
+		_attacker_is_here(true)
+		ArmyImportFlow.send_state(_t.main, 1)
+		ArmyImportFlow.table_stands(_t.main, 1, _attempt())
+	_t.net.wire.clear()
+	var asked := await _answered(func() -> void:
+		for outage in 2:
+			relay._on_connection_lost()
+			relay._is_reconnecting = true
+			hears.call("room_created", 1)
+			assert_dict(CoreActivation.told_start(1)).override_failure_message("the time is not over yet").is_not_empty()
+			if outage == 0:
+				CoreActivation._lost_since[1] -= 23000   # 23 seconds later
+				if between:
+					hears.call("peer_connected", 5)
+		await ArmyImportFlow.time_passes(get_tree(), 4.0)
+		if between:
+			assert_bool(CoreActivation.settling.is_empty()).override_failure_message("their time was over:\n" + _log()).is_true()
+			stands.call()
+		await _until(func() -> bool: return not CoreActivation.AttackRecord.attacked(_t.main, 1))
+		if not between:
+			stands.call()   # at 30 seconds
+			await get_tree().create_timer(1.0).timeout)
+	assert_array(asked).override_failure_message("%s\n%s" % [asked, _log()]).is_equal(["defense", "morale"])
+	assert_int(CoreActivation.AttackRecord.open_attack(_t.main, 1)).is_equal(0)
+	assert_bool(_unit("Mine").is_activated).override_failure_message("who has the End:\n" + _log()).is_equal(not between)
+	assert_int(_frames("sync_turn_state").size()).override_failure_message("how often the turn went on").is_equal(0 if between else 1)
+
+
+## The guest is back and builds its table when the host's own link breaks, and the minute for that table would end while the
+## host is away and hears no report. That wait is over with the host's link, and the table sent on the return has its own
+## minute. `shot`: an attack has landed, else the unit has only walked.
+func test_the_hosts_loss_ends_the_wait_for_a_table(shot: bool, test_parameters := [[true], [false]]) -> void:
+	if shot:
+		await _cut_before_the_test()
+	else:
+		await _table()
+		assert_bool(await _t.start(_unit("Mine"))).is_true()
+		await _walk(-5.0)
+		CoreActivation.reset_all(_t.main)
+		_as_host(_told())
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	ArmyImportFlow.send_state(_t.main, 1)
+	var before := _attempt()
+	await ArmyImportFlow.time_passes(get_tree(), 55.0)
+	ArmyImportFlow.link_lost(_t.main)
+	await ArmyImportFlow.time_passes(get_tree(), 10.0)
+	MapHostFacade.host_rejoined(_t.main)
+	ArmyImportFlow.table_stands(_t.main, 1, before)
+	ArmyImportFlow.send_state(_t.main, 1)
+	await ArmyImportFlow.time_passes(get_tree(), 50.0)
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the old minute has cost them their activation:\n" + _log()).is_not_empty()
+	assert_float(_z("Mine")).override_failure_message("the walk was taken back").is_equal(7.0)
+	await _answered(func() -> void:
+		ArmyImportFlow.table_stands(_t.main, 1, _attempt())
+		await get_tree().create_timer(2.0).timeout)
+	assert_bool(_unit("Foe").unit_properties.has("morale_owed")).override_failure_message(_log()).is_false()
+	assert_bool(_unit("Mine").is_activated).override_failure_message("its player is there and has the End").is_false()
+
+
+var _cut_number: int
+
+
+## The link breaks with a die of the attack thrown. The guest's table comes back with the attack open at the host, who has
+## the record that the guest sent.
+func _cut_in_the_attack(told: Array) -> void:
+	var record: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record").duplicate(true)   # as sent: the list of dice grows on
+	assert_bool(record[0]["p"].has("board")).override_failure_message("fixture: no board was sent").is_true()
+	var stood := _z("Mine")
+	_cut_number = record[0]["p"]["attack"]
+	await _rejoin(_state().merged({"open_attack": _cut_number}, true))
+	assert_float(_z("Mine")).override_failure_message("a die was thrown, the attack is made:\n" + _log()).is_equal(stood)
+	assert_bool(CoreActivation.attack_pending(_t.main)).override_failure_message("the guest may act before the host is done").is_true()
+	_t.net.command_received.emit("attack_finished", _cut_number - 1, 1)
+	assert_bool(CoreActivation.attack_pending(_t.main)).override_failure_message("the word for an older attack let the guest go").is_true()
+	_t.net.command_received.emit("attack_finished", _cut_number, 1)
+	assert_bool(CoreActivation.attack_pending(_t.main)).override_failure_message("the guest waits for good").is_false()
+	_as_host(told)
+	for f: Dictionary in record:
+		CoreActivation.AttackRecord.keep(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+
+
+## The first weapon's hits wait for their blocks. An attacker who is back is asked for the second weapon and for nothing the
+## host has; for one who stays away it is not thrown. The blocks and the Morale Test come once, and nobody shoots again.
+## `marked`: the message that the unit has shot came through, the first wound behind it did not.
+func test_a_cut_volley_goes_on_at_the_host(away: bool, marked: bool, test_parameters := [[false, false], [true, false], [false, true]]) -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message("fixture: something has landed").is_equal(10)
+	if marked:
+		_unit("Mine").unit_properties["shot_round"] = _t.main.opr_army_manager.current_round
+	await _cut_in_the_attack(_told())
+	if away:
+		_t.net.peer_to_slot = {2: 2}
+	var asked := await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))
+	assert_array(asked).override_failure_message(_log()).is_equal(["defense", "morale"] if away else ["defense", "attack", "morale"])
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message(_log()).is_between(1, 3)
+	assert_int(_said("5 of its attacks are not made")).is_equal(1 if away else 0)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(away)
+	assert_int(int(_unit("Mine").unit_properties.get("shot_round", -1))).is_equal(_t.main.opr_army_manager.current_round)
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_finished") \
+		.map(func(f: Dictionary) -> int: return f["p"])).override_failure_message("the host names the attack it has closed").is_equal([] if away else [_cut_number])
+
+
+## The attacker's time is over and the first weapon's blocks take long. They come back meanwhile: the attack ends as for one who
+## stays away, the second weapon is not thrown, and the word that it is closed lets them go on.
+func test_a_late_return_does_not_open_the_next_weapon() -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	var there: Dictionary = _t.net.peer_to_slot.duplicate()
+	_t.net.peer_to_slot = {2: 2}
+	var asked := await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", there)
+	assert_array(asked).override_failure_message(_log()).is_equal(["defense", "morale"])
+	assert_int(_said("5 of its attacks are not made")).is_equal(1)
+	assert_bool(_unit("Mine").is_activated).override_failure_message("nobody ends it:\n" + _log()).is_true()
+	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_finished").size()).is_equal(1)
+
+
+## Both links break in the same second, at the first weapon's blocks. The guest's time is over while the host still reconnects and
+## throws the blocks: nobody throws the second weapon for them. The mark and the turn wait for the host's own link, and go once.
+func test_the_host_is_cut_off_too(second: bool, test_parameters := [[true], [false]]) -> void:
+	await _table("gf", false, _two_weapons() if second else _row("a", "Mine", 5))
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	_t.net.peer_to_slot = {2: 2}
+	_t.net.active = false
+	_t.main._is_reconnecting = true
+	_t.net.wire.clear()
+	CoreActivation.settle_cut(_t.main, 1, true)
+	await _until(func() -> bool: return _said("Morale") > 0)
+	await get_tree().create_timer(1.0).timeout
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message("fixture: no blocks:\n" + _log()).is_less(10)
+	assert_int(_said("5 of its attacks are not made")).override_failure_message(_log()).is_equal(1 if second else 0)
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")).is_empty()
+	assert_bool(_unit("Mine").is_activated).override_failure_message("marked where nobody hears it").is_false()
+	assert_bool(CoreActivation.result_pending(_t.main)).override_failure_message("Next Round is free while the turn has not moved on").is_true()
+	_t.net.active = true
+	_t.main._is_reconnecting = false
+	await _until(func() -> bool: return _unit("Mine").is_activated)
+	assert_array(_marks()).override_failure_message(_log()).is_equal([[_unit("Mine").unit_id, true]])
+	assert_int(_frames("sync_turn_state").size()).override_failure_message("how often the turn went on").is_equal(1)
+	assert_int(_t.main._hotseat_side_on_turn()).override_failure_message("who is on turn").is_equal(2)
+	assert_dict(CoreActivation.told_start(1)).is_empty()
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+
+
+## The attacker is back in time, and at the first weapon's blocks the host's own link breaks. The second weapon stays theirs: it
+## is asked for when the host is back.
+func test_the_host_is_cut_off_while_the_attacker_is_there() -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	_t.net.active = false
+	_t.main._is_reconnecting = true
+	_t.net.wire.clear()
+	var asked := await _answered(func() -> void:
+		CoreActivation.settle_cut(_t.main, 1, false)
+		await _until(func() -> bool: return _unit("Foe").get_alive_count() < 10)
+		await get_tree().create_timer(1.0).timeout
+		assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")) \
+			.override_failure_message("asked where nobody hears it").is_empty()
+		_t.net.active = true
+		_t.main._is_reconnecting = false
+		await _until(func() -> bool: return not CoreActivation.settling.has(1)))
+	assert_str(asked[0] if not asked.is_empty() else "").override_failure_message("%s\n%s" % [asked, _log()]).is_equal("attack")
+	assert_int(_said("attacks are not made")).override_failure_message(_log()).is_equal(0)
+	assert_bool(_unit("Mine").is_activated).override_failure_message("its player has the End").is_false()
+
+
+## The host leaves the room while the attacker is waited for, or is asked and has not answered (`asked`), or their own link does
+## not come back (`given_up`): the question ends with the room, the second weapon is not thrown, and the End and the turn are made
+## at this table alone.
+func test_the_room_ends_while_the_attacker_is_waited_for(asked: bool, given_up: bool, test_parameters := [[false, false], [true, false], [false, true]]) -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	_t.net.active = false
+	_t.main._is_reconnecting = true
+	_t.net.wire.clear()
+	CoreActivation.settle_cut(_t.main, 1, false)
+	await _until(func() -> bool: return _unit("Foe").get_alive_count() < 10)
+	_t.net.active = asked
+	_t.main._is_reconnecting = not asked
+	await get_tree().create_timer(1.0).timeout
+	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll").size()) \
+		.override_failure_message("fixture: what is out:\n" + _log()).is_equal(1 if asked else 0)
+	assert_bool(CoreActivation.settling.has(1)).override_failure_message("fixture: nobody is waited for:\n" + _log()).is_true()
+	if given_up:
+		_t.main._on_relay_reconnect_failed("the room is gone")
+	else:
+		_t.main._on_disconnect_pressed()
+	await _until(func() -> bool: return CoreActivation.settling.is_empty())
+	assert_bool(CoreActivation.settling.is_empty()).override_failure_message("the table waits on:\n" + _log()).is_true()
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+	assert_int(_said("5 of its attacks are not made")).override_failure_message(_log()).is_equal(1)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+	assert_int(_t.main._hotseat_side_on_turn()).override_failure_message("who is on turn:\n" + _log()).is_equal(2)
+	assert_int(_said("P2 to activate")).override_failure_message("how often the turn went on:\n" + _log()).is_equal(1)
+
+
+## The attacker stays away, and their activation was the last of the round. The host is asked for Second Wind meanwhile, and
+## their own link may break under that card (`breaks`): the turn is handed over once.
+func test_the_turn_is_handed_over_once_under_an_open_card(breaks: bool, test_parameters := [[false], [true]]) -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	_unit("Other").is_activated = true
+	_unit("Foe").is_activated = true
+	_unit("Foe").unit_properties["special_rules"] = ["Inquisitorial Agent"]
+	_unit("Foe").unit_properties["faction_folder"] = "human_inquisition"
+	_t.net.my_slot = 2
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6, 6, 6])).is_true()   # the Foe's own Defense dice
+	CoreActivation.settle_cut(_t.main, 1, true)
+	await _until(func() -> bool: return _t.main.get_node_or_null(SecondWindPrompt.CARD_NAME) != null)
+	assert_int(_said("P2 to activate")).override_failure_message("fixture: the round has not ended:\n" + _log()).is_equal(0)
+	_t.net.active = not breaks
+	_t.main._is_reconnecting = breaks
+	assert_bool(_t.press_button("Activate Foe again")).override_failure_message("fixture: nobody is asked:\n" + _log()).is_true()
+	await _t.runner.simulate_frames(20)
+	assert_bool(_unit("Foe").is_activated).override_failure_message(_log()).is_false()
+	assert_int(_t.main._hotseat_side_on_turn()).is_equal(2)
+	assert_int(_said("P2 to activate")).override_failure_message("how often the turn went on:\n" + _log()).is_equal(1)
+	assert_dict(CoreActivation.told_start(1)).is_empty()
+
+
+## The attacker was back, is asked for the second weapon and is lost again for good: it is not thrown, and the activation ends.
+func test_an_attacker_who_is_lost_again_ends() -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	var asked := await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, false), "attack")
+	assert_array(asked).override_failure_message(_log()).is_equal(["defense", "attack", "morale"])
+	assert_int(_said("5 of its attacks are not made")).is_equal(1)
+	assert_bool(_unit("Mine").is_activated).override_failure_message("nobody ends it:\n" + _log()).is_true()
+	assert_dict(CoreActivation.told_start(1)).is_empty()
+	assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1)).is_false()
+
+
+## Firefight: the shot has shaken the Foe, and its attacker may try to push. They are asked at the host's table; lost once more
+## with the question or the die open and back in time, they are asked again. `gone_at`: the question, or the die of the push.
+func test_a_push_is_asked_again_in_time(gone_at: String, test_parameters := [["choice"], ["push"]]) -> void:
+	await _table("gff")
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	var asked := await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, false), gone_at, {}, true)
+	assert_array(asked).override_failure_message("%s\n%s" % [asked, _log()]).is_equal(["defense", "morale", "choice", "choice", "push"] \
+		if gone_at == "choice" else ["defense", "morale", "choice", "push", "push"])
+	assert_int(_said("Push: Mine rolls 1")).override_failure_message(_log()).is_equal(1)
+	var closed: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_cancelled")
+	assert_int(closed.filter(func(f: Dictionary) -> bool: return int(f["to"]) == 1).size()) \
+		.override_failure_message("the old card stays open: once into the lost link, once after the return\n%s" % [closed]).is_equal(2)
+	assert_int(_said("answered automatically")).override_failure_message("nobody answered it:\n" + _log()).is_equal(0)
+
+
+## Their time is over, and they are back while the blocks are thrown: the push is not offered any more.
+func test_a_late_return_offers_no_push() -> void:
+	await _table("gff")
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	var there: Dictionary = _t.net.peer_to_slot.duplicate()
+	_t.net.peer_to_slot = {2: 2}
+	var asked := await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, true), "", there)
+	assert_array(asked).override_failure_message("%s\n%s" % [asked, _log()]).is_equal(["defense", "morale"])
+	assert_int(_said("Push: Mine rolls")).override_failure_message(_log()).is_equal(0)
+	assert_bool(_unit("Mine").is_activated).override_failure_message("nobody ends it:\n" + _log()).is_true()
+
+
+## The attacker has spotted another enemy than the nearest, the die was a 6, and the link breaks before the blocks: the host's
+## table puts the marker on the same unit.
+func test_the_host_marks_whom_the_attacker_spotted() -> void:
+	await _table()
+	var far := _t.unit("gf", 2, "Far", 1, 1, 6.0, -12.0)
+	_unit("Mine").unit_properties.merge({"special_rules": ["Precision Spotter"], "faction_folder": "dao_union"}, true)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	assert_bool(CoreActivation.record_spot(_t.main, _unit("Mine"), far)).override_failure_message("fixture: Far cannot be spotted").is_true()
+	await _shoot("defense", false, [6, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])   # one of the five spots, then the shots
+	assert_int(int(far.unit_properties.get("spot_markers", 0))).override_failure_message("fixture: marked before the cut").is_equal(0)
+	var told := _told()
+	var record: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record").duplicate(true)
+	CoreActivation.reset_all(_t.main)
+	_as_host(told)
+	for f: Dictionary in record:
+		CoreActivation.AttackRecord.keep(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+	await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, false))
+	assert_int(int(far.unit_properties.get("spot_markers", 0))).override_failure_message(_log()).is_equal(1)
+	assert_int(int(_unit("Foe").unit_properties.get("spot_markers", 0))).is_equal(0)
+
+
+## The two players have the movement limit switched differently. What the attacker's table let them do stands at the host, the
+## walk past the limit too: the hits get their blocks.
+func test_the_attackers_movement_limit_counts_at_the_host(theirs: bool, walk: float, test_parameters := [[false, -7.0], [true, -6.0]]) -> void:
+	GraphicsSettings.enforce_movement_limit = theirs
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(walk, CoreActivation.CAP_RUSH)
+	_t.main.object_manager.set_movement_cap(CoreActivation.CAP_ADVANCE)   # the selector would hold the drag of an Advance to 6" itself
+	assert_float(_z("Mine")).override_failure_message("fixture: it walked another way:\n" + _log()).is_equal(12.0 + walk)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	GraphicsSettings.enforce_movement_limit = not theirs
+	var asked := await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, false))
+	assert_array(asked).override_failure_message("%s\n%s" % [asked, _log()]).is_equal(["defense", "morale"])
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message(_log()).is_between(1, 3)
+
+
+## A melee is cut before the strike back (`cut` = "strike"), between its dice and the attacker's blocks ("blocks"), or before the
+## Morale Test of the loser ("morale"). Each time the host's table throws what is still open and nothing twice, and for an
+## attacker who stays away it ends the activation too.
+func test_a_cut_melee_goes_on_at_the_host(cut: String, away: bool, test_parameters := [["strike", false], ["strike", true],
+		["blocks", false], ["blocks", true], ["morale", false], ["morale", true]]) -> void:
+	await _table()
+	_put("Foe", 0.0, 7.0)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-3.9, CoreActivation.CAP_CHARGE)
+	await _shoot("morale" if cut == "morale" else "attack", true)
+	if cut == "blocks":
+		SoloHarness.instant(_t.main, false)   # the attacker's own dice roll on
+		var p: Dictionary = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")[_asked]["p"]
+		_t.answer_owner(int(p["req"]), range(int(p["count"])).map(func(_i: int) -> int: return 6))
+		await _until(func() -> bool: return _t.main.dice_roller_control._rolling)
+		assert_bool(_t.main.dice_roller_control._rolling).override_failure_message("fixture: no blocks:\n" + _log()).is_true()
+		SoloHarness.instant(_t.main)
+	var left := _unit("Foe").get_alive_count()
+	assert_int(left).override_failure_message("fixture: " + _log()).is_between(1, 5)
+	assert_int(_unit("Mine").get_alive_count()).is_equal(5)
+	await _cut_in_the_attack(_told())
+	_t.net.my_slot = 3   # the host plays neither army here: both players are asked for their own dice
+	if away:
+		_t.net.peer_to_slot = {2: 2}
+	var asked := await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))
+	var open: Array = {"strike": ["attack", "morale"], "blocks": ["defense", "morale"], "morale": ["morale"]}[cut]
+	if away:
+		open.erase("defense")   # thrown at the host's table for a player who is not there
+	else:
+		open.append("choice")   # the step after the melee is still the attacker's
+	assert_array(asked).override_failure_message("%s\n%s" % [asked, _log()]).is_equal(open)
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message("the blows landed twice:\n" + _log()).is_less_equal(left)
+	assert_int(_unit("Mine").get_alive_count()).override_failure_message(_log()).is_between(1, 4 if cut == "blocks" else 5)
+	assert_int(_said("its attack goes on")).is_equal(1)
+	assert_bool(_unit("Mine").is_fatigued).override_failure_message(_log()).is_true()
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(away)
+
+
+## Every shot has missed, and neither that word nor the last one of the attack has reached the host: it is made all the same.
+func test_an_attack_that_only_missed_is_made(away: bool, test_parameters := [[false], [true]]) -> void:
+	var row := _row("a", "Mine", 5)
+	row["loadout"][0]["attacks"] = 1
+	await _table("gf", false, row)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("", false, [1, 1, 1, 1, 1])
+	_t.net.wire.assign(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) != "attack_record" or not f["p"].has("over")))
+	_unit("Mine").unit_properties.erase("shot_round")
+	_unit("Mine").is_activated = false   # the End came after that word: it is lost too
+	await _cut_in_the_attack(_told())
+	if away:
+		_t.net.peer_to_slot = {2: 2}
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, away))).override_failure_message(_log()).is_empty()
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message(_log()).is_equal(10)
+	assert_int(int(_unit("Mine").unit_properties.get("shot_round", -1))).is_equal(_t.main.opr_army_manager.current_round)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_equal(away)
+
+
+## The wounds have reached the host and the record of them has not: the host's table does not take them a second time.
+func test_wounds_without_their_record_count_once() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("morale")
+	var left := _unit("Foe").get_alive_count()
+	assert_int(left).override_failure_message("fixture: " + _log()).is_between(1, 5)
+	_t.net.wire.assign(_t.net.wire.filter(func(f: Dictionary) -> bool:
+		return str(f["t"]) != "attack_record" or (f["p"].get("hit", {}) as Dictionary).is_empty()))
+	await _cut_in_the_attack(_told())
+	assert_array(await _answered(func() -> void: await CoreActivation.settle_cut(_t.main, 1, false))).override_failure_message(_log()).is_equal(["morale"])
+	assert_int(_unit("Foe").get_alive_count()).override_failure_message("they fell twice:\n" + _log()).is_equal(left)
+
+
+## The charger has jumped down a ledge and landed, and no blow is thrown yet: the host has the jump on record, and that makes
+## no attack. The unit goes back to its start.
+func test_a_jump_on_the_way_into_combat_is_no_attack() -> void:
+	var start := await _down_a_ledge()
+	await _shoot("attack", true, [0, 0, 0, 0, 0, 0])
+	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll") \
+		.map(func(f: Dictionary) -> String: return f["p"]["kind"])) \
+		.override_failure_message("fixture: the Foe does not strike first:\n" + _log()).is_equal(["choice", "attack"])
+	var told := _told()
+	var record: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record").duplicate(true)
+	assert_int(record.back()["p"]["tape"].filter(func(e: Dictionary) -> bool: return e["t"] == "faces").size()) \
+		.override_failure_message("fixture: the jump is not on record:\n" + _log()).is_equal(1)
+	CoreActivation.reset_all(_t.main)
+	_as_host(told)
+	for f: Dictionary in record:
+		CoreActivation.AttackRecord.keep(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+	assert_int(CoreActivation.AttackRecord.open_attack(_t.main, 1)).override_failure_message("the jump counts as an attack").is_equal(0)
+	await CoreActivation.settle_cut(_t.main, 1, true)
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_false()
+	assert_vector(_unit("Mine").models[0].node.global_position).is_equal_approx(start, Vector3.ONE * 0.001)
+
+
+## The attacker chose whom to spot, and it is not the nearest enemy; the movement limit is switched off at their table. Both go
+## to the core beside the dice, and the host's record holds them.
+func test_the_record_keeps_what_the_core_got_beside_the_dice() -> void:
+	await _table()
+	var far := _t.unit("gf", 2, "Far", 1, 1, 6.0, -12.0)
+	_unit("Mine").unit_properties.merge({"special_rules": ["Precision Spotter"], "faction_folder": "dao_union"}, true)
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	assert_bool(CoreActivation.record_spot(_t.main, _unit("Mine"), far)).override_failure_message("fixture: Far cannot be spotted").is_true()
+	GraphicsSettings.enforce_movement_limit = false
+	await _shoot("defense")
+	var given: Dictionary = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record").back()["p"]["given"]
+	assert_array(given["spot"].values()).override_failure_message(str(given)).is_equal([far.unit_id])
+	assert_bool(given["enforce"]).is_false()
+
+
+## The control: an attack that ends as it should leaves no record.
+func test_an_attack_that_ends_leaves_no_record() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _shoot()
+	_t.net.is_host = true
+	for f: Dictionary in _t.net.wire:
+		if str(f["t"]) == "attack_record":
+			CoreActivation.AttackRecord.keep(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+			if not f["p"].has("over"):
+				assert_dict(CoreActivation.AttackRecord._kept).is_not_empty()
+	assert_dict(CoreActivation.AttackRecord._kept).is_empty()
+
+
+## What another table sends is checked: a record without its parts, or with strange ones, is not kept.
+func test_a_strange_record_is_not_kept() -> void:
+	await _table()
+	_t.net.is_host = true
+	var whole := {"attack": 4, "unit": "x", "charge": false, "board": PackedByteArray(), "models": [], "table": _t.net.table_number.wire()}
+	for part: Dictionary in [{"unit": 7}, {"charge": null}, {"board": "text"}, {"models": {}}, {"table": []}, {"attack": "4"}]:
+		CoreActivation.AttackRecord.keep(_t.main, whole.merged(part, true), 1)
+		assert_dict(CoreActivation.AttackRecord._kept).override_failure_message(str(part)).is_empty()
+	CoreActivation.AttackRecord.keep(_t.main, whole.duplicate(), 1)
+	var later := {"attack": 4, "tape": [], "hit": {}, "rest": {}, "pools": {}, "owing": [], "probes": [], "given": {"enforce": true, "spot": {}},
+		"printed": 0, "fallen": 0, "attacked": true, "table": whole["table"]}
+	for part: Dictionary in [{"tape": 3}, {"given": {"enforce": true}}, {"given": {"spot": {}}}, {"given": {"enforce": 1, "spot": {}}}, {"given": {"enforce": true, "spot": []}}]:
+		CoreActivation.AttackRecord.keep(_t.main, later.merged(part, true), 1)
+		assert_dict(CoreActivation.AttackRecord._kept[1]).override_failure_message(str(part)).is_equal(whole)
+	CoreActivation.AttackRecord.keep(_t.main, later, 1)
+	assert_dict(CoreActivation.AttackRecord._kept[1]).override_failure_message("fixture: the whole step was not taken").contains_keys(["given"])
+
+
+## Words of the attack before come late, its begin, a step and its end: the record of the one that runs now stays as it is.
+func test_a_late_word_of_the_attack_before_leaves_the_record() -> void:
+	await _host_with_a_record()
+	var kept: Dictionary = (CoreActivation.AttackRecord._kept[1] as Dictionary).duplicate()
+	for late: Dictionary in [kept.merged({"unit": "x"}, true), kept.merged({"fallen": 99, "unit": null}, true), {"over": true, "table": kept["table"]}]:
+		CoreActivation.AttackRecord.keep(_t.main, late.merged({"attack": int(kept["attack"]) - 1}, true), 1)
+		assert_dict(CoreActivation.AttackRecord._kept.get(1, {})).override_failure_message("%s" % [late.keys()]).is_equal(kept)
+	CoreActivation.AttackRecord.keep(_t.main, {"over": true, "attack": kept["attack"], "table": kept["table"]}, 1)
+	assert_dict(CoreActivation.AttackRecord._kept).is_empty()
+
+
+## An attack that comes back late closes its own record and never that of the attack that is running now.
+func test_an_older_attack_does_not_close_a_newer_record() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _shoot("defense")
+	var over := func() -> int: return _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record" and f["p"].has("over")).size()
+	CoreActivation.AttackRecord.end(_t.main, CoreActivation.AttackRecord.next() - 2)
+	assert_int(over.call()).override_failure_message("the older attack has closed the running one").is_equal(0)
+	CoreActivation.AttackRecord.end(_t.main, CoreActivation.AttackRecord.next() - 1)
+	assert_int(over.call()).is_equal(1)
+
+
+## The guest's shot is thrown and this table is the host's: it knows the start and the record.
+func _host_with_a_record() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _shoot("defense")
+	var told := _told()
+	var record: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_record").duplicate(true)
+	await _rejoin()
+	_as_host(told)
+	for f: Dictionary in record:
+		CoreActivation.AttackRecord.keep(_t.main, bytes_to_var(var_to_bytes(f["p"])), 1)
+	assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1)).override_failure_message("fixture: the host has no record").is_true()
+
+
+## The host knows no start any more (the End was faster): it does not say that an attack is open, and a guest who waits is let go.
+func test_a_guest_without_an_open_start_is_let_go() -> void:
+	await _host_with_a_record()
+	CoreActivation.on_start_told(_t.main, {"over": CoreActivation.told_start(1)["nr"], "table": _t.net.table_number.wire()}, 1)
+	assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1)).is_false()
+	_t.net.wire.clear()
+	await CoreActivation.settle_cut(_t.main, 1, false)
+	assert_int(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "attack_finished").size()) \
+		.override_failure_message("the guest waits for good").is_equal(1)
+	assert_dict(CoreActivation.AttackRecord._kept).is_empty()
+
+
+## The host leaves in the middle of a guest's attack and hosts again: the next guest on that seat hears nothing of it.
+func test_the_next_room_knows_no_attack_of_the_last_one() -> void:
+	await _host_with_a_record()
+	_t.net.table_number.raise()
+	assert_bool(CoreActivation.AttackRecord.attacked(_t.main, 1)).override_failure_message("the record of another table counts").is_false()
+	_t.main._exit_tree()
+	assert_dict(CoreActivation.AttackRecord._kept).is_empty()
+	assert_dict(CoreActivation.told_start(1)).is_empty()
+
+
 ## The shot is over and only the step after it is left: the unit stays where it shot from, and its End offers the step again.
 func test_a_unit_that_has_shot_keeps_its_place_and_its_step() -> void:
 	await _table()
@@ -867,3 +1518,111 @@ func test_a_unit_that_has_shot_keeps_its_place_and_its_step() -> void:
 	await _t.end(_unit("Mine"))
 	assert_bool(CoreActivation.last_move_open(_unit("Mine"))).override_failure_message("the step is lost:\n" + _log()).is_true()
 	assert_int(_unit("Foe").get_alive_count()).is_equal(left)
+
+
+## This time there is no more host. The player's two ways out both keep this table.
+func _leave_room(door: String) -> void:
+	if door == "stay":
+		_t.net.command_received.emit("session_ended", {}, 1)
+		await _t.runner.simulate_frames(3)
+		var cards := _cards_titled("Host left")
+		assert_int(cards.size()).is_equal(1)
+		if cards.size() == 1:
+			cards.front().resolve(false)
+	else:
+		_t.main.disconnect_button.pressed.emit()
+	await _t.runner.simulate_frames(3)
+	assert_bool(_t.net.is_multiplayer_active()).is_false()
+
+
+func _play_on(shot: bool) -> void:
+	var unit := _unit("Mine")
+	var round_no: int = _t.main.opr_army_manager.current_round
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+	assert_str(_t.main.hotseat_turn_refusal(1)).is_empty()
+	assert_bool(await _t.start(unit)).override_failure_message(_log()).is_true()
+	if shot:
+		assert_bool(CoreActivation.attack_landed(unit, round_no)).is_true()
+		assert_bool(CoreActivation.last_move_only(_t.main, unit)).is_true()
+		assert_bool(_t.main.core_door_refused(unit)).is_true()
+		assert_int(_unit("Foe").get_alive_count()).is_equal(10)
+	if CoreActivation.session_open(unit.unit_id):
+		await _t.end(unit)
+	assert_bool(unit.is_activated).is_true()
+	var foe := _unit("Foe")
+	assert_bool(await _t.start(foe)).is_true()
+	if CoreActivation.session_open(foe.unit_id):
+		await _t.end(foe)
+	assert_bool(foe.is_activated).is_true()
+	# Leave a spent table for the button. Ending the last activation would advance automatically.
+	_unit("Other").is_activated = true
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(round_no)
+	if await _t.confirm_next_round():
+		await _until(func() -> bool: return _t.main.opr_army_manager.current_round > round_no)
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(round_no + 1)
+
+
+func test_leaving_a_host_at_round_start(door: String, test_parameters := [["stay"], ["disconnect"]]) -> void:
+	await _table()
+	_t.net.turn_state_received.emit(0)
+	_t.net.command_received.emit("ambush_placing", {"slot": 1}, 1)
+	ArmyImportFlow.link_lost(_t.main)
+	assert_str(_t.main.hotseat_turn_refusal(1)).is_equal("P1 is still placing from Ambush.")
+	await _leave_room(door)
+	await _play_on(false)
+
+
+func test_leaving_a_host_with_the_first_die(door: String, test_parameters := [["stay"], ["disconnect"]]) -> void:
+	await _host_with_a_record()
+	_t.net.peer_to_slot[2] = 1
+	var state := _state()
+	assert_int(state.open_attack).is_greater(0)
+	assert_bool(CoreActivation.attack_landed(_unit("Mine"), _t.main.opr_army_manager.current_round)).is_false()
+	await _rejoin(state)
+	ArmyImportFlow.link_lost(_t.main)
+	assert_bool(CoreActivation.attack_pending(_t.main)).is_true()
+	await _leave_room(door)
+	await _play_on(true)
+
+
+func _cards_titled(title: String) -> Array:
+	return _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard and c.title == title)
+
+
+func test_strike_back_when_the_room_closes(door: String, test_parameters := [["failed"], ["stay"], ["rejoin"], ["local"]]) -> void:
+	await _table()
+	var mine := _unit("Mine")
+	var choice := "strike_back:%s:%s" % [_unit("Foe").unit_id, mine.unit_id]
+	var request := {"unit": mine.unit_id, "kind": "choice", "req": 7, "rs": "charge",
+		"ask": {"choice": {"id": choice, "options": ["strike", "hold"]}}}
+	var owner := OwnerResendHarness.new(_t.main)
+	if door == "local":
+		owner.owner_choice(mine, choice, ["strike", "hold"], "Strike back?")
+	else:
+		_t.net.command_received.emit("request_roll", request, 1)
+	assert_int(_cards_titled("Strike back?").size()).is_equal(1)
+	ArmyImportFlow.link_lost(_t.main)
+	await _t.runner.simulate_frames(3)
+	assert_int(_cards_titled("Strike back?").size()).is_equal(1)
+	match door:
+		"stay":
+			await _leave_room(door)
+		"rejoin":
+			await _rejoin()
+			_t.net.command_received.emit("request_roll", request, 1)
+		_:
+			_t.main.internet_lobby.relay_reconnect_failed.emit("room gone")
+	var live := door in ["rejoin", "local"]
+	if not live:
+		var until := Time.get_ticks_msec() + 1500
+		while not _cards_titled("Strike back?").is_empty() and Time.get_ticks_msec() < until:
+			await get_tree().process_frame
+	var cards := _cards_titled("Strike back?")
+	assert_int(cards.size()).is_equal(1 if live else 0)
+	for card: PromptCard in cards:
+		card.resolve(true)
+	await _until(func() -> bool: return _cards_titled("Strike back?").is_empty())
+	var replies := _t.net.wire.filter(func(f: Dictionary) -> bool: return f["t"] == "roll_result")
+	assert_int(replies.size()).is_equal(1 if door == "rejoin" else 0)
+	if replies.size() == 1:
+		assert_array(replies.front()["p"]["faces"]).is_equal(["strike"])

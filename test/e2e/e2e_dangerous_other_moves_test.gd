@@ -123,7 +123,8 @@ func test_the_computers_step_after_a_shot_is_tested() -> void:
 ## of equal models the one furthest from the middle goes first, so the front, then the rear.
 func test_the_wounds_of_the_computers_step_after_a_shot_land(front: float, gap: float, tough: int, ones: int, hero: bool, stand: Array, test_parameters := [
 		[15.5, 1.5, 3, 3, false, [0, 3, 3, 3]], [16.0, 1.5, 3, 1, false, [2, 3, 3, 3]], [16.0, 1.5, 3, 4, false, [0, 3, 3, 2]],
-		[16.0, 1.7, 3, 4, false, [0, 3, 3, 2]], [16.0, 1.5, 1, 3, false, []], [16.0, 1.5, 1, 4, true, []]]) -> void:
+		[16.0, 1.7, 3, 4, false, [0, 3, 3, 2]], [16.0, 1.5, 1, 3, false, []], [16.0, 1.5, 1, 4, true, [0, 0, 0, 0, 3]],
+		[16.0, 1.5, 1, 5, true, [0, 0, 0, 0, 2]]]) -> void:
 	await _table("S", "gf", [])
 	var raider := _t.unit("gf", 2, "Raider", 4, tough, 0.0, -20.0, RIFLE.merged({"count": 4}, true), ["Hit & Run"])
 	raider.unit_properties["faction_folder"] = "custodian_brothers"
@@ -160,6 +161,10 @@ func test_the_wounds_of_the_computers_step_after_a_shot_land(front: float, gap: 
 	for m: ModelInstance in own:
 		left += m.wounds_current if m.is_alive else 0
 	var stands := own.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
+	if hero:
+		# The same step leaves the Hero alone at the same spot with or without a fifth wound.
+		var at: Vector3 = own.back().node.global_position / INCH
+		assert_float(at.distance_to(Vector3(1.292794, 0, -14.49889))).is_less(0.001)
 	if not stand.is_empty():
 		assert_array(stands).override_failure_message("the wounds hit another model, left %s, not %s:\n%s" % [stands, stand, _said()]).is_equal(stand)
 	assert_int(told).override_failure_message("not the dice of this case:\n" + _said()).is_equal(ones)

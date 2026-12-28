@@ -1,0 +1,93 @@
+{
+  "gameSystem": "aofr",
+  "forceOrg": true,
+  "pointsLimit": 1000,
+  "id": "shooters",
+  "name": "Dark Shooters",
+  "modelCount": 5,
+  "listPoints": 80,
+  "activationCount": 1,
+  "units": [
+    {
+      "id": "6mkvZRW",
+      "selectionId": "6mkvZRW-5",
+      "name": "Dark Shooters",
+      "customName": "",
+      "size": 5,
+      "cost": 80,
+      "quality": 4,
+      "defense": 5,
+      "bases": {
+        "round": "25",
+        "square": "25"
+      },
+      "rules": [
+        {
+          "name": "Harassing",
+          "label": "Harassing"
+        }
+      ],
+      "items": [],
+      "weapons": [
+        {
+          "name": "Dark Crossbow",
+          "type": "ArmyBookWeapon",
+          "count": 5,
+          "range": 24,
+          "attacks": 1,
+          "specialRules": [
+            {
+              "type": "ArmyBookRule",
+              "name": "Lacerate",
+              "label": "Lacerate"
+            }
+          ],
+          "label": "Dark Crossbow (24\", A1, Lacerate)"
+        },
+        {
+          "name": "Strike",
+          "type": "ArmyBookWeapon",
+          "count": 5,
+          "range": 0,
+          "attacks": 1,
+          "specialRules": [],
+          "label": "Strike (A1)"
+        }
+      ],
+      "loadout": [
+        {
+          "name": "Dark Crossbow",
+          "type": "ArmyBookWeapon",
+          "count": 5,
+          "range": 24,
+          "attacks": 1,
+          "specialRules": [
+            {
+              "type": "ArmyBookRule",
+              "name": "Lacerate",
+              "label": "Lacerate"
+            }
+          ],
+          "label": "Dark Crossbow (24\", A1, Lacerate)"
+        },
+        {
+          "name": "Strike",
+          "type": "ArmyBookWeapon",
+          "count": 5,
+          "range": 0,
+          "attacks": 1,
+          "specialRules": [],
+          "label": "Strike (A1)"
+        }
+      ],
+      "upgrades": [],
+      "combined": false,
+      "joinToUnit": null,
+      "armyId": "IKT625BeGZtF67EA",
+      "role_tags": [],
+      "selectedUpgrades": []
+    }
+  ],
+  "specialRules": [],
+  "forceOrgErrors": []
+}
