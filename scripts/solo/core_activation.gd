@@ -5009,7 +5009,17 @@ static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, targe
 ## The guide reads this same answer while the mouse is down and at rest.
 static func preview_block(main, tray: RegimentTray, moving := false) -> Dictionary:
 	var gu := UnitUtils.get_game_unit(tray)
-	if gu == null or not _sessions.get(gu.unit_id, {}).has("block_tray") or main == null or whole_unit_shaken(gu):
+	if gu == null or not session_open(gu.unit_id) or main == null:
+		return {}
+	if whole_unit_shaken(gu):   # a Shaken block has a turn guide only: what is left of its 90 degrees from the start
+		if main.solo_controller._core_node_ready().recovers_as_block(int(_sessions[gu.unit_id].handle), gu.unit_id):
+			for row: Array in _sessions[gu.unit_id].get("start_trays", []):
+				if row[0] == tray:
+					var used := absf(angle_difference(row[2], tray.rotation.y))
+					tray.path_preview = {"ok": true, "spent_in": 0.0, "left_in": 0.0, "left_rad": maxf(0.0, PI / 2.0 - used)}
+					return tray.path_preview
+		return {}
+	if not _sessions[gu.unit_id].has("block_tray"):
 		return {}
 	return _block_path(main, tray, declared_mode(main, gu), _block_drop_pose(main, gu) if moving else {})
 
@@ -5223,6 +5233,8 @@ static func can_select_hold(unit: GameUnit, main = null) -> bool:
 ## From EPOCH_199_MARK_GRANTS Rush or Charge on the selector is no action yet: a shot before a model moves is an Advance of zero
 ## inches (only Off declares the Hold that Indirect asks for), a shot after a move is no charge but a Rush.
 static func human_shot_mode(main, unit: GameUnit) -> int:
+	if unit != null and block_has_held(main, unit):
+		return AiDecision.Action.HOLD
 	var cap := int(main.object_manager._movement_cap)
 	var picked: bool = cap in [CAP_RUSH, CAP_CHARGE] and pick_is_no_action()
 	if unit != null and (picked or cap == CAP_OFF and indirect_uses_declaration()):
@@ -5244,7 +5256,8 @@ static func human_shot_mode(main, unit: GameUnit) -> int:
 ## epoch its tray stands within the drop floor of where the activation started (the core: activation/block_turn.rs).
 static func block_has_held(main, unit: GameUnit) -> bool:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
-	if not is_instance_valid(s.get("block_tray")) or int(unit.unit_properties.get("exit_move_round", -1)) == main.opr_army_manager.current_round:
+	if not is_instance_valid(s.get("block_tray")) or whole_unit_shaken(unit) \
+			or int(unit.unit_properties.get("exit_move_round", -1)) == main.opr_army_manager.current_round:
 		return false
 	var drift: Vector3 = s.block_tray.global_position - s.block_start
 	return Vector2(drift.x, drift.z).length() <= 0.1 / METERS_TO_INCHES
