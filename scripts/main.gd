@@ -4092,16 +4092,20 @@ func _hotseat_verb_refused(unit: GameUnit, acting_slot := 0) -> bool:
 	return true
 
 
-## Whether a deployment DROP of `unit` must snap back: one of its models would stand in impassable terrain (a solid
-## board cell - a tank cluster, a crane foot, an intact house; `CoreActivation.ground_break`). Engine-play deployment
-## only, where the ✓ refuses the same placement; logs the line and toasts; true means the drop commits nothing.
-func deploy_drop_refused(unit: GameUnit) -> bool:
-	if unit == null or _solo_deploy_fsm.get("phase", "done") == "done" or _solo_is_ai_unit(unit):
+## Whether a deployment DROP goes back to where the drag started: one of the dragged `models` cannot physically stand where
+## it is (`DeployRest`). A drop with no base over the table carries its models back to the tray and stands. Logs the line
+## and toasts; true means the drop commits nothing. `check_only` = only ask: neither moves nor logs.
+func deploy_drop_refused(models: Array, check_only := false) -> bool:
+	if not _human_deployment() and str(_solo_deploy_fsm.get("phase", "done")) == "done":
 		return false
-	var why := CoreActivation.ground_break(self, unit)
-	if not why.is_empty():
-		_warn_table_rule("⚠ %s %s; the drop goes back" % [unit.get_name(), why])
-	return not why.is_empty()
+	var own := models.filter(func(m: ModelInstance) -> bool: return m != null and m.unit != null and not _solo_is_ai_unit(m.unit))
+	if not own.any(DeployRest.over_table.bind(self)):
+		return false
+	var bad := DeployRest.breaks(self)
+	var stuck := own.filter(func(m: ModelInstance) -> bool: return bad.has(m))
+	if not stuck.is_empty() and not check_only:
+		_warn_table_rule("⚠ %s %s; the drop goes back" % [(stuck[0].unit as GameUnit).get_name(), bad[stuck[0]][1]])
+	return not stuck.is_empty()
 
 
 ## Step 2.T2b (Q7): whether an off-turn unit's DRAG must snap back — only during the PLAYING phase, so
@@ -5523,7 +5527,7 @@ func _solo_deploy_human_done_one() -> void:
 		var pe2 := partial[0] as Dictionary
 		_hint_partial_squad(pe2["unit"] as GameUnit, int(pe2["on"]), int(pe2["total"]), true)
 	for gu in placed:   # D6a: a roles mission's distance gates
-		var broken := CoreActivation.ground_break(self, gu as GameUnit, _vanguard.verdict(gu, _solo_human_gate_violation(gu as GameUnit)))
+		var broken := DeployRest.of_unit(self, gu as GameUnit, _vanguard.verdict(gu, _solo_human_gate_violation(gu as GameUnit)))
 		if not broken.is_empty():
 			_solo_show_toast("%s %s — move it, then ✓" % [(gu as GameUnit).get_name(), broken])
 			_solo_deploy_show_human_turn()
@@ -19544,14 +19548,11 @@ func _deployment_gate_refuses_start() -> bool:
 		return true
 	var left := _units_still_on_tray(slot)
 	if left.is_empty():
-		var stuck := _deployment_forbidden_rest(slot)
+		var stuck := _deployment_impossible(slot)
 		if not stuck.is_empty():
-			_solo_show_toast("%d unit(s) stand where no model may stand (impassable terrain): %s — move them, then start." % [
-				stuck.size(), _tray_names(stuck)])
+			_solo_show_toast("%s%s — move them, then start." % [stuck[0], "" if stuck.size() == 1 else " (+%d more)" % (stuck.size() - 1)])
 			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.GENERAL,
-					"Start refused — %d unit(s) on forbidden rest: %s (%s)." % [stuck.size(),
-						_tray_names(stuck, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
+				battle_log.log_event(BattleLog.Category.GENERAL, "Start refused — %s." % "; ".join(stuck), false)
 			return true
 		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
 			var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
@@ -19594,21 +19595,17 @@ func _deployment_gate_refuses_start() -> bool:
 	return true
 
 
-## Units of `slot` (all when slot < 0) whose models stand on forbidden rest on the table as it stands; read by the
-## Start gate and the settlement warning through the core's strict deployment check, never a move.
-func _deployment_forbidden_rest(slot: int) -> Array:
-	if solo_controller == null:
-		return []
-	var out: Array = []
-	for entry in solo_controller.deploy_finish(true):
-		var unit := entry.get("unit") as GameUnit
-		if unit == null or (slot >= 0 and int(unit.unit_properties.get("player_id", 0)) != slot):
-			continue
-		for reason in entry.get("reasons", PackedStringArray()):
-			if str(reason).contains("forbidden rest"):
-				out.append(unit)
-				break
-	return out
+## One line per unit of `slot` (all when slot < 0) with a model that cannot physically stand where it is (`DeployRest`).
+## NACHTMAHR's units hold the start on impassable ground only: without a free spot the core sets one up on the fewest
+## models, names it in the log, and the game goes on.
+func _deployment_impossible(slot: int) -> PackedStringArray:
+	var said := {}
+	var bad := DeployRest.breaks(self)
+	for m: ModelInstance in bad:
+		var unit := m.unit as GameUnit
+		if (slot < 0 or int(unit.unit_properties.get("player_id", 0)) == slot) and (bad[m][0] == "ground" or not _solo_is_ai_unit(unit)):
+			said.get_or_add(unit, "%s %s" % [unit.get_name(), bad[m][1]])
+	return PackedStringArray(said.values())
 
 
 ## The rules core settled the deployment and left human units illegal. The core does not move a player's fixed units.
