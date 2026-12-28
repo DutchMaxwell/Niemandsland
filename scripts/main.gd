@@ -13478,12 +13478,13 @@ func _process(delta: float) -> void:
 	# Regiment movement-tray blocks rotate by MOUSE control (cursor-follow), not a
 	# continuous spin — object_manager._rotate_regiments_to_cursor handles that path.
 	if _is_group_rotating and object_manager.turn_is_held():
+		var selected: Array[Node3D] = object_manager.rotation_objects()
 		if object_manager.is_selection_regiment_only():
 			object_manager.step_regiment_cursor_rotation(delta)
 		else:
 			var group_rotation_dir := -1.0 if Input.is_key_pressed(KEY_CTRL) else 1.0
 			var rotation_amount = GROUP_ROTATION_SPEED * delta * group_rotation_dir
-			object_manager.rotate_selected_group(rotation_amount)
+			object_manager.rotate_selected_group(rotation_amount, selected)
 			# Live cumulative-degrees readout above the pivot object.
 			object_manager.update_rotation_label(rotation_amount)
 
@@ -13491,7 +13492,6 @@ func _process(delta: float) -> void:
 		_group_rotation_broadcast_timer += delta
 		if _group_rotation_broadcast_timer >= GROUP_ROTATION_BROADCAST_INTERVAL and network_manager.is_multiplayer_active():
 			_group_rotation_broadcast_timer = 0.0
-			var selected: Array[Node3D] = object_manager.get_selected_objects()
 			var move_batch: Array = []
 			var rot_batch: Array = []
 			for obj: Node3D in selected:

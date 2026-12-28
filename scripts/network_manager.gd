@@ -191,7 +191,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
 	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
-	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "spawn_object_networked",
+	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "sync_object_lock", "spawn_object_networked",
 	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
 	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
@@ -673,6 +673,7 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"_rpc_report_ready",
 	"spawn_object_data_networked",
 	"sync_object_visibility",
+	"sync_object_lock",
 	"sync_army_header",
 	"sync_army_unit",
 	"sync_army_complete",
@@ -2550,6 +2551,21 @@ func sync_object_visibility(object_id: int, is_visible: bool) -> void:
 		if child.has_meta("network_id") and int(child.get_meta("network_id")) == object_id:
 			DeletedState.apply(child, not is_visible)
 			break
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func sync_object_lock(object_id: int, locked: bool) -> void:
+	var manager = get_node_or_null("/root/Main/ObjectManager")
+	var piece = manager.find_by_network_id(object_id) if manager else null
+	if piece:
+		manager.set_object_locked(piece, locked)
+	elif manager and manager.pending_imports.has(object_id):
+		manager.pending_imports[object_id]["locked"] = locked
+
+
+func broadcast_object_lock(object_id: int, locked: bool) -> void:
+	if is_multiplayer_active() and _validate_rpc_ready("broadcast_object_lock"):
+		_remote_call("sync_object_lock", [object_id, locked], 0)
 
 
 ## Broadcast a generic object's visibility change to all peers.
