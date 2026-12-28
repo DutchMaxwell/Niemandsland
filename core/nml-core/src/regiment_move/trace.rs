@@ -137,7 +137,12 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
                 Ok(end) => end,
             };
             // A fixed pivot can leave fewer models in contact than the unrestricted drop requires.
-            if previous.is_some() { judged(end.charger)?; }
+            // a way that holds a turn is the one candidate: no slide of the hand changes it
+            let turned = previous.is_some_and(|p| p.turn_rad.abs() > EPS_RAD);
+            let slide = super::SLIDE_HINT;
+            if previous.is_some() {
+                judged(end.charger).map_err(|why| if turned { why.replace(slide, "Take the turn back to reach more models.") } else { why })?;
+            }
             accept(&mut out, &end.approach, true)?;
             out.pose = end.charger;
             out.target_pose = end.target;

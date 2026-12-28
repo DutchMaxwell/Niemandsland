@@ -712,6 +712,9 @@ fn lies_on(state: &State, u: usize, wall: &Obb, placed: Pose) -> bool {
     near(state, u, Pose { centre: [flush.centre[0] + along[0] * d, flush.centre[1], flush.centre[2] + along[2] * d], ..flush }, placed)
 }
 
+/// What `too_few` says to a hand that can still move the block along the edge.
+pub(crate) const SLIDE_HINT: &str = "Slide along the edge to reach more models.";
+
 /// Why a placed end is refused when the block can bring more models into contact than it does there.
 fn too_few(state: &State, u: usize, target: usize, placed: Pose, best: usize, name: &str) -> String {
     let reason = format!("{name}: a charge ends in contact.");
@@ -725,7 +728,7 @@ fn too_few(state: &State, u: usize, target: usize, placed: Pose, best: usize, na
     let next = if gap > SNAP_M {
         format!("Move {:.1}\" closer.", (gap / IN2M).max(0.1))
     } else {
-        "Slide along the edge to reach more models.".to_owned()
+        SLIDE_HINT.to_owned()
     };
     format!("{reason} {count} of {best} models in contact. {next}")
 }
