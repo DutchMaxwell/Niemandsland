@@ -448,3 +448,48 @@ fn an_ordinary_caster_keeps_the_recorded_sight_from_246() {
         "the ordinary caster keeps the recorded sight at 246: {:?}", at_246.cast_events);
     assert_eq!(at_246.casts[0], 2, "no token is paid without a target");
 }
+
+#[test]
+fn the_default_does_not_count_a_target_four_inches_up() {
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let (st, mut statics) = caster_line(
+        vec![[0., 0., 0.], [10. * IN2M, 0., 0.]],
+        Some([0., 4. * IN2M, 0.]),
+        None,
+        "",
+        Some([10. * IN2M, 0., 0.]),
+    );
+    statics[0].spells = vec![bolt(5., false)];
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
+        "the slot 0 target is 4\" up and does not count; slot 1 reaches the ground target");
+}
+
+#[test]
+fn only_the_second_model_that_reaches_the_enemy_wins_the_default() {
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let (st, mut statics) = caster_line(
+        vec![[0., 0., 0.], [10. * IN2M, 0., 0.]],
+        Some([13. * IN2M, 0., 0.]),
+        None,
+        "",
+        None,
+    );
+    statics[0].spells = vec![bolt(5., false)];
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
+        "only the second model is within 5\" of the enemy");
+}
+
+#[test]
+fn a_conduit_helps_only_the_model_that_reaches_it_itself() {
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let (st, mut statics) = caster_line(
+        vec![[0., 0., 0.], [30. * IN2M, 0., 0.]],
+        Some([13. * IN2M, 0., 0.]),
+        Some([10. * IN2M, 0., 0.]),
+        "Spell Conduit",
+        Some([30. * IN2M, 0., 0.]),
+    );
+    statics[0].spells = vec![bolt(5., false)];
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
+        "slot 0 reaches the conduit; slot 1 only reaches the second enemy directly, so the pair counts tie and roster order picks slot 0");
+}
