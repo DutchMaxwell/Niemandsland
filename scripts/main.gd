@@ -1581,7 +1581,7 @@ func _solo_run_redeployment(opener: int = 0) -> void:
 		return
 	# The roll-off winner is a FACT: the both-AI launcher hands it as `opener`, the guided deployment keeps it in its FSM.
 	# The rules core names the side that places the first Re-Deployment unit from it (`NmlCore.redeploy_first_side`).
-	var winner: int = opener if opener == 1 or opener == 2 \
+	var winner: int = side_for_slot(opener) if opener > 0 \
 		else (side_for_slot(solo_controller.ai_slot) if bool(_solo_deploy_fsm.get("winner_is_ai", true)) else side_for_slot(solo_controller.human_slot))
 	var first := int((ClassDB.instantiate("NmlCore") as Object).call("redeploy_first_side", winner))
 	for r in solo_controller.redeployment_pass(first):
@@ -4523,6 +4523,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		# controller outlives its seat (#1719) and a hotseat table's geometry controller has ai_slot on a human.
 		solo_controller.is_ai_seat = func(slot: int) -> bool:
 			return solo_ai_slots.has(slot)
+		solo_controller.side_for_slot_fn = side_for_slot
 	_solo_apply_difficulty()
 
 
