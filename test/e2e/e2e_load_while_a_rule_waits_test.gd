@@ -509,28 +509,26 @@ func test_another_units_card_is_refused_while_a_start_waits() -> void:
 	assert_bool(await _until_now(func() -> bool: return done[0])).is_true()
 
 
-## Finding 5: a start whose round went on while it waited does not write its Start stamp into the new round; the unit
-## starts again in the new round, and the table is not called replaced.
-func test_a_start_that_ends_after_the_round_does_not_stamp_the_new_round() -> void:
+## The round does not go on while a start waits for its answer; the words name the unit, the choice still resolves in
+## its round, and Next Round works after the start ends.
+func test_next_round_waits_while_a_reanimation_choice_is_open() -> void:
 	_t = await SkirmishTable.boot(self, "H")
-	var started: Array = await _open_reanimation_start(false)
+	var started: Array = await _open_reanimation_start(true)
 	var mine: GameUnit = started[0]
 	var done: Array = started[1]
+	mine.is_activated = true
+	(_unit("Foe") as GameUnit).is_activated = true   # the round is spent, so the Next Round button is offered
 	assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
-	_t.main.opr_army_manager.current_round = 3
-	var lines_before: int = _t.lines.size()
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round opened a question under the start").is_false()
+	assert_int(_t.main.opr_army_manager.current_round).override_failure_message("the round moved on under the open choice: %s" % [_t.lines]).is_equal(2)
+	assert_bool(_t.toast_shows("Finish the start of Mine first.")).override_failure_message("the hold does not name the unit: %s" % [_t.lines]).is_true()
 	assert_bool(SoloHarness.click_model_pick(_t.main, mine, 2)).is_true()
 	assert_bool(await _until_now(func() -> bool: return done[0])).is_true()
 	assert_bool(mine.models[2].is_alive).is_true()
 	assert_int(int(mine.unit_properties.get("reanimated_round", -1))).is_equal(2)
-	assert_bool(mine.unit_properties.has("activation_started_round")) \
-		.override_failure_message("the old start wrote Start into round %d" % _t.main.opr_army_manager.current_round) \
-		.is_false()
-	assert_int(_t.lines.slice(lines_before).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
-		.override_failure_message("the same table was called replaced: %s" % [_t.lines.slice(lines_before)]) \
-		.is_equal(0)
-	assert_bool(SkirmishTable.next_dice(_t.main, [6, 1, 1, 1, 1])).is_true()
-	assert_bool(await _t.start(mine)).override_failure_message("the unit cannot start in the new round: %s" % [_t.lines]).is_true()
+	assert_int(int(mine.unit_properties.get("activation_started_round", -1))).is_equal(2)
 	assert_int(_t.lines.filter(func(l: String) -> bool: return l.contains("Reanimation: Mine rolls")).size()) \
-		.override_failure_message("the new round did not roll Reanimation again: %s" % [_t.lines]).is_equal(2)
-	assert_int(int(mine.unit_properties.get("activation_started_round", -1))).is_equal(3)
+		.override_failure_message("the choice did not keep one Reanimation roll: %s" % [_t.lines]).is_equal(1)
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable after the start: %s" % [_t.lines]).is_true()
+	assert_bool(await _until_now(func() -> bool: return _t.main.opr_army_manager.current_round == 3)) \
+		.override_failure_message("Next Round did not advance after the start: %s" % [_t.lines]).is_true()

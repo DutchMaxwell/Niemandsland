@@ -5696,6 +5696,18 @@ static func next_round_morale_hold(main) -> bool:
 	return false
 
 
+## A start waiting for its answer holds Next Round: the round does not go on under it.
+static func next_round_start_hold(main) -> bool:
+	if main == null or main.opr_army_manager == null:
+		return false
+	for key in _starts_running:
+		var gu = instance_from_id(key)
+		if gu is GameUnit and start_running(main, gu):
+			main._show_toast("Finish the start of %s first." % (gu as GameUnit).get_name())
+			return true
+	return false
+
+
 ## Whether the core says the pending before snapshot owes a Morale Test on the board as it stands (no die supplied).
 static func _wound_morale_due(main, gu: GameUnit, before: Array) -> bool:
 	var cap: Dictionary = main._solo_capture_for_morale(gu)
@@ -7748,46 +7760,40 @@ static func start_running(main, gu: GameUnit) -> bool:
 	if gu == null:
 		return false
 	var stored: Array = _starts_running.get(gu.get_instance_id(), [])
-	return stored.size() == 3 and int(stored[0]) == int(main._table_generation) and int(stored[1]) == _tables \
+	return stored.size() == 2 and int(stored[0]) == int(main._table_generation) and int(stored[1]) == _tables \
 		and main.opr_army_manager.get_game_unit_by_id(gu.unit_id) == gu
 
 
-## Marks the acting unit's start as running on this table in `round`; [] when its start already runs.
+## Marks the acting unit's start as running on this table; [] when its start already runs.
 static func begin_start_mark(main, gu: GameUnit) -> Array:
 	if gu == null:
 		return []
 	var key := gu.get_instance_id()
 	if _starts_running.has(key):
 		return []
-	var mark: Array = [int(main._table_generation), _tables, int(main.opr_army_manager.current_round)]
+	var mark: Array = [int(main._table_generation), _tables]
 	_starts_running[key] = mark
 	return mark
 
 
-## True while `mark` is the running start of `gu` on this very table, round and unit.
+## True while `mark` is the running start of `gu` on this very table and unit.
 static func start_mark_live(main, gu: GameUnit, mark: Array) -> bool:
-	if gu == null or mark.size() != 3:
+	if gu == null or mark.size() != 2:
 		return false
 	var stored: Array = _starts_running.get(gu.get_instance_id(), [])
-	return stored.size() == 3 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]) \
-		and int(stored[2]) == int(mark[2]) \
+	return stored.size() == 2 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]) \
 		and int(main._table_generation) == int(mark[0]) and _tables == int(mark[1]) \
-		and int(main.opr_army_manager.current_round) == int(mark[2]) \
 		and main.opr_army_manager.get_game_unit_by_id(gu.unit_id) == gu
 
 
 ## Clears `mark` if it is still this unit's running start; false and the one cut line when the table or unit went.
 static func finish_start_mark(main, gu: GameUnit, mark: Array) -> bool:
 	var live: bool = start_mark_live(main, gu, mark)
-	var same_table: bool = gu != null and mark.size() == 3 \
-		and int(mark[0]) == int(main._table_generation) and int(mark[1]) == _tables \
-		and main.opr_army_manager.get_game_unit_by_id(gu.unit_id) == gu
-	if gu != null and mark.size() == 3:
+	if gu != null and mark.size() == 2:
 		var stored: Array = _starts_running.get(gu.get_instance_id(), [])
-		if stored.size() == 3 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]) \
-				and int(stored[2]) == int(mark[2]):
+		if stored.size() == 2 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]):
 			_starts_running.erase(gu.get_instance_id())
-	if not live and gu != null and not same_table:
+	if not live and gu != null:
 		_say_cut(main, gu)
 	return live
 

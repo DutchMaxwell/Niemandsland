@@ -1266,6 +1266,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	# is skipped in batch, so every headless harness stays byte-identical.
 	if not _solo_batch:
 		await get_tree().process_frame
+	if table != _table_generation: return null
 	if _solo_game_finished:
 		return null
 	# #162: the AI's activation is "the next activation" — open take-backs expire.
@@ -13600,6 +13601,8 @@ func _solo_waiting_for_start() -> bool:
 func _on_next_round() -> void:
 	if _round_action_finished() or _solo_waiting_for_start():
 		return
+	if CoreActivation.next_round_start_hold(self):
+		return
 	var rnd: int = opr_army_manager.current_round if opr_army_manager != null else 1
 	var fin: bool = _solo_final_round_active()
 	# Solo (acceptance 0.3.16): the question names the player's activations still open, which moving on skips.
@@ -13622,7 +13625,8 @@ func _do_next_round(asked_in := 0) -> void:
 		return
 	if asked_in > 0 and opr_army_manager != null and asked_in != opr_army_manager.current_round:
 		return
-	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self):
+	if _round_action_finished() or _solo_waiting_for_start() or CoreActivation.result_pending(self) \
+			or CoreActivation.next_round_start_hold(self):
 		return
 	if CoreActivation.next_round_morale_hold(self):
 		return
