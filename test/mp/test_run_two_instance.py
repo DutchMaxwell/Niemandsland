@@ -65,6 +65,15 @@ class RegimentLandingTest(unittest.TestCase):
                 if repair:
                     boards["host"]["one_core"]["received"]["activation_mismatch"] += 1
                 core["received"]["activation_check"] += 1 + int(repair)
+                if repair:
+                    counts = boards["guest"]["reg_received"]
+                    methods = ["sync_regiment_pose"]
+                    if case == "frontage":
+                        methods.append("sync_regiment_frontage")
+                    if case == "alive":
+                        methods.append("sync_model_wounds")
+                    for method in methods:
+                        counts[method] = counts.get(method, 0) + (2 if fault == "duplicate" else 1)
                 if fault != case:
                     guest.update(copy.deepcopy(host))
                 core["checks_ok"] += 1
@@ -97,6 +106,9 @@ class RegimentLandingTest(unittest.TestCase):
         with self.assertRaisesRegex(driver.HarnessFailure, "mp2_reg_h1.*missing.*9800"):
             self.landing("member")
 
+    def test_duplicate_repair_fails_even_if_the_result_matches(self):
+        with self.assertRaisesRegex(driver.HarnessFailure, "mp2_reg_h1.*sync_regiment_pose"):
+            self.landing("duplicate")
 
     def test_end_must_repair_each_difference_once_and_leave_a_full_turn_alone(self):
         for case in ("yaw", "frontage", "alive", "heroes", "wrapped"):

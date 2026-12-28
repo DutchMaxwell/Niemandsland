@@ -1823,9 +1823,8 @@ class Run:
         print(f"[mp2] PASS {result}")
 
     def _regiment_landing_scenario(self) -> None:
-        """M4b: the host's AoF:R regiment moves through the core move door (as an AI Advance lands), then takes a wound;
-        after each, the guest's tray and every member must stand within 1 mm of the host's. A forced mismatch then rewinds
-        the guest's block and requires the production mismatch resend to restore it."""
+        """Compare acknowledged trays after an Advance and a wound. Plant isolated
+        disagreements on the guest and count the real End checks and repairs."""
         unit = "mp2_reg_h1"
         self.command_both("setup")
         self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
@@ -1863,8 +1862,10 @@ class Run:
             rows = [f"{unit} {difference(s) or 'matches'}"]
             for role in ("host", "guest"):
                 u = self._unit(s, role, unit)
+                warnings = [line for line in self.clients[role].lines if "WARNING:" in line]
                 rows.append(f"{role}: tray {u.get('tray')} ids {u.get('member_ids')} members {u.get('members')} "
-                            f"alive {u.get('alive')} fatigued {u.get('fatigued')} log {s.get(role, {}).get('battle_log_tail')}")
+                            f"alive {u.get('alive')} fatigued {u.get('fatigued')} warnings {warnings[-3:]} "
+                            f"log {s.get(role, {}).get('battle_log_tail')}")
             return "\n  ".join(rows)
 
         def converged(label: str) -> dict:
@@ -1882,7 +1883,15 @@ class Run:
         if math.dist(before[:2], moved[:2]) < 0.0254:
             raise HarnessFailure(f"{unit} host tray did not move: {before} -> {moved}")
 
-        def check_end(case: str, planted: dict) -> dict:
+        def check_end(case: str) -> None:
+            if case == "rewind":
+                self.command("guest", "regiment_rewind")
+            else:
+                self.command("guest", "regiment_corrupt", {"case": case})
+            planted = self.wait_condition(
+                f"{unit} {case} guest snapshot", lambda s: s["guest"].get("last_seq") == self.seq["guest"],
+                diagnostic=tables)
+
             # One normal End check. A real disagreement costs one notice and one
             # retry. A whole turn is the same direction and must cost neither.
             def traffic(s: dict) -> tuple[int, int, int]:
@@ -1900,24 +1909,30 @@ class Run:
                 timeout=20.0, diagnostic=tables)
             delta = tuple(b - a for a, b in zip(initial, traffic(result)))
             expected = (1, 2, 1) if repair else (0, 1, 1)
-            same_digest = self._unit(planted, "host", unit)["digest"] == self._unit(planted, "guest", unit)["digest"]
-            if (bool(planted_diff) != repair or same_digest == repair or difference(result)
-                    or delta != expected or (not repair and planted["guest"]["reg_received"] != result["guest"]["reg_received"])):
-                raise HarnessFailure(f"{unit} {case} End: planted {planted_diff}, same digest={same_digest}, "
-                                     f"notices/checks/matches {delta}, expected {expected}\n  {tables(result)}")
-            print(f"[mp2] PASS {unit} {case} End: notices/checks/matches {delta}")
-            return result
+            before = planted["guest"]["reg_received"]
+            updates = {k: v - before.get(k, 0) for k, v in result["guest"]["reg_received"].items()
+                       if v != before.get(k, 0)}
+            required = {"rewind": "sync_regiment_pose", "yaw": "sync_regiment_pose",
+                        "frontage": "sync_regiment_frontage", "alive": "sync_model_wounds"}
+            missing = case in required and required[case] not in updates
+            noisy = not repair and (updates or any(planted[r].get("battle_log_tail") != result[r].get("battle_log_tail")
+                                                  for r in ("host", "guest")))
 
-        for case in ("rewind", "wrapped", "yaw", "frontage", "alive", "heroes"):
-            if case == "rewind":
-                self.command("guest", "regiment_rewind")
-            else:
-                self.command("guest", "regiment_corrupt", {"case": case})
-            planted = self.wait_condition(f"{unit} {case} guest snapshot",
-                                          lambda s: s["guest"].get("last_seq") == self.seq["guest"], diagnostic=tables)
-            check_end(case, planted)
+            def same_digest(s: dict) -> bool:
+                return self._unit(s, "host", unit)["digest"] == self._unit(s, "guest", unit)["digest"]
+
+            if (bool(planted_diff) != repair or same_digest(planted) == repair or difference(result)
+                    or not same_digest(result) or delta != expected or noisy or missing
+                    or any(count != 1 for count in updates.values())):
+                raise HarnessFailure(f"{unit} {case} End: planted {planted_diff}, same digest={same_digest(planted)}, "
+                                     f"notices/checks/matches {delta}, expected {expected}, updates {updates}\n  {tables(result)}")
+            print(f"[mp2] PASS {unit} {case} End: notices/checks/matches {delta}, updates {updates}")
+
+        for case in ("rewind", "wrapped", "yaw", "frontage", "alive"):
+            check_end(case)
         self.command("host", "regiment_wound")
         converged("after a wound the guest's block still matches")
+        check_end("heroes")
 
     def _one_core_scenario(self) -> None:
         """One-core P3 step 54 (agreed Automatic room): each plain activation runs

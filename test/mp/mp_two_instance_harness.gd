@@ -75,6 +75,7 @@ var _state_path := ""
 var _ack_path := ""
 var _last_state_ms := 0
 var _last_seq := 0
+var _acked_seq := 0
 var _command_busy := false
 var _fixture_ready := false
 var _failed := false
@@ -1543,7 +1544,7 @@ func _snapshot() -> Dictionary:
 	if _args.has("regiment-wounds") or _args.has("regiment"):
 		state["reg_received"] = _reg_received.duplicate()
 		state["watching"] = lobby != null and lobby.relay_peer != null and lobby.relay_peer.command_received.is_connected(_count_regiment)
-		state["last_seq"] = _last_seq
+		state["last_seq"] = _acked_seq
 	# A late or rejoined guest gets its units from the host's full state without running setup.
 	if _fixture_ready or _args.has("feat-marks") or _args.has("redeploy-setup") or _args.has("regiment-wounds"):
 		var ai_slots: Array = []
@@ -1644,6 +1645,7 @@ func _write_state() -> void:
 
 func _write_ack(seq: int, ok: bool, error: String) -> void:
 	write_json_atomic(_ack_path, {"seq": seq, "ok": ok, "error": error})
+	_acked_seq = seq
 
 
 func _read_json(path: String) -> Dictionary:
