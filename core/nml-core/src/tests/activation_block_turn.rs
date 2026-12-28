@@ -1,0 +1,239 @@
+//! AoF: Regiments v3.6.1, Hold and Pivoting: a Hold turns the block by up to 180 degrees on the spot and what happens
+//! during a turn is not movement. Start always declares Advance, so a block whose centre stayed has made a Hold.
+use super::{tests::intent, *};
+use crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE as BLOCK;
+use crate::sim::tests::volley_landings::volley_line;
+use crate::{regiment::block, regiment::Block, state::RegimentPose};
+
+/// A block of two models at (0.3, 0.1) facing +Z with its joined Hero behind it, the enemy "b" 12" in front.
+fn line() -> (State, Vec<UnitStatic>) {
+    let (mut st, mut statics) = volley_line();
+    let profile = &mut std::rc::Rc::get_mut(&mut st.profiles).unwrap().list[0];
+    profile.game_system = "aofr".into();
+    (profile.base_w_mm, profile.base_d_mm) = (25.0, 25.0);
+    statics[0].name = "Guard".into();
+    statics[0].model_count = 2;
+    (st.wounds[0], st.alive[0]) = (vec![1; 2], 2);
+    std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 2];
+    st.positions[0] = vec![[0.2875, 0.0, 0.1], [0.3125, 0.0, 0.1]];
+    st.positions[1] = vec![[0.3, 0.0, 0.075]];
+    st.positions[2] = vec![[0.3, 0.0, 0.1 + 12.0 * INCHES_TO_METERS], [0.33, 0.0, 0.1 + 12.0 * INCHES_TO_METERS]];
+    (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![1], vec![], vec![], vec![]]), std::rc::Rc::new(vec![None, Some(0), None, None]));
+    st.regiment = vec![None; 4];
+    st.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [0.3, 0.0, 0.1125], frontage: 2, start_models: 2 });
+    (st, statics)
+}
+
+/// A bare 6x4 table.
+fn table() -> Terrain {
+    Terrain::build(&crate::terrain::PlainTerrain {
+        cell_params: crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: INCHES_TO_METERS },
+        ..Default::default()
+    })
+}
+
+fn seams(rules_epoch: u32) -> Seams {
+    Seams { rules_epoch, tray_exact: true, hero_attach: true, ..Default::default() }
+}
+
+/// The block turned by `deg` about its centre and then shifted `east` inches.
+fn placed(st: &State, deg: f64, east: f64) -> (Vec<[f64; 3]>, BlockPose) {
+    let from = block(st, 0).unwrap();
+    let centre = [from.centre[0] + east * INCHES_TO_METERS, from.centre[1], from.centre[2]];
+    let to = Block { centre, facing_rad: from.facing_rad + deg.to_radians(), ..from };
+    let at = st.positions[0].iter().chain(&st.positions[1]).map(|p| to.to_world(from.to_local(*p))).collect();
+    (at, BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None })
+}
+
+/// The drop, then End with `declared` (and a shot at "b" where asked).
+fn play(st: &State, statics: &[UnitStatic], epoch: u32, declared: i64, deg: f64, east: f64, shoot: bool) -> (Check, ActStep) {
+    let (at, pose) = placed(st, deg, east);
+    let drop = Drop { mode: declared, placed: at.clone(), pose: Some(pose), ..Default::default() };
+    let check = check_move(statics, st, 0, seams(epoch), &table(), &drop, true);
+    let order = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }, intent(declared, shoot.then_some("b"))];
+    (check, step_activation(statics, st, "a", &table(), seams(epoch), &order, true))
+}
+
+#[track_caller]
+fn done(step: ActStep) -> (State, Vec<LogLine>, bool) {
+    match step {
+        ActStep::Done { state, lines, volley_fired, .. } => (state, lines, volley_fired),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_block_that_only_turned_has_held() {
+    let (st, statics) = line();
+    for (epoch, declared, deg) in [(BLOCK, ADVANCE, 43.0_f64), (BLOCK, RUSH, 120.0), (222, ADVANCE, -150.0)] {
+        let (check, step) = play(&st, &statics, epoch, declared, deg, 0.0, false);
+        let Check::Ok { lines } = check else { panic!("{deg}: {check:?}") };
+        assert_eq!(lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>(), [format!("Pivot: Guard turns {} degrees (Hold: up to 180)", deg.abs())]);
+        let (after, _, _) = done(step);
+        assert!(after.moved_round[0] != after.round && after.act_moved_round[0] != after.round, "{deg}: stamped as moved");
+        assert!((block(&after, 0).unwrap().facing_rad - deg.to_radians()).abs() < 1e-9, "{deg}");
+    }
+}
+
+#[test]
+fn below_the_block_move_a_turn_stays_a_move() {
+    let (st, statics) = line();
+    let (after, _, _) = done(play(&st, &statics, BLOCK - 1, ADVANCE, 43.0, 0.0, false).1);
+    assert_eq!(after.moved_round[0], after.round);
+}
+
+#[test]
+fn a_turn_past_90_with_a_step_is_refused() {
+    let (st, statics) = line();
+    let (check, step) = play(&st, &statics, BLOCK, ADVANCE, 120.0, 2.0, false);
+    let Check::Refused { reason } = check else { panic!("{check:?}") };
+    assert!(reason.contains("up to 90"), "{reason}");
+    assert!(matches!(step, ActStep::Refused { .. }), "{step:?}");
+}
+
+#[test]
+fn a_block_turned_under_rush_may_shoot() {
+    let (st, statics) = line();
+    let (at, pose) = placed(&st, 30.0, 0.0);
+    let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }];
+    assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, BLOCK), None);
+    assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, BLOCK - 1).is_some(), "below the block move the Rush stands");
+    // the shot is open: the core asks the tray for the attack dice
+    let step = play(&st, &statics, BLOCK, RUSH, 30.0, 0.0, true).1;
+    assert!(matches!(&step, ActStep::NeedRoll { kind, .. } if *kind == "attack"), "{step:?}");
+    let held_to_rush = play(&st, &statics, BLOCK - 1, RUSH, 30.0, 0.0, true).1;
+    assert!(matches!(held_to_rush, ActStep::Refused { .. }), "{held_to_rush:?}");
+}
+
+/// The hand shakes while it turns: up to the drop floor the turn is taken about the start's centre, past it the block moved.
+#[test]
+fn a_drift_inside_the_drop_floor_lands_on_the_turns_place() {
+    for hero in [true, false] {
+        let (mut st, statics) = line();
+        if !hero {
+            st.positions[1].clear();
+            (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![]; 4]), std::rc::Rc::new(vec![None; 4]));
+        }
+        for (declared, deg) in [(ADVANCE, 60.0), (RUSH, 120.0)] {
+            let (check, step) = play(&st, &statics, BLOCK, declared, deg, 0.09, false);
+            assert!(matches!(check, Check::Ok { .. }), "{hero} {deg}: {check:?}");
+            let (after, _, _) = done(step);
+            let want = placed(&st, deg, 0.0).0;
+            let got: Vec<_> = after.positions[0].iter().chain(&after.positions[1]).collect();
+            assert!(got.len() == want.len() && got.iter().zip(&want).all(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) < 1e-9), "{hero} {deg}: {got:?} {want:?}");
+            assert!(after.moved_round[0] != after.round, "{hero} {deg}: stamped as moved");
+        }
+        let (after, _, _) = done(play(&st, &statics, BLOCK, ADVANCE, 60.0, 0.11, false).1);
+        assert_eq!(after.moved_round[0], after.round, "{hero}: 0.11 is a move");
+        let (check, step) = play(&st, &statics, BLOCK, ADVANCE, 120.0, 0.11, false);
+        assert!(matches!(check, Check::Refused { .. }) && matches!(step, ActStep::Refused { .. }), "{hero}: {check:?} {step:?}");
+    }
+}
+
+/// A Shaken block keeps its 90 degrees, with the same drift.
+#[test]
+fn a_shaken_block_takes_the_same_drift_and_keeps_90_degrees() {
+    let (mut st, statics) = line();
+    st.shaken[0] = true;
+    for (deg, east, ok) in [(60.0, 0.09, true), (60.0, 0.11, false), (120.0, 0.0, false)] {
+        let (check, step) = play(&st, &statics, 222, ADVANCE, deg, east, false);
+        assert_eq!((matches!(check, Check::Ok { .. }), matches!(step, ActStep::Done { .. })), (ok, ok), "{deg} {east}: {check:?} {step:?}");
+    }
+}
+
+/// An untouched block has held as well: its Indirect gun fires at an enemy it cannot see.
+#[test]
+fn a_block_nobody_touched_has_held_for_indirect() {
+    let (mut st, mut statics) = line();
+    (statics[0].shoot[0].indirect, statics[0].shoot[0].indirect_los_needs_hold) = (true, true);
+    st.los[0] = Some(std::rc::Rc::new([("b".to_string(), false)].into_iter().collect()));
+    st.rebuild_sees();
+    let seams = Seams { sighting: true, ..seams(BLOCK) };
+    for (epoch, held) in [(BLOCK, true), (BLOCK - 1, false)] {
+        let order = [Input::Begin, intent(ADVANCE, Some("b"))];
+        let step = step_activation(&statics, &st, "a", &table(), Seams { rules_epoch: epoch, ..seams }, &order, true);
+        assert_eq!(matches!(&step, ActStep::NeedRoll { kind, .. } if *kind == "attack"), held, "{epoch}: {step:?}");
+    }
+}
+
+/// A Hero joined to the block turns with it; one drawn alone is a move of the unit.
+#[test]
+fn a_joined_hero_turns_with_the_block_or_the_unit_has_moved() {
+    let (st, statics) = line();
+    let from = block(&st, 0).unwrap();
+    let to = Block { facing_rad: std::f64::consts::FRAC_PI_2, ..from };
+    let turn = |p: &[f64; 3]| to.to_world(from.to_local(*p));
+    let pose = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None };
+    for (hero, held) in [(turn(&st.positions[1][0]), true), ([0.3 + 3.0 * INCHES_TO_METERS, 0.0, 0.075], false)] {
+        let at: Vec<_> = st.positions[0].iter().map(turn).chain([hero]).collect();
+        let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }];
+        for epoch in [BLOCK, 222] {
+            assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, epoch).is_none(), held, "{hero:?} at {epoch}");
+        }
+    }
+}
+
+/// Before the Shaken pivot a Shaken block answers a turn as it did without the block's Hold: past 90 degrees it is refused.
+#[test]
+fn a_shaken_block_never_holds_by_turning() {
+    let (mut st, statics) = line();
+    st.shaken[0] = true;
+    for epoch in [BLOCK, 213] {
+        let (check, _) = play(&st, &statics, epoch, ADVANCE, 120.0, 0.0, false);
+        assert!(matches!(check, Check::Refused { .. }), "{epoch}: {check:?}");
+    }
+}
+
+/// Only the joined Hero is Shaken: the whole unit is, so the turn is its pivot and nothing else is allowed.
+#[test]
+fn a_unit_with_a_shaken_hero_pivots_and_does_nothing_else() {
+    let (mut st, statics) = line();
+    st.shaken[1] = true;
+    for (deg, east, ok) in [(45.0, 0.0, true), (120.0, 0.0, false), (0.0, 2.0, false)] {
+        let (at, pose) = placed(&st, deg, east);
+        for enforce in [true, false] {
+            let drop = Drop { mode: ADVANCE, placed: at.clone(), pose: Some(pose), ..Default::default() };
+            let check = check_move(&statics, &st, 0, seams(214), &table(), &drop, enforce);
+            assert_eq!(matches!(check, Check::Ok { .. }), ok, "{deg} {east} {enforce}: {check:?}");
+            let order = [Input::Begin, Input::Placed { pose: Some(pose), at: at.clone(), trails: vec![], free: false }, intent(ADVANCE, None)];
+            let step = step_activation(&statics, &st, "a", &table(), seams(214), &order, enforce);
+            assert_eq!(matches!(step, ActStep::Done { .. }), ok, "{deg} {east} {enforce}: {step:?}");
+            if let ActStep::Done { state, lines, .. } = step {
+                assert!(!state.shaken[0] && !state.shaken[1], "the unit recovers");
+                assert!(lines.iter().any(|l| l.text == "Shaken: Guard turns 45 degrees and stays idle"), "{lines:?}");
+            }
+        }
+    }
+}
+
+/// Six on 25 mm bases, five wide: the rear model fell to the walk's Dangerous test, the pose still names two ranks. The
+/// five that stand turn about the centre of those two ranks (Advanced Rules v3.6.1, Hold and Pivoting).
+#[test]
+fn a_turn_after_a_lost_rank_is_still_a_hold() {
+    let (mut st, mut statics) = line();
+    (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![]; 4]), std::rc::Rc::new(vec![None; 4]));
+    statics[0].model_count = 6;
+    (st.wounds[0], st.alive[0]) = (vec![1; 5], 5);
+    std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 5];
+    st.positions[0] = (0..5).map(|i| [0.25 + 0.025 * f64::from(i), 0.0, 0.1]).collect();
+    st.positions[1] = vec![[1.0, 0.0, -0.5]];   // the Hero, on his own here, stands far off
+    st.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [0.3, 0.0, 0.1125], frontage: 5, start_models: 6 });
+    let deep = BlockPose { anchor: [0.0; 3], facing_rad: 0.0, ranks: Some(2) };
+    let from = block(&crate::regiment::walked(&st, 0, Some(deep)), 0).unwrap();
+    for (deg, shoot) in [(90.0_f64, false), (30.0, true)] {
+        let to = Block { facing_rad: deg.to_radians(), ..from };
+        let at: Vec<_> = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
+        let pose = BlockPose { anchor: to.to_world([0.0, from.half_extents[1]]), facing_rad: to.facing_rad, ranks: Some(2) };
+        let order = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }, intent(RUSH, shoot.then_some("b"))];
+        let lines = match step_activation(&statics, &st, "a", &table(), seams(BLOCK), &order, true) {
+            ActStep::NeedRoll { kind: "attack", lines, .. } if shoot => lines,   // Rush refuses nothing: the volley is rolled
+            step => {
+                let (after, lines, _) = done(step);
+                assert!(!shoot, "{deg}: nothing fired, {lines:?}");
+                assert!(after.moved_round[0] != after.round && after.act_moved_round[0] != after.round, "{deg}: stamped as moved");
+                lines
+            }
+        };
+        assert!(lines.iter().any(|l| l.text == format!("Pivot: Guard turns {deg} degrees (Hold: up to 180)")), "{deg}: {lines:?}");
+    }
+}

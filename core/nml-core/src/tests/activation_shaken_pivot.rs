@@ -299,3 +299,60 @@ fn only_a_shaken_block_recovers_as_one() {
     st.shaken[0] = false;
     assert!(!ask(&st, PIVOT));
 }
+
+/// A player's drag or wheel turn of the block: about its centre by `deg`, then `east` inches to the side. Every model
+/// where that puts it, and the pose the table reads off the tray.
+fn by_hand(st: &State, deg: f64, east: f64) -> (Vec<[f64; 3]>, BlockPose) {
+    let from = block(st, 0).unwrap();
+    let centre = [from.centre[0] + east * INCHES_TO_METERS, from.centre[1], from.centre[2]];
+    let to = crate::regiment::Block { centre, facing_rad: from.facing_rad + deg.to_radians(), ..from };
+    let at = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
+    (at, BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad, ranks: None })
+}
+
+/// The drop, then End: the table declares Advance at every Start.
+fn hand_turn(st: &State, statics: &[UnitStatic], epoch: u32, deg: f64, east: f64) -> (Check, ActStep) {
+    let (at, pose) = by_hand(st, deg, east);
+    let drop = Drop { mode: ADVANCE, placed: at.clone(), pose: Some(pose), ..Default::default() };
+    let check = check_move(statics, st, 0, seams(epoch), &Terrain::default(), &drop, true);
+    let order = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }, intent(ADVANCE, None)];
+    (check, step_activation(statics, st, "a", &Terrain::default(), seams(epoch), &order, true))
+}
+
+/// RG-25: turning a Shaken block by hand is its pivot. End takes that turn, asks nothing, and says what it says for an answer.
+#[test]
+fn a_turn_by_hand_is_the_shaken_pivot() {
+    let (st, statics) = line("aofr");
+    for d in [19.0_f64, -90.0, 90.0] {
+        let (check, step) = hand_turn(&st, &statics, PIVOT, d, 0.0);
+        assert!(matches!(check, Check::Ok { .. }), "{d}: {check:?}");
+        let (after, lines) = done(step);
+        assert!((block(&after, 0).unwrap().facing_rad - d.to_radians()).abs() < 1e-9, "{d}");
+        for (a, b) in after.positions[0].iter().zip(by_hand(&st, d, 0.0).0) {
+            assert!((a[0] - b[0]).hypot(a[2] - b[2]) < 1e-6, "{d}: {a:?} {b:?}");
+        }
+        let turns: Vec<_> = lines.into_iter().filter(|l| l.rule == "shaken").map(|l| l.text).collect();
+        assert_eq!(turns, [format!("Shaken: Guard turns {d} degrees and stays idle")]);
+    }
+}
+
+#[test]
+fn a_shaken_block_turned_by_hand_may_not_move_or_turn_further() {
+    let (st, statics) = line("aofr");
+    for (deg, east) in [(90.5, 0.0), (-135.0, 0.0), (0.0, 2.0), (30.0, 1.0)] {
+        let (check, step) = hand_turn(&st, &statics, PIVOT, deg, east);
+        assert!(matches!(&check, Check::Refused { reason } if reason.contains("only turn on the spot, up to 90 degrees")),
+            "{deg} {east}: {check:?}");
+        assert!(matches!(&step, ActStep::Refused { reason, .. } if reason.contains("idle")), "{deg} {east}: {step:?}");
+        let below = format!("{:?}", hand_turn(&st, &statics, PIVOT - 1, deg, east).0);
+        assert!(!below.contains("Shaken"), "one epoch below: {below}");
+    }
+}
+
+#[test]
+fn a_turn_by_hand_to_no_legal_end_is_refused_at_the_drop() {
+    let (st, statics) = hemmed();
+    let (check, step) = hand_turn(&st, &statics, PIVOT, 90.0, 0.0);
+    assert!(matches!(&check, Check::Refused { reason } if reason.contains("within 1\"")), "{check:?}");
+    assert!(matches!(&step, ActStep::Refused { .. }), "{step:?}");
+}

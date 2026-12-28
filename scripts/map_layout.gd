@@ -1169,9 +1169,9 @@ func _apply_snapshot(snap: Dictionary) -> void:
 			rotation_slider.set_value_no_signal(grid_rotation_degrees)
 		if _table_notice:
 			_table_notice.visible = false
-	placed_pieces = (snap["pieces"] as Array).duplicate(true)
+	placed_pieces.assign((snap["pieces"] as Array).duplicate(true))
 	free_cells = (snap["free_cells"] as Dictionary).duplicate(true)
-	free_walls = (snap["free_walls"] as Array).duplicate(true)
+	free_walls.assign((snap["free_walls"] as Array).duplicate(true))
 	loaded_map = snap["loaded_map"]
 	if snap.has("zone_p1"):
 		_apply_zone_snapshot(snap)
@@ -2308,6 +2308,20 @@ func apply_synced_layout(cells: Dictionary, walls: Array, objects: Array, rotati
 		grid_container.queue_redraw()
 
 
+## Adopt the decoded source model of a saved game: pieces, cells, free walls and loaded map.
+func apply_map_model(model: Dictionary, rotation_degrees: float, size_feet: Vector2) -> void:
+	table_size_feet = size_feet
+	is_painting = false
+	_selected_piece_id = -1
+	grid_rotation_degrees = rotation_degrees
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_apply_snapshot({"pieces": model["pieces"], "free_cells": model["free_cells"],
+		"free_walls": model["free_walls"], "loaded_map": model.get("loaded_map", {}),
+		"next_id": model["next_id"]})
+	_update_undo_redo_buttons()
+
+
 func _emit_layout_update() -> void:
 	layout_updated.emit(grid_cells.duplicate(), table_size_feet, grid_rotation_degrees,
 		wall_segments.duplicate(), placed_objects.duplicate())
@@ -2604,7 +2618,7 @@ func save_layout(file_path: String) -> void:
 	for obj in mission_objectives:
 		data.mission_objectives.append({"x": obj.x, "y": obj.y})
 
-	data.merge(MapPieceData.encode(placed_pieces, free_cells, free_walls), true)
+	data.merge(MapPieceData.encode(placed_pieces, free_cells, free_walls, loaded_map), true)
 
 	var json_string = JSON.stringify(data, "\t")
 	var file = FileAccess.open(file_path, FileAccess.WRITE)
@@ -2755,6 +2769,7 @@ func load_layout(file_path: String) -> bool:
 	_next_piece_id = int(model["next_id"])
 	free_cells = model["free_cells"]
 	free_walls.assign(model["free_walls"])
+	loaded_map = model["loaded_map"]
 
 	_rebuild_derived()
 	_update_modular_status()

@@ -108,6 +108,19 @@ func _turned_walk(turn_deg: float, cap: int, walk_in := WALK_IN) -> void:
 		.is_equal(_guards.models.size())
 
 
+## Activated, a turn read while the hand is `drift_m` off on each axis, handed to the drop check as the table hands it
+## over. The block then goes back where it stood: a mouse drag this short leaves it there.
+func _drifted_turn(turn_rad: float, drift_m: float) -> void:
+	var tray := _tray(_guards)
+	assert_bool(await _t.start(_guards)).override_failure_message(_said()).is_true()
+	_t.main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
+	tray.rotation.y += turn_rad
+	tray.global_position += Vector3(drift_m, 0.0, drift_m)
+	var dropped: Dictionary = CoreActivation.place(_t.main, _guards, AiDecision.Action.ADVANCE, {})
+	assert_bool(bool(dropped.get("ok", false))).override_failure_message(str(dropped)).is_true()
+	tray.global_position -= Vector3(drift_m, 0.0, drift_m)
+
+
 ## The block walks `inches` on, straight ahead, and stands there.
 func _walk_on(inches: float) -> void:
 	var tray := _tray(_guards)
@@ -192,6 +205,36 @@ func test_a_block_walks_on_after_its_spell_took_the_rank() -> void:
 	await _walk_on(2.0)
 	await _end()
 	_stands()
+
+
+## Straight ahead, with a wobble too small to be a turn, or that wobble and a hand that drifted 1 mm on the spot: the spell
+## takes the back rank, then a pivot. The straight row keeps its depth, the turn is read with the depth of now.
+func test_a_pivot_after_a_straight_walk_and_a_loss_reads_the_depth_of_now(wobble_rad: float, drift_m: float,
+		test_parameters := [[0.001, 0.0], [0.0, 0.0], [0.001, 0.001]]) -> void:
+	await _table()
+	_ahead_of_the_walk(0.0, 12.0)
+	if drift_m > 0.0:
+		await _drifted_turn(wobble_rad, drift_m)
+	else:
+		await _turned_walk(rad_to_deg(wobble_rad), ObjectManager.MovementCap.ADVANCE, 2.0)
+	_three_ones()
+	await SoloHarness.cast(_t.main, _guards, TEMPEST, [_target])
+	await Boot.settle(get_tree(), 6)
+	assert_int(_guards.get_alive_count()).override_failure_message(_said()).is_equal(3)
+	var tray := _tray(_guards)
+	var before := tray.facing_dir()
+	await _drag(tray, Vector3.ZERO, 35.0)
+	assert_float(rad_to_deg(before.angle_to(tray.facing_dir()))).override_failure_message(_said()).is_between(33.0, 37.0)
+	var row: Dictionary = (CoreActivation._sessions[_guards.unit_id]["transcript"] as Array) \
+		.filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")[-1]
+	assert_array((row.get("trace", []) as Array).map(func(p: Dictionary) -> int: return int(p.get("ranks", 0)))) \
+		.override_failure_message(str(row) + "\n" + _said()).is_equal([2, 1])
+	var shown: Dictionary = CoreActivation.preview_block(_t.main, tray)
+	assert_bool(bool(shown.get("ok", false))).override_failure_message(str(shown)).is_true()
+	await _end()
+	assert_bool(_guards.is_activated).override_failure_message(_said()).is_true()
+	assert_str(_said()).not_contains("at most one pivot")
+	assert_int(_said().count("Pivot: Guards")).override_failure_message(_said()).is_equal(1)
 
 
 ## The same as a charge: after the spell's loss the block walks on into contact, or already stands in it, and the target

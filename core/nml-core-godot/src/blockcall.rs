@@ -2,7 +2,7 @@
 //! The core works in centre poses. The returned accepted trace can be sent back unchanged on the next pickup.
 use crate::{actcall, plain};
 use godot::prelude::*;
-use nml_core::{activation::BlockPose, regiment::{block, ranks, turned_with, walked, Block}, regiment_move::{trace::preview, Mode, Pose},
+use nml_core::{activation::BlockPose, regiment::{block, ranks, turned_with, turns, walked, Block}, regiment_move::{trace::preview, Mode, Pose},
     state::State, terrain::Terrain, unit::UnitStatic};
 
 fn front(b: Block, p: Pose) -> VarDictionary {
@@ -39,22 +39,27 @@ pub fn path(statics: &[UnitStatic], state: &State, terrain: &Terrain, seams: nml
     };
     let rolled = spec.get("bounding_in").map_or(0.0, |v| plain::num(&v));
     let half = spec.get("half_m").and_then(|v| v.try_to::<Vector2>().ok()).ok_or("half_m needs a Vector2")?;
+    let named: Vec<Option<u8>> = kept.iter().map(|p| p.ranks).collect();
     let poses = kept.into_iter().map(|p| centre(b, p)).collect::<Option<Vec<_>>>().ok_or("invalid block pose")?;
     let target = if spec.contains_key("target") {
         let name = string("target").ok_or("unknown unit or target")?;
         Some(nml_core::activation::Drop::default().against(state, &name, seams).target.ok_or("unknown unit or target")?)
     } else { None };
     let out = preview(state, u, statics, terrain, [half.x as f64, half.y as f64], mode, rolled, &poses, target, seams)?;
-    let read_with = ranks(state, u).map(i64::from);
-    let accepted = out.accepted.iter().map(|&p| {
-        let mut pose = front(b, p);
-        if let Some(n) = read_with { pose.set("ranks", n); }
-        pose.to_variant()
-    }).collect::<VarArray>();
+    // each row answers with the depth it was judged with: the one it names, else this reading's (a charge's end too)
+    let read_with = ranks(state, u);
+    let deep = |mut pose: VarDictionary, own: Option<u8>| {
+        if let Some(n) = own.or(read_with) { pose.set("ranks", i64::from(n)); }
+        pose
+    };
+    let accepted = out.accepted.iter().enumerate()
+        .map(|(i, &p)| deep(front(b, p), named.get(i).copied().flatten()).to_variant()).collect::<VarArray>();
     let other = out.target_pose.and_then(|p| Some(front(block(state, target?)?, p)));
     Ok(vdict! {
         "ok" => out.reason.is_none(), "reason" => out.reason.as_deref().unwrap_or(""),
-        "accepted" => &accepted, "pose" => &front(b, out.pose), "target_pose" => &other.map_or_else(Variant::nil, |d| d.to_variant()),
+        // whether the accepted way turns the block: what a later drop reads its ranks by
+        "turned" => out.accepted.iter().any(|p| turns(state, u, p.facing_rad)),
+        "accepted" => &accepted, "pose" => &deep(front(b, out.pose), None), "target_pose" => &other.map_or_else(Variant::nil, |d| d.to_variant()),
         "spent_in" => out.spent_in, "left_in" => out.left_in, "spent_rad" => out.spent_rad, "left_rad" => out.left_rad,
     })
 }

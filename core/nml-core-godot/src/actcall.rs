@@ -503,6 +503,9 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d.set("ok", true);
     d.set("moved", a.moved);
     d.set("mixed", a.mixed);
+    if let Some(pose) = &a.pose {
+        d.set("pose", &crate::movecall::pose_dict(state, si, pose));
+    }
     if let Some(why) = a.refusal {
         d.set("refusal", why);
     }
@@ -637,10 +640,11 @@ pub fn check_of(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Ter
             d.set("lines", &lines_of(&lines));
             // a block's drop: the ranks it was judged with and whether it turned, for the pose the table keeps of the walk
             if let Some(pose) = drop.pose.filter(|_| nml_core::acts::rule_on(seams.rules_epoch, nml_core::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
-                if let Some(ranks) = nml_core::regiment::ranks(&nml_core::regiment::walked(state, si, Some(pose)), si) {
+                let held = nml_core::regiment::walked(state, si, Some(pose));
+                if let Some(ranks) = nml_core::regiment::ranks(&held, si) {
                     d.set("ranks", i64::from(ranks));
                 }
-                d.set("turned", nml_core::regiment::turns(state, si, pose.facing_rad));
+                d.set("turned", nml_core::regiment::drop_turns(&held, si, pose, drop.mode == nml_core::sim::HOLD));
             }
             d
         }

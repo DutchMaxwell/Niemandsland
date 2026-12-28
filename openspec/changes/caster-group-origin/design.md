@@ -94,7 +94,7 @@ A missing bearer field is filled with the default only at epoch 246 and up; a cl
 1. Range and sight split across two models is the visible fault; a partial fix that changes only one reader
    leaves a silent gap. Mitigation: one `origin` call shared by every reader and a red case with a near
    blind model and a far seeing model on a direct cast with no usable conduit. Merge risk: two-way per
-   task; blast radius medium (GF/AoF Caster Group units only).
+   task; blast radius medium (GF, AoF and AoF: Regiments Caster Group units only).
 2. State shape for bearer and commitment is a one-way door in spirit; `#[serde(default)]` and omission keep
    older records parsing. Blast radius large if a field leaks into a serialized older game; guarded by
    byte-identity goldens.
