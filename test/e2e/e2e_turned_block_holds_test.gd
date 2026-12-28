@@ -159,6 +159,45 @@ func test_a_bounding_block_turns_steps_and_still_shoots(degrees: int, epoch: int
 		.override_failure_message(_said()).is_equal(1 if holds else 0)
 
 
+## The Dangerous test before the shot takes the block's last squad model: the block had held by turning, so the Hero who is
+## left has held too.
+func test_a_hero_left_by_the_dangerous_test_has_held() -> void:
+	_t = await SkirmishTable.boot(self, "H")
+	_t.need_epoch(222)
+	_block = _t.unit("aofr", 1, "Brutes", 1, 1, 0.0, 0.0)
+	_foe = _t.unit("aofr", 2, "Foe", 5, 1, 12.0 * sin(deg_to_rad(37.0)), 12.0 * cos(deg_to_rad(37.0)))
+	var captain := _t.unit("aofr", 1, "Captain", 1, 3, 1.0, 0.0)
+	for u: GameUnit in [_block, _foe, captain]:
+		for m: ModelInstance in u.models:
+			m.node.add_to_group("miniature")
+		for key in ["base_size_round", "base_width_mm", "base_depth_mm"]:
+			u.unit_properties[key] = 25
+	EquipmentDistributor.attach_hero_to_unit(captain, _block)
+	_block.unit_properties["regiment_mode"] = true
+	_tray = _t.main.opr_army_manager.form_regiment(_block).tray as RegimentTray
+	await _t.runner.simulate_frames(4)
+	var o: Node3D = _t.main.terrain_overlay
+	o.grid_cells[o.world_to_cell(_tray.global_position * Vector3(1, 0, 1))] = o.TerrainType.DANGEROUS
+	assert_bool(await _t.start(_block)).override_failure_message(_said()).is_true()
+	await _cursor_turn(37.0)
+	var core: Object = _t.main.solo_controller._core_node_ready()
+	var handle := int(CoreActivation._sessions[_block.unit_id]["handle"])
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 0, 0, 0])).is_true()   # the squad model's die is a 1
+	await _t.aim(_block, _foe)
+	await _t.runner.simulate_frames(20)
+	assert_int(_block.get_alive_count()).override_failure_message(_said()).is_equal(0)
+	assert_int(captain.get_alive_count()).override_failure_message(_said()).is_equal(1)
+	var marks := func(u: GameUnit) -> Array: return [int(u.unit_properties.get("moved_round", -1)), int(u.unit_properties.get("act_moved_round", -1))]
+	var units: Dictionary = (core.plain_of(handle) as Dictionary).get("units", {})
+	for u: GameUnit in [_block, captain]:
+		assert_array(marks.call(u)).override_failure_message("table, %s\n%s" % [u.get_name(), _said()]).is_equal([-1, -1])
+		if units.has(u.unit_id):
+			var row: Dictionary = units[u.unit_id]
+			assert_array([int(row.get("moved_round", -1)), int(row.get("act_moved_round", -1))]) \
+				.override_failure_message("core, %s\n%s" % [u.get_name(), _said()]).is_equal([-1, -1])
+	print("CORE ROWS ", units.keys(), " ", units.get(captain.unit_id, {}).keys())
+
+
 ## An Indirect gun has to turn towards its target first, and a turn on the spot is still the Hold it asks for, whatever the
 ## selector shows. The last row has no Indirect: the ground does hide the enemy.
 func test_an_indirect_gun_fires_after_a_turn_on_the_spot_and_not_after_a_step(mode: int, step_in: float, rule: String,

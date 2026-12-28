@@ -22,7 +22,7 @@ use crate::unit::UnitStatic;
 
 pub(crate) mod rolled_hold;
 use rolled_hold::Way;
-mod block_turn;
+pub(crate) mod block_turn;
 pub(crate) mod shaken;
 
 /// One thing the table tells the core during an activation, in order.
