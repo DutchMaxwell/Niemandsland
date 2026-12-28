@@ -77,6 +77,12 @@ class RegimentLandingTest(unittest.TestCase):
                 if fault != case:
                     guest.update(copy.deepcopy(host))
                 core["checks_ok"] += 1
+                if repair and fault == "late_notice":
+                    # The guest's retry has landed before the host's periodic
+                    # snapshot has counted the notice that prompted it.
+                    delayed = copy.deepcopy(boards)
+                    delayed["host"]["one_core"]["received"]["activation_mismatch"] -= 1
+                    pending.append(delayed)
             elif action == "regiment_wound":
                 host["wounds_taken"] = guest["wounds_taken"] = 1
             return {"seq": run.seq[role]}
@@ -97,6 +103,9 @@ class RegimentLandingTest(unittest.TestCase):
 
     def test_delayed_snapshots_match(self):
         self.landing()
+
+    def test_notice_snapshot_can_follow_guest_retry(self):
+        self.landing("late_notice")
 
     def test_stale_guest_pose_fails(self):
         with self.assertRaisesRegex(driver.HarnessFailure, "mp2_reg_h1.*tray.*100.0 mm"):

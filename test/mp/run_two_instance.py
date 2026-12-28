@@ -1903,10 +1903,16 @@ class Run:
             initial = traffic(planted)
             planted_diff = difference(planted)
             self.command("host", "regiment_mismatch")
+
+            def finished(s: dict) -> bool:
+                notices, checks, matches = traffic(s)
+                # A retry proves the host got a notice. Its own snapshot can lag.
+                return (s["host"].get("last_seq") == self.seq["host"] and matches > initial[2]
+                        and (checks == initial[1] + 1 or notices > initial[0]))
+
             result = self.wait_condition(
-                f"{unit} {case} End check",
-                lambda s: s["host"].get("last_seq") == self.seq["host"] and traffic(s)[2] > initial[2],
-                timeout=20.0, diagnostic=tables)
+                f"{unit} {case} End check", finished, timeout=20.0,
+                diagnostic=lambda s: f"notices/checks/matches {initial} to {traffic(s)}\n{tables(s)}")
             delta = tuple(b - a for a, b in zip(initial, traffic(result)))
             expected = (1, 2, 1) if repair else (0, 1, 1)
             before = planted["guest"]["reg_received"]
