@@ -24,6 +24,10 @@ Movement Limit off the table does not judge the way and takes the end place.
 - **WHEN** the same unit rolls 2 inches and walks 2.5 inches
 - **THEN** it counts as an Advance and gets no benefit of a Hold
 
+#### Scenario: A Hold past its roll
+- **WHEN** the rules core is given a declared Hold whose models walked 2.5 inches on a roll of 2
+- **THEN** it refuses the placement and says that a Hold moves no further than the inches rolled for it
+
 #### Scenario: There and back costs the path
 - **WHEN** a unit rolls 2 inches and its models walk 1.5 inches out and 1.5 inches back
 - **THEN** it counts as the declared Advance or Rush, although they stand where they started

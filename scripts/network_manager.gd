@@ -195,7 +195,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
 	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
-	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "sync_ai_slots",
+	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
 	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 const READY_VOTE := "_rpc_report_ready"
@@ -578,7 +578,16 @@ func number_for(type: String, payload: Variant) -> Array:
 ## target_peer 0 = broadcast to all other peers (== @rpc call_remote); a peer id == @rpc rpc_id.
 ## This is how Phase 2 moves game messaging below the path-cache without rewriting each handler body.
 func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
-	send_command("rpc", {"m": method, "a": args}, target_peer)
+	send_command("rpc", {"m": method, "a": args}, target_peer if target_peer != 0 else _only_to)
+
+
+var _only_to := 0
+
+## Everything `sends` tells the room goes to the table of `peer` alone, or to all with 0.
+func to_one(peer: int, sends: Callable) -> void:
+	_only_to = peer
+	sends.call()
+	_only_to = 0
 
 
 ## The @rpc-equivalent sender for a handler: the command sender during a command dispatch, else the
@@ -1513,6 +1522,8 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	var regiment = army_manager.regiments.get(unit_id)
 	if regiment == null or not is_instance_valid(regiment.tray):
 		return
+	if RegimentTray.walking_charge == regiment.tray:
+		RegimentTray.walking_charge = null
 	regiment.tray.global_position = tray_pos
 	regiment.tray.rotation.y = tray_yaw
 	regiment.tray.place_members(members)

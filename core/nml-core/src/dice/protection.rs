@@ -55,7 +55,7 @@ pub(crate) fn occurrence(tray: &mut Tray, state: &State, host: usize, attack: &s
         });
         if !exists && had_prior {
             feed.free_choices.push(FreeChoice {
-                defense_unit: None, id: id.clone(), hints: Vec::new(), answer: None, reached: None,
+                defense_unit: None, parry: None, id: id.clone(), hints: Vec::new(), answer: None, reached: None,
                 bad: None, lines: Vec::new(), landings: Vec::new(), order: 0,
             });
         }

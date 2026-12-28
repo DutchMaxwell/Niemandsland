@@ -57,6 +57,17 @@ fn a_step_inside_the_roll_keeps_the_hold_and_counts_as_moved() {
     assert_eq!(told(&run(ON, &g, ADVANCE, false, 0.0, 2.0).0).0.len(), 0);
 }
 
+/// A Hold that went further than its roll was never one: the step refuses it, whatever the table asked before.
+#[test]
+fn a_hold_past_its_roll_is_refused() {
+    let g = game(false);
+    for (epoch, dragged, refused) in [(ON, 2.0, false), (ON, 2.5, true), (ON - 1, 2.5, false)] {
+        let end = run(epoch, &g, HOLD, false, 2.0, dragged).0;
+        let said = if let ActStep::Refused { reason, .. } = &end { reason.as_str() } else { "" };
+        assert_eq!(said, if refused { "Charger: a Hold moves no further than the inches rolled for it" } else { "" }, "epoch {epoch}, {dragged}: {end:?}");
+    }
+}
+
 #[test]
 fn a_rush_inside_the_roll_still_shoots() {
     let g = game(false);
