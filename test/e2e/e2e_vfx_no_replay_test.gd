@@ -9,6 +9,7 @@ const INCH := 0.0254
 const SAVE_PATH := "user://e2e_vfx_no_replay.nml"
 
 class FakeNet extends "res://test/support/presence_stub_net.gd":
+	var is_host := false
 	var sent: Array = []
 	func is_multiplayer_active() -> bool:
 		return true
