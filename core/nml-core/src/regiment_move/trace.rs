@@ -199,6 +199,9 @@ mod tests {
         let stepped = [pose(0., 1., 0.), pose(0., 1., 135.)];
         assert_eq!(go(2., &stepped), None);
         assert!(go(0., &stepped).is_some(), "without a roll the Advance turns 90 at most");
+        // a mouse never lands exactly on the line: the drop snaps onto it past 90 degrees too
+        let off = f64::to_radians(135.05);
+        assert_eq!(go(2., &[pose(0., 0., 135.), pose(0.8 * off.sin(), 0.8 * off.cos(), 135.)]), None);
     }
 
     #[test]

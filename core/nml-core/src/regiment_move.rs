@@ -720,9 +720,14 @@ const KEEP_OFF_IN: f64 = 1.0;
 /// path (`corner_m`: the block's centre-to-corner distance, so no corner moves more than that) become exact, a turn
 /// past the limit by that much becomes the limit. A pose with no path that close is returned unchanged.
 pub fn snap(from: Pose, to: Pose, mode: Mode, corner_m: f64) -> Pose {
+    snap_as(from, to, mode, corner_m, Band::Normal(f64::MAX))
+}
+
+/// `snap` read with `any`, the kind of band the move has: a stepping one turns as wide as a Hold.
+fn snap_as(from: Pose, to: Pose, mode: Mode, corner_m: f64, any: Band) -> Pose {
     let eps_rad = SNAP_M / corner_m.max(SNAP_M);
-    let Ok((path, legs)) = decompose_within(from, to, mode, Band::Normal(f64::MAX), SNAP_M, eps_rad) else { return to };
-    let limit = if mode == Mode::Hold { std::f64::consts::PI } else { MOVE_TURN_RAD };
+    let Ok((path, legs)) = decompose_within(from, to, mode, any, SNAP_M, eps_rad) else { return to };
+    let limit = if mode == Mode::Hold || matches!(any, Band::Stepping(_)) { std::f64::consts::PI } else { MOVE_TURN_RAD };
     let turn = if path.turn_rad.abs() <= eps_rad { 0.0 } else { path.turn_rad.clamp(-limit, limit) };
     let ([ax, az], (s, c)) = (legs.dir, turn.sin_cos());
     let (after, f, (a, b)) = ([ax * c + az * s, az * c - ax * s], from.centre, (legs.first_m, legs.second_m));
@@ -783,7 +788,8 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
     let band = band.into();
     // a Quick Shot Rush moves as an Advance may, so its end snaps to the same directions
     let snap_mode = if mode == Mode::Rush && matches!(band, Band::Quick(_)) { Mode::Advance } else { mode };
-    let to = snap(from, to, snap_mode, b.half_extents[0].hypot(b.half_extents[1]));
+    let any = if matches!(band, Band::Stepping(_)) { Band::Stepping(f64::MAX) } else { Band::Normal(f64::MAX) };
+    let to = snap_as(from, to, snap_mode, b.half_extents[0].hypot(b.half_extents[1]), any);
     let path = decompose(from, to, mode, band).map_err(|r| refusal_text(name, mode, r))?;
     let frames = [from.facing_rad, from.facing_rad, to.facing_rad, to.facing_rad];
     let centres = [from.centre, path.pivot_m, path.pivot_m, to.centre];
