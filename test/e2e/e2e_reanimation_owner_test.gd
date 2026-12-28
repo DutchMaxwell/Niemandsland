@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 ## travel back to the resolver as that model, including on the guest's turn.
 
 const SAVE := "user://reanimation_owner.nml"
+const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
 
 var _t: SkirmishTable
 var _host: SkirmishTable
@@ -240,6 +241,71 @@ func test_host_load_while_guest_chooses(deliver_cancel: bool, test_parameters :=
 	_host.answer_owner(question.p.req, [question.p.ask.choice.options[0]])
 	assert_array(_host.main.opr_army_manager.get_all_game_units()).is_empty()
 	assert_int(unit.get_alive_count()).is_equal(1)
+
+
+## The host survives a short outage while it waits for the guest's Reanimation pick: the same request is sent again,
+## the guest replays its stored answer without a second prompt, and the host uses it once.
+func test_host_survives_a_short_outage_with_the_same_faces_used_once() -> void:
+	var host_unit := await _setup("O", 2)
+	var host := _t
+	_host = host
+	host.main._owner_requests_instance().timeout_s = 30.0   # booting the second scene is outside play
+	var guest_unit := await _setup("O", 2)
+	var guest := _t
+	_t = host
+	var question := await _ask_guest(host_unit)
+	_t = guest
+	if question.is_empty():
+		return
+	_t.net.my_slot = 2
+	_t.net.is_host = false
+	SoloHarness.instant(_t.main, false)
+	assert_bool(host_unit.unit_properties.has("reanimated_round")).override_failure_message("Reanimation is stamped while the choice waits").is_false()
+	assert_bool(host_unit.unit_properties.has("activation_started_round")).override_failure_message("the start is stamped while the choice waits").is_false()
+	await _deliver_to_guest(question)
+	assert_int(_t.main._solo_model_pick.get("spots", []).size()).is_equal(3)
+	assert_bool(SoloHarness.click_model_pick(_t.main, guest_unit, 2)).is_true()
+	await _t.runner.simulate_frames(3)
+	var first := _frame("roll_result")
+	assert_dict(first).override_failure_message("the guest did not answer after the click").is_not_empty()
+	if first.is_empty():
+		return
+	var before_second: int = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result").size()
+
+	var back := 3
+	_host.net.slot_to_peer[2] = back
+	_host.net.peer_to_slot.erase(2)
+	_host.net.peer_to_slot[back] = 2
+	_host.net.connected_peers.assign([back])
+	var sent: int = _host.net.wire.size()
+	SoloHarness.resend_owner_requests(_host.main, back)
+	var resent := {}
+	for frame: Dictionary in _host.net.wire.slice(sent):
+		if str(frame["t"]) == "request_roll" and int(frame["p"]["req"]) == int(question["p"]["req"]):
+			resent = frame
+	assert_dict(resent).override_failure_message("the host did not send the same question again").is_not_empty()
+	if resent.is_empty():
+		return
+	assert_int(int(resent["to"])).is_equal(back)
+	await _deliver_to_guest(resent)
+	assert_bool(SoloHarness.model_pick_open(_t.main)).override_failure_message("a replayed question opened the pick again").is_false()
+	var replies: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "roll_result")
+	assert_int(replies.size() - before_second).override_failure_message("the guest did not replay its answer").is_equal(1)
+	if replies.size() - before_second != 1:
+		return
+	var replay: Dictionary = replies.back()["p"]
+	assert_array(replay["faces"]).override_failure_message("the replayed answer uses new faces").is_equal(first["p"]["faces"])
+	_host.net.command_received.emit("roll_result",
+		OwnerResendHarness.answer_frame(_host.main, int(question["p"]["req"]), replay["faces"]), back)
+	var until := Time.get_ticks_msec() + 15000
+	while host_unit.get_alive_count() < 2 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	assert_bool(host_unit.models[2].is_alive).override_failure_message("the clicked casualty did not stand up").is_true()
+	assert_bool(host_unit.models[1].is_alive).is_false()
+	assert_bool(host_unit.models[3].is_alive).is_false()
+	assert_int(host_unit.get_alive_count()).override_failure_message("more than one model stood up").is_equal(2)
+	assert_int(int(host_unit.unit_properties.get("reanimated_round", -1))).is_equal(_host.main.opr_army_manager.current_round)
+	assert_int(int(host_unit.unit_properties.get("activation_started_round", -1))).is_equal(_host.main.opr_army_manager.current_round)
 
 
 func test_guest_choice(answer: String, test_parameters := [

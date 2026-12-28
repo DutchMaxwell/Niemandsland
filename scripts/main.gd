@@ -7240,9 +7240,15 @@ func begin_activation(unit: GameUnit) -> bool:
 	if host == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
 		return false
 	if host.unit_properties.get("activation_started_round") == opr_army_manager.current_round: return false
-	_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
+	var mark: Array = CoreActivation.begin_start_mark(self, host)
+	if mark.is_empty(): return false
 	var spawned: bool = await _solo_try_spawn(host)
+	if not CoreActivation.start_mark_live(self, host, mark):
+		CoreActivation.finish_start_mark(self, host, mark)
+		return spawned
 	var started: Dictionary = await CoreActivation.run_start(self, host)
+	if CoreActivation.finish_start_mark(self, host, mark):
+		_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
 	return spawned or bool(started.get("acted", false))
 
 

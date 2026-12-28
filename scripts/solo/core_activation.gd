@@ -2320,9 +2320,13 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var t: Array = [{"t": "begin"}, {"t": "start"}]
 	var rolled := false
 	var successes := 0
-	var acted := false; var table_no := _tables
+	var acted := false
+	var table_no := _tables
+	var table_gen: int = main._table_generation
 	for _step in 8:
-		if _tables != table_no: _say_cut(main, unit); break
+		if _tables != table_no or main._table_generation != table_gen:
+			_say_cut(main, unit)
+			break
 		var inputs := t
 		if not main._solo_batch and not main._solo_both_ai:
 			var probes := reanimation_probes(main, unit, t)
@@ -2331,7 +2335,6 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		var r: Dictionary = core.step_activation(h, unit.unit_id, inputs, enforce)
 		var kind_step := str(r.get("step", ""))
 		if kind_step == "need_roll":
-			main._sync_unit_property(unit, "reanimated_round", cur_round)
 			rolled = true
 			acted = true
 			var target := int(r.get("target", 5))
@@ -2363,8 +2366,6 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		if kind_step == "done":
 			if int(r.get("handle", 0)) != 0:
 				core.release(int(r["handle"]))
-			if r["shaken_skip"]:
-				main._sync_unit_property(unit, "reanimated_round", cur_round)
 			# A fallen aura is the start's only line. Report it once across retries.
 			var repeated := bool(r["aura_ended"]) and bool(unit.unit_properties.get("reanimation_aura_ended", false))
 			if r["aura_ended"]:
@@ -2373,6 +2374,8 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 				var txt := str((line as Dictionary).get("text", ""))
 				main._log_rule_event(int((line as Dictionary).get("category", BattleLog.Category.COMBAT)),
 					txt, ai, str((line as Dictionary).get("detail", "")))
+			if rolled or bool(r["shaken_skip"]):
+				main._sync_unit_property(unit, "reanimated_round", cur_round)
 			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools)
 			acted = rolled or int(landed["models"]) > 0 or int(landed["wounds"]) > 0
 			break
@@ -7429,6 +7432,10 @@ static func moved_while_shaken(main, gu: GameUnit) -> bool:
 
 ## The activation a rejoin cut: its unit, the round, where Cancel would have put each model (by network id) and the move marks.
 static var _cut: Dictionary = {}
+## Starts that are waiting on this table: acting unit instance id -> [main table generation, core table count].
+static var _starts_running: Dictionary = {}
+## Units whose cut line this table has already said (acting unit instance id): one line per cut.
+static var _cut_said: Dictionary = {}
 static var _host_cut: Dictionary = {}   # a guest: what the newest state of the host says of it
 static var _begun := 0   # counts the activations this player has started
 ## At the host: seat -> where that guest's newest activation began, in the same words. It outlives the guest's game.
@@ -7732,6 +7739,40 @@ static func note_exit(main, gu: GameUnit, transport: GameUnit) -> void:
 		push_error("note_exit: the core does not take the place where %s left %s" % [gu.get_name(), transport.get_name()])
 
 
+## Marks the acting unit's start as running on this table; [] when its start already runs.
+static func begin_start_mark(main, gu: GameUnit) -> Array:
+	if gu == null:
+		return []
+	var key := gu.get_instance_id()
+	if _starts_running.has(key):
+		return []
+	var mark: Array = [int(main._table_generation), _tables]
+	_starts_running[key] = mark
+	return mark
+
+
+## True while `mark` is the running start of `gu` on this very table and unit.
+static func start_mark_live(main, gu: GameUnit, mark: Array) -> bool:
+	if gu == null or mark.size() != 2:
+		return false
+	var stored: Array = _starts_running.get(gu.get_instance_id(), [])
+	return stored.size() == 2 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]) \
+		and int(main._table_generation) == int(mark[0]) and _tables == int(mark[1]) \
+		and main.opr_army_manager.get_game_unit_by_id(gu.unit_id) == gu
+
+
+## Clears `mark` if it is still this unit's running start; false and the one cut line when the table or unit went.
+static func finish_start_mark(main, gu: GameUnit, mark: Array) -> bool:
+	var live: bool = start_mark_live(main, gu, mark)
+	if gu != null and mark.size() == 2:
+		var stored: Array = _starts_running.get(gu.get_instance_id(), [])
+		if stored.size() == 2 and int(stored[0]) == int(mark[0]) and int(stored[1]) == int(mark[1]):
+			_starts_running.erase(gu.get_instance_id())
+	if not live and gu != null:
+		_say_cut(main, gu)
+	return live
+
+
 ## True when `unit` is not on this table any more: a load replaced it while something waited. Says so.
 static func left_behind(main, unit: GameUnit) -> bool:
 	if main.opr_army_manager.get_game_unit_by_id(unit.unit_id) == unit:
@@ -7742,6 +7783,9 @@ static func left_behind(main, unit: GameUnit) -> bool:
 
 ## A load or Clear Table replaced the table while `unit`'s action or rule waited. This table only: the old one says nothing to the host any more.
 static func _say_cut(main, unit: GameUnit) -> void:
+	if unit == null or _cut_said.has(unit.get_instance_id()):
+		return
+	_cut_said[unit.get_instance_id()] = true
 	if main.battle_log != null:
 		main.battle_log.log_event(BattleLog.Category.GENERAL, "%s's action is cut short and has no effect: the table was replaced" % unit.get_name())
 
@@ -7758,6 +7802,8 @@ static func reset_all(main) -> void:
 		main._solo_model_pick = {}   # an open pick is about the old table's models, whoever asked for it
 	_announced.clear()
 	_pending_results.clear()
+	_starts_running.clear()
+	_cut_said.clear()
 	_ending.clear()   # step 69
 	_charging = null
 	_charge_landing = false   # a computer charge the old table was left in, and its actor
