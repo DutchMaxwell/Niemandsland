@@ -109,7 +109,7 @@ fn regiments_blocks_are_not_measured() {
         let at = [[5.5 * IN2M, 0.0, 0.0], [5.5 * IN2M, 0.0, 0.0], [5.5 * IN2M, 0.0, 4.0 * IN2M]];
         let mut after = st.clone();
         (after.positions[0], after.positions[1]) = (at[..2].to_vec(), at[2..].to_vec());
-        assert_eq!(crate::mv::legal::crowded(&st, &after, 0, NEW), None, "block {block}");
+        assert_eq!(crate::mv::legal::crowded(&st, &after, 0, None, NEW), None, "block {block}");
     }
 }
 

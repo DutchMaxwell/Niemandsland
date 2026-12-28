@@ -102,6 +102,7 @@ func test_a_late_yes_lays_no_board(timeout := 120000, do_skip := not ClassDB.cla
 		skip_reason := "NmlCore extension not loaded") -> void:
 	await _host()
 	await _t.table_feet(Vector2(4, 4))
+	_t.net.validated_peers[GUEST] = true
 	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
 	assert_bool(_t.main.apply_generated_board(BOARD)).override_failure_message("fixture: seed 42's board is laid").is_true()
 	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
@@ -111,11 +112,11 @@ func test_a_late_yes_lays_no_board(timeout := 120000, do_skip := not ClassDB.cla
 	await E2EBoot.settle(get_tree())
 	assert_bool(_t.main.new_board()).override_failure_message("fixture: %s" % _t.main.new_board_refusal()).is_true()
 	var asked: Dictionary = (_t.net.wire.filter(func(f: Dictionary) -> bool:
-		return str(f["t"]) == "propose_new_board").back()["p"] as Dictionary)["board"]
+		return str(f["t"]) == "ask_new_board").back()["p"] as Dictionary)["board"]
 	var stands: String = GeneratedBoard.code(_t.main.generated_board())
-	_arrives("confirm_new_board", {"digest": "0000000000000000"}, older)
+	_arrives("answer_new_board", {"id": 2, "why": ""}, older)
 	assert_str(GeneratedBoard.code(_t.main.generated_board())).override_failure_message("the old Yes laid a board").is_equal(stands)
-	_arrives("confirm_new_board", {"digest": str(asked["digest"])}, _t.net.table_number.wire())
+	_arrives("answer_new_board", {"id": 2, "why": ""}, _t.net.table_number.wire())
 	assert_str(GeneratedBoard.code(_t.main.generated_board())).is_equal(GeneratedBoard.code(asked))
 
 

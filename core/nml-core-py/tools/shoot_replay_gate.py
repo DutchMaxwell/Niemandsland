@@ -162,6 +162,12 @@ def read_game(d: Path) -> tuple[dict, list[dict], list[dict], int]:
     for i, a in enumerate((x for x in acts[1:] if x.get("kind") in ("act", "auto")), 1):
         if a.get("kind") == "act":
             lines.append(dict(a, act=i))
+    # Who was set down by Teleport or Ethereal stands in rows of its own behind the act line (`placed_units`).
+    for a in lines:
+        went = [{"tag": "placed", "unit": r.get("unit")} for r in acts[1:] if r.get("kind") == "traced" and r.get("tag") == "placed" and int(r["act"]) == a["act"]]
+        if went and (a.get("pick") or {}).get("action"):
+            action = a["pick"]["action"]
+            a["pick"] = dict(a["pick"], action=dict(action, traced=[*(action.get("traced") or []), *went]))
     dice = [json.loads(x) for x in (d / "dice.jsonl").read_text().splitlines() if x.strip()]
     arena = next(d.glob("arena_*.json"))
     return head, lines, dice, int(json.loads(arena.read_text())["dice_seed"])
@@ -357,12 +363,17 @@ def read_moves(d: Path) -> dict[int, dict]:
     return {int(m["act"]): m for m in json.loads(f.read_text()).get("activations", [])} if f.exists() else {}
 
 
+def standing(plain: dict, key: str) -> str:
+    """The member unit `key` acts by: the unit itself, or the first Hero who is left where its own models are all gone."""
+    return next((k for k in [key, *(plain["units"][key].get("attached") or [])] if plain["units"][k]["positions"]), key)
+
+
 def land_at_table(plain: dict, action: dict, name: str, move: dict | None, later: dict | None) -> dict | None:
     """AI-G4 F-LAND (A1): `plain` with the shooter chain where the table's EXECUTED Advance ended, else None. x/z from `moves.json`, each
     model by the start point it left (the next act's state can hold a LATER Harassing step: aof_006/33); y, the climb, from the next
     act's state when that unit has as many models. Not an aircraft: it flies its fixed distance from where it stands."""
     if not move or not move.get("models") or move.get("unit") != name or int(move.get("action", -1)) != 1 \
-            or plain["units"][action["unit"]].get("aircraft") or not plain["units"][action["unit"]]["positions"]:
+            or plain["units"][action["unit"]].get("aircraft") or not plain["units"][standing(plain, action["unit"])]["positions"]:
         return None
     starts, ends = [m["pts"][0] for m in move["models"]], [m["pts"][-1] for m in move["models"]]
     out, mapped = dict(plain, units=dict(plain["units"])), 0
@@ -378,10 +389,28 @@ def land_at_table(plain: dict, action: dict, name: str, move: dict | None, later
     return out if mapped else None
 
 
+def placement(plain: dict, action: dict, later: dict):
+    """(who was set down, whose centre landed there, (x, z)) of this act's reposition, None without one. A member the record names has a landing of
+    his own; for the whole unit, and for a Hero who is left alone, it stands on the unit."""
+    went, unit, start = placed_units(plain, action), action["unit"], plain["units"]
+    named = any(t.get("tag") == "placed" for t in action.get("traced") or [])
+    for k in [*(went if named else []), *([] if named and start[unit]["positions"] else [unit])]:
+        if went and (to := teleport_to(start[k], later.get(k))):
+            return went, k if k in went else went[0], to
+    return None
+
+
 def teleport_to(start: dict, later: dict | None):
     """(x, z) the unit's Ethereal reposition ended at in THIS act: the next act's ledger `teleport.to`, unless it is the start ledger's (stale)."""
     to, was = [((u or {}).get("ledger") or {}).get("teleport") or {} for u in (later, start)]
     return tuple(float(c) for c in to["to"].strip("()").split(",")) if to.get("used") and to.get("to") != was.get("to") else None
+
+
+def placed_units(plain: dict, action: dict) -> list:
+    """Whom the reposition of this act set down: the members the record names (`traced`, tag `placed`), else the unit with its Heroes."""
+    chain = [k for k in [action["unit"], *(plain["units"][action["unit"]].get("attached") or [])] if plain["units"][k]["positions"]]
+    named = [t.get("unit") for t in action.get("traced") or [] if t.get("tag") == "placed"]
+    return [k for k in chain if k in named] if named else chain
 
 
 def shift(plain: dict, keys: list, dx: float, dz: float) -> dict:
@@ -399,10 +428,10 @@ def centroid(units: dict, key: str):
 def landing_gap(core, state, action: dict, landed: dict) -> float:
     """Inches between the shooter's centre after the core's OWN Advance and after the table's executed move (inf: none)."""
     try:
-        own = centroid(core.resolve_stochastic_rng(state, action, nml_core.Rng(0)).plain()["units"], action["unit"])
+        own = centroid(core.resolve_stochastic_rng(state, action, nml_core.Rng(0)).plain()["units"], standing(landed, action["unit"]))
     except Exception:
         return math.inf
-    table = centroid(landed["units"], action["unit"])
+    table = centroid(landed["units"], standing(landed, action["unit"]))
     return math.dist((own[0], own[2]), (table[0], table[2])) / IN2M if own and table else math.inf
 
 
@@ -761,21 +790,24 @@ def run(ref: Path, repo: str, mode: str, limit: int, verbose: int, report_only: 
             landed = None
             if land and action["kind"] == 1:   # AI-G4 F-LAND (A1): the shooter chain stands where the table's executed Advance ended
                 later = lines[pos + 1]["state"]["units"] if pos + 1 < len(lines) else {}
-                tele = teleport_to(plain["units"][action["unit"]], later.get(action["unit"]))   # an Ethereal reposition after the Advance
+                tele = placement(plain, action, later)   # an Ethereal reposition after the Advance
                 if any(r.get("leg") == "dangerous" for r in rolls_cut) and not tele:
                     tally["land_skip"] += 1   # the table's own dangerous test is among the rolls to match: the core's route rolls it
                 else:
-                    landed = land_at_table(plain, action, head["profiles"].get(action["unit"], {}).get("name"), moves.get(k), later)
+                    called = [head["profiles"].get(u, {}).get("name") for u in (action["unit"], standing(plain, action["unit"]))]
+                    name = called[(moves.get(k) or {}).get("unit") == called[1]]   # the unit, or the Hero who is left of it
+                    landed = land_at_table(plain, action, name, moves.get(k), later)
                     tally["land_none"] += landed is None
                     if landed is not None and tele:   # the reposition follows the test and no volley does: the test is cut, its dice burned
-                        here = centroid(landed["units"], action["unit"])
-                        landed = shift(landed, [action["unit"], *(plain["units"][action["unit"]].get("attached") or [])], tele[0] - here[0], tele[1] - here[2])
+                        went, key, to = tele
+                        here = centroid(landed["units"], key)
+                        landed = shift(landed, went, to[0] - here[0], to[1] - here[2])
                         n = next((i for i, r in enumerate(rolls_cut) if r.get("leg") != "dangerous"), len(rolls_cut))
                         pre_burn, rolls_cut, dang_off = pre_burn + sum(max(1, int(r["count"])) for r in rolls_cut[:n]), rolls_cut[n:], True
             if landed is not None:
                 tally["land"], tally["land_far"] = tally["land"] + 1, tally["land_far"] + (landing_gap(core, core.state_of(plain), action, landed) > 0.5)
                 # in place: the verb stays (a Hold fires Indirect unseen) and the rigid Advance (movement off) moves nothing to its own centre
-                plain, action = landed, dict(action, dest=centroid(landed["units"], action["unit"]))
+                plain, action = landed, dict(action, dest=centroid(landed["units"], standing(landed, action["unit"])))
             if dang_off or reach or landed:  # G4-H8: the cut took the table's dangerous test, the core rolls none for this one act;
                 # C-GRANTED-RANGE: the spell's reach. Before `state_of`: a new header drops the roster the state is built on.
                 # F-DANG-TAIL: the cut test's tail rides the same header (`--red-dang-tail` hands none: the old numbers)

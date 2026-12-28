@@ -90,6 +90,7 @@
             cmd_musician: Vec::new(),
             caster_bearer: Vec::new(),
             caster_committed: Vec::new(),
+            model_numbers: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
             regiment: Vec::new(),
@@ -1957,6 +1958,7 @@ mod ledger_lines2;
 mod melee_landing_gaps;
 mod joined_retaliate;
 mod joined_placement;
+mod placement_spacing;
 mod joined_start_rolls;
 mod retreating_strike;
 mod closest_base_reach;

@@ -39,7 +39,7 @@ pub enum Input {
     /// `teleport` = optional Teleport / Ethereal landing centroid `[x, z]` (world metres) decided by the AI planner.
     Intent { kind: i64, shoot: Option<String>, split: Option<Vec<SplitShot>>, charge: Option<String>, no_step: bool, no_defender_step: bool, teleport: Option<[f64; 2]> },
     /// The original footprint, exclusions and origin for a live proposal. Absent for recorded centroids.
-    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance },
+    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance, who: Vec<String> },
     /// One thrown face group, in the order the core asked for them.
     Faces(Vec<u8>),
     /// The unit's model positions after a drag (`at`) and each model's walked path this
@@ -2140,7 +2140,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], text: reason, detail: None });
     }
     // a player's charge snaps with the inches it rolled, as a recorded act carries them
-    let traced = (kind == CHARGE).then(|| paid_bounding_in.traced()).filter(|rolls| !rolls.is_empty());
+    let mut traced = if kind == CHARGE { paid_bounding_in.traced() } else { Vec::new() };
+    if let Some(Input::TeleportSpace { who, .. }) = t.get(at_intent - 1) { traced.extend(who.iter().map(|k| crate::placement::chosen(k))); }
+    let traced = Some(traced).filter(|list| !list.is_empty());
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         // A Hold with a rolled step has no mode of its own for the walk: it is checked as the Advance it could have been.
@@ -2160,7 +2162,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         // From 199 an Advance or Rush that ends within 1" of another unit is named; the move stands (warn and allow).
         if (matches!(kind, ADVANCE | RUSH) || stepped.is_some()) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
-            if let Some(v) = crate::mv::legal::crowded(state, &placed_state(state, si, p, seams), si, seams.rules_epoch) {
+            if let Some(v) = crate::mv::legal::crowded(state, &placed_state(state, si, p, seams), si, None, seams.rules_epoch) {
                 let other = &statics[state.roster.profile[v]].name;
                 moved.push(LogLine { rule: "unit-spacing", category: Category::Movement, side: state.player[si], detail: None,
                     text: format!("{name} ends its move within 1\" of {other} without charging ({{cite}}); the move stands") });
@@ -2174,7 +2176,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = placed_state(state, si, p, seams);
                 // Only live placement brings landing geometry. Check contact after the same validated jump as combat.
-                if let (false, Some(Input::TeleportSpace { from, table })) = (paid_beats, t.get(at_intent - 1)) {
+                if let (false, Some(Input::TeleportSpace { from, table, .. })) = (paid_beats, t.get(at_intent - 1)) {
                     let mut tray = Tray::supplied(Vec::new());
                     tray.teleport_space(*from, table);
                     crate::sim::teleport_beat(statics, &mut trial, si, &action, seams, Some(&mut (&mut tray, &mut crate::dice::ShootResult::default())), Cover::Board(terrain));
@@ -2240,7 +2242,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     tray.place_pose(pose);
                 }
             }
-            if let Some(Input::TeleportSpace { from, table }) = t.get(at_intent - 1) {
+            if let Some(Input::TeleportSpace { from, table, .. }) = t.get(at_intent - 1) {
                 tray.teleport_space(*from, table);
             }
             tray.pay(paid_start, paid_beats, paid_surprise, paid_pre_melee);

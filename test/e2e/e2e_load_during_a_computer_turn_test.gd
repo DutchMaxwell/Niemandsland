@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ReplacedTable := preload("res://test/support/replaced_table_facade.gd")
+const AutosaveRecorder := preload("res://test/support/autosave_recorder.gd")
 const SAVE := "user://computer_turn.nml"
 const RESUMED := "user://computer_turn_arrivals.nml"
 const OWED := "user://computer_turn_owed.nml"
@@ -116,6 +117,32 @@ func test_a_load_ends_the_computers_turn(moment: String, foes: int, x: float, we
 		.override_failure_message("the old turn still speaks:\n" + said).is_empty()
 	assert_int(_t.lines.slice(before).filter(func(l: String) -> bool: return l.contains("the table was replaced")).size()) \
 		.override_failure_message(said).is_less_equal(1)
+
+
+## An autosave is due while the computer rolls its unit's Reanimation, before any snapshot of the activation: it is written when the
+## unit is done, and the file holds the model that came back.
+func test_an_autosave_waits_for_the_start_of_a_computers_activation() -> void:
+	var mine := await _board(1, 14.0, GUN, ["Reanimation"])
+	var foe := _unit("Foe0")
+	assert_bool(SkirmishTable.next_dice(_t.main, [6, 6, 6, 6])).is_true()
+	SkirmishTable.seed_every_throw(_t.main)
+	SoloHarness.instant(_t.main, false)
+	SoloHarness.auto_saves(_t.main)
+	var saves := AutosaveRecorder.attach(_t.main, func() -> int:
+		_save()
+		return foe.get_alive_count())
+	assert_bool(await _t.start(mine)).is_true()
+	(func() -> void: await _t.end(mine)).call()
+	assert_bool(await _until(func() -> bool: return _t.main._solo_tray_busy)).override_failure_message("no roll: %s" % [_t.lines]).is_true()
+	assert_int(foe.get_alive_count()).override_failure_message("fixture: the model is back before the roll").is_equal(1)
+	saves.tick()
+	await _until(func() -> bool: return not _t.main._solo_tray_busy or not saves.written.is_empty())
+	assert_array(saves.written).override_failure_message("written under the roll").is_empty()
+	SoloHarness.instant(_t.main)   # nobody is asked who takes the wounds of its shot
+	assert_bool(await _until(func() -> bool: return not saves.written.is_empty())).override_failure_message("never written: %s" % [_t.lines]).is_true()
+	assert_array(saves.written).is_equal([2])
+	await SoloHarness.load_file(_t.main, SAVE)
+	assert_int(_unit("Foe0").get_alive_count()).is_equal(2)
 
 
 ## Two files: SAVE before anybody acts, OWED in the middle of the computer's shot, which still waits for the player's pick.
