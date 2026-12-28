@@ -7,6 +7,10 @@ var overlay: LoadingOverlay = null
 var _wanted: Dictionary = {}   # who still loads: "import:<army>", "stream:<seat>", "join"
 
 
+func building_army() -> bool:
+	return _wanted.keys().any(func(holder: String) -> bool: return holder != "join")
+
+
 ## `who` starts loading: the panel opens with `label`, or stays as it is when another one already has it open.
 func open(tree: SceneTree, who: String, label: String) -> void:
 	_wanted[who] = true

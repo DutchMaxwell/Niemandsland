@@ -159,3 +159,7 @@ static func time_passes(tree: SceneTree, seconds: float) -> void:
 	Engine.time_scale = 10.0
 	await tree.create_timer(seconds).timeout
 	Engine.time_scale = 1.0
+
+
+static func loading(main: Node) -> bool:
+	return is_instance_valid(main._progress_overlay())

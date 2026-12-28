@@ -118,7 +118,7 @@ func _answer(main: Node, pid: int, unit_id: String) -> void:
 func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 	var pid := int(payload.get("pid", 0))
 	var unit_id := str(payload.get("unit", ""))
-	var sender: int = 1 if from_peer == 1 else int(main.network_manager.peer_to_slot.get(from_peer, 0))
+	var sender := int(main.network_manager.peer_to_slot.get(from_peer, 1 if from_peer == 1 else 0))
 	var unit := main.opr_army_manager.game_units.get(unit_id) as GameUnit
 	if main.side_for_slot(sender) != pid or (not unit_id.is_empty() and (unit == null or main.side_for_slot(int(unit.unit_properties.get("player_id", 0))) != pid)):
 		push_warning("[Network] Dropped a Re-Deployment answer from peer %d for player %d" % [from_peer, pid])
