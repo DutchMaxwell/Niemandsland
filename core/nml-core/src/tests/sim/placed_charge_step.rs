@@ -32,14 +32,14 @@ fn rows(st: &State, drawn: &Drawn) -> (Vec<[f64; 3]>, Vec<Vec<[f64; 2]>>) {
 /// the melee was fought (`None`: no melee).
 fn named(st: &State, statics: &[UnitStatic], drawn: &Drawn, board: &crate::terrain::Terrain, epoch: u32) -> (Option<String>, Option<[f64; 2]>) {
     let (mut placed, mut trails) = rows(st, drawn);
-    let drop = Drop { mode: CHARGE, target: Some(2), named: true, bounding_in: drawn.rolled_in, placed: placed.clone(), trails: trails.clone(), ..Default::default() };
+    let drop = Drop { mode: CHARGE, target: Some(2), named: true, bounding_in: drawn.rolled_in.into(), placed: placed.clone(), trails: trails.clone(), ..Default::default() };
     let refused = match check_move(statics, st, 0, seams(epoch), board, &drop, true) {
         Check::Refused { reason } => Some(reason),
         Check::Ok { .. } => None,
     };
     let mut action = buff_action(None);
     (action.kind, action.charge, action.dest) = (CHARGE, Some("b".into()), Some(placed[0]));
-    action.traced = (drawn.rolled_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: drawn.rolled_in as i64 }]);
+    action.traced = (drawn.rolled_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: drawn.rolled_in as i64, unit: None }]);
     if drawn.stays {
         placed.truncate(st.positions[0].len());
         trails.truncate(st.positions[0].len());
@@ -109,12 +109,15 @@ fn the_refusal_names_what_a_model_has_left_of_its_own() {
     }
 }
 
-/// The inches a rule adds to the charge count for the last step as for the way: a Bounding roll, and Versatile Reach where it reaches.
+/// The inches a rule adds to the charge count for the last step as for the way: a Bounding roll, here the squad's own, and Versatile Reach
+/// where it reaches.
 #[test]
 fn rolled_and_picked_inches_pay_it() {
     let (st, statics) = facing(&[], &[], 0, 13.3, NEW);
-    assert_eq!(open(&st, &statics, &Drawn { rolled_in: 2.0, ..drawn(12.5, 12.5) }, NEW).0, None);
-    assert!(open(&st, &statics, &Drawn { rolled_in: 1.0, ..drawn(12.5, 12.5) }, NEW).0.is_some());
+    assert_eq!(open(&st, &statics, &Drawn { rolled_in: 2.0, ..drawn(12.5, 12.0) }, NEW).0, None);
+    assert!(open(&st, &statics, &Drawn { rolled_in: 1.0, ..drawn(12.5, 12.0) }, NEW).0.is_some());
+    let hero_too = open(&st, &statics, &Drawn { rolled_in: 2.0, ..drawn(12.5, 12.5) }, NEW).0;
+    assert!(hero_too.is_some_and(|said| said.starts_with("ah: ")), "the squad's roll takes its Hero no further");
     let (st, mut statics) = facing(&[], &[], 0, 13.3, NEW);
     statics[1].melee = statics[0].melee.clone(); // who strikes in melee may pick it
     (0..2).for_each(|u| statics[u].versatile_reach_charge_in = Some(2.0));

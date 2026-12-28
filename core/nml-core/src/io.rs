@@ -638,6 +638,9 @@ pub struct TracedRoll {
     pub faces: Vec<i64>,
     #[serde(default)]
     pub plus: i64,
+    /// The member who rolled, where squad and joined Hero roll each for himself; absent = the unit.
+    #[serde(default)]
+    pub unit: Option<String>,
 }
 
 /// One entry of `Action::split` — the table's own record of one shot

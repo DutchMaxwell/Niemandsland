@@ -85,6 +85,8 @@ const TRAY_MARGIN: float = 0.05  # 5cm gap from table edge
 const TRAY_DROP_HEIGHT: float = 0.5  # Start 50cm above table
 const TRAY_DROP_DURATION: float = 1.5  # Animation duration in seconds
 
+var table_generation := 0   # a build may resume after Clear Table
+
 ## Live spawn-drop tweens, so settle_spawn_drop() / cancel_spawn_drop() can finish or abort them cleanly.
 var _spawn_drop_tweens: Array[Tween] = []
 
@@ -266,8 +268,9 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 
 	# Fetch on-demand models this army needs (no-op when the manifest is empty or
 	# everything is cached); the spawn loop below then resolves them locally.
+	var build_table := table_generation
 	await _ensure_army_models_cached(army)
-	if drop != null and _regiment_drops.get(army.player_id) != drop:
+	if build_table != table_generation or (drop != null and _regiment_drops.get(army.player_id) != drop):
 		return []
 
 	var all_models: Array[Node3D] = []
@@ -407,7 +410,7 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 		spawned_units += 1
 		spawn_progress.emit(spawned_units, total_units)
 		await get_tree().process_frame
-		if drop != null and _regiment_drops.get(army.player_id) != drop:
+		if build_table != table_generation or (drop != null and _regiment_drops.get(army.player_id) != drop):
 			return []
 
 	# Every unit is built: reveal the whole army at once, then drop it in as one clean
@@ -1135,6 +1138,7 @@ func settle_spawn_drop() -> void:
 
 ## Abort both building and dropping before clearing or reloading.
 func cancel_spawn_drop() -> void:
+	table_generation += 1
 	for player_id in _regiment_drops.keys():
 		_cancel_regiment_drop(player_id)
 	for t in _spawn_drop_tweens:
@@ -1920,7 +1924,8 @@ func _create_unit_model(unit: OPRApiClient.OPRUnit, player_color: Color, name_su
 					CtexLoader.apply_materials_to_mesh(glb_instance, ctex_paths["materials"])
 				else:
 					CtexLoader.apply_to_mesh(glb_instance, str(ctex_paths.get("albedo", "")),
-						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false)
+						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false,
+						str(ctex_paths.get("gloss", "")))
 				_brighten_ctex_materials(glb_instance)
 			else:
 				_brighten_trellis_materials(glb_instance)
@@ -2105,7 +2110,8 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 					CtexLoader.apply_materials_to_mesh(glb_instance, ctex_paths["materials"])
 				else:
 					CtexLoader.apply_to_mesh(glb_instance, str(ctex_paths.get("albedo", "")),
-						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false)
+						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false,
+						str(ctex_paths.get("gloss", "")))
 				_brighten_ctex_materials(glb_instance)
 			else:
 				_brighten_trellis_materials(glb_instance)

@@ -304,10 +304,12 @@ func _serialize_object(obj: Node3D) -> Dictionary:
 	elif obj.is_in_group("sandbox_terrain"):
 		# Free-placed casual terrain (ruin / forest / hazard cluster). Checked BEFORE the
 		# generic "terrain" group, which it also belongs to. Cluster members rebuild
-		# deterministically from the (saved) network_id seed, so only the identity is stored.
+		# from their own seed, defaulting to the saved network ID for older tables.
 		data["type"] = "sandbox_terrain"
 		data["prop_id"] = obj.get_meta("prop_id", "")
 		data["prop_kind"] = obj.get_meta("prop_kind", 0)
+		if obj is TerrainGroupBase:
+			data["scatter_seed"] = obj.scatter_seed()
 	elif obj.is_in_group("terrain"):
 		data["type"] = "terrain"
 	else:
@@ -316,6 +318,8 @@ func _serialize_object(obj: Node3D) -> Dictionary:
 
 	# Common properties
 	data["name"] = obj.name
+	if obj.get_meta("locked", false):
+		data["locked"] = true
 	data["network_id"] = obj.get_meta("network_id", 0)
 	data["position"] = [obj.global_position.x, obj.global_position.y, obj.global_position.z]
 	data["rotation"] = [obj.rotation_degrees.x, obj.rotation_degrees.y, obj.rotation_degrees.z]
@@ -365,6 +369,8 @@ func _serialize_game_units() -> Array:
 			var reg = army_manager.regiments[game_unit.unit_id]
 			if reg and is_instance_valid(reg.tray):
 				unit_data["regiment"] = reg.to_dict()
+				if reg.tray.get_meta("locked", false):
+					unit_data["regiment"]["locked"] = true
 
 		units.append(unit_data)
 
@@ -819,10 +825,12 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 
 
 ## Deserialize all objects (async for TTS downloads)
-func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
+func _deserialize_objects(objects_data: Array, generation: int = -1, army_table: int = -1) -> int:
 	if not object_manager:
 		return 0
 
+	if army_table >= 0:
+		_finishing_army = generation
 	var loaded_count = 0
 	var since_yield := 0
 
@@ -832,7 +840,9 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 		if not obj_data is Dictionary:
 			continue
 
-		var success = await _deserialize_object(obj_data, generation)
+		if army_table >= 0 and army_table != army_manager.table_generation:
+			break
+		var success = await _deserialize_object(obj_data, generation, army_table)
 		if success:
 			loaded_count += 1
 
@@ -847,7 +857,7 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 
 
 ## Deserialize and spawn a single object (async for TTS downloads)
-func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
+func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int = -1) -> bool:
 	var obj_type = data.get("type", "")
 	var position = _array_to_vector3(data.get("position", [0, 0, 0]))
 	var rotation = _array_to_vector3(data.get("rotation", [0, 0, 0]))
@@ -874,6 +884,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 					# unit's save/load test: every model came back "valid" and was freed a frame later.
 					if is_instance_valid(existing) and not existing.is_queued_for_deletion():
 						restore_game_unit_state(existing, game_unit_id, model_idx)
+						object_manager.set_object_locked(existing, data.get("locked", false))
 						return true
 				var loaded = _loaded_game_units[game_unit_id]
 				var game_unit = loaded.game_unit as GameUnit
@@ -892,6 +903,8 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 					await get_tree().process_frame
 				if generation >= 0 and restore_superseded(generation):
 					return false   # overtaken in this very frame: the figure belongs to the table that is gone
+				if army_table >= 0 and army_table != army_manager.table_generation:
+					return false
 				spawned_obj = army_manager.create_model_from_properties(props, model_tough, str(data.get("glb_name", "")))
 				if spawned_obj:
 					object_manager.add_child(spawned_obj)
@@ -900,13 +913,20 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 					if net_id >= 0:
 						spawned_obj.set_meta("network_id", net_id)
 					restore_game_unit_state(spawned_obj, game_unit_id, model_idx)
+					object_manager.set_object_locked(spawned_obj, data.get("locked", false))
 					return true
 			else:
 				push_warning("Could not restore OPR unit: game_unit_id=%s" % game_unit_id)
 			return false
 		"tts_import":
+			# Retain the latest lock on this paste alone, even if a new table reuses the ID.
+			data = data.duplicate()
+			object_manager.pending_imports[net_id] = data
 			spawned_obj = await _spawn_tts_object(data, position)
-			if spawned_obj != null and generation >= 0 and restore_superseded(generation):
+			var current := is_same(object_manager.pending_imports.get(net_id), data)
+			if current:
+				object_manager.pending_imports.erase(net_id)
+			if spawned_obj != null and (not current or (generation >= 0 and restore_superseded(generation))):
 				spawned_obj.queue_free()
 				return false
 		"custom_model":
@@ -927,7 +947,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 		"sandbox_terrain":
 			var prop_id = data.get("prop_id", "")
 			var prop_kind = int(data.get("prop_kind", 0))
-			spawned_obj = object_manager.spawn_sandbox_terrain(prop_id, prop_kind, position, false, net_id)
+			spawned_obj = object_manager.spawn_sandbox_terrain(prop_id, prop_kind, position, false, net_id, int(data.get("scatter_seed", -1)))
 		_:
 			push_warning("Unknown object type: %s" % obj_type)
 			return false
@@ -939,6 +959,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 			spawned_obj.set_meta("network_id", net_id)
 		# Restore a persisted delete (hidden) state for generic objects. A hidden/deleted object
 		# also drops its collision so it isn't measured/selected at its old spot (dead-base bug).
+		object_manager.set_object_locked(spawned_obj, data.get("locked", false))
 		DeletedState.apply(spawned_obj, not bool(data.get("visible", true)))
 		return true
 
@@ -1118,11 +1139,28 @@ signal _restore_unlocked
 var _restore_in_flight: bool = false
 var _restore_generation: int = 0   # bumped by reset_restore_lock; an older holder is superseded
 
+enum Restore { TABLE, IMPORT, RECEIVE }
+var _restore_kind := Restore.TABLE
+# Local imports and fully downloaded armies keep placing models after a loss.
+# Keep their lock so a returning guest sees the last model and markers.
+var _finishing_army := -1
+
+
+func building_army() -> bool:
+	return _restore_in_flight and _restore_kind != Restore.TABLE
+
+
 ## Acquire the restore lock — await until any in-flight restore finishes, then claim it.
 ## Returns the lock GENERATION the caller now holds (see restore_superseded).
-func begin_restore() -> int:
+func begin_restore(kind := Restore.TABLE) -> int:
+	var connection := _restore_generation
 	while _restore_in_flight:
 		await _restore_unlocked
+		if kind == Restore.RECEIVE and connection != _restore_generation:
+			return connection   # a stale receive cannot claim the new connection
+	_restore_kind = kind
+	if kind == Restore.IMPORT:
+		_finishing_army = _restore_generation
 	_restore_in_flight = true
 	return _restore_generation
 
@@ -1131,6 +1169,7 @@ func begin_restore() -> int:
 func end_restore(generation: int = -1) -> void:
 	if generation >= 0 and restore_superseded(generation):
 		return
+	_finishing_army = -1
 	_restore_in_flight = false
 	_restore_unlocked.emit()
 
@@ -1141,12 +1180,14 @@ func end_restore(generation: int = -1) -> void:
 ## table (the nightly soak's blip: guest minis 16 for the host's 10).
 func reset_restore_lock() -> void:
 	_restore_generation += 1
+	if _finishing_army >= 0:
+		return
 	_restore_in_flight = false
 	_restore_unlocked.emit()
 
 ## Whether the restore that began in `generation` was superseded by a connection drop.
 func restore_superseded(generation: int) -> bool:
-	return generation != _restore_generation
+	return generation != _restore_generation and (_finishing_army < 0 or generation != _finishing_army)
 
 
 ## Whether a save/load restore is currently running — the autosave gate reads this so a periodic
@@ -1203,8 +1244,10 @@ func _restore_regiments_after_load() -> void:
 		var rot_y = float(reg_data.get("tray_rot_y", 0.0))
 		var wounds_taken = int(reg_data.get("wounds_taken", 0))
 		var saved_net_id = int(reg_data.get("network_id", -1))   # keep tray MP identity (bus 036)
-		army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id,
+		var restored: Regiment = army_manager.restore_regiment(game_unit, frontage, pos, rot_y, wounds_taken, saved_net_id,
 			reg_data.get("picked", {}), reg_data)
+		if restored:
+			object_manager.set_object_locked(restored.tray, reg_data.get("locked", false))
 
 
 ## Re-park loose models that were saved dead (G4). Their nodes were restored at their revive spot
