@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 class MockController:
 	extends Node
 	var calls: Array = []
+	var copy_refuses := func() -> bool: return false
 	func card_toggle_activation(_u: Variant) -> void: calls.append("activation")
 	func card_toggle_fatigued(_u: Variant, _manual: bool = false) -> void: calls.append("fatigued")
 	func card_toggle_shaken(_u: Variant, _manual: bool = false) -> void: calls.append("shaken")

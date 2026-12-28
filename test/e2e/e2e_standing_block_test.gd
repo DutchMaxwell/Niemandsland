@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 ## A host autosave and the full state for a new arrival must agree with the confirmed table.
 
 const Host := preload("res://test/support/roll_off_facade.gd")
+const Boot := preload("res://test/e2e/e2e_boot.gd")
 
 var _t: SkirmishTable
 var _block: GameUnit
@@ -10,6 +11,7 @@ var _tray: RegimentTray
 var _stood: Transform3D
 var _anchor: Vector3
 var _at := {}
+var _answers: Array
 
 
 func before_test() -> void:
@@ -151,3 +153,56 @@ func test_standing_block_during_a_preview() -> void:
 		assert_float(poses[0].p.a[2]).is_equal_approx(_stood.basis.get_euler().y, 0.00001)
 	_tray.global_transform = _stood
 	_tray.preview.clear()
+
+
+func _ask(ctx: Dictionary) -> void:
+	_answers.append(await SoloHarness.owner_choice(_t.main, _block, "post_melee:" + _block.unit_id, ["3", "consolidate", "block"], ctx))
+
+
+func _click(button: Button) -> void:
+	var point := button.get_global_transform_with_canvas() * (button.size / 2)
+	Boot.click_canvas(_t.main.get_viewport(), point, true)
+	Boot.click_canvas(_t.main.get_viewport(), point, false)
+	await _t.runner.simulate_frames(3)
+
+
+func test_save_and_join_before_stay(refused: bool, test_parameters := [[false], [true]]) -> void:
+	_answers = []
+	var ctx := {}
+	if refused:
+		var option := "pose:%.9f;%.9f,%.9f" % [_stood.basis.get_euler().y, _anchor.x + 0.0508, _anchor.z]
+		ctx = {"retry": {"option": option, "reason": "Pick another position"}}
+	_ask.call_deferred(ctx)
+	await _t.runner.simulate_frames(4)
+	var card: PromptCard
+	for child in _t.main.get_children():
+		if child is PromptCard:
+			card = child
+	assert_object(card).is_not_null()
+	if card == null:
+		return
+	var vp: Viewport = _t.main.get_viewport()
+	var cam := vp.get_camera_3d()
+	var a := cam.unproject_position(_stood.origin)
+	var b := cam.unproject_position(_stood.origin + Vector3.RIGHT * 0.0508)
+	if not refused:
+		await _click(card.ok_button)
+		Boot.click_canvas(vp, a, true)
+		Boot.motion_canvas(vp, b, b - a)
+		await _t.runner.simulate_frames(2)
+	assert_float(_tray.global_position.distance_to(_stood.origin)).is_equal_approx(0.0508, 0.0001)
+	_check_snapshots()
+	if not refused:
+		Boot.click_canvas(vp, b, false)
+	_t.runner.simulate_key_pressed(KEY_ESCAPE)
+	await _t.runner.simulate_frames(3)
+	assert_bool(card.visible).is_true()
+	await _click(card.cancel_button)
+	assert_int(_answers.size()).is_equal(1)
+	if _answers.size() == 1:
+		var answer := "pose:%.9f;%.9f,%.9f" % [_stood.basis.get_euler().y, _anchor.x, _anchor.z]
+		assert_str(_answers[0]).is_equal(answer)
+	assert_bool(_tray.preview.is_empty()).is_true()
+	assert_bool(_tray.global_transform.is_equal_approx(_stood)).is_true()
+	for node in _at:
+		assert_bool(node.global_position.is_equal_approx(_at[node])).is_true()

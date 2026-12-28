@@ -1940,6 +1940,7 @@ class Run:
             check_end(case)
         self.command("host", "regiment_wound")
         converged("after a wound the guest's block still matches")
+        check_end("heroes")
 
     def _one_core_scenario(self) -> None:
         """One-core P3 step 54 (agreed Automatic room): each plain activation runs
