@@ -132,6 +132,22 @@ fn the_group_goes_as_far_as_its_slower_member() {
     }
 }
 
+/// A step on a Hold: each member inside his own roll, so nobody lends the other an inch. Who rolled nothing has to stand.
+#[test]
+fn each_member_holds_inside_his_own_roll() {
+    use crate::activation::{stepped_on_hold, Input};
+    const HOLDS: u32 = crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD;
+    let (st, _) = unit("gf", "robot_legions", &[], &[], 1, 30.0, HOLDS);
+    for (squad, hero, squad_in, hero_in, holds) in [(1.0, 3.0, 1.0, 3.0, true), (1.0, 3.0, 3.0, 1.0, false), (3.0, 1.0, 3.0, 1.0, true), (3.0, 1.0, 1.0, 3.0, false),
+        (2.0, 0.0, 2.0, 0.0, true), (2.0, 0.0, 2.0, 1.0, false), (0.0, 2.0, 0.0, 2.0, true), (0.0, 2.0, 1.0, 2.0, false)] {
+        let own = [(0, squad), (1, hero)].into_iter().filter(|(_, roll)| *roll > 0.0).map(|(u, roll)| (st.key(u).to_string(), roll)).collect();
+        let at = [(0, squad_in), (1, hero_in)].into_iter().flat_map(|(u, inches)| st.positions[u].iter().map(move |p| [p[0], p[1], p[2] - inches * IN2M])).collect();
+        let t = [Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: StartInches { unit: 0.0, own } },
+            Input::Placed { at, trails: vec![], pose: None, free: false }];
+        assert_eq!(stepped_on_hold(&st, 0, HOLD, &t, seams(HOLDS), &Terrain::default()), holds, "rolled {squad} and {hero}, went {squad_in} and {hero_in}");
+    }
+}
+
 /// The inches of the members under their keys, a zero left out.
 fn keyed(st: &State, own: [f64; 2]) -> StartInches {
     StartInches { unit: 0.0, own: (0..2).filter(|&u| own[u] > 0.0).map(|u| (st.key(u).to_string(), own[u])).collect() }
@@ -173,16 +189,27 @@ fn a_key_counts_only_where_the_members_roll_for_themselves() {
     assert_eq!(of(&st, &both(&st), NEW), [2.0, 2.0], "a block has one distance");
 }
 
-/// The lines about a replayed roll name the rule of the member that rolled it.
+/// The lines about a roll made before the act name the rule of the member that rolled it: a replayed roll, and a step on a Hold.
 #[test]
-fn a_recorded_roll_names_the_rule_of_its_bearer() {
+fn a_recorded_roll_and_a_step_name_the_rule_of_their_bearer() {
+    use crate::activation::{step_activation, ActStep, Input};
+    const HOLDS: u32 = crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD;
     for (squad, hero) in [("Nimble", "Wolfborn"), ("Wolfborn", "Nimble")] {
-        let (st, statics) = unit("gf", "wolf_brothers", &[squad], &[hero], 1, 30.0, NEW);
+        let (st, statics) = unit("gf", "wolf_brothers", &[squad], &[hero], 1, 30.0, HOLDS);
         let mut action = buff_action(None);
         (action.kind, action.dest, action.traced) = (ADVANCE, Some([25.0 * IN2M, 0.0, 0.0]), Some(keyed(&st, [1.0, 2.0]).traced()));
         let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(NEW), &mut GodotRng::new(3), &mut Tray::seeded(9)).unwrap();
         let said: Vec<&String> = shot.log.iter().filter(|l| l.contains("every move band")).collect();
         assert_eq!(said, [&format!("{squad}: a — +1\" every move band this activation"), &format!("{hero}: ah — +2\" every move band this activation")]);
+        for (own, line) in [([1.0, 2.0], format!("{hero}: ah moves 2.0\" and still holds")), ([2.0, 1.0], format!("{squad}: a moves 2.0\" and still holds"))] {
+            let at = [0, 1].into_iter().flat_map(|u| st.positions[u].iter().map(move |p| [p[0], p[1], p[2] - own[u] * IN2M])).collect();
+            let t = [Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: keyed(&st, own) },
+                Input::Placed { at, trails: vec![], pose: None, free: false },
+                Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None }];
+            let ActStep::Done { lines, .. } = step_activation(&statics, &st, "a", &super::lent_moves::open_ground(), seams(HOLDS), &t, true) else { panic!("{squad} and {hero}: not done") };
+            let said: Vec<&String> = lines.iter().map(|l| &l.text).filter(|l| l.contains("still holds")).collect();
+            assert_eq!(said, [&line], "rolled {own:?}");
+        }
     }
 }
 
