@@ -369,8 +369,8 @@ fn a_players_charge_let_go_a_hair_too_far_ends_beside_the_unit_it_passed() {
 }
 
 /// After the melee the enemy stands before unit 0, which faces `deg`, both in contact; unit 0's step back on `t`: the way of its middle (x, z),
-/// whether it ended an inch from the enemy, and whether its square bases stand there free of walls and buildings.
-fn stepped_back(rule: &str, [x, z]: [f64; 2], deg: f64, t: &Terrain, more: impl Fn(&mut State)) -> ([f64; 2], bool, bool) {
+/// whether it ended an inch from the enemy, whether its square bases stand there free of walls and buildings, and the lines of the log.
+fn stepped_back(rule: &str, [x, z]: [f64; 2], deg: f64, t: &Terrain, more: impl Fn(&mut State)) -> ([f64; 2], bool, bool, Vec<String>) {
     use crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION as BACK;
     let seams = Seams { rules_epoch: BACK, movement: true, hero_attach: true, ..Default::default() };
     let mut st = rank();
@@ -381,9 +381,12 @@ fn stepped_back(rule: &str, [x, z]: [f64; 2], deg: f64, t: &Terrain, more: impl 
     more(&mut st);
     round(&mut st);
     let end = solve_post_melee_separation(&st, t, SQUAD, NEAR, seams).expect("somewhere to step");
+    let statics: Vec<UnitStatic> = st.profiles.list.iter().map(|p| UnitStatic { name: p.name.clone(), ..Default::default() }).collect();
+    let mut shot = ShootResult::default();
+    consolidate_after_melee(&mut st.clone(), &statics, Cover::Board(t), seams, SQUAD, NEAR, Some((&mut Tray::supplied(vec![]), &mut shot)));
     let way = [0, 2].map(|k| (f64::from(end.end[2][k]) - st.positions[SQUAD][2][k]) / IN2M);
     for (m, to) in end.movers.iter().zip(&end.end) { st.positions[m.unit][m.model] = to.map(f64::from); }
-    (way, end.separated_1in, crate::regiment_terrain::may_stand(&st, SQUAD, seams, t))
+    (way, end.separated_1in, crate::regiment_terrain::may_stand(&st, SQUAD, seams, t), shot.log)
 }
 
 /// An inch straight back a corner of the outermost base would lie on the tip of a wall, or on the corner of a building, outside the circle
@@ -396,7 +399,7 @@ fn the_step_back_keeps_the_square_corners_off_walls_and_buildings() {
     for (what, ground, at, deg) in [("wall", piece_board(0, &[], &[[[tip * IN2M, -1.43 * IN2M], [(tip + 3.0) * IN2M, -1.43 * IN2M]]], &[]), [0.0, 0.0], 0.0),
         ("building", piece_board(0, &[], &[], &[151, 152]), corner, 180.0)] {
         for rule in ["Fast", "Flying"] {
-            let (way, clear, free) = stepped_back(rule, at, deg, &ground, |_| ());
+            let (way, clear, free, _) = stepped_back(rule, at, deg, &ground, |_| ());
             assert!(free, "{rule}: a base ends on the {what}, {way:?}");
             let far = way[0].hypot(way[1]);
             assert!(clear && way[0].abs() > 0.05 && far < 1.1, "{rule}, {what}: aside and an inch back, {way:?}");
@@ -410,20 +413,46 @@ fn the_step_back_keeps_the_square_corners_off_walls_and_buildings() {
 fn the_step_back_keeps_an_inch_from_a_friend_at_the_side() {
     let side = 5.0 * BASE_IN + 0.2;
     let one = |st: &mut State| put(st, HERO, 15, 5, [side, 0.0], 0.0);
-    let (way, clear, _) = stepped_back("Fast", [0.0, 0.0], 0.0, &open(), one);
+    let (way, clear, ..) = stepped_back("Fast", [0.0, 0.0], 0.0, &open(), one);
     assert!(clear && way[0] < -0.79 && way[1] < -0.99 && way[0].hypot(way[1]) < 1.5, "{way:?}");
-    let (way, clear, _) = stepped_back("Fast", [0.0, 0.0], 0.0, &open(), |st| { put(st, HERO, 60, 5, [side, 0.0], 0.0); put(st, 3, 60, 5, [-side, 0.0], 0.0); });
+    let (way, clear, ..) = stepped_back("Fast", [0.0, 0.0], 0.0, &open(), |st| { put(st, HERO, 60, 5, [side, 0.0], 0.0); put(st, 3, 60, 5, [-side, 0.0], 0.0); });
     assert!(clear && (way[1] + 1.0).abs() < 0.06 && way[0].abs() < 0.2, "{way:?}");
 }
 
-/// The refusal names the Hero on foot who holds a flying squad, and nobody where the squad itself is on foot.
+/// A long friend 0.90" beside the charger on the left; on the right the table's edge 0.12" away, or a second friend at 1.12". The only full
+/// step goes an inch back and between 0.10" and 0.12" to the right.
+#[test]
+fn the_step_back_finds_a_narrow_place_beside_the_straight_way() {
+    let x = open().board_in()[0] / 2.0 - 0.12 - 2.5 * BASE_IN;
+    let left = 5.0 * BASE_IN + 0.9;
+    for (at, right) in [(x, None), (0.0, Some(5.0 * BASE_IN + 1.12))] {
+        let (way, clear, ..) = stepped_back("Fast", [at, 0.0], 0.0, &open(), |st| {
+            put(st, HERO, 60, 5, [at - left, 0.0], 0.0);
+            if let Some(right) = right { put(st, 3, 60, 5, [right, 0.0], 0.0); }
+        });
+        assert!(clear && (0.0999..0.1201).contains(&way[0]) && way[1] < -0.999 && way[1] > -1.1, "second friend {right:?}: {way:?}");
+    }
+}
+
+/// With 0.997" of table behind its last rank the block finds no inch: a slant of 0.996" is the best, and the log says that it falls short.
+#[test]
+fn a_step_back_short_of_an_inch_says_so() {
+    let z = 0.997 + BASE_IN / 2.0 - open().board_in()[1] / 2.0;
+    let (way, clear, _, log) = stepped_back("Fast", [0.0, z], 0.0, &open(), |_| ());
+    assert!(!clear && way[1] > -0.997 && way[1] < -0.95, "{way:?}");
+    assert!(log.iter().any(|l| l.contains("blocked from full 1\" separation")) && !log.iter().any(|l| l.contains("to separate by 1\"")), "{log:?}");
+}
+
+/// The refusal names the Hero on foot whose own way meets the unit, whatever his squad may do, and nobody where the squad itself meets it.
 #[test]
 fn the_refusal_names_the_hero_on_foot() {
-    for (rule, named) in [("Flying", true), ("Fast", false)] {
+    for (rule, x, named) in [("Flying", 3.0 * BASE_IN + 0.5, true), ("Fast", 3.0 * BASE_IN + 0.5, true), ("Flying", 2.5 * BASE_IN, true), ("Fast", 2.5 * BASE_IN, false)] {
         let mut st = with_hero();
         gets(&mut st, SQUAD, rule);
-        put(&mut st, NEAR, 1, 1, [3.0 * BASE_IN + 0.5, 3.0], 0.0);
+        put(&mut st, NEAR, 1, 1, [x, 3.0], 0.0);
         let why = drop_at(&st, &open(), NEW, [0.0, 6.0], 0.0, Mode::Advance, 6.0).unwrap_err();
-        assert_eq!(why.starts_with(&format!("A with {}: a block may never move", st.profile(HERO).name)), named, "{why}");
+        let (hero, other) = (&st.profile(HERO).name, &st.profile(NEAR).name);
+        let wanted = if named { format!("A: {hero} cannot move through {other}") } else { format!("A: a block may never move through another unit ({other})") };
+        assert_eq!(why, wanted, "{rule} at {x}");
     }
 }

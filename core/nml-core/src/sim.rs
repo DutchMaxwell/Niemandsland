@@ -16519,6 +16519,7 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
         .collect();
     if movers.is_empty() { return None; }
     let before_gap = gap_of(next);
+    let inch = if block.is_some() { 1.0 - 1e-5 } else { 1.0 }; // a block's square corners come out of f32 places
     if before_gap >= 1.0 && crate::mv::legal::rest_illegal(next, t, &chain, seams.rules_epoch).is_empty() {
         let end = movers.iter().map(|m| geom::to_f32(next.positions[m.unit][m.model])).collect();
         return Some(PostMeleeSep { movers, end, dist_in: 0.0, separated_1in: true });
@@ -16554,8 +16555,10 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
         .collect();
     let away = block.map_or_else(|| pullback_away_dir(next, &chain, &fought), |b| { let (s, c) = b.facing_rad.sin_cos(); [-s, -c] });
 
-    // Returns (wall_blocked, Option<(end, [gap, a block's gap to its friends up to 1"], full_sep)>). `wall_blocked` stops scanning further along that ray.
-    let eval = |dir: [f64; 2], d_in: f64| -> (bool, Option<(Vec<geom::V3>, [f64; 2], bool)>) {
+    // (end, [gap, a block's gap to its friends up to 1"], full_sep)
+    type Spot = (Vec<geom::V3>, [f64; 2], bool);
+    // Returns (wall_blocked, Option<Spot>). `wall_blocked` stops scanning further along that ray.
+    let eval = |dir: [f64; 2], d_in: f64| -> (bool, Option<Spot>) {
         let (dx_m, dz_m) = (dir[0] * d_in * IN2M, dir[1] * d_in * IN2M);
         let mut cand = next.clone();
         let mut end = Vec::with_capacity(movers.len());
@@ -16603,7 +16606,7 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
             }
         }
         let (gap, friends) = (gap_of(&cand), if block.is_some() { square_gap(&cand, false).min(1.0) } else { 1.0 });
-        let full = ill.is_empty() && gap >= 1.0 && friends >= 1.0;
+        let full = ill.is_empty() && gap >= inch && friends >= inch;
         // a block gains nothing by more than its inch to the enemy
         (false, Some((end, [if block.is_some() { gap.min(1.0) } else { gap }, friends], full)))
     };
@@ -16616,12 +16619,15 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     }
 
     const ANGLES_DEG: [f64; 15] = [0.0, 10.0, -10.0, 20.0, -20.0, 30.0, -30.0, 40.0, -40.0, 50.0, -50.0, 60.0, -60.0, 70.0, -70.0];
+    const BETWEEN_DEG: [f64; 8] = [2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0, -8.0]; // for a block that found no full inch yet
     const STEP_IN: f64 = 0.05;
     const MAX_STEPS: usize = 120; // up to 6.0" to clear wide wrapped flanks
     let mut best_full: Option<(f64, f64, Vec<geom::V3>)> = None;
-    let mut best_part: Option<([f64; 2], f64, f64, Vec<geom::V3>)> = None;
+    type Part = ([f64; 2], f64, f64, Vec<geom::V3>); // gaps, way, angle, end
+    let mut best_part: Option<Part> = None;
 
-    for deg in ANGLES_DEG {
+    for (k, deg) in ANGLES_DEG.into_iter().chain(BETWEEN_DEG).enumerate() {
+        if k == ANGLES_DEG.len() && (block.is_none() || best_full.is_some()) { break; }
         let (sin, cos) = deg.to_radians().sin_cos();
         let dir = [away[0] * cos - away[1] * sin, away[0] * sin + away[1] * cos];
         for step in 1..=MAX_STEPS {
@@ -16671,7 +16677,7 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     if let Some((dist_in, _, end)) = best_full {
         Some(PostMeleeSep { movers, end, dist_in, separated_1in: true })
     } else {
-        best_part.map(|(gap, dist_in, _, end)| PostMeleeSep { movers, end, dist_in, separated_1in: block.is_some() && gap[0] >= 1.0 - 0.01 })
+        best_part.map(|(gap, dist_in, _, end)| PostMeleeSep { movers, end, dist_in, separated_1in: block.is_some() && gap[0] >= inch })
     }
 }
 

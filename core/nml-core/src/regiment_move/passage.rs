@@ -33,6 +33,12 @@ pub(crate) fn stopped_by_units(state: &State, rects: &[Obb], of: &[usize]) -> Ve
     rects.iter().zip(of.iter().cycle()).filter(|(_, &m)| !passes_units(state, m)).map(|(r, _)| r.clone()).collect()
 }
 
+/// The member of block `u` whose own bases on `rects` unit `v` stops.
+pub(crate) fn stopped_at(state: &State, u: usize, v: usize, rects: &[Obb], of: &[usize]) -> Option<usize> {
+    let own = |m: usize| rects.iter().zip(of.iter().cycle()).filter(|(_, &o)| o == m).map(|(r, _)| r.clone()).collect::<Vec<_>>();
+    members(state, u).find(|&m| !passes_units(state, m) && crate::regiment::rects_hit(&own(m), state, v, super::OVERLAP_M))
+}
+
 /// One line per rule that let block `u` (named `name`) pass something on `rects`, with what it passed: the rule and its sentence.
 pub(crate) fn lines(state: &State, t: &Terrain, u: usize, rects: &[Obb], of: &[usize], rules_epoch: u32) -> Vec<(&'static str, String)> {
     let others = super::others(state, u);

@@ -835,15 +835,13 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
         ends.push(Obb { c: [w4[3][0], w4[3][2]], he, yaw: to.facing_rad, kind: crate::terrain::NONE, slabs: Vec::new() });
         legs.push(own);
     }
-    let stopped = passage::stopped_by_units(state, &swept, &of);
     for v in (0..state.units()).filter(|v| !members.contains(v) && state.alive[*v] > 0 && !state.positions[*v].is_empty()) {
         let other = &state.profile(v).name;
         if crate::regiment::rects_hit(&ends, state, v, OVERLAP_M) {
             return Err(format!("{name}: the block would end on {other}"));
         }
-        if crate::regiment::rects_hit(&stopped, state, v, OVERLAP_M) {
-            let who = passage::members(state, u).find(|&m| !passage::passes_units(state, m)).filter(|&m| m != u).map_or(String::new(), |m| format!(" with {}", state.profile(m).name));
-            return Err(format!("{name}{who}: a block may never move through another unit ({other})"));
+        if let Some(m) = passage::stopped_at(state, u, v, &swept, &of) {
+            return Err(if m == u { format!("{name}: a block may never move through another unit ({other})") } else { format!("{name}: {} cannot move through {other}", state.profile(m).name) });
         }
         let gap_in = crate::regiment::rects_gap_m(&ends, state, v) / IN2M;
         if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M {
