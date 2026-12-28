@@ -13388,7 +13388,7 @@ fn best_spell_target(
     let mut best: Option<(usize, usize)> = None;
     let mut best_ev = -1.0f64;
     let mut best_d = f64::INFINITY;
-    let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, si, u, rules_epoch))).collect();
+    let sources: Vec<_> = origins.iter().map(|&(u, _)| (u, spell_origin(state, origins[0].0, u, rules_epoch))).collect();
     for ti in 0..state.units() {
         if state.player[ti] == player || state.alive[ti] <= 0 {
             continue;
@@ -13405,6 +13405,9 @@ fn best_spell_target(
             let seen = if !sight_required {
                 true
             } else if matches!(source, Cow::Owned(_)) {
+                rule_sight(source, board, ou, ti, seams)
+            } else if ou == origins[0].0 && state.attached_to.get(ou).copied().flatten().is_some()
+                && rule_on(rules_epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP) {
                 rule_sight(source, board, ou, ti, seams)
             } else if ou == si {
                 state.sees_idx(si, ti) && los[ti]
@@ -13934,8 +13937,9 @@ pub(crate) fn cast_phase_on(
     // Spell Conduit (design #824 §4 PR 2) — the origin walk, built ONCE
     // per cast phase (`cast_origins`, the twin of PR 1's walk); empty
     // below the frozen gate, so the set is the caster alone.
-    let mut origins: Vec<(usize, i64)> = vec![(si, 0)];
-    origins.extend(cast_origins(statics, state, si, seams));
+    let origin_caster = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CASTER_GROUP) { ci } else { si };
+    let mut origins: Vec<(usize, i64)> = vec![(origin_caster, 0)];
+    origins.extend(cast_origins(statics, state, origin_caster, seams));
     let mut cost: Option<i64> = None;
     // Wave 6 (port-caster-boost, port-caster-interference) — (boost, own
     // draw, helper draw, interference, post-boost target, final roll
@@ -14009,10 +14013,10 @@ pub(crate) fn cast_phase_on(
                 "cost": spells[idx].threshold, "target": state.roster.keys[ti],
                 "p_success": p_success, "boost": boost, "interference": plan.3,
             });
-            if ou != si {
+            if ou != origins[0].0 {
                 ev["origin"] = serde_json::json!({
                     "unit": state.roster.keys[ou],
-                    "position": geom::centre(&spell_origin(state, si, ou, seams.rules_epoch).positions[ou]),
+                    "position": geom::centre(&spell_origin(state, origins[0].0, ou, seams.rules_epoch).positions[ou]),
                 });
             }
             state.cast_events.push(Rc::new(ev));

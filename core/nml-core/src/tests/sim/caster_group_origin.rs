@@ -370,3 +370,85 @@ fn the_narrowed_origin_carries_the_chosen_models_turn() {
     Rc::make_mut(&mut turned_other.base_turns)[0][0] = std::f64::consts::FRAC_PI_2;
     assert_eq!(damage(&run(&turned_other, &statics, 1, &board)), 0.0, "turning the other model changes no offer");
 }
+
+#[test]
+fn a_joined_hero_casts_from_its_own_origin_not_the_hosts_group_bearer() {
+    let (mut st, mut statics) = caster_line(
+        vec![[0., 0., 2. * IN2M], [0., 0., 4. * IN2M]],
+        Some([8. * IN2M, 0., 0.]),
+        Some([0., 0., 0.]),
+        "",
+        None,
+    );
+    let mut profiles = st.profiles.list.clone();
+    profiles[2] = profile("hero", "gf", "battle_brothers", &["Hero"], 1);
+    st.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    statics[2] = UnitStatic::build_for(&mut reg, &st.profiles.list[2], E);
+    statics[2].is_caster = true;
+    statics[2].spells = vec![bolt(18., true)];
+    st.attached = Rc::new(vec![vec![2], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, None, Some(0), None]);
+    st.casts = vec![0, 0, 1, 0];
+    let board = wall_board();
+    let run = |bearer: usize, epoch: u32, hero_z: f64| {
+        let mut next = st.clone();
+        next.caster_bearer[0] = Some(bearer);
+        next.positions[2] = vec![[0., 0., hero_z]];
+        let los = vec![true, false, true, true];
+        cast_phase_on(&statics, &mut next, 0, &los,
+            Seams { rules_epoch: epoch, cast_fold: true, hero_attach: true, ..Default::default() },
+            Cover::Board(&board), None);
+        next
+    };
+    for bearer in [0, 1] {
+        let blocked = run(bearer, E, 0.0);
+        assert_eq!(damage(&blocked), 0.0, "the blind Hero cannot cast through the wall: {bearer}");
+        assert_eq!(blocked.casts[2], 1, "no token is paid without a target: {bearer}");
+    }
+    for bearer in [0, 1] {
+        let clear = run(bearer, E, 6. * IN2M);
+        assert!(damage(&clear) > 0.0, "the Hero casts along the clear line: {bearer}");
+        assert_eq!(clear.casts[2], 0, "the Hero pays for its own cast: {bearer}");
+    }
+    for bearer in [0, 1] {
+        let after = run(bearer, 245, 6. * IN2M);
+        assert_eq!(damage(&after), 0.0, "below 246 the folded host sight result stays: {bearer}");
+        assert_eq!(after.casts[2], 1, "no token is paid without a target: {bearer}");
+    }
+}
+
+#[test]
+fn an_ordinary_caster_keeps_the_recorded_sight_from_246() {
+    let board = flat_board();
+    let (mut st, mut statics) = caster_line(
+        vec![[0., 0., 0.]],
+        Some([8. * IN2M, 0., 0.]),
+        None,
+        "",
+        None,
+    );
+    let solo = profile("solo_caster", "gf", "battle_brothers", &[], 1);
+    let mut profiles = st.profiles.list.clone();
+    profiles[0] = solo.clone();
+    st.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    statics[0] = UnitStatic::build_for(&mut reg, &solo, E);
+    statics[0].is_caster = true;
+    statics[0].spells = vec![bolt(18., true)];
+    st.caster_bearer = vec![None, None, None, None];
+    let los = vec![true, false, true, true];
+    let run = |epoch: u32| {
+        let mut next = st.clone();
+        cast_phase_on(&statics, &mut next, 0, &los,
+            Seams { rules_epoch: epoch, ..Default::default() },
+            Cover::Board(&board), None);
+        next
+    };
+    let at_245 = run(245);
+    assert_eq!(damage(&at_245), 0.0, "the recorded blind sight blocks at 245");
+    let at_246 = run(E);
+    assert_eq!(damage(&at_246), 0.0,
+        "the ordinary caster keeps the recorded sight at 246: {:?}", at_246.cast_events);
+    assert_eq!(at_246.casts[0], 2, "no token is paid without a target");
+}
