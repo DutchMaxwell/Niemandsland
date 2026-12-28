@@ -592,6 +592,86 @@ func test_an_unsolicited_activation_correction_is_ignored() -> void:
 	assert_bool(u.is_activated).override_failure_message("one correction applied twice").is_false()
 
 
+## ---- A Hero who is with a unit at one table only ----
+
+## The Hero stands with `host`, or on their own (null), and with nobody else.
+func _hero_with(hero: GameUnit, host: GameUnit) -> void:
+	for u: GameUnit in _main.opr_army_manager.get_all_game_units():
+		u.unit_properties["attached_heroes"] = []
+	hero.unit_properties["attached_to"] = null
+	if host != null:
+		EquipmentDistributor.attach_hero_to_unit(hero, host)
+
+
+## `actor` has acted at the table where the Hero is with `right`, and its check comes to the table where the Hero is with
+## `wrong`: that one reports it, the first sends what differs, and this one takes it over. Returns the frames of the repair.
+func _told_whom_the_hero_is_with(actor: GameUnit, hero: GameUnit, right: GameUnit, wrong: GameUnit) -> Array:
+	_hero_with(hero, right)
+	var check := _check_of(CoreActivation.touched_units(_main, actor))
+	_hero_with(hero, wrong)
+	_receive(check)
+	var notes := _frames("activation_mismatch")
+	assert_int(notes.size()).override_failure_message("nobody saw it: %s" % [_names()]).is_equal(1)
+	if notes.is_empty():
+		return []
+	_hero_with(hero, right)
+	CoreActivation._announced[actor.unit_id] = 1
+	_net.wire.clear()
+	RoundHarness.network_command(_main, "activation_mismatch", notes[0]["p"], SENDER_PEER)
+	var sent := _quiet_wire().duplicate(true)
+	_hero_with(hero, wrong)
+	_net.wire.clear()
+	var ok := CoreActivation.checks_ok
+	for f: Dictionary in sent:
+		if str(f["t"]) != "rpc":
+			RoundHarness.network_command(_main, f["t"], f["p"], SENDER_PEER)
+	assert_int(CoreActivation.checks_ok).override_failure_message("the check after the repair: %s" % [_names()]).is_equal(ok + 1)
+	return sent
+
+
+## With the unit at one table and on their own at the other, or with another unit there: the table that ran the activation
+## wins, whether the unit acted or the Hero, once, with the line of every repair.
+func test_a_hero_with_a_unit_at_one_table_only_is_put_right(right: String, wrong: String, acts: String, test_parameters := [
+		["Rifles", "", "Rifles"], ["", "Rifles", "Rifles"], ["", "Rifles", "Captain"], ["Rifles", "Pikes", "Rifles"],
+		["Pikes", "Rifles", "Rifles"]]) -> void:
+	_room()
+	var by_name := {"": null, "Rifles": _plain(1, "Rifles", 0.0), "Pikes": _plain(1, "Pikes", 9.0), "Captain": _plain(1, "Captain", 4.0)}
+	var hero: GameUnit = by_name["Captain"]
+	var sent := _told_whom_the_hero_is_with(by_name[acts], hero, by_name[right], by_name[wrong])
+	assert_object(hero.get_attached_to()).is_same(by_name[right])
+	for called: String in ["Rifles", "Pikes"]:
+		assert_array((by_name[called] as GameUnit).get_attached_heroes()).is_equal([hero] if called == right else [])
+	assert_int(sent.filter(func(f: Dictionary) -> bool: return str(f["p"].get("m", "")) == "sync_log_event").size()).is_equal(1)
+
+
+## A Hero who has fallen, or whom both tables see in the same place, is no difference.
+func test_a_hero_both_tables_agree_on_is_silent(fallen: bool, test_parameters := [[false], [true]]) -> void:
+	_room()
+	var squad := _plain(1, "Rifles", 0.0)
+	var hero := _plain(1, "Captain", 4.0)
+	_hero_with(hero, squad)
+	for m: ModelInstance in hero.models if fallen else []:
+		m.wounds_current = 0
+		m.is_alive = false
+	var ok := CoreActivation.checks_ok
+	_receive(_check_of(CoreActivation.touched_units(_main, squad)))
+	assert_array(_quiet_wire()).is_empty()
+	assert_int(CoreActivation.checks_ok).is_equal(ok + 1)
+
+
+## A Hero this table does not know is not made up, and a correction nobody asked for joins nobody.
+func test_an_unknown_hero_is_not_made_up_and_nobody_joins_unasked() -> void:
+	_room()
+	var squad := _plain(1, "Rifles", 0.0)
+	var hero := _plain(1, "Captain", 4.0)
+	var told := {"unit": squad.unit_id, "joins": {"heroes": [hero.unit_id, "nobody"]}, "round": 1}
+	RoundHarness.network_command(_main, "correct_unit_joins", told, SENDER_PEER)
+	assert_array(squad.get_attached_heroes()).override_failure_message("nobody asked for it").is_empty()
+	_ask_for_a_correction(squad)
+	RoundHarness.network_command(_main, "correct_unit_joins", told, SENDER_PEER)
+	assert_array(squad.get_attached_heroes()).is_equal([hero])
+
+
 ## ---- Step 52c: the last activation of a round ----
 
 ## The round's last activation: its fact ended the round here (advance_round) before its check came. The check is still

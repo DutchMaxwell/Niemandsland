@@ -7937,7 +7937,8 @@ static func cast_touched(report: Dictionary) -> Array:
 ## unit_id): id, Activated, Shaken, and per model (sorted by model_index): wounds, alive and - for a LIVING model only -
 ## its X and Z in whole millimetres (positions travel as exact floats). A regiment unit's row carries two more elements
 ## after the models: its tray's yaw wrapped into one turn (0 <= yaw < 360000) in whole milli-degrees and the regiment's
-## frontage; loose units keep the four-element row. Not in it: the height (each table probes its own surface) and a dead
+## frontage; loose units keep the four-element row. The last element of a unit with joins names them (`_joins`): the Heroes who
+## are with it, or whom this Hero is with. Not in it: the height (each table probes its own surface) and a dead
 ## model's parking slot (it travels with the wound frame).
 static func rows(units: Array) -> Array:
 	var by_id := units.duplicate()
@@ -7957,7 +7958,29 @@ static func rows(units: Array) -> Array:
 		if reg != null and is_instance_valid(reg.tray):
 			row.append(_yaw_mdeg(reg.tray.rotation.y))
 			row.append(reg.frontage)
+		var heroes: Array = gu.get_attached_heroes().map(func(h: GameUnit) -> String: return h.unit_id)
+		heroes.sort()
+		if gu.is_attached():
+			row.append({"host": (gu.get_attached_to() as GameUnit).unit_id})
+		elif not heroes.is_empty():
+			row.append({"heroes": heroes})
 		out.append(row)
+	return out
+
+
+## The joins a row names: {"heroes": ids, sorted} or {"host": id}, {} for a unit on its own.
+static func _joins(row: Array) -> Dictionary:
+	return row.back() if not row.is_empty() and row.back() is Dictionary else {}
+
+
+## `ids`, then the Heroes whom only `with_rows` name: with a unit at one table, on their own or elsewhere at the other.
+static func _and_heroes(ids: Array, with_rows: Array) -> Array:
+	var out := ids.duplicate()
+	for row: Array in with_rows:
+		var heroes: Variant = _joins(row).get("heroes")
+		for id: Variant in heroes if heroes is Array else []:
+			if not out.has(id):
+				out.append(id)
 	return out
 
 
@@ -8053,8 +8076,9 @@ static func on_check(main, payload: Dictionary, from_peer: int) -> void:
 		main._log_rule_event(BattleLog.Category.GENERAL, "%s: the tables still disagree - nothing more was changed."
 			% (gu0.get_name() if gu0 != null else str(payload.get("unit", ""))))
 		return
-	for id in ids:   # step 52: the Activated corrections this notice may bring back (sender, unit, round), each once
+	for id in _and_heroes(ids, mine):   # step 52: the corrections this notice may bring back (sender, unit, round), each once
 		_fixes_due["%d|%s|%d" % [from_peer, id, int(payload["round"])]] = true
+		_fixes_due["%d|%s|%d|joins" % [from_peer, id, int(payload["round"])]] = true
 	main.network_manager.send_command("activation_mismatch", {"unit": payload.get("unit", ""), "units": ids,
 		"round": payload["round"], "theirs": payload.get("digest", ""), "ours": ours, "rows": mine,
 		"retry": int(payload.get("retry", 0))}, from_peer)
@@ -8103,7 +8127,7 @@ static func wins(_main, unit_id: String, round_no: int) -> bool:
 ## what differs through today's paths - a wound frame per model whose wounds or life differ, one move and one rotation
 ## batch of the living models more than 1 mm off, a regiment's width when its frontage differs and its tray pose when
 ## the yaw or frontage differs (or a member moved), the Shaken marker when it differs, and the activation flag as a
-## correction (never the activation fact, which the room's turn gate would take for a new activation) - then the
+## correction (never the activation fact, which the room's turn gate would take for a new activation), the joins first - then the
 ## O15 (5) line and ONE re-check (retry 1) to the reporter. A table that does not win does nothing: it waits for the push.
 static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	var actor: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(payload.get("unit", "")))
@@ -8120,7 +8144,7 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	var moves: Array = []
 	var turns: Array = []
 	var poses := false
-	for id in payload.get("units", []):
+	for id in _and_heroes(payload.get("units", []), theirs.values()):
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(id))
 		if gu == null:
 			continue
@@ -8129,12 +8153,15 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 		var their: Array = theirs.get(gu.unit_id, [gu.unit_id, null, null, []])
 		var our: Array = rows([gu])[0]
 		var reg := _regiment_of(gu)
+		var other_joins := _joins(their) != _joins(our)
+		if other_joins:
+			nm.send_command("correct_unit_joins", {"unit": gu.unit_id, "joins": _joins(our), "round": int(payload["round"])}, from_peer)
 		if reg != null and is_instance_valid(reg.tray) and our.size() > 5 \
-				and (their.size() <= 5 or int(their[5]) != int(our[5])):
+				and (other_joins or their.size() <= 5 or int(their[5]) != int(our[5])):   # the block closes up as its Heroes change
 			nm.broadcast_regiment_frontage(gu.unit_id, reg.frontage)
 			poses = true
 		if reg != null and is_instance_valid(reg.tray) and our.size() > 4 \
-				and (their.size() <= 4 or posmod(int(their[4]), 360000) != posmod(int(our[4]), 360000)):
+				and (their.size() <= 5 or posmod(int(their[4]), 360000) != posmod(int(our[4]), 360000)):
 			poses = true
 		for mr: Array in our[3]:
 			var m: ModelInstance = gu.get_model(int(mr[0]))
@@ -8188,6 +8215,32 @@ static func on_correct_activated(main, payload: Dictionary, from_peer: int) -> v
 	gu.is_activated = bool(payload.get("activated", gu.is_activated))
 	gu.activation_round = int(payload.get("activation_round", gu.activation_round))
 	main.radial_menu_controller._update_activated_markers(gu)
+
+
+## The winner's joins of one unit, applied as a correction under the same terms: the Heroes it names are with the unit, any other
+## leaves it, and a Hero is with the unit it names or on their own. One who is unknown here is not made up.
+static func on_correct_joins(main, payload: Dictionary, from_peer: int) -> void:
+	var army: OPRArmyManager = main.opr_army_manager
+	var gu: GameUnit = army.get_game_unit_by_id(str(payload.get("unit", "")))
+	var key := "%d|%s|%d|joins" % [from_peer, payload.get("unit", ""), int(payload.get("round", -1))]
+	if not applies(main) or gu == null or not _fixes_due.erase(key) or not payload.get("joins") is Dictionary:
+		return
+	var heroes: Variant = payload["joins"].get("heroes", [])
+	for hero: GameUnit in army.game_units.values():
+		var with: GameUnit = hero.get_attached_to()
+		var to: GameUnit = null if with == gu else with
+		if hero == gu:
+			to = army.get_game_unit_by_id(str(payload["joins"].get("host", "")))
+		elif heroes is Array and heroes.has(hero.unit_id):
+			to = gu
+		if to == with:
+			continue
+		if with != null:
+			with.get_attached_heroes().erase(hero)
+		hero.unit_properties["attached_to"] = null
+		if to != null:
+			EquipmentDistributor.attach_hero_to_unit(hero, to)
+		main.radial_menu_controller._update_activated_markers(hero)
 
 
 ## Step 52c: every unit's rows as round `_ended_round` ended - taken by `OPRArmyManager.advance_round` before it refreshes

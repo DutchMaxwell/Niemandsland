@@ -438,6 +438,16 @@ that activation still owes SHALL be asked anew by the host's table.
 - **WHEN** a guest's attack asks the host to place wounds and the guest's connection is lost before the host has answered
 - **THEN** the host's card closes, the host sees whom the table waits for, and the card opens again when the attack is settled
 
+### Requirement: After an End all tables hold the same result
+After an activation the table that ran it SHALL tell the others what it left behind: activated and Shaken, wounds and
+places of the models, a block's facing and width, and which Heroes are with which unit. A table that holds something
+else SHALL be put right once, to what the first one holds, with a line in the battle log. A Hero it does not know SHALL
+NOT be made up, and a correction it has not asked for SHALL change nothing.
+
+#### Scenario: A Hero is with the unit on one screen only
+- **WHEN** a unit ends its activation, and its Hero is with it at one table and on their own, or with another unit, at the other
+- **THEN** the Hero is where the table that ran the activation has them, on both screens, and the battle log says once that the tables disagreed
+
 ### Requirement: A lost connection leaves no half placement
 When a player's connection is lost during a drag, the host SHALL drop the preview: the models stand where the host
 last recorded them, with the distance that was left then. During Re-Deployment the host SHALL put a unit whose Ready
