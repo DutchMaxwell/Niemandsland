@@ -174,9 +174,9 @@ at the end of a charge, the target's too, after a melee and while Shaken.
 ### Requirement: (RG-10) A block moves as one rigid frame and measures from its real bases
 A block SHALL move and pivot as one rigid frame (RG-01b), and SHALL measure distances and collide from its real bases,
 each an oriented rectangle aligned with the block: it SHALL never end within 1" of another unit except when charging,
-and it SHALL never move through a unit; a straight leg crosses terrain per the shared rules (Difficult caps
-the whole move at 6", Dangerous tests the whole unit) (ADV pp.3-4, 8, 14). Units that are not blocks
-keep their discs; no other game system changes.
+and other units SHALL stop it on its way (but RG-10a); a leg crosses terrain per the shared rules (Difficult caps the
+whole move at 6", Dangerous tests the whole unit) (ADV pp.3-4, 8, 14). Units that are not blocks keep their discs; no
+other game system changes.
 
 #### Scenario: Flush blocks
 - **WHEN** two blocks stand edge to edge after a charge
@@ -185,6 +185,28 @@ keep their discs; no other game system changes.
 #### Scenario: Ending near an enemy
 - **WHEN** an Advance would end 0.5" from an enemy unit
 - **THEN** the move is refused with a reason naming the 1" rule
+
+### Requirement: (RG-10a) What a model passes on its way is its own unit's rule
+A model whose unit has Flying SHALL pass other units, walls and buildings on the block's way (ADV p.16), one whose unit
+has Traversal SHALL pass other units (army books), and a model with neither SHALL stop the block there. The place where
+the block turns and the slide that closes a charge belong to the way. The block's end SHALL be legal for every model,
+and no model SHALL leave the table. The battle log SHALL name the rule and what was passed.
+
+#### Scenario: A flying block and a unit in its way
+- **WHEN** an Advance or a Rush of a flying block goes over another unit and ends 1" or more away from it
+- **THEN** the move is accepted and the log names Flying and that unit
+
+#### Scenario: A Hero on foot beside a flying squad
+- **WHEN** a wall stands before the Hero alone
+- **THEN** the move is refused, and it is accepted when the wall stands before the squad alone
+
+#### Scenario: Turning above a unit
+- **WHEN** a flying block turns above another unit and moves on to a free place
+- **THEN** the move is accepted
+
+#### Scenario: Traversal and a wall
+- **WHEN** a block with Traversal and without Flying meets a wall
+- **THEN** the wall stops it
 
 ### Requirement: (RG-11) Immobile and Cumbersome blocks
 An Immobile block SHALL only Hold and MAY use the Hold pivot; it SHALL never be translated or turned by alignment,
@@ -598,7 +620,7 @@ next round (ADV p.8), Scouts deploy within 9" and over 9" from non-Scouts (ADV p
 ### Requirement: (RG-30b) The shared 3.6.1 terrain rules hold for a Regiments unit
 For an `aofr` unit a Dangerous terrain test SHALL roll the unit's remaining wounds, on a consolidation move too (ADV
 p.14; the consolidation case is fixed in 0.3.16 under epoch 178); a move through Difficult terrain SHALL be capped at
-6" (ADV p.14); Flying SHALL ignore only Difficult and Dangerous terrain while moving (ADV p.16). Pinned by task 0.4.
+6" (ADV p.14); Flying SHALL ignore Difficult and Dangerous terrain while moving (ADV p.16; RG-10a). Pinned by task 0.4.
 In a block each member's own Flying SHALL decide whether it triggers that test, which the whole unit then takes (213).
 
 #### Scenario: Four models of Tough(2) in Dangerous terrain

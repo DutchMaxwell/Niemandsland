@@ -6315,7 +6315,7 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
     credit_wipe(statics, next, si, ti, target_alive_before, seams, shot, tray);
 }
 /// The battle-log lines a solved move brings along (`MoveNotes::lines`: a regiment block's pivot), in both logs.
-fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, shot: &mut ShootResult) {
+pub(crate) fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, shot: &mut ShootResult) {
     for text in lines {
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "pivot", category: Category::Movement, side, detail: None, text });
@@ -16494,6 +16494,7 @@ fn pseg_m(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// maximizing enemy base-edge gap (never moving toward the enemy or into a clear enemy's 1" zone);
 /// returns `None` when no legal backward move improves separation (unit stays put).
 fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, seams: Seams) -> Option<PostMeleeSep> {
+    use crate::regiment_move::passage;
     if !t.is_valid() { return None; }
     let chain = post_melee_chain(next, si, seams.hero_attach);
     let fought = post_melee_chain(next, ti, seams.hero_attach);
@@ -16522,12 +16523,17 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     let rules = acting_rules(next, si, seams.rules_epoch);
     let flying = rules.iter().any(|r| r == "Flying");
     let traversal = rules.iter().any(|r| r == "Traversal");
-    let walls: Vec<[[f32; 2]; 2]> = if flying {
+    // what each mover passes, walls and other units: in a block by its own unit's rules, as on every way of a block
+    let passes: Vec<[bool; 2]> = movers.iter().map(|m| match block {
+        Some(_) => [passage::flies(next, m.unit), passage::passes_units(next, m.unit)],
+        None => [flying, flying || traversal],
+    }).collect();
+    let walls: Vec<[[f32; 2]; 2]> = if passes.iter().all(|p| p[0]) {
         Vec::new()
     } else {
         t.walls_world_m().iter().copied().chain(t.solid_walls_world_m().iter().copied()).collect()
     };
-    let others: Vec<([f64; 2], f64)> = if flying || traversal {
+    let others: Vec<([f64; 2], f64)> = if passes.iter().all(|p| p[1]) {
         Vec::new()
     } else {
         (0..next.units())
@@ -16550,17 +16556,17 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
         let (dx_m, dz_m) = (dir[0] * d_in * IN2M, dir[1] * d_in * IN2M);
         let mut cand = next.clone();
         let mut end = Vec::with_capacity(movers.len());
-        for m in &movers {
+        for (m, passes) in movers.iter().zip(&passes) {
             let a = next.positions[m.unit][m.model];
             let (bx, bz) = ((a[0] + dx_m) as f32 as f64, (a[2] + dz_m) as f32 as f64);
             let r_m = next.radii[m.unit].get(m.model).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
             if d_in > 1e-4 {
                 let (a2, b2) = ([a[0] as f32, a[2] as f32], [bx as f32, bz as f32]);
-                if walls.iter().any(|w| crate::mv::geom2::seg_seg_distance(a2, b2, w[0], w[1]) < r_m + 0.001) {
+                if !passes[0] && walls.iter().any(|w| crate::mv::geom2::seg_seg_distance(a2, b2, w[0], w[1]) < r_m + 0.001) {
                     return (true, None);
                 }
                 let (af, bf) = ([a[0], a[2]], [bx, bz]);
-                if others.iter().any(|&(oc, or)| {
+                if !passes[1] && others.iter().any(|&(oc, or)| {
                     (af[0] - oc[0]).hypot(af[1] - oc[1]) - r_m - or > -0.0005
                         && pseg_m(oc, af, bf) - r_m - or < -0.0005
                 }) {
@@ -16842,6 +16848,9 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                     (p.anchor[0], p.anchor[2]) = (p.anchor[0] + f64::from(e[0] - a[0]), p.anchor[2] + f64::from(e[2] - a[2]));
                     (winner, p)
                 });
+            let lines = pose.as_ref().zip(next.regiment.get(winner).and_then(Option::as_ref)).map_or_else(Vec::new, |((_, p), was)| {
+                post_melee_block::passed_back(next, t, winner, [p.anchor[0] - was.anchor[0], p.anchor[2] - was.anchor[2]], seams.rules_epoch)
+            });
             let over = over_dangerous(next, winner, seams.rules_epoch);
             let dangerous: Vec<bool> = r.movers.iter().zip(&trails).map(|(m, leg)| {
                 !over.contains(&m.unit) && crate::mv::step::leg_crosses(
@@ -16864,7 +16873,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 trails,
                 call: None,
                 charge_cut: false,
-                notes: Default::default(),
+                notes: crate::mv::step::MoveNotes { lines, ..Default::default() },
                 pose, hit: None,
             }
         });
