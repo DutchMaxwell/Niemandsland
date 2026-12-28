@@ -14,6 +14,23 @@ const ANCHOR_TOL_M := 0.001
 const YAW_TOL_RAD := 0.002
 
 
+## Captures error lines (push_error) with the round they were raised in, so a landing split is a fault row.
+class ErrLogger extends Logger:
+	var rows: Array = []
+	var round_of: Callable = Callable()
+
+	func _round_now() -> int:
+		return int(round_of.call()) if round_of.is_valid() else 0
+
+	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String,
+			_editor_notify: bool, _error_type: int, _script_backtrace: Array) -> void:
+		rows.append({"line": rationale if not rationale.is_empty() else code, "round": _round_now()})
+
+	func _log_message(message: String, error: bool) -> void:
+		if error:
+			rows.append({"line": message, "round": _round_now()})
+
+
 ## Records the core's answer to every move/step/release, so the table can be held against it.
 class ProbeCore extends NmlCore:
 	var done_snap := {}
@@ -136,6 +153,9 @@ var _seed := 20261228
 var _melee_lines := 0
 var _planting := false
 var _head := ""
+var _err_log: ErrLogger = null
+var _err_log_on := false
+var _land_delta_lines := 0
 
 
 func before_test() -> void:
@@ -151,6 +171,9 @@ func before_test() -> void:
 	_morale_rolls = 0
 	_spell_morale_rolls = 0
 	_melee_lines = 0
+	_land_delta_lines = 0
+	_err_log = null
+	_err_log_on = false
 	_prev_hosts = {}
 	_diff_rows.clear()
 	_activation_rows.clear()
@@ -170,6 +193,9 @@ func before_test() -> void:
 
 func after_test() -> void:
 	_watch_token += 1
+	if _err_log_on and _err_log != null:
+		OS.remove_logger(_err_log)
+		_err_log_on = false
 	if _solo != null:
 		_solo.decision_sink = Callable()
 	CoreActivation.reset_all(_main)
@@ -307,6 +333,28 @@ func _table_positions(gu: GameUnit) -> Array:
 			return a.x < b.x
 		return a.y < b.y)
 	return out
+
+
+## Every CoreActivation.land_delta push_error is a fault row, even when the pose audit itself agrees.
+func _land_delta_diffs(rows: Array) -> void:
+	for r in rows:
+		var row: Dictionary = r as Dictionary
+		var line := str(row.get("line", ""))
+		if not line.contains("land_delta"):
+			continue
+		_land_delta_lines += 1
+		var body := line.substr(line.find("land_delta:") + 11).strip_edges() if line.contains("land_delta:") else line
+		var unit := body.get_slice(" ", 0)
+		var field := "land_delta"
+		if body.contains(" differs "):
+			field = unit.get_slice(".", 1) if unit.contains(".") else "land_delta"
+			unit = unit.get_slice(".", 0)
+		var tv := line
+		var cv := "differs"
+		if body.contains("table ") and body.contains("core "):
+			tv = body.get_slice("table ", 1).get_slice(",", 0).strip_edges().trim_suffix(")")
+			cv = body.get_slice("core ", 1).strip_edges().trim_suffix(")").trim_suffix(",")
+		_diff(int(row.get("round", 0)), unit, "land_delta:" + field, "activation", tv, cv)
 
 
 func _diff(round_no: int, unit_name: String, field: String, action: String, table_v: Variant, core_v: Variant) -> void:
@@ -730,20 +778,28 @@ func test_the_whole_aofr_regiments_game_holds_the_core_state(seed_value: int, te
 	_runs_before = CoreActivation.ai_runs
 	_charges_before = CoreActivation.ai_charges
 
+	_err_log = ErrLogger.new()
+	_err_log.round_of = func() -> int: return _round()
+	OS.add_logger(_err_log)
+	_err_log_on = true
 	_arm_watchdog("whole_game", WATCHDOG_SEC)
 	await _main._solo_run_both_ai_game(opener)
 	_finished = true
+	if _err_log_on and _err_log != null:
+		OS.remove_logger(_err_log)
+		_err_log_on = false
 	await Boot.settle(_tree, 4)
+	_land_delta_diffs(_err_log.rows)
 
 	var summary := _summary_text()
 	var refusals := CoreActivation.ai_refusals - _refusals_before
 	var runs := CoreActivation.ai_runs - _runs_before
 	var charges_core := CoreActivation.ai_charges - _charges_before
-	printerr("RESULT head=%s seed=%d epoch=%d rounds=%d activations_started=%d activations_done=%d turns_or_pivots=%d charges=%d charges_core=%d lost_models=%d lost_ranks=%d morale_tests=%d spell_morale_tests=%d morale_log_lines=%d melee_lines=%d differences=%d refusals=%d core_runs=%d opener=%d open_prompt=%s summary=%s" % [
+	printerr("RESULT head=%s seed=%d epoch=%d rounds=%d activations_started=%d activations_done=%d turns_or_pivots=%d charges=%d charges_core=%d lost_models=%d lost_ranks=%d morale_tests=%d spell_morale_tests=%d morale_log_lines=%d melee_lines=%d land_delta_lines=%d differences=%d refusals=%d core_runs=%d opener=%d open_prompt=%s summary=%s" % [
 		_head, _seed, AiActRecorder.rules_epoch, _round(), _activations_started, _activations_done,
 		_pivots, _charges, charges_core, _lost_models, _lost_ranks, _morale_rolls,
 		_spell_morale_rolls, _log.filter(func(t: String) -> bool: return t.to_lower().contains("morale")).size(), _melee_lines,
-		_diff_rows.size(), refusals, runs, opener, str(CoreActivation.result_pending(_main)), summary.replace("\n", " | ")])
+		_land_delta_lines, _diff_rows.size(), refusals, runs, opener, str(CoreActivation.result_pending(_main)), summary.replace("\n", " | ")])
 	if not _diff_rows.is_empty():
 		for row in _diff_rows:
 			printerr("RESULT_DIFF %s" % str(row))
