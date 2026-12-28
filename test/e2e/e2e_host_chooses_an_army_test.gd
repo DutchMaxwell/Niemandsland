@@ -36,6 +36,20 @@ func _table(seat: String, computer := false) -> void:
 	await _t.runner.simulate_frames(5)
 
 
+## A third person's army beside the computer at the first or second seat. Older files hold such tables; a new game offers the
+## third seat to the computer only, so it does not come through the import.
+func _third_army() -> void:
+	var client := OPRApiClient.new()
+	var army := client.build_army_offline(_list("c", "Three"))
+	client.free()
+	army.player_id = 3
+	_t.main.opr_army_manager.armies[3] = army
+	await _t.main.opr_army_manager.spawn_army(army)
+	_t.main.opr_army_manager.settle_spawn_drop()
+	await _t.runner.simulate_frames(5)
+	assert_array(_t.main.opr_army_manager.get_game_units_for_player(3)).override_failure_message("fixture: no third army").is_not_empty()
+
+
 func _question() -> PromptCard:
 	for i in 60:
 		var card := HostSeat.question(_t.main)
@@ -90,7 +104,7 @@ func test_open_the_save_then_the_room(pick_second: bool, test_parameters := [[fa
 func test_open_a_save_with_the_computer_then_the_room(people: int, test_parameters := [[1], [2]]) -> void:
 	await _table("H", true)
 	if people == 2:
-		await _t.import_data(_list("c", "Three"), 3)
+		await _third_army()
 	_t.main.save_manager.save_game(SAVE)
 	assert_int(await Import.load_save(_t.main, SAVE)).is_equal(OK)
 	assert_dict(_t.main.solo_ai_slots).is_equal({2: true})
@@ -117,7 +131,7 @@ func test_open_a_save_with_the_computer_then_the_room(people: int, test_paramete
 func test_a_guest_in_the_room_gets_the_other_persons_army(computer: int, seats: Array, guest: int, test_parameters := [
 		[2, [1, 2], 3], [3, [3, 1], 2], [3, [1, 2], 2], [1, [1, 2], 3]]) -> void:
 	await _table("O")
-	await _t.import_data(_list("c", "Three"), 3)
+	await _third_army()
 	_t.seat_guest(30.0)
 	_t.main.solo_ai_slots = {computer: true}
 	_t.main.save_manager.save_game(SAVE)
@@ -169,7 +183,7 @@ func test_an_older_file_leaves_the_computer_its_army(more: Dictionary, asks: boo
 ## after the old table is gone and before the first model of the new one stands: they play the third army, not the computer's.
 func test_who_joins_during_an_older_load_leaves_the_computer_its_army() -> void:
 	await _table("O")
-	await _t.import_data(_list("c", "Three"), 3)
+	await _third_army()
 	_t.main.solo_ai_slots = {2: true}
 	_older_save()
 	_t.net.peer_to_slot = {1: 1}   # the room is open, the host sits at the first seat
