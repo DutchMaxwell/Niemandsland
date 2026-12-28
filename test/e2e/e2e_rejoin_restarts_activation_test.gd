@@ -574,8 +574,9 @@ func test_a_regiment_goes_back_with_its_tray(dz_in: float, turn: float, test_par
 	assert_array([_at("Mine"), snappedf(again.global_position.z, 0.0001), snappedf(again.rotation.y, 0.001)]) \
 		.override_failure_message(_log()).is_equal(start)
 	assert_int(_said(AGAIN)).is_equal(1)
-	assert_array(_frames("move_object_networked").map(func(f: Dictionary) -> int: return int(f["p"]["a"][0]))) \
-		.override_failure_message("the other table was not told about the tray").contains([7001])
+	var pose := [_unit("Mine").unit_id, again.global_position, again.rotation.y, (again as RegimentTray).member_offsets()]
+	assert_array(_frames("sync_regiment_pose").map(func(f: Dictionary) -> Array: return f["p"]["a"])) \
+		.override_failure_message("the other table needs the restored regiment pose exactly once").is_equal([pose])
 
 
 ## It left its transport in this activation: it stays out, and goes back to where it got out, never to the tray.
