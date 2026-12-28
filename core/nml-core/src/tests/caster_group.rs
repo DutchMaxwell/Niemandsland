@@ -213,6 +213,38 @@ fn the_first_cast_attempt_locks_the_bearer_even_when_it_fails() {
 }
 
 #[test]
+fn the_lock_and_hand_over_lines_name_the_cards_model_numbers() {
+    let mut st = board("aof");
+    st.model_numbers = vec![vec![7, 8, 9, 10], vec![], vec![], vec![]];
+    st.caster_bearer[0] = Some(2);
+    let statics = statics("aof");
+    let c = crate::activation::CastInput {
+        seq: 0, caster: "a".into(), spell: "bolt".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, ..Default::default()
+    };
+    let seams = Seams { rules_epoch: E, ..Default::default() };
+    let mut tray = crate::dice::Tray::supplied(vec![vec![1]]);
+    let mut shot = crate::dice::ShootResult::default();
+    crate::sim::tray_cast(&statics, &mut st, 0, &c, &[("a".into(), 1)], crate::sim::Cover::Recorded(None), seams, &mut tray, &mut shot);
+    assert!(tray.all_lines().iter().any(|l| l.rule == "cast" && l.text == "Caster Group: model 9 of Cultists is the caster for the rest of the game."));
+    let before = st.cast_events.len();
+    crate::sim::land_wounds_with(&mut st, 0, 3, false, E);
+    let logs: Vec<String> = st.cast_events.iter().skip(before).filter_map(|e| e.get("log").and_then(|v| v.as_str()).map(str::to_string)).collect();
+    assert_eq!(logs, vec!["Caster Group: Cultists - model 9 fell, model 10 takes over with 3 spell tokens."]);
+    assert_eq!(st.model_numbers[0], vec![10]);
+}
+
+#[test]
+fn model_numbers_round_trip_in_the_plain_state() {
+    let st = board("gf");
+    assert!(!plain_of(&st)["units"]["a"].as_object().unwrap().contains_key("model_numbers"));
+    let mut with = board("gf");
+    with.model_numbers = vec![vec![2, 5, 8, 11], vec![], vec![], vec![]];
+    assert_eq!(plain_of(&with)["units"]["a"]["model_numbers"], serde_json::json!([2, 5, 8, 11]));
+    assert_eq!(reload(&with, "gf", E, false).model_numbers[0], vec![2, 5, 8, 11]);
+}
+
+#[test]
 fn the_skirmish_books_keep_the_unit_level_caster_group() {
     for system in ["gff", "aofs"] {
         let mut st = board(system);

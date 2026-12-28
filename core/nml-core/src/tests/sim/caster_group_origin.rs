@@ -317,3 +317,52 @@ fn the_narrowed_origin_carries_the_chosen_models_turn() {
     Rc::make_mut(&mut turned_other.base_turns)[0][0] = std::f64::consts::FRAC_PI_2;
     assert_eq!(damage(&run(&turned_other, &statics, 1, &board)), 0.0, "turning the other model changes no offer");
 }
+
+#[test]
+fn the_default_counts_a_target_unit_once_with_its_joined_hero() {
+    let (mut st, mut statics) = caster_line(
+        vec![[0., 0., 0.], [10. * IN2M, 0., 0.]],
+        Some([0., 0., 8. * IN2M]),
+        Some([10. * IN2M, 0., 8. * IN2M]),
+        "",
+        Some([10. * IN2M, 0., 8. * IN2M]),
+    );
+    statics[0].spells = vec![bolt(9., false)];
+    let mut profiles = st.profiles.list.clone();
+    profiles[2] = profile("hero", "gf", "goblins", &["Hero"], 1);
+    st.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    statics[2] = UnitStatic::build_for(&mut reg, &st.profiles.list[2], E);
+    st.player[2] = 1;
+    st.attached = Rc::new(vec![vec![], vec![], vec![], vec![2]]);
+    st.attached_to = Rc::new(vec![None, None, Some(3), None]);
+    let seams = Seams { rules_epoch: E, hero_attach: true, ..Default::default() };
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
+        "both candidates reach one target unit each; roster order breaks the tie");
+}
+
+#[test]
+fn the_default_counts_a_host_whose_only_survivor_is_its_joined_hero() {
+    let (mut st, mut statics) = caster_line(
+        vec![[0., 0., 0.], [10. * IN2M, 0., 0.]],
+        Some([0., 0., 8. * IN2M]),
+        Some([0., 0., 8. * IN2M]),
+        "",
+        Some([10. * IN2M, 0., 8. * IN2M]),
+    );
+    statics[0].spells = vec![bolt(9., false)];
+    let mut profiles = st.profiles.list.clone();
+    profiles[2] = profile("hero", "gf", "goblins", &["Hero"], 1);
+    st.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    statics[2] = UnitStatic::build_for(&mut reg, &st.profiles.list[2], E);
+    st.player[2] = 1;
+    st.alive[1] = 0;
+    st.positions[1].clear();
+    st.wounds[1].clear();
+    st.attached = Rc::new(vec![vec![], vec![2], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, None, Some(1), None]);
+    let seams = Seams { rules_epoch: E, hero_attach: true, ..Default::default() };
+    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
+        "candidate 0 reaches the host through its surviving joined Hero, candidate 1 reaches unit 3: one target each");
+}

@@ -29,7 +29,7 @@ use nml_core::{
 /// writes, minus the two this port does not model (see `DROPPED`). Bit `i` of a
 /// capture mask says "the plain form carried key `i`", so `plain_of` writes back
 /// exactly the key set that came in — `state_to_plain` is `if su.has(k)` too.
-pub const UNIT_KEYS: [&str; 29] = [
+pub const UNIT_KEYS: [&str; 32] = [
     "alive",
     "wounds",
     "radii",
@@ -70,6 +70,11 @@ pub const UNIT_KEYS: [&str; 29] = [
     "lends",
     // M5: per-model base turn in radians (Godot's `rotation.y`); appended, no bit moves.
     "base_turns",
+    // The Caster Group bearer's live slot (-1 cleared) and its first-cast lock; appended, no bit moves.
+    "caster_bearer",
+    "caster_committed",
+    // The card's model numbers (1-based), slot-aligned with positions; appended, no bit moves.
+    "model_numbers",
 ];
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
@@ -613,6 +618,7 @@ pub fn build_state(
         cmd_musician: Vec::with_capacity(n),
         caster_bearer: Vec::new(),
         caster_committed: Vec::new(),
+        model_numbers: Vec::new(),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
@@ -739,6 +745,13 @@ pub fn build_state(
             Some(b) if b < 0 => None,
             Some(b) => Some(b as usize),
         });
+        st.caster_bearer.push(match u.get("caster_bearer").map(|v| int(&v)) {
+            None => None,
+            Some(b) if b < 0 => Some(nml_core::caster_group::CLEARED),
+            Some(b) => Some(b as usize),
+        });
+        st.caster_committed.push(dflag(&u, "caster_committed"));
+        st.model_numbers.push(darr(&u, "model_numbers").iter_shared().map(|v| int(&v)).collect());
         st.regiment.push(match (
             u.get("facing").map(|v| num(&v)),
             u.get("anchor").map(|v| vec3(&v)),
@@ -1010,6 +1023,20 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         }
         if has("cmd_musician") {
             u.set("cmd_musician", st.cmd_musician.get(i).copied().flatten().map_or(-1, |b| b as i64));
+        }
+        if has("caster_bearer") {
+            u.set("caster_bearer", st.caster_bearer.get(i).copied().flatten()
+                .map_or(-1, |b| if b == nml_core::caster_group::CLEARED { -1 } else { b as i64 }));
+        }
+        if has("caster_committed") {
+            u.set("caster_committed", st.caster_committed.get(i).copied().unwrap_or(false));
+        }
+        if has("model_numbers") {
+            let mut a = VarArray::new();
+            for n in st.model_numbers.get(i).map_or(&[][..], Vec::as_slice) {
+                a.push(*n);
+            }
+            u.set("model_numbers", &a);
         }
         if let Some(c) = st.carried_rules.get(i).filter(|c| !c.is_empty()) {
             let mut d = VarDictionary::new();
@@ -1541,7 +1568,7 @@ mod tests {
     /// The capture mask carries the `kits` bit (bit 20) from epoch 75 and not below it; no other bit moves.
     #[test]
     fn the_capture_mask_has_the_kits_bit_from_epoch_75_only() {
-        let all = (1u32 << super::UNIT_KEYS.len()) - 1;
+        let all = u32::MAX >> (32 - super::UNIT_KEYS.len() as u32);
         let kits_bit = 1u32 << 20;
         assert_eq!(super::UNIT_KEYS[20], "kits");
         assert_eq!(super::unit_mask(|_| true, EPOCH_75_TABLE_FIXES), all);
@@ -1611,5 +1638,13 @@ mod cmd_bearer_tests {
         assert_eq!(UNIT_KEYS[22], "cmd_musician", "KIT-BEARER-NAME: appended after cmd_bearer, no bit moves");
         assert_eq!((UNIT_KEYS[7], UNIT_KEYS[26], UNIT_KEYS[27]), ("casts", "start_models", "lends"), "the second pool is appended");
         assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u32 << 22);
+    }
+
+    #[test]
+    fn the_caster_and_model_number_keys_take_the_last_three_bits() {
+        assert_eq!(&UNIT_KEYS[29..32], ["caster_bearer", "caster_committed", "model_numbers"]);
+        assert_eq!(unit_mask(|k| k == "caster_bearer", 0), 1u32 << 29);
+        assert_eq!(unit_mask(|k| k == "caster_committed", 0), 1u32 << 30);
+        assert_eq!(unit_mask(|k| k == "model_numbers", 0), 1u32 << 31);
     }
 }

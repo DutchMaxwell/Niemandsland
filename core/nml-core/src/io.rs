@@ -235,6 +235,9 @@ pub(crate) struct PlainUnit {
     /// Caster Group: true once this group's first cast attempt committed the bearer; absent = false.
     #[serde(default)]
     caster_committed: bool,
+    /// Caster Group: the card's model numbers (1-based) slot-aligned with `positions`; absent = none supplied.
+    #[serde(default)]
+    model_numbers: Vec<i64>,
     /// `State::carried_rules`; absent = counted off the kits (a game's first state), none without kits.
     #[serde(default)]
     carried_rules: std::collections::BTreeMap<String, i64>,
@@ -1244,6 +1247,7 @@ pub(crate) fn state_of(
         cmd_musician: Vec::with_capacity(n),
         caster_bearer: Vec::with_capacity(n),
         caster_committed: Vec::with_capacity(n),
+        model_numbers: Vec::with_capacity(n),
         bearers: Vec::with_capacity(n),
         carried_rules: Vec::with_capacity(n),
         regiment: Vec::new(),
@@ -1381,6 +1385,7 @@ pub(crate) fn state_of(
             None => None,
         });
         st.caster_committed.push(u.caster_committed);
+        st.model_numbers.push(u.model_numbers);
         st.regiment.push(match (u.facing, u.anchor, u.frontage) {
             (Some(facing_rad), Some(anchor), Some(frontage)) if frontage > 0 => Some(crate::state::RegimentPose {
                 facing_rad, anchor, frontage,
@@ -1801,6 +1806,9 @@ pub fn plain_of(st: &State) -> serde_json::Value {
             }
             if st.caster_committed.get(i).copied().unwrap_or(false) {
                 u.insert("caster_committed".into(), true.into());
+            }
+            if let Some(numbers) = st.model_numbers.get(i).filter(|n| !n.is_empty()) {
+                u.insert("model_numbers".into(), serde_json::json!(numbers));
             }
         }
         if let Some(c) = st.carried_rules.get(i).filter(|c| !c.is_empty()) {

@@ -2908,6 +2908,7 @@ pub(crate) mod tests {
             cmd_musician: Vec::new(),
             caster_bearer: Vec::new(),
             caster_committed: Vec::new(),
+            model_numbers: Vec::new(),
             bearers: Vec::new(),
             carried_rules: Vec::new(),
             regiment: Vec::new(),
