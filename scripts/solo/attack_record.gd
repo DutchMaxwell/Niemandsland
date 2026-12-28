@@ -183,7 +183,7 @@ static func ask(main, seat: int, question: Dictionary) -> Dictionary:
 	while CoreActivation.settling.get(seat, CoreActivation.GONE) != CoreActivation.GONE:
 		var peer: int = main._solo_peer_for_slot(seat)
 		if peer != 0 and CoreActivation.settling.get(seat) == CoreActivation.THERE and main.network_manager.is_multiplayer_active():
-			var reply: Dictionary = await main._owner_request(peer, question)
+			var reply: Dictionary = await main._owner_request(peer, question.merged({"again": true}))
 			if bool(reply.get("done", false)) or (main._solo_peer_for_slot(seat) == peer and main.network_manager.is_multiplayer_active()):
 				return reply   # answered, or there and silent for its whole time
 		await main.get_tree().create_timer(0.2).timeout

@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
+const MapHostFacade := preload("res://test/support/map_host_facade.gd")
 const StrafeFacade := preload("res://test/support/strafe_facade.gd")
 const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
 const INCH := 0.0254
@@ -915,6 +916,125 @@ func test_a_second_loss_does_not_start_the_time_again() -> void:
 	assert_float(_z("Mine")).is_equal(12.0)
 
 
+## A player who is connected and has no seat yet is waited for by every roll: one who is gone is neither.
+func _attacker_is_here(here: bool) -> void:
+	_t.net.peer_to_slot = {1: 1, 2: 2} if here else {2: 2}
+	_t.net.connected_peers.erase(1)
+	if here:
+		_t.net.connected_peers.append(1)
+
+
+## The host's own link breaks, 28 seconds after the guest was first lost in this activation. `there`: the guest was back by then
+## and has lost nothing. Their time begins when the host is back; it ends when the relay does not name them any more, and it is
+## forgotten when it does (`named`) and their table stands. Not `there`: the time has gone on, nobody gets a new one.
+func test_the_hosts_own_loss_takes_no_time_from_a_guest(there: bool, named: bool, test_parameters := [[true, true], [true, false], [false, false]]) -> void:
+	await _cut_before_the_test()
+	_attacker_is_here(there)
+	CoreActivation._lost_since[1] = Time.get_ticks_msec() - 28000
+	ArmyImportFlow.link_lost(_t.main)
+	_t.net.wire.clear()
+	await _answered(func() -> void:
+		MapHostFacade.host_rejoined(_t.main)
+		_attacker_is_here(false)   # the seat is given up until its player has announced themselves again
+		ArmyImportFlow.player_left(_t.main, 1)
+		await get_tree().create_timer(2.0).timeout
+		assert_bool(CoreActivation.told_start(1).is_empty()).override_failure_message("whose time was over:\n" + _log()).is_equal(not there)
+		if named:
+			_attacker_is_here(true)
+			ArmyImportFlow.send_state(_t.main, 1)
+			ArmyImportFlow.table_stands(_t.main, 1, _attempt())
+			await _until(func() -> bool: return not _unit("Foe").unit_properties.has("morale_owed"))
+			if CoreActivation._lost_since.has(1):
+				CoreActivation._lost_since[1] -= 28000   # half a minute later
+			_attacker_is_here(false)
+			ArmyImportFlow.player_left(_t.main, 1)   # their own link, for the first time
+			await get_tree().create_timer(2.0).timeout
+			assert_dict(CoreActivation.told_start(1)).override_failure_message("the host's loss has cost them their time:\n" + _log()).is_not_empty()
+		await ArmyImportFlow.time_passes(get_tree(), 25.0))
+	assert_bool(_unit("Mine").is_activated).override_failure_message("nobody ended it:\n" + _log()).is_true()
+	assert_int(_frames("sync_turn_state").size()).override_failure_message("how often the turn went on").is_equal(1)
+
+
+## The acting guest leaves while the host is away, and nobody keeps the room. The host opens it again, and its link breaks once
+## more before the 25 seconds are over. The real relay link says who is there: the time goes on from the first return, the
+## host's table finishes the attack, and who comes later finds it finished. `between`: the guest came in before the second
+## break, so they have lost nothing and their time begins with the second return.
+func test_a_second_loss_of_the_host_gives_no_new_time(between: bool, test_parameters := [[false], [true]]) -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	_attacker_is_here(true)
+	var relay := RelayMultiplayerPeer.new()
+	var hears := func(type: String, id: int) -> void: relay._process_control_message(JSON.stringify({"type": type, "peer_id": id, "code": "ABC123"}))
+	hears.call("room_created", 1)
+	hears.call("peer_connected", 5)   # the acting guest at the relay
+	relay.peer_left.connect(func(_id: int) -> void:
+		_attacker_is_here(false)
+		ArmyImportFlow.player_left(_t.main, 1))
+	relay.relay_connection_lost.connect(func() -> void: ArmyImportFlow.link_lost(_t.main))
+	relay.host_rejoined.connect(func() -> void: MapHostFacade.host_rejoined(_t.main))
+	var stands := func() -> void:
+		_attacker_is_here(true)
+		ArmyImportFlow.send_state(_t.main, 1)
+		ArmyImportFlow.table_stands(_t.main, 1, _attempt())
+	_t.net.wire.clear()
+	var asked := await _answered(func() -> void:
+		for outage in 2:
+			relay._on_connection_lost()
+			relay._is_reconnecting = true
+			hears.call("room_created", 1)
+			assert_dict(CoreActivation.told_start(1)).override_failure_message("the time is not over yet").is_not_empty()
+			if outage == 0:
+				CoreActivation._lost_since[1] -= 23000   # 23 seconds later
+				if between:
+					hears.call("peer_connected", 5)
+		await ArmyImportFlow.time_passes(get_tree(), 4.0)
+		if between:
+			assert_bool(CoreActivation.settling.is_empty()).override_failure_message("their time was over:\n" + _log()).is_true()
+			stands.call()
+		await _until(func() -> bool: return not CoreActivation.AttackRecord.attacked(_t.main, 1))
+		if not between:
+			stands.call()   # at 30 seconds
+			await get_tree().create_timer(1.0).timeout)
+	assert_array(asked).override_failure_message("%s\n%s" % [asked, _log()]).is_equal(["defense", "morale"])
+	assert_int(CoreActivation.AttackRecord.open_attack(_t.main, 1)).is_equal(0)
+	assert_bool(_unit("Mine").is_activated).override_failure_message("who has the End:\n" + _log()).is_equal(not between)
+	assert_int(_frames("sync_turn_state").size()).override_failure_message("how often the turn went on").is_equal(0 if between else 1)
+
+
+## The guest is back and builds its table when the host's own link breaks, and the minute for that table would end while the
+## host is away and hears no report. That wait is over with the host's link, and the table sent on the return has its own
+## minute. `shot`: an attack has landed, else the unit has only walked.
+func test_the_hosts_loss_ends_the_wait_for_a_table(shot: bool, test_parameters := [[true], [false]]) -> void:
+	if shot:
+		await _cut_before_the_test()
+	else:
+		await _table()
+		assert_bool(await _t.start(_unit("Mine"))).is_true()
+		await _walk(-5.0)
+		CoreActivation.reset_all(_t.main)
+		_as_host(_told())
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	ArmyImportFlow.send_state(_t.main, 1)
+	var before := _attempt()
+	await ArmyImportFlow.time_passes(get_tree(), 55.0)
+	ArmyImportFlow.link_lost(_t.main)
+	await ArmyImportFlow.time_passes(get_tree(), 10.0)
+	MapHostFacade.host_rejoined(_t.main)
+	ArmyImportFlow.table_stands(_t.main, 1, before)
+	ArmyImportFlow.send_state(_t.main, 1)
+	await ArmyImportFlow.time_passes(get_tree(), 50.0)
+	assert_dict(CoreActivation.told_start(1)).override_failure_message("the old minute has cost them their activation:\n" + _log()).is_not_empty()
+	assert_float(_z("Mine")).override_failure_message("the walk was taken back").is_equal(7.0)
+	await _answered(func() -> void:
+		ArmyImportFlow.table_stands(_t.main, 1, _attempt())
+		await get_tree().create_timer(2.0).timeout)
+	assert_bool(_unit("Foe").unit_properties.has("morale_owed")).override_failure_message(_log()).is_false()
+	assert_bool(_unit("Mine").is_activated).override_failure_message("its player is there and has the End").is_false()
+
+
 var _cut_number: int
 
 
@@ -997,6 +1117,7 @@ func test_the_host_is_cut_off_too(second: bool, test_parameters := [[true], [fal
 	assert_int(_said("5 of its attacks are not made")).override_failure_message(_log()).is_equal(1 if second else 0)
 	assert_array(_t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")).is_empty()
 	assert_bool(_unit("Mine").is_activated).override_failure_message("marked where nobody hears it").is_false()
+	assert_bool(CoreActivation.result_pending(_t.main)).override_failure_message("Next Round is free while the turn has not moved on").is_true()
 	_t.net.active = true
 	_t.main._is_reconnecting = false
 	await _until(func() -> bool: return _unit("Mine").is_activated)
@@ -1004,6 +1125,7 @@ func test_the_host_is_cut_off_too(second: bool, test_parameters := [[true], [fal
 	assert_int(_frames("sync_turn_state").size()).override_failure_message("how often the turn went on").is_equal(1)
 	assert_int(_t.main._hotseat_side_on_turn()).override_failure_message("who is on turn").is_equal(2)
 	assert_dict(CoreActivation.told_start(1)).is_empty()
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
 
 
 ## The attacker is back in time, and at the first weapon's blocks the host's own link breaks. The second weapon stays theirs: it
@@ -1121,6 +1243,7 @@ func test_a_push_is_asked_again_in_time(gone_at: String, test_parameters := [["c
 	var closed: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_cancelled")
 	assert_int(closed.filter(func(f: Dictionary) -> bool: return int(f["to"]) == 1).size()) \
 		.override_failure_message("the old card stays open: once into the lost link, once after the return\n%s" % [closed]).is_equal(2)
+	assert_int(_said("answered automatically")).override_failure_message("nobody answered it:\n" + _log()).is_equal(0)
 
 
 ## Their time is over, and they are back while the blocks are thrown: the push is not offered any more.
