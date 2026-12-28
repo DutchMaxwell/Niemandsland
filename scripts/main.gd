@@ -878,6 +878,8 @@ func _ready() -> void:
 	add_child(autosave)
 	autosave.setup(save_manager, opr_army_manager, object_manager, network_manager)
 	autosave.hold = _map_pick_open
+	autosave.in_play = func() -> bool:
+		return not save_manager.activation_start.is_empty() or CoreActivation.work_is_open()
 	_autosave_controller = autosave
 	autosave.autosaved.connect(func(path: String) -> void:
 		if opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
@@ -1003,7 +1005,7 @@ func _ready() -> void:
 	# table-dependent fire/war-sound layers.)
 	atmosphere_controller.apply_saved_lighting()
 	lighting_panel.set_atmosphere_controller(atmosphere_controller)
-	if opr_army_manager != null:   # a skirmish system starts at Night unless the player picked a mood himself (look review 4)
+	if opr_army_manager != null:   # a system change applies the standard mood unless the player picked one himself (look review 4)
 		opr_army_manager.table_system_changed.connect(atmosphere_controller.apply_default_for_system)
 
 	# Table biomes: dress the game table with the accepted reference biome look. Display only; it
@@ -4284,7 +4286,9 @@ func core_activation_start(gu: GameUnit) -> bool:
 	var again: bool = host != null and host.unit_properties.get("activation_started_round") == opr_army_manager.current_round
 	var start_acted: bool = await begin_activation(gu)
 	if opr_army_manager.get_game_unit_by_id(gu.unit_id) != gu: return true   # a load took the table away: nothing begins on the new one
-	if await TeleportLanding.offer(self, gu): start_acted = true
+	var landing := {}
+	if await CoreActivation.followed_up(TeleportLanding.offer.bind(self, gu, [], landing)): start_acted = true
+	if landing.has("cut"): return true   # a player was lost or the round is over: this start ends, the unit can start again
 	if not CoreActivation.open_session(self, gu, rean_before, again):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
@@ -7324,6 +7328,10 @@ func begin_activation(unit: GameUnit) -> bool:
 	if host == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
 		return false
 	if host.unit_properties.get("activation_started_round") == opr_army_manager.current_round: return false
+	return await CoreActivation.followed_up(_run_start_rules.bind(host))
+
+
+func _run_start_rules(host: GameUnit) -> bool:
 	_sync_unit_property(host, "activation_started_round", opr_army_manager.current_round)
 	var spawned: bool = await _solo_try_spawn(host)
 	var started: Dictionary = await CoreActivation.run_start(self, host)
@@ -8115,6 +8123,45 @@ func _set_roll_purpose(text: String) -> void:
 # A roll that belongs to a unit is rolled on its OWNER's tray. For another human's unit the resolver
 # sends `request_roll`, logs a waiting line and receives the faces via `roll_result` — both over the
 # command channel every other sync uses. The first save batch (#836) rides it with its prompt.
+
+## Each sample stands alone, including the first one a player receives after joining.
+var _block_guide := {}
+
+
+func _show_block_preview(p: Dictionary, peer: int) -> void:
+	if p.size() != 2 or not p.get("unit") is String or p.unit.is_empty(): return
+	if not p.get("at") is Transform3D or not p.at.is_finite(): return
+	var seat := _slot_for_peer(peer)
+	if peer <= 0 or seat <= 0 or opr_army_manager == null: return
+	var unit := opr_army_manager.get_game_unit_by_id(p.unit)
+	if unit == null or unit.get_alive_count() == 0 or seat != unit_owner_slot(unit.unit_properties): return
+	var regiment: Regiment = opr_army_manager.regiments.get(p.unit)
+	if regiment == null or not is_instance_valid(regiment.tray): return
+	var tray := regiment.tray as RegimentTray
+	if tray == null or not tray.is_inside_tree() or tray.is_queued_for_deletion(): return
+	if _block_guide.get("tray") != tray:
+		_clear_block_preview()
+		var guide := RegimentFacingVisualizer.new()
+		tray.add_child(guide)
+		guide.rebuild(tray._half_extents)
+		guide.set_arc_visible(true)
+		tray.landed.connect(_clear_block_preview)
+		tray.tree_exiting.connect(_clear_block_preview)
+		_solo_show_toast("Waiting for %s…" % unit.get_name(), 0)
+		_block_guide = {"tray": tray, "unit": unit, "guide": guide, "toast": _solo_toast_gen}
+	_block_guide.guide.global_transform = p.at
+	_block_guide.until_ms = Time.get_ticks_msec() + 3000
+
+
+func _clear_block_preview() -> void:
+	if _block_guide.is_empty(): return
+	var tray: RegimentTray = _block_guide.tray
+	tray.landed.disconnect(_clear_block_preview)
+	tray.tree_exiting.disconnect(_clear_block_preview)
+	_block_guide.guide.queue_free()
+	if _block_guide.toast == _solo_toast_gen: _solo_hide_toast(true)
+	_block_guide = {}
+
 
 ## The wire half lives in scripts/owner_requests.gd; built on first use.
 var _owner_requests: OwnerRequests
@@ -13510,6 +13557,9 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
+	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
+			or _block_guide.unit.get_alive_count() == 0):
+		_clear_block_preview()
 	_check_fps_advisory()
 	if _solo_target_mode.has("auto_point"):
 		_solo_auto_point_dwell()   # Automodus 1.8e: plan the Rush cell the cursor rests on
@@ -17203,6 +17253,7 @@ func _on_save_completed(path: String) -> void:
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true) -> void:
+	_clear_block_preview()
 	if table_gone:
 		_solo_forget_drawn_sides()   # a load brings its own back; Clear Table starts with a new table's sides
 	_load_found_agreed_level = _online_turn_room()
@@ -17533,6 +17584,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_finish_match_once(str(payload.get("text", "")))
 	elif type == "request_delayed_action" and payload is Dictionary:
 		await _request_delayed_action(payload, _from_peer)
+	elif type == "block_preview" and payload is Dictionary and AiActRecorder.rules_epoch >= 213:
+		_show_block_preview(payload, _from_peer)
 	elif type == "request_roll" and payload is Dictionary:
 		_rpc_request_roll(payload, _from_peer)
 	elif type == "roll_result" and payload is Dictionary:

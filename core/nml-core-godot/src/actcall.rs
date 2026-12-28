@@ -192,7 +192,9 @@ pub(crate) fn input_of(v: &Variant) -> Option<Input> {
         "teleport_space" => {
             let p = field("from")?.try_to::<Vector2>().ok()?;
             let table = teleport_space(field("radius")?.try_to().ok()?, field("walls")?.try_to().ok()?, field("discs")?.try_to().ok()?)?;
-            Input::TeleportSpace { from: [p.x, 0.0, p.y], table }
+            // `who`: the unit keys of those the player places, absent = everybody who has the rule
+            let who = field("who").map_or(Vec::new(), |v| plain::any_array(&v).iter_shared().map(|k| k.to_string()).collect());
+            Input::TeleportSpace { from: [p.x, 0.0, p.y], table, who }
         }
         "intent" => Input::Intent {
             kind: plain::int(&field("kind")?),

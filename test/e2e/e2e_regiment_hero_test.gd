@@ -246,6 +246,8 @@ func test_removing_another_block_survives_an_activation_rewind(
 		path = AutosaveController.next_slot_path(auto.test_slot_dir)
 		var timer: Timer = auto.find_children("*", "Timer", false, false).front()
 		timer.timeout.emit()
+		assert_bool(FileAccess.file_exists(path)).is_false()  # it waits for the activation to end
+		timer.timeout.emit()  # and is written when the next one is due
 	else:
 		_main.save_game_dialog.file_selected.emit(path)
 	assert_bool(FileAccess.file_exists(path)).is_true()
