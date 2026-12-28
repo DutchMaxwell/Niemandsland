@@ -278,6 +278,9 @@ func _serialize_object(obj: Node3D) -> Dictionary:
 	elif obj.is_in_group("custom_model"):
 		data["type"] = "custom_model"
 		data["model_path"] = obj.get_meta("model_path", "")
+	elif obj.has_meta("prop_models"):
+		data["type"] = "model_prop"
+		data["prop_models"] = obj.get_meta("prop_models")
 	elif obj.is_in_group("miniature"):
 		data["type"] = "miniature"
 	elif obj.is_in_group("sandbox_terrain"):
@@ -890,6 +893,13 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 			var model_path = data.get("model_path", "")
 			if not model_path.is_empty():
 				spawned_obj = object_manager.spawn_custom_model(model_path, position)
+		"model_prop":
+			var models: Array = data.get("prop_models", [])
+			if not army_manager or models.is_empty() or not models.all(func(m): return m is Dictionary):
+				return false
+			spawned_obj = object_manager.detached_prop(models, army_manager)
+			object_manager.add_child(spawned_obj)
+			spawned_obj.global_position = position
 		"miniature":
 			spawned_obj = object_manager.spawn_miniature(position, false, net_id)
 		"terrain":
@@ -909,11 +919,7 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 			spawned_obj.set_meta("network_id", net_id)
 		# Restore a persisted delete (hidden) state for generic objects. A hidden/deleted object
 		# also drops its collision so it isn't measured/selected at its old spot (dead-base bug).
-		var was_visible := bool(data.get("visible", true))
-		spawned_obj.visible = was_visible
-		spawned_obj.set_meta("deleted", not was_visible)
-		if not was_visible and spawned_obj is CollisionObject3D:
-			spawned_obj.collision_layer = 0
+		DeletedState.apply(spawned_obj, not bool(data.get("visible", true)))
 		return true
 
 	return false
