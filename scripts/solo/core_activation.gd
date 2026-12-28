@@ -1419,7 +1419,7 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 
 ## Player drag for a post-melee consolidation (up to 3") or 1" pull-back (`post_melee:<unit>`): reuses `replace_pick`
 ## so the unit's drags pass turn and activation locks. Escape declines a voluntary step or takes the automatic goal.
-static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
+static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> String:
 	if gu == null: return ""
 	var band := float(hints[0]) if not hints.is_empty() else 3.0
 	var pullback := hints.size() > 1 and str(hints[1]) == "pullback"
@@ -1430,6 +1430,8 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	var block := hints.size() >= 3 and str(hints[2]) == "block"   # answered "pose:..." or "auto", never ""
 	var trays: Array = RegimentTray.trays_of(alive) if block else []
 	var tray: RegimentTray = trays[0] if not trays.is_empty() else null
+	if tray != null and AiActRecorder.rules_epoch >= 213:
+		return await load("res://scripts/hud/block_choice.gd").new(gu, tray).pick(main, retry)
 	var stood: Transform3D = tray.global_transform if tray != null else Transform3D.IDENTITY
 	replace_pick = {"unit": gu, "band": band, "out": []}
 	var msg := ("Consolidation: drag %s back to 1\" from the enemy. Enter to confirm, Esc for auto." % gu.get_name()) if pullback else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
@@ -1706,6 +1708,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var max_us := 0
 	var r: Dictionary = {}
 	var requested := pending_choices(main, unit, transcript, h)
+	var retry := {}
 	var probes: Array = resume.get("probes", requested).duplicate()   # an attack that goes on asks only what is still open
 	var move_kind := int(landed.get("move_kind", -1))
 	var is_charge := move_kind == AiDecision.Action.CHARGE
@@ -1807,6 +1810,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 					_pullback_band_in = 0.0
 				main._log_rule_event(BattleLog.Category.COMBAT if bad_kind == "wound_alloc" else BattleLog.Category.MOVEMENT,
 					why, ai)
+				if bad_kind == "post_melee" and str(bad.option).begins_with("pose:"):
+					retry[bad.id] = {"retry": {"option": bad.option, "reason": why}}
 				main._show_toast(why)
 				transcript.remove_at(int(r["index"]))
 				probes.append(str(bad["id"]))
@@ -1821,6 +1826,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if interference and not cx.is_empty():
 				await _cast_throw(main, cx)   # CC-14a: the table shows the cast (markers, seal, "Cast" card) BEFORE the foe is asked
 			var words: Dictionary = core.pick_card(h, id, options)   # the core writes a pick's card: title, sentence, buttons
+			words.merge(retry.get(id, {}))
+			retry.erase(id)
 			var option: String = await ask_who_tests(main, owner, id, options) if id.begins_with("hero_morale:") \
 				else await main._owner_choice(owner, id, options, str(words.get("name", choice_purpose(id, transcript))), wounds,
 					_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)).merged({"deadly": r.get("deadly", [])}),

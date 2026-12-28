@@ -8256,8 +8256,11 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	if owner_peer != 0 or seat != 0:
 		if id.begins_with("interference:") and battle_log != null:   # CC-14a: the table says whom it waits for
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
+		var block: bool = AiActRecorder.rules_epoch >= 213 and id.begins_with("post_melee:") and options.size() >= 3 and options[2] == "block"
+		if block: _solo_show_toast("Waiting for %s…" % unit.get_name(), 0)
 		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": "choice",
 			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}}, seat)
+		if block: _solo_hide_toast(true)
 		if table != _table_generation: return ""
 		if bool(reply.get("done", false)) and id.begins_with("blast_split:") and (reply.get("faces", []) as Array).is_empty():
 			return ""
@@ -8367,7 +8370,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		if id.ends_with(":target"):
 			var picked := await _solo_ask_tag_target(defender, options, ctx)
 			return "auto" if picked.is_empty() else picked
-		return await CoreActivation.pick_post_melee(self, defender, options)
+		return await CoreActivation.pick_post_melee(self, defender, options, ctx.get("retry", {}))
 	if id.get_slice(":", 0) == "blast_split":   # step 29c: the defender picks which units take the Blast remainder
 		return await _solo_ask_blast_split(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "spot_markers":   # the table's own marker dialog; the count is one of the core's options "0".."N"
@@ -14223,6 +14226,8 @@ func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 ## close the relay peer, clear the MultiplayerAPI peer, reset NetworkManager. The next scene is offline.
 func _end_online_session(notify: bool = true) -> void:
 	_is_reconnecting = false
+	for key: String in _solo_owner_open.keys():
+		_cancel_remote_question(key)
 	if notify and network_manager != null and network_manager.is_multiplayer_active():
 		network_manager.send_command("session_ended", {}, 0)
 	if internet_lobby:
