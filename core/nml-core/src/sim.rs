@@ -8861,7 +8861,7 @@ fn caster_group_pairs(statics: &[UnitStatic], state: &State, unit: usize, seams:
 
 /// The legal default bearer of a Caster Group unit: the living carrier with the most legal spell-and-target pairs,
 /// ties broken by roster order. `None` when the unit is not an eligible Caster Group unit or has no living model.
-pub fn caster_group_default(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams, _board: Option<&Terrain>) -> Option<usize> {
+pub fn caster_group_default(statics: &[UnitStatic], state: &State, unit: usize, seams: Seams) -> Option<usize> {
     if !crate::caster_group::unit_eligible(state, unit, seams.rules_epoch) { return None; }
     let living = |slot: usize| state.wounds.get(unit).and_then(|w| w.get(slot)).is_some_and(|&w| w > 0);
     let mut best: Option<(usize, usize)> = None;

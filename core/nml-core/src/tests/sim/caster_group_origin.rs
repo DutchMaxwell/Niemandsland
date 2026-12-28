@@ -337,7 +337,7 @@ fn the_default_counts_a_target_unit_once_with_its_joined_hero() {
     st.attached = Rc::new(vec![vec![], vec![], vec![], vec![2]]);
     st.attached_to = Rc::new(vec![None, None, Some(3), None]);
     let seams = Seams { rules_epoch: E, hero_attach: true, ..Default::default() };
-    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(0),
         "both candidates reach one target unit each; roster order breaks the tie");
 }
 
@@ -363,7 +363,7 @@ fn the_default_counts_a_host_whose_only_survivor_is_its_joined_hero() {
     st.attached = Rc::new(vec![vec![], vec![2], vec![], vec![]]);
     st.attached_to = Rc::new(vec![None, None, Some(1), None]);
     let seams = Seams { rules_epoch: E, hero_attach: true, ..Default::default() };
-    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(0),
         "candidate 0 reaches the host through its surviving joined Hero, candidate 1 reaches unit 3: one target each");
 }
 
@@ -460,7 +460,7 @@ fn the_default_does_not_count_a_target_four_inches_up() {
         Some([10. * IN2M, 0., 0.]),
     );
     statics[0].spells = vec![bolt(5., false)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(1),
         "the slot 0 target is 4\" up and does not count; slot 1 reaches the ground target");
 }
 
@@ -475,7 +475,7 @@ fn only_the_second_model_that_reaches_the_enemy_wins_the_default() {
         None,
     );
     statics[0].spells = vec![bolt(5., false)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(1),
         "only the second model is within 5\" of the enemy");
 }
 
@@ -490,6 +490,6 @@ fn a_conduit_helps_only_the_model_that_reaches_it_itself() {
         Some([30. * IN2M, 0., 0.]),
     );
     statics[0].spells = vec![bolt(5., false)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
+    assert_eq!(caster_group_default(&statics, &st, 0, seams), Some(0),
         "slot 0 reaches the conduit; slot 1 only reaches the second enemy directly, so the pair counts tie and roster order picks slot 0");
 }
