@@ -221,9 +221,9 @@ impl Tray {
         }
     }
 
-    pub(crate) fn teleport_space(&mut self, from: crate::geom::V3, table: &crate::sim::TeleportClearance, who: &[String]) {
+    pub(crate) fn teleport_space(&mut self, from: crate::geom::V3, table: &crate::sim::TeleportClearance) {
         if let Some(feed) = self.feed.as_mut() {
-            feed.teleport_space = Some(Box::new((from, table.clone(), who.to_vec())));
+            feed.teleport_space = Some(Box::new((from, table.clone())));
         }
     }
 
@@ -800,7 +800,7 @@ pub struct Feed {
     pub mismatch: Option<(usize, usize, usize)>,
     /// One-core P3: supplied per-model end positions (`Tray::place`); `None` = the move port decides.
     placed: Option<Vec<[f64; 3]>>,
-    pub(crate) teleport_space: Option<Box<(crate::geom::V3, crate::sim::TeleportClearance, Vec<String>)>>,
+    pub(crate) teleport_space: Option<Box<(crate::geom::V3, crate::sim::TeleportClearance)>>,
     /// One-core P3: the supplied placement's per-model walked paths (`Tray::place`).
     placed_trails: Option<Vec<Vec<[f64; 2]>>>,
     /// AoF: Regiments: the placed block's end pose.

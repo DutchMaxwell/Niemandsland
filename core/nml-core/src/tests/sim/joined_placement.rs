@@ -114,12 +114,61 @@ fn nobody_lands_on_the_others_or_leaves_them() {
 #[test]
 fn the_player_names_who_goes() {
     for (rules, who, goes) in [(["Ethereal"; 2], vec!["ah"], [false, true]), (["Ethereal"; 2], vec!["a"], [true, false]), (["Ethereal"; 2], vec!["a", "ah"], [true; 2]),
-        (["Ethereal", ""], vec!["ah"], [false; 2]), (["", "Ethereal"], vec!["ah"], [false, true])] {
+        (["Ethereal", ""], vec!["ah"], [false; 2]), (["Ethereal", ""], vec!["a", "ah"], [false; 2]), (["", "Ethereal"], vec!["ah"], [false, true])] {
         let on = unit(rules, NEW);
         let from = usize::from(!goes[0]);
         let d = if goes == [true; 2] { [2.4, 0.5] } else { beside(from, 2.4, 0.5) };
         let (after, lines) = set_down(&on, ADVANCE, from, d, &who, NEW);
         assert_eq!(went(&on.0, &after).map(|x| x > 0.0), goes, "{rules:?}, named {who:?}: {lines:?}");
+        assert_eq!(lines.iter().any(|l| l.ends_with("keeps its position - not everybody named for it may use it now")), goes == [false; 2], "{lines:?}");
+        // The recorded act carries the choice and no live geometry: its replay sets down the same ones.
+        let mut act = buff_action(None);
+        (act.kind, act.teleport) = (ADVANCE, Some([0, 1].map(|i| (centre(&on.0, from)[i] + d[i]) * IN2M)));
+        act.traced = Some(who.iter().map(|k| crate::placement::chosen(k)).collect());
+        let (again, _) = resolve_stochastic_tray_on_board(&on.1, &on.0, &act, &open_ground(), seams(NEW), &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+        assert_eq!((again.positions[0].clone(), again.positions[1].clone()), (after.positions[0].clone(), after.positions[1].clone()), "{rules:?}, named {who:?}");
+    }
+    // nobody of the unit may go: Teleport belongs to a move
+    let on = unit(["Teleport"; 2], NEW);
+    let (after, lines) = set_down(&on, HOLD, 0, [1.0, 0.0], &["ah"], NEW);
+    assert_eq!((went(&on.0, &after), lines), ([0.0; 2], vec![format!("{}: nobody is set down - not everybody named for it may use it now", on.1[0].name)]));
+    // below the epoch a name says nothing: the squad takes its Hero along
+    let on = unit(["Ethereal", ""], NEW - 1);
+    assert_eq!(went(&on.0, &set_down(&on, ADVANCE, 0, [2.4, 0.5], &["ah"], NEW - 1).0), [2.45; 2]);
+}
+
+/// The table may measure from the middle of the squad: what counts is how far the bearer himself goes.
+#[test]
+fn a_bearer_is_measured_from_his_own_place() {
+    let on = unit(["Teleport"; 2], NEW);
+    let (squad, hero) = (centre(&on.0, 0), centre(&on.0, 1));
+    for (to, lands) in [([2.4, -2.6], false), ([2.4, 1.6], true)] {
+        let from_squad = [to[0] - squad[0], to[1] - squad[1]];
+        assert_eq!(from_squad[0].hypot(from_squad[1]) <= 3.0, !lands, "the squad's middle says the opposite");
+        assert_eq!((to[0] - hero[0]).hypot(to[1] - hero[1]) <= 3.0, lands);
+        let (after, lines) = set_down(&on, ADVANCE, 0, from_squad, &["ah"], NEW);
+        assert_eq!(went(&on.0, &after).map(|x| x > 0.0), [false, lands], "{lines:?}");
+    }
+    // who stands nowhere has no place to be measured from
+    let mut lost = on.0.clone();
+    lost.positions[1].clear();
+    assert_eq!(crate::placement::bearers(&on.1, &lost, 0, ADVANCE, seams(NEW)).iter().map(|b| b.0).collect::<Vec<_>>(), [0]);
+}
+
+/// A lent Teleport is used up by the placement, and the battle log still names it for everybody it set down.
+#[test]
+fn a_lent_teleport_is_named_when_it_is_used_up() {
+    for (epoch, lines) in [(crate::acts::EPOCH_199_MARK_GRANTS, vec!["Teleport: a"]), (NEW - 1, vec!["Teleport: a"]), (NEW, vec!["Teleport: a", "Teleport: ah"])] {
+        let (statics, st) = super::lent_rules::table(("gf", "soul_snatcher_cults"), &[], &["Hero"], epoch);
+        let mut st = super::lent_moves::joined_board(&st);
+        crate::mods::place(&mut st, 0, super::v361_buff_grants::grant("Teleport"));
+        let c = centre(&st, 0);
+        let mut act = buff_action(None);
+        (act.kind, act.teleport) = (ADVANCE, Some([(c[0] - 2.0) * IN2M, c[1] * IN2M]));
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &act, &open_ground(), seams(epoch), &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+        assert!(went(&st, &after).iter().all(|x| (x - 2.0).abs() < 0.01) && after.buffs[0].is_empty(), "set down and used up at {epoch}");
+        let said: Vec<&str> = shot.log.iter().filter_map(|l| l.split_once(" repositions within").map(|p| p.0)).collect();
+        assert_eq!(said, lines, "at {epoch}");
     }
 }
 
@@ -131,6 +180,20 @@ fn a_new_activation_opens_the_placement_again() {
     let intent = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
     let ActStep::Done { state, .. } = step_activation(&statics, &st, "a", &open_ground(), seams(NEW), &[Input::Begin, intent], true) else { panic!("done") };
     assert_eq!((state.teleport_used[0], state.teleport_used[1]), (false, false));
+    // also where the squad has fallen since; one epoch below nobody asked for the Hero's mark
+    for epoch in [NEW, NEW - 1] {
+        let (mut st, statics) = unit(["Ethereal"; 2], epoch);
+        st.positions[0].clear();
+        (st.alive[0], st.wounds[0], st.teleport_used[1]) = (0, vec![], true);
+        let intent = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
+        let ActStep::Done { state, .. } = step_activation(&statics, &st, "a", &open_ground(), seams(epoch), &[Input::Begin, intent], true) else { panic!("done") };
+        assert_eq!(state.teleport_used[1], epoch < NEW, "{epoch}");
+    }
+    // a mark left on the Hero of an older record is not reported as a placement of his
+    let (mut st, statics) = unit(["Ethereal", ""], NEW - 1);
+    st.teleport_used[1] = true;
+    let (after, _) = set_down(&(st.clone(), statics), ADVANCE, 0, [2.4, 0.5], &[], NEW - 1);
+    assert_eq!(marked(&st, &after), ["a"]);
 }
 
 /// A drop after a placement: the trail of the one who was placed ends where his walk ended, up to his reach before him; nobody else's may.
@@ -150,6 +213,65 @@ fn only_the_placed_member_stands_off_his_trail() {
         let answer = check_move(&statics, &st, 0, seams(epoch), &open_ground(), &Drop { mode: ADVANCE, placed: at, trails, ..Default::default() }, true);
         let said = match &answer { Check::Refused { reason } => reason.as_str(), _ => "" };
         assert_eq!(said, if ok { "" } else { "trail does not match the placed model" }, "at {epoch}, {placed} was placed, {off} stands off: {answer:?}");
+    }
+}
+
+/// Set down together they went as far as the shorter reach, so no trail may end further off.
+#[test]
+fn a_joint_placement_ends_inside_the_shorter_reach() {
+    for (rules, hop, ok) in [(["Teleport", "Ethereal"], 2.9, true), (["Teleport", "Ethereal"], 5.0, false), (["Ethereal", "Teleport"], 5.0, false), (["Ethereal"; 2], 5.0, true)] {
+        let (mut st, statics) = unit(rules, NEW);
+        (st.teleport_used[0], st.teleport_used[1]) = (true, true);
+        let from: Vec<[f64; 3]> = [0, 1].iter().flat_map(|&u| st.positions[u].clone()).collect();
+        let placed = from.iter().map(|p| [p[0] + (4.0 + hop) * IN2M, p[1], p[2]]).collect();
+        let trails = from.iter().map(|p| vec![[p[0], p[2]], [p[0] + 4.0 * IN2M, p[2]]]).collect();
+        let answer = check_move(&statics, &st, 0, seams(NEW), &open_ground(), &Drop { mode: ADVANCE, placed, trails, ..Default::default() }, true);
+        assert_eq!(matches!(answer, Check::Ok { .. }), ok, "{rules:?}, {hop} inches: {answer:?}");
+    }
+}
+
+/// After its own exit a declared Rush is an Advance, so Teleport reaches three inches and no trail may end further off; with and without a Hero.
+#[test]
+fn after_an_exit_the_reach_is_that_of_an_advance() {
+    for joined in [true, false] {
+        for (rule, exited, epoch, hop, ok) in [("Teleport", true, NEW, 5.0, false), ("Teleport", true, NEW, 2.9, true), ("Teleport", false, NEW, 5.0, true),
+            ("Ethereal", true, NEW, 5.0, true), ("Teleport", true, NEW - 1, 5.0, true)] {
+            let (mut st, statics) = unit([rule; 2], epoch);
+            if !joined { (st.attached, st.attached_to) = (Rc::new(vec![vec![]; st.units()]), Rc::new(vec![None; st.units()])); }
+            (st.teleport_used[0], st.teleport_used[1]) = (true, joined);
+            let from: Vec<[f64; 3]> = (0..if joined { 2 } else { 1 }).flat_map(|u: usize| st.positions[u].clone()).collect();
+            let at = from.iter().map(|p| [p[0] + (4.0 + hop) * IN2M, p[1], p[2]]).collect();
+            let trails = from.iter().map(|p| vec![[p[0], p[2]], [p[0] + 4.0 * IN2M, p[2]]]).collect();
+            let mut t = vec![Input::Begin];
+            if exited { t.push(Input::Exited); }
+            t.push(Input::Placed { at, trails, pose: None, free: false });
+            t.push(Input::Intent { kind: RUSH, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None });
+            let answer = step_activation(&statics, &st, "a", &open_ground(), seams(epoch), &t, true);
+            let off = matches!(&answer, ActStep::Refused { reason, .. } if reason == "trail does not match the placed model");
+            assert_eq!((off, matches!(answer, ActStep::Done { .. })), (!ok, ok), "joined {joined}, {rule}, exited {exited}, {hop} inches at {epoch}: {answer:?}");
+        }
+    }
+}
+
+/// Both were set down, then the squad fell: the Hero who acts for the unit places himself once more, and his old mark excuses no trail.
+#[test]
+fn a_surviving_hero_starts_afresh() {
+    let on = |marks: [bool; 2], epoch: u32| {
+        let (mut st, statics) = unit(["Ethereal"; 2], epoch);
+        st.positions[0].clear();
+        (st.alive[0], st.wounds[0], st.teleport_used[0], st.teleport_used[1]) = (0, vec![], marks[0], marks[1]);
+        (st, statics)
+    };
+    let game = on([false, true], NEW);
+    let (after, lines) = set_down(&game, HOLD, 1, [3.0, 0.0], &[], NEW);
+    assert_eq!((went(&game.0, &after), lines.len(), marked(&game.0, &after)), ([0.0, 3.0], 1, vec!["a".to_string()]), "{lines:?}");
+    assert!(!after.teleport_used[1], "the unit bears the mark, as for every Hero who is left alone");
+    for (marks, epoch, ok) in [([false, true], NEW, false), ([true, false], NEW, true), ([true, true], NEW, true), ([false, true], NEW - 1, true)] {
+        let (st, statics) = on(marks, epoch);
+        let p = st.positions[1][0];
+        let drop = Drop { mode: ADVANCE, placed: vec![[p[0] + 5.0 * IN2M, p[1], p[2]]], trails: vec![vec![[p[0], p[2]], [p[0] + 4.0 * IN2M, p[2]]]], ..Default::default() };
+        let answer = check_move(&statics, &st, 0, seams(epoch), &open_ground(), &drop, true);
+        assert_eq!(matches!(answer, Check::Ok { .. }), ok, "{marks:?} at {epoch}: {answer:?}");
     }
 }
 

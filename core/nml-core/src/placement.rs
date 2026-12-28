@@ -2,7 +2,7 @@
 //! `PENDING_EPOCH_JOINED_EXTRA_MOVES`, where the members move by their own rules (GF / AoF Core Rules v3.6.1 p. 2, Hero), only the members
 //! that have the rule are placed, each inside the reach of its own, and whoever does not have it stays where he is.
 use crate::acts::{rule_on, EPOCH_66_DISTANCE_TRUTH};
-use crate::io::Seams;
+use crate::io::{Seams, TracedRoll};
 use crate::model_allowance::members;
 use crate::mv::step::MoveRules;
 use crate::sim::{standing_member, HOLD, REPOSITION, RUSH};
@@ -17,7 +17,7 @@ pub(crate) fn bearers(statics: &[UnitStatic], state: &State, si: usize, kind: i6
     let each = asks_each(state, si, seams.rules_epoch);
     let own = if each { members(state, si, seams.rules_epoch) } else { standing_member(state, si, seams).into_iter().collect() };
     let named = rule_on(seams.rules_epoch, EPOCH_66_DISTANCE_TRUTH);
-    own.into_iter().filter_map(|u| {
+    own.into_iter().filter(|&u| !each || !state.positions[u].is_empty()).filter_map(|u| {
         let spec = statics[state.roster.profile[u]].teleport.as_ref()?;
         let held = named && spec.name == "Teleport" && kind == HOLD || each && kind == REPOSITION && !spec.standalone_reposition;
         (!held).then(|| (u, teleport_cap_in(&spec.name, named && kind == RUSH)))
@@ -30,10 +30,16 @@ pub(crate) fn moved_with(state: &State, si: usize, bearers: &[(usize, f64)], her
     std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| hero_attach)).collect()
 }
 
-/// May the `movers` of `si`'s unit be set down `d` further? Beside those who stay: on nobody's base, and the unit together at the end.
-pub(crate) fn beside_the_others(state: &State, si: usize, movers: &[usize], d: [f32; 2], board: Option<&Terrain>, rules_epoch: u32) -> bool {
+/// The tag of a member who goes, in the list a recorded act carries for its members (`Action::traced`): what the player named, and from
+/// `PENDING_EPOCH_JOINED_EXTRA_MOVES` whoever was set down, so that a replay moves the same ones. Without it everybody goes who may.
+pub(crate) const CHOSEN: &str = "placed";
+pub(crate) fn chosen(key: &str) -> TracedRoll { TracedRoll { tag: CHOSEN.into(), faces: Vec::new(), plus: 0, unit: Some(key.into()) } }
+
+/// Why the `movers` of `si`'s unit may not be set down `d` further; `None` = they may. Beside those who stay: on nobody's base, and the
+/// unit together at the end.
+pub(crate) fn barred(state: &State, si: usize, movers: &[usize], d: [f32; 2], board: Option<&Terrain>, rules_epoch: u32) -> Option<&'static str> {
     let stay: Vec<usize> = members(state, si, rules_epoch).into_iter().filter(|u| !movers.contains(u)).collect();
-    if stay.is_empty() || !asks_each(state, si, rules_epoch) { return true; }
+    if stay.is_empty() || !asks_each(state, si, rules_epoch) { return None; }
     let mut end = state.clone();
     for &u in movers { shift(&mut end, u, d); }
     let bases = |of: &[usize]| -> Vec<([f64; 3], f64)> {
@@ -41,8 +47,9 @@ pub(crate) fn beside_the_others(state: &State, si: usize, movers: &[usize], d: [
         of.iter().flat_map(|&u| end.positions[u].iter().enumerate().map(move |(m, p)| (*p, radius(u, m)))).collect()
     };
     let (placed, fixed) = (bases(movers), bases(&stay));
-    placed.iter().all(|(a, r)| fixed.iter().all(|(b, s)| (a[0] - b[0]).hypot(a[2] - b[2]) + 1e-6 >= r + s))
-        && board.is_none_or(|t| MoveRules { rules_epoch }.unit_coherent_now(&end, t, si, true))
+    let together = placed.iter().all(|(a, r)| fixed.iter().all(|(b, s)| (a[0] - b[0]).hypot(a[2] - b[2]) + 1e-6 >= r + s))
+        && board.is_none_or(|t| MoveRules { rules_epoch }.unit_coherent_now(&end, t, si, true));
+    (!together).then_some("the unit would not stand together there")
 }
 
 /// Every model of `u` moves by `d` (world XZ metres).
