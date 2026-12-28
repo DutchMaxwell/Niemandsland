@@ -544,11 +544,16 @@ A Shaken block that spends its activation recovering SHALL be allowed one pivot 
 
 ### Requirement: (RG-26) A separating charger moves straight back without turning
 When chargers separate after a melee, a block SHALL move straight back to 1" with its facing kept, or to the closest
-legal pose when blocked (ADV p.11).
+legal pose when blocked (ADV p.11). That pose is a move's end: 1" from friends too, no base on a wall or in a building
+(ADV p.8). Where no such pose exists, the inch to the enemy SHALL count first.
 
 #### Scenario: Separation keeps the facing
 - **WHEN** a charging block separates after an undecided melee
 - **THEN** its facing is unchanged and it stands 1" from the enemy
+
+#### Scenario: A friend behind a flying charger
+- **WHEN** a flying block separates over a friend who stands right behind it
+- **THEN** it ends 1" or more away from the enemy and from that friend
 
 ### Requirement: (RG-27) Only models with the target in their front arc shoot
 A block's model SHALL shoot only when some point of a target model's base lies inside that model's own 45-degree front

@@ -258,7 +258,8 @@ fn the_step_after_a_melee_passes_a_friend_and_a_wall_by_the_same_rules() {
     }
 }
 
-/// Both sides stand after a melee and a friend stands right behind the charger. Who passes him steps back over him, who does not stays close.
+/// Both sides stand after a melee and a friend stands right behind the charger. Who passes him steps back over him, until he is an inch away
+/// from him too, straight or on a shorter slant; who does not stays close.
 #[test]
 fn the_step_back_to_an_inch_asks_each_model() {
     use crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION as BACK;
@@ -276,15 +277,19 @@ fn the_step_back_to_an_inch_asks_each_model() {
         let (mut tray, mut shot) = (Tray::supplied(vec![]), ShootResult::default());
         consolidate_after_melee(&mut st, &statics, Cover::Board(&open()), seams, SQUAD, NEAR, Some((&mut tray, &mut shot)));
         let said = |lines: Vec<String>| lines.iter().filter(|l| l.starts_with("Flying: ")).count();
-        (end.separated_1in, end.dist_in, [said(shot.log), said(tray.all_lines().into_iter().map(|l| l.text).collect())])
+        let gaps = [NEAR, 3].map(|v| crate::regiment::rects_gap_m(&crate::regiment_move::standing_rects(&st, SQUAD), &st, v) / IN2M);
+        (end.separated_1in, end.dist_in, [said(shot.log), said(tray.all_lines().into_iter().map(|l| l.text).collect())], gaps)
     };
-    for (who, x) in [(SQUAD, 0.0), (HERO, 3.0 * BASE_IN + 0.5)] {
-        let (clear, far, told) = back(Some(who), x);
-        assert!(clear && (1.9..2.1).contains(&far), "{who} steps back over the friend behind him: {far}");
+    // the friend's base, his 0.02" behind and the inch beyond him; past the Hero alone a slant is shorter
+    let straight = 2.0 * BASE_IN + 1.02;
+    for (who, x, least, most) in [(SQUAD, 0.0, straight - 0.01, straight + 0.01), (HERO, 3.0 * BASE_IN + 0.5, 1.5, straight - 0.5)] {
+        let (clear, far, told, gaps) = back(Some(who), x);
+        assert!(clear && (least..most).contains(&far), "{who} steps back over the friend behind him: {far}");
+        assert!(gaps.iter().all(|g| *g > 0.999), "an inch from the enemy and from the friend: {gaps:?}");
         assert_eq!(told, [1, 1], "one line in each log");
     }
     for who in [None, Some(HERO)] {
-        let (clear, far, told) = back(who, 0.0);
+        let (clear, far, told, _) = back(who, 0.0);
         assert!(!clear && far < 0.1, "the friend holds the squad on foot, Flying for {who:?}: {far}");
         assert_eq!(told, [0, 0]);
     }
@@ -360,5 +365,65 @@ fn a_players_charge_let_go_a_hair_too_far_ends_beside_the_unit_it_passed() {
             assert!(land.notes.lines.iter().any(|l| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
         }
         assert!(placed(0.15).is_err(), "{rule}: on the unit it passed");
+    }
+}
+
+/// After the melee the enemy stands before unit 0, which faces `deg`, both in contact; unit 0's step back on `t`: the way of its middle (x, z),
+/// whether it ended an inch from the enemy, and whether its square bases stand there free of walls and buildings.
+fn stepped_back(rule: &str, [x, z]: [f64; 2], deg: f64, t: &Terrain, more: impl Fn(&mut State)) -> ([f64; 2], bool, bool) {
+    use crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION as BACK;
+    let seams = Seams { rules_epoch: BACK, movement: true, hero_attach: true, ..Default::default() };
+    let mut st = rank();
+    gets(&mut st, SQUAD, rule);
+    put(&mut st, SQUAD, 5, 5, [x, z], deg);
+    put(&mut st, NEAR, 5, 5, [x, z + BASE_IN * deg.to_radians().cos()], deg + 180.0);
+    st.player = vec![1, 1, 2, 1];
+    more(&mut st);
+    round(&mut st);
+    let end = solve_post_melee_separation(&st, t, SQUAD, NEAR, seams).expect("somewhere to step");
+    let way = [0, 2].map(|k| (f64::from(end.end[2][k]) - st.positions[SQUAD][2][k]) / IN2M);
+    for (m, to) in end.movers.iter().zip(&end.end) { st.positions[m.unit][m.model] = to.map(f64::from); }
+    (way, end.separated_1in, crate::regiment_terrain::may_stand(&st, SQUAD, seams, t))
+}
+
+/// An inch straight back a corner of the outermost base would lie on the tip of a wall, or on the corner of a building, outside the circle
+/// in that base: the block steps aside a little instead.
+#[test]
+fn the_step_back_keeps_the_square_corners_off_walls_and_buildings() {
+    let tip = 2.0 * BASE_IN + 0.43;
+    // the house covers x from -3" to 3" and z from 3" to 6"; the outermost base would end 0.06" on its corner at (3", 3")
+    let corner = [3.0 - 0.06 + 2.5 * BASE_IN, 3.0 + 0.06 - BASE_IN / 2.0 - 1.0];
+    for (what, ground, at, deg) in [("wall", piece_board(0, &[], &[[[tip * IN2M, -1.43 * IN2M], [(tip + 3.0) * IN2M, -1.43 * IN2M]]], &[]), [0.0, 0.0], 0.0),
+        ("building", piece_board(0, &[], &[], &[151, 152]), corner, 180.0)] {
+        for rule in ["Fast", "Flying"] {
+            let (way, clear, free) = stepped_back(rule, at, deg, &ground, |_| ());
+            assert!(free, "{rule}: a base ends on the {what}, {way:?}");
+            let far = way[0].hypot(way[1]);
+            assert!(clear && way[0].abs() > 0.05 && far < 1.1, "{rule}, {what}: aside and an inch back, {way:?}");
+        }
+    }
+}
+
+/// A friend's rank stands 0.2" beside the charger. The step ends an inch from him too, by the shortest way, not by going straight back past him;
+/// where friends stand on both sides, it is the inch from the enemy that counts.
+#[test]
+fn the_step_back_keeps_an_inch_from_a_friend_at_the_side() {
+    let side = 5.0 * BASE_IN + 0.2;
+    let one = |st: &mut State| put(st, HERO, 15, 5, [side, 0.0], 0.0);
+    let (way, clear, _) = stepped_back("Fast", [0.0, 0.0], 0.0, &open(), one);
+    assert!(clear && way[0] < -0.79 && way[1] < -0.99 && way[0].hypot(way[1]) < 1.5, "{way:?}");
+    let (way, clear, _) = stepped_back("Fast", [0.0, 0.0], 0.0, &open(), |st| { put(st, HERO, 60, 5, [side, 0.0], 0.0); put(st, 3, 60, 5, [-side, 0.0], 0.0); });
+    assert!(clear && (way[1] + 1.0).abs() < 0.06 && way[0].abs() < 0.2, "{way:?}");
+}
+
+/// The refusal names the Hero on foot who holds a flying squad, and nobody where the squad itself is on foot.
+#[test]
+fn the_refusal_names_the_hero_on_foot() {
+    for (rule, named) in [("Flying", true), ("Fast", false)] {
+        let mut st = with_hero();
+        gets(&mut st, SQUAD, rule);
+        put(&mut st, NEAR, 1, 1, [3.0 * BASE_IN + 0.5, 3.0], 0.0);
+        let why = drop_at(&st, &open(), NEW, [0.0, 6.0], 0.0, Mode::Advance, 6.0).unwrap_err();
+        assert_eq!(why.starts_with(&format!("A with {}: a block may never move", st.profile(HERO).name)), named, "{why}");
     }
 }

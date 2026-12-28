@@ -16499,18 +16499,17 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     let chain = post_melee_chain(next, si, seams.hero_attach);
     let fought = post_melee_chain(next, ti, seams.hero_attach);
     // AoF: Regiments (Advanced Rules v3.6.1 p.11): a block steps straight back with its facing kept, measured from its
-    // square bases; a blocked straight path takes the closest legal translation.
+    // square bases; a blocked straight path takes the closest legal translation. Its end is a move's end: an inch from friends
+    // too (p.8), no base on a wall or in a building.
     let block = crate::regiment::block(next, si).filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION));
-    let gap_of = |st: &State| match block {
-        Some(_) => {
-            let rects = crate::regiment_move::standing_rects(st, si);
-            (0..st.units())
-                .filter(|&v| st.alive[v] > 0 && !st.dormant[v] && st.player[v] != st.player[si] && !st.positions[v].is_empty())
-                .map(|v| crate::regiment::rects_gap_m(&rects, st, v) / IN2M)
-                .fold(f64::INFINITY, f64::min)
-        }
-        None => min_all_enemy_gap_in(st, &chain),
+    let square_gap = |st: &State, foes: bool| {
+        let rects = crate::regiment_move::standing_rects(st, si);
+        (0..st.units())
+            .filter(|&v| !chain.contains(&v) && st.alive[v] > 0 && !st.dormant[v] && (st.player[v] != st.player[si]) == foes && !st.positions[v].is_empty())
+            .map(|v| crate::regiment::rects_gap_m(&rects, st, v) / IN2M)
+            .fold(f64::INFINITY, f64::min)
     };
+    let gap_of = |st: &State| if block.is_some() { square_gap(st, true) } else { min_all_enemy_gap_in(st, &chain) };
     let movers: Vec<crate::mv::step::Mover> = chain.iter()
         .flat_map(|&u| (0..next.positions[u].len()).map(move |m| crate::mv::step::Mover { unit: u, model: m }))
         .collect();
@@ -16551,8 +16550,8 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
         .collect();
     let away = block.map_or_else(|| pullback_away_dir(next, &chain, &fought), |b| { let (s, c) = b.facing_rad.sin_cos(); [-s, -c] });
 
-    // Returns (wall_blocked, Option<(end, gap, full_sep)>). `wall_blocked` stops scanning further along that ray.
-    let eval = |dir: [f64; 2], d_in: f64| -> (bool, Option<(Vec<geom::V3>, f64, bool)>) {
+    // Returns (wall_blocked, Option<(end, [gap, a block's gap to its friends up to 1"], full_sep)>). `wall_blocked` stops scanning further along that ray.
+    let eval = |dir: [f64; 2], d_in: f64| -> (bool, Option<(Vec<geom::V3>, [f64; 2], bool)>) {
         let (dx_m, dz_m) = (dir[0] * d_in * IN2M, dir[1] * d_in * IN2M);
         let mut cand = next.clone();
         let mut end = Vec::with_capacity(movers.len());
@@ -16594,13 +16593,15 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
             let table = crate::terrain::Obb { c: [0.0, 0.0], he, yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
             if !rects.iter().all(|r| crate::regiment::obb_inside(r, &table))
                 || (0..cand.units()).any(|v| !chain.contains(&v) && cand.alive[v] > 0 && !cand.dormant[v] && crate::regiment::rects_hit(&rects, &cand, v, 0.0005))
+                || !crate::regiment_terrain::may_stand(&cand, si, seams, t)
             {
                 return (false, None);
             }
         }
-        let gap = gap_of(&cand);
-        let full = ill.is_empty() && gap >= 1.0;
-        (false, Some((end, gap, full)))
+        let (gap, friends) = (gap_of(&cand), if block.is_some() { square_gap(&cand, false).min(1.0) } else { 1.0 });
+        let full = ill.is_empty() && gap >= 1.0 && friends >= 1.0;
+        // a block gains nothing by more than its inch to the enemy
+        (false, Some((end, [if block.is_some() { gap.min(1.0) } else { gap }, friends], full)))
     };
 
     // Fast path: straight back along the outward contact normal at 1.0" (handles the common non-wrapped melee).
@@ -16614,7 +16615,7 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     const STEP_IN: f64 = 0.05;
     const MAX_STEPS: usize = 120; // up to 6.0" to clear wide wrapped flanks
     let mut best_full: Option<(f64, f64, Vec<geom::V3>)> = None;
-    let mut best_part: Option<(f64, f64, f64, Vec<geom::V3>)> = None;
+    let mut best_part: Option<([f64; 2], f64, f64, Vec<geom::V3>)> = None;
 
     for deg in ANGLES_DEG {
         let (sin, cos) = deg.to_radians().sin_cos();
@@ -16642,24 +16643,31 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
                 };
                 if take { best_full = Some((hi, deg.abs(), best_end)); }
                 break;
-            } else if best_full.is_none() && gap > before_gap + 0.005 {
+            } else if best_full.is_none() && gap[0] > before_gap + 0.005 {
+                let same = |a: f64, b: f64| (a - b).abs() <= 0.002;
                 let take = match &best_part {
                     None => true,
-                    Some((bg, bd, ba, _)) => gap > *bg + 0.002
-                        || ((gap - *bg).abs() <= 0.002 && (d + 0.02 < *bd || ((d - *bd).abs() <= 0.02 && deg.abs() < *ba))),
+                    Some((bg, bd, ba, _)) => gap[0] > bg[0] + 0.002 || (same(gap[0], bg[0]) && (gap[1] > bg[1] + 0.002
+                        || (same(gap[1], bg[1]) && (d + 0.02 < *bd || ((d - *bd).abs() <= 0.02 && deg.abs() < *ba))))),
                 };
                 if take { best_part = Some((gap, d, deg.abs(), end)); }
             }
         }
-        // a block that reaches 1" straight back looks no further; when that is blocked, the shortest translation wins
-        if block.is_some() && deg == 0.0 && best_full.is_some() {
+        // a block that reaches 1" straight back looks no further; when that is blocked, the shortest translation wins, also
+        // where the straight way is open again behind what blocked it: the enemy alone would have let it stop before
+        let foes_at = |d_in: f64| {
+            let mut st = next.clone();
+            for m in &movers { (0..2).for_each(|k| st.positions[m.unit][m.model][2 * k] += dir[k] * d_in * IN2M); }
+            gap_of(&st)
+        };
+        if block.is_some() && deg == 0.0 && best_full.as_ref().is_some_and(|f| foes_at(f.0 - 0.02) < 1.0) {
             break;
         }
     }
     if let Some((dist_in, _, end)) = best_full {
         Some(PostMeleeSep { movers, end, dist_in, separated_1in: true })
     } else {
-        best_part.map(|(_, dist_in, _, end)| PostMeleeSep { movers, end, dist_in, separated_1in: false })
+        best_part.map(|(gap, dist_in, _, end)| PostMeleeSep { movers, end, dist_in, separated_1in: block.is_some() && gap[0] >= 1.0 - 0.01 })
     }
 }
 

@@ -842,7 +842,8 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
             return Err(format!("{name}: the block would end on {other}"));
         }
         if crate::regiment::rects_hit(&stopped, state, v, OVERLAP_M) {
-            return Err(format!("{name}: a block may never move through another unit ({other})"));
+            let who = passage::members(state, u).find(|&m| !passage::passes_units(state, m)).filter(|&m| m != u).map_or(String::new(), |m| format!(" with {}", state.profile(m).name));
+            return Err(format!("{name}{who}: a block may never move through another unit ({other})"));
         }
         let gap_in = crate::regiment::rects_gap_m(&ends, state, v) / IN2M;
         if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M {
