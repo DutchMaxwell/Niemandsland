@@ -249,6 +249,7 @@ func test_host_survives_a_short_outage_with_the_same_faces_used_once() -> void:
 	var host_unit := await _setup("O", 2)
 	var host := _t
 	_host = host
+	host.main.name = "HostMain"   # the guest's /root/Main paths must clear its own table, not the host
 	host.main._owner_requests_instance().timeout_s = 30.0   # booting the second scene is outside play
 	var guest_unit := await _setup("O", 2)
 	var guest := _t

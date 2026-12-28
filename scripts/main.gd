@@ -1283,6 +1283,7 @@ func _solo_activate_one_ai_body(restart: GameUnit = null) -> GameUnit:
 	else:
 		# The saved board already includes Spawn and Reanimation. Rebuild only the wound baseline.
 		_solo_snapshot_activation_wounds(peek)
+	if table != _table_generation: return null
 	# One-core P3 step 42 (flag on): a plain unit's board BEFORE its move, for the core's volley (_run_ai_shooting).
 	_solo_core_ai_h = CoreActivation.capture(self, true) \
 		if peek != null and CoreActivation.applies(self) and CoreActivation.is_plain(peek) else 0
@@ -4200,6 +4201,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
 		return false
+	if CoreActivation.start_running(self, _solo_combat_unit(gu)):
+		return true
 	if CoreActivation.result_pending(self):
 		return true
 	_ensure_solo_controller()   # an agreed online room (no AI seat) has none until its first attack or round end
