@@ -54,8 +54,8 @@ fn a_landing_keeps_its_inch_for_the_player_and_the_core() {
     }
 }
 
-/// A friend or an enemy on the spot the computer would take: neither its menu nor the act itself lands there, and a recorded or proposed
-/// landing on it is refused with the reason. One epoch below it stood on top.
+/// A friend or an enemy half an inch beside the spot the computer would take, too far from the objective to hold it: neither its menu nor the
+/// act itself lands there, and a recorded or proposed landing is refused with the reason. One epoch below it took the spot.
 #[test]
 fn the_computer_never_lands_on_a_unit() {
     for joined in [true, false] {
@@ -63,6 +63,9 @@ fn the_computer_never_lands_on_a_unit() {
             for epoch in [NEW, NEW - 1] {
                 if joined && epoch < NEW { continue; } // below the epoch a Hero places nobody
                 let ((mut st, statics), who) = one_model(joined, epoch);
+                // the nearest enemy of the start; the computer weighs the distance to him alone, so the enemy beside the landing does not scare it off
+                (st.positions[3], st.alive[3], st.wounds[3], st.player[3]) = (vec![[-3.2 * IN2M, 0.0, 1.0 * IN2M]], 1, vec![1], 1 - st.player[0]);
+                Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
                 st.objectives = vec![crate::state::Objective { pos: [4.55 * IN2M, 0.0, -6.8 * IN2M], owner: 0 }];
                 let mut act = buff_action(None);
                 act.kind = REPOSITION;
@@ -72,8 +75,12 @@ fn the_computer_never_lands_on_a_unit() {
                 };
                 let (best, log) = run(&st, &act);
                 assert_ne!(best, st.positions[who][0], "it has somewhere to go: {log:?}");
-                stands(&mut st, best, friend);
-                let near = |p: [f64; 3]| (p[0] - best[0]).hypot(p[2] - best[2]) < st.radii[who][0] + st.radii[2][0] + 0.98 * IN2M;
+                let (goal, far) = (st.objectives[0].pos, |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[2] - b[2]) / IN2M);
+                let reach = st.radii[who][0] + st.radii[2][0];
+                let beside = (0..72).map(|k| (f64::from(k) * 5.0).to_radians().sin_cos()).map(|(s, c)| [best[0] + c * (reach + 0.5 * IN2M), 0.0, best[2] + s * (reach + 0.5 * IN2M)])
+                    .find(|&p| far(p, goal) > 3.7 && st.positions[..2].iter().flatten().all(|&q| far(p, q) > reach / IN2M + 1.1)).expect("a place beside it");
+                stands(&mut st, beside, friend);
+                let near = |p: [f64; 3]| far(p, beside) < reach / IN2M + 0.98;
                 let offered = crate::menu::candidates(&st, &open_ground(), &statics, 0).into_iter().filter(|c| c.kind == REPOSITION).any(|c| near(c.dest.unwrap()));
                 let (taken, log) = run(&st, &act);
                 assert_eq!((offered, near(taken)), (epoch < NEW, epoch < NEW), "joined {joined}, friend {friend}, {epoch}: {log:?}");
