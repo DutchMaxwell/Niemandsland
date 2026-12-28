@@ -16,6 +16,7 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rule
 class FakeNet extends "res://scripts/network_manager.gd":
 	var sent: Array = []
 	var cast_updates: Array = []
+	var battle_log: BattleLog = null
 
 	func is_multiplayer_active() -> bool:
 		return true
@@ -35,7 +36,12 @@ class FakeNet extends "res://scripts/network_manager.gd":
 
 	func broadcast_unit_casts(unit: GameUnit) -> void:
 		if unit != null:
-			cast_updates.append([unit.unit_id, unit.casts_current])
+			var rolls := 0
+			if battle_log != null:
+				for e in battle_log.entries():
+					if str((e as Dictionary).get("text", "")).contains("casting attempt"):
+						rolls += 1
+			cast_updates.append([unit.unit_id, unit.casts_current, rolls])
 
 	func _remote_call(_method: String, _args: Array, _target_peer: int = 0) -> void:
 		pass
@@ -62,6 +68,7 @@ func before_test() -> void:
 	_fake.peer_to_slot = {GUEST_PEER: 1}
 	_fake.player_names = {GUEST_PEER: "P1"}
 	_fake.army_manager = _main.opr_army_manager
+	_fake.battle_log = _main.battle_log
 	_main.network_manager = _fake
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
@@ -152,6 +159,7 @@ func test_two_ordinary_spells_debit_first_then_second_caster_right_after_each_an
 
 	var answered := {}
 	var after_first: Array = []
+	var sent_after_first: Array = []
 	var waited := 0.0
 	while not out.has("r") and waited < 20.0:
 		for f in _choice_frames():
@@ -161,6 +169,7 @@ func test_two_ordinary_spells_debit_first_then_second_caster_right_after_each_an
 				if answered.size() == 1:
 					# Right after 1st answer, before 2nd cast resolves / activation ends:
 					after_first = [caster_a.casts_current, caster_b.casts_current]
+					sent_after_first = _fake.cast_updates.duplicate(true)
 				answered[req] = true
 				SoloHarness.owner_roll_result(_main, req, ["1"])
 		await get_tree().create_timer(0.05).timeout
@@ -171,9 +180,12 @@ func test_two_ordinary_spells_debit_first_then_second_caster_right_after_each_an
 	assert_bool(bool(out.get("r", false))).override_failure_message("core did not take activation:\n%s" % text).is_true()
 	assert_int(answered.size()).override_failure_message("expected 2 interference prompts:\n%s" % text).is_equal(2)
 	assert_array(after_first).override_failure_message("after 1st answer, A=0 and B=1 before activation ends").is_equal([0, 1])
+	assert_array(sent_after_first).override_failure_message(
+		"1st debit must be broadcast immediately after 1st answer (before 1st cast roll): %s\n%s" % [str(sent_after_first), text]) \
+		.is_equal([[caster_a.unit_id, 0, 0]])
 	assert_array(_fake.cast_updates).override_failure_message(
-		"_land_interference must debit A then B right at each answer (before land_delta): %s\n%s" % [str(_fake.cast_updates), text]) \
-		.is_equal([[caster_a.unit_id, 0], [caster_b.unit_id, 0]])
+		"_land_interference must debit A before roll 1 and B before roll 2 (not in land_delta): %s\n%s" % [str(_fake.cast_updates), text]) \
+		.is_equal([[caster_a.unit_id, 0, 0], [caster_b.unit_id, 0, 1]])
 	assert_int(caster_a.casts_current).is_equal(0)
 	assert_int(caster_b.casts_current).is_equal(0)
 
@@ -202,6 +214,7 @@ func test_burn_the_heretic_as_second_spell_reserves_a_and_debits_b_right_after_a
 
 	var answered := {}
 	var after_first: Array = []
+	var sent_after_first: Array = []
 	var waited := 0.0
 	while not out.has("r") and waited < 20.0:
 		for f in _choice_frames():
@@ -211,6 +224,7 @@ func test_burn_the_heretic_as_second_spell_reserves_a_and_debits_b_right_after_a
 				if answered.size() == 1:
 					# Right after 1st answer (A dropped 3->2, B=1), before 2nd cast (Burn the Heretic) resolves:
 					after_first = [caster_a.casts_current, caster_b.casts_current]
+					sent_after_first = _fake.cast_updates.duplicate(true)
 				answered[req] = true
 				SoloHarness.owner_roll_result(_main, req, ["1"])
 		await get_tree().create_timer(0.05).timeout
@@ -221,8 +235,65 @@ func test_burn_the_heretic_as_second_spell_reserves_a_and_debits_b_right_after_a
 	assert_bool(bool(out.get("r", false))).override_failure_message("core did not take activation:\n%s" % text).is_true()
 	assert_int(answered.size()).override_failure_message("expected 2 interference prompts:\n%s" % text).is_equal(2)
 	assert_array(after_first).override_failure_message("after 1st answer, A=2 and B=1 before 2nd spell").is_equal([2, 1])
+	assert_array(sent_after_first).override_failure_message(
+		"1st debit must be broadcast immediately after 1st answer (before 1st cast roll): %s\n%s" % [str(sent_after_first), text]) \
+		.is_equal([[caster_a.unit_id, 2, 0]])
 	assert_array(_fake.cast_updates).override_failure_message(
-		"Burn the Heretic reserves A's 2 remaining tokens so 2nd answer must debit B immediately, never A: %s\n%s" % [str(_fake.cast_updates), text]) \
-		.is_equal([[caster_a.unit_id, 2], [caster_b.unit_id, 0]])
+		"Burn the Heretic reserves A's 2 remaining tokens so 2nd answer must debit B before roll 2 (not in land_delta): %s\n%s" % [str(_fake.cast_updates), text]) \
+		.is_equal([[caster_a.unit_id, 2, 0], [caster_b.unit_id, 0, 1]])
 	assert_int(caster_a.casts_current).is_equal(2)
 	assert_int(caster_b.casts_current).is_equal(0)
+
+
+func _run_stale_first_payer(mutate_first: Callable) -> Dictionary:
+	_main.seed_tray_rng(_failing_seed_twice(4))
+	var host := _make(2, "AI Host", 0.0, 0.0, ["Caster(1)"], "aof", "dwarves", 1, RIFLE)
+	var caster_a := _make(1, "Caster A", 8.0, 0.0, ["Caster(1)"], "aof", "dwarves", 1)
+	var caster_b := _make(1, "Caster B", 12.0, 0.0, ["Caster(1)"], "aof", "dwarves", 1)
+	var h := CoreActivation.capture(_main)
+	var casts := PayersFacade.plan_casts(_main.solo_controller, host)
+	assert_int(casts.size()).is_equal(1)
+	_fake.cast_updates.clear()
+	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": casts}
+	var since: int = _main.battle_log.entries().size()
+	var out := {}
+	(func() -> void:
+		out.merge(await SoloHarness.ai_cast_slot(_main, host, report, h))).call()
+	var answered := {}
+	var waited := 0.0
+	while not out.has("r") and waited < 20.0:
+		for f in _choice_frames():
+			var p: Dictionary = f["p"]
+			var req := int(p["req"])
+			if not answered.has(req):
+				answered[req] = true
+				mutate_first.call(caster_a)
+				SoloHarness.owner_roll_result(_main, req, ["1"])
+		await get_tree().create_timer(0.05).timeout
+		waited += 0.05
+	return {"out": out, "text": _log_since(since), "a": caster_a, "b": caster_b}
+
+
+func test_removed_first_payer_while_card_open_falls_back_to_zero_and_keeps_both(timeout := 120000) -> void:
+	var res := await _run_stale_first_payer(func(a: GameUnit) -> void:
+		_main.opr_army_manager.game_units.erase(a.unit_id))
+	var text := str(res["text"])
+	assert_bool((res["out"] as Dictionary).has("r")).override_failure_message("did not finish:\n%s" % text).is_true()
+	assert_bool(bool((res["out"] as Dictionary).get("r", false))).override_failure_message("core rejected:\n%s" % text).is_true()
+	assert_str(text).contains("Caster A no longer has the spell tokens: nobody interferes.")
+	assert_str(text).contains("casting attempt (4+)")
+	assert_int((res["b"] as GameUnit).casts_current).override_failure_message("second payer must keep its token:\n%s" % text).is_equal(1)
+	assert_array(_fake.cast_updates).override_failure_message("no cast debit should be broadcast:\n%s" % text).is_empty()
+
+
+func test_spent_first_payer_while_card_open_falls_back_to_zero_and_keeps_both(timeout := 120000) -> void:
+	var res := await _run_stale_first_payer(func(a: GameUnit) -> void:
+		a.spend_caster_points(1))
+	var text := str(res["text"])
+	assert_bool((res["out"] as Dictionary).has("r")).override_failure_message("did not finish:\n%s" % text).is_true()
+	assert_bool(bool((res["out"] as Dictionary).get("r", false))).override_failure_message("core rejected:\n%s" % text).is_true()
+	assert_str(text).contains("Caster A no longer has the spell tokens: nobody interferes.")
+	assert_str(text).contains("casting attempt (4+)")
+	assert_int((res["a"] as GameUnit).casts_current).is_equal(0)
+	assert_int((res["b"] as GameUnit).casts_current).override_failure_message("second payer must keep its token:\n%s" % text).is_equal(1)
+	assert_array(_fake.cast_updates).override_failure_message("no cast debit should be broadcast:\n%s" % text).is_empty()

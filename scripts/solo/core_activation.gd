@@ -1840,12 +1840,18 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				return {"step": "cancelled"}   # reset_all released the source handle during the prompt
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
 			if answer_fits(id, options, option):
+				if interference and int(option) > 0:
+					var gone: Array = []
+					if not payers_hold(main, r.get("payers", []), int(option), gone):
+						var who := owner.get_name() if owner != null and (gone.is_empty() or str(gone[0]) == owner.unit_id) else str(gone[0])
+						main._log_rule_event(BattleLog.Category.COMBAT, "%s no longer has the spell tokens: nobody interferes." % who, true)
+						option = "0"
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if id.begins_with("feat:") and option == "use":
 					var rule := feat_rule_name(id)
 					for member in [owner] + owner.get_attached_heroes():
 						(landed.get_or_add("feat:" + member.unit_id, {}) as Dictionary)[rule] = true
-				if interference:
+				if interference and int(option) > 0:
 					_land_interference(main, cx, r.get("payers", []), id, int(option))
 			elif (id not in requested or id.begins_with("wound_alloc:dangerous:")) and AiActRecorder.rules_epoch >= 199 \
 					and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense", "hero_morale"]:
@@ -2135,23 +2141,41 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	return ctx
 
 
+## True when the first payers of `payers` up to `n` still exist on the table and hold their share.
+## Accepts core rows (`[[key, cap], ...]`) or table rows (`[{"unit": GameUnit, "tokens": cap}, ...]`).
+static func payers_hold(main, payers: Array, n: int, missing: Array = []) -> bool:
+	var left := n
+	for pay in payers:
+		if left <= 0:
+			break
+		var key := str(((pay as Dictionary)["unit"] as GameUnit).unit_id) if pay is Dictionary else str((pay as Array)[0])
+		var take := mini(int((pay as Dictionary)["tokens"]) if pay is Dictionary else int((pay as Array)[1]), left)
+		if take <= 0:
+			continue
+		var gu = main.opr_army_manager.get_game_unit_by_id(key)
+		if not (gu is GameUnit) or (gu as GameUnit).casts_current < take:
+			var fallback := ((pay as Dictionary)["unit"] as GameUnit).get_name() if pay is Dictionary else key.trim_suffix("+")
+			missing.append((gu as GameUnit).get_name() if gu is GameUnit else fallback)
+			return false
+		left -= take
+	return left <= 0
+
+
 ## CC-14a: a foe's interference answer `n` for choice `id`: the tokens leave the pool's units the way the core takes them and the table
 ## did (in the pool's list order, nearest first = the planner's `_draw_aura_tokens`), every machine hears of it, and the seal dims.
 ## Done at the answer, so the core's end counts (`land_delta`'s casts check) agree with the table's.
-static func _land_interference(main, cx: Dictionary, payers: Array, id: String, n: int) -> void:
+static func _land_interference(main, cx: Dictionary, payers: Array, _id: String, n: int) -> void:
 	var left := n
 	for pay in payers:
+		if left <= 0:
+			break
 		var gu = main.opr_army_manager.get_game_unit_by_id(str((pay as Array)[0]))
 		var take := mini(int((pay as Array)[1]), left)
 		if gu is GameUnit and take > 0:
-			if not (gu as GameUnit).spend_caster_points(take):
-				main._log_rule_event(BattleLog.Category.COMBAT, "Interference (%s): %s could not spend %d token(s)" % [id, (gu as GameUnit).get_name(), take], true)
-				continue
+			(gu as GameUnit).spend_caster_points(take)
 			if main.network_manager != null and main.network_manager.has_method("broadcast_unit_casts"):
 				main.network_manager.broadcast_unit_casts(gu)
 			left -= take
-	if left > 0:
-		main._log_rule_event(BattleLog.Category.COMBAT, "Interference (%s): %d token(s) left unpaid on table" % [id, left], true)
 	var cur: Dictionary = cx.get("cur", {})
 	if n > 0 and not cur.is_empty() and int(cur.get("seal", 0)) > 0:
 		main._vfx_emit({"k": "seal_dim", "sid": int(cur["seal"])})
