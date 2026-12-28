@@ -8116,6 +8116,45 @@ func _set_roll_purpose(text: String) -> void:
 # sends `request_roll`, logs a waiting line and receives the faces via `roll_result` — both over the
 # command channel every other sync uses. The first save batch (#836) rides it with its prompt.
 
+## Each sample stands alone, including the first one a player receives after joining.
+var _block_guide := {}
+
+
+func _show_block_preview(p: Dictionary, peer: int) -> void:
+	if p.size() != 2 or not p.get("unit") is String or p.unit.is_empty(): return
+	if not p.get("at") is Transform3D or not p.at.is_finite(): return
+	var seat := _slot_for_peer(peer)
+	if peer <= 0 or seat <= 0 or opr_army_manager == null: return
+	var unit := opr_army_manager.get_game_unit_by_id(p.unit)
+	if unit == null or unit.get_alive_count() == 0 or seat != unit_owner_slot(unit.unit_properties): return
+	var regiment: Regiment = opr_army_manager.regiments.get(p.unit)
+	if regiment == null or not is_instance_valid(regiment.tray): return
+	var tray := regiment.tray as RegimentTray
+	if tray == null or not tray.is_inside_tree() or tray.is_queued_for_deletion(): return
+	if _block_guide.get("tray") != tray:
+		_clear_block_preview()
+		var guide := RegimentFacingVisualizer.new()
+		tray.add_child(guide)
+		guide.rebuild(tray._half_extents)
+		guide.set_arc_visible(true)
+		tray.landed.connect(_clear_block_preview)
+		tray.tree_exiting.connect(_clear_block_preview)
+		_solo_show_toast("Waiting for %s…" % unit.get_name(), 0)
+		_block_guide = {"tray": tray, "unit": unit, "guide": guide, "toast": _solo_toast_gen}
+	_block_guide.guide.global_transform = p.at
+	_block_guide.until_ms = Time.get_ticks_msec() + 3000
+
+
+func _clear_block_preview() -> void:
+	if _block_guide.is_empty(): return
+	var tray: RegimentTray = _block_guide.tray
+	tray.landed.disconnect(_clear_block_preview)
+	tray.tree_exiting.disconnect(_clear_block_preview)
+	_block_guide.guide.queue_free()
+	if _block_guide.toast == _solo_toast_gen: _solo_hide_toast(true)
+	_block_guide = {}
+
+
 ## The wire half lives in scripts/owner_requests.gd; built on first use.
 var _owner_requests: OwnerRequests
 ## #1882: how long a roll waits for a returning owner's re-handshake (peer connected, no slot yet
@@ -13510,6 +13549,9 @@ func _apply_version_to_info_label() -> void:
 
 
 func _process(delta: float) -> void:
+	if not _block_guide.is_empty() and (Time.get_ticks_msec() >= _block_guide.until_ms
+			or _block_guide.unit.get_alive_count() == 0):
+		_clear_block_preview()
 	_check_fps_advisory()
 	if _solo_target_mode.has("auto_point"):
 		_solo_auto_point_dwell()   # Automodus 1.8e: plan the Rush cell the cursor rests on
@@ -17203,6 +17245,7 @@ func _on_save_completed(path: String) -> void:
 ## The guided deployment is not saved: a running one belongs to the table a load replaces, so its prompt goes with it.
 ## Not on load_completed, which can arrive twice and would then close a prompt the loaded table opened itself.
 func _on_load_replacing_table(table_gone := true) -> void:
+	_clear_block_preview()
 	if table_gone:
 		_solo_forget_drawn_sides()   # a load brings its own back; Clear Table starts with a new table's sides
 	_load_found_agreed_level = _online_turn_room()
@@ -17533,6 +17576,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_finish_match_once(str(payload.get("text", "")))
 	elif type == "request_delayed_action" and payload is Dictionary:
 		await _request_delayed_action(payload, _from_peer)
+	elif type == "block_preview" and payload is Dictionary and AiActRecorder.rules_epoch >= 213:
+		_show_block_preview(payload, _from_peer)
 	elif type == "request_roll" and payload is Dictionary:
 		_rpc_request_roll(payload, _from_peer)
 	elif type == "roll_result" and payload is Dictionary:
