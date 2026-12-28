@@ -352,7 +352,7 @@ func test_clear_save_and_load_of_a_map_file() -> void:
 	_press("ConfirmLoadButton")
 	assert_dict(_ed.grid_cells).is_equal(cells)
 	assert_array(_walls()).is_equal(walls)
-	assert_array(_objects()).override_failure_message("a map file has no trees: these are the replaced map's").is_empty()
+	assert_str(_map()).override_failure_message("a map file loses the loaded map's trees").is_equal(loaded)
 	_press("↶ Undo")
 	assert_str(_map()).is_equal(loaded)
 	_press("Clear terrain")
@@ -371,7 +371,7 @@ func test_clear_save_and_load_of_a_map_file() -> void:
 		_press("ConfirmLoadButton")
 	assert_dict(_ed.grid_cells).is_equal(cells)
 	assert_array(_walls()).is_equal(walls)
-	assert_array(_objects()).override_failure_message("a map file has no trees: these are the cleared map's").is_empty()
+	assert_str(_map()).override_failure_message("a map file loses the cleared map's trees").is_equal(loaded)
 
 
 ## A saved game without terrain leaves nothing of the table before it, also not after the first stroke.

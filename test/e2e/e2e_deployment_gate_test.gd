@@ -61,7 +61,7 @@ func after_test() -> void:
 func _register(pid: int, unit_name: String, at: Vector3, models: int = 2) -> GameUnit:
 	var positions: Array = []
 	for i in range(models):
-		positions.append(at + Vector3(0.03 * i, 0.0, 0.0))
+		positions.append(at + Vector3(0.034 * i, 0.0, 0.0))
 	var u := E2EBoot.make_unit(_main, pid, unit_name, positions)
 	_main.opr_army_manager.game_units[u.unit_id] = u
 	return u
@@ -214,10 +214,10 @@ func test_a_base_just_inside_an_impassable_cell_is_refused_and_never_started_ove
 	# Centre 15 mm left of the cell border, edge 1 mm inside the container.
 	var stuck := _register(1, "Interloper", Vector3(-r + 0.001, 0.0, cell_m * 0.5), 1)
 	_roll.set_solo_fsm({"phase": "main"})
-	assert_str(CoreActivation.ground_break(_main, stuck)) \
+	assert_str(DeployRest.of_unit(_main, stuck)) \
 		.override_failure_message("a base 1 mm inside a container read clean") \
 		.is_not_empty()
-	assert_bool(_main.deploy_drop_refused(stuck)) \
+	assert_bool(_main.deploy_drop_refused(stuck.get_alive_models())) \
 		.override_failure_message("the drop was allowed onto forbidden ground") \
 		.is_true()
 	_roll.set_solo_fsm({})
@@ -241,7 +241,7 @@ func test_a_base_just_inside_an_impassable_cell_is_refused_and_never_started_ove
 		.contains("forbidden rest").contains("Interloper")
 
 	E2EBoot.place_unit_at(stuck, Vector3(-0.5, 0.0, 0.4))
-	assert_str(CoreActivation.ground_break(_main, stuck)).is_empty()
+	assert_str(DeployRest.of_unit(_main, stuck)).is_empty()
 	ReserveFacade.press_start(_main)
 	assert_bool(_is_deployment()) \
 		.override_failure_message("the unit is on open ground and Start still refuses") \
