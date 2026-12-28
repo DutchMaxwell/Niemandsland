@@ -676,12 +676,15 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
         }
     }
     let answer = answer?;
-    let wall = answer.side.and_then(|arc| side_rect(state, target, arc));
+    let lone = block(state, target).is_none();
+    let wall = answer.side.and_then(|arc| side_rect(state, target, arc))
+        .or_else(|| lone.then(|| model_side(state, target, answer.charger)).flatten());
+    let models = if lone { 1 } else { answer.models };
     let stretches = std::cell::RefCell::new(Vec::new());
-    let found = closing_ways(state, charger, target, answer.side, name, band, ground, Some(placed), Some((answer.models, 0)), &|there, long| {
-        if answer.target.is_none() && answer.models > 0 {
+    let found = closing_ways(state, charger, target, answer.side, name, band, ground, Some(placed), Some((models, 0)), &|there, long| {
+        if answer.target.is_none() && models > 0 {
             return close_up(there, charger, Arc::Front, wall.as_ref()?, target, long, ground, &mut stretches.borrow_mut(), Some(placed), false)
-                .filter(|c| c.models >= answer.models);
+                .filter(|c| c.models >= models);
         }
         // the charger stops where it came into contact; the target turns, or nobody closes up
         let stop = Pose::from(&block(there, charger)?);
@@ -694,11 +697,18 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
         close_up(there, target, answer.side?, &side_rect(there, charger, Arc::Front)?, charger, false, ground, &mut Vec::new(), None, true)
             .filter(|c| c.models >= answer.models)
     })?;
-    let (approach, c) = found.1.ok_or_else(|| too_few(state, charger, target, placed, answer.models, name))?;
+    let (approach, c) = found.1.ok_or_else(|| too_few(state, charger, target, placed, models, name))?;
     Ok(match answer.target {
         Some(_) => ChargeEnd { side: answer.side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, held: answer.held, approach },
-        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: c.models, held: answer.held, approach },
+        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: if lone { answer.models } else { c.models }, held: answer.held, approach },
     })
+}
+
+/// The one model of a unit that is no block, as the side a player's drop may close on (RG-15c: such a charge counts as a
+/// front charge): its base, squared to the searched end.
+fn model_side(state: &State, u: usize, end: Pose) -> Option<Obb> {
+    let (p, (w, d)) = (*state.positions.get(u)?.first()?, crate::regiment::base_m(state, u));
+    Some(rect(p, [w / 2.0, d / 2.0], end.facing_rad + std::f64::consts::PI))
 }
 
 /// The end a player placed, judged by itself: an approach that aims at it (or any other of the search's), the closing turn
@@ -817,6 +827,16 @@ pub(crate) fn standing_rects(state: &State, u: usize) -> Vec<Obb> {
     moved_bases(state, u).into_iter().map(|(p, he)| Obb { c: [p[0], p[2]], he, yaw, kind: crate::terrain::NONE, slabs: Vec::new() }).collect()
 }
 
+/// Does block `u` at `ends`, within 1" of `v`'s unit (its joined Heroes are part of it), come closer than 1" or closer than
+/// it stands? One that stands that close already may stay, turn or step away (General Movement, as `mv::legal::crowded`).
+fn closer(state: &State, u: usize, v: usize, ends: &[Obb]) -> bool {
+    let unit = state.attached_to[v].unwrap_or(v);
+    let gap_m = |rects: &[Obb]| std::iter::once(unit).chain(state.attached[unit].iter().copied())
+        .map(|w| crate::regiment::rects_gap_m(rects, state, w)).fold(f64::INFINITY, f64::min);
+    let (now, stood) = (gap_m(ends), gap_m(&standing_rects(state, u)));
+    now < KEEP_OFF_IN * IN2M - SNAP_M && (stood >= KEEP_OFF_IN * IN2M - SNAP_M || now < stood - SNAP_M)
+}
+
 /// The block move of regiment unit `u` (named `name`) to the end pose `to`, by `mode` within `band`: the path through
 /// `snap` and `decompose`, every model moved as one rigid frame, no base swept THROUGH another unit's models on a leg
 /// (Charge too; the pivot ignores units and terrain, and `passage` names the models that pass units), and the end clear of
@@ -867,7 +887,7 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
             return Err(if m == u { format!("{name}: a block may never move through another unit ({other})") } else { format!("{name}: {} cannot move through {other}", state.profile(m).name) });
         }
         let gap_in = crate::regiment::rects_gap_m(&ends, state, v) / IN2M;
-        if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M {
+        if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M && closer(state, u, v, &ends) {
             return Err(format!("{name}: ends {gap_in:.2}\" from {other} - never within 1\" of another unit unless charging"));
         }
     }

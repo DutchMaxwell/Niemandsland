@@ -97,4 +97,70 @@ mod mel_07c {
         assert!(r.rolls.iter().all(|x| x.kind != "parry"), "{:?}", r.rolls);
         assert!(r.log.iter().all(|l| !l.starts_with("Parry:")));
     }
+
+    #[test]
+    fn parry_pick_calls_match_the_244_order_at_245() {
+        use crate::acts::PENDING_EPOCH_PARRY_PICK;
+        let profiles = [blade(1), ShootProfile { name: "Shred".into(), shred: true, ..blade(1) },
+            ShootProfile { name: "Heavy Blade".into(), ap: 1, ..blade(1) }];
+        let att = Ctx::default();
+        let sh = striker(&profiles, &[0, 1, 2], &[1, 1, 1], &att);
+        let run = |epoch: u32| {
+            let mut pending = profiles.iter().map(|p| (&sh, p, vec![4], 1, 0, 0, false, 1)).collect::<Vec<_>>();
+            let def = Ctx { defense: 4, tough: 3, growth_fortify_ap: -1, models: 1, parry_dice: 1, rules_epoch: epoch, ..Default::default() };
+            let (mut tray, mut out) = (Tray::seeded(7), ShootResult::default());
+            crate::dice::parry_strike(&mut pending, &def, "Foe", true, &mut tray, &mut out);
+            (pending.iter().map(|x| (x.3, x.2.clone())).collect::<Vec<_>>(), out.rolls, out.log)
+        };
+        let (old, new) = (run(PENDING_EPOCH_PARRY_PICK - 1), run(PENDING_EPOCH_PARRY_PICK));
+        assert_eq!(new.0, vec![(1, vec![4]), (1, vec![4]), (0, vec![4])], "the ranked AP(1) hit is cancelled");
+        assert_eq!(old, new, "same Parry dice, remaining hits and log lines at 244 and 245");
+    }
+}
+
+mod mel_07e {
+    use super::super::*;
+    use crate::acts::PENDING_EPOCH_PARRY_PICK;
+    const ID: &str = "parry_pick:a:b:melee:strike#1";
+    fn run(answer: Option<&str>, human: bool) -> (Vec<(i64, Vec<u8>)>, ShootResult, Tray) {
+        let profiles = [blade(1), ShootProfile { name: "Heavy".into(), ap: 1, ..blade(1) }];
+        let att = Ctx::default();
+        let sh = striker(&profiles, &[0, 1], &[1, 1], &att);
+        let mut pending = profiles.iter().map(|p| (&sh, p, vec![4], 1, 0, 0, false, 1)).collect::<Vec<_>>();
+        let def = Ctx { defense: 4, tough: 3, models: 1, parry_dice: 1, rules_epoch: PENDING_EPOCH_PARRY_PICK, ..Default::default() };
+        let mut tray = Tray::supplied(vec![vec![6]]);
+        tray.set_parry_context("a", "b", "b", human);
+        tray.offer_free(ID.into(), answer.map(str::to_string));
+        let mut out = ShootResult::default();
+        crate::dice::parry_strike(&mut pending, &def, "Foe", true, &mut tray, &mut out);
+        (pending.iter().map(|x| (x.3, x.2.clone())).collect(), out, tray)
+    }
+
+    #[test]
+    fn another_answer_is_applied_and_logged() {
+        let (left, out, _) = run(Some("1,0"), true);
+        assert_eq!(left, vec![(0, vec![4]), (1, vec![4])], "the plain hit is cancelled by the owner's pick");
+        assert!(out.log.iter().any(|l| l == "Parry: Foe cancels 1 hit from Blade with AP 0 and 0 hits from Heavy with AP 1"), "{:?}", out.log);
+    }
+
+    #[test]
+    fn bad_answer_is_refused_and_keeps_the_recommendation() {
+        let (left, out, tray) = run(Some("2,0"), true);
+        assert_eq!(left, vec![(1, vec![4]), (0, vec![4])], "the recommendation cancels the AP(1) hit");
+        let c = tray.feed().unwrap().free_choices.iter().find(|c| c.id == ID).unwrap();
+        assert!(c.bad.as_deref().is_some_and(|w| w.contains("outside 0..=1")), "{:?}", c.bad);
+        assert!(out.log.iter().all(|l| !l.contains("from Blade")), "{:?}", out.log);
+    }
+
+    #[test]
+    fn probe_opens_the_question_only_for_a_human_and_computer_takes_the_suggestion() {
+        let (_, _, asked) = run(None, true);
+        let c = asked.feed().unwrap().free_choices.iter().find(|c| c.id == ID).unwrap();
+        assert!(c.reached.is_some(), "a human's probe reaches the question");
+        let q = c.parry.as_ref().unwrap();
+        assert_eq!((q.groups.len(), q.blocked, q.recommendation.clone(), q.faces.clone()), (2, 1, vec![0, 1], vec![6]));
+        let (_, _, silent) = run(None, false);
+        let c = silent.feed().unwrap().free_choices.iter().find(|c| c.id == ID).unwrap();
+        assert!(c.reached.is_none() && c.parry.is_none(), "a computer is never asked");
+    }
 }
