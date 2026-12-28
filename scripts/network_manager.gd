@@ -756,6 +756,14 @@ func drop_held_frames(keep_armies := false) -> void:
 			and (_place_of(f[1]) == 1 or _is_army_frame(f[1])))
 
 
+func _new_clear(env: Dictionary) -> bool:
+	return env["t"] == "rpc" and _name_of(env) == HOSTS_CLEAR and table_number.place_of(env["p"]["a"][0]) > 0
+
+
+func clear_waiting() -> bool:
+	return _held_frames.any(func(f: Array) -> bool: return _new_clear(f[1]))
+
+
 ## True for a message that does not run now: one for a table that is gone does nothing, one for a table that is still on its
 ## way to this guest waits for it, and so does what a rebuild holds back.
 func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
@@ -766,7 +774,8 @@ func _hold(from_peer: int, what: String, env: Dictionary) -> bool:
 	if place == 0 and not HELD_WHILE_REBUILDING.has(what):
 		return false
 	# The host's clear ends its own army that was still going out: nobody sends the rest, so nothing may wait for it.
-	if what == HOSTS_CLEAR and table_number.place_of(env["p"]["a"][0]) > 0:
+	if _new_clear(env):
+		army_clear_queued.emit()
 		_held_frames = _held_frames.filter(func(f: Array) -> bool: return f[0] != from_peer or not _is_army_frame(f[1]))
 		army_cut.emit(false, from_peer)
 	# A vote taken back counts at once and takes a vote that still waits here along; its answer passes too. Its player waits
@@ -1137,6 +1146,7 @@ func move_object_networked(object_id: int, pos_x: float, pos_y: float, pos_z: fl
 
 ## The host replaces the table: before the units go. After they went, when none follow (Clear Table, not a load).
 signal remote_table_clearing
+signal army_clear_queued   # before the host's clear cuts any streams, even if delivery has to wait
 signal army_cut(say: bool, peer: int)   # what `peer` was still sending will not be finished
 signal remote_table_cleared
 ## A guest confirmed Clear Table on the table `number`.

@@ -567,6 +567,8 @@ var _reconnect_failure_shown: bool = false
 ## manager has one shared HTTPRequest, so per-unit concurrent downloads collide). Keyed by
 ## player_id -> { army_name, expected, units: Array, objects: Array }.
 var _incoming_armies: Dictionary = {}
+const ARMY_CLEAR_PENDING := "Wait for Clear Table to finish."
+var _retry_after_clear := false
 const ARMY_LOCK_REASON := "Armies are locked once deployment starts. Start a new game to change armies."
 const COOP_WATCHER_MSG := "This game is two players against NACHTMAHR. You are watching."
 ## player_id -> army name of a REMOTE army (its armies[] slot holds null here); the left panel's "AI plays P<n>" row reads it.
@@ -693,6 +695,8 @@ func _ready() -> void:
 	network_manager.server_disconnected.connect(_on_network_disconnected)
 	network_manager.player_connected.connect(_on_player_joined)
 	network_manager.player_disconnected.connect(_on_player_left)
+	network_manager.remote_table_clearing.connect(_on_army_clear)
+	network_manager.army_clear_queued.connect(_on_army_clear.bind(true))
 	network_manager.remote_table_clearing.connect(_end_play_on_replaced_table)
 	network_manager.army_cut.connect(_drop_streams)
 	network_manager.remote_table_cleared.connect(_after_clear_table)
@@ -13593,9 +13597,23 @@ func _on_clear_all() -> void:
 		"Clear Table", _do_clear_all.bind(network_manager.table_number.wire()))
 
 
+func _on_army_clear(queued := false) -> void:
+	# Ask before the clear drops a header whose last unit has not arrived yet.
+	if not _army_panel.building_army() and _incoming_armies.is_empty() and not _retry_after_clear:
+		return
+	if queued:
+		opr_army_manager.cancel_spawn_drop()   # a guest may hold Clear until this very build releases the lock
+		_retry_after_clear = true
+		_show_toast(ARMY_CLEAR_PENDING)
+	elif not network_manager.clear_waiting():
+		_retry_after_clear = false
+		_show_toast("The table was cleared. Import the army again.")
+
+
 ## A guest asks the host's table to clear for everybody. It may ask only for the table that stands on its own screen.
 func _on_clear_table_requested(asked_on: Array, from_peer: int) -> void:
-	await save_manager.restore_settled()   # a game or an army that is just being built here
+	if not save_manager.building_army():
+		await save_manager.restore_settled()   # let a saved game finish replacing the table
 	if network_manager.table_number.builds(from_peer):
 		print("[Network] Clear Table of peer %d dropped: its table does not stand yet" % from_peer)
 		return
@@ -13612,6 +13630,7 @@ func _do_clear_all(asked_on: Array = network_manager.table_number.wire()) -> voi
 	if asked_on != network_manager.table_number.wire():
 		print("[Network] Clear Table dropped: that table is gone already")
 		return
+	_on_army_clear()
 	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
 	network_manager.broadcast_clear(true)
 	object_manager.clear_all_objects(false)
@@ -14095,7 +14114,15 @@ func _end_rules_proposal_after_flush(peer_id: int) -> void:
 		_end_rules_proposal("The other player left before the rules question was answered")
 
 
-func _end_rules_proposal_with_the_connection() -> void:
+func _expire_waiting_table() -> void:
+	_states_arrived += 1   # a table still waiting for the army belongs to the lost connection
+	_army_panel.done("join")
+	if _roll_off != null:
+		_roll_off.discard_hold()
+
+
+func _end_connection_waits() -> void:
+	_expire_waiting_table()
 	_end_rules_proposal("The connection ended before the rules question was answered")
 
 
@@ -15938,7 +15965,6 @@ func _on_net_join_confirmed() -> void:
 
 func _on_disconnect_pressed() -> void:
 	_joining_new_table = false
-	_end_rules_proposal_with_the_connection()
 	_solo_release_owner_waiters()   # nobody answers any more, and what a guest has left open is settled at this table
 	CoreActivation.settle_all(self)
 	_end_online_session(false)
@@ -15978,7 +16004,7 @@ func _release_host_waits() -> void:
 		# Only an unanswered guest passes. A local prompt stays open and a received reply still counts.
 		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
-	_end_rules_proposal_with_the_connection()
+	_end_connection_waits()
 
 
 func _on_network_disconnected() -> void:
@@ -16017,10 +16043,12 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	if slot_released or solo_coop_table != coop_before:
 		_solo_broadcast_ai_slots()
 	# A rejoin keeps an agreed Automatic room and the host re-sends it; only a NEW player never agreed.
-	var keep_agreed: bool = network_manager.is_rejoin(peer_id) and solo_ai_slots.is_empty() \
-		and opr_army_manager.rules_automation == RulesAutomation.Level.AUTOMATIC
-	if not keep_agreed:
+	if not network_manager.is_rejoin(peer_id) or not _solo_engine_automatic():
 		_clamp_rules_online("the online room")   # plan 1.4: before the push, so the guest never receives Automatic
+	if save_manager.building_army():
+		await save_manager.restore_settled()
+		if not network_manager.is_peer_validated(peer_id):
+			return
 	_sync_state_to_peer(peer_id)
 	# The peer is registered and validated — hand it the full name roster so it
 	# immediately knows everyone already at the table (including the host).
@@ -16046,6 +16074,7 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	# Replay the current pinned rulers so the late-joiner sees existing measurements
 	# (session-only state, not part of the .nml save).
 	network_manager.sync_rulers_to_peer(peer_id)
+	var keep_agreed: bool = network_manager.is_rejoin(peer_id) and _solo_engine_automatic()
 	if keep_agreed:
 		network_manager.send_command("restore_rules_automation", {}, peer_id)
 	if keep_agreed or _online_ai_room():
@@ -16420,16 +16449,16 @@ func _on_internet_disconnected() -> void:
 ## room: the relay preserves a host-dropped room for a short window so the host can
 ## reclaim peer id 1 and re-sync state, instead of ending everyone's game on a Wi-Fi blip.
 func _on_relay_connection_lost() -> void:
+	_end_connection_waits()
 	_is_reconnecting = true  # pause presence broadcasts until we're back (Fix A)
 	if save_manager:
 		save_manager.reset_restore_lock()  # a drop can strand an in-flight restore; don't deadlock the re-sync
 	network_manager.drop_held_frames()
+	_retry_after_clear = false
 	network_manager.table_number.host_lost()   # at a guest nobody builds
 	# Clear our own busy flag so a drop mid-load doesn't leave us marked busy to a late joiner
 	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
 	network_manager.broadcast_peer_busy(false)
-	_army_panel.done("join")   # a re-sync opens it again; without a rejoin nobody else would close it
-	_end_rules_proposal_with_the_connection()   # an answer sent now may never arrive
 	_drop_streams(network_manager.is_host)   # only the host's table is not pushed to it again
 	var role := "host" if network_manager.is_host else "guest"
 	push_warning("[Network] Connection lost — attempting to rejoin the room (%s)…" % role)
@@ -16474,6 +16503,8 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 ## Guest side: the host dropped but the room is preserved. Wait for it to return (the
 ## host reclaims peer id 1 and re-syncs) instead of treating it as a full disconnect.
 func _on_host_paused() -> void:
+	if _full_table_build < 0 or save_manager.restore_superseded(_full_table_build):
+		_expire_waiting_table()   # an accepted table can finish, a waiting one needs a fresh push
 	network_manager.cancel_army_replacement()
 	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
 	_end_rules_proposal("The host's connection dropped before the rules question was answered")
@@ -17815,19 +17846,13 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_on_version_rejected(host_version, my_version)
 		return
 
+	_retry_after_clear = false
 	_states_arrived += 1
 	var arrival := _states_arrived
 	_rules_restored_in_sync = false   # #1873: per sync — a restore that lands below must survive the tail
 	var obj_count = state.get("objects", []).size()
 	var unit_count = state.get("game_units", []).size()
-	# 3.3a: adopt the host's token (it is mirrored, never advanced here) — a late joiner / reconnect
-	# gets the side on turn with the rest of the state.
-	if roll_off_result() != state.get("roll_off", {}) or (_roll_off != null and _roll_off.result.is_empty()
-			and _roll_off.shown != state.get("roll_off_dice", [])):
-		_forget_roll_off()   # dice of an older game or an own table do not count here
-	_roll_off_wire().hold()
-	if state.has("turn_state"):
-		_apply_turn_token(int(state["turn_state"]))
+	_roll_off_wire().hold()   # keep later dice in order, even while the army still owns the table
 	print("[StateSync] Received game state from host: %d objects, %d game_units" % [obj_count, unit_count])
 
 	# Show the same loading overlay as a self-import while we rebuild the table + download models.
@@ -17844,10 +17869,17 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if not save_manager.restore_superseded(_full_table_build):
 		save_manager.reset_restore_lock()   # the newest table wins: the older one stops at its next step
 	var restore_gen: int = await save_manager.begin_restore()
-	if arrival != _states_arrived:   # a newer one arrived while this one waited for its turn
+	if arrival != _states_arrived:   # another table arrived or the connection ended during the wait
 		save_manager.end_restore(restore_gen)
 		return
 	_full_table_build = restore_gen
+	# 3.3a: adopt the host's token (it is mirrored, never advanced here) — a late joiner / reconnect
+	# gets the side on turn with the rest of the state.
+	if roll_off_result() != state.get("roll_off", {}) or (_roll_off != null and _roll_off.result.is_empty()
+			and _roll_off.shown != state.get("roll_off_dice", [])):
+		_forget_roll_off()   # dice of an older game or an own table do not count here
+	if state.has("turn_state"):
+		_apply_turn_token(int(state["turn_state"]))
 
 	var other_table: bool = network_manager.table_number.take_over(state.get("table_number", []))
 	var table_gone := bool(state.get("table_replaced", false)) or other_table   # the host's load, seen or missed
@@ -18141,6 +18173,9 @@ func _army_replace_locked(slot: int) -> bool:
 func _army_import_allowed(player_id: int) -> bool:
 	if copy_refuses():
 		return false
+	if network_manager != null and network_manager.clear_waiting():
+		_show_toast(ARMY_CLEAR_PENDING)
+		return false
 	if is_coop_table() and player_id > 3:
 		_solo_show_toast("This game is two players against NACHTMAHR. You are watching.")
 		return false
@@ -18159,9 +18194,10 @@ func _army_import_allowed(player_id: int) -> bool:
 
 
 ## Handle army imported from dialog
-func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: bool = false) -> void:
+func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: bool = false) -> bool:
 	if not _army_import_allowed(player_id):
-		return
+		return false
+	var build_table := opr_army_manager.table_generation
 	# Named lists already went through Replace in the dialog or the Opponent panel.
 	var held := opr_army_manager.get_game_units_for_player(player_id)
 	var unnamed := not held.is_empty() and not ArmyReplaceConfirm.occupied(opr_army_manager.armies, player_id)
@@ -18170,18 +18206,18 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 		for unit in held:
 			count += unit.models.size()
 		if not await ArmyReplaceConfirm.ask_models(player_id, count):
-			return
+			return false
 		if not _army_import_allowed(player_id) or held != opr_army_manager.get_game_units_for_player(player_id):
-			return
+			return false
 	# A second import must not clear the first one's busy flag while the host decides.
 	if network_manager != null and network_manager.awaiting_army_withdrawal():
-		return
+		return false
 	print("Importing army '%s' for Player %d%s" % [army.name, player_id, " (AI-controlled)" if ai_controlled else ""])
 	if not _admit_list_system(army):
-		return   # a list of another game system than the table's: nothing stored, nothing spawned
+		return false   # a list of another game system than the table's: nothing stored, nothing spawned
 	# A table still starting can reject a wrong system before it can announce the load to peers.
 	if network_manager == null:
-		return
+		return false
 	# D5 (b), 27.10.2026: a book NEWER than the pinned rules imports WITH a visible warning — the
 	# player may play on, the refusal for online rooms and saves follows in 0.3.15. Same major.minor
 	# (3.5.3 on 3.5.1) says nothing. The rules version is the maps' own _meta.core_version, never a
@@ -18226,7 +18262,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 		network_manager.broadcast_peer_busy(false)
 		_army_panel.done(panel_holder)
 		_show_toast("The battle has started with your previous army." if not opr_army_manager.is_deployment_phase() else "Army unchanged. The host did not confirm the replacement.")
-		return
+		return false
 
 	# Spawn the army on tray (position determined by player ID).
 	# Awaitable: on-demand models are downloaded up front before spawning.
@@ -18234,13 +18270,14 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# both mutate the shared object_manager._object_counter + save_manager._loaded_game_units, so
 	# two simultaneous mid-session imports would clobber each other's network_ids and lose models
 	# (the headless stress-test finding). The restore-lock makes the two builds mutually exclusive.
-	var import_gen: int = await save_manager.begin_restore()
+	var import_gen: int = await save_manager.begin_restore(SaveManager.Restore.IMPORT)
 	# A different army can arrive while the confirmation or the restore lock is pending.
-	if held != opr_army_manager.get_game_units_for_player(player_id) or not _army_import_allowed(player_id):
+	if (build_table != opr_army_manager.table_generation
+			or held != opr_army_manager.get_game_units_for_player(player_id) or not _army_import_allowed(player_id)):
 		save_manager.end_restore(import_gen)
 		network_manager.broadcast_peer_busy(false)
 		_army_panel.done(panel_holder)
-		return
+		return false
 	# Solo (goal 001): remember the designation; the Solo panel + F11 read it. Re-importing the slot
 	# without the checkbox clears a stale designation. Online, guests ask the host instead of writing locally.
 	var was_designated: bool = solo_ai_slots.has(player_id)
@@ -18266,11 +18303,14 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	save_manager.end_restore(import_gen)
 	print("Spawned %d models for army '%s' on Player %d's tray" % [spawned.size(), army.name, player_id])
 	_army_panel.done(panel_holder)
+	if build_table != opr_army_manager.table_generation:
+		network_manager.broadcast_peer_busy(false)
+		return false
 	_ready_asked_again = ""   # whatever it asked for: a new list needs a Ready of its own
 	_update_game_phase_ui()
 	if army.game_system_abbrev == "aofr" and spawned.is_empty():
 		network_manager.broadcast_peer_busy(false)
-		return   # The table or this seat was cleared during the import.
+		return false   # The table or this seat was cleared during the import.
 
 	# Auto-create buff tokens for the army's special rules (auras / re-rolls / +1-−1), synced.
 	_auto_create_buff_tokens(army)
@@ -18279,6 +18319,7 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	if network_manager.is_multiplayer_active():
 		_broadcast_army_import(army, spawned)
 	network_manager.broadcast_peer_busy(false)  # load done — header is already on the wire ahead of this
+	return true
 
 
 ## Scan a freshly imported army's special rules and auto-define the matching buff tokens so a
@@ -18391,6 +18432,7 @@ func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) 
 	_is_army_syncing = true  # pause our presence broadcasts while we build the incoming army (Fix A)
 	print("[ArmySync] Header: '%s' — expecting %d units (player_id=%d)" % [army_name, unit_count, player_id])
 	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": [],
+		"table_generation": opr_army_manager.table_generation,
 		"peer": network_manager._get_sender(), "number": network_manager.army_numbers.get(player_id, 0)}
 	# Same overlay as a self-import, so receiving an army looks identical to loading one.
 	_army_panel.open(get_tree(), "stream:%d" % player_id, "LOADING ARMY")
@@ -18451,7 +18493,9 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 
 	# Serialize against the join state-sync restore: both clear _loaded_game_units. Released below
 	# (by generation: after a connection drop the re-sync holds the lock, and this build must not free it).
-	var restore_gen: int = await save_manager.begin_restore()
+	var restore_gen: int = await save_manager.begin_restore(SaveManager.Restore.RECEIVE)
+	if _stop_stale_army_stream(restore_gen, player_id, buf):
+		return
 
 	var reason := ""
 	if not _army_stream_complete(buf) or (units.is_empty() and _army_seat_taken(player_id)):
@@ -18493,8 +18537,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 			await opr_army_manager.model_library.ensure_models(specs)
 
 	# 2. Recheck after the download. Remote units have no local OPRArmy.
-	if save_manager.restore_superseded(restore_gen):
-		_stream_panel_done(player_id, false, buf.number)
+	if _stop_stale_army_stream(restore_gen, player_id, buf):
 		return
 	if _army_replace_locked(player_id):
 		_refuse_army_stream(restore_gen, buf, player_id, ARMY_LOCK_REASON)
@@ -18526,7 +18569,9 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 				if c > max_counter:
 					max_counter = c
 	object_manager._object_counter = max_counter
-	await save_manager._deserialize_objects(all_objects)
+	await save_manager._deserialize_objects(all_objects, restore_gen, buf.table_generation)
+	if _stop_stale_army_stream(restore_gen, player_id, buf):
+		return
 
 	# 4. Restore markers / hero attachments / regiment trays now that the models exist.
 	save_manager._restore_hero_attachments_after_load()
@@ -18537,6 +18582,13 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 
 	_finish_army_stream(restore_gen, player_id, buf.number, true)
 	print("[ArmySync] Army built for player_id=%d (%d units)" % [player_id, units.size()])
+
+
+func _stop_stale_army_stream(restore_gen: int, slot: int, buf: Dictionary) -> bool:
+	if not save_manager.restore_superseded(restore_gen) and buf.table_generation == opr_army_manager.table_generation:
+		return false
+	_finish_army_stream(restore_gen, slot, buf.number, false)
+	return true
 
 
 func _refuse_army_stream(restore_gen: int, buf: Dictionary, slot: int, reason: String) -> void:
