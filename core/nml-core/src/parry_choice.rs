@@ -50,7 +50,26 @@ pub struct Event {
     ranked: Vec<usize>,
 }
 
+/// The step/table facts of an open Parry question: groups, blocked total, suggestion and Parry roll faces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question { pub groups: Vec<Group>, pub blocked: i64, pub recommendation: Vec<i64>, pub faces: Vec<u8> }
+
 impl Event {
+    /// The question payload for the step bindings and the stored record.
+    pub fn question(&self, faces: &[u8]) -> Question {
+        Question { groups: self.groups.clone(), blocked: self.blocked, recommendation: self.recommendation.clone(), faces: faces.to_vec() }
+    }
+    /// The battle-log line for a pick that differs from the recommendation: rule, unit, every group's count and facts.
+    pub fn cancel_line(&self, owner: &str, counts: &[i64]) -> String {
+        let parts: Vec<String> = self.groups.iter().zip(counts).map(|(g, &n)| {
+            let mut facts = format!("AP {}", g.ap);
+            if g.deadly > 0 { facts.push_str(&format!(", Deadly {}", g.deadly)); }
+            if g.on6 { facts.push_str(", on a 6"); }
+            format!("{n} hit{} from {} with {facts}", if n == 1 { "" } else { "s" }, g.sources.join("/"))
+        }).collect();
+        format!("Parry: {owner} cancels {}", parts.join(" and "))
+    }
+
     /// Group `hits` by strike row and six flag, rank by expected loss (stable for ties) and decide silence.
     pub fn new(hits: &[Hit<'_>], blocked: i64) -> Event {
         let mut groups: Vec<Group> = Vec::new();
@@ -80,7 +99,8 @@ impl Event {
         let ranked: Vec<usize> = order.into_iter().take(blocked as usize).collect();
         let mut recommendation = vec![0i64; groups.len()];
         for &i in &ranked { recommendation[group_of[i]] += 1; }
-        let ask = blocked > 0 && blocked < total && groups.len() > 1;
+        let differs = keys.first().is_some_and(|first| keys.iter().any(|k| (k.profile != first.profile) || k.six != first.six));
+        let ask = blocked > 0 && blocked < total && differs;
         Event { groups, blocked, total, recommendation, ask, ranked }
     }
 

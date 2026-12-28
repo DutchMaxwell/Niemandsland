@@ -1198,3 +1198,37 @@ fn charged_harassing_step_after_killing_the_charger_with_or_without_a_ready_stri
         assert!((state.positions[2][0][0] - base[0] - IN2M).abs() < 1e-6);
     }
 }
+
+#[test]
+fn melee_parry_opens_a_question_for_a_human_defender_and_answers_by_rule() {
+    use crate::acts::PENDING_EPOCH_PARRY_PICK;
+    let heavy = ShootProfile { name: "Heavy".into(), ap: 1, ..blade(1, 1) };
+    let (st, mut units) = melee_line(6.0, 1, 1, vec![blade(1, 1), heavy], 1, 3, vec![]);
+    units[2].ctx.parry_dice = 1;
+    for u in &mut units { u.ctx.rules_epoch = PENDING_EPOCH_PARRY_PICK; }
+    let id = "parry_pick:a:b:melee:strike#1";
+    let pick = |option: &str| Choice { id: id.into(), option: option.into() };
+    let face = |kind: &str, n: usize| vec![if kind == "defense" { 1 } else { 6 }; n];
+    let run = |seats: u32, answers: Vec<Input>| {
+        let mut t = vec![Begin, charge_intent("b")];
+        t.extend(answers);
+        drive_charge_at(Seams { human_seats: seats, rules_epoch: PENDING_EPOCH_PARRY_PICK, ..melee_seams() },
+            &units, &st, &flat_board(), t, face)
+    };
+    let ActStep::NeedChoice { id: asked, owner, parry: Some(q), .. } = run(1 << 2, vec![]) else { panic!("the human defender must be asked") };
+    assert_eq!((asked.as_str(), owner.as_str()), (id, "b"));
+    assert_eq!((q.groups.len(), q.blocked, q.recommendation.clone(), q.faces.clone()), (2, 1, vec![0, 1], vec![6]));
+    let ActStep::Refused { index, reason } = run(1 << 2, vec![pick("2,0")]) else { panic!("an overdraw must be refused") };
+    assert_eq!(index, 2);
+    assert!(reason.contains("outside 0..=1"), "{reason}");
+    let ActStep::NeedChoice { parry: Some(again), .. } = run(1 << 2, vec![]) else { panic!("the refused question stays open") };
+    assert_eq!(again, q);
+    let ActStep::Done { state: human, lines, .. } = run(1 << 2, vec![pick("1,0")]) else { panic!("a legal pick resolves") };
+    assert!(lines.iter().any(|l| l.text.contains("Parry: Defender cancels 1 hit from Blade with AP 0 and 0 hits from Heavy with AP 1")), "{:?}", lines.iter().map(|l| &l.text).collect::<Vec<_>>());
+    let ActStep::Done { state: picked, lines, .. } = run(1 << 2, vec![pick("0,1")]) else { panic!("the recommendation resolves") };
+    assert_eq!(picked.kits[2], human.kits[2]);
+    assert!(!lines.iter().any(|l| l.text.contains("from Blade")));
+    let ActStep::Done { state: computer, lines, .. } = run(0, vec![]) else { panic!("the computer takes the recommendation") };
+    assert_eq!(computer.kits[2], picked.kits[2]);
+    assert!(!lines.iter().any(|l| l.text.contains("from Blade")));
+}
