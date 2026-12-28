@@ -1668,6 +1668,7 @@ func test_leaving_a_host_with_the_first_die(door: String, test_parameters := [["
 	var state := _state()
 	assert_int(state.open_attack).is_greater(0)
 	assert_bool(CoreActivation.attack_landed(_unit("Mine"), _t.main.opr_army_manager.current_round)).is_false()
+	CoreActivation.note_cut(_t.main, true)   # from here on this table is the guest's: it never held the host's record
 	await _rejoin(state)
 	ArmyImportFlow.link_lost(_t.main)
 	assert_bool(CoreActivation.attack_pending(_t.main)).is_true()
