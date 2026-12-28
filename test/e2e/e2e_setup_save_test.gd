@@ -81,8 +81,9 @@ func test_an_autosave_waits_for_the_open_choice(kind: String, test_parameters :=
 	await _import_army()
 	SoloHarness.autosave(_main).test_slot_dir = DIR
 	MapHost.set_pick(_main, kind)
-	_main.opr_army_manager.round_advanced.emit(2)
-	await Boot.settle(get_tree(), 4)
+	for round_no in [2, 3]:   # the next one that is due waits as well
+		_main.opr_army_manager.round_advanced.emit(round_no)
+		await Boot.settle(get_tree(), 4)
 	assert_array(Array(DirAccess.get_files_at(DIR))).is_empty()
 	if kind in ["secret", "relic"]:
 		_main.map_layout_editor._on_close_pressed()   # the player closes the prompt: the default is taken

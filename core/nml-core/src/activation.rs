@@ -21,9 +21,9 @@ use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
-mod rolled_hold;
+pub(crate) mod rolled_hold;
 use rolled_hold::Way;
-mod block_turn;
+pub(crate) mod block_turn;
 pub(crate) mod shaken;
 
 /// One thing the table tells the core during an activation, in order.
@@ -39,7 +39,7 @@ pub enum Input {
     /// `teleport` = optional Teleport / Ethereal landing centroid `[x, z]` (world metres) decided by the AI planner.
     Intent { kind: i64, shoot: Option<String>, split: Option<Vec<SplitShot>>, charge: Option<String>, no_step: bool, no_defender_step: bool, teleport: Option<[f64; 2]> },
     /// The original footprint, exclusions and origin for a live proposal. Absent for recorded centroids.
-    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance },
+    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance, who: Vec<String> },
     /// One thrown face group, in the order the core asked for them.
     Faces(Vec<u8>),
     /// The unit's model positions after a drag (`at`) and each model's walked path this
@@ -808,7 +808,9 @@ pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, ba
 /// CHARGE was declared at, known to the activation step; a player's drop has none, its target is the enemy it touches,
 /// until the player names one of them (`named`, `Drop::against`).
 #[derive(Debug, Clone, Default)]
-pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: StartInches, pub target: Option<usize>, pub named: bool, pub exited: bool }
+pub struct Drop { pub mode: i64, pub placed: Vec<[f64; 3]>, pub trails: Vec<Vec<[f64; 2]>>, pub pose: Option<BlockPose>, pub bounding_in: StartInches, pub target: Option<usize>, pub named: bool, pub exited: bool,
+    /// What the activation is where it is not `mode`: after its own exit a declared Rush is an Advance, and a step on a Hold is a Hold.
+    pub acts: Option<i64> }
 
 impl Drop {
     /// This drop as a charge at `target`, the enemy the player names for it (`named`).
@@ -1221,6 +1223,8 @@ pub(crate) struct Walk {
     pub strode: Vec<usize>,
     /// Asked: the member each model belongs to (`model_allowance::owners`), empty where the unit's own rules hold for all.
     pub who: Vec<usize>,
+    /// Asked: how far each model was placed on beyond its trail, in inches at most; empty where `hop_in` holds for all.
+    pub hops: Vec<f64>,
     pub bands: Vec<(usize, f64)>,
     pub unpicked: Vec<(usize, f64)>,
     pub passing: bool,
@@ -1260,7 +1264,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         let (a, b) = ([a[0], a[2]], [b[0], b[2]]);
         let (flying, ledges) = (flies[i], &ledges_of[usize::from(above[i])]);
         let trail = drop.trails.get(i).filter(|t| t.len() >= 2);
-        if trail.is_some_and(|t| inch(t[0], a) > 0.01 || inch(t[t.len() - 1], b) > hop_in.unwrap_or(0.0) + 0.01) {
+        if trail.is_some_and(|t| inch(t[0], a) > 0.01 || inch(t[t.len() - 1], b) > walk.hops.get(i).copied().or(hop_in).unwrap_or(0.0) + 0.01) {
             return Err("trail does not match the placed model".to_string());
         }
         let path = walked_path(a, b, trail);
@@ -1343,11 +1347,20 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     // Teleport / Ethereal (army book): once per activation, before attacking, the unit is PLACED within the rule's reach of
     // where it stands - a placement, not a walk. The table pays it before the core call (`teleport_used`), so a trail ends
     // where the walk ended and the hop on to the placed model is held to the reach, never to the move allowance.
-    // The table notes it on the unit, also where the Hero alone is left.
-    let hopped = state.teleport_used[si] || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
+    // The table notes it on the unit, also where the Hero alone is left; where each has a mark of his own, his is from before the squad fell.
+    let mine = state.teleport_used[si] && !(state.attached_to[si].is_some() && crate::start_rolls::each_for_himself(state, si, seams.rules_epoch));
+    let hopped = mine || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
+    let acts = drop.acts.unwrap_or(drop.mode);
     let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
-        .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
+        .map(|s| crate::unit::teleport_cap_in(&s.name, acts == RUSH));
     walk.who = model_allowance::owners(state, si, start.len(), seams.rules_epoch);
+    if crate::start_rolls::asks_each(state, si, seams.rules_epoch) {
+        let own = crate::placement::bearers(statics, state, si, acts, seams);
+        let placed = |u: usize| state.teleport_used[u] && own.iter().any(|b| b.0 == u);
+        let least = own.iter().filter(|b| placed(b.0)).map(|b| b.1).fold(f64::INFINITY, f64::min); // they were set down together
+        let hop = |u: &usize| if placed(*u) { least } else { 0.0 };
+        walk.hops = walk.who.iter().map(hop).collect();
+    }
     let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(moved, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,
         Err(reason) => return Check::Refused { reason },
@@ -1451,7 +1464,9 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     // AoF: Regiments army books 3.6.1, Quick Shot: a Rush may move sideways or back too, up to half its move
     let quick = mode == Mode::Rush && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH)
         && crate::sim::has_quick_shot(us, state, si);
-    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
+    let stepped = rolled_hold::anybody(state, si, drop.mode, &drop.bounding_in, seams.rules_epoch) && rolled_hold::walked_each(state, si, drop, seams, terrain)
+        .is_some_and(|walked| rolled_hold::all_inside(state, si, drop.mode, &walked, &drop.bounding_in, seams.rules_epoch));
+    let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if stepped { Band::Stepping(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
     let mv = match check(state, si, &us.name, to, mode, band) {
         Ok(mv) => mv,
         Err(reason) => return Check::Refused { reason },
@@ -2125,12 +2140,15 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], text: reason, detail: None });
     }
     // a player's charge snaps with the inches it rolled, as a recorded act carries them
-    let traced = (kind == CHARGE).then(|| paid_bounding_in.traced()).filter(|rolls| !rolls.is_empty());
+    let mut traced = if kind == CHARGE { paid_bounding_in.traced() } else { Vec::new() };
+    if let Some(Input::TeleportSpace { who, .. }) = t.get(at_intent - 1) { traced.extend(who.iter().map(|k| crate::placement::chosen(k))); }
+    let traced = Some(traced).filter(|list| !list.is_empty());
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         // A Hold with a rolled step has no mode of its own for the walk: it is checked as the Advance it could have been.
         let mode = if stepped.is_some() && declared == HOLD { ADVANCE } else { declared };
         let drop = Drop { mode, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
+            acts: crate::start_rolls::each_for_himself(state, si, seams.rules_epoch).then_some(kind),
             target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
@@ -2158,7 +2176,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = placed_state(state, si, p, seams);
                 // Only live placement brings landing geometry. Check contact after the same validated jump as combat.
-                if let (false, Some(Input::TeleportSpace { from, table })) = (paid_beats, t.get(at_intent - 1)) {
+                if let (false, Some(Input::TeleportSpace { from, table, .. })) = (paid_beats, t.get(at_intent - 1)) {
                     let mut tray = Tray::supplied(Vec::new());
                     tray.teleport_space(*from, table);
                     crate::sim::teleport_beat(statics, &mut trial, si, &action, seams, Some(&mut (&mut tray, &mut crate::dice::ShootResult::default())), Cover::Board(terrain));
@@ -2224,7 +2242,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     tray.place_pose(pose);
                 }
             }
-            if let Some(Input::TeleportSpace { from, table }) = t.get(at_intent - 1) {
+            if let Some(Input::TeleportSpace { from, table, .. }) = t.get(at_intent - 1) {
                 tray.teleport_space(*from, table);
             }
             tray.pay(paid_start, paid_beats, paid_surprise, paid_pre_melee);
@@ -2874,7 +2892,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>, charger: O
         let stamps_changed = stamps_of(before, u) != stamps_of(after, u);
         let pools_changed = pools_of(before, u) != pools_of(after, u);
         let beat_buffs_left = beat_buffs_left_of(after, u);
-        let teleport_used = after.beat_teleported == Some(u);
+        let teleport_used = after.beat_teleported.contains(&u);
         let offered: Vec<_> = after.step_offered.iter().filter(|o| o.0 == u && o.2).map(|(_, r, _)| (r.name.to_string(), r.scope.to_string())).collect();
         if b != a || before.regiment.get(u) != after.regiment.get(u) || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
             || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u] || before.lends[u] != after.lends[u]

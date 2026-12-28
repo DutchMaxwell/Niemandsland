@@ -137,3 +137,22 @@ fn an_ambusher_still_waits_for_round_two() {
     assert!(!may_arrive(&HeldReserve::default(), 1));
     assert!(may_arrive(&HeldReserve::default(), 2));
 }
+
+#[test]
+fn nearest_file_controls_both_arrival_bands_after_a_turn() {
+    for (rule, epoch, band) in [("Ambush", NEW, 1.0), ("Infiltrate", INFILTRATE, 6.0)] {
+        assert_eq!(rings_in("aofr", &[rule], epoch).1, band);
+        let breach = |bases: &[JudgedBase]| arrival_edge_breach(bases, 72.0, 48.0, band);
+        for (yaw, extent) in [(0.0, 0.0125), (std::f32::consts::FRAC_PI_2, 0.025)] {
+            let mut near = rect_base(0.0, 24.0 - band - extent / IN2M);
+            near.yaw = yaw;
+            let mut far = near;
+            far.pos.1 -= 2.0 * extent;
+            assert!(breach(&[far, near]).is_none(), "{rule} at {yaw}");
+            near.pos.1 -= 0.05 * IN2M;
+            let miss = breach(&[near, far]).expect("the nearest file is outside the band");
+            assert!((miss.gap_in - band - 0.05).abs() < 1e-5, "{rule} at {yaw}");
+            assert_eq!(miss.band_in, band);
+        }
+    }
+}
