@@ -7523,7 +7523,7 @@ static func forget_end(main, gu: GameUnit) -> void:
 	var seat := int(gu.unit_properties.get("player_id", 0))
 	var open: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(told_start(seat).get("unit", "")))
 	if open == null or main._solo_combat_unit(open) == main._solo_combat_unit(gu):
-		_told_starts.erase(seat)
+		_forget_start(main, seat)
 		_lost_since.erase(seat)
 	if not main.network_manager.is_host:
 		_ended.erase(gu.unit_id)
@@ -7534,9 +7534,20 @@ static func on_start_told(main, start: Dictionary, seat: int) -> void:
 	if not main.network_manager.is_host or start.get("table") != main.network_manager.table_number.wire():
 		return
 	if start.has("unit"):
+		if start["unit"] != told_start(seat).get("unit"):
+			_forget_start(main, seat)
+			var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(start["unit"]))
+			if gu != null:   # this table stands at that start now: a save on the way holds it, as for an own activation
+				main.save_manager.note_activation_start(gu.get_name(), gu.unit_id)
 		_told_starts[seat] = start
 	elif told_start(seat).get("nr") == start.get("over"):
-		_told_starts.erase(seat)
+		_forget_start(main, seat)
+
+
+static func _forget_start(main, seat: int) -> void:
+	if not told_start(seat).is_empty():
+		main.save_manager.note_activation_end()
+	_told_starts.erase(seat)
 
 
 static func told_start(seat: int) -> Dictionary:
@@ -7573,6 +7584,7 @@ static func _wait_for_seat(main, seat: int) -> void:
 static func wait_for_table(main, peer: int, attempt: int) -> void:
 	await main.get_tree().create_timer(BUILD_WAIT_S).timeout
 	if is_instance_valid(main) and main.network_manager.table_number.give_up(peer, attempt):
+		main.network_manager.seat_is_settled(main.network_manager.slot_for_peer(peer))
 		await settle_cut(main, main.network_manager.slot_for_peer(peer), true)
 
 
@@ -7601,7 +7613,7 @@ static func settle_cut(main, seat: int, away: bool) -> void:
 		_cut = s
 		restart_cut(main)
 	if not made:   # at once: their player may begin and attack again while the tests below are taken
-		_told_starts.erase(seat)
+		_forget_start(main, seat)
 		_lost_since.erase(seat)
 		AttackRecord.close(main, seat)
 	var table_no := _tables
