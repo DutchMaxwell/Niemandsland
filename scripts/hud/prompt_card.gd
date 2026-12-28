@@ -13,6 +13,7 @@ extends CanvasLayer
 ## sets ok_value / cancel_value or calls resolve() itself.
 
 const LAYER := 90       # over the HUD and the action strip (85), under the loading overlay (200)
+const PROMPTS := &"prompt_cards"
 ## The windows that stand above a card join this group: a card opened behind one is unseen and still takes every key.
 const COVERING := &"covers_prompt_cards"
 const WIDTH := 420      # data text never decides the width (UI audit 2026-07-24)
@@ -133,6 +134,7 @@ func beside_centre_card() -> void:
 
 
 func _ready() -> void:
+	add_to_group(PROMPTS)
 	rows.visible = rows.get_child_count() > 0
 	if not _extra.is_empty():   # measured once the row has its width
 		(_extra[0].get_parent() as Container).sort_children.connect(_stack_if_a_label_does_not_fit, CONNECT_DEFERRED)

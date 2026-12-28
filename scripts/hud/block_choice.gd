@@ -56,6 +56,10 @@ func pick(main, retry: Dictionary) -> String:
 	var answer := "" if limit == 90 else "auto"
 	while not lock.is_empty() and is_same(CoreActivation.replace_pick, lock) and is_instance_valid(tray) and tray.is_inside_tree() \
 			and table == main._table_generation and round_no == main.opr_army_manager.current_round and not main._solo_leaving and not main._solo_game_finished:
+		if _covered():
+			# Mouse-up or R-up may go to the other prompt.
+			grab = null
+			turning = false
 		if tray.preview.is_empty() and tray.visible and _outcome != ["auto"]:
 			_outcome.clear()
 			_reset()
@@ -112,8 +116,20 @@ func resolve(value: Variant) -> void:
 	get_parent()._solo_show_toast(words + " Enter to confirm, Esc to go back.", 0)
 
 
+func _covered() -> bool:
+	if get_tree().get_nodes_in_group(COVERING).any(_is_up):
+		return true
+	for card: PromptCard in get_tree().get_nodes_in_group(PROMPTS):
+		if card != self and card.visible and card.get_viewport() == get_viewport():
+			if card.layer > layer or (card.layer == layer and card.is_greater_than(self)):
+				return true
+	return false
+
+
 func _input(event: InputEvent) -> void:
 	if not is_instance_valid(tray) or tray.preview.get("picker") != self or not _outcome.is_empty():
+		return
+	if _covered():
 		return
 	if visible:
 		super(event)
