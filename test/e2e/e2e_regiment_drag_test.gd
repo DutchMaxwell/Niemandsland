@@ -1837,3 +1837,39 @@ func test_a_deployment_tray_drag_prints_no_engine_error(timeout := 120000) -> vo
 	assert_bool(tray.get_children().any(func(c: Node) -> bool: return not c.has_meta("model_instance"))) \
 		.override_failure_message("the tray has no child that is no figure").is_true()
 	await assert_error(func() -> void: await _drag(tray, -tray.global_position)).is_success()
+
+
+func test_turn_in_hand_logs_only_the_accepted_drop(
+	refuse: bool,
+	# gdlint: ignore=unused-argument
+	test_parameters := [[false], [true]]
+) -> void:
+	var tray := (await _on_table(22.0, ObjectManager.MovementCap.ADVANCE))[0]
+	var start := tray.global_transform
+	var manager: ObjectManager = _main.object_manager
+	var cam := _main.get_viewport().get_camera_3d()
+	var moves := func() -> int:
+		var lines: Array = _main.battle_log.entries()
+		return lines.filter(func(e): return str(e.text).contains(" moves ")).size()
+	var before: int = moves.call()
+	manager._start_dragging(cam.unproject_position(tray.global_position))
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_R
+	key.pressed = true
+	manager._unhandled_input(key)
+	tray.global_position += tray.facing_dir() * (2.0 * INCH_M)
+	manager.rotate_selected_group(120.0 if refuse else 30.0)
+	key.pressed = false
+	manager._unhandled_input(key)
+	assert_int(moves.call()).is_equal(before)
+	manager._stop_dragging()
+	await _until("Tray did not settle after the drag", func(): return _down(tray))
+	if refuse:
+		_same(tray, start)
+		assert_bool(_logged("Drop refused.")).is_true()
+		assert_int(moves.call()).is_equal(before)
+	else:
+		var walk := tray.global_position.distance_to(start.origin) / INCH_M
+		assert_float(walk).is_equal_approx(2.0, 0.05)
+		assert_float(tray.global_basis.z.angle_to(start.basis.z)).is_equal_approx(PI / 6.0, 0.001)
+		assert_int(moves.call()).is_equal(before + 1)
