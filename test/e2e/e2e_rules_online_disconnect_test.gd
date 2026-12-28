@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## advances). An off-turn drop is silent.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ArmyImportFlow := preload("res://test/support/army_import_flow.gd")
 const GUEST_PEER := 42
 
 var _runner: GdUnitSceneRunner
@@ -87,6 +88,16 @@ func test_the_token_waits_when_the_on_turn_player_drops() -> void:
 	assert_int(_main._hotseat_side_on_turn()) \
 		.override_failure_message("3.5 — the token is kept for the player who dropped") \
 		.is_equal(2)
+	_end_session()
+
+
+## The way a real loss takes: the network manager frees the seat first, then tells the table.
+func test_the_host_says_so_when_the_link_itself_reports_the_loss() -> void:
+	_fake_session()
+	_agreed_automatic_room(2)
+	_net.player_disconnected.connect(func(peer: int) -> void: ArmyImportFlow.player_left(_main, peer))
+	_net._on_peer_disconnected(GUEST_PEER)
+	assert_int(_logged_containing("P2 dropped while on turn")).is_equal(1)
 	_end_session()
 
 

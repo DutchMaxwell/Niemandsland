@@ -579,10 +579,17 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	if core != null:   # EPOCH_130_SPEED_FEAT_FAMILY: a person's seat gets no endgame Speed Feat auto-spend on the step doors
 		core.set_human_seats(human_seats(main))
 	var stamp := Callable()
+	var start := {}
 	if at_start != null:
+		var block := _ai_block(sc, at_start) if ai else {}
+		start = _start_spots(main, at_start, ai) if block.is_empty() else block.starts
 		stamp = func(plain: Dictionary) -> void:
-			_put_on(plain, at_start, _start_spots(main, at_start, ai))
-	var h := _capture_standing_on(sc, _start_spots(main, at_start, ai) if has_instinctive(at_start) else {}, stamp, viewer)
+			_put_on(plain, at_start, start)
+			if not block.is_empty() and plain.units.has(at_start.unit_id):
+				var row: Dictionary = plain.units[at_start.unit_id]
+				row.facing = block.before.facing
+				row.anchor = BattleSim._plain_vec3(block.before.anchor)
+	var h := _capture_standing_on(sc, start if has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
 		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
 	return h
@@ -673,7 +680,13 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1, ga
 	var h := int(core.capture_plain(plain))
 	if h != 0 and not stamp.is_valid():   # a stamp may have put a unit back on its start
 		_reach_adopt(sc, core, h)
+		last_plain = plain
 	return h
+
+
+## The form the core took its last board in, unit profiles included (`plain_of` leaves them out): what another table needs to
+## take the same board (`AttackRecord.begin`).
+static var last_plain: Dictionary = {}
 
 
 ## C-10: the table's round stamps and latches `_ledger_of` does not carry, the table property each is read from (the State name where
@@ -1702,6 +1715,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var table_no := _tables
 	var fallen := 0          # the landings of the answers so far
 	var attacked := false    # a die of the attack itself has been thrown: what lands from here on is its effect
+	var owing: Array = []    # the units this action has told `morale_owed` of
+	if not ai and unit in [_shooting, _charging]:
+		AttackRecord.begin(main, h, unit, is_charge, start_models)
 	for step in MAX_STEPS:
 		# A question or another table's dice were waited for: the round, or the activation with its table, may be gone by now.
 		if step > 0 and (_tables != table_no or ((not ai or str(r.get("id", "")).begins_with("feat:")) and (
@@ -1751,9 +1767,14 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if attacked and (r.get("landings", []) as Array).size() > fallen and unit in [_shooting, _charging]:
 			if unit == _shooting: main._sync_unit_property(unit, "shot_round", round_no)   # before the wound itself
 			else: main._sync_unit_property(unit, "fought_round", round_no)
+		if not ai and not (attacked and is_charge):   # a melee has a test of its own, for its loser
+			for entry: Dictionary in (r.get("landings", []) as Array).slice(fallen):
+				owing.append(_owe_morale(main, main.opr_army_manager.game_units.get(str(entry["unit"]))))
 		fallen = (r.get("landings", []) as Array).size()
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
 		_charge_landing = prev_cl
+		if _tables == table_no:
+			AttackRecord.step(main, unit, transcript, landed, {"printed": printed, "fallen": fallen, "attacked": attacked, "probes": probes, "given": {"enforce": enforce, "spot": spot}}, owing)
 		if _tables != table_no: main._solo_stage_end(); return {"step": "cancelled"}   # a Split unit waited for its place, and said so
 		if not cx.is_empty() and bool(cx["pre_due"]):
 			_cast_leg_end(main, cx)
@@ -1839,6 +1860,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				new_breaks(core, h, r.get("illegal", [])))
 			_beat_actor = prev_actor
 			_charge_landing = prev_cl2
+			for u: GameUnit in owing:
+				main._sync_unit_property(u, "morale_owed", null)   # tested, or not due
 			if not ai and transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "faces"):
 				tell_step(main)   # an End without dice is no step of its own: nothing of it is missing at the host
 			if not keep_handle:
@@ -1887,6 +1910,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		main._solo_leg = leg_before
 		transcript.append({"t": "faces", "faces": faces})
 		attacked = attacked or (mapped.is_empty() and kind not in MOVEMENT_KINDS)
+		if _tables == table_no:   # thrown is thrown: the host has the dice before anything lands
+			AttackRecord.step(main, unit, transcript, landed, {"printed": printed, "fallen": fallen, "attacked": attacked, "probes": probes, "given": {"enforce": enforce, "spot": spot}}, owing)
 		if kind == "cast" and not cx.is_empty():
 			_cast_thrown(main, cx, r, faces)
 		elif kind == "spell_defense" and not cx.is_empty() and not (cx["cur"] as Dictionary).is_empty():
@@ -2510,6 +2535,13 @@ static func _capture_standing_on(sc: SoloController, start: Dictionary, stamp :=
 	return h
 
 
+## Only the acting regiment can replay this move. The paid trails can start after a free turn.
+static func _ai_block(sc, unit: GameUnit) -> Dictionary:
+	if sc is SoloController and sc.last_move_block.get("unit") == unit:
+		return sc.last_move_block
+	return {}
+
+
 ## {model: where its last move started}.
 static func _path_starts(sc: SoloController) -> Dictionary:
 	var start := {}
@@ -2896,7 +2928,11 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	# core's move check has to know them
 	if float(report.get("bounding_in", 0.0)) > 0.0:
 		paid_entry["bounding_in"] = float(report["bounding_in"])
-	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}]
+	var placed := {"t": "placed", "positions": at, "trails": trails}
+	var block := _ai_block(main.solo_controller, unit)
+	if not block.is_empty():
+		placed["pose"] = block.pose
+	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [placed]
 	if intent.has("teleport") and report.has("teleport_space"):
 		tape.append(report["teleport_space"])
 	tape.append(intent)
@@ -3826,9 +3862,20 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, bool(answer["lethal"]))
 	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w), true, said, true)
 	main._core_said_losses = false
+	var lost := 0
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
 			done["%s:r%d" % [key, i]] = alive[i]
+			lost += 1
+	# A Dangerous step may only announce wounds. The pool parks no individual
+	# models, so the usual model death signal cannot report these casualties.
+	if lost > 0 and not bool(entry.get("loss_line", false)):
+		var left := SoloController.combined_alive(gu)
+		var line := "%s destroyed" % gu.get_name()
+		if left > 0:
+			line = "%s loses %s (%d/%d)" % [gu.get_name(), "a model" if lost == 1 else "%d models" % lost,
+				left, SoloController.combined_total(gu)]
+		main._log_rule_event(BattleLog.Category.COMBAT, line, main._solo_is_ai_unit(gu))
 
 
 ## The core's picks on a regiment (a Takedown's model, AoF:R 3.5.1 p.16): walking the models back to front, the pool's own
@@ -3972,10 +4019,11 @@ static func _break_key(e: Dictionary) -> String:
 
 static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Array, illegal: Array = []) -> void:
 	var at: Array = d.get("positions", [])
-	if at.is_empty():
+	var pose: Dictionary = d.get("pose", {})
+	if at.is_empty() and pose.is_empty():
 		return
 	var alive: Array = _models_by_slot(start_models, gu).filter(func(m: ModelInstance) -> bool: return m.is_alive)
-	if alive.size() != at.size():
+	if not at.is_empty() and alive.size() != at.size():
 		push_error("CoreActivation.land_delta: %s moved %d models in the core, the table holds %d" % [gu.get_name(), at.size(), alive.size()])
 		return
 	var models: Array = []
@@ -3994,13 +4042,24 @@ static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Arr
 		models.append(m)
 		to.append(p)
 	if models.is_empty():
-		return
+		# A pivot can change the front without moving a base. Skip poses already landed per step.
+		if pose.is_empty() or main.solo_controller._preview_depth > 0:
+			return
+		var reg: Regiment = main.opr_army_manager.regiments.get(gu.unit_id)
+		if reg == null or not is_instance_valid(reg.tray):
+			return
+		var held := (reg.tray as RegimentTray).core_pose()
+		if is_zero_approx(angle_difference(held.facing, pose.facing)) and held.anchor.is_equal_approx(pose.anchor):
+			return
 	var why := PackedStringArray()
 	for e in illegal:
 		if str(e.get("unit", "")) == str(d["unit"]) and not why.has(str(e.get("kind", ""))):
 			why.append(str(e.get("kind", "")))
 	if why.is_empty() or _charge_landing:
-		main.solo_controller._apply_model_positions(models, to)
+		if models.is_empty():
+			RegimentTray.stand_at_core_pose(alive, pose, main.solo_controller.network_manager)
+			return
+		main.solo_controller._apply_model_positions(models, to, [], pose)
 		if why.is_empty() and _beat_actor != null and gu != _beat_actor \
 				and not _beat_actor.get_attached_heroes().has(gu) \
 				and int(gu.unit_properties.get("player_id", -1)) == int(_beat_actor.unit_properties.get("player_id", -2)):
@@ -5428,7 +5487,9 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 		await _present_human(main, attacker, target, shots, st, ev, a, faces)
 	if not shots.is_empty():
 		main._solo_stage_begin("%s fires at %s" % [attacker.get_name(), target.get_name()])
+	var record := AttackRecord.next()
 	var r: Dictionary = await drive(main, int(s["handle"]), attacker, t, false, on_throw, false, Callable() if shots.is_empty() else beat)
+	AttackRecord.end(main, record)
 	if _shooting == attacker:   # a shot cut short earlier leaves a newer one its lock
 		_shooting = null
 	if str(r["step"]) == "done":
@@ -5504,7 +5565,9 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 			main._solo_stage_begin("%s fires at %s" % [attacker.get_name(), g["target"].get_name()])
 		await _present_human(main, attacker, g["target"], g["shots"], cur, ev, a, faces)
 	main._solo_stage_begin("%s fires at %s" % [attacker.get_name(), target_a.get_name()])
+	var record := AttackRecord.next()
 	var r: Dictionary = await drive(main, int(s["handle"]), attacker, t, false, Callable(), false, beat)
+	AttackRecord.end(main, record)
 	if _shooting == attacker:   # a shot cut short earlier leaves a newer one its lock
 		_shooting = null
 	if str(r["step"]) == "done":
@@ -5532,6 +5595,9 @@ static var _shooting: GameUnit
 ## a shot through its saves, which another table may roll. Nothing of the player begins while the computer acts either: each
 ## side would be judged on the board from before the other's losses. What the computer asks the player goes other ways.
 static func attack_pending(main) -> bool:
+	if AttackRecord.at_host:
+		main._show_toast("The host's table finishes your attack first.")
+		return true
 	# A spell waits for its dice on the same tray: an End under it took them, or closed the activation and lost the spell.
 	if _sessions.keys().any(func(id: String) -> bool: return cast_pending(main, main.opr_army_manager.get_game_unit_by_id(id))): return true
 	if _charging == null and _shooting == null and not replace_pick.has("band"):
@@ -5637,6 +5703,8 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
 		t.append({"t": "placed", "positions": attacker.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)), "trails": []})
+	if not main.object_manager._strict_movement_enforced():   # the players let a move run over: the row says it, so the last step is free too
+		t = t.map(func(e: Dictionary) -> Dictionary: return e.merged({"free": true}) if str(e["t"]) == "placed" else e)
 	# M4a: the core takes the charged unit's Hit & Run step for an AI-owned unit; a player's own unit is the player's drag.
 	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
 		"no_defender_step": not main._solo_is_ai_unit(target)})
@@ -5648,9 +5716,11 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	_skip_post_melee = attacker.unit_id if auto else ""
 	var show := {"cur": "Charge", "att": attacker, "def": tu}
 	_charging = attacker
+	var record := AttackRecord.next()
 	var r: Dictionary = await drive(main, h, attacker, t, false, func(_k: String, _i: int) -> void: note_commit(main, attacker, "charge"), false,
 		func(ev: String, a: Dictionary, faces: Array) -> void: await _melee_beat(main, t, show, ev, a, faces), {},
 		func(line: Dictionary) -> void: await _melee_line(main, show, line))
+	AttackRecord.end(main, record)
 	if str(r["step"]) == "cancelled":
 		if temp_h != 0: core.release(temp_h)
 		if _charging == attacker:
@@ -5784,11 +5854,13 @@ static func ground_test(main, unit: GameUnit) -> bool:
 	s["ground_rolling"] = true
 	var were := unit.get_alive_models_with_attached()
 	var before := [SoloController.combined_alive(unit), main._solo_unit_wounds_now(unit)]
+	var owes := _owe_morale(main, unit)
 	var r := await run_dangerous(main, unit, 0, {"from_terrain": true, "session": s, "walked": (_cast_placed(main, unit, s) + [{}])[0]})
 	s.erase("ground_rolling")
 	if not is_same(s, _sessions.get(unit.unit_id)):
 		return false
 	if int(r.get("rolled", 0)) == 0:
+		main._sync_unit_property(owes, "morale_owed", null)
 		return true
 	table_paid_dangerous(unit)
 	s["ground_before"] = before
@@ -5811,6 +5883,11 @@ static func ground_tested(gu: GameUnit) -> bool:
 
 ## Core Rules v3.6.1, Morale: the wounds of a test rolled before the cast count at the activation's end (never after a melee).
 static func _ground_morale(main, gu: GameUnit) -> void:
+	await _test_ground_morale(main, gu)
+	main._sync_unit_property(gu, "morale_owed", null)
+
+
+static func _test_ground_morale(main, gu: GameUnit) -> void:
 	var s: Dictionary = _sessions.get(gu.unit_id, {})
 	if not _defer_dangerous_morale():
 		var was: Array = s.get("ground_before", [])
@@ -6379,6 +6456,13 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 		ends.append(r["units"][id[0]][int(id[1])])
 	sc.last_flow_order = []
 	sc.last_move_paths = []
+	if r.has("pose") and sc._preview_depth == 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		var reg := _regiment_of(unit)
+		if reg != null:
+			var starts := {}
+			for model: ModelInstance in models:
+				starts[model] = model.node.global_position
+			sc.last_move_block = {"unit": unit, "starts": starts, "before": (reg.tray as RegimentTray).core_pose(), "pose": r.pose}
 	sc.last_core_snap_in = 0.0
 	sc.last_charge_close_in = int(r.get("close_in", 0))
 	var n: Dictionary = r["notes"]
@@ -7243,6 +7327,11 @@ static var _begun := 0   # counts the activations this player has started
 static var _told_starts: Dictionary = {}
 ## The activations this player has ended: unit id -> [round, what the host had been told of it by then, the table it was on].
 static var _ended: Dictionary = {}
+## The host waits this long, from the first loss it sees, for the player of an open activation; then its own table settles it.
+const CUT_WAIT_S := 25.0
+const BUILD_WAIT_S := 60.0   # the most a returned player's table may take, from the return of the link
+static var _lost_since: Dictionary = {}   # seat -> msec of that first loss
+const AttackRecord := preload("res://scripts/solo/attack_record.gd")
 
 
 ## The host sends the same table again under an open activation: remember where it began. Another table (`gone`) forgets it.
@@ -7253,6 +7342,8 @@ static func note_cut(main, gone: bool, told := {}) -> void:
 		_cut = {}
 		_told_starts = {}
 		_ended = {}
+		_lost_since = {}
+		AttackRecord._kept = {}
 		return
 	for id: String in _sessions:
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(id)
@@ -7294,6 +7385,7 @@ static func forget_end(main, gu: GameUnit) -> void:
 	var open: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(told_start(seat).get("unit", "")))
 	if open == null or main._solo_combat_unit(open) == main._solo_combat_unit(gu):
 		_told_starts.erase(seat)
+		_lost_since.erase(seat)
 	if not main.network_manager.is_host:
 		_ended.erase(gu.unit_id)
 
@@ -7310,6 +7402,81 @@ static func on_start_told(main, start: Dictionary, seat: int) -> void:
 
 static func told_start(seat: int) -> Dictionary:
 	return _told_starts.get(seat, {})
+
+
+## The host has lost a player: the time runs for every seat that has an activation open and nobody there.
+static func wait_for_lost(main) -> void:
+	for seat: int in _told_starts:
+		if main.network_manager.is_host and main._solo_peer_for_slot(seat) == 0:
+			_wait_for_seat(main, seat)
+
+
+## A second loss in the same activation does not start the time again.
+static func _wait_for_seat(main, seat: int) -> void:
+	var since: int = _lost_since.get_or_add(seat, Time.get_ticks_msec())
+	await main.get_tree().create_timer(maxf(0.0, CUT_WAIT_S - (Time.get_ticks_msec() - since) / 1000.0)).timeout
+	if is_instance_valid(main) and _lost_since.get(seat) == since and main._solo_peer_for_slot(seat) == 0:
+		await settle_cut(main, seat, true)
+
+
+## A lost player's link stands again: they are there, and their table takes its time to build. One that has not reported when
+## the longest time is over is settled as for a player who stays away.
+static func wait_for_table(main, peer: int, attempt: int) -> void:
+	await main.get_tree().create_timer(BUILD_WAIT_S).timeout
+	if is_instance_valid(main) and main.network_manager.table_number.give_up(peer, attempt):
+		await settle_cut(main, main.network_manager.slot_for_peer(peer), true)
+
+
+## The room is over: this table waits for nobody any more.
+static func settle_all(main) -> void:
+	for seat: int in _told_starts.keys():
+		await settle_cut(main, seat, true)
+
+
+## The host settles what a lost connection has left of `seat`'s activation, once: the player's table stands again, or they
+## stay away. No die of an attack is recorded: the unit is back at its start. Otherwise the attack is made: its player still
+## has the End, and for one who stays away this table ends it. The Morale Tests for wounds that have landed are taken.
+static func settle_cut(main, seat: int, away: bool) -> void:
+	var s := told_start(seat)
+	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(s.get("unit", "")))
+	var attack := AttackRecord.close(main, seat, gu)
+	if s.is_empty():
+		AttackRecord.tell_finished(main, seat, attack)
+		return
+	var made := gu != null and attack_landed(gu, main.opr_army_manager.current_round)
+	if away:
+		_cut = s
+		restart_cut(main)
+	if away or not made:
+		_told_starts.erase(seat)
+		_lost_since.erase(seat)
+	var table_no := _tables
+	for unit: GameUnit in main.opr_army_manager.get_all_game_units():
+		var owed: Array = unit.unit_properties.get("morale_owed", [])
+		if owed.is_empty() or int(owed[3]) != seat:
+			continue   # another guest's action, still running
+		main._sync_unit_property(unit, "morale_owed", null)
+		if int(owed[0]) == main.opr_army_manager.current_round and not SoloController.unit_gone(unit):
+			await run_wound_morale(main, unit, int(owed[1]), int(owed[2]), {"cause": "wounds before the lost connection"})
+			if _tables != table_no:
+				return
+	AttackRecord.tell_finished(main, seat, attack)
+	if away and made and not gu.is_activated:
+		gu.activate(1)
+		main._log_rule_event(BattleLog.Category.GENERAL, "%s: its player is away, the activation ends with what has landed." % gu.get_name())
+		main.network_manager.broadcast_unit_activation(gu)
+		await main._on_remote_activation_updated(gu)
+
+
+## A guest tells every table what `gu` was before its first wounds of this action, ahead of the wounds: after a lost connection
+## the host knows whose Morale Test is owed. Returns the unit when this call wrote it.
+static func _owe_morale(main, gu: GameUnit) -> GameUnit:
+	var unit: GameUnit = main._solo_combat_unit(gu) if gu != null else null
+	if unit == null or unit.unit_properties.has("morale_owed") or main.network_manager == null or not main.network_manager.follows_a_host():
+		return null
+	main._sync_unit_property(unit, "morale_owed",
+		[main.opr_army_manager.current_round, SoloController.combined_alive(unit), main._solo_unit_wounds_now(unit), main.network_manager.get_my_player_slot()])
+	return unit
 
 
 ## The table stands again, with the cut activation's unit where it had walked to. As after a load it begins again at its
@@ -7337,7 +7504,7 @@ static func _restart(main, s: Dictionary) -> void:
 		main.network_manager.broadcast_unit_activation(gu)
 		main._log_rule_event(BattleLog.Category.GENERAL, "%s has ended its activation: told again after the lost connection." % gu.get_name())
 		return
-	if attack_landed(gu, round_no) or gu.unit_properties.has("embarked_in"):
+	if attack_landed(gu, round_no) or AttackRecord.at_host or gu.unit_properties.has("embarked_in"):
 		return   # an attack that is made (`last_move_only`: End is left), and a unit aboard: its models lie on a tray
 	var here: Array = gu.get_alive_models_with_attached().filter(func(m: ModelInstance) -> bool:
 		return m.node != null and s["rows"].has(int(m.node.get_meta("network_id", 0))))
@@ -7448,6 +7615,7 @@ static func reset_all(main) -> void:
 	_charge_landing = false   # a computer charge the old table was left in, and its actor
 	_beat_actor = null
 	_shooting = null
+	AttackRecord.forget()
 	_skip_post_melee = ""
 	_pullback_band_in = 0.0
 	_resolved.clear()   # one-core-beats/human-door
@@ -7952,7 +8120,10 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 		for i in range(printed, (r.get("lines", []) as Array).size()):
 			var line: Dictionary = r["lines"][i]
 			var text := str(line["text"]).replace("{cite}", cite)
-			if str(line.get("rule", "")) in ["dangerous", "dangerous_wounds", "morale", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
+			# The core's chain casualty report uses the shoot log category even for terrain.
+			var pooled_loss: bool = is_dangerous and str(line.get("rule", "")) == "shoot" \
+				and main.opr_army_manager.regiments.has(unit.unit_id)
+			if pooled_loss or str(line.get("rule", "")) in ["dangerous", "dangerous_wounds", "morale", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
 				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, (r.get("lines", []) as Array).size())

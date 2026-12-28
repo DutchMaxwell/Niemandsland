@@ -41,6 +41,11 @@ static func rules_proposal_pending(main: Node) -> bool:
 	return main._rules_proposal_pending
 
 
+## The 30 seconds of this table's proposal are over.
+static func rules_proposal_runs_out(main: Node) -> void:
+	main._on_rules_agreement_timeout()
+
+
 ## The link is lost for good, the table stays: the failed rejoin, or leaving the online session.
 static func lose_the_link(main: Node, how: String) -> void:
 	if how == "rejoin fails":

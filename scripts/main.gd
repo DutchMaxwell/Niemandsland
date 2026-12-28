@@ -523,6 +523,9 @@ var deployment_flip_check: CheckBox = null
 var _start_game_button: Button = null
 var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
 var _new_board_asked := {}   # New board online: the board this table proposed, until the other table answers
+var _proposals := 0          # how many times this table has asked for Rules automation: each names its number, and so does its answer; the newest is the open one
+var _rules_asked_id := 0     # the number of the rules proposal whose card is open here
+var _rules_accepted := []    # the last one this table agreed to: [its sender, its number]
 var _vanguard := VanguardPlacement.new(self)   # a player's free placement after deploying (deployment only)
 var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
@@ -579,6 +582,7 @@ func _exit_tree() -> void:
 		_owner_requests.close()
 	_army_panel.drop()
 	_leaving_tree = true
+	CoreActivation.note_cut(self, true)   # what the guests of this room had open is not told to those of the next
 	CoreActivation.reset_all(self)
 	_leaving_tree = false
 
@@ -13740,7 +13744,8 @@ func propose_rules_automation() -> bool:
 		return false
 	_rules_proposal_pending = true
 	_rules_agreement_mode = 1
-	network_manager.send_command("propose_rules_automation", {})
+	_proposals += 1
+	network_manager.send_command("propose_rules_automation", {"id": _proposals})
 	_start_rules_agreement_timer()
 	_update_rules_chip()
 	return true
@@ -13780,11 +13785,17 @@ func _on_rules_agreement_timeout() -> void:
 
 
 ## A peer asks to turn Automatic on: one plain confirm card; the answer decides.
-func _on_rules_proposal(from_peer: int) -> void:
+func _on_rules_proposal(from_peer: int, id := 0) -> void:
 	if network_manager == null or not network_manager.is_multiplayer_active():
 		return
+	_rules_asked_id = id   # asked again while the card is open: its answer goes to the newer proposal
 	if _rules_agreement_card != null and is_instance_valid(_rules_agreement_card):
-		return
+		if from_peer == _rules_proposer_peer:
+			_start_rules_agreement_timer()
+			return
+		var older := _rules_agreement_card   # another player asks: the card that names them takes its place
+		_rules_agreement_card = null
+		older.resolve(false)
 	_rules_agreement_mode = 2
 	_rules_proposer_peer = from_peer
 	_rules_proposal_serial += 1
@@ -13843,17 +13854,23 @@ func _on_rules_agreement_response(accept: bool, from_peer: int) -> void:
 		_rules_proposal_timer.stop()
 	_rules_agreement_mode = 0
 	if accept:
-		network_manager.send_command("confirm_rules_automation", {})   # first: the turn that follows counts in an Automatic room only
+		# First: the turn that follows counts in an Automatic room only.
+		network_manager.send_command("confirm_rules_automation", {"id": _rules_asked_id}, from_peer)
+		_rules_accepted = [from_peer, _rules_asked_id]
 		_apply_rules_automatic_agreed()
 	else:
-		network_manager.send_command("decline_rules_automation", {})
+		network_manager.send_command("decline_rules_automation", {"id": _rules_asked_id}, from_peer)
 		_log_rules_line("%s did not agree — rules stay manual" % _peer_display_name(from_peer))
 
 
-## The proposer's side of the agreement.
-func _on_rules_agreement_confirmed(_from_peer: int) -> void:
-	if not _rules_proposal_pending:
-		return   # a confirm without our own proposal is ignored (bare Automatic on the wire, rule 1.4)
+## The proposer's side of the agreement. An answer counts for the proposal it names, while that one is open. A Yes to an
+## older one, or to none (bare Automatic on the wire, rule 1.4), turns nothing on here, and the table that gave it goes back,
+## unless it has agreed to a newer one by then.
+func _on_rules_agreement_confirmed(from_peer: int, id := 0) -> void:
+	if not _rules_proposal_pending or id != _proposals:
+		if opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
+			network_manager.send_command("sync_rules_automation", {"level": RulesAutomation.Level.MANUAL, "yes": id}, from_peer)
+		return
 	_rules_proposal_pending = false
 	_rules_agreement_mode = 0
 	if _rules_proposal_timer != null:
@@ -13862,7 +13879,9 @@ func _on_rules_agreement_confirmed(_from_peer: int) -> void:
 	_update_rules_chip()
 
 
-func _on_rules_agreement_declined(from_peer: int) -> void:
+func _on_rules_agreement_declined(from_peer: int, id := 0) -> void:
+	if not _rules_proposal_pending or id != _proposals:
+		return
 	_rules_proposal_pending = false
 	_rules_agreement_mode = 0
 	if _rules_proposal_timer != null:
@@ -15840,13 +15859,15 @@ func _on_player_left(peer_id: int) -> void:
 	_release_owner_waiters_after_flush(peer_id)
 	_drop_streams_after_flush(peer_id)
 	_end_rules_proposal_after_flush(peer_id)
+	CoreActivation.wait_for_lost(self)
 	var player_count = network_manager.connected_peers.size()
 	if network_manager.is_host:
 		network_status_label.text = "Hosting (%d players)" % player_count
 	# 3.5: in an Automatic online room the side on turn keeps the token when its player drops —
 	# the table waits (the off-turn gate already blocks the other player), and the host says so.
-	if _online_turn_room() and _turn_is_host() and _slot_for_peer(peer_id) > 0 and _slot_for_peer(peer_id) == _hotseat_side_on_turn():
-		_log_rule_event(BattleLog.Category.GENERAL, "P%d dropped while on turn — the table waits" % _slot_for_peer(peer_id), true)
+	# The network manager has freed the seat by now: an empty seat on turn is the one that dropped.
+	if _online_turn_room() and _turn_is_host() and _solo_peer_for_slot(_hotseat_side_on_turn()) in [0, peer_id]:
+		_log_rule_event(BattleLog.Category.GENERAL, "P%d dropped while on turn — the table waits" % _hotseat_side_on_turn(), true)
 	# Always clean THIS transport id's presence. A stale late close AFTER a rebind is a
 	# no-op here, because _on_peer_remapped already freed the old id's avatar/cursor and
 	# re-keyed presence to the new id; a genuine departure is cleaned correctly. (The
@@ -16131,6 +16152,8 @@ func _on_relay_reconnecting() -> void:
 ## session cleanly with a clear message.
 func _on_relay_reconnect_failed(reason: String) -> void:
 	_solo_release_owner_waiters()   # #1867: the link is gone — every pending owner wait ends
+	if network_manager != null and network_manager.is_host:
+		CoreActivation.settle_all(self)
 	_is_reconnecting = false
 	push_warning("[Network] Reconnect failed: %s" % reason)
 	GameMenu.set_status(network_status_label, "Reconnect failed (%s)" % reason, HouseStyle.TONE_DANGER)
@@ -17111,6 +17134,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		var attempt := int(payload.get("attempt", 0))
 		if network_manager.table_number.stands(_from_peer, attempt):
 			print("[StateSync] The table of peer %d stands (attempt %d)" % [_from_peer, attempt])
+			CoreActivation.settle_cut(self, network_manager.slot_for_peer(_from_peer), false)
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array \
 			and _from_peer == 1 and not _turn_is_host():
@@ -17144,6 +17168,10 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
 	elif type == "activation_start" and payload is Dictionary:
 		CoreActivation.on_start_told(self, payload, network_manager.slot_for_peer(_from_peer))
+	elif type == "attack_record" and payload is Dictionary:
+		CoreActivation.AttackRecord.keep(self, payload, network_manager.slot_for_peer(_from_peer))
+	elif type == "attack_finished" and _from_peer == 1 and payload == CoreActivation.AttackRecord.at_host:
+		CoreActivation.AttackRecord.at_host = 0
 	elif type == "activation_mismatch" and payload is Dictionary:
 		CoreActivation.on_mismatch(self, payload, _from_peer)   # one-core P3 step 52 (O13 (b))
 	elif type == "correct_unit_activated" and payload is Dictionary:
@@ -17162,17 +17190,18 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "session_ended":
 		_on_peer_session_ended.call_deferred(_from_peer)   # deferred: it closes the socket being polled
 	elif type == "sync_rules_automation" and payload is Dictionary:
-		_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
+		if not payload.has("yes") or [_from_peer, payload["yes"]] == _rules_accepted:   # it takes back that Yes and no newer one
+			_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
 	elif type == "restore_rules_automation" and _from_peer == 1:
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
 	elif type.ends_with("_new_board") and payload is Dictionary:
 		on_board_command(type, payload, _from_peer)   # New board online
-	elif type == "propose_rules_automation":
-		_on_rules_proposal(_from_peer)
-	elif type == "confirm_rules_automation":
-		_on_rules_agreement_confirmed(_from_peer)
-	elif type == "decline_rules_automation":
-		_on_rules_agreement_declined(_from_peer)
+	elif type == "propose_rules_automation" and payload is Dictionary:
+		_on_rules_proposal(_from_peer, int(payload.get("id", 0)))
+	elif type == "confirm_rules_automation" and payload is Dictionary:
+		_on_rules_agreement_confirmed(_from_peer, int(payload.get("id", 0)))
+	elif type == "decline_rules_automation" and payload is Dictionary:
+		_on_rules_agreement_declined(_from_peer, int(payload.get("id", 0)))
 	elif type == "request_next_round":
 		# 3.3b: a guest asked the host to advance — only the host runs the end-round path, then
 		# broadcasts sync_round_advance for the guests to apply.
@@ -17332,8 +17361,10 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	state["coop_table"] = solo_coop_table
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	_number_full_table(state, [peer_id])
+	CoreActivation.wait_for_table(self, peer_id, state["attempt"])
 	state["ambush_placing"] = _ambush_placing
 	state["open_start"] = CoreActivation.told_start(network_manager.slot_for_peer(peer_id))
+	state["open_attack"] = CoreActivation.AttackRecord.open_attack(self, network_manager.slot_for_peer(peer_id))
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
 		state["roll_off"] = _roll_off.result
@@ -17468,6 +17499,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	var clear_marks := table_gone or _joining_new_table   # a first join replaces an own table; a rejoin keeps the same one
 	_joining_new_table = false
 	_end_play_on_replaced_table(table_gone, clear_marks, state.get("open_start", {}))
+	CoreActivation.AttackRecord.at_host = int(state.get("open_attack", 0))
 	_ambush_placing = int(state.get("ambush_placing", 0))
 	# The table is the host's now, not the lessons' own board.
 	_tutorial_table = false
@@ -17493,7 +17525,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# Download every army's models up front in ONE batch (like the live army-complete path)
 	# so a late-joiner sees real 3D models, not placeholder bodies.
 	if opr_army_manager != null and opr_army_manager.model_library != null:
-		var join_specs: Array = []
+		var join_specs: Array = ScenarioLoader.model_specs(state)
 		for ud in state.get("game_units", []):
 			var jp: Dictionary = ud.get("unit_properties", {})
 			var jf: String = jp.get("faction_folder", "")
@@ -17573,7 +17605,6 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		unit_dock.rebuild()
 	save_manager.end_restore(restore_gen)
 	_full_table_build = -1
-	network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
 	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
 
 	_army_panel.done("join")
@@ -17593,6 +17624,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_set_rules_manual_logged("the online room")
 	if arrival == _states_arrived:   # a newer state waits or builds: written before this way back, so that one ends with it
 		CoreActivation.restart_cut(self)
+		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
 	if state.has("match_over"):   # the match ended while this guest was away
 		_finish_match_once(str(state["match_over"]))
 
