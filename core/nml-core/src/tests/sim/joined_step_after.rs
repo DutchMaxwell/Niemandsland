@@ -115,19 +115,3 @@ fn the_core_reports_the_shots_it_wrote_down() {
     assert_eq!((told([true, false], NEW), told([false, true], NEW)), (vec![squad], vec![hero]));
     for epoch in [199, NEW - 1] { assert!(told([true, true], epoch).is_empty(), "{epoch}"); }
 }
-
-/// A record that brings the mark is read from 249 in the two big games only; elsewhere nothing of it comes back to the table.
-#[test]
-fn a_mark_in_a_record_is_read_where_the_core_writes_it() {
-    let ledger: crate::io::PlainLedger = serde_json::from_str(r#"{"fired_round": 1}"#).unwrap();
-    for (epoch, system, read) in [(NEW, "gf", true), (NEW, "aof", true), (NEW, "gff", false), (NEW - 1, "gf", false), (199, "aof", false)] {
-        let (mut st, _) = unit([&[], &[]], [true, true], epoch);
-        Rc::get_mut(&mut st.profiles).unwrap().list.iter_mut().for_each(|p| p.game_system = system.into());
-        crate::io::fold_ledger(&mut st, 0, &ledger, epoch, 1, false, -1);
-        let mut after = st.clone();
-        after.shaken[0] = !st.shaken[0];
-        let rows = crate::activation::delta_of(&st, &after);
-        let sent: Vec<_> = rows.iter().flat_map(|row| row.stamps.iter()).filter(|(k, _)| *k == "fired_round").map(|(_, v)| *v).collect();
-        assert_eq!((rows.len(), sent), (1, if read { vec![1] } else { vec![] }), "{system} at {epoch}");
-    }
-}

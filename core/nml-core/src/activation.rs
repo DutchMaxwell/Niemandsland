@@ -7657,7 +7657,7 @@ mod tests {
         assert!(moved.casts[0] < st.casts[0], "the cast's tokens are spent on the answer's board");
         let rows = step_delta(&st, &moved, "a", &placed_cast);
         let caster = rows.iter().find(|row| row.key == "a").unwrap();
-        assert!(!caster.stamps.iter().any(|(key, _)| matches!(*key, "moved_round" | "act_moved_round")));
+        assert!(!caster.stamps.iter().any(|(key, _)| matches!(*key, "moved_round" | "act_moved_round" | "fired_round")), "nobody fired: no mark in the row");
         assert_eq!(caster.stamps.len(), stamps_of(&st, 0).len() - 2);
         let stationary = step_delta(&st, &still, "a", &head(None));
         assert_eq!(stationary.iter().find(|row| row.key == "a").unwrap().stamps, stamps_of(&still, 0));

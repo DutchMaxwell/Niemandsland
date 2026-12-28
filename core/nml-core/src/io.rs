@@ -1467,7 +1467,7 @@ pub fn fold_ledger(
     st.buffs[ui].extend(ledger_buffs(ledger, rules_epoch));
     st.step_offered.extend(ledger.buffs.iter().filter(|b| b.offered).map(|b| (ui, b.to_live_mod(rules_epoch), false)));
     st.hit_and_run_round[ui] = ledger.hit_and_run_round;
-    if crate::start_rolls::each_for_himself(st, ui, rules_epoch) { st.fired_round[ui] = ledger.fired_round; }
+    st.fired_round[ui] = ledger.fired_round;
     st.dash_round[ui] = ledger.dash_round;
     st.delayed_action_round[ui] = ledger.delayed_action_round;
     // The table's bool is round-scoped by its own erase, so a stamp that
