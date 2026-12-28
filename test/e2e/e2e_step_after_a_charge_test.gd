@@ -217,6 +217,62 @@ func _drag(inches: float) -> void:
 	await _t.walk(_runner, -inches, 0.0, int(_t.main.object_manager._movement_cap), _runner.get_alive_models_with_attached())
 
 
+## The Hero's ring and every model's limit stay with the question, even across a second pickup.
+func _two_pickups(what: String) -> void:
+	var from := _spots()
+	var hero := (_runner.get_attached_heroes()[0].models[0] as ModelInstance).node
+	var x := hero.global_position.x
+	await _drag(2.5)
+	_all_went(from, 2.5, what + " first pickup")
+	var rings: Node = _t.main.movement_range_controller
+	rings.toggle([hero])
+	var ring := rings.get_node("MovementRange") as Node3D
+	assert_float(ring.global_position.x / INCH).override_failure_message(what + " ring moved with the Hero").is_equal_approx(x / INCH, 0.01)
+	rings.clear(hero)
+	await _t.runner.simulate_frames(1)
+	await _drag(2.5)
+	_all_went(from, 3.0, what + " second pickup")
+
+
+func test_consolidation_and_step_have_separate_fixed_origins() -> void:
+	await _import("H", ["Hit & Run"], 1)
+	await _fight()
+	await _t.runner.simulate_frames(2)
+	await _two_pickups("consolidation")
+	_key(KEY_ENTER)
+	await _until("no step after consolidation", func() -> bool: return CoreActivation.replacing(_runner) and _t.toast_shows(STEP))
+	var before := _spots()
+	await _two_pickups("step")
+	_key(KEY_ENTER)
+	await _over("H")
+	_all_went(before, 3.0, "confirmed step")
+
+
+func _hero_inches(hero: GameUnit) -> float:
+	var id := int(hero.models[0].node.get_meta("network_id"))
+	return _t.main.move_trails.ledger.travel_inches(1, hero.unit_id, id)
+
+
+func test_the_hero_gets_its_full_ring_back(seat: String, end: bool, test_parameters := [
+		["H", true], ["H", false], ["S", false]]) -> void:
+	await _import(seat, [])
+	var hero: GameUnit = _runner.get_attached_heroes()[0]
+	var full := _t.ring(hero.models[0])
+	assert_str(full).contains("Advance 6\"")
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, -1.5, 0.0, CoreActivation.CAP_ADVANCE, _runner.get_alive_models_with_attached())
+	assert_float(_hero_inches(hero)).is_equal_approx(1.5, 0.05)
+	if end:
+		await _t.end(_runner)
+		await _over(seat)
+	else:
+		# Advance with a trail still open, so the activation's cleanup cannot mask a missed round reset.
+		_t.main.opr_army_manager.advance_round()
+		assert_int(_t.main.opr_army_manager.current_round).is_equal(2)
+	assert_float(_hero_inches(hero)).is_equal(0.0)
+	assert_str(_t.ring(hero.models[0])).is_equal(full)
+
+
 ## The enemy is destroyed and the unit is asked for its move of up to 3": it drags `drag_in` and confirms, or with 0 leaves it to the
 ## game (Esc). Returns the spots the models stand on when the step is asked: they show that move already.
 func _move_after_the_kill(drag_in: float) -> Array:

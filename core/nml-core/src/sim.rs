@@ -6322,10 +6322,10 @@ pub(crate) fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, sho
     }
 }
 /// `tray_hit_and_run_said` for a caller that logs no line of the move itself (`hit_and_run_step`, the table's own door): `None` = no
-/// step, else the dice of its Dangerous terrain test.
-fn tray_hit_and_run(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, after_shoot: bool) -> Option<i64> {
+/// step, else the solved move including any test dice and block pose.
+fn tray_hit_and_run(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, after_shoot: bool) -> Option<late_move::Walked> {
     let mut said = late_move::Walked::default();
-    tray_hit_and_run_said(statics, next, si, seams, cover, after_shoot, &mut said).then_some(said.dice)
+    tray_hit_and_run_said(statics, next, si, seams, cover, after_shoot, &mut said).then_some(said)
 }
 /// Returns whether the unit actually moved — the caller logs the battle-log
 /// line on it (main.gd:1089) — and adds the move's own lines to `said`.
@@ -6412,6 +6412,8 @@ fn tray_hit_and_run_said(
                 said.dice = late_move::owed(statics, next, next, si, seams, Some(&land), cover);
                 land.spend_sidestep(next);
                 land.place(next);
+                // Only a solved block move can supply a pose. The rigid fallback is a translation.
+                said.pose = land.pose.filter(|(u, _)| after_shoot && *u == unit).map(|(_, p)| p);
                 said.lines.extend(land.notes.lines);
                 note_step(next, unit, si);
                 return true;
@@ -6516,6 +6518,7 @@ pub fn hit_and_run_proposal(
 /// the refusal line UX-19 names. `units` holds the unit and every living joined hero whose models the step moved, in
 /// alive order (world metres). The step is the resolver's own function run on a clone; this adds no rule.
 pub struct HitAndRunAnswer {
+    pub pose: Option<crate::state::RegimentPose>,
     pub moved: bool,
     pub mixed: bool,
     pub refusal: Option<&'static str>,
@@ -6621,8 +6624,9 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
     let mixed = hit_and_run_mixed(statics, state, si, after_shoot, seams.rules_epoch);
     let mut next = state.clone();
     let refusal = missing_attack(us, after_shoot, attacked, seams.rules_epoch);
-    let dice = refusal.is_none().then(|| tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot)).flatten();
-    let moved = dice.is_some();
+    let step = refusal.is_none().then(|| tray_hit_and_run(statics, &mut next, si, seams, cover, after_shoot)).flatten();
+    let moved = step.is_some();
+    let step = step.unwrap_or_default();
     let (rule, move_in) = if us.hit_and_run_rule.is_empty() {
         (hit_and_run_name(state, at, "Hit & Run", seams.rules_epoch).to_string(), HIT_AND_RUN_MOVE_IN)
     } else {
@@ -6631,12 +6635,12 @@ pub fn hit_and_run_step(statics: &[UnitStatic], state: &State, si: usize, seams:
     let mut units = Vec::new();
     if moved {
         for u in std::iter::once(si).chain(next.attached[si].iter().copied().filter(|&h| next.alive[h] > 0)) {
-            if next.positions[u] != state.positions[u] {
+            if next.positions[u] != state.positions[u] || (u == si && step.pose.is_some()) {
                 units.push((u, next.positions[u].clone()));
             }
         }
     }
-    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units, dice: dice.unwrap_or(0) })
+    Some(HitAndRunAnswer { moved, mixed, refusal, rule, move_in, units, dice: step.dice, pose: step.pose })
 }
 
 fn strike_available(statics: &[UnitStatic], next: &State, unit: usize, seams: Seams) -> bool {
@@ -19437,6 +19441,7 @@ fn resolve_with(
                 }
                 say_move_lines(said.lines, next.player[si], tray, shot);
                 // The wounds of the test name the spots after the step. A melee and a block land theirs by the model's number.
+                if said.pose.is_some() { land_standing(&next, si, said.pose, tray); }
                 if shot_leg && said.dice > 0 && crate::regiment::block(&next, si).is_none() { land_melee_positions(&next, si, tray); }
                 let hurt = late_move::take(statics, &mut next, si, said.dice, cover, seams, tray, shot);
                 dangerous_morale_due = dangerous_morale_due.or(hurt.filter(|_| shot_leg && seams.dangerous_end_morale));
