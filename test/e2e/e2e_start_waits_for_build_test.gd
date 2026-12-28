@@ -85,16 +85,7 @@ func test_start_waits_for_build_then_opens_round_one() -> void:
 
 	_t.main.save_manager.end_restore(gen)
 	(
-		assert_bool(
-			await _until(
-				func() -> bool:
-					return (
-						not _t.main.opr_army_manager.is_deployment_phase()
-						and _growth() == 1
-						and _t.main._hotseat_side_on_turn() != 0
-					)
-			)
-		)
+		assert_bool(await _until(_started))
 		. override_failure_message("the opening did not come after the build ended")
 		. is_true()
 	)
@@ -108,6 +99,67 @@ func test_start_waits_for_build_then_opens_round_one() -> void:
 		assert_int(_t.main._hotseat_side_on_turn())
 		. override_failure_message("nobody is on turn")
 		. is_not_equal(0)
+	)
+
+
+func _hold_restore(started: Array[bool]) -> void:
+	await _t.main.save_manager.begin_restore(SaveManager.Restore.RECEIVE)
+	started[0] = true
+
+
+func _started() -> bool:
+	if _t.main.opr_army_manager.is_deployment_phase():
+		return false
+	return _growth() == 1 and _t.main._hotseat_side_on_turn() != 0
+
+
+func test_two_builds_in_a_row_hold_the_start_between_them() -> void:
+	await _room()
+	_table_with_growth()
+	var first: int = _t.main.save_manager.begin_restore(SaveManager.Restore.RECEIVE)
+	var second_started: Array[bool] = [false]
+	_hold_restore(second_started)
+	_t.net.seat_is_settled(2)
+	await _t.runner.simulate_frames(4)
+	(
+		assert_bool(_t.main.opr_army_manager.is_deployment_phase())
+		. override_failure_message("the table went to PLAYING during the first build")
+		. is_true()
+	)
+	(
+		assert_array(_playing_frames())
+		. override_failure_message("PLAYING went out during the first build")
+		. is_empty()
+	)
+
+	_t.main.save_manager.end_restore(first)
+	await _t.runner.simulate_frames(4)
+	(
+		assert_bool(second_started[0])
+		. override_failure_message("the second build did not wait for the first")
+		. is_true()
+	)
+	(
+		assert_bool(_t.main.opr_army_manager.is_deployment_phase())
+		. override_failure_message("the start slipped in between two builds")
+		. is_true()
+	)
+	(
+		assert_array(_playing_frames())
+		. override_failure_message("PLAYING went out between two builds")
+		. is_empty()
+	)
+
+	_t.main.save_manager.end_restore()
+	(
+		assert_bool(await _until(_started))
+		. override_failure_message("the start did not come after the second build ended")
+		. is_true()
+	)
+	(
+		assert_array(_playing_frames())
+		. override_failure_message("the held start did not go out after the second build ended")
+		. is_not_empty()
 	)
 
 

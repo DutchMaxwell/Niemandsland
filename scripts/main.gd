@@ -893,7 +893,7 @@ func _ready() -> void:
 	network_manager.table_rebuilding = func() -> bool: return save_manager != null and save_manager.is_restore_in_flight()
 	save_manager._restore_unlocked.connect(func() -> void:
 		if network_manager != null:
-			network_manager._retry_ready_start())
+			network_manager._retry_ready_start(), CONNECT_DEFERRED)
 	network_manager.seat_held_by_ai = func(s: int) -> bool: return s == 3 and is_coop_table() and solo_ai_slots.has(3)
 	network_manager.seat_is_watcher = func(s: int) -> bool: return is_coop_table() and s > 3
 
