@@ -2856,10 +2856,11 @@ func commit_rotation_capture() -> void:
 ## preview goes out every 66 or 100 ms, so the last one is not in it.
 func _send_turned() -> void:
 	var batch: Array = []
-	for obj: Variant in _rotation_capture:
+	var movable := rotation_objects()
+	for obj in movable:
 		if is_instance_valid(obj) and obj.has_meta("network_id"):
 			batch.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
-	_broadcast_arrange_positions(_turned_around)
+	_broadcast_arrange_positions(_turned_around.filter(func(o): return o in movable))
 	_turned_around.clear()
 	if not batch.is_empty() and _is_networked():
 		_network_manager.broadcast_rotation_batch(batch)
