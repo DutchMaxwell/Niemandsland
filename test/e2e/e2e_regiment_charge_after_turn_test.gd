@@ -188,17 +188,13 @@ func _log() -> String:
 	return "\n".join(_main.battle_log.entries().map(func(e: Variant) -> String: return str(e.text)))
 
 
-func _toasts() -> String:
-	return "\n".join(_main.get_node("UI").get_children().filter(func(c: Node) -> bool: return c is Label) \
-		.map(func(c: Node) -> String: return (c as Label).text))
-
-
 func test_a_turned_block_charges_straight_on_from_its_turn() -> void:
 	var trays := await _table(30.0)
 	var guards := trays[0]
 	await _turn(guards, 30.0)
 	var turned := guards.facing_dir()
-	await _drag(guards, turned * (2.0 * INCH_M))
+	# up to the enemy: two blocks two ranks of 25 mm deep, their centres 8" apart along the turned way
+	await _drag(guards, turned * ((8.0 - 0.04) * INCH_M - 0.05))
 	var charges := CoreActivation.human_charges
 	await _fight(guards, trays[1])
 	assert_int(CoreActivation.human_charges).override_failure_message(_log() + "\n" + _toasts()).is_equal(charges + 1)
@@ -214,7 +210,7 @@ func test_a_turn_that_leaves_the_enemy_behind_says_to_take_it_back() -> void:
 	var turned := guards.global_transform
 	var charges := CoreActivation.human_charges
 	await _fight(guards, trays[1])
-	assert_str(_toasts()).override_failure_message(_log()).contains("take the turn back")
+	assert_str(_log()).contains("take the turn back")
 	assert_int(CoreActivation.human_charges).is_equal(charges)
 	assert_bool(unit.is_activated).is_false()
 	assert_vector(guards.global_position).is_equal_approx(turned.origin, Vector3.ONE * 1e-5)
