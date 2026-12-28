@@ -66,13 +66,13 @@ pub fn charge_illegal_tuned(
     if crate::model_allowance::by_member(state, attacker, epoch) {
         // One member who gets there with his own distance is enough.
         return !member_charges(state, statics, Some(terrain), attacker, victim).into_iter().any(|(m, gap, band)| gap <= band
-            && !difficult_capped(state, terrain, attacker, gap, geom::centre(&state.positions[m]), b, epoch, honour_no_difficult));
+            && !difficult_capped(state, terrain, m, gap, geom::centre(&state.positions[m]), b, epoch, honour_no_difficult));
     }
     // evmove — the LIVE charge band: the spend fold's own shape (`sim.rs`'s
     // `band_in` accumulation) — `charge.unwrap_or(rush)` plus the RUSH-kind
     // delta, the charge inheriting the rush band (movement_range_controller
     // .gd:170-187), so a granted Fast/Slow/Rapid Rush prices the gate.
-    if gap_in > charge_band_in(state, statics, attacker, victim) {
+    if gap_in > own_charge_in(state, statics, Some(terrain), attacker, victim) {
         return true;
     }
     let a = from.unwrap_or_else(|| geom::centre(&state.positions[attacker]));
@@ -101,10 +101,8 @@ pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_i
 /// `dist_in` from `from` toward `to` whose straight corridor and both 4" doglegs cross difficult ground is capped at 6"
 /// (GF / AoF 3.6 Difficult Terrain); Strider / Flying ignore it. The corridor runs to `to` itself.
 pub fn reach_capped(state: &State, terrain: &Terrain, unit: usize, dist_in: f64, from: V3, to: V3, rules_epoch: u32) -> bool {
-    if dist_in <= DIFFICULT_MOVE_CAP_IN || dist_in.is_infinite() || crate::sim::ignores_difficult(state, unit, rules_epoch) {
-        return false;
-    }
-    corridor_forced_through(from, to, state.charge_probe_r[unit], terrain, rules_epoch)
+    dist_in > DIFFICULT_MOVE_CAP_IN && !dist_in.is_infinite() && crate::model_allowance::held_ways(state, unit, from, to, rules_epoch).into_iter()
+        .any(|([a, b], r)| corridor_forced_through(a, b, r, terrain, rules_epoch))
 }
 
 /// The charge declaration gate's rule clauses for one attacker/victim pair, each judged on its own (the table's
@@ -125,14 +123,14 @@ pub struct ChargeClauses {
 pub fn charge_clauses(state: &State, terrain: &Terrain, attacker: usize, victim: usize, band: impl Into<ChargeBand>, gap_in: f64,
     from: V3, to: V3, rules_epoch: u32) -> ChargeClauses {
     let (band, who): (ChargeBand, _) = (band.into(), crate::model_allowance::members(state, attacker, rules_epoch));
-    let clauses = |band_in: f64, gap_in: f64, from: V3| ChargeClauses {
+    let clauses = |who: usize, band_in: f64, gap_in: f64, from: V3| ChargeClauses {
         aircraft: state.aircraft[victim],
         out_of_band: gap_in > band_in,
-        difficult: difficult_capped(state, terrain, attacker, gap_in, from, to, rules_epoch, true),
+        difficult: difficult_capped(state, terrain, who, gap_in, from, to, rules_epoch, true),
     };
     // Where the members move by their own rules, the one with the fewest clauses against him answers, also where all have one distance.
-    let own = who.iter().filter(|_| crate::model_allowance::by_member(state, attacker, rules_epoch)).map(|&m| clauses(band.of(m), own_gap_in(state, m, victim, rules_epoch), geom::centre(&state.positions[m])));
-    own.min_by_key(|c| (c.out_of_band, c.difficult)).unwrap_or_else(|| clauses(band.far_in, gap_in, from))
+    let own = who.iter().filter(|_| crate::model_allowance::by_member(state, attacker, rules_epoch)).map(|&m| clauses(m, band.of(m), own_gap_in(state, m, victim, rules_epoch), geom::centre(&state.positions[m])));
+    own.min_by_key(|c| (c.out_of_band, c.difficult)).unwrap_or_else(|| clauses(attacker, band.far_in, gap_in, from))
 }
 
 /// The gap from the models of `member` alone, a squad or a joined Hero, to `victim` in inches.
@@ -155,11 +153,14 @@ pub(crate) fn member_charges(state: &State, statics: &[UnitStatic], board: Optio
     crate::model_allowance::members(state, attacker, epoch).into_iter().map(|m| (m, own_gap_in(state, m, victim, epoch), own_charge_in(state, statics, board, m, victim))).collect()
 }
 
-/// How far the charge of `u` at `victim` goes. Of a unit whose members move each by their own rules it is `u`'s own way as the charge itself
-/// counts it, what this target and this `board` add included (`sim::landing_charge_in`); of everybody else `charge_band_in`.
+/// How far the charge of `u` at `victim` goes, as the charge itself counts it: what this target and this `board` add included
+/// (`sim::landing_charge_in`). Below `PENDING_EPOCH_CHARGE_COUNT` that held only where the members move each by their own rules; of
+/// everybody else `charge_band_in`.
 pub(crate) fn own_charge_in(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, u: usize, victim: usize) -> f64 {
     let epoch = statics.get(state.roster.profile[u]).map_or(0, |s| s.rules_epoch);
-    if !crate::model_allowance::by_member(state, u, epoch) { return charge_band_in(state, statics, u, victim); }
+    if !crate::model_allowance::by_member(state, u, epoch) && !rule_on(epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) {
+        return charge_band_in(state, statics, u, victim);
+    }
     melee_shroud_charge_in(crate::sim::landing_charge_in(statics, state, board, u, victim, epoch), state, statics, victim)
 }
 
