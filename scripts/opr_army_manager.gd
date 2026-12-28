@@ -1935,6 +1935,7 @@ func _create_unit_model(unit: OPRApiClient.OPRUnit, player_color: Color, name_su
 		# Use sqrt for gentler scaling: 60mm base gets ~1.37x height, not 1.875x
 		var scale_factor = sqrt(base_radius / 0.016)  # Gentler scaling
 		var body_height = (0.025 + randf() * 0.005) * scale_factor
+		wrapper.set_meta("stand_in_height", body_height)
 		var body_mesh = CylinderMesh.new()
 		# Body width relative to base - slightly narrower for larger bases
 		var body_width_ratio = lerp(0.5, 0.35, clampf((base_radius - 0.016) / 0.03, 0.0, 1.0))
@@ -2014,6 +2015,7 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 
 	# Get base dimensions from saved properties
 	var base_is_oval: bool = props.get("base_is_oval", false)
+	var base_is_square: bool = bool(props.get("base_is_square", false))
 	var base_width: float = props.get("base_width_mm", 32) * 0.001
 	var base_depth: float = props.get("base_depth_mm", 32) * 0.001
 	var base_size_round: int = props.get("base_size_round", 32)
@@ -2024,15 +2026,15 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 	# Natural base = the saved OPR-suggested size; the model mesh is fitted to THIS, not to the
 	# Tough-enlarged base (no scale creep). The enlarged base drives only ring/collision (+ tokens
 	# and measuring, which re-derive it from Tough).
-	var natural_base_long_mm: int = max(int(props.get("base_width_mm", 32)), int(props.get("base_depth_mm", 32))) if base_is_oval else base_size_round
-	var natural_base_short_mm: int = min(int(props.get("base_width_mm", 32)), int(props.get("base_depth_mm", 32))) if base_is_oval else base_size_round
+	var natural_base_long_mm: int = max(int(props.get("base_width_mm", 32)), int(props.get("base_depth_mm", 32))) if base_is_oval or base_is_square else base_size_round
+	var natural_base_short_mm: int = min(int(props.get("base_width_mm", 32)), int(props.get("base_depth_mm", 32))) if base_is_oval or base_is_square else base_size_round
 	var fit_to_base: bool = bool(props.get("base_from_tough", false))
 	var base_long_mm: int = natural_base_long_mm
 	var per_model_override_mm: int = model_base_long_mm(base_long_mm, model_tough, int(props.get("base_stock_tough", 0)))
 	if per_model_override_mm > base_long_mm:
 		var ratio := float(per_model_override_mm) / float(maxi(1, base_long_mm))
 		base_long_mm = per_model_override_mm
-		if base_is_oval:
+		if base_is_oval or base_is_square:
 			base_width = clampf(int(props.get("base_width_mm", 32)) * ratio, 20.0, 150.0) * 0.001
 			base_depth = clampf(int(props.get("base_depth_mm", 32)) * ratio, 20.0, 150.0) * 0.001
 		else:
@@ -2046,7 +2048,6 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 
 	# Create the base (save/load + MP restore path): same treatment as the import path — terrain top +
 	# black beveled rim + (solo only) affiliation ring. Unit size travels in unit_properties["size"].
-	var base_is_square: bool = bool(props.get("base_is_square", false))
 	var unit_size: int = int(props.get("size", 1))
 	_build_model_base(wrapper, base_is_oval, base_is_square, base_width, base_depth, base_radius,
 		player_color, BaseDecor.should_ring(unit_size))
@@ -2116,7 +2117,8 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 	# Fallback: Create placeholder body if no GLB model found
 	if not use_glb_model:
 		var scale_factor = sqrt(base_radius / 0.016)
-		var body_height = (0.025 + randf() * 0.005) * scale_factor
+		var body_height = float(props["stand_in_height"]) if props.has("stand_in_height") else (0.025 + randf() * 0.005) * scale_factor
+		wrapper.set_meta("stand_in_height", body_height)
 		var body_mesh = CylinderMesh.new()
 		var body_width_ratio = lerp(0.5, 0.35, clampf((base_radius - 0.016) / 0.03, 0.0, 1.0))
 		body_mesh.top_radius = base_radius * body_width_ratio
@@ -2154,14 +2156,18 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 
 		model_height = body_height + head_radius * 2 + hover_lift
 
-	# Add collision shape
-	var collision_radius = max(base_width, base_depth) / 2.0 if base_is_oval else base_radius
 	var total_height = 0.003 + model_height
 	var collision = CollisionShape3D.new()
-	var shape = CylinderShape3D.new()
-	shape.radius = collision_radius
-	shape.height = total_height
-	collision.shape = shape
+	if base_is_square:
+		var box_shape = BoxShape3D.new()
+		box_shape.size = Vector3(base_width, total_height, base_depth)
+		collision.shape = box_shape
+	else:
+		var collision_radius = max(base_width, base_depth) / 2.0 if base_is_oval else base_radius
+		var shape = CylinderShape3D.new()
+		shape.radius = collision_radius
+		shape.height = total_height
+		collision.shape = shape
 	collision.position.y = total_height / 2
 	wrapper.add_child(collision)
 
@@ -2604,6 +2610,24 @@ func set_game_phase(phase: int) -> void:
 ## touched here — there is no round 0), so this just opens the round. No-op if already playing.
 func start_game() -> void:
 	set_game_phase(GamePhase.PLAYING)
+
+
+## Permanent Delete removes the host alone. Unlike a last casualty there is
+## no tray to rejoin on revival. Release the Hero at its current world pose.
+func retire_regiment(host: GameUnit) -> void:
+	var regiment := regiments.get(host.unit_id) as Regiment
+	if regiment == null:
+		return
+	regiments.erase(host.unit_id)
+	if is_instance_valid(regiment.tray):
+		var tray := regiment.tray as RegimentTray
+		tray.release_absent_members()
+		if object_manager != null:
+			object_manager.deselect_object(tray)
+		tray.queue_free()
+	for hero in host.get_attached_heroes():
+		hero.unit_properties["attached_to"] = null
+	host.unit_properties["attached_heroes"] = []
 
 
 ## A confirmed replacement retires just this seat. Models live under the

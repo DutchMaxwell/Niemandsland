@@ -32,7 +32,7 @@ fn the_one_number_is_the_reaching_members() {
     for (squad, hero, front, gap) in [(&[][..], &["Fast"][..], 1, 13.0), (&["Fast"], &[], 0, 13.0), (&["Fast"], &[], 1, 12.5)] {
         let (st, _, vs) = asked(squad, hero, front, gap, NEW);
         let fast = usize::from(squad.is_empty());
-        assert_eq!((vs.charge_band, vs.gap), (16.0, Some(crate::gate::own_gap_in(&st, fast, 2))), "squad {squad:?}, Hero {hero:?}");
+        assert_eq!((vs.charge_band, vs.gap), (16.0, Some(crate::gate::own_gap_in(&st, fast, 2, NEW))), "squad {squad:?}, Hero {hero:?}");
     }
 }
 
@@ -48,11 +48,11 @@ fn a_declaration_is_judged_member_by_member() {
     assert!(!clauses(&st, own(12.0, 16.0)).out_of_band, "the Hero in front pays with his sixteen");
     assert!(clauses(&st, own(12.0, 12.0)).out_of_band);
     // the squad stands beside the Hero, so its own gap is a little more than the unit's 13 inches
-    let far = crate::gate::own_gap_in(&st, 0, 2);
+    let far = crate::gate::own_gap_in(&st, 0, 2, NEW);
     assert!(far > 13.1, "{far}");
     assert!(clauses(&st, own(13.05, 12.0)).out_of_band, "the squad pays its own gap, not the Hero's");
     assert!(!clauses(&st, own(far, 12.0)).out_of_band);
-    let near = crate::gate::own_gap_in(&st, 1, 2);
+    let near = crate::gate::own_gap_in(&st, 1, 2, NEW);
     assert!((near - 13.0).abs() < 1e-4 && clauses(&st, 12.0.into()).out_of_band && !clauses(&st, near.into()).out_of_band);
 }
 
@@ -127,5 +127,25 @@ fn a_table_of_distances_names_exactly_the_living_members() {
     }
     for (fallen, u, epoch) in [(Some(1), 0, NEW), (None, 0, NEW - 1), (None, 2, NEW)] {
         assert_eq!(read(fallen, u, &[(u, 12.0)], epoch), Ok((12.0, 0)), "its own entry is its number: {u} at {epoch}, fallen {fallen:?}");
+    }
+}
+
+#[test]
+fn joined_charge_gap_follows_the_oval_facing_the_hero() {
+    let (mut st, mut statics, _) = asked(&[], &[], 1, 12.6, NEW);
+    st.command_epoch = NEW;
+    let mut list = st.profiles.list.clone();
+    list[2].base_shape = "oval".into();
+    list[2].base_w_mm = 70.0;
+    list[2].base_d_mm = 105.0;
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    st.positions[2][0][0] = 12.6 * IN2M + st.radii[1][0] + 0.035;
+    Rc::make_mut(&mut st.radii)[2][0] = 0.035_f64.hypot(0.0525);
+    (statics[1].versatile_reach_charge_in, statics[1].melee) = (Some(2.0), statics[0].melee.clone());
+    for (angle, bonus) in [(0.0, 2.0), (std::f64::consts::FRAC_PI_2, 0.0)] {
+        st.base_turns = Rc::new(vec![vec![], vec![], vec![angle], vec![]]);
+        let vs = charge_vs(&statics, &st, 0, 2, 12.0, NEW);
+        assert_eq!(vs.versatile, bonus);
+        assert_eq!(vs.gap.unwrap() > 12.0, bonus > 0.0);
     }
 }

@@ -523,6 +523,9 @@ var deployment_flip_check: CheckBox = null
 var _start_game_button: Button = null
 var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
 var _new_board_asked := {}   # New board online: the board this table proposed, until the other table answers
+var _proposals := 0          # how many times this table has asked for Rules automation: each names its number, and so does its answer; the newest is the open one
+var _rules_asked_id := 0     # the number of the rules proposal whose card is open here
+var _rules_accepted := []    # the last one this table agreed to: [its sender, its number]
 var _vanguard := VanguardPlacement.new(self)   # a player's free placement after deploying (deployment only)
 var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
@@ -4108,7 +4111,7 @@ func attacked_unit_drag_refused(unit: GameUnit, _distance_in := 0.0, check_only 
 	if unit == null or opr_army_manager == null \
 			or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING or CoreActivation.replacing(unit):
 		return false   # #3872 / 29e-2a: placing the rest after a fall or a push is no move - End measures the 1 in
-	if CoreActivation.result_pending(self, unit):
+	if CoreActivation.result_pending(self, unit) or (CoreActivation.cut_fight(self, unit) and CoreActivation.last_move_only(self, unit)):
 		return true
 	# One-core P3 step 34 (N2 b): a move-path unit's drop inside its open activation is re-checked by the core at the
 	# declared mode. A unit that already shot this round keeps the shot lock below.
@@ -13159,20 +13162,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				object_manager.begin_rotation_capture()
 			_is_group_rotating = true
 			get_viewport().set_input_as_handled()
-		# Snap the WHOLE selection to the nearest 90° facing (Ctrl+R). Born as the AoF:R
-		# regiment pivot aid (v3.5.1 p.8 "Pivoting" — the four cardinal facings are the
-		# natural snap targets); extended to every selectable (maintainer 2026-07-20:
-		# units, single models and terrain want the same quick alignment). The player
-		# decides whether a snap is a legal pivot; this is a quick-alignment aid.
+		# Snap each movable piece to the nearest quarter turn.
 		elif event.keycode == KEY_R and event.ctrl_pressed and not event.shift_pressed:
-			object_manager.begin_rotation_capture()
-			var snapped: int = 0
-			for obj in object_manager.get_selected_objects():
-				if obj is Node3D and is_instance_valid(obj):
-					obj.rotation.y = RegimentTray.nearest_quarter_turn(obj.rotation.y)
-					snapped += 1
-			object_manager.commit_rotation_capture()
-			if snapped > 0:
+			if object_manager.snap_selected_rotation():
 				AudioManager.play_sfx(AudioManager.SFXType.MODEL_PLACE)
 			get_viewport().set_input_as_handled()
 		# Undo (Ctrl+Z)
@@ -13223,6 +13215,7 @@ func _redo() -> void:
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	if undo_manager.can_redo_for(my_peer):
 		undo_manager.redo_for(my_peer)
+		CoreActivation.tell_step(self)   # a turn made again is a step like the first time
 
 
 ## Deletes every currently selected object as one undoable action (Delete key).
@@ -13748,7 +13741,8 @@ func propose_rules_automation() -> bool:
 		return false
 	_rules_proposal_pending = true
 	_rules_agreement_mode = 1
-	network_manager.send_command("propose_rules_automation", {})
+	_proposals += 1
+	network_manager.send_command("propose_rules_automation", {"id": _proposals})
 	_start_rules_agreement_timer()
 	_update_rules_chip()
 	return true
@@ -13788,11 +13782,17 @@ func _on_rules_agreement_timeout() -> void:
 
 
 ## A peer asks to turn Automatic on: one plain confirm card; the answer decides.
-func _on_rules_proposal(from_peer: int) -> void:
+func _on_rules_proposal(from_peer: int, id := 0) -> void:
 	if network_manager == null or not network_manager.is_multiplayer_active():
 		return
+	_rules_asked_id = id   # asked again while the card is open: its answer goes to the newer proposal
 	if _rules_agreement_card != null and is_instance_valid(_rules_agreement_card):
-		return
+		if from_peer == _rules_proposer_peer:
+			_start_rules_agreement_timer()
+			return
+		var older := _rules_agreement_card   # another player asks: the card that names them takes its place
+		_rules_agreement_card = null
+		older.resolve(false)
 	_rules_agreement_mode = 2
 	_rules_proposer_peer = from_peer
 	_rules_proposal_serial += 1
@@ -13851,17 +13851,23 @@ func _on_rules_agreement_response(accept: bool, from_peer: int) -> void:
 		_rules_proposal_timer.stop()
 	_rules_agreement_mode = 0
 	if accept:
-		network_manager.send_command("confirm_rules_automation", {})   # first: the turn that follows counts in an Automatic room only
+		# First: the turn that follows counts in an Automatic room only.
+		network_manager.send_command("confirm_rules_automation", {"id": _rules_asked_id}, from_peer)
+		_rules_accepted = [from_peer, _rules_asked_id]
 		_apply_rules_automatic_agreed()
 	else:
-		network_manager.send_command("decline_rules_automation", {})
+		network_manager.send_command("decline_rules_automation", {"id": _rules_asked_id}, from_peer)
 		_log_rules_line("%s did not agree — rules stay manual" % _peer_display_name(from_peer))
 
 
-## The proposer's side of the agreement.
-func _on_rules_agreement_confirmed(_from_peer: int) -> void:
-	if not _rules_proposal_pending:
-		return   # a confirm without our own proposal is ignored (bare Automatic on the wire, rule 1.4)
+## The proposer's side of the agreement. An answer counts for the proposal it names, while that one is open. A Yes to an
+## older one, or to none (bare Automatic on the wire, rule 1.4), turns nothing on here, and the table that gave it goes back,
+## unless it has agreed to a newer one by then.
+func _on_rules_agreement_confirmed(from_peer: int, id := 0) -> void:
+	if not _rules_proposal_pending or id != _proposals:
+		if opr_army_manager.rules_automation == RulesAutomation.Level.MANUAL:
+			network_manager.send_command("sync_rules_automation", {"level": RulesAutomation.Level.MANUAL, "yes": id}, from_peer)
+		return
 	_rules_proposal_pending = false
 	_rules_agreement_mode = 0
 	if _rules_proposal_timer != null:
@@ -13870,7 +13876,9 @@ func _on_rules_agreement_confirmed(_from_peer: int) -> void:
 	_update_rules_chip()
 
 
-func _on_rules_agreement_declined(from_peer: int) -> void:
+func _on_rules_agreement_declined(from_peer: int, id := 0) -> void:
+	if not _rules_proposal_pending or id != _proposals:
+		return
 	_rules_proposal_pending = false
 	_rules_agreement_mode = 0
 	if _rules_proposal_timer != null:
@@ -14631,6 +14639,7 @@ func _setup_battle_log() -> void:
 		radial_menu_controller.unit_activated.connect(_on_solo_human_activated)
 		radial_menu_controller.unit_deactivated.connect(_cancel_table_coordinate)
 		radial_menu_controller.unit_deactivated.connect(_on_mark_taken_back)
+		radial_menu_controller.unit_deactivated.connect(func(gu: GameUnit) -> void: CoreActivation.forget_end(self, gu))
 		radial_menu_controller.unit_activated.connect(func(gu) -> void: CoreActivation.close_session(self, gu.unit_id))   # one-core P3 step 36
 
 
@@ -15071,7 +15080,8 @@ func _on_trails_dropped(moves: Array, undoable: bool = false) -> void:
 	# #162: a new drop expires every earlier take-back (one-step undo — the previous
 	# unit's activation moved on, per the grilled commit boundary), then arms this one.
 	if undoable and undo_manager != null and not takeback.is_empty():
-		undo_manager.expire_move_takebacks()
+		# Keep the turns just committed by this same drag.
+		undo_manager.expire_move_takebacks("", drop_id)
 		var peer: int = network_manager.get_my_peer_id() if network_manager != null else 0
 		for unit_id in takeback:
 			var tb: Dictionary = takeback[unit_id]
@@ -15846,13 +15856,15 @@ func _on_player_left(peer_id: int) -> void:
 	_release_owner_waiters_after_flush(peer_id)
 	_drop_streams_after_flush(peer_id)
 	_end_rules_proposal_after_flush(peer_id)
+	CoreActivation.wait_for_lost(self)
 	var player_count = network_manager.connected_peers.size()
 	if network_manager.is_host:
 		network_status_label.text = "Hosting (%d players)" % player_count
 	# 3.5: in an Automatic online room the side on turn keeps the token when its player drops —
 	# the table waits (the off-turn gate already blocks the other player), and the host says so.
-	if _online_turn_room() and _turn_is_host() and _slot_for_peer(peer_id) > 0 and _slot_for_peer(peer_id) == _hotseat_side_on_turn():
-		_log_rule_event(BattleLog.Category.GENERAL, "P%d dropped while on turn — the table waits" % _slot_for_peer(peer_id), true)
+	# The network manager has freed the seat by now: an empty seat on turn is the one that dropped.
+	if _online_turn_room() and _turn_is_host() and _solo_peer_for_slot(_hotseat_side_on_turn()) in [0, peer_id]:
+		_log_rule_event(BattleLog.Category.GENERAL, "P%d dropped while on turn — the table waits" % _hotseat_side_on_turn(), true)
 	# Always clean THIS transport id's presence. A stale late close AFTER a rebind is a
 	# no-op here, because _on_peer_remapped already freed the old id's avatar/cursor and
 	# re-keyed presence to the new id; a genuine departure is cleaned correctly. (The
@@ -16137,6 +16149,8 @@ func _on_relay_reconnecting() -> void:
 ## session cleanly with a clear message.
 func _on_relay_reconnect_failed(reason: String) -> void:
 	_solo_release_owner_waiters()   # #1867: the link is gone — every pending owner wait ends
+	if network_manager != null and network_manager.is_host:
+		CoreActivation.settle_all(self)
 	_is_reconnecting = false
 	push_warning("[Network] Reconnect failed: %s" % reason)
 	GameMenu.set_status(network_status_label, "Reconnect failed (%s)" % reason, HouseStyle.TONE_DANGER)
@@ -17117,6 +17131,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		var attempt := int(payload.get("attempt", 0))
 		if network_manager.table_number.stands(_from_peer, attempt):
 			print("[StateSync] The table of peer %d stands (attempt %d)" % [_from_peer, attempt])
+			CoreActivation.settle_cut(self, network_manager.slot_for_peer(_from_peer), false)
 	elif type == "sync_ai_slots" and payload is Dictionary \
 			and (payload as Dictionary).get("slots") is Array \
 			and _from_peer == 1 and not _turn_is_host():
@@ -17148,6 +17163,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		_redeploy_setup.apply_remote(self, payload, _from_peer)
 	elif type == "activation_check" and payload is Dictionary:
 		CoreActivation.on_check(self, payload, _from_peer)   # one-core P3 step 51 (N6 b)
+	elif type == "activation_start" and payload is Dictionary:
+		CoreActivation.on_start_told(self, payload, network_manager.slot_for_peer(_from_peer))
 	elif type == "activation_mismatch" and payload is Dictionary:
 		CoreActivation.on_mismatch(self, payload, _from_peer)   # one-core P3 step 52 (O13 (b))
 	elif type == "correct_unit_activated" and payload is Dictionary:
@@ -17166,17 +17183,18 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "session_ended":
 		_on_peer_session_ended.call_deferred(_from_peer)   # deferred: it closes the socket being polled
 	elif type == "sync_rules_automation" and payload is Dictionary:
-		_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
+		if not payload.has("yes") or [_from_peer, payload["yes"]] == _rules_accepted:   # it takes back that Yes and no newer one
+			_on_sync_rules_automation((payload as Dictionary).get("level"), _from_peer)
 	elif type == "restore_rules_automation" and _from_peer == 1:
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
 	elif type.ends_with("_new_board") and payload is Dictionary:
 		on_board_command(type, payload, _from_peer)   # New board online
-	elif type == "propose_rules_automation":
-		_on_rules_proposal(_from_peer)
-	elif type == "confirm_rules_automation":
-		_on_rules_agreement_confirmed(_from_peer)
-	elif type == "decline_rules_automation":
-		_on_rules_agreement_declined(_from_peer)
+	elif type == "propose_rules_automation" and payload is Dictionary:
+		_on_rules_proposal(_from_peer, int(payload.get("id", 0)))
+	elif type == "confirm_rules_automation" and payload is Dictionary:
+		_on_rules_agreement_confirmed(_from_peer, int(payload.get("id", 0)))
+	elif type == "decline_rules_automation" and payload is Dictionary:
+		_on_rules_agreement_declined(_from_peer, int(payload.get("id", 0)))
 	elif type == "request_next_round":
 		# 3.3b: a guest asked the host to advance — only the host runs the end-round path, then
 		# broadcasts sync_round_advance for the guests to apply.
@@ -17336,7 +17354,9 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	state["coop_table"] = solo_coop_table
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
 	_number_full_table(state, [peer_id])
+	CoreActivation.wait_for_table(self, peer_id, state["attempt"])
 	state["ambush_placing"] = _ambush_placing
+	state["open_start"] = CoreActivation.told_start(network_manager.slot_for_peer(peer_id))
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
 		state["roll_off"] = _roll_off.result
@@ -17384,7 +17404,7 @@ func _number_full_table(state: Dictionary, peers: Array) -> void:
 ## hands nothing over. `table_gone` is false for the host's join or rejoin, which sends the same table: the other table's
 ## questions stand, what this table asked ends with its actions. `clear_marks` is true for a table that is gone (a load,
 ## Clear Table, the host's load) and for a guest's first join from an own table; a rejoin to the same table keeps its marks.
-func _end_play_on_replaced_table(table_gone := true, clear_marks := true) -> void:
+func _end_play_on_replaced_table(table_gone := true, clear_marks := true, told_start := {}) -> void:
 	if undo_manager != null: undo_manager.clear()
 	if table_gone and network_manager != null:
 		if not network_manager.follows_a_host():
@@ -17401,7 +17421,7 @@ func _end_play_on_replaced_table(table_gone := true, clear_marks := true) -> voi
 	if not (_solo_model_pick.is_empty() and CoreActivation.push_pick.is_empty() and CoreActivation.replace_pick.is_empty()):
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
-	CoreActivation.note_cut(self, table_gone)
+	CoreActivation.note_cut(self, table_gone, told_start)
 	CoreActivation.reset_all(self)
 	for unit in opr_army_manager.get_all_game_units():
 		unit.deactivate()
@@ -17470,7 +17490,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	var table_gone := bool(state.get("table_replaced", false)) or other_table   # the host's load, seen or missed
 	var clear_marks := table_gone or _joining_new_table   # a first join replaces an own table; a rejoin keeps the same one
 	_joining_new_table = false
-	_end_play_on_replaced_table(table_gone, clear_marks)
+	_end_play_on_replaced_table(table_gone, clear_marks, state.get("open_start", {}))
 	_ambush_placing = int(state.get("ambush_placing", 0))
 	# The table is the host's now, not the lessons' own board.
 	_tutorial_table = false
@@ -17496,7 +17516,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# Download every army's models up front in ONE batch (like the live army-complete path)
 	# so a late-joiner sees real 3D models, not placeholder bodies.
 	if opr_army_manager != null and opr_army_manager.model_library != null:
-		var join_specs: Array = []
+		var join_specs: Array = ScenarioLoader.model_specs(state)
 		for ud in state.get("game_units", []):
 			var jp: Dictionary = ud.get("unit_properties", {})
 			var jf: String = jp.get("faction_folder", "")
@@ -17576,7 +17596,6 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		unit_dock.rebuild()
 	save_manager.end_restore(restore_gen)
 	_full_table_build = -1
-	network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
 	network_manager.broadcast_peer_busy(false)  # join load done — release the other peers' gate
 
 	_army_panel.done("join")
@@ -17596,6 +17615,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 		_set_rules_manual_logged("the online room")
 	if arrival == _states_arrived:   # a newer state waits or builds: written before this way back, so that one ends with it
 		CoreActivation.restart_cut(self)
+		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
 	if state.has("match_over"):   # the match ended while this guest was away
 		_finish_match_once(str(state["match_over"]))
 
@@ -20831,6 +20851,10 @@ func _init_radial_menu() -> void:
 		_on_trails_dropped(moves, true))
 	# Preserve the prior moved_round in the take-back before the drop stamps its new value.
 	object_manager.selection_dropped.connect(_on_units_dropped)
+	# Online the host counts each step of a guest's activation: a release, a turn, an undo.
+	object_manager.selection_dropped.connect(func(_moves: Array) -> void: CoreActivation.tell_step(self))
+	object_manager.rotation_committed.connect(func(_nodes: Array[Node3D]) -> void: CoreActivation.tell_step(self))
+	undo_manager.action_undone.connect(func(_what: String) -> void: CoreActivation.tell_step(self))
 	# A unit marked Activated is DONE for the round — its trail's job ends with it,
 	# and every open take-back expires (#162: the next activation began).
 	if radial_menu_controller.has_signal("unit_activated"):
@@ -20867,7 +20891,7 @@ func _init_radial_menu() -> void:
 	model_auras.name = "ModelAuras"
 	add_child(model_auras)
 	radial_menu_controller.model_deleted.connect(_on_model_removed_stain)
-	radial_menu_controller.unit_deleted.connect(_on_unit_removed_stain)
+	radial_menu_controller.unit_deleted.connect(_on_unit_deleted)
 
 	# Connect object manager's right-click signal to open the menu
 	object_manager.context_menu_requested.connect(_on_context_menu_requested)
@@ -20953,12 +20977,24 @@ func _on_model_removed_stain(model: ModelInstance) -> void:
 	_spawn_stain_for_model(model)
 
 
-## A whole unit was deleted (local or, via unit_deleted re-emit, remote): stain each model.
-func _on_unit_removed_stain(game_unit: GameUnit) -> void:
+## Both tables receive this before retirement, while the Hero still belongs to the block.
+func _on_unit_deleted(game_unit: GameUnit) -> void:
 	if game_unit == null:
 		return
 	for model in game_unit.models:
 		_spawn_stain_for_model(model)
+	if not opr_army_manager.regiments.has(game_unit.unit_id) or not CoreActivation.session_open(game_unit.unit_id):
+		return
+	if not _solo_i_own_unit(game_unit):
+		CoreActivation.close_session(self, game_unit.unit_id)
+		return
+	game_unit.activate(1)
+	radial_menu_controller.activation_committed.emit(game_unit)
+	CoreActivation.close_session(self, game_unit.unit_id)
+	if network_manager:
+		network_manager.broadcast_unit_activation(game_unit)
+	await hotseat_record_activation(unit_owner_slot(game_unit.unit_properties))
+	radial_menu_controller.unit_activated.emit(game_unit)
 
 
 ## Leave a blood pool (infantry) or oil pool + fires (vehicle) where `model` stood, sized to
@@ -21001,6 +21037,8 @@ func _stain_is_vehicle(props: Dictionary) -> bool:
 
 ## Called when a remote peer changes unit activation
 func _on_remote_activation_updated(game_unit: GameUnit) -> void:
+	if game_unit != null:
+		CoreActivation.forget_end(self, game_unit)
 	if game_unit != null and not game_unit.is_activated:
 		_cancel_table_coordinate(game_unit)
 		_on_mark_taken_back(game_unit)

@@ -163,7 +163,7 @@ func test_a_start_sends_the_round_mark_and_one_log_line() -> void:
 	_net.wire.clear()
 	await _main.radial_menu_controller.card_start_activation(u)
 	assert_bool(CoreActivation.session_open(u.unit_id)).override_failure_message("no session").is_true()
-	assert_array(_names()).override_failure_message("frames: %s" % [_names()]).is_equal(["sync_unit_property", "sync_log_event"])
+	assert_array(_names()).override_failure_message("frames: %s" % [_names()]).is_equal(["sync_unit_property", "activation_start", "sync_log_event"])
 	assert_array(_args("sync_unit_property")).is_equal([[u.unit_id, "activation_started_round", _main.opr_army_manager.current_round]])
 	assert_array(_sent_lines()).is_equal(["Rifles begins its activation."])
 	assert_bool(u.is_activated).is_false()
