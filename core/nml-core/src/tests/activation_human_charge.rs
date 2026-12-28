@@ -1289,7 +1289,7 @@ fn marked_parry_answer_is_refused_for_another_roll_faces() {
     };
     assert!(matches!(refused, ActStep::Refused { index, ref reason } if index == 2 && reason.contains("this answer belongs to another Parry roll")),
         "another roll's mark is refused at its entry, got {refused:?}");
-    assert!(!asked.iter().any(|k| *k == "defense"), "a wrong mark is refused before any save die is asked: {asked:?}");
+    assert!(!asked.contains(&"defense"), "a wrong mark is refused before any save die is asked: {asked:?}");
     assert!(matches!(parry_run_faces(&units, &st, [6, 1], vec![answer]), ActStep::Done { .. }), "the roll's own mark resolves");
 }
 
