@@ -148,6 +148,12 @@ fn charge(ranks: Option<u8>) -> ActStep {
     assert_eq!([b.centre[0], b.centre[2]].map(|v| (v * 1e6).round()), start.map(|v| (v * 1e6).round()), "the start");
     st.positions[0].truncate(4);
     st.alive[0] = 4;
+    drop_and_charge(st, b, end, ranks)
+}
+
+/// The activation of `st`'s unit 0: its block, read as `b` at the start, dropped as `end` with `ranks` named in the pose,
+/// then the Charge on unit 1.
+fn drop_and_charge(st: State, b: crate::regiment::Block, end: crate::regiment::Block, ranks: Option<u8>) -> ActStep {
     let at: Vec<[f64; 3]> = st.positions[0].iter().map(|&p| end.to_world(b.to_local(p))).collect();
     let pose = BlockPose { anchor: end.to_world([0.0, b.half_extents[1]]), facing_rad: end.facing_rad, ranks };
     let statics = vec![crate::unit::UnitStatic { name: "Block".into(), ..Default::default() }];
@@ -180,6 +186,25 @@ fn a_charge_that_loses_a_rank_on_the_way_still_lands_and_fights() {
     assert!(lines.iter().any(|t| t == "Pivot: Block turns 45 degrees (up to 90)"), "{lines:?}");
     let ActStep::Done { lines, .. } = charge(None) else { panic!("the charge stands: {:?}", charge(None)) };
     assert!(lines.iter().any(|t| t.text == "Pivot: Block turns 48 degrees (up to 90)"), "no number");
+}
+
+/// Twenty models five wide turn a quarter on the spot and charge 11.6" of their 12", then three of their four ranks are
+/// gone. Read one rank deep the same end would lie 13" away: the landing needs the number too, or no side is hit.
+#[test]
+fn a_charge_at_the_end_of_its_band_lands_on_its_side_after_three_ranks_are_lost() {
+    let mut st = super::charge_placed::duel(20, 5, [0.0, 14.5], 270.0);
+    st.wounds[0] = vec![1; 20];
+    Rc::make_mut(&mut st.radii)[0] = vec![BASE / 2.0; 20];
+    let b = crate::regiment::block(&st, 0).expect("a block");
+    let end = crate::regiment::Block { centre: [0.0, 0.0, BASE + b.half_extents[1]], facing_rad: std::f64::consts::PI, ..b };
+    st.positions[0].truncate(5);
+    st.alive[0] = 5;
+    st.wounds[0].truncate(5);
+    Rc::make_mut(&mut st.radii)[0].truncate(5);
+    let step = drop_and_charge(st, b, end, Some(4));
+    let ActStep::Done { lines, .. } = step else { panic!("the charge stands: {step:?}") };
+    let lines: Vec<String> = lines.into_iter().map(|l| l.text).collect();
+    assert!(lines.iter().any(|t| t == "Charge: Block hits Block in the FRONT"), "{lines:?}");
 }
 
 /// The ranks a pose naming `named` is read with: `alive` of `n` guards five wide, with a Hero on a `hero` base who is
