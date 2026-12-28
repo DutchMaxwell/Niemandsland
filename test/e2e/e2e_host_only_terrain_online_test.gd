@@ -710,7 +710,17 @@ func test_a_joining_guest_gates_old_gestures_until_the_host_table_arrives() -> v
 	await _key(KEY_L)
 	assert_bool(hill.get_meta("locked", false)).override_failure_message("fixture: L did not lock the ruin").is_true()
 	assert_array(om.get_selected_objects()).override_failure_message("fixture: L kept the selection").is_empty()
-	assert_bool(om._is_dragging).override_failure_message("fixture: L ended the drag").is_true()
+	assert_bool(om._is_dragging).override_failure_message("fixture: L kept the drag").is_false()
+	assert_vector(hill.global_position).override_failure_message(
+		"L did not put the dragged ruin back").is_equal_approx(start, Vector3.ONE * 0.0001)
+	var dragged := _terrain(Vector3(-0.3, 0.0, 0.1), 556)
+	var dragged_start := dragged.global_position
+	om.select_objects([dragged])
+	om._start_dragging(camera.unproject_position(dragged_start))
+	assert_bool(om._is_dragging).override_failure_message("fixture: no second drag was held").is_true()
+	om._update_drag(camera.unproject_position(dragged_start + Vector3(0.15, 0.0, 0.10)))
+	assert_float(dragged.global_position.distance_to(dragged_start)).override_failure_message(
+		"fixture: the second dragged ruin did not move").is_greater(0.02)
 	_t.net.wire.clear()
 
 	_join_as_guest(false)
@@ -718,9 +728,11 @@ func test_a_joining_guest_gates_old_gestures_until_the_host_table_arrives() -> v
 	assert_object(_t.main._peer_busy_banner).override_failure_message("the guest role showed no busy banner").is_not_null()
 	assert_bool(om._is_dragging).override_failure_message("the guest role kept the held drag").is_false()
 	assert_bool(om.turn_is_held()).override_failure_message("the guest role kept a held turn").is_false()
+	assert_vector(dragged.global_position).override_failure_message(
+		"the gate did not put the dragged ruin back").is_equal_approx(dragged_start, Vector3.ONE * 0.0001)
+	assert_bool(dragged.has_meta("drag_lift")).override_failure_message("the gate left the ruin lifted").is_false()
 	assert_vector(hill.global_position).override_failure_message(
-		"the gate did not put the deselected dragged ruin back").is_equal_approx(start, Vector3.ONE * 0.0001)
-	assert_bool(hill.has_meta("drag_lift")).override_failure_message("the gate left the ruin lifted").is_false()
+		"the gate moved the locked ruin").is_equal_approx(start, Vector3.ONE * 0.0001)
 	assert_float(hill.rotation.y).override_failure_message("the guest role changed the ruin's facing").is_equal_approx(0.3, 0.0001)
 	assert_bool(_t.main.is_radial_menu_open()).override_failure_message(
 		"the guest role left the radial menu open").is_false()
