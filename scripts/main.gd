@@ -566,6 +566,7 @@ var _reconnect_failure_shown: bool = false
 ## player_id -> { army_name, expected, units: Array, objects: Array }.
 var _incoming_armies: Dictionary = {}
 const ARMY_LOCK_REASON := "Armies are locked once deployment starts. Start a new game to change armies."
+const COOP_WATCHER_MSG := "This game is two players against NACHTMAHR. You are watching."
 ## player_id -> army name of a REMOTE army (its armies[] slot holds null here); the left panel's "AI plays P<n>" row reads it.
 var _remote_army_names: Dictionary = {}
 ## Inactivity window (seconds) a guest waits between remote army-import RPCs before it gives up.
@@ -880,11 +881,14 @@ func _ready() -> void:
 	# Set army_manager reference on NetworkManager for unit state sync
 	network_manager.army_manager = opr_army_manager
 	network_manager.table_rebuilding = func() -> bool: return save_manager != null and save_manager.is_restore_in_flight()
+	network_manager.seat_held_by_ai = func(s: int) -> bool: return s == 3 and is_coop_table() and solo_ai_slots.has(3)
+	network_manager.seat_is_watcher = func(s: int) -> bool: return is_coop_table() and s > 3
 
 	# Initialize OPR Import Dialog
 	opr_import_dialog = OPRImportDialog.new()
 	get_tree().root.add_child(opr_import_dialog)
 	opr_import_dialog.import_to_table = _on_opr_army_imported
+	opr_import_dialog.third_seat_offered = _can_seat_coop_ai
 	opr_import_dialog.army_manager = opr_army_manager
 	opr_import_dialog.hide()
 
@@ -5301,12 +5305,15 @@ func _solo_phase_start(i: int, owed: int) -> void:
 
 
 ## The human phase panel: which phase, how many units are still owed.
-func _solo_phase_panel() -> void:
+func _solo_phase_panel(handoff: bool = false) -> void:
 	var phases: Array = _solo_deploy_fsm["phases"]
 	var i: int = int(_solo_deploy_fsm["phase_i"])
-	_solo_deploy_ui_show("Phase %d of %d (%s, %s): deploy %d more unit(s) inside the marked zone, then ✓ for each." % [
+	var line := "Phase %d of %d (%s, %s): deploy %d more unit(s) inside the marked zone, then ✓ for each." % [
 		i + 1, phases.size(), str((phases[i] as Array)[0]), str((phases[i] as Array)[1]),
-		int(_solo_deploy_fsm["phase_left"])], "✓ Unit placed", func() -> void: _solo_deploy_human_done_one())
+		int(_solo_deploy_fsm["phase_left"])]
+	if handoff and is_coop_table():
+		_log_rule_event(BattleLog.Category.GENERAL, line, false)
+	_solo_deploy_ui_show(line, "✓ Unit placed", func() -> void: _solo_deploy_human_done_one())
 
 
 ## D8a: the catalog's reserve rules ({} = none): `who` ("both"/"attacker"/"defender"), `arrive_on`,
@@ -5557,15 +5564,27 @@ func _solo_deploy_show_human_turn(handoff: bool = false) -> void:
 	if handoff:
 		_solo_deploy_fsm.merge({"handoff_units": (_solo_deploy_fsm.get("ai_placed", []) as Array).duplicate(), "ai_placed": [], "handoff_seq": int(_solo_deploy_fsm.get("handoff_seq", 0)) + 1}, true)
 	if _solo_deploy_fsm.has("phases"):   # D7a: the phase panel, never the one-for-one alternation text
-		_solo_phase_panel()
+		_solo_phase_panel(handoff)
 		return
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
 	var ai_left: int = solo_controller.deploy_pending() if phase == "main" else solo_controller.deploy_scouts_pending()
 	var what := "one unit" if phase == "main" else "one SCOUT unit (%s)" % solo_scout_band_words()
+	var coop := is_coop_table()
 	if ai_left > 0:
-		_solo_deploy_ui_show("Your turn: place %s on your side, then hand over.\n(NACHTMAHR has %d left.)" % [what, ai_left], "✓ Unit placed", func() -> void: _solo_deploy_human_done_one(), "No units left — NACHTMAHR deploys the rest", func() -> void: _solo_deploy_human_out())
+		var line := "Your side's turn: one of you places %s, then hand over." % what if coop \
+			else "Your turn: place %s on your side, then hand over." % what
+		if coop and handoff:
+			_log_rule_event(BattleLog.Category.GENERAL, line, false)
+		_solo_deploy_ui_show("%s\n(NACHTMAHR has %d left.)" % [line, ai_left], "✓ Unit placed",
+			func() -> void: _solo_deploy_human_done_one(),
+			"No units left — NACHTMAHR deploys the rest", func() -> void: _solo_deploy_human_out())
 	else:
-		_solo_deploy_ui_show("NACHTMAHR is done — place your remaining %s.\nThen close the phase." % ("units" if phase == "main" else "scouts"), "✓ Done — close the phase", func() -> void: _solo_deploy_human_out())
+		var rest := "units" if phase == "main" else "scouts"
+		var done_line := "NACHTMAHR is done. Place your side's remaining %s, then close the phase." % rest if coop \
+			else "NACHTMAHR is done — place your remaining %s.\nThen close the phase." % rest
+		if coop and handoff:
+			_log_rule_event(BattleLog.Category.GENERAL, done_line, false)
+		_solo_deploy_ui_show(done_line, "✓ Done — close the phase", func() -> void: _solo_deploy_human_out())
 
 
 func _solo_deploy_human_done_one() -> void:
@@ -5704,8 +5723,9 @@ func _solo_deploy_ai_turn(alone: bool) -> void:
 	if alone:
 		var prev: int = (solo_controller._deploy_alt.get("placed", []) as Array).size()
 		var n: int = solo_controller.deploy_remaining_main() if phase == "main" else solo_controller.deploy_remaining_scouts()
-		if n > 0 and battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys its remaining %d unit(s)%s" % [n, (" (scouts)" if phase == "scout" else "")], true)
-		if n > 0: (_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array((solo_controller._deploy_alt.get("placed", []) as Array).slice(prev).map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
+		if n > 0:
+			_log_rule_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys its remaining %d unit(s)%s" % [n, (" (scouts)" if phase == "scout" else "")], true)
+			(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append_array((solo_controller._deploy_alt.get("placed", []) as Array).slice(prev).map(func(u: Variant) -> String: return (u as GameUnit).get_name()))
 		_solo_log_deploy_no_room()
 		_solo_deploy_phase_advance(solo_controller.ai_slot)
 		return
@@ -5714,7 +5734,9 @@ func _solo_deploy_ai_turn(alone: bool) -> void:
 		_solo_log_vanguard_notes()
 		_solo_log_deploy_no_room()
 		_solo_focus_on_unit(unit)
-		if battle_log != null: battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys %s — your turn" % unit.get_name(), true)
+		_log_rule_event(BattleLog.Category.GENERAL,
+			"NACHTMAHR deploys %s" % unit.get_name() if is_coop_table()
+			else "NACHTMAHR deploys %s — your turn" % unit.get_name(), true)
 		(_solo_deploy_fsm.get_or_add("ai_placed", []) as Array).append(unit.get_name())
 	_solo_deploy_phase_advance(solo_controller.ai_slot)
 
@@ -17995,6 +18017,24 @@ func _apply_ui_theme() -> void:
 ## OPR Army Forge Integration
 ## ============================================================================
 
+func _can_seat_coop_ai() -> bool:
+	return network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host \
+		and network_manager.slot_has_human_peer(1) and network_manager.slot_has_human_peer(2) \
+		and not network_manager.slot_has_human_peer(3) \
+		and not solo_ai_slots.has(1) and not solo_ai_slots.has(2)
+
+
+func _refuse_unoffered_third_seat(slot: int) -> bool:
+	if slot != 3 or _can_seat_coop_ai() \
+			or (network_manager != null and network_manager.is_multiplayer_active() and network_manager.get_my_player_slot() == 3):
+		return false
+	var message := "Player 3 is only offered to the host when two human players are seated."
+	_solo_show_toast(message)
+	if battle_log != null:
+		battle_log.log_event(BattleLog.Category.GENERAL, message)
+	return true
+
+
 ## Open OPR import dialog
 func _on_import_opr_army() -> void:
 	# Pre-select the player assignment to the slot you joined as (e.g. 2nd player
@@ -18008,6 +18048,9 @@ func _on_import_opr_army() -> void:
 		if network_manager.get_my_player_slot() <= 0:
 			await network_manager.slot_assigned
 		slot = maxi(1, network_manager.get_my_player_slot())
+	if is_coop_table() and slot > 3:
+		_solo_show_toast(COOP_WATCHER_MSG)
+		return
 	opr_import_dialog.set_player(slot)
 	opr_import_dialog.show()
 
@@ -18018,6 +18061,8 @@ func _load_ai_opponent_list(file: String, slot: int, list_label: String) -> void
 	# #196 final gate (a peer may have joined since the setup chose this seat).
 	if network_manager != null and network_manager.slot_has_human_peer(slot):
 		_solo_show_toast("P%d is a connected human player — NACHTMAHR stays out" % slot)
+		return
+	if _refuse_unoffered_third_seat(slot):
 		return
 	if opr_army_manager != null and ArmyReplaceConfirm.occupied(opr_army_manager.armies, slot) \
 			and not await ArmyReplaceConfirm.ask(opr_army_manager.armies, slot):
@@ -18064,6 +18109,11 @@ func _army_replace_locked(slot: int) -> bool:
 
 func _army_import_allowed(player_id: int) -> bool:
 	if copy_refuses():
+		return false
+	if is_coop_table() and player_id > 3:
+		_solo_show_toast("This game is two players against NACHTMAHR. You are watching.")
+		return false
+	if _refuse_unoffered_third_seat(player_id):
 		return false
 	if network_manager != null and network_manager.is_multiplayer_active() and not network_manager.may_create_units_for_slot(player_id):
 		var message := "Cannot import an army for another player's seat (P%d)." % player_id
@@ -18183,20 +18233,21 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	_refresh_solo_panel()
 	var spawned = await opr_army_manager.spawn_army(army)
 	save_manager.end_restore(import_gen)
-	network_manager.broadcast_peer_busy(false)  # load done — release the other peer's gate
 	print("Spawned %d models for army '%s' on Player %d's tray" % [spawned.size(), army.name, player_id])
 	_army_panel.done(panel_holder)
 	_ready_asked_again = ""   # whatever it asked for: a new list needs a Ready of its own
 	_update_game_phase_ui()
 	if army.game_system_abbrev == "aofr" and spawned.is_empty():
+		network_manager.broadcast_peer_busy(false)
 		return   # The table or this seat was cleared during the import.
 
 	# Auto-create buff tokens for the army's special rules (auras / re-rolls / +1-−1), synced.
 	_auto_create_buff_tokens(army)
 
-	# Sync to other peers if in multiplayer
+	# Sync to other peers if in multiplayer (header leaves synchronously before peer_busy clears).
 	if network_manager.is_multiplayer_active():
 		_broadcast_army_import(army, spawned)
+	network_manager.broadcast_peer_busy(false)  # load done — header is already on the wire ahead of this
 
 
 ## Scan a freshly imported army's special rules and auto-define the matching buff tokens so a
@@ -18302,6 +18353,10 @@ func _broadcast_army_import(army: OPRApiClient.OPRArmy, spawned_models: Array[No
 ## Receive an army header from a remote peer — keep the old tray, open the same loading overlay
 ## as a self-import, and start buffering the incoming units (built all at once on complete).
 func _on_remote_army_header(player_id: int, army_name: String, unit_count: int) -> void:
+	if is_coop_table() and player_id > 3:
+		_solo_show_toast(COOP_WATCHER_MSG)
+		network_manager.army_is_over(player_id, false)
+		return
 	_is_army_syncing = true  # pause our presence broadcasts while we build the incoming army (Fix A)
 	print("[ArmySync] Header: '%s' — expecting %d units (player_id=%d)" % [army_name, unit_count, player_id])
 	_incoming_armies[player_id] = {"army_name": army_name, "expected": unit_count, "units": [], "objects": [],
@@ -18370,6 +18425,8 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 	var reason := ""
 	if not _army_stream_complete(buf) or (units.is_empty() and _army_seat_taken(player_id)):
 		reason = "Incomplete army import. Ask the other player to import again."
+	elif is_coop_table() and player_id > 3:
+		reason = COOP_WATCHER_MSG
 	elif _army_replace_locked(player_id):
 		reason = ARMY_LOCK_REASON
 	if not reason.is_empty():
@@ -19294,12 +19351,16 @@ func _refresh_solo_panel() -> void:
 	# The difficulty ladder (grill 25.09.2026): the grade picker sits in the AI seat's row — the one slot
 	# the controller plays — and only where the AI runs (solo, or the co-op host).
 	var mp: bool = network_manager != null and network_manager.is_multiplayer_active()
+	var watcher: bool = mp and is_coop_table() and network_manager.get_my_player_slot() > 3
 	for pid in ai_pids:
 		var cb := CheckButton.new()
 		var seat_name := _solo_army_name(int(pid))
 		cb.text = "AI plays P%d — %s" % [int(pid), seat_name if not seat_name.is_empty() else _remote_seat_label(int(pid))]
 		cb.button_pressed = solo_ai_slots.has(int(pid))
 		cb.focus_mode = Control.FOCUS_NONE
+		if watcher:
+			cb.disabled = true
+			cb.tooltip_text = COOP_WATCHER_MSG
 		cb.toggled.connect(_on_solo_ai_toggled.bind(int(pid)))
 		solo_panel_box.add_child(cb)
 		if solo_ai_slots.has(int(pid)) and int(pid) == _solo_ai_slot() \
@@ -19343,9 +19404,9 @@ func _refresh_solo_panel() -> void:
 	CitedHints.bind(deploy_btn, "%s: the roll-off winner picks a table edge. Follow the mission's deployment phases or alternate one unit each, winner first. Scouts follow. The roll-off winner takes round 1's first turn.", _hint_cite())
 	deploy_btn.focus_mode = Control.FOCUS_NONE
 	deploy_btn.pressed.connect(_on_solo_deploy_pressed)
-	# Maintainer MP test: the guided deployment is a solo-game flow — in a multiplayer room
-	# it is not offered (players deploy freely, alternating by their own agreement).
-	deploy_btn.visible = network_manager == null or not network_manager.is_multiplayer_active()
+	# Guided deployment runs offline and for the host when NACHTMAHR holds a seat online.
+	deploy_btn.visible = network_manager == null or not network_manager.is_multiplayer_active() \
+		or (network_manager.is_host and not solo_ai_slots.is_empty())
 	solo_panel_box.add_child(deploy_btn)
 	GameMenu.section(solo_panel_box)
 
@@ -19391,7 +19452,17 @@ func _on_solo_grade_selected(grade: String) -> void:
 func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> void:
 	if player_id <= 0 or (ask_peer == 0 and _solo_request_ai_seat(pressed, player_id)):
 		return
-	if ask_peer > 0 and save_manager != null and save_manager.is_restore_in_flight():
+	if ask_peer > 0 and is_coop_table() and _slot_for_peer(ask_peer) > 3:
+		network_manager.send_command("ask_ai_seat", {"refused": COOP_WATCHER_MSG}, ask_peer)
+		return
+	var busy: bool = (save_manager != null and save_manager.is_restore_in_flight()) \
+		or (network_manager != null and network_manager.is_any_remote_peer_busy()) \
+		or _is_army_syncing or not _incoming_armies.is_empty()
+	if ask_peer == 0 and busy and network_manager != null and network_manager.is_multiplayer_active():
+		_solo_show_toast("An army is currently loading — try again once it finishes")
+		_refresh_solo_panel.call_deferred()
+		return
+	if ask_peer > 0 and busy:
 		network_manager.send_command("ask_ai_seat", {"refused": "An army is currently loading — try again once it finishes"}, ask_peer)
 		return
 	# #196 — a slot a connected human occupies can never be handed to NACHTMAHR.
@@ -19852,7 +19923,11 @@ func _deployment_gate_refuses_start() -> bool:
 	if _aura_picks_before_deployment() != null:
 		_solo_show_toast("Finish aura picks before starting the game.")
 		return true
+	var checks_ai: bool = (slot < 0 or (_online_ai_room() and _turn_is_host())) and not solo_ai_slots.is_empty()
 	var left := _units_still_on_tray(slot)
+	if slot >= 0 and checks_ai:
+		for ai_pid in solo_ai_slots:
+			left.append_array(_units_still_on_tray(int(ai_pid)))
 	if left.is_empty():
 		var stuck := _deployment_impossible(slot)
 		if not stuck.is_empty():
@@ -19878,7 +19953,7 @@ func _deployment_gate_refuses_start() -> bool:
 		return false
 	var message: String
 	var detail: String
-	if slot < 0 and not solo_ai_slots.is_empty():
+	if checks_ai:
 		var human := []
 		var opponent := []
 		for unit in left:
