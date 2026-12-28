@@ -5167,15 +5167,16 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 ## has already moved the tray, so replay those from the original pose.
 static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, walk: Dictionary, landing := false) -> Dictionary:
 	var last: Variant = _drop_snapshot(s, -1).row
-	if not landing and last != null and _block_drop_pose(main, gu) != last.pose: return _table_changed(gu)
-	if not landing and last == null and not s.start_trays.any(func(row: Array) -> bool:
-		return row[0] == s.block_tray and row[1].is_equal_approx(s.block_tray.global_position) \
-			and is_zero_approx(angle_difference(row[2], s.block_tray.rotation.y))
-	): return _table_changed(gu)
 	var core: Object = main.solo_controller._core_node_ready()
+	var old: Dictionary = core.plain_of(int(s.handle)).units
+	# Closing ranks after a loss moves the centre but keeps the front midpoint.
+	var start: Dictionary = old[gu.unit_id]
+	var pose := _block_drop_pose(main, gu)
+	if not landing and (pose.is_empty() or (last != null and pose != last.pose)): return _table_changed(gu)
+	if not landing and last == null and (not pose.anchor.is_equal_approx(BattleSim._vec3_of(start.anchor)) \
+			or not is_zero_approx(angle_difference(start.facing, pose.facing))): return _table_changed(gu)
 	var fresh := capture_sc(main.solo_controller, func(plain: Dictionary) -> void:
 		if not landing and last == null: return
-		var old: Dictionary = core.plain_of(int(s.handle)).units
 		for id in [gu.unit_id] + old[gu.unit_id].attached:
 			for field in ["positions", "anchor", "facing"]:
 				if plain.units.has(id) and old[id].has(field): plain.units[id][field] = old[id][field]
