@@ -95,6 +95,22 @@ fn each_bearer_has_the_reach_of_its_rule() {
     }
 }
 
+/// The line of a refused landing names the member whose reach is too short, not the first who goes; a blocked place is not a matter of reach.
+#[test]
+fn a_refused_landing_names_whose_reach_it_is() {
+    for (rules, at, said) in [(["Ethereal", "Teleport"], 4.0, "ah: Teleport keeps its position - the landing is past its reach"), (["Teleport", "Ethereal"], 4.0, "a: Teleport keeps its position - the landing is past its reach"),
+        (["Teleport"; 2], 4.0, "a: Teleport keeps its position - the landing is past its reach"), (["Ethereal", "Teleport"], 2.0, "a: Ethereal keeps its position - the landing is blocked or out of range")] {
+        let (st, statics) = unit(rules, NEW);
+        let c = centre(&st, 0);
+        let mut table = TeleportClearance { radius: 0.01, ..Default::default() };
+        table.add_model(TeleportObstacle { centre: [((c[0] + 2.0) * IN2M) as f32, (c[1] * IN2M) as f32], radius: 0.01, own: false, reserve: false, aircraft: false, target: false });
+        let space = Input::TeleportSpace { from: [(c[0] * IN2M) as f32, 0.0, (c[1] * IN2M) as f32], table, who: vec![] };
+        let intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some([(c[0] + at) * IN2M, c[1] * IN2M]) };
+        let ActStep::Done { state, lines, .. } = step_activation(&statics, &st, "a", &open_ground(), seams(NEW), &[Input::Begin, space, intent], true) else { panic!("done") };
+        assert_eq!((went(&st, &state), lines.into_iter().filter(|l| l.rule == "teleport").map(|l| l.text).collect::<Vec<_>>()), ([0.0; 2], vec![said.to_string()]), "{rules:?}, {at} inches");
+    }
+}
+
 /// 5.3 inches: past the others and beside the one at their far end.
 fn set_down_far(bearer: usize, aside: f64) -> [f64; 2] { beside(bearer, aside, 4.7) }
 
@@ -149,10 +165,19 @@ fn a_bearer_is_measured_from_his_own_place() {
         let (after, lines) = set_down(&on, ADVANCE, 0, from_squad, &["ah"], NEW);
         assert_eq!(went(&on.0, &after).map(|x| x > 0.0), [false, lands], "{lines:?}");
     }
+    // so is a Hero who is left alone, whatever point the table sends as his start
+    let mut alone = on;
+    (alone.0.alive[0], alone.0.positions[0]) = (0, vec![]);
+    for (hop, lands) in [(2.9, true), (3.2, false)] {
+        let space = Input::TeleportSpace { from: [((hero[0] + 1.0) * IN2M) as f32, 0.0, (hero[1] * IN2M) as f32], table: TeleportClearance { radius: 0.01, ..Default::default() }, who: vec![] };
+        let intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some([(hero[0] + hop) * IN2M, hero[1] * IN2M]) };
+        let ActStep::Done { state, .. } = step_activation(&alone.1, &alone.0, "a", &open_ground(), seams(NEW), &[Input::Begin, space, intent], true) else { panic!("done") };
+        assert_eq!(went(&alone.0, &state)[1] > 0.0, lands, "{hop} inches");
+    }
     // who stands nowhere has no place to be measured from
-    let mut lost = on.0.clone();
+    let (mut lost, statics) = unit(["Teleport"; 2], NEW);
     lost.positions[1].clear();
-    assert_eq!(crate::placement::bearers(&on.1, &lost, 0, ADVANCE, seams(NEW)).iter().map(|b| b.0).collect::<Vec<_>>(), [0]);
+    assert_eq!(crate::placement::bearers(&statics, &lost, 0, ADVANCE, seams(NEW)).iter().map(|b| b.0).collect::<Vec<_>>(), [0]);
 }
 
 /// A lent Teleport is used up by the placement, and the battle log still names it for everybody it set down.
@@ -235,11 +260,13 @@ fn a_joint_placement_ends_inside_the_shorter_reach() {
 /// After its own exit a declared Rush is an Advance, so Teleport reaches three inches and no trail may end further off; with and without a Hero.
 #[test]
 fn after_an_exit_the_reach_is_that_of_an_advance() {
-    for joined in [true, false] {
-        for (rule, exited, epoch, hop, ok) in [("Teleport", true, NEW, 5.0, false), ("Teleport", true, NEW, 2.9, true), ("Teleport", false, NEW, 5.0, true),
+    for (joined, system) in [(true, "gf"), (false, "aof"), (false, "gff"), (true, "aofs")] {
+        let big = ["gf", "aof"].contains(&system); // the skirmish games keep the reach of the Rush
+        for (rule, exited, epoch, hop, ok) in [("Teleport", true, NEW, 5.0, !big), ("Teleport", true, NEW, 2.9, true), ("Teleport", false, NEW, 5.0, true),
             ("Ethereal", true, NEW, 5.0, true), ("Teleport", true, NEW - 1, 5.0, true)] {
             let (mut st, statics) = unit([rule; 2], epoch);
             if !joined { (st.attached, st.attached_to) = (Rc::new(vec![vec![]; st.units()]), Rc::new(vec![None; st.units()])); }
+            Rc::get_mut(&mut st.profiles).unwrap().list.iter_mut().for_each(|p| p.game_system = system.into());
             (st.teleport_used[0], st.teleport_used[1]) = (true, joined);
             let from: Vec<[f64; 3]> = (0..if joined { 2 } else { 1 }).flat_map(|u: usize| st.positions[u].clone()).collect();
             let at = from.iter().map(|p| [p[0] + (4.0 + hop) * IN2M, p[1], p[2]]).collect();
@@ -250,7 +277,7 @@ fn after_an_exit_the_reach_is_that_of_an_advance() {
             t.push(Input::Intent { kind: RUSH, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None });
             let answer = step_activation(&statics, &st, "a", &open_ground(), seams(epoch), &t, true);
             let off = matches!(&answer, ActStep::Refused { reason, .. } if reason == "trail does not match the placed model");
-            assert_eq!((off, matches!(answer, ActStep::Done { .. })), (!ok, ok), "joined {joined}, {rule}, exited {exited}, {hop} inches at {epoch}: {answer:?}");
+            assert_eq!((off, matches!(answer, ActStep::Done { .. })), (!ok, ok), "{system}, joined {joined}, {rule}, exited {exited}, {hop} inches at {epoch}: {answer:?}");
         }
     }
 }
@@ -268,6 +295,11 @@ fn a_surviving_hero_starts_afresh() {
     let (after, lines) = set_down(&game, HOLD, 1, [3.0, 0.0], &[], NEW);
     assert_eq!((went(&game.0, &after), lines.len(), marked(&game.0, &after)), ([0.0, 3.0], 1, vec!["a".to_string()]), "{lines:?}");
     assert!(!after.teleport_used[1], "the unit bears the mark, as for every Hero who is left alone");
+    // named or not named: nobody is set down for the fallen squad or for a stranger
+    for (who, goes) in [(vec!["ah"], true), (vec!["a"], false), (vec!["b"], false), (vec!["ah", "a"], false)] {
+        let (after, lines) = set_down(&game, HOLD, 1, [3.0, 0.0], &who, NEW);
+        assert_eq!((went(&game.0, &after)[1] > 0.0, lines[0].ends_with("not everybody named for it may use it now")), (goes, !goes), "named {who:?}: {lines:?}");
+    }
     for (marks, epoch, ok) in [([false, true], NEW, false), ([true, false], NEW, true), ([true, true], NEW, true), ([false, true], NEW - 1, true)] {
         let (st, statics) = on(marks, epoch);
         let p = st.positions[1][0];

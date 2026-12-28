@@ -4656,10 +4656,10 @@ pub(crate) fn teleport_beat(
         None => (None, None),
     };
     if !rule_on(seams.rules_epoch, EPOCH_8_PLANNER_MENU) { return false; }
-    let each = crate::start_rolls::asks_each(next, si, seams.rules_epoch);
+    let (own, each) = (crate::start_rolls::each_for_himself(next, si, seams.rules_epoch), crate::start_rolls::asks_each(next, si, seams.rules_epoch));
     let mut bearers = crate::placement::bearers(statics, next, si, action.kind, seams);
-    // the player may have named those who go; the others stay
-    let named: Vec<&str> = action.traced.iter().flatten().filter(|t| each && t.tag == crate::placement::CHOSEN).filter_map(|t| t.unit.as_deref()).collect();
+    // the player may have named those who go; the others stay. Also who is left alone goes only when he is the one that is named.
+    let named: Vec<&str> = action.traced.iter().flatten().filter(|t| own && t.tag == crate::placement::CHOSEN).filter_map(|t| t.unit.as_deref()).collect();
     let stranger = named.iter().any(|k| bearers.iter().all(|b| next.key(b.0) != *k));
     if !named.is_empty() && !stranger { bearers.retain(|b| named.contains(&next.key(b.0))); }
     // Named before the placement uses up a lent rule: after it nobody has it any more.
@@ -4681,11 +4681,15 @@ pub(crate) fn teleport_beat(
     if let (Some([x, z]), Some(tray)) = (action.teleport, tray.as_deref_mut()) {
         if let Some((origin, table)) = tray.feed().and_then(|f| f.teleport_space.as_deref()) {
             let p = [x as f32, z as f32];
-            let origin = if each { from } else { *origin }; // each bearer is measured from where he stands himself
-            if !teleport_candidate_in_range(cap_in, origin, [p[0], 0.0, p[1]]) || !table.allows(p) {
+            let origin = if own { from } else { *origin }; // each bearer is measured from where he stands himself
+            let near = teleport_candidate_in_range(cap_in, origin, [p[0], 0.0, p[1]]);
+            if !near || !table.allows(p) {
+                // set down together they go as far as the shorter reach: the line names whose it is
+                let least = bearers.iter().position(|b| b.1 == cap_in).filter(|_| each && !near);
+                let (name, rule, why) = least.map_or((name, rule, "blocked or out of range"), |k| (who[k].1, who[k].2, "past its reach"));
                 tray.say(|| LogLine {
                     rule: "teleport", category: Category::General, side: next.player[si], detail: None,
-                    text: format!("{name}: {rule} keeps its position - the landing is blocked or out of range"),
+                    text: format!("{name}: {rule} keeps its position - the landing is {why}"),
                 });
                 return false;
             }

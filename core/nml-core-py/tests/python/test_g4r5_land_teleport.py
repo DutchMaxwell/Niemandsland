@@ -102,3 +102,57 @@ def test_the_members_the_record_names_are_set_down_and_nobody_else():
         assert srg.placed_units(plain, dict(act, traced=traced)) == went
         moved = srg.shift(plain, srg.placed_units(plain, dict(act, traced=traced)), 0.05, 0.0)["units"]
         assert [k for k in ("a", "ah") if moved[k] != plain["units"][k]] == went
+
+
+def _with_rows(tmp_path: Path, act: int, names: list) -> Path:
+    """The fixture game with the rows a record writes behind the act line for everybody its reposition set down."""
+    shutil.copytree(FIXTURE / GAME, tmp_path / GAME)
+    f = tmp_path / GAME / "acts.jsonl"
+    rows = [json.dumps({"kind": "traced", "act": act, "tag": "placed", "faces": [], "plus": 0, "bonus_in": 0.0, "unit": k}) for k in names]
+    f.write_text("\n".join([*f.read_text().splitlines(), *rows]) + "\n")
+    return tmp_path / GAME
+
+
+def test_the_rows_of_a_file_reach_the_act_they_belong_to(tmp_path):
+    start, _later, key = _act(10)
+    game = _with_rows(tmp_path, 10, [key])
+    lines = srg.read_game(game)[1]
+    assert {a["act"]: [t["unit"] for t in a["pick"]["action"].get("traced") or []] for a in lines if a["pick"]["action"].get("traced")} == {10: [key]}
+    assert srg.placed_units({"units": start}, next(a for a in lines if a["act"] == 10)["pick"]["action"]) == [key]
+
+
+@pytest.mark.parametrize("mine", [True, False])
+def test_the_gate_sets_down_whom_the_file_names(capsys, tmp_path, mine):
+    """The unit named: the act is silent as it was. Somebody else named: this unit was not set down, so its volley is there again."""
+    _with_rows(tmp_path, 10, [_act(10)[2] if mine else "nobody_of_this_unit"])
+    f = tmp_path / GAME / "acts.jsonl"
+    rows = [json.loads(x) for x in f.read_text().splitlines()]
+    f.write_text("".join(json.dumps(r) + "\n" for r in rows if not (r.get("kind") == "played" and r["act"] != 10)))
+    srg.run(tmp_path, str(REPO), "table", 0, 99, True, sighting="model", movement=True, land=True)
+    assert ("BOTH-SILENT: 1/1" in capsys.readouterr().out) == mine
+
+
+def test_each_placed_member_lands_by_its_own_mark():
+    """The squad's landing, the Hero's, or the unit's mark for a Hero who is left alone; an old mark is none."""
+    at = lambda x: {"ledger": {"teleport": {"used": True, "to": f"({x}, 0.0)"}}}
+    start = {"a": {}, "ah": at(9)}
+    for went, later, want in [(["a", "ah"], {"a": at(1), "ah": at(2)}, ("a", (1.0, 0.0))), (["ah"], {"a": {}, "ah": at(2)}, ("ah", (2.0, 0.0))),
+                              (["ah"], {"a": at(1), "ah": at(9)}, ("ah", (1.0, 0.0))), (["ah"], {"a": {}, "ah": at(9)}, None), (["ah"], {}, None), ([], {"a": at(1)}, None)]:
+        assert srg.placement(start, later, went, "a") == want
+
+
+@pytest.mark.parametrize("named, went", [(["a"], ["a"]), (["ah"], ["ah"]), (["ah", "a"], ["a", "ah"]), ([], ["a", "ah"]), (["zz"], []), ([None], [])])
+def test_squad_and_hero_are_read_from_the_file_by_their_own_rows(tmp_path, named, went):
+    """The rows as the table writes them, each behind its act line. A roll in between and another act's row change nothing; an unknown member is
+    nobody of this unit."""
+    units = {"a": {"positions": [[0.0, 0.0, 0.0]], "attached": ["ah"]}, "ah": {"positions": [[0.1, 0.0, 0.0]]}}
+    line = {"kind": "act", "state": {"units": units}, "pick": {"action": {"unit": "a", "kind": 1}}}
+    row = lambda act, tag, unit: {"kind": "traced", "act": act, "tag": tag, "faces": [], "plus": 0, "bonus_in": 0.0, **({"unit": unit} if unit else {})}
+    rows = [{"kind": "header"}, {"kind": "auto", "act": 1}, line, row(2, "bounding_d3", "a"), *(row(2, "placed", k) for k in named), line, row(3, "placed", "ah")]
+    (tmp_path / "acts.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "dice.jsonl").write_text("")
+    (tmp_path / "arena_1.json").write_text(json.dumps({"dice_seed": 7}))
+    first, second = srg.read_game(tmp_path)[1]
+    assert (first["act"], second["act"]) == (2, 3)
+    assert srg.placed_units(first["state"], first["pick"]["action"]) == went
+    assert srg.placed_units(second["state"], second["pick"]["action"]) == ["ah"]
