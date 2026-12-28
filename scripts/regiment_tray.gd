@@ -9,6 +9,8 @@ extends StaticBody3D
 ## groups (measure tool, unit card, casualties still work); each gets a "regiment_tray"
 ## meta back-pointer so a click on a model can resolve to its tray for selection.
 
+signal landed
+
 # === Constants ===
 
 const GROUP := "regiment_tray"
@@ -395,6 +397,7 @@ static func broadcast_poses(net: Object, models: Array) -> void:
 	for tray: RegimentTray in trays_of(models):
 		var reg: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
 		if reg != null and reg.game_unit != null:
+			tray.landed.emit()
 			net.broadcast_regiment_pose(
 				reg.game_unit.unit_id, tray.stood.origin, tray.stood.basis.get_euler().y, tray.member_offsets()
 			)
@@ -415,6 +418,7 @@ func member_offsets() -> Array:
 ## local height kept. No re-form: the positions the rules core chose stand even where they are
 ## not the rank layout.
 func place_members(offsets: Array) -> void:
+	landed.emit()
 	var by_id := {}
 	for c in get_children():
 		if c is Node3D and c.has_meta(MEMBER_META) and c.has_meta("network_id"):

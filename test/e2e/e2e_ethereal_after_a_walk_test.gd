@@ -173,3 +173,24 @@ func test_a_walk_that_is_too_long_is_refused_for_its_length() -> void:
 	var said := _t.lines.filter(func(l: String) -> bool: return l.begins_with("Ethereal: "))
 	assert_array(said).has_size(1)
 	assert_str(said[0]).contains("the Advance allowance is 0.0")
+
+
+## A player is lost while the start asks for its landing: nobody can answer any more, so that start ends. It holds no autosave
+## back, no activation is open, and the unit starts again and is asked again.
+func test_a_start_ends_when_its_landing_is_cut_short() -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	var u := _ethereal_unit(1)
+	var over: Array = []
+	var press := func() -> void: over.append(await _t.main.core_activation_start(u))
+	press.call()
+	await _t.runner.simulate_frames(3)
+	assert_bool(_t.main.has_node("TeleportLanding")).override_failure_message("\n".join(_t.lines)).is_true()
+	assert_bool(CoreActivation.work_is_open()).is_true()
+	_t.main.network_manager.player_disconnected.emit(9)
+	await _t.runner.simulate_frames(3)
+	assert_array(over).override_failure_message("the start waits for ever").is_equal([true])
+	assert_bool(CoreActivation.work_is_open()).override_failure_message("it holds the autosave back").is_false()
+	assert_bool(CoreActivation.session_open(u.unit_id)).is_false()
+	SoloHarness.press_deploy_ui_button.call_deferred(_t.main, "Later")
+	assert_bool(await _t.start(u)).is_true()
+	assert_bool(CoreActivation.session_open(u.unit_id)).is_true()
