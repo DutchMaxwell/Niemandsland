@@ -14121,7 +14121,6 @@ func _end_rules_proposal_after_flush(peer_id: int) -> void:
 
 func _expire_waiting_table() -> void:
 	_states_arrived += 1   # a table still waiting for the army belongs to the lost connection
-	_end_army_panel("join")
 	if _roll_off != null:
 		_roll_off.discard_hold()
 
@@ -16010,6 +16009,7 @@ func _release_host_waits() -> void:
 		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
 	_end_connection_waits()
+	_end_army_panel("join")
 
 
 func _on_network_disconnected() -> void:
@@ -16463,6 +16463,7 @@ func _on_internet_disconnected() -> void:
 ## reclaim peer id 1 and re-sync state, instead of ending everyone's game on a Wi-Fi blip.
 func _on_relay_connection_lost() -> void:
 	_end_connection_waits()
+	_army_panel.done("join")   # Announce once below, after dropping interrupted transfers.
 	_is_reconnecting = true  # pause presence broadcasts until we're back (Fix A)
 	if save_manager:
 		save_manager.reset_restore_lock()  # a drop can strand an in-flight restore; don't deadlock the re-sync
@@ -16517,6 +16518,7 @@ func _on_relay_reconnect_failed(reason: String) -> void:
 func _on_host_paused() -> void:
 	if _full_table_build < 0 or save_manager.restore_superseded(_full_table_build):
 		_expire_waiting_table()   # an accepted table can finish, a waiting one needs a fresh push
+		_end_army_panel("join")
 	network_manager.cancel_army_replacement()
 	_drop_streams(false, 1)   # the host's half-sent army; its table is pushed again when it is back
 	_end_rules_proposal("The host's connection dropped before the rules question was answered")
