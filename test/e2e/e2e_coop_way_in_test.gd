@@ -381,7 +381,6 @@ func test_third_person_join_and_returning_seat_3_skip_coop_ai_seat_during_guide(
 	_fake.human_slots = [1, 2]
 	_fake.peer_to_slot = {1: 1, 42: 2}
 	_fake.slot_to_peer = {1: 1, 2: 42}
-	WayIn.set_next_slot(_fake, 3)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
 	_main.solo_ai_slots = {3: true}
 	_main.solo_coop_table = true
@@ -431,7 +430,6 @@ func test_third_person_join_and_returning_seat_3_skip_coop_ai_seat_during_guide(
 	_main.solo_ai_slots = {2: true}
 	_fake.peer_to_slot = {1: 1}
 	_fake.slot_to_peer = {1: 1}
-	WayIn.set_next_slot(_fake, 2)
 	var normal_slot := WayIn.resolve_token_slot(_fake, "normal-p2", 99)
 	assert_int(normal_slot).override_failure_message(
 		"ordinary non-co-op room must still hand AI seat 2 to a joining human").is_equal(2)
@@ -502,7 +500,6 @@ func test_only_seat_3_held_for_computer_seat_2_gives_way_to_first_and_returning_
 	_fake.human_slots = [1]
 	_fake.peer_to_slot = {1: 1}
 	_fake.slot_to_peer = {1: 1}
-	WayIn.set_next_slot(_fake, 2)
 	_main.solo_ai_slots = {2: true}
 	WayIn.pin_coop_from_host_setup(_main)   # real hosting path pins solo_coop_table!
 
@@ -565,7 +562,6 @@ func test_coop_watcher_excluded_from_ready_and_refused_import_and_remote_header(
 	_fake.validated_peers = {42: true}
 	_fake.peer_to_slot = {1: 1, 42: 2}
 	_fake.slot_to_peer = {1: 1, 2: 42}
-	WayIn.set_next_slot(_fake, 3)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
 	_main.solo_ai_slots = {3: true}
 	_main.solo_coop_table = true

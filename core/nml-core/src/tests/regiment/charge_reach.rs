@@ -230,3 +230,29 @@ fn a_unit_that_cannot_charge_is_told_why() {
     (st.positions[1], st.regiment[0]) = (target, None);
     assert_eq!(why(&st, Band::Normal(12.0)), "A: not a regiment block");
 }
+
+#[test]
+fn menu_block_charges_reach_the_offered_face_with_both_headings_intact() {
+    use crate::regiment_move::{charged_arc, trace::preview, Mode, Pose};
+    let terrain = crate::mv::step::tests::board(vec![]);
+    for (yaw, face) in [(180., Arc::Front), (90., Arc::FlankLeft), (-90., Arc::FlankRight)] {
+        let (st, us) = super::block_move::menu_table(9., yaw, &[]);
+        let rows = crate::menu::candidates(&st, &terrain, std::slice::from_ref(&us), 0);
+        let mut offered = false;
+        for row in rows.iter().filter(|c| c.kind == crate::sim::CHARGE) {
+            assert_eq!(row.charge.as_deref(), Some("b"));
+            assert_eq!(charged_arc(&st, 0, 2), Some(face));
+            let seams = crate::io::Seams { rules_epoch: st.command_epoch, ..Default::default() };
+            let end = preview(&st, 0, std::slice::from_ref(&us), &terrain, [36. * IN2M, 24. * IN2M], Mode::Charge, 0., &[], Some(2), seams).unwrap();
+            assert_eq!(end.reason, None, "target at {yaw} degrees");
+            let target = block(&st, 2).unwrap();
+            let final_target = end.target_pose.unwrap_or_else(|| Pose::from(&target));
+            assert!((final_target.facing_rad - target.facing_rad).sin().abs() < 1e-6);
+            assert!((final_target.facing_rad - target.facing_rad).cos() > 0.);
+            assert!(end.pose.facing_rad.abs() < 1e-6);
+            assert_eq!(crate::regiment::arc_of(&target, end.pose.centre), face);
+            offered = true;
+        }
+        assert!(offered, "no charge at {yaw} degrees");
+    }
+}

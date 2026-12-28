@@ -1623,7 +1623,7 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 		return option in ["use", "keep"] and options.has(option)
 	if kind == "post_melee" and id.ends_with(":target"):
 		return option == "auto" or options.has(option)
-	if kind in ["push_to", "push_replace", "post_melee", "mind_control"]:
+	if kind in ["push_to", "push_replace", "shaken_pivot", "post_melee", "mind_control"]:
 		return true   # a free answer (a spot or spots); the core referees it and refuses with the reason
 	if kind == "reanimation":
 		if option == "auto":
@@ -1708,6 +1708,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var max_us := 0
 	var r: Dictionary = {}
 	var requested := pending_choices(main, unit, transcript, h)
+	# At End the core substitutes a recorded hand turn for this question, including after a partial undo.
+	if AiActRecorder.rules_epoch >= 214 and not ai and _ending.has(unit.unit_id) and started_shaken(unit) \
+			and not main._solo_is_ai_unit(unit) and core.recovers_as_block(h, unit.unit_id):
+		requested.append("shaken_pivot:%s" % unit.unit_id)
 	var retry := {}
 	var probes: Array = resume.get("probes", requested).duplicate()   # an attack that goes on asks only what is still open
 	var move_kind := int(landed.get("move_kind", -1))
@@ -1799,7 +1803,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r["step"]) == "refused" and int(r["index"]) < transcript.size():
 			var bad: Dictionary = transcript[int(r["index"])]
 			var bad_kind := str(bad.get("id", "")).get_slice(":", 0)
-			if str(bad.get("t", "")) == "choice" and bad_kind in ["push_to", "push_replace", "post_melee", "wound_alloc", "mind_control"]:
+			if str(bad.get("t", "")) == "choice" and bad_kind in ["push_to", "push_replace", "shaken_pivot", "post_melee", "wound_alloc", "mind_control"]:
 				var why := str(r["reason"])
 				if bad_kind == "wound_alloc":   # the core's sentence is unit ids and slot numbers: say it by name
 					why = _alloc_refusal(main, str(bad["id"]))
@@ -1810,7 +1814,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 					_pullback_band_in = 0.0
 				main._log_rule_event(BattleLog.Category.COMBAT if bad_kind == "wound_alloc" else BattleLog.Category.MOVEMENT,
 					why, ai)
-				if bad_kind == "post_melee" and str(bad.option).begins_with("pose:"):
+				if bad_kind == "shaken_pivot" or (bad_kind == "post_melee" and str(bad.option).begins_with("pose:")):
 					retry[bad.id] = {"retry": {"option": bad.option, "reason": why}}
 				main._show_toast(why)
 				transcript.remove_at(int(r["index"]))
@@ -6629,12 +6633,12 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 
 
 ## The door's charge close-in sentence (GF / AoF 3.6 Charge Moves), worded as the melee's close-in line: for a charge
-## that closes in and ends before the melee. Empty when `closed` <= 0.
-static func charge_close_in_line(who: String, closed: int) -> String:
+## that closes in and ends before the melee; `band_in`: how far the charge might go. Empty when `closed` <= 0.
+static func charge_close_in_line(who: String, closed: int, band_in: float) -> String:
 	if closed <= 0:
 		return ""
-	return "%s: %d model%s close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)" % [
-		who, closed, "" if closed == 1 else "s"]
+	return "%s: %d model%s close in to base contact, or as close as possible (Charge: up to %.0f\"; Unit Coherency)" % [
+		who, closed, "" if closed == 1 else "s", band_in]
 
 
 ## Lands the core's legal answer `r` for `unit` (see `unit_move`); `record` false writes no `move` decision (the caller's
