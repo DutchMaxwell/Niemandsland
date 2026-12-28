@@ -5150,7 +5150,9 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 	var said: bool = named and s.get("overrun", false)
 	s.erase("pick_line")
 	var before: Array = s.get("said_drop", [])   # a line a drop said is not said again, by a further drag or by the step
-	s["said_drop"] = lines.map(func(l: Dictionary) -> String: return str(l["text"]))
+	# the naming says the overrun alone: what it keeps quiet (how the charge ends) is left for the step to say
+	s["said_drop"] = lines.filter(func(l: Dictionary) -> bool: return not named or str(l["rule"]) == "move_overrun" or str(l["text"]) in before) \
+		.map(func(l: Dictionary) -> String: return str(l["text"]))
 	for line in lines:
 		var rule := str(line["rule"])
 		if rule == "move_overrun": s["overrun"] = true
@@ -5169,6 +5171,13 @@ static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> Strin
 		"positions": PackedVector3Array(drops[-1]["positions"]), "target": target.unit_id}, true))
 	if bool(r.get("ok", false)): _say_drop(main, s, r["lines"], true)
 	return str(r.get("reason", ""))
+
+
+## AoF: Regiments v3.6.1, Charge Moves: a block with no way into contact may still declare its charge and ends short, so a
+## player's block that has placed its drop may name a target beyond the engage distance; `charge_target_refusal` answers.
+static func may_name_short(gu: GameUnit) -> bool:
+	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_CHARGE_ALIGN and _regiment_of(gu) != null \
+		and (_sessions.get(gu.unit_id, {}).get("transcript", []) as Array).any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
 
 
 ## Step 66 (MOVE_GAPS 5): per alive model of `gu` (get_alive_models() order) the path it walked this activation, as the
@@ -5598,8 +5607,8 @@ static func set_attacker(gu: GameUnit, charge: bool) -> void:
 ## a shot through its saves, which another table may roll. Nothing of the player begins while the computer acts either: each
 ## side would be judged on the board from before the other's losses. What the computer asks the player goes other ways.
 static func attack_pending(main) -> bool:
-	if AttackRecord.at_host:
-		main._show_toast("The host's table finishes your attack first.")
+	if AttackRecord.at_host or not settling.is_empty():   # at the host until the turn has moved on
+		main._show_toast("The host's table finishes your attack first." if AttackRecord.at_host else "Wait until the interrupted attack is settled.")
 		return true
 	# A spell waits for its dice on the same tray: an End under it took them, or closed the activation and lost the spell.
 	if _sessions.keys().any(func(id: String) -> bool: return cast_pending(main, main.opr_army_manager.get_game_unit_by_id(id))): return true
@@ -7417,6 +7426,7 @@ const CUT_WAIT_S := 25.0
 const BUILD_WAIT_S := 60.0   # the most a returned player's table may take, from the return of the link
 static var _lost_since: Dictionary = {}   # seat -> msec of that first loss
 enum { THERE, LOST, GONE }   # the player of a seat: their table stands, their link is broken, their time is over
+static var _hosts_loss: Dictionary = {}   # the seats whose time runs because of the host's own link
 static var settling: Dictionary = {}     # seat -> one of these, while `settle_cut` finishes its attack
 const AttackRecord := preload("res://scripts/solo/attack_record.gd")
 
@@ -7430,6 +7440,7 @@ static func note_cut(main, gone: bool, told := {}) -> void:
 		_told_starts = {}
 		_ended = {}
 		_lost_since = {}
+		_hosts_loss = {}
 		settling = {}
 		AttackRecord._kept = {}
 		return
@@ -7500,6 +7511,15 @@ static func wait_for_lost(main) -> void:
 			_wait_for_seat(main, seat)
 
 
+## The host's own link stands again. A player who was there when it broke has lost nothing: their time begins now, and it ends
+## for good when their table stands. For one who was lost before, the time has gone on.
+static func host_is_back(main) -> void:
+	for seat: int in _told_starts:
+		if main._solo_peer_for_slot(seat) != 0:
+			_lost_since[seat] = Time.get_ticks_msec()
+			_hosts_loss[seat] = true
+
+
 ## A second loss in the same activation does not start the time again.
 static func _wait_for_seat(main, seat: int) -> void:
 	var since: int = _lost_since.get_or_add(seat, Time.get_ticks_msec())
@@ -7528,6 +7548,8 @@ static func settle_all(main) -> void:
 static func settle_cut(main, seat: int, away: bool) -> void:
 	var s := told_start(seat)
 	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(s.get("unit", "")))
+	if _hosts_loss.erase(seat) and not away:
+		_lost_since.erase(seat)
 	if settling.has(seat):   # a time that is over stays over, also when they come back now
 		settling[seat] = GONE if away or settling[seat] == GONE else THERE
 		return
@@ -8029,7 +8051,7 @@ static func on_check(main, payload: Dictionary, from_peer: int) -> void:
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(id))
 		if gu != null:
 			units.append(gu)
-	var mine: Array = rows(units)
+	var mine: Array = main.save_manager.with_standing_block(rows.bind(units))
 	if late:   # step 52c: this table ended round `round_no` before the check came - compare that round's result
 		var by_id := ids.duplicate()
 		by_id.sort()
@@ -8101,6 +8123,10 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	if not applies(main) or actor == null or int(payload.get("retry", 0)) != 0 \
 			or not wins(main, actor.unit_id, int(payload.get("round", -1))):
 		return
+	main.save_manager.with_standing_block(_correct_activation.bind(main, actor, payload, from_peer))
+
+
+static func _correct_activation(main, actor: GameUnit, payload: Dictionary, from_peer: int) -> void:
 	var nm = main.network_manager
 	var theirs := {}
 	for r in (payload.get("rows") if payload.get("rows") is Array else []):
