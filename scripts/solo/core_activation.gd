@@ -4648,24 +4648,53 @@ static func _roll_start_inches(main, gu: GameUnit, s: Dictionary) -> void:
 	var round_no: int = main.opr_army_manager.current_round
 	var kept: Dictionary = gu.unit_properties.get("bounding_roll", {})
 	if int(kept.get("round", -1)) != round_no:
-		var d := bounding_roll(gu, (main.solo_controller as SoloController)._rng)
-		if d.is_empty():
-			return
-		kept = {"round": round_no, "in": float(d["inches"]), "rule": str(d["rule"])}
-		main._sync_unit_property(gu, "bounding_roll", kept)
-		var dice := ("%dD3" % int(d["dice"]) if int(d["dice"]) > 1 else "D3") + ("+%d" % int(d["plus"]) if int(d["plus"]) > 0 else "")
-		main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" of %s\" - every move band +%.0f\" this activation" % [
-			str(d["rule"]), rules_holder(gu).get_name(), kept["in"], dice, kept["in"]])
-	(s["transcript"][1] as Dictionary)["bounding_in"] = float(kept["in"])
+		var sc: SoloController = main.solo_controller
+		# A joined unit whose members roll for themselves (PENDING_EPOCH_JOINED_EXTRA_MOVES): the core rolls, each bearer his own.
+		var each: Dictionary = sc._core_node_ready().roll_start_inches(int(s["handle"]), gu.unit_id, sc._rng.state, AiActRecorder.rules_epoch)
+		if not each.is_empty():
+			if (each["own"] as Dictionary).is_empty():
+				return
+			sc._rng.state = int(each["state"])
+			kept = {"round": round_no, "in": each["own"], "rule": str(each["lines"][0]).get_slice(":", 0)}
+			main._sync_unit_property(gu, "bounding_roll", kept)
+			for line in each["lines"]:
+				main._log_rule_event(BattleLog.Category.MOVEMENT, str(line))
+		else:
+			var d := bounding_roll(gu, sc._rng)
+			if d.is_empty():
+				return
+			kept = {"round": round_no, "in": float(d["inches"]), "rule": str(d["rule"])}
+			main._sync_unit_property(gu, "bounding_roll", kept)
+			var dice := ("%dD3" % int(d["dice"]) if int(d["dice"]) > 1 else "D3") + ("+%d" % int(d["plus"]) if int(d["plus"]) > 0 else "")
+			main._log_rule_event(BattleLog.Category.MOVEMENT, "%s: %s rolled %.0f\" of %s\" - every move band +%.0f\" this activation" % [
+				str(d["rule"]), rules_holder(gu).get_name(), kept["in"], dice, kept["in"]])
+	(s["transcript"][1] as Dictionary)["bounding_in"] = kept["in"]
 
 
 ## The inches `gu`'s open activation rolled at its start (`_roll_start_inches`), 0.0 without a roll or an open activation.
-## `ring`: what the player's range rings show, so before the start the best possible roll.
+## `ring`: what the player's range rings show, so before the start the best possible roll. Where the members of a joined unit
+## roll for themselves, `gu`'s own.
 static func rolled_inches(gu: GameUnit, ring := false) -> float:
+	var all: Variant = start_inches(acting(gu))
+	if all is Dictionary:
+		return float(all.get(gu.unit_id, 0.0))
 	if gu == null or not _sessions.has(gu.unit_id):
 		return bounding_worst_reach_in(gu) if ring else 0.0
+	return float(all)
+
+
+## What the core is handed for `gu`'s open activation: one number, or `{unit id: inches}` of each bearer in a joined unit.
+static func start_inches(gu: GameUnit) -> Variant:
+	if gu == null or not _sessions.has(gu.unit_id):
+		return 0.0
 	var t: Array = _sessions[gu.unit_id]["transcript"]
-	return float((t[1] as Dictionary).get("bounding_in", 0.0)) if t.size() > 1 else 0.0
+	return (t[1] as Dictionary).get("bounding_in", 0.0) if t.size() > 1 else 0.0
+
+
+## Whether anybody of `gu`'s unit goes further by the roll of its open activation.
+static func rolled_any(gu: GameUnit) -> bool:
+	var all: Variant = start_inches(gu)
+	return not (all as Dictionary).is_empty() if all is Dictionary else float(all) > 0.0
 
 
 ## The core's move bands of `gu` ({advance, rush, charge} inches, from its session's capture) when `gu` has a session
@@ -4691,9 +4720,10 @@ static func bands(main, gu: GameUnit, member: GameUnit = null) -> Dictionary:
 			return {}
 		part = host
 		a = core.move_allowance(h, part.unit_id)
-	var more := rolled_inches(host)
+	var all: Variant = start_inches(host)
+	var more := float(all.get(part.unit_id, 0.0)) if all is Dictionary else float(all)
 	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
-		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, more))}
+		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, all))}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): does the core's drop check hold `gu`'s move to the 6" Difficult cap, for the walked
@@ -5027,7 +5057,7 @@ static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, targe
 			sample = sample.merged({"anchor": sample.anchor - drift}, true)
 	var sc := main.solo_controller as SoloController
 	var spec := {"unit": gu.unit_id, "mode": ["hold", "advance", "rush", "charge"][mode],
-		"bounding_in": rolled_inches(gu), "trace": trace if sample.is_empty() else trace + [sample], "half_m": sc._table_half_extents()}
+		"bounding_in": start_inches(gu), "trace": trace if sample.is_empty() else trace + [sample], "half_m": sc._table_half_extents()}
 	if not target_id.is_empty():
 		spec["target"] = target_id
 	var reply: Dictionary = sc._core_node_ready().block_path(board if board != 0 else int(s["handle"]), spec)
@@ -5161,7 +5191,7 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 		drop["aircraft_bases"] = _contact_rows(gu, {})
 		drop["half"] = (main.solo_controller as SoloController)._table_half_extents()
 	var result: Dictionary = {} if core == null else core.check_move(int(_sessions[gu.unit_id]["handle"]), gu.unit_id,
-		drop.merged({"bounding_in": rolled_inches(gu), "exited": exit_spent(gu)}), enforce and main.object_manager._strict_movement_enforced())
+		drop.merged({"bounding_in": start_inches(gu), "exited": exit_spent(gu)}), enforce and main.object_manager._strict_movement_enforced())
 	if not path.is_empty() and result.get("ok", false):
 		result["trace"] = path.accepted if path.get("ok", false) else []
 	elif not path.is_empty():
@@ -5393,7 +5423,7 @@ static func human_shot_mode(main, unit: GameUnit) -> int:
 ## placement. With Off selected and no declaration in use there is no mode to ask about.
 static func _stepped_on_hold(main, unit: GameUnit) -> bool:
 	var host: GameUnit = main._solo_combat_unit(unit)
-	if rolled_inches(host) <= 0.0 or (int(main.object_manager._movement_cap) == CAP_OFF and not indirect_uses_declaration()):
+	if not rolled_any(host) or (int(main.object_manager._movement_cap) == CAP_OFF and not indirect_uses_declaration()):
 		return false
 	var s: Dictionary = _sessions[host.unit_id]
 	var core: Object = main.solo_controller._core_node_ready()

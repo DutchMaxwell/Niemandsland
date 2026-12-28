@@ -5661,7 +5661,7 @@ static func bounding_rule_names(unit: GameUnit) -> Array:
 	if unit == null:
 		return out
 	if CoreActivation.session_open(unit.unit_id):
-		if CoreActivation.rolled_inches(unit) <= 0.0:
+		if not CoreActivation.rolled_any(unit):
 			return out
 		var rolled := str((unit.unit_properties.get("bounding_roll", {}) as Dictionary).get("rule", ""))
 		if not rolled.is_empty():   # a roll kept by an older save has no name

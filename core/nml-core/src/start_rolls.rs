@@ -39,7 +39,7 @@ impl StartInches {
 }
 
 /// Does each member of `si`'s unit roll for himself?
-pub(crate) fn asks_each(state: &State, si: usize, rules_epoch: u32) -> bool {
+pub fn asks_each(state: &State, si: usize, rules_epoch: u32) -> bool {
     rule_on(rules_epoch, PENDING_EPOCH_JOINED_EXTRA_MOVES) && by_member(state, si, rules_epoch)
 }
 
@@ -53,7 +53,7 @@ fn rolled_as(spec: &PlaceSpec) -> &str {
 
 /// One roll for each rule name of the living members, the squad's first. Where one bearer has the Enhanced form it takes two dice: he
 /// adds both, the others the first. The lines name each bearer, his own rule and his inches.
-pub(crate) fn roll_each(statics: &[UnitStatic], state: &State, si: usize, rules_epoch: u32, rng: &mut GodotRng) -> (StartInches, Vec<String>) {
+pub fn roll_each(statics: &[UnitStatic], state: &State, si: usize, rules_epoch: u32, rng: &mut GodotRng) -> (StartInches, Vec<String>) {
     let stat = |u: usize| &statics[state.roster.profile[u]];
     let bearers: Vec<(usize, &PlaceSpec)> = members(state, si, rules_epoch).into_iter().filter_map(|u| Some((u, stat(u).bounding_place.as_ref()?))).collect();
     let (mut rolled, mut out, mut lines): (Vec<(&str, Vec<i64>)>, _, _) = (Vec::new(), StartInches::default(), Vec::new());
