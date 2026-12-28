@@ -148,14 +148,16 @@ fn only_the_placed_member_stands_off_his_trail() {
             }
         }
         let answer = check_move(&statics, &st, 0, seams(epoch), &open_ground(), &Drop { mode: ADVANCE, placed: at, trails, ..Default::default() }, true);
-        assert_eq!(matches!(answer, Check::Ok { .. }), ok, "at {epoch}, {placed} was placed, {off} stands off: {answer:?}");
+        let said = match &answer { Check::Refused { reason } => reason.as_str(), _ => "" };
+        assert_eq!(said, if ok { "" } else { "trail does not match the placed model" }, "at {epoch}, {placed} was placed, {off} stands off: {answer:?}");
     }
 }
 
-/// The computer is offered the placement of a Hero who alone has the rule, beside his squad, and takes it.
+/// The computer is offered the placement of a Hero who alone has the rule, beside his squad, and takes it. Teleport belongs to a move, so
+/// a squad that has only that one stays where it is.
 #[test]
 fn the_computer_places_the_hero_alone() {
-    for (epoch, rules, offered) in [(NEW, ["", "Ethereal"], true), (NEW - 1, ["", "Ethereal"], false), (NEW, ["", "Teleport"], false), (NEW, ["", ""], false)] {
+    for (epoch, rules, offered) in [(NEW, ["", "Ethereal"], true), (NEW, ["Teleport", "Ethereal"], true), (NEW - 1, ["", "Ethereal"], false), (NEW, ["", "Teleport"], false), (NEW, ["", ""], false)] {
         let (mut st, statics) = unit(rules, epoch);
         // the marker lies ten inches off, past the squad: six inches on he stands beside its last model
         st.objectives = vec![crate::state::Objective { pos: [4.55 * IN2M, 0.0, -6.8 * IN2M], owner: 0 }];
