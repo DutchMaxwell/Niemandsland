@@ -308,7 +308,12 @@ var _peeked_unit: GameUnit = null
 ## waypoints, start … final), radius_m: float (the model's base radius — the swept-corridor half-width)}.
 ## The presentation layer replays them as glide animation + base-width corridors; purely observational —
 ## positions are applied/broadcast before this is read.
-var last_move_paths: Array = []
+var last_move_paths: Array = []:
+	set(value):
+		last_move_paths = value
+		last_move_block = {}
+## A free pivot can precede the first trail or have no trail at all. The move owns both poses.
+var last_move_block: Dictionary = {}
 ## Deploy context stashed by deploy_begin so the round-2 ambush arrival reuses the same objectives
 ## (goal 003 P1).
 var _deploy_objectives: Array = []
@@ -1737,7 +1742,7 @@ func _act(unit: GameUnit, start: Dictionary = {}) -> Dictionary:
 	# A charge with no travel still owns a fresh activation budget: its snap may
 	# not spend movement left by the previous unit or previous round.
 	last_move_budget_in = 0.0
-	last_move_paths.clear()
+	last_move_paths = []
 	var report := ActIntent.blank_report(unit)   # {text, travels} rule_notes — every applied special rule surfaces in the battle log
 	var route := str((start if not start.is_empty() else CoreActivation.solo_activation_start(self, unit, false)).route)
 	if route != "ground":   # the core's start; empty holds, flight is its own straight Advance (no tree, no charge)
@@ -2720,7 +2725,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 
 
 ## Automodus step 1.2: the executor scratch fields a preview_intent run may touch, restored afterwards.
-const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_in", "last_move_budget_own", "last_dangerous_dice", "last_dangerous_unstable_unit",
+const PREVIEW_STATE := ["last_move_paths", "last_move_block", "last_flow_order", "last_move_budget_in", "last_move_budget_own", "last_dangerous_dice", "last_dangerous_unstable_unit",
 	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "last_charge_close_in", "board_clamp_notes",
 	"_rest_walls_cache", "_rest_walls_frame", "_move_extra", "_sidestep_budget"]
 
