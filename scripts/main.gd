@@ -18165,10 +18165,10 @@ func _on_opr_army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_contro
 	# Auto-create buff tokens for the army's special rules (auras / re-rolls / +1-−1), synced.
 	_auto_create_buff_tokens(army)
 
-	# Sync to other peers if in multiplayer
+	# Sync to other peers if in multiplayer (header leaves synchronously before peer_busy clears).
 	if network_manager.is_multiplayer_active():
-		await _broadcast_army_import(army, spawned)
-	network_manager.broadcast_peer_busy(false)  # load and transfer done — release the other peers' gate
+		_broadcast_army_import(army, spawned)
+	network_manager.broadcast_peer_busy(false)  # load done — header is already on the wire ahead of this
 
 
 ## Scan a freshly imported army's special rules and auto-define the matching buff tokens so a
@@ -19372,7 +19372,8 @@ func _on_solo_ai_toggled(pressed: bool, player_id: int, ask_peer: int = 0) -> vo
 		network_manager.send_command("ask_ai_seat", {"refused": COOP_WATCHER_MSG}, ask_peer)
 		return
 	var busy: bool = (save_manager != null and save_manager.is_restore_in_flight()) \
-		or (network_manager != null and network_manager.is_any_remote_peer_busy())
+		or (network_manager != null and network_manager.is_any_remote_peer_busy()) \
+		or _is_army_syncing or not _incoming_armies.is_empty()
 	if ask_peer == 0 and busy and network_manager != null and network_manager.is_multiplayer_active():
 		_solo_show_toast("An army is currently loading — try again once it finishes")
 		_refresh_solo_panel.call_deferred()

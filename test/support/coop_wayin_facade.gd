@@ -142,3 +142,7 @@ static func host_record_ready(net: Node, slot: int, ready: bool) -> void:
 
 static func ready_for_slot(net: Node, slot: int) -> bool:
 	return bool((net._ready_by_slot as Dictionary).get(slot, false))
+
+
+static func army_syncing(main: Node) -> bool:
+	return bool(main._is_army_syncing)

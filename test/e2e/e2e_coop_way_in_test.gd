@@ -20,6 +20,7 @@ class FakeNet extends "res://scripts/network_manager.gd":
 	var busy_history: Array[bool] = []
 	var hold_army_broadcast := false
 	var broadcast_started := false
+	var header_before_unbusy := false
 	signal resume_army_broadcast
 
 	func is_multiplayer_active() -> bool:
@@ -76,6 +77,8 @@ class FakeNet extends "res://scripts/network_manager.gd":
 		if busy:
 			busy_remote_peers[my_peer] = true
 		else:
+			if broadcast_started:
+				header_before_unbusy = true
 			busy_remote_peers.erase(my_peer)
 
 	func broadcast_army_batched(_units: Array[Dictionary], _objs: Array[Array],
@@ -765,9 +768,10 @@ func test_importer_stays_busy_until_broadcast_finishes_blocking_host_tick() -> v
 	assert_bool(_fake.broadcast_started).override_failure_message(
 		"sender must reach _broadcast_army_import").is_true()
 
-	# Mid-transfer: importer's busy flag must STILL be true, so the host cannot tick AI plays P3.
-	assert_bool(_fake.busy_history.size() > 0 and _fake.busy_history.back()).override_failure_message(
-		"importer must keep peer busy flag up until _broadcast_army_import finishes").is_true()
+	# Mid-transfer: header went out ahead of peer_busy(false), and _is_army_syncing keeps the host gate closed.
+	assert_bool(_fake.header_before_unbusy).override_failure_message(
+		"army header must be sent ahead of peer_busy(false)").is_true()
+	assert_bool(WayIn.army_syncing(_main)).is_true()
 	_fake.is_host = true
 	_fake.my_slot = 1
 	WayIn.toggle_ai_seat(_main, true, 3)
@@ -776,15 +780,15 @@ func test_importer_stays_busy_until_broadcast_finishes_blocking_host_tick() -> v
 	assert_str(WayIn.last_toast(_main)).is_equal(
 		"An army is currently loading — try again once it finishes")
 
-	# Finish the transfer: busy clears and host's tick succeeds afterwards.
+	# Finish the transfer: syncing clears and host's tick succeeds afterwards.
 	_fake.resume_army_broadcast.emit()
 	for _i in 60:
-		if import_done[0]:
+		if not WayIn.army_syncing(_main):
 			break
 		await _runner.simulate_frames(1)
 	assert_bool(import_done[0]).is_true()
 	assert_bool(_fake.busy_history.back()).override_failure_message(
-		"importer must clear peer busy flag once _broadcast_army_import completes").is_false()
+		"importer must clear peer busy flag after starting the transfer").is_false()
 	assert_bool(_fake.is_any_remote_peer_busy()).is_false()
 	WayIn.toggle_ai_seat(_main, true, 3)
 	assert_bool(_main.solo_ai_slots.has(3)).override_failure_message(
