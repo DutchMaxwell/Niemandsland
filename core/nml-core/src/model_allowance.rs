@@ -40,9 +40,13 @@ pub(crate) fn all_ignore_difficult(state: &State, u: usize, rules_epoch: u32) ->
     members(state, u, rules_epoch).into_iter().all(|m| crate::sim::ignores_difficult(state, m, rules_epoch))
 }
 
-/// Does it leave one member of unit `u` alone? Then a charge may go through it, as long as nobody whom it holds sets foot in it.
-pub(crate) fn one_ignores_difficult(state: &State, u: usize, rules_epoch: u32) -> bool {
-    members(state, u, rules_epoch).into_iter().any(|m| crate::sim::ignores_difficult(state, m, rules_epoch))
+/// The straight ways of unit `u` that Difficult Terrain could hold when it moves as `from` to `to`: the unit's own, none where nobody is
+/// held, and where it holds only some of the members, one from the place of each of those.
+pub(crate) fn held_ways(state: &State, u: usize, from: crate::geom::V3, to: crate::geom::V3, rules_epoch: u32) -> Vec<[crate::geom::V3; 2]> {
+    let who = members(state, u, rules_epoch);
+    let held: Vec<usize> = who.iter().copied().filter(|&m| !crate::sim::ignores_difficult(state, m, rules_epoch)).collect();
+    if held.len() == who.len() { return vec![[from, to]]; }
+    held.into_iter().map(|m| { let c = crate::geom::centre(&state.positions[m]); [c, crate::geom::add(c, crate::geom::sub(to, from))] }).collect()
 }
 
 /// The distance of `u`'s charge from `own`, the inches per member a caller hands over: exactly the living `members`, each once; a unit with

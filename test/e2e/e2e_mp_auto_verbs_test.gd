@@ -224,7 +224,9 @@ func test_guest_verb_runs_on_the_guest_and_replicates(timeout := 60000) -> void:
 		.is_equal(1)
 	assert_int(cmds.count("activation_start")).override_failure_message("the host is told the start, and once more with the shot: %s" % str(cmds)) \
 		.is_equal(2)
-	assert_int(cmds.size()).override_failure_message("the guest told the host more than its start, roll, cancel and check: %s" % str(cmds)) \
-		.is_equal(cmds.count("activation_start") + cmds.count("request_roll") + cmds.count("request_cancelled") + cmds.count("activation_check"))
+	assert_int(cmds.count("attack_record")).override_failure_message("the host is not told the attack: %s" % str(cmds)).is_greater(0)
+	assert_int(cmds.size()).override_failure_message("the guest told the host more than its start, attack, roll, cancel and check: %s" % str(cmds)) \
+		.is_equal(cmds.count("activation_start") + cmds.count("attack_record") + cmds.count("request_roll") \
+		+ cmds.count("request_cancelled") + cmds.count("activation_check"))
 	_main.radial_menu_controller.network_manager = radial_net
 	_end_session()

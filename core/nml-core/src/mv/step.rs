@@ -1100,7 +1100,8 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
             difficult_debuff: diff_debuff,
             // rules 3.6: ruin ground is Unstable, but a Flying unit flies over it — no ruin price.
             unstable_danger: rule_on(self.rules_epoch, EPOCH_73_V36) && !self.flying && !self.open[1],
-            difficult_cap_in: if self.ignores_difficult {
+            // where it holds only some of the members, `any_slowed` reads whose way it is
+            difficult_cap_in: if self.ignores_difficult || self.some_stride() {
                 None
             } else {
                 Some(DIFFICULT_MOVE_CAP_IN)
@@ -1237,9 +1238,15 @@ fn himself(&self, i: usize, rules: &[&str]) -> bool {
         && self.movers.get(i).is_some_and(|m| acting_rules(self.state, m.unit, self.rules_epoch).iter().any(|r| rules.contains(&r.as_str())))
 }
 
-/// Does mover `i` on the way `leg` enter Difficult Terrain that holds him?
+/// Does Difficult Terrain hold only some of the members, each moving by his own rules?
+fn some_stride(&self) -> bool {
+    !self.ignores_difficult && (0..self.movers.len()).any(|i| self.himself(i, &["Flying", "Strider"]))
+}
+
+/// Does mover `i` on the way `leg` enter Difficult Terrain that holds him? A joined member who only stands in it has moved through nothing.
 fn slows(&self, i: usize, leg: &[V2], r: f64) -> bool {
     !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult, self.rules_epoch) && !self.himself(i, &["Flying", "Strider"])
+        && !(g2::polyline_length(leg) <= STANDS_IN && crate::model_allowance::by_member(self.state, self.si, self.rules_epoch))
 }
 
 fn any_slowed(&self, trails: &[Vec<V2>], radii_m: &[f64]) -> bool {
@@ -1437,11 +1444,15 @@ fn crosses_dangerous(&self, i: usize, leg: &[V2], r: f64) -> bool {
 /// The table runs ONE body here for a charge and for a plain move; everything
 /// the two disagree about was already decided when `Move` was built, so the
 /// two entries below must not each carry their own copy of this ordering.
-fn execute(&self, band_in: f64, avoid_diff: bool, radii_m: &[f64]) -> Landing {
+fn execute(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64]) -> Landing {
     let t = self.t;
     let mut reach = band_in;
     let mut capped = false;
-    let (mut planned, mut trails, mut call) = self.plan_once(reach, avoid_diff, self.avoid_dang);
+    // ground that holds only some of the members is like open ground as long as none of those sets foot in it
+    let through = self.some_stride().then(|| Move { open: [true, self.open[1]], ..self.clone() }.plan_once(reach, false, self.avoid_dang))
+        .filter(|(_, trails, _)| !self.any_slowed(trails, radii_m) && !self.difficult_debuff());
+    avoid_diff &= through.is_none();
+    let (mut planned, mut trails, mut call) = through.unwrap_or_else(|| self.plan_once(reach, avoid_diff, self.avoid_dang));
     // :4816-4820 — the ROUTE entered difficult terrain, so p.11 caps the whole
     // move at 6" and it is re-planned THROUGH (dangerous is still avoided).
     if !self.ignores_difficult
@@ -2590,8 +2601,7 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         let bases = [&movers, &tgt].map(|u| u.iter().map(|m| radius_of(state, *m)).fold(0.0, f64::max));
         !t.within_reach(&pos, &to, (cap + crate::sim::BASE_CONTACT_EPSILON_IN) * IN2M, bases, class)
     };
-    let through = if crate::model_allowance::one_ignores_difficult(state, si, self.rules_epoch) { band.far_in } else { DIFFICULT_MOVE_CAP_IN };
-    if open[0] && far(through, terrain::is_difficult)
+    if open[0] && far(if ignores_difficult { band.far_in } else { DIFFICULT_MOVE_CAP_IN }, terrain::is_difficult)
         || open[1] && far(band.far_in, |k| terrain::is_dangerous(k) || terrain::is_unstable(k)) { return None; }
     let (avoid_diff, avoid_dang) = (avoid_diff && !open[0], avoid_dang && !open[1]);
     let ch = Move {

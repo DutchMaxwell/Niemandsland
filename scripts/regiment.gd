@@ -108,4 +108,10 @@ func to_dict() -> Dictionary:
 		d["tray_pos"] = [tray.global_position.x, tray.global_position.y, tray.global_position.z]
 		d["tray_rot_y"] = tray.rotation.y
 		d["network_id"] = tray.get_meta("network_id", 0)   # keep MP identity across save/load (bus 036)
+		if tray is RegimentTray and AiActRecorder.rules_epoch >= RegimentTray.HERO_FRONT_EPOCH:
+			var pose := (tray as RegimentTray).core_pose()
+			if not pose.is_empty():
+				var front: Vector3 = pose.anchor
+				d["anchor"] = [front.x, front.y, front.z]
+				d["start_models"] = pose.start_models
 	return d
