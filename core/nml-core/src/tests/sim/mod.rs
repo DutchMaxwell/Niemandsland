@@ -1775,6 +1775,7 @@ mod band_parts;
 mod hero_drop;
 mod joined_allowance;
 mod charge_count;
+mod charge_counts_the_hero;
 mod charge_seeks_contact;
 mod joined_charge;
 mod placed_charge_step;
