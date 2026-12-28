@@ -103,6 +103,11 @@ static func turn_token(main: Node, slot: int) -> void:
 	main._on_turn_state_received(slot)
 
 
+## The host owns the token: set it locally, as the host does after an activation.
+static func apply_turn_token(main: Node, slot: int) -> void:
+	main._apply_turn_token(slot)
+
+
 static func network_disconnected(main: Node) -> void:
 	main._on_network_disconnected()
 
