@@ -4654,7 +4654,7 @@ pub(crate) fn teleport_beat(
         None => (None, None),
     };
     if !rule_on(seams.rules_epoch, EPOCH_8_PLANNER_MENU) { return false; }
-    let each = crate::start_rolls::asks_each(next, si, seams.rules_epoch);
+    let (own, each) = (crate::start_rolls::each_for_himself(next, si, seams.rules_epoch), crate::start_rolls::asks_each(next, si, seams.rules_epoch));
     let bearers = crate::placement::bearers(statics, next, si, action.kind, seams);
     // Named before the placement uses up a lent rule: after it nobody has it any more.
     let who: Vec<(usize, &str, &str)> = bearers.iter().filter_map(|b| {
@@ -4669,7 +4669,7 @@ pub(crate) fn teleport_beat(
     if let (Some([x, z]), Some(tray)) = (action.teleport, tray.as_deref_mut()) {
         if let Some((origin, table)) = tray.feed().and_then(|f| f.teleport_space.as_deref()) {
             let p = [x as f32, z as f32];
-            let origin = if each { from } else { *origin }; // each bearer is measured from where he stands himself
+            let origin = if own { from } else { *origin }; // each bearer is measured from where he stands himself
             if !teleport_candidate_in_range(cap_in, origin, [p[0], 0.0, p[1]]) || !table.allows(p) {
                 tray.say(|| LogLine {
                     rule: "teleport", category: Category::General, side: next.player[si], detail: None,

@@ -2144,7 +2144,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         // A Hold with a rolled step has no mode of its own for the walk: it is checked as the Advance it could have been.
         let mode = if stepped.is_some() && declared == HOLD { ADVANCE } else { declared };
         let drop = Drop { mode, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
-            acts: rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES).then_some(kind),
+            acts: crate::start_rolls::each_for_himself(state, si, seams.rules_epoch).then_some(kind),
             target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
