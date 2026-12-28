@@ -503,12 +503,16 @@ was not recorded back to its old place, and the allowance SHALL be unspent.
 
 ### Requirement: No save holds half a step
 A file saved by hand during an activation SHALL hold the game as it was when that activation began. An autosave SHALL
-wait until nothing is open, including what is owed after an End, and SHALL be dropped when the table is replaced
-before that. A return SHALL never bring a table back to what a file holds.
+wait until nothing is open, including what is owed after an End, at the longest until the next one is due, which then
+saves as by hand. It SHALL be dropped when the table is replaced before that. A return SHALL never bring a table back to what a file holds.
 
 #### Scenario: Saving during an attack
 - **WHEN** the host saves while an attack is being resolved and loads that file later
 - **THEN** the loaded game shows the attack not begun, never a part that can be made again
+
+#### Scenario: An activation that nobody ends
+- **WHEN** an autosave waits for the end of a guest's activation and the next autosave is due
+- **THEN** one file is written, and the autosaves after it come as usual
 
 #### Scenario: An autosave of a table that is gone
 - **WHEN** an autosave waits for the end of an attack and the host loads another game

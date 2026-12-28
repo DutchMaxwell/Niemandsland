@@ -58,7 +58,7 @@ The owner is the one who takes the next step. Everybody else waits, whatever arr
 | number has risen in deployment | each player, for their own vote | Ready | none |
 | a full table without a number | the guest's table | asks for it again, stays read-only | none |
 | save by hand during an open activation | host | writes the state from its start | at once |
-| autosave during an open activation | host | waits until nothing is open, drops it when the table is replaced | none |
+| autosave during an open activation | host | waits until nothing is open, drops it when the table is replaced | until the next autosave is due |
 
 Two reports that meet: a report "my table stands", with its End, that reaches the host together with the end of the 25
 seconds is taken first. A report for an attempt that was given up, or for an activation that is closed, changes
