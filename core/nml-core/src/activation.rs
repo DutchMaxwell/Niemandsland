@@ -2766,7 +2766,6 @@ fn stamps_of(s: &State, u: usize) -> Vec<(&'static str, i64)> {
         ("growth_strike_round", s.growth_strike_round[u]),
         ("spot_round", s.spot_round[u]),
         ("piercing_spot_round", s.piercing_spot_round[u]),
-        ("fired_round", s.fired_round[u]),
     ]
 }
 
@@ -2856,7 +2855,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
         if j < a.len() || unknown {
             removed.clear();
         }
-        let stamps_changed = stamps_of(before, u) != stamps_of(after, u);
+        let stamps_changed = stamps_of(before, u) != stamps_of(after, u) || before.fired_round[u] != after.fired_round[u];
         let pools_changed = pools_of(before, u) != pools_of(after, u);
         let beat_buffs_left = beat_buffs_left_of(after, u);
         let teleport_used = after.beat_teleported == Some(u);
@@ -2881,7 +2880,8 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
             || !beat_buffs_left.is_empty()
         {
             let mut stamps = stamps_of(after, u);
-            stamps.retain(|s| s.0 != "fired_round" || before.fired_round[u].max(s.1) >= 0); // not where nobody ever wrote it
+            // not where nobody ever wrote it; -1 where it was emptied
+            if before.fired_round[u].max(after.fired_round[u]) >= 0 { stamps.push(("fired_round", after.fired_round[u])); }
             if pending.is_some_and(|host| u == host || before.attached[host].contains(&u)) {
                 stamps.retain(|&(key, value)| match key {
                     "moved_round" => value != before.moved_round[u],
