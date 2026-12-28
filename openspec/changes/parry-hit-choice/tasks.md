@@ -13,23 +13,25 @@ merges first as the docs-only step.
   `core/nml-core/src/pending/parry_pick.rs` with `PENDING_EPOCH_PARRY_PICK = 245` and
   `core/nml-core/src/parry_choice.rs` with the group identity (a strike row's striker and printed
   profile equal in every field except the name, split by the unmuted-six flag only when a six does
-  more there, including a granted Rending effect), the silent/pick decision (partial cancellation and
-  more than one group), the event ordinal used in the question id, count validation rules and the
-  recommendation kept as the exact ranked candidate indices (melee stable expected-loss order; Impact
-  heavy pool first). Call it from the strike, Bloodthirsty follow-up and Impact cancellation paths in
-  `dice.rs`/`sim.rs`, keeping only calls there. The follow-up has one row and saves all hits together
-  and asks no question unless a real difference between its hits is found, named in the proof. If 1.1
-  exceeds 120 production lines, split it into two requests: the module, pending file and own cases
-  first, then the calls in `dice.rs`/`sim.rs`. Proof: red on main because two differing rows with one
+  more there, including a granted Rending effect), the   silent/pick decision (partial cancellation and the event has more than one group before the
+  cancellation), the event ordinal used in the question id, count validation rules and the
+  recommendation kept as the exact ranked candidate indices (melee stable expected-loss order). Call
+  it from the strike and Bloodthirsty follow-up cancellation paths in `dice.rs`/`sim.rs`, keeping
+  only calls there; Impact is not a pick site at epoch 245 (from epoch 75 Impact hits are never
+  parried, so no Impact Parry dice are rolled; records stamped 74 or below keep their Parry draw and
+  heavy-first cancellation unchanged). The follow-up has one row and saves all hits together and asks
+  no question unless a real difference between its hits is found, named in the proof. If 1.1 exceeds
+  120 production lines, split it into two requests: the module, pending file and own cases first,
+  then the calls in `dice.rs`/`sim.rs`. Proof: red on main because two differing rows with one
   successful Parry die ask no question; green for Rending six versus a lower face, AP, Deadly,
   Regeneration bypass, Bane, Shred, Scourge, Sergeant, Bloodthirsty and Takedown; the Thrust example
   with a different save, the Sergeant example, the Growth example comparing the cancelled indices,
-  Impact with equal expected values keeping heavy first, and equal profiles of two strikers; one
-  group, identical hits, all-cancelled, zero-success and Regiments flank cases stay silent; the
-  validator rejects a wrong number of group counts, an overdraw and a wrong total by rule and the core
-  sends no list of every legal answer; the same pair's two strike events (Counter and strike-back)
-  and two follow-up events get distinct `#1` and `#2` ids; replays below 245 keep the same dice and
-  battle-log lines.
+  and equal profiles of two strikers; one group, identical hits, all-cancelled, zero-success and
+  Regiments flank cases stay silent; an Impact strike at epoch 245 rolls no Parry dice and asks no
+  question; the validator rejects a wrong number of group counts, an overdraw and a wrong total by
+  rule and the core sends no list of every legal answer; the same pair's two strike events (Counter
+  and strike-back) and two follow-up events get distinct `#1` and `#2` ids; replays below 245 keep
+  the same dice and battle-log lines, including the pre-75 Impact draw.
 
 - [ ] 1.2 Carry the pick through state, resume and the bindings. Depends on: 1.1. Parallel: no.
   Extend `sim.rs`, state I/O and the activation call so the core returns the hit groups with their

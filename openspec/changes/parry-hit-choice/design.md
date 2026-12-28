@@ -6,9 +6,11 @@ Parry(X) is resolved in `core/nml-core/src/dice.rs`. A Parry event rolls a numbe
 incoming hits, counts faces of 6 or more, and cancels that many hits. The strike path
 (`parry_strike`, called from the melee strike fold) and the Bloodthirsty Fighter follow-up path
 (`parry_event` inside the follow-up strike) cancel hits by sorting them with `combat::hit_ev`, the
-existing expected-damage estimate. The Impact path (`parry_cancel`, called from `sim.rs`'s
-`impact_with_parry`) cancels the heavy Impact pool before the plain pool. No owner is asked, and
-neither path records which hit groups were involved or why the automatic order was chosen.
+existing expected-damage estimate. Impact used to have its own path (`parry_cancel`, called from
+`sim.rs`'s `impact_with_parry`), which cancelled the heavy Impact pool before the plain pool; from
+epoch 75 Impact hits are never parried (maintainer ruling), so that path only serves records stamped 74
+or below. No owner is asked, and none of these paths records which hit groups were involved or why
+the automatic order was chosen.
 
 The save path reads far more than AP. A hit's outcome depends on the effective save threshold and AP
 after attacker and defender folds, whether the hit is an unmodified six that receives an on-6 AP
@@ -24,7 +26,8 @@ effect.
   strike row with the same unmuted-six flag. A group is described by its remaining count, its
   sources' names and the effects a player sees, and it is the unit of an answer.
 - **parry pick** (new glossary term): the defending unit owner's choice of how many hits each hit group
-  loses when a Parry roll cancels some but not all hits and more than one group is left.
+  loses when a Parry roll cancels some but not all hits and the event has more than one group before
+  the cancellation.
 - **recommendation**: the exact ranked hits the existing expected-loss order takes, kept with their
   indices, and expressed as a count per group. It is shown as the suggested answer and is the answer
   used by the computer and by any fallback.
@@ -64,14 +67,14 @@ changes the draw order of later sub-batches.
 A Parry event asks the defending owner only when both are true:
 
 1. some, but not all, hits are cancelled by the Parry roll; and
-2. more than one hit group is left.
+2. the event has more than one group before the cancellation.
 
 A single group is never asked: there is nothing to choose when every answer leaves the same group of
 hits, whatever unknown differences that group may contain. With several groups, a partial cancellation
 asks even if a rare case would have left the same result either way. The pick is silent when zero hits
-are cancelled, when all hits are cancelled, when only one group is left, or when Parry does not roll
-for that attack. In particular a Regiments block charged outside its front rolls no Parry dice and is
-not asked.
+are cancelled, when all hits are cancelled, when the event has only one group before the cancellation,
+or when Parry does not roll for that attack. In particular a Regiments block charged outside its front
+rolls no Parry dice and is not asked.
 
 The pick occurs immediately after the Parry dice are rolled and before any save or Protection step
 that the cancelled hits would feed:
@@ -79,10 +82,11 @@ that the cancelled hits would feed:
 - the main melee strike, after every hit pool is rolled and before any save batch;
 - the Bloodthirsty Fighter follow-up strike, as its own Parry event, after its extra hit roll and
   before its save batch. The follow-up has one row and saves all its hits together; it asks no
-  question unless a real difference between its hits is found, and none is known;
-- Impact, after both Impact hit pools and the Parry dice are rolled and before either pool's saves.
-  The heavy and plain Impact pools are the two groups; a pool that is empty does not create an
-  option.
+  question unless a real difference between its hits is found, and none is known.
+
+Impact is not a pick site. From epoch 75 Impact hits are never parried, so at epoch 245 no Parry dice
+are rolled for Impact and no Impact pick exists. A record stamped 74 or below keeps its Parry draw and
+its existing heavy-first automatic cancellation unchanged.
 
 The pick itself draws no die and adds no save roll; the chosen cancellation then feeds the existing
 save batches in their existing order.
@@ -112,7 +116,7 @@ The core builds the choice id as:
 `parry_pick:<attacker>:<defender>:melee:<phase>#<n>`
 
 where `<attacker>` and `<defender>` are the unit keys used by the existing melee wound choices,
-`<phase>` is `strike`, `followup` or `impact`, and `<n>` is the 1-based ordinal of the Parry event
+`<phase>` is `strike` or `followup`, and `<n>` is the 1-based ordinal of the Parry event
 for that attacker, defender and phase within the activation. The same pair can meet more than one
 Parry event in an activation: a Counter strike and a non-Counter strike-back are two `strike`
 events, and several Bloodthirsty Fighter profiles, weapons or joined heroes create several
@@ -139,9 +143,7 @@ member). The coverage suite must fail when a new phase or answer shape is added 
 The recommendation is the very list of hits today's sort takes, kept with their indices. For a melee
 strike that is the candidate list: one entry per remaining hit with its `combat::hit_ev` value, its
 row index and its six flag, sorted by value in stable order; the recommendation is the first blocked
-entries. Its per-group counts are those entries' groups. For Impact the heavy pool always comes first,
-then the plain pool, never the generic sort; the groups are heavy and plain and the recommendation
-cancels heavy first.
+entries. Its per-group counts are those entries' groups.
 
 The automatic answer, an empty answer and the suggested counts cancel exactly the ranked indices of
 the recommendation, so a recorded game below the new epoch and the computer's play stay unchanged.
@@ -197,8 +199,8 @@ uses the recommendation when no valid answer is available.
 
 `core/nml-core/src/pending/parry_pick.rs` defines `PENDING_EPOCH_PARRY_PICK: u32 = 245`. Live play
 stays on epoch 199 until the release switch. Every recorded epoch below 245 keeps the existing
-cancellation order, dice consumption and battle-log lines byte-exact, including Impact's heavy-first
-order. At epoch 245 the grouped pick and its state are active. A missing pick field below 245 reads as
+cancellation order, dice consumption and battle-log lines byte-exact, including the pre-75 Impact
+heavy-first order. At epoch 245 the grouped pick and its state are active. A missing pick field below 245 reads as
 absent and the old automatic cancellation runs unchanged.
 
 ## Module structure
@@ -206,13 +208,13 @@ absent and the old automatic cancellation runs unchanged.
 - `core/nml-core/src/parry_choice.rs` (new, pure module, narrow interface): builds hit groups from the
   strike rows and six flags, determines whether a pick is needed, builds the event's ordinal question
   id, validates chosen counts by rule and keeps the ranked candidate indices as the recommendation.
-  It calls no dice and no UI. Both the melee strike and Impact cancellation sites call it, so one
-  definition of "same hit" serves every system.
+  It calls no dice and no UI. The melee strike site calls it (the follow-up has one row and stays
+  silent), so one definition of "same hit" serves every system; Impact is not a pick site at 245.
 - `core/nml-core/src/pending/parry_pick.rs` (new): the epoch-245 constant, following the pending-epoch
   convention.
 - `core/nml-core/src/dice.rs` and `core/nml-core/src/combat.rs`: keep only the call sites and the
-  existing expected-loss ranking; the logic lives in the new module. `sim.rs` keeps the Impact call
-  site and state glue.
+  existing expected-loss ranking; the logic lives in the new module. `sim.rs` keeps the pre-75 Impact
+  path and state glue unchanged; it calls no pick for Impact at 245.
 - Core state and I/O (`core/nml-core/src/io.rs` and the activation state): optional pending-pick record
   with serde defaults, omitted for old epochs.
 - Bindings: `core/nml-core-godot` exposes the choice facts/answer through the activation call;
@@ -231,9 +233,8 @@ absent and the old automatic cancellation runs unchanged.
    Mitigation: rows come from the strike's own `pending` rows and six flag, two rows merge only when
    striker and printed profile agree in every field except the name, and when in doubt a six split is
    kept. Red-first cases cover a Rending six, AP, Deadly, Regeneration bypass, Bane, Shred, Scourge,
-   Sergeant, Bloodthirsty, Takedown, the Thrust and Growth examples, Impact with equal values and
-   equal profiles of two strikers. Merge risk: two-way door; blast radius medium (Parry units in melee
-   and Impact).
+   Sergeant, Bloodthirsty, Takedown, the Thrust and Growth examples and equal profiles of two
+   strikers. Merge risk: two-way door; blast radius medium (Parry units in melee).
 2. The cancel allocation changes sub-batch order and therefore the dice stream. Mitigation: preserve
    order inside groups, keep every roll count and order below 245 byte-exact, and prove no extra draws
    after a valid answer. Merge risk: one-way door for recorded outcomes at 245 and above if the epoch
@@ -252,11 +253,12 @@ absent and the old automatic cancellation runs unchanged.
 ## Rulebook readings
 
 Only the rule name and the parts needed for the design are recorded here; no rulebook sentence is
-copied. Parry(X) in the core rules for Age of Fantasy and Age of Fantasy: Skirmish is a defensive melee
-rule: the defender rolls up to the incoming hits, and a successful roll lets the defender ignore one
-hit. Age of Fantasy: Regiments keeps its front-charge restriction from epoch 212, so outside that case
-there are no Parry dice and no pick. The choice belongs to the defending player; the core controls the
-dice and the legality of the options, while the owner chooses among legal allocations.
+copied. Parry(X) stands in the Age of Fantasy, Age of Fantasy: Skirmish and Age of Fantasy: Regiments
+core rules and is a defensive melee rule: the defender rolls up to the incoming hits, and a successful
+roll lets the defender ignore one hit. Age of Fantasy: Regiments keeps its front-charge restriction
+from epoch 212, so outside that case there are no Parry dice and no pick. The choice belongs to the
+defending player; the core controls the dice and the legality of the options, while the owner chooses
+among legal allocations.
 
 ## Open decisions
 

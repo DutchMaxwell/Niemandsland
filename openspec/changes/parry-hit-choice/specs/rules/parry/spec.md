@@ -1,6 +1,6 @@
 ## ADDED Requirements
 
-<!-- Sources: GF / AoF Core Rules v3.6.1 Parry(X); GF / AoF: Skirmish core rules Parry(X); GF / AoF: Regiments army book v3.6.1 Parry (front charge only, epoch 212). Only rule names, numbers and our own encoding here, never rule text. Every new option is gated by pending rules epoch 245. -->
+<!-- Sources: AoF, AoFS and AoFR core rules Parry(X) (Age of Fantasy, Age of Fantasy Skirmish, Age of Fantasy Regiments; Regiments front charge only, epoch 212). Only rule names, numbers and our own encoding here, never rule text. Every new option is gated by pending rules epoch 245. -->
 
 ### Requirement: Parry groups hits by strike row and six flag
 The rules core SHALL group remaining Parry hits by the strike row they came from (striker and printed
@@ -23,9 +23,9 @@ their order; an answer SHALL name a count per group.
 
 ### Requirement: A Parry pick is asked only when the roll cancels some hits
 The rules core SHALL ask for a Parry pick only when the Parry roll cancels some but not all hits and
-more than one hit group is left. It SHALL ask no question and write no pick line when no hit is
-cancelled, when all hits are cancelled, when only one group is left, or when Parry does not roll for
-the attack.
+the event has more than one group before the cancellation. It SHALL ask no question and write no pick
+line when no hit is cancelled, when all hits are cancelled, when the event has one group before the
+cancellation, or when Parry does not roll for the attack.
 
 #### Scenario: Two different groups with one cancellation
 - **WHEN** a defender faces hits from two different groups and the Parry roll cancels exactly one hit
@@ -84,9 +84,10 @@ stale or overdraw answers SHALL be rejected before any save.
 
 ### Requirement: The pick comes after the Parry dice and before saves
 The pick SHALL occur immediately after the Parry dice are rolled and before any save or Protection step
-for the affected hits. It SHALL apply at the main melee strike, at the Bloodthirsty Fighter follow-up
-strike and at the Impact pools. For Impact, the heavy and plain pools SHALL be the two groups, and the
-pick SHALL happen after both hit pools and the Parry dice are rolled and before either pool's saves.
+for the affected hits. It SHALL apply at the main melee strike and at the Bloodthirsty Fighter
+follow-up strike. Impact SHALL NOT be a pick site: from epoch 75 Impact hits are never parried, so at
+epoch 245 no Parry dice are rolled for Impact; a record stamped 74 or below keeps its Parry draw and
+heavy-first automatic cancellation unchanged.
 
 #### Scenario: A melee strike asks before its save batch
 - **WHEN** a melee strike with differing hit groups rolls Parry and cancels only some hits
@@ -96,20 +97,16 @@ pick SHALL happen after both hit pools and the Parry dice are rolled and before 
 - **WHEN** a Bloodthirsty Fighter's failed-save one creates extra hits and the follow-up rolls Parry with a partial cancellation
 - **THEN** the follow-up opens its own pick before its own save batch
 
-#### Scenario: Impact pools
-- **WHEN** Impact rolls both a plain and a heavy pool with different AP and Parry cancels only some hits
-- **THEN** the defender chooses the allocation across both pools before either pool's saves
+#### Scenario: Impact is not asked at epoch 245
+- **WHEN** an Impact strike with a Parry defender resolves at epoch 245
+- **THEN** no Parry dice are rolled and no Parry pick is opened
 
 ### Requirement: The recommendation stays the expected-loss order
 The recommendation SHALL be the exact ranked hits of the existing expected-loss order: hits ranked by
-expected damage for a strike, and the heavy Impact pool before the plain pool. Automatic, empty and
-suggested answers SHALL cancel exactly those hits; any other answer SHALL cancel the first hits of
-each group in the existing order. The computer SHALL take the recommendation without a question, and
-a closed card, timeout, empty seat or lost connection SHALL keep it.
-
-#### Scenario: Impact with equal expected values
-- **WHEN** the heavy and plain Impact pools have the same expected loss and Parry cancels some hits
-- **THEN** the recommendation still cancels the heavy pool first
+expected damage for a strike. Automatic, empty and suggested answers SHALL cancel exactly those hits;
+any other answer SHALL cancel the first hits of each group in the existing order. The computer SHALL
+take the recommendation without a question, and a closed card, timeout, empty seat or lost connection
+SHALL keep it.
 
 #### Scenario: Computer defender
 - **WHEN** the defending unit is AI-owned and faces a Parry pick
@@ -125,7 +122,7 @@ a closed card, timeout, empty seat or lost connection SHALL keep it.
 
 ### Requirement: The question id and answer are stable and covered
 The core SHALL build the id `parry_pick:<attacker>:<defender>:melee:<phase>#<n>` with `<phase>` in
-`strike`, `followup`, `impact` and `<n>` the 1-based ordinal of that Parry event for the pair and
+`strike`, `followup` and `<n>` the 1-based ordinal of that Parry event for the pair and
 phase in the activation. An answer SHALL give one cancelled count per displayed group; empty or
 `auto` selects the recommendation. The kind SHALL be default-on with its own purpose sentence and a
 coverage row and scenario for every new id shape and answer token.
@@ -196,7 +193,7 @@ SHALL draw no extra dice.
 ### Requirement: Recordings below epoch 245 stay unchanged
 All new behaviour SHALL be gated by pending rules epoch 245. Below 245 the existing automatic
 cancellation order, every die draw and every battle-log line SHALL remain byte-identical, including
-Impact's heavy-first order and the absence of any pick field in old saves. Live play SHALL remain on
+the pre-75 Impact Parry draw and heavy-first order, and the absence of any pick field in old saves. Live play SHALL remain on
 epoch 199 until the release switch. At epoch 245 the grouped pick and its state SHALL be active.
 
 #### Scenario: Replay below 245

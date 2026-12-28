@@ -18,14 +18,17 @@ in `docs/KNOWN_ISSUES.md` describes this gap: the defender cannot choose which h
 - A Parry event groups the remaining hits by the strike row they came from (striker and printed
   profile equal in every field except the weapon name) and whether they are an unmuted six. The
   defender's answer is a count per group, never a choice between single dice.
-- A choice is asked only when the Parry roll cancels some, but not all, hits and more than one group
-  is left. When only one group is left, when all hits are cancelled, when no hit is cancelled, or when
-  Parry does not roll, there is no question and no additional pick line.
+- A choice is asked only when the Parry roll cancels some, but not all, hits and the event has more
+  than one group before the cancellation. When the event has one group before the cancellation, when
+  all hits are cancelled, when no hit is cancelled, or when Parry does not roll, there is no question
+  and no additional pick line.
 - The owner of the defending unit answers, including a guest or a player whose turn it is not. The
   answer is asked through the existing owner-request path; a lost connection, a closed card, a timeout
   or an empty seat keeps the recommendation, and a reconnect resolves the same pick once.
 - The pick happens after the Parry dice are rolled and before saves or Protection apply. It covers the
-  main strike, the Bloodthirsty Fighter follow-up strike and the Impact pools.
+  main strike and the Bloodthirsty Fighter follow-up strike. Impact is not a pick site: from epoch 75
+  Impact hits are never parried, so at epoch 245 no Impact Parry dice are rolled; records stamped 74
+  or below keep their Parry draw and heavy-first cancellation unchanged.
 - The recommendation stays the existing expected-loss order and is what the computer chooses. When the
   defender is the computer, no card is shown.
 - The rules core returns the hit groups, remaining counts, blocked-hit total and the recommendation
@@ -56,8 +59,9 @@ current recommendation.
 
 ## Impact
 
-The rules core gains a small hit-grouping module and a pending epoch file, with call sites at the strike,
-follow-up and Impact cancellation paths. The core state and Python/Godot bindings carry the pending pick
+The rules core gains a small hit-grouping module and a pending epoch file, with call sites at the strike
+and follow-up cancellation paths; the pre-75 Impact path is unchanged and Impact is not a pick site at
+epoch 245. The core state and Python/Godot bindings carry the pending pick
 and its answer for resume and revalidation. The table gains a hit-by-hit owner card wired to the existing
 owner-request path, and the known issue line is removed when the table piece lands. Recorded games below
 epoch 245 replay byte-identically, including their dice stream and battle-log lines.
