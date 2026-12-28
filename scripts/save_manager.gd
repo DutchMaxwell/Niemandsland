@@ -49,6 +49,8 @@ var table_turn_getter: Callable  # () -> Array
 var table_turn: Array = []
 ## The finished deployment roll-off (DeploymentRollOffFlow.result) travels the same way; {} = none, or the game has begun.
 var roll_off_getter: Callable  # () -> Dictionary
+var match_over_getter: Callable  # () -> String: the shown result of a finished battle, "" while it runs
+var match_over := ""             # what the loaded file carried
 var roll_off: Dictionary = {}
 var network_manager: Node  # Session role: a guest never loads a save into a shared game (see load_game)
 ## P4.0-7 (D5): the unit whose activation a load just rewound ("" = none); game state carries it for the one log line.
@@ -367,6 +369,8 @@ func _serialize_game_state() -> Dictionary:
 		"current_player": 1,  # No turn-order system yet; players track this themselves
 		"table_turn": table_turn_getter.call() if table_turn_getter.is_valid() else [],   # optional key, as rule_state
 		"roll_off": roll_off_getter.call() if roll_off_getter.is_valid() else {},   # optional too
+		# The result of a finished battle, so a load does not play it on. Optional key, as rule_state.
+		"match_over": str(match_over_getter.call()) if match_over_getter.is_valid() else "",
 		"token_library": lib,
 		# NML-949: match-level rule bookkeeping (once-per-game / per-round counters that are
 		# not per-unit). Carried on the MP full-state push too, since that reuses this serializer.
@@ -1251,6 +1255,7 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 	# S1-15: a load REPLACES the Solo mission state whole (before load_completed fires). Optional key, no
 	# SAVE_VERSION bump (the rule_state reasoning above): a save without it carried no mission, and "no
 	# mission" with the default scoring is how such a save has always played.
+	match_over = str(state_data.get("match_over", ""))
 	var sm: Variant = state_data.get("solo_mission", {})
 	var mission_id := SoloController.mission_state_from_dict(sm if sm is Dictionary else {})
 	if solo_mission_id_setter.is_valid():

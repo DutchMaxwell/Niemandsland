@@ -1023,6 +1023,7 @@ func _ready() -> void:
 	save_manager.coop_table_setter = _adopt_saved_coop_table
 	save_manager.solo_mission_id_getter = func() -> String: return _solo_mission_id
 	save_manager.roll_off_getter = roll_off_result
+	save_manager.match_over_getter = func() -> String: return _match_words if _solo_game_finished else ""
 	save_manager.table_turn_getter = func() -> Array:
 		return [] if not solo_ai_slots.is_empty() else (_hotseat_turn if _hotseat_turn != null else TwoHumanTurn.new()).to_save()
 	save_manager.solo_mission_id_setter = func(mission_id: String) -> void: _solo_mission_id = mission_id
@@ -16997,6 +16998,8 @@ func _on_load_completed(object_count: int) -> void:
 	sync_scout_phase_overlay()
 	_sync_loaded_zone_check()
 	solo_rehydrate_spell_state()   # NML-949: rebuild the spell bookkeeping the units carried in
+	if not save_manager.match_over.is_empty():   # the file of a finished battle: over again, with its own words
+		_finish_match_once(save_manager.match_over)
 	_settle_room_after_load()
 	if opr_army_manager.is_deployment_phase() and _roll_off_wire().restore(save_manager.roll_off):
 		_deploy_first_slot = int(_roll_off.result["winner"])
