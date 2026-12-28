@@ -167,6 +167,7 @@ var _solo_leg: String = "main"   # AI-G4 H1a: the activation leg a tray roll bel
 var _solo_act_flags: Dictionary = {}   # H-DANG-CUT: the board's `_solo_unit_flags` taken BEFORE the dangerous test, handed to the cast leg's `pre` diff
 var _next_roll_purpose: String = ""   # what the roll is about — tray label + MP context (community #170)
 var _next_roll_kind: String = "attack"   # Bug 16: "defense" words the dice-log line as "defends … blocks"
+var _last_local_roll_kind: String = "attack"   # the kind of the last logged LOCAL roll, kept for its hand reroll
 var _target_buttons: Array[Button] = []
 var _modifier_value_label: Label = null
 var _reroll_buttons: Dictionary = {}  # Dictionary[DiceRules.RerollMode, Button]
@@ -13754,8 +13755,10 @@ func set_rules_automation(level: int, who: String) -> bool:
 		_cancel_rules_proposal()                # a pending proposal is dropped when Manual is taken
 		_clamp_rules_online(who)                # Manual online is unilateral and immediate (A1)
 		return true
+	var changed: bool = opr_army_manager.rules_automation != level
 	opr_army_manager.rules_automation = level
-	_log_rule_event(BattleLog.Category.GENERAL, "Rules automation: %s (changed by %s)" % [RulesAutomation.label(level), who])
+	if changed:
+		_log_rule_event(BattleLog.Category.GENERAL, "Rules automation: %s (changed by %s)" % [RulesAutomation.label(level), who])
 	_update_round_button()   # with the chip: Automatic holds the round, Manual frees it
 	_name_turn_on_automatic()
 	if level == RulesAutomation.Level.AUTOMATIC and _solo_hotseat_automatic() \
@@ -14058,9 +14061,12 @@ func _on_rules_agreement_declined(from_peer: int, id := 0) -> void:
 
 func _apply_rules_automatic_agreed() -> void:
 	_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
+	var changed: bool = opr_army_manager == null \
+		or opr_army_manager.rules_automation != RulesAutomation.Level.AUTOMATIC
 	if opr_army_manager != null:
 		opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
-	_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
+	if changed:
+		_log_rules_line("Rules automation: Automatic (agreed by P1 and P2)")
 	_update_round_button()
 	_name_turn_on_automatic()
 
@@ -14344,6 +14350,14 @@ func _faces_in_order(per_dice: Dictionary) -> Array[int]:
 	return faces
 
 
+## The roll kind a local line carries: a hand reroll keeps the kind of the roll it belongs to;
+## every fresh throw reads the pending kind as before.
+func _local_roll_kind() -> String:
+	if _pending_reroll_mode != DiceRules.REROLL_NONE:
+		return _last_local_roll_kind
+	return _next_roll_kind
+
+
 ## Roll-context Dictionary (DiceRules.CTX_* keys) describing the local success
 ## selectors and any pending reroll — attached to the success column, the dice
 ## log and the multiplayer broadcast so all clients render the same evaluation.
@@ -14354,6 +14368,7 @@ func _current_roll_context() -> Dictionary:
 		DiceRules.CTX_REROLL_MODE: _pending_reroll_mode,
 		DiceRules.CTX_REROLL_COUNT: _pending_reroll_count,
 		DiceRules.CTX_PURPOSE: _next_roll_purpose,
+		DiceRules.CTX_ROLL_KIND: _local_roll_kind(),
 	}
 
 
@@ -14795,9 +14810,6 @@ func _setup_battle_log() -> void:
 			network_manager.remote_move_log_received.connect(_log_move_summaries)
 		if network_manager.has_signal("remote_log_event_received"):
 			network_manager.remote_log_event_received.connect(_on_remote_log_event)
-		if network_manager.has_signal("remote_round_advanced"):
-			network_manager.remote_round_advanced.connect(
-				func() -> void: battle_log.on_round_advanced(opr_army_manager.current_round))
 		if network_manager.has_signal("remote_activation_updated"):
 			network_manager.remote_activation_updated.connect(func(gu) -> void: _log_battle_activation(gu, true))
 		# NOTE: no remote_dice_rolled hook here — remote rolls reach _add_dice_log_entry (with the peer's
@@ -14825,8 +14837,6 @@ func _setup_game_record_collector() -> void:
 		opr_army_manager.armies_cleared.connect(game_record_collector.reset)
 	if object_manager != null:
 		object_manager.selection_dropped.connect(game_record_collector.on_selection_dropped)
-	if network_manager != null and network_manager.has_signal("remote_round_advanced"):
-		network_manager.remote_round_advanced.connect(func() -> void: game_record_collector.on_round_advanced(opr_army_manager.current_round))
 
 
 ## Export the Battle Log to a shareable user:// file (Battle Log panel Export button OR the F8 hotkey). When
@@ -15318,13 +15328,20 @@ func _battle_log_unit_name(node: Node3D) -> String:
 ## Battle-Log line for a roll: WHO + the face results (+ hits when a success target is set). Local and
 ## remote both funnel through _add_dice_log_entry, which carries the right player name ("You" locally,
 ## the peer's display name remotely) — so this is the single dice-log seam.
-func _log_battle_dice(player_name: String, faces: Array, context: Dictionary) -> void:
+func _log_battle_dice(player_name: String, faces: Array, context: Dictionary, from_peer := false) -> void:
 	if battle_log == null or faces.is_empty():
 		return
 	if game_record_collector != null:
 		game_record_collector.on_dice_rolled(faces, context)   # PR B1: observed dice faces
-	var kind := _next_roll_kind   # consume-on-log (Bug 16): exactly ONE line carries the save wording
-	_next_roll_kind = "attack"
+	var kind := _local_roll_kind()   # consume-on-log (Bug 16): exactly ONE line carries the save wording
+	if from_peer:
+		# The sender's kind rides the roll context; consume it once per roll, leaving the
+		# local pending kind alone (a peer roll must not eat or borrow it).
+		kind = str(context.get(DiceRules.CTX_ROLL_KIND, "attack"))
+		context.erase(DiceRules.CTX_ROLL_KIND)
+	else:
+		_last_local_roll_kind = kind
+		_next_roll_kind = "attack"
 	if bool(context.get(DiceRules.CTX_TRAP_ROLL, false)):
 		return   # Both tables get the core trap total. Raw D6 faces belong in the dice history only.
 	var target: int = int(context.get(DiceRules.CTX_TARGET, DiceRules.TARGET_NONE))
@@ -15338,10 +15355,10 @@ func _log_battle_dice(player_name: String, faces: Array, context: Dictionary) ->
 ## Adds a visual dice-roll entry to the log: a header (time, player, formula,
 ## reroll tag), a per-face icon strip (6 down to 1) and, when a success target
 ## is set, the success count.
-func _add_dice_log_entry(player_name: String, faces: Array[int], context: Dictionary, tags: Array[int]) -> void:
+func _add_dice_log_entry(player_name: String, faces: Array[int], context: Dictionary, tags: Array[int], from_peer := false) -> void:
 	if bool(context.get(DiceRules.CTX_TRAP_ROLL, false)):
 		player_name = "Trap"
-	_log_battle_dice(player_name, faces, context)   # Battle Log: who + faces (+ hits) — local AND remote
+	_log_battle_dice(player_name, faces, context, from_peer)   # Battle Log: who + faces (+ hits) — local AND remote
 	var target: int = context.get(DiceRules.CTX_TARGET, DiceRules.TARGET_NONE)
 	var modifier: int = context.get(DiceRules.CTX_MODIFIER, 0)
 	var reroll_mode: int = context.get(DiceRules.CTX_REROLL_MODE, DiceRules.REROLL_NONE)
@@ -15409,6 +15426,7 @@ func _clear_loaded_dice_display() -> void:
 	_last_faces = []
 	_last_color_tags = []
 	_last_roll_local = false
+	_last_local_roll_kind = "attack"
 	_remote_roll_context = {}
 	_populate_current_roll_column([], {})
 	_update_reroll_buttons()
@@ -16572,7 +16590,7 @@ func _on_remote_dice_rolled(peer_id: int, results: Array, context: Dictionary, t
 	for v: Variant in tags:
 		color_tags.append(int(v))
 
-	_add_dice_log_entry(_peer_display_name(peer_id), faces, context, color_tags)
+	_add_dice_log_entry(_peer_display_name(peer_id), faces, context, color_tags, true)
 
 	# Show 3D dice visualization for remote roll. The 3D tray is shared between
 	# local and remote rolls, so show_faces() respawns the dice and preempts any
