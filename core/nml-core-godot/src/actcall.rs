@@ -695,7 +695,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("landings", &landings_of(state, &landings));
         }
         ActStep::Open => out.set("step", "open"),
-        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings } => {
+        ActStep::NeedChoice { id, options, owner, wounds, deadly, lines, landings, parry } => {
             out.set("step", "need_choice");
             out.set("id", id.as_str());
             out.set("wounds", wounds);
@@ -708,6 +708,19 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("owner", owner.as_str());
             out.set("lines", &lines_of(&lines));
             out.set("landings", &landings_of(state, &landings));
+            if let Some(q) = parry {
+                let mut gs = VarArray::new();
+                for g in &q.groups {
+                    let mut d = VarDictionary::new();
+                    d.set("sources", &g.sources.iter().map(|s| s.as_str().to_variant()).collect::<VarArray>());
+                    d.set("ap", g.ap); d.set("deadly", g.deadly); d.set("on6", g.on6); d.set("count", g.count);
+                    gs.push(&d.to_variant());
+                }
+                out.set("groups", &gs);
+                out.set("blocked", q.blocked);
+                out.set("recommendation", &q.recommendation.iter().map(|x| x.to_variant()).collect::<VarArray>());
+                out.set("faces", &q.faces.iter().map(|x| x.to_variant()).collect::<VarArray>());
+            }
         }
         ActStep::Refused { index, reason } => out = refused(index, &reason),
         ActStep::Cancelled { lines } => {
