@@ -43,10 +43,10 @@ pub fn preview(state: &State, u: usize, statics: &[UnitStatic], terrain: &Terrai
     };
     let named = target.map(|v| (v, al.charge_reach(rolled, PLAYER_DROP_SLACK_IN)));
     // The rolled step a Hold keeps (`activation::rolled_hold`) may come with a turn as wide as a Hold's.
-    let stepping = matches!(mode, Mode::Advance | Mode::Rush) && block(state, u).is_some_and(|b| trace.iter().all(|p| {
-        let went_in = (p.centre[0] - b.centre[0]).hypot(p.centre[2] - b.centre[2]) / crate::IN2M;
-        crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, went_in, rolled, state.command_epoch)
-    }));
+    // The roll is asked first: nothing dragged yet is a step only for a unit that rolled one.
+    let step = |inches| crate::activation::rolled_hold::within_roll(crate::sim::ADVANCE, inches, rolled, state.command_epoch);
+    let stepping = matches!(mode, Mode::Advance | Mode::Rush) && step(0.) && block(state, u).is_some_and(|b| trace.iter()
+        .all(|p| step((p.centre[0] - b.centre[0]).hypot(p.centre[2] - b.centre[2]) / crate::IN2M)));
     follow(state, u, &statics[state.roster.profile[u]], terrain, half_m, mode, band, trace, named, stepping)
 }
 
@@ -204,6 +204,10 @@ mod tests {
         let stepped = [pose(0., 1., 0.), pose(0., 1., 135.)];
         assert_eq!(go(2., &stepped), None);
         assert!(go(0., &stepped).is_some(), "without a roll the Advance turns 90 at most");
+        // nothing dragged yet: the turn that is left is the Advance's 90, and a Hold's width only with a roll
+        let left = |rolled| super::preview(&st, 0, &statics, &crate::terrain::Terrain::absent(), [1.; 2], Mode::Advance, rolled,
+            &[], None, Default::default()).unwrap().left_rad.to_degrees().round();
+        assert_eq!((left(0.), left(2.)), (90., 180.));
         // a mouse never lands exactly on the line: the drop snaps onto it past 90 degrees too
         let off = f64::to_radians(135.05);
         assert_eq!(go(2., &[pose(0., 0., 135.), pose(0.8 * off.sin(), 0.8 * off.cos(), 135.)]), None);

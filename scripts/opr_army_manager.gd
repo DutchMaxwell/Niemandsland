@@ -149,6 +149,8 @@ var radial_menu_controller: Node = null
 
 ## Loaded armies by player
 var armies: Dictionary = {}  # player_id -> OPRArmy
+## Seat -> list total the loaded file carried: a load brings back the units, not the parsed lists.
+var saved_list_points: Dictionary = {}
 ## Session-wide special-rule name -> description, populated from save/load and from
 ## the multiplayer state sync. Lets loaded saves and remote-only armies (which carry no
 ## OPRArmy) still resolve rule descriptions, not just freshly imported armies.
@@ -2297,6 +2299,21 @@ func _is_word_char(c: String) -> bool:
 	return c.to_upper() != c.to_lower() or (c >= "0" and c <= "9")
 
 
+## The list total of a seat: the imported list's, else the loaded file's; 0 = unknown.
+func list_points(slot: int) -> int:
+	var army = armies.get(slot)
+	return int(army.points) if army != null else int(saved_list_points.get(slot, 0))
+
+
+## Seat -> list total, for the save.
+func all_list_points() -> Dictionary:
+	var out := saved_list_points.duplicate()
+	for slot in armies:
+		if armies[slot] != null:
+			out[slot] = int(armies[slot].points)
+	return out
+
+
 ## All players' spell lists, for the host's full-state sync to peers.
 func get_all_player_spells() -> Dictionary:
 	var out: Dictionary = _session_spells.duplicate(true)
@@ -2676,6 +2693,7 @@ func clear_all() -> void:
 			army_trays[player_id].queue_free()
 
 	armies.clear()
+	saved_list_points.clear()
 	_session_spells.clear()  # the lists belong to the cleared armies; a load / join refills them
 	model_to_unit.clear()
 	unit_to_models.clear()

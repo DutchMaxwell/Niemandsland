@@ -32,7 +32,8 @@ pub(crate) mod versatile_defense;
 mod feat;
 pub(crate) mod protection;
 pub use feat::Feat;
-use crate::acts::{rule_on, EPOCH_73_V36};
+use crate::acts::{rule_on, EPOCH_73_V36, PENDING_EPOCH_PARRY_PICK};
+use crate::parry_choice::{Event, Hit};
 use crate::combat::{
     cond_ap_why, cond_met, conditional_ap_bonus, conditional_ap_bonus_vs, covered_defense, deadly_multiplier, fortified_ap, guarded_defense, hit_ev, CondApTarget,
     melee_hit_modifier, fold_hit, reliable_quality, save_target,
@@ -3960,6 +3961,26 @@ pub(crate) fn parry_strike(pending: &mut [Pending<'_>], def: &Ctx, def_owner: &s
     let taken: i64 = pending.iter().map(|x| x.3).sum();
     let k = parry_event(def, def_owner, taken, gated, tray, out);
     if k <= 0 { return; }
+    if rule_on(def.rules_epoch, PENDING_EPOCH_PARRY_PICK) {
+        let mut hits = Vec::new();
+        let mut at = Vec::new();
+        for (i, t) in pending.iter().enumerate() {
+            let (sh, p, faces, h, _, _, mute, _) = t;
+            let sixes_hit = if *mute { 0 } else { sixes(faces).min(*h) };
+            for j in 0..*h {
+                let six = j < sixes_hit;
+                hits.push(Hit { striker: sh.att, profile: p, six, value: hit_ev(p, six, def) });
+                at.push((i, six));
+            }
+        }
+        let event = Event::new(&hits, k);
+        for ((i, six), cut) in at.into_iter().zip(event.mask(&event.recommendation)) {
+            if !cut { continue; }
+            pending[i].3 -= 1;
+            if let Some(pos) = if six { pending[i].2.iter().position(|&f| f == 6) } else { None } { pending[i].2.remove(pos); }
+        }
+        return;
+    }
     let mut cand: Vec<(f64, usize, bool)> = Vec::new();
     for (i, t) in pending.iter().enumerate() {
         let (_sh, p, faces, hits, _, _, mute, _) = t;
