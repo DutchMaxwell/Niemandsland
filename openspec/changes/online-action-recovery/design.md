@@ -185,7 +185,8 @@ relay, and then it is a loss like any other.
   captured anew; a test closes the same recorded attack on both tables and compares. Two-way door, medium.
 - **The board of an attack is large.** It has to stay well below the relay's limit for one message. Measured before
   the task that sends it is built.
-- **The time ends while the guest builds a large table.** The unit is settled without the kept End. The host's record
-  decides, so both screens still agree. Two-way door, small.
+- **The time ends while the guest builds a large table.** The guest is there, so the host waits for the report, 60
+  seconds from the return of the connection at the most. After that the unit is settled without the kept End. The
+  host's record decides, so both screens still agree. Two-way door, small.
 - **Saves.** A file written during an activation holds the state from its start, as today; no new field, so an older
   game can read it. Two-way door, small.

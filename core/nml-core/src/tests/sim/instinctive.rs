@@ -328,7 +328,7 @@ fn book_199_furious_tribes_must_shoot_near_and_hit_on_three() {
                 Input::Placed {
                     at: vec![[-6.0 * IN2M, 0.0, 0.0], [-6.0 * IN2M, 0.0, 1.5 * IN2M]],
                     trails: vec![],
-                    pose: None,
+                    pose: None, free: false,
                 },
                 Input::Intent {
                     kind: ADVANCE, shoot: Some("far".into()), split: None, charge: None,
@@ -388,7 +388,7 @@ fn book_199_furious_tribes_must_shoot_near_and_hit_on_three() {
         // keeps pre-move Near as the fixed target: Near shoots with +1, Far is refused, and Near without moving shoots with +1.
         let adv_at = |at_x: f64, who: &str| vec![
             Input::Begin,
-            Input::Placed { at: vec![[at_x * IN2M, 0.0, 0.0], [at_x * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None },
+            Input::Placed { at: vec![[at_x * IN2M, 0.0, 0.0], [at_x * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None, free: false },
             Input::Intent { kind: ADVANCE, shoot: Some(who.into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
         ];
         let r_near_moved = step_activation(&statics, &st, "att", &board, s199, &adv_at(-6.0, "near"), false);
@@ -406,7 +406,7 @@ fn book_199_furious_tribes_must_shoot_near_and_hit_on_three() {
         let (st_far, statics_far, _) = instinctive_fixture(26.0, 29.0);
         let adv_in = |who: &str| vec![
             Input::Begin,
-            Input::Placed { at: vec![[6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None },
+            Input::Placed { at: vec![[6.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 1.5 * IN2M]], trails: vec![], pose: None, free: false },
             Input::Intent { kind: ADVANCE, shoot: Some(who.into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
         ];
         assert!(matches!(step_activation(&statics_far, &st_far, "att", &board, s199, &adv_in("near"), false), ActStep::NeedRoll { target: 3, .. }),
@@ -493,3 +493,47 @@ fn book_199_berserker_clans_must_shoot_near_and_hit_on_three() {
     assert!(matches!(shoot("near"), ActStep::NeedRoll { target: 3, .. }));
     assert!(matches!(shoot("far"), ActStep::Refused { reason, .. } if reason.contains("Instinctive")));
 }
+
+    #[test]
+    fn charge_menu_keeps_the_reachable_enemy_when_the_better_target_turns() {
+        use crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE as TURN;
+        use crate::menu::{candidates_tuned, Tuning};
+        let (mut st, mut statics, board) = instinctive_fixture(11.0, 15.0);
+        statics[0].ctx.instinctive_hit_bonus = 0;
+        statics[0].ctx.instinctive_name = "";
+        st.bands[0].charge = Some(12.0);
+        // The soft target stands opposite the 10" charge. Its bounding circle leaves
+        // 11.49", but the narrow end of the turned base leaves 12.6".
+        let mut profiles = st.profiles.list.clone();
+        let oval = &mut profiles[2];
+        oval.base_shape = "oval".into();
+        oval.base_w_mm = 70.0;
+        oval.base_d_mm = 105.0;
+        st.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+        st.positions[1] = vec![[0.0, 0.0, 12.5 * IN2M], [1.5 * IN2M, 0.0, 12.5 * IN2M]];
+        let z = -13.1 * IN2M - 0.035;
+        st.positions[2] = vec![[0.0, 0.0, z], [0.115, 0.0, z]];
+        let mut radii = st.radii.as_ref().clone();
+        radii[2] = vec![0.035_f64.hypot(0.0525); 2];
+        st.radii = Rc::new(radii);
+        st.base_turns = Rc::new(vec![vec![], vec![], vec![std::f64::consts::FRAC_PI_2; 2], vec![]]);
+        let target = |st: &State, statics: &[UnitStatic], charge_gate, charge_needs_path| {
+            let tuning = Tuning { charge_gate, charge_needs_path, ..Tuning::default() };
+            candidates_tuned(st, &board, statics, 0, &mut Scratch::default(), tuning)
+                .into_iter().find_map(|c| c.charge)
+        };
+        for epoch in [TURN - 1, TURN] {
+            st.command_epoch = epoch;
+            statics[0].rules_epoch = epoch;
+            // Exercise the distance gate and the optional path filter independently.
+            let choices = [(true, false), (false, true)].map(|(gate, path)| target(&st, &statics, gate, path));
+            if epoch < TURN {
+                assert!(choices.iter().all(|c| matches!(c.as_deref(), None | Some("far"))), "{choices:?}");
+            } else {
+                assert_eq!(choices.map(|c| c.unwrap_or_default()), ["near", "near"]);
+            }
+        }
+        // A quarter turn brings the better target back into reach.
+        st.base_turns = Rc::new(vec![vec![]; 4]);
+        assert_eq!(target(&st, &statics, true, true).as_deref(), Some("far"));
+    }

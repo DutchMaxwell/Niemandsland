@@ -27,7 +27,7 @@ fn game(blind: bool) -> Game {
 fn run(epoch: u32, (st, stats, ground): &Game, kind: i64, shoot: bool, roll: f64, dragged: f64) -> (ActStep, bool) {
     let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
     let mut t = vec![Begin, paid];
-    if dragged > 0.0 { t.push(Placed { pose: None, at: vec![[-dragged * IN2M, 0.0, 0.0]], trails: vec![] }); }
+    if dragged > 0.0 { t.push(Placed { pose: None, at: vec![[-dragged * IN2M, 0.0, 0.0]], trails: vec![], free: false }); }
     t.push(Intent { kind, shoot: shoot.then(|| "b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None });
     let hit = std::cell::Cell::new(false);
     let end = drive_charge_at(Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, shelf_sight: true, ..melee_seams() }, stats, st, ground, t, |k, n| {
@@ -82,7 +82,7 @@ fn there_and_back_costs_the_way() {
     for (out, lines) in [(1.0, 1), (1.5, 0)] {
         // Ends 0.5" away; the way is 1.5" or 2.5".
         let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 2.0 };
-        let placed = Placed { pose: None, at: vec![[-0.5 * IN2M, 0.0, 0.0]], trails: trail(out) };
+        let placed = Placed { pose: None, at: vec![[-0.5 * IN2M, 0.0, 0.0]], trails: trail(out), free: false };
         let intent = Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
         let end = drive_charge_at(Seams { rules_epoch: ON, ..melee_seams() }, &stats, &st, &ground, vec![Begin, paid, placed, intent], |_, n| vec![6; n]);
         assert_eq!(told(&end).0.len(), lines, "{out}");
@@ -121,7 +121,7 @@ fn a_climb_counts_toward_the_roll() {
     let (st, stats, ground) = ladder();
     for (roll, lines) in [(3.0, Vec::new()), (6.0, vec!["Bounding: Charger moves 5.0\" and still holds".to_string()])] {
         let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
-        let placed = Placed { pose: None, at: vec![[IN2M, 0.0, -1.5 * IN2M]], trails: vec![] };
+        let placed = Placed { pose: None, at: vec![[IN2M, 0.0, -1.5 * IN2M]], trails: vec![], free: false };
         let intent = Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
         let end = drive_charge_at(Seams { rules_epoch: ON, ..melee_seams() }, &stats, &st, &ground, vec![Begin, paid, placed, intent], |_, n| vec![6; n]);
         assert_eq!(told(&end).0, lines, "roll {roll}");
@@ -147,7 +147,7 @@ fn the_computers_climb_counts_toward_the_roll() {
 fn walk(epoch: u32, (st, stats, ground): &Game, kind: i64, shoot: bool, roll: f64, path: &[f64]) -> (ActStep, Vec<String>) {
     let paid = Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll };
     let trails = vec![path.iter().map(|x| [x * IN2M, 0.0]).collect()];
-    let placed = Placed { pose: None, at: vec![[path[path.len() - 1] * IN2M, 0.0, 0.0]], trails };
+    let placed = Placed { pose: None, at: vec![[path[path.len() - 1] * IN2M, 0.0, 0.0]], trails, free: false };
     let intent = Intent { kind, shoot: shoot.then(|| "b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None };
     let asked = std::cell::RefCell::new(Vec::new());
     let end = drive_charge_at(Seams { rules_epoch: epoch, moved_shoot: true, sighting: true, shelf_sight: true, ..melee_seams() }, stats, st, ground, vec![Begin, paid, placed, intent], |k, n| {
@@ -254,7 +254,7 @@ fn placed_block(ahead: f64, aside: f64) -> (Game, Input) {
     let to = crate::regiment::Block { centre, facing_rad: std::f64::consts::FRAC_PI_2, ..from };
     let at = st.positions[0].iter().chain(&st.positions[1]).map(|p| to.to_world(from.to_local(*p))).collect();
     let pose = Some(crate::activation::BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad });
-    ((st, stats, flat_board()), Placed { pose, at, trails: vec![] })
+    ((st, stats, flat_board()), Placed { pose, at, trails: vec![], free: false })
 }
 
 /// The block is measured in its own formation, the Hero in it: a pivot is no step, and 0.2" on, a turn and 1.6" on are
