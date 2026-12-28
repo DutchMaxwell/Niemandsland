@@ -34,7 +34,10 @@ fn the_heros_strikes_count_in_the_choice() {
 /// A fallen Hero strikes nobody, and a regiment's choice stays as it was.
 #[test]
 fn nobody_counts_a_hero_who_does_not_strike() {
-    let (mut st, statics) = table([false, true], NEW);
+    let (mut st, mut statics) = table([false, true], NEW);
+    // a strike he has once per game: its number does not shrink with the living models
+    statics[1].melee.iter_mut().for_each(|p| (p.extra_attack_q, p.attacks) = (4, 3));
+    assert_eq!(chosen(&st, &statics, NEW), [Some(2); 2], "the Hero stands");
     (st.alive[1], st.positions[1], st.wounds[1]) = (0, Vec::new(), Vec::new());
     Rc::make_mut(&mut st.radii)[1].clear();
     assert_eq!(chosen(&st, &statics, NEW), [None; 2], "a fallen Hero");
