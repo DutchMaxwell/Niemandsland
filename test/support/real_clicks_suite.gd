@@ -814,7 +814,6 @@ func _new_board_run(label: String, accept: bool) -> void:
 	rec["layout"] = str(_t.main.generated_board().get("layout", ""))
 	_guest.wire.clear()
 	var other := 3 - _local(label)
-	_guest.my_peer = _local(label)
 	_guest.connected_peers.assign([other])
 	_guest.validated_peers[other] = true
 	if _guest.is_host:
