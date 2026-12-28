@@ -236,3 +236,9 @@ static func seize(unit_infos: Array, objectives: Array, owners: Array, markers: 
 static func last_to_act(main: Node, slot: int) -> void:
 	main._hotseat_turn = TwoHumanTurn.new()
 	main._hotseat_turn.from_save([TwoHumanTurn.NONE, slot])
+
+
+## The Next Round button read again, as after a change of the table's rules.
+static func update_round_button(main: Node) -> void:
+	main._update_round_button()
+

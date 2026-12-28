@@ -7,10 +7,13 @@ const RoundHarness := preload("res://test/support/round_harness.gd")
 const PRACTICE_ARMY := "res://assets/tutorial/tutorial_army_p1.json"
 const RUNNING := "user://e2e_finished_save_running.nml"
 const FINISHED := "user://e2e_finished_save_finished.nml"
+const AGAIN := "user://e2e_finished_save_again.nml"
 
 var _root_before: Array
 var _runner: GdUnitSceneRunner
 var _main: Node
+var _real_net: Node
+var _fake_net: Node
 
 
 func before_test() -> void:
@@ -19,10 +22,15 @@ func before_test() -> void:
 	_runner = scene_runner(Boot.MAIN_SCENE)
 	_main = _runner.scene()
 	await Boot.settle(get_tree(), 6)
+	_real_net = _main.network_manager
 
 
 func after_test() -> void:
-	for p in [RUNNING, FINISHED]:
+	_main.network_manager = _real_net
+	if _fake_net != null:
+		_fake_net.free()
+		_fake_net = null
+	for p in [RUNNING, FINISHED, AGAIN]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 	ProjectSettings.set_setting("niemandsland/pending_load_path", "")
@@ -64,8 +72,7 @@ func test_a_finished_battle_stays_finished_after_a_load(timeout := 90000) -> voi
 	assert_str(words).contains("rounds played")
 	assert_int(_main.save_manager.save_game(FINISHED)).is_equal(OK)
 
-	# a running battle's file: no result, the round goes on
-	_close_result()
+	# a running battle's file: no result, not even the old panel, and the round goes on
 	await SoloHarness.load_file(_main, RUNNING)
 	await Boot.settle(get_tree(), 4)
 	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
@@ -78,3 +85,65 @@ func test_a_finished_battle_stays_finished_after_a_load(timeout := 90000) -> voi
 	assert_str(_main.next_round_btn.text).is_equal("Game over")
 	assert_bool(_main.next_round_btn.disabled).is_true()
 	assert_str(_result_words()).is_equal(words)
+
+
+## A finished battle's file, written here, and then a table without a computer controller, as after a restart.
+func _finished_file_on_a_fresh_table() -> String:
+	await _battle()
+	RoundHarness.finish_match(_main)
+	await Boot.settle(get_tree(), 4)
+	var words := _result_words()
+	assert_int(_main.save_manager.save_game(FINISHED)).is_equal(OK)
+	_close_result()
+	_main.solo_controller.free()
+	_main.solo_controller = null
+	_main.solo_ai_slots = {}
+	return words
+
+
+func test_a_fresh_table_keeps_the_result_for_the_next_save(timeout := 90000) -> void:
+	var words: String = await _finished_file_on_a_fresh_table()
+	await SoloHarness.load_file(_main, FINISHED)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_true()
+	assert_int(_main.save_manager.save_game(AGAIN)).is_equal(OK)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(AGAIN))
+	assert_str(str(saved["game_state"]["match_over"])).is_equal(words)
+
+
+func test_the_guest_in_the_room_gets_the_result_with_the_load(timeout := 90000) -> void:
+	var words: String = await _finished_file_on_a_fresh_table()
+	_fake_net = _recording_host()
+	_main.network_manager = _fake_net
+	await SoloHarness.load_file(_main, FINISHED)
+	await Boot.settle(get_tree(), 4)
+	var pushed: Array = _fake_net.sent.filter(func(s: Array) -> bool: return str(s[0]) == "sync_game_state")
+	assert_array(pushed).is_not_empty()
+	assert_str(str((pushed[0][1]["state"] as Dictionary).get("match_over", ""))).is_equal(words)
+
+
+## The host of a room with one guest, which only records what it sends.
+func _recording_host() -> Node:
+	var src := GDScript.new()
+	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\n" \
+		+ "func is_multiplayer_active() -> bool:\n\treturn true\n" \
+		+ "func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:\n" \
+		+ "\tsent.append([type, payload, target_peer])\n\treturn true\n"
+	assert_int(src.reload()).is_equal(OK)
+	var net: Node = src.new()
+	net.is_host = true
+	net.connected_peers.append(2)
+	return net
+
+
+func test_a_finished_battle_stays_finished_on_a_table_that_plays_by_hand(timeout := 90000) -> void:
+	await _finished_file_on_a_fresh_table()
+	await SoloHarness.load_file(_main, FINISHED)
+	await Boot.settle(get_tree(), 4)
+	# a room without an agreement on Automatic falls back to Manual, with no computer seat
+	_main.solo_ai_slots = {}
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
+	RoundHarness.update_round_button(_main)
+	assert_str(_main.next_round_btn.text).is_equal("Game over")
+	assert_bool(_main.next_round_btn.disabled).is_true()
+
