@@ -130,11 +130,12 @@ fn the_log_names_the_inches_of_a_charge_drawn_by_hand() {
         let trails = from.iter().zip(&placed).zip([0.0, 0.5]).map(|((a, b), back)| vec![[a[0], a[2]], [a[0] - back * IN2M, a[2]], [b[0], b[2]]]).collect();
         let mut action = buff_action(None);
         (action.kind, action.charge, action.dest) = (CHARGE, Some("b".into()), Some(placed[0]));
-        let mut tray = Tray::seeded(9);
+        let mut tray = Tray::supplied_with(vec![], true);
         tray.place(placed, trails);
-        let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &ground, super::joined_allowance::seams(epoch),
+        resolve_stochastic_tray_on_board(&statics, &st, &action, &ground, super::joined_allowance::seams(epoch),
             &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
-        let line = shot.log.iter().find(|l| l.contains("stay at their band")).unwrap_or_else(|| panic!("at {epoch}: {:?}", shot.log));
+        let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
+        let line = lines.iter().find(|l| l.contains("at their band")).unwrap_or_else(|| panic!("at {epoch}: {lines:?}"));
         assert!(line.contains(&format!("up to {said}\"")), "at {epoch}: {line}");
     }
 }
