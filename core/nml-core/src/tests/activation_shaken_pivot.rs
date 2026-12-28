@@ -315,7 +315,7 @@ fn hand_turn(st: &State, statics: &[UnitStatic], epoch: u32, deg: f64, east: f64
     let (at, pose) = by_hand(st, deg, east);
     let drop = Drop { mode: ADVANCE, placed: at.clone(), pose: Some(pose), ..Default::default() };
     let check = check_move(statics, st, 0, seams(epoch), &Terrain::default(), &drop, true);
-    let order = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![] }, intent(ADVANCE, None)];
+    let order = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }, intent(ADVANCE, None)];
     (check, step_activation(statics, st, "a", &Terrain::default(), seams(epoch), &order, true))
 }
 

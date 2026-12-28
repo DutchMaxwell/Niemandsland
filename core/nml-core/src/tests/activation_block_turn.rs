@@ -50,7 +50,7 @@ fn play(st: &State, statics: &[UnitStatic], epoch: u32, declared: i64, deg: f64,
     let (at, pose) = placed(st, deg, east);
     let drop = Drop { mode: declared, placed: at.clone(), pose: Some(pose), ..Default::default() };
     let check = check_move(statics, st, 0, seams(epoch), &table(), &drop, true);
-    let order = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![] }, intent(declared, shoot.then_some("b"))];
+    let order = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }, intent(declared, shoot.then_some("b"))];
     (check, step_activation(statics, st, "a", &table(), seams(epoch), &order, true))
 }
 
@@ -95,7 +95,7 @@ fn a_turn_past_90_with_a_step_is_refused() {
 fn a_block_turned_under_rush_may_shoot() {
     let (st, statics) = line();
     let (at, pose) = placed(&st, 30.0, 0.0);
-    let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![] }];
+    let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }];
     assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, BLOCK), None);
     assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, BLOCK - 1).is_some(), "below the block move the Rush stands");
     // the shot is open: the core asks the tray for the attack dice
@@ -166,7 +166,7 @@ fn a_joined_hero_turns_with_the_block_or_the_unit_has_moved() {
     let pose = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad };
     for (hero, held) in [(turn(&st.positions[1][0]), true), ([0.3 + 3.0 * INCHES_TO_METERS, 0.0, 0.075], false)] {
         let at: Vec<_> = st.positions[0].iter().map(turn).chain([hero]).collect();
-        let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![] }];
+        let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }];
         for epoch in [BLOCK, 222] {
             assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, epoch).is_none(), held, "{hero:?} at {epoch}");
         }
@@ -195,7 +195,7 @@ fn a_unit_with_a_shaken_hero_pivots_and_does_nothing_else() {
             let drop = Drop { mode: ADVANCE, placed: at.clone(), pose: Some(pose), ..Default::default() };
             let check = check_move(&statics, &st, 0, seams(214), &table(), &drop, enforce);
             assert_eq!(matches!(check, Check::Ok { .. }), ok, "{deg} {east} {enforce}: {check:?}");
-            let order = [Input::Begin, Input::Placed { pose: Some(pose), at: at.clone(), trails: vec![] }, intent(ADVANCE, None)];
+            let order = [Input::Begin, Input::Placed { pose: Some(pose), at: at.clone(), trails: vec![], free: false }, intent(ADVANCE, None)];
             let step = step_activation(&statics, &st, "a", &table(), seams(214), &order, enforce);
             assert_eq!(matches!(step, ActStep::Done { .. }), ok, "{deg} {east} {enforce}: {step:?}");
             if let ActStep::Done { state, lines, .. } = step {
