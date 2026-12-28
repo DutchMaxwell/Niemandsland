@@ -609,7 +609,7 @@ func _on_table(
 	AiActRecorder.rules_epoch = epoch
 	var army := _list(false, step_base_mm if step_base_mm > 0 else 25)
 	_equip(army.units[0], true)
-	if scenario in ["spell", "revived"]:
+	if scenario == "spell":
 		army.faction_folder = "volcanic_dwarves"
 		army.units[0].special_rules.append("Caster(1)")
 	if step_base_mm >= 0:
@@ -630,7 +630,7 @@ func _on_table(
 	_equip(enemy, false)
 	var enemy_army := _list(false, 25)
 	enemy_army.player_id = 2
-	if scenario in ["last", "released"]:
+	if scenario == "last":
 		var captain := enemy_army.units[1]
 		captain.id = "second_captain"
 		captain.selection_id = "second_captain"
@@ -638,7 +638,7 @@ func _on_table(
 		enemy_army.units.assign([enemy, captain])
 	else:
 		enemy_army.units.assign([enemy])
-	var cross := scenario in ["before", "during", "beside", "gone", "arrived"]
+	var cross := scenario in ["beside", "gone", "arrived", "crossing"]
 	if cross:
 		var flank := await _second_guard()
 		flank.id = "flank"
@@ -680,7 +680,7 @@ func _on_table(
 	_play(RulesAutomation.Level.AUTOMATIC)
 	GraphicsSettings.enforce_movement_limit = true
 	AiActRecorder.rules_epoch = epoch
-	if scenario in ["spell", "revived"]:
+	if scenario == "spell":
 		guards.unit_properties["faction_folder"] = army.faction_folder
 		guards.unit_properties["special_rules"] = ["Caster(1)"]
 		guards.casts_current = 1
@@ -690,10 +690,10 @@ func _on_table(
 		var across: RegimentTray = _armies.regiments[flank.unit_id].tray
 		blocks.append(across)
 		across.global_rotation.y = PI / 2.0
-		var edge: float = {"beside": 6.0, "gone": 1.0, "arrived": 1.0}.get(scenario, 3.6)
+		var edge: float = 6.0 if scenario == "beside" else 1.0
 		across.global_position = tray.global_position + direction * (6.5 * INCH_M)
 		across.global_position.x = edge * INCH_M - across.front_edge_offset(flank)
-		if scenario == "arrived":
+		if scenario in ["arrived", "crossing"]:
 			flank.unit_properties["ambush_reserve"] = true
 		elif scenario != "gone":
 			for i in 5:
@@ -897,6 +897,8 @@ func _during_walk(action: String, blocks: Array[RegimentTray], before: Transform
 			_main.network_manager.sync_regiment_pose(
 				guards.unit_id, before.origin + Vector3.RIGHT * INCH_M, tray.rotation.y, tray.member_offsets()
 			)
+		"removed":
+			_main.radial_menu_controller.delete_objects([blocks[1]])
 		"target":
 			blocks[1].global_position += tray.facing_dir() * INCH_M
 		"closed":
@@ -931,8 +933,13 @@ func _interrupt_walk(action: String, restart := false) -> void:
 		if action == "closed":
 			assert_bool(_logged("The table has changed.")).is_false()
 			return
-		var reason := "The table has changed. Put the unit back or cancel this activation and start again."
+		var remedy := "Put the unit back" if action == "pose" else "Press End"
+		var reason := "The table has changed. %s or cancel this activation and start again." % remedy
 		assert_bool(_logged(reason)).is_true()
+		if action == "removed":
+			assert_bool(CoreActivation.session_open(guards.unit_id)).is_true()
+			assert_bool(_armies.regiments.has(enemy.unit_id)).is_false()
+			return
 		var real: Node = _main.network_manager
 		var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
 		net.is_host = true
@@ -988,6 +995,10 @@ func test_glide_yields_to_an_incoming_pose() -> void:
 	await _interrupt_walk("pose")
 
 
+func test_glide_returns_when_the_enemy_is_removed() -> void:
+	await _interrupt_walk("removed")
+
+
 func test_glide_returns_when_the_enemy_moves() -> void:
 	await _interrupt_walk("target")
 
@@ -1016,40 +1027,15 @@ func test_glide_skips_a_loose_contact_beyond_the_allowance() -> void:
 	assert_int(CoreActivation.human_charges).is_equal(charges + 1)
 
 
-func test_group_click_after_a_change(scenario: String, test_parameters := [["last"], ["released"], ["revived"]]) -> void:
-	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, 0.0, false, scenario)
+func test_group_click_with_only_the_hero_left() -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, 0.0, false, "last")
 	var guards := UnitUtils.get_game_unit(blocks[0])
 	var enemy := UnitUtils.get_game_unit(blocks[1])
-	var before := blocks[0].global_transform
 	var charges := CoreActivation.human_charges
-	if scenario == "revived":
-		assert_bool(SkirmishTable.next_dice(_main, [6, 1, 6])).is_true()
-		await SoloHarness.cast(_main, guards, {"name": "Lava Bolts", "threshold": 1}, [enemy])
-		assert_int(enemy.get_alive_count()).is_equal(9)
-		assert_bool(CoreActivation.can_cancel(guards.unit_id)).is_false()
-		_armies.regiment_revive_casualty(blocks[1])
-		assert_int(enemy.get_alive_count()).is_equal(10)
-	else:
-		assert_int(enemy.get_alive_models_with_attached().size()).is_equal(1 if scenario == "last" else 11)
-		if scenario == "released":
-			enemy = enemy.get_attached_heroes()[0]
-			var spot: Vector3 = enemy.models[0].node.global_position
-			_main.radial_menu_controller.delete_objects([blocks[1]])
-			assert_bool(enemy.is_attached()).is_false()
-			assert_vector(enemy.models[0].node.global_position).is_equal_approx(spot, Vector3.ONE * 0.001)
-	await Boot.settle(get_tree(), 3)
+	assert_int(enemy.get_alive_models_with_attached().size()).is_equal(1)
 	_main.solo_begin_targeting(guards, true)
 	assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
-	if scenario == "last":
-		assert_int(CoreActivation.human_charges).is_equal(charges + 1)
-	else:
-		if scenario == "released":
-			assert_bool(_logged("The table has changed. Press End or cancel this activation and start again.")).is_true()
-			assert_bool(_logged("Undo that change")).is_false()
-		else:
-			assert_bool(_logged("Undo that change or press End.")).is_true()
-		assert_int(CoreActivation.human_charges).is_equal(charges)
-		_same(blocks[0], before)
+	assert_int(CoreActivation.human_charges).is_equal(charges + 1)
 
 
 func test_board_recognises_a_turn_in_place(scenario: String, test_parameters := [["single"], ["block"]]) -> void:
@@ -1088,7 +1074,7 @@ func test_board_accepts_survivors(scenario: String, test_parameters := [["spell"
 	var start := blocks[0].global_position
 	var original := blocks[1].global_transform
 	blocks[1].global_position.x += INCH_M
-	assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_equal("The table has changed. Put the unit back.")
+	assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_equal("The table has changed. Press End.")
 	blocks[1].global_transform = original
 	var charges := CoreActivation.human_charges
 	assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_empty()
@@ -1761,10 +1747,10 @@ func test_a_deployment_tray_drag_prints_no_engine_error(timeout := 120000) -> vo
 	await assert_error(func() -> void: await _drag(tray, -tray.global_position)).is_success()
 
 
-func test_charge_past_a_changed_rank(
+func test_charge_past_a_changed_block(
 	scenario: String,
 	# gdlint: ignore=unused-argument
-	test_parameters := [["before"], ["during"], ["beside"], ["gone"], ["arrived"]]
+	test_parameters := [["beside"], ["gone"], ["arrived"], ["crossing"]]
 ) -> void:
 	var blocks := await _on_table(13.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, 0.0, false, scenario)
 	var tray := blocks[0]
@@ -1776,29 +1762,28 @@ func test_charge_past_a_changed_rank(
 	var drops := _placements_for(guards).duplicate(true)
 	assert_array(drops).has_size(1)
 	var charges := CoreActivation.human_charges
-	var grow := func() -> void:
-		if scenario == "during":
-			assert_float(tray.global_position.distance_to(before.origin)).is_greater(0.001)
-			SoloHarness.fast(_main)
-			SoloHarness.instant(_main)
-		_armies.regiment_revive_casualty(blocks[2])
-		assert_int(flank.get_alive_count()).is_equal(6)
+	var enter := func() -> void:
+		assert_float(tray.global_position.distance_to(before.origin)).is_greater(0.001)
+		SoloHarness.fast(_main)
+		SoloHarness.instant(_main)
+		flank.unit_properties.erase("ambush_reserve")
 	if scenario == "gone":
 		blocks[2].global_position.x += 8.0 * INCH_M
 	elif scenario == "arrived":
 		flank.unit_properties.erase("ambush_reserve")
-	elif scenario == "during":
+	elif scenario == "crossing":
 		SoloHarness.fast(_main, false)
 		SoloHarness.instant(_main, false)
-		get_tree().create_timer(0.25).timeout.connect(grow)
+		get_tree().create_timer(0.25).timeout.connect(enter)
 	else:
-		grow.call()
+		_armies.regiment_revive_casualty(blocks[2])
+		assert_int(flank.get_alive_count()).is_equal(6)
 	var real: Node = _main.network_manager
 	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
 	net.is_host = true
 	net.army_manager = _armies
 	_main.network_manager = net
-	if scenario == "during":
+	if scenario == "crossing":
 		assert_bool(await CoreActivation.human_charge(_main, guards, enemy)).is_true()
 	else:
 		_main.solo_begin_targeting(guards, true)

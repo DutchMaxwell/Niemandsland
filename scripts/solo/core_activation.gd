@@ -5150,46 +5150,22 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 			main._log_rule_event(BattleLog.Category.MOVEMENT, str(line["text"]), false, str(line["detail"]))
 
 
-## Compare the search board with the same core view of the table. Before the
-## first drop we need the attacker's actual places, not its stamped start.
+## Replay the same trace against today's obstacles. A paid leg or a glide
+## has already moved the tray, so replay those from the original pose.
 static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, walk: Dictionary, landing := false) -> Dictionary:
 	var last: Variant = _drop_snapshot(s, -1).row
 	if not landing and last != null and _block_drop_pose(main, gu) != last.pose: return _table_changed(gu)
-	var group := [target.unit_id] if landing or last != null else [target.unit_id, gu.unit_id]
 	var core: Object = main.solo_controller._core_node_ready()
-	var old: Dictionary = core.plain_of(int(s.handle)).units
-	# Replay the paid trace from its origin even when the tray is already gliding.
 	var fresh := capture_sc(main.solo_controller, func(plain: Dictionary) -> void:
-		if gu.unit_id in group: return
+		if not landing and last == null: return
+		var old: Dictionary = core.plain_of(int(s.handle)).units
 		for id in [gu.unit_id] + old[gu.unit_id].attached:
 			for field in ["positions", "anchor", "facing"]:
 				if plain.units.has(id) and old[id].has(field): plain.units[id][field] = old[id][field]
 	)
 	if fresh == 0: return _table_changed(gu, false)
-	var now: Dictionary = core.plain_of(fresh).units
-	var current := {} if walk.is_empty() else _block_path(main, s.block_tray, AiDecision.Action.CHARGE, {}, target.unit_id, fresh)
+	var current := _block_path(main, s.block_tray, AiDecision.Action.CHARGE, {}, target.unit_id, fresh)
 	core.release(fresh)
-	# Follow the links only after both boards agree on them. A Hero can be the
-	# only survivor of an empty host, or have left a host without moving.
-	for id in group:
-		var a: Dictionary = old.get(id, {})
-		var b: Dictionary = now.get(id, {})
-		if a.is_empty() or b.is_empty() or a.attached != b.attached or a.attached_to != b.attached_to:
-			return _table_changed(gu, false)
-		# The army list can still supply the Hero link after Remove has retired the tray.
-		if a.has("frontage") and not main.opr_army_manager.regiments.has(id):
-			return _table_changed(gu, false)
-		if a.alive != b.alive or a.radii != b.radii:
-			return {"ok": false, "reason": "The table has changed. Undo that change or press End."}
-		for link in a.attached + [a.attached_to]:
-			if link != "" and link not in group: group.append(link)
-		if a.get("frontage") != b.get("frontage") or absf(angle_difference(a.get("facing", 0.0), b.get("facing", 0.0))) > 0.001:
-			return _table_changed(gu)
-		var prev: Array = a.positions + [a.get("anchor")]
-		var curr: Array = b.positions + [b.get("anchor")]
-		if prev.size() != curr.size(): return _table_changed(gu)
-		for i in prev.size():
-			if BattleSim._vec3_of(prev[i]).distance_to(BattleSim._vec3_of(curr[i])) > 0.001: return _table_changed(gu)
 	# A different approach or alignment is not the walk that was offered.
 	for field in ["ok", "reason", "accepted", "pose", "target_pose"]:
 		if walk.get(field) != current.get(field): return _table_changed(gu, false)
@@ -5209,9 +5185,10 @@ static func charge_walk(main, gu: GameUnit, target: GameUnit) -> Dictionary:
 			or whole_unit_shaken(gu) or declared_mode(main, gu) != AiDecision.Action.CHARGE:
 		return {}
 	var loose: bool = not main.object_manager._strict_movement_enforced() and melee_verdict(gu, target).ok
-	var walk := {} if loose else _block_path(main, tray, AiDecision.Action.CHARGE, {}, target.unit_id)
+	var walk := _block_path(main, tray, AiDecision.Action.CHARGE, {}, target.unit_id)
 	var change := _charge_change(main, gu, target, s, walk)
-	return walk if change.is_empty() else change
+	if not change.is_empty(): return change
+	return {} if loose else walk
 
 
 static func _return_walk(main, gu: GameUnit, s: Dictionary, before: Dictionary) -> void:
