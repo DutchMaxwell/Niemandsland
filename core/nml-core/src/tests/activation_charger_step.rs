@@ -263,6 +263,24 @@ fn who_stays_is_named() {
     }
 }
 
+/// With a Retreating Strike ready the one line of a stay says that there is none, and by whom: again only who could have gone. Nothing is spent.
+#[test]
+fn who_stays_has_no_strike() {
+    for (rules, who) in [(["Hit & Run", ""], vec![0]), (["", "Hit & Run"], vec![1]), (["Hit & Run", "Hit & Run"], vec![0, 1])] {
+        for epoch in [NEW, NEW - 1] {
+            if epoch < NEW && rules[0] != rules[1] { continue; } // below 249 a unit with one bearer has no step
+            let mut game = joined_charger(rules);
+            game.0.command_epoch = epoch;
+            game.1[1].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
+            let (state, lines) = done(charge_at(epoch, true, 6, &game, &[(ID, "stay")]));
+            let names = |all: &[usize]| all.iter().map(|&u| game.1[u].name.clone()).collect::<Vec<_>>().join(" / ");
+            let said: Vec<_> = lines.iter().filter(|l| l.text.contains("stays put")).map(|l| l.text.clone()).collect();
+            assert_eq!(said, [format!("Retreating Strike: {} stays put \u{2014} no strike", if epoch < NEW { names(&[0]) } else { names(&who) })], "{rules:?} at {epoch}");
+            for u in [0, 1] { assert!(state.hit_and_run_round[u] != state.round && state.retreating_strike_round[u] != state.round, "{rules:?} at {epoch}"); }
+        }
+    }
+}
+
 /// The computer's charged unit goes as far as its slower member may, and says so.
 #[test]
 fn the_computers_defender_names_the_inches_it_goes() {

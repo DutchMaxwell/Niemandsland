@@ -6748,7 +6748,9 @@ fn owner_strike(statics: &[UnitStatic], next: &mut State, unit: usize, seams: Se
             return;
         }
     }
-    let name = &statics[next.roster.profile[ti]].name;
+    // where each member has a step of his own, those who could have gone stay, not the unit
+    let could = step_after::steppers(statics, next, unit, false, seams.rules_epoch).filter(|who| !moved && !who.is_empty()).unwrap_or(vec![(ti, String::new(), 0.0)]);
+    let name = could.iter().map(|w| statics[next.roster.profile[w.0]].name.as_str()).collect::<Vec<_>>().join(" / ");
     let why = if moved { "ends its step out of reach" } else { "stays put" };
     let text = format!("Retreating Strike: {name} {why} — no strike");
     shot.log.push(text.clone());
