@@ -101,6 +101,14 @@ pub(crate) fn charge_band(state: &State, u: usize, rules_epoch: u32, inches: imp
     ChargeBand::of_members(members(state, u, rules_epoch).into_iter().map(|m| (m, inches(m))).collect())
 }
 
+/// The member each model of a checked drop belongs to, the squad's models first, then each Hero's. Empty where the acting member answers
+/// for all of them, or the drop leaves the Heroes out.
+pub(crate) fn owners(state: &State, si: usize, models: usize, rules_epoch: u32) -> Vec<usize> {
+    if !by_member(state, si, rules_epoch) { return Vec::new(); }
+    let who: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| vec![u; state.positions[u].len()]).collect();
+    if who.len() == models { who } else { Vec::new() }
+}
+
 /// Each member of `si`'s unit on a checked drop of `models` models: its index, its furthest model and that model's inches. The squad's
 /// models come first in `used_in`, then each Hero's. `None` where one distance holds for all, or the drop leaves the Heroes out.
 pub(crate) fn walked_by_member(state: &State, si: usize, models: usize, used_in: &[f64], rules_epoch: u32) -> Option<Vec<(usize, usize, f64)>> {

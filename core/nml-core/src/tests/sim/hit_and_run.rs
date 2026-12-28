@@ -164,3 +164,37 @@ use super::*;
         assert_eq!(held.hit_and_run_round[0], st.hit_and_run_round[0]);
         assert!(log.log.iter().any(|l| l.contains("Hit & Run: a stays put - no melee")));
     }
+
+    #[test]
+    fn harassing_lands_the_turned_front_after_a_volley() {
+        use crate::state::RegimentPose;
+        let (mut st, mut stats) = buff_line();
+        let epoch = crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE;
+        let mut list = st.profiles.list.clone();
+        (list[0].game_system, list[0].base_w_mm, list[0].base_d_mm) = ("aofr".into(), 25.0, 25.0);
+        st.profiles = Rc::new(Profiles { list, index: Default::default() });
+        st.attached = Rc::new(vec![vec![]; 4]);
+        st.attached_to = Rc::new(vec![None; 4]);
+        st.regiment = vec![Some(RegimentPose { facing_rad: 0.0, anchor: [0.0, 0.0, 0.0125], frontage: 2, start_models: 2 }), None, None, None];
+        st.positions[0] = vec![[-0.0125, 0.0, 0.0], [0.0125, 0.0, 0.0]];
+        Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 2];
+        st.positions[1][0] = [0.6, 0.0, 0.3];
+        for p in &mut st.positions[2] { p[0] -= 0.18; p[2] = 0.3; }
+        stats[0].hit_and_run_active = true;
+        stats[0].hit_and_run_rule = "Harassing".into();
+        let terrain = crate::mv::step::tests::board(vec![]);
+        let seams = Seams { rules_epoch: epoch, movement: true, ..Seams::default() };
+        let step = |rules_epoch| hit_and_run_step(&stats, &st, 0, Seams { rules_epoch, ..seams }, Cover::Board(&terrain), true, true).unwrap();
+        let direct = step(epoch);
+        assert!(direct.moved);
+        assert!(step(crate::acts::EPOCH_199_MARK_GRANTS).pose.is_none());
+        let mut tray = Tray::supplied(vec![vec![1, 1]]);
+        let (end, _) = resolve_stochastic_tray_on_board(&stats, &st, &buff_action(Some("b")), &terrain,
+            seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+        assert_eq!(end.hit_and_run_round[0], st.round);
+        assert!(end.regiment[0].unwrap().facing_rad.abs() > 0.01);
+        let lands = tray.landings_upto(usize::MAX);
+        let front = lands.iter().find(|l| l.unit == 0 && l.moved_to == end.positions[0]);
+        assert_eq!(direct.pose, end.regiment[0]);
+        assert_eq!(front.and_then(|l| l.pose), end.regiment[0]);
+    }
