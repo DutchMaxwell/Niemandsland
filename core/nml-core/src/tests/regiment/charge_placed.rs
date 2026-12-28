@@ -417,22 +417,3 @@ fn a_flush_drop_beside_a_lone_model_is_taken() {
         assert!((after.regiment[0].expect("a block").anchor[0] - x * IN2M).abs() < 1e-3, "{x}");
     }
 }
-
-#[test]
-fn zz_probe_lone() {
-    for x in [4.0, 5.0, 6.0, 7.0] {
-        for ax in [-3.5, -2.5, -1.5] {
-            for (zw, gap) in [(2.5, 1.6), (2.5, 2.4), (3.5, 2.4), (3.5, 3.0)] {
-                let mut st = lone(duel(10, 5, [0.0, 8.0], 180.0), x);
-                put(&mut st, 2, 5, 5, [ax, 6.4], 0.0);
-                let mid = 1.5 + (x - 1.5) * (7.5 - zw) / 7.0;
-                st.radii = std::rc::Rc::new(vec![vec![BASE_M / 2.0; 10]; 6]);
-                put(&mut st, 3, 3, 3, [mid - (gap + 3.0 * BASE_IN) / 2.0, zw], 0.0);
-                st.alive[3] = 3;
-                st.alive[2] = 5;
-                eprintln!("PROBE case x={x} ax={ax} zw={zw} gap={gap}");
-                let _ = charge(&st, Some(([0.0, 8.0], 180.0)));
-            }
-        }
-    }
-}
