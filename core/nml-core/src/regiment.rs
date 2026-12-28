@@ -102,6 +102,18 @@ pub fn turns(state: &State, u: usize, facing_rad: f64) -> bool {
     })
 }
 
+/// Whether the drop to `pose` turns the block: `turns` after the snap the move check makes (`regiment_move::snap`), so a
+/// wobble that is walked as a straight line is no turn. `hold`: a turn in place, which may pass 90 degrees.
+pub fn drop_turns(state: &State, u: usize, pose: crate::activation::BlockPose, hold: bool) -> bool {
+    use crate::regiment_move::{snap, Mode, Pose};
+    block(state, u).is_some_and(|b| {
+        let ((s, c), d, [x, y, z]) = (pose.facing_rad.sin_cos(), b.half_extents[1], pose.anchor);
+        let to = Pose { centre: [x - s * d, y, z - c * d], facing_rad: pose.facing_rad };
+        let mode = if hold { Mode::Hold } else { Mode::Advance };
+        turns(state, u, snap(Pose::from(&b), to, mode, b.half_extents[0].hypot(d)).facing_rad)
+    })
+}
+
 /// The pose of a walk's `trace` whose depth the whole walk is read with: the last one that turns and names its ranks. A
 /// straight walk reads the same at every depth.
 pub fn turned_with(state: &State, u: usize, trace: &[crate::activation::BlockPose]) -> Option<crate::activation::BlockPose> {

@@ -207,6 +207,19 @@ fn a_charge_at_the_end_of_its_band_lands_on_its_side_after_three_ranks_are_lost(
     assert!(lines.iter().any(|t| t == "Charge: Block hits Block in the FRONT"), "{lines:?}");
 }
 
+/// Whether a drop turned the block is asked of the path the check accepts: a wobble walked straight is no turn.
+#[test]
+fn a_wobble_that_is_walked_straight_is_no_turn() {
+    let st = six(None);
+    let drop = |facing_rad: f64, hold| {
+        let pose = BlockPose { anchor: [0.0, 0.0, FRONT_Z + 2.0 * IN2M], facing_rad, ranks: None };
+        crate::regiment::drop_turns(&st, 0, pose, hold)
+    };
+    assert!(!drop(0.001, false), "a corner moves less than 0.01\"");
+    assert!(drop(35f64.to_radians(), false));
+    assert!(drop(120f64.to_radians(), true), "a turn in place");
+}
+
 /// The ranks a pose naming `named` is read with: `alive` of `n` guards five wide, with a Hero on a `hero` base who is
 /// alive or dead.
 fn read_with(n: usize, alive: usize, hero: Option<(f64, bool)>, named: u8) -> u8 {
