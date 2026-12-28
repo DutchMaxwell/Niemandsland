@@ -364,3 +364,56 @@ fn a_block_that_may_not_charge_is_refused_with_its_target_named() {
         }
     }
 }
+
+/// `st`'s target is a single model that is no block, `x` inches along its old front rank: a joined Hero whose unit fell.
+fn lone(mut st: State, x: f64) -> State {
+    let p = st.positions[1][2];
+    st.positions[1] = vec![[p[0] + x * IN2M, p[1], p[2]]];
+    st.wounds[1].truncate(1);
+    st.alive[1] = 1;
+    st.regiment[1] = None;
+    st
+}
+
+/// Spec RG-15d, a target without a block: the block stands against the walls, as close as it can come.
+#[test]
+fn a_charge_with_no_way_to_a_lone_model_ends_as_close_as_the_block_can_come() {
+    let st = lone(walls(1.2), 0.0);
+    let (after, lines) = done(charge(&st, Some(([0.0, AT_WALLS], 180.0))));
+    assert!((after.regiment[0].expect("a block").anchor[2] - (AT_WALLS - BASE_M)).abs() < 1e-6);
+    assert!(lines.iter().any(|l| l == "Block: no way into contact - the charge ends short of Block, no melee"), "{lines:?}");
+    assert_eq!((after.alive[0], after.alive[1]), (st.alive[0], st.alive[1]), "nobody strikes");
+    assert_eq!(refused(charge(&st, Some(([0.0, AT_WALLS + 2.0 * IN2M], 180.0)))),
+        "Block: no way into contact - the charge ends as close to Block as the block can come");
+}
+
+/// The same with the model off to one side: a block that turns at it comes closer than one that keeps its own facing.
+#[test]
+fn a_short_charge_on_a_lone_model_may_turn_at_it() {
+    let mut st = lone(walls(1.6), 2.5);
+    for (u, side) in [(2, -1.0), (3, 1.0)] {
+        put(&mut st, u, 5, 5, [1.25 + side * (1.6 + 5.0 * BASE_IN) / 2.0, 4.0], 0.0);
+        st.alive[u] = 5;
+    }
+    let from = crate::regiment::block(&st, 0).expect("a block").centre;
+    let to = st.positions[1][0];
+    let yaw = (to[0] - from[0]).atan2(to[2] - from[2]);
+    let at = |d: f64| [from[0] + yaw.sin() * d, from[2] + yaw.cos() * d];
+    let way = |d: f64| check(&st, 0, "Block", Pose { centre: [at(d)[0], 0.0, at(d)[1]], facing_rad: yaw }, Mode::Charge, 12.0).is_ok();
+    assert!(way(0.0), "the block may turn at the model where it stands");
+    // the furthest legal place along that line, a tenth of a millimetre at a time
+    let far = (1..).map(|k| f64::from(k) * 1e-4).take_while(|&d| way(d)).last().expect("it can come closer");
+    let (after, _) = done(charge(&st, Some((at(far), yaw.to_degrees()))));
+    let pose = after.regiment[0].expect("a block");
+    assert!((pose.facing_rad - yaw).abs() < 1e-3, "{pose:?}");
+}
+
+/// Spec RG-16c: a drop flush beside the place the search found counts for a lone model too.
+#[test]
+fn a_flush_drop_beside_a_lone_model_is_taken() {
+    let st = lone(duel(10, 5, [0.0, 6.0], 180.0), 0.0);
+    for x in [0.0, 1.0, 1.9] {
+        let (after, _) = done(charge(&st, Some(([x * IN2M, 2.0 * BASE_M], 180.0))));
+        assert!((after.regiment[0].expect("a block").anchor[0] - x * IN2M).abs() < 1e-3, "{x}");
+    }
+}
