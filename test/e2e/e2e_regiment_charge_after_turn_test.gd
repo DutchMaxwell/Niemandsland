@@ -197,7 +197,7 @@ func test_a_turned_block_charges_straight_on_from_its_turn() -> void:
 	await _drag(guards, turned * ((8.0 - 0.04) * INCH_M - 0.05))
 	var charges := CoreActivation.human_charges
 	await _fight(guards, trays[1])
-	assert_int(CoreActivation.human_charges).override_failure_message(_log() + "\n" + _toasts()).is_equal(charges + 1)
+	assert_int(CoreActivation.human_charges).override_failure_message(_log()).is_equal(charges + 1)
 	assert_str(_log()).contains("Melee result")
 	assert_float(rad_to_deg(turned.angle_to(guards.facing_dir()))).override_failure_message(_log()).is_less(1.0)
 
