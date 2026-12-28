@@ -5569,7 +5569,7 @@ static func result_pending(main, drag: GameUnit = null) -> bool:
 	return true
 
 
-## M15: from epoch 244 a human-owned unit with a synced pending Dangerous-wound Morale Test holds Next Round. An AI-owned
+## From epoch 244 a human-owned unit with a synced pending Dangerous-wound Morale Test holds Next Round. An AI-owned
 ## unit, a dead unit, or one whose owner has left the table does not hold it.
 static func next_round_morale_hold(main) -> bool:
 	if not _defer_dangerous_morale() or main == null or main.opr_army_manager == null:

@@ -487,7 +487,7 @@ func _solo_pending_danger(epoch: int) -> void:
 	SoloHarness.hold_ai_reply(_t.main, true)
 
 
-## M15: Next Round does not skip the activation's Morale Test due from its Dangerous wounds; after End it advances.
+## Next Round does not skip the activation's Morale Test due from its Dangerous wounds; after End it advances.
 func test_next_round_waits_for_the_pending_morale() -> void:
 	await _solo_pending_danger(244)
 	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("no pending wound snapshot").is_false()
@@ -528,7 +528,7 @@ func _online_pending_case(leave: bool, marked: bool) -> void:
 	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable").is_true()
 
 
-## M15 online host: a seated guest's synced pending mark holds; an absent owner or no mark does not.
+## Online host: a seated guest's synced pending mark holds; an absent owner or no mark does not.
 func test_next_round_holds_a_guest_units_pending_morale(leave: bool, marked: bool, test_parameters := [
 		[false, true], [true, true], [false, false]]) -> void:
 	await _online_pending_case(leave, marked)
@@ -592,7 +592,7 @@ func _fall_table(epoch: int, dash: bool, danger := true) -> Array:
 	return [l[0], l[1]]
 
 
-## M15: after a fall's regroup, End goes on with the Dash and the Morale Test the activation still owes, without a second jump.
+## After a fall's regroup, End goes on with the Dash and the Morale Test the activation still owes, without a second jump.
 func test_a_fall_regroup_keeps_the_end_sequence(dash: bool, test_parameters := [[false], [true]]) -> void:
 	var l := await _fall_table(244, dash)
 	if l.is_empty():
