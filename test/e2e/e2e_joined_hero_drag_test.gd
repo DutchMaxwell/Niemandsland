@@ -153,6 +153,8 @@ func _end_closes() -> void:
 func test_a_drop_past_the_allowance_is_shortened(who: String, seat: String, test_parameters := [
 		["hero", "H"], ["hero", "S"], ["hero", "G"], ["by_hero", "H"], ["by_hero", "G"], ["lone", "H"], ["by_unit", "H"]]) -> void:
 	await _table(seat, {"alone": who == "lone", "foe_x": HERO_X + 6.0})
+	if who == "lone":
+		assert_str(_ring(_seer)).contains("Advance 6\"")   # the ring says the inches the drag then allows
 	var moved := await _drag(who, 6.0)
 	assert_float(moved).override_failure_message("%.2f\"\n%s" % [moved, _said()]).is_less(6.05)
 	assert_str(_said()).contains("the Advance allowance is 6.0\". Move shortened.")
@@ -393,3 +395,16 @@ func test_the_log_credits_the_bearer_alone() -> void:
 	assert_str(_said()).not_contains("move bands widened by Wolfborn")
 	await _drag("hero", 3.0)
 	assert_str(_said()).contains("move bands widened by Wolfborn")
+
+
+## Below the version of the own rolls the squad's number holds for everybody, the drop allows it: the joined Hero's ring says it too.
+func test_the_joined_heros_ring_shows_the_squads_roll(epoch: int, test_parameters := [[OWN_ROLLS - 1], [0]]) -> void:
+	var o := {"faction": "wolf_brothers", "own": [[], ["Wolfborn"]]}
+	if epoch > 0:
+		o["epoch"] = epoch
+	await _table("H", o)
+	var more := float((_guard.unit_properties.get("bounding_roll", {}) as Dictionary).get("in", 0.0))
+	assert_float(more).override_failure_message(_said()).is_greater(0.0)
+	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
+	var went := await _drag("hero", 12.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
