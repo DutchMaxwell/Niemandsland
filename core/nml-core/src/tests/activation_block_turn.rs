@@ -206,6 +206,35 @@ fn a_unit_with_a_shaken_hero_pivots_and_does_nothing_else() {
     }
 }
 
+/// The Dangerous test of a turned block takes its last squad model before the attack: what was a Hold when the block
+/// turned stays one for the Hero who is left (AoF: Regiments Advanced Rules v3.6.1, Hold and Pivoting).
+#[test]
+fn a_loss_after_the_turn_keeps_the_hold() {
+    let (mut st, statics) = line();
+    (st.wounds[0], st.alive[0]) = (vec![1], 1);
+    st.positions[0].truncate(1);
+    std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125];
+    let bad = Terrain::build(&crate::terrain::PlainTerrain {
+        cells: (0..24).flat_map(|x| (0..16).map(move |y| [f64::from(x), f64::from(y), crate::terrain::DANGEROUS as f64])).collect(),
+        cell_params: crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: INCHES_TO_METERS },
+        ..Default::default()
+    });
+    let (at, pose) = placed(&st, 37.0, 0.0);
+    let args = crate::dangerous::DangerousArgs { walked: Some((at.clone(), vec![Vec::new(); 2])), pose: Some(pose), ..Default::default() };
+    let faces: Vec<u8> = std::iter::once(1).chain(std::iter::repeat_n(6, 11)).collect();
+    let step = |faces: &[Vec<u8>]| crate::dangerous::step_dangerous(&statics, &st, "a", &bad, &args, seams(BLOCK), faces, "");
+    let crate::dangerous::DangerousStep::NeedRoll { count, .. } = step(&[]) else { panic!("the turn is taken in Dangerous Terrain") };
+    let crate::dangerous::DangerousStep::Done { state: next, .. } = step(&[faces[..count as usize].to_vec()]) else { panic!("done") };
+    assert!(next.positions[0].is_empty() && next.positions[1].len() == 1, "the squad is gone, the Hero is left");
+    let paid = Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() };
+    let order = [Input::Begin, paid, Input::Placed { pose: Some(pose), at: vec![at[1]], trails: vec![], free: false }, intent(ADVANCE, None)];
+    let (end, _, _) = done(step_activation(&statics, &next, "a", &bad, seams(BLOCK), &order, true));
+    for u in [0, 1] {
+        assert_eq!((end.moved_round[u], end.act_moved_round[u]), (st.moved_round[u], st.act_moved_round[u]), "unit {u}");
+    }
+    assert!((end.positions[1][0][0] - at[1][0]).abs() + (end.positions[1][0][2] - at[1][2]).abs() < 1e-6, "the Hero stands where the turn put him");
+}
+
 /// Game 43009 R4 (Elite Weapon Masters): charger starts with `moved_round == round` already stamped by the
 /// pre-charge glide, charges 1" into contact, loses a host model, and steps back 1" to the exact route-start
 /// coordinates and pose. `step_delta` must still mark charger + joined Hero as `moved` with `positions` and `pose`,
