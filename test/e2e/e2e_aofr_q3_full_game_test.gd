@@ -563,6 +563,24 @@ func _planted_faults() -> void:
 	_audit(expected, 0)
 	assert_int(_diff_rows.size()).override_failure_message("restored yaw stayed red").is_equal(0)
 
+	# A whole turn between table and core is the same direction, and half a degree either side
+	# of the +-pi seam is still found.
+	var table_yaw := float(tray.core_pose().get("facing", 0.0))
+	var whole_turn: Dictionary = expected.duplicate(true)
+	((whole_turn.get("units", {}) as Dictionary)[host.unit_id] as Dictionary)["facing"] = table_yaw - TAU
+	_diff_rows.clear(); _prev_hosts = {}
+	_audit(whole_turn, 0)
+	assert_int(_diff_rows.size()).override_failure_message("a whole-turn facing was counted as a difference").is_equal(0)
+	for side in [1.0, -1.0]:
+		var seam_case: Dictionary = expected.duplicate(true)
+		((seam_case.get("units", {}) as Dictionary)[host.unit_id] as Dictionary)["facing"] = \
+			table_yaw - TAU + float(side) * deg_to_rad(0.5)
+		_diff_rows.clear(); _prev_hosts = {}
+		_audit(seam_case, 0)
+		assert_int(_diff_rows.size()).override_failure_message(
+			"half a degree on side %s of the seam was not caught" % str(side)).is_greater(0)
+	_diff_rows.clear(); _prev_hosts = {}
+
 	tray.frontage = saved_frontage + 1
 	_audit(expected, 0)
 	assert_int(_diff_rows.size()).override_failure_message("planted frontage fault was not caught").is_greater(0)
