@@ -79,8 +79,8 @@ pub const UNIT_KEYS: [&str; 32] = [
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
 /// `plain_of` writes none back (the shape a record had before the seam carried them).
-fn unit_mask(has_key: impl Fn(&str) -> bool, rules_epoch: u32) -> u32 {
-    let mut m = 0u32;
+fn unit_mask(has_key: impl Fn(&str) -> bool, rules_epoch: u32) -> u64 {
+    let mut m = 0u64;
     for (i, k) in UNIT_KEYS.iter().enumerate() {
         if has_key(k) && (*k != "kits" || nml_core::io::seam_reads_kits(rules_epoch)) {
             m |= 1 << i;
@@ -418,7 +418,7 @@ pub struct Captured {
     /// `state_to_plain` writes `if su.has(k)` PER UNIT (battle_sim.gd:1262-1264),
     /// so the key set is not uniform across a state and a union mask would
     /// invent keys on the units that never had them.
-    pub mask: Vec<u32>,
+    pub mask: Vec<u64>,
     /// Any unit carried a `los` row (`BattleSim.sees`).
     pub has_los: bool,
     /// Keys of `DROPPED` seen in the input; empty is the normal case.
@@ -678,7 +678,7 @@ pub fn build_state(
         feats_used: Rc::new(vec![Vec::new(); n]),
         los_pairs,
     };
-    let mut mask: Vec<u32> = Vec::with_capacity(n);
+    let mut mask: Vec<u64> = Vec::with_capacity(n);
     let mut has_los = false;
     let mut dropped: Vec<String> = Vec::new();
     // The attachment keys only resolve once every unit key is known.
@@ -1568,8 +1568,8 @@ mod tests {
     /// The capture mask carries the `kits` bit (bit 20) from epoch 75 and not below it; no other bit moves.
     #[test]
     fn the_capture_mask_has_the_kits_bit_from_epoch_75_only() {
-        let all = u32::MAX >> (32 - super::UNIT_KEYS.len() as u32);
-        let kits_bit = 1u32 << 20;
+        let all = u64::MAX >> (64 - super::UNIT_KEYS.len() as u32);
+        let kits_bit = 1u64 << 20;
         assert_eq!(super::UNIT_KEYS[20], "kits");
         assert_eq!(super::unit_mask(|_| true, EPOCH_75_TABLE_FIXES), all);
         assert_eq!(super::unit_mask(|_| true, EPOCH_74_CLIMB_COST), all & !kits_bit);
@@ -1633,18 +1633,18 @@ mod cmd_bearer_tests {
     #[test]
     fn the_capture_mask_carries_cmd_bearer_as_its_own_bit() {
         assert_eq!(UNIT_KEYS[21], "cmd_bearer");
-        assert_eq!(unit_mask(|k| k == "cmd_bearer", 0), 1u32 << 21);
-        assert_eq!(unit_mask(|k| k != "cmd_bearer", 0) & (1u32 << 21), 0, "absent key, absent bit");
+        assert_eq!(unit_mask(|k| k == "cmd_bearer", 0), 1u64 << 21);
+        assert_eq!(unit_mask(|k| k != "cmd_bearer", 0) & (1u64 << 21), 0, "absent key, absent bit");
         assert_eq!(UNIT_KEYS[22], "cmd_musician", "KIT-BEARER-NAME: appended after cmd_bearer, no bit moves");
         assert_eq!((UNIT_KEYS[7], UNIT_KEYS[26], UNIT_KEYS[27]), ("casts", "start_models", "lends"), "the second pool is appended");
-        assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u32 << 22);
+        assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u64 << 22);
     }
 
     #[test]
     fn the_caster_and_model_number_keys_take_the_last_three_bits() {
         assert_eq!(&UNIT_KEYS[29..32], ["caster_bearer", "caster_committed", "model_numbers"]);
-        assert_eq!(unit_mask(|k| k == "caster_bearer", 0), 1u32 << 29);
-        assert_eq!(unit_mask(|k| k == "caster_committed", 0), 1u32 << 30);
-        assert_eq!(unit_mask(|k| k == "model_numbers", 0), 1u32 << 31);
+        assert_eq!(unit_mask(|k| k == "caster_bearer", 0), 1u64 << 29);
+        assert_eq!(unit_mask(|k| k == "caster_committed", 0), 1u64 << 30);
+        assert_eq!(unit_mask(|k| k == "model_numbers", 0), 1u64 << 31);
     }
 }
