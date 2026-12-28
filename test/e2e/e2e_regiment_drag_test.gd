@@ -13,11 +13,14 @@ var _main: Node
 var _armies: OPRArmyManager
 var _epoch: int
 var _enforce: bool
+## Rules `_on_table` gives the first army on top: one list for the guards, one for their Hero.
+var _extra_rules: Array
 
 
 func before_test() -> void:
 	_epoch = AiActRecorder.rules_epoch
 	_enforce = GraphicsSettings.enforce_movement_limit
+	_extra_rules = []
 	Boot.arm_harness_mode()
 	_before = Boot.root_children(get_tree())
 	_runner = scene_runner(Boot.MAIN_SCENE)
@@ -611,6 +614,8 @@ func _on_table(
 		if step_base_mm == 0:
 			army.units.resize(1)
 		army.units[0].special_rules.append("Hit & Run Shooter Aura")
+	for i in _extra_rules.size():
+		army.units[i].special_rules.append_array(_extra_rules[i])
 	await Import.accept(_main, army)
 	var guards := _armies.get_game_unit(army.units[0])
 	var tray: RegimentTray = _armies.regiments[guards.unit_id].tray
@@ -799,6 +804,30 @@ func test_drop_advance_keeps_separation_and_restores_the_last_good_place() -> vo
 	await _drag(tray, tray.facing_dir() * (3.5 * INCH_M))
 	_same(tray, legal)
 	_walked(tray, start, 2.0)
+
+
+## The enemy's tray stands right in the way and clear of the end of the Rush. Every model goes by its own unit's rules.
+func test_a_drag_over_another_tray_asks_every_model(
+	extra: Array,
+	lands: bool,
+	test_parameters := [
+		[[["Flying"], ["Flying"]], true],
+		[[["Traversal"], ["Flying"]], true],
+		[[["Flying"], []], false],
+		[[], false],
+	]
+) -> void:
+	_extra_rules = extra
+	var blocks := await _on_table(5.0, ObjectManager.MovementCap.RUSH)
+	var tray := blocks[0]
+	var start := tray.global_transform
+	await _drag(tray, tray.facing_dir() * (11.0 * INCH_M))
+	if not lands:
+		_same(tray, start)
+		return
+	_walked(tray, start.origin, 11.0)
+	assert_bool(_logged("Flying: ")).is_true()
+	assert_bool(_logged("Traversal: ")).is_equal("Traversal" in extra[0])
 
 
 func test_charge_logs_the_walk_without_the_mouse_detour() -> void:

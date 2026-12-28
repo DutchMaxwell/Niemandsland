@@ -1191,9 +1191,10 @@ fn versatile_line(state: &State, si: usize, name: &str, inches: f64) -> LogLine 
 
 /// What the models of one checked drop walked: each one's inches (climbs and drops included), whether Difficult
 /// terrain caps the move, and whether only Strider keeps a walking unit out of that cap. `bands`: the inches each member
-/// of the unit was allowed, `unpicked` the same without Versatile Reach.
+/// of the unit was allowed, `unpicked` the same without Versatile Reach. `passing`, set by the caller: the walk goes on from where it
+/// ends (a block turns there), so a Flying model does not come to rest.
 #[derive(Default)]
-pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub bands: Vec<(usize, f64)>, pub unpicked: Vec<(usize, f64)> }
+pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub bands: Vec<(usize, f64)>, pub unpicked: Vec<(usize, f64)>, pub passing: bool }
 
 /// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared.
 pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64) -> Option<LogLine> {
@@ -1238,7 +1239,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
             continue;
         }
         // L-RF1: nobody walks through or ends on a building (an intact house); Flying crosses it but may not end on it.
-        let ends_inside = terrain.solid_at(b[0] / terrain.in2m(), b[1] / terrain.in2m());
+        let ends_inside = !(flying && walk.passing) && terrain.solid_at(b[0] / terrain.in2m(), b[1] / terrain.in2m());
         if ends_inside || (!flying && enters_solid(terrain, &path)) {
             return Err(format!("{name}: a building is impassable"));
         }
@@ -1439,7 +1440,9 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
         lines.push(LogLine { rule: "move_overrun", category: Category::Movement, side: state.player[si], text, detail: capped.then(|| "Difficult terrain".into()) });
     }
     lines.extend(strider_line(state, si, &us.name, seams, strode && y > DIFFICULT_MOVE_CAP_IN, x, slack_in));
-    lines.extend(mv.lines.into_iter().map(|text| LogLine { rule: "pivot", category: Category::Movement, side: state.player[si], text, detail: None }));
+    let passed = crate::regiment_move::passage::lines(state, terrain, si, &mv.rects, &mv.of, seams.rules_epoch);
+    lines.extend(mv.lines.into_iter().map(|text| ("pivot", text)).chain(passed)
+        .map(|(rule, text)| LogLine { rule, category: Category::Movement, side: state.player[si], text, detail: None }));
     if quick && !mv.path.ahead() {
         let text = format!("Quick Shot: {} rushes sideways or back, up to half its move", us.name);
         lines.push(LogLine { rule: "quick_shot", category: Category::Movement, side: state.player[si], text, detail: None });
