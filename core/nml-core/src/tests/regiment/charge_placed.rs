@@ -335,7 +335,7 @@ fn a_block_that_may_not_charge_is_refused_with_its_target_named() {
     let seams = crate::plan::table_step_seams(Seams { rules_epoch: NEW, tray_exact: true, hero_attach: true, ..Default::default() });
     let board = crate::mv::step::tests::board(vec![]);
     for (st, centre_z) in [(duel(10, 5, [0.0, 6.0], 180.0), FRONT_Z), (walls(1.2), AT_WALLS)] {
-        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI };
+        let pose = BlockPose { anchor: [0.0, 0.0, centre_z - BASE_M], facing_rad: std::f64::consts::PI, ranks: None };
         let drop = Drop { mode: CHARGE, pose: Some(pose), target: Some(1), ..Default::default() };
         let ask = |statics: &[UnitStatic]| check_move(statics, &st, 0, seams, &board, &drop, true);
         let free = UnitStatic { name: "Block".into(), ..Default::default() };
