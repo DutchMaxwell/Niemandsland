@@ -183,6 +183,66 @@ func test_versatile_reach_charges_two_inches_farther_by_drag_and_by_target() -> 
 	assert_int(_said("Versatile Reach: Charger picks")).override_failure_message("a charge within the band picks nothing").is_equal(0)
 
 
+## The two inches are measured from where the models stand now. An enemy asked at 17" who then stands at 13.5", with nothing else
+## changed, is charged; back at 17" he is not. RED before: the answer came from the board of the first question.
+func test_versatile_reach_is_measured_from_where_the_models_stand_now() -> void:
+	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
+	var foe := _unit(2, "Foe", 17.0 + EDGE_IN, "aofs", "dark_elves", [])
+	await _start(gu)
+	for step: Array in [[0.0, false], [-3.5, true], [3.5, false], [-3.5, true]]:
+		foe.models[0].node.global_position.x += float(step[0]) * INCH
+		_asked(gu, foe, step[1])
+	await SoloHarness.auto_verb(_main, gu, AiDecision.Action.CHARGE, foe)
+	assert_int(_said("Versatile Reach: Charger picks +2\" when charging")).override_failure_message("\n".join(_lines)).is_equal(1)
+	assert_int(_said("Charger charges Foe")).override_failure_message("\n".join(_lines)).is_equal(1)
+
+
+## The same with the player's own hand: he picks the unit up, asks, picks it up again in the same activation and asks again.
+func test_versatile_reach_after_a_second_pick_up() -> void:
+	await _picked_up_twice()
+
+
+## A board taken to replay the unit's move has it back on its start. It never answers for where the unit stands now.
+func test_versatile_reach_never_reads_a_board_of_the_start() -> void:
+	var pair := await _picked_up_twice()
+	pair[1].unit_properties["act_moved_round"] = 1   # something else has changed: the next board taken would be stored
+	_main.solo_controller._core_node_ready().release(CoreActivation.capture(_main, false, pair[0]))
+	_asked(pair[0], pair[1], true)
+
+
+## A unit drawn by hand from 17" to 13.5" in two pick-ups of one activation, asked after each.
+func _picked_up_twice() -> Array:
+	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
+	var foe := _unit(2, "Foe", 17.0 + EDGE_IN, "aofs", "dark_elves", [])
+	var hand := SkirmishTable.over(self, _main, _runner)
+	await _start(gu)
+	for step: Array in [[1.0, false], [2.5, true]]:
+		var was := CoreActivation.melee_gap_in(gu, foe)
+		await hand.walk(gu, step[0], 0.0, CoreActivation.CAP_CHARGE)
+		assert_float(was - CoreActivation.melee_gap_in(gu, foe)).override_failure_message("the drag").is_equal_approx(step[0], 0.05)
+		_asked(gu, foe, step[1])
+	return [gu, foe]
+
+
+## The table is read again only after somebody moved: with the core's stored board taken away a second question finds none.
+func test_a_question_nobody_moved_for_reads_the_table_once() -> void:
+	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
+	var foe := _unit(2, "Foe", 13.5 + EDGE_IN, "aofs", "dark_elves", [])
+	var other := _unit(2, "Other", -30.0, "aofs", "dark_elves", [])
+	var picks := func(target: GameUnit) -> float: return float(CoreActivation.charge_band_vs(_main.solo_controller, gu, target, 12.0)["versatile_in"])
+	assert_array([picks.call(foe), picks.call(other)]).is_equal([2.0, 0.0])
+	_main.solo_controller._core_node_ready().reach_board_clear()
+	assert_array([picks.call(foe), picks.call(other)]).is_equal([0.0, 0.0])
+	other.models[0].node.global_position.x += INCH
+	assert_array([picks.call(foe), picks.call(other)]).is_equal([2.0, 0.0])
+
+
+## May `gu` charge `foe` from where both stand? Asked for the player's automatic charge.
+func _asked(gu: GameUnit, foe: GameUnit, reaches: bool) -> void:
+	var why := str(_main.solo_controller.player_intent(gu, AiDecision.Action.CHARGE, foe).get("refused", ""))
+	assert_bool(why.is_empty()).override_failure_message("%.1f in: %s" % [CoreActivation.melee_gap_in(gu, foe), why]).is_equal(reaches)
+
+
 func test_a_marked_enemy_is_charged_four_inches_farther_by_drag() -> void:
 	assert_dict(await _charge("dark_elves", [], 15.0, [], true)).is_equal({"cap": 16.0, "aside": false, "target": "", "drop": true, "fought": 1})
 	assert_bool(bool((await _charge("dark_elves", [], 15.0))["drop"])).override_failure_message("no mark").is_false()
@@ -235,3 +295,30 @@ func test_a_drop_that_touches_two_enemies_fights_only_the_one_its_band_reaches()
 func test_the_rolled_inches_count_for_a_charge_and_its_snap() -> void:
 	var r := await _charge("eternal_wardens", ["Bounding"], 15.5, [], false, 3)   # 12" + D3+1" = 16"
 	assert_dict(r).is_equal({"cap": 16.0, "aside": true, "target": "", "drop": true, "fought": 1})
+
+
+func test_versatile_reach_drag_to_an_oval(epoch: int, yaw: float, cap: float, test_parameters := [
+	[239, PI / 2, 12.0], [240, 0.0, 12.0], [240, PI / 2, 14.0],
+]) -> void:
+	var saved := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var gu := _unit(1, "Charger", 0.0, "aofs", "sky_city_dwarves", ["Versatile Reach"])
+	var foe := _unit(2, "Foe", 0.0, "aofs", "dark_elves", [])
+	foe.unit_properties.merge({"base_is_oval": true, "base_width_mm": 70, "base_depth_mm": 105}, true)
+	var node: Node3D = foe.models[0].node
+	node.global_rotation.y = yaw
+	node.global_position = gu.models[0].node.global_position + Vector3.BACK * (12.6 * INCH + 0.016 + 0.035)
+	if epoch == 240 and yaw == 0.0:
+		var bonus := func() -> float: return float(CoreActivation.charge_band_vs(_main.solo_controller, gu, foe, 12.0)["versatile_in"])
+		assert_float(bonus.call()).is_equal(0.0)
+		node.global_rotation.y = PI / 2
+		assert_float(bonus.call()).is_equal(2.0)
+		node.global_rotation.y = yaw
+		assert_float(bonus.call()).is_equal(0.0)
+	await _start(gu)
+	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.CHARGE)
+	assert_float(float(CoreActivation.bands(_main, gu)["charge"])).is_equal(cap)
+	if epoch == 240:
+		var gap := 12.6 if yaw != 0.0 else 12.6 - 0.0175 / INCH
+		assert_bool(bool(_drop(gu, gap, CoreActivation.CAP_CHARGE, false, Vector3.BACK)["ok"])).is_true()
+	AiActRecorder.rules_epoch = saved

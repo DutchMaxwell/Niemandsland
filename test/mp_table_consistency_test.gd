@@ -14,6 +14,7 @@ class NetStub extends Node:
 	var is_host: bool = false
 	var clears: int = 0
 	var move_batches: Array = []
+	var rotation_batches: Array = []
 	var visibility: Array = []
 
 	func is_multiplayer_active() -> bool:
@@ -30,6 +31,9 @@ class NetStub extends Node:
 
 	func broadcast_move_batch(batch: Array) -> void:
 		move_batches.append(batch)
+
+	func broadcast_rotation_batch(batch: Array) -> void:
+		rotation_batches.append(batch)
 
 	func broadcast_object_visibility(object_id: int, is_visible: bool) -> void:
 		visibility.append([object_id, is_visible])
@@ -201,7 +205,7 @@ class MainStub extends Node:
 	func hotseat_off_turn_drag(_unit: GameUnit) -> bool:
 		return off_turn
 
-	func attacked_unit_drag_refused(_unit: GameUnit, _distance_in: float = 0.0) -> bool:
+	func attacked_unit_drag_refused(_unit: GameUnit, _distance_in: float = 0.0, _check_only := false) -> bool:
 		return attacked
 
 
@@ -218,18 +222,23 @@ func _refused_drag(net: NetStub, off_turn: bool, attacked: bool) -> Dictionary:
 	var a: Node3D = om.spawn_miniature(Vector3(0.10, 0.0, 0.20), false, 7)
 	var b: Node3D = om.spawn_miniature(Vector3(0.20, 0.0, 0.20), false, 8)
 	var starts := {a: a.global_position, b: b.global_position}
+	a.rotation.y = 0.3
+	b.rotation.y = -0.5
+	var facings := {a: a.rotation.y, b: b.rotation.y}
 	a.set_meta("game_unit", GameUnit.new())
 	om._selected_objects.append(a)
 	om._selected_objects.append(b)
 	om._drag_start_positions = starts.duplicate()
+	om._drag_start_rotations = facings.duplicate()
 	om._drag_anchor_object = a
 	om._is_dragging = true
 	for obj in starts:
 		obj.global_position = starts[obj] + Vector3(0.09, 0.05, 0.0)
+		obj.rotation.y += 0.7
 	om._stop_dragging()
 	get_tree().root.remove_child(main_stub)
 	main_stub.free()
-	return {"a": a, "b": b, "starts": starts}
+	return {"a": a, "b": b, "starts": starts, "facings": facings}
 
 
 func _assert_snapback_told_the_peer(net: NetStub, d: Dictionary) -> void:
@@ -239,14 +248,20 @@ func _assert_snapback_told_the_peer(net: NetStub, d: Dictionary) -> void:
 	assert_int(net.move_batches.size()) \
 		.override_failure_message("snap-back restored the models locally but told nobody: the other table keeps the streamed drag positions") \
 		.is_equal(1)
-	if net.move_batches.is_empty():
+	assert_int(net.rotation_batches.size()).is_equal(1)
+	if net.move_batches.is_empty() or net.rotation_batches.is_empty():
 		return
 	var batch: Array = net.move_batches[0]
+	var angles: Array = net.rotation_batches[0]
 	assert_int(batch.size()).is_equal(8)
+	assert_int(angles.size()).is_equal(4)
 	for i in 2:
 		var obj: Node3D = [a, b][i]
 		assert_int(int(batch[i * 4])).is_equal(int(obj.get_meta("network_id")))
 		assert_vector(Vector3(batch[i * 4 + 1], batch[i * 4 + 2], batch[i * 4 + 3])).is_equal(d["starts"][obj])
+		assert_float(obj.rotation.y).is_equal_approx(d["facings"][obj], 1e-5)
+		assert_int(angles[i * 2]).is_equal(int(obj.get_meta("network_id")))
+		assert_float(angles[i * 2 + 1]).is_equal_approx(d["facings"][obj], 1e-5)
 
 
 func test_off_turn_snapback_puts_every_model_back_on_the_other_table() -> void:
@@ -265,3 +280,4 @@ func test_snapback_offline_broadcasts_nothing() -> void:
 	var d := _refused_drag(net, true, false)
 	assert_vector(d["a"].global_position).is_equal(d["starts"][d["a"]])
 	assert_array(net.move_batches).is_empty()
+	assert_array(net.rotation_batches).is_empty()

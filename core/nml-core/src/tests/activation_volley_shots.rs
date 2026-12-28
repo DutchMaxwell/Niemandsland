@@ -289,7 +289,7 @@ fn jump_line(sys: &str) -> (State, Vec<UnitStatic>, Terrain) {
 fn jump_transcript() -> Vec<Input> {
     vec![
         Begin,
-        Input::Placed { pose: None, at: vec![[-crate::IN2M, 0.0, 1.5 * crate::IN2M]], trails: Vec::new() },
+        Input::Placed { pose: None, free: false, at: vec![[-crate::IN2M, 0.0, 1.5 * crate::IN2M]], trails: Vec::new() },
         Input::Intent { kind: ADVANCE, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
     ]
 }

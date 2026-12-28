@@ -17,7 +17,7 @@ mod owner_step;
 pub(crate) mod post_melee_block;
 mod split_ask;
 
-pub(crate) use hero_alone::{acting_rules, ignores_difficult, rules_member, standing_member};
+pub(crate) use hero_alone::{acting_rules, flies_over_dangerous, ignores_difficult, over_dangerous, rules_member, standing_member};
 use charge_closest::ChargeClosest;
 use hero_alone::{note_step, step_taken, this_round};
 use std::borrow::Cow;
@@ -49,6 +49,7 @@ use crate::acts::{
     EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_79_EV_MOVED_ROUND, EPOCH_83_LONE_HERO_TARGET, EPOCH_88_SPLIT_LONE_HERO,
     EPOCH_89_SHARED_BEARERS, EPOCH_91_JOINED_HERO_FATIGUE, EPOCH_92_MELEE_CAUSES, EPOCH_137_TOUGH_OWNER_PICKS,
     EPOCH_181_JOINED_HERO_TARGET_HOST, EPOCH_199_MARK_GRANTS,
+    PENDING_EPOCH_DANGEROUS_MORALE_END,
 };
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::{LandedModel, Landing};
@@ -304,6 +305,18 @@ pub(crate) fn morale_root(state: &State, i: usize, seams: Seams) -> usize {
         Some(h) if seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_73_V36) => h,
         _ => i,
     }
+}
+
+/// The name a morale line shows for unit `i`: below `PENDING_EPOCH_LONE_HERO_MORALE_NAME` the unit's host
+/// (`morale_root`), from there the member that still stands (GF and AoF Core Rules v3.6.1 p. 2, Hero).
+fn morale_line_name<'a>(statics: &'a [UnitStatic], state: &State, i: usize, seams: Seams) -> &'a str {
+    let root = morale_root(state, i, seams);
+    let named = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_LONE_HERO_MORALE_NAME) {
+        standing_member(state, root, seams).unwrap_or(root)
+    } else {
+        root
+    };
+    &statics[state.roster.profile[named]].name
 }
 
 /// G4R4 C-GRANTED-RANGE (`EPOCH_73_V36`, empty `reach_grants` below it) + CC-8b (`LiveMod.range_in`): the shooting reach
@@ -653,7 +666,9 @@ pub fn land_wounds_with(state: &mut State, ti: usize, left: i64, exact: bool, ru
     } else {
         Vec::new()
     };
-    land_wounds_in_order(state, ti, left, order)
+    let left = land_wounds_in_order(state, ti, left, order);
+    crate::caster_group::sync(state, ti, rules_epoch);
+    left
 }
 
 /// `land_wounds_with`'s landing loop over an explicit removal `order` (empty = slot 0 first).
@@ -668,10 +683,8 @@ fn land_wounds_in_order(state: &mut State, ti: usize, mut left: i64, mut order: 
             state.wounds[ti].remove(s);
             remove_position_or_log(state, ti, s, "land_wounds");
             state.kit_remove(ti, s);
-            // radii stay aligned with positions or the base-edge measure lies.
-            if s < state.radii[ti].len() {
-                Rc::make_mut(&mut state.radii)[ti].remove(s);
-            }
+            // radii and base turns stay aligned with positions or the base-edge measure lies.
+            state.remove_model_at(ti, s);
             if !order.is_empty() {
                 order.remove(0);
                 order.iter_mut().filter(|o| **o > s).for_each(|o| *o -= 1);
@@ -864,6 +877,7 @@ fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams:
             None => land_deadly_counted(state, ti, 1, x, seams, forced_n),
         };
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -899,6 +913,7 @@ pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut
         }
         left -= 1 - land_wounds_in_order(state, u, 1, vec![i]);
     }
+    crate::caster_group::sync(state, ti, rules_epoch);
     tray.say(|| LogLine { rule: "wound_alloc", category: Category::Combat, side: state.player[ti],
         text: format!("{}: the owner allocates {} wound{}", state.key(ti), alloc.used, if alloc.used == 1 { "" } else { "s" }), detail: None });
     left
@@ -1149,9 +1164,7 @@ fn land_takedown_groups(
             state.wounds[u].remove(pick);
             remove_position_or_log(state, u, pick, "land_takedown_groups");
             state.kit_remove(u, pick);
-            if pick < state.radii[u].len() {
-                Rc::make_mut(&mut state.radii)[u].remove(pick);
-            }
+            state.remove_model_at(u, pick);
         }
         state.alive[u] = state.positions[u].len() as i64;
         let what = if killed { "killed" } else { "wounded" };
@@ -1269,10 +1282,8 @@ fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64
             state.wounds[m].remove(best);
             remove_position_or_log(state, m, best, "land_deadly_wounds");
             state.kit_remove(m, best);
-            // radii stay aligned with positions or the base-edge measure lies.
-            if !state.radii[m].is_empty() {
-                Rc::make_mut(&mut state.radii)[m].remove(best);
-            }
+            // radii and base turns stay aligned with positions or the base-edge measure lies.
+            state.remove_model_at(m, best);
             if epoch67 && best < max_of[ci].len() {
                 max_of[ci].remove(best);
             }
@@ -1281,6 +1292,7 @@ fn land_deadly_counted(state: &mut State, ti: usize, unsaved: i64, deadly_x: i64
     for &m in &chain {
         state.alive[m] = state.positions[m].len() as i64;
     }
+    crate::caster_group::sync(state, ti, seams.rules_epoch);
     dealt
 }
 
@@ -1352,7 +1364,8 @@ fn ignore_self_wounds(statics: &[UnitStatic], state: &mut State, i: usize, wound
     };
     // Automatic play has no choice record. Later groups still share the first use.
     let covered = source != WoundSource::Terrain && shot.hazardous_protected.contains(&(host, cast));
-    def = with_protection(statics, state, host, attack, tray, def, covered);
+    let fresh = source == WoundSource::Terrain;
+    def = with_protection(statics, state, host, attack, epoch, tray, def, covered, fresh);
     let (left, rolled) = if source == WoundSource::Terrain && def.regen_named && def.regen_feat == 0 && !def.groups_valid() {
         (terrain_regeneration(wounds, &def, &us.name, state.player[host], tray, shot), false)
     } else {
@@ -1573,11 +1586,11 @@ fn mend_reach_in(state: &State, bearers: &[usize], bearer_pos: &[[f64; 3]], (pu,
     if !rule_on(rules_epoch, crate::acts::EPOCH_159_CLOSEST_BASE_MEASURING) {
         return geom::dist_in(bearer_pos, &at);
     }
-    let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
+    let patient = shapes(state, pu)(pm);
     let radius: Vec<f64> = state.radii[pu].get(pm).copied().into_iter().collect();
     bearers.iter().map(|&b| {
         let source = rule_origin(state, b, "Mend", rules_epoch);
-        geom::edge_gap_shaped_in(&source.positions[b], &source.radii[b], shape(b), &at, &radius, shape(pu), DEFAULT_BASE_RADIUS_M)
+        geom::edge_gap_by_model_in(&source.positions[b], &source.radii[b], shapes(&source, b), &at, &radius, |_| patient, DEFAULT_BASE_RADIUS_M)
     }).fold(f64::INFINITY, f64::min)
 }
 
@@ -1924,7 +1937,7 @@ fn land_blast_spill(
             let un = &statics[next.roster.profile[nj]];
             let defense = if grants {
                 let attack = if melee { "melee" } else { "shoot" };
-                protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered)
+                protection_defense_for(statics, next, nj, attack, melee, seams.rules_epoch, tray, covered, false)
             } else {
                 ctx_live(ctx_of(un, next, nj), statics, next, nj, false, seams.rules_epoch)
             };
@@ -2021,8 +2034,8 @@ fn land_blast_spill(
 pub fn blast_neighbours(state: &State, ti: usize, spread_in: f64) -> Vec<(usize, i64)> {
     let gap_in = |u: usize, k: usize, v: usize, j: usize| {
         let (p, q) = (state.positions[u][k], state.positions[v][j]);
-        geom::pair_gap_m([p[0] as f32, p[1] as f32, p[2] as f32], state.radii[u][k], state.base_shape(u),
-            [q[0] as f32, q[1] as f32, q[2] as f32], state.radii[v][j], state.base_shape(v)) / IN2M
+        geom::pair_gap_m([p[0] as f32, p[1] as f32, p[2] as f32], state.radii[u][k], state.shape_at(u, k),
+            [q[0] as f32, q[1] as f32, q[2] as f32], state.radii[v][j], state.shape_at(v, j)) / IN2M
     };
     (0..state.units())
         .filter(|&v| v != ti && state.player[v] == state.player[ti] && state.alive[v] > 0 && !state.positions[v].is_empty())
@@ -2095,10 +2108,7 @@ pub(crate) fn tray_breath_attack(
         if seams.hero_attach && next.joined(ti) {
             continue;
         }
-        let gap = geom::edge_gap_in(
-            &next.positions[at], &next.radii[at], &next.positions[ti], &next.radii[ti],
-            DEFAULT_BASE_RADIUS_M,
-        );
+        let gap = unit_gap_in(next, at, ti, seams.rules_epoch);
         if gap > BREATH_RANGE_IN || !rule_sight(next, board, at, ti, seams) {
             continue;
         }
@@ -2439,7 +2449,8 @@ fn revive_radius(statics: &[UnitStatic], next: &State, u: usize) -> f64 {
 fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) {
     next.wounds[u].insert(0, back);
     next.positions[u].insert(0, spot);
-    Rc::make_mut(&mut next.radii)[u].insert(0, r);
+    next.insert_model_at(u, 0, r);
+    crate::caster_group::inserted_front(next, u);
     next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
     next.alive[u] = next.positions[u].len() as i64;
 }
@@ -2471,14 +2482,11 @@ fn align_restored_slots(next: &mut State, shot: &mut ShootResult, u: usize, plac
     }
     let old_w: Vec<i64> = next.wounds[u][..r].to_vec();
     let old_p: Vec<[f64; 3]> = next.positions[u][..r].to_vec();
-    let old_r: Vec<f64> = next.radii[u][..r].to_vec();
-    let radii_u = &mut Rc::make_mut(&mut next.radii)[u];
-    for new_slot in 0..r {
-        let old_slot = perm[new_slot];
+    for (new_slot, &old_slot) in perm.iter().enumerate() {
         next.wounds[u][new_slot] = old_w[old_slot];
         next.positions[u][new_slot] = old_p[old_slot];
-        radii_u[new_slot] = old_r[old_slot];
     }
+    next.permute_models(u, r, &perm);
     for (j, &(rev_idx, _, _)) in placed.iter().enumerate() {
         let old_slot = perm[r - 1 - j];
         shot.revived[rev_idx] = (u, placed[r - 1 - old_slot].1);
@@ -2685,7 +2693,7 @@ fn surprise_strike(
 ) {
     let targets: Vec<usize> = (0..next.units())
         .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
-        .filter(|&ti| geom::edge_gap_in(&next.positions[b], &next.radii[b], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
+        .filter(|&ti| unit_gap_in(next, b, ti, seams.rules_epoch) <= spec.range_in)
         .filter(|&ti| !spec.needs_los || rule_sight(state, board, b, ti, seams))
         .collect();
     if targets.is_empty() { return; }
@@ -3296,7 +3304,7 @@ pub(crate) fn tray_storm_attack(
             // enemy within the rule's own range of the ACTING unit's models.
             let mut targets: Vec<usize> = (0..next.units())
                 .filter(|&ti| next.player[ti] != pid && next.alive[ti] > 0 && combined_alive(next, ti, seams) > 0 && !next.dormant[ti] && !(seams.hero_attach && next.joined(ti)))
-                .filter(|&ti| geom::edge_gap_in(&next.positions[at], &next.radii[at], &next.positions[ti], &next.radii[ti], DEFAULT_BASE_RADIUS_M) <= spec.range_in)
+                .filter(|&ti| unit_gap_in(next, at, ti, seams.rules_epoch) <= spec.range_in)
                 .collect();
             // no enemy in reach — the once-per-game is NOT spent
             if targets.is_empty() { continue; }
@@ -3839,10 +3847,7 @@ fn ebr_link_ok(statics: &[UnitStatic], state: &State, relay: usize, ti: usize, s
             .chain(state.attached[relay].iter().copied().filter(|&h| state.alive[h] > 0))
             .any(|m| utility_reach_in(state, m, reach_member(state, m, ti, range, false, seams, None), epoch) <= range);
     }
-    let gap = geom::edge_gap_in(
-        &state.positions[relay], &state.radii[relay], &state.positions[ti], &state.radii[ti],
-        DEFAULT_BASE_RADIUS_M,
-    );
+    let gap = unit_gap_in(state, relay, ti, seams.rules_epoch);
     gap <= params.relay_range_in
 }
 
@@ -3873,10 +3878,7 @@ fn ebr_relay_has_hero(
         if !statics[state.roster.profile[u]].is_hero {
             continue;
         }
-        let gap = geom::edge_gap_in(
-            &state.positions[relay], &state.radii[relay], &state.positions[u], &state.radii[u],
-            DEFAULT_BASE_RADIUS_M,
-        );
+        let gap = unit_gap_in(state, relay, u, seams.rules_epoch);
         if gap <= hero_link_in {
             return true;
         }
@@ -3927,7 +3929,7 @@ const PROTECTION_FEAT: &str = "Protection Feat";
 /// `EPOCH_199_MARK_GRANTS`: live defender context for Breath/Storm/Surprise/Self-Destruct hits,
 /// through `protection_defense` (the volley/melee door; below 199 keeps plain `ctx_of` for replay).
 fn effect_hit_defense(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, seams: Seams, tray: &Tray,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, seams: Seams, tray: &mut Tray,
 ) -> Ctx {
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) {
         return ctx_of(&statics[state.roster.profile[ti]], state, ti);
@@ -3987,34 +3989,31 @@ pub(crate) fn offer_protection(state: &State, ti: usize, attack: &str, epoch: u3
 }
 
 fn protection_defense(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &Tray,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &mut Tray,
 ) -> Ctx {
+    let fresh = crate::dice::protection::fresh_attack(attack);
     protection_defense_for(statics, state, ti, attack,
-        matches!(attack, "melee" | "self_destruct" | "retaliate" | "deathstrike" | "retreating_strike"), epoch, tray, false)
+        matches!(attack, "melee" | "self_destruct" | "retaliate" | "deathstrike" | "retreating_strike"), epoch, tray, false, fresh)
 }
 
 /// Roll Protection Feat after Regeneration and before Self-Repair. Its owner can decline it.
 #[allow(clippy::too_many_arguments)]
 fn protection_defense_for(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &Tray, covered: bool,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, melee: bool, epoch: u32, tray: &mut Tray, covered: bool, fresh: bool,
 ) -> Ctx {
     let us = &statics[state.roster.profile[ti]];
     if !rule_on(epoch, crate::acts::EPOCH_199_MARK_GRANTS) { return ctx_live(ctx_of(us, state, ti), statics, state, ti, melee, epoch); }
     let base = ctx_snapshot(Ctx { regen_feat: 0, ..us.ctx }, state, ti);
     let def = ctx_live(base, statics, state, ti, melee, epoch);
-    with_protection(statics, state, ti, attack, tray, def, covered)
+    with_protection(statics, state, ti, attack, epoch, tray, def, covered, fresh)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn with_protection(
-    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, tray: &Tray, mut def: Ctx, covered: bool,
+    statics: &[UnitStatic], state: &State, ti: usize, attack: &str, epoch: u32, tray: &mut Tray, mut def: Ctx, covered: bool, fresh: bool,
 ) -> Ctx {
     // A spell or split shot can name a Hero directly. Keep its saves, but ask its whole unit.
     let host = protection_host(state, ti);
-    let probe = tray.feed().filter(|f| !f.free_choices.is_empty()).and_then(|f| {
-        let id = Feat::Protection.id(attack, state.key(host));
-        f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
-    });
-    def.protection_choice = probe.map(|(index, _)| index);
     let (mut with, mut total) = (0, 0);
     let mut spent = false;
     for i in std::iter::once(host).chain(state.attached[host].iter().copied()) {
@@ -4025,13 +4024,24 @@ fn with_protection(
             spent |= state.feats_used[i].iter().any(|n| n == PROTECTION_FEAT);
         }
     }
-    // A previous group of this attack already paid for the whole unit.
-    let covered = covered || probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    let new_occurrence = rule_on(epoch, crate::acts::PENDING_EPOCH_PROTECTION_TEST_OCCURRENCE);
+    let (id, reused) = if new_occurrence {
+        crate::dice::protection::occurrence(tray, state, host, attack, fresh, spent)
+    } else {
+        (Feat::Protection.id(attack, state.key(host)), true)
+    };
+    let probe = tray.feed().filter(|f| !f.free_choices.is_empty()).and_then(|f| {
+        f.free_choices.iter().enumerate().find(|(_, c)| c.id == id)
+    });
+    // A previous group of this same test already paid for the whole unit.
+    let used = probe.is_some_and(|(_, c)| c.reached.is_some() && c.answer.as_deref() == Some("use"));
+    let covered = covered || if new_occurrence { reused && used } else { used };
     if !covered && !crate::unit::most_models_of(with, total) { return def; }
     if !covered && spent {
         def.regen_feat_spent = PROTECTION_FEAT;
         return def;
     }
+    def.protection_choice = probe.map(|(index, _)| index);
     if def.regeneration && (1..5).contains(&def.regen_target) { return def; }
     if !def.regeneration {
         def.regen_groups = [0; 4];
@@ -4366,7 +4376,7 @@ fn control_morale_passed(
     );
     spend_lent_morale(statics, next, ti, !next.shaken[ti], &ctx, &rolled);
     let self_wounds = shot.absorb(rolled);
-    let shown = &statics[next.roster.profile[morale_root(next, ti, seams)]].name;
+    let shown = morale_line_name(statics, next, ti, seams);
     if source.on_target {
         tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: next.player[ti], detail: None,
             text: if outcome == Morale::Passed { format!("{shown} passes morale") } else { format!("{shown} fails morale — Shaken") } });
@@ -6066,14 +6076,13 @@ pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, rules_
 pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64, rules_epoch: u32) -> bool {
     state.sees_idx(from, e)
         && crate::regiment::front_arc_open(state, from, e, rules_epoch)
-        && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M) <= range_in
+        && unit_gap_in(state, from, e, rules_epoch) <= range_in
 }
 
 /// Lead ruling R1: an enemy is a valid CHARGE target of `from` when it is not an Aircraft and within `from`'s live charge band.
-pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: usize, e: usize) -> bool {
+pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], board: Option<&Terrain>, from: usize, e: usize) -> bool {
     !state.aircraft[e]
-        && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M)
-            <= crate::gate::charge_band_in(state, statics, from, e)
+        && crate::gate::member_charges(state, statics, board, from, e).into_iter().any(|(_, gap, band)| gap <= band)
 }
 
 pub(crate) fn valid_shot_target_on(
@@ -6088,7 +6097,7 @@ pub(crate) fn valid_shot_target_on(
 pub(crate) fn valid_charge_target_on(
     state: &State, board: Option<&Terrain>, statics: &[UnitStatic], from: usize, e: usize, seams: Seams,
 ) -> bool {
-    valid_charge_target(state, statics, from, e)
+    valid_charge_target(state, statics, board, from, e)
         && board.is_none_or(|t| crate::menu::charge_executes_at(state, t, statics, from, e, seams.rules_epoch))
 }
 
@@ -7005,7 +7014,8 @@ pub(crate) fn dangerous_dice(
     models_only: bool,
 ) -> i64 {
     let Cover::Board(t) = cover else { return 0 };
-    if !t.is_valid() || crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch) || acting_rules(state, si, seams.rules_epoch).iter().any(|r| r == "Flying") {
+    let over = over_dangerous(state, si, seams.rules_epoch);
+    if !t.is_valid() || crate::activation::aircraft_passage(state.aircraft[si], seams.rules_epoch) || over.len() == 1 + state.attached[si].len() {
         return 0;
     }
     // `base_in_terrain` on this board — both halves of the trigger use it.
@@ -7081,7 +7091,7 @@ pub(crate) fn dangerous_dice(
     let still = consolidation && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     let mut dice = 0;
     for (u, m, crossed, to) in movers {
-        let Some(p0) = state.positions[u].get(m) else { continue };
+        let Some(p0) = state.positions[u].get(m).filter(|_| !over.contains(&u)) else { continue };
         // From 199 a model that stayed where it was did not move through anything (the unit's own activation tests it at its start).
         if still && (to[0] - p0[0]).hypot(to[2] - p0[2]) <= 0.0005 { continue; }
         if !crossed && !in_dang(p0, radius(state, u, m)) && !debuffed(state, u) {
@@ -7150,21 +7160,21 @@ pub(crate) fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -
     // `edge_gap_in` (battle_sim.gd:869) knows nothing but a radius — so the
     // circumscribing circle IS the parity target and every rollout digest
     // holds. With `charge_landing` or `movement` on it is imitating the LIVE
-    // table (`engage_gap_in` -> `geom::edge_gap_shaped_in`, table ->
+    // table (`engage_gap_in` -> `geom::edge_gap_by_model_in`, table ->
     // `SeparationChecker.edge_distance`), which walks the exact support extent
     // of an oval base. Same seam split `hero_attach` already draws for the fold.
     let shaped = seams.charge_landing || (seams.movement && !seams.plain_only);
-    let shape = |u: usize| if shaped { state.base_shape(u) } else { geom::BaseShape::Round };
+    let shape = |u, k| if shaped { state.shape_at(u, k) } else { geom::BaseShape::Round };
     let mut best = f64::INFINITY;
     for a in side(si) {
         for b in side(ti) {
-            let g = geom::edge_gap_shaped_in(
+            let g = geom::edge_gap_by_model_in(
                 &state.positions[a],
                 &state.radii[a],
-                shape(a),
+                |k| shape(a, k),
                 &state.positions[b],
                 &state.radii[b],
-                shape(b),
+                |k| shape(b, k),
                 DEFAULT_BASE_RADIUS_M,
             );
             if g < best {
@@ -7175,19 +7185,32 @@ pub(crate) fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -
     best
 }
 
+/// Some hand-built states omit profiles. Preserve their round fallback without
+/// logging a missing profile for every pair in the search.
+fn shapes(state: &State, u: usize) -> impl Fn(usize) -> geom::BaseShape + '_ {
+    let recorded = state.roster.profile.get(u).and_then(|&p| state.profiles.list.get(p)).is_some();
+    move |k| if recorded { state.shape_at(u, k) } else { geom::BaseShape::Round }
+}
+
 /// Inventory C01/C27 — the nearest BASE-EDGE gap (inches) from `a_pos` (unit `si`'s models, or a moved copy
 /// of them) to unit `ti`'s models, through the recorded base shapes: the table's shooting-range and over-9"
 /// measure, and (Inventory T05) the charge-distance measure of the by-speed reply. Empty side = INFINITY like
 /// `geom::dist_in`.
 pub fn range_gap_in(state: &State, a_pos: &[[f64; 3]], si: usize, ti: usize) -> f64 {
-    let shape = |u: usize| state.roster.profile.get(u)
-        .and_then(|&p| state.profiles.list.get(p))
-        .map_or(geom::BaseShape::Round, crate::state::Profile::shape);
-    geom::edge_gap_shaped_in(
-        a_pos, &state.radii[si], shape(si),
-        &state.positions[ti], &state.radii[ti], shape(ti),
+    geom::edge_gap_by_model_in(
+        a_pos, &state.radii[si], shapes(state, si),
+        &state.positions[ti], &state.radii[ti], shapes(state, ti),
         DEFAULT_BASE_RADIUS_M,
     )
+}
+
+/// Unit checks that used bounding circles before turned bases must replay that reading on old records.
+pub(crate) fn unit_gap_in(state: &State, from: usize, to: usize, rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE) {
+        range_gap_in(state, &state.positions[from], from, to)
+    } else {
+        geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[to], &state.radii[to], DEFAULT_BASE_RADIUS_M)
+    }
 }
 
 /// GF/AoF Advanced Rulebook v3.6.0 p.5 Measuring Distances: from `EPOCH_159_CLOSEST_BASE_MEASURING` the spell
@@ -7270,18 +7293,16 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
     };
     // Some synthetic state fixtures carry only the static unit contexts; a
     // missing profile has the same round footprint as an unstamped base.
-    let shape = |u: usize| state.roster.profile.get(u)
-        .and_then(|&p| state.profiles.list.get(p))
-        .map_or(geom::BaseShape::Round, crate::state::Profile::shape);
     let mut gap = f64::INFINITY;
     for a in side(si) {
         if state.alive[a] <= 0 { continue; }
         for b in side(ti) {
             if state.alive[b] <= 0 { continue; }
+            let (sa, sb) = (shapes(state, a), shapes(state, b));
             let Some(reach) = reach_m else {
-                gap = gap.min(geom::edge_gap_shaped_in(
-                    &state.positions[a], &state.radii[a], shape(a),
-                    &state.positions[b], &state.radii[b], shape(b),
+                gap = gap.min(geom::edge_gap_by_model_in(
+                    &state.positions[a], &state.radii[a], sa,
+                    &state.positions[b], &state.radii[b], sb,
                     DEFAULT_BASE_RADIUS_M,
                 ));
                 continue;
@@ -7289,8 +7310,8 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
             for (i, pa) in state.positions[a].iter().enumerate() {
                 for (j, pb) in state.positions[b].iter().enumerate().filter(|(_, pb)| (pa[1] - pb[1]).abs() <= reach) {
                     gap = gap.min(geom::edge_gap_shaped_in(
-                        std::slice::from_ref(pa), state.radii[a].get(i..=i).unwrap_or(&[]), shape(a),
-                        std::slice::from_ref(pb), state.radii[b].get(j..=j).unwrap_or(&[]), shape(b),
+                        std::slice::from_ref(pa), state.radii[a].get(i..=i).unwrap_or(&[]), sa(i),
+                        std::slice::from_ref(pb), state.radii[b].get(j..=j).unwrap_or(&[]), sb(j),
                         DEFAULT_BASE_RADIUS_M,
                     ));
                 }
@@ -7357,6 +7378,7 @@ pub(crate) fn shooting_morale_trigger(
 pub(crate) fn shooting_morale_line(
     state: &State, statics: &[UnitStatic], seams: Seams, us: &UnitStatic, ti: usize, alive_before: i64, wounds_before: i64,
 ) -> Option<String> {
+    let shown = morale_line_name(statics, state, ti, seams);
     let root = morale_root(state, ti, seams);
     let (ti, us) = if root == ti { (ti, us) } else { (root, &statics[state.roster.profile[root]]) };
     let now = morale_wounds_left(state, ti, seams);
@@ -7371,11 +7393,11 @@ pub(crate) fn shooting_morale_line(
     if total == 1 {
         let start = us.wounds_max.first().copied().unwrap_or(0);
         return (alive > 0 && at_or_below_half(now, start))
-            .then(|| format!("{} is at half its tough value or less ({now}/{start}) — morale test ({CITE})", us.name));
+            .then(|| format!("{shown} is at half its tough value or less ({now}/{start}) — morale test ({CITE})"));
     }
     (rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES) && alive > 0 && at_or_below_half(alive, total)
         && !should_test_shooting_morale(alive_before, alive, total))
-        .then(|| format!("{} takes wounds at half strength or less ({alive}/{total} models) — morale test ({CITE})", us.name))
+        .then(|| format!("{shown} takes wounds at half strength or less ({alive}/{total} models) — morale test ({CITE})"))
 }
 
 /// The Scourge note `scourge_morale_trigger` pushed to the recorded log, on the tray (`say_scourge` uses the same words as the table).
@@ -7395,7 +7417,7 @@ fn scourge_morale_trigger(
     let real = shooting_morale_trigger(state, statics, seams, us, ti, alive_before, wounds_before);
     if real && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && morale_alive(state, ti, seams) == alive_before {
         // Rules-must-log (G4R3 F-MORALE-CHAIN): no model fell, so the unit's wounds called the test (A2).
-        let unit = &statics[state.roster.profile[morale_root(state, ti, seams)]].name;
+        let unit = morale_line_name(statics, state, ti, seams);
         log.push(format!("Morale: {unit} takes wounds at half strength or less — morale test"));
     }
     if phantom <= 0 || state.alive[ti] <= 0 || !rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
@@ -7468,7 +7490,20 @@ fn stamp_impact_models(mut c: Ctx, state: &State, i: usize, rules_epoch: u32) ->
 /// (`melee` only adds the fatigue flag, which no shooting call sets.)
 #[inline]
 pub fn ctx_of(us: &UnitStatic, state: &State, i: usize) -> Ctx {
-    ctx_snapshot(us.ctx, state, i)
+    brace_in_rows(ctx_snapshot(us.ctx, state, i), us, state, i)
+}
+
+/// AoF: Regiments `PENDING_EPOCH_AOFR_BRACE_FRONT` (Advanced Rules v3.6.1 p. 15, Brace): of a block only the living bearers in
+/// its two striking rows brace, and a Hero beside the block (`regiment::striking_rows_count`). The kits name who carries a Brace
+/// weapon; without them, and for a rule of the whole unit, every model of those rows counts up to the number of bearers.
+fn brace_in_rows(mut c: Ctx, us: &UnitStatic, state: &State, i: usize) -> Ctx {
+    if c.brace_models > 0 && rule_on(c.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BRACE_FRONT) {
+        if let Some(rows) = crate::regiment::striking_rows_count(state, i) {
+            let named: Option<i64> = us.brace_weapons.iter().map(|w| bearers_among(state, i, w, rows as usize).filter(|&n| n >= 0)).sum();
+            c.brace_models = named.filter(|_| !us.brace_weapons.is_empty()).unwrap_or(c.brace_models).min(rows);
+        }
+    }
+    c
 }
 
 fn ctx_snapshot(mut c: Ctx, state: &State, i: usize) -> Ctx {
@@ -9333,15 +9368,13 @@ fn rescale_by_gaps(us: &UnitStatic, alive: i64, gaps: &[f64], sc: &mut Scratch) 
 /// points of its base and the bases of `targets`, the no-dice reach of `member_profiles_reach` from
 /// `EPOCH_159_CLOSEST_BASE_MEASURING`.
 fn model_gaps_in(state: &State, si: usize, targets: &[usize]) -> Vec<f64> {
-    let shape = |u: usize| state.roster.profile.get(u)
-        .and_then(|&p| state.profiles.list.get(p))
-        .map_or(geom::BaseShape::Round, crate::state::Profile::shape);
     (0..state.positions[si].len())
         .map(|k| {
             let (pos, radius) = (&state.positions[si][k..=k], state.radii[si].get(k..=k).unwrap_or(&[]));
+            let shooter = shapes(state, si)(k);
             targets.iter()
-                .map(|&t| geom::edge_gap_shaped_in(
-                    pos, radius, shape(si), &state.positions[t], &state.radii[t], shape(t), DEFAULT_BASE_RADIUS_M,
+                .map(|&t| geom::edge_gap_by_model_in(
+                    pos, radius, |_| shooter, &state.positions[t], &state.radii[t], shapes(state, t), DEFAULT_BASE_RADIUS_M,
                 ))
                 .fold(f64::INFINITY, f64::min)
                 .max(0.0)
@@ -9529,7 +9562,7 @@ fn hazardous_self_wounds(
                     state.wounds[unit].remove(i);
                     remove_position_or_log(state, unit, i, "hazardous_self");
                     state.kit_remove(unit, i);
-                    if i < state.radii[unit].len() { Rc::make_mut(&mut state.radii)[unit].remove(i); }
+                    state.remove_model_at(unit, i);
                     state.alive[unit] = state.positions[unit].len() as i64;
                     let (alive, total) = std::iter::once(unit).chain(state.attached[unit].iter().copied())
                         .fold((0, 0), |(a, t), u| (a + state.alive[u], t + statics[state.roster.profile[u]].model_count));
@@ -10677,7 +10710,7 @@ fn expected_melee_morale(
         drop_carried(state, li);
         state.wounds[li].clear();
         state.positions[li].clear();
-        Rc::make_mut(&mut state.radii)[li].clear();
+        state.clear_models(li);
         state.kits_drop(li);
         state.alive[li] = 0;
     } else {
@@ -10710,16 +10743,16 @@ fn striking_models_edge(state: &State, mi: usize, ti: usize, rules_epoch: u32) -
         return state.positions[mi].len() as i64;
     }
     // A hand-built roster may map a unit to no profile: round then, like an unrecorded base.
-    let shape = |u: usize| state.profiles.list.get(state.roster.profile[u]).map_or(geom::BaseShape::Round, |p| p.shape());
-    let (sh, r_of) = (shape(mi), |u: usize, k: usize| state.radii[u].get(k).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
+    let r_of = |u: usize, k: usize| state.radii[u].get(k).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+    let shape = shapes(state, mi);
     (0..state.positions[mi].len())
         .filter(|&k| {
             let p = state.positions[mi][k];
             foes().any(|e| {
-                let eh = shape(e);
+                let eh = shapes(state, e);
                 state.positions[e].iter().enumerate().any(|(j, &q)| {
                     (p[1] - q[1]).abs() <= vertical_in * IN2M
-                        && geom::pair_gap_m(geom::to_f32(p), r_of(mi, k), sh, geom::to_f32(q), r_of(e, j), eh) / IN2M <= reach_in
+                        && geom::pair_gap_m(geom::to_f32(p), r_of(mi, k), shape(k), geom::to_f32(q), r_of(e, j), eh(j)) / IN2M <= reach_in
                 })
             })
         })
@@ -11220,7 +11253,14 @@ fn strike_phase_closest(
     // MEL-07c-fix (`EPOCH_73_V36`) — the strike Parry counts the host AND its
     // joined heroes, the same sum the Impact event reads (`parry_dice_total`).
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
-        def.parry_dice_total = Some(parry_dice_total(statics, next, ti));
+        let total = parry_dice_total(statics, next, ti);
+        let parries = if charging { charge_closest.is_parried(&def) } else { !def.parry_front_only };
+        def.parry_dice_total = Some(if parries { total } else { 0 });
+        if !parries && total > 0 && set != StrikeSet::NonCounter {   // rules-must-log, once per side struck
+            let line = format!("Parry: {} rolls no dice - it parries only a charge into its front", ut.name);
+            say_rule(tray, "parry", def.side, || line.clone());
+            shot.log.push(line);
+        }
     }
     stamp_blast_models(&mut def, next, ti, seams);
     // D-STEALTH — the def build's terrain gate (the melee leg consumes the
@@ -11738,6 +11778,7 @@ fn impact_phase(
     tray: &mut Tray,
     shot: &mut ShootResult,
     charge_from_in: f64,
+    charge: &ChargeClosest,
     game: Seams,
 ) -> i64 {
     let Seams { rules_epoch, tray_exact: exact, human_seats, .. } = game;
@@ -11775,10 +11816,13 @@ fn impact_phase(
         } else {
             best
         };
-        let braced = next.fatigued[ti];
+        let (tired, aside) = (next.fatigued[ti], charge.side.filter(|_| !charge.is_braced(rules_epoch)));
+        let braced = tired || aside.is_some();   // it cuts nothing
         if brace > 0 {
-            let line = if braced {
+            let line = if tired {
                 format!("{brace_rule}: no effect, {} is Fatigued", ut.name)
+            } else if let Some(side) = aside {
+                format!("{brace_rule}: no effect, {} was charged in the {}", ut.name, side.label())
             } else {
                 format!("{brace_rule}: {} takes {} Impact dice off {}", ut.name, brace, us.name)
             };
@@ -12024,7 +12068,7 @@ fn live_morale_ctx(
     let rolls = !shaken;
     // A lone hero's test is its host's in the table's log: the lines name the host, whose joined heroes lend the Quality.
     let root = morale_root(state, i, seams);
-    let shown = &statics[state.roster.profile[root]].name;
+    let shown = morale_line_name(statics, state, i, seams);
     if use_hero && rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) && seams.hero_attach {
         ctx.quality = morale_quality(statics, state, i, seams);
     }
@@ -12040,7 +12084,15 @@ fn live_morale_ctx(
         lender = None;
     }
     if let (true, Some((h, quality))) = (rolls, lender) {
-        say_rule(tray, "morale", state.player[i], || format!("Hero {} tests on behalf of {shown} (Q{quality}+)", statics[state.roster.profile[h]].name));
+        let hero = &statics[state.roster.profile[h]].name;
+        let text = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_LONE_HERO_MORALE_NAME)
+            && standing_member(state, root, seams) == Some(h)
+        {
+            format!("Hero {hero} takes the morale test (Q{quality}+)")
+        } else {
+            format!("Hero {hero} tests on behalf of {shown} (Q{quality}+)")
+        };
+        say_rule(tray, "morale", state.player[i], || text);
     }
     if rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) {
         ctx.fearless = morale_fearless(statics, state, i, seams);
@@ -12094,7 +12146,7 @@ fn drop_banner_for_cause(
 ) -> i64 {
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) || shaken { return 0; }
     let us = &statics[state.roster.profile[i]];
-    let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name; // a lone hero's test is its host's
+    let shown = morale_line_name(statics, state, i, seams); // a lone hero's test is its host's
     let banner = ((state.morale_bonus[i] - us.ctx.morale_rating).max(0) - banner_gone(statics, state, i, seams)).max(0);
     // Army books 3.6.1 (EPOCH_110_EDITION_361): the Valiant family's +1 holds on any Morale Test while the unit has not
     // activated and moved this round (no shot / charge gap, no cause qualifier). Its share is decided here; the rest of the
@@ -12258,7 +12310,7 @@ fn command_banner(
     }
     let banner = |u: usize| command_rule(state, u, "Banner", seams.rules_epoch);
     let bearer_dead = |u: usize| bearer_dead(state, u);
-    let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
+    let shown = morale_line_name(statics, state, i, seams);
     if cause.is_some() {
         return 0; // a test no shooting or melee caused gets no Banner at all (`drop_banner_for_cause` took it out)
     }
@@ -12310,7 +12362,7 @@ fn say_morale_bonus(
         return;
     }
     let us = &statics[state.roster.profile[i]];
-    let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
+    let shown = morale_line_name(statics, state, i, seams);
     if unit_shaken(state, i, seams) {
         return; // a Shaken unit rolls no die and the table writes no bonus line (its "already Shaken" line is the caller's)
     }
@@ -12437,7 +12489,7 @@ pub(crate) fn tray_morale_step(
     }
     let us = &statics[state.roster.profile[i]];
     // The table's test is about the unit that was aimed at: a lone hero's lines and die labels name its host.
-    let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
+    let shown = morale_line_name(statics, state, i, seams);
     let shaken = if standalone && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && state.alive[i] <= 0 && seams.hero_attach {
         state.attached[i].iter().find(|&&h| state.alive[h] > 0).map_or(state.shaken[i], |&h| state.shaken[h])
     } else { unit_shaken(state, i, seams) };
@@ -12564,7 +12616,7 @@ pub(crate) fn tray_morale_step(
                 drop_carried(state, u);
                 state.wounds[u].clear();
                 state.positions[u].clear();
-                Rc::make_mut(&mut state.radii)[u].clear();
+                state.clear_models(u);
                 state.kits_drop(u);
                 state.alive[u] = 0;
                 if u != i {
@@ -12640,7 +12692,7 @@ fn tray_charge_with_self_wounds(
     pre_melee_su: i64,
     pre_melee_tu: i64,
 ) -> Option<usize> {
-    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu, None);
+    let (loser, _) = tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, &ChargeClosest::uniform(true), cover, charger_self_wounds, pre_melee_su, pre_melee_tu);
     loser
 }
 
@@ -12668,8 +12720,8 @@ fn tray_charge_closest(
     charger_self_wounds: i64,
     pre_melee_su: i64,
     pre_melee_tu: i64,
-    charged_side: Option<crate::regiment::Arc>,
 ) -> (Option<usize>, MeleeCreditFlags) {
+    let charged_side = charge_closest.side;
     let mut charger_self_wounds = charger_self_wounds;
     let mut defender_self_wounds = 0;
     let regen_ignored_before = shot.regen_ignored;
@@ -12738,7 +12790,7 @@ fn tray_charge_closest(
     let mut scourge_on_charger = 0;
     let mut scourge_on_defender = 0;
     if impact_first && side_up(next, si, seams) && next.alive[ti] > 0 {
-        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, seams);
+        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, charge_closest, seams);
     }
     let mut strikes_back = None;
     if counter_first && side_up(next, si, seams) && side_up(next, ti, seams) {
@@ -12758,7 +12810,7 @@ fn tray_charge_closest(
     // main.gd:8276's alive gate — a counter phase that wiped the charger
     // closes the card, nothing left to roll.
     if !impact_first && side_up(next, si, seams) && next.alive[ti] > 0 {
-        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, seams);
+        by_su += impact_phase(statics, next, si, ti, tray, shot, charge_from_in, charge_closest, seams);
     }
     // main.gd:8035 — the charger's Mark lands after Impact and before the
     // strikes, measured at 0" (the two units are in base contact).
@@ -14183,6 +14235,11 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
             );
         }
     }
+    if crate::caster_group::commit(state, ci, seams.rules_epoch) {
+        if let Some(b) = crate::caster_group::bearer(state, ci, seams.rules_epoch) {
+            cast_say(tray, side, format!("Caster Group: model {} of {} is the caster for the rest of the game.", b + 1, caster));
+        }
+    }
     tray.owner_next(Some(ci));
     let faces = tray.roll(1);
     let hit = crate::dice::faces_to_hits(&faces, target as u8) > 0;
@@ -14501,7 +14558,7 @@ fn land_spell_model_wounds(
         state.wounds[u].remove(pick);
         remove_position_or_log(state, u, pick, "tray_spell_damage");
         state.kit_remove(u, pick);
-        if pick < state.radii[u].len() { Rc::make_mut(&mut state.radii)[u].remove(pick); }
+        state.remove_model_at(u, pick);
     }
     state.alive[u] = state.positions[u].len() as i64;
     let what = if killed { "killed" } else { "wounded" };
@@ -14659,6 +14716,9 @@ fn tray_spell_damage(
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
     let model_landed = model_pick.map(|p| land_spell_model_wounds(state, p, w, (&spell.name, &pick_label, &ut.name), caster_side, tray, shot));
+    if model_landed.is_some() {
+        crate::caster_group::sync(state, ti, seams.rules_epoch);
+    }
     let w = if model_landed.is_some() { 0 } else { w };
     let alloc_id = format!("wound_alloc:{}:{}:cast:{seq}", state.key(ci), state.key(ti));
     let mut alloc = if seams.tray_exact && model_landed.is_none() { open_alloc_id(state, ti, &alloc_id, (w, &shot.deadly_groups), tray) } else { None };
@@ -14897,13 +14957,11 @@ const REPLY_CHARGE_IN: f64 = 12.0;
 /// The Advance band the v2 reply shoots after (GF p.7: Advance moves 6" and may still fire).
 const REPLY_ADVANCE_IN: f64 = 6.0;
 
-/// Inventory T03: the enemy `e`'s live charge reach against `m` — the gate's own band (`charge` or the
-/// Rush band, Fast +4" / Slow -4" already in the bands), Melee-Shrouding folded.
-fn speed_charge_in(statics: &[UnitStatic], state: &State, e: usize, m: usize) -> f64 {
-    let bands = &state.bands[e];
-    let (_, rush_in) = live_bands_of(statics, state, e);
-    let band = bands.charge.map_or(rush_in, |c| c + rush_in - bands.rush);
-    crate::gate::melee_shroud_charge_in(band, state, statics, m)
+/// Inventory T03: the gap and the live charge reach of enemy `e` against `m` (`gate::own_charge_in`). Of a joined unit whose members move
+/// by their own rules the one with the most to spare.
+fn speed_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, e: usize, m: usize, rules_epoch: u32) -> (f64, f64) {
+    let of = |who: usize| (range_gap_in(state, &state.positions[who], who, m).max(0.0), crate::gate::own_charge_in(state, statics, board, who, m));
+    crate::model_allowance::members(state, e, rules_epoch).into_iter().map(of).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).unwrap_or(of(e))
 }
 
 /// E[max(0, w - X)] for X ~ Poisson(lambda): the wounds a unit of `w` keeps standing against an
@@ -14931,8 +14989,10 @@ pub fn reply_threat_with(statics: &[UnitStatic], state: &State, player: i64, v2:
 /// they neither advance-shoot nor charge. The last two only matter with `v2` (they gate its extras)
 /// except `skip_activated`, which stands alone.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct ReplyOpts {
+pub struct ReplyOpts<'a> {
     pub v2: bool,
+    /// The ground the enemies stand on, for a joined unit whose members move by their own rules (`gate::own_charge_in`).
+    pub board: Option<&'a Terrain>,
     /// Inventory C01: the enemy's volley distance is the base-edge gap (`range_gap_in`).
     pub range_edge: bool,
     pub skip_activated: bool,
@@ -15054,7 +15114,7 @@ fn reply_threat_core_with(
             // T03-T06: off = the fixed 12" / 6" bands on the centre distance; on = the enemy's live bands,
             // the base-edge gap for the charge, and no charge against an Aircraft.
             let (charge_gap, charge_reach) = if o.by_speed {
-                (range_gap_in(state, &state.positions[e], e, m).max(0.0), speed_charge_in(statics, state, e, m))
+                speed_charge_in(statics, state, o.board, e, m, rules_epoch)
             } else {
                 (d, REPLY_CHARGE_IN)
             };
@@ -15653,20 +15713,15 @@ fn versatile_reach_charge_in(
     } else {
         state.bands[si].rush + bounding_in
     } + rapid_charge_mark_bonus_in(statics, state, si, ci, kind, rules_epoch);
-    versatile_ring_in(statics, state, si, ti, band)
+    versatile_ring_in(statics, state, si, ti, band, rules_epoch)
 }
 
 /// The Versatile Reach inches a charge of `si` at `ti` takes on top of `band` (inches): its bonus when the enemy stands past
 /// the band but within the bonus, else 0 (the unit then has no need to pick the charge half).
-pub(crate) fn versatile_ring_in(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band: f64) -> f64 {
+pub(crate) fn versatile_ring_in(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band: f64, rules_epoch: u32) -> f64 {
     let us = &statics[state.roster.profile[si]];
     let Some(bonus) = us.versatile_reach_charge_in.filter(|_| !us.melee.is_empty()) else { return 0.0 }; // solo_controller.gd:1791
-    let gap = geom::edge_gap_in(
-        &state.positions[si], &state.radii[si],
-        &state.positions[ti], &state.radii[ti],
-        crate::menu::DEFAULT_BASE_RADIUS_M,
-    )
-    .max(0.0);
+    let gap = unit_gap_in(state, si, ti, rules_epoch).max(0.0);
     if gap > band && gap <= band + bonus { bonus } else { 0.0 }
 }
 
@@ -15895,7 +15950,32 @@ fn solo_move_grant_delta_in(
 /// `mv::step::execute` caps the real move (`reach = band_in.min(
 /// DIFFICULT_MOVE_CAP_IN)`, mv/step.rs:691) — after the grant delta, on
 /// every arm, the early static one included.
+/// A joined Hero and his squad move together as far as the slower of them may (`model_allowance`).
 pub fn live_bands_of(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    if !crate::model_allowance::by_member(state, i, epoch) { return own_live_bands(statics, state, i); }
+    let own = |m: usize| own_live_bands(statics, state, m);
+    crate::model_allowance::members(state, i, epoch).into_iter().map(own).fold((f64::INFINITY, f64::INFINITY), |a, b| (a.0.min(b.0), a.1.min(b.1)))
+}
+
+/// The inches one member of a joined unit has for a charge at `ti`, as the charge itself counts them (`band_parts`: mark on the target, Versatile
+/// Reach, Speed Feat, Grounded Speed on `board`). Only the inches a Bounding unit rolls are not known before the charge.
+pub(crate) fn landing_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, u: usize, ti: usize, rules_epoch: u32) -> f64 {
+    let seams = Seams { rules_epoch, hero_attach: true, movement: true, ..Seams::default() };
+    let inches = band_parts(statics, state, state, u, CHARGE, Some(ti), 0.0, board.map_or(Cover::Recorded(None), Cover::Board), seams, false).total();
+    if terrain_debuff_folds(statics, state, u).0 { inches.min(crate::gate::DIFFICULT_MOVE_CAP_IN) } else { inches }
+}
+
+/// `live_bands_of` for `i` alone, a squad or a joined Hero, with the inch of a Musician beside him.
+pub(crate) fn own_live_bands(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
+    let epoch = statics.get(state.roster.profile[i]).map_or(0, |s| s.rules_epoch);
+    let (advance, rush) = unit_live_bands(statics, state, i);
+    if !crate::model_allowance::by_member(state, i, epoch) { return (advance, rush); }
+    let inch = crate::model_allowance::musician_beside_in(state, i, epoch);
+    (advance + inch, rush + inch)
+}
+
+fn unit_live_bands(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f64) {
     // No-grants shortcut (`ctx_live` takes the same one): every `granted*` read needs a record with a
     // non-empty `grants_rule` on the joined chain, so with none the move-grant delta is exactly `0.0`
     // (`x + 0.0` is spelled out to keep the bit pattern) and no terrain debuff is carried (`difficult`
@@ -16334,7 +16414,7 @@ fn min_unit_enemy_gap_in(st: &State, chain: &[usize], enemy_unit: usize) -> f64 
             let ru = st.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
             for (j, &q) in st.positions[enemy_unit].iter().enumerate() {
                 let rv = st.radii[enemy_unit].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-                let g = geom::pair_gap_m(geom::to_f32(p), ru, st.base_shape(u), geom::to_f32(q), rv, st.base_shape(enemy_unit)) / IN2M;
+                let g = geom::pair_gap_m(geom::to_f32(p), ru, st.shape_at(u, m), geom::to_f32(q), rv, st.shape_at(enemy_unit, j)) / IN2M;
                 best = best.min(g);
             }
         }
@@ -16361,7 +16441,7 @@ fn pullback_away_dir(st: &State, chain: &[usize], fought: &[usize]) -> [f64; 2] 
             for &v in fought {
                 for (j, &q) in st.positions[v].iter().enumerate() {
                     let rv = st.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-                    let g = geom::pair_gap_m(geom::to_f32(p), ru, st.base_shape(u), geom::to_f32(q), rv, st.base_shape(v)) / IN2M;
+                    let g = geom::pair_gap_m(geom::to_f32(p), ru, st.shape_at(u, m), geom::to_f32(q), rv, st.shape_at(v, j)) / IN2M;
                     if g <= BASE_CONTACT_EPSILON_IN + 0.05 {
                         let (dx, dz) = (p[0] - q[0], p[2] - q[2]);
                         let len = dx.hypot(dz);
@@ -16379,7 +16459,7 @@ fn pullback_away_dir(st: &State, chain: &[usize], fought: &[usize]) -> [f64; 2] 
                 for &v in fought {
                     for (j, &q) in st.positions[v].iter().enumerate() {
                         let rv = st.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-                        let g = geom::pair_gap_m(geom::to_f32(p), ru, st.base_shape(u), geom::to_f32(q), rv, st.base_shape(v)) / IN2M;
+                        let g = geom::pair_gap_m(geom::to_f32(p), ru, st.shape_at(u, m), geom::to_f32(q), rv, st.shape_at(v, j)) / IN2M;
                         if near.is_none_or(|n| g < n.0) { near = Some((g, q)); }
                     }
                 }
@@ -16630,7 +16710,7 @@ fn apply_post_melee(next: &State, t: &Terrain, (winner, ti): (usize, usize), wna
                 (0..cand.units()).filter(|&v| cand.alive[v] > 0 && cand.player[v] != cand.player[winner]).any(|v| {
                     cand.positions[v].iter().enumerate().any(|(j, &q)| {
                         let rv = cand.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-                        geom::pair_gap_m(geom::to_f32(p), ru, cand.base_shape(u), geom::to_f32(q), rv, cand.base_shape(v)) / IN2M < 1.0 - 0.01
+                        geom::pair_gap_m(geom::to_f32(p), ru, cand.shape_at(u, m), geom::to_f32(q), rv, cand.shape_at(v, j)) / IN2M < 1.0 - 0.01
                     })
                 })
             });
@@ -16646,7 +16726,7 @@ fn land_melee_positions(next: &State, unit: usize, tray: &mut Tray) {
 }
 
 /// The same for a unit that turned or moved as one block: its landing carries the pose it stands in now.
-fn land_block(next: &State, unit: usize, tray: &mut Tray) {
+pub(crate) fn land_block(next: &State, unit: usize, tray: &mut Tray) {
     land_standing(next, unit, next.regiment.get(unit).copied().flatten(), tray);
 }
 
@@ -16701,7 +16781,10 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         }
     }
     let mut auto_pm = false;
-    if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
+    // AoF: Regiments v3.6.1 p.11: a block steps straight back (the winner's step returned above). Nothing to choose, so its owner is
+    // not asked.
+    let straight = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION) && crate::regiment::block(next, winner).is_some();
+    if let Some(ans) = dice.as_mut().filter(|_| !straight).and_then(|(tray, _)| {
         let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
         if is_auto { auto_pm = true; return None; }
         // The defender already landed at pile-in, even when it now gets to consolidate.
@@ -16759,9 +16842,9 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                     (p.anchor[0], p.anchor[2]) = (p.anchor[0] + f64::from(e[0] - a[0]), p.anchor[2] + f64::from(e[2] - a[2]));
                     (winner, p)
                 });
-            let flying = next.profile(winner).special_rules.iter().any(|sr| sr == "Flying");
+            let over = over_dangerous(next, winner, seams.rules_epoch);
             let dangerous: Vec<bool> = r.movers.iter().zip(&trails).map(|(m, leg)| {
-                !flying && crate::mv::step::leg_crosses(
+                !over.contains(&m.unit) && crate::mv::step::leg_crosses(
                     leg,
                     next.radii[m.unit].get(m.model).copied().unwrap_or(DEFAULT_BASE_RADIUS_M),
                     t,
@@ -17269,7 +17352,23 @@ fn resolve_with(
     let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch,
         |u| band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, false).total());
     let parts = band_parts(statics, state, &next, slowest, kind, ci, bounding_in, cover, seams, true);
-    let (gs_in, feat_in, rapid_mark_in) = (parts.gs, parts.feat, parts.rapid_mark);
+    // In a charge each member goes its own distance: what lengthened the way of a faster one is named too, and the squad spends its feat
+    // although the Hero is the slower one (his own is not in his parts).
+    let faster = if kind == CHARGE { crate::model_allowance::members(&next, si, seams.rules_epoch) } else { Vec::new() };
+    let mut ways = vec![(slowest, parts)];
+    ways.extend(faster.into_iter().filter(|&u| u != slowest).map(|u| (u, band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, true))));
+    let named = |inches: fn(&BandParts) -> f64| crate::model_allowance::each_once(&ways, inches);
+    let called = |u: usize| &statics[state.roster.profile[u]].name;
+    let feat_in = named(|p| p.feat).first().map_or(0.0, |way| way.1);
+    // DS-GMC2 (`EPOCH_92_MELEE_CAUSES`, table twin `SoloController.melee_shroud_charge_in`):
+    // Melee Shrouding shortens the working CHARGE band (-2"/-3", floor 6") against a shrouded target.
+    let shrouded = |inches: f64| match ci {
+        Some(ti) if kind == CHARGE && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES) => crate::gate::melee_shroud_charge_in(inches, &next, statics, ti),
+        _ => inches,
+    };
+    let charge_band = if ways.len() == 1 { shrouded(parts.total()).into() } else {
+        crate::mv::charge_band::ChargeBand::of_members(ways.iter().map(|(u, own)| (*u, shrouded(own.total()))).collect())
+    };
     if feat_in != 0.0 {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose feat the band above read
         Rc::make_mut(&mut next.feats_used)[si].push(
@@ -17281,33 +17380,26 @@ fn resolve_with(
                 .clone(),
         );
     }
-    let band_in = parts.total();
     let musician = command_musician_in(statics, &next, si, kind, seams.rules_epoch).1
-        .or_else(|| (parts.cmd > 0.0).then(|| format!("Musician: {} moves +1\"", statics[pi_s].name))); // another member's (AoF)
+        .or_else(|| named(|p| p.cmd).first().map(|&(u, _)| format!("Musician: {} moves +1\"", called(u)))); // another member's (AoF)
     if let (Some(line), Some((tray, shot))) = (musician, dice.as_mut()) {
         // ruling D17: the Musician's inch, given, taken back or gone with its bearer
         say_rule(tray, "musician", state.player[si], || line.clone());
         shot.log.push(line);
     }
-    // DS-GMC2 (`EPOCH_92_MELEE_CAUSES`, table twin `SoloController.melee_shroud_charge_in`):
-    // Melee Shrouding shortens the working CHARGE band (-2"/-3", floor 6") against a shrouded target.
-    let band_in = if kind == CHARGE && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES) {
-        ci.map_or(band_in, |ti| crate::gate::melee_shroud_charge_in(band_in, &next, statics, ti))
-    } else {
-        band_in
-    };
     // Rules 3.6 (G4-H7): a charge on a unit with no living model, host and joined heroes, is void - the table logs
     // "the charge falls short" and moves nothing, so there is no move, no Dangerous test and no fight.
     let charge_void = kind == CHARGE
         && rule_on(seams.rules_epoch, EPOCH_73_V36)
         && ci.is_some_and(|ti| combined_alive(state, ti, seams) <= 0);
-    let band_in = if charge_void { 0.0 } else { band_in };
+    let charge_band = if charge_void { 0.0.into() } else { charge_band };
+    let band_in = charge_band.slowest_in();
     if charge_void {
         if let Some((_, shot)) = dice.as_mut() {
             shot.log.push(format!("{}'s charge falls short: the target has no models left", statics[pi_s].name));
         }
     }
-    if rapid_mark_in > 0.0 {
+    for (_, rapid_mark_in) in named(|p| p.rapid_mark) {
         if let (Some(ti), Some((_, shot))) = (ci, dice.as_mut()) {
             let grant = rapid_charge_grant_on(&next, ti, seams.rules_epoch).map_or("Rapid Charge Mark", |r| r.name.as_ref());
             shot.log.push(format!("{grant}: +{rapid_mark_in:.0}\" charge reach against {}",
@@ -17316,11 +17408,11 @@ fn resolve_with(
     }
     // NML-1152 B14 step 1 — rules-must-log: the live read names itself the
     // one time it changes the band (Bounding's line above is the shape).
-    if gs_in != 0.0 {
+    for (u, gs_in) in named(|p| p.gs) {
         if let Some((_, shot)) = dice.as_mut() {
             shot.log.push(format!(
                 "Grounded Speed: {} \u{2014} +{gs_in:.0}\" band (most models within 1\" of terrain)",
-                statics[if slowest == si { pi_s } else { next.roster.profile[slowest] }].name
+                called(u)
             ));
         }
     }
@@ -17366,7 +17458,7 @@ fn resolve_with(
     let mut charge_remaining_in = if seams.movement && !seams.plain_only && rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
         band_in.max(0.0)
     } else { f64::INFINITY };
-    let mut charge_arcs: Option<(Vec<f64>, f64)> = None;
+    let mut charge_arcs: Option<(Vec<f64>, crate::mv::charge_band::ChargeBand)> = None;
     // D5-2, seam-gated: the CHARGE moves per model through the M4 movement port
     // instead of as one rigid delta — the table's own aim (`_charge_move`
     // solo_controller.gd:8582), its own arc budget and its own route. It runs
@@ -17411,9 +17503,9 @@ fn resolve_with(
         if let (Cover::Board(t), Some(ti)) = (cover, ci) {
             let mr = crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch };
             landing = if seams.charge_direct {
-                mr.charge_move_direct(&next, t, si, ti, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
+                mr.charge_move_direct(&next, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
             } else {
-                mr.charge_move(&next, t, si, ti, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
+                mr.charge_move(&next, t, si, ti, &charge_band, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
             };
         }
     }
@@ -17477,7 +17569,7 @@ fn resolve_with(
         // engage snap gate refuses charges D5-1-off never refused.
         if seams.charge_landing || rule_on(seams.rules_epoch, EPOCH_6_TABLE_RULES) {
             charge_remaining_in = land.remaining_in();
-            charge_arcs = Some((land.arcs(), land.budget_in)); // #183: per-model snap budgets (EPOCH_77)
+            charge_arcs = Some((land.arcs(), land.band())); // #183: per-model snap budgets (EPOCH_77)
         }
         // battle_sim.gd:598-600 — the mover's cover follows it, probed at the
         // POST-move unit centre, which is now the solved formation's centre.
@@ -17595,6 +17687,7 @@ fn resolve_with(
     // The skirmish Falling rule: the unit's (alive, wounds) before its first fall wound, for the end-of-activation test.
     let mut fall_morale_due: Option<(i64, i64)> = None;
     // One-core P3: a supplied placement IS the move — every model lands where the player put it.
+    let mut by_hand: Option<crate::activation::PlacedCharge> = None;
     if let Some(p) = placed {
         // One-core P3 step 61: the walked paths the tray carries become the move's landing, so the Dangerous test
         // below reads each model's route, not only its end (`dangerous_dice`'s end-only arm); a climb names its rule.
@@ -17623,6 +17716,12 @@ fn resolve_with(
                 &crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), ..Default::default() }),
             _ => Vec::new(),
         };
+        // A Charge put there by hand pays its last step, unless the players had the movement limit off: then it is free.
+        if let (Cover::Board(t), Some(ti), CHARGE, false) = (cover, ci, kind, dice.as_ref().is_some_and(|d| d.0.placed_free())) {
+            let drop = crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), bounding_in,
+                target: Some(ti), named: true, ..Default::default() };
+            by_hand = crate::activation::PlacedCharge::of(statics, &next, si, seams, t, &drop);
+        }
         if seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si) {
             let mut at = host_n;
             for h in next.attached[si].clone() {
@@ -17687,6 +17786,7 @@ fn resolve_with(
                         // they are lost.
                         let (take, models) = (w.min(next.wounds[si].get(slot).copied().unwrap_or(0)), next.positions[si].len());
                         land_wounds_in_order(&mut next, si, take, vec![slot]);
+                        crate::caster_group::sync(&mut next, si, seams.rules_epoch);
                         if next.positions[si].len() < models {
                             gone.push(m);
                         }
@@ -18933,9 +19033,9 @@ fn resolve_with(
                 .and_then(|l| l.origins_left(state, &next, si));
             let closed_left = match (left, charge_arcs.as_mut(), cover) {
                 (Some(from), Some((arcs, band)), Cover::Board(t)) => {
-                    *arcs = vec![*band; from.len()];
+                    *arcs = band.each(&next, si);
                     let paid = if toll > Toll::Free { Toll::Dangerous } else { toll };
-                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), *band, true, paid))
+                    Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), band.far_in, true, paid))
                 }
                 _ => None,
             };
@@ -18951,20 +19051,26 @@ fn resolve_with(
             // A gap already inside the contact epsilon snaps for free.
             // #183 (`EPOCH_77_CHARGE_CAP`, main.gd `snap_charge_per_model`): each model spends its OWN leftover; the
             // fight needs the picked model's snap to land (a negative snap is the falls-short).
-            let per_model = charge_arcs.as_ref().filter(|_| rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP)
+            let last_step = by_hand.as_ref().zip(match cover { Cover::Board(t) => Some(t), _ => None }).map(|(c, t)| {
+                let mut trial = next.clone();
+                let snap = c.step(&mut trial, si, ti, seams, t);
+                (snap.filter(|s| s.0 >= 0.0).map(|s| (trial, s)), snap.map_or(0.0, |s| s.0))
+            });
+            let per_model = last_step.or_else(|| charge_arcs.as_ref().filter(|_| rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP)
                 && seams.movement && !seams.plain_only).and_then(|(arcs, band)| {
                 let Cover::Board(t) = cover else { return None };
                 let mut trial = next.clone();
                 let snap = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
-                    .snap_charge_state_per_model(&mut trial, t, si, ti, arcs, *band, seams.hero_attach);
+                    .snap_charge_state_per_model(&mut trial, t, si, ti, arcs, band, seams.hero_attach);
                 Some((snap.filter(|s| s.0 >= 0.0).map(|s| (trial, s)), snap.map_or(0.0, |s| s.0)))
-            });
+            }));
             if engage_gap_in <= MELEE_ENGAGE_IN && per_model.as_ref().map_or(engage_gap_in <= BASE_CONTACT_EPSILON_IN
                     || engage_gap_in <= charge_remaining_in + BASE_CONTACT_EPSILON_IN, |t| t.0.is_some())
             {
                 // The snap the table narrates (`said_snap`): its size and the models left at their band.
                 let mut said_snap = (0.0, 0);
                 if let Some((Some((snapped, s)), _)) = per_model {
+                    if let Some((arcs, _)) = charge_arcs.as_mut() { mr.pay_snap(arcs, &next, &snapped, si); }
                     next = snapped;
                     said_snap = s;
                 }
@@ -18993,7 +19099,7 @@ fn resolve_with(
                     }
                 }
                 if seams.movement && !seams.plain_only {
-                    if !rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP) || charge_arcs.is_none() {
+                    if !rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP) || (charge_arcs.is_none() && by_hand.is_none()) {
                         said_snap.0 = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
                             .snap_charge_state(&mut next, si, ti, charge_remaining_in, seams.hero_attach).unwrap_or(0.0);
                     }
@@ -19007,7 +19113,7 @@ fn resolve_with(
                     // The charge close-in (GF / AoF 3.6 Charge Moves): every charging model not yet in base contact spends its own
                     // leftover to reach contact, or as close as possible, keeping coherency - before the defender piles in.
                     if let (Some((arcs, band)), Cover::Board(t)) = (charge_arcs.as_ref(), cover) {
-                        let n = closed_left.unwrap_or_else(|| mr.charge_close_in_state(&mut next, state, t, si, ti, arcs, *band, seams.hero_attach, toll))
+                        let n = closed_left.unwrap_or_else(|| mr.charge_close_in_state(&mut next, state, t, si, ti, arcs, band, seams.hero_attach, toll))
                             .max(landing.as_ref().map_or(0, |l| l.notes.closed_in));
                         if n > 0 {
                             let line = format!("{sname}: {n} model{} close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)",
@@ -19038,7 +19144,7 @@ fn resolve_with(
                 let tu_before = wounds_left(&next, ti);
                 let su_before = wounds_left(&next, si);
                 // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
-                let charge_closest = ChargeClosest::measure(statics, state, si, ti, seams, cover);
+                let charge_closest = ChargeClosest::measure(statics, state, si, ti, seams, cover).into_side(charged_side);
                 // D1-B5a: with `dice="table"` the whole melee is resolved on the
                 // tray instead, phase by phase in the table's own order. The
                 // loser's morale test began as the expected-value outcome the EV
@@ -19060,7 +19166,7 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
-                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu, charged_side);
+                    let (li, flags) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, &charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu);
                     if let Some(li) = li {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the
@@ -19233,6 +19339,7 @@ fn resolve_with(
                                 // table lands only landings, so without it the pushed model stayed alive there.
                                 let (at, wounds) = (next.positions[ti].clone(), next.wounds[ti].clone());
                                 land_wounds_in_order(&mut next, ti, take, vec![p.model]);
+                                crate::caster_group::sync(&mut next, ti, seams.rules_epoch);
                                 if let Some(l) = landing_of(&next, ti, &at, &wounds, &tray.dead_slots(ti)) {
                                     tray.land(|| l);   // the push line names the wounds, the table says the loss (as the fall's)
                                 }
@@ -19377,7 +19484,9 @@ fn resolve_with(
     // `shooting_morale_trigger` the volley morale test above already uses; a
     // failure here is always Shaken, never a Rout (Rout exists only in melee).
     if let Some((alive_before, wounds_before)) = dangerous_morale_due {
-        if standing_member(&next, si, seams).is_some() {
+        let table_owns = rule_on(seams.rules_epoch, PENDING_EPOCH_DANGEROUS_MORALE_END)
+            && dice.as_ref().is_some_and(|(tray, _)| tray.no_step());
+        if !table_owns && standing_member(&next, si, seams).is_some() {
             if let Some((tray, shot)) = dice.as_mut() {
                 let us = &statics[pi_s];
                 if shooting_morale_trigger(&next, statics, seams, us, si, alive_before, wounds_before) {
@@ -19580,7 +19689,7 @@ pub(crate) fn tray_effect_hits(
     if hits <= 0 {
         return (shot, 0, false);
     }
-    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray, false);
+    let def = protection_defense_for(statics, next, ti, "effect", melee_defense, seams.rules_epoch, tray, false, true);
     let res = crate::dice::resolve_breath_attack_with_tray(hits, ap, &def, &ut.name, tray);
     if def.protection_choice.is_some() {
         finish_protection(statics, next, ti, res.caused > 0, seams.rules_epoch, &def, tray);

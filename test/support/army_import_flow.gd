@@ -77,6 +77,11 @@ static func send_state(main: Node, peer: int) -> void:
 	main._sync_state_to_peer(peer)
 
 
+## A guest's report at the host: the full table of `attempt` stands there.
+static func table_stands(main: Node, peer: int, attempt: int) -> void:
+	main._on_network_command("table_stands", {"attempt": attempt}, peer)
+
+
 ## A carried relic as a load leaves it: at its bearer and hidden.
 static func show_carried(main: Node) -> void:
 	main._solo_rebind_carried_after_load()
@@ -88,6 +93,11 @@ static func leave_table(main: Node) -> void:
 
 static func load_save(main: Node, path: String) -> Error:
 	return await main._load_player_save(path)
+
+
+## The list of another player's army that was built here last.
+static func remote_army_name(main: Node, slot: int) -> String:
+	return main._remote_army_names.get(slot, "")
 
 
 static func toast(main: Node) -> String:
@@ -102,13 +112,18 @@ static func wire_ready(main: Node, net: Node) -> void:
 	main._update_game_phase_ui()
 
 
+## This table is replaced by another one (a load, or the host's table with a new number).
+static func table_is_replaced(main: Node) -> void:
+	main._end_play_on_replaced_table()
+
+
 ## Deliver only the Ready and phase messages. The army stream has its own receiver tests.
 static func relay_ready(sender: Node, receiver: Node) -> void:
 	var frames: Array = sender.wire.duplicate()
 	sender.wire.clear()
 	for frame in frames:
 		if frame.t == "rpc" and frame.p.m in ["_rpc_report_ready", "_rpc_set_game_phase", "_rpc_ready_withdrawn"]:
-			receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p))
+			receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p, frame.n))
 
 
 ## Deliver the paced army from this guest, including the header and completion.
@@ -116,7 +131,16 @@ static func relay_import(sender: Node, receiver: Node) -> int:
 	var delivered := 0
 	for frame in sender.wire:
 		if frame.t == "rpc" and str(frame.p.m).begins_with("sync_army_"):
-			receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p))
+			receiver._on_raw_command(sender.my_slot, MPCommand.encode(frame.t, 1, frame.p, frame.n))
 			delivered += 1
 	sender.wire.clear()
 	return delivered
+
+
+## `seconds` of game time, ten times as fast. The slow frame of what was done before is over first: it would count tenfold.
+static func time_passes(tree: SceneTree, seconds: float) -> void:
+	for i in 2:
+		await tree.process_frame
+	Engine.time_scale = 10.0
+	await tree.create_timer(seconds).timeout
+	Engine.time_scale = 1.0

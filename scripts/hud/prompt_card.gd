@@ -13,6 +13,8 @@ extends CanvasLayer
 ## sets ok_value / cancel_value or calls resolve() itself.
 
 const LAYER := 90       # over the HUD and the action strip (85), under the loading overlay (200)
+## The windows that stand above a card join this group: a card opened behind one is unseen and still takes every key.
+const COVERING := &"covers_prompt_cards"
 const WIDTH := 420      # data text never decides the width (UI audit 2026-07-24)
 const LABEL_LINES := 2   # side by side a button's label may take this many lines, no more
 const LIST_SHARE := 0.5   # the tallest the list of answers gets, as a share of the screen; beyond it, it scrolls
@@ -38,6 +40,18 @@ var _holder := CenterContainer.new()
 var _scrim: ColorRect
 var _title_label: Label
 var _text_label: Label
+
+
+## Returns once no window of the group `COVERING` is up: at once when none is.
+static func uncovered(tree: SceneTree) -> void:
+	while tree.get_nodes_in_group(COVERING).any(_is_up):
+		await tree.process_frame
+
+
+static func _is_up(window: Node) -> bool:
+	if window.is_queued_for_deletion():
+		return false
+	return (window as CanvasLayer).visible if window is CanvasLayer else (window as Control).is_visible_in_tree()
 
 
 func _init(title_text: String, text: String = "", ok_text: String = "OK", cancel_text: String = "Cancel") -> void:

@@ -10,7 +10,8 @@ use crate::landing::Landing;
 use crate::logline::{Category, LogLine};
 use crate::model_allowance::{self, model_allowance};
 use crate::mods::LiveMod;
-use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
+use crate::mv::charge_band::ChargeBand;
+use crate::mv::step::{leg_crosses, MoveRules, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
 use crate::sim::{band_parts, standing_member, ReanimationSkip, resolve_stochastic_tray_on_board, BandParts, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
@@ -19,6 +20,7 @@ use crate::step::{step_with_check, Step};
 use crate::terrain::{is_difficult, Terrain};
 use crate::unit::UnitStatic;
 
+mod block_turn;
 pub(crate) mod shaken;
 
 /// One thing the table tells the core during an activation, in order.
@@ -40,7 +42,8 @@ pub enum Input {
     /// The unit's model positions after a drag (`at`) and each model's walked path this
     /// activation (world XZ metres, in the order of `at`; empty = none).
     /// `pose` (AoF: Regiments): the block's end pose, which the core checks as a block from `PENDING_EPOCH_AOFR_BLOCK_MOVE`.
-    Placed { at: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>>, pose: Option<BlockPose> },
+    /// `free`: the players had the movement limit off, so the last step of a Charge costs nothing (`PENDING_EPOCH_PLACED_CHARGE_STEP`).
+    Placed { at: Vec<[f64; 3]>, trails: Vec<Vec<[f64; 2]>>, pose: Option<BlockPose>, free: bool },
     /// "Cancel", allowed until the first die of the activation.
     Cancel,
     /// The unit left its transport by its own exit in this activation: that was its Advance (`EPOCH_199_MARK_GRANTS`).
@@ -395,7 +398,9 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
     });
     // A Hero's trail can end back at its start. Compare the same models as step_recorded.
     let whole = placed.and_then(|p| with_heroes(state, si, p.len(), rules_epoch));
-    let kind = effective_kind(declared, &whole.as_ref().unwrap_or(state).positions[si], placed);
+    let pose = t.iter().rev().find_map(|input| match input { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
+    let stood = if placed.is_some_and(|p| block_turn::turned(state, si, declared, p, pose, rules_epoch).is_some()) { HOLD } else { declared };
+    let kind = effective_kind(stood, &whole.as_ref().unwrap_or(state).positions[si], placed);
     let profile = &statics[state.roster.profile[si]];
     if !rush_blocks_shooting(kind)
         || !crate::sim::rush_shooters(statics, state, si, rules_epoch).0.is_empty()
@@ -412,18 +417,39 @@ pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, de
 /// every other case is `declared`. A placement that does not match the unit's
 /// models is not proven still, so it stays `declared` for the move check.
 pub fn effective_kind(declared: i64, start: &[[f64; 3]], placed: Option<&[[f64; 3]]>) -> i64 {
-    let still = |p: &[[f64; 3]]| p.len() == start.len() && p.iter().zip(start).all(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) / INCHES_TO_METERS <= DROP_FLOOR_IN);
-    if (declared == ADVANCE || declared == RUSH) && placed.is_none_or(still) {
+    if (declared == ADVANCE || declared == RUSH) && placed.is_none_or(|p| stood_still(start, p)) {
         HOLD
     } else {
         declared
     }
 }
 
+/// AoF: Regiments (Advanced Rules v3.6.1 p.12): does unit `u` recover from Shaken as a block, which may turn in its idle activation
+/// (`PENDING_EPOCH_AOFR_SHAKEN_PIVOT`)? The table asks it too, before it lets a unit recover without the core.
+pub fn recovers_as_block(state: &State, u: usize, rules_epoch: u32) -> bool {
+    crate::sim::whole_unit_shaken(state, u, rules_epoch) && shaken::block_at(state, u, rules_epoch).is_some()
+}
+
+/// Does every model of `placed` stand within `DROP_FLOOR_IN` (horizontal) of its `start`?
+fn stood_still(start: &[[f64; 3]], placed: &[[f64; 3]]) -> bool {
+    placed.len() == start.len() && placed.iter().zip(start).all(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) / INCHES_TO_METERS <= DROP_FLOOR_IN)
+}
+
+/// Is a model's trail (world XZ, metres) a way? The table sends an empty one for a model that did not walk; the floor is the drop's.
+fn walked(trail: &[[f64; 2]]) -> bool {
+    trail.windows(2).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum::<f64>() / INCHES_TO_METERS > DROP_FLOOR_IN
+}
+
 /// What a unit may move this activation per declared mode, in inches: the parts the real move
 /// spends (`sim::band_parts`), one number for both. `widened_by` = the rules whose part is non-zero.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Allowance { pub advance: f64, pub rush: f64, pub charge: f64, pub widened_by: Vec<String> }
+
+impl Allowance {
+    pub(crate) fn charge_reach(&self, rolled_in: f64, slack_in: f64) -> f64 {
+        self.charge + rolled_in + slack_in
+    }
+}
 
 /// The unit's `Allowance` at its activation start in `state`; Bounding is 0.0 here (gap G2).
 pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain) -> Allowance {
@@ -576,6 +602,9 @@ pub struct ActBands {
     /// Advance and Rush at capture, before any activation choices or grants. A Regroup capture already sampled terrain.
     pub gather: [f64; 2],
     pub lines: Vec<String>,
+    /// Where a joined Hero and his squad go each their own distance: each member's `reach`, and with a target what `charge_vs` makes of it.
+    /// The charge numbers above are then those of the member with the most to spare.
+    pub reach_own: Vec<(usize, f64)>, pub versus: Option<ChargeVs>,
 }
 
 /// Pass `None` to preview the chosen bands before choosing a target. No target can grant a mark or shrouding then.
@@ -590,15 +619,23 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
     let ti = ti.into();
     let si = standing_member(state, si, seams).unwrap_or(si);
     let us = &statics[state.roster.profile[si]];
+    // Versatile Reach moves only the models that have it, where the members move by their own rules.
+    let reaches = |u: usize| !model_allowance::by_member(state, u, seams.rules_epoch)
+        || statics[state.roster.profile[u]].versatile_reach_charge_in.is_some();
     let own = |k: i64, u: usize| BandParts {
         feat: if u != si { 0.0 } else if k == ADVANCE { feat[0] } else { feat[1] },
-        vr: if k == CHARGE { vr_in } else { 0.0 },
+        vr: if k == CHARGE && reaches(u) { vr_in } else { 0.0 },
         ..band_parts(statics, state, state, u, k, ti, bounding_in, Cover::Board(terrain), seams, false)
     };
     let at = |k: i64| model_allowance::slowest(state, si, seams.rules_epoch, |u| own(k, u).total());
     let (advance, rush, charge) = (own(ADVANCE, at(ADVANCE)), own(RUSH, at(RUSH)), own(CHARGE, at(CHARGE)));
     let shroud = ti.and_then(|target| target_shroud(statics, state, target, seams.rules_epoch));
     let total = charge.total();
+    let raw = |p: BandParts| BandParts { rapid_mark: 0.0, ..p }.total();
+    let reach_own = if !model_allowance::by_member(state, si, seams.rules_epoch) { Vec::new() } else {
+        model_allowance::members(state, si, seams.rules_epoch).into_iter().map(|u| (u, raw(own(CHARGE, u)))).collect()
+    };
+    let versus = ti.filter(|_| !reach_own.is_empty()).map(|t| charge_vs(statics, state, si, t, ChargeBand { far_in: f64::INFINITY, own: reach_own.clone() }, seams.rules_epoch));
     let mut lines = Vec::new();
     if let Some(g) = statics[state.roster.profile[at(ADVANCE)]].grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
         lines.push(if advance.gs != 0.0 || rush.gs != 0.0 {
@@ -610,11 +647,15 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: im
     if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && us.teleport.as_ref().is_some_and(|t| t.name == "Ethereal") {
         lines.push("Ethereal: not placed — no movement penalty this activation".to_string());
     }
-    ActBands {
+    let mut bands = ActBands {
         gather: [advance.base, rush.base],
-        advance: advance.total(), rush: rush.total(), reach: BandParts { rapid_mark: 0.0, ..charge }.total(), rapid_mark: charge.rapid_mark,
-        charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines,
+        advance: advance.total(), rush: rush.total(), reach: raw(charge), rapid_mark: charge.rapid_mark,
+        charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines, reach_own, versus,
+    };
+    if let Some(v) = &bands.versus {
+        (bands.reach, bands.rapid_mark, bands.charge, bands.charge_band) = (v.charge - v.rapid_mark, v.rapid_mark, v.charge, v.charge_band);
     }
+    bands
 }
 
 /// The Melee Shrouding `[penalty_in, floor_in]` that cuts a charge against `ti` (`None`: none applies): the captured pair,
@@ -631,7 +672,12 @@ fn target_shroud(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: 
 /// = `band_in` + it, `charge_band` that charge cut by the target's Melee Shrouding (`shroud`, `None` when none applied);
 /// `versatile` = the Versatile Reach inches that would reach it from there, in none of the bands (the pick is the caller's).
 #[derive(Debug, Clone, PartialEq)]
-pub struct ChargeVs { pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>, pub versatile: f64 }
+pub struct ChargeVs {
+    pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>, pub versatile: f64,
+    /// Where a joined Hero and his squad go each their own distance: the charge band of each, and the numbers above are those of the one
+    /// with the most to spare, `gap` inches from the target. `picked`: the caller's band of each once the bearers of Versatile Reach pick it.
+    pub own: Vec<(usize, f64)>, pub picked: Vec<(usize, f64)>, pub gap: Option<f64>,
+}
 
 /// Unit `si`'s charge band against enemy `e` with `bounding_in` rolled inches, uncut: every rule of a charge at that enemy counts
 /// (its attackers-side Rapid Charge grant, Versatile Reach); and the Versatile Reach inches in it.
@@ -695,7 +741,7 @@ pub fn stand_after_exit(state: &State, unit: &str, mut remaining: &[[f64; 3]], s
 }
 
 /// `state` with unit `si` (and its joined Heroes, when `placed` names them too) standing at `placed`.
-fn placed_state(state: &State, si: usize, placed: &[[f64; 3]], seams: Seams) -> State {
+pub(crate) fn placed_state(state: &State, si: usize, placed: &[[f64; 3]], seams: Seams) -> State {
     let mut after = state.clone();
     let mut at = after.positions[si].len();
     if seams.hero_attach && placed.len() == placed_chain_len(&after, si) {
@@ -709,13 +755,27 @@ fn placed_state(state: &State, si: usize, placed: &[[f64; 3]], seams: Seams) -> 
     after
 }
 
-/// `si`'s `ChargeVs` against `ti` in `state` for the caller's band `band_in` (inches) at `rules_epoch`.
-pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band_in: f64, rules_epoch: u32) -> ChargeVs {
-    let rapid_mark = crate::sim::rapid_charge_mark_bonus_in(statics, state, si, Some(ti), CHARGE, rules_epoch);
-    let charge = band_in + rapid_mark;
+/// `si`'s `ChargeVs` against `ti` in `state` for the caller's `band` at `rules_epoch`: inches for the whole unit, or each member's own. Of
+/// a joined unit whose members move by their own rules one number is the squad's, and the Hero's differs by what the two entries print.
+pub fn charge_vs(statics: &[UnitStatic], state: &State, si: usize, ti: usize, band: impl Into<ChargeBand>, rules_epoch: u32) -> ChargeVs {
+    let band = band.into();
     let shroud = target_shroud(statics, state, ti, rules_epoch);
-    ChargeVs { rapid_mark, charge, charge_band: shroud.map_or(charge, |[pen, floor]| crate::combat::shrouded_reach(charge, pen, floor)), shroud,
-        versatile: crate::sim::versatile_ring_in(statics, state, si, ti, charge) }
+    let printed = |u: usize| state.bands[u].charge.unwrap_or(state.bands[u].rush) + model_allowance::musician_beside_in(state, u, rules_epoch);
+    let one = |u: usize| {
+        let rapid_mark = crate::sim::rapid_charge_mark_bonus_in(statics, state, u, Some(ti), CHARGE, rules_epoch);
+        let charge = rapid_mark + if band.own.is_empty() { band.far_in + (printed(u) - printed(si)) } else { band.of(u) };
+        ChargeVs { rapid_mark, charge, charge_band: shroud.map_or(charge, |[pen, floor]| crate::combat::shrouded_reach(charge, pen, floor)), shroud,
+            versatile: crate::sim::versatile_ring_in(statics, state, u, ti, charge, rules_epoch), own: Vec::new(), picked: Vec::new(), gap: None }
+    };
+    if !model_allowance::by_member(state, si, rules_epoch) { return one(si); }
+    let all: Vec<(usize, ChargeVs)> = model_allowance::members(state, si, rules_epoch).into_iter().map(|u| (u, one(u))).collect();
+    let spare = |(u, c): &(usize, ChargeVs)| c.charge_band - crate::gate::own_gap_in(state, *u, ti, rules_epoch);
+    let (u, best) = all.iter().max_by(|p, q| spare(p).total_cmp(&spare(q))).expect("a member lives");
+    // Versatile Reach is picked only where nobody gets there without it.
+    let versatile = if spare(&(*u, best.clone())) >= 0.0 { 0.0 } else { all.iter().map(|(_, c)| c.versatile).fold(0.0, f64::max) };
+    let bears = |u: usize| statics[state.roster.profile[u]].versatile_reach_charge_in.is_some();
+    let picked = all.iter().map(|(u, c)| (*u, c.charge - c.rapid_mark + if bears(*u) { versatile } else { 0.0 })).collect();
+    ChargeVs { versatile, picked, own: all.iter().map(|(u, c)| (*u, c.charge_band)).collect(), gap: Some(crate::gate::own_gap_in(state, *u, ti, rules_epoch)), ..best.clone() }
 }
 
 /// One drop: the declared mode, each model's position (`state.positions` order) and each model's
@@ -907,7 +967,7 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 
 /// GF p.11: Difficult terrain caps the WHOLE unit once any model's path crosses it (or the unit carries the Difficult
 /// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres.
-fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
+pub(crate) fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
     let rules = &state.profile(si).special_rules;
     !rules.iter().any(|r| r == "Flying" || r == "Strider") && meets_difficult(state, si, terrain, paths, rules_epoch)
 }
@@ -960,7 +1020,7 @@ fn straight_flight(path: &[[f64; 2]]) -> bool {
 /// Float noise of the distance check, in inches (the trail arrives as f32 world points).
 const MOVE_NOISE_IN: f64 = 1e-3;
 /// A player's own drop: the book gives no tolerance, 0.01" is float noise only.
-const PLAYER_DROP_SLACK_IN: f64 = 0.01;
+pub(crate) const PLAYER_DROP_SLACK_IN: f64 = 0.01;
 
 /// How far a placed model may stand from where the block's end pose puts it (our tray-layout slack).
 const PLACED_OFF_POSE_IN: f64 = 0.1;
@@ -989,11 +1049,26 @@ fn with_heroes(state: &State, si: usize, models: usize, rules_epoch: u32) -> Opt
     }
     let mut all = state.clone();
     for h in state.attached[si].clone() {
+        let (own_len, hero_len) = (all.positions[si].len(), all.positions[h].len());
         let at = std::mem::take(&mut all.positions[h]);
         all.positions[si].extend(at);
         let radii = std::rc::Rc::make_mut(&mut all.radii);
         let base = std::mem::take(&mut radii[h]);
         radii[si].extend(base);
+        let own_t = all.base_turns.get(si).map_or(0, Vec::len);
+        let hero_t = all.base_turns.get(h).map_or(0, Vec::len);
+        if own_t > 0 || hero_t > 0 {
+            if all.base_turns.len() < all.radii.len() {
+                std::rc::Rc::make_mut(&mut all.base_turns).resize(all.radii.len(), Vec::new());
+            }
+            let turns = std::rc::Rc::make_mut(&mut all.base_turns);
+            let mut merged = std::mem::take(&mut turns[si]);
+            merged.resize(own_len, 0.0);
+            let mut hero = std::mem::take(&mut turns[h]);
+            hero.resize(hero_len, 0.0);
+            merged.extend(hero);
+            turns[si] = merged;
+        }
     }
     Some(all)
 }
@@ -1013,18 +1088,93 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
+    if let Some(pose) = drop.pose.filter(|_| recovers_as_block(state, si, seams.rules_epoch)) {
+        let name = &statics[state.roster.profile[si]].name;
+        return match shaken::turn_by_hand(state, si, name, pose, &drop.placed, seams, terrain) {
+            Ok(_) => Check::Ok { lines: Vec::new() }, // the End names the turn, as for the answered question
+            Err(reason) => Check::Refused { reason },
+        };
+    }
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
-            return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);
+            let (mut held, mut pose, mut mode) = (drop.clone(), pose, drop.mode);
+            if let Some((turn, at)) = block_turn::turned(state, si, mode, &drop.placed, Some(pose), seams.rules_epoch) {
+                (held.placed, pose, mode) = (at, turn, HOLD);
+            }
+            return check_block_move(statics, state, si, seams, terrain, &held, (&b, pose, mode), enforce, slack_in);
         }
     }
-    check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default())
+    let check = check_models(statics, state, moved, si, seams, terrain, drop, enforce, slack_in, &mut Walk::default());
+    let Check::Ok { lines } = check else { return check };
+    let named = drop.target.filter(|_| enforce && drop.named);
+    match named.and_then(|t| Some((t, PlacedCharge::of(statics, state, si, seams, terrain, drop)?))) {
+        Some((t, by_hand)) => by_hand.answer(statics, state, si, t, seams, terrain, lines),
+        None => Check::Ok { lines },
+    }
+}
+
+/// A Charge the player put on the table by hand, from `PENDING_EPOCH_PLACED_CHARGE_STEP`: where each model stands, the inches it walked
+/// there and what each member of the unit may go, with Versatile Reach and without (`unpicked`). The step from there into base contact
+/// belongs to the same charge.
+pub(crate) struct PlacedCharge { ends: Vec<[f64; 3]>, used_in: Vec<f64>, difficult: bool, band: ChargeBand, unpicked: ChargeBand }
+
+impl PlacedCharge {
+    /// `drop` as such a charge at its target. `None` below the epoch, and for a block, whose own end is judged.
+    pub(crate) fn of(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop) -> Option<Self> {
+        if drop.mode != CHARGE || !rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_PLACED_CHARGE_STEP)
+            || crate::mv::block::closes_as_block(state, si, seams.rules_epoch) { return None; }
+        // The table names no joined Hero who stayed: he stands where he stood and has all his inches.
+        let mut drop = drop.clone();
+        drop.placed.extend(crate::mv::step::movers_of(state, si).iter().skip(drop.placed.len()).map(|m| state.positions[m.unit][m.model]));
+        let whole = with_heroes(state, si, drop.placed.len(), seams.rules_epoch);
+        let (moved, si, mut walk) = (whole.as_ref().unwrap_or(state), standing_member(state, si, seams).unwrap_or(si), Walk::default());
+        check_models(statics, state, moved, si, seams, terrain, &drop, false, 0.0, &mut walk);
+        (walk.used_in.len() == drop.placed.len()).then(|| PlacedCharge { ends: drop.placed, used_in: walk.used_in, difficult: walk.difficult,
+            band: ChargeBand::of_members(walk.bands), unpicked: ChargeBand::of_members(walk.unpicked) })
+    }
+
+    /// The step into base contact with `ti` on `after`, the board the charge stands on: the inches it took (below zero: nobody could pay
+    /// or make it) and how many models stayed. A model a fall or a loss moved elsewhere has nothing left.
+    pub(crate) fn step(&self, after: &mut State, si: usize, ti: usize, seams: Seams, terrain: &Terrain) -> Option<(f64, usize)> {
+        let used = |at: [f64; 3]| self.ends.iter().position(|e| *e == at).map_or(f64::INFINITY, |i| (self.used_in[i] - PLAYER_DROP_SLACK_IN).max(0.0));
+        let arcs: Vec<f64> = crate::mv::step::movers_of(after, si).iter().map(|m| used(after.positions[m.unit][m.model])).collect();
+        MoveRules { rules_epoch: seams.rules_epoch }.snap_placed_charge(after, terrain, si, ti, &arcs, &self.band, seams.hero_attach)
+    }
+
+    /// The accepted drop with this step asked too: why the charge ends short of `ti`, or its `lines`, Versatile Reach among them where
+    /// only the step needs it.
+    #[allow(clippy::too_many_arguments)]
+    fn answer(&self, statics: &[UnitStatic], state: &State, si: usize, ti: usize, seams: Seams, terrain: &Terrain, mut lines: Vec<LogLine>) -> Check {
+        let there = placed_state(state, si, &self.ends, seams);
+        let mut after = there.clone();
+        let step = self.step(&mut after, si, ti, seams, terrain).map_or(0.0, |s| s.0);
+        let name = |u: usize| &statics[state.roster.profile[u]].name;
+        let models = || crate::mv::step::movers_of(state, si).into_iter().zip(&self.used_in);
+        if step < 0.0 {
+            let wood = self.difficult || self.step(&mut there.clone(), si, ti, seams, &Terrain::default()).is_some_and(|s| s.0 >= 0.0);
+            let (most, why) = if wood { (DIFFICULT_MOVE_CAP_IN, format!(" in Difficult terrain ({DIFFICULT_MOVE_CAP_IN:.0}\" in all)")) } else { (f64::INFINITY, String::new()) };
+            let left = models().map(|(m, used)| self.band.of(m.unit).min(most) - used).fold(0.0, f64::max);
+            return Check::Refused { reason: format!("{}: {:.1}\" short of {} - at most {left:.1}\" of the Charge is left{why}.", name(si), -step, name(ti)) };
+        }
+        let picks = models().find(|(m, used)| after.positions[m.unit][m.model] != there.positions[m.unit][m.model]
+            && *used + step > self.unpicked.of(m.unit) + PLAYER_DROP_SLACK_IN + crate::sim::BASE_CONTACT_EPSILON_IN);
+        if let Some((m, _)) = picks.filter(|_| lines.iter().all(|l| l.rule != "versatile_reach")) {
+            lines.push(versatile_line(state, si, name(m.unit), self.band.of(m.unit) - self.unpicked.of(m.unit)));
+        }
+        Check::Ok { lines }
+    }
+}
+
+/// Rules-must-log: Versatile Reach names its pick and the inches.
+fn versatile_line(state: &State, si: usize, name: &str, inches: f64) -> LogLine {
+    LogLine { rule: "versatile_reach", category: Category::Movement, side: state.player[si], text: format!("Versatile Reach: {name} picks +{inches:.0}\" when charging"), detail: None }
 }
 
 /// What the models of one checked drop walked: each one's inches (climbs and drops included), whether Difficult
-/// terrain caps the move, and whether only Strider keeps a walking unit out of that cap.
+/// terrain caps the move, and whether only Strider keeps a walking unit out of that cap. `bands`: the inches each member
+/// of the unit was allowed, `unpicked` the same without Versatile Reach.
 #[derive(Default)]
-pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool }
+pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub bands: Vec<(usize, f64)>, pub unpicked: Vec<(usize, f64)> }
 
 /// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared.
 pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64) -> Option<LogLine> {
@@ -1161,7 +1311,10 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     };
     // The drop is judged by the model furthest past its own limit; where one distance holds for all, by the furthest one.
     let walked = model_allowance::walked_by_member(state, si, start.len(), &walk.used_in, seams.rules_epoch).unwrap_or_else(|| vec![(si, 0, x)]);
-    let (x, (who, a, vr_in, capped, y)) = walked.into_iter().map(|(who, model, x)| (x, limit(who, model)))
+    let judged: Vec<_> = walked.into_iter().map(|(who, model, x)| (x, limit(who, model))).collect();
+    walk.bands = judged.iter().map(|(_, l)| (l.0, l.4)).collect();
+    walk.unpicked = judged.iter().map(|(_, l)| (l.0, if l.3 { l.4 } else { l.4 - l.2 })).collect();
+    let (x, (who, a, vr_in, capped, y)) = judged.into_iter()
         .max_by(|p, q| (p.0 - p.1.4).total_cmp(&(q.0 - q.1.4))).expect("at least the unit itself");
     let name = &statics[state.roster.profile[who]].name;
     // Rules-must-log: the drop names itself once (the biggest of the unit's models).
@@ -1169,8 +1322,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
         text: format!("{}: Drop {dropped:.0} in - a drop is regular movement and counts its height", statics[state.roster.profile[si]].name), detail: None });
     let flying_line = (flown > 0.01).then(|| LogLine { rule: "flying", category: Category::Movement, side: state.player[si],
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
-    let vr_line = ((drop.target.is_none() || drop.named) && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| LogLine { rule: "versatile_reach", category: Category::Movement, side: state.player[si],
-        text: format!("Versatile Reach: {name} picks +{vr_in:.0}\" when charging"), detail: None });
+    let vr_line = ((drop.target.is_none() || drop.named) && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| versatile_line(state, si, name, vr_in));
     let strode = strider_line(state, si, name, seams, walk.strode && y > DIFFICULT_MOVE_CAP_IN, x, slack_in);
     let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line).chain(strode);
     if x <= y + slack_in {
@@ -1224,7 +1376,7 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     let astray = || Check::Refused { reason: format!("{}: the models do not stand where the block's pose puts them", us.name) };
     // From 205 a player's charge is judged as the computer's own: the search's end, or one as good (spec RG-16c).
     if let Some(ti) = drop.target.filter(|_| kind == CHARGE && judged_as_block_charge(state, si, seams, terrain)) {
-        match crate::mv::block::placed_charge(state, terrain, si, ti, &pose, full + slack_in, seams.rules_epoch) {
+        match crate::mv::block::placed_charge(state, terrain, si, ti, &pose, al.charge_reach(drop.bounding_in, slack_in), seams.rules_epoch) {
             Some(Ok(land)) => {
                 if crate::regiment_move::stood(state, si, to).is_some_and(|st| stray(&std::iter::once(si).chain(state.attached[si].iter().copied()).flat_map(|u| st.positions[u].clone()).collect::<Vec<_>>())) {
                     return astray();
@@ -1643,11 +1795,29 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         Input::Placed { at, trails, .. } => Some((at.clone(), trails.clone())),
         _ => None,
     });
+    // AoF: Regiments (p.12): a Shaken block the player turned by hand has made its pivot with that turn. Nothing is placed;
+    // the turn is taken, logged and replayed as the answer to the pivot question.
+    let by_hand = at.filter(|&i| recovers_as_block(state, i, seams.rules_epoch)).and_then(|i| {
+        let pi = t.iter().rposition(|x| matches!(x, Input::Placed { .. }))?;
+        let Input::Placed { at: spots, pose: Some(pose), .. } = &t[pi] else { return None };
+        let deg = shaken::turn_by_hand(state, i, name, *pose, spots, seams, terrain).ok()?;
+        Some((pi, format!("pivot:{deg}")))
+    });
+    let placed = placed.filter(|_| by_hand.is_none());
+    // AoF: Regiments: a block that only turned has held, and so has one nobody touched (that is also the Hold an Indirect
+    // waiver asks for). The turn lands about the start's centre, whatever the hand drifted.
+    let raw_pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten();
+    let turned = at.zip(placed.as_ref()).and_then(|(i, (p, _))| block_turn::turned(state, i, declared, p, raw_pose, seams.rules_epoch));
+    let untouched = placed.is_none() && teleport.is_none() && !t.contains(&Input::Exited)
+        && at.is_some_and(|i| block_turn::open(state, i, declared, seams.rules_epoch).is_some());
+    let stood = if turned.is_some() || untouched { HOLD } else { declared };
+    let block_pose = turned.as_ref().map(|x| x.0).or(raw_pose);
+    let placed = turned.map(|x| (x.1, Vec::new())).or(placed);
     // A placement that carries the joined Heroes is compared with where all of them started: a Hero drawn alone is a move of
     // the unit, and a unit that stays with its Hero is a Hold.
     let whole = at.zip(placed.as_ref()).and_then(|(i, (p, _))| with_heroes(state, i, p.len(), seams.rules_epoch));
     let start = at.map_or(&[][..], |i| whole.as_ref().unwrap_or(state).positions[i].as_slice());
-    let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
+    let kind = if teleport.is_some() { declared } else { effective_kind(stood, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     if exited && declared == CHARGE && enforce {
@@ -1660,11 +1830,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         crate::lent::moved(statics, left.insert(state.clone()), i, ADVANCE);
     }
     let state = left.as_ref().unwrap_or(state);
-    let recovering = at.is_some_and(|i| state.shaken[i] && shaken::block_at(state, i, seams.rules_epoch).is_some());
+    let recovering = at.is_some_and(|i| recovers_as_block(state, i, seams.rules_epoch));
     // `kind`, not `declared`: the table declares Advance at every Start, and a unit that did not move stayed idle.
     if recovering && (kind != HOLD || shoot.is_some() || split.as_ref().is_some_and(|s| !s.is_empty())
         || charge.is_some() || teleport.is_some() || !casts.is_empty()
-        || placed.as_ref().is_some_and(|(p, trails)| p != start || !trails.is_empty()))
+        || placed.as_ref().is_some_and(|(p, trails)| !stood_still(start, p) || trails.iter().any(|w| walked(w))))
     {
         return ActStep::Refused { index: at_intent, reason: format!("Shaken: {name} must stay idle.") };
     }
@@ -1792,6 +1962,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             };
         }
     }
+    if let Some((pi, option)) = by_hand.clone() {
+        free.retain(|w| w.1 != shaken::pivot_id(unit));
+        free.push((pi, shaken::pivot_id(unit), Some(option)));
+    }
     let mut seams = seams;
     seams.no_dangerous |= paid_dangerous; // D-PAR3 14b: the table rolled this move's test (its end morale is the table's too)
     // An empty probe where the core opens no Takedown pick (fewer than two options) asks nothing: the automatic pick stands,
@@ -1863,8 +2037,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
     }
     // AoF: Regiments: the placed block's end pose, read from `PENDING_EPOCH_AOFR_BLOCK_MOVE` for a unit with a block.
-    let pose = t.iter().rev().find_map(|x| match x { Input::Placed { pose, .. } => Some(*pose), _ => None }).flatten()
-        .filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && at.is_some_and(|i| crate::regiment::block(state, i).is_some()));
+    let pose = block_pose
+        .filter(|_| by_hand.is_none() && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE) && at.is_some_and(|i| crate::regiment::block(state, i).is_some()));
     // The sim moves every model of the block by the placement, so it names all of them.
     if let (Some(_), Some((p, _)), Some(si)) = (pose, &placed, at) {
         if p.len() != placed_chain_len(state, si) {
@@ -1957,12 +2131,13 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let reached_shots = std::cell::RefCell::new(Vec::new());
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
-            tray.indirect_held = crate::unit::indirect_hold(declared, seams.rules_epoch);
+            tray.indirect_held = crate::unit::indirect_hold(stood, seams.rules_epoch);
             for &(target, model) in &picks {
                 tray.offer_split_takedown(target, model);
             }
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
+                tray.place_free(t.iter().rev().find_map(|x| match x { Input::Placed { free, .. } => Some(*free), _ => None }).unwrap_or(false));
                 if let Some(pose) = pose {
                     tray.place_pose(pose);
                 }
@@ -2738,7 +2913,7 @@ mod tests {
 
     /// A `Placed` without walked paths.
     fn placed(at: Vec<[f64; 3]>) -> Input {
-        Input::Placed { pose: None, at, trails: Vec::new() }
+        Input::Placed { pose: None, free: false, at, trails: Vec::new() }
     }
 
     pub(super) fn intent(kind: i64, shoot: Option<&str>) -> Input {
@@ -2965,7 +3140,7 @@ mod tests {
         let seams = Seams { hero_attach: true, moved_shoot: true, ..seams() };
         let x = |v: f64| [v * INCHES_TO_METERS, 0.0, 0.0];
         let hero_rolls = |at: Vec<[f64; 3]>| {
-            let mut t = vec![Begin, Input::Placed { pose: None, at, trails: Vec::new() }, intent(ADVANCE, Some("b"))];
+            let mut t = vec![Begin, Input::Placed { pose: None, free: false, at, trails: Vec::new() }, intent(ADVANCE, Some("b"))];
             let mut n = 0;
             loop {
                 match step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true) {
@@ -6641,7 +6816,8 @@ mod tests {
         let (mut st, mut statics) = squad_line();
         let b = st.roster.index["b"];
         let epoch = seams().rules_epoch;
-        assert_eq!(charge_vs(&statics, &st, 0, b, 12.0, epoch), ChargeVs { rapid_mark: 0.0, charge: 12.0, charge_band: 12.0, shroud: None, versatile: 0.0 });
+        assert_eq!(charge_vs(&statics, &st, 0, b, 12.0, epoch), ChargeVs { rapid_mark: 0.0, charge: 12.0, charge_band: 12.0, shroud: None, versatile: 0.0,
+            own: Vec::new(), picked: Vec::new(), gap: None });
         statics[0].rapid_charge_grant_in = 4.0;
         for (scope, name) in [("", "World of Pain"), ("melee", "Rapid Charge Mark")] {
             st.buffs[b] = vec![crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
@@ -6759,7 +6935,7 @@ mod tests {
         let go = |mid, rules_epoch, enforce| check_move(&stats, &st, 0, Seams { rules_epoch, ..seams() }, &Terrain::default(),
             &Drop { mode: ADVANCE, placed: east(4.0), trails: vec![trail(&[[0.0, 0.0], mid, [4.0, 0.0]])], ..Default::default() }, enforce);
         assert_eq!(go([2.0, 0.0], 154, true), OK);
-        let back = Input::Placed { pose: None, at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
+        let back = Input::Placed { pose: None, free: false, at: east(0.0), trails: vec![trail(&[[0.0, 0.0], [2.0, 0.0], [0.0, 0.0]])] };
         let steps = [Begin, back, intent(ADVANCE, None)];
         let ask = |rules_epoch| step_activation(&stats, &st, "a", &Terrain::default(), Seams { rules_epoch, ..seams() }, &steps, true);
         assert!(matches!(ask(153), ActStep::Done { .. }));
@@ -7062,7 +7238,7 @@ mod tests {
     #[test]
     fn step_activation_checks_the_last_placement_s_trails() {
         let (st, statics) = squad_line();
-        let walk = Input::Placed { pose: None, at: vec![[4.0 * INCHES_TO_METERS, 0.0, 4.0 * INCHES_TO_METERS]], trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]])] };
+        let walk = Input::Placed { pose: None, free: false, at: vec![[4.0 * INCHES_TO_METERS, 0.0, 4.0 * INCHES_TO_METERS]], trails: vec![trail(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]])] };
         match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &[Begin, walk, intent(ADVANCE, None)], true) {
             ActStep::Refused { index, reason } => assert_eq!((index, reason.as_str()), (1, "Squad: a model moved 8.0\" - the Advance allowance is 6.0\".")),
             other => panic!("expected the walked-path refusal, got {other:?}"),
@@ -7691,6 +7867,10 @@ mod token_drain_tests;
 #[cfg(test)]
 #[path = "tests/activation_shaken_pivot.rs"]
 mod shaken_pivot_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_block_turn.rs"]
+mod block_turn_tests;
 
 #[cfg(test)]
 #[path = "tests/activation_split_takedown.rs"]

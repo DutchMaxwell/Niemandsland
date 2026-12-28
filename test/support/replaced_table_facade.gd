@@ -1,10 +1,30 @@
 extends RefCounted
 ## Test facade: what a replaced table drops (load, Clear Table, lost link), reached through main.gd.
 
+const ROOM := "a room"   # the identity of the host's room in a planted table number
+
 
 ## The HUD menu's Clear Table, confirmed.
 static func clear_table(main: Node) -> void:
 	await main._do_clear_all()
+
+
+## The HUD menu's Clear Table is pressed: the question opens.
+static func open_clear_question(main: Node) -> void:
+	main._on_clear_all()
+
+
+## A guest's Clear Table arriving at the host, confirmed on the table `number`.
+static func guest_asks_to_clear(main: Node, number: Array, peer := 2) -> void:
+	await main._on_clear_table_requested(number, peer)
+
+
+static func match_is_over(main: Node) -> bool:
+	return main._solo_game_finished
+
+
+static func end_the_match(main: Node) -> void:
+	main._solo_game_finished = true
 
 
 ## The board this table proposed and the other one has not answered yet.
@@ -19,6 +39,11 @@ static func set_new_board_asked(main: Node, record: Dictionary) -> void:
 ## This table proposed Automatic and waits for the other one.
 static func rules_proposal_pending(main: Node) -> bool:
 	return main._rules_proposal_pending
+
+
+## The 30 seconds of this table's proposal are over.
+static func rules_proposal_runs_out(main: Node) -> void:
+	main._on_rules_agreement_timeout()
 
 
 ## The link is lost for good, the table stays: the failed rejoin, or leaving the online session.
@@ -69,17 +94,37 @@ static func battleborn_recovery(main: Node) -> void:
 
 ## The other table's Clear Table arriving here: the receiving method of the network manager, then the removal it asks
 ## for (under test the main scene is not at the path the method removes from).
-static func remote_clear(table: SkirmishTable) -> void:
-	table.real_net().clear_objects_networked()
-	table.main.object_manager.clear_all_objects(false)
+static func remote_clear(table: SkirmishTable, count := 1) -> void:
+	remote_clear_on(table.main, count, table.real_net())
+
+
+## The same live clear at a main scene; `count` is the host's after the clear (negative sends no number).
+static func remote_clear_on(main: Node, count := -1, net: Node = null) -> void:
+	var n: Node = net if net != null else main.network_manager
+	n.callv("clear_objects_networked", [[] if count < 0 else [ROOM, count], true])
+	main.object_manager.clear_all_objects(false)
 
 
 ## The host's table arriving at a guest: `replaced` as after the host's load, else as on its join or rejoin.
-static func receive_table(main: Node, replaced: bool) -> void:
+## `count` is the host's; negative sends no number. `room` is the identity of the room it is sent from.
+static func receive_table(main: Node, replaced: bool, count := -1, room := ROOM) -> void:
 	var state := {"_host_version": main.network_manager.get_game_version(), "table": {}}
 	if replaced:
 		state["table_replaced"] = true
+	if count >= 0:
+		state["table_number"] = [room, count]
 	await main._rpc_sync_game_state(state)
+
+
+## The link closes without a word; the way back starts.
+static func link_drops(main: Node) -> void:
+	main._on_relay_connection_lost()
+
+
+## A full table of the host as it arrives; `ended` grows when its build is over, finished or not.
+static func build_full_table(main: Node, state: Dictionary, ended: Array = []) -> void:
+	await main._rpc_sync_game_state(state)
+	ended.append(state.get("attempt", 0))
 
 
 ## A guest's fresh Join from a table of its own: the host's first state replaces that table.

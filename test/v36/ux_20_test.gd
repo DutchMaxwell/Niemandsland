@@ -139,7 +139,7 @@ func test_standing_dangerous_matches_the_table_before_any_roll() -> void:
 	for m: ModelInstance in host.get_alive_models_with_attached():
 		var p := m.node.global_position
 		rows.append_array(PackedFloat64Array([p.x, p.y, p.z, SoloController.model_base_radius_m(m),
-			m.wounds_max, m.wounds_current, 1]))
+			m.wounds_max, m.wounds_current, 1, 0]))
 	var check := func(epoch: int, flags: Dictionary, models: int, dice: int) -> void:
 		AiActRecorder.rules_epoch = epoch
 		var table := _table_counts(host)
@@ -164,7 +164,7 @@ func test_standing_dangerous_matches_the_table_before_any_roll() -> void:
 	check.call(27, {"debuff": true}, 11, 13)
 	check.call(73, {"debuff": true}, 11, 12)
 	hurt.node = null
-	rows[rows.size() - 1] = 0  # no base to trigger, still two wounds in the joined total
+	rows[rows.size() - 2] = 0  # no base to trigger, still two wounds in the joined total
 	check.call(72, {"debuff": true}, 10, 10)
 	check.call(73, {"debuff": true}, 10, 12)
 	assert_dict(core.standing_dangerous(PackedFloat64Array([1]), {}, 73, Callable())).is_empty()
@@ -197,3 +197,30 @@ func test_the_standing_caller_takes_both_counts_from_one_core_answer() -> void:
 	AiEv.core = real
 	assert_int(probe.calls).is_equal(1)
 	assert_dict(clear).is_equal({"models": 0, "dice": 0})
+
+
+## The core reads eight values for each model: one model is one row, eight are eight rows, below the epoch and from it. The
+## first model stands in the field, the test is for all.
+func test_one_and_eight_models_are_read_model_by_model() -> void:
+	for epoch in [212, 213]:
+		for n in [1, 8]:
+			AiActRecorder.rules_epoch = epoch
+			assert_dict(_table_counts(_unit("Line%d" % n, n, 0.0))).override_failure_message("%d models at %d" % [n, epoch]) \
+				.is_equal({"models": 1, "dice": n})
+
+
+## AoF: Regiments Advanced Rules v3.6.1 p.14 and p.16: in a block each member answers with its own Flying, and one on foot is
+## enough for the test of the whole unit. Below 213, and for a unit without a block, the host answers for its Hero.
+func test_in_a_block_each_member_answers_with_its_own_flying() -> void:
+	var host := _host_with_hero_clipping()
+	var hero: GameUnit = host.get_attached_heroes()[0]
+	host.unit_properties["special_rules"] = ["Flying"]
+	assert_int(_standing_dice(host, 213)).override_failure_message("no block: the host answers").is_equal(0)
+	_mgr.regiments[host.unit_id] = null
+	assert_int(_standing_dice(host, 212)).override_failure_message("below the epoch the host answers").is_equal(0)
+	assert_int(_standing_dice(host, 213)).override_failure_message("the Hero on foot stands in it").is_equal(13)
+	hero.unit_properties["special_rules"] = ["Flying"]
+	assert_int(_standing_dice(host, 213)).override_failure_message("both fly").is_equal(0)
+	host.unit_properties["special_rules"] = []
+	assert_int(_standing_dice(host, 213)).override_failure_message("only the flying Hero stands in it").is_equal(0)
+	assert_int(_standing_dice(host, 212)).is_equal(13)

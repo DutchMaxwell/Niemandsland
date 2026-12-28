@@ -65,7 +65,7 @@ func _cards(title: String) -> Array:
 ## The frames this table sent since `from`, as the wire carries them.
 func _frames(from := 0) -> Array:
 	return _t.net.wire.slice(from).filter(func(f: Dictionary) -> bool: return f.t != "rpc").map(func(f: Dictionary) -> Dictionary:
-		return {"t": f.t, "p": JSON.parse_string(JSON.stringify(f.p))})
+		return {"t": f.t, "p": bytes_to_var(var_to_bytes(f.p))})
 
 
 func _receive(frames: Array, from_peer: int) -> void:
@@ -73,10 +73,10 @@ func _receive(frames: Array, from_peer: int) -> void:
 		_t.net.command_received.emit(f.t, f.p, from_peer)
 
 
-func _rebuilt(times := 1) -> bool:
+func _rebuilt() -> bool:
 	var end := Time.get_ticks_msec() + 12000
 	while Time.get_ticks_msec() < end:
-		if _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_peer_busy" and f.p.a == [false]).size() >= times:
+		if _t.net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_peer_busy" and f.p.a == [false]).size() >= 1:
 			await _t.runner.simulate_frames(6)
 			return true
 		await get_tree().process_frame
@@ -130,7 +130,7 @@ func test_both_tables_play_by_the_same_level(agreed: bool, file_level: int, gues
 	if after == MANUAL:
 		(_cards(QUESTION)[0] as PromptCard).ok_button.pressed.emit()
 		await _t.runner.simulate_frames(2)
-		_receive([{"t": "confirm_rules_automation", "p": {}}], 2)
+		_receive([{"t": "confirm_rules_automation", "p": {"id": _proposals().back().p.get("id", 0)}}], 2)
 	assert_int(_level()).is_equal(AUTOMATIC)
 	var mine := _unit("Mine")
 	assert_bool(await _t.start(mine)).is_true()
@@ -217,7 +217,7 @@ func test_a_seat_a_player_holds_is_no_computer_seat(agreed: bool, test_parameter
 	if not agreed:
 		(_cards(QUESTION)[0] as PromptCard).ok_button.pressed.emit()
 		await _t.runner.simulate_frames(2)
-		_receive([{"t": "confirm_rules_automation", "p": {}}], 2)
+		_receive([{"t": "confirm_rules_automation", "p": {"id": _proposals().back().p.get("id", 0)}}], 2)
 	var mine := _unit("Mine")
 	assert_bool(await _t.start(mine)).override_failure_message("%s" % [_t.lines]).is_true()
 	await _t.end(mine)
@@ -282,7 +282,7 @@ func test_the_guest_learns_the_computer_seats_of_the_file() -> void:
 	assert_array(_t.main.solo_ai_slots.keys()).is_equal([3])
 
 
-## The host loads a second file while the guest still builds the first one: the second file's computer seats count.
+## The host loads a second file while the guest still builds the first one: only the second is built, and its computer seats count.
 func test_the_second_of_two_loads_names_the_computer_seats() -> void:
 	await _seat(true, AUTOMATIC)
 	_file(AUTOMATIC, [3])
@@ -291,10 +291,11 @@ func test_the_second_of_two_loads_names_the_computer_seats() -> void:
 	var first: Dictionary = _frames().filter(func(f: Dictionary) -> bool: return f.t == "sync_game_state")[0]
 	assert_array(first.p.state.solo_ai_slots).has_size(1)
 	var second := first.duplicate(true)
-	second.p.state.merge({"solo_ai_slots": [], "game_units": [], "objects": []}, true)
+	second.p.state.merge({"solo_ai_slots": [], "game_units": [], "objects": [], "attempt": first.p.state.attempt + 1}, true)
+	second.p.state.table_number[1] += 1
 	await _seat(false, AUTOMATIC)
 	_receive([first, second], 1)
-	assert_bool(await _rebuilt(2)).is_true()
+	assert_bool(await _rebuilt()).is_true()   # said once: the older table is given up, only the newest one is built
 	assert_dict(_t.main.solo_ai_slots).is_empty()
 
 

@@ -11,6 +11,7 @@ static func open(parent: Node, text: String, on_closed: Callable) -> CanvasLayer
 	var layer := CanvasLayer.new()
 	layer.name = "GameOverLayer"
 	layer.layer = LAYER
+	layer.add_to_group(PromptCard.COVERING)
 	var parts := HouseStyle.overlay_sheet("Game over", WIDTH)
 	var body: VBoxContainer = parts["body"]
 	var summary := HouseStyle.label(text, HouseStyle.BODY)

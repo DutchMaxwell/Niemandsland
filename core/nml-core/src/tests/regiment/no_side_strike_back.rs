@@ -21,7 +21,7 @@ fn turned(side: Option<Arc>) -> bool {
 fn melee(st: &State, statics: &[UnitStatic], side: Option<Arc>, epoch: u32) -> (Vec<String>, bool, [Vec<String>; 2]) {
     let (mut next, mut tray, mut shot) = (st.clone(), Tray::supplied(vec![vec![1; 24]; 24]), ShootResult::default());
     let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
-    tray_charge_closest(statics, &mut next, 0, 1, seams, &mut tray, &mut shot, 1.0, &ChargeClosest::uniform(true), Cover::Recorded(None), 0, 0, 0, side);
+    tray_charge_closest(statics, &mut next, 0, 1, seams, &mut tray, &mut shot, 1.0, &ChargeClosest::uniform(true).into_side(side), Cover::Recorded(None), 0, 0, 0);
     let struck = shot.rolls.iter().filter(|r| r.kind == "attack").map(|r| r.owner.clone()).collect();
     let named = |l: &String| l.starts_with("Who Can Strike: b") || l.starts_with("Counter");
     let table = tray.all_lines().into_iter().map(|l| l.text).filter(named).collect();
@@ -119,7 +119,7 @@ fn the_expected_melee_has_no_strike_back_from_the_side_either() {
 fn a_placed_flank_charge_leaves_a_counter_block_no_strike() {
     for (from, end, side) in [((-7.0, 0.0, 90.0), frame([-HALF[0] - HALF[1], 0.0], 90.0), Arc::FlankRight), ((0.0, 8.0, 180.0), frame([0.0, 2.0 * HALF[1]], 180.0), Arc::Front)] {
         let pose = BlockPose { anchor: end.to_world([0.0, HALF[1]]), facing_rad: end.facing_rad };
-        let drop = Input::Placed { at: slots(&end), trails: Vec::new(), pose: Some(pose) };
+        let drop = Input::Placed { at: slots(&end), trails: Vec::new(), pose: Some(pose), free: false };
         let (after, log) = fight_rolling(duel("aofr", from.0, from.1, from.2), NEW, &["Counter"], Some(drop), |_, _| 1);
         let label = side.label();
         assert_eq!(log.iter().any(|l| l.starts_with("Counter")), side == Arc::Front, "{label}: {log:#?}");

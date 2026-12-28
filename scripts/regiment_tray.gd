@@ -13,9 +13,11 @@ extends StaticBody3D
 
 const GROUP := "regiment_tray"
 const MEMBER_META := "regiment_tray"
+const HERO_FRONT_EPOCH := 200
 
 # === Public state ===
 
+var path_preview: Dictionary = {}
 var frontage: int = 5
 
 ## Starting size for the core and for the earlier, fixed-depth slot grid.
@@ -51,7 +53,7 @@ func form(models: Array, footprints: Array, new_frontage: int, p_start_models: i
 	centroid /= float(models.size())
 	centroid.y = 0.0
 	global_position = centroid
-	_start_models = models.size()
+	_start_models = start_models
 	_layout(models, footprints)
 
 ## Host casualties stay hidden under their tray for revival. A joined Hero has its
@@ -64,6 +66,14 @@ static func host_tray(node: Node3D) -> RegimentTray:
 		return null
 	var host := UnitUtils.get_game_unit(tray)
 	return tray if host == null or host.get_model_for_node(node) != null else null
+
+
+## A drop and its take-back must mark the same living Heroes as the block move.
+func carried_heroes() -> Array:
+	var host := UnitUtils.get_game_unit(self)
+	if host == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		return []
+	return host.get_attached_heroes().filter(func(hero: GameUnit): return hero.get_alive_count() > 0)
 
 
 ## Only live members travel in a pose. After the last host falls a surviving Hero
@@ -116,8 +126,11 @@ func core_pose() -> Dictionary:
 	if gu == null or gu.models.is_empty():
 		return {}
 	var anchor := global_position + facing_dir() * front_edge_offset(gu)
+	var count := gu.models.size()
+	if AiActRecorder.rules_epoch >= HERO_FRONT_EPOCH and start_models > 0:
+		count = start_models
 	return {"facing": global_rotation.y, "anchor": anchor, "frontage": maxi(frontage, 1),
-		"start_models": gu.models.size()}
+		"start_models": count}
 
 
 ## Distance in metres from the tray's centre to the front edge. Earlier epochs
@@ -209,6 +222,24 @@ func reform_from_unit(game_unit) -> void:
 	var members := collect_members(game_unit)
 	start_models = maxi(start_models, game_unit.models.size())
 	reform(members.nodes, members.footprints)
+
+## Keep the saved centre and member positions. The front midpoint gives the
+## occupied half-depth along the tray's facing even after a rank disappeared.
+func restore_saved_slots(host: GameUnit, saved: Dictionary) -> void:
+	start_models = maxi(host.models.size(), 1)
+	var use_front := AiActRecorder.rules_epoch >= HERO_FRONT_EPOCH
+	var count = saved.get("start_models")
+	if use_front and (count is float or count is int) and count >= 1:
+		start_models = int(count)
+	measure_saved_slots(host, collect_members(host), false)
+	var front = saved.get("anchor")
+	if use_front and front is Array and front.size() == 3 \
+			and front.all(func(n): return n is float or n is int):
+		var anchor := Vector3(front[0], front[1], front[2])
+		var depth := (anchor - global_position).dot(facing_dir())
+		if is_finite(depth) and depth > 0.0 and not is_equal_approx(depth, _half_depth_m):
+			_half_depth_m = depth
+
 
 ## A save already has its tray centre. A resolved loss keeps the old front
 ## and the core's world positions, even when the new centre is a rank closer.

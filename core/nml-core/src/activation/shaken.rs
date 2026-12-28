@@ -1,6 +1,8 @@
 //! Shaken recovery for AoF: Regiments (Advanced Rules v3.6.1 p.12).
 
-use super::{rule_on, Category, LogLine, Seams, State, Tray, UnitStatic};
+use super::{placed_chain_len, rule_on, BlockPose, Category, LogLine, Seams, State, Tray, UnitStatic, INCHES_TO_METERS, PLACED_OFF_POSE_IN};
+use std::f64::consts::{PI, TAU};
+
 use crate::acts::PENDING_EPOCH_AOFR_SHAKEN_PIVOT;
 use crate::dice::ShootResult;
 use crate::regiment::{block, Block};
@@ -19,6 +21,30 @@ pub(super) fn block_at(state: &State, u: usize, epoch: u32) -> Option<Block> {
 /// Owner answer `pivot:<signed degrees>`. Zero keeps the current facing.
 pub(super) fn pivot_id(unit: &str) -> String {
     format!("shaken_pivot:{unit}")
+}
+
+/// The degrees a player turned a Shaken block by hand, as its pivot takes them (Advanced Rules v3.6.1 p.8, p.12): about
+/// its own centre, at most 90, to a legal end, every model (`placed`; empty = the pose alone) where that turn puts it.
+/// `Err` is the player's reason: anything else is no pivot, and a Shaken unit does nothing else.
+pub(super) fn turn_by_hand(state: &State, u: usize, name: &str, pose: BlockPose, placed: &[[f64; 3]], seams: Seams,
+                           terrain: &Terrain) -> Result<f64, String> {
+    let only = || format!("{name} is Shaken: it may only turn on the spot, up to 90 degrees.");
+    let Some(from) = block_at(state, u, seams.rules_epoch) else { return Err(only()) };
+    let deg = ((pose.facing_rad - from.facing_rad + PI).rem_euclid(TAU) - PI).to_degrees();
+    let deg = (deg * 10.0).round() / 10.0; // the table's yaw is single precision
+    let ((s, c), deep, slack) = (pose.facing_rad.sin_cos(), from.half_extents[1], PLACED_OFF_POSE_IN * INCHES_TO_METERS);
+    let away = (pose.anchor[0] - s * deep - from.centre[0]).hypot(pose.anchor[2] - c * deep - from.centre[2]);
+    if away > slack || deg.abs() > MOVE_TURN_RAD.to_degrees() {
+        return Err(only());
+    }
+    let next = turned(state, u, name, from.facing_rad + deg.to_radians(), seams, terrain)?;
+    let heroes = state.attached[u].iter().filter(|_| seams.hero_attach && placed.len() == placed_chain_len(state, u));
+    let want: Vec<&[f64; 3]> = std::iter::once(&u).chain(heroes).flat_map(|&m| &next.positions[m]).collect();
+    let astray = placed.len() != want.len() || placed.iter().zip(want).any(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) > slack);
+    if !placed.is_empty() && astray {
+        return Err(only());
+    }
+    Ok(deg)
 }
 
 /// Resolve once, immediately before the idle activation clears Shaken.
@@ -80,5 +106,6 @@ pub(crate) fn recover(
             detail: None,
         });
         shot.log.push(text);
+        crate::sim::land_block(state, u, tray); // the table's tray turns with its models
     }
 }

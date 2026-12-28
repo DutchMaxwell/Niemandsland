@@ -70,11 +70,14 @@ same commit as the struct change.
 | `positions` | battle_sim.gd:2109 | landings; `land_delta` for a core step (HR-POS, `UnitDelta::positions`) | X/Z mm per living model | no |
 | `wounds` | battle_sim.gd:2111 | landings only | per model | no |
 | `radii` | battle_sim.gd:2098 | no | no | no (capture input) |
+| `base_turns` | battle_sim.gd `capture` (oval bases from epoch 240) | no | no | no (capture input) |
 | `kits` | battle_sim.gd:2099 | no | no | no (capture input) |
 | `kit_names` | battle_sim.gd:2040 | no | no | no (capture input) |
 | `command_epoch` | `AiActRecorder.rules_epoch` | no | no | no (fixed input that keeps bearer fields out of older Firefight games) |
 | `cmd_bearer` | not yet (AoF: Skirmish command groups) | no | no | yes - the table must carry it each call (CMD-ROUNDTRIP, table side) |
 | `cmd_musician` | not yet (AoF: Skirmish command groups, the Musician on its own model) | no | no | yes - the table must carry it each call beside `cmd_bearer` (KIT-BEARER-NAME, table side) |
+| `caster_bearer` | not yet (Caster Group, table side P6/P7) | no | no | yes - the table must carry it each call (Caster Group, table side) |
+| `caster_committed` | not yet (Caster Group, table side P6/P7) | no | no | yes - the table must carry it each call (Caster Group, table side) |
 | `bearers` | battle_sim.gd `_model_kit` (`auras` and `carries` of a `kits` entry) | no | no | no (capture input) |
 | `carried_rules` | battle_sim.gd `capture` (`AuraPicks.carried_entry`) | no | no | no (capture input) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
@@ -138,7 +141,7 @@ same commit as the struct change.
 
 ## Summary
 
-- 95 inventory rows with **11 gaps** (10 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
+- 96 inventory rows with **11 gaps** (10 open, 1 partial). P4.0-4d landed `fatigued` and `casts`; P4.0-4e the twelve
   round stamps; P4.0-4f the four marker pools (#2823), later joined by `piercing_spot_markers`; P4.0-4g `versatile_pick_mode` (#2927); C-11 the three
   once-per-game name lists `limited_used`, `storm_used`, `precision_used` (#2915); C-13 `growth_markers` (#2921);
   C-15 the once-buff spend (`buffs`, #2924); C-12 the two Piercing-Tag latches `piercing_tag_used` /

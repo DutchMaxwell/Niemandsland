@@ -18,6 +18,7 @@
 pub mod block;
 pub mod cap;
 pub mod charge;
+pub mod charge_band;
 pub mod close_in;
 pub mod close_route;
 pub mod cost;
@@ -36,6 +37,8 @@ pub mod pull;
 pub mod reach;
 pub mod replay;
 pub mod step;
+#[cfg(test)]
+pub(crate) mod turned_oval_test;
 pub mod theta;
 pub mod theta_memo;
 pub mod tier;

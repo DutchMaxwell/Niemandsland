@@ -34,6 +34,8 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	SoloHarness.instant(_main)   # instant tray faces (the headless sweep path), same faces contract
 	_real_net = _main.network_manager
+	_seam_done = false   # one suite object serves all cases
+	_seam_result = []
 
 
 func after_test() -> void:
@@ -161,7 +163,7 @@ func test_another_humans_unit_is_rolled_by_its_owner(timeout := 120000) -> void:
 	assert_int(int(rq["count"])).is_equal(2)
 	assert_int(int(rq["target"])).is_equal(4)
 	assert_bool(_seam_done).override_failure_message("the resolver must WAIT for the owner's faces").is_false()
-	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": [6, 1]}, GUEST_PEER)
+	_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": [6, 1]}, GUEST_PEER)
 	for _i in 20:
 		if _seam_done:
 			break
@@ -170,6 +172,53 @@ func test_another_humans_unit_is_rolled_by_its_owner(timeout := 120000) -> void:
 	assert_array(_seam_result).override_failure_message("the owner's faces, not a local roll").is_equal([6, 1])
 	assert_str(_log_text()).contains("Waiting for Guest — morale test")
 	assert_str(_log_text()).contains("Guest rolled their morale test")
+	_end_session()
+
+
+## An answer ends the wait only when it comes from the seat that was asked and names this question: this table's session, its
+## number, its occurrence. A third player's answer, one to an earlier table of the asker and one to another occurrence do
+## nothing, and the owner's own answer still counts after them.
+func test_an_answer_counts_only_from_who_was_asked(timeout := 120000) -> void:
+	assert_bool((_main.get_script() as Script).get_rpc_config().has("_rpc_roll_result")) \
+		.override_failure_message("another program can end the wait past the check").is_false()
+	_fake_session({1: 1, GUEST_PEER: 2, OTHER_PEER: 3}, {GUEST_PEER: "Guest"})
+	_run_seam(_unit(2, "Raiders"))
+	await _runner.simulate_frames(2)
+	var rq: Dictionary = (_requests()[0] as Array)[1]
+	var right := {"req": int(rq["req"]), "rs": str(rq["rs"]), "occ": "", "faces": [6, 1]}
+	for wrong: Array in [["another player", {}, OTHER_PEER], ["another table", {"rs": "older"}, GUEST_PEER],
+			["another occurrence", {"occ": "feat:protection:dangerous:b#2"}, GUEST_PEER], ["no seat", {}, 99]]:
+		_rejoin.route("roll_result", {"faces": [1, 1]}.merged(wrong[1]).merged(right), wrong[2])
+		await get_tree().create_timer(0.25).timeout
+		assert_bool(_seam_done).override_failure_message("the answer of %s ended the wait" % wrong[0]).is_false()
+	_rejoin.route("roll_result", right, GUEST_PEER)
+	for _i in 20:
+		if _seam_done:
+			break
+		await get_tree().create_timer(0.1).timeout
+	assert_array(_seam_result).is_equal([6, 1])
+	_end_session()
+
+
+## What the owner's table sends back names the question as it was asked, the first time and when it is asked again.
+func test_the_answer_carries_the_question_it_belongs_to(timeout := 120000) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Guest"})
+	SoloHarness.instant(_main, false)   # with the card, as a player sees it
+	var rq := _choice_request(77, "game", _unit(1, "Ghost"), "feat:protection:dangerous:b#2")
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	for _i in 6:
+		if not _cards("protection feat").is_empty():
+			break
+		await get_tree().process_frame
+	(_cards("protection feat")[0] as PromptCard).resolve(true)
+	for _i in 30:
+		if not _results().is_empty():
+			break
+		await get_tree().create_timer(0.1).timeout
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	assert_array(_results().map(func(r: Array) -> Dictionary: return r[1])).is_equal([
+		{"req": 77, "rs": "game", "occ": "feat:protection:dangerous:b#2", "faces": ["use"]},
+		{"req": 77, "rs": "game", "occ": "feat:protection:dangerous:b#2", "faces": ["use"]}])
 	_end_session()
 
 
@@ -363,7 +412,7 @@ func test_a_roll_in_the_rejoin_window_waits_for_the_returning_owner(timeout := 1
 		_end_session()
 		return
 	var rq: Dictionary = _requests()[0][1]
-	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": [5, 2]}, GUEST_PEER)
+	_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": [5, 2]}, GUEST_PEER)
 	for _i in 30:
 		if _window_done:
 			break
@@ -536,7 +585,7 @@ func test_interference_waits_for_a_returning_owner(timeout := 120000) -> void:
 	var rq: Dictionary = sent[1]
 	assert_str(str(rq["kind"])).is_equal("choice")
 	assert_str(str((rq["ask"] as Dictionary)["choice"]["id"])).starts_with("interference:")
-	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": ["1"]}, GUEST_PEER)
+	_main._on_network_command("roll_result", {"req": int(rq["req"]), "rs": str(rq.get("rs", "")), "occ": OwnerRequests.ActivationJournal.occurrence_of(rq), "faces": ["1"]}, GUEST_PEER)
 	for _i in 40:
 		if _interf_done:
 			break
@@ -837,6 +886,34 @@ func test_request_cancelled_closes_open_save_card_and_sends_no_stale_reply(timeo
 	_end_session()
 
 
+## A copy of a question that was sent again arrives after its asker has cancelled it, or the cancel overtakes the first copy:
+## no card opens. The same number from another asker is another question.
+func test_a_cancelled_question_stays_closed(card_was_open: bool, test_parameters := [[true], [false]]) -> void:
+	_fake_session({1: 1, GUEST_PEER: 2}, {GUEST_PEER: "Host"})
+	SoloHarness.auto_saves(_main, false)
+	var rq := _save_request(88, _unit(1, "Rifles"))
+	rq["rs"] = "s1"
+	if card_was_open:
+		_rejoin.owner_receives(rq, GUEST_PEER)
+		for _i in 6:
+			await get_tree().process_frame
+		assert_int(_cards("incoming fire").size()).override_failure_message("fixture: no card").is_equal(1)
+	_rejoin.cancel_on_wire(88, "s1", GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message("the cancelled question opened again").is_equal(0)
+	assert_int(_results().size()).is_equal(0)
+	rq["rs"] = "s2"
+	_rejoin.owner_receives(rq, GUEST_PEER)
+	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("incoming fire").size()).override_failure_message("another table's question is not asked").is_equal(1)
+	_end_session()
+
+
 ## #1886: `request_cancelled` closes an open InterferenceDialog AND keeps any already-stored answer
 ## for a request the owner finished answering before the cancel arrived.
 func test_request_cancelled_closes_interference_dialog_and_keeps_stored_answer(timeout := 120000) -> void:
@@ -1115,11 +1192,17 @@ func test_owner_answers_and_cancels_are_scoped_to_the_protection_occurrence(time
 		"a cancelled second occurrence sends no answer").is_equal(1)
 	_rejoin.owner_receives(second, GUEST_PEER)
 	for _i in 6:
+		await get_tree().process_frame
+	assert_int(_cards("protection feat").size()).override_failure_message(
+		"a late copy opened the cancelled second occurrence again").is_equal(0)
+	var third := _choice_request(501, "occ", unit, "feat:protection:dangerous:b#3")
+	_rejoin.owner_receives(third, GUEST_PEER)
+	for _i in 6:
 		if not _cards("protection feat").is_empty():
 			break
 		await get_tree().process_frame
 	assert_int(_cards("protection feat").size()).override_failure_message(
-		"a dropped second occurrence asks again").is_equal(1)
+		"the cancel of the second occurrence closed the third").is_equal(1)
 	(_cards("protection feat")[0] as PromptCard).resolve(false)
 	for _i in 30:
 		if _results().size() >= 2:

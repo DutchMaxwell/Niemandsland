@@ -6,15 +6,21 @@ extends RefCounted
 ## (RelayMultiplayerPeer.send_command) — entirely BELOW Godot's @rpc/SceneMultiplayer path-cache,
 ## so it survives transport reconnects (a new peer id never invalidates anything here).
 ##
-## Keys are kept short (t/s/p) to minimise per-frame overhead on the bursty army-sync path.
+## `n` is the number of the table the command was written for (`TableNumber.wire`), left out for
+## what names none.
+##
+## Keys are kept short (t/s/p/n) to minimise per-frame overhead on the bursty army-sync path.
 
 # === Public ===
 
 ## Encode a command envelope to bytes. `payload` must be plain Variant data (Dictionary/Array/
 ## primitives) — NO Object references (var_to_bytes would need the _with_objects variant + is an
 ## untrusted-data risk over the wire).
-static func encode(type: String, seq: int, payload: Variant) -> PackedByteArray:
-	return var_to_bytes({"t": type, "s": seq, "p": payload})
+static func encode(type: String, seq: int, payload: Variant, number: Array = []) -> PackedByteArray:
+	var env := {"t": type, "s": seq, "p": payload}
+	if not number.is_empty():
+		env["n"] = number
+	return var_to_bytes(env)
 
 
 ## Decode bytes to an envelope { "t": type, "s": seq, "p": payload }, or {} on malformed input.

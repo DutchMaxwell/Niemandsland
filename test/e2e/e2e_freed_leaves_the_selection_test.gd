@@ -66,9 +66,14 @@ func test_the_wheels_delete_of_a_block_deselects_its_figure(timeout := 120000) -
 func test_a_delete_from_the_other_table_deselects_the_figure(timeout := 120000) -> void:
 	_t = await SkirmishTable.boot(self, "O")
 	await _game("aofr")
+	var removed := _figure("Foes")
 	var stays := _figure("Runners")
-	_select([_figure("Foes"), stays])
+	_select([removed, stays])
 	_t.net.sync_unit_delete(_unit("Foes").unit_id)
+	assert_array(_selected()).override_failure_message("a deletion without a sender changed the selection") \
+		.contains_exactly([removed, stays])
+	_t.net.peer_to_slot[17] = 2
+	_t.net._on_raw_command(17, MPCommand.encode("rpc", 1, {"m": "sync_unit_delete", "a": [_unit("Foes").unit_id]}))
 	assert_array(_selected()).override_failure_message("a figure the other player deleted stays selected") \
 		.contains_exactly([stays])
 

@@ -371,12 +371,21 @@ class OPRUnit:
 	func get_base_diameter_meters() -> float:
 		return base_size_round * 0.001  # mm to meters
 
+	## The base size as the player reads it: "32mm round", "35x60mm oval", "30mm square" or "25x50mm rectangular".
+	func get_base_text() -> String:
+		if base_is_square:
+			if base_width_mm == base_depth_mm:
+				return "%dmm square" % base_width_mm
+			return "%dx%dmm rectangular" % [base_width_mm, base_depth_mm]
+		if base_is_oval:
+			return "%dx%dmm oval" % [base_width_mm, base_depth_mm]
+		return "%dmm round" % base_size_round
+
 	func get_stats_text() -> String:
 		var lines: Array[String] = []
 		lines.append("[b]%s[/b]" % get_display_name())
 		lines.append("Q%d+ | D%d+" % [quality, defense])
-		var base_text = "%dx%dmm oval" % [base_width_mm, base_depth_mm] if base_is_oval else "%dmm round" % base_size_round
-		lines.append("%d models | %d pts | %s base" % [size, cost, base_text])
+		lines.append("%d models | %d pts | %s base" % [size, cost, get_base_text()])
 
 		if not weapons.is_empty():
 			lines.append("")

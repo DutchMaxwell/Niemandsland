@@ -38,6 +38,7 @@ use nml_core::{
 };
 
 mod actcall;
+mod blockcall;
 mod boardcall;
 mod movecall;
 mod mvcall;
@@ -882,6 +883,19 @@ impl NmlCore {
         slot.cap.state.roster.index.get(&unit.to_string()).map_or(0.0, |&si| nml_core::activation::charge_most(&slot.statics, &slot.cap.state, si, bounding_in, seams, terrain))
     }
 
+    /// Preview the entire regiment trace against the captured start, without advancing state or dice.
+    #[func]
+    fn block_path(&self, h: i64, spec: VarDictionary) -> VarDictionary {
+        let Some(slot) = usize::try_from(h).ok().and_then(|n| n.checked_sub(1)).and_then(|i| self.slab.get(i)?.as_ref()) else {
+            return actcall::not_ok("unknown handle");
+        };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let base = self.header.as_ref().map(|h| nml_core::plan::seams_of(&h.knobs)).or(self.seams).unwrap_or_default();
+        let seams = Seams { rules_epoch: slot.cap.state.command_epoch, human_seats: self.human_seats, ..step_seams(base) };
+        blockcall::path(&slot.statics, &slot.cap.state, terrain, seams, &spec).unwrap_or_else(actcall::not_ok)
+    }
+
     /// One-core P3: the move check of one drop of `unit` on handle `h`. `drop` = `{"mode": int (1 Advance, 2 Rush, 3 Charge),
     /// "positions": PackedVector3Array, "trails": Array of PackedVector2Array (per model, world XZ metres; absent = none)}`.
     /// A regiment adds `"pose": {"anchor": Vector3, "facing": float}` and is checked as one block, mode 0 (Hold) included.
@@ -939,6 +953,15 @@ impl NmlCore {
         let st = &self.slab[i].as_ref().unwrap().cap.state;
         let (Some(&u), Ok(m)) = (st.roster.index.get(&unit.to_string()), usize::try_from(model_slot)) else { return false };
         nml_core::sim::fall_replace_needed(st, u, m)
+    }
+
+    /// Does `unit` on handle `h` recover from Shaken as a regiment block, which may turn in its idle activation
+    /// (`nml_core::activation::recovers_as_block`)? False for an unknown handle or unit.
+    #[func]
+    fn recovers_as_block(&mut self, h: i64, unit: GString) -> bool {
+        let (Some(i), seams) = (self.index(h), self.seams_for_step()) else { return false };
+        let st = &self.slab[i].as_ref().unwrap().cap.state;
+        st.roster.index.get(&unit.to_string()).is_some_and(|&u| nml_core::activation::recovers_as_block(st, u, seams.rules_epoch))
     }
 
     /// Where `unit`'s casualties on handle `h` stand back up if its owner brings them back (`nml_core::sim::revive_spots`):
@@ -1061,13 +1084,13 @@ impl NmlCore {
     /// hero's) within `band_in` inches, into base contact or as close as possible, keeping coherency.
     /// `{"ok": true, "moved": int, "units": {key: Array of Vector3}}` (alive order per unit) or `{"ok": false, "reason"}`.
     #[func]
-    fn charge_close_in(&mut self, h: i64, charger: GString, target: GString, origins: PackedVector3Array, band_in: f64,
+    fn charge_close_in(&mut self, h: i64, charger: GString, target: GString, origins: PackedVector3Array, band_in: Variant,
         rules_epoch: i64) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         actcall::close_in_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &charger.to_string(), &target.to_string(),
-            &origins, band_in, u32::try_from(rules_epoch).unwrap_or(0))
+            &origins, &band_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// One straight Aircraft trail per model, packed as successive start/end pairs in world metres.
@@ -1087,13 +1110,13 @@ impl NmlCore {
     /// `torn` = the landing leaves the unit out of coherency).
     #[func]
     #[allow(clippy::too_many_arguments)]
-    fn unit_move(&mut self, h: i64, unit: GString, kind: i64, dest: Vector3, target: GString, band_in: f64, fast: bool,
+    fn unit_move(&mut self, h: i64, unit: GString, kind: i64, dest: Vector3, target: GString, band_in: Variant, fast: bool,
         guard: i64, rules_epoch: i64, player: bool) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let (unit, target) = (unit.to_string(), target.to_string());
-        let ask = movecall::Ask { unit: &unit, kind, dest, target: &target, band_in, fast, guard,
+        let ask = movecall::Ask { unit: &unit, kind, dest, target: &target, band_in: &band_in, fast, guard,
             rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), player };
         movecall::unit_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &ask)
     }
@@ -1365,9 +1388,9 @@ impl NmlCore {
     /// Answers `{"ok": true, "rapid_mark_in", "charge", "charge_band", "shroud": [penalty_in, floor_in] or []}` or
     /// `{"ok": false, "reason"}` (no reach board, an unknown unit).
     #[func]
-    fn charge_vs_board(&mut self, unit: GString, target: GString, band_in: f64, rules_epoch: i64) -> VarDictionary {
+    fn charge_vs_board(&mut self, unit: GString, target: GString, band_in: Variant, rules_epoch: i64) -> VarDictionary {
         let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
-        actcall::charge_vs_of(statics, st, &unit.to_string(), &target.to_string(), band_in, u32::try_from(rules_epoch).unwrap_or(0))
+        actcall::charge_vs_of(statics, st, &unit.to_string(), &target.to_string(), &band_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// DOOR-I: `nml_core::sim::indirect_sight_waiver` read with no board - whether the shooter's own Indirect weapons
@@ -1390,12 +1413,12 @@ impl NmlCore {
     /// Returns `{"ok": true, "reaches", "band_in_used", "arc_in", "remaining_in", "residual_in", "failed_clauses", "reason"}`
     /// or `{"ok": false, "reason"}`.
     #[func]
-    fn charge_reach(&mut self, h: i64, unit: GString, target: GString, band_in: f64, rules_epoch: i64) -> VarDictionary {
+    fn charge_reach(&mut self, h: i64, unit: GString, target: GString, band_in: Variant, rules_epoch: i64) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         movecall::charge_reach_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(),
-            &target.to_string(), band_in, u32::try_from(rules_epoch).unwrap_or(0))
+            &target.to_string(), &band_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// Whether a charge declaration on handle `h` runs its corridor probe (`CoreActivation.charge_gate`'s `probe`):
@@ -1418,13 +1441,13 @@ impl NmlCore {
     /// "failed_clauses", "reason", "clause"}` or `{"ok": false, "reason"}`.
     #[func]
     #[allow(clippy::too_many_arguments)]
-    fn charge_gate(&mut self, h: i64, unit: GString, target: GString, band_in: f64, gap_in: f64, from: Vector3, to: Vector3,
+    fn charge_gate(&mut self, h: i64, unit: GString, target: GString, band_in: Variant, gap_in: f64, from: Vector3, to: Vector3,
         probe: bool, rules_epoch: i64) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         movecall::charge_gate_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), &target.to_string(),
-            band_in, gap_in, from, to, probe, u32::try_from(rules_epoch).unwrap_or(0))
+            &band_in, gap_in, from, to, probe, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// The move-to-point difficult cap (`movecall::reach_capped_of`, `nml_core::gate::reach_capped`): on handle `h`, is
@@ -3334,24 +3357,25 @@ impl NmlCore {
         })
     }
 
-    /// One row per live model: x, y, z, radius (metres), Tough, wounds left, has node.
+    /// One row per live model: x, y, z, radius (metres), Tough, wounds left, has node, its own unit flies.
     #[func]
     fn standing_dangerous(
         &self, rows: PackedFloat64Array, flags: VarDictionary, rules_epoch: i64, type_at: Callable,
     ) -> VarDictionary {
         use nml_core::dangerous::{standing_dangerous, StandingModel, StandingStatus};
-        let (models, tail) = rows.as_slice().as_chunks::<7>();
+        let (models, tail) = rows.as_slice().as_chunks::<8>();
         if !tail.is_empty() {
             return VarDictionary::new();
         }
         let members = models.iter().map(|m| StandingModel {
+            flying: m[7] != 0.0,
             base: (m[6] != 0.0).then_some(([m[0] as f32, m[1] as f32, m[2] as f32], m[3])),
             tough: m[4] as i64,
             wounds: m[5] as i64,
         });
         let flag = |k: &str| plain::flag(&flags.get(k).unwrap_or_default());
         let status = StandingStatus {
-            aircraft: flag("aircraft"), flying: flag("flying"), reserve: flag("reserve"),
+            aircraft: flag("aircraft"), flying: flag("flying"), block: flag("block"), reserve: flag("reserve"),
             embarked: flag("embarked"), debuff: flag("debuff"),
         };
         let (models, dice) = standing_dangerous(members, status, u32::try_from(rules_epoch).unwrap_or(0), |p| {
@@ -4161,10 +4185,10 @@ impl NmlCore {
         nml_core::casualty::attacker_pick_models(&casualty_models_of(&models), ep).map_or(-1, |i| i as i64)
     }
 
-    /// The table's casualty order with the survivors' chain kept (`SoloController.chain_casualty_order`):
-    /// `casualty::chain_order_over` on `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm]...] (the host's group,
+    /// The table's casualty order with the survivors' chain kept:
+    /// `casualty::chain_order_over` on `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw_rad?]...] (the host's group,
     /// joined heroes included), "order": [slot...] (the value order), "forced": [slot...] (wounded Tough bodies),
-    /// "max_chain_in", "max_picks" (-1 = all)}`; slots index `bases`. Returns the slots in removal order.
+    /// "rules_epoch" (optional, defaults to unturned), "max_chain_in", "max_picks" (-1 = all)}`; slots index `bases`. Returns the slots in removal order.
     #[func]
     fn casualty_chain_order(&self, query_json: GString) -> PackedInt64Array {
         use nml_core::casualty::{chain_order_over, ChainBase};
@@ -4172,9 +4196,12 @@ impl NmlCore {
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
         let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
         let slots = |k: &str| -> Vec<usize> { q[k].as_array().map_or(Vec::new(), |a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect()) };
+        let epoch = q["rules_epoch"].as_i64().unwrap_or(0);
+        let turned = nml_core::acts::rule_on(u32::try_from(epoch).unwrap_or(0), nml_core::acts::PENDING_EPOCH_TURNED_OVAL_BASE);
         let bases: Vec<ChainBase> = q["bases"].as_array().cloned().unwrap_or_default().iter().map(|b| {
             let (w, d) = (num(b, 4), num(b, 5));
-            let shape = if w > 0.0 && d > 0.0 { BaseShape::Oval { w_mm: w, d_mm: d, yaw: 0.0 } } else { BaseShape::Round };
+            let yaw = if turned { epoch_turn(num(b, 6), epoch) } else { 0.0 };
+            let shape = if w > 0.0 && d > 0.0 { BaseShape::Oval { w_mm: w, d_mm: d, yaw } } else { BaseShape::Round };
             ChainBase { p: [num(b, 0), num(b, 2), num(b, 1)], shape, r: num(b, 3) }
         }).collect();
         let mut forced = vec![false; bases.len()];
@@ -5272,6 +5299,12 @@ impl NmlCore {
     #[func]
     fn deploy_place(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
         self.deploy_call("deploy_place", || deploycall::place(&query_json.to_string(), &terrain))
+    }
+
+    /// Which bases on the table cannot physically stand where they are during deployment (`deploycall::impossible`).
+    #[func]
+    fn impossible_rest(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
+        self.deploy_call("impossible_rest", || deploycall::impossible(&query_json.to_string(), &terrain))
     }
 
     /// The deployment finish (`deployment::deploy_finish_fixed` + `settle_verdicts`): see `deploycall::settle`.
