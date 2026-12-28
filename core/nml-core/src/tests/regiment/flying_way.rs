@@ -309,26 +309,40 @@ fn the_targets_own_closing_names_what_it_passes() {
     }
 }
 
-/// The closing slide along the target's front passes a unit that already stands there, and never ends on it.
+/// The closing slide along the target's front passes a unit that already stands there, and never ends on it: for the computer's charge, and
+/// for a player's that is let go a hair too far on that unit.
 #[test]
 fn the_closing_slide_passes_a_unit_on_the_same_front() {
-    let slid = |rule: &str| {
+    let start = |rule: &str| {
         let mut st = facing_off(10, 10, 5, [-1.5, 8.0], 180.0);
         put(&mut st, 1, 15, 15, [4.5, 0.0], 0.0);
         super::charge_ground::holding(&mut st);
         gets(&mut st, SQUAD, rule);
         put(&mut st, NEAR, 1, 1, [1.7, 1.2 + BASE_IN], 0.0);
-        let land = charge(&st, &open()).unwrap();
-        assert_eq!(land.hit.map(|h| h.side), Some(crate::regiment::Arc::Front), "{rule}");
+        st
+    };
+    let told = |land: &crate::mv::step::Landing| {
+        assert_eq!(land.hit.map(|h| h.side), Some(crate::regiment::Arc::Front));
         let left = land.end.iter().map(|p| f64::from(p[0]) / IN2M).fold(f64::INFINITY, f64::min) - BASE_IN / 2.0;
         (left, land.notes.lines.clone())
     };
     let beside = 1.7 + BASE_IN / 2.0;
     for rule in ["Flying", "Traversal"] {
-        let (left, lines) = slid(rule);
-        assert!((left - beside).abs() < 0.01, "{rule}: right beside the unit it passed, {left}");
-        assert!(lines.len() == 1 && lines[0].starts_with(&format!("{rule}: ")), "{lines:?}");
+        let st = start(rule);
+        let found = charge(&st, &open()).unwrap();
+        let (_, end) = found.pose.expect("the block's own pose");
+        // a player's release: right there, half the tolerance too far to the left, and more than all of it
+        let placed = |off: f64| {
+            let pose = crate::activation::BlockPose { anchor: [end.anchor[0] - off * IN2M, 0.0, end.anchor[2]], facing_rad: end.facing_rad };
+            crate::mv::block::placed_charge(&st, &open(), SQUAD, 1, &pose, 12.0, ALIGN).expect("a block")
+        };
+        for land in [found, placed(0.0).unwrap(), placed(0.05).unwrap()] {
+            let (left, lines) = told(&land);
+            assert!((left - beside).abs() < 0.01, "{rule}: right beside the unit it passed, {left}");
+            assert!(lines.len() == 1 && lines[0].starts_with(&format!("{rule}: ")), "{lines:?}");
+        }
+        assert!(placed(0.15).is_err(), "{rule}: on the unit it passed");
     }
-    let (left, lines) = slid("Fast");
+    let (left, lines) = told(&charge(&start("Fast"), &open()).unwrap());
     assert!(left > beside + 1.0 && lines.iter().all(|l| l.starts_with("Pivot: ")), "on foot it comes round him: {left} {lines:?}");
 }
