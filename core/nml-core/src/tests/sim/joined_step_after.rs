@@ -208,3 +208,23 @@ fn each_member_is_dragged_by_his_own_rule() {
         assert_eq!(drag([run, run], [true, false], who, 3.0, fallen), Err(format!("{hero} did not fire - it has no step after the volley")), "nor its shot");
     }
 }
+
+/// How far an enemy is from the unit (Retreating Strike): the nearest bases of both, joined Heroes among them. One epoch below the squads'.
+#[test]
+fn the_reach_of_a_strike_is_measured_between_whole_units() {
+    let gap = |epoch: u32, hero_near: bool, foe_near: bool| {
+        let (mut st, _) = unit([&[], &[]], [true, true], epoch);
+        st.command_epoch = epoch;
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![3], vec![]]), Rc::new(vec![None, Some(0), None, Some(2)]));
+        let at = |x: f64| vec![[x * IN2M, 0.0, 0.0]];
+        (st.positions[0], st.positions[1]) = (at(0.0), at(if hero_near { 2.0 } else { -2.0 }));
+        (st.positions[2], st.positions[3]) = (at(10.0), at(if foe_near { 8.0 } else { 12.0 }));
+        for u in 0..4 { (st.alive[u], st.wounds[u]) = (1, vec![1]); Rc::make_mut(&mut st.radii)[u] = vec![0.5 * IN2M]; }
+        let near: Vec<_> = enemy_gaps(&st, 0).collect();
+        assert_eq!(near.len(), 1, "one enemy unit");
+        near[0].1.round()
+    };
+    for (hero, foe, want) in [(false, false, 9.0), (true, false, 7.0), (false, true, 7.0), (true, true, 5.0)] {
+        assert_eq!((gap(NEW, hero, foe), gap(NEW - 1, hero, foe)), (want, 9.0), "Hero nearer: {hero}, the enemy's: {foe}");
+    }
+}
