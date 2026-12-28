@@ -39,6 +39,7 @@ pub mod logline;
 pub mod menu;
 pub mod mission;
 pub mod model_allowance;
+pub(crate) mod placement;
 pub mod mods;
 pub mod mv;
 pub mod objectives;
