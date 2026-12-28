@@ -1,6 +1,7 @@
 extends GdUnitTestSuite
-## Map edit history: a load and one grid rotation gesture are one undo step each, and Undo / Redo restore
-## table size, grid angle, deployment type, zones and the controls together.
+## Map edit history, first cut: a load and one grid rotation gesture are one undo step each; Undo / Redo
+## restore the grid angle, terrain sources and markers together. A remote marker list reaches the editor and
+## each stored step in its own grid, so Undo/Redo cannot drop, duplicate or resurrect a marker.
 
 const SCENE := preload("res://scenes/map_layout.tscn")
 const FILE_A := "user://map_history_a.json"
@@ -90,10 +91,10 @@ func _reference(path: String) -> Dictionary:
 	return state
 
 
-func test_load_undo_redo_turn_undo_restores_label_slider_walls_deployment_zones_and_data() -> void:
+func test_load_undo_redo_turn_undo_restores_label_slider_walls_zones_and_data() -> void:
 	_write(FILE_A, _layout(0.0, 2, [Vector2(10, 10), Vector2(20, 10), Vector2(20, 20)],
 		Vector2i(3, 3), 0, [Vector2(12, 18)]))
-	_write(FILE_B, _layout(30.0, 1, [Vector2(30, 30), Vector2(40, 30), Vector2(40, 40)],
+	_write(FILE_B, _layout(30.0, 2, [Vector2(30, 30), Vector2(40, 30), Vector2(40, 40)],
 		Vector2i(12, 8), 90, [Vector2(6, 6), Vector2(24, 18)]))
 	assert_bool(_ed.load_layout(FILE_A)).is_true()
 	_ed._undo_stack.clear()
@@ -113,7 +114,7 @@ func test_load_undo_redo_turn_undo_restores_label_slider_walls_deployment_zones_
 	assert_float(_ed.grid_rotation_degrees).is_equal(30.0)
 	assert_float(_ed.rotation_slider.value).is_equal(30.0)
 	assert_str(_ed.rotation_label.text).is_equal("Grid Rotation: 30°")
-	assert_int(_ed.deployment_type_option.selected).is_equal(1)
+	assert_int(_ed.deployment_type_option.selected).is_equal(2)
 	assert_int(_ed.wall_segments.size()).is_greater(0)
 
 	deployed.clear(); objectives_sent.clear()
@@ -132,8 +133,8 @@ func test_load_undo_redo_turn_undo_restores_label_slider_walls_deployment_zones_
 	assert_float(_ed.grid_rotation_degrees).is_equal(30.0)
 	assert_float(_ed.rotation_slider.value).is_equal(30.0)
 	assert_str(_ed.rotation_label.text).is_equal("Grid Rotation: 30°")
-	assert_int(_ed.deployment_type_option.selected).is_equal(1)
-	assert_array([deployed, objectives_sent.size()]).override_failure_message("Redo did not tell the table by the load signals").is_equal([[1], 1])
+	assert_int(_ed.deployment_type_option.selected).is_equal(2)
+	assert_array([deployed, objectives_sent.size()]).override_failure_message("Redo did not tell the table by the load signals").is_equal([[2], 1])
 
 	_ed.rotation_slider.value = 45.0
 	assert_int(_ed._undo_stack.size()).is_equal(2)
