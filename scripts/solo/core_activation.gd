@@ -1842,7 +1842,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 					for member in [owner] + owner.get_attached_heroes():
 						(landed.get_or_add("feat:" + member.unit_id, {}) as Dictionary)[rule] = true
 				if interference:
-					_land_interference(main, cx, transcript, id, int(option))
+					_land_interference(main, cx, r.get("payers", []), id, int(option))
 			elif (id not in requested or id.begins_with("wound_alloc:dangerous:")) and AiActRecorder.rules_epoch >= 199 \
 					and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense", "hero_morale"]:
 				# The core reopens its own questions on every replay, including the shot after a move.
@@ -2134,23 +2134,20 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 ## CC-14a: a foe's interference answer `n` for choice `id`: the tokens leave the pool's units the way the core takes them and the table
 ## did (in the pool's list order, nearest first = the planner's `_draw_aura_tokens`), every machine hears of it, and the seal dims.
 ## Done at the answer, so the core's end counts (`land_delta`'s casts check) agree with the table's.
-static func _land_interference(main, cx: Dictionary, transcript: Array, id: String, n: int) -> void:
-	var cast := {}
-	for e in transcript:
-		if str((e as Dictionary).get("t", "")) == "cast" and int(e["seq"]) == int(id.get_slice(":", 1)):
-			cast = e
+static func _land_interference(main, cx: Dictionary, payers: Array, id: String, n: int) -> void:
 	var left := n
-	for p in cast.get("pools", []):
-		if int((p as Array)[0]) != int(id.get_slice(":", 3)):
-			continue
-		for pay in (p as Array)[1]:
-			var gu = main.opr_army_manager.get_game_unit_by_id(str((pay as Array)[0]))
-			var take := mini(int((pay as Array)[1]), left)
-			if gu is GameUnit and take > 0:
-				(gu as GameUnit).spend_caster_points(take)
-				if main.network_manager != null and main.network_manager.has_method("broadcast_unit_casts"):
-					main.network_manager.broadcast_unit_casts(gu)
-				left -= take
+	for pay in payers:
+		var gu = main.opr_army_manager.get_game_unit_by_id(str((pay as Array)[0]))
+		var take := mini(int((pay as Array)[1]), left)
+		if gu is GameUnit and take > 0:
+			if not (gu as GameUnit).spend_caster_points(take):
+				main._log_rule_event(BattleLog.Category.COMBAT, "Interference (%s): %s could not spend %d token(s)" % [id, (gu as GameUnit).get_name(), take], true)
+				continue
+			if main.network_manager != null and main.network_manager.has_method("broadcast_unit_casts"):
+				main.network_manager.broadcast_unit_casts(gu)
+			left -= take
+	if left > 0:
+		main._log_rule_event(BattleLog.Category.COMBAT, "Interference (%s): %d token(s) left unpaid on table" % [id, left], true)
 	var cur: Dictionary = cx.get("cur", {})
 	if n > 0 and not cur.is_empty() and int(cur.get("seal", 0)) > 0:
 		main._vfx_emit({"k": "seal_dim", "sid": int(cur["seal"])})

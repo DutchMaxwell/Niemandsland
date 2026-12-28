@@ -253,8 +253,8 @@ func test_an_answered_interference(other: bool, left: Array, test_parameters := 
 ## The answer itself takes the tokens from the pool each key names, before the core's end arrives.
 func test_the_answer_spends_the_pool_its_key_names() -> void:
 	await _table("gf", "H", 3, 2)
-	var t := [{"t": "cast", "seq": 0, "caster": "m", "open": true, "pools": [[2, [[_idol.unit_id + "+", 1], [_idol.unit_id, 3]]]]}]
-	CoreActivation._land_interference(_t.main, {}, t, "interference:0:m:2", 2)
+	var payers := [[_idol.unit_id + "+", 1], [_idol.unit_id, 3]]
+	CoreActivation._land_interference(_t.main, {}, payers, "interference:0:m:2", 2)
 	assert_array(_pools()).is_equal([2, 0])
 
 

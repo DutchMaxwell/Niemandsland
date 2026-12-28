@@ -353,3 +353,59 @@ fn coop_owner_survives_plain_of_roundtrip_and_mint_template_slot() {
     assert_eq!(st.owner.len(), st.units(), "mint_template_slot must keep st.owner aligned with st.units()");
     assert_eq!(st.owner_of(spawned), 2, "summon of player 2 must belong to player 2, not side 1");
 }
+
+/// Co-op C6 cure 2: `NeedChoice.payers` carries the exact post-reservation payers in debit order
+/// (including across two casts in one activation), matching the tokens debited when answered.
+#[test]
+fn need_choice_payers_match_actual_debits_across_two_casts_with_reservation() {
+    let (mut st, mut statics) = token_drain_line();
+    st.attached = Rc::new(vec![Vec::new(); 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    st.player = vec![2, 2, 1, 1];
+    st.owner = vec![3, 3, 1, 1];
+    // Cast 0: ordinary spell ("Bolt") targeting "b"; Cast 1: token-drain ("Burn the Heretic") targeting "b".
+    // P1 has A ("b") = 3 tokens, B ("bh") = 1 token. Raw pool frozen before cast 0 is [("b", 3), ("bh", 1)].
+    st.casts = vec![2, 0, 3, 1];
+    statics[0].spells.push(util_spell("Bolt"));
+    statics[0].spells.push(util_spell("Burn the Heretic"));
+    let raw_pool = vec![("b".into(), 3), ("bh".into(), 1)];
+    let c0 = CastInput {
+        seq: 0, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, open: true, pools: vec![(1, raw_pool.clone())], ..Default::default()
+    };
+    let c1 = CastInput {
+        seq: 1, caster: "a".into(), spell: "Burn the Heretic".into(), targets: vec!["b".into()],
+        base: 4, threshold: 1, open: true, pools: vec![(1, raw_pool)], ..Default::default()
+    };
+    let p0 = Input::Choice { id: "interference:0:a:1".into(), option: String::new() };
+    let p1 = Input::Choice { id: "interference:1:a:1".into(), option: String::new() };
+    // Ask cast 0: A has 3 free, B has 1 free.
+    let step0 = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &[Begin, Input::Casts, Input::Cast(c0.clone()), Input::Cast(c1.clone()), p0, p1.clone()], true);
+    let ActStep::NeedChoice { id: id0, payers: payers0, .. } = step0 else { panic!("expected cast 0 NeedChoice, got {step0:?}") };
+    assert_eq!(id0, "interference:0:a:1");
+    assert_eq!(payers0, vec![("b".into(), 3), ("bh".into(), 1)]);
+
+    // Answer cast 0 with "1" (A drops 3 -> 2), roll face 1 (Bolt fails), now ask cast 1 (Burn the Heretic reserves 2 on "b"):
+    // Only "bh" (1 free token) remains eligible! `NeedChoice.payers` must name [("bh", 1)] alone.
+    let t1 = vec![
+        Begin, Input::Casts, Input::Cast(c0.clone()), Input::Cast(c1.clone()),
+        Input::Choice { id: "interference:0:a:1".into(), option: "1".into() },
+        Faces(vec![1]),
+        p1,
+    ];
+    let step1 = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t1, true);
+    let ActStep::NeedChoice { id: id1, payers: payers1, .. } = step1 else { panic!("expected cast 1 NeedChoice, got {step1:?}") };
+    assert_eq!(id1, "interference:1:a:1");
+    assert_eq!(payers1, vec![("bh".into(), 1)], "Burn the Heretic reserves A's remaining 2, so NeedChoice.payers names only B");
+
+    // Answer cast 1 with "1" and fail cast 1 die: actual debits match payers0[0] ("b": 3->2) + payers1[0] ("bh": 1->0).
+    let t_done = vec![
+        Begin, Input::Casts, Input::Cast(c0), Input::Cast(c1),
+        Input::Choice { id: "interference:0:a:1".into(), option: "1".into() },
+        Faces(vec![1]),
+        Input::Choice { id: "interference:1:a:1".into(), option: "1".into() },
+        Faces(vec![1]),
+    ];
+    let ActStep::Done { state: end, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t_done, true) else { panic!("expected Done") };
+    assert_eq!((end.casts[2], end.casts[3]), (2, 0), "actual debits match NeedChoice.payers across both casts");
+}

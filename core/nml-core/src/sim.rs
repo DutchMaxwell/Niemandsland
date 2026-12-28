@@ -5181,7 +5181,7 @@ fn tag_taken(next: &State, si: usize, ti: usize, (rule, kind): (&str, &str), (sp
     }
     let (a, b) = (next.key(si), next.key(ti));
     let id = if kind.is_empty() { format!("spot_markers:{a}:{b}:tag") } else { format!("spot_markers:{a}:{b}:tag:ap") };
-    let taken = tray.interference(&id, spent, next.key(si)).unwrap_or(spent);
+    let taken = tray.interference(&id, spent, next.key(si), Vec::new()).unwrap_or(spent);
     if taken == 0 {
         log.push(spotter_line(rule, 0, held, ""));
         say_rule(tray, "marker_spend", next.player[si], || log.last().cloned().unwrap_or_default());
@@ -5235,7 +5235,7 @@ fn piercing_spot_spend(next: &mut State, si: usize, ti: usize, attack: &str, log
         return 0;
     }
     let id = format!("spot_markers:{}:{}:ap", next.key(si), next.key(ti));
-    let spent = tray.interference(&id, pool, next.key(si)).unwrap_or(pool);
+    let spent = tray.interference(&id, pool, next.key(si), Vec::new()).unwrap_or(pool);
     next.piercing_spot_markers[ti] = pool - spent;
     log.push(spotter_line("Piercing Spotter", spent, pool - spent, &format!("AP(+{spent}) this {attack}")));
     say_rule(tray, "marker_spend", next.player[si], || log.last().cloned().unwrap_or_default());
@@ -5659,7 +5659,7 @@ fn precision_markers_spend(
     // The attacker's own count (`spot_markers:<shooter>:<target>`, 0..=pool, the offer via `tray.interference`); no answer
     // takes all of them, the AI's rule (an interference-shaped count choice on the step path).
     let id = format!("spot_markers:{}:{}", next.key(si), next.key(ti));
-    let spot = if pool > 0 { tray.interference(&id, pool, next.key(si)).unwrap_or(pool) } else { 0 };
+    let spot = if pool > 0 { tray.interference(&id, pool, next.key(si), Vec::new()).unwrap_or(pool) } else { 0 };
     // From 199 an owner who removes none is named too, as for Piercing Spotter.
     if spot > 0 || (pool > 0 && rule_on(rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS)) {
         next.spot_markers[ti] = pool - spot;
@@ -14262,16 +14262,16 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         let reserved = token_drain_reserved(statics, state, &standing_idx, drain, true);
         for (slot, payers) in &c.pools {
             say_shaken_batteries(statics, state, *slot, tray);
-            let eligible: Vec<(usize, bool, i64)> = payers
+            let eligible: Vec<(String, usize, bool, i64)> = payers
                 .iter()
                 .filter_map(|(k, n)| {
                     let (u, lent) = payer_of(state, k)?;
                     let held = if lent { state.lends[u] } else { state.casts[u] - reserved.get(&u).copied().unwrap_or(0) };
                     let avail = if state.alive[u] > 0 && !state.dormant[u] { held.max(0).min(*n).max(0) } else { 0 };
-                    (avail > 0).then_some((u, lent, avail))
+                    (avail > 0).then_some((k.clone(), u, lent, avail))
                 })
                 .collect();
-            let pool: i64 = eligible.iter().map(|&(_, _, a)| a).sum();
+            let pool: i64 = eligible.iter().map(|&(_, _, _, a)| a).sum();
             if pool == 0 {
                 if drain > 0 && reserved.iter().any(|(&u, &r)| r > 0 && state.owner_of(u) == *slot && state.alive[u] > 0 && !state.dormant[u] && state.casts[u] > 0) {
                     cast_say(tray, *slot, format!("{}: target may not spend the spell tokens at risk \u{2014} no interference", c.spell));
@@ -14281,13 +14281,14 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
                 continue;
             }
             let id = format!("interference:{}:{}:{slot}", c.seq, c.caster);
-            let owner = state.key(eligible[0].0).to_string();
-            let Some(spent) = tray.interference(&id, pool, &owner) else { continue };
+            let owner = state.key(eligible[0].1).to_string();
+            let ask_payers: Vec<(String, i64)> = eligible.iter().map(|(k, _, _, a)| (k.clone(), *a)).collect();
+            let Some(spent) = tray.interference(&id, pool, &owner, ask_payers) else { continue };
             if spent <= 0 {
                 continue;
             }
             let (mut rem, mut parts) = (spent, Vec::new());
-            for &(u, lent, avail) in &eligible {
+            for &(_, u, lent, avail) in &eligible {
                 if rem <= 0 {
                     break;
                 }
