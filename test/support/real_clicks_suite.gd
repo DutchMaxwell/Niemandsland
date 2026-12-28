@@ -814,7 +814,13 @@ func _new_board_run(label: String, accept: bool) -> void:
 	rec["layout"] = str(_t.main.generated_board().get("layout", ""))
 	_guest.wire.clear()
 	var other := 3 - _local(label)
-	_guest.command_received.emit("propose_new_board", {"board": rec}, other)
+	_guest.my_peer = _local(label)
+	_guest.connected_peers.assign([other])
+	_guest.validated_peers[other] = true
+	if _guest.is_host:
+		_guest.command_received.emit("propose_new_board", {"board": rec}, other)
+	else:
+		_guest.command_received.emit("ask_new_board", {"id": 1, "board": rec, "by": other}, other)
 	var card: PromptCard = await _wait_card("Lay a new board?")
 	assert_object(card).override_failure_message("Lay a new board? card did not open for %s" % label).is_not_null()
 	if card == null:
@@ -824,14 +830,15 @@ func _new_board_run(label: String, accept: bool) -> void:
 	var start: int = _t.main.battle_log.entries().size()
 	await _press_card(card, "Agree" if accept else "Not now")
 	assert_bool(await _wait_until(func() -> bool: return _card("Lay a new board?") == null)).is_true()
+	var answers: Array = _guest.wire.filter(func(c: Dictionary) -> bool: return str(c["t"]) == ("settle_new_board" if _guest.is_host else "answer_new_board"))
+	assert_int(answers.size()).override_failure_message("%s: one answer: %s" % [label, str(_guest.wire)]).is_equal(1)
+	assert_bool(str(answers[0]["p"]["why"]).is_empty()).is_equal(accept)
+	if not _guest.is_host:
+		_guest.command_received.emit("settle_new_board", {"why": answers[0]["p"]["why"], "board": rec, "by": other}, other)
 	if accept:
 		assert_str(GeneratedBoard.code(_t.main.generated_board())).override_failure_message("Agree did not lay the proposed board for %s" % label).is_equal(GeneratedBoard.code(rec))
-		var confirms: Array = _guest.wire.filter(func(c: Dictionary) -> bool: return str(c["t"]) == "confirm_new_board")
-		assert_int(confirms.size()).override_failure_message("Agree sent no confirm for %s: %s" % [label, str(_guest.wire)]).is_equal(1)
 	else:
 		assert_str(GeneratedBoard.code(_t.main.generated_board())).override_failure_message("Not now changed the board for %s" % label).is_equal("TW-1-42")
-		assert_bool(_guest.wire.any(func(c: Dictionary) -> bool: return str(c["t"]) == "decline_new_board")).override_failure_message(
-			"Not now sent no decline for %s: %s" % [label, str(_guest.wire)]).is_true()
 		assert_str(_log_since_text(start)).override_failure_message("Not now logged no board-stays line for %s: %s" % [label, _log_since_text(start)]).contains("board stays")
 
 
