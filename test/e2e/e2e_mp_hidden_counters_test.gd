@@ -31,6 +31,7 @@ const INCH := 0.0254
 ## state delta in the order main sent them. `active` mirrors the real is_multiplayer_active() gate,
 ## which is what main tests before it broadcasts at all.
 class FakeNet extends "res://test/support/presence_stub_net.gd":
+	var is_host := true
 	var active: bool = true
 	var sent: Array = []
 	func is_multiplayer_active() -> bool:

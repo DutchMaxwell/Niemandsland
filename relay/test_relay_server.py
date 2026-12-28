@@ -402,6 +402,45 @@ class TestRoomManagement:
         await rehost_ws.close()
         await guest_ws.close()
 
+    async def test_everybody_in_the_room_is_named_before_the_next_heartbeat_is_acked(self, relay):
+        """Guest and host drop one after the other while a third player keeps the room. Whoever comes back sends a
+        heartbeat right behind the join; the client takes a player who is not named before its ack for absent."""
+        _, url = relay
+        host_ws, reply = await _connect_json(url, {"type": "create_room", "token": "the-host"})
+        code = reply["code"]
+        guest_ws, guest_id = await join_room(url, code)
+        third_ws, third_id = await join_room(url, code)
+        await guest_ws.close()
+        await asyncio.sleep(0.1)
+        await host_ws.close()
+        await asyncio.sleep(0.1)
+
+        async def back(join: dict) -> tuple:
+            ws = await websockets.connect(url)
+            await ws.send(json.dumps({"type": "join_room", "code": code, **join}))
+            await ws.send(json.dumps({"type": "heartbeat"}))
+            heard = []
+            while not heard or heard[-1][0] != "heartbeat_ack":
+                msg = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                heard.append((msg["type"], msg.get("peer_id")))
+            return ws, heard
+
+        # The host is back first: the guest who left is not named, the third player is.
+        host_ws, heard = await back({"token": "the-host"})
+        assert heard == [("room_rejoined_host", 1), ("peer_connected", third_id), ("heartbeat_ack", None)]
+        assert guest_id not in [peer_id for _, peer_id in heard]
+
+        # The host is away again, and the guest comes in: the host is not named, and appears later without `host_paused`.
+        await host_ws.close()
+        await asyncio.sleep(0.1)
+        guest_ws, heard = await back({"token": "the-guest"})
+        assert [h for h in heard if h[0] == "peer_connected"] == [("peer_connected", third_id)]
+        host_ws, _ = await back({"token": "the-host"})
+        msg = json.loads(await asyncio.wait_for(guest_ws.recv(), 5))
+        assert (msg["type"], msg["peer_id"]) == ("peer_connected", 1)
+        for ws in (host_ws, guest_ws, third_ws):
+            await ws.close()
+
     async def test_abandoned_room_expires_after_window(self, runner_clock, relay):
         """A preserved room whose host never returns is closed past the window, and
         the waiting guest is told the host did not return."""

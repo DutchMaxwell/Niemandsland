@@ -257,8 +257,12 @@ func test_named_charge_counts_the_roll_once_and_refuses_cumbersome_in_preview() 
 	for gap in [13.0, 15.0]:
 		var hit := _charge({"a": a, "b": _enemy(gap)}, [], "b", 2.0)
 		_compare(hit, "b", _pose(gap), gap == 13.0, 2.0)
-	a.profile.special_rules = ["Cumbersome"]
-	assert_bool(_charge({"a": a, "b": _enemy(4)}, []).ok).is_false()
+	# the named drop refuses what the preview refuses: neither rule lets the unit Charge at all
+	for rule: String in ["Cumbersome", "Immobile"]:
+		a.profile.special_rules = [rule]
+		var hit := _charge({"a": a, "b": _enemy(4)}, [])
+		assert_bool(hit.ok).override_failure_message(rule).is_false()
+		_compare(hit, "b", _pose(4), false)
 
 
 func test_strider_crosses_difficult_only_on_the_closing_slide() -> void:

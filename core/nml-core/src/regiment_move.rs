@@ -7,6 +7,8 @@ use crate::regiment::{arc_of, block, Arc, Block, Shapes};
 use crate::{state::State, terrain::Obb, IN2M};
 pub mod trace;
 
+mod short_end;
+
 /// Block centre in world metres and Godot facing in radians (local +Z ahead).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
@@ -647,6 +649,12 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
             return own.map(|end| ChargeEnd { held: answer.as_ref().is_ok_and(|a| a.held), ..end });
         }
     }
+    // no way into contact at all (spec RG-15d): a valid charge still ends as close as the block can come
+    if answer.is_err() {
+        if let Some(short) = short_end::short_end(state, charger, target, name, band, ground, placed) {
+            return short;
+        }
+    }
     let answer = answer?;
     let wall = answer.side.and_then(|arc| side_rect(state, target, arc));
     let stretches = std::cell::RefCell::new(Vec::new());
@@ -666,7 +674,7 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
         close_up(there, target, answer.side?, &side_rect(there, charger, Arc::Front)?, charger, false, ground, &mut Vec::new(), None, true)
             .filter(|c| c.models >= answer.models)
     })?;
-    let (approach, c) = found.1.ok_or_else(|| too_few(name))?;
+    let (approach, c) = found.1.ok_or_else(|| too_few(state, charger, target, placed, answer.models, name))?;
     Ok(match answer.target {
         Some(_) => ChargeEnd { side: answer.side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, held: answer.held, approach },
         None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: c.models, held: answer.held, approach },
@@ -677,7 +685,7 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
 /// and slide onto the side it lies on, one model in contact at least, and no more anywhere on that stretch of the slide.
 /// `None`: no way ends there.
 fn own_end(state: &State, charger: usize, target: usize, name: &str, band: Band, ground: &Ground, placed: Pose) -> Option<Result<ChargeEnd, String>> {
-    let more = std::cell::Cell::new(false);
+    let more = std::cell::Cell::new(0);
     for side in charge_sides(state, charger, target) {
         let Some(wall) = side.and_then(|arc| side_rect(state, target, arc)).filter(|wall| lies_on(state, charger, wall, placed)) else { continue };
         let stretches = std::cell::RefCell::new(Vec::new());
@@ -685,14 +693,15 @@ fn own_end(state: &State, charger: usize, target: usize, name: &str, band: Band,
             let mut seen = stretches.borrow_mut();
             let own = close_up(there, charger, Arc::Front, &wall, target, long, ground, &mut seen, Some(placed), false)?;
             let best = close_up(there, charger, Arc::Front, &wall, target, long, ground, &mut seen, None, false)?;
-            more.set(more.get() || best.models > own.models);
+            if best.models > own.models { more.set(best.models.max(more.get())); }
             (own.models > 0 && best.models <= own.models).then_some(own)
         });
         if let Ok((_, Some((approach, c)))) = found {
             return Some(Ok(ChargeEnd { side, charger: c.pose, target: None, via: c.via, models: c.models, held: false, approach }));
         }
     }
-    more.get().then(|| Err(too_few(name)))
+    let best = more.get();
+    (best > 0).then(|| Err(too_few(state, charger, target, placed, best, name)))
 }
 
 /// Whether `placed` stands flush on `wall`, at whatever place along it, within the tolerance: a side it does not lie on
@@ -705,8 +714,21 @@ fn lies_on(state: &State, u: usize, wall: &Obb, placed: Pose) -> bool {
 }
 
 /// Why a placed end is refused when the block can bring more models into contact than it does there.
-fn too_few(name: &str) -> String {
-    format!("{name}: a charge ends in contact, as many models as the block can bring there")
+fn too_few(state: &State, u: usize, target: usize, placed: Pose, best: usize, name: &str) -> String {
+    let reason = format!("{name}: a charge ends in contact.");
+    let Some(here) = stood(state, u, placed) else { return reason };
+    let gap = crate::regiment::rects_gap_m(&standing_rects(&here, u), &here, target);
+    let count = charge_sides(state, u, target).into_iter().flatten().find_map(|arc| {
+        let wall = side_rect(state, target, arc)?;
+        if !lies_on(state, u, &wall, placed) { return None; }
+        front_contact(&here, u, target, arc, Pose::from(&block(state, target)?))
+    }).map_or(0, |(models, _)| models);
+    let next = if gap > SNAP_M {
+        format!("Move {:.1}\" closer.", (gap / IN2M).max(0.1))
+    } else {
+        "Slide along the edge to reach more models.".to_owned()
+    };
+    format!("{reason} {count} of {best} models in contact. {next}")
 }
 
 /// Our snap for a dragged end pose: the door's player slack, 0.01" (metres), for a leg and for the arc a corner turns.
@@ -756,6 +778,7 @@ fn refusal_text(name: &str, mode: Mode, r: Refusal) -> String {
         Refusal::Cumbersome => format!("{name}: Cumbersome - may only Hold or Advance"),
         Refusal::HoldTranslation => format!("{name}: Hold - the block may only turn in place"),
         Refusal::PivotLimit => format!("{name}: one pivot of up to 90 degrees ({mode:?})"),
+        Refusal::AheadOnly(Mode::Charge) => format!("{name}: Charge moves ahead only. Turn with R first, or choose Fight and click the enemy."),
         Refusal::AheadOnly(m) => format!("{name}: {m:?} moves ahead only"),
         Refusal::NotStraight => format!("{name}: a block moves in straight legs with at most one pivot"),
         Refusal::HalfMove => format!("{name}: sideways or back - up to half the move"),
