@@ -8172,6 +8172,7 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 		if id.begins_with("interference:") and battle_log != null:   # CC-14a: the table says whom it waits for
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
 		var block: bool = AiActRecorder.rules_epoch >= 213 and id.begins_with("post_melee:") and options.size() >= 3 and options[2] == "block"
+		block = block or (AiActRecorder.rules_epoch >= 214 and id.begins_with("shaken_pivot:"))
 		if block: _solo_show_toast("Waiting for %s…" % unit.get_name(), 0)
 		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": "choice",
 			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}}, seat)
@@ -8280,6 +8281,10 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), band, label, true)
 	if id.get_slice(":", 0) == "push_replace":   # step 29e-2a: the defender places the rest
 		return await CoreActivation.pick_push_replace(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
+	if AiActRecorder.rules_epoch >= 214 and id.begins_with("shaken_pivot:"):
+		var trays := RegimentTray.trays_of(unit.get_alive_models_with_attached())
+		if trays.is_empty(): return ""
+		return await load("res://scripts/hud/block_choice.gd").new(unit, trays[0], true).pick(self, ctx.get("retry", {}))
 	if id.get_slice(":", 0) == "post_melee":
 		var defender := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
 		if id.ends_with(":target"):
