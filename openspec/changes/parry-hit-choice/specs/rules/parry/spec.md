@@ -1,0 +1,177 @@
+## ADDED Requirements
+
+<!-- Sources: GF / AoF Core Rules v3.6.1 Parry(X); GF / AoF: Skirmish core rules Parry(X); GF / AoF: Regiments army book v3.6.1 Parry (front charge only, epoch 212). Only rule names, numbers and our own encoding here, never rule text. Every new option is gated by pending rules epoch 245. -->
+
+### Requirement: Parry groups hits by what each remaining hit does
+The rules core SHALL group remaining Parry hits by the properties that change their outcome at the
+save. Hits SHALL share a group only when their effective save threshold and AP, on-6 AP bonus, Deadly,
+Regeneration bypass, Bane, Shred, Scourge, Sergeant, Bloodthirsty and Takedown effects match. Hits in a
+group SHALL keep their original order. Weapon and unit names SHALL NOT split hits with equal effects.
+An answer SHALL name a count per group, not individual dice.
+
+#### Scenario: A Rending hit on a six
+- **WHEN** a Rending weapon has one hit from an unmodified six and one hit from a lower face against the same defender
+- **THEN** the six-hit and the other hit are separate groups because the six-hit receives the on-6 AP bonus
+
+#### Scenario: Same effect, different weapon names
+- **WHEN** two weapons with the same effective AP, Deadly and other save effects each contribute hits to one Parry event
+- **THEN** their hits form one group and the answer cancels a number of hits from that group, never individual dice
+
+#### Scenario: AP and Deadly differences
+- **WHEN** a defender faces a plain hit, an AP(1) hit and a Deadly(2) hit in the same Parry event
+- **THEN** the plain hit, the AP(1) hit and the Deadly(2) hit are separate groups
+
+### Requirement: A Parry pick is asked only when it can change the outcome
+The rules core SHALL ask for a Parry pick only when the Parry roll cancels some but not all hits and at
+least two legal allocations leave hits with different effects. It SHALL ask no question and write no
+pick line when no hit is cancelled, when all hits are cancelled, when all remaining hits have the same
+effect, or when Parry does not roll for the attack.
+
+#### Scenario: Two different hits with one cancellation
+- **WHEN** a defender faces two hits with different effects and the Parry roll cancels exactly one hit
+- **THEN** the defender is asked which group loses a hit
+
+#### Scenario: Identical hits
+- **WHEN** a defender faces only hits with the same effect and the Parry roll cancels some of them
+- **THEN** no question is asked and the recommendation applies silently
+
+#### Scenario: Everything cancelled
+- **WHEN** the Parry roll cancels every incoming hit
+- **THEN** no question is asked and no additional pick line is written
+
+#### Scenario: No cancellation
+- **WHEN** the Parry roll produces no successful face
+- **THEN** no question is asked and no additional pick line is written
+
+#### Scenario: Regiments outside the front
+- **WHEN** a Regiments block with Parry is charged outside its front and rolls no Parry dice
+- **THEN** no question is asked and no pick line is written
+
+### Requirement: The defender's owner answers with counts
+The owner of the defending unit SHALL answer the Parry pick. A guest, an online defender or a player
+whose turn it is not SHALL be asked on the defending owner's machine; an AI defender SHALL use the
+recommendation without a card. Legal answers SHALL be the complete allocations within each group's
+remaining hits that sum to the successful rolls. Invalid, stale or overdraw answers SHALL be rejected
+before any save.
+
+#### Scenario: A non-acting guest chooses another group
+- **WHEN** the defending unit belongs to a guest who is not the active player and the guest chooses an allocation different from the recommendation
+- **THEN** the guest is asked and the chosen cancellations are applied once
+
+#### Scenario: An overdraw is rejected
+- **WHEN** an answer cancels more hits from a group than that group has left
+- **THEN** the answer is refused as a whole and no save die is drawn for the attack
+
+#### Scenario: A resumed pick has a different roll
+- **WHEN** an interrupted activation is resumed with a different Parry roll than the stored question
+- **THEN** the stored answer is revalidated against the current groups and roll, and a stale answer is refused before saves
+
+### Requirement: The pick comes after the Parry dice and before saves
+The pick SHALL occur immediately after the Parry dice are rolled and before any save or Protection step
+for the affected hits. It SHALL apply at the main melee strike, at the Bloodthirsty Fighter follow-up
+strike and at the Impact pools. For Impact, the heavy and plain pools SHALL be separate groups when
+their AP differs, and the pick SHALL happen after both hit pools and the Parry dice are rolled and
+before either pool's saves.
+
+#### Scenario: A melee strike asks before its save batch
+- **WHEN** a melee strike with differing hit groups rolls Parry and cancels only some hits
+- **THEN** the defender answers before any save roll for those hits
+
+#### Scenario: A Bloodthirsty Fighter follow-up
+- **WHEN** a Bloodthirsty Fighter's failed-save one creates extra hits and the follow-up rolls Parry with a partial cancellation
+- **THEN** the follow-up opens its own pick before its own save batch
+
+#### Scenario: Impact pools
+- **WHEN** Impact rolls both a plain and a heavy pool with different AP and Parry cancels only some hits
+- **THEN** the defender chooses the allocation across both pools before either pool's saves
+
+### Requirement: The recommendation stays the expected-loss order
+The recommendation SHALL be the allocation produced by the existing expected-loss order: hits ranked by
+expected damage for a strike, and the heavy Impact pool before the plain pool. Choosing the
+recommendation SHALL produce the same cancellations as the previous automatic order. The computer SHALL
+always take the recommendation without opening a question. Cancelling the card, a timeout, an empty
+seat or a lost connection SHALL keep the recommendation.
+
+#### Scenario: Computer defender
+- **WHEN** the defending unit is AI-owned and faces a Parry pick
+- **THEN** no card is shown and the recommendation is applied
+
+#### Scenario: A closed card
+- **WHEN** a human defender closes the card without answering
+- **THEN** the recommendation stands and is logged as the automatic answer
+
+#### Scenario: A lost connection
+- **WHEN** the defending owner's connection is lost before answering the pick
+- **THEN** the recommendation stands
+
+### Requirement: The question id and answer are stable and covered
+The core SHALL build the id `parry_pick:<attacker>:<defender>:melee:<phase>` with `<phase>` in
+`strike`, `followup`, `impact`. Each option SHALL list cancelled counts per displayed group separated
+by commas; empty or `auto` selects the recommendation. New id shapes and answer tokens SHALL have rows
+and scenarios in `test/one_core/choice_coverage_test.gd`. The kind SHALL be default-on with its own
+purpose sentence.
+
+#### Scenario: A strike pick id and answer
+- **WHEN** a strike pick is offered to the defender
+- **THEN** the id is `parry_pick:<attacker>:<defender>:melee:strike` and the table answers with one of the offered count strings
+
+#### Scenario: Coverage of a new phase or answer token
+- **WHEN** a new phase or answer token is added to the core without a row in the choice coverage suite
+- **THEN** the coverage suite fails until the shape and its scenario are added
+
+### Requirement: A reconnect resolves the pick once
+The table SHALL carry the Parry pick over the existing owner-request path. A reconnect during an
+unresolved pick SHALL reuse the same question id and its recorded answer, SHALL NOT show a second
+question and SHALL resolve the cancellations once. Duplicate answers SHALL return the recorded answer.
+
+#### Scenario: Reconnect during the pick
+- **WHEN** the defending owner reconnects while the pick is open and then answers
+- **THEN** the pick resolves once with that answer and no second card opens
+
+#### Scenario: A replayed answer
+- **WHEN** the same answer is delivered twice after a reconnect
+- **THEN** the second delivery changes no hit and writes no second pick line
+
+### Requirement: The card shows the groups and the log names the result
+Before any save or Protection step, the card SHALL show each remaining hit group by source name, its
+remaining count, its visible effects, what each offered answer cancels and leaves, and which answer is
+the recommendation. When a pick is made, the battle log SHALL get one line naming Parry, the defending
+unit, the source names of the cancelled and remaining groups and the chosen counts. No pick line SHALL
+be written when no pick is needed.
+
+#### Scenario: A card with two hit groups
+- **WHEN** a human defender faces a partial Parry cancellation with a plain group and a Deadly group
+- **THEN** the card names both groups, their counts and effects, and shows the offered allocations and the recommendation before any save
+
+#### Scenario: The pick result in the log
+- **WHEN** the defender chooses a cancellation allocation
+- **THEN** one battle-log line names Parry, the defending unit, the groups and the chosen counts
+
+### Requirement: An interrupted pick resumes without extra dice
+From rules epoch 245, a pending pick SHALL be stored in the activation state with its id, phase, group
+facts, legal options, recommendation and chosen answer. It SHALL be omitted from older saves with serde
+defaults. A resumed pick SHALL use the stored question and roll, SHALL apply a valid answer without
+drawing extra dice, and SHALL reject an invalid one before saves. The Godot activation call and the
+Python step call SHALL return the same counts, legal alternatives and recommendation.
+
+#### Scenario: Save and resume during the pick
+- **WHEN** the game is saved while a Parry pick is open and loaded again
+- **THEN** the same question with the same legal options is restored and answering it draws no new dice
+
+#### Scenario: A good answer draws nothing extra
+- **WHEN** the defender answers with a legal allocation
+- **THEN** no extra die is drawn and the save batches follow their existing order
+
+### Requirement: Recordings below epoch 245 stay unchanged
+All new behaviour SHALL be gated by pending rules epoch 245. Below 245 the existing automatic
+cancellation order, every die draw and every battle-log line SHALL remain byte-identical, including
+Impact's heavy-first order and the absence of any pick field in old saves. Live play SHALL remain on
+epoch 199 until the release switch. At epoch 245 the grouped pick and its state SHALL be active.
+
+#### Scenario: Replay below 245
+- **WHEN** a recorded game below epoch 245 containing Parry is replayed on the new code
+- **THEN** its dice sequence, cancellation result and battle log are byte-identical to the recording
+
+#### Scenario: Save below 245
+- **WHEN** an older save without a pending-pick field is loaded at an epoch below 245
+- **THEN** it reads as before and the old automatic cancellation runs
