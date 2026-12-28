@@ -2186,6 +2186,7 @@ mod blast_remainder_choice;
 mod blast_spill_owner_choice;
 mod deadly_wounds_owner_picks;
 mod passenger;
+mod caster_group_losses;
 mod picks_in_the_move;
 mod ap_rules_notes_199;
 mod save_hit_regen_notes_199;
