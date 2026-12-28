@@ -12,6 +12,7 @@ extends GdUnitTestSuite
 ## reads the real battle log and tray purpose label.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const RollLog := preload("res://test/support/roll_log_facade.gd")
 const PEER := 2
 const PEER_NAME := "Bea"
 
@@ -148,7 +149,7 @@ func test_a_hand_reroll_keeps_the_kind_of_its_roll(timeout := 240000) -> void:
 	await _t.runner.simulate_frames(1)
 
 	# A local defense roll (2 dice at 4+, one six) reads as a block.
-	await SoloHarness.show_faces_of_kind(_t.main, [6, 3], 4, "You", "defense", "Defense save: Grunts")
+	await RollLog.show_faces_of_kind(_t.main, [6, 3], 4, "You", "defense", "Defense save: Grunts")
 	assert_str(_last_line()).is_equal("You defend: 6 3 → 1 block (4+)")
 
 	var chip := _row_button("RerollRow", "6s")
