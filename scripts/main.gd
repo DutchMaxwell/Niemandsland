@@ -3473,6 +3473,7 @@ func _on_left_as_guest() -> void:
 	var start: Dictionary = save_manager.activation_start
 	var unit: String = save_manager.activation_unit
 	object_manager.end_held_input()
+	if not _solo_game_finished: _match_words = ""   # the copy carries no result of an earlier battle
 	_copy_only = true
 	_stop_play()
 	radial_menu_controller.close_dialogs()

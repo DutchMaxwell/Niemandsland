@@ -204,3 +204,29 @@ func test_a_table_that_plays_by_hand_goes_on_from_a_finished_file(timeout := 900
 	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(AUTOSAVES.path_join("autosave_1.nml")))
 	assert_str(str(saved["game_state"]["match_over"])).is_equal("")
+
+
+## The host of a guest's table leaves for good and the guest saves the copy. A result that stood stays in the file; the
+## words of an earlier battle do not come back once the room has set up the next one.
+func test_a_copy_carries_the_result_of_its_own_battle_only(next_battle: bool, test_parameters := [[true], [false]]) -> void:
+	await _battle()
+	_fake_net = _recording_host()
+	_fake_net.is_host = false
+	_main.network_manager = _fake_net
+	RoundHarness.network_command(_main, "match_over", {"text": "the first result"}, 1)
+	await Boot.settle(get_tree(), 4)
+	_close_result()
+	_main.network_manager = _real_net
+	_fake_net.free()
+	_fake_net = null
+	if next_battle:
+		_main.opr_army_manager.clear_all()
+		await _battle()
+	_real_net.left_as_guest.emit()
+	await Boot.settle(get_tree(), 4)
+	assert_int(_main.save_manager.save_game(AGAIN)).is_equal(OK)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(AGAIN))
+	assert_str(str(saved["game_state"]["match_over"])).is_equal("" if next_battle else "the first result")
+	await SoloHarness.load_file(_main, AGAIN)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_equal(not next_battle)
