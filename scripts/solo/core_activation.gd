@@ -7814,6 +7814,7 @@ static func reset_all(main) -> void:
 	skip_push_pick()   # answered, not cleared: its own end takes the rings off the table
 	last_target = null
 	_fixes_due.clear()
+	_put_right.clear()
 	_ended_round = -1   # step 52c
 	_ended_rows.clear()
 	if main != null and is_instance_valid(main.solo_controller):
@@ -8096,6 +8097,8 @@ static var last_target: GameUnit = null
 static var last_volley_fired := false
 ## Step 50: unit_id -> the round in which THIS table ran and announced that unit's activation (step 52 reads it).
 static var _announced: Dictionary = {}
+## The units of those activations whose repair stands in this table's log.
+static var _put_right: Dictionary = {}
 
 
 ## Step 50 (N6 b): after an activation of a core unit, or of a plain AI unit this table runs (step 42), in a room: one
@@ -8112,6 +8115,7 @@ static func announce(main, actor: GameUnit, target: GameUnit = null, extra: Arra
 	var touched := touched_units(main, actor, target, extra)
 	var ids: Array = touched.map(func(gu: GameUnit) -> String: return gu.unit_id)
 	_announced[actor.unit_id] = round_no
+	_put_right.erase(actor.unit_id)
 	nm.send_command("activation_check", {"unit": actor.unit_id, "units": ids, "round": round_no, "digest": digest(touched),
 		"rows": rows(touched), "joins": joins(main), "retry": 0}, 0)
 
@@ -8215,14 +8219,13 @@ static func wins(_main, unit_id: String, round_no: int) -> bool:
 ## batch of the living models more than 1 mm off, a regiment's width when its frontage differs and its tray pose when
 ## the yaw or frontage differs (or a member moved), the Shaken marker when it differs, and the activation flag as a
 ## correction (never the activation fact, which the room's turn gate would take for a new activation), the joins first - then the
-## O15 (5) line and ONE re-check (retry 1) to the reporter. A table that does not win does nothing: it waits for the push.
+## O15 (5) line and ONE re-check (retry 1), all to the reporter alone. A table that does not win does nothing: it waits for the push.
 static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	var actor: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(payload.get("unit", "")))
 	if not applies(main) or actor == null or int(payload.get("retry", 0)) != 0 \
 			or not wins(main, actor.unit_id, int(payload.get("round", -1))):
 		return
-	var other_joins := str(payload.get("other_joins")) == "true"   # a table that sees the Heroes as we do is not to be moved
-	main.network_manager.to_one(from_peer if other_joins else 0,
+	main.network_manager.to_one(from_peer,   # a table that agrees is not to be moved, and may have gone on
 		main.save_manager.with_standing_block.bind(_correct_activation.bind(main, actor, payload, from_peer)))
 
 
@@ -8277,8 +8280,12 @@ static func _correct_activation(main, actor: GameUnit, payload: Dictionary, from
 	var slot: int = int(actor.unit_properties.get("player_id", 1))
 	var peer: int = main._solo_peer_for_slot(slot)
 	var who: String = main._peer_display_name(peer) if peer != 0 and nm.player_names.has(peer) else main._solo_player_label(slot)
-	main._log_rule_event(BattleLog.Category.GENERAL,
-		"%s: the tables disagreed after its activation - the state of %s was applied." % [actor.get_name(), who])
+	var line := "%s: the tables disagreed after its activation - the state of %s was applied." % [actor.get_name(), who]
+	if _put_right.has(actor.unit_id):
+		nm.broadcast_log_event(BattleLog.Category.GENERAL, line)   # a second table asks: here it stands already
+	else:
+		_put_right[actor.unit_id] = true
+		main._log_rule_event(BattleLog.Category.GENERAL, line)
 	nm.send_command("activation_check", {"unit": actor.unit_id, "units": units.map(func(gu: GameUnit) -> String:
 		return gu.unit_id), "round": int(main.opr_army_manager.current_round), "digest": digest(units),
 		"rows": rows(units), "joins": joins(main), "retry": 1}, from_peer)
