@@ -153,6 +153,42 @@ func test_held_unit_outside_zone_is_warned_at_guided_done(timeout := 120000) -> 
 	)
 
 
+func test_guided_normal_unit_outside_zone_is_warned_once(timeout := 120000) -> void:
+	_t = await SkirmishTable.boot(self, "S")
+	SoloHarness.instant(_t.main, false)
+	_t.main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.DEPLOYMENT)
+	var unit := _t.unit("gff", 1, "Scouts", 1, 3, 60.0, 0.0)
+	_t.unit("gff", 2, "Foe", 1, 3, 60.0, 10.0)
+	var facade := RollOff.new(_t.main)
+	facade.set_solo_fsm(
+		{
+			"phase": "side",
+			"winner_is_ai": false,
+			"human_turn": false,
+			"human_out": false,
+			"objectives": [],
+			"blocked_normal": Callable(),
+			"blocked_flying": Callable(),
+			"seed": 5,
+			"w": 1.8288,
+			"d": 1.2192,
+			"human_placed": {},
+			"outcome": []
+		}
+	)
+	await facade.begin_side(false)
+	assert_bool(await _drag(unit, -6.0, -10.0)).override_failure_message(
+		"precondition: the real drag of the unit onto the table must land"
+	).is_true()
+	facade.human_done_one()
+	await _t.runner.simulate_frames(3)
+	facade.press_strip()
+	await _t.runner.simulate_frames(3)
+	assert_int(_log_text().count("⚠ Scouts stands")).override_failure_message(
+		"the guided deployment warned the unit twice: %s" % _log_text()
+	).is_equal(1)
+
+
 func test_held_unit_on_tray_says_nothing_at_start(timeout := 120000) -> void:
 	await _hotseat()
 	_valid(2)

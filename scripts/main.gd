@@ -19583,9 +19583,12 @@ func _deployment_gate_refuses_start() -> bool:
 				battle_log.log_event(BattleLog.Category.GENERAL, "Start refused — %s." % "; ".join(stuck), false)
 			return true
 		var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
-		_table_warn_deployment(own)
-		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online) also settles Vanguard at the gate
+		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online): every unit is judged here, and Vanguard settles at the gate
+			_table_warn_deployment(own)
 			_vanguard.settle(own)
+		else:   # guided against the computer: the others were named at their ✓; only held units wait for this gate
+			_table_warn_deployment(own.filter(func(u: Variant) -> bool:
+				return u is GameUnit and SoloController.unit_in_reserve(u as GameUnit)))
 		_set_aside_offtable_ambush(true)   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
 		# the books' Re-Deployment is answered before the game starts (the engine's tables): two humans at one screen or online,
 		# against the computer once every unit of both sides stands (the books: after all other units are deployed)
