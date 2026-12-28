@@ -6532,7 +6532,10 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	for i in models.size():
 		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
 			"radius_m": SoloController.model_base_radius_m(models[i])})
-	if alive.size() > 1 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS:
+	if bool(r.get("only_turned", false)):
+		for entry in sc.last_move_paths:
+			entry["group_stands"] = true
+	elif alive.size() > 1 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS:
 		var inches := PackedFloat64Array()
 		for i in models.size():
 			inches.append(_step_inches(was[i], ends[i]))
