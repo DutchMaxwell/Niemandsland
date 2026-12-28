@@ -319,3 +319,54 @@ fn a_friendly_spell_at_199_measures_the_whole_target_beside_a_distant_conduit() 
             "epoch {epoch}: the caster and the ally's ordinary model at 11\" are legal targets even though the distant conduit is at 13\"");
     }
 }
+
+#[test]
+fn the_table_query_links_a_conduit_from_the_full_caster_below_246() {
+    use crate::combat::ContactBase;
+    use crate::sim::{SpellUnit, TableCast, table_spell_targets};
+    let radius = (0.375 - 12.0 * IN2M) / 2.0;
+    let base = |x: f64| vec![ContactBase { at: [x, 0.0, 0.0], foot: crate::geom::Footprint::Round(radius) }];
+    let caster = SpellUnit { side: 1, alive: true, unit: 1, bases: base(0.0), origin: Some(base(30.0 * IN2M)), ..Default::default() };
+    let conduit = SpellUnit { side: 1, alive: true, unit: 2, conduit_in: Some(12.0), bases: base(10.0 * IN2M), ..Default::default() };
+    let enemy = SpellUnit { side: 2, alive: true, unit: 3, bases: base(18.0 * IN2M), ..Default::default() };
+    let rows = [caster, conduit, enemy];
+    for epoch in [199, 245] {
+        let cast = TableCast { caster: 0, own: 1, other: 2, friendly: false, range_in: 9.0, needs_los: false, epoch };
+        assert_eq!(table_spell_targets(&rows, &cast, |_, _| true), [2],
+            "epoch {epoch}: the conduit at 10\" links the caster's bases at 0, not its distant item carrier at 30\"");
+    }
+}
+
+#[test]
+fn the_narrowed_origin_carries_the_chosen_models_turn() {
+    let board = flat_board();
+    let center = 9.0 * IN2M + 12.5 / 1000.0 + R + 0.2 * IN2M;
+    let (mut st, mut statics) = caster_line(
+        vec![[0., 0., 0.], [0., 0., 0.]],
+        Some([center, 0., 0.]),
+        None,
+        "",
+        None,
+    );
+    let mut profiles = st.profiles.list.clone();
+    profiles[0].base_shape = "oval".into();
+    profiles[0].base_w_mm = 50.0;
+    profiles[0].base_d_mm = 25.0;
+    profiles[0].base_radius = (50.0_f64.powi(2) + 25.0_f64.powi(2)).sqrt() / 2000.0;
+    st.profiles = Rc::new(Profiles { list: profiles, index: HashMap::new() });
+    Rc::make_mut(&mut st.radii)[0] = vec![(50.0_f64.powi(2) + 25.0_f64.powi(2)).sqrt() / 2000.0; 2];
+    let mut reg = Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+    statics[0] = UnitStatic::build_for(&mut reg, &st.profiles.list[0], E);
+    statics[0].is_caster = true;
+    statics[0].caster_group = true;
+    statics[0].spells = vec![bolt(9.0, false)];
+    st.base_turns = Rc::new(vec![vec![0.0, std::f64::consts::FRAC_PI_2], vec![], vec![], vec![]]);
+    assert!(damage(&run(&st, &statics, 0, &board)) > 0.0, "the long axis towards the enemy reaches within 9\"");
+    assert_eq!(damage(&run(&st, &statics, 1, &board)), 0.0, "the short axis towards the enemy is just out of reach");
+    let long = damage(&run(&st, &statics, 0, &board));
+    let mut turned_other = st.clone();
+    Rc::make_mut(&mut turned_other.base_turns)[0][1] = std::f64::consts::FRAC_PI_2;
+    assert_eq!(damage(&run(&turned_other, &statics, 0, &board)), long, "turning the other model changes no offer");
+    Rc::make_mut(&mut turned_other.base_turns)[0][0] = std::f64::consts::FRAC_PI_2;
+    assert_eq!(damage(&run(&turned_other, &statics, 1, &board)), 0.0, "turning the other model changes no offer");
+}

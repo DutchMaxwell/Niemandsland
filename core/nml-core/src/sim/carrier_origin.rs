@@ -35,6 +35,10 @@ pub(super) fn narrow_casters<'a>(state: &'a State, mut source: Cow<'a, State>, u
         if let Cow::Owned(s) = &mut source {
             s.positions[u] = vec![p];
             Rc::make_mut(&mut s.radii)[u] = vec![state.radii.get(u).and_then(|r| r.get(slot)).copied().unwrap_or(DEFAULT_BASE_RADIUS_M)];
+            if state.base_turns.get(u).is_some_and(|t| !t.is_empty()) {
+                let old = state.base_turns[u].clone();
+                Rc::make_mut(&mut s.base_turns)[u] = vec![old.get(slot).copied().unwrap_or(0.0)];
+            }
         }
     }
     source
