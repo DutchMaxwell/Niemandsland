@@ -155,7 +155,7 @@ pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: u
     };
     // each base by its own unit's rules (Flying, ADV p.16; Strider)
     let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, flies(u), long && !strides(u), rules_epoch);
-    let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
+    let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps, walked: None };
     ask(ground, name, holds)
 }
 

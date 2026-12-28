@@ -130,7 +130,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
                     prefix(mv, previous)?;
                     (ground.way)(mv)
                 };
-                charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, ..ground })
+                charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, walked: previous, ..ground })
             }) {
                 // spec RG-15d: with no way into contact the block may stand where the player left it, if the judge ends it there
                 Err(why) => return if judged(out.pose).is_ok_and(|land| land.notes.lines.iter().any(|l| l.contains("no way into contact"))) { Ok(()) } else { Err(why) },
@@ -229,7 +229,7 @@ mod tests {
         st.regiment[2] = Some(crate::state::RegimentPose { facing_rad: std::f64::consts::PI,
             anchor: [0., 0., 6. * IN2M - 0.0125], frontage: 1, start_models: 1 });
         let ground = super::Ground { table: super::Obb { c: [0.; 2], he: [1.; 2], yaw: 0., kind: crate::terrain::NONE, slabs: vec![] },
-            way: &|_| Ok(false), stands: &|_, _| true, sweeps: &|_, _, _| true };
+            way: &|_| Ok(false), stands: &|_, _| true, sweeps: &|_, _, _| true, walked: None };
         let direct = super::charge_end(&st, 0, 2, "u", 6., true, &ground).unwrap();
         let hit = path(&st, &[pose(0., 1., 0.)], Mode::Charge, Some((2, 6.))).unwrap();
         assert_eq!(hit.reason, None);
