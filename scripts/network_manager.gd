@@ -115,6 +115,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"mind_control_moved_round",     # the round Mind Control last moved this unit (int; once per round)
 	"hit_and_run_round", "strafe_round", "shot_round", "fought_round",
 	"activated_via_coordinate", "disembarked_round", "exit_move_round", "reanimated_round", "activation_started_round",
+	"morale_owed",   # [round, models, wounds, seat] before the first wounds of `seat`'s open action (CoreActivation.settle_cut)
 	"spawn_offered_round", "spawn_spent",   # per model and rule
 	"hero_tests_morale", "versatile_pick", "versatile_pick_round",
 	"spotted_round", "vs_mark_round", "piercing_spot_round", "reckless_rolled_round",
@@ -465,6 +466,7 @@ func _on_peer_disconnected(id: int) -> void:
 	connected_peers.erase(id)   # first: an unknown id once logged "remaining peers: -1"
 	push_warning("[Network] Player disconnected: Peer ID %d (remaining peers: %d, rpc_errors=%d)" % [id, connected_peers.size(), _rpc_error_count])
 	validated_peers.erase(id)
+	table_number.lost(id)
 	# Failsafe: a peer that crashed/dropped mid-load must not freeze the table forever.
 	# Clear its busy flag (fires session_busy_changed if it was the last busy peer).
 	_set_remote_peer_busy(id, false)
@@ -1370,6 +1372,9 @@ func sync_unit_activation(unit_id: String, activated: bool, activation_round: in
 	var game_unit = army_manager.get_game_unit_by_id(unit_id)
 	if is_host and game_unit and activated and game_unit.is_activated and game_unit.activation_round == activation_round:
 		return   # an End told again after a lost connection: it has passed the turn on already
+	if is_host and game_unit and activated and table_number.given_up(_get_sender()):
+		broadcast_unit_activation(game_unit)   # an End told again too late: this activation is settled, the mark stays as it is
+		return
 	if game_unit:
 		var sender := _get_sender()
 		if activated and sender != 0 and sender != HOST_PEER_ID:
