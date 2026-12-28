@@ -1395,3 +1395,68 @@ func test_a_unit_that_has_shot_keeps_its_place_and_its_step() -> void:
 	await _t.end(_unit("Mine"))
 	assert_bool(CoreActivation.last_move_open(_unit("Mine"))).override_failure_message("the step is lost:\n" + _log()).is_true()
 	assert_int(_unit("Foe").get_alive_count()).is_equal(left)
+
+
+## This time there is no more host. The player's two ways out both keep this table.
+func _leave_room(door: String) -> void:
+	if door == "stay":
+		_t.net.command_received.emit("session_ended", {}, 1)
+		await _t.runner.simulate_frames(3)
+		var cards := _t.main.get_children().filter(func(c: Node) -> bool: return c is PromptCard)
+		assert_int(cards.size()).is_equal(1)
+		if cards.size() == 1:
+			cards.front().resolve(false)
+	else:
+		_t.main.disconnect_button.pressed.emit()
+	await _t.runner.simulate_frames(3)
+	assert_bool(_t.net.is_multiplayer_active()).is_false()
+
+
+func _play_on(shot: bool) -> void:
+	var unit := _unit("Mine")
+	var round_no: int = _t.main.opr_army_manager.current_round
+	assert_bool(CoreActivation.result_pending(_t.main)).is_false()
+	assert_str(_t.main.hotseat_turn_refusal(1)).is_empty()
+	assert_bool(await _t.start(unit)).override_failure_message(_log()).is_true()
+	if shot:
+		assert_bool(CoreActivation.attack_landed(unit, round_no)).is_true()
+		assert_bool(CoreActivation.last_move_only(_t.main, unit)).is_true()
+		assert_bool(_t.main.core_door_refused(unit)).is_true()
+		assert_int(_unit("Foe").get_alive_count()).is_equal(10)
+	if CoreActivation.session_open(unit.unit_id):
+		await _t.end(unit)
+	assert_bool(unit.is_activated).is_true()
+	var foe := _unit("Foe")
+	assert_bool(await _t.start(foe)).is_true()
+	if CoreActivation.session_open(foe.unit_id):
+		await _t.end(foe)
+	assert_bool(foe.is_activated).is_true()
+	# Leave a spent table for the button. Ending the last activation would advance automatically.
+	_unit("Other").is_activated = true
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(round_no)
+	if await _t.confirm_next_round():
+		await _until(func() -> bool: return _t.main.opr_army_manager.current_round > round_no)
+	assert_int(_t.main.opr_army_manager.current_round).is_equal(round_no + 1)
+
+
+func test_leaving_a_host_at_round_start(door: String, test_parameters := [["stay"], ["disconnect"]]) -> void:
+	await _table()
+	_t.net.turn_state_received.emit(0)
+	_t.net.command_received.emit("ambush_placing", {"slot": 1}, 1)
+	ArmyImportFlow.link_lost(_t.main)
+	assert_str(_t.main.hotseat_turn_refusal(1)).is_equal("P1 is still placing from Ambush.")
+	await _leave_room(door)
+	await _play_on(false)
+
+
+func test_leaving_a_host_with_the_first_die(door: String, test_parameters := [["stay"], ["disconnect"]]) -> void:
+	await _host_with_a_record()
+	_t.net.peer_to_slot[2] = 1
+	var state := _state()
+	assert_int(state.open_attack).is_greater(0)
+	assert_bool(CoreActivation.attack_landed(_unit("Mine"), _t.main.opr_army_manager.current_round)).is_false()
+	await _rejoin(state)
+	ArmyImportFlow.link_lost(_t.main)
+	assert_bool(CoreActivation.attack_pending(_t.main)).is_true()
+	await _leave_room(door)
+	await _play_on(true)
