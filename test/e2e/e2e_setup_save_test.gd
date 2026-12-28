@@ -148,3 +148,34 @@ func test_a_bad_list_total_is_skipped_and_the_good_ones_stay(timeout := 90000) -
 	assert_array([1, 2, 3].map(func(slot: int) -> int: return SaveFacade.list_points(_main, slot))).is_equal([0, 0, 500])
 	assert_int(_main.opr_army_manager.get_all_game_units().size()).is_equal(4)
 
+
+func test_a_dropped_defender_question_leaves_the_editor_as_it_found_it(was_editing: bool,
+		test_parameters := [[false], [true]]) -> void:
+	await _import_army()
+	assert_int(_main.save_manager.save_game(FILE)).is_equal(OK)   # the table that replaces this one
+	var editor: Control = _main.map_layout_editor
+	var toggle: Button = editor._objectives_toggle_btn
+	SaveFacade.open_map_editor(_main)
+	toggle.button_pressed = was_editing
+	SaveFacade.prompt_defender_markers(_main, 3)
+	assert_bool(editor.objectives_editing).is_true()
+	await SoloHarness.load_file(_main, FILE)
+	await Boot.settle(get_tree(), 6)
+	assert_bool(editor.objectives_editing).is_equal(was_editing)
+	assert_bool(toggle.button_pressed).is_equal(was_editing)
+	if was_editing:
+		return
+	# the next click on the ordinary editor's grid is not for a marker
+	SaveFacade.open_map_editor(_main)
+	await Boot.settle(get_tree(), 4)
+	var told := [0]
+	editor.objectives_changed.connect(func(_o: Array) -> void: told[0] += 1)
+	var before: Array = editor.mission_objectives.duplicate()
+	var at: Vector2 = editor.grid_container.get_global_rect().get_center()
+	Boot.motion_canvas(get_viewport(), at)
+	Boot.click_canvas(get_viewport(), at, true)
+	Boot.click_canvas(get_viewport(), at, false)
+	await Boot.settle(get_tree(), 2)
+	assert_array(editor.mission_objectives).is_equal(before)
+	assert_int(told[0]).is_equal(0)
+

@@ -17,3 +17,14 @@ static func prompt_marker_move(main: Node, default_pos: Vector3) -> void:
 		"centre": Vector3.ZERO, "radius": 0.02})
 	main._solo_next_relic_drop_prompt()
 
+
+static func open_map_editor(main: Node) -> void:
+	main._on_map_layout_pressed()
+
+
+## The defender's question for `required` markers by hand, as Smash & Grab asks it.
+static func prompt_defender_markers(main: Node, required: int) -> void:
+	main._solo_defender_markers_pick = {"defender": 1, "required": required, "seed": 1, "dropped": 0}
+	main._on_map_layout_pressed()
+	main.map_layout_editor.begin_marker_pick(required)
+

@@ -203,6 +203,7 @@ var board_render: Texture2D = null:
 # Mission objectives - positions stored in 1" coordinates (Vector2 for precision)
 var mission_objectives: Array[Vector2] = []  # Positions in inches
 var objectives_editing := false  # Whether we're in objective placement mode
+var _editing_for_question := false   # the defender question switched that mode on itself
 var relic_drop_active := false
 var relic_drop_centre := Vector2.ZERO
 var relic_drop_radius_in := 0.0
@@ -1284,11 +1285,17 @@ func _sync_symmetry_checks() -> void:
 func drop_pick() -> bool:
 	if not (relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0):
 		return false
+	var switched := _editing_for_question and defender_marker_target > 0
 	relic_drop_active = false
 	vip_pick_active = false
 	marker_pick_active = false
 	defender_marker_target = 0
 	_update_objectives_status()   # takes the hand-placement banner down
+	if switched:   # back without `toggled`: nothing of the old table is published
+		_objectives_toggle_btn.set_pressed_no_signal(false)
+		_objectives_toggle_btn.text = "Deploy Objectives"
+		HouseStyle.set_selected(_objectives_toggle_btn, false)
+		objectives_editing = false
 	hide()
 	return true
 
@@ -1502,7 +1509,9 @@ func _refresh_defender_marker_banner() -> void:
 	if not banner.visible:
 		var tab := find_child("TabObjectivesButton", true, false) as Button
 		if tab != null: tab.pressed.emit()
-		if _objectives_toggle_btn != null and not _objectives_toggle_btn.button_pressed: _objectives_toggle_btn.button_pressed = true
+		if _objectives_toggle_btn != null:
+			_editing_for_question = not _objectives_toggle_btn.button_pressed   # what a dropped question takes back
+			_objectives_toggle_btn.button_pressed = true
 		banner.visible = true
 	var c: Dictionary = AiEv.core.defender_marker_plan(0, defender_marker_target, mission_objectives.size(), true)
 	var req := int(c["required"]); var placed := int(c["placed"]); var d := int(c["delta"]); var ok := str(c["status"]) == "ready"
