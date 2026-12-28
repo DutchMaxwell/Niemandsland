@@ -158,3 +158,37 @@ func _volley(recapture: bool, rush: bool, hit_and_run: bool) -> void:
 	check_turn.call(2 if hit_and_run else 1)
 	main.network_manager = original
 	net.free()
+
+
+## Game 43009 R2 (and single block without a Hero): an AI block that only pivots in place (0" step)
+## has held. Even when outer bases travel > 0.1" during the turn, `unit_move` reports `only_turned`,
+## `land_move` marks `group_stands = true`, and the glide must NOT stamp `moved_round`.
+func test_a_turn_in_place_does_not_stamp_moved_round() -> void:
+	var main := _t.main
+	var reg := await _deploy(2, Vector3(0, 0, -0.15))
+	var unit: GameUnit = reg.game_unit
+	var tray: RegimentTray = reg.tray
+	var direction := tray.facing_dir().rotated(Vector3.UP, deg_to_rad(45))
+	var target: GameUnit = (await _deploy(1, Vector3(0, 0, -0.15) + direction * 14.0 * INCH)).game_unit
+	SoloHarness.start(main, [2], 1)
+	SoloHarness.instant(main)
+	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	main.opr_army_manager.current_round = 1
+	GraphicsSettings.enforce_movement_limit = true
+	var sc: SoloController = main.solo_controller
+	var core: Object = sc._core_node_ready()
+	var h := CoreActivation.capture(main, true)
+	var goal := tray.global_position + direction * 0.01
+	var r := CoreActivation.ask_move(sc, h, unit, CoreActivation.CAP_ADVANCE, goal, null, 0.0)
+	assert_bool(bool(r.get("ok", false))).override_failure_message(str(r)).is_true()
+	assert_bool(bool(r.get("only_turned", false))).override_failure_message(
+		"pure turn in place must report only_turned=true: %s" % str(r)).is_true()
+	CoreActivation.land_move(sc, unit, r, 0.0, goal)
+	await SoloHarness.glide(main, sc.last_move_paths)
+	assert_int(int(unit.unit_properties.get("moved_round", -1))).override_failure_message(
+		"pure turn in place must NOT stamp moved_round on table").is_equal(-1)
+	var report := {"action": AiDecision.Action.ADVANCE, "moved": true, "core_paid": false}
+	var took := await CoreActivation.run_ai(main, unit, report, target, h)
+	core.release(h)
+	assert_bool(took).is_true()
+	assert_int(int(unit.unit_properties.get("moved_round", -1))).is_equal(-1)
