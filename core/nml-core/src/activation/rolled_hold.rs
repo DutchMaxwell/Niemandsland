@@ -55,9 +55,5 @@ pub(super) fn way(state: &State, u: usize, declared: i64, t: &[Input], seams: Se
     let most = walked.iter().map(|w| w.1).fold(0.0, f64::max);
     // each model inside the roll of its own member; who rolled nothing has stood
     let inside = |&(who, inches): &(usize, f64)| inches <= DROP_FLOOR_IN || within_roll(declared, inches, rolled.of(state, u, who, seams.rules_epoch), seams.rules_epoch);
-    match walked.iter().all(inside) {
-        _ if most <= DROP_FLOOR_IN => Way::Unmeasured,
-        true => Way::Stepped(most),
-        false => Way::Over,
-    }
+    if most <= DROP_FLOOR_IN { Way::Unmeasured } else if walked.iter().all(inside) { Way::Stepped(most) } else { Way::Over }
 }
