@@ -960,7 +960,7 @@ func _limit_step(delta: Vector3) -> Vector3:
 
 ## Inches `node` has walked of the move it is on. A unit asked for a move after a melee, or to be placed, starts that move where it
 ## stands: nothing it or its joined Hero walked before counts.
-func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
+func spent_move_inches(node: Node3D, unit: GameUnit = null, fetched := {}) -> float:
 	var u := unit if unit != null else _activation_unit_of(node)
 	if u == null or CoreActivation.replacing(u):
 		return 0.0
@@ -969,7 +969,9 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 	# A block moves as one tray. Its ledger has one walk per drop, keyed by the tray.
 	if main != null and CoreActivation.applies(main) and CoreActivation.session_open(host.unit_id) \
 			and not (node is RegimentTray and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE):
-		var paths := CoreActivation.pickup_paths(main, host)
+		if not fetched.has(host):
+			fetched[host] = CoreActivation.pickup_paths(main, host)
+		var paths: Dictionary = fetched[host]
 		return priced_walk_inches(paths[node], node) if paths.has(node) else 0.0
 	if move_trails != null and move_trails.ledger != null:
 		return move_trails.ledger.travel_inches(int(u.unit_properties.get("player_id", 0)), u.unit_id, int(node.get_meta("network_id", 0)))
@@ -981,11 +983,12 @@ func spent_move_inches(node: Node3D, unit: GameUnit = null) -> float:
 func _free_play_budget() -> float:
 	var remaining := INF
 	var limit := 0.0
+	var fetched := {}   # acting unit -> its pick-up paths, read once for all its models
 	for node in _drag_start_positions:
 		var unit := _drag_unit_of(node)
 		if unit == null:
 			continue
-		var spent: float = spent_move_inches(node, unit)
+		var spent: float = spent_move_inches(node, unit, fetched)
 		var band := _cap_band_inches(_human_bands(_cap_model_of(node)))
 		if band - spent < remaining:
 			remaining = band - spent
