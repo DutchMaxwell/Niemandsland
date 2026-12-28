@@ -74,7 +74,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
         let heroes = acts::rule_on(rules_epoch, acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN);
         std::iter::once(u).chain(st.attached[u].iter().copied().filter(|_| heroes)).any(|i| {
             let at: Vec<_> = st.positions[i].iter().map(|p| vec![[p[0], p[2]]; 2]).collect();
-            difficult_caps(st, i, terrain, &at, rules_epoch)
+            difficult_caps(st, i, &[], terrain, &at, rules_epoch)
         })
     };
     let cap = crate::mv::step::DIFFICULT_MOVE_CAP_IN;

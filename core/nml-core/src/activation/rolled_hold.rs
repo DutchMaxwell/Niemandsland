@@ -21,8 +21,13 @@ pub(crate) fn walked_in(state: &State, u: usize, drop: &Drop, seams: Seams, terr
         let Ok(mv) = crate::regiment_move::check(state, u, "", to, legs, 1e9) else { return f64::INFINITY };
         return crate::regiment_terrain::block_terrain(state, u, "", seams, terrain, &mv).map_or(f64::INFINITY, |w| w.walked_in.into_iter().fold(0.0, f64::max));
     }
+    let u = super::standing_member(state, u, seams).unwrap_or(u); // a joined Hero alone is the unit
+    // each model by the rules of its own member, the joined Heroes counted in
+    let who = crate::model_allowance::owners(state, u, drop.placed.len(), seams.rules_epoch);
+    let whole = super::with_heroes(state, u, drop.placed.len(), seams.rules_epoch);
+    let state = whole.as_ref().unwrap_or(state);
     if state.positions[u].len() != drop.placed.len() { return f64::INFINITY; }
-    super::walk_models(state, u, "", None, seams, terrain, drop, &mut Walk::default()).map_or(f64::INFINITY, |w| w.x)
+    super::walk_models(state, u, "", None, seams, terrain, drop, &mut Walk { who, ..Walk::default() }).map_or(f64::INFINITY, |w| w.x)
 }
 
 /// What the open placement walked, read against the inches rolled.
