@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 
 
 class Wire extends Node:
+	var is_host := true
 	var sent := []
 
 	func broadcast_unit_marker(unit: GameUnit, marker: String, on: bool) -> void:
