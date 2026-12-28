@@ -49,9 +49,9 @@ func _import(player: int, unit_name: String) -> RegimentTray:
 	return _armies.regiments[_armies.get_game_unit(army.units[0]).unit_id].tray
 
 
-## The Guards' activation open under Charge, the Raiders `away_in` inches from them in the direction `foe_deg` off the
-## Guards' front, facing them. Returns [guards, raiders].
-func _table(foe_deg: float, away_in := 8.0) -> Array[RegimentTray]:
+## The Guards' activation open under Charge, the Raiders `away_in` inches in the direction `foe_deg` off the Guards' front,
+## counted from a point `lead_in` inches straight ahead of the Guards, and facing that point. Returns [guards, raiders].
+func _table(foe_deg: float, away_in := 8.0, lead_in := 0.0) -> Array[RegimentTray]:
 	AiActRecorder.rules_epoch = EPOCH
 	var guards := await _import(1, "Guards")
 	var raiders := await _import(2, "Raiders")
@@ -60,7 +60,7 @@ func _table(foe_deg: float, away_in := 8.0) -> Array[RegimentTray]:
 	var home := Vector3(0.0, guards.global_position.y, 0.0) - forward * (4.0 * INCH_M)
 	guards.global_position = home
 	raiders.rotate_y(raiders.facing_dir().signed_angle_to(-way, Vector3.UP))
-	var there := home + way * (away_in * INCH_M)
+	var there := home + forward * (lead_in * INCH_M) + way * (away_in * INCH_M)
 	raiders.global_position = Vector3(there.x, raiders.global_position.y, there.z)
 	SoloHarness.start(_main, [2], 1)
 	SoloHarness.instant(_main)
@@ -188,13 +188,15 @@ func _log() -> String:
 	return "\n".join(_main.battle_log.entries().map(func(e: Variant) -> String: return str(e.text)))
 
 
-func test_a_turned_block_charges_straight_on_from_its_turn() -> void:
-	var trays := await _table(30.0)
+## The turn stands in the middle of the walk, between two quarter inches: only the way walked has a pivot there.
+func test_a_block_turned_on_the_way_charges_straight_on_from_that_turn() -> void:
+	var trays := await _table(30.0, 6.0, 3.1)
 	var guards := trays[0]
+	await _drag(guards, guards.facing_dir() * (3.1 * INCH_M))
 	await _turn(guards, 30.0)
 	var turned := guards.facing_dir()
-	# up to the enemy: two blocks two ranks of 25 mm deep, their centres 8" apart along the turned way
-	await _drag(guards, turned * ((8.0 - 0.04) * INCH_M - 0.05))
+	# up to the enemy: two blocks two ranks of 25 mm deep, their centres 6" from the turn along the turned way
+	await _drag(guards, turned * ((6.0 - 0.04) * INCH_M - 0.05))
 	var charges := CoreActivation.human_charges
 	await _fight(guards, trays[1])
 	assert_int(CoreActivation.human_charges).override_failure_message(_log()).is_equal(charges + 1)
