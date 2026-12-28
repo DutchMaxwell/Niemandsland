@@ -158,6 +158,24 @@ Until then nobody SHALL begin another activation, and the host's screen SHALL sa
 - **WHEN** the guest's connection is lost, ten seconds later the host's as well, and the host is back 28 seconds after the first loss while another guest has kept the room open
 - **THEN** the host settles the activation before anybody can play on, and no new time begins
 
+### Requirement: The host's own loss takes no time from a guest
+When the host's own connection breaks, a guest who is there SHALL lose no time: theirs SHALL begin when the host is
+back, and it SHALL be forgotten when their table stands. A wait for a table that this guest was still building SHALL end
+with the host's connection; the table sent on the host's return SHALL have its own. A guest whom the relay does not name
+when the host is back SHALL count as lost from then on.
+
+#### Scenario: The host's connection alone
+- **WHEN** the host's connection breaks during a guest's attack, that guest has been there all the time, and the host is back after 40 seconds
+- **THEN** the guest makes what is left of the attack when their table stands, and a later loss of their own connection has the whole 25 seconds
+
+#### Scenario: A guest who leaves while the host is away
+- **WHEN** the acting guest leaves while the host is away, and the host comes back into the room that another guest has kept
+- **THEN** the guest counts as lost from the host's return, and 25 seconds later the host settles the activation, also when the room had to be opened again, and also when the host's connection breaks once more in that time
+
+#### Scenario: The host's connection breaks while a guest's table is built
+- **WHEN** a guest has built its table for 55 seconds, the host's connection breaks, and the host is back 10 seconds later
+- **THEN** the activation is still open, and the table that is sent now has a minute of its own
+
 ### Requirement: Who is connected in time is back in time
 A guest whose connection stands again within the 25 seconds is back. The host SHALL wait for the report that their
 table stands, 60 seconds from the return of the connection at the most; a table that has not reported by then counts

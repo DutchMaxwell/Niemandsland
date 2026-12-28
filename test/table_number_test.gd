@@ -63,6 +63,22 @@ func test_only_the_newest_attempt_counts_as_standing_and_only_once() -> void:
 
 ## Within a room the count and the attempts only grow. The table of another room starts anew (the host has started the game
 ## again), a clear of another room does not count at a guest that knows its room.
+## The host's own link breaks: a report from before it says nothing, and the old wait gives nobody up. One who was given up
+## before stays it, and the next table has its own wait.
+func test_the_hosts_loss_ends_every_open_wait() -> void:
+	var number := _room()
+	var late := number.sent_to([2])
+	number.give_up(2, late)
+	var first := number.sent_to([3])
+	number.host_lost()
+	assert_bool(number.give_up(3, first)).is_false()
+	assert_bool(number.stands(3, first)).is_false()
+	assert_bool(number.builds(3)).is_true()
+	assert_bool(number.given_up(2)).is_true()
+	var next := number.sent_to([3])
+	assert_bool(number.give_up(3, next)).is_true()
+
+
 func test_a_table_arrives_once_and_never_late() -> void:
 	var guest := TableNumber.new()
 	assert_bool(guest.arrives(["a room", 5], 11)).is_true()

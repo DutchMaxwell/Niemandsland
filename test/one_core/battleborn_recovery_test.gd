@@ -3,6 +3,7 @@ extends GdUnitTestSuite
 
 
 class Wire extends Node:
+	var is_host := true
 	var sent := []
 
 	func broadcast_unit_marker(unit: GameUnit, marker: String, on: bool) -> void:
@@ -26,7 +27,7 @@ class Tray extends "res://scripts/main.gd":
 	func _solo_peer_for_slot(_slot: int) -> int:
 		return 17
 
-	func _owner_request(peer: int, rq: Dictionary) -> Dictionary:
+	func _owner_request(peer: int, rq: Dictionary, _seat := 0) -> Dictionary:
 		prompts.append([peer, rq.kind, rq.count, rq.target])
 		return {"done": true, "faces": faces}
 

@@ -17,7 +17,7 @@ use crate::activation::BlockPose;
 use crate::geom::V3;
 use crate::io::Seams;
 use crate::regiment::{self, Arc, Block};
-use crate::regiment_move::{charge_end, charge_placed, ChargeEnd, check, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
+use crate::regiment_move::{charge_end, charge_placed, closing_rects, passage, ChargeEnd, check, stood, BlockMove, Ground, Mode, Pose, MOVE_TURN_RAD};
 use crate::regiment_terrain::{block_terrain, may_stand, may_sweep, BlockWalk};
 use crate::state::State;
 use crate::terrain::{self, Obb, Terrain};
@@ -129,6 +129,10 @@ fn landed(state: &State, t: &Terrain, si: usize, ci: usize, band_in: f64, rules_
         if end.held {
             landing.notes.lines.push(format!("Immobile: {} does not turn to meet the charge", state.profile(ci).name));
         }
+        // spec RG-15d: a charge that no way brings into contact is still a charge; the log says no melee follows
+        if end.target.is_none() && stood(state, si, end.charger).and_then(|there| block_snap(&there, si, ci, rules_epoch)).is_some_and(|snap| snap < 0.0) {
+            landing.notes.lines.push(format!("{}: no way into contact - the charge ends short of {}, no melee", state.profile(si).name, state.profile(ci).name));
+        }
         landing
     }))
 }
@@ -140,7 +144,6 @@ pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: u
     let printed = state.profile(ci);
     let holds = [&printed.special_rules, &printed.item_grants].into_iter().any(|rules| crate::rules::has_special_rule(rules, "Immobile"));
     let (name, seams) = (&state.profile(si).name, Seams { rules_epoch, ..Seams::default() });
-    let flies = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Flying");
     let strides = |u: usize| state.profile(u).special_rules.iter().any(|r| r == "Strider");
     let way = |mv: &BlockMove| {
         let walk = block_terrain(state, si, name, seams, t, mv)?;
@@ -150,7 +153,7 @@ pub(crate) fn with_charge_ground<R>(state: &State, t: &Terrain, si: usize, ci: u
         Ok(walk.walked_in.iter().copied().fold(0.0, f64::max) > DIFFICULT_MOVE_CAP_IN + WALK_NOISE_IN)
     };
     // each base by its own unit's rules (Flying, ADV p.16; Strider)
-    let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, flies(u), long && !strides(u), rules_epoch);
+    let sweeps = |swept: &[Obb], u: usize, long: bool| may_sweep(t, swept, passage::flies(state, u), long && !strides(u), rules_epoch);
     let ground = Ground { table, way: &way, stands: &|st, u| may_stand(st, u, seams, t), sweeps: &sweeps };
     ask(ground, name, holds)
 }
@@ -163,7 +166,10 @@ pub(crate) fn closing_landing(state: &State, t: &Terrain, u: usize, b: &Block, [
     let legs: Vec<Vec<Vec<[f64; 2]>>> = places(state, u, b).iter().map(|&(_, l)| {
         vec![[at(from.centre), at(via.centre), at(end.centre)].map(|k| { let p = k.to_world(l); [p[0], p[2]] }).to_vec()]
     }).collect();
-    walked_landing(&stand(state, u, b, end), u, t, &legs, band_in, true, rules_epoch)
+    let mut land = walked_landing(&stand(state, u, b, end), u, t, &legs, band_in, true, rules_epoch);
+    let rects = closing_rects(state, u, [from, via, end]);
+    land.notes.lines.extend(passage::lines(state, t, u, &rects, &passage::owners(state, u), rules_epoch).into_iter().map(|p| p.1));
+    land
 }
 
 /// Does unit `u` close up on an enemy as one block (`block_charge`, from `PENDING_EPOCH_AOFR_CHARGE_ALIGN`)? Then no single
@@ -212,10 +218,13 @@ pub(crate) fn land(state: &State, t: &Terrain, si: usize, b: &Block, mv: &BlockM
     }).collect();
     let placed = stand(state, si, b, end);
     let mut land = walked_landing(&placed, si, t, &walked, band_in, true, rules_epoch);
+    land.notes.lines.extend(passage::lines(state, t, si, &mv.rects, &mv.of, rules_epoch).into_iter().map(|p| p.1));
     // Dangerous ground touched by a charge's closing slide counts like the way before it; the slide costs no inches
     if end != mv.path.to {
         let slide = closing_landing(state, t, si, b, [to, via, end], band_in, rules_epoch);
         land.dangerous.iter_mut().zip(slide.dangerous).for_each(|(d, s)| *d |= s);
+        let more: Vec<String> = slide.notes.lines.into_iter().filter(|l| !land.notes.lines.contains(l)).collect();
+        land.notes.lines.extend(more);
     }
     land.pose = placed.regiment[si].map(|p| (si, p));
     if mv.path.turn_rad != 0.0 {
