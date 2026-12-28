@@ -204,7 +204,7 @@ static func place_unit_at(u: GameUnit, pos: Vector3) -> void:
 		var mi := m as ModelInstance
 		if mi == null or mi.node == null or not is_instance_valid(mi.node):
 			continue
-		mi.node.global_position = pos + Vector3(0.03 * i, 0.0, 0.0)
+		mi.node.global_position = pos + Vector3(0.034 * i, 0.0, 0.0)
 		i += 1
 
 
