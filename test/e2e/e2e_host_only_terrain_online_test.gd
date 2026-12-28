@@ -14,11 +14,14 @@ const RUIN := "ruin_small_1f"
 const RUIN_KIND := ObjectManager.SandboxPropKind.RUIN
 const ROOM := ["terrain room", 1]
 const LOAD_SAVE := "user://e2e_host_only_terrain_online_test.nml"
+const NET_PORT := 47932
 
 var _t: SkirmishTable
+var _client: ENetMultiplayerPeer
 
 
 func after_test() -> void:
+	_offline_peer()
 	if FileAccess.file_exists(LOAD_SAVE):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(LOAD_SAVE))
 	if _t != null:
@@ -31,6 +34,21 @@ func _done() -> void:
 		_t.main.save_manager.network_manager = _t.real_net()
 		_t.teardown()
 		_t = null
+
+
+func _guest_peer() -> void:
+	_offline_peer()
+	_client = ENetMultiplayerPeer.new()
+	assert_int(_client.create_client("127.0.0.1", NET_PORT)).is_equal(OK)
+	multiplayer.multiplayer_peer = _client
+
+
+func _offline_peer() -> void:
+	if _client != null:
+		_client.close()
+		_client = null
+	if is_inside_tree():
+		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 
 func _boot(seat := "O") -> void:
@@ -824,6 +842,30 @@ func test_a_held_turn_at_the_guest_role_reaches_no_host_table_or_log() -> void:
 		"a held turn without a table number moved the host's ruin").is_equal_approx(host_position, Vector3.ONE * 0.0001)
 	assert_array(_t.lines).override_failure_message(
 		"a held turn without a table number reached the host's battle log").is_empty()
+	_done()
+
+
+func test_a_host_rejoin_keeps_the_gate_owed_while_the_whole_table_was_asked_for() -> void:
+	await _boot()
+	_as_host(false)
+	var piece := _terrain(Vector3(0.1, 0.0, 0.2), 555)
+	_as_guest(true)
+	_t.net.wire.clear()
+	_t.net.ask_for_the_table()
+	assert_bool(_t.net.is_any_remote_peer_busy()).override_failure_message(
+		"fixture: asking for the table did not close the gate").is_true()
+	assert_bool(_t.net.table_number.known()).override_failure_message(
+		"fixture: the guest knows no table").is_true()
+	_guest_peer()
+	MapHost.host_rejoined(_t.main)
+	await get_tree().process_frame
+	assert_bool(_t.net.is_any_remote_peer_busy()).override_failure_message(
+		"the host rejoin opened the gate before the asked-for table arrived").is_true()
+	assert_object(_t.main._peer_busy_banner).override_failure_message(
+		"the host rejoin left no busy banner").is_not_null()
+	await _deliver_first_table(_host_state(), piece)
+	assert_bool(_t.net.is_any_remote_peer_busy()).override_failure_message(
+		"the first table did not open the gate after the rejoin").is_false()
 	_done()
 
 

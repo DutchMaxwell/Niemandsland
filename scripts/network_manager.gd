@@ -745,7 +745,8 @@ func _army_is_coming(from_peer: int) -> bool:
 
 ## A guest whose role has just landed and which does not know a table number yet is owed the host's first table.
 func await_first_table() -> void:
-	_set_table_is_owed(not is_host and not table_number.known())
+	if not is_host and not table_number.known():
+		_set_table_is_owed(true)
 
 
 ## An army did not come through at this guest, so it plays on another table than the host: it asks for the whole table. Until
