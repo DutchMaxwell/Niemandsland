@@ -154,7 +154,7 @@ func test_an_ended_core_activation_in_a_room_sends_one_check_after_the_activatio
 	var touched := CoreActivation.touched_units(_main, u)
 	assert_int(int(check["to"])).is_equal(0)
 	assert_dict(check["p"]).is_equal({"unit": u.unit_id, "units": [u.unit_id], "round": 1,
-		"digest": CoreActivation.digest(touched), "rows": CoreActivation.rows(touched), "retry": 0})
+		"digest": CoreActivation.digest(touched), "rows": CoreActivation.rows(touched), "joins": {}, "retry": 0})
 	assert_int(int(CoreActivation._announced.get(u.unit_id, -1))).is_equal(1)
 
 
@@ -365,7 +365,7 @@ func test_a_planted_wound_sends_one_mismatch_to_the_sender() -> void:
 		return
 	assert_int(int(notes[0]["to"])).is_equal(SENDER_PEER)
 	assert_dict(notes[0]["p"]).is_equal({"unit": check["unit"], "units": check["units"], "round": 1,
-		"theirs": check["digest"], "ours": CoreActivation.digest(units), "rows": CoreActivation.rows(units), "retry": 0})
+		"theirs": check["digest"], "ours": CoreActivation.digest(units), "rows": CoreActivation.rows(units), "other_joins": false, "retry": 0})
 	assert_int(m.wounds_current).override_failure_message("the receiver touched its own state").is_equal(0)
 
 
@@ -486,7 +486,7 @@ func test_the_winner_pushes_only_the_wound_that_differs_and_checks_once_more() -
 	var line := "Rifles: the tables disagreed after its activation - the state of %s was applied." % _main._solo_player_label(1)
 	assert_str(str(_net.wire[1]["p"]["a"][1])).is_equal(line)
 	assert_dict(_net.wire[2]).is_equal({"t": "activation_check", "to": SENDER_PEER, "p": {"unit": u.unit_id,
-		"units": [u.unit_id], "round": 1, "digest": CoreActivation.digest([u]), "rows": CoreActivation.rows([u]), "retry": 1}})
+		"units": [u.unit_id], "round": 1, "digest": CoreActivation.digest([u]), "rows": CoreActivation.rows([u]), "joins": {}, "retry": 1}})
 
 
 ## A model 3 mm off, Shaken and the activation flag differ: the Shaken marker, the flag as a CORRECTION (never the
