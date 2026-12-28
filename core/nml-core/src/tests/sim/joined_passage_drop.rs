@@ -140,6 +140,13 @@ fn strider_names_the_one_who_walked_through_the_wood() {
             assert_eq!(&strides(dropped(squad, hero, epoch, &wood(true), squad_in, hero_in).0), lines, "squad {squad:?}, Hero {hero:?}, epoch {epoch}");
         }
     }
+    // One of the squad stands in the wood, his way a point he never left, and the other goes nine inches beside it: nobody went through.
+    let (mut st, statics) = unit(STRIDER, NONE, NEW);
+    st.positions[0][1][2] = -5.0 * IN2M;
+    let ways: Vec<[[f64; 2]; 2]> = st.positions[..2].concat().iter().zip([0.0, 9.0, 0.0]).map(|(p, d)| [[p[0], p[2]], [p[0] + d * IN2M, p[2]]]).collect();
+    let drop = Drop { mode: RUSH, placed: ways.iter().map(|w| [w[1][0], 0.0, w[1][1]]).collect(), trails: ways.iter().map(|w| w.to_vec()).collect(), ..Default::default() };
+    let beside = board(vec![], [14.0, 15.0].map(|x| [x, 14.0, f64::from(FOREST)]).to_vec());
+    assert_eq!(strides(answers(&st, &statics, NEW, &beside, &drop).0), Vec::<String>::new());
 }
 
 /// A container from three to six inches before the Hero.
