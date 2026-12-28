@@ -456,6 +456,30 @@ that activation still owes SHALL be asked anew by the host's table.
 - **WHEN** a guest's attack asks the host to place wounds and the guest's connection is lost before the host has answered
 - **THEN** the host's card closes, the host sees whom the table waits for, and the card opens again when the attack is settled
 
+### Requirement: After an End all tables hold the same result
+After an activation the table that ran it SHALL tell the others what it left behind: activated and Shaken, wounds and
+places, a block's facing and width, and which Hero of either army is with which unit. A table that holds something else
+SHALL be put right once, to what the first one holds, with a line in the battle log. A Hero it does not know SHALL NOT
+be made up. A correction it has not asked for, or that comes after the second check or a round later, SHALL change
+nothing.
+
+#### Scenario: A Hero is with the unit on one screen only
+- **WHEN** a unit ends its activation, and its Hero is with it at one table and on their own, or with another unit, at the other
+- **THEN** the Hero is where the table that ran the activation has them, on both screens, and the battle log says once that the tables disagreed
+- **AND** the Hero moves with the block they are with, and no longer with the one they were with
+
+#### Scenario: Two Heroes have changed places on one screen
+- **WHEN** two Heroes are each with the other's unit at one table, and a third unit ends its activation at the other
+- **THEN** both Heroes are with their own units again on both screens
+
+#### Scenario: A third table agrees
+- **WHEN** a Hero is with another unit at one of three tables, and the third table has moved a block since
+- **THEN** only the table that differs is put right, and the block at the third one stays where it is
+
+#### Scenario: A unit is deleted before the last check of a round arrives
+- **WHEN** a round has ended, a player deletes the unit a Hero was with, and then the check of the last activation comes
+- **THEN** it is compared with what the round left behind, and no difference is reported
+
 ### Requirement: A lost connection leaves no half placement
 When a player's connection is lost during a drag, the host SHALL drop the preview: the models stand where the host
 last recorded them, with the distance that was left then. During Re-Deployment the host SHALL put a unit whose Ready
