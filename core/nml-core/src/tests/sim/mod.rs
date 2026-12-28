@@ -1779,6 +1779,7 @@ mod joined_charge;
 mod placed_charge_step;
 mod joined_charge_offer;
 mod joined_charge_doors;
+mod joined_passage;
 mod breath_attack;
 mod breath_score;
 mod buff_consumption_bridge;
