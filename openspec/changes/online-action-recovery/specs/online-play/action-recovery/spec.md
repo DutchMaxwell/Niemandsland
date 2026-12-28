@@ -468,6 +468,24 @@ and a time limit SHALL act on that question only, and the first answer SHALL cou
 - **WHEN** a proposal for rules automation has run out, a second one is open, and the yes to the first one arrives
 - **THEN** the second one is still open
 
+### Requirement: The host settles a new board once for everybody
+A proposal for a new board SHALL go to the host, who asks every other player at the table and counts the answers. The first
+No SHALL end it for everybody; the last Yes SHALL lay the board, at the host first and then at all others on the host's
+word. A newer proposal SHALL take the place of the open one. While a player is on the way back, nobody SHALL be asked and
+the board stays.
+
+#### Scenario: Three players
+- **WHEN** a guest asks for a new board, the host agrees and the third player has not answered yet
+- **THEN** the old board stands on all three screens, until the third player agrees or one player says Not now
+
+#### Scenario: Somebody leaves or joins
+- **WHEN** a proposal is open, and a player loses the connection or a new player joins
+- **THEN** the proposal ends, its question closes on every screen, and the old board stays
+
+#### Scenario: The room ends before the answer
+- **WHEN** the host has asked for a new board, and the room ends before a guest has answered
+- **THEN** the guest's question closes, and the old board stays
+
 ### Requirement: A question without an answer ends by itself
 A question of play SHALL be answered by the automatic choice after 120 seconds, and a proposal of rules automation by
 No after 30 seconds. While the table that asked has no connection the time SHALL stand still, and it SHALL go on with
