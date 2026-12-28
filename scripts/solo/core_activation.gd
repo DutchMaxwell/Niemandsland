@@ -3990,26 +3990,6 @@ static func new_breaks(core: Object, h: int, after: Array) -> Array:
 	return after.filter(func(e: Dictionary) -> bool: return not had.has(_break_key(e)))
 
 
-## Deployment's ground check (GF Core Rules v3.6.1, Terrain: no model stands in impassable terrain): "" when the core's
-## rest checker finds every living model of `gu` (and its joined heroes) on ground it may stand on, else the refusal text.
-## The board is the table's as it stands; a board the core cannot capture reads as unchecked and refuses nothing.
-## `earlier`: a refusal the caller already found (a mission gate); it is returned as it is, ahead of the ground check.
-static func ground_break(main, gu: GameUnit, earlier := "") -> String:
-	if not earlier.is_empty():
-		return earlier
-	var bad: Array = []
-	if main.solo_controller != null:
-		for entry in main.solo_controller.deploy_finish(true):
-			var named: Array = [entry.get("unit")] + (entry.get("unit") as GameUnit).get_attached_heroes()
-			if named.has(gu) and Array(entry.get("reasons", PackedStringArray())).any(func(r: Variant) -> bool: return str(r).contains("forbidden rest")):
-				bad.append(entry)
-	else:
-		bad = CoreShadow.table_illegal(main, [gu]).filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "forbidden_rest")
-	if bad.is_empty():
-		return ""
-	return "stands where no model may stand (impassable terrain, %s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))
-
-
 static func _break_key(e: Dictionary) -> String:
 	var kind := str(e.get("kind", ""))
 	if kind == "coherency":
@@ -4756,6 +4736,8 @@ static func close_session(main, unit_id: String, over := true) -> void:
 	if not _sessions.has(unit_id):
 		return
 	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(unit_id) if over and main != null else null
+	if gu != null:
+		_JOURNAL.clear_dangerous_pending(main, gu)
 	if gu != null and gu.is_activated:
 		_ended[unit_id] = [main.opr_army_manager.current_round, _sessions[unit_id].get("told", 0), _sessions[unit_id].get("table", [])]
 	elif over:
@@ -5027,7 +5009,17 @@ static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, targe
 ## The guide reads this same answer while the mouse is down and at rest.
 static func preview_block(main, tray: RegimentTray, moving := false) -> Dictionary:
 	var gu := UnitUtils.get_game_unit(tray)
-	if gu == null or not _sessions.get(gu.unit_id, {}).has("block_tray") or main == null or whole_unit_shaken(gu):
+	if gu == null or not session_open(gu.unit_id) or main == null:
+		return {}
+	if whole_unit_shaken(gu):   # a Shaken block has a turn guide only: what is left of its 90 degrees from the start
+		if main.solo_controller._core_node_ready().recovers_as_block(int(_sessions[gu.unit_id].handle), gu.unit_id):
+			for row: Array in _sessions[gu.unit_id].get("start_trays", []):
+				if row[0] == tray:
+					var used := absf(angle_difference(row[2], tray.rotation.y))
+					tray.path_preview = {"ok": true, "spent_in": 0.0, "left_in": 0.0, "left_rad": maxf(0.0, PI / 2.0 - used)}
+					return tray.path_preview
+		return {}
+	if not _sessions[gu.unit_id].has("block_tray"):
 		return {}
 	return _block_path(main, tray, declared_mode(main, gu), _block_drop_pose(main, gu) if moving else {})
 
@@ -5254,6 +5246,8 @@ static func can_select_hold(unit: GameUnit, main = null) -> bool:
 ## From EPOCH_199_MARK_GRANTS Rush or Charge on the selector is no action yet: a shot before a model moves is an Advance of zero
 ## inches (only Off declares the Hold that Indirect asks for), a shot after a move is no charge but a Rush.
 static func human_shot_mode(main, unit: GameUnit) -> int:
+	if unit != null and block_has_held(main, unit):
+		return AiDecision.Action.HOLD
 	var cap := int(main.object_manager._movement_cap)
 	var picked: bool = cap in [CAP_RUSH, CAP_CHARGE] and pick_is_no_action()
 	if unit != null and (picked or cap == CAP_OFF and indirect_uses_declaration()):
@@ -5275,7 +5269,8 @@ static func human_shot_mode(main, unit: GameUnit) -> int:
 ## epoch its tray stands within the drop floor of where the activation started (the core: activation/block_turn.rs).
 static func block_has_held(main, unit: GameUnit) -> bool:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
-	if not is_instance_valid(s.get("block_tray")) or int(unit.unit_properties.get("exit_move_round", -1)) == main.opr_army_manager.current_round:
+	if not is_instance_valid(s.get("block_tray")) or whole_unit_shaken(unit) \
+			or int(unit.unit_properties.get("exit_move_round", -1)) == main.opr_army_manager.current_round:
 		return false
 	var drift: Vector3 = s.block_tray.global_position - s.block_start
 	return Vector2(drift.x, drift.z).length() <= 0.1 / METERS_TO_INCHES
@@ -5642,6 +5637,43 @@ static func result_pending(main, drag: GameUnit = null) -> bool:
 	return true
 
 
+## From epoch 244 a human-owned unit with a synced pending Dangerous-wound Morale Test holds Next Round. An AI-owned
+## unit, a dead or spent unit, one whose owner has left the table, or one whose wounds owe no test does not hold it.
+static func next_round_morale_hold(main) -> bool:
+	if not _defer_dangerous_morale() or main == null or main.opr_army_manager == null:
+		return false
+	var round_no := int(main.opr_army_manager.current_round)
+	for raw in main.opr_army_manager.get_all_game_units():
+		var gu := raw as GameUnit
+		if gu == null or gu.is_activated or SoloController.unit_gone(gu):
+			continue
+		var pending: Dictionary = _JOURNAL.dangerous_pending(gu, round_no)
+		if pending.is_empty():
+			continue
+		if main._solo_is_ai_unit(gu):
+			continue
+		var owner := int(gu.unit_properties.get("player_id", 0))
+		var seated: bool = main._solo_i_own_unit(gu) \
+			or (main.network_manager != null and main.network_manager.slot_has_human_peer(owner))
+		if not seated or not _wound_morale_due(main, gu, pending["before"] as Array):
+			continue
+		main._show_toast("End the activation of %s first: a Morale Test is due." % gu.get_name())
+		return true
+	return false
+
+
+## Whether the core says the pending before snapshot owes a Morale Test on the board as it stands (no die supplied).
+static func _wound_morale_due(main, gu: GameUnit, before: Array) -> bool:
+	var cap: Dictionary = main._solo_capture_for_morale(gu)
+	var core: Object = cap["core"]
+	var h := int(cap["h"])
+	if core == null or h == 0:
+		return false
+	var r: Dictionary = core.step_wound_morale(h, gu.unit_id, _wound_morale_opts(main, gu, int(before[0]), int(before[1])), [])
+	core.release(h)
+	return bool(r.get("triggered", false))
+
+
 ## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
 ## the table snapshots at begin_activation, as the `paid` entry's `wounds_start`; the core counts the wounds the unit took since
 ## from its own board. {} = no snapshot.
@@ -5956,7 +5988,11 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	if attack_pending(main):
 		return true
 	if gu != null and _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace"):
-		return fall_lock(main, gu)
+		if fall_lock(main, gu):
+			return true
+		if _defer_dangerous_morale():
+			return await _end_last_move(main, gu)
+		return false
 	if last_move_open(gu):   # its joined Hero has no End of its own
 		return await _close_last_move(main, gu) if _sessions.has(gu.unit_id) else last_move_only(main, gu)
 	if not is_core_unit(main, gu) or not _sessions.has(gu.unit_id) or SoloController.combined_alive(gu) == 0:
@@ -6143,7 +6179,8 @@ static func _close_last_move(main, gu: GameUnit) -> bool:
 static func late_ground_test(main, gu: GameUnit, notes: Dictionary, dice: int, opts := {}) -> void:
 	var had := [SoloController.combined_alive(gu), main._solo_unit_wounds_now(gu)]
 	var r := await run_dangerous(main, gu, dice, opts)
-	if int(r.get("wounds_landed", 0)) > 0 and not notes.has("late_before") and not notes.has("morale_taken"):
+	if int(r.get("wounds_landed", 0)) > 0 and not notes.has("late_before") and not notes.has("morale_taken") \
+			and not notes.has("fought"):
 		notes["late_before"] = had
 		if _defer_dangerous_morale() and main.opr_army_manager != null and _sessions.has(gu.unit_id) \
 				and is_same(notes, _sessions[gu.unit_id]):
@@ -8306,16 +8343,22 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 	return r
 
 
-## Deferred wound-triggered morale check routed exclusively through `NmlCore.step_wound_morale`.
-static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
-	if unit == null: return {}
+## Core options of the deferred wound-triggered morale check, shared by the roll and the due question.
+static func _wound_morale_opts(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
 	var ai: bool = main._solo_is_ai_unit(unit)
-	var r: Dictionary = await _await_result("morale test", _step_effect.bind(main, unit, false, {
+	return {
 		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
 		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit).is_empty(),
 		"land": true, "human_owner": not morale_wound_probes(main, unit).is_empty(),
-	}, str(opts.get("owner", main._roller_label(unit)))))
+	}
+
+
+## Deferred wound-triggered morale check routed exclusively through `NmlCore.step_wound_morale`.
+static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
+	if unit == null: return {}
+	var r: Dictionary = await _await_result("morale test", _step_effect.bind(main, unit, false,
+		_wound_morale_opts(main, unit, alive_before, wounds_before, opts), str(opts.get("owner", main._roller_label(unit)))))
 	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
 	return r

@@ -187,12 +187,12 @@ func test_next_round_and_a_move_taken_back_change_nothing(timeout := 120000) -> 
 func test_a_joined_hero_counts_with_its_unit(timeout := 120000) -> void:
 	_unit(1, "Carrier", Vector3(-0.3, 0, 0), ["Re-Deployment"])
 	var friend := _unit(1, "Friend", Vector3(-0.3, 0, 0.3))
-	var hero := _unit(1, "Captain", Vector3(-0.27, 0, 0.3), ["Hero"])
+	var hero := _unit(1, "Captain", Vector3(-0.26, 0, 0.3), ["Hero"])
 	friend.unit_properties["attached_heroes"] = [hero]
 	hero.unit_properties["attached_to"] = friend
 	await _press_start()
 	E2EBoot.place_unit_at(friend, Vector3(-0.3, 0, -0.3))
-	E2EBoot.place_unit_at(hero, Vector3(-0.27, 0, -0.3))
+	E2EBoot.place_unit_at(hero, Vector3(-0.26, 0, -0.3))
 	_answer = false
 	await _press_start()
 	assert_int(_count("Re-Deployment: P1 removes Friend and deploys it again")).is_equal(1)

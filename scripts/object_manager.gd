@@ -968,7 +968,8 @@ func _resolve_drag_caps() -> void:
 	_strict_cap_meters = _compute_strict_cap_meters()
 	if _drag_anchor_object is RegimentTray and _drag_start_positions.size() == 1:
 		var path := CoreActivation.preview_block(get_parent(), _drag_anchor_object)
-		if path.has("left_in"):
+		# A Shaken block has a turn guide only. Its drop still explains why it cannot walk.
+		if path.has("accepted") and path.has("left_in"):
 			_walked_before_drag = float(path.spent_in) / METERS_TO_INCHES
 			_path_cap = _strict_movement_enforced()
 			_movement_cap_meters = float(path.left_in) / METERS_TO_INCHES if _path_cap else 0.0
@@ -1636,7 +1637,6 @@ func _stop_dragging() -> void:
 				if click:
 					obj.global_position = _drag_start_positions[obj]
 				_release_positions[obj] = obj.global_position
-		# A click near an enemy must not snap into contact and spend a move.
 		_drop_separated = moved and _resolve_drop_separation()
 		_refuse_drops_on_painted_terrain()
 		if _snapback_off_turn_drag():
@@ -1796,6 +1796,32 @@ func _activation_unit_of(node: Node3D) -> GameUnit:
 	return host if host != gu and CoreActivation.session_open(host.unit_id) else gu
 
 
+
+## The living models of the drag in flight: the loose ones, and the whole block of a regiment's tray.
+func _dragged_models() -> Array:
+	var out: Array = []
+	for obj in _selected_objects.filter(func(o): return is_instance_valid(o) and _drag_start_positions.has(o)):
+		for node: Node in [obj] + (obj.get_children() if obj is RegimentTray else []):
+			if not node.has_meta("model_instance"):
+				continue
+			var model := node.get_meta("model_instance") as ModelInstance
+			if model != null and model.is_alive:
+				out.append(model)
+	return out
+
+
+## The models a drop or turn of `unit` is judged by: the drag in flight, or the turned unit and its joined heroes.
+func _drop_models(unit: GameUnit) -> Array:
+	var dragged: Array = _dragged_models() if _is_dragging else []
+	if not dragged.is_empty():
+		return dragged
+	var out: Array = []
+	for m: ModelInstance in unit.get_alive_models_with_attached():
+		if m != null and m.node != null and is_instance_valid(m.node):
+			out.append(m)
+	return out
+
+
 ## Step 2.T2b (Q7): a drag of a unit whose side is not on turn on a hotseat Automatic table restores
 ## every dragged model to its pre-drag position on release (the same restore the drop refusal uses).
 ## main owns the turn state + the log/toast; this only restores, and returns true when it snapped back.
@@ -1858,7 +1884,7 @@ func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) ->
 	if main.has_method("attacked_unit_drag_refused"):
 		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in(), check_only):
 			return true
-	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", unit)
+	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", _drop_models(unit), check_only)
 
 
 ## The held pieces for the other tables, throttled to ~20 Hz because of the relay's rate limit. Asked every frame, not with
@@ -5973,6 +5999,9 @@ func _turn_refused(before: Dictionary) -> bool:
 			if is_instance_valid(obj) and obj is RegimentTray:
 				CoreActivation.preview_block(get_parent(), obj, true)
 	if before.is_empty() or not _selection_refused(before.keys(), true, before):
+		for obj in before:
+			if is_instance_valid(obj) and obj is RegimentTray and CoreActivation.whole_unit_shaken(_drag_unit_of(obj)):
+				CoreActivation.preview_block(get_parent(), obj)
 		return false
 	for piece in before:
 		if is_instance_valid(piece):

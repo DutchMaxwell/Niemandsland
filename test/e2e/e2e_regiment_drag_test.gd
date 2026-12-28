@@ -1387,3 +1387,11 @@ func test_one_grab_one_turn_undo(
 		_remaining(tray, "180°")
 		assert_array(_placements_for(unit)).is_empty()
 	assert_bool(om.undo_manager.can_undo_for(peer)).is_false()
+
+
+## A deployment drag of a regiment's tray prints no engine error: the tray has children that are no figures.
+func test_a_deployment_tray_drag_prints_no_engine_error(timeout := 120000) -> void:
+	var tray := await _import_block(1)
+	assert_bool(tray.get_children().any(func(c: Node) -> bool: return not c.has_meta("model_instance"))) \
+		.override_failure_message("the tray has no child that is no figure").is_true()
+	await assert_error(func() -> void: await _drag(tray, -tray.global_position)).is_success()
