@@ -195,7 +195,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
 	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
-	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_unit_joins", "sync_ai_slots",
+	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
 	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 const READY_VOTE := "_rpc_report_ready"

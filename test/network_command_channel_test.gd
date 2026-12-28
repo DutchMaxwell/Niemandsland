@@ -105,7 +105,7 @@ func test_the_phase_waits_too_and_a_stranger_cannot_empty_the_queue() -> void:
 ## Commands of their own that name a unit or carry table state wait like the rest.
 func test_every_command_that_names_table_state_waits() -> void:
 	for type: String in ["request_ambush_turn", "second_wind_request", "second_wind_close", "second_wind_spent",
-			"activation_check", "activation_mismatch", "correct_unit_activated", "correct_unit_joins", "sync_ai_slots", "redeploy_step",
+			"activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots", "redeploy_step",
 			"ambush_placing", "aura_ready", "aura_picks"]:
 		var rebuilding := [true]
 		var nm: Node = _guest_with_unit(rebuilding)[0]

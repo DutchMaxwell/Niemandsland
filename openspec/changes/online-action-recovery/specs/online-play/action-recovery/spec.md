@@ -440,14 +440,19 @@ that activation still owes SHALL be asked anew by the host's table.
 
 ### Requirement: After an End all tables hold the same result
 After an activation the table that ran it SHALL tell the others what it left behind: activated and Shaken, wounds and
-places of the models, a block's facing and width, and which Heroes are with which unit. A table that holds something
-else SHALL be put right once, to what the first one holds, with a line in the battle log. A Hero it does not know SHALL
-NOT be made up, and a correction it has not asked for, or that comes after the second check, SHALL change nothing.
+places, a block's facing and width, and which Hero of either army is with which unit. A table that holds something else
+SHALL be put right once, to what the first one holds, with a line in the battle log. A Hero it does not know SHALL NOT
+be made up. A correction it has not asked for, or that comes after the second check or a round later, SHALL change
+nothing.
 
 #### Scenario: A Hero is with the unit on one screen only
 - **WHEN** a unit ends its activation, and its Hero is with it at one table and on their own, or with another unit, at the other
 - **THEN** the Hero is where the table that ran the activation has them, on both screens, and the battle log says once that the tables disagreed
 - **AND** the Hero moves with the block they are with, and no longer with the one they were with
+
+#### Scenario: Two Heroes have changed places on one screen
+- **WHEN** two Heroes are each with the other's unit at one table, and a third unit ends its activation at the other
+- **THEN** both Heroes are with their own units again on both screens
 
 ### Requirement: A lost connection leaves no half placement
 When a player's connection is lost during a drag, the host SHALL drop the preview: the models stand where the host

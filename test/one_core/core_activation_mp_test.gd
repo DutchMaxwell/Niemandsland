@@ -335,7 +335,7 @@ const SENDER_PEER := 7
 ## This table's units as the other table's check names them, the check built from them as they stand now.
 func _check_of(units: Array, round_no := 1, retry := 0) -> Dictionary:
 	return {"unit": (units[0] as GameUnit).unit_id, "units": units.map(func(gu: GameUnit) -> String: return gu.unit_id),
-		"round": round_no, "digest": CoreActivation.digest(units), "rows": CoreActivation.rows(units), "retry": retry}
+		"round": round_no, "digest": CoreActivation.digest(units), "rows": CoreActivation.rows(units), "joins": CoreActivation.joins(_main), "retry": retry}
 
 
 func _receive(check: Dictionary) -> void:
@@ -603,27 +603,40 @@ func _block(uname: String, x_in: float) -> GameUnit:
 	return u
 
 
-## The Hero stands with `host`, on its tray when it has one, or on their own (null) beside the others.
-func _hero_with(hero: GameUnit, host: GameUnit) -> void:
+## Every Hero of `where` stands with their unit, on its tray when it has one, or on their own (null) beside the others.
+func _heroes_with(where: Dictionary) -> void:
 	for u: GameUnit in _main.opr_army_manager.get_all_game_units():
 		u.unit_properties["attached_heroes"] = []
-	hero.unit_properties["attached_to"] = null
-	if host != null:
-		EquipmentDistributor.attach_hero_to_unit(hero, host)
+		u.unit_properties["attached_to"] = null
+	for hero: GameUnit in where:
+		if where[hero] != null:
+			EquipmentDistributor.attach_hero_to_unit(hero, where[hero])
 	for reg: Regiment in _main.opr_army_manager.regiments.values():
 		reg.tray.reform_from_unit(reg.game_unit)
-	for i in hero.models.size() if host == null else 0:
-		var node: Node3D = (hero.models[i] as ModelInstance).node
-		node.global_position = Vector3(4.0 * IN2M, node.global_position.y, (6.0 + i * 1.2) * IN2M)
+	for hero: GameUnit in where:
+		for i in hero.models.size() if where[hero] == null else 0:
+			var node: Node3D = (hero.models[i] as ModelInstance).node
+			node.global_position = Vector3(4.0 * IN2M, node.global_position.y, (6.0 + i * 1.2) * IN2M)
 
 
 ## Only one of the two names the other: the Hero the squad, or the squad the Hero.
 func _one_sided(hero: GameUnit, squad: GameUnit, by_the_hero: bool) -> void:
-	_hero_with(hero, null)
+	_heroes_with({hero: null})
 	if by_the_hero:
 		hero.unit_properties["attached_to"] = squad
 	else:
 		squad.unit_properties["attached_heroes"] = [hero]
+
+
+## Hero and unit name each other, and nobody else names the Hero; the figures of a Hero stand on the tray of that unit.
+func _assert_with(hero: GameUnit, host: GameUnit) -> void:
+	assert_object(hero.get_attached_to()).is_same(host)
+	for u: GameUnit in _main.opr_army_manager.get_all_game_units():
+		assert_bool(u.get_attached_heroes().has(hero)).override_failure_message("%s and the list of %s" % [hero.get_name(), u.get_name()]).is_equal(u == host)
+	var reg: Regiment = _main.opr_army_manager.regiments.get(host.unit_id if host != null else "")
+	for m: ModelInstance in hero.models:
+		var tray := m.node.get_parent() as RegimentTray
+		assert_object(tray).override_failure_message("%s moves with the wrong block" % hero.get_name()).is_same(reg.tray if reg != null else null)
 
 
 ## `actor` has acted at the table that stands as `right`, and its check comes to the table that stands as `wrong`: that one
@@ -655,8 +668,7 @@ func _repaired(actor: GameUnit, right: Callable, wrong: Callable) -> Array:
 
 
 ## With the unit at one table and on their own at the other, or with another unit there: the table that ran the activation
-## wins, whether the unit acted or the Hero, once, with the line of every repair. A block takes the Hero on its tray, or lets
-## them go from it.
+## wins, whoever acted there, once, with the line of every repair. A block takes the Hero on its tray, or lets them go from it.
 func test_a_hero_with_a_unit_at_one_table_only_is_put_right(blocks: bool, right: String, wrong: String, acts: String, test_parameters := [
 		[false, "Rifles", "", "Rifles"], [false, "", "Rifles", "Rifles"], [false, "", "Rifles", "Captain"],
 		[false, "Rifles", "Pikes", "Rifles"], [false, "Pikes", "Rifles", "Rifles"], [true, "Rifles", "", "Rifles"],
@@ -669,46 +681,78 @@ func test_a_hero_with_a_unit_at_one_table_only_is_put_right(blocks: bool, right:
 		var x_in := 0.0 if called == "Rifles" else 9.0
 		by_name[called] = _block(called, x_in) if blocks else _plain(1, called, x_in)
 	var hero: GameUnit = by_name["Captain"]
-	var sent := _repaired(by_name[acts], _hero_with.bind(hero, by_name[right]), _hero_with.bind(hero, by_name[wrong]))
-	assert_object(hero.get_attached_to()).is_same(by_name[right])
-	for called: String in ["Rifles", "Pikes"]:
-		assert_array((by_name[called] as GameUnit).get_attached_heroes()).is_equal([hero] if called == right else [])
-	var tray: Node = _main.object_manager if right.is_empty() or not blocks else _main.opr_army_manager.regiments[by_name[right].unit_id].tray
-	if blocks:
-		for m: ModelInstance in hero.models:
-			assert_object(m.node.get_parent()).override_failure_message("the Captain moves with the wrong block").is_same(tray)
+	var sent := _repaired(by_name[acts], _heroes_with.bind({hero: by_name[right]}), _heroes_with.bind({hero: by_name[wrong]}))
+	_assert_with(hero, by_name[right])
 	assert_int(sent.filter(func(f: Dictionary) -> bool: return str(f["p"].get("m", "")) == "sync_log_event").size()).is_equal(1)
+	assert_int(sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "correct_joins").size()).is_equal(1)
+
+
+## Two Heroes in other places: swapped, or one with the unit that the other has left. A unit that has nothing to do with them acts.
+func test_two_heroes_in_other_places_are_put_right(blocks: bool, swapped: bool, acts: String, test_parameters := [
+		[true, true, "Guards"], [true, false, "Rifles"], [false, true, "Guards"], [true, false, "Guards"]]) -> void:
+	_room()
+	add_child(_net)
+	var by_name := {"Guards": _plain(1, "Guards", 16.0)}
+	for called: String in ["Rifles", "Pikes"]:
+		var x_in := 0.0 if called == "Rifles" else 9.0
+		by_name[called] = _block(called, x_in) if blocks else _plain(1, called, x_in)
+	var captain := _plain(1, "Captain", 4.0)
+	var major := _plain(1, "Major", 6.0)
+	var with_major: GameUnit = by_name["Rifles"] if swapped else null
+	_repaired(by_name[acts], _heroes_with.bind({captain: by_name["Pikes"], major: with_major}),
+		_heroes_with.bind({captain: by_name["Rifles"], major: by_name["Pikes"]}))
+	_assert_with(captain, by_name["Pikes"])
+	_assert_with(major, with_major)
 
 
 ## The Hero names the squad and the squad does not name them, or the other way round: both say afterwards what the winner says.
 func test_a_join_that_only_one_of_the_two_names_is_put_right(joined: bool, by_the_hero: bool, acts: String, test_parameters := [
-		[true, true, "Rifles"], [true, false, "Rifles"], [false, true, "Captain"], [false, false, "Rifles"]]) -> void:
+		[true, true, "Rifles"], [true, false, "Rifles"], [false, true, "Rifles"], [false, false, "Rifles"], [false, true, "Captain"],
+		[false, true, "Guards"], [true, false, "Guards"]]) -> void:
 	_room()
 	add_child(_net)
-	var squad := _plain(1, "Rifles", 0.0)
-	var hero := _plain(1, "Captain", 4.0)
-	_repaired(squad if acts == "Rifles" else hero, _hero_with.bind(hero, squad if joined else null), _one_sided.bind(hero, squad, by_the_hero))
-	assert_object(hero.get_attached_to()).is_same(squad if joined else null)
-	assert_array(squad.get_attached_heroes()).is_equal([hero] if joined else [])
+	var by_name := {"Rifles": _plain(1, "Rifles", 0.0), "Captain": _plain(1, "Captain", 4.0), "Guards": _plain(1, "Guards", 16.0)}
+	var hero: GameUnit = by_name["Captain"]
+	var host: GameUnit = by_name["Rifles"] if joined else null
+	_repaired(by_name[acts], _heroes_with.bind({hero: host}), _one_sided.bind(hero, by_name["Rifles"], by_the_hero))
+	_assert_with(hero, host)
 
 
-## What a repair may change ends with it: with the second check, whether it agrees or not, or with the round after.
+## This table hears a check of `squad` in whose picture the Hero is with it, and reports that it sees them elsewhere.
+func _asked_about(hero: GameUnit, squad: GameUnit) -> Dictionary:
+	var check := _check_of([squad])
+	check["joins"] = {hero.unit_id: [squad.unit_id, squad.unit_id], "nobody": [squad.unit_id, squad.unit_id]}
+	_receive(check)
+	_net.wire.clear()
+	return {"joins": check["joins"], "round": 1}
+
+
+## What a repair may change ends with it: with the second check, whether it agrees or not, or with the round.
 func test_a_late_correction_after_the_repair_changes_nothing(ended_by: String, test_parameters := [["match"], ["difference"], ["round"]]) -> void:
 	_room()
 	var squad := _plain(1, "Rifles", 0.0)
 	var hero := _plain(1, "Captain", 4.0)
-	_ask_for_a_correction(squad)
+	var told := _asked_about(hero, squad)
 	if ended_by == "round":
-		_main.opr_army_manager.advance_round()
 		_main.opr_army_manager.advance_round()
 	else:
 		var second := _check_of([squad], 1, 1)
 		squad.is_shaken = ended_by == "difference"
 		_receive(second)
-	RoundHarness.network_command(_main, "correct_unit_joins", {"unit": squad.unit_id, "joins": {"heroes": [hero.unit_id]}, "round": 1}, SENDER_PEER)
+	RoundHarness.network_command(_main, "correct_joins", told, SENDER_PEER)
 	_fix(squad, SENDER_PEER)
 	assert_array(squad.get_attached_heroes()).override_failure_message("joined after the repair was over").is_empty()
 	assert_bool(squad.is_activated).override_failure_message("activated after the repair was over").is_false()
+
+
+## The check of a round's last activation comes when this table has gone on: what it asks for then is still put right.
+func test_a_check_of_the_round_before_asks_for_its_own_repair() -> void:
+	_room()
+	var squad := _plain(1, "Rifles", 0.0)
+	var hero := _plain(1, "Captain", 4.0)
+	_main.opr_army_manager.advance_round()
+	RoundHarness.network_command(_main, "correct_joins", _asked_about(hero, squad), SENDER_PEER)
+	_assert_with(hero, squad)
 
 
 ## A Hero who has fallen, or whom both tables see in the same place, is no difference.
@@ -716,7 +760,7 @@ func test_a_hero_both_tables_agree_on_is_silent(fallen: bool, test_parameters :=
 	_room()
 	var squad := _plain(1, "Rifles", 0.0)
 	var hero := _plain(1, "Captain", 4.0)
-	_hero_with(hero, squad)
+	_heroes_with({hero: squad})
 	for m: ModelInstance in hero.models if fallen else []:
 		m.wounds_current = 0
 		m.is_alive = false
@@ -731,11 +775,9 @@ func test_an_unknown_hero_is_not_made_up_and_nobody_joins_unasked() -> void:
 	_room()
 	var squad := _plain(1, "Rifles", 0.0)
 	var hero := _plain(1, "Captain", 4.0)
-	var told := {"unit": squad.unit_id, "joins": {"heroes": [hero.unit_id, "nobody"]}, "round": 1}
-	RoundHarness.network_command(_main, "correct_unit_joins", told, SENDER_PEER)
+	RoundHarness.network_command(_main, "correct_joins", {"joins": {hero.unit_id: [squad.unit_id, squad.unit_id]}, "round": 1}, SENDER_PEER)
 	assert_array(squad.get_attached_heroes()).override_failure_message("nobody asked for it").is_empty()
-	_ask_for_a_correction(squad)
-	RoundHarness.network_command(_main, "correct_unit_joins", told, SENDER_PEER)
+	RoundHarness.network_command(_main, "correct_joins", _asked_about(hero, squad), SENDER_PEER)
 	assert_array(squad.get_attached_heroes()).is_equal([hero])
 
 
