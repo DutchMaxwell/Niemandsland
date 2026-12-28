@@ -536,7 +536,7 @@ func is_eligible(unit) -> bool:
 	var host := u.get_attached_to() as GameUnit
 	var ride := army_manager.ride_of(u) if army_manager != null else null
 	return CoreActivation.rules_core().live_unit_eligible(u.is_activated, u.get_alive_count(),
-		host.get_alive_count() if host != null else -1, waits_in_reserve(u),
+		host.get_alive_count() if host != null else -1, waits_in_reserve(u) or on_army_tray(u, army_manager),
 		unit_in_reserve(ride) if ride != null else null, int(u.unit_properties.get("player_id", 0)) == ai_slot)
 
 
@@ -588,9 +588,33 @@ static func is_passenger(u: GameUnit) -> bool:
 	return host != null and not str(host.unit_properties.get("embarked_in", "")).is_empty()
 
 
-## Not on the table: held in reserve or inside a transport.
+## Not on the table: held in reserve, inside a transport, or still standing on an army tray while in play.
 static func off_field(u: GameUnit) -> bool:
-	return is_passenger(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u))
+	return is_passenger(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u)) or on_army_tray(u)
+
+
+## True while the battle is in PLAYING phase and every living model of `u` stands on an army tray.
+## A unit dragged past the table edge (not on a tray) stays on the field.
+static func on_army_tray(u: GameUnit, army: OPRArmyManager = null) -> bool:
+	if u == null or is_passenger(u) or waits_in_reserve(u):
+		return false
+	var living: Array = u.get_alive_models()
+	if living.is_empty():
+		return false
+	if army == null:
+		var p: Node = (living[0] as ModelInstance).node if living[0] is ModelInstance else null
+		while p != null and is_instance_valid(p) and not (p.get("opr_army_manager") is OPRArmyManager):
+			p = p.get_parent()
+		army = p.get("opr_army_manager") as OPRArmyManager if p != null and is_instance_valid(p) else null
+	if army == null or army.is_deployment_phase() or army.army_trays.is_empty():
+		return false
+	return living.all(func(m: ModelInstance) -> bool:
+		return m.node != null and is_instance_valid(m.node) and army.army_trays.values().any(func(t: Variant) -> bool:
+			if not (t is Node3D and is_instance_valid(t) and (t as Node3D).has_meta("tray_size")):
+				return false
+			var sz: Vector2 = (t as Node3D).get_meta("tray_size")
+			var d: Vector3 = m.node.global_position - (t as Node3D).global_position
+			return absf(d.x) <= sz.x * 0.5 and absf(d.z) <= sz.y * 0.5))
 
 
 ## The reserve mark sits on the unit that arrives. A Hero joined to it waits with it (GF Core Rules 3.6.1 p.2, Hero).

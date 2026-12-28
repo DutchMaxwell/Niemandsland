@@ -1182,6 +1182,12 @@ func _dismiss_transition_overlay() -> void:
 func _run_solo_ai_turn() -> void:
 	if save_manager != null and save_manager.is_restore_in_flight():   # half a table stands while a game loads
 		return
+	if network_manager != null and network_manager.is_multiplayer_active():
+		if not _turn_is_host():
+			return
+		if opr_army_manager != null and opr_army_manager.is_deployment_phase():
+			_solo_show_toast("Finish the current deployment step first.")
+			return
 	# F11 is a FOURTH door into play, and it is player-facing — the import dialog and the Solo panel both
 	# advertise it. Ungated it was the worst of them: _solo_ensure_playing_phase() below deploys the AI's
 	# remainder and flips to PLAYING, and then the whole AI side runs at once against a human army that
@@ -1576,7 +1582,7 @@ func _solo_run_redeployment(opener: int = 0) -> void:
 	# The roll-off winner is a FACT: the both-AI launcher hands it as `opener`, the guided deployment keeps it in its FSM.
 	# The rules core names the side that places the first Re-Deployment unit from it (`NmlCore.redeploy_first_side`).
 	var winner: int = opener if opener == 1 or opener == 2 \
-		else (solo_controller.ai_slot if bool(_solo_deploy_fsm.get("winner_is_ai", true)) else solo_controller.human_slot)
+		else (side_for_slot(solo_controller.ai_slot) if bool(_solo_deploy_fsm.get("winner_is_ai", true)) else side_for_slot(solo_controller.human_slot))
 	var first := int((ClassDB.instantiate("NmlCore") as Object).call("redeploy_first_side", winner))
 	for r in solo_controller.redeployment_pass(first):
 		var rd := r as Dictionary
@@ -1611,7 +1617,11 @@ func _solo_begin_rapid_ambush_round_one() -> void:
 	if _solo_rapid_round_one_done or solo_controller == null or solo_ai_slots.is_empty():
 		return
 	_solo_rapid_round_one_done = true
-	var held := {solo_controller.ai_slot: _arrival_ai_held(), solo_controller.human_slot: solo_controller.human_reserve_units()}
+	var human_held: Array = _deploy_human_units().filter(func(u: Variant) -> bool:
+		var gu := u as GameUnit
+		return gu != null and not SoloController.unit_gone(gu) and SoloController.unit_in_reserve(gu)) if is_coop_table() \
+		else solo_controller.human_reserve_units()
+	var held := {solo_controller.ai_slot: _arrival_ai_held(), solo_controller.human_slot: human_held}
 	if int(_arrival_ask(1, solo_controller.ai_slot, 0, held, {}).get("slot", 0)) == 0:
 		return   # no Rapid Ambush on either side — no beat and no log noise
 	# B12 alternation opener: "starting with the player that activates next" — round 1's first turn
@@ -5128,7 +5138,13 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 		var reserve_names := solo_controller.ambush_reserve.map(AuraPicks.display_name)
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"AI Ambush reserve (stays on the tray until it arrives): %s" % ", ".join(reserve_names), true)
-	var set_aside: Array = solo_controller.set_aside_human_ambush()
+	var set_aside: Array = SoloController.set_aside_ambush(opr_army_manager, _deploy_human_units(),
+		func(_gu: GameUnit) -> bool: return false)
+	if _online_ai_room() and _turn_is_host():
+		for gu in solo_controller.ambush_reserve:
+			network_manager.broadcast_unit_visible(gu as GameUnit, true)
+		for gu in set_aside:
+			network_manager.broadcast_unit_visible(gu as GameUnit, true)
 	if not set_aside.is_empty() and battle_log != null:
 		var aside_names := set_aside.map(AuraPicks.display_name)
 		battle_log.log_event(BattleLog.Category.GENERAL,
@@ -5137,7 +5153,7 @@ func _solo_deploy_begin_side(ai_edge: Variant) -> void:
 	# The player's SCOUT units are set aside for the scout phase (p.14: "May be set aside before
 	# deployment. After all other units are deployed …") — named so he keeps them on the tray.
 	var human_scouts: PackedStringArray = []   # the core picks them (deploy_side_units): alive, Scout, unjoined, not held
-	for gu in solo_controller.scouts_set_aside(opr_army_manager.get_game_units_for_player(solo_controller.human_slot)):
+	for gu in solo_controller.scouts_set_aside(_deploy_human_units()):
 		human_scouts.append((gu as GameUnit).get_name())
 	if not human_scouts.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
@@ -5414,11 +5430,24 @@ func _solo_phase_gates(entry: Array, slot: int) -> Dictionary:
 	return _solo_deploy_gates_for(slot)
 
 
+## All units belonging to the human side during guided deployment (all human seats in co-op, else human_slot).
+func _deploy_human_units() -> Array:
+	if opr_army_manager == null or solo_controller == null:
+		return []
+	if not is_coop_table():
+		return opr_army_manager.get_game_units_for_player(solo_controller.human_slot)
+	var out: Array = []
+	for u in opr_army_manager.get_all_game_units():
+		var gu := u as GameUnit
+		if gu != null and side_for_slot(unit_owner_slot(gu.unit_properties)) == 1:
+			out.append(gu)
+	return out
+
+
 ## The human's main-phase units: the core's main stage (`deploy_side_units` "main": alive, not joined, not a Scout,
 ## not held in reserve).
 func _solo_human_main_units() -> Array:
-	return SoloController.main_stage_units(opr_army_manager,
-		opr_army_manager.get_game_units_for_player(solo_controller.human_slot))
+	return SoloController.main_stage_units(opr_army_manager, _deploy_human_units())
 
 
 ## D7a: a human placement outside the phase's zone ("" = fine); `judged` = its Vanguard placement counts, and a refusal is logged.
@@ -5539,7 +5568,7 @@ func _solo_deploy_presence() -> Dictionary:
 		_solo_deploy_fsm["human_placed"] = {}
 	var seen: Dictionary = _solo_deploy_fsm["human_placed"]
 	var trect := _table_rect()
-	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
+	for u in _deploy_human_units():
 		var gu := u as GameUnit
 		if gu == null or gu.is_destroyed() or seen.has(gu.unit_id):
 			continue
@@ -5573,6 +5602,8 @@ func _solo_deploy_newly_placed_human() -> Array:
 			# sit outside the table rect). The AI's always-ambush stays mandatory per the
 			# official solo AI rules; human scouts are held by advice only, not this flag.
 			gu.unit_properties["ambush_reserve"] = false
+			if _online_ai_room() and _turn_is_host():
+				network_manager.broadcast_unit_visible(gu, true)
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL,
 					"%s deploys normally — Ambush not used (%s: 'may be set aside')." % [gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], false)
@@ -5655,10 +5686,13 @@ func _solo_log_scout_deployment() -> void:
 ## The human's own main and Scout units count as one left until he says he is out: his tray is his to judge.
 func _solo_deploy_ask(last: int) -> Dictionary:
 	var f := _solo_deploy_fsm
-	var ai: int = solo_controller.ai_slot - 1
-	var hu: int = 1 - ai
+	var ai_side: int = 1 if solo_controller.ai_slot == 1 else 2
+	var hu_side: int = 3 - ai_side
+	var ai: int = ai_side - 1
+	var hu: int = hu_side - 1
+	var last_side: Variant = null if last <= 0 else (ai_side if last == solo_controller.ai_slot else hu_side)
 	var scout := str(f.get("phase", "main")) == "scout"
-	var q := {"first": ai + 1 if bool(f.get("winner_is_ai", false)) else hu + 1, "last": last if last > 0 else null,
+	var q := {"first": ai_side if bool(f.get("winner_is_ai", false)) else hu_side, "last": last_side,
 		"stage": "scout" if scout else ("phase" if f.has("phases") else "main"), "phase_i": int(f.get("phase_i", 0)),
 		"phase_done": int(f.get("phase_done", 0)), "phases": [], "main_total": [1, 1], "main_placed": [0, 0],
 		"scouts_total": [1, 1], "out": [false, false], "scouts_out": [false, false], "reserve": [false, false]}
@@ -5669,14 +5703,15 @@ func _solo_deploy_ask(last: int) -> Dictionary:
 	q["scouts_out"][hu] = bool(f.get("human_out", false)) and scout
 	if f.has("phases"):
 		for p in f["phases"]:
-			q["phases"].append([int(SoloController.mission_roles[str((p as Array)[0])]) - 1, str((p as Array)[1])])
+			var role_slot: int = int(SoloController.mission_roles[str((p as Array)[0])])
+			q["phases"].append([(ai_side if role_slot == solo_controller.ai_slot else hu_side) - 1, str((p as Array)[1])])
 		q["main_total"] = [0, 0]
 		q["main_total"][ai] = solo_controller.deploy_main_total()
 		q["main_total"][hu] = _solo_human_main_units().size()
-		for k in 2:
-			q["main_placed"][k] = int((f["phase_placed"] as Dictionary).get(k + 1, 0))
+		q["main_placed"][ai] = int((f["phase_placed"] as Dictionary).get(solo_controller.ai_slot, 0))
+		q["main_placed"][hu] = int((f["phase_placed"] as Dictionary).get(solo_controller.human_slot, 0))
 		for slot in _solo_reserve_slots(_solo_reserve_cfg()):
-			q["reserve"][int(slot) - 1] = true
+			q["reserve"][(ai_side if int(slot) == solo_controller.ai_slot else hu_side) - 1] = true
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("deploy_turn", JSON.stringify(q))
 	if step.is_empty():   # fail closed: the deployment waits rather than guessing a turn
@@ -5688,7 +5723,8 @@ func _solo_deploy_ask(last: int) -> Dictionary:
 func _solo_deploy_follow(step: Dictionary) -> bool:
 	var f := _solo_deploy_fsm
 	var stage := str(step["stage"])
-	var ai_named: bool = int(step["slot"]) == solo_controller.ai_slot
+	var ai_side: int = 1 if solo_controller.ai_slot == 1 else 2
+	var ai_named: bool = int(step["slot"]) == ai_side
 	for j in step["skipped"]:   # adapter: the table side (zone, gates, log line) of a phase the core passed
 		_solo_phase_start(int(j), 0)
 	if f.has("phases") and (stage == "phase" or stage == "tail"):
@@ -5704,7 +5740,8 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 		f["human_turn"] = false
 		_solo_mission_reserves_set_aside()
 		for slot in [1, 2]:   # adapter: WHICH units is the table's (the human's choice, the AI's pick); the COUNT is the core's
-			var aside := opr_army_manager.get_game_units_for_player(slot).filter(func(u: Variant) -> bool:
+			var side_units: Array = opr_army_manager.get_game_units_for_player(solo_controller.ai_slot) if slot == ai_side else _deploy_human_units()
+			var aside := side_units.filter(func(u: Variant) -> bool:
 				return u is GameUnit and bool((u as GameUnit).unit_properties.get("mission_reserve", false))).size()
 			if aside != int(step["reserved_%d" % slot]):
 				push_error("D6 reserve count: P%d set %d unit(s) aside, the core reserved %d" % [slot, aside, int(step["reserved_%d" % slot])])
@@ -5753,18 +5790,44 @@ func _solo_deploy_done_tail() -> void:
 			return
 		_solo_deploy_fsm["phase"] = "done"
 		_solo_deploy_ui_hide()
+		if network_manager != null and network_manager.is_multiplayer_active():
+			if not network_manager.is_local_ready():
+				network_manager.set_local_ready(true)
+				_update_game_phase_ui()
+			return
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL, "Deployment complete — the battle begins", true)
 		_solo_ensure_playing_phase()
-		# GF v3.5.1 p.7: "the player that won the deployment roll-off takes the first turn."
-		if bool(_solo_deploy_fsm.get("winner_is_ai", false)):
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.GENERAL,
-					"NACHTMAHR won the roll-off — it takes the first turn", true)
-			_solo_pending_replies = maxi(_solo_pending_replies, 1)
-			_solo_pump()
-		elif _solo_open_for_nobody():
-			_solo_pump()
+		_solo_begin_opening_turn()
+
+
+func _solo_begin_opening_turn() -> void:
+	# GF v3.5.1 p.7: "the player that won the deployment roll-off takes the first turn."
+	if bool(_solo_deploy_fsm.get("winner_is_ai", false)):
+		if battle_log != null:
+			_log_rule_event(BattleLog.Category.GENERAL,
+				"NACHTMAHR won the roll-off — it takes the first turn", true)
+		_solo_pending_replies = maxi(_solo_pending_replies, 1)
+		_solo_pump()
+	elif _solo_open_for_nobody():
+		_solo_pump()
+
+
+func _solo_finish_online_ai_start() -> void:
+	_ensure_solo_controller()
+	if _solo_deploy_fsm.get("phase", "") == "done" and battle_log != null:
+		_log_rule_event(BattleLog.Category.GENERAL, "Deployment complete — the battle begins", true)
+	_solo_log_scout_deployment()
+	sync_scout_phase_overlay()
+	_solo_run_redeployment()
+	if SoloController.opening_growth_after_arrivals():
+		_solo_growth_one_owed = true
+	else:
+		_solo_growth_round_one()
+	_solo_begin_rapid_ambush_round_one()
+	if not _solo_ai_busy:
+		_solo_growth_round_one_owed()
+	_solo_begin_opening_turn()
 
 
 ## A player who won the roll-off with every unit in reserve cannot go first, so the computer plays. True when it is up to the pump.
@@ -17330,10 +17393,22 @@ func _solo_request_ai_seat(pressed: bool, player_id: int) -> bool:
 	return true
 
 
+func _reset_ready_on_seat_change() -> void:
+	if opr_army_manager == null or not opr_army_manager.is_deployment_phase():
+		return
+	var voted: Array = network_manager._ready_by_slot.keys().filter(func(s: Variant) -> bool:
+		return bool(network_manager._ready_by_slot[s]) and (int(s) == 1 or network_manager.slot_to_peer.has(int(s))))
+	network_manager._ready_by_slot.clear()
+	if not voted.is_empty():
+		network_manager._take_back_ready(voted)
+	_update_game_phase_ui()
+
+
 ## Host-authoritative push of computer seats and co-op state to every peer.
 func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
 	if not _is_host_online():
 		return
+	_reset_ready_on_seat_change()
 	var payload := {"slots": ai_slots_sync_payload(solo_ai_slots), "coop": solo_coop_table}
 	if drop_mission:
 		payload["drop_mission"] = true
@@ -19976,6 +20051,8 @@ func _on_remote_game_phase_changed(phase: int) -> void:
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				"Multiplayer is Automatic play — the game rolls and applies the rules it models" if auto_mp
 				else "Multiplayer is manual play — no automation drives the turns; alternate activations like at a real table", true)
+		if _online_ai_room() and _turn_is_host():
+			_solo_finish_online_ai_start()
 
 
 ## The distinct faction ids on the table (lists and loose units), sorted, for the relay's game log;

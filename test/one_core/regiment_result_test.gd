@@ -37,7 +37,7 @@ func _deploy(early_pick := false, joined := false, hero_mm := 0) -> void:
 	await _am.spawn_army(army)
 	_unit = _am.unit_to_game_unit[army.units[1 if joined else 0]]
 	_reg = _am.regiments[_unit.unit_id]
-	await _drag(_unit.models[2].node)
+	await _drag(_unit.models[2].node, Vector3.ZERO)
 	SoloHarness.start(_main, [1, 2], 2)
 	_am.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_am.current_round = 4
