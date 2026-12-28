@@ -515,28 +515,115 @@ func test_next_round_before_244_does_not_wait_for_the_pending_morale() -> void:
 	await _until("the round does not advance", func() -> bool: return _t.main.opr_army_manager.current_round == 2)
 
 
-func _online_pending_case(leave: bool, marked: bool) -> void:
+func _solo_danger_roll(dice: Array, models: int) -> void:
+	await _table("S", "gf", ["Hit & Run"], models, 1, {}, 12.0, 244)
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		if u != _runner:
+			u.is_activated = true
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	await _t.walk(_runner, 0.0, 4.0, CoreActivation.CAP_ADVANCE)
+	assert_bool(SkirmishTable.next_dice(_t.main, dice)).is_true()
+	assert_bool(await CoreActivation.ground_test(_t.main, _runner)).override_failure_message(_said()).is_true()
+	SoloHarness.hold_ai_reply(_t.main, true)
+
+
+func _next_round_goes_on() -> void:
+	SoloHarness.hold_ai_reply(_t.main, false)
+	assert_bool(CoreActivation.next_round_morale_hold(_t.main)).override_failure_message("Next Round is held for a test that is not due").is_false()
+	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable").is_true()
+	await _until("the round does not advance", func() -> bool: return _t.main.opr_army_manager.current_round == 2)
+
+
+## A Dangerous roll that wounds nobody keeps its pending snapshot, but the core says no test is due: Next Round goes on.
+func test_a_unit_that_rolled_no_one_is_not_held() -> void:
+	await _solo_danger_roll([0, 0, 0], 3)
+	assert_int(_lost()).override_failure_message(_said()).is_equal(0)
+	await _next_round_goes_on()
+
+
+## Five models that lost one are still above half: the core says no test is due and Next Round goes on.
+func test_five_models_that_lost_one_are_not_held() -> void:
+	await _solo_danger_roll([1, 0, 0, 0, 0], 5)
+	assert_int(_runner.get_alive_count()).override_failure_message(_said()).is_equal(4)
+	assert_int(_lost()).override_failure_message(_said()).is_equal(1)
+	await _next_round_goes_on()
+
+
+func _fought_charge_table(rules: Array, danger_z := 0.0) -> void:
+	await _table("H", "gf", rules, 3, 1, BLADE, 6.0 + BASE_IN, 244)
+	if danger_z != 0.0:
+		_mine(1.5, danger_z - 1.5)
+		_mine(4.5, danger_z - 1.5)
+	else:
+		for m: ModelInstance in _runner.models + _guard.models:
+			m.node.global_position.z += 2.0 * INCH   # any Dash reaches the mines
+	(_guard.source_data as OPRApiClient.OPRUnit).weapons.clear()   # it cannot strike back
+	assert_bool(await _t.start(_runner)).override_failure_message(_said()).is_true()
+	if danger_z != 0.0:
+		_runner.unit_properties["reanimated_round"] = _t.main.opr_army_manager.current_round
+	await _t.walk(_runner, 6.0, 0.0, CoreActivation.CAP_CHARGE)
+
+
+## A unit that fought and then loses a model on its Dash is spent; its mark leaves with the End, so Next Round goes on.
+func test_next_round_goes_on_after_a_fought_units_dash_wound() -> void:
+	await _fought_charge_table(["Dash"])
+	_t.main.seed_tray_rng(1)
+	_t.aim(_runner, _guard, true)
+	await _until("no Dash", func() -> bool: return _t.count("Dash: Runner rolled") == 1)
+	await _drag(1.0)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 1, 0])).is_true()
+	assert_bool(await _t.press(_runner, "End activation")).override_failure_message(_said()).is_true()
+	await _over()
+	assert_int(_runner.get_alive_count()).override_failure_message("the dice of this case have two 1s:\n" + _said()).is_equal(1)
+	assert_array(_t.lines.filter(func(l: String) -> bool: return l.contains("morale") and l.contains("Runner"))).override_failure_message(_said()).is_empty()
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("the spent unit kept its pending mark").is_true()
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		u.is_activated = true
+	await _next_round_goes_on()
+
+
+## A charge through Dangerous ground takes a wound before the fight; the End clears that older mark, so Next Round goes on.
+func test_next_round_goes_on_after_a_fought_charge_through_dangerous_ground() -> void:
+	await _fought_charge_table(["Dash"], 1.5)
+	assert_bool(SkirmishTable.next_dice(_t.main, [1, 0, 0])).is_true()
+	_t.main.seed_tray_rng(1)
+	_t.aim(_runner, _guard, true)
+	await _until("no Dash", func() -> bool: return _t.count("Dash: Runner rolled") == 1)
+	assert_int(_runner.get_alive_count()).override_failure_message("the charge's test wounds one model:\n" + _said()).is_equal(2)
+	assert_bool(await _t.press(_runner, "End activation")).override_failure_message(_said()).is_true()
+	await _over()
+	assert_bool(JOURNAL.dangerous_pending(_runner, 1).is_empty()).override_failure_message("the spent unit kept its older pending mark").is_true()
+	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
+		u.is_activated = true
+	await _next_round_goes_on()
+
+
+func _online_pending_case(leave: bool, marked: bool, spent := false) -> void:
 	await _table("O", "gf", [], 1, 3, {}, 12.0, 244)
 	_t.seat_guest(20.0)
 	for u: GameUnit in _t.main.opr_army_manager.get_all_game_units():
-		u.is_activated = true
+		u.is_activated = u != _guard or spent or leave or not marked
 	if marked:
-		JOURNAL.note_dangerous_pending(_t.main, _guard, 1, [2, 2], true)
+		_guard.models[0].wounds_current = 8
+		JOURNAL.note_dangerous_pending(_t.main, _guard, 1, [1, 18], true)
 	if leave:
 		_t.guest_leaves()
 		await _t.runner.simulate_frames(2)
-	assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable").is_true()
 
 
-## Online host: a seated guest's synced pending mark holds; an absent owner or no mark does not.
-func test_next_round_holds_a_guest_units_pending_morale(leave: bool, marked: bool, test_parameters := [
-		[false, true], [true, true], [false, false]]) -> void:
-	await _online_pending_case(leave, marked)
-	if marked and not leave:
+## Online host: a seated guest's open activation with a due test holds; an absent owner, no mark or a spent unit does not.
+func test_next_round_holds_a_guest_units_pending_morale(leave: bool, marked: bool, spent: bool, test_parameters := [
+		[false, true, false], [true, true, false], [false, false, false], [false, true, true]]) -> void:
+	await _online_pending_case(leave, marked, spent)
+	var held := CoreActivation.next_round_morale_hold(_t.main)
+	if marked and not leave and not spent:
+		assert_bool(held).override_failure_message(_said()).is_true()
 		assert_int(_t.main.opr_army_manager.current_round).override_failure_message(_said()).is_equal(1)
 		assert_bool(JOURNAL.dangerous_pending(_guard, 1).is_empty()).is_false()
 		assert_bool(_t.toast_shows("End the activation of Guard first: a Morale Test is due.")).override_failure_message(_said()).is_true()
 	else:
+		assert_bool(held).override_failure_message("a spent, absent or unmarked unit holds Next Round").is_false()
+		assert_bool(await _t.confirm_next_round()).override_failure_message("Next Round is unavailable").is_true()
 		await _until("the round does not advance", func() -> bool: return _t.main.opr_army_manager.current_round == 2)
 
 

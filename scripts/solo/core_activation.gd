@@ -4703,6 +4703,8 @@ static func close_session(main, unit_id: String, over := true) -> void:
 	if not _sessions.has(unit_id):
 		return
 	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(unit_id) if over and main != null else null
+	if gu != null:
+		_JOURNAL.clear_dangerous_pending(main, gu)
 	if gu != null and gu.is_activated:
 		_ended[unit_id] = [main.opr_army_manager.current_round, _sessions[unit_id].get("told", 0), _sessions[unit_id].get("table", [])]
 	elif over:
@@ -5570,25 +5572,40 @@ static func result_pending(main, drag: GameUnit = null) -> bool:
 
 
 ## From epoch 244 a human-owned unit with a synced pending Dangerous-wound Morale Test holds Next Round. An AI-owned
-## unit, a dead unit, or one whose owner has left the table does not hold it.
+## unit, a dead or spent unit, one whose owner has left the table, or one whose wounds owe no test does not hold it.
 static func next_round_morale_hold(main) -> bool:
 	if not _defer_dangerous_morale() or main == null or main.opr_army_manager == null:
 		return false
 	var round_no := int(main.opr_army_manager.current_round)
 	for raw in main.opr_army_manager.get_all_game_units():
 		var gu := raw as GameUnit
-		if gu == null or SoloController.unit_gone(gu) or _JOURNAL.dangerous_pending(gu, round_no).is_empty():
+		if gu == null or gu.is_activated or SoloController.unit_gone(gu):
+			continue
+		var pending: Dictionary = _JOURNAL.dangerous_pending(gu, round_no)
+		if pending.is_empty():
 			continue
 		if main._solo_is_ai_unit(gu):
 			continue
 		var owner := int(gu.unit_properties.get("player_id", 0))
 		var seated: bool = main._solo_i_own_unit(gu) \
 			or (main.network_manager != null and main.network_manager.slot_has_human_peer(owner))
-		if not seated:
+		if not seated or not _wound_morale_due(main, gu, pending["before"] as Array):
 			continue
 		main._show_toast("End the activation of %s first: a Morale Test is due." % gu.get_name())
 		return true
 	return false
+
+
+## Whether the core says the pending before snapshot owes a Morale Test on the board as it stands (no die supplied).
+static func _wound_morale_due(main, gu: GameUnit, before: Array) -> bool:
+	var cap: Dictionary = main._solo_capture_for_morale(gu)
+	var core: Object = cap["core"]
+	var h := int(cap["h"])
+	if core == null or h == 0:
+		return false
+	var r: Dictionary = core.step_wound_morale(h, gu.unit_id, _wound_morale_opts(main, gu, int(before[0]), int(before[1])), [])
+	core.release(h)
+	return bool(r.get("triggered", false))
 
 
 ## Rules 3.6 p.10 melee tally: the acting unit's combined wounds (its models and joined heroes) at its activation start, the FACT
@@ -6092,7 +6109,8 @@ static func _close_last_move(main, gu: GameUnit) -> bool:
 static func late_ground_test(main, gu: GameUnit, notes: Dictionary, dice: int, opts := {}) -> void:
 	var had := [SoloController.combined_alive(gu), main._solo_unit_wounds_now(gu)]
 	var r := await run_dangerous(main, gu, dice, opts)
-	if int(r.get("wounds_landed", 0)) > 0 and not notes.has("late_before") and not notes.has("morale_taken"):
+	if int(r.get("wounds_landed", 0)) > 0 and not notes.has("late_before") and not notes.has("morale_taken") \
+			and not notes.has("fought"):
 		notes["late_before"] = had
 		if _defer_dangerous_morale() and main.opr_army_manager != null and _sessions.has(gu.unit_id) \
 				and is_same(notes, _sessions[gu.unit_id]):
@@ -8239,16 +8257,22 @@ static func _run_surprise(main, unit: GameUnit, pending: Dictionary) -> Dictiona
 	return r
 
 
-## Deferred wound-triggered morale check routed exclusively through `NmlCore.step_wound_morale`.
-static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
-	if unit == null: return {}
+## Core options of the deferred wound-triggered morale check, shared by the roll and the due question.
+static func _wound_morale_opts(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
 	var ai: bool = main._solo_is_ai_unit(unit)
-	var r: Dictionary = await _await_result("morale test", _step_effect.bind(main, unit, false, {
+	return {
 		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
 		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit).is_empty(),
 		"land": true, "human_owner": not morale_wound_probes(main, unit).is_empty(),
-	}, str(opts.get("owner", main._roller_label(unit)))))
+	}
+
+
+## Deferred wound-triggered morale check routed exclusively through `NmlCore.step_wound_morale`.
+static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
+	if unit == null: return {}
+	var r: Dictionary = await _await_result("morale test", _step_effect.bind(main, unit, false,
+		_wound_morale_opts(main, unit, alive_before, wounds_before, opts), str(opts.get("owner", main._roller_label(unit)))))
 	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
 	return r
