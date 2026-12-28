@@ -202,6 +202,28 @@ fn a_wood_under_the_strider_alone_costs_nobody_an_inch() {
     }
 }
 
+/// A line of five, the Hero at its right end. A corner of a wood reaches into the way of the outer model that has no Strider, and the model
+/// at the other end starts in a small wood. The one steps past the corner, the other's wood holds nobody, and all rush twelve inches.
+/// Where nobody has Strider the small wood holds them all to six.
+#[test]
+fn the_held_one_steps_past_the_corner_of_a_wood() {
+    for (squad, hero, reach) in [(STRIDER, NONE, 12.0), (NONE, STRIDER, 12.0), (NONE, NONE, 6.0)] {
+        let mut st = unit(squad, hero, NEW).0;
+        let (at, side) = (|x: f64| [x * IN2M, 0.0, 0.0], if hero.is_empty() { 1.0 } else { -1.0 });
+        // the one without Strider has room to step aside
+        let ends = if side > 0.0 { [-3.0, 3.7] } else { [-3.7, 3.0] };
+        (st.positions[0], st.positions[1]) = ([ends[0], -1.5, 0.0, 1.5].map(at).to_vec(), vec![at(ends[1])]);
+        (st.alive[0], st.wounds[0]) = (4, vec![1; 4]);
+        (Rc::make_mut(&mut st.radii)[0], Rc::make_mut(&mut st.radii)[1]) = (vec![0.016; 4], vec![0.016]);
+        let wood = |x: f64, z: f64, he: [f64; 2]| crate::terrain::Obb { c: [side * x * IN2M, z * IN2M], he: he.map(|h| h * IN2M), yaw: 0.0, kind: FOREST, slabs: vec![] };
+        let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+        let woods = Terrain::build(&crate::terrain::PlainTerrain { sandbox: vec![wood(5.5, 5.0, [1.5, 1.0]), wood(-3.0, 0.0, [0.7, 0.7])], cell_params, ..Default::default() });
+        let land = MoveRules { rules_epoch: NEW }.plain_move(&st, &woods, 0, [0.0, 0.0, (14.0 * IN2M) as f32], 12.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a move");
+        let gone: Vec<f64> = land.end.iter().map(|e| f64::from(e[2]) / IN2M).collect();
+        assert!(gone.iter().all(|g| (reach - 0.5..reach + 0.01).contains(g)) && land.arc_in < reach + 0.01, "squad {squad:?}, Hero {hero:?}: {gone:?}");
+    }
+}
+
 /// A straggler of a squad with Strider walks back to the others while the Hero on foot stands in a wood. He holds them to six inches as soon
 /// as he has to walk in it himself, not by standing there.
 #[test]
