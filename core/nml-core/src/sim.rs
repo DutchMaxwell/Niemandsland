@@ -4710,8 +4710,8 @@ pub(crate) fn teleport_beat(
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
     let board = match cover { Cover::Board(t) => Some(t), _ => None };
     let charged = action.charge.as_deref().filter(|_| action.kind == CHARGE).and_then(|k| next.roster.index.get(k).copied());
-    let barred = if stranger { Some(NOT_HIS) }
-        else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
+    let barred = if stranger { Some(NOT_HIS.to_string()) }
+        else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable".into()) }
         else { crate::placement::barred(next, si, &chain, [dx, dz], charged, board, seams.rules_epoch) };
     if let Some(why) = barred {
         let line = format!("{name}: {rule} keeps its position - {why}");

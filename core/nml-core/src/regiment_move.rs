@@ -837,6 +837,34 @@ fn closer(state: &State, u: usize, v: usize, ends: &[Obb]) -> bool {
     now < KEEP_OFF_IN * IN2M - SNAP_M && (stood >= KEEP_OFF_IN * IN2M - SNAP_M || now < stood - SNAP_M)
 }
 
+/// Why a block may not end at `ends` beside unit `v`: on one of its models.
+fn ends_on(state: &State, v: usize, ends: &[Obb]) -> Option<String> {
+    crate::regiment::rects_hit(ends, state, v, OVERLAP_M).then(|| format!("the block would end on {}", state.profile(v).name))
+}
+
+/// The same for the inch it keeps from `v` when it does not charge it.
+fn ends_near(state: &State, u: usize, v: usize, ends: &[Obb]) -> Option<String> {
+    let gap_in = crate::regiment::rects_gap_m(ends, state, v) / IN2M;
+    (gap_in < KEEP_OFF_IN - SNAP_M / IN2M && closer(state, u, v, ends))
+        .then(|| format!("ends {gap_in:.2}\" from {} - never within 1\" of another unit unless charging", state.profile(v).name))
+}
+
+/// Why block `u` of `state` may not be set down as `end` stands it (army books v3.6.1: Teleport, Ethereal): what a walk's end is refused for
+/// (`check`, `regiment_terrain::block_terrain`). The unit it has `charged` may be touched, never stood upon. `None` for a unit without a block.
+pub(crate) fn set_down(state: &State, end: &State, u: usize, charged: Option<usize>, board: Option<&crate::terrain::Terrain>, rules_epoch: u32) -> Option<String> {
+    block(state, u)?;
+    let (ends, unit) = (standing_rects(end, u), |v: usize| state.attached_to[v].unwrap_or(v));
+    let foe = charged.map(unit);
+    if let Some(why) = others(state, u).into_iter().find_map(|v| ends_on(state, v, &ends).or_else(|| ends_near(state, u, v, &ends).filter(|_| foe != Some(unit(v))))) {
+        return Some(why);
+    }
+    let t = board.filter(|t| t.is_valid())?;
+    let table = Obb { c: [0.0; 2], he: t.board_in().map(|v| v * t.in2m() / 2.0 + 1e-6), yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
+    if !ends.iter().all(|r| crate::regiment::obb_inside(r, &table)) { return Some(crate::placement::OFF_TABLE.into()); }
+    let seams = crate::io::Seams { rules_epoch, ..Default::default() };
+    (!crate::regiment_terrain::may_stand(end, u, seams, t)).then(|| "a model would stand on impassable terrain or on a wall".into())
+}
+
 /// The block move of regiment unit `u` (named `name`) to the end pose `to`, by `mode` within `band`: the path through
 /// `snap` and `decompose`, every model moved as one rigid frame, no base swept THROUGH another unit's models on a leg
 /// (Charge too; the pivot ignores units and terrain, and `passage` names the models that pass units), and the end clear of
@@ -880,16 +908,11 @@ pub fn check(state: &State, u: usize, name: &str, to: Pose, mode: Mode, band: im
     }
     for v in (0..state.units()).filter(|v| !members.contains(v) && state.alive[*v] > 0 && !state.positions[*v].is_empty()) {
         let other = &state.profile(v).name;
-        if crate::regiment::rects_hit(&ends, state, v, OVERLAP_M) {
-            return Err(format!("{name}: the block would end on {other}"));
-        }
+        if let Some(why) = ends_on(state, v, &ends) { return Err(format!("{name}: {why}")); }
         if let Some(m) = passage::stopped_at(state, u, v, &swept, &of) {
             return Err(if m == u { format!("{name}: a block may never move through another unit ({other})") } else { format!("{name}: {} cannot move through {other}", state.profile(m).name) });
         }
-        let gap_in = crate::regiment::rects_gap_m(&ends, state, v) / IN2M;
-        if mode != Mode::Charge && gap_in < KEEP_OFF_IN - SNAP_M / IN2M && closer(state, u, v, &ends) {
-            return Err(format!("{name}: ends {gap_in:.2}\" from {other} - never within 1\" of another unit unless charging"));
-        }
+        if let Some(why) = ends_near(state, u, v, &ends).filter(|_| mode != Mode::Charge) { return Err(format!("{name}: {why}")); }
     }
     let limit = if mode == Mode::Hold { 180 } else { 90 };
     let lines = (path.turn_rad != 0.0).then(|| format!("Pivot: {name} turns {:.0} degrees ({mode:?}: up to {limit})", path.turn_rad.abs().to_degrees()));
