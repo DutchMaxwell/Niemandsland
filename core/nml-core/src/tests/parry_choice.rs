@@ -49,7 +49,7 @@ fn sergeant_ap_profile_is_its_own_group() {
 /// its group or the first hit with that expected-loss value.
 #[test]
 fn growth_example_keeps_the_ranked_cancelled_indices() {
-    let def = Ctx { defense: 4, tough: 3, growth_fortify_ap: 1, ..Default::default() };
+    let def = Ctx { defense: 4, tough: 3, growth_fortify_ap: -1, ..Default::default() };
     let plain = blade("Blade");
     let shred = ShootProfile { name: "Shred".into(), shred: true, ..Default::default() };
     let ap1 = ShootProfile { name: "Heavy Blade".into(), ap: 1, ..Default::default() };
@@ -64,6 +64,19 @@ fn growth_example_keeps_the_ranked_cancelled_indices() {
     assert_eq!(event.recommendation, vec![0, 0, 1], "the AP(1) hit wins; the tied Shred hit is not recommended");
     assert_eq!(event.mask(&event.recommendation), vec![false, false, true], "the suggestion cancels index 2");
     assert_eq!(event.mask(&[1, 0, 0]), vec![true, false, false], "another answer takes the first hit of its group");
+    let att = ctx();
+    let same = blade("Sword");
+    let same_key = Event::new(&[hit(&att, &same, false, 0.25), hit(&att, &same, false, 0.75)], 1);
+    assert_eq!(same_key.groups.len(), 1);
+    assert_eq!(same_key.mask(&same_key.recommendation), vec![false, true], "same-key hits pick the higher value, second");
+    assert_eq!(same_key.mask(&[1]), vec![false, true], "the single valid count keeps the higher value, second");
+    let left = blade("Axe");
+    let right = ShootProfile { name: "Mace".into(), ap: 1, ..Default::default() };
+    let tie = Event::new(&[hit(&att, &left, false, 0.5), hit(&att, &right, false, 0.5)], 1);
+    assert_eq!(tie.groups.len(), 2);
+    assert_eq!(tie.recommendation, vec![1, 0], "equal values keep the earlier candidate");
+    assert_eq!(tie.mask(&tie.recommendation), vec![true, false], "the tie masks the earlier hit");
+    assert_eq!(tie.mask(&[0, 1]), vec![false, true], "another answer takes the other group");
 }
 
 /// Equal printed profiles of two different strikers stay apart; equal profiles of one striker merge despite names.
