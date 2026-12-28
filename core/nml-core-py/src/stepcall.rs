@@ -156,7 +156,7 @@ fn input_of(v: &Value) -> Option<Input> {
                         ranks: p.get("ranks").and_then(|v| v.as_u64()).and_then(|n| u8::try_from(n).ok()) })
                 }
             };
-            Input::Placed { at, trails, pose }
+            Input::Placed { at, trails, pose, free: o.get("free").and_then(Value::as_bool).unwrap_or(false) }
         }
         "cast" => Input::Cast(cast_of(o)?),
         // meleefix: the Godot seam's `consolidate` entry, field for field; `unit` is required.
@@ -318,6 +318,17 @@ mod tests {
             bad[k] = odd.clone();
             assert!(input_of(&bad).is_none(), "{k} = {odd}");
         }
+    }
+
+    /// A placement says when the players had the movement limit off; absent = it was on.
+    #[test]
+    fn a_placed_row_keeps_the_switched_off_limit() {
+        let free = |v: Value| match input_of(&v) {
+            Some(Input::Placed { free, .. }) => free,
+            other => panic!("not placed: {other:?}"),
+        };
+        assert!(free(json!({"t": "placed", "positions": [[0.0, 0.0, 0.0]], "free": true})));
+        assert!(!free(json!({"t": "placed", "positions": [[0.0, 0.0, 0.0]]})));
     }
 
     /// `paid`'s `surprise` reads as `start` when absent, so an old transcript keeps its meaning; a present flag wins.

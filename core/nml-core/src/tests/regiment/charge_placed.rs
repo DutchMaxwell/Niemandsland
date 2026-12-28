@@ -59,7 +59,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
         let at = check(st, 0, "Block", Pose { centre: [x, 0.0, z], facing_rad: yaw }, Mode::Charge, 40.0).map_or_else(|_| placed(st, [x, z], deg), |mv| mv.placed);
         let half = crate::regiment::block(st, 0).expect("a block").half_extents[1];
         let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw, ranks: None };
-        inputs.push(Input::Placed { at, trails: vec![], pose: Some(pose) });
+        inputs.push(Input::Placed { at, trails: vec![], pose: Some(pose), free: false });
     }
     inputs.push(Input::Intent { kind: CHARGE, shoot: None, charge: Some(target), split: None, no_step: true, no_defender_step: true, teleport: None });
     loop {

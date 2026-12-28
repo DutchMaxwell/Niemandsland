@@ -114,7 +114,7 @@ fn a_still_block_with_its_hero_has_not_moved_and_the_hero_s_base_counts() {
         let seams = crate::io::Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() };
         let chain: Vec<[f64; 3]> = st.positions[0].iter().chain(&st.positions[1]).copied().collect();
         let pose = BlockPose { anchor: st.regiment[0].unwrap().anchor, facing_rad: 0.0, ranks: None };
-        let inputs = [Input::Begin, Input::Placed { at: chain.clone(), trails: vec![], pose: Some(pose) },
+        let inputs = [Input::Begin, Input::Placed { at: chain.clone(), trails: vec![], pose: Some(pose), free: false },
             Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
         let ActStep::Done { state: after, .. } = step_activation(&statics, &st, "a", &board, seams, &inputs, true) else { panic!("epoch {epoch}: the step finishes") };
         assert_eq!((after.moved_round[0], after.act_moved_round[0]), (-1, -1), "epoch {epoch}: nobody moved");

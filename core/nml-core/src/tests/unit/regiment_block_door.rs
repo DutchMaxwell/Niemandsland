@@ -327,7 +327,7 @@ fn tray(st: &State, x_in: f64, z_in: f64, deg: f64) -> Vec<[f64; 3]> {
 fn step(st: &State, epoch: u32, mode: i64, at: Vec<[f64; 3]>, to: BlockPose) -> ActStep {
     let statics = vec![UnitStatic { name: "Block".into(), ..Default::default() }];
     let seams = Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() };
-    let t = [Input::Begin, Input::Placed { at, trails: vec![], pose: Some(to) },
+    let t = [Input::Begin, Input::Placed { at, trails: vec![], pose: Some(to), free: false },
         Input::Intent { kind: mode, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     step_activation(&statics, st, &st.roster.keys[0], &board(&[]), seams, &t, true)
 }
