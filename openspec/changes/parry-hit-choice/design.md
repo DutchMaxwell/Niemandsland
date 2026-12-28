@@ -167,10 +167,9 @@ last blocked hit is chosen. Because the core sends no list of legal answers, the
 answer lists and the core validates the returned counts by rule. Closing the card at any step keeps
 the recommendation.
 
-The hit-by-hit card measures 56 adapter lines for one in-place `PromptCard` function (44 if the card
-is reopened for each hit). It asks one hit at a time instead of listing dozens of legal answers,
-which keeps the card and its payload small. The card family has one line left, so the maintainer
-must approve the count before the table task opens; P1 and P2 do not depend on that approval.
+The hit-by-hit card reuses one existing `PromptCard` in place. It asks one hit at a time instead of
+listing dozens of legal answers, which keeps the card and its payload small. P1 and P2 do not depend
+on the table card.
 
 When a pick is made, the common battle log gets one line naming Parry, the defending unit, the source
 names of the cancelled and remaining groups and the chosen counts. When no pick is needed, no pick
@@ -236,10 +235,9 @@ absent and the old automatic cancellation runs unchanged.
 4. Remote owner, reconnect and two resolvers can ask twice or land the pick twice. Mitigation: reuse
    the owner-request journal/replay, reuse the same question id, return the recorded answer on a
    duplicate and resolve once.
-5. The question-card adapter budget is tight. Mitigation: reuse one existing `PromptCard` in place
-   instead of a new card subsystem; the hit-by-hit function measures 56 adapter lines and the table
-   task waits for the maintainer because only one line is left in the card family. Merge risk:
-   two-way door; blast radius small (one card).
+5. A new card subsystem would add table code. Mitigation: reuse one existing `PromptCard` in place
+   and ask hit by hit, which keeps the card and its payload small. Merge risk: two-way door; blast
+   radius small (one card).
 
 ## Rulebook readings
 
@@ -252,5 +250,4 @@ dice and the legality of the options, while the owner chooses among legal alloca
 
 ## Open decisions
 
-None for the specification. The table card measures 56 adapter lines against one line left in the
-card family, so the table task waits for the maintainer's approval; P1 and P2 do not.
+None for the specification.

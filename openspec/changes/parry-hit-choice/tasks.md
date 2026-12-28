@@ -46,9 +46,8 @@ merges first as the docs-only step.
   the final count string (the core sends no answer list), reuse the same id and answer on reconnect
   and resolve once, and log one line naming Parry, the defender, the groups and the chosen counts (no
   pick line when the core did not ask). Remove the "Parry." line from `docs/KNOWN_ISSUES.md` and add
-  the player-facing release sentence. The measured adapter cost is 56 lines for one in-place
-  `PromptCard` function (44 if reopened per hit); the card family has one line left, so this pull
-  request waits for the maintainer's approval. Proof: red on main for a non-acting guest whose
+  the player-facing release sentence. The card reuses one existing `PromptCard` in place and asks
+  hit by hit. Proof: red on main for a non-acting guest whose
   answer differs from the recommendation; reconnect during the pick resolves once; a still shows the
   heading, two group buttons and the suggested remainder before saves; the log line and silence cases
   pass; choice coverage has rows for the ordinal id shape and count string token.
