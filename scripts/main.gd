@@ -11063,6 +11063,8 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 		if str(verdict["reason"]) == "above":
 			return "%.1f\" above — melee reaches %.0f\" up (%s)" \
 				% [verdict["height_in"], CoreActivation.melee_vertical_reach(0.0, 0.0)[0], OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
+		if str(verdict["reason"]) == "out_of_range" and CoreActivation.may_name_short(attacker):
+			return CoreActivation.charge_target_refusal(self, attacker, target)   # RG-15d: the charge may end short of it
 		return "not in melee range (%.1f\" — move into base contact)" % float(verdict["gap_in"])
 	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
 
@@ -14881,6 +14883,8 @@ func _on_battle_log_dropped(moves: Array) -> void:
 		# back to the straight from→to only for a mover with no recorded path. The climb
 		# (GF p.11) travels with whichever move set the max, so the two stay paired.
 		var mv_in: float = float(mv.get("arc_in", mv.get("inches", 0.0)))
+		if node is RegimentTray and node.path_preview.get("ok", false):
+			mv_in = float(node.path_preview.spent_in)
 		if mv_in >= float(e["max_in"]):
 			e["max_in"] = mv_in
 			e["climb_in"] = float(mv.get("climb_in", 0.0))

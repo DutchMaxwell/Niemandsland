@@ -448,3 +448,21 @@ fn multiple_weapon_types_split_and_back_row_casualties() {
     assert_eq!(shot.attacked, vec![2, 3], "both distinct split targets attacked");
     assert_eq!(next.positions[2], st.positions[2][..3], "aofr shooting casualties remove from back row (slots 4, 3)");
 }
+
+/// Who Can Shoot, a unit with a joined Hero: each weapon is measured from the base that carries it. Only the Hero in
+/// range, only his weapon fires; only the unit in range, only theirs.
+#[test]
+fn a_joined_hero_and_his_unit_each_shoot_from_their_own_bases() {
+    let host = aofr_profile("a", 4, 4, 5, 1, vec![weapon("Bow", 24.0, 1, 1, 0, &[])], &[], 0, vec![vec!["Hero"]]);
+    let hero = aofr_profile("ah", 3, 4, 1, 3, vec![weapon("Sling", 24.0, 3, 1, 0, &[])], &["Hero"], 0, vec![]);
+    let foe = aofr_profile("b", 4, 4, 5, 1, vec![], &[], 0, vec![]);
+    let t = Terrain::default();
+    // attack dice as (how many, to hit): the Bow is one die on 4+, the Sling three on 3+
+    for (host_x, hero_x, want) in [(0.0, 20.0, vec![(3, 3)]), (20.0, 0.0, vec![(1, 4)]), (20.0, 20.0, vec![(1, 4), (3, 3)])] {
+        let hosts: Vec<[f64; 2]> = (0..5).map(|i| [host_x, i as f64]).collect();
+        let (st, statics) = board([host.clone(), hero.clone(), foe.clone(), empty_profile("bh")], [hosts, vec![[hero_x, 6.0]], vec![[40.0, 0.0]], vec![]], true, false);
+        let shot = shoot_on_board(&statics, &st, HOLD, &t, Seams { hero_attach: true, ..seams_now() }, Tray::seeded(7)).1;
+        let fired: Vec<_> = shot.rolls.iter().filter(|r| r.kind == "attack").map(|r| (r.count, r.target)).collect();
+        assert_eq!(fired, want, "unit at {host_x}, Hero at {hero_x}");
+    }
+}
