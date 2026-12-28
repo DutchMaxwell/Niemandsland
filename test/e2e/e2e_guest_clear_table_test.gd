@@ -98,6 +98,40 @@ func test_the_host_clears_once_for_everybody() -> void:
 	assert_int(_t.count("Clear Table: Player 1 cleared the table")).override_failure_message("who cleared the table was not logged").is_equal(1)
 
 
+## The host confirmed Clear Table while a file was still building its table: the load wins, the loaded units stand.
+func test_a_load_that_replaces_the_table_during_the_clear_leaves_the_loaded_units() -> void:
+	await _room("host")
+	assert_int(_t.main.save_manager.save_game(SAVE)).is_equal(OK)
+	var number: Array = _t.net.table_number.wire()
+	var release := [false]
+	var reached := [false]
+	var loaded := [false]
+	var real_hook: Callable = _t.main.save_manager.before_table_replaced
+	_t.main.save_manager.before_table_replaced = func() -> void:
+		reached[0] = true
+		while not release[0]:
+			await get_tree().process_frame
+		await real_hook.call()
+	_t.main.save_manager.load_completed.connect(func(_count: int) -> void: loaded[0] = true, CONNECT_ONE_SHOT)
+	SoloHarness.load_file(_t.main, SAVE)
+	for i in 120:
+		if reached[0]:
+			break
+		await get_tree().process_frame
+	assert_bool(reached[0]).override_failure_message("fixture: the load did not wait for its table").is_true()
+	await _confirm_clear()
+	assert_bool(reached[0]).override_failure_message("fixture: the load ended before the host confirmed").is_true()
+	release[0] = true
+	for i in 240:
+		if loaded[0] and not _t.main.save_manager.is_restore_in_flight():
+			break
+		await get_tree().process_frame
+	assert_bool(loaded[0]).override_failure_message("fixture: the load did not finish").is_true()
+	await E2EBoot.settle(get_tree())
+	assert_int(_units()).override_failure_message("the loaded table was cleared").is_equal(2)
+	assert_array(_t.net.table_number.wire()).is_equal([number[0], int(number[1]) + 1])
+
+
 ## The question stood open while the host replaced the table: the answer is about the old one.
 func test_a_question_about_the_old_table_clears_no_new_one() -> void:
 	await _room("host")

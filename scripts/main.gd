@@ -13674,11 +13674,15 @@ func _do_clear_all() -> void:
 	if network_manager != null and network_manager.follows_a_host():
 		guest_clear_refused()
 		return
+	var asked_on: Array = network_manager.table_number.wire()
 	if not save_manager.building_army():
 		await save_manager.restore_settled()   # let a saved game finish replacing the table
 	await TableLeaving.finish(self)
 	if network_manager != null and network_manager.follows_a_host():   # the role may have changed while waiting
 		guest_clear_refused()
+		return
+	if asked_on != network_manager.table_number.wire():
+		print("[Network] Clear Table dropped: that table is gone already")
 		return
 	_on_army_clear()
 	_end_play_on_replaced_table()   # first, while the units still stand: picks, actions and questions are about them
