@@ -10521,7 +10521,8 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 			if target == null or not _engine_enemy(attacker, target):
 				return true   # swallow the click; stay in targeting mode (a reserve unit is off-table)
 			if melee: await CoreActivation.aim_landing(self, attacker, target)
-			var verdict := _solo_validate_target(attacker, target, melee)
+			var pick_result := {}
+			var verdict := _solo_validate_target(attacker, target, melee, pick_result)
 			if verdict != "":
 				_solo_log_target_refusal(target, verdict)
 				return true
@@ -10545,7 +10546,7 @@ func _solo_targeting_input(event: InputEvent) -> bool:
 				_solo_split_declare_second(target)
 				return true
 			_solo_end_targeting()
-			_solo_split_or_attack(attacker, target, melee)
+			_solo_split_or_attack(attacker, target, melee, pick_result)
 			return true
 	return false
 
@@ -11105,26 +11106,22 @@ func _solo_log_target_refusal(target: GameUnit, verdict: String) -> void:
 ## (GF v3.5.1 p.8): the target is valid when at least ONE of the attacker's models has range + LOS.
 ## Target DOOR: the rules core decides (CoreActivation.shoot_verdict / melee_verdict); the table keeps
 ## the measuring and the exact refusal texts.
-func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) -> String:
+func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool, pick_result := {}) -> String:
 	if SoloController.combined_alive(attacker) <= 0:
 		return "attacker destroyed"
 	if SoloController.combined_alive(target) <= 0:
 		return "target destroyed"
 	if melee:
-		# BASE-CONTACT measure (field-test finding 5): the true base-to-base gap between the nearest models,
-		# not the unit-centre distance (which failed for wide/multi-model units the player had in contact).
-		# The verdict is the core's (CoreActivation.melee_verdict -> NmlCore.melee_engage_verdict over
-		# sim::MELEE_ENGAGE_IN): within it of an enemy base counts as chargeable — the snap on confirm
-		# closes it to clean contact (GF/AoF v3.5.1 p.9 "Who Can Strike": base contact folds into the 2"
-		# strike reach). The table keeps the measure and the refusal texts only.
+		# Measure the nearest bases. A named regiment charge can close a gap the core accepts.
 		var verdict := CoreActivation.melee_verdict(attacker, target)
-		if bool(verdict["ok"]):
-			return CoreActivation.charge_target_refusal(self, attacker, target)   # its own charge band, too
 		if str(verdict["reason"]) == "aircraft":
 			return "Aircraft cannot charge or be charged."
 		if str(verdict["reason"]) == "above":
 			return "%.1f\" above — melee reaches %.0f\" up (%s)" \
 				% [verdict["height_in"], CoreActivation.melee_vertical_reach(0.0, 0.0)[0], OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
+		pick_result.walk = CoreActivation.charge_walk(self, attacker, target)
+		if not pick_result.walk.is_empty(): return pick_result.walk.reason
+		if verdict.ok: return CoreActivation.charge_target_refusal(self, attacker, target)
 		if str(verdict["reason"]) == "out_of_range" and CoreActivation.may_name_short(attacker):
 			return CoreActivation.charge_target_refusal(self, attacker, target)   # RG-15d: the charge may end short of it
 		return "not in melee range (%.1f\" — move into base contact)" % float(verdict["gap_in"])
@@ -11405,10 +11402,10 @@ func _solo_hover_sighted_count(attacker: GameUnit, hovered: GameUnit) -> int:
 ## #226 — after the first pick: multi-weapon shooters may declare a split (GF v3.5.1 p.8:
 ## up to two targets, per weapon group, declared before rolling). Melee never splits
 ## (Assault actions may not split fire). Fire-and-forget async — the input handler stays sync.
-func _solo_split_or_attack(attacker: GameUnit, target: GameUnit, melee: bool) -> void:
+func _solo_split_or_attack(attacker: GameUnit, target: GameUnit, melee: bool, pick_result := {}) -> void:
 	if CoreActivation.cast_pending(self, attacker):
 		return
-	var choice: Dictionary = {} if melee else await _solo_offer_split_fire(attacker, target)
+	var choice: Dictionary = pick_result if melee else await _solo_offer_split_fire(attacker, target)
 	await _solo_attack_after_split_choice(attacker, target, melee, choice)
 
 
@@ -11437,7 +11434,7 @@ func _solo_attack_after_split_choice(attacker: GameUnit, target: GameUnit, melee
 				battle_log.log_event(BattleLog.Category.GENERAL,
 					"Split fire: pick the SECOND target for %s — right-click cancels the attack" % ", ".join(names))
 			return
-	await _run_human_attack(attacker, target, melee)
+	await _run_human_attack(attacker, target, melee, false, -1, choice.get("walk"))
 
 
 ## The split dialog: one checkbox per distinct ranged weapon; checked weapons fire at a
@@ -11618,19 +11615,22 @@ func _human_charge_starts(attacker: GameUnit) -> Dictionary:
 	return starts
 
 
-func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false, declared := -1) -> void:
+func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false, declared := -1, walk: Variant = null) -> void:
 	if attacker == null or target == null or dice_roller_control == null or CoreActivation.attack_pending(self):
 		return
 	if _refuse_foreign_activation(attacker):
 		return
 	if _shaken_attack_refused(attacker) or _core_door_defect(attacker, "_run_human_attack"):
 		return
-	await begin_activation(attacker)   # D23: the resolving attack is the committed action
+	# Reuse this click's search only if starting the activation did not yield or change the board.
+	var frame := Engine.get_process_frames()
+	if await begin_activation(attacker) or frame != Engine.get_process_frames():
+		walk = null
 	_solo_log_unmodeled_rules(attacker)
 	_solo_log_unmodeled_rules(target)
 	var handled: bool
 	if melee:
-		handled = await CoreActivation.human_charge(self, attacker, target, auto)
+		handled = await CoreActivation.human_charge(self, attacker, target, auto, walk)
 	else:
 		handled = await CoreActivation.human_shoot(self, attacker, target, Callable(), auto, declared)
 	var outcome: Dictionary = CoreActivation.rules_core().human_attack_outcome(
@@ -13423,7 +13423,7 @@ func answer_stands() -> void:
 ## Reverts the most recent undoable action OWNED BY THIS PLAYER (Ctrl+Z). In
 ## multiplayer each player only undoes their own actions, never a peer's.
 func _undo() -> void:
-	if not undo_manager or has_node("TeleportLanding"):   # a landing is measured from where the unit stands: the key waits for it
+	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):   # a landing is measured from where the unit stands: the key waits for it
 		return
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	if undo_manager.can_undo_for(my_peer):
@@ -13432,7 +13432,7 @@ func _undo() -> void:
 
 ## Re-applies the most recently undone action OWNED BY THIS PLAYER (Ctrl+Y / Ctrl+Shift+Z).
 func _redo() -> void:
-	if not undo_manager or has_node("TeleportLanding"):
+	if not undo_manager or has_node("TeleportLanding") or is_instance_valid(RegimentTray.walking_charge):
 		return
 	var my_peer: int = network_manager.get_my_peer_id() if network_manager else 0
 	if undo_manager.can_redo_for(my_peer):
