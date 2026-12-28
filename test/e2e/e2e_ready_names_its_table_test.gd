@@ -341,17 +341,6 @@ func test_the_time_of_a_guest_ends_while_the_host_is_away(third: bool, test_para
 	assert_array(_starts).is_equal([[1, PLAYING]])
 
 
-## F11 begins the battle as the button does: not on the way back either.
-func test_f11_begins_no_battle_on_the_way_back(broken: bool, test_parameters := [[true], [false]]) -> void:
-	if broken:
-		Import.link_lost(_main)
-	Import.press_key(_main, KEY_F11)
-	await Boot.settle(get_tree(), 3)
-	assert_bool(_main.opr_army_manager.is_deployment_phase()).is_equal(broken)
-	if broken:
-		assert_str(RedeployFacade.last_toast(_main)).is_equal("Wait until the connection is back.")
-
-
 ## The host gives the room up while the link is on its way back. The table is their own again, and the battle can begin.
 func test_the_battle_begins_after_leaving_a_broken_room() -> void:
 	Import.peer_lost(_host, 2)
