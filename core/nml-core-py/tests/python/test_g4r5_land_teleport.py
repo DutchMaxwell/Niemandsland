@@ -18,6 +18,7 @@ act after each, `auto` placeholders and every roll up to act 16.
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import sys
@@ -133,12 +134,55 @@ def test_the_gate_sets_down_whom_the_file_names(capsys, tmp_path, mine):
 
 
 def test_each_placed_member_lands_by_its_own_mark():
-    """The squad's landing, the Hero's, or the unit's mark for a Hero who is left alone; an old mark is none."""
+    """The squad's landing, the Hero's, or the unit's mark for a Hero who is left alone; an old mark is none. Without rows only the unit's counts."""
     at = lambda x: {"ledger": {"teleport": {"used": True, "to": f"({x}, 0.0)"}}}
-    start = {"a": {}, "ah": at(9)}
-    for went, later, want in [(["a", "ah"], {"a": at(1), "ah": at(2)}, ("a", (1.0, 0.0))), (["ah"], {"a": {}, "ah": at(2)}, ("ah", (2.0, 0.0))),
-                              (["ah"], {"a": at(1), "ah": at(9)}, ("ah", (1.0, 0.0))), (["ah"], {"a": {}, "ah": at(9)}, None), (["ah"], {}, None), ([], {"a": at(1)}, None)]:
-        assert srg.placement(start, later, went, "a") == want
+    both, gone = {"a": {"positions": [[0, 0, 0]], "attached": ["ah"]}, "ah": {"positions": [[1, 0, 0]], **at(9)}}, {"a": {"positions": [], "attached": ["ah"]}, "ah": {"positions": [[1, 0, 0]], **at(9)}}
+    for units, named, later, want in [
+            (both, ["a", "ah"], {"a": at(1), "ah": at(2)}, (["a", "ah"], "a", (1.0, 0.0))), (both, ["ah"], {"a": {}, "ah": at(2)}, (["ah"], "ah", (2.0, 0.0))),
+            (both, ["ah"], {"a": at(1), "ah": at(9)}, None), (both, [], {"a": at(1), "ah": {}}, (["a", "ah"], "a", (1.0, 0.0))), (both, [], {"a": {}, "ah": at(2)}, None), (both, ["zz"], {"a": at(1)}, None),
+            (gone, ["ah"], {"a": at(1), "ah": at(9)}, (["ah"], "ah", (1.0, 0.0))), (gone, [], {"a": at(1), "ah": at(9)}, (["ah"], "ah", (1.0, 0.0))), (gone, ["a"], {"a": at(1)}, None), (gone, ["ah"], {}, None)]:
+        act = {"unit": "a", "traced": [{"tag": "placed", "unit": k} for k in named]}
+        assert srg.placement({"units": units}, act, later) == want, (named, later)
+
+
+@pytest.mark.parametrize("rows, called", [(True, 0), (True, 1), (False, 0), (False, 1)])
+def test_a_hero_who_is_left_alone_stands_where_the_file_says(capsys, tmp_path, monkeypatch, rows, called):
+    """The recorded act with the squad gone and its Hero left: he walks and is set down as the squad did, by his own row or without one, and the
+    move carries the unit's name or his. The landing stands on the unit."""
+    start, later, key = _act(10)
+    hero = start[key]["attached"][0]
+    game = _with_rows(tmp_path, 10, [hero] if rows else [])
+    lines = [json.loads(x) for x in (game / "acts.jsonl").read_text().splitlines()]
+    acts = [r for r in lines if r["kind"] in ("act", "auto")]
+    for r in acts[9:]:
+        for units in [r["state"]["units"]] if r["kind"] == "act" else []:
+            units[key].update(alive=0, positions=[], wounds=[], kits=[])
+    (game / "acts.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines if not (r["kind"] == "played" and r["act"] != 10)))
+    names = [lines[0]["profiles"][k]["name"] for k in (key, hero)]
+    moves = json.loads((game / "moves.json").read_text())
+    walked = next(m for m in moves["activations"] if int(m["act"]) == 10)
+    from_, step = start[hero]["positions"][0], [0.05, 0.03]
+    walked.update(unit=names[called], models=[{"pts": [[from_[0], from_[2]], [from_[0] + step[0], from_[2] + step[1]]]}])
+    (game / "moves.json").write_text(json.dumps(moves))
+    seen, gaps, load, gap = [], [], srg.nml_core.load, srg.landing_gap
+
+    class Watched:
+        """The core, and what it is asked to play and answers."""
+        def __init__(self, repo): self.core = load(repo)
+        def __getattr__(self, name): return getattr(self.core, name)
+
+        def resolve_with_tray(self, state, action, *more):
+            out = self.core.resolve_with_tray(state, action, *more)
+            seen.append((action["dest"], out[0].plain()["units"]))
+            return out
+    monkeypatch.setattr(srg.nml_core, "load", Watched)
+    monkeypatch.setattr(srg, "landing_gap", lambda *asked: gaps.append(gap(*asked)) or gaps[-1])
+    srg.run(tmp_path, str(REPO), "table", 0, 99, True, sighting="model", movement=True, land=True)
+    out = capsys.readouterr().out
+    end = srg.teleport_to(start[key], later[key])
+    assert len(seen) == 1 and seen[0][1][key]["positions"] == [] and math.isfinite(gaps[0]), out
+    for at in [seen[0][0], seen[0][1][hero]["positions"][0]]:
+        assert math.dist((at[0], at[2]), end) < 1e-6
 
 
 @pytest.mark.parametrize("named, went", [(["a"], ["a"]), (["ah"], ["ah"]), (["ah", "a"], ["a", "ah"]), ([], ["a", "ah"]), (["zz"], []), ([None], [])])
