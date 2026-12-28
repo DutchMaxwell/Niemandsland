@@ -7,7 +7,7 @@ const SCENE := preload("res://scenes/map_layout.tscn")
 const FOREST := 2
 
 
-class FakeNet extends Node:
+class FakeNet extends "res://test/support/presence_stub_net.gd":
 	var is_host := false
 	func is_multiplayer_active() -> bool:
 		return true
