@@ -173,7 +173,7 @@ func test_only_the_current_room_can_finish_recovery(
 	_main.disconnect_button.pressed.emit()
 
 
-func test_guest_can_finish_a_turn_with_a_computer_reply_after_disconnect() -> void:
+func test_host_can_finish_a_turn_with_a_computer_reply_after_disconnect() -> void:
 	SoloHarness.start(_main, [3])
 	AiActRecorder.rules_epoch = 197
 	var army: Node = _main.opr_army_manager
@@ -188,7 +188,7 @@ func test_guest_can_finish_a_turn_with_a_computer_reply_after_disconnect() -> vo
 	army.game_phase = OPRArmyManager.GamePhase.PLAYING
 	army.current_round = 1
 	SoloHarness.instant(_main)
-	_reconnecting(false)
+	_reconnecting(true)
 	_main.disconnect_button.pressed.emit()
 	assert_bool(Session.reconnecting(_main)).is_false()
 	assert_bool(Session.runs_turns(_main)).is_true()
