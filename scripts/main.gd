@@ -2538,7 +2538,9 @@ func _solo_after_activation() -> void:
 		return
 	# Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): before the round closes,
 	# a carrier may buy a SECOND activation (once per game, 1/3-of-carriers cap per round).
-	if await TableLeaving.counted(self, SecondWindPrompt.offer.bind(self, [solo_controller.human_slot])) != 0:
+	var sw_seats := CoreActivation.human_seats(self)
+	sw_seats.sort()
+	if await TableLeaving.counted(self, SecondWindPrompt.offer.bind(self, sw_seats)) != 0:
 		return
 	var sw := solo_controller.second_wind_candidate()
 	var sw_rule := solo_controller.spend_second_wind(sw) if sw != null else ""

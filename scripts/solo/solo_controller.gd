@@ -4120,6 +4120,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		core_join_units(_core_node, state)
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
+	plain["second_wind"] = CoreActivation.second_wind_plain(state, self)
 	var statics := {"opener_seat": AiPlanner.opener_seat,
 		"playout_search": AiPlanner.playout_search,
 		"fit_mode": false, "playout_net": {}}

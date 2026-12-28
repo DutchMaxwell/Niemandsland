@@ -733,23 +733,25 @@ static func step_ledger_of(gu: GameUnit) -> Dictionary:
 	return out
 
 
-static func _stamp_step_ledger(state: Dictionary, plain: Dictionary, sc: SoloController) -> void:
+static func second_wind_plain(state: Dictionary, sc: SoloController) -> Dictionary:
 	var round_no := sc._second_wind_round_no()
 	var computer := int(sc.ai_slot)
-	var ai_side := sc.side_for(computer)
 	var rules := sc.army_manager.rule_state
-	var by_player := {ai_side: SoloController.second_wind_uses(rules, round_no, computer, computer)}
-	var seen := {computer: true}
+	var by_player := {computer: SoloController.second_wind_uses(rules, round_no, computer, computer)}
 	for key in state["units"]:
 		var su: Dictionary = state["units"][key]
 		var owner := int(su.get("owner", su["player"]))
-		if not seen.has(owner):
-			seen[owner] = true
-			by_player[int(su["player"])] = int(by_player.get(int(su["player"]), 0)) + SoloController.second_wind_uses(rules, round_no, owner, computer)
+		if not by_player.has(owner):
+			by_player[owner] = SoloController.second_wind_uses(rules, round_no, owner, computer)
+	return {"round": round_no, "uses": by_player[computer], "by_player": by_player}
+
+
+static func _stamp_step_ledger(state: Dictionary, plain: Dictionary, sc: SoloController) -> void:
+	for key in state["units"]:
 		var sl := step_ledger_of((state["units"][key] as Dictionary)["unit"])
 		if not sl.is_empty() and plain["units"].has(str(key)):
 			plain["units"][str(key)]["step_ledger"] = sl
-	plain["second_wind"] = {"round": round_no, "uses": by_player[ai_side], "by_player": by_player}
+	plain["second_wind"] = second_wind_plain(state, sc)
 
 
 ## P4.D-38a: the once-per-game ignore feat (the Protection Feat family) a table roll spent closes the core's latch: its name
