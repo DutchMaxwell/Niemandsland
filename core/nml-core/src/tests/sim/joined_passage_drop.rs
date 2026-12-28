@@ -6,6 +6,7 @@ use super::*;
 use crate::activation::{check_landed_move, check_move, drop_difficult, stepped_on_hold, Check, Drop, Input};
 use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
 use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
+use crate::start_rolls::StartInches;
 use crate::terrain::{CellParams, PlainTerrain, Terrain, TierGrid, CONTAINER, DANGEROUS, FOREST};
 
 const FLYING: &[&str] = &["Flying"];
@@ -178,10 +179,11 @@ fn a_step_on_a_hold_counts_the_climb_of_the_one_who_climbs() {
     }
 }
 
-/// Does the unit still hold after everybody of it went `inches` straight on, with `roll` inches rolled?
+/// Does the unit still hold after everybody of it went `inches` straight on, with `roll` inches rolled for each member?
 fn still_holds(st: &State, roll: f64, inches: f64, ground: &Terrain) -> bool {
     let at = st.positions[..2].concat().iter().map(|p| [p[0] + inches * IN2M, p[1], p[2]]).collect();
-    let t = [Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll.into() },
+    let own = (0..2).map(|u| (st.key(u).to_string(), roll)).collect();
+    let t = [Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: StartInches { unit: 0.0, own } },
         Input::Placed { at, trails: vec![], pose: None, free: false }];
     stepped_on_hold(st, 0, HOLD, &t, seams(crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD), ground)
 }

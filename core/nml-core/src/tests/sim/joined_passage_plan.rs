@@ -202,6 +202,30 @@ fn a_wood_under_the_strider_alone_costs_nobody_an_inch() {
     }
 }
 
+/// Three models one behind the other rush twelve inches past a wood. Whether it costs them the Rush, the search asks of every model that it
+/// would hold, from where that model stands and with its own base: not of the middle of the squad, nor of the widest base.
+#[test]
+fn the_search_asks_each_model_the_wood_would_hold() {
+    // [squad, Hero], how far the two of the squad stand from him, his radius, the wood from z to z, is anybody held?
+    for (squad, hero, gap, r, wood, held) in [(NONE, STRIDER, 2.6, 1.0, [-1.4, 1.4], false), (STRIDER, NONE, 2.4, 0.5, [0.8, 3.4], false),
+        (NONE, STRIDER, 2.6, 1.0, [1.7, 4.0], true), (STRIDER, NONE, 2.4, 0.5, [0.3, 3.4], true)] {
+        let (mut st, statics) = unit(squad, hero, NEW);
+        st.positions[0] = vec![[0.0, 0.0, -gap * IN2M], [0.0, 0.0, gap * IN2M]];
+        st.positions[1] = vec![[0.0; 3]];
+        (Rc::make_mut(&mut st.radii)[0], Rc::make_mut(&mut st.radii)[1], st.charge_probe_r[0]) = (vec![IN2M; 2], vec![r * IN2M], IN2M);
+        let patch = crate::terrain::Obb { c: [9.0 * IN2M, (wood[0] + wood[1]) / 2.0 * IN2M], he: [6.0 * IN2M, (wood[1] - wood[0]) / 2.0 * IN2M], yaw: 0.0, kind: FOREST, slabs: vec![] };
+        let cell_params = crate::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+        let t = Terrain::build(&crate::terrain::PlainTerrain { sandbox: vec![patch], cell_params, ..Default::default() });
+        let to = [(12.0 * IN2M) as f32, 0.0, 0.0];
+        let land = MoveRules { rules_epoch: NEW }.plain_move(&st, &t, 0, to, 12.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a move");
+        let gone: Vec<f64> = land.end.iter().map(|e| f64::from(e[0]) / IN2M).collect();
+        let told = format!("squad {squad:?}, Hero {hero:?}, wood {wood:?}: {gone:?}");
+        assert!(held || gone.iter().all(|g| (g - 12.0).abs() < 0.05), "{told}");
+        assert_eq!([crate::gate::reach_capped(&st, &t, 0, 12.0, [0.0; 3], to, NEW),
+            crate::playout::rush_dominated(&st, &statics, &t, 0, geom::to_f64(to), NEW)], [held; 2], "{told}");
+    }
+}
+
 /// A line of five, the Hero at its right end. A corner of a wood reaches into the way of the outer model that has no Strider, and the model
 /// at the other end starts in a small wood. The one steps past the corner, the other's wood holds nobody, and all rush twelve inches.
 /// Where nobody has Strider the small wood holds them all to six.
