@@ -309,8 +309,7 @@ fn the_targets_own_closing_names_what_it_passes() {
     }
 }
 
-/// The closing slide along the target's front passes a unit that already stands there, and never ends on it: for the computer's charge, and
-/// for a player's that is let go a hair too far on that unit.
+/// The closing slide along the target's front passes a unit that already stands there, and never ends on it.
 #[test]
 fn the_closing_slide_passes_a_unit_on_the_same_front() {
     let start = |rule: &str| {
@@ -328,21 +327,38 @@ fn the_closing_slide_passes_a_unit_on_the_same_front() {
     };
     let beside = 1.7 + BASE_IN / 2.0;
     for rule in ["Flying", "Traversal"] {
-        let st = start(rule);
-        let found = charge(&st, &open()).unwrap();
-        let (_, end) = found.pose.expect("the block's own pose");
-        // a player's release: right there, half the tolerance too far to the left, and more than all of it
-        let placed = |off: f64| {
-            let pose = crate::activation::BlockPose { anchor: [end.anchor[0] - off * IN2M, 0.0, end.anchor[2]], facing_rad: end.facing_rad };
-            crate::mv::block::placed_charge(&st, &open(), SQUAD, 1, &pose, 12.0, ALIGN).expect("a block")
-        };
-        for land in [found, placed(0.0).unwrap(), placed(0.05).unwrap()] {
-            let (left, lines) = told(&land);
-            assert!((left - beside).abs() < 0.01, "{rule}: right beside the unit it passed, {left}");
-            assert!(lines.len() == 1 && lines[0].starts_with(&format!("{rule}: ")), "{lines:?}");
-        }
-        assert!(placed(0.15).is_err(), "{rule}: on the unit it passed");
+        let (left, lines) = told(&charge(&start(rule), &open()).unwrap());
+        assert!((left - beside).abs() < 0.01, "{rule}: right beside the unit it passed, {left}");
+        assert!(lines.len() == 1 && lines[0].starts_with(&format!("{rule}: ")), "{lines:?}");
     }
     let (left, lines) = told(&charge(&start("Fast"), &open()).unwrap());
     assert!(left > beside + 1.0 && lines.iter().all(|l| l.starts_with("Pivot: ")), "on foot it comes round him: {left} {lines:?}");
+}
+
+/// A unit stands before the middle of a wide front, with room for the whole charger on either side of it. The computer closes up on the near
+/// side. A player goes past it to the far one: let go a hair too far back, on that unit, his block ends right beside it; further is refused.
+#[test]
+fn a_players_charge_let_go_a_hair_too_far_ends_beside_the_unit_it_passed() {
+    for rule in ["Flying", "Traversal"] {
+        let mut st = facing_off(5, 5, 5, [-3.2, 6.0], 180.0);
+        put(&mut st, 1, 20, 10, [0.0, 0.0], 0.0);
+        super::charge_ground::holding(&mut st);
+        gets(&mut st, SQUAD, rule);
+        put(&mut st, NEAR, 1, 1, [0.0, 0.7 + BASE_IN], 0.0);
+        round(&mut st);
+        let middle = |land: &crate::mv::step::Landing| land.end.iter().map(|p| f64::from(p[0]) / IN2M).sum::<f64>() / land.end.len() as f64;
+        let near = middle(&charge(&st, &open()).unwrap());
+        assert!(near < -2.9, "{rule}: the computer stays on its side, {near}");
+        let far = 3.0 * BASE_IN; // half his base and half the block of five
+        let placed = |off: f64| {
+            let pose = crate::activation::BlockPose { anchor: [(far - off) * IN2M, 0.0, BASE_IN * IN2M], facing_rad: std::f64::consts::PI };
+            crate::mv::block::placed_charge(&st, &open(), SQUAD, 1, &pose, 12.0, ALIGN).expect("a block")
+        };
+        for off in [0.0, 0.05] {
+            let land = placed(off).unwrap_or_else(|why| panic!("{rule}, {off} inches too far: {why}"));
+            assert!((middle(&land) - far).abs() < 0.01, "{rule}, {off} inches too far: {}", middle(&land));
+            assert!(land.notes.lines.iter().any(|l| l.starts_with(&format!("{rule}: "))), "{:?}", land.notes.lines);
+        }
+        assert!(placed(0.15).is_err(), "{rule}: on the unit it passed");
+    }
 }
