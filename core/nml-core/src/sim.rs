@@ -4642,6 +4642,8 @@ fn mind_control_pick(
 }
 
 
+const NOT_HIS: &str = "not everybody named for it may use it now";
+
 /// #816 PR 2 — the Teleport/Ethereal beat; REPLAY byte-exact, LIVE 3 probes.
 /// Gated on `EPOCH_8_PLANNER_MENU` (#831's epoch-8 move): the epoch-7 corpus
 /// was recorded without the Reposition act, so below 8 the beat is a no-op.
@@ -4655,13 +4657,23 @@ pub(crate) fn teleport_beat(
     };
     if !rule_on(seams.rules_epoch, EPOCH_8_PLANNER_MENU) { return false; }
     let (own, each) = (crate::start_rolls::each_for_himself(next, si, seams.rules_epoch), crate::start_rolls::asks_each(next, si, seams.rules_epoch));
-    let bearers = crate::placement::bearers(statics, next, si, action.kind, seams);
+    let mut bearers = crate::placement::bearers(statics, next, si, action.kind, seams);
+    // the player may have named those who go; the others stay. Also who is left alone goes only when he is the one that is named.
+    let named: Vec<&str> = action.traced.iter().flatten().filter(|t| own && t.tag == crate::placement::CHOSEN).filter_map(|t| t.unit.as_deref()).collect();
+    let stranger = named.iter().any(|k| bearers.iter().all(|b| next.key(b.0) != *k));
+    if !named.is_empty() && !stranger { bearers.retain(|b| named.contains(&next.key(b.0))); }
     // Named before the placement uses up a lent rule: after it nobody has it any more.
     let who: Vec<(usize, &str, &str)> = bearers.iter().filter_map(|b| {
         let s = &statics[next.roster.profile[b.0]];
         Some((b.0, s.name.as_str(), s.teleport.as_ref()?.name.as_str()))
     }).collect();
-    let Some(&(at, name, rule)) = who.first() else { return false; };
+    let Some(&(at, name, rule)) = who.first() else {
+        if let (true, Some(tray)) = (stranger, tray) {
+            tray.say(|| LogLine { rule: "teleport", category: Category::General, side: next.player[si], detail: None,
+                text: format!("{}: nobody is set down - {NOT_HIS}", statics[next.roster.profile[si]].name) });
+        }
+        return false;
+    };
     let from = geom::centre(&next.positions[at]);
     let cap_in = bearers.iter().map(|b| b.1).fold(f64::INFINITY, f64::min);
     // A recorded centroid has no live mask. Only new proposals bring the original
@@ -4670,10 +4682,14 @@ pub(crate) fn teleport_beat(
         if let Some((origin, table)) = tray.feed().and_then(|f| f.teleport_space.as_deref()) {
             let p = [x as f32, z as f32];
             let origin = if own { from } else { *origin }; // each bearer is measured from where he stands himself
-            if !teleport_candidate_in_range(cap_in, origin, [p[0], 0.0, p[1]]) || !table.allows(p) {
+            let near = teleport_candidate_in_range(cap_in, origin, [p[0], 0.0, p[1]]);
+            if !near || !table.allows(p) {
+                // set down together they go as far as the shorter reach: the line names whose it is
+                let least = bearers.iter().position(|b| b.1 == cap_in).filter(|_| each && !near);
+                let (name, rule, why) = least.map_or((name, rule, "blocked or out of range"), |k| (who[k].1, who[k].2, "past its reach"));
                 tray.say(|| LogLine {
                     rule: "teleport", category: Category::General, side: next.player[si], detail: None,
-                    text: format!("{name}: {rule} keeps its position - the landing is blocked or out of range"),
+                    text: format!("{name}: {rule} keeps its position - the landing is {why}"),
                 });
                 return false;
             }
@@ -4693,8 +4709,10 @@ pub(crate) fn teleport_beat(
     let chain = crate::placement::moved_with(next, si, &bearers, seams.hero_attach, seams.rules_epoch);
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
     let board = match cover { Cover::Board(t) => Some(t), _ => None };
-    let barred = if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
-        else { crate::placement::barred(next, si, &chain, [dx, dz], board, seams.rules_epoch) };
+    let charged = action.charge.as_deref().filter(|_| action.kind == CHARGE).and_then(|k| next.roster.index.get(k).copied());
+    let barred = if stranger { Some(NOT_HIS) }
+        else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
+        else { crate::placement::barred(next, si, &chain, [dx, dz], charged, board, seams.rules_epoch) };
     if let Some(why) = barred {
         let line = format!("{name}: {rule} keeps its position - {why}");
         if let Some(shot) = shot.as_deref_mut() {
@@ -4826,7 +4844,7 @@ pub(crate) fn teleport_probe(
         .filter(|&p| teleport_candidate_in_range(cap_in, from, p))
         .filter(|&p| table.is_none_or(|t| t.allows([p[0], p[2]])))
         .filter(|&p| !terrain.is_some_and(|t| lands_in_house(t, next, &chain, [p[0] - from[0], p[2] - from[2]])))
-        .filter(|&p| crate::placement::barred(next, si, &chain, [p[0] - from[0], p[2] - from[2]], terrain, seams.rules_epoch).is_none())
+        .filter(|&p| crate::placement::barred(next, si, &chain, [p[0] - from[0], p[2] - from[2]], None, terrain, seams.rules_epoch).is_none())
         .map(|p| (ev_at(p), p))
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
         .filter(|(v, _)| *v > stay + TELEPORT_EV_MARGIN)

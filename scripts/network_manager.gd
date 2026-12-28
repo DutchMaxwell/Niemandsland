@@ -197,6 +197,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
 	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
 	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished",
+	"ask_new_board", "settle_new_board",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 const READY_VOTE := "_rpc_report_ready"
 const HOSTS_CLEAR := "clear_objects_networked"
@@ -762,6 +763,11 @@ func _new_clear(env: Dictionary) -> bool:
 
 func clear_waiting() -> bool:
 	return _held_frames.any(func(f: Array) -> bool: return _new_clear(f[1]))
+
+
+## Commands of the kind `what` that wait here for the table are not handed out any more.
+func drop_held_commands(what: String) -> void:
+	_held_frames = _held_frames.filter(func(f: Array) -> bool: return _name_of(f[1]) != what)
 
 
 ## True for a message that does not run now: one for a table that is gone does nothing, one for a table that is still on its
