@@ -226,7 +226,7 @@ fn a_loss_after_the_turn_keeps_the_hold() {
     let crate::dangerous::DangerousStep::NeedRoll { count, .. } = step(&[]) else { panic!("the turn is taken in Dangerous Terrain") };
     let crate::dangerous::DangerousStep::Done { state: next, .. } = step(&[faces[..count as usize].to_vec()]) else { panic!("done") };
     assert!(next.positions[0].is_empty() && next.positions[1].len() == 1, "the squad is gone, the Hero is left");
-    let paid = Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
+    let paid = Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() };
     let order = [Input::Begin, paid, Input::Placed { pose: Some(pose), at: vec![at[1]], trails: vec![], free: false }, intent(ADVANCE, None)];
     let (end, _, _) = done(step_activation(&statics, &next, "a", &bad, seams(BLOCK), &order, true));
     for u in [0, 1] {

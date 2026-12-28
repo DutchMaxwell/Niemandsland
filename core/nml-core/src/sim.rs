@@ -17927,22 +17927,28 @@ fn resolve_with(
     }
     // E1 (`EPOCH_76_MOVE_FIXES`): the move that ran spends the Great Musician +1" (the band above already rode it).
     // Below 76 the row stays and rides every later move, the frozen replay reading.
-    // The computer's own move is judged as a player's: inside the rolled inches it is a Hold with that step.
-    // A move without a planned way is measured by the drop's judge, as a player's is; a planned one holds that sum already.
-    let straight = || {
-        // The judge only adds to the straight line and builds the board's ledges anew: ask it when a roll could keep a Hold.
-        let far = next.positions[si].iter().zip(&state.positions[si]).map(|(a, b)| (a[0] - b[0]).hypot(a[2] - b[2]) / IN2M).fold(0.0, f64::max);
-        if !crate::activation::rolled_hold::within_roll(kind, far, bounding_in, seams.rules_epoch) { return far; }
-        let drop = crate::activation::Drop { mode: kind, placed: next.positions[si].clone(), ..Default::default() };
-        let ground = match cover { Cover::Board(t) if t.is_valid() => t, _ => &Terrain::default() };
-        crate::activation::rolled_hold::walked_in(state, si, &drop, seams, ground)
-    };
+    // The computer's own move is judged as a player's: every model inside the roll of its own member makes it a Hold with that step.
+    // A planned way holds each model's arc; a move without one is measured by the drop's judge, as a player's is.
     let own_move = moved && dice.as_ref().is_none_or(|d| d.0.placed().is_none());
-    let walked = if own_move { landing.as_ref().map_or_else(straight, |l| l.arc_in) } else { 0.0 };
-    let kind = if own_move && crate::activation::rolled_hold::within_roll(kind, walked, bounding_in, seams.rules_epoch) {
+    let bare = Terrain::default();
+    let ground = || match cover { Cover::Board(t) if t.is_valid() => t, _ => &bare };
+    let judged = || {
+        let heroes = if seams.hero_attach { &next.attached[si][..] } else { &[] };
+        let placed = std::iter::once(si).chain(heroes.iter().copied()).flat_map(|u| next.positions[u].iter().copied()).collect();
+        let drop = crate::activation::Drop { mode: kind, placed, ..Default::default() };
+        crate::activation::rolled_hold::walked_each(state, si, &drop, seams, ground())
+    };
+    let walked = (own_move && crate::activation::rolled_hold::anybody(state, si, kind, &start_in, seams.rules_epoch)).then(|| match landing.as_ref() {
+        // one roll for the whole unit (or a landing without trails): the planned way's furthest arc answers it
+        Some(l) if l.trails.is_empty() || !crate::start_rolls::asks_each(state, si, seams.rules_epoch) => Some(vec![(si, l.arc_in)]),
+        Some(l) => Some(crate::mv::step::arcs_by_mover(l, ground(), |u| crate::regiment_move::passage::flies(state, u), seams.rules_epoch)),
+        None => judged(),
+    }).flatten().filter(|walked: &Vec<(usize, f64)>| crate::activation::rolled_hold::all_inside(state, si, kind, walked, &start_in, seams.rules_epoch));
+    let kind = if let Some(walked) = walked {
         if let Some((tray, _)) = dice.as_mut() {
-            let rule = statics[pi_r].bounding_place.as_ref().map_or("Bounding", |s| s.name.as_str());
-            let line = format!("{rule}: {} moves {walked:.1}\" and still holds", statics[pi_s].name);
+            let (who, far) = walked.iter().copied().fold((si, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+            let us = &statics[state.roster.profile[who]];
+            let line = format!("{}: {} moves {far:.1}\" and still holds", crate::start_rolls::rule_of(us), us.name);
             say_rule(tray, "bounding", next.player[si], || line);
         }
         HOLD

@@ -105,7 +105,7 @@ fn there_and_back_costs_the_way() {
 fn the_computers_move_inside_the_roll_is_a_hold() {
     let (st, stats, ground) = game(false);
     let run = |epoch: u32, to: f64| {
-        let traced = Some(vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: vec![2], plus: 0 }]);
+        let traced = Some(vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: vec![2], plus: 0, unit: None }]);
         let act = crate::io::Action { kind: RUSH, unit: "a".into(), dest: Some([-to * IN2M, 0.0, 0.0]), shoot: Some("b".into()), charge: None, patient: false, split: None, traced, teleport: None };
         let (mut tray, mut rng) = (crate::dice::Tray::seeded(7), crate::rng::GodotRng::new(0));
         let seams = Seams { rules_epoch: epoch, moved_shoot: true, ..melee_seams() };
@@ -144,7 +144,7 @@ fn the_computers_climb_counts_toward_the_roll() {
     let (st, stats, ground) = ladder();
     for (roll, lines) in [(1, 0), (3, 1)] {
         // the recorded trace: faces plus a flat 2", so 3" and 5"
-        let traced = Some(vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: vec![roll], plus: 2 }]);
+        let traced = Some(vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: vec![roll], plus: 2, unit: None }]);
         let act = crate::io::Action { kind: ADVANCE, unit: "a".into(), dest: Some([IN2M, 0.0, -1.5 * IN2M]), shoot: None, charge: None, patient: false, split: None, traced, teleport: None };
         let (mut tray, mut rng) = (crate::dice::Tray::supplied(Vec::new()), crate::rng::GodotRng::new(0));
         let seams = Seams { rules_epoch: ON, ..melee_seams() };
@@ -236,6 +236,11 @@ fn home_again_inside_the_roll_holds_and_has_moved() {
     assert_eq!((target(&g.0) - target(state), state.moved_round[0] == state.round), (1, true));
 }
 
+/// The furthest model's inches; endless where the way proves no step.
+fn walked_in(st: &State, u: usize, drop: &crate::activation::Drop, seams: Seams, board: &Terrain) -> f64 {
+    crate::activation::rolled_hold::walked_each(st, u, drop, seams, board).map_or(f64::INFINITY, |walked| walked.iter().map(|w| w.1).fold(0.0, f64::max))
+}
+
 /// A block walks its centre's two legs, not the diagonal between their ends: 1.3" ahead, a turn, 1.3" on.
 #[test]
 fn a_block_walks_its_two_legs() {
@@ -250,7 +255,7 @@ fn a_block_walks_its_two_legs() {
     let centre = [block.centre[0] + 1.3 * IN2M, 0.0, block.centre[2] + 1.3 * IN2M];
     let pose = crate::activation::BlockPose { anchor: [centre[0] + block.half_extents[1], 0.0, centre[2]], facing_rad: std::f64::consts::FRAC_PI_2 };
     let drop = crate::activation::Drop { mode: ADVANCE, pose: Some(pose), ..Default::default() };
-    let walked = crate::activation::rolled_hold::walked_in(&st, 0, &drop, Seams { rules_epoch: ON, ..melee_seams() }, &flat_board());
+    let walked = walked_in(&st, 0, &drop, Seams { rules_epoch: ON, ..melee_seams() }, &flat_board());
     assert!((walked - 2.6).abs() < 0.01, "{walked}");
 }
 
@@ -261,7 +266,7 @@ fn without_a_board_the_way_is_the_straight_one() {
     st.positions[0] = vec![[-IN2M, 0.0, -IN2M]]; // across both axes: at scale 0 the leg is endless, not undefined
     let drop = crate::activation::Drop { mode: ADVANCE, placed: vec![[IN2M, 0.0, IN2M]], ..Default::default() };
     for epoch in [0, ON] {
-        let walked = crate::activation::rolled_hold::walked_in(&st, 0, &drop, Seams { rules_epoch: epoch, ..melee_seams() }, &Terrain::default());
+        let walked = walked_in(&st, 0, &drop, Seams { rules_epoch: epoch, ..melee_seams() }, &Terrain::default());
         assert!((walked - 8.0_f64.sqrt()).abs() < 0.01, "epoch {epoch}: {walked}");
     }
 }

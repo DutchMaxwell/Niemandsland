@@ -406,7 +406,7 @@ fn placed_kind(state: &State, si: usize, declared: i64, t: &[Input], seams: Seam
     let joined = whole.as_ref().unwrap_or(state);
     let way = rolled_hold::way(state, si, declared, t, seams, terrain);
     let kind = match way {
-        Way::Stepped(_) => HOLD,
+        Way::Stepped(..) => HOLD,
         Way::Over => declared,
         Way::Unmeasured => effective_kind(declared, &joined.positions[si], placed.map(|p| p.0)),
     };
@@ -416,7 +416,7 @@ fn placed_kind(state: &State, si: usize, declared: i64, t: &[Input], seams: Seam
 /// Is the open placement of `t` a step inside the inches rolled at the start, so the unit still holds? The table asks it
 /// too: its sight and aim answers follow the Hold.
 pub fn stepped_on_hold(state: &State, si: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> bool {
-    matches!(placed_kind(state, si, declared, t, seams, terrain).1, Way::Stepped(_))
+    matches!(placed_kind(state, si, declared, t, seams, terrain).1, Way::Stepped(..))
 }
 
 pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> Option<String> {
@@ -1451,7 +1451,8 @@ fn check_block_move(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     // AoF: Regiments army books 3.6.1, Quick Shot: a Rush may move sideways or back too, up to half its move
     let quick = mode == Mode::Rush && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_QUICK_SHOT_RUSH)
         && crate::sim::has_quick_shot(us, state, si);
-    let stepped = rolled_hold::within_roll(drop.mode, rolled_hold::walked_in(state, si, drop, seams, terrain), drop.bounding_in, seams.rules_epoch);
+    let stepped = rolled_hold::anybody(state, si, drop.mode, &drop.bounding_in, seams.rules_epoch) && rolled_hold::walked_each(state, si, drop, seams, terrain)
+        .is_some_and(|walked| rolled_hold::all_inside(state, si, drop.mode, &walked, &drop.bounding_in, seams.rules_epoch));
     let band = if us.unmovable { Band::Immobile } else if us.cumbersome { Band::Cumbersome(reach) } else if stepped { Band::Stepping(reach) } else if quick { Band::Quick(reach) } else { Band::Normal(reach) };
     let mv = match check(state, si, &us.name, to, mode, band) {
         Ok(mv) => mv,
@@ -1883,7 +1884,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         Some(i) if teleport.is_none() && placed.is_some() && !t.contains(&Input::Exited) => placed_kind(state, i, declared, t, seams, terrain),
         _ => (if teleport.is_some() { declared } else { effective_kind(stood, start, placed.as_ref().map(|(p, _)| p.as_slice())) }, Way::Unmeasured),
     };
-    let stepped = match way { Way::Stepped(inches) => Some(inches), _ => None };
+    let stepped = match way { Way::Stepped(who, inches) => Some((who, inches)), _ => None };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     if exited && declared == CHARGE && enforce {
@@ -2137,8 +2138,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
         }
-        if let Some(inches) = stepped {
-            let rule = statics[state.roster.profile[si]].bounding_place.as_ref().map_or("Bounding", |s| s.name.as_str());
+        if let Some((who, inches)) = stepped {
+            let us = &statics[state.roster.profile[who]];
+            let (rule, name) = (crate::start_rolls::rule_of(us), &us.name);
             moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], detail: None,
                 text: format!("{rule}: {name} moves {inches:.1}\" and still holds") });
         }
