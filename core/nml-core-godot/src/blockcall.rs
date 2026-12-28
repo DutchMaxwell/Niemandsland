@@ -2,7 +2,7 @@
 //! The core works in centre poses. The returned accepted trace can be sent back unchanged on the next pickup.
 use crate::{actcall, plain};
 use godot::prelude::*;
-use nml_core::{activation::BlockPose, regiment::{block, ranks, turned_with, walked, Block}, regiment_move::{trace::preview, Mode, Pose},
+use nml_core::{activation::BlockPose, regiment::{block, ranks, turned_with, turns, walked, Block}, regiment_move::{trace::preview, Mode, Pose},
     state::State, terrain::Terrain, unit::UnitStatic};
 
 fn front(b: Block, p: Pose) -> VarDictionary {
@@ -57,6 +57,8 @@ pub fn path(statics: &[UnitStatic], state: &State, terrain: &Terrain, seams: nml
     let other = out.target_pose.and_then(|p| Some(front(block(state, target?)?, p)));
     Ok(vdict! {
         "ok" => out.reason.is_none(), "reason" => out.reason.as_deref().unwrap_or(""),
+        // whether the accepted way turns the block: what a later drop reads its ranks by
+        "turned" => out.accepted.iter().any(|p| turns(state, u, p.facing_rad)),
         "accepted" => &accepted, "pose" => &deep(front(b, out.pose), None), "target_pose" => &other.map_or_else(Variant::nil, |d| d.to_variant()),
         "spent_in" => out.spent_in, "left_in" => out.left_in, "spent_rad" => out.spent_rad, "left_rad" => out.left_rad,
     })

@@ -5152,6 +5152,7 @@ static func _check_drop(main, gu: GameUnit, drop: Dictionary, enforce := true) -
 		drop.merged({"bounding_in": rolled_inches(gu), "exited": exit_spent(gu)}), enforce and main.object_manager._strict_movement_enforced())
 	if not path.is_empty() and result.get("ok", false):
 		result["trace"] = path.accepted if path.get("ok", false) else []
+		if path.get("ok", false): result["turned"] = path.turned   # the accepted way's, a drifting hand taken out
 	elif not path.is_empty():
 		_block_path(main, _sessions[gu.unit_id].block_tray, drop.mode)
 	return result

@@ -205,3 +205,35 @@ fn a_unit_with_a_shaken_hero_pivots_and_does_nothing_else() {
         }
     }
 }
+
+/// Six on 25 mm bases, five wide: the rear model fell to the walk's Dangerous test, the pose still names two ranks. The
+/// five that stand turn about the centre of those two ranks (Advanced Rules v3.6.1, Hold and Pivoting).
+#[test]
+fn a_turn_after_a_lost_rank_is_still_a_hold() {
+    let (mut st, mut statics) = line();
+    (st.attached, st.attached_to) = (std::rc::Rc::new(vec![vec![]; 4]), std::rc::Rc::new(vec![None; 4]));
+    statics[0].model_count = 6;
+    (st.wounds[0], st.alive[0]) = (vec![1; 5], 5);
+    std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.0125; 5];
+    st.positions[0] = (0..5).map(|i| [0.25 + 0.025 * f64::from(i), 0.0, 0.1]).collect();
+    st.positions[1] = vec![[1.0, 0.0, -0.5]];   // the Hero, on his own here, stands far off
+    st.regiment[0] = Some(RegimentPose { facing_rad: 0.0, anchor: [0.3, 0.0, 0.1125], frontage: 5, start_models: 6 });
+    let deep = BlockPose { anchor: [0.0; 3], facing_rad: 0.0, ranks: Some(2) };
+    let from = block(&crate::regiment::walked(&st, 0, Some(deep)), 0).unwrap();
+    for (deg, shoot) in [(90.0_f64, false), (30.0, true)] {
+        let to = Block { facing_rad: deg.to_radians(), ..from };
+        let at: Vec<_> = st.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
+        let pose = BlockPose { anchor: to.to_world([0.0, from.half_extents[1]]), facing_rad: to.facing_rad, ranks: Some(2) };
+        let order = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }, intent(RUSH, shoot.then_some("b"))];
+        let lines = match step_activation(&statics, &st, "a", &table(), seams(BLOCK), &order, true) {
+            ActStep::NeedRoll { kind: "attack", lines, .. } if shoot => lines,   // Rush refuses nothing: the volley is rolled
+            step => {
+                let (after, lines, _) = done(step);
+                assert!(!shoot, "{deg}: nothing fired, {lines:?}");
+                assert!(after.moved_round[0] != after.round && after.act_moved_round[0] != after.round, "{deg}: stamped as moved");
+                lines
+            }
+        };
+        assert!(lines.iter().any(|l| l.text == format!("Pivot: Guard turns {deg} degrees (Hold: up to 180)")), "{deg}: {lines:?}");
+    }
+}

@@ -19,6 +19,8 @@ pub(super) fn open(state: &State, u: usize, declared: i64, rules_epoch: u32) -> 
 /// whatever the hand drifted. It is a Hold, and every judge and landing takes this pose instead of the drop.
 pub(super) fn turned(state: &State, u: usize, declared: i64, placed: &[[f64; 3]], pose: Option<BlockPose>, rules_epoch: u32)
     -> Option<(BlockPose, Vec<[f64; 3]>)> {
+    let held = crate::regiment::walked(state, u, pose);   // a rank lost on the way moves no centre of the turn
+    let state = held.as_ref();
     let (from, pose) = open(state, u, declared, rules_epoch).zip(pose)?;
     let to = Block { facing_rad: pose.facing_rad, ..from };
     let near = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[2] - b[2]) <= DROP_FLOOR_IN * INCHES_TO_METERS;
