@@ -8,6 +8,7 @@ const A := Vector3(0.1, 0.03, 0.0)
 const B := Vector3(0.1, 0.03, 0.25)
 
 class StubNet extends Node:
+	var is_host := true
 	var sent: Array = []
 	func is_multiplayer_active() -> bool:
 		return true

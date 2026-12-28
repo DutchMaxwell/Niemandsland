@@ -5,7 +5,7 @@ use super::*;
 use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
 
 /// The menu reads the epoch of the unit's own entry.
-fn board(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
+pub(super) fn board(squad: &[&str], hero: &[&str], front: usize, gap: f64, epoch: u32) -> (State, Vec<UnitStatic>) {
     let (st, mut statics) = facing(squad, hero, front, gap, epoch);
     statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
     (st, statics)
@@ -16,7 +16,7 @@ fn offered(st: &State, statics: &[UnitStatic], epoch: u32) -> bool {
     offered_over(&super::lent_moves::open_ground(), false, st, statics, epoch)
 }
 
-fn offered_over(ground: &crate::terrain::Terrain, wood_ahead: bool, st: &State, statics: &[UnitStatic], epoch: u32) -> bool {
+pub(super) fn offered_over(ground: &crate::terrain::Terrain, wood_ahead: bool, st: &State, statics: &[UnitStatic], epoch: u32) -> bool {
     let squad_gap = geom::edge_gap_in(&st.positions[0], &st.radii[0], &st.positions[2], &st.radii[2], DEFAULT_BASE_RADIUS_M).max(0.0);
     let gate = !crate::gate::charge_illegal(st, statics, ground, 0, 2, squad_gap, None, None);
     // the nearest enemy is judged by the distance alone, the gate looks for Difficult Terrain too
