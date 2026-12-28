@@ -191,11 +191,11 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
 	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
-	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "spawn_object_networked",
+	"sync_regiment_pose", "sync_regiment_frontage", "sync_object_visibility", "sync_object_lock", "spawn_object_networked",
 	"spawn_object_data_networked", "spawn_sandbox_terrain_networked",
 	# Commands of their own, not "rpc": a question waits behind the casualties sent before it.
 	"request_roll", "request_cancelled", "request_ambush_turn", "second_wind_request", "second_wind_close",
-	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "sync_ai_slots",
+	"second_wind_spent", "activation_check", "activation_mismatch", "correct_unit_activated", "correct_joins", "sync_ai_slots",
 	"redeploy_step", "ambush_placing", "aura_ready", "aura_picks", "attack_finished",
 	"_rpc_report_ready", "request_game_state"]   # only a host gets these: they wait until the army that is on its way stands
 const READY_VOTE := "_rpc_report_ready"
@@ -210,6 +210,8 @@ const WITHOUT_A_TABLE: PackedStringArray = [
 	"sync_chat_message", "session_ended", "cmd_ping", "cmd_pong",
 	"sync_game_state", "request_game_state", "table_stands", "clear_objects_networked"]
 var table_rebuilding := Callable()   # set by main: true while a restore of this table is in flight
+var seat_held_by_ai := Callable()   # set by main: true when a seat (co-op P3) is reserved for NACHTMAHR
+var seat_is_watcher := Callable()   # set by main: true when a seat watches (co-op seats > 3)
 var _held_frames: Array = []   # [from_peer, envelope]
 ## Lists on their way to this table: seat -> the peer that sends it, from its first message until the army stands here (main
 ## erases it, however it ends). What that peer sends meanwhile names units nobody has built yet, so it waits, the host's
@@ -320,6 +322,7 @@ func _connection_status_name(status: int) -> String:
 func disconnect_game() -> void:
 	print("[Network] disconnect_game() called (rpc_errors=%d)" % _rpc_error_count)
 	drop_held_frames()
+	var was_guest: bool = not is_host and table_number.known()
 	if peer:
 		peer.close()
 		peer = null
@@ -330,6 +333,7 @@ func disconnect_game() -> void:
 	validated_peers.clear()
 	_clear_all_busy_peers()
 	reset_ready_state()  # deployment-ready flags belong to the session that just ended
+	seats_away.clear()
 	player_names.clear()
 	# Genuine session end (NOT the auto-reconnect path, which goes through
 	# internet_lobby.reconnect_to_room and never calls this): drop all identity maps so
@@ -346,6 +350,8 @@ func disconnect_game() -> void:
 	# reset_restore_lock).
 	_units_created_in_flight.clear()
 	print("[Network] === DISCONNECTED ===")
+	if was_guest:
+		left_as_guest.emit()
 
 
 ## Validate that the peer is still connected before sending an RPC.
@@ -479,6 +485,7 @@ func _on_peer_disconnected(id: int) -> void:
 		if int(slot_to_peer.get(slot, SLOT_RESERVED_PEER)) == id:
 			slot_to_peer[slot] = SLOT_RESERVED_PEER  # vacant, still reserved to its token
 			peer_to_slot.erase(id)
+			_wait_for_seat(slot)
 			if _is_session_host():
 				_remote_call("sync_slot_table", [peer_to_slot], 0)
 			player_names.erase(id)
@@ -573,7 +580,16 @@ func number_for(type: String, payload: Variant) -> Array:
 ## target_peer 0 = broadcast to all other peers (== @rpc call_remote); a peer id == @rpc rpc_id.
 ## This is how Phase 2 moves game messaging below the path-cache without rewriting each handler body.
 func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
-	send_command("rpc", {"m": method, "a": args}, target_peer)
+	send_command("rpc", {"m": method, "a": args}, target_peer if target_peer != 0 else _only_to)
+
+
+var _only_to := 0
+
+## Everything `sends` tells the room goes to the table of `peer` alone, or to all with 0.
+func to_one(peer: int, sends: Callable) -> void:
+	_only_to = peer
+	sends.call()
+	_only_to = 0
 
 
 ## The @rpc-equivalent sender for a handler: the command sender during a command dispatch, else the
@@ -659,6 +675,7 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"_rpc_report_ready",
 	"spawn_object_data_networked",
 	"sync_object_visibility",
+	"sync_object_lock",
 	"sync_army_header",
 	"sync_army_unit",
 	"sync_army_complete",
@@ -959,6 +976,10 @@ func _rpc_reject_rules_version(host_version: String, host_rules: String, my_rule
 	version_rejected.emit(host_text, my_text)
 
 
+func _seat_is_the_computers(slot: int) -> bool:
+	return seat_held_by_ai.is_valid() and bool(seat_held_by_ai.call(slot))
+
+
 ## Host: map a client token to its canonical slot, (re)binding the transport peer_id.
 ## STRICTLY SYNCHRONOUS (no await) so each announce binds atomically even when two
 ## guests rejoin in the same burst. A KNOWN token REBINDS its slot to the new peer and
@@ -971,9 +992,9 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 		return _allocate_fresh_slot(new_peer)  # legacy/anonymous: no reconnect identity
 	if token_to_slot.has(token):
 		var slot: int = token_to_slot[token]
-		if slot == 1 and new_peer != 1:
-			# Never hand the host slot to a guest; RE-HOME this token to a fresh slot so it
-			# stays stable across THIS guest's future rejoins (not refused slot 1 each time).
+		if (slot == 1 or _seat_is_the_computers(slot)) and new_peer != 1:
+			# Never hand the host slot or a co-op AI seat to a guest; RE-HOME this token to a fresh slot so it
+			# stays stable across THIS guest's future rejoins (not refused each time).
 			token_to_slot.erase(token)
 			return _allocate_fresh_slot(new_peer, token)
 		var old_peer: int = int(slot_to_peer.get(slot, SLOT_RESERVED_PEER))
@@ -999,6 +1020,8 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 ## Host: hand the next monotonic slot to a never-seen (or anonymous) peer. A non-empty
 ## token reserves the slot for the whole session; an empty token does not (anonymous).
 func _allocate_fresh_slot(new_peer: int, token: String = "") -> int:
+	while _seat_is_the_computers(_next_slot):
+		_next_slot += 1
 	var slot := _next_slot
 	_next_slot += 1
 	if not token.is_empty():
@@ -1508,6 +1531,8 @@ func sync_regiment_pose(unit_id: String, tray_pos: Vector3, tray_yaw: float, mem
 	var regiment = army_manager.regiments.get(unit_id)
 	if regiment == null or not is_instance_valid(regiment.tray):
 		return
+	if RegimentTray.walking_charge == regiment.tray:
+		RegimentTray.walking_charge = null
 	regiment.tray.global_position = tray_pos
 	regiment.tray.rotation.y = tray_yaw
 	regiment.tray.place_members(members)
@@ -1941,12 +1966,13 @@ func sync_camera_direction(yaw: float, pitch: float, zoom: float) -> void:
 
 
 ## RPC: Sync dice roll event (reliable — everyone must see the result). `tags` carries the
-## per-die colour tag so the mirrored result keeps the sender's colours. Same-version-only
-## (the handshake partitions cross-release play), so the extra arg needs no back-compat shim.
+## per-die colour tag so the mirrored result keeps the sender's colours; `context` carries the
+## sender's evaluation and roll kind, consumed by the receiver from its own copy.
+## Same-version-only (the handshake partitions cross-release play), so the extra arg needs no back-compat shim.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_dice_roll(results: Array, context: Dictionary, tags: Array) -> void:
 	var sender = _get_sender()
-	remote_dice_rolled.emit(sender, results, context, tags)
+	remote_dice_rolled.emit(sender, results, context.duplicate(true), tags)
 
 
 ## RPC: Sync cup composition — the number of dice + their per-die colour tags (die order).
@@ -2228,6 +2254,7 @@ var _my_vote := 0            # counts the presses of this player's Ready button:
 var _votes: Dictionary = {}  # host only: seat -> the number of the vote it holds
 ## HOST-side roster of ready flags: slot(int) -> bool. Meaningless on a guest.
 var _ready_by_slot: Dictionary = {}
+var seats_away: Dictionary = {}   # host only: seat -> msec at which its connection was lost; the start waits for them
 
 ## UI seam: emitted on the host AND on every peer? No — emitted host-side when the ready tally changes
 ## (both-ready is `all`), so the host UI can show "waiting for other player (n/total)". Guests drive
@@ -2238,8 +2265,12 @@ signal ready_state_changed(all_ready: bool, ready_count: int, total: int)
 signal remote_game_phase_changed(phase: int)
 ## This player's Ready does not count any more, although they have not withdrawn it.
 signal ready_taken_back(no_army: bool)   # true: the army they play with never reached the host
+## This table followed a host and does not any more, whoever ended it.
+signal left_as_guest
 ## Set by main, asked at the host: the seats with a unit that must be on the table and is not.
 var undeployed_seats := Callable()
+## Set by main: this table's own link is broken and comes back.
+var on_the_way_back := Callable()
 
 
 ## This client's current ready flag.
@@ -2255,6 +2286,8 @@ func seated_slots() -> Array:
 	for p in connected_peers:
 		if validated_peers.get(p, false):
 			var s: int = slot_for_peer(p)
+			if seat_is_watcher.is_valid() and bool(seat_is_watcher.call(s)):
+				continue
 			if not slots.has(s):
 				slots.append(s)
 	slots.sort()
@@ -2276,10 +2309,39 @@ func slot_has_human_peer(slot: int) -> bool:
 
 ## Host-side: are ALL seated players ready? True only when every seated slot's flag is set.
 func all_players_ready() -> bool:
+	if not seats_away.is_empty():
+		return false
 	for s in seated_slots():
 		if not bool(_ready_by_slot.get(s, false)):
 			return false
 	return true
+
+
+## The battle does not start without a player whose connection is lost until their table stands again (`seat_is_settled`) or
+## the time is over and nobody is there. Lost once more before that: the time counts on.
+func _wait_for_seat(slot: int) -> void:
+	if not is_host or not is_inside_tree():
+		return
+	var since: int = seats_away.get_or_add(slot, Time.get_ticks_msec())
+	ready_state_changed.emit(false, ready_count(), seated_slots().size())
+	await get_tree().create_timer(maxf(0.0, CoreActivation.CUT_WAIT_S - (Time.get_ticks_msec() - since) / 1000.0)).timeout
+	if seats_away.get(slot) == since and slot not in peer_to_slot.values():
+		seat_is_settled(slot)
+
+
+## The start does not wait for `slot` any longer: the votes, armies and trays of the players who are there count.
+func seat_is_settled(slot: int) -> void:
+	if seats_away.erase(slot):
+		ready_state_changed.emit(all_players_ready(), ready_count(), seated_slots().size())
+		if all_players_ready():
+			start_game_networked()
+
+
+## The host's link stands again, and a start that came due meanwhile is made now. The players who were there when it broke are
+## named or missed by the relay right after this, and the start waits for each of them as after any lost connection.
+func start_if_nobody_is_named() -> void:
+	if connected_peers.is_empty() and all_players_ready():
+		start_game_networked()
 
 
 ## Host-side: one seat's ready flag (the invite card's tag per player). A guest has no roster: false.
@@ -2381,7 +2443,7 @@ func _host_record_ready(slot: int, ready: bool) -> void:
 ## Host-only: broadcast the authoritative deployment->playing transition to all peers and apply it
 ## locally (via remote_game_phase_changed). Clears the ready roster so a later re-deploy re-arms it.
 func start_game_networked() -> void:
-	if not is_host:
+	if not is_host or (on_the_way_back.is_valid() and on_the_way_back.call()):   # the votes wait for the link
 		return
 	# Check the host's phase gate before spending any votes or telling the guests to play.
 	if army_manager != null and not army_manager.settle_regiment_drops():
@@ -2499,6 +2561,21 @@ func sync_object_visibility(object_id: int, is_visible: bool) -> void:
 		if child.has_meta("network_id") and int(child.get_meta("network_id")) == object_id:
 			DeletedState.apply(child, not is_visible)
 			break
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func sync_object_lock(object_id: int, locked: bool) -> void:
+	var manager = get_node_or_null("/root/Main/ObjectManager")
+	var piece = manager.find_by_network_id(object_id) if manager else null
+	if piece:
+		manager.set_object_locked(piece, locked)
+	elif manager and manager.pending_imports.has(object_id):
+		manager.pending_imports[object_id]["locked"] = locked
+
+
+func broadcast_object_lock(object_id: int, locked: bool) -> void:
+	if is_multiplayer_active() and _validate_rpc_ready("broadcast_object_lock"):
+		_remote_call("sync_object_lock", [object_id, locked], 0)
 
 
 ## Broadcast a generic object's visibility change to all peers.
