@@ -280,7 +280,7 @@ func _populate_forest(rng: RandomNumberGenerator, trees_lib: TreesLibrary, base_
 		tree.rotation.y = rng.randf_range(0.0, TAU)
 		tree.set_meta(MEMBER_META, self)
 		if get_meta("locked", false):
-			ObjectManager.set_object_dimmed(tree, true, true)
+			load("res://scripts/object_manager.gd").set_object_dimmed(tree, true, true)
 
 
 ## Download the biome's tree GLBs, then replace the procedural members with real trees at the

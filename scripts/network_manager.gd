@@ -2498,8 +2498,8 @@ func sync_object_visibility(object_id: int, is_visible: bool) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func sync_object_lock(object_id: int, locked: bool) -> void:
-	var manager := get_node_or_null("/root/Main/ObjectManager") as ObjectManager
-	var piece := manager.find_by_network_id(object_id) if manager else null
+	var manager = get_node_or_null("/root/Main/ObjectManager")
+	var piece = manager.find_by_network_id(object_id) if manager else null
 	if piece:
 		manager.set_object_locked(piece, locked)
 	elif manager and manager.pending_imports.has(object_id):
