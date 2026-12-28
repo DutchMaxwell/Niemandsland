@@ -31,7 +31,7 @@ fn the_heros_strikes_count_in_the_choice() {
     }
 }
 
-/// A fallen Hero strikes nobody, and a regiment's choice stays as it was.
+/// A fallen Hero strikes nobody, and Firefight and Skirmish keep their choice.
 #[test]
 fn nobody_counts_a_hero_who_does_not_strike() {
     let (mut st, mut statics) = table([false, true], NEW);
@@ -41,11 +41,13 @@ fn nobody_counts_a_hero_who_does_not_strike() {
     (st.alive[1], st.positions[1], st.wounds[1]) = (0, Vec::new(), Vec::new());
     Rc::make_mut(&mut st.radii)[1].clear();
     assert_eq!(chosen(&st, &statics, NEW), [None; 2], "a fallen Hero");
-    let (mut st, statics) = table([false, true], NEW);
-    let mut list = st.profiles.list.clone();
-    list.iter_mut().for_each(|p| p.game_system = "aofr".into());
-    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
-    assert_eq!(chosen(&st, &statics, NEW), [None; 2], "a regiment");
+    for system in ["gff", "aofs"] {
+        let (mut st, statics) = table([false, true], NEW);
+        let mut list = st.profiles.list.clone();
+        list.iter_mut().for_each(|p| p.game_system = system.into());
+        st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+        assert_eq!(chosen(&st, &statics, NEW), [None; 2], "{system}");
+    }
 }
 
 /// A weak squad's charge is worth making for its Hero alone: the bar for a hopeless charge weighs both.
