@@ -286,7 +286,7 @@ fn the_computers_defender_names_the_inches_it_goes() {
 fn the_strike_reaches_from_the_member_who_stepped() {
     let mut game = joined_charger(["", "Hit & Run"]);
     game.1[1].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
-    game.1[2].ctx.defense = 6;
+    (game.0.command_epoch, game.1[2].ctx.defense) = (NEW, 6);
     (game.0.wounds[2], game.0.wounds[3]) = (vec![1], vec![30]);
     game.0.positions[3] = vec![[5.0 * IN2M, 0.0, -5.9 * IN2M]]; // 3.4" from the Hero, 4.9" from the squad
     let run = |inches: f64| {
