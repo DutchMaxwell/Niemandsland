@@ -781,6 +781,110 @@ func test_an_unknown_hero_is_not_made_up_and_nobody_joins_unasked() -> void:
 	assert_array(squad.get_attached_heroes()).is_equal([hero])
 
 
+## An imported Hero whom the repair lets go stays on their own in the rules too: the army list still names the unit.
+func test_a_hero_let_go_by_a_repair_is_on_their_own_in_the_rules() -> void:
+	_room()
+	add_child(_net)
+	var squad := _plain(1, "Rifles", 0.0)
+	var hero := _plain(1, "Captain", 4.0)
+	for u: GameUnit in [squad, hero]:
+		if not u.source_data is OPRApiClient.OPRUnit:
+			u.source_data = OPRApiClient.OPRUnit.new()
+	squad.source_data.selection_id = "squad"
+	hero.source_data.join_to_unit = "squad"
+	_heroes_with({hero: squad})
+	assert_str(str(BattleSim.capture(_main.opr_army_manager)["units"][hero.unit_id]["attached_to"])).is_equal(squad.unit_id)
+	_repaired(squad, _heroes_with.bind({hero: null}), _heroes_with.bind({hero: squad}))
+	_assert_with(hero, null)
+	var seen: Dictionary = BattleSim.capture(_main.opr_army_manager)["units"]
+	assert_str(str(seen[hero.unit_id]["attached_to"])).override_failure_message("the rules join them again").is_empty()
+	assert_array(seen[squad.unit_id]["attached"]).is_empty()
+
+
+## A block that was deleted after the round is no difference of that round: a late check is held against the joins of then.
+func test_a_late_check_is_compared_with_the_joins_of_its_round() -> void:
+	_room()
+	var block := _block("Rifles", 0.0)
+	var hero := _plain(1, "Captain", 4.0)
+	var guards := _plain(1, "Guards", 16.0)
+	_heroes_with({hero: block})
+	var check := _check_of([guards])
+	_main.opr_army_manager.advance_round()
+	_main.opr_army_manager.retire_regiment(block)
+	assert_object(hero.get_attached_to()).is_null()
+	var ok := CoreActivation.checks_ok
+	_receive(check)
+	assert_array(_frames("activation_mismatch")).override_failure_message("a false difference").is_empty()
+	assert_int(CoreActivation.checks_ok).is_equal(ok + 1)
+
+
+## A third table that sees the Heroes as the winner does gets nothing of the repair: no place for a block that has moved on, no line.
+func test_a_repair_goes_to_the_table_that_asked(blocks: bool, right: String, wrong: String, test_parameters := [
+		[true, "Rifles", ""], [true, "", "Rifles"], [true, "Rifles", "Pikes"], [false, "Rifles", ""]]) -> void:
+	_room()
+	add_child(_net)
+	var by_name := {"": null}
+	for called: String in ["Rifles", "Pikes"]:
+		var x_in := 0.0 if called == "Rifles" else 9.0
+		by_name[called] = _block(called, x_in) if blocks else _plain(1, called, x_in)
+	var hero := _plain(1, "Captain", 4.0)
+	var sent := _repaired(by_name["Rifles"], _heroes_with.bind({hero: by_name[right]}), _heroes_with.bind({hero: by_name[wrong]}))
+	var to_all := sent.filter(func(f: Dictionary) -> bool: return int(f["to"]) == 0).map(func(f: Dictionary) -> String: return str(f["p"].get("m", f["t"])))
+	assert_array(to_all).override_failure_message("sent to everybody: %s" % [to_all]).is_empty()
+
+
+## The token of a Hero shows while they are on their own, and that of the unit stands for both while they are with it.
+func test_the_tokens_of_a_hero_follow_a_repair(state: String, joined: bool, test_parameters := [
+		["shaken", true], ["shaken", false], ["fatigued", true], ["fatigued", false]]) -> void:
+	_room()
+	add_child(_net)
+	var squad := _plain(1, "Rifles", 0.0)
+	var hero := _plain(1, "Captain", 4.0)
+	var tokens: RadialMenuController = _main.radial_menu_controller
+	for u: GameUnit in [squad, hero]:
+		u.set("is_" + state, true)
+	var shows := func() -> bool: return tokens._get_unit_token_node(hero).has_node(state.capitalize() + "Marker")
+	var stands := func(host: GameUnit) -> void:
+		_heroes_with({hero: host})
+		tokens.call("_update_%s_markers" % state, hero)
+	stands.call(null if joined else squad)
+	assert_bool(shows.call()).override_failure_message("fixture").is_equal(joined)
+	_repaired(squad, _heroes_with.bind({hero: squad if joined else null}), stands.bind(null if joined else squad))
+	assert_bool(shows.call()).override_failure_message("the token of the Hero").is_equal(not joined)
+
+
+## What this table holds in the hand goes back before the repair: letting it go later moves nothing any more.
+func test_a_repair_during_a_drag_leaves_nothing_in_the_hand(held: String, joined: bool, test_parameters := [
+		["hero", true], ["block", true], ["block", false]]) -> void:
+	_room()
+	add_child(_net)
+	var block := _block("Rifles", 0.0)
+	var hero := _plain(1, "Captain", 4.0)
+	var tray: RegimentTray = _main.opr_army_manager.regiments[block.unit_id].tray
+	var om: Node3D = _main.object_manager
+	var piece: Node3D = tray if held == "block" else (hero.models[0] as ModelInstance).node
+	var place := func(host: GameUnit) -> void:
+		om._reset_drag_state()
+		_heroes_with({hero: host})
+	var holds := func(host: GameUnit) -> void:
+		place.call(host)
+		om._deselect_all()
+		om._add_to_selection(piece)
+		om._drag_start_positions = {piece: piece.global_position}
+		om._drag_start_rotations = {piece: piece.rotation.y}
+		om._is_dragging = true
+		piece.global_position += Vector3(3.0 * IN2M, 0.05, 0.0)
+	_repaired(block, place.bind(block if joined else null), holds.bind(null if joined else block))
+	_assert_with(hero, block if joined else null)
+	var stood := tray.global_transform
+	var hero_at: Vector3 = (hero.models[0] as ModelInstance).node.global_position
+	assert_bool(om._is_dragging).override_failure_message("still held").is_false()
+	om._cancel_drag()
+	assert_vector(tray.global_position).is_equal_approx(stood.origin, Vector3.ONE * 0.001)
+	assert_vector((hero.models[0] as ModelInstance).node.global_position).override_failure_message("the Hero").is_equal_approx(hero_at, Vector3.ONE * 0.001)
+	om._reset_drag_state()
+
+
 ## ---- Step 52c: the last activation of a round ----
 
 ## The round's last activation: its fact ended the round here (advance_round) before its check came. The check is still

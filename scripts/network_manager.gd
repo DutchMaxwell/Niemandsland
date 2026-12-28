@@ -572,7 +572,16 @@ func number_for(type: String, payload: Variant) -> Array:
 ## target_peer 0 = broadcast to all other peers (== @rpc call_remote); a peer id == @rpc rpc_id.
 ## This is how Phase 2 moves game messaging below the path-cache without rewriting each handler body.
 func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
-	send_command("rpc", {"m": method, "a": args}, target_peer)
+	send_command("rpc", {"m": method, "a": args}, target_peer if target_peer != 0 else _only_to)
+
+
+var _only_to := 0
+
+## Everything `sends` tells the room goes to the table of `peer` alone, or to all with 0.
+func to_one(peer: int, sends: Callable) -> void:
+	_only_to = peer
+	sends.call()
+	_only_to = 0
 
 
 ## The @rpc-equivalent sender for a handler: the command sender during a command dispatch, else the

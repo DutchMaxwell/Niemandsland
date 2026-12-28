@@ -472,6 +472,14 @@ nothing.
 - **WHEN** two Heroes are each with the other's unit at one table, and a third unit ends its activation at the other
 - **THEN** both Heroes are with their own units again on both screens
 
+#### Scenario: A third table agrees
+- **WHEN** a Hero is with another unit at one of three tables, and the third table has moved a block since
+- **THEN** only the table that differs is put right, and the block at the third one stays where it is
+
+#### Scenario: A unit is deleted before the last check of a round arrives
+- **WHEN** a round has ended, a player deletes the unit a Hero was with, and then the check of the last activation comes
+- **THEN** it is compared with what the round left behind, and no difference is reported
+
 ### Requirement: A lost connection leaves no half placement
 When a player's connection is lost during a drag, the host SHALL drop the preview: the models stand where the host
 last recorded them, with the distance that was left then. During Re-Deployment the host SHALL put a unit whose Ready

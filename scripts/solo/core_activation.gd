@@ -8094,7 +8094,7 @@ static func on_check(main, payload: Dictionary, from_peer: int) -> void:
 		mine = by_id.map(func(id: Variant) -> Variant: return _ended_rows.get(str(id))).filter(func(r: Variant) -> bool:
 			return r != null)
 	var ours := JSON.stringify(mine).sha256_text()
-	var apart := _apart(joins(main), payload.get("joins") if payload.get("joins") is Dictionary else {})
+	var apart := _apart(_ended_joins if late else joins(main), payload.get("joins") if payload.get("joins") is Dictionary else {})
 	if apart.is_empty() and mine.size() == ids.size() and (ours == str(payload.get("digest", "")) or rows_match(mine, payload.get("rows"))):
 		checks_ok += 1
 		return
@@ -8166,7 +8166,9 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	if not applies(main) or actor == null or int(payload.get("retry", 0)) != 0 \
 			or not wins(main, actor.unit_id, int(payload.get("round", -1))):
 		return
-	main.save_manager.with_standing_block(_correct_activation.bind(main, actor, payload, from_peer))
+	var other_joins := str(payload.get("other_joins")) == "true"   # a table that sees the Heroes as we do is not to be moved
+	main.network_manager.to_one(from_peer if other_joins else 0,
+		main.save_manager.with_standing_block.bind(_correct_activation.bind(main, actor, payload, from_peer)))
 
 
 static func _correct_activation(main, actor: GameUnit, payload: Dictionary, from_peer: int) -> void:
@@ -8261,6 +8263,7 @@ static func on_correct_joins(main, payload: Dictionary, from_peer: int) -> void:
 	if not applies(main) or not payload.get("joins") is Dictionary \
 			or not _fixes_due.erase("%d|joins|%d" % [from_peer, int(payload.get("round", -1))]):
 		return
+	main.object_manager.end_held_input()   # let go after the repair it would go back to where it was picked up
 	var here := joins(main)
 	var told: Dictionary = payload["joins"]
 	var concerned := _known(main, _apart(here, told))
@@ -8277,11 +8280,15 @@ static func on_correct_joins(main, payload: Dictionary, from_peer: int) -> void:
 			gu.unit_properties["attached_heroes"] = list
 			if row.slice(0, 1).has(gu.unit_id):
 				hero.unit_properties["attached_to"] = gu
+		if hero.get_attached_to() == null and hero.source_data is OPRApiClient.OPRUnit:
+			hero.source_data.join_to_unit = ""   # the capture derives joins from the list link: it must not re-join him
 	for gu: GameUnit in concerned:
 		var reg: Regiment = main.opr_army_manager.regiments.get(gu.unit_id)
 		if reg != null and is_instance_valid(reg.tray):
 			reg.tray.reform_from_unit(gu)
 		main.radial_menu_controller._update_activated_markers(gu)
+		main.radial_menu_controller._update_shaken_markers(gu)
+		main.radial_menu_controller._update_fatigued_markers(gu)
 
 
 ## Step 52c: every unit's rows as round `_ended_round` ended - taken by `OPRArmyManager.advance_round` before it refreshes
@@ -8290,6 +8297,7 @@ static func on_correct_joins(main, payload: Dictionary, from_peer: int) -> void:
 ## where the engine resolves, a live session): solo and hotseat pay nothing.
 static var _ended_round := -1
 static var _ended_rows: Dictionary = {}
+static var _ended_joins: Dictionary = {}
 ## Step 52c: the checks this table could not compare (another round than the current or the one that just ended).
 static var checks_dropped := 0
 
@@ -8300,6 +8308,7 @@ static func note_round_end(army) -> void:
 		return
 	_ended_round = int(army.current_round)
 	_fixes_due.clear()   # a check of this round that comes later opens its own permission
+	_ended_joins = joins(main)   # a unit deleted later takes its Hero out of it
 	_ended_rows.clear()
 	for gu in army.game_units.values():
 		_ended_rows[(gu as GameUnit).unit_id] = rows([gu])[0]
