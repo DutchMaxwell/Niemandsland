@@ -13,6 +13,129 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_two_instance as driver  # noqa: E402
 
 
+class RegimentLandingTest(unittest.TestCase):
+    def landing(self, fault=None):
+        # The ack is visible one poll before each new state. In particular both old
+        # trays still match when the host has already acknowledged its Advance.
+        run = driver.Run.__new__(driver.Run)
+        run.seq = {"host": 0, "guest": 0}
+        block = dict(tray=[0, 0, 0], members=[[0, 0]], member_ids=[9800], alive=[True],
+                     frontage=1, fatigued=False, heroes=[], digest="host", wounds_taken=0)
+        boards = {role: dict(last_seq=0, fixture_ready=True, rules=1, units={"mp2_reg_h1": copy.deepcopy(block)},
+                             reg_received={}, one_core={"checks_ok": 0, "received": dict(activation_mismatch=0, activation_check=0)}) for role in run.seq}
+        host, guest = (run._unit(boards, role, "mp2_reg_h1") for role in run.seq)
+        pending = []
+        case = "rewind"
+        run.clients = {role: mock.Mock(lines=[]) for role in run.seq}
+
+        def command(role, action, payload=None):
+            nonlocal case
+            pending[:] = [copy.deepcopy(boards)]
+            run.seq[role] += 1
+            boards[role]["last_seq"] = run.seq[role]
+            if action == "regiment_core_landing":
+                host["tray"][0] = 0.1
+                guest.update(copy.deepcopy(host))
+                if fault == "pose":
+                    guest["tray"][0] = 0
+                elif fault == "member":
+                    guest["member_ids"].clear()
+                    guest["members"].clear()
+            elif action == "regiment_rewind":
+                guest["digest"] = "different"
+                guest["tray"][0] = 0
+            elif action == "regiment_corrupt":
+                case = payload["case"]
+                if case == "yaw":
+                    guest["tray"][2] += 0.01745
+                elif case == "wrapped":
+                    guest["tray"][2] += driver.math.tau
+                elif case == "frontage":
+                    guest["frontage"] += 1
+                elif case == "alive":
+                    guest["alive"][0] = False
+                guest["digest"] = "different" if case != "wrapped" else host["digest"]
+            elif action == "regiment_mismatch":
+                core = boards["guest"]["one_core"]
+                # A false success even though the repair never arrived, or a
+                # needless resend for an equivalent yaw.
+                repair = case != "wrapped" or fault == case
+                if repair:
+                    boards["host"]["one_core"]["received"]["activation_mismatch"] += 1
+                core["received"]["activation_check"] += 1 + int(repair)
+                if repair:
+                    counts = boards["guest"]["reg_received"]
+                    methods = ["sync_regiment_pose"]
+                    if case == "frontage":
+                        methods.append("sync_regiment_frontage")
+                    if case == "alive":
+                        methods.append("sync_model_wounds")
+                    for method in methods:
+                        counts[method] = counts.get(method, 0) + (2 if fault == "duplicate" else 1)
+                if fault != case:
+                    guest.update(copy.deepcopy(host))
+                if fault == "rounding" and case == "wrapped":
+                    # The same facing can move a member across a rounding boundary.
+                    guest["digest"] = "rounded apart"
+                    guest["members"][0][0] += 0.0001
+                core["checks_ok"] += 1
+                if repair and fault == "late_notice":
+                    # The guest's retry has landed before the host's periodic
+                    # snapshot has counted the notice that prompted it.
+                    delayed = copy.deepcopy(boards)
+                    delayed["host"]["one_core"]["received"]["activation_mismatch"] -= 1
+                    pending.append(delayed)
+            elif action == "regiment_wound":
+                host["wounds_taken"] = guest["wounds_taken"] = 1
+                if fault == "heroes":
+                    guest["heroes"] = ["hero"]
+            return {"seq": run.seq[role]}
+
+        def wait(label, predicate, timeout=None, diagnostic=None):
+            for _ in range(3):
+                state = run.states()
+                if predicate(state):
+                    return state
+            raise driver.HarnessFailure(f"{label}: {diagnostic(state)}")
+
+        run.command = command
+        run.states = lambda: pending.pop() if pending else copy.deepcopy(boards)
+        run.wait_condition = wait
+        with mock.patch("builtins.print"):
+            run._regiment_landing_scenario()
+        self.assertFalse(pending, "wound accepted before the acknowledged state")
+
+    def test_delayed_snapshots_match(self):
+        self.landing()
+
+    def test_silent_full_turn_with_submillimetre_rounding(self):
+        self.landing("rounding")
+
+    def test_notice_snapshot_can_follow_guest_retry(self):
+        self.landing("late_notice")
+
+    def test_stale_guest_pose_fails(self):
+        with self.assertRaisesRegex(driver.HarnessFailure, "mp2_reg_h1.*tray.*100.0 mm"):
+            self.landing("pose")
+
+    def test_missing_guest_member_fails(self):
+        with self.assertRaisesRegex(driver.HarnessFailure, "mp2_reg_h1.*missing.*9800"):
+            self.landing("member")
+
+    def test_duplicate_repair_fails_even_if_the_result_matches(self):
+        with self.assertRaisesRegex(driver.HarnessFailure, "mp2_reg_h1.*sync_regiment_pose"):
+            self.landing("duplicate")
+
+    def test_guest_only_hero_fails_even_when_digests_match(self):
+        with self.assertRaisesRegex(driver.HarnessFailure, r"mp2_reg_h1.*heroes host=\[\] guest=\['hero'\]"):
+            self.landing("heroes")
+
+    def test_end_must_repair_each_difference_once_and_leave_a_full_turn_alone(self):
+        for case in ("yaw", "frontage", "alive", "wrapped"):
+            with self.subTest(case=case), self.assertRaisesRegex(driver.HarnessFailure, f"mp2_reg_h1.*{case}"):
+                self.landing(case)
+
+
 class DriverHelpersTest(unittest.TestCase):
     def test_first_difference_names_nested_property(self):
         left = {"units": {"u1": {"fatigued": False}}}

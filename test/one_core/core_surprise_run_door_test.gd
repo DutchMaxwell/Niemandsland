@@ -160,6 +160,7 @@ class Board:
 
 
 class Wire extends Node:
+	var is_host := true
 	var packets := []
 	func is_multiplayer_active(): return true
 	func slot_has_human_peer(_slot): return false
