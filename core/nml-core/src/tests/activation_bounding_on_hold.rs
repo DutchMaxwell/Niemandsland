@@ -300,7 +300,7 @@ fn a_block_that_turns_and_steps_holds_and_has_moved() {
         let refusal = crate::activation::rush_shot_refusal_at(&stats, &st, 0, RUSH, &t, seams, &ground);
         assert_eq!(refusal.is_none(), held, "aim, {deg} {ahead}: {refusal:?}");
         let Placed { pose, at, .. } = placed else { unreachable!() };
-        let drop = crate::activation::Drop { mode: RUSH, placed: at, pose, bounding_in: 2.0, ..Default::default() };
+        let drop = crate::activation::Drop { mode: RUSH, placed: at, pose, bounding_in: 2.0.into(), ..Default::default() };
         let gate = crate::activation::check_move(&stats, &st, 0, seams, &ground, &drop, true);
         assert!(matches!(gate, crate::activation::Check::Ok { .. }), "drag, {deg} {ahead}: {gate:?}");
         t.push(Intent { kind: RUSH, shoot: held.then(|| "b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None });

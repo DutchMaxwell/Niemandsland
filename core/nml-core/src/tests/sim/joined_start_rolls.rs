@@ -12,7 +12,8 @@ use crate::unit::{bounding_place_pick_at, PlaceSpec};
 fn printed(system: &str, faction: &str, rules: &[&str]) -> Option<PlaceSpec> {
     let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
     reg.set_rules_epoch(NEW);
-    let profile = Profile { game_system: system.into(), faction_folder: faction.into(), special_rules: rules.iter().map(|r| r.to_string()).collect(), ..Default::default() };
+    let mut profile = four_unit_line().profiles.list[0].clone();
+    (profile.game_system, profile.faction_folder, profile.special_rules) = (system.into(), faction.into(), rules.iter().map(|r| r.to_string()).collect());
     bounding_place_pick_at(&mut reg, &profile, NEW)
 }
 
@@ -31,7 +32,7 @@ fn unit(system: &str, faction: &str, squad: &[&str], hero: &[&str], front: usize
 }
 
 /// The inches of the squad and of the Hero, the lines, and how many dice were thrown.
-fn rolled(system: &str, faction: &str, squad: &[&str], hero: &[&str], seed: u64) -> ([f64; 2], Vec<String>, Vec<i64>) {
+fn rolled(system: &str, faction: &str, squad: &[&str], hero: &[&str], seed: i64) -> ([f64; 2], Vec<String>, Vec<i64>) {
     let (st, statics) = unit(system, faction, squad, hero, 1, 30.0, NEW);
     let mut rng = GodotRng::new(seed);
     let (inches, lines) = roll_each(&statics, &st, 0, NEW, &mut rng);
@@ -40,7 +41,7 @@ fn rolled(system: &str, faction: &str, squad: &[&str], hero: &[&str], seed: u64)
         faces.push(again.randi_range(1, 3));
         assert!(faces.len() < 9, "the stream is the plain D3 stream");
     }
-    ([inches.of(0), inches.of(1)], lines, faces)
+    ([0, 1].map(|u| inches.of(&st, 0, u, NEW)), lines, faces)
 }
 
 #[test]
@@ -81,7 +82,7 @@ fn each_name_is_rolled_once_for_its_bearers() {
 }
 
 /// One activation of the computer: how far the squad and the Hero went, whether it fought, and its log.
-fn went(on: &(State, Vec<UnitStatic>), kind: i64, seed: u64, epoch: u32) -> ([f64; 2], bool, Vec<String>, State) {
+fn went(on: &(State, Vec<UnitStatic>), kind: i64, seed: i64, epoch: u32) -> ([f64; 2], bool, Vec<String>, State) {
     let (st, statics) = on;
     let mut action = buff_action(None);
     action.kind = kind;

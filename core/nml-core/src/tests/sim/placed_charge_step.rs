@@ -32,14 +32,14 @@ fn rows(st: &State, drawn: &Drawn) -> (Vec<[f64; 3]>, Vec<Vec<[f64; 2]>>) {
 /// the melee was fought (`None`: no melee).
 fn named(st: &State, statics: &[UnitStatic], drawn: &Drawn, board: &crate::terrain::Terrain, epoch: u32) -> (Option<String>, Option<[f64; 2]>) {
     let (mut placed, mut trails) = rows(st, drawn);
-    let drop = Drop { mode: CHARGE, target: Some(2), named: true, bounding_in: drawn.rolled_in, placed: placed.clone(), trails: trails.clone(), ..Default::default() };
+    let drop = Drop { mode: CHARGE, target: Some(2), named: true, bounding_in: drawn.rolled_in.into(), placed: placed.clone(), trails: trails.clone(), ..Default::default() };
     let refused = match check_move(statics, st, 0, seams(epoch), board, &drop, true) {
         Check::Refused { reason } => Some(reason),
         Check::Ok { .. } => None,
     };
     let mut action = buff_action(None);
     (action.kind, action.charge, action.dest) = (CHARGE, Some("b".into()), Some(placed[0]));
-    action.traced = (drawn.rolled_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: drawn.rolled_in as i64 }]);
+    action.traced = (drawn.rolled_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: drawn.rolled_in as i64, unit: None }]);
     if drawn.stays {
         placed.truncate(st.positions[0].len());
         trails.truncate(st.positions[0].len());
