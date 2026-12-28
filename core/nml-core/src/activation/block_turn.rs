@@ -17,7 +17,7 @@ pub(super) fn open(state: &State, u: usize, declared: i64, rules_epoch: u32) -> 
 /// `Some` when `placed`, a joined Hero's models among them (he turns with the block at every epoch), only turned about the
 /// centre of `u`'s block, within the drop floor: that turn about the START's centre and the models where it puts them,
 /// whatever the hand drifted. It is a Hold, and every judge and landing takes this pose instead of the drop.
-pub(super) fn turned(state: &State, u: usize, declared: i64, placed: &[[f64; 3]], pose: Option<BlockPose>, rules_epoch: u32)
+pub(crate) fn turned(state: &State, u: usize, declared: i64, placed: &[[f64; 3]], pose: Option<BlockPose>, rules_epoch: u32)
     -> Option<(BlockPose, Vec<[f64; 3]>)> {
     let (from, pose) = open(state, u, declared, rules_epoch).zip(pose)?;
     let to = Block { facing_rad: pose.facing_rad, ..from };
