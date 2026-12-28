@@ -17479,7 +17479,7 @@ fn resolve_with(
         .filter(|p| p.len() == next.positions[si].len() || p.len() == crate::activation::placed_chain_len(&next, si))
         // AoF: Regiments: a block's placement carries its pose, a turn on a Hold included.
         .filter(|_| matches!(kind, ADVANCE | RUSH) || (kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE))
-            || dice.as_ref().is_some_and(|d| d.0.placed_pose().is_some()));
+            || dice.as_ref().is_some_and(|d| d.0.placed_pose().is_some() || d.0.keeps_way()));
     if placed.is_none() && matches!(kind, ADVANCE | RUSH) && next.aircraft[si] && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         if let Some(d) = if let Cover::Board(t) = cover { aircraft_delta(statics, &next, si, t, seams.shelf_sight, seams.rules_epoch) } else { None } {
             let chain = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach));
@@ -17740,7 +17740,8 @@ fn resolve_with(
         if let Some(land) = block_land.as_ref() {
             land.place(&mut next); // the exact pose of the end, not the drag's
         }
-        moved = pose.is_none() || action.kind != HOLD;
+        // A block moves on a Hold only by a rolled step: its centre left the start's.
+        moved = pose.is_none() || action.kind != HOLD || dice.as_ref().is_some_and(|d| d.0.keeps_way());
         if moved {
             stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
         }
@@ -17811,7 +17812,8 @@ fn resolve_with(
                 land_cover(statics, &mut next, si, t, seams, dice.as_mut().map(|d| &mut *d.1));
             }
         }
-        if (!left_place || !moved) && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
+        let walked = dice.as_ref().is_some_and(|d| d.0.keeps_way()); // a way walked under a roll may end at its start
+        if (!(left_place || walked) || !moved) && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
             for (u, round, act) in stamps {
                 (next.moved_round[u], next.act_moved_round[u]) = (round, act);
             }
@@ -17819,7 +17821,8 @@ fn resolve_with(
     }
     // E1 (`EPOCH_76_MOVE_FIXES`): the move that ran spends the Great Musician +1" (the band above already rode it).
     // Below 76 the row stays and rides every later move, the frozen replay reading.
-    if moved && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
+    // A Hold that stepped its rolled inches spends no move row.
+    if moved && !(kind == HOLD && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD)) && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
         spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
         lent::moved(statics, &mut next, at, kind);

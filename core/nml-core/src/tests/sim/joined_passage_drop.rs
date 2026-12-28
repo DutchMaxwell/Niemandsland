@@ -3,7 +3,7 @@
 use super::joined_allowance::{joined, seams};
 use super::joined_passage::{board, ruled};
 use super::*;
-use crate::activation::{check_move, drop_difficult, Check, Drop};
+use crate::activation::{check_move, drop_difficult, stepped_on_hold, Check, Drop, Input};
 use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
 use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
 use crate::terrain::{CellParams, PlainTerrain, Terrain, TierGrid, CONTAINER, DANGEROUS, FOREST};
@@ -116,17 +116,36 @@ fn strider_names_the_one_who_walked_through_the_wood() {
     }
 }
 
+/// A container from three to six inches before the Hero.
+fn container() -> Terrain {
+    let e = |ax: f64, az: f64, bx: f64, bz: f64| [[ax * IN2M, az * IN2M], [bx * IN2M, bz * IN2M]];
+    board(vec![e(3.0, 0.0, 6.0, 0.0), e(6.0, 0.0, 6.0, 3.0), e(6.0, 3.0, 3.0, 3.0), e(3.0, 3.0, 3.0, 0.0)], vec![[16.0, 15.0, f64::from(CONTAINER)]])
+}
+
 /// Climbing a container costs its height, twice on the way over it. Who flies himself pays nothing, whoever else of the unit does.
 #[test]
 fn a_flyer_pays_for_no_climb() {
-    let e = |ax: f64, az: f64, bx: f64, bz: f64| [[ax * IN2M, az * IN2M], [bx * IN2M, bz * IN2M]];
-    let container = board(vec![e(3.0, 0.0, 6.0, 0.0), e(6.0, 0.0, 6.0, 3.0), e(6.0, 3.0, 3.0, 3.0), e(3.0, 3.0, 3.0, 0.0)], vec![[16.0, 15.0, f64::from(CONTAINER)]]);
+    let container = container();
     for (squad, hero, below, now) in [(FLYING, NONE, "", "ah"), (NONE, FLYING, "a", ""), (FLYING, FLYING, "", ""), (NONE, NONE, "a", "ah")] {
         for (epoch, who) in [(NEW - 1, below), (NEW, now)] {
             let said = refusal(dropped(squad, hero, epoch, &container, 9.0, 9.0).0);
             let paid = if who.is_empty() { String::new() } else { format!("{who}: a model moved 14.0\" - the Rush allowance is 12.0\".") };
             assert_eq!(said, paid, "squad {squad:?}, Hero {hero:?}, epoch {epoch}");
         }
+    }
+}
+
+/// A unit that moved no further than the inches it rolled still holds. Those inches count for each model as its own way does: ten rolled, nine
+/// walked, and the climb over the container on top for a Hero on foot.
+#[test]
+fn a_step_on_a_hold_counts_the_climb_of_the_one_who_climbs() {
+    let epoch = crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD;
+    for (squad, hero, holds) in [(FLYING, NONE, false), (NONE, FLYING, true), (FLYING, FLYING, true), (NONE, NONE, false)] {
+        let (st, _) = unit(squad, hero, epoch);
+        let at = st.positions[..2].concat().iter().map(|p| [p[0] + 9.0 * IN2M, p[1], p[2]]).collect();
+        let t = [Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 10.0 },
+            Input::Placed { at, trails: vec![], pose: None, free: false }];
+        assert_eq!(stepped_on_hold(&st, 0, HOLD, &t, seams(epoch), &container()), holds, "squad {squad:?}, Hero {hero:?}");
     }
 }
 
