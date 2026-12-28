@@ -151,6 +151,8 @@ var _sides_activated := {}
 var _actions := {}
 var _watch_token := 0
 var _finished := false
+var _on_hang: Callable = func() -> void:
+	_tree.quit(2)
 var _hung := false
 var _last_activation_ms := 0
 var _campaign_meta: Dictionary = {}
@@ -176,7 +178,6 @@ var _brain_refusals := 0
 var _script_errors: Array = []
 var _landing_gaps: Array = []
 var _game_done := false
-var _stalled := false
 var _start_ms := 0
 var _last_activation := ""
 var _act_actor_name := ""
@@ -227,7 +228,6 @@ func before_test() -> void:
 	_script_errors.clear()
 	_landing_gaps.clear()
 	_game_done = false
-	_stalled = false
 	_start_ms = 0
 	_last_activation = ""
 	_act_actor_name = ""
@@ -333,7 +333,7 @@ func _arm_watchdog(label: String, seconds: int) -> void:
 			_campaign_ok = false
 			_campaign_error = "hung at %s" % _last_activation
 		_campaign_emit(_campaign_meta, _campaign_points, _campaign_error if _campaign_mode else "hung")
-		tree.quit(2)).call()
+		_on_hang.call()).call()
 
 
 func _round() -> int:
@@ -963,7 +963,6 @@ func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
 		"brain_refusals": _brain_refusals,
 		"landing_gaps": _landing_gaps.duplicate(),
 		"script_errors": _script_errors.duplicate(),
-		"stalled": _stalled,
 		"hung": _hung,
 		"log_flood": _log_flood,
 		"last_activation": _last_activation,
@@ -1107,7 +1106,6 @@ func _campaign_game(seed_value: int) -> void:
 	OS.add_logger(_err_log)
 	_err_log_on = true
 	_game_done = false
-	_stalled = false
 	if _last_activation.is_empty():
 		_last_activation = "before first activation"
 	_last_activation_ms = Time.get_ticks_msec()
@@ -1122,15 +1120,12 @@ func _campaign_game(seed_value: int) -> void:
 	if _err_log_on and _err_log != null:
 		OS.remove_logger(_err_log)
 		_err_log_on = false
-	if not _stalled and not _log_flood:
+	if not _log_flood:
 		await Boot.settle(_tree, 4)
 	_consume_err_rows()
 	if _log_flood:
 		_campaign_ok = false
 		_campaign_error = "log flood"
-	elif _stalled:
-		_campaign_ok = false
-		_campaign_error = "stalled at %s" % _last_activation
 	_campaign_emit(meta, points, _campaign_error)
 	assert_bool(_campaign_ok).override_failure_message(_campaign_error).is_true()
 
