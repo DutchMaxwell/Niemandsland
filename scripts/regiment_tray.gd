@@ -17,8 +17,22 @@ const HERO_FRONT_EPOCH := 200
 
 # === Public state ===
 
-var path_preview: Dictionary = {}
 var frontage: int = 5
+
+## Last read-only block path reply while the move is open. Empty on close.
+var path_preview: Dictionary = {}:
+	set(value):
+		path_preview = value
+		if turn_selected and _facing_viz:
+			_facing_viz.show_turn(value)
+
+## F can still toggle the sectors independently of the active turn readout.
+var turn_selected := false:
+	set(selected):
+		turn_selected = selected
+		set_arc_visible(selected)
+		if _facing_viz:
+			_facing_viz.show_turn(path_preview if selected else {})
 
 ## Starting size for the core and for the earlier, fixed-depth slot grid.
 var start_models: int = 0
