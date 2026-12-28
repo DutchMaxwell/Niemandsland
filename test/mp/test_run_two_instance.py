@@ -54,8 +54,6 @@ class RegimentLandingTest(unittest.TestCase):
                     guest["frontage"] += 1
                 elif case == "alive":
                     guest["alive"][0] = False
-                elif case == "heroes":
-                    guest["heroes"] = ["hero"]
                 guest["digest"] = "different" if case != "wrapped" else host["digest"]
             elif action == "regiment_mismatch":
                 core = boards["guest"]["one_core"]
@@ -89,6 +87,8 @@ class RegimentLandingTest(unittest.TestCase):
                     pending.append(delayed)
             elif action == "regiment_wound":
                 host["wounds_taken"] = guest["wounds_taken"] = 1
+                if fault == "heroes":
+                    guest["heroes"] = ["hero"]
             return {"seq": run.seq[role]}
 
         def wait(label, predicate, timeout=None, diagnostic=None):
@@ -126,8 +126,12 @@ class RegimentLandingTest(unittest.TestCase):
         with self.assertRaisesRegex(driver.HarnessFailure, "mp2_reg_h1.*sync_regiment_pose"):
             self.landing("duplicate")
 
+    def test_guest_only_hero_fails_even_when_digests_match(self):
+        with self.assertRaisesRegex(driver.HarnessFailure, r"mp2_reg_h1.*heroes host=\[\] guest=\['hero'\]"):
+            self.landing("heroes")
+
     def test_end_must_repair_each_difference_once_and_leave_a_full_turn_alone(self):
-        for case in ("yaw", "frontage", "alive", "heroes", "wrapped"):
+        for case in ("yaw", "frontage", "alive", "wrapped"):
             with self.subTest(case=case), self.assertRaisesRegex(driver.HarnessFailure, f"mp2_reg_h1.*{case}"):
                 self.landing(case)
 
