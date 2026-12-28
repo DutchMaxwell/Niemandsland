@@ -287,6 +287,70 @@ func _click(button: Button) -> void:
 	await _t.runner.simulate_frames(4)
 
 
+func test_guest_can_click_stay_while_turning(host_left: bool, test_parameters := [[true], [false]]) -> void:
+	_t = await SkirmishTable.boot(self, "O")
+	_t.need_epoch(214)
+	_t.seat_guest(12.0)
+	_t.net.my_slot = 2
+	_t.net.is_host = false
+	_t.net.human_slots = [1]
+	_t.net.connected_peers.assign([1])
+	_t.main._apply_turn_token(2)
+	_block = _t.unit("aofr", 2, "Guard", 6, 1, 0.0, 0.0)
+	_t.unit("aofr", 1, "Foe", 1, 1, 20.0, 14.0)
+	_block.unit_properties["regiment_mode"] = true
+	_tray = _t.main.opr_army_manager.form_regiment(_block).tray
+	_block.is_shaken = true
+	await _t.runner.simulate_frames(4)
+	assert_bool(await _t.start(_block)).is_true()
+	SoloHarness.instant(_t.main, false)
+	var ended: Array = []
+	_t.main.radial_menu_controller.activation_committed.connect(func(gu: GameUnit): ended.append(gu))
+	_t.end.call_deferred(_block)
+	await _t.runner.simulate_frames(6)
+	var picker := _card()
+	assert_object(picker).is_not_null()
+	if picker == null: return
+	assert_str(picker.title).is_equal("End activation")
+	await _click(picker.ok_button)
+	assert_bool(picker.visible).is_false()
+	var vp: Viewport = _t.main.get_viewport()
+	var stood := _tray.global_transform
+	var target := vp.get_camera_3d().unproject_position(stood * Vector3(0.06, 0, 0.06))
+	_t.runner.simulate_key_press(KEY_R)
+	if host_left:
+		_t.main._on_network_command("session_ended", {}, 1)
+	else:
+		var cover := PromptCard.new("Another question", "Leave?", "Leave", "Stay")
+		_t.main.add_child(cover)
+		cover.answer(false)
+	await _t.runner.simulate_frames(5)
+	var departure := _card()
+	assert_str(departure.title).is_equal("Host left" if host_left else "Another question")
+	E2EBoot.motion_canvas(vp, target)
+	_t.runner.simulate_key_release(KEY_R)
+	assert_bool(_tray.global_transform.is_equal_approx(stood)).is_true()
+	await _click(departure.cancel_button)
+	assert_object(_card()).is_null()
+	if _card() != null: return
+	if host_left:
+		assert_bool(_t.main._copy_only).is_true()
+		assert_bool(_tray.preview.is_empty()).is_true()
+		assert_bool(_tray.global_transform.is_equal_approx(stood)).is_true()
+		return
+	assert_object(_tray.preview.picker).is_same(picker)
+	assert_array(ended).is_empty()
+	_t.runner.simulate_key_press(KEY_R)
+	E2EBoot.motion_canvas(vp, target)
+	_t.runner.simulate_key_release(KEY_R)
+	_t.runner.simulate_key_pressed(KEY_ENTER)
+	await _t.runner.simulate_frames(10)
+	assert_array(ended).contains_exactly([_block])
+	assert_bool(_block.is_shaken).is_false()
+	assert_float(rad_to_deg(angle_difference(stood.basis.get_euler().y, _tray.global_rotation.y))).is_equal_approx(45.0, 0.1)
+	assert_bool(_tray.preview.is_empty()).is_true()
+
+
 func test_host_leaving_during_move_releases_the_mouse_for_stay() -> void:
 	await _setup(2)
 	var stood := _tray.global_transform
