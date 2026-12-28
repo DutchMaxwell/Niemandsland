@@ -170,6 +170,7 @@ func _recording_host() -> Node:
 	var src := GDScript.new()
 	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\n" \
 		+ "func is_multiplayer_active() -> bool:\n\treturn true\n" \
+		+ "func _is_session_host() -> bool:\n\treturn is_host\n" \
 		+ "func broadcast_log_event(_c: int, _t: String, _a: bool = false, _d: String = \"\") -> void:\n\tpass\n" \
 		+ "func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:\n" \
 		+ "\tsent.append([type, payload, target_peer])\n\treturn true\n"
