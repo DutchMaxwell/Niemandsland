@@ -56,7 +56,8 @@ func _table(label: String, list: String, squad_name: String) -> void:
 		E2EBoot.place_unit_at(h, Vector3(2.0 * INCH, 0.0, 2.0 * INCH))
 	for u: GameUnit in mine:
 		if u != _squad and not u.is_attached():
-			E2EBoot.place_unit_at(u, Vector3(-18.0 * INCH, 0.0, 12.0 * INCH))
+			# Keep the spare beyond an Advance and a rifle shot so the reply cannot end the round.
+			E2EBoot.place_unit_at(u, Vector3(-34.0 * INCH, 0.0, 20.0 * INCH))
 			break
 	await _t.runner.simulate_frames(4)
 

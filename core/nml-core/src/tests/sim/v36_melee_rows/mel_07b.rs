@@ -139,3 +139,11 @@ fn epoch_74_still_parries_impact_hits() {
     let kinds: Vec<&str> = shot.rolls.iter().map(|r| r.kind).collect();
     assert_eq!(kinds, ["attack", "parry", "defense"], "{:?}", shot.rolls);
 }
+
+#[test]
+fn impact_hits_are_not_parried_at_245() {
+    use crate::acts::PENDING_EPOCH_PARRY_PICK;
+    let (shot, _) = charge(PENDING_EPOCH_PARRY_PICK, 4, 2, &["Parry(1)"], Some(&["Parry(1)"]));
+    assert!(shot.rolls.iter().all(|r| r.kind != "parry"), "{:?}", shot.rolls);
+    assert!(shot.log.iter().all(|l| !l.starts_with("Parry:")));
+}

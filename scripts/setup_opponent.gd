@@ -102,7 +102,7 @@ func choose_bracket(index: int) -> void:
 
 
 func choose_seat(player: int) -> void:
-	seat = 1 if player == 1 else 2
+	seat = player if player in [1, 2, 3] else 2
 	changed.emit()
 
 

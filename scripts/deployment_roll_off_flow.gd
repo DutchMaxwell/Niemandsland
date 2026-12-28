@@ -146,7 +146,7 @@ func _own_side() -> int:
 func _on_request(payload: Variant) -> void:
 	if payload is Dictionary and (payload as Dictionary).has("side"):
 		var side := int((payload as Dictionary).get("side", 0))
-		if side != 1:
+		if side != _own_side():
 			_host_press(side)
 		return
 	# An older guest presses once for the whole roll-off and cannot press per die: finish it for it.

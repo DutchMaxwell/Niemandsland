@@ -160,7 +160,12 @@ var loaded_map := {}
 var _undo_stack: Array[Dictionary] = []
 var _stroke_snapshot: Dictionary = {}
 var _redo_stack: Array[Dictionary] = []
+var _rotation_gesture_snapshot: Dictionary = {}
+var _rotation_gesture_active := false
 const UNDO_LIMIT := 50
+## The live owners of the markers, same order as mission_objectives (set by Main); a snapshot stores them.
+var objective_owners_provider: Callable = Callable()
+var _restored_objective_owners: Variant = null
 
 ## Available wall variants for manual edge placement (a single procedural default)
 var available_walls: Array[Dictionary] = []
@@ -203,6 +208,7 @@ var board_render: Texture2D = null:
 # Mission objectives - positions stored in 1" coordinates (Vector2 for precision)
 var mission_objectives: Array[Vector2] = []  # Positions in inches
 var objectives_editing := false  # Whether we're in objective placement mode
+var _editing_for_question := false   # the defender question switched that mode on itself
 var relic_drop_active := false
 var relic_drop_centre := Vector2.ZERO
 var relic_drop_radius_in := 0.0
@@ -282,6 +288,8 @@ func _ready() -> void:
 	close_button.pressed.connect(_on_close_pressed)
 	clear_button.pressed.connect(_on_clear_pressed)
 	rotation_slider.value_changed.connect(_on_rotation_changed)
+	rotation_slider.drag_started.connect(_on_rotation_drag_started)
+	rotation_slider.drag_ended.connect(_on_rotation_drag_ended)
 
 	if save_button:
 		save_button.pressed.connect(_on_save_pressed)
@@ -330,6 +338,7 @@ func set_guest_locked(locked: bool) -> void:
 		return
 	_guest_locked = locked
 	if locked:
+		_end_custom_zone_drawing()
 		_guest_lock_saved.clear()
 		for c: Control in _guest_lock_controls():
 			var key := "disabled" if c is BaseButton else "editable"
@@ -1158,17 +1167,18 @@ func _snapshot() -> Dictionary:
 		"loaded_map": loaded_map,
 		"next_id": _next_piece_id,
 		"objectives": mission_objectives.duplicate(),
+		"objective_owners": objective_owners_provider.call() if objective_owners_provider.is_valid() else [],
+		"rotation": grid_rotation_degrees,
 	}
 
 
 func _apply_snapshot(snap: Dictionary) -> void:
-	if snap.has("table"):  # an undo step made by Load: bring the old table + rotation back too
+	if snap.has("table"):
 		table_size_feet = snap["table"]
-		grid_rotation_degrees = snap["rotation"]
-		if rotation_slider:
-			rotation_slider.set_value_no_signal(grid_rotation_degrees)
 		if _table_notice:
 			_table_notice.visible = false
+	grid_rotation_degrees = float(snap.get("rotation", grid_rotation_degrees))
+	_sync_rotation_control()
 	placed_pieces.assign((snap["pieces"] as Array).duplicate(true))
 	free_cells = (snap["free_cells"] as Dictionary).duplicate(true)
 	free_walls.assign((snap["free_walls"] as Array).duplicate(true))
@@ -1178,10 +1188,18 @@ func _apply_snapshot(snap: Dictionary) -> void:
 	_next_piece_id = int(snap.get("next_id", _next_piece_id))
 	if snap.has("objectives"):
 		mission_objectives.assign(snap["objectives"])
+		_restored_objective_owners = (snap.get("objective_owners", []) as Array).duplicate()
 		_update_objectives_status()
 		objectives_changed.emit(mission_objectives)
 	_rebuild_derived()
 	_update_modular_status()
+
+
+func _sync_rotation_control() -> void:
+	if rotation_slider:
+		rotation_slider.set_value_no_signal(grid_rotation_degrees)
+	if rotation_label:
+		rotation_label.text = "Grid Rotation: %.0f°" % grid_rotation_degrees
 
 
 ## Restore the custom-zone vertices (and the "old zone kept until the first new vertex" flags).
@@ -1196,13 +1214,17 @@ func _apply_zone_snapshot(snap: Dictionary) -> void:
 		deployment_type_changed.emit(DeploymentType.CUSTOM)
 
 
-## Push the current state onto the undo stack (call BEFORE a mutation).
-func _push_undo() -> void:
-	_undo_stack.append(_snapshot())
+func _record_undo(snap: Dictionary) -> void:
+	_undo_stack.append(snap)
 	if _undo_stack.size() > UNDO_LIMIT:
 		_undo_stack.pop_front()
 	_redo_stack.clear()
 	_update_undo_redo_buttons()
+
+
+## Push the current state onto the undo stack (call BEFORE a mutation).
+func _push_undo() -> void:
+	_record_undo(_snapshot())
 
 
 ## Remember the state at the start of a paint stroke or vertex drag; it becomes an undo step only if it changed something.
@@ -1212,15 +1234,12 @@ func _begin_stroke() -> void:
 
 func _end_stroke() -> void:
 	if not _stroke_snapshot.is_empty() and _stroke_snapshot != _snapshot():
-		_undo_stack.append(_stroke_snapshot)
-		if _undo_stack.size() > UNDO_LIMIT:
-			_undo_stack.pop_front()
-		_redo_stack.clear()
-		_update_undo_redo_buttons()
+		_record_undo(_stroke_snapshot)
 	_stroke_snapshot = {}
 
 
 func undo() -> void:
+	_rotation_gesture_snapshot = {}
 	if _undo_stack.is_empty():
 		return
 	_redo_stack.append(_snapshot())
@@ -1229,11 +1248,19 @@ func undo() -> void:
 
 
 func redo() -> void:
+	_rotation_gesture_snapshot = {}
 	if _redo_stack.is_empty():
 		return
 	_undo_stack.append(_snapshot())
 	_apply_snapshot(_redo_stack.pop_back())
 	_update_undo_redo_buttons()
+
+
+## Main takes the owners stored with a restored step once, then clears them.
+func take_restored_objective_owners() -> Variant:
+	var taken: Variant = _restored_objective_owners
+	_restored_objective_owners = null
+	return taken
 
 
 func _update_undo_redo_buttons() -> void:
@@ -1248,12 +1275,35 @@ func _on_wall_variant_selected(index: int) -> void:
 		selected_wall_key = available_walls[index].get("key", "")
 
 
-func _on_rotation_changed(value: float) -> void:
+func _apply_rotation_value(value: float) -> void:
 	grid_rotation_degrees = value
 	rotation_label.text = "Grid Rotation: %.0f°" % value
 	_update_stats()
 	grid_container.queue_redraw()
 	_emit_layout_update()
+
+
+func _on_rotation_changed(value: float) -> void:
+	if _rotation_gesture_active or is_equal_approx(value, grid_rotation_degrees):
+		_apply_rotation_value(value)
+		return
+	var before := _snapshot()
+	_apply_rotation_value(value)
+	_record_undo(before)
+
+
+func _on_rotation_drag_started() -> void:
+	_rotation_gesture_active = true
+	_rotation_gesture_snapshot = _snapshot()
+
+
+func _on_rotation_drag_ended(_changed: bool) -> void:
+	_rotation_gesture_active = false
+	var start := _rotation_gesture_snapshot
+	_rotation_gesture_snapshot = {}
+	if start.is_empty() or is_equal_approx(float(start.get("rotation", grid_rotation_degrees)), grid_rotation_degrees):
+		return
+	_record_undo(start)
 
 
 func _on_symmetry_toggled(enabled: bool) -> void:
@@ -1280,7 +1330,27 @@ func _sync_symmetry_checks() -> void:
 			check.disabled = custom_zone_editing or _guest_locked
 
 
+## Close a prompt that nobody answers any more: no pick stays armed and `layout_closed` is not told. False without one.
+func drop_pick() -> bool:
+	if not (relic_drop_active or vip_pick_active or marker_pick_active or defender_marker_target > 0):
+		return false
+	var switched := _editing_for_question and defender_marker_target > 0
+	relic_drop_active = false
+	vip_pick_active = false
+	marker_pick_active = false
+	defender_marker_target = 0
+	_update_objectives_status()   # takes the hand-placement banner down
+	if switched:   # back without `toggled`: nothing of the old table is published
+		_objectives_toggle_btn.set_pressed_no_signal(false)
+		_objectives_toggle_btn.text = "Deploy Objectives"
+		HouseStyle.set_selected(_objectives_toggle_btn, false)
+		objectives_editing = false
+	hide()
+	return true
+
+
 func _on_close_pressed() -> void:
+	_end_custom_zone_drawing()
 	if defender_marker_target > 0:
 		_on_defender_markers_confirm_pressed(false); return
 	if relic_drop_active or marker_pick_active or vip_pick_active:
@@ -1291,7 +1361,8 @@ func _on_close_pressed() -> void:
 		layout_closed.emit()  # closing this prompt keeps the deterministic default
 		return
 	# Send final update to 3D view before closing
-	_emit_layout_update()
+	if not _guest_locked:
+		_emit_layout_update()
 	# Reset zoom and pan for next open
 	reset_zoom()
 	layout_closed.emit()
@@ -1320,6 +1391,8 @@ func _on_clear_pressed() -> void:
 	confirm.pressed.connect(func() -> void:
 		root.queue_free()
 		root.name = "ClearConfirmDone"
+		if _guest_locked:
+			return
 		_clear_terrain())
 	var cancel: Button = row.get_child(1)
 	cancel.name = "CancelClearButton"
@@ -1447,6 +1520,20 @@ func _on_objectives_clear() -> void:
 	objectives_changed.emit(mission_objectives)
 
 
+## Clear Table removes the markers and retires this editor's history, so no later Undo/Redo brings one back.
+func clear_objectives_and_history() -> void:
+	mission_objectives.clear()
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_stroke_snapshot = {}
+	_rotation_gesture_snapshot = {}
+	_rotation_gesture_active = false
+	_update_undo_redo_buttons()
+	_update_objectives_status()
+	if grid_container:
+		grid_container.queue_redraw()
+
+
 ## Update the objectives status label and check 9" rule
 func _update_objectives_status() -> void:
 	if not _objectives_status_label:
@@ -1489,7 +1576,9 @@ func _refresh_defender_marker_banner() -> void:
 	if not banner.visible:
 		var tab := find_child("TabObjectivesButton", true, false) as Button
 		if tab != null: tab.pressed.emit()
-		if _objectives_toggle_btn != null and not _objectives_toggle_btn.button_pressed: _objectives_toggle_btn.button_pressed = true
+		if _objectives_toggle_btn != null:
+			_editing_for_question = not _objectives_toggle_btn.button_pressed   # what a dropped question takes back
+			_objectives_toggle_btn.button_pressed = true
 		banner.visible = true
 	var c: Dictionary = AiEv.core.defender_marker_plan(0, defender_marker_target, mission_objectives.size(), true)
 	var req := int(c["required"]); var placed := int(c["placed"]); var d := int(c["delta"]); var ok := str(c["status"]) == "ready"
@@ -1557,6 +1646,8 @@ func _on_load_file_selected(path: String) -> void:
 	confirm.pressed.connect(func() -> void:
 		root.name = "LoadConfirmDone"
 		root.queue_free()
+		if _guest_locked:
+			return
 		if not load_layout(path):
 			push_error("Failed to load layout"))
 	var cancel: Button = row.get_child(1)
@@ -1573,14 +1664,13 @@ func set_table_size(size_feet: Vector2) -> void:
 	var size_changed = table_size_feet != size_feet
 	var old_size := table_size_feet
 
-	table_size_feet = size_feet
-
 	# CRITICAL: If table size changed and we have terrain/objective data, clear it
 	# Grid cell coordinates are ABSOLUTE and become invalid when grid dimensions change
 	if size_changed:
 		var had_map := not (placed_pieces.is_empty() and free_cells.is_empty() and free_walls.is_empty() and mission_objectives.is_empty())
 		if had_map:
 			_remember_map_before_table_change(old_size)
+		table_size_feet = size_feet
 		if not placed_pieces.is_empty() or not free_cells.is_empty() or not free_walls.is_empty():
 			push_warning("Table size changed - clearing terrain data (grid coordinates are now invalid)")
 			placed_pieces.clear()
@@ -1601,16 +1691,11 @@ func set_table_size(size_feet: Vector2) -> void:
 
 
 ## The map a table-size change is about to wipe becomes one undo step (with its table size, restored by the
-## "table" key of _apply_snapshot), and a one-line notice says what was cleared.
+## snapshot), and a one-line notice says what was cleared.
 func _remember_map_before_table_change(old_size: Vector2) -> void:
 	var replaced := _snapshot()
 	replaced["table"] = old_size
-	replaced["rotation"] = grid_rotation_degrees
-	_undo_stack.append(replaced)
-	if _undo_stack.size() > UNDO_LIMIT:
-		_undo_stack.pop_front()
-	_redo_stack.clear()
-	_update_undo_redo_buttons()
+	_record_undo(replaced)
 	var pieces := placed_pieces.size()
 	var objs := mission_objectives.size()
 	_show_table_notice("Table size changed - cleared %d piece%s, %d objective%s. Ctrl+Z brings the map back." % [
@@ -2045,6 +2130,34 @@ func _finish_vertex_drag() -> void:
 	deployment_type_changed.emit(DeploymentType.CUSTOM)
 
 
+## Ends an unfinished custom-zone drawing without discarding the vertices already set.
+func _end_custom_zone_drawing() -> void:
+	if not custom_zone_editing and not _dragging_vertex:
+		return
+	custom_zone_editing = false
+	if _dragging_vertex:
+		_end_stroke()
+	_dragging_vertex = false
+	_dragging_player = 0
+	_dragging_index = -1
+	if _custom_zone_status_label:
+		_custom_zone_status_label.text = "Click grid to add zone vertices"
+	if _custom_zone_start_btn:
+		_custom_zone_start_btn.disabled = false
+	if _custom_zone_confirm_btn:
+		_custom_zone_confirm_btn.disabled = true
+	_sync_symmetry_checks()
+	if grid_container:
+		grid_container.queue_redraw()
+
+
+## A defender marker pick owns the click before any custom-zone drawing or terrain tool.
+func _place_defender_marker(screen_pos: Vector2) -> void:
+	var inch_pos := _get_inch_at_screen_pos(screen_pos)
+	if _is_valid_inch_pos(inch_pos):
+		_toggle_objective_at_position(inch_pos)
+
+
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
@@ -2155,6 +2268,10 @@ func _input(event: InputEvent) -> void:
 			if event.pressed:
 				if _guest_locked and defender_marker_target <= 0:
 					return
+				if defender_marker_target > 0:
+					if not Rect2(Vector2.ZERO, grid_container.size).has_point(grid_container.get_global_transform_with_canvas().affine_inverse() * event.position): return
+					_place_defender_marker(event.global_position)
+					return
 				# Check if clicking on an existing vertex (for dragging)
 				# Allow dragging whenever custom zones are selected (not just during editing)
 				var has_custom_zones = deployment_type == DeploymentType.CUSTOM and (
@@ -2243,6 +2360,9 @@ func terrain_tool_live() -> bool:
 
 
 func _paint_at_position(screen_pos: Vector2) -> void:
+	if defender_marker_target > 0:
+		_place_defender_marker(screen_pos)
+		return
 	# Check if we're editing custom deployment zones - use snap points
 	if custom_zone_editing:
 		var snap_result = _find_nearest_boundary_snap_point(screen_pos)
@@ -2709,7 +2829,7 @@ func load_layout(file_path: String) -> bool:
 	# The map being replaced becomes one undo step (with the table it sat on)
 	var replaced := _snapshot()
 	replaced["table"] = table_size_feet
-	replaced["rotation"] = grid_rotation_degrees
+	_rotation_gesture_snapshot = {}
 
 	# Load table size
 	if data.has("table_size"):
@@ -2718,9 +2838,8 @@ func load_layout(file_path: String) -> bool:
 
 	# Load rotation
 	if data.has("grid_rotation"):
-		grid_rotation_degrees = data.grid_rotation
-		if rotation_slider:
-			rotation_slider.value = grid_rotation_degrees
+		grid_rotation_degrees = float(data.grid_rotation)
+		_sync_rotation_control()
 
 	# Load deployment type
 	if data.has("deployment_type"):
@@ -2760,10 +2879,7 @@ func load_layout(file_path: String) -> bool:
 	# --- Terrain source-of-truth: placed pieces + free cells + free walls + loaded map ---
 	placed_pieces.clear()
 	_clear_free_terrain()
-	_undo_stack.append(replaced)
-	if _undo_stack.size() > UNDO_LIMIT:
-		_undo_stack.pop_front()
-	_redo_stack.clear()
+	_record_undo(replaced)
 	_selected_piece_id = -1
 	placed_pieces.assign(model["pieces"])
 	_next_piece_id = int(model["next_id"])
@@ -3225,16 +3341,23 @@ func get_objectives_for_overlay() -> Array[Vector3]:
 ## catalog resolves in; a table-centred inch is a world metre / 0.0254) as this editor's grid-origin list.
 ## The editor owns the objective list — the window close, the save and the multiplayer sync all read it —
 ## so a mission's markers have to live here too, not only on the overlay (audit S6-U1).
-func set_objectives_from_table_inches(table_inches: Array) -> void:
+func set_objectives_from_table_inches(table_inches: Array, owners: Array = []) -> void:
 	var valid_range = _get_valid_cell_range()
 	var center := Vector2((valid_range.position.x + valid_range.size.x / 2.0) * GRID_SIZE_INCHES,
 		(valid_range.position.y + valid_range.size.y / 2.0) * GRID_SIZE_INCHES)
 	var unrotate := -deg_to_rad(grid_rotation_degrees)
-	mission_objectives.clear()
+	var converted: Array[Vector2] = []
 	for p in table_inches:
-		mission_objectives.append((p as Vector2).rotated(unrotate) + center)
+		converted.append((p as Vector2).rotated(unrotate) + center)
+	var live_owners: Array = objective_owners_provider.call() if objective_owners_provider.is_valid() else []
+	if converted != mission_objectives or (not owners.is_empty() and owners != live_owners):
+		for steps: Array in [_undo_stack, _redo_stack]:
+			for step: Dictionary in steps:
+				step.erase("objectives")
+		for step: Dictionary in [_stroke_snapshot, _rotation_gesture_snapshot]:
+			step.erase("objectives")
+	mission_objectives.assign(converted)
 	_update_objectives_status()
-
 
 # ============================================================================
 # Zoom Functions

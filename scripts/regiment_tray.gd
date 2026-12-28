@@ -17,7 +17,15 @@ const HERO_FRONT_EPOCH := 200
 
 # === Public state ===
 
+## An incoming pose takes the tray away from the local charge before its next frame.
+static var walking_charge: RegimentTray
+
 var frontage: int = 5
+
+## The confirmed transform and the picker borrowing this tray until the next reform.
+var preview := {}
+var stood: Transform3D:
+	get: return preview.get("stood", global_transform)
 
 ## Last read-only block path reply while the move is open. Empty on close.
 var path_preview: Dictionary = {}:
@@ -93,6 +101,9 @@ func carried_heroes() -> Array:
 ## Only live members travel in a pose. After the last host falls a surviving Hero
 ## keeps the world transform of its resolved slot and can move independently.
 func release_absent_members() -> void:
+	if not preview.is_empty():
+		global_transform = preview.stood
+		preview.clear()
 	var host := UnitUtils.get_game_unit(self)
 	if host == null:
 		return
@@ -385,7 +396,7 @@ static func broadcast_poses(net: Object, models: Array) -> void:
 		var reg: Regiment = tray.get_meta("regiment") if tray.has_meta("regiment") else null
 		if reg != null and reg.game_unit != null:
 			net.broadcast_regiment_pose(
-				reg.game_unit.unit_id, tray.global_position, tray.rotation.y, tray.member_offsets()
+				reg.game_unit.unit_id, tray.stood.origin, tray.stood.basis.get_euler().y, tray.member_offsets()
 			)
 
 

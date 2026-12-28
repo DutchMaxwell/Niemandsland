@@ -106,7 +106,7 @@ use super::*;
     fn a_recorded_dash_trace_widens_the_advance_and_rush_bands_by_faces_plus_one() {
         use crate::io::TracedRoll;
         let (st, statics) = dash_line(crate::acts::EPOCH_198_GRANT_SCOPE - 1);
-        let traced = vec![TracedRoll { tag: "bounding_d3".into(), faces: vec![2], plus: 1 }];
+        let traced = vec![TracedRoll { tag: "bounding_d3".into(), faces: vec![2], plus: 1, unit: None }];
         let advance = crate::io::Action { traced: Some(traced.clone()), ..advance_to(20.0) };
         let (next, shot) = run_dash(&st, &statics, &advance);
         let moved_in = (next.positions[0][0][0] - st.positions[0][0][0]) / IN2M;

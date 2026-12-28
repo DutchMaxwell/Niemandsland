@@ -96,8 +96,8 @@ fn a_block_turned_under_rush_may_shoot() {
     let (st, statics) = line();
     let (at, pose) = placed(&st, 30.0, 0.0);
     let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }];
-    assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, BLOCK), None);
-    assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, BLOCK - 1).is_some(), "below the block move the Rush stands");
+    assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, Seams { rules_epoch: BLOCK, ..Default::default() }, &Default::default()), None);
+    assert!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, Seams { rules_epoch: BLOCK - 1, ..Default::default() }, &Default::default()).is_some(), "below the block move the Rush stands");
     // the shot is open: the core asks the tray for the attack dice
     let step = play(&st, &statics, BLOCK, RUSH, 30.0, 0.0, true).1;
     assert!(matches!(&step, ActStep::NeedRoll { kind, .. } if *kind == "attack"), "{step:?}");
@@ -168,7 +168,7 @@ fn a_joined_hero_turns_with_the_block_or_the_unit_has_moved() {
         let at: Vec<_> = st.positions[0].iter().map(turn).chain([hero]).collect();
         let t = [Input::Begin, Input::Placed { pose: Some(pose), at, trails: vec![], free: false }];
         for epoch in [BLOCK, 222] {
-            assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, epoch).is_none(), held, "{hero:?} at {epoch}");
+            assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, Seams { rules_epoch: epoch, ..Default::default() }, &Default::default()).is_none(), held, "{hero:?} at {epoch}");
         }
     }
 }
@@ -204,4 +204,54 @@ fn a_unit_with_a_shaken_hero_pivots_and_does_nothing_else() {
             }
         }
     }
+}
+
+/// Game 43009 R4 (Elite Weapon Masters): charger starts with `moved_round == round` already stamped by the
+/// pre-charge glide, charges 1" into contact, loses a host model, and steps back 1" to the exact route-start
+/// coordinates and pose. `step_delta` must still mark charger + joined Hero as `moved` with `positions` and `pose`,
+/// so `_land_positions` moves the table back out of contact.
+#[test]
+fn a_charge_returning_to_start_still_sends_positions_and_pose() {
+    let (mut before, _) = line();
+    before.round = 4;
+    before.moved_round[0] = 4;
+    before.moved_round[1] = 4;
+    let mut after = before.clone();
+    // Charger loses 1 host model in melee, steps back to exact route-start spot & pose.
+    after.positions[0].pop();
+    after.wounds[0].pop();
+    after.alive[0] = 1;
+    let charge_t = [
+        Input::Begin,
+        Input::Intent { kind: CHARGE, shoot: None, charge: Some("b".into()), split: None, teleport: None, no_step: false, no_defender_step: false },
+    ];
+    let rows = step_delta(&before, &after, "a", &charge_t);
+    let host = rows.iter().find(|r| r.key == "a").expect("charger row");
+    assert!(host.moved, "charger must be marked moved even when end matches start");
+    assert_eq!(host.positions, after.positions[0], "charger end positions must be sent");
+    assert_eq!(host.pose, after.regiment[0], "charger end pose must be sent");
+    let hero = rows.iter().find(|r| r.key == before.roster.keys[1]).expect("joined hero row");
+    assert!(hero.moved, "joined hero of charger must be marked moved");
+    assert_eq!(hero.positions, after.positions[1], "joined hero end positions must be sent");
+}
+
+/// Game 43009 R2 (Scorchers + Harbinger of Change) and a single block without a Hero: a pure turn about the start
+/// centre reports `block_only_turned == true` (a Hold, no `moved_round` stamp), while translating or charging is `false`.
+#[test]
+fn a_block_turn_only_is_reported_with_and_without_hero() {
+    let (st_hero, _) = line();
+    let (at_turn, pose_turn) = placed(&st_hero, 4.0, 0.0);
+    assert!(block_only_turned(&st_hero, 0, ADVANCE, &at_turn, Some(pose_turn), BLOCK), "hero-joined 4 deg turn is Hold");
+    assert!(!block_only_turned(&st_hero, 0, CHARGE, &at_turn, Some(pose_turn), BLOCK), "Charge is never turn-only");
+    let (at_walk, pose_walk) = placed(&st_hero, 4.0, 2.0);
+    assert!(!block_only_turned(&st_hero, 0, ADVANCE, &at_walk, Some(pose_walk), BLOCK), "2 in translation is moved");
+
+    // Single block without a joined Hero (previously skipped by `alive.size() > 1`).
+    let (mut st_solo, _) = line();
+    (st_solo.attached, st_solo.attached_to) = (std::rc::Rc::new(vec![vec![]; 4]), std::rc::Rc::new(vec![None; 4]));
+    let from = block(&st_solo, 0).unwrap();
+    let to = Block { facing_rad: from.facing_rad + 45.0_f64.to_radians(), ..from };
+    let at_solo: Vec<_> = st_solo.positions[0].iter().map(|p| to.to_world(from.to_local(*p))).collect();
+    let pose_solo = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad };
+    assert!(block_only_turned(&st_solo, 0, ADVANCE, &at_solo, Some(pose_solo), BLOCK), "single block 45 deg turn is Hold");
 }
