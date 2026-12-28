@@ -17341,7 +17341,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			and (payload as Dictionary).get("slots") is Array \
 			and _from_peer == 1 and not _turn_is_host():
 		var p := payload as Dictionary
-		_rpc_sync_ai_slots(p["slots"], p.get("coop"), bool(p.get("drop_mission", false)))
+		_rpc_sync_ai_slots(p["slots"], p.get("coop"), bool(p.get("drop_mission", false)), bool(p.get("over", true)))
 	elif type == "ask_ai_seat" and payload is Dictionary:
 		var p := payload as Dictionary
 		if _from_peer > 1 and _is_host_online():
@@ -17530,7 +17530,7 @@ func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
 	if not _is_host_online():
 		return
 	_reset_ready_on_seat_change()
-	var payload := {"slots": ai_slots_sync_payload(solo_ai_slots), "coop": solo_coop_table}
+	var payload := {"slots": ai_slots_sync_payload(solo_ai_slots), "coop": solo_coop_table, "over": _solo_game_finished}
 	if drop_mission:
 		payload["drop_mission"] = true
 	network_manager.send_command("sync_ai_slots", payload, 0)
@@ -17538,8 +17538,11 @@ func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
 
 ## Receive path (command channel, below @rpc — see _rpc_sync_game_state for the convention).
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, drop_mission: bool = false) -> void:
+func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, drop_mission: bool = false, over := true) -> void:
 	apply_ai_slots_sync(solo_ai_slots, slots)
+	if not over and _solo_game_finished:   # the host's table goes on; a result still comes with its own message
+		_solo_game_finished = false
+		_update_round_button()
 	if coop is bool:
 		solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
 	elif solo_ai_slots.is_empty():

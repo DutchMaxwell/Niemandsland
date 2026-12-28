@@ -125,6 +125,45 @@ func test_the_guest_in_the_room_gets_the_result_with_the_load(timeout := 90000) 
 	_fake_net = null
 
 
+func test_a_computer_seat_ticked_again_reopens_the_game_at_both_tables(timeout := 90000) -> void:
+	await _battle()
+	_main.solo_ai_slots = {3: true}   # a co-op table: the computer sits on P3
+	_main.solo_coop_table = true
+	RoundHarness.finish_match(_main)
+	await Boot.settle(get_tree(), 4)
+	_close_result()
+	_fake_net = _recording_host()
+	_main.network_manager = _fake_net
+
+	RoundHarness.set_ai_seat(_main, false, 3)
+	RoundHarness.set_ai_seat(_main, true, 3)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
+	assert_str(_main.next_round_btn.text).is_not_equal("Game over")
+	var seats: Array = _fake_net.sent.filter(func(s: Array) -> bool: return str(s[0]) == "sync_ai_slots")
+	assert_int(seats.size()).is_equal(2)
+
+	# the same table as the guest's: its own game is over, then the host's two messages arrive
+	_fake_net.is_host = false
+	RoundHarness.network_command(_main, "match_over", {"text": "the first result"}, 1)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_true()
+	_close_result()
+	for message: Array in seats:
+		RoundHarness.network_command(_main, "sync_ai_slots", message[1], 1)
+	await Boot.settle(get_tree(), 4)
+	assert_bool(RoundHarness.is_game_finished(_main)).is_false()
+	assert_str(_main.next_round_btn.text).is_not_equal("Game over")
+
+	# so the next result is shown here too
+	RoundHarness.network_command(_main, "match_over", {"text": "the second result"}, 1)
+	await Boot.settle(get_tree(), 4)
+	assert_str(_result_words()).is_equal("the second result")
+	_main.network_manager = _real_net
+	_fake_net.free()
+	_fake_net = null
+
+
 ## The host of a room with one guest, which only records what it sends.
 func _recording_host() -> Node:
 	var src := GDScript.new()

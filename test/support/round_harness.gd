@@ -60,6 +60,11 @@ static func is_game_finished(main: Node) -> bool:
 	return bool(main._solo_game_finished)
 
 
+## The host's tick on a computer seat of the Solo panel.
+static func set_ai_seat(main: Node, pressed: bool, slot: int) -> void:
+	main._on_solo_ai_toggled(pressed, slot)
+
+
 static func is_alternation_active(main: Node) -> bool:
 	return bool(main._solo_alternation_active())
 
