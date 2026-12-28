@@ -53,6 +53,8 @@ func pick(main, retry: Dictionary) -> String:
 				tray.global_position = Vector3(float(coords[0]), tray.stood.origin.y, float(coords[1])) - tray.facing_dir() * tray.front_edge_offset(unit)
 				resolve("move" if is_zero_approx(angle_difference(stay.facing, tray.global_rotation.y)) else "turn")
 		main._solo_show_toast(retry.reason, 0)
+	var sent_at := -1000
+	var sent_pose := Transform3D.IDENTITY
 	var answer := "" if limit == 90 else "auto"
 	while not lock.is_empty() and is_same(CoreActivation.replace_pick, lock) and is_instance_valid(tray) and tray.is_inside_tree() \
 			and table == main._table_generation and round_no == main.opr_army_manager.current_round and not main._solo_leaving and not main._solo_game_finished:
@@ -71,6 +73,12 @@ func pick(main, retry: Dictionary) -> String:
 				var pose := tray.core_pose() if tray.visible else stay
 				answer = "pose:%.9f;%.9f,%.9f" % [pose.facing, pose.anchor.x, pose.anchor.z]
 			break
+		var now := Time.get_ticks_msec()
+		var interval := 1000 if tray.global_transform == sent_pose else 66
+		if now - sent_at >= interval and main.network_manager != null and main.network_manager.is_multiplayer_active():
+			sent_at = now
+			sent_pose = tray.global_transform
+			main.network_manager.send_command("block_preview", {"unit": unit.unit_id, "at": sent_pose})
 		await main.get_tree().process_frame
 	main._solo_owner_cancel.erase(key)
 	if is_same(CoreActivation.replace_pick, lock):
