@@ -829,10 +829,12 @@ func _deserialize_map_layout(table_data: Dictionary, table_size: Vector2) -> voi
 
 
 ## Deserialize all objects (async for TTS downloads)
-func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
+func _deserialize_objects(objects_data: Array, generation: int = -1, army_table: int = -1) -> int:
 	if not object_manager:
 		return 0
 
+	if army_table >= 0:
+		_finishing_army = generation
 	var loaded_count = 0
 	var since_yield := 0
 
@@ -842,7 +844,9 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 		if not obj_data is Dictionary:
 			continue
 
-		var success = await _deserialize_object(obj_data, generation)
+		if army_table >= 0 and army_table != army_manager.table_generation:
+			break
+		var success = await _deserialize_object(obj_data, generation, army_table)
 		if success:
 			loaded_count += 1
 
@@ -857,7 +861,7 @@ func _deserialize_objects(objects_data: Array, generation: int = -1) -> int:
 
 
 ## Deserialize and spawn a single object (async for TTS downloads)
-func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
+func _deserialize_object(data: Dictionary, generation: int = -1, army_table: int = -1) -> bool:
 	var obj_type = data.get("type", "")
 	var position = _array_to_vector3(data.get("position", [0, 0, 0]))
 	var rotation = _array_to_vector3(data.get("rotation", [0, 0, 0]))
@@ -903,6 +907,8 @@ func _deserialize_object(data: Dictionary, generation: int = -1) -> bool:
 					await get_tree().process_frame
 				if generation >= 0 and restore_superseded(generation):
 					return false   # overtaken in this very frame: the figure belongs to the table that is gone
+				if army_table >= 0 and army_table != army_manager.table_generation:
+					return false
 				spawned_obj = army_manager.create_model_from_properties(props, model_tough, str(data.get("glb_name", "")))
 				if spawned_obj:
 					object_manager.add_child(spawned_obj)
@@ -1137,11 +1143,28 @@ signal _restore_unlocked
 var _restore_in_flight: bool = false
 var _restore_generation: int = 0   # bumped by reset_restore_lock; an older holder is superseded
 
+enum Restore { TABLE, IMPORT, RECEIVE }
+var _restore_kind := Restore.TABLE
+# Local imports and fully downloaded armies keep placing models after a loss.
+# Keep their lock so a returning guest sees the last model and markers.
+var _finishing_army := -1
+
+
+func building_army() -> bool:
+	return _restore_in_flight and _restore_kind != Restore.TABLE
+
+
 ## Acquire the restore lock — await until any in-flight restore finishes, then claim it.
 ## Returns the lock GENERATION the caller now holds (see restore_superseded).
-func begin_restore() -> int:
+func begin_restore(kind := Restore.TABLE) -> int:
+	var connection := _restore_generation
 	while _restore_in_flight:
 		await _restore_unlocked
+		if kind == Restore.RECEIVE and connection != _restore_generation:
+			return connection   # a stale receive cannot claim the new connection
+	_restore_kind = kind
+	if kind == Restore.IMPORT:
+		_finishing_army = _restore_generation
 	_restore_in_flight = true
 	return _restore_generation
 
@@ -1150,6 +1173,7 @@ func begin_restore() -> int:
 func end_restore(generation: int = -1) -> void:
 	if generation >= 0 and restore_superseded(generation):
 		return
+	_finishing_army = -1
 	_restore_in_flight = false
 	_restore_unlocked.emit()
 
@@ -1160,12 +1184,14 @@ func end_restore(generation: int = -1) -> void:
 ## table (the nightly soak's blip: guest minis 16 for the host's 10).
 func reset_restore_lock() -> void:
 	_restore_generation += 1
+	if _finishing_army >= 0:
+		return
 	_restore_in_flight = false
 	_restore_unlocked.emit()
 
 ## Whether the restore that began in `generation` was superseded by a connection drop.
 func restore_superseded(generation: int) -> bool:
-	return generation != _restore_generation
+	return generation != _restore_generation and (_finishing_army < 0 or generation != _finishing_army)
 
 
 ## Whether a save/load restore is currently running — the autosave gate reads this so a periodic
