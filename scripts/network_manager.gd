@@ -210,6 +210,8 @@ const WITHOUT_A_TABLE: PackedStringArray = [
 	"sync_chat_message", "session_ended", "cmd_ping", "cmd_pong",
 	"sync_game_state", "request_game_state", "table_stands", "clear_objects_networked"]
 var table_rebuilding := Callable()   # set by main: true while a restore of this table is in flight
+var seat_held_by_ai := Callable()   # set by main: true when a seat (co-op P3) is reserved for NACHTMAHR
+var seat_is_watcher := Callable()   # set by main: true when a seat watches (co-op seats > 3)
 var _held_frames: Array = []   # [from_peer, envelope]
 ## Lists on their way to this table: seat -> the peer that sends it, from its first message until the army stands here (main
 ## erases it, however it ends). What that peer sends meanwhile names units nobody has built yet, so it waits, the host's
@@ -959,6 +961,10 @@ func _rpc_reject_rules_version(host_version: String, host_rules: String, my_rule
 	version_rejected.emit(host_text, my_text)
 
 
+func _seat_is_the_computers(slot: int) -> bool:
+	return seat_held_by_ai.is_valid() and bool(seat_held_by_ai.call(slot))
+
+
 ## Host: map a client token to its canonical slot, (re)binding the transport peer_id.
 ## STRICTLY SYNCHRONOUS (no await) so each announce binds atomically even when two
 ## guests rejoin in the same burst. A KNOWN token REBINDS its slot to the new peer and
@@ -971,9 +977,9 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 		return _allocate_fresh_slot(new_peer)  # legacy/anonymous: no reconnect identity
 	if token_to_slot.has(token):
 		var slot: int = token_to_slot[token]
-		if slot == 1 and new_peer != 1:
-			# Never hand the host slot to a guest; RE-HOME this token to a fresh slot so it
-			# stays stable across THIS guest's future rejoins (not refused slot 1 each time).
+		if (slot == 1 or _seat_is_the_computers(slot)) and new_peer != 1:
+			# Never hand the host slot or a co-op AI seat to a guest; RE-HOME this token to a fresh slot so it
+			# stays stable across THIS guest's future rejoins (not refused each time).
 			token_to_slot.erase(token)
 			return _allocate_fresh_slot(new_peer, token)
 		var old_peer: int = int(slot_to_peer.get(slot, SLOT_RESERVED_PEER))
@@ -999,6 +1005,8 @@ func _resolve_slot_for_token(token: String, new_peer: int) -> int:
 ## Host: hand the next monotonic slot to a never-seen (or anonymous) peer. A non-empty
 ## token reserves the slot for the whole session; an empty token does not (anonymous).
 func _allocate_fresh_slot(new_peer: int, token: String = "") -> int:
+	while _seat_is_the_computers(_next_slot):
+		_next_slot += 1
 	var slot := _next_slot
 	_next_slot += 1
 	if not token.is_empty():
@@ -2255,6 +2263,8 @@ func seated_slots() -> Array:
 	for p in connected_peers:
 		if validated_peers.get(p, false):
 			var s: int = slot_for_peer(p)
+			if seat_is_watcher.is_valid() and bool(seat_is_watcher.call(s)):
+				continue
 			if not slots.has(s):
 				slots.append(s)
 	slots.sort()
