@@ -32,7 +32,8 @@ pub(crate) mod versatile_defense;
 mod feat;
 pub(crate) mod protection;
 pub use feat::Feat;
-use crate::acts::{rule_on, EPOCH_73_V36};
+use crate::acts::{rule_on, EPOCH_73_V36, PENDING_EPOCH_PARRY_PICK};
+use crate::parry_choice::{Event, Hit};
 use crate::combat::{
     cond_ap_why, cond_met, conditional_ap_bonus, conditional_ap_bonus_vs, covered_defense, deadly_multiplier, fortified_ap, guarded_defense, hit_ev, CondApTarget,
     melee_hit_modifier, fold_hit, reliable_quality, save_target,
@@ -187,7 +188,7 @@ impl Tray {
     /// marks the tray starved. A 6 always passes a Morale test, so Mind Control
     /// and Fatigue Debuff move nothing. A wrong group still sets `mismatch`.
     pub fn supplied_with(groups: Vec<Vec<u8>>, check: bool) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, placed_pose: None, walked_way: false, placed_free: false, teleport_space: None, kinds: Vec::new(), owners: Vec::new(), split_takedown: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), protection_tests: crate::dice::protection::ProtectionTests::default(), blast_at: None, blast_left: Vec::new(), alloc_landed: Vec::new(), choice_seq: 0, casts: Vec::new(), cast_payments: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, check, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, indirect_held: None, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
@@ -313,6 +314,14 @@ impl Tray {
 
     pub fn placed_pose(&self) -> Option<crate::activation::BlockPose> {
         self.feed.as_ref().and_then(|f| f.placed_pose)
+    }
+
+    pub(crate) fn keep_way(&mut self) {
+        if let Some(feed) = self.feed.as_mut() { feed.walked_way = true; }
+    }
+
+    pub(crate) fn keeps_way(&self) -> bool {
+        self.feed.as_ref().is_some_and(|f| f.walked_way)
     }
 
     pub fn placed_trails(&self) -> Option<&[Vec<[f64; 2]>]> {
@@ -797,6 +806,9 @@ pub struct Feed {
     placed_trails: Option<Vec<Vec<[f64; 2]>>>,
     /// AoF: Regiments: the placed block's end pose.
     placed_pose: Option<crate::activation::BlockPose>,
+    /// The placement is a way walked under a rolled move (`activation::rolled_hold`): it is applied, and it is a move, also
+    /// when the action is a Hold or the way ends at its start.
+    pub(crate) walked_way: bool,
     placed_free: bool,
     /// One-core P3: (draw, the table's kind) from `Tray::name_next`.
     kinds: Vec<(usize, &'static str)>,
@@ -3949,6 +3961,26 @@ pub(crate) fn parry_strike(pending: &mut [Pending<'_>], def: &Ctx, def_owner: &s
     let taken: i64 = pending.iter().map(|x| x.3).sum();
     let k = parry_event(def, def_owner, taken, gated, tray, out);
     if k <= 0 { return; }
+    if rule_on(def.rules_epoch, PENDING_EPOCH_PARRY_PICK) {
+        let mut hits = Vec::new();
+        let mut at = Vec::new();
+        for (i, t) in pending.iter().enumerate() {
+            let (sh, p, faces, h, _, _, mute, _) = t;
+            let sixes_hit = if *mute { 0 } else { sixes(faces).min(*h) };
+            for j in 0..*h {
+                let six = j < sixes_hit;
+                hits.push(Hit { striker: sh.att, profile: p, six, value: hit_ev(p, six, def) });
+                at.push((i, six));
+            }
+        }
+        let event = Event::new(&hits, k);
+        for ((i, six), cut) in at.into_iter().zip(event.mask(&event.recommendation)) {
+            if !cut { continue; }
+            pending[i].3 -= 1;
+            if let Some(pos) = if six { pending[i].2.iter().position(|&f| f == 6) } else { None } { pending[i].2.remove(pos); }
+        }
+        return;
+    }
     let mut cand: Vec<(f64, usize, bool)> = Vec::new();
     for (i, t) in pending.iter().enumerate() {
         let (_sh, p, faces, hits, _, _, mute, _) = t;

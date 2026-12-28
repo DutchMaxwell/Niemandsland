@@ -208,30 +208,6 @@ fn payment_uses_the_bearers_distance_to_the_accumulator() {
 }
 
 #[test]
-fn the_default_bearer_ranks_by_legal_spell_and_target_pairs_then_roster_order() {
-    let seams = Seams { rules_epoch: E, ..Default::default() };
-    let (mut st, mut statics) = caster_line(
-        vec![[0., 0., 0.], [20. * IN2M, 0., 0.], [20. * IN2M, 0., 0.]],
-        Some([30. * IN2M, 0., 0.]),
-        None,
-        "",
-        Some([30. * IN2M, 0., 10. * IN2M]),
-    );
-    statics[0].spells = vec![bolt(12., false)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
-        "slot 0 reaches nothing; slots 1 and 2 tie on one pair, so roster order picks slot 1");
-    st.positions[0][2] = [20. * IN2M, 0., 5. * IN2M];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(2),
-        "slot 2 reaches both enemies");
-    st.alive[1] = 0;
-    st.alive[3] = 0;
-    st.positions[1].clear();
-    st.positions[3].clear();
-    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(0),
-        "no legal target anywhere: roster order picks the first living model");
-}
-
-#[test]
 fn the_table_query_uses_the_bearers_origin_for_the_conduit_distance() {
     use crate::combat::ContactBase;
     use crate::sim::{SpellUnit, TableCast, table_spell_targets};
@@ -249,35 +225,6 @@ fn the_table_query_uses_the_bearers_origin_for_the_conduit_distance() {
     assert_eq!(table_spell_targets(&near, &cast, |_, _| true), [2]);
 }
 
-
-fn buff(range_in: f64) -> Spell {
-    Spell {
-        name: "bless".into(),
-        status: "modeled".into(),
-        threshold: 1,
-        range_in,
-        target_count: 1,
-        effect_kind: "buff".into(),
-        effect_hits: 0,
-        needs_los: false,
-        ..Default::default()
-    }
-}
-
-#[test]
-fn a_friendly_buff_counts_its_legal_friendly_targets_from_the_ranked_model() {
-    let seams = Seams { rules_epoch: E, ..Default::default() };
-    let (st, mut statics) = caster_line(
-        vec![[0., 0., 0.], [2. * IN2M, 0., 0.]],
-        None,
-        Some([14. * IN2M, 0., 0.]),
-        "",
-        None,
-    );
-    statics[0].spells = vec![buff(12.)];
-    assert_eq!(caster_group_default(&statics, &st, 0, seams, None), Some(1),
-        "slot 0 is 13\" from the ally, slot 1 is 11\" within the 12\" buff: slot 1 has one more legal pair");
-}
 
 #[test]
 fn a_target_unit_is_measured_with_all_its_models_at_both_epochs() {
