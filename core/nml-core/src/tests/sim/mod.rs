@@ -1776,6 +1776,7 @@ mod hero_drop;
 mod joined_allowance;
 mod charge_seeks_contact;
 mod joined_charge;
+mod placed_charge_step;
 mod joined_charge_offer;
 mod joined_charge_doors;
 mod breath_attack;

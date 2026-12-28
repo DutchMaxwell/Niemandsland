@@ -490,8 +490,10 @@ func form_regiment(game_unit) -> Regiment:
 	tray.set_meta("network_id", _next_owned_net_id(int(game_unit.unit_properties.get("player_id", 1))))
 	object_manager.add_child(tray)
 
-	var frontage := import_frontage(nodes.size())
-	tray.form(nodes, footprints, frontage, game_unit.models.size())
+	# A loss during the drop must leave the same files as a loss after forming.
+	var start_models: int = game_unit.models.size()
+	var frontage := import_frontage(start_models)
+	tray.form(nodes, footprints, frontage, start_models)
 	# Attachments are resolved before formation, in either list order. Only the host owns a tray.
 	tray.seat_with_heroes(CoreActivation.rules_core(), game_unit, game_unit.get_attached_heroes(), AiActRecorder.rules_epoch, members)
 
@@ -533,7 +535,7 @@ func refresh_regiment_pool(unit_id: String, forming := false) -> void:
 ## transform and adopt the unit's already-restored model nodes (no re-layout — the
 ## exact saved arrangement, including casualty gaps, is preserved).
 func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, wounds_taken: int = 0, saved_net_id: int = -1,
-		picked := {}) -> Regiment:
+		picked := {}, saved: Dictionary = {}) -> Regiment:
 	# Older saves can have an extra tray record for a joined Hero. Only the host owns a tray.
 	if game_unit == null or game_unit.is_attached():
 		return null
@@ -547,7 +549,6 @@ func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, woun
 		tray.set_meta("network_id", _next_owned_net_id(int(game_unit.unit_properties.get("player_id", 1))))
 	object_manager.add_child(tray)
 	tray.frontage = maxi(frontage, 1)
-	tray.start_models = maxi(game_unit.models.size(), 1)
 	tray.global_position = pos
 	tray.rotation.y = rot_y
 
@@ -569,7 +570,7 @@ func restore_regiment(game_unit, frontage: int, pos: Vector3, rot_y: float, woun
 			# model_positions stores world positions and tray-local rotations.
 			m.node.global_basis = tray.global_basis * m.node.basis
 			nodes.append(m.node)
-	tray.measure_saved_slots(game_unit, RegimentTray.collect_members(game_unit), false)
+	tray.restore_saved_slots(game_unit, saved)
 	tray.adopt_existing(nodes, game_unit.unit_properties, game_unit.get_alive_count())
 	tray.release_absent_members()
 	return regiment
