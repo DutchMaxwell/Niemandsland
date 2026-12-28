@@ -153,7 +153,7 @@ var _seed := 20261228
 var _melee_lines := 0
 var _planting := false
 var _head := ""
-var _err_log: ErrLogger = null
+var _err_log = null
 var _err_log_on := false
 var _land_delta_lines := 0
 
