@@ -5202,7 +5202,9 @@ static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, 
 	# Closing ranks after a loss moves the centre but keeps the front midpoint.
 	var start: Dictionary = old[gu.unit_id]
 	var pose := _block_drop_pose(main, gu)
-	if not landing and (pose.is_empty() or (last != null and pose != last.pose)): return _table_changed(gu)
+	# the noted pose also keeps what the walk was judged with (ranks, turned): compare what a fresh read of the tray holds
+	var moved: bool = last != null and pose.keys().any(func(k: String) -> bool: return last.pose.get(k) != pose[k])
+	if not landing and (pose.is_empty() or moved): return _table_changed(gu)
 	if not landing and last == null and (not pose.anchor.is_equal_approx(BattleSim._vec3_of(start.anchor)) \
 			or not is_zero_approx(angle_difference(start.facing, pose.facing))): return _table_changed(gu)
 	var fresh := capture_sc(main.solo_controller, func(plain: Dictionary) -> void:
