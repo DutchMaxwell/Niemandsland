@@ -7598,6 +7598,21 @@ enum { THERE, LOST, GONE }   # the player of a seat: their table stands, their l
 static var _hosts_loss: Dictionary = {}   # the seats whose time runs because of the host's own link
 static var settling: Dictionary = {}     # seat -> one of these, while `settle_cut` finishes its attack
 const AttackRecord := preload("res://scripts/solo/attack_record.gd")
+static var _follow_ups := 0   # what runs now outside a noted activation: its start rules, and the tests and questions its End leaves
+
+
+## At the host a guest's activation is open until its End is here or the host has settled it, also while they are away.
+static func work_is_open() -> bool:
+	return _follow_ups > 0 or not _told_starts.is_empty() or not settling.is_empty()
+
+
+static func followed_up(step: Callable) -> Variant:
+	var table_no := _tables
+	_follow_ups += 1
+	var answer: Variant = await step.call()
+	if _tables == table_no:   # a replaced table starts at zero
+		_follow_ups -= 1
+	return answer
 
 
 ## The host sends the same table again under an open activation: remember where it began. Another table (`gone`) forgets it.
@@ -7773,6 +7788,8 @@ static func settle_cut(main, seat: int, away: bool) -> void:
 		await main._on_remote_activation_updated(gu)   # forgets the start, not before: who comes back is told that the attack is open
 		if over:   # the room is over: the turn moves on at this table alone
 			await main.hotseat_record_activation(seat)
+	elif away:   # the unit is spent already: no End comes for it any more
+		forget_end(main, gu)
 
 
 ## A guest tells every table what `gu` was before its first wounds of this action, ahead of the wounds: after a lost connection
@@ -7918,6 +7935,7 @@ static func _say_cut(main, unit: GameUnit) -> void:
 ## follows) and its save load.
 static func reset_all(main) -> void:
 	_tables += 1
+	_follow_ups = 0
 	for id in _sessions.keys():
 		close_session(main, id, false)   # the host keeps where it began: this game may be closed before it goes back there
 	if main != null and main.save_manager != null:
@@ -8730,7 +8748,7 @@ static func _wound_morale_opts(main, unit: GameUnit, alive_before: int, wounds_b
 ## Deferred wound-triggered morale check routed exclusively through `NmlCore.step_wound_morale`.
 static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
 	if unit == null: return {}
-	var r: Dictionary = await _await_result("morale test", _step_effect.bind(main, unit, false,
-		_wound_morale_opts(main, unit, alive_before, wounds_before, opts), str(opts.get("owner", main._roller_label(unit)))))
+	var r: Dictionary = await followed_up(_await_result.bind("morale test", _step_effect.bind(main, unit, false,
+		_wound_morale_opts(main, unit, alive_before, wounds_before, opts), str(opts.get("owner", main._roller_label(unit))))))
 	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
 	return r
