@@ -13,7 +13,7 @@ merges first as the docs-only step.
   `core/nml-core/src/pending/parry_pick.rs` with `PENDING_EPOCH_PARRY_PICK = 245` and
   `core/nml-core/src/parry_choice.rs` with the group identity (a strike row's striker and printed
   profile equal in every field except the name, split by the unmuted-six flag only when a six does
-  more there, including a granted Rending effect), the   silent/pick decision (partial cancellation and the event has more than one group before the
+  more there, including a granted Rending effect), the silent/pick decision (partial cancellation and the event has more than one group before the
   cancellation), the event ordinal used in the question id, count validation rules and the
   recommendation kept as the exact ranked candidate indices (melee stable expected-loss order). Call
   it from the strike and Bloodthirsty follow-up cancellation paths in `dice.rs`/`sim.rs`, keeping

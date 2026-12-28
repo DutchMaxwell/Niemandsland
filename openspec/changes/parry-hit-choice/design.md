@@ -176,8 +176,8 @@ answer lists and the core validates the returned counts by rule. Closing the car
 the recommendation.
 
 The hit-by-hit card reuses one existing `PromptCard` in place. It asks one hit at a time instead of
-listing dozens of legal answers, which keeps the card and its payload small. P1 and P2 do not depend
-on the table card.
+listing dozens of legal answers, which keeps the card and its payload small. Tasks 1.1 and 1.2 do
+not depend on the table card.
 
 When a pick is made, the common battle log gets one line naming Parry, the defending unit, the source
 names of the cancelled and remaining groups and the chosen counts. When no pick is needed, no pick
