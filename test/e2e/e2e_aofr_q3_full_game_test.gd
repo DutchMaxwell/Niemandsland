@@ -177,6 +177,7 @@ var _last_activation := ""
 var _act_actor_name := ""
 var _act_verb := ""
 var _act_moved := true
+var _act_turn_only := false
 var _act_member_names := {}
 
 
@@ -227,6 +228,7 @@ func before_test() -> void:
 	_act_actor_name = ""
 	_act_verb = ""
 	_act_moved = true
+	_act_turn_only = false
 	_act_member_names = {}
 	_prev_hosts = {}
 	_diff_rows.clear()
@@ -343,6 +345,7 @@ func _on_ai_unit_activated(unit: GameUnit) -> void:
 	_act_actor_name = unit.get_name()
 	_act_verb = AiDecision.action_name(action) if action >= 0 else "?"
 	_act_moved = bool(report.get("moved", true))
+	_act_turn_only = false
 	_act_member_names = {}
 	var host: GameUnit = unit
 	if host.is_attached():
@@ -353,6 +356,17 @@ func _on_ai_unit_activated(unit: GameUnit) -> void:
 			var hg := h as GameUnit
 			if hg != null:
 				_act_member_names[hg.get_name()] = true
+		var reg: Variant = _armies.regiments.get(host.unit_id)
+		if reg is Regiment and is_instance_valid((reg as Regiment).tray) and _prev_hosts.has(host.unit_id):
+			var prev: Dictionary = _prev_hosts[host.unit_id]
+			var tray: RegimentTray = (reg as Regiment).tray
+			var now := Vector2(tray.global_position.x, tray.global_position.z)
+			var was: Variant = prev.get("center", null)
+			var yaw_now := float(tray.core_pose().get("facing", 0.0))
+			if was is Vector2:
+				var drift: float = now.distance_to(was as Vector2)
+				var turned: bool = absf(angle_difference(float(prev.get("facing", yaw_now)), yaw_now)) > YAW_TOL_RAD
+				_act_turn_only = turned and drift <= 0.1 * INCH + 0.0005
 	_last_activation = "seq=%d round=%d unit=%s action=%s" % [
 		_activations_started, _round(), _act_actor_name, _act_verb]
 
@@ -487,7 +501,7 @@ func _diff(round_no: int, unit_name: String, field: String, action: String, tabl
 	var row := {"round": round_no, "unit": unit_name, "field": field, "action": action,
 		"table": str(table_v), "core": str(core_v), "seq": _activations_done,
 		"actor": _act_actor_name, "verb": _act_verb, "moved": _act_moved,
-		"belongs": _act_member_names.has(unit_name)}
+		"turn_only": _act_turn_only, "belongs": _act_member_names.has(unit_name)}
 	_diff_rows.append(row)
 	if _planting:
 		return
@@ -586,7 +600,8 @@ func _audit(expected: Dictionary, round_no: int) -> void:
 					_lost_ranks += int(prev["ranks"]) - ranks
 				if absf(angle_difference(float(prev.get("facing", yaw)), yaw)) > 0.01:
 					_pivots += 1
-			_prev_hosts[host.unit_id] = {"alive": alive, "ranks": ranks, "facing": yaw}
+			_prev_hosts[host.unit_id] = {"alive": alive, "ranks": ranks, "facing": yaw,
+				"center": Vector2(tray.global_position.x, tray.global_position.z)}
 
 
 func _pose_values(pose: Dictionary) -> Dictionary:
