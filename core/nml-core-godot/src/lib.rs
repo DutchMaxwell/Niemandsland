@@ -633,8 +633,13 @@ impl NmlCore {
             Ok(t) => t,
             Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
         };
-        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams.rules_epoch);
-        vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
+        let flat = nml_core::terrain::Terrain::default();
+        let board = self.header.as_ref().map(|hd| &hd.terrain).filter(|t| t.is_valid()).unwrap_or(&flat);
+        let stepped = nml_core::activation::stepped_on_hold(state, si, declared, &t, seams, board);
+        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams, board);
+        let mut out = vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") };
+        if stepped { out.set("stepped", true); }
+        out
     }
 
     #[func]

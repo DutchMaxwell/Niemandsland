@@ -6315,7 +6315,7 @@ fn roll_retreating_strike(statics: &[UnitStatic], next: &mut State, (si, ti): (u
     credit_wipe(statics, next, si, ti, target_alive_before, seams, shot, tray);
 }
 /// The battle-log lines a solved move brings along (`MoveNotes::lines`: a regiment block's pivot), in both logs.
-fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, shot: &mut ShootResult) {
+pub(crate) fn say_move_lines(lines: Vec<String>, side: i64, tray: &mut Tray, shot: &mut ShootResult) {
     for text in lines {
         shot.log.push(text.clone());
         tray.say(|| LogLine { rule: "pivot", category: Category::Movement, side, detail: None, text });
@@ -16568,27 +16568,28 @@ fn pseg_m(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// maximizing enemy base-edge gap (never moving toward the enemy or into a clear enemy's 1" zone);
 /// returns `None` when no legal backward move improves separation (unit stays put).
 fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, seams: Seams) -> Option<PostMeleeSep> {
+    use crate::regiment_move::passage;
     if !t.is_valid() { return None; }
     let chain = post_melee_chain(next, si, seams.hero_attach);
     let fought = post_melee_chain(next, ti, seams.hero_attach);
     // AoF: Regiments (Advanced Rules v3.6.1 p.11): a block steps straight back with its facing kept, measured from its
-    // square bases; a blocked straight path takes the closest legal translation.
+    // square bases; a blocked straight path takes the closest legal translation. Its end is a move's end: an inch from friends
+    // too (p.8), no base on a wall or in a building.
     let block = crate::regiment::block(next, si).filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION));
-    let gap_of = |st: &State| match block {
-        Some(_) => {
-            let rects = crate::regiment_move::standing_rects(st, si);
-            (0..st.units())
-                .filter(|&v| st.alive[v] > 0 && !st.dormant[v] && st.player[v] != st.player[si] && !st.positions[v].is_empty())
-                .map(|v| crate::regiment::rects_gap_m(&rects, st, v) / IN2M)
-                .fold(f64::INFINITY, f64::min)
-        }
-        None => min_all_enemy_gap_in(st, &chain),
+    let square_gap = |st: &State, foes: bool| {
+        let rects = crate::regiment_move::standing_rects(st, si);
+        (0..st.units())
+            .filter(|&v| !chain.contains(&v) && st.alive[v] > 0 && !st.dormant[v] && (st.player[v] != st.player[si]) == foes && !st.positions[v].is_empty())
+            .map(|v| crate::regiment::rects_gap_m(&rects, st, v) / IN2M)
+            .fold(f64::INFINITY, f64::min)
     };
+    let gap_of = |st: &State| if block.is_some() { square_gap(st, true) } else { min_all_enemy_gap_in(st, &chain) };
     let movers: Vec<crate::mv::step::Mover> = chain.iter()
         .flat_map(|&u| (0..next.positions[u].len()).map(move |m| crate::mv::step::Mover { unit: u, model: m }))
         .collect();
     if movers.is_empty() { return None; }
     let before_gap = gap_of(next);
+    let inch = if block.is_some() { 1.0 - 1e-5 } else { 1.0 }; // a block's square corners come out of f32 places
     if before_gap >= 1.0 && crate::mv::legal::rest_illegal(next, t, &chain, seams.rules_epoch).is_empty() {
         let end = movers.iter().map(|m| geom::to_f32(next.positions[m.unit][m.model])).collect();
         return Some(PostMeleeSep { movers, end, dist_in: 0.0, separated_1in: true });
@@ -16596,12 +16597,17 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     let rules = acting_rules(next, si, seams.rules_epoch);
     let flying = rules.iter().any(|r| r == "Flying");
     let traversal = rules.iter().any(|r| r == "Traversal");
-    let walls: Vec<[[f32; 2]; 2]> = if flying {
+    // what each mover passes, walls and other units: in a block by its own unit's rules, as on every way of a block
+    let passes: Vec<[bool; 2]> = movers.iter().map(|m| match block {
+        Some(_) => [passage::flies(next, m.unit), passage::passes_units(next, m.unit)],
+        None => [flying, flying || traversal],
+    }).collect();
+    let walls: Vec<[[f32; 2]; 2]> = if passes.iter().all(|p| p[0]) {
         Vec::new()
     } else {
         t.walls_world_m().iter().copied().chain(t.solid_walls_world_m().iter().copied()).collect()
     };
-    let others: Vec<([f64; 2], f64)> = if flying || traversal {
+    let others: Vec<([f64; 2], f64)> = if passes.iter().all(|p| p[1]) {
         Vec::new()
     } else {
         (0..next.units())
@@ -16619,22 +16625,24 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
         .collect();
     let away = block.map_or_else(|| pullback_away_dir(next, &chain, &fought), |b| { let (s, c) = b.facing_rad.sin_cos(); [-s, -c] });
 
-    // Returns (wall_blocked, Option<(end, gap, full_sep)>). `wall_blocked` stops scanning further along that ray.
-    let eval = |dir: [f64; 2], d_in: f64| -> (bool, Option<(Vec<geom::V3>, f64, bool)>) {
+    // (end, [gap, a block's gap to its friends up to 1"], full_sep)
+    type Spot = (Vec<geom::V3>, [f64; 2], bool);
+    // Returns (wall_blocked, Option<Spot>). `wall_blocked` stops scanning further along that ray.
+    let eval = |dir: [f64; 2], d_in: f64| -> (bool, Option<Spot>) {
         let (dx_m, dz_m) = (dir[0] * d_in * IN2M, dir[1] * d_in * IN2M);
         let mut cand = next.clone();
         let mut end = Vec::with_capacity(movers.len());
-        for m in &movers {
+        for (m, passes) in movers.iter().zip(&passes) {
             let a = next.positions[m.unit][m.model];
             let (bx, bz) = ((a[0] + dx_m) as f32 as f64, (a[2] + dz_m) as f32 as f64);
             let r_m = next.radii[m.unit].get(m.model).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
             if d_in > 1e-4 {
                 let (a2, b2) = ([a[0] as f32, a[2] as f32], [bx as f32, bz as f32]);
-                if walls.iter().any(|w| crate::mv::geom2::seg_seg_distance(a2, b2, w[0], w[1]) < r_m + 0.001) {
+                if !passes[0] && walls.iter().any(|w| crate::mv::geom2::seg_seg_distance(a2, b2, w[0], w[1]) < r_m + 0.001) {
                     return (true, None);
                 }
                 let (af, bf) = ([a[0], a[2]], [bx, bz]);
-                if others.iter().any(|&(oc, or)| {
+                if !passes[1] && others.iter().any(|&(oc, or)| {
                     (af[0] - oc[0]).hypot(af[1] - oc[1]) - r_m - or > -0.0005
                         && pseg_m(oc, af, bf) - r_m - or < -0.0005
                 }) {
@@ -16662,13 +16670,15 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
             let table = crate::terrain::Obb { c: [0.0, 0.0], he, yaw: 0.0, kind: crate::terrain::NONE, slabs: Vec::new() };
             if !rects.iter().all(|r| crate::regiment::obb_inside(r, &table))
                 || (0..cand.units()).any(|v| !chain.contains(&v) && cand.alive[v] > 0 && !cand.dormant[v] && crate::regiment::rects_hit(&rects, &cand, v, 0.0005))
+                || !crate::regiment_terrain::may_stand(&cand, si, seams, t)
             {
                 return (false, None);
             }
         }
-        let gap = gap_of(&cand);
-        let full = ill.is_empty() && gap >= 1.0;
-        (false, Some((end, gap, full)))
+        let (gap, friends) = (gap_of(&cand), if block.is_some() { square_gap(&cand, false).min(1.0) } else { 1.0 });
+        let full = ill.is_empty() && gap >= inch && friends >= inch;
+        // a block gains nothing by more than its inch to the enemy
+        (false, Some((end, [if block.is_some() { gap.min(1.0) } else { gap }, friends], full)))
     };
 
     // Fast path: straight back along the outward contact normal at 1.0" (handles the common non-wrapped melee).
@@ -16679,12 +16689,15 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
     }
 
     const ANGLES_DEG: [f64; 15] = [0.0, 10.0, -10.0, 20.0, -20.0, 30.0, -30.0, 40.0, -40.0, 50.0, -50.0, 60.0, -60.0, 70.0, -70.0];
+    const BETWEEN_DEG: [f64; 8] = [2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0, -8.0]; // for a block that found no full inch yet
     const STEP_IN: f64 = 0.05;
     const MAX_STEPS: usize = 120; // up to 6.0" to clear wide wrapped flanks
     let mut best_full: Option<(f64, f64, Vec<geom::V3>)> = None;
-    let mut best_part: Option<(f64, f64, f64, Vec<geom::V3>)> = None;
+    type Part = ([f64; 2], f64, f64, Vec<geom::V3>); // gaps, way, angle, end
+    let mut best_part: Option<Part> = None;
 
-    for deg in ANGLES_DEG {
+    for (k, deg) in ANGLES_DEG.into_iter().chain(BETWEEN_DEG).enumerate() {
+        if k == ANGLES_DEG.len() && (block.is_none() || best_full.is_some()) { break; }
         let (sin, cos) = deg.to_radians().sin_cos();
         let dir = [away[0] * cos - away[1] * sin, away[0] * sin + away[1] * cos];
         for step in 1..=MAX_STEPS {
@@ -16710,24 +16723,31 @@ fn solve_post_melee_separation(next: &State, t: &Terrain, si: usize, ti: usize, 
                 };
                 if take { best_full = Some((hi, deg.abs(), best_end)); }
                 break;
-            } else if best_full.is_none() && gap > before_gap + 0.005 {
+            } else if best_full.is_none() && gap[0] > before_gap + 0.005 {
+                let same = |a: f64, b: f64| (a - b).abs() <= 0.002;
                 let take = match &best_part {
                     None => true,
-                    Some((bg, bd, ba, _)) => gap > *bg + 0.002
-                        || ((gap - *bg).abs() <= 0.002 && (d + 0.02 < *bd || ((d - *bd).abs() <= 0.02 && deg.abs() < *ba))),
+                    Some((bg, bd, ba, _)) => gap[0] > bg[0] + 0.002 || (same(gap[0], bg[0]) && (gap[1] > bg[1] + 0.002
+                        || (same(gap[1], bg[1]) && (d + 0.02 < *bd || ((d - *bd).abs() <= 0.02 && deg.abs() < *ba))))),
                 };
                 if take { best_part = Some((gap, d, deg.abs(), end)); }
             }
         }
-        // a block that reaches 1" straight back looks no further; when that is blocked, the shortest translation wins
-        if block.is_some() && deg == 0.0 && best_full.is_some() {
+        // a block that reaches 1" straight back looks no further; when that is blocked, the shortest translation wins, also
+        // where the straight way is open again behind what blocked it: the enemy alone would have let it stop before
+        let foes_at = |d_in: f64| {
+            let mut st = next.clone();
+            for m in &movers { (0..2).for_each(|k| st.positions[m.unit][m.model][2 * k] += dir[k] * d_in * IN2M); }
+            gap_of(&st)
+        };
+        if block.is_some() && deg == 0.0 && best_full.as_ref().is_some_and(|f| foes_at(f.0 - 0.02) < 1.0) {
             break;
         }
     }
     if let Some((dist_in, _, end)) = best_full {
         Some(PostMeleeSep { movers, end, dist_in, separated_1in: true })
     } else {
-        best_part.map(|(_, dist_in, _, end)| PostMeleeSep { movers, end, dist_in, separated_1in: false })
+        best_part.map(|(gap, dist_in, _, end)| PostMeleeSep { movers, end, dist_in, separated_1in: block.is_some() && gap[0] >= inch })
     }
 }
 
@@ -16916,6 +16936,9 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                     (p.anchor[0], p.anchor[2]) = (p.anchor[0] + f64::from(e[0] - a[0]), p.anchor[2] + f64::from(e[2] - a[2]));
                     (winner, p)
                 });
+            let lines = pose.as_ref().zip(next.regiment.get(winner).and_then(Option::as_ref)).map_or_else(Vec::new, |((_, p), was)| {
+                post_melee_block::passed_back(next, t, winner, [p.anchor[0] - was.anchor[0], p.anchor[2] - was.anchor[2]], seams.rules_epoch)
+            });
             let over = over_dangerous(next, winner, seams.rules_epoch);
             let dangerous: Vec<bool> = r.movers.iter().zip(&trails).map(|(m, leg)| {
                 !over.contains(&m.unit) && crate::mv::step::leg_crosses(
@@ -16938,7 +16961,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
                 trails,
                 call: None,
                 charge_cut: false,
-                notes: Default::default(),
+                notes: crate::mv::step::MoveNotes { lines, ..Default::default() },
                 pose, hit: None,
             }
         });
@@ -17552,7 +17575,7 @@ fn resolve_with(
         .filter(|p| p.len() == next.positions[si].len() || p.len() == crate::activation::placed_chain_len(&next, si))
         // AoF: Regiments: a block's placement carries its pose, a turn on a Hold included.
         .filter(|_| matches!(kind, ADVANCE | RUSH) || (kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE))
-            || dice.as_ref().is_some_and(|d| d.0.placed_pose().is_some()));
+            || dice.as_ref().is_some_and(|d| d.0.placed_pose().is_some() || d.0.keeps_way()));
     if placed.is_none() && matches!(kind, ADVANCE | RUSH) && next.aircraft[si] && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         if let Some(d) = if let Cover::Board(t) = cover { aircraft_delta(statics, &next, si, t, seams.shelf_sight, seams.rules_epoch) } else { None } {
             let chain = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach));
@@ -17813,7 +17836,8 @@ fn resolve_with(
         if let Some(land) = block_land.as_ref() {
             land.place(&mut next); // the exact pose of the end, not the drag's
         }
-        moved = pose.is_none() || action.kind != HOLD;
+        // A block moves on a Hold only by a rolled step: its centre left the start's.
+        moved = pose.is_none() || action.kind != HOLD || dice.as_ref().is_some_and(|d| d.0.keeps_way());
         if moved {
             stamp_moved(&mut next, si, seams.hero_attach, seams.rules_epoch);
         }
@@ -17884,7 +17908,8 @@ fn resolve_with(
                 land_cover(statics, &mut next, si, t, seams, dice.as_mut().map(|d| &mut *d.1));
             }
         }
-        if (!left_place || !moved) && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
+        let walked = dice.as_ref().is_some_and(|d| d.0.keeps_way()); // a way walked under a roll may end at its start
+        if (!(left_place || walked) || !moved) && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
             for (u, round, act) in stamps {
                 (next.moved_round[u], next.act_moved_round[u]) = (round, act);
             }
@@ -17892,7 +17917,8 @@ fn resolve_with(
     }
     // E1 (`EPOCH_76_MOVE_FIXES`): the move that ran spends the Great Musician +1" (the band above already rode it).
     // Below 76 the row stays and rides every later move, the frozen replay reading.
-    if moved && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
+    // A Hold that stepped its rolled inches spends no move row.
+    if moved && !(kind == HOLD && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD)) && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
         spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
         lent::moved(statics, &mut next, at, kind);
