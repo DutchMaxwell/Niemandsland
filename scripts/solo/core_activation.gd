@@ -1759,10 +1759,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)))
 			if not cx.is_empty() and str(line.get("rule", "")) == "cast":
 				log_text = _append_cast_spell_text(main, cx, log_text)
-			# The step before a volley checks the same placement again, adding the action to the limit.
-			if ai and log_text.begins_with("Pivot:") and not _ai_block(main.solo_controller, unit).is_empty():
-				var turn := log_text.get_slice(" degrees (", 0) + " degrees ("
-				if main.solo_controller.board_clamp_notes.any(func(note): return str(note).begins_with(turn)):
+			# Only the placement check names the action in the limit. A later Hit & Run can turn by the same angle.
+			if ai and not attacked and log_text.begins_with("Pivot:") and not _ai_block(main.solo_controller, unit).is_empty():
+				var turn := log_text.rsplit(" degrees (", true, 1)
+				if turn.size() == 2 and turn[1].contains(": up to ") and main.solo_controller.board_clamp_notes.any(
+					func(note): return str(note).begins_with(turn[0] + " degrees (")
+				):
 					continue
 			if not str(line["text"]) in _sessions.get(unit.unit_id, {}).get("said_drop", []):
 				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
