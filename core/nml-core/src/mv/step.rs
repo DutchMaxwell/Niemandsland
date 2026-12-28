@@ -2439,17 +2439,23 @@ pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
 fn landed_charge(self, state: &State, t: &Terrain, land: &Landing, si: usize, ci: usize) -> Option<Landing> {
     let (mut snapped, mut closed) = (land.clone(), land.clone());
     let paid = snapped.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
-    if paid && self.charge_allowed(state, t, &snapped) { return Some(land.clone()); }
+    if paid && !self.past_the_cap(state, t, &snapped, si) && self.charge_allowed(state, t, &snapped) { return Some(land.clone()); }
     let cap = self.cap_after_snap(state, t, &snapped, si);
     let done = self.close_charge_capped(state, t, &mut closed, si, ci, cap)
-        && closed.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0);
+        && closed.snap_charge_on(state, t, si, ci, self.rules_epoch).is_some_and(|s| s >= 0.0) && !self.past_the_cap(state, t, &closed, si);
     done.then_some(closed)
 }
 
-    fn cap_after_snap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
+/// Does Difficult ground that the way of `land` entered, its last step into contact included, hold the whole unit to 6" from 241?
+pub(crate) fn cap_after_snap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
         rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_DIFFICULT_CHARGE_CONTACT) && land.movers.iter().zip(land.gone_in(state, t)).zip(&land.end).any(|((m, gone_in), to)|
             way_enters_difficult(state, t, self.mover_rules(state, si, m), *m, gone_in, state.positions[m.unit][m.model], geom::to_f64(*to), self.rules_epoch))
     }
+
+/// Has a model of `land` gone further than the 6" such ground holds the whole unit to? The plan within them is asked then (`charge_eval`).
+fn past_the_cap(self, state: &State, t: &Terrain, land: &Landing, si: usize) -> bool {
+    land.arcs().iter().any(|gone| *gone > super::close_in::DIFFICULT_CAP_IN + STANDS_IN) && self.cap_after_snap(state, t, land, si)
+}
 
 /// Is this charge asked for free contact spots when its plan ends short, and for its coherency? Where the members go each their own
 /// distance, and from `PENDING_EPOCH_CHARGE_SEEKS_CONTACT` everywhere.

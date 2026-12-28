@@ -19153,6 +19153,8 @@ fn resolve_with(
                 .and_then(|l| l.origins_left(state, &next, si));
             let closed_left = match (left, charge_arcs.as_mut(), cover) {
                 (Some(from), Some((arcs, band)), Cover::Board(t)) => {
+                    // from 241 the Difficult ground the unit's way entered holds the survivors as it held the unit
+                    if landing.as_ref().is_some_and(|l| mr.cap_after_snap(state, t, l, si)) { *band = band.within(crate::mv::close_in::DIFFICULT_CAP_IN); }
                     *arcs = band.each(&next, si);
                     let paid = if toll > Toll::Free { Toll::Dangerous } else { toll };
                     Some(mr.charge_close_in_from(&mut next, t, si, ti, from, arcs.clone(), band.far_in, true, paid))
