@@ -159,8 +159,28 @@ func test_coop_both_human_partners_share_one_side_cap_of_two(timeout := 120000) 
 	assert_int(_asked.size()).is_equal(2)
 	E2EBoot.place_unit_at(u2, Vector3(-0.6, 0, -0.1))
 	await _press_start()
+	assert_int(_count("Re-Deployment: P2 removes PartnerCarrier and deploys it again")).override_failure_message(
+		"moving partner 2's unit must name P2, not side 1").is_equal(1)
 	assert_int(_asked.size()).override_failure_message("side 1 cap is 2, not 4").is_equal(2)
 	assert_bool(_playing()).is_true()
+
+
+## Co-op wording: pass and waiting-toast name the side ("your side" / "NACHTMAHR"), never P2 for the AI.
+func test_coop_wording_names_side_for_pass_and_wait_toast_and_keeps_non_coop_p1_p2(timeout := 120000) -> void:
+	_start_coop()
+	Setup.roll_off(_main, {"winner_is_ai": false, "phase": "done"})
+	_unit(1, "HostCarrier", Vector3(-0.6, 0, 0.0), ["Re-Deployment"])
+	_unit(2, "PartnerUnit", Vector3(-0.6, 0, 0.3))
+	# Only human side is down (AI seat 3 not on the table yet): waiting toast for slot 1 must name NACHTMAHR, not P2.
+	assert_bool(Setup.refuses_start(_main, 1)).is_true()
+	assert_str(Setup.last_toast(_main)).override_failure_message(
+		"co-op waiting toast must name NACHTMAHR, not P2").is_equal("Re-Deployment: waiting for NACHTMAHR.")
+	_unit(3, "Enemy", Vector3(0.6, 0, 0.0))
+	_answer = false
+	await _press_start()
+	assert_int(_count("Re-Deployment: your side passes")).override_failure_message(
+		"co-op pass line must name 'your side', not P1").is_equal(1)
+	assert_int(_count("Re-Deployment: P1 passes")).is_equal(0)
 
 
 ## Control: outside co-op, seat 2 AI redeploys as before and a stray seat 3 carrier is ignored.

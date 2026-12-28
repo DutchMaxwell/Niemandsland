@@ -61,3 +61,8 @@ static func record_zone(main: Node, unit: GameUnit, zone: Rect2) -> void:
 ## Run the game-start Re-Deployment pass directly (the online co-op transition path).
 static func run_start_redeployment(main: Node, opener: int = 0) -> void:
 	main._solo_run_redeployment(opener)
+
+
+## Ask the Re-Deployment setup gate directly for a given online slot.
+static func refuses_start(main: Node, slot: int) -> bool:
+	return main._redeploy_setup.refuses_start(main, slot)

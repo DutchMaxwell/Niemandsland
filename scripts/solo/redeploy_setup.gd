@@ -37,7 +37,9 @@ func refuses_start(main: Node, slot: int = -1) -> bool:
 		return false
 	var my_side: int = main.side_for_slot(slot) if slot > 0 else slot
 	if my_side > 0 and (int(_turns[0]) != my_side or not _all_down(main)):   # the books: after all units are deployed
-		main._solo_show_toast("%s: waiting for P%d." % [CARD, _turns[0] if int(_turns[0]) != my_side else 3 - my_side])
+		var wait_side: int = int(_turns[0]) if int(_turns[0]) != my_side else 3 - my_side
+		var who: String = ("NACHTMAHR" if wait_side == 2 else "your side") if main.is_coop_table() else ("P%d" % wait_side)
+		main._solo_show_toast("%s: waiting for %s." % [CARD, who])
 		return true
 	_ask(main)
 	return true
@@ -131,7 +133,9 @@ func apply_remote(main: Node, payload: Dictionary, from_peer: int) -> void:
 func _apply(main: Node, pid: int, unit_id: String) -> void:
 	_take(main, pid, unit_id)
 	var unit := main.opr_army_manager.game_units.get(unit_id) as GameUnit
-	var line := "%s: P%d passes" % [CARD, pid] if unit == null else "%s: P%d removes %s and deploys it again — %s" % [CARD, pid,
+	var who: String = ("NACHTMAHR" if pid == 2 else "your side") if main.is_coop_table() else ("P%d" % pid)
+	var seat: int = int(unit.unit_properties.get("player_id", pid)) if unit != null else pid
+	var line := "%s: %s passes" % [CARD, who] if unit == null else "%s: P%d removes %s and deploys it again — %s" % [CARD, seat,
 		unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
 	main.battle_log.log_event(BattleLog.Category.GENERAL, line, false)
 
@@ -177,14 +181,15 @@ func _ask(main: Node) -> void:
 	_asking = true
 	var at := _round
 	var pid: int = _turns[0]
-	var yes: bool = await main._solo_ask(CARD, "P%d: you may remove one unit from the table and deploy it again (%d left for you)." % [
-		pid, _turns.count(pid)], "Redeploy a unit", "Pass")
+	var who: String = ("NACHTMAHR" if pid == 2 else "Your side") if main.is_coop_table() else ("P%d" % pid)
+	var yes: bool = await main._solo_ask(CARD, "%s: you may remove one unit from the table and deploy it again (%d left for you)." % [
+		who, _turns.count(pid)], "Redeploy a unit", "Pass")
 	if at != _round:
 		return
 	_asking = false
 	if yes:
 		_before = _units(main, pid)
-		main._solo_show_toast("P%d: drag one unit to its new place, then press %s." % [pid, _button(main)])
+		main._solo_show_toast("%s: drag one unit to its new place, then press %s." % [who, _button(main)])
 		return
 	_answer(main, pid, "")
 	_computer_turns(main)
