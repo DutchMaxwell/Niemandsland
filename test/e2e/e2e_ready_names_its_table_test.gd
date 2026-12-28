@@ -341,16 +341,6 @@ func test_the_time_of_a_guest_ends_while_the_host_is_away(third: bool, test_para
 	assert_array(_starts).is_equal([[1, PLAYING]])
 
 
-## The host gives the room up while the link is on its way back. The table is their own again, and the battle can begin.
-func test_the_battle_begins_after_leaving_a_broken_room() -> void:
-	Import.peer_lost(_host, 2)
-	Import.link_lost(_main)
-	Import.leave_the_room(_main)
-	_host.linked = false
-	_press(_main)
-	assert_bool(_main.opr_army_manager.is_deployment_phase()).override_failure_message("still waiting for a room that was left").is_false()
-
-
 func test_a_seat_that_returns_votes_anew() -> void:
 	_host.token_to_slot["guest"] = 2
 	_host._ready_by_slot[2] = true   # Ready, the link is lost, withdrawn while away

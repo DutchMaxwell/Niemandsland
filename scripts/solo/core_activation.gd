@@ -8063,7 +8063,7 @@ static func on_check(main, payload: Dictionary, from_peer: int) -> void:
 		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(id))
 		if gu != null:
 			units.append(gu)
-	var mine: Array = rows(units)
+	var mine: Array = main.save_manager.with_standing_block(rows.bind(units))
 	if late:   # step 52c: this table ended round `round_no` before the check came - compare that round's result
 		var by_id := ids.duplicate()
 		by_id.sort()
@@ -8135,6 +8135,10 @@ static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	if not applies(main) or actor == null or int(payload.get("retry", 0)) != 0 \
 			or not wins(main, actor.unit_id, int(payload.get("round", -1))):
 		return
+	main.save_manager.with_standing_block(_correct_activation.bind(main, actor, payload, from_peer))
+
+
+static func _correct_activation(main, actor: GameUnit, payload: Dictionary, from_peer: int) -> void:
 	var nm = main.network_manager
 	var theirs := {}
 	for r in (payload.get("rows") if payload.get("rows") is Array else []):

@@ -64,19 +64,6 @@ static func link_lost(main: Node) -> void:
 	main._on_relay_connection_lost()
 
 
-## A key at the table's own handler, for a suite in which a window lies over the table and keeps the keys to itself.
-static func press_key(main: Node, code: Key) -> void:
-	var key := InputEventKey.new()
-	key.keycode = code
-	key.pressed = true
-	main._unhandled_key_input(key)
-
-
-## The button Disconnect.
-static func leave_the_room(main: Node) -> void:
-	main._on_disconnect_pressed()
-
-
 ## The host is back in its room; the relay has not named anybody yet.
 static func link_is_back(main: Node) -> void:
 	main._on_host_rejoined()

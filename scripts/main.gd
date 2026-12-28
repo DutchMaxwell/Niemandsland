@@ -14196,6 +14196,7 @@ func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 ## Bugs 9+10: every way off an online table ends the session first: tell the others ("session_ended"),
 ## close the relay peer, clear the MultiplayerAPI peer, reset NetworkManager. The next scene is offline.
 func _end_online_session(notify: bool = true) -> void:
+	_is_reconnecting = false
 	if notify and network_manager != null and network_manager.is_multiplayer_active():
 		network_manager.send_command("session_ended", {}, 0)
 	if internet_lobby:
@@ -15879,8 +15880,7 @@ func _on_disconnect_pressed() -> void:
 	_end_rules_proposal_with_the_connection()
 	_solo_release_owner_waiters()   # nobody answers any more, and what a guest has left open is settled at this table
 	CoreActivation.settle_all(self)
-	network_manager.disconnect_game()
-	_is_reconnecting = false   # nobody waits for this room any more
+	_end_online_session(false)
 	_update_network_ui(false, false)
 	_reconnect_failure_shown = false
 	GameMenu.set_status(network_status_label, "Offline", HouseStyle.TONE_MUTED)
@@ -15904,7 +15904,11 @@ func _on_network_failed() -> void:
 	GameMenu.set_status(network_status_label, "Connection failed!", HouseStyle.TONE_DANGER)
 
 
-func _on_network_disconnected() -> void:
+## Only a final departure releases the guest. A broken relay link still has a host to finish these steps.
+func _release_host_waits() -> void:
+	CoreActivation.AttackRecord.at_host = 0
+	for key: String in _solo_owner_open.keys():
+		_cancel_remote_question(key)
 	_close_reanimation_choice()
 	if not _ambush_hosting and _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0 and not _ambush_hosting:
@@ -15914,6 +15918,10 @@ func _on_network_disconnected() -> void:
 		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
 	_end_rules_proposal_with_the_connection()
+
+
+func _on_network_disconnected() -> void:
+	_release_host_waits()
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
 
@@ -16072,7 +16080,7 @@ func _clean_refusal_version(text: String) -> String:
 ## session and tell the player to match versions before trying again.
 func _on_version_rejected(host_version: String, my_version: String) -> void:
 	push_warning("[Network] Version mismatch — host=%s, us=%s. Disconnecting." % [host_version, my_version])
-	network_manager.disconnect_game()
+	_end_online_session(false)
 	_update_network_ui(false, false)
 	var text := "Version mismatch: host %s, you %s — update to match" % [host_version, my_version]
 	GameMenu.set_status(network_status_label, text, HouseStyle.TONE_DANGER)
@@ -16337,7 +16345,7 @@ func _on_internet_failed(reason: String) -> void:
 
 
 func _on_internet_disconnected() -> void:
-	_end_rules_proposal_with_the_connection()
+	_release_host_waits()
 	_update_network_ui(false, false)
 	if not _reconnect_failure_shown:
 		GameMenu.set_status(network_status_label, "Offline", HouseStyle.TONE_MUTED)
@@ -16866,11 +16874,16 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 		if terrain_overlay and terrain_overlay.has_method("update_objectives"):
 			var world_objs: Array[Vector3] = []
 			var owners: Array[int] = []
+			var table_inches: Array[Vector2] = []
 			for obj in objectives:
 				if obj is Array and obj.size() >= 3:
 					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
 					owners.append(int(obj[3]) if obj.size() >= 4 else 0)
+					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
 			terrain_overlay.update_objectives(world_objs, owners)
+			if map_layout_editor != null:
+				map_layout_editor.set_objectives_from_table_inches(table_inches)
+				map_layout_editor.grid_container.queue_redraw()
 
 	if settings.has("terrain_layout"):
 		var layout = settings["terrain_layout"]
@@ -17359,6 +17372,9 @@ func _start_pending_internet_game(is_internet_host: bool, relay_url: String, roo
 func _on_network_command(type: String, payload: Variant, _from_peer: int) -> void:
 	if type == "sync_game_state" and payload is Dictionary:
 		_rpc_sync_game_state(payload.get("state", {}))
+	elif type == "objective_edit" and payload is Dictionary:
+		if network_manager != null and network_manager.is_multiplayer_active() and network_manager.is_host:
+			_apply_objective_edit(payload)
 	elif type == "request_game_state":
 		await save_manager.restore_settled()   # never half a table
 		if network_manager.is_host and network_manager.is_peer_validated(_from_peer):   # it has passed the version handshake
@@ -17609,7 +17625,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	_number_full_table(state, [peer_id])
 	state["ambush_placing"] = _ambush_placing
 	state["open_start"] = CoreActivation.told_start(network_manager.slot_for_peer(peer_id))
-	state["open_attack"] = CoreActivation.AttackRecord.open_attack(self, network_manager.slot_for_peer(peer_id))
+	CoreActivation.AttackRecord.put_open_attack(self, network_manager.slot_for_peer(peer_id), state)
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
 		state["roll_off"] = _roll_off.result
@@ -18885,8 +18901,8 @@ func _on_map_layout_closed() -> void:
 		_solo_relic_drop_active = {}
 		call_deferred("_solo_next_relic_drop_prompt")
 		return
-	# Update objectives on 3D terrain when closing
-	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
+	# Update objectives on 3D terrain when closing (the host owns the table; a guest's close leaves its view alone)
+	if not _is_guest_of_room() and map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		var world_objectives = map_layout_editor.get_objectives_for_overlay()
 		if terrain_overlay and terrain_overlay.has_method("update_objectives_keeping_owners"):
 			terrain_overlay.update_objectives_keeping_owners(world_objectives)   # captured markers stay captured
@@ -18962,13 +18978,13 @@ func _close_map_editor_for_guest() -> void:
 		map_layout_editor.save_file_dialog.hide()
 	if map_layout_editor.load_file_dialog:
 		map_layout_editor.load_file_dialog.hide()
-	if not map_layout_editor.visible or _map_pick_open():
-		return
 	for question: String in ["ClearConfirm", "LoadConfirm"]:
 		var node := map_layout_editor.get_node_or_null(question)
 		if node != null:
 			node.name = question + "Done"
 			node.queue_free()
+	if not map_layout_editor.visible or _map_pick_open():
+		return
 	map_layout_editor._on_close_pressed()
 	_solo_show_toast("Only the host edits the map.")
 
@@ -19008,26 +19024,86 @@ func _on_deployment_type_changed(deployment_type: int) -> void:
 		_broadcast_table_settings_update("deployment_type", deployment_type)
 
 
+## 0.05 inches in metres: the same-marker tolerance for a guest's objective edit.
+const OBJECTIVE_EDIT_SAME_SPOT_M := 0.05 * 0.0254
+
+## Index of the marker within the edit tolerance of `pos`, or -1.
+func _objective_index_near(world: Array, pos: Vector3) -> int:
+	for i in range(world.size()):
+		if (world[i] as Vector3).distance_to(pos) <= OBJECTIVE_EDIT_SAME_SPOT_M: return i
+	return -1
+
+
+## The host's authoritative full list, sent after its own click or after applying a guest edit.
+func _broadcast_objectives_list() -> void:
+	if terrain_overlay == null or map_layout_editor == null or network_manager == null or not network_manager.is_multiplayer_active(): return
+	var world: Array = map_layout_editor.get_objectives_for_overlay()
+	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
+	var data: Array = []
+	for i in range(world.size()):
+		var obj: Vector3 = world[i]
+		data.append([obj.x, obj.y, obj.z, int(owners[i]) if i < owners.size() else 0])
+	_broadcast_table_settings_update("objectives", data)
+
+
+## A guest asks the host with the difference of its click; the host applies it to its present list.
+func _send_objective_edit(old_world: Array, new_world: Array) -> void:
+	if network_manager == null or not network_manager.is_multiplayer_active(): return
+	var added: Array = []
+	var removed: Array = []
+	for i in range(old_world.size()):
+		var obj: Vector3 = old_world[i]
+		if _objective_index_near(new_world, obj) < 0: removed.append([obj.x, obj.y, obj.z])
+	for i in range(new_world.size()):
+		var obj: Vector3 = new_world[i]
+		if _objective_index_near(old_world, obj) < 0:
+			added.append([obj.x, obj.y, obj.z])
+	if added.is_empty() and removed.is_empty(): return
+	network_manager.send_command("objective_edit", {"add": added, "remove": removed}, 1)
+
+
+## The host applies a guest's edit to its PRESENT list: remove near, add unless already near.
+func _apply_objective_edit(payload: Dictionary) -> void:
+	if terrain_overlay == null or map_layout_editor == null: return
+	var world: Array[Vector3] = terrain_overlay.get_objectives()
+	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
+	var removals: Variant = payload.get("remove", [])
+	if removals is Array:
+		for removal in removals:
+			if not (removal is Array) or (removal as Array).size() < 3: continue
+			var idx := _objective_index_near(world, Vector3(float(removal[0]), float(removal[1]), float(removal[2])))
+			if idx < 0: continue
+			world.remove_at(idx)
+			if idx < owners.size(): owners.remove_at(idx)
+	var additions: Variant = payload.get("add", [])
+	if additions is Array:
+		for addition in additions:
+			if not (addition is Array) or (addition as Array).size() < 3: continue
+			var pos := Vector3(float(addition[0]), float(addition[1]), float(addition[2]))
+			if _objective_index_near(world, pos) >= 0: continue
+			world.append(pos)
+			owners.append(0)
+	var table_inches: Array[Vector2] = []
+	for obj in world:
+		table_inches.append(Vector2(obj.x, obj.z) / 0.0254)
+	terrain_overlay.update_objectives(world, owners)
+	map_layout_editor.set_objectives_from_table_inches(table_inches)
+	map_layout_editor.grid_container.queue_redraw()
+	_broadcast_objectives_list()
+
+
 ## Handle objectives change from Map Tool
 func _on_objectives_changed(objectives: Array) -> void:
-	if not terrain_overlay or not terrain_overlay.has_method("update_objectives"):
-		return
-
-	# Convert 2D inch positions to 3D world positions
+	if not terrain_overlay or not terrain_overlay.has_method("update_objectives"): return
+	var old_world: Array = terrain_overlay.get_objectives()
 	var world_objectives: Array[Vector3] = []
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
-
 	terrain_overlay.update_objectives_keeping_owners(world_objectives)
-
-	# Sync objectives to remote clients (4th element = owner, 0 = neutral)
-	var obj_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay.has_method("get_objective_owners") else []
-	var obj_data := []
-	for i in range(world_objectives.size()):
-		var obj = world_objectives[i]
-		var owner_id := int(obj_owners[i]) if i < obj_owners.size() else 0
-		obj_data.append([obj.x, obj.y, obj.z, owner_id])
-	_broadcast_table_settings_update("objectives", obj_data)
+	if _is_guest_of_room():
+		_send_objective_edit(old_world, world_objectives)
+		return
+	_broadcast_objectives_list()
 
 
 ## Update terrain overlay when map layout changes
@@ -19036,6 +19112,8 @@ func _on_map_layout_updated(grid_cells: Dictionary, table_size: Vector2,
 	# This may be called during initialization before terrain_overlay exists
 	if not terrain_overlay:
 		return  # Silently ignore - will be updated when user closes map layout
+	if _is_guest_of_room():
+		return  # a guest never replaces the host's 3D map
 
 	if not terrain_overlay.has_method("update_overlay"):
 		push_warning("TerrainOverlay missing update_overlay method")
