@@ -82,7 +82,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
     let mut out = Preview { accepted: vec![], pose: from, target_pose: None, spent_in: 0., left_in: initial, spent_rad: 0., left_rad: turn, reason: None };
     let mut previous = None;
     let prefix = |mv: &BlockMove, prior: Option<BlockPath>| {
-        if prior.is_some_and(|p| !extends(p, mv.path)) { return Err(format!("{}: cannot change an earlier leg or pivot twice", us.name)); }
+        if prior.is_some_and(|p| !extends(p, mv.path)) { return Err(format!("{}: cannot change an earlier leg or pivot twice. Undo the last move first.", us.name)); }
         Ok(())
     };
     let accept = |out: &mut Preview, mv: &BlockMove, searched: bool| -> Result<(), String> {
@@ -120,19 +120,24 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
             previous = Some(mv.path);
         }
         if let Some((v, reach)) = target {
-            let end = crate::mv::block::with_charge_ground(state, terrain, u, v, reach, rules_epoch, |ground, name, holds| {
+            let judged = |at: Pose| {
+                let frame = crate::regiment::Block { centre: at.centre, facing_rad: at.facing_rad, ..start };
+                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None };
+                crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or_else(|| "not a regiment block".to_string())?
+            };
+            let end = match crate::mv::block::with_charge_ground(state, terrain, u, v, reach, rules_epoch, |ground, name, holds| {
                 let way = |mv: &BlockMove| {
                     prefix(mv, previous)?;
                     (ground.way)(mv)
                 };
                 charge_end(state, u, v, name, band(reach), holds, &Ground { way: &way, ..ground })
-            })?;
+            }) {
+                // spec RG-15d: with no way into contact the block may stand where the player left it, if the judge ends it there
+                Err(why) => return if judged(out.pose).is_ok_and(|land| land.notes.lines.iter().any(|l| l.contains("no way into contact"))) { Ok(()) } else { Err(why) },
+                Ok(end) => end,
+            };
             // A fixed pivot can leave fewer models in contact than the unrestricted drop requires.
-            if previous.is_some() {
-                let frame = crate::regiment::Block { centre: end.charger.centre, facing_rad: end.charger.facing_rad, ..start };
-                let pose = crate::activation::BlockPose { anchor: frame.to_world([0., frame.half_extents[1]]), facing_rad: frame.facing_rad, ranks: None };
-                crate::mv::block::placed_charge(state, terrain, u, v, &pose, reach, rules_epoch).ok_or("not a regiment block")??;
-            }
+            if previous.is_some() { judged(end.charger)?; }
             accept(&mut out, &end.approach, true)?;
             out.pose = end.charger;
             out.target_pose = end.target;
@@ -192,7 +197,7 @@ mod tests {
         assert_eq!(go(&[end]).reason, None);
         assert_eq!(go(&[first]).reason, None);
         let back = go(&[first, end]);
-        assert!(back.reason.is_some(), "the second pivot was lost");
+        assert!(back.reason.as_deref().unwrap().ends_with("Undo the last move first."));
         assert_eq!(back.accepted, vec![first]);
         assert_eq!(back.left_rad, 0.);
     }

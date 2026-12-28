@@ -77,9 +77,9 @@ on two tables over a real relay unless it says otherwise. Tasks marked *parallel
   computer moves; the saved file opened as host goes on, and another player joins it.
 
 ## 4. Saving and the whole walk
-- [ ] 4.1 Saving by hand and autosave during an open activation. Depends on 3.1. *Parallel* to the rest of 3. Proof:
-  save between two wounds, load: the attack has not begun, and all wounds of it are gone; an autosave that waits is
-  dropped by a load.
+- [ ] 4.1 Saving by hand and autosave during an open activation, also while a cut attack is being finished. Depends on
+  3.1. *Parallel* to the rest of 3. Proof: save between two wounds, load: the attack has not begun, and all wounds of it
+  are gone; an autosave that waits is dropped by a load.
 - [ ] 4.2 The acceptance walk. Depends on all others. One melee and one volley over the relay; each link, the guest's
   and the host's, is cut directly before and directly after the first recorded effect while the guest still sees an
   open step. Each cut again while the table is being built, once with a late answer and once with the End told twice.
