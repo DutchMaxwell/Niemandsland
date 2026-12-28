@@ -66,6 +66,24 @@ func _ready() -> void:
 
 ## Serialize current game state to dictionary
 func serialize_game_state() -> Dictionary:
+	return _with_standing_block(_collect_game_state)
+
+
+## Collect every tray and all its children at their confirmed positions in one call.
+func _with_standing_block(collect: Callable) -> Dictionary:
+	var previews := {}
+	for tray in object_manager.get_children() if object_manager else []:
+		if tray is RegimentTray and not tray.preview.is_empty():
+			previews[tray] = {"pose": tray.global_transform, "picker": tray.preview.picker}
+			tray.global_transform = tray.stood
+	var state: Dictionary = collect.call()
+	for tray in previews:
+		if is_instance_valid(tray) and tray.preview.get("picker") == previews[tray].picker:
+			tray.global_transform = previews[tray].pose
+	return state
+
+
+func _collect_game_state() -> Dictionary:
 	var state = {
 		"version": SAVE_VERSION,
 		# The rules the game was played under (0.3.15): load_game refuses a save from other rules. A new key,
