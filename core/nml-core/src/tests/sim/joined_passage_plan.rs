@@ -132,6 +132,9 @@ fn the_wood_holds_a_charge_for_the_one_it_slows() {
             // what the search asks beside the charge itself: is a way of eleven inches cut to six?
             let (from, to) = (geom::centre(&st.positions[0]), [(11.0 * IN2M) as f32, 0.0, geom::centre(&st.positions[0])[2]]);
             if only.is_none() {
+                // the gate alone lets the unit through for one member who may go his whole way; whether the others can follow is the plan's answer
+                let open = squad == STRIDER || (hero == STRIDER && epoch == NEW);
+                assert_eq!(!crate::gate::charge_illegal(&st, &statics, &t, 0, 2, 10.0, None, None), open, "the gate, {told}");
                 let cut = [crate::gate::reach_capped(&st, &t, 0, 11.0, from, to, epoch), crate::playout::rush_dominated(&st, &statics, &t, 0, geom::to_f64(to), epoch)];
                 assert_eq!(cut, [!wanted; 2], "a way of eleven inches, {told}");
             }
