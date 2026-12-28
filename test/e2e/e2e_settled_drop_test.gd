@@ -470,3 +470,25 @@ func test_guest_group_turn_stops_when_host_revokes_free_move() -> void:
 	_shortcut(KEY_R, true, false)
 	assert_float(pawn.rotation.y).is_equal_approx(allowed, 0.0001)
 	_check_no_turn_sent()
+
+
+func test_group_turn_sends_the_final_place_after_deselection() -> void:
+	await _deploy_pair()
+	var om: Node3D = _table.main.object_manager
+	var pivot: Node3D = _unit.models[0].node
+	var pawn: Node3D = _unit.models[1].node
+	var start := pawn.global_position
+	om.select_objects([pivot, pawn])
+	_shortcut(KEY_R, true)
+	_table.main.call("_process", 0.2)
+	var end := pawn.global_position
+	assert_bool(end.is_equal_approx(start)).is_false()
+	om.select_objects([])
+	_table.net.wire.clear()
+	_shortcut(KEY_R, true, false)
+	var moves := _table.net.wire.filter(
+		func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "move_objects_batch_networked"
+	)
+	assert_int(moves.size()).is_equal(1)
+	if not moves.is_empty():
+		assert_array(moves[0].p.a[0]).is_equal([pawn.get_meta("network_id"), end.x, end.y, end.z])

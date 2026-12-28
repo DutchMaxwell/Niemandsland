@@ -2856,7 +2856,8 @@ func commit_rotation_capture() -> void:
 ## preview goes out every 66 or 100 ms, so the last one is not in it.
 func _send_turned() -> void:
 	var batch: Array = []
-	var movable := rotation_objects()
+	# A new pickup can replace the selection before this turn ends. Recheck permission on the captured pieces.
+	var movable := _rotation_capture.keys().filter(func(o): return is_instance_valid(o) and not is_object_locked(o) and _foreign_owner_slot(o) <= 0)
 	for obj in movable:
 		if is_instance_valid(obj) and obj.has_meta("network_id"):
 			batch.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
