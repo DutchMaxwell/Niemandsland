@@ -553,12 +553,14 @@ static func auto(act: int, round_no: int, player: int, unit: String, action: int
 ## shots.jsonl record joins its per-shot aim onto the pick's action (dice_gate.py
 ## inject_split_aim) — never rewrites an already-written line. No-op when NML_ACT_DUMP is
 ## unset, the header never got written, or the line cap is hit.
-static func traced(act: int, tag: String, faces: Array, plus: int, bonus_in: float) -> void:
+static func traced(act: int, tag: String, faces: Array, plus: int, bonus_in: float, unit := "") -> void:
 	var f := _dump_stream()
 	if f == null or _count >= _max or not _header_written:
 		return
-	f.store_line(JSON.stringify({"kind": "traced", "act": act, "tag": tag,
-		"faces": faces, "plus": plus, "bonus_in": bonus_in}, "", true, true))
+	var line := {"kind": "traced", "act": act, "tag": tag, "faces": faces, "plus": plus, "bonus_in": bonus_in}
+	if not unit.is_empty():
+		line["unit"] = unit   # the member who rolled, where squad and joined Hero roll each for himself
+	f.store_line(JSON.stringify(line, "", true, true))
 	f.flush()   # a same-process reader (the unit test) must see the line without a close()
 	_count += 1
 
