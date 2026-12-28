@@ -218,6 +218,7 @@ fn question_ids_carry_phase_and_ordinal() {
 
 /// The pending epoch constant is the agreed 245 and lags live play.
 #[test]
+#[allow(clippy::assertions_on_constants)] // compile-time epoch constants: the test guards their order
 fn pending_epoch_is_245() {
     assert_eq!(crate::acts::PENDING_EPOCH_PARRY_PICK, 245);
     assert!(crate::acts::PENDING_EPOCH_PARRY_PICK > crate::acts::CURRENT_RULES_EPOCH);
