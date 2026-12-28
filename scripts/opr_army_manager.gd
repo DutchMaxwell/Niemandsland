@@ -627,8 +627,8 @@ func form_all_regiments(army) -> void:
 ## Cycle the frontage (models per rank) of every selected regiment tray to the next
 ## value in RegimentFormation.next_frontage's cycle (5 -> 4 -> 3 -> 2 -> 1 -> 5).
 ## AoF:R v3.5.1 p.6 "Unit Formations" allows a player to reform to any width 1..N.
-## Re-ranks the block in place (tray transform is preserved), pushes one undoable
-## action per regiment, and broadcasts the new frontage to multiplayer peers.
+## Keeps the facing and, from epoch 200, the front edge. Earlier epochs keep the centre.
+## Pushes one undoable action per regiment and broadcasts the new frontage to multiplayer peers.
 ## `selected` is the ObjectManager's current selection (Array[Node3D]); non-regiment
 ## entries are ignored. Returns the number of regiments cycled.
 func cycle_selected_regiment_frontage(selected: Array) -> int:
@@ -1192,6 +1192,7 @@ func _create_army_tray(player_id: int, army_name: String, player_color: Color) -
 	# Army name label (as 3D text or just metadata for now)
 	tray.set_meta("army_name", army_name)
 	tray.set_meta("player_id", player_id)
+	tray.set_meta("tray_size", tray_size)
 	# Right-clickable (a dedicated group, NOT "selectable" so it isn't drag-selected) so the tray
 	# menu can offer "Return destroyed units" — a fully-wiped unit has no clickable model of its own.
 	tray.add_to_group("army_tray")
