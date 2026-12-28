@@ -447,6 +447,8 @@ class Run:
         ]
         if self.link_cut or self.rejoin_race or self.guest_owed_cut or self.regiment_wounds == "rejoin" or self.three_tables:
             cmd += ["--expect-link-cut"]
+        if self.regiment:
+            cmd += ["--regiment"]
         if self.regiment_wounds:
             cmd += ["--regiment-wounds", self.regiment_wounds]
         if self.three_tables:
@@ -1831,37 +1833,89 @@ class Run:
         self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
         self.command_both("setup_regiment")
 
-        def tables(s: dict[str, dict]) -> str:
+        def difference(s: dict[str, dict]) -> str:
+            for role in ("host", "guest"):
+                seq = self.seq[role]
+                if s.get(role, {}).get("last_seq") != seq:
+                    return f"{role} still waiting for snapshot {seq}"
+            host, guest = (self._unit(s, role, unit) for role in ("host", "guest"))
+            for role, u in (("host", host), ("guest", guest)):
+                if "tray" not in u:
+                    return f"{role} missing tray"
+                if len(u["members"]) != len(u["member_ids"]):
+                    return f"{role} missing member positions for {u['member_ids']}"
+            for role, a, b in (("guest", host, guest), ("host", guest, host)):
+                missing = sorted(set(a["member_ids"]) - set(b["member_ids"]))
+                if missing:
+                    return f"{role} missing members {missing}"
+            if not host["members"]:
+                return "empty trays"
+            for key in ("member_ids", "alive", "fatigued", "frontage", "wounds_taken", "heroes"):
+                if host[key] != guest[key]:
+                    return f"{key} host={host[key]} guest={guest[key]}"
+            yaw = math.remainder(host["tray"][2] - guest["tray"][2], math.tau)
+            if abs(yaw) > 0.0001:
+                return f"tray yaw differs by {math.degrees(yaw):.3f} degrees"
             gap = self._regiment_gap(s, unit)
-            rows = [f"max gap {gap if gap is None else round(gap * 1000.0, 1)} mm"]
+            return "" if gap <= 0.001 else f"tray or member position differs by {gap * 1000:.1f} mm"
+
+        def tables(s: dict[str, dict]) -> str:
+            rows = [f"{unit} {difference(s) or 'matches'}"]
             for role in ("host", "guest"):
                 u = self._unit(s, role, unit)
-                rows.append(f"{role}: tray {u.get('tray')} members {u.get('members')}")
+                rows.append(f"{role}: tray {u.get('tray')} ids {u.get('member_ids')} members {u.get('members')} "
+                            f"alive {u.get('alive')} fatigued {u.get('fatigued')} log {s.get(role, {}).get('battle_log_tail')}")
             return "\n  ".join(rows)
 
-        def converged(label: str) -> None:
-            states = self.wait_condition(label, lambda s: (g := self._regiment_gap(s, unit)) is not None and g <= 0.001,
-                                         timeout=20.0, diagnostic=tables)
+        def converged(label: str) -> dict:
+            states = self.wait_condition(label, lambda s: not difference(s), timeout=20.0, diagnostic=tables)
             print(f"[mp2] PASS {label}\n  {tables(states)}")
+            return states
 
-        converged("regiment formed alike on both peers")
-        before = self._unit(self.states(), "host", unit)["tray"]
-        self.command("host", "regiment_core_landing", {"unit": unit, "dx_in": 4.0})
-        moved = self._unit(self.states(), "host", unit)["tray"]
+        states = converged("regiment formed alike on both peers")
+        before = self._unit(states, "host", unit)["tray"]
+        move = {"unit": unit, "dx_in": 4.0}
+        print(f"[mp2] host regiment_core_landing {move}")
+        self.command("host", "regiment_core_landing", move)
+        states = converged("the guest sees the regiment where the core put it")
+        moved = self._unit(states, "host", unit)["tray"]
         if math.dist(before[:2], moved[:2]) < 0.0254:
-            raise HarnessFailure(f"regiment: the host's tray did not move: {before} -> {moved}")
-        converged("the guest sees the regiment where the core put it")
-        self.command("guest", "regiment_rewind")
-        stale = self._regiment_gap(self.states(), unit)
-        if stale is None or stale <= 0.001:
-            raise HarnessFailure(f"regiment: the guest did not go stale: {tables(self.states())}")
-        self.command("host", "regiment_mismatch")
-        states = self.wait_condition(
-            "the mismatch resend restores the guest's block",
-            lambda s: (g := self._regiment_gap(s, unit)) is not None and g <= 0.001
-            and int(s["guest"].get("one_core", {}).get("checks_ok", 0)) >= 1,
-            timeout=20.0, diagnostic=tables)
-        print(f"[mp2] PASS the mismatch resend restores the guest's block\n  {tables(states)}")
+            raise HarnessFailure(f"{unit} host tray did not move: {before} -> {moved}")
+
+        def check_end(case: str, planted: dict) -> dict:
+            # One normal End check. A real disagreement costs one notice and one
+            # retry. A whole turn is the same direction and must cost neither.
+            def traffic(s: dict) -> tuple[int, int, int]:
+                h, g = (s[r]["one_core"] for r in ("host", "guest"))
+                return (h["received"].get("activation_mismatch", 0), g["received"].get("activation_check", 0),
+                        g["checks_ok"])
+
+            repair = case != "wrapped"
+            initial = traffic(planted)
+            planted_diff = difference(planted)
+            self.command("host", "regiment_mismatch")
+            result = self.wait_condition(
+                f"{unit} {case} End check",
+                lambda s: s["host"].get("last_seq") == self.seq["host"] and traffic(s)[2] > initial[2],
+                timeout=20.0, diagnostic=tables)
+            delta = tuple(b - a for a, b in zip(initial, traffic(result)))
+            expected = (1, 2, 1) if repair else (0, 1, 1)
+            same_digest = self._unit(planted, "host", unit)["digest"] == self._unit(planted, "guest", unit)["digest"]
+            if (bool(planted_diff) != repair or same_digest == repair or difference(result)
+                    or delta != expected or (not repair and planted["guest"]["reg_received"] != result["guest"]["reg_received"])):
+                raise HarnessFailure(f"{unit} {case} End: planted {planted_diff}, same digest={same_digest}, "
+                                     f"notices/checks/matches {delta}, expected {expected}\n  {tables(result)}")
+            print(f"[mp2] PASS {unit} {case} End: notices/checks/matches {delta}")
+            return result
+
+        for case in ("rewind", "wrapped", "yaw", "frontage", "alive", "heroes"):
+            if case == "rewind":
+                self.command("guest", "regiment_rewind")
+            else:
+                self.command("guest", "regiment_corrupt", {"case": case})
+            planted = self.wait_condition(f"{unit} {case} guest snapshot",
+                                          lambda s: s["guest"].get("last_seq") == self.seq["guest"], diagnostic=tables)
+            check_end(case, planted)
         self.command("host", "regiment_wound")
         converged("after a wound the guest's block still matches")
 
