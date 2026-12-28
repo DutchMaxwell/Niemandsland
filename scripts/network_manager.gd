@@ -319,6 +319,7 @@ func _connection_status_name(status: int) -> String:
 ## Disconnect from the current game
 func disconnect_game() -> void:
 	print("[Network] disconnect_game() called (rpc_errors=%d)" % _rpc_error_count)
+	drop_held_frames()
 	if peer:
 		peer.close()
 		peer = null
