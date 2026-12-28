@@ -187,7 +187,7 @@ const HELD_WHILE_REBUILDING: Array[String] = [
 	"sync_model_wounds", "sync_regiment_wounds", "sync_unit_casts", "sync_unit_activation", "sync_round_advance",
 	"sync_model_marker", "sync_unit_marker", "sync_model_marker_value", "sync_unit_marker_value", "sync_spell_mods",
 	"sync_token_define", "sync_token_edit", "sync_objective_owner", "_rpc_set_game_phase", "_rpc_ready_withdrawn", "_rpc_ready_taken_back",
-	"sync_turn_state",
+	"sync_turn_state", "objective_edit",
 	"sync_table_settings", "sync_unit_property", "sync_unit_visible", "sync_unit_embark", "sync_unit_created",
 	"sync_unit_delete", "clear_objects_networked", "sync_army_header", "sync_army_unit", "sync_army_complete",
 	"move_object_networked", "move_objects_batch_networked", "rotate_object_networked", "rotate_objects_batch_networked",
@@ -2180,8 +2180,9 @@ signal remote_table_settings_changed(settings: Dictionary)
 
 ## RPC: Sync table settings (deployment type, visibility, biome, terrain layout,
 ## objectives, etc.). Accepted from any peer so guest table changes propagate, except the
-## host-owned keys: "game_system" (the table's game system) and "terrain_layout" (only
-## the host edits the map), dropped here at the one door every peer's settings come through.
+## host-owned keys: "game_system" (the table's game system), "terrain_layout" (only
+## the host edits the map) and "objectives" (a guest sends objective_edit edits instead),
+## dropped here at the one door every peer's settings come through.
 @rpc("any_peer", "call_remote", "reliable")
 func sync_table_settings(settings: Dictionary) -> void:
 	if settings.has("game_system") and _get_sender() != HOST_PEER_ID:
@@ -2192,6 +2193,10 @@ func sync_table_settings(settings: Dictionary) -> void:
 		print("[Network] Ignored terrain_layout from peer %d: only the host edits the map" % _get_sender())
 		settings = settings.duplicate()
 		settings.erase("terrain_layout")
+	if settings.has("objectives") and _get_sender() != HOST_PEER_ID:
+		print("[Network] Ignored objectives from peer %d: the host is the only writer" % _get_sender())
+		settings = settings.duplicate()
+		settings.erase("objectives")
 	print("[Network] Received table settings: %s" % str(settings))
 	remote_table_settings_changed.emit(settings)
 

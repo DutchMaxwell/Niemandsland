@@ -83,6 +83,8 @@ const KNOWN_GAPS := {
 		+ "Until the owner can answer, the core turns toward the nearest living enemy"},
 	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
 		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
+	"parry_pick:*:*:melee:*#*": {"scenario": "", "why": "the defender's pick is computed by the core until its question is wired; "
+		+ "until then the core cancels the most dangerous hits"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
