@@ -236,3 +236,18 @@ fn the_answer_of_a_deep_block_is_priced_with_its_striking_rows() {
     let best = |epoch: u32| crate::menu::best_charge(&st, &small_board(), &statics, 0, &mut Scratch::default(), crate::menu::Tuning::default(), epoch, None);
     assert_eq!((best(STRIKE - 1), best(STRIKE)), (Some(3), Some(1)));
 }
+
+/// The Hero takes a place in the striking rows and pushes one model back: that model's weapon stays out, and the Hero's
+/// own weapon is his alone.
+#[test]
+fn the_model_a_hero_pushes_back_takes_its_weapon_with_it() {
+    for (carriers, want) in [(7..10, vec![7, 2, 5]), (9..12, vec![9, 0, 5])] {
+        let (mut st, mut statics) = mixed(carriers.clone());
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![2], vec![], vec![], vec![]]), Rc::new(vec![None, None, Some(0), None]));
+        st.positions[2] = vec![st.positions[0][0]];
+        Rc::make_mut(&mut st.radii)[2] = vec![BASE_M / 2.0];
+        (st.alive[2], st.wounds[2]) = (1, vec![1]);
+        statics[2].melee = vec![gun("Hero Blade", 5, 0)];
+        assert_eq!(dice_and_estimate(&st, &statics, STRIKE), [want.clone(), want], "great weapons at {carriers:?}");
+    }
+}

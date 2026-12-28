@@ -78,7 +78,8 @@ static func activation_pool(army: OPRArmyManager, units: Array[GameUnit]) -> Dic
 		if u.unit_id.is_empty() or army.get_game_unit_by_id(u.unit_id) != u:
 			return {"ok": false, "reason": "unit_id"}
 		var host := u.get_attached_to() as GameUnit
-		if SoloController.unit_in_reserve(u) or SoloController.unit_in_reserve(host) or army.transport_of(u) != null:
+		if SoloController.unit_in_reserve(u) or SoloController.unit_in_reserve(host) \
+				or SoloController.on_army_tray(u, army) or army.transport_of(u) != null:
 			return {"ok": false, "reason": "reserve_or_cargo"}
 		ids.append(u.unit_id)
 		rows.append(int(u.is_activated))
@@ -4389,15 +4390,25 @@ const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers", "pie
 const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers", "piercing_spot_markers", "vengeance_markers"]
 
 
-## Is this glide (a `last_move_paths` entry) no move? The core reads an Advance or Rush that ends within 0.1" of its start as standing
-## still (`effective_kind`), the floor of a player's own drag (`human_drop_stamps`). With a joined hero it counts any step.
+## effective_kind compares horizontal endpoints in metres before applying the core's inch floor.
+static func _step_inches(a: Vector3, b: Vector3) -> float:
+	var dx := b.x - a.x
+	var dz := b.z - a.z
+	return sqrt(dx * dx + dz * dz) / SoloController.INCHES_TO_METERS
+
+
+## A glide carries one verdict for all living members of a joined unit, including stationary paths.
 static func glide_stands(entry: Dictionary) -> bool:
+	if entry.has("group_stands"):
+		return entry["group_stands"]
 	var unit := (entry["model"] as ModelInstance).unit as GameUnit
 	var path: Array = entry.get("path", [])
-	if path.is_empty() or unit.get_attached_to() != null or not unit.get_attached_heroes().is_empty():
+	if path.is_empty():
 		return false
-	var step: Vector3 = entry.get("end", path[-1]) - path[0]
-	return (rules_core().human_drop_stamps(PackedFloat64Array([Vector2(step.x, step.z).length() * METERS_TO_INCHES]), false)["indices"] as Array).is_empty()
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_199_MARK_GRANTS and (unit.is_attached() or not unit.get_attached_heroes().is_empty()):
+		return false
+	var inches := PackedFloat64Array([_step_inches(path[0], entry.get("end", path[-1]))])
+	return (rules_core().human_drop_stamps(inches, false)["indices"] as Array).is_empty()
 
 
 ## P4.0-4e: the per-unit once-per-round stamps the delta now carries (inventory class (a)). The table's own writer
@@ -5155,7 +5166,9 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 	var said: bool = named and s.get("overrun", false)
 	s.erase("pick_line")
 	var before: Array = s.get("said_drop", [])   # a line a drop said is not said again, by a further drag or by the step
-	s["said_drop"] = lines.map(func(l: Dictionary) -> String: return str(l["text"]))
+	# the naming says the overrun alone: what it keeps quiet (how the charge ends) is left for the step to say
+	s["said_drop"] = lines.filter(func(l: Dictionary) -> bool: return not named or str(l["rule"]) == "move_overrun" or str(l["text"]) in before) \
+		.map(func(l: Dictionary) -> String: return str(l["text"]))
 	for line in lines:
 		var rule := str(line["rule"])
 		if rule == "move_overrun": s["overrun"] = true
@@ -5174,6 +5187,13 @@ static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> Strin
 		"positions": PackedVector3Array(drops[-1]["positions"]), "target": target.unit_id}, true))
 	if bool(r.get("ok", false)): _say_drop(main, s, r["lines"], true)
 	return str(r.get("reason", ""))
+
+
+## AoF: Regiments v3.6.1, Charge Moves: a block with no way into contact may still declare its charge and ends short, so a
+## player's block that has placed its drop may name a target beyond the engage distance; `charge_target_refusal` answers.
+static func may_name_short(gu: GameUnit) -> bool:
+	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_CHARGE_ALIGN and _regiment_of(gu) != null \
+		and (_sessions.get(gu.unit_id, {}).get("transcript", []) as Array).any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
 
 
 ## Step 66 (MOVE_GAPS 5): per alive model of `gu` (get_alive_models() order) the path it walked this activation, as the
@@ -5603,8 +5623,8 @@ static func set_attacker(gu: GameUnit, charge: bool) -> void:
 ## a shot through its saves, which another table may roll. Nothing of the player begins while the computer acts either: each
 ## side would be judged on the board from before the other's losses. What the computer asks the player goes other ways.
 static func attack_pending(main) -> bool:
-	if AttackRecord.at_host:
-		main._show_toast("The host's table finishes your attack first.")
+	if AttackRecord.at_host or not settling.is_empty():   # at the host until the turn has moved on
+		main._show_toast("The host's table finishes your attack first." if AttackRecord.at_host else "Wait until the interrupted attack is settled.")
 		return true
 	# A spell waits for its dice on the same tray: an End under it took them, or closed the activation and lost the spell.
 	if _sessions.keys().any(func(id: String) -> bool: return cast_pending(main, main.opr_army_manager.get_game_unit_by_id(id))): return true
@@ -6322,7 +6342,7 @@ static func hit_and_run(sc: SoloController, gu: GameUnit, after_shoot: bool, att
 				models.append(m)
 				to.append(ps[i])
 		if not models.is_empty():
-			sc._apply_model_positions(models, to)
+			sc._apply_model_positions(models, to, [], r.get("pose", {}) if mover == gu else {})
 	var round_no := int(sc._current_round())
 	sc._sync_unit_latch(gu, "hit_and_run_round", round_no)
 	sc._sync_unit_latch(gu, "moved_round", round_no)
@@ -6528,6 +6548,13 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 	for i in models.size():
 		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
 			"radius_m": SoloController.model_base_radius_m(models[i])})
+	if alive.size() > 1 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS:
+		var inches := PackedFloat64Array()
+		for i in models.size():
+			inches.append(_step_inches(was[i], ends[i]))
+		var stands := (rules_core().human_drop_stamps(inches, false)["indices"] as Array).is_empty()
+		for entry in sc.last_move_paths:
+			entry["group_stands"] = stands
 	sc.last_move_budget_in = float(r["budget_in"])
 	sc.last_move_budget_own = r.get("budget_own", {})
 	sc.last_move_climb_in = float(r["climb_in"])
@@ -7037,11 +7064,29 @@ static func action_gate(gu: GameUnit, action: int, shoot: bool, can_shoot: bool,
 		gu.is_shaken)
 
 
+## Main has filtered placements and marked the dragged member and its host. Include the other living Heroes
+## before resolving any crossing strike, even at a table without a computer player.
+static func _mark_joined_drop(main, moves: Array) -> void:
+	var inches := PackedFloat64Array()
+	for mv in moves:
+		inches.append(float(mv.get("inches", 0.0)))
+	for index in rules_core().human_drop_stamps(inches, false)["indices"]:
+		var host := acting(UnitUtils.get_game_unit(moves[index].get("node") as Node3D))
+		if host == null:
+			continue
+		for hero: GameUnit in host.get_attached_heroes():
+			if hero.get_alive_count() > 0:
+				main._sync_unit_property(hero, "moved_round", main.opr_army_manager.current_round)
+				main._sync_unit_property(hero, "act_moved_round", main.opr_army_manager.current_round)
+
+
 ## The human drop's move-through Strafing path (AIG-G2 R3, EPOCH_73_V36): groups each human unit's
 ## eligible drop trails (asking the core door `human_strafe_drop_open`) and resolves the strike from
 ## the core receipt (`strafing_pick` / `strafe_receipt`), preserving single-strike core resolution on
 ## Fire / End and the shared free-roll handoff.
 static func human_strafing(main, moves: Array) -> void:
+	if main != null and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS:
+		_mark_joined_drop(main, moves)
 	if main == null or main.solo_controller == null or main.solo_ai_slots.is_empty():
 		return
 	var legs := {}   # unit -> its models' executed paths, as Vector3 legs
@@ -7407,6 +7452,7 @@ const CUT_WAIT_S := 25.0
 const BUILD_WAIT_S := 60.0   # the most a returned player's table may take, from the return of the link
 static var _lost_since: Dictionary = {}   # seat -> msec of that first loss
 enum { THERE, LOST, GONE }   # the player of a seat: their table stands, their link is broken, their time is over
+static var _hosts_loss: Dictionary = {}   # the seats whose time runs because of the host's own link
 static var settling: Dictionary = {}     # seat -> one of these, while `settle_cut` finishes its attack
 const AttackRecord := preload("res://scripts/solo/attack_record.gd")
 
@@ -7420,6 +7466,7 @@ static func note_cut(main, gone: bool, told := {}) -> void:
 		_told_starts = {}
 		_ended = {}
 		_lost_since = {}
+		_hosts_loss = {}
 		settling = {}
 		AttackRecord._kept = {}
 		return
@@ -7490,6 +7537,15 @@ static func wait_for_lost(main) -> void:
 			_wait_for_seat(main, seat)
 
 
+## The host's own link stands again. A player who was there when it broke has lost nothing: their time begins now, and it ends
+## for good when their table stands. For one who was lost before, the time has gone on.
+static func host_is_back(main) -> void:
+	for seat: int in _told_starts:
+		if main._solo_peer_for_slot(seat) != 0:
+			_lost_since[seat] = Time.get_ticks_msec()
+			_hosts_loss[seat] = true
+
+
 ## A second loss in the same activation does not start the time again.
 static func _wait_for_seat(main, seat: int) -> void:
 	var since: int = _lost_since.get_or_add(seat, Time.get_ticks_msec())
@@ -7518,6 +7574,8 @@ static func settle_all(main) -> void:
 static func settle_cut(main, seat: int, away: bool) -> void:
 	var s := told_start(seat)
 	var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(s.get("unit", "")))
+	if _hosts_loss.erase(seat) and not away:
+		_lost_since.erase(seat)
 	if settling.has(seat):   # a time that is over stays over, also when they come back now
 		settling[seat] = GONE if away or settling[seat] == GONE else THERE
 		return
@@ -7612,6 +7670,14 @@ static func _restart(main, s: Dictionary) -> void:
 		reset_to_start(main, gu, "")
 	_sessions.erase(gu.unit_id)
 	main._log_rule_event(BattleLog.Category.GENERAL, "%s: the activation restarts from its start." % gu.get_name())
+
+
+static func group_has_moved(main, host: GameUnit, rows: Array = []) -> bool:
+	# A return walk restores the coordinates, but each drop belongs to the unit picked up.
+	for member: GameUnit in [host] + host.get_attached_heroes():
+		if has_moved(main, member, rows if member == host else []):
+			return true
+	return false
 
 
 ## Step 33: whether a model of `gu` moved this activation: more than the table's drop floor (0.1") from its start, or an

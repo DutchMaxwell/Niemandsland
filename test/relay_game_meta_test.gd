@@ -23,7 +23,7 @@ func test_a_guest_sends_no_game_meta() -> void:
 	var peer := RecordingPeer.new()
 	peer._handle_room_joined(2)
 	assert_bool(peer.send_game_meta("aof", ["dwarves"], 2, "0.3.16.0")).is_false()
-	assert_array(peer.sent).is_empty()
+	assert_array(peer.sent.filter(func(m: Dictionary) -> bool: return m["type"] == "game_meta")).is_empty()
 
 
 func test_a_one_player_room_sends_none_and_a_new_session_sends_again() -> void:

@@ -289,6 +289,7 @@ var network_manager: Node = null
 var movement_range: MovementRangeController = null
 var human_slot: int = 1
 var ai_slot: int = 2
+var side_units_of: Callable = Callable()
 ## Lesson seam (D3, default OFF): when true, every AI activation is a HOLD — the unit is marked
 ## activated but does not move or shoot. Arena and selfplay never set it, so their numbers are
 ## unchanged; only a tutorial step sets it (main._start_lesson, ai_mode == "hold").
@@ -536,7 +537,7 @@ func is_eligible(unit) -> bool:
 	var host := u.get_attached_to() as GameUnit
 	var ride := army_manager.ride_of(u) if army_manager != null else null
 	return CoreActivation.rules_core().live_unit_eligible(u.is_activated, u.get_alive_count(),
-		host.get_alive_count() if host != null else -1, waits_in_reserve(u),
+		host.get_alive_count() if host != null else -1, waits_in_reserve(u) or on_army_tray(u, army_manager),
 		unit_in_reserve(ride) if ride != null else null, int(u.unit_properties.get("player_id", 0)) == ai_slot)
 
 
@@ -588,9 +589,33 @@ static func is_passenger(u: GameUnit) -> bool:
 	return host != null and not str(host.unit_properties.get("embarked_in", "")).is_empty()
 
 
-## Not on the table: held in reserve or inside a transport.
+## Not on the table: held in reserve, inside a transport, or still standing on an army tray while in play.
 static func off_field(u: GameUnit) -> bool:
-	return is_passenger(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u))
+	return is_passenger(u) or (waits_in_reserve(u) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_199_MARK_GRANTS else unit_in_reserve(u)) or on_army_tray(u)
+
+
+## True while the battle is in PLAYING phase and every living model of `u` stands on an army tray.
+## A unit dragged past the table edge (not on a tray) stays on the field.
+static func on_army_tray(u: GameUnit, army: OPRArmyManager = null) -> bool:
+	if u == null or is_passenger(u) or waits_in_reserve(u):
+		return false
+	var living: Array = u.get_alive_models()
+	if living.is_empty():
+		return false
+	if army == null:
+		var p: Node = (living[0] as ModelInstance).node if living[0] is ModelInstance else null
+		while p != null and is_instance_valid(p) and not (p.get("opr_army_manager") is OPRArmyManager):
+			p = p.get_parent()
+		army = p.get("opr_army_manager") as OPRArmyManager if p != null and is_instance_valid(p) else null
+	if army == null or army.is_deployment_phase() or army.army_trays.is_empty():
+		return false
+	return living.all(func(m: ModelInstance) -> bool:
+		return m.node != null and is_instance_valid(m.node) and army.army_trays.values().any(func(t: Variant) -> bool:
+			if not (t is Node3D and is_instance_valid(t) and (t as Node3D).has_meta("tray_size")):
+				return false
+			var sz: Vector2 = (t as Node3D).get_meta("tray_size")
+			var d: Vector3 = m.node.global_position - (t as Node3D).global_position
+			return absf(d.x) <= sz.x * 0.5 and absf(d.z) <= sz.y * 0.5))
 
 
 ## The reserve mark sits on the unit that arrives. A Hero joined to it waits with it (GF Core Rules 3.6.1 p.2, Hero).
@@ -2758,6 +2783,12 @@ func preview_intent(intent: Dictionary, probe := Callable()) -> Dictionary:
 	return {"landing": landing, "can_shoot": bool(report.get("can_shoot", false)), "lines": lines}
 
 
+## A drag spends the movement of this activation, including when a joined Hero was picked up.
+static func auto_move_spent(main: Node, unit: GameUnit) -> bool:
+	var host := CoreActivation.acting(unit)
+	return main != null and CoreActivation.session_open(host.unit_id) and CoreActivation.group_has_moved(main, host)
+
+
 ## A1 (NML-202, automodus PR 2) — the player's feeder into execute_intent(): one enemy click decides a
 ## whole legal activation (Charge / Advance & Shoot / Rush). Refusals come FIRST and move nothing
 ## ({"refused": <why>}, the caller narrates it and leaves the unit free); a legal intent is the SAME
@@ -2778,6 +2809,8 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 		return {"refused": "Cumbersome: may only Hold or Advance (rules 3.6)"}
 	if is_aircraft(unit) or _is_regiment(unit) or army_manager.transport_of(unit) != null:
 		return {"refused": "moves by hand in this version"}
+	if verb in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH, AiDecision.Action.CHARGE] and auto_move_spent(get_parent(), unit):
+		return {"refused": "already moved this activation"}
 	var bands: Dictionary = move_bands_for_unit(unit, movement_range, log_verdict)
 	var more_in := musician_move_bonus_in(unit) + CoreActivation.rolled_inches(unit)
 	var advance := float(bands.get("advance", 6)) + more_in
@@ -5888,6 +5921,7 @@ func _has_los(unit: GameUnit, target_unit: GameUnit) -> bool:
 ## node-filtered list the positions were planned from (_moving_models), so indices align 1:1.
 func _apply_model_positions(models: Array, new_positions: Array, floors: Array = [], pose: Dictionary = {}) -> void:
 	var batch: Array = []
+	var shifts := {}
 	for i in range(mini(models.size(), new_positions.size())):
 		var node := (models[i] as ModelInstance).node
 		if node == null or not is_instance_valid(node):
@@ -5898,6 +5932,8 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 				and CoreActivation.climb_on() else node.global_position.y
 		if i < floors.size():   # the move door: the tier the core climbed onto (a generated board's heights are the core's)
 			ny = maxf(ny, float(floors[i]))
+		if _preview_depth == 0 and pose.is_empty() and node.get_parent() is RegimentTray:
+			shifts[models[i]] = np - node.global_position
 		node.global_position = Vector3(np.x, ny, np.z)
 		if node.has_meta("network_id"):
 			batch.append(node.get_meta("network_id"))
@@ -5907,7 +5943,7 @@ func _apply_model_positions(models: Array, new_positions: Array, floors: Array =
 	if _preview_depth == 0:   # a preview puts the members back itself (regiments reach none yet: "moves by hand")
 		# Send one reliable tray update, including the resolved facing before the next strike.
 		if pose.is_empty():
-			RegimentTray.follow_landing(models)
+			RegimentTray.follow_landing(models, shifts)
 			RegimentTray.broadcast_poses(network_manager, models)
 		else:
 			RegimentTray.stand_at_core_pose(models, pose, network_manager)
@@ -8172,7 +8208,7 @@ func beacon_points(slot: int) -> Array:
 func arrival_projection_of(slot: int) -> Dictionary:
 	if army_manager == null:
 		return {"enemies": [], "enemy_units": [], "beacons": []}
-	var units: Array = army_manager.get_game_units_for_player(slot)
+	var units: Array = side_units_of.call(slot) if side_units_of.is_valid() else army_manager.get_game_units_for_player(slot)
 	var packed: Array = []
 	for gu: GameUnit in units:
 		var models: Array = []
