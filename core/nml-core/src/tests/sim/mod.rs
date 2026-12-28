@@ -1953,6 +1953,7 @@ mod ledger_lines;
 mod ledger_lines2;
 mod melee_landing_gaps;
 mod joined_retaliate;
+mod joined_start_rolls;
 mod retreating_strike;
 mod closest_base_reach;
     mod reply_speed;

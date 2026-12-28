@@ -515,6 +515,41 @@ func test_the_winner_pushes_a_moved_model_shaken_and_the_activation_flag_as_a_co
 	assert_array(_net.wire[2]["p"]["a"][0]).is_equal([n.get_meta("network_id"), p.x, p.y, p.z])
 
 
+## The lines of a repair in this table's log.
+func _repair_lines() -> int:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains("the tables disagreed")).size()
+
+
+## Three tables. All of a repair is addressed to the one that asks. When a second one asks too, it gets the same, and the table
+## that ran the activation has its line once - until the unit acts again. (On three real tables: test/mp/three_tables.py.)
+func test_a_repair_is_for_the_table_that_asks_and_one_line_says_so() -> void:
+	var u: GameUnit = await _announced_activation()
+	var n: Node3D = u.models[0].node
+	var fallen: ModelInstance = u.models[1]
+	var at := n.global_position
+	var differs := func() -> void:
+		n.global_position = at + Vector3(0.05, 0.0, 0.0)
+		fallen.wounds_current = 0
+		u.is_shaken = true
+	var agrees := func() -> void:
+		n.global_position = at
+		fallen.wounds_current = 1
+		u.is_shaken = false
+	var notice := _notice([u], differs, agrees)
+	for asker: int in [SENDER_PEER, SENDER_PEER + 1]:
+		_net.wire.clear()
+		RoundHarness.network_command(_main, "activation_mismatch", notice.duplicate(true), asker)
+		var sent := _quiet_wire().duplicate(true)
+		assert_array(_names()).contains(["sync_model_wounds", "sync_unit_marker", "move_objects_batch_networked", "sync_log_event", "activation_check"])
+		assert_int(_repair_lines()).override_failure_message("the line of the repair, after asker %d" % asker).is_equal(1)
+		var elsewhere := sent.filter(func(f: Dictionary) -> bool: return int(f["to"]) != asker)
+		assert_array(elsewhere.map(func(f: Dictionary) -> String: return str(f["p"].get("m", f["t"])))) \
+			.override_failure_message("sent to a table that did not ask").is_empty()
+	CoreActivation.announce(_main, u)   # it acts again in the same round
+	RoundHarness.network_command(_main, "activation_mismatch", notice.duplicate(true), SENDER_PEER)
+	assert_int(_repair_lines()).override_failure_message("the repair of its next activation").is_equal(2)
+
+
 ## The correction sets the flag off turn too: the token stays, no activation line, nothing goes back on the wire. This
 ## table is the host and its activation-fact handler is wired as main wires its own network manager, so a correction that
 ## went through the fact path would be refused off turn and undone here.
