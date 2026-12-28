@@ -12,6 +12,9 @@ const WATCHDOG_SEC := 600
 const POS_TOL_M := 0.001
 const ANCHOR_TOL_M := 0.001
 const YAW_TOL_RAD := 0.002
+const DIFF_MAX := 200
+const DIFF_LINE_MAX := 400
+const LOG_FLOOD_BYTES := 20 * 1024 * 1024
 
 
 ## Captures error lines (push_error) with the round they were raised in, so a landing split is a fault row.
@@ -157,6 +160,9 @@ var _err_log = null
 var _err_log_on := false
 var _err_seen := 0
 var _land_delta_lines := 0
+var _diff_more := false
+var _diff_keys: Dictionary = {}
+var _log_flood := false
 var _campaign_mode := false
 var _campaign_ok := true
 var _campaign_error := ""
@@ -201,10 +207,12 @@ func before_test() -> void:
 	_spell_morale_rolls = 0
 	_melee_lines = 0
 	_land_delta_lines = 0
+	_diff_more = false
+	_diff_keys.clear()
+	_log_flood = false
 	_err_log = null
 	_err_log_on = false
 	_err_seen = 0
-	_land_delta_lines = 0
 	_campaign_mode = false
 	_campaign_ok = true
 	_campaign_error = ""
@@ -322,6 +330,7 @@ func _on_log_entry(entry: Dictionary) -> void:
 
 func _on_ai_unit_activated(unit: GameUnit) -> void:
 	_activations_started += 1
+	_diff_keys.clear()
 	if unit == null:
 		return
 	var slot := int(unit.unit_properties.get("player_id", 0))
@@ -423,14 +432,20 @@ func _consume_err_rows() -> void:
 		_land_delta_diffs([row])
 
 
-func _land_delta_diffs(rows: Array) -> void:
+## Only real engine errors (`push_error`'s message starts with the rule prefix), never our own
+## RESULT line, and one difference per activation for the same unit/field/values/action/round.
+static func collect_land_deltas(rows: Array, seq: int, action_name: String, seen: Dictionary) -> Array:
+	var out: Array = []
 	for r in rows:
-		var row: Dictionary = r as Dictionary
-		var line := str(row.get("line", ""))
-		if not line.contains("land_delta"):
+		if not r is Dictionary:
 			continue
-		_land_delta_lines += 1
-		var body := line.substr(line.find("land_delta:") + 11).strip_edges() if line.contains("land_delta:") else line
+		var row: Dictionary = r as Dictionary
+		var line := str(row.get("line", "")).strip_edges()
+		if line.begins_with("ERROR: "):
+			line = line.substr(7)
+		if not line.begins_with("CoreActivation.land_delta:"):
+			continue
+		var body := line.substr("CoreActivation.land_delta:".length()).strip_edges()
 		var unit := body
 		var field := "land_delta"
 		if body.contains(" differs "):
@@ -446,10 +461,29 @@ func _land_delta_diffs(rows: Array) -> void:
 		if body.contains("table ") and body.contains("core "):
 			tv = body.get_slice("table ", 1).get_slice(",", 0).strip_edges().trim_suffix(")")
 			cv = body.get_slice("core ", 1).strip_edges().trim_suffix(")").trim_suffix(",")
-		_diff(int(row.get("round", 0)), unit, "land_delta:" + field, "activation", tv, cv)
+		var key := "%d|%d|%s|%s|%s|%s|%s" % [seq, int(row.get("round", 0)), unit, field, action_name, tv, cv]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		out.append({"round": int(row.get("round", 0)), "unit": unit, "field": "land_delta:" + field,
+			"table": tv, "core": cv})
+	return out
+
+
+func _land_delta_diffs(rows: Array) -> void:
+	for d in collect_land_deltas(rows, _activations_started, _act_verb, _diff_keys):
+		var row: Dictionary = d as Dictionary
+		_land_delta_lines += 1
+		_diff(int(row["round"]), str(row["unit"]), str(row["field"]), "activation", row["table"], row["core"])
 
 
 func _diff(round_no: int, unit_name: String, field: String, action: String, table_v: Variant, core_v: Variant) -> void:
+	if _diff_rows.size() >= DIFF_MAX:
+		if not _diff_more:
+			_diff_more = true
+			if not _planting:
+				printerr("more differences not listed")
+		return
 	var row := {"round": round_no, "unit": unit_name, "field": field, "action": action,
 		"table": str(table_v), "core": str(core_v), "seq": _activations_done,
 		"actor": _act_actor_name, "verb": _act_verb, "moved": _act_moved,
@@ -457,8 +491,11 @@ func _diff(round_no: int, unit_name: String, field: String, action: String, tabl
 	_diff_rows.append(row)
 	if _planting:
 		return
-	printerr("RESULT seed=%d round=%d unit=%s action=%s field=%s table=%s core=%s" % [
-		_seed, round_no, unit_name, action, field, str(table_v), str(core_v)])
+	var line := "RESULT seed=%d round=%d unit=%s action=%s field=%s table=%s core=%s" % [
+		_seed, round_no, unit_name, action, field, str(table_v), str(core_v)]
+	if line.length() > DIFF_LINE_MAX:
+		line = line.substr(0, DIFF_LINE_MAX)
+	printerr(line)
 
 
 func _audit(expected: Dictionary, round_no: int) -> void:
@@ -890,6 +927,7 @@ func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
 		"landing_gaps": _landing_gaps.duplicate(),
 		"script_errors": _script_errors.duplicate(),
 		"stalled": _stalled,
+		"log_flood": _log_flood,
 		"last_activation": _last_activation,
 		"seconds": snappedf((Time.get_ticks_msec() - _start_ms) / 1000.0, 0.1),
 		"core_runs": runs,
@@ -901,7 +939,22 @@ func _campaign_emit(meta: Dictionary, points: int, error: String) -> void:
 	printerr("GAME %s" % JSON.stringify(out))
 
 
+func _chunk_log_flooded() -> bool:
+	var path := OS.get_environment("NML_CHUNK_LOG").strip_edges()
+	if path.is_empty():
+		return false
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return false
+	var size := f.get_length()
+	f.close()
+	return size > LOG_FLOOD_BYTES
+
+
 func _campaign_game(seed_value: int) -> void:
+	_diff_more = false
+	_diff_keys.clear()
+	_log_flood = false
 	_campaign_mode = true
 	_start_ms = Time.get_ticks_msec()
 	var row := _campaign_row_for(seed_value)
@@ -1016,6 +1069,9 @@ func _campaign_game(seed_value: int) -> void:
 	var deadline := Time.get_ticks_msec() + WATCHDOG_SEC * 1000
 	_campaign_play_async(opener)
 	while not _game_done:
+		if _chunk_log_flooded():
+			_log_flood = true
+			break
 		if Time.get_ticks_msec() > deadline:
 			_stalled = true
 			break
@@ -1024,10 +1080,13 @@ func _campaign_game(seed_value: int) -> void:
 	if _err_log_on and _err_log != null:
 		OS.remove_logger(_err_log)
 		_err_log_on = false
-	if not _stalled:
+	if not _stalled and not _log_flood:
 		await Boot.settle(_tree, 4)
 	_consume_err_rows()
-	if _stalled:
+	if _log_flood:
+		_campaign_ok = false
+		_campaign_error = "log flood"
+	elif _stalled:
 		_campaign_ok = false
 		_campaign_error = "stalled at %s" % _last_activation
 	_campaign_emit(meta, points, _campaign_error)
