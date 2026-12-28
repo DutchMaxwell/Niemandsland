@@ -101,7 +101,7 @@ use super::*;
         st.attached = Rc::new(vec![vec![], vec![], vec![], vec![]]);
         st.alive[0] = 0;
         let at = st.positions[0].iter().map(|p| [p[0] + 0.2, p[1], p[2]]).collect();
-        let inputs = [Input::Begin, Input::Placed { pose: None, at, trails: vec![] }];
+        let inputs = [Input::Begin, Input::Placed { pose: None, free: false, at, trails: vec![] }];
         assert_eq!(rush_shot_refusal_at(&statics, &st, 0, RUSH, &inputs, crate::acts::CURRENT_RULES_EPOCH - 1), None);
     }
 
