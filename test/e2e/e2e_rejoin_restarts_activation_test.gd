@@ -1500,6 +1500,89 @@ func test_the_next_room_knows_no_attack_of_the_last_one() -> void:
 	assert_dict(CoreActivation.told_start(1)).is_empty()
 
 
+## The host saves while a guest's activation is open: the file holds its start, as for an own one. After the End it is ordinary.
+func test_a_save_holds_the_start_of_a_guests_activation() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	_t.main.save_manager.note_activation_end()   # this table is the host's from here on: it has no activation of its own
+	_as_host(_told())
+	_put("Mine", 0.0, 7.0)
+	CoreActivation.on_start_told(_t.main, CoreActivation.told_start(1).merged({"told": 2}, true), 1)   # the walk is a later step of it
+	assert_float(_saved_z("Mine")).is_equal_approx(12.0, 0.05)
+	_unit("Mine").activate(1)
+	CoreActivation.forget_end(_t.main, _unit("Mine"))
+	assert_float(_saved_z("Mine")).is_equal_approx(7.0, 0.05)
+
+
+## The host saves while this table waits for what is left of a cut attack: the file holds the activation from its start, the
+## attack has not begun in it and nobody has fallen. After the End it is ordinary.
+func test_a_save_while_a_cut_attack_is_finished() -> void:
+	await _table("gf", false, _two_weapons())
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	var saves: Node = _t.main.save_manager
+	var noted: Array = [saves.activation_start, saves.activation_unit]   # an own start is noted here as the host notes a guest's
+	await _walk(-5.0)
+	await _shoot("defense")
+	await _cut_in_the_attack(_told())
+	saves.activation_start = noted[0]
+	saves.activation_unit = noted[1]
+	_t.net.active = false
+	_t.main._is_reconnecting = true
+	await _answered(func() -> void:   # the other player answers what is still asked once the link is back
+		CoreActivation.settle_cut(_t.main, 1, false)
+		await _until(func() -> bool: return _unit("Foe").get_alive_count() < 10)
+		assert_bool(CoreActivation.settling.has(1)).override_failure_message("fixture: nobody is waited for:\n" + _log()).is_true()
+		assert_float(_saved_z("Mine")).is_equal_approx(12.0, 0.05)
+		assert_int(_saved_alive("Foe")).is_equal(10)
+		_t.net.active = true
+		_t.main._is_reconnecting = false
+		CoreActivation.settle_cut(_t.main, 1, true)
+		await _until(func() -> bool: return CoreActivation.settling.is_empty()))
+	assert_dict(CoreActivation.settling).override_failure_message("it is not over:\n" + _log()).is_empty()
+	assert_bool(_unit("Mine").is_activated).override_failure_message(_log()).is_true()
+	assert_float(_saved_z("Mine")).override_failure_message(_log()).is_equal_approx(7.0, 0.05)
+	assert_int(_saved_alive("Foe")).is_equal(_unit("Foe").get_alive_count())
+
+
+## The file from the middle of a guest's walk, opened twice: both times the unit stands at its start and has its activation.
+func test_a_file_from_a_guests_walk_opens_at_its_start() -> void:
+	await _table()
+	assert_bool(await _t.start(_unit("Mine"))).is_true()
+	_t.main.save_manager.note_activation_end()   # this table is the host's from here on: it has no activation of its own
+	_as_host(_told())
+	_put("Mine", 0.0, 7.0)
+	var path := "user://a_guests_walk.nml"
+	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	for time: String in ["first", "second"]:
+		_put("Mine", 0.0, 3.0)
+		assert_int(await _t.main.save_manager.load_game(path)).is_equal(OK)
+		await _t.runner.simulate_frames(5)
+		assert_float(_z("Mine")).override_failure_message("opened the %s time:\n%s" % [time, _log()]).is_equal_approx(12.0, 0.05)
+		assert_bool(_unit("Mine").is_activated).is_false()
+	DirAccess.remove_absolute(path)
+
+
+## Where the first model of `called` stands in a file that is saved now, in inches.
+func _saved_z(called: String) -> float:
+	return float(_saved_models(called)[0]["position"][2]) / INCH
+
+
+func _saved_alive(called: String) -> int:
+	return _saved_models(called).filter(func(m: Dictionary) -> bool: return not m.has("deleted")).size()
+
+
+## The models of `called` as a file that is saved now holds them.
+func _saved_models(called: String) -> Array:
+	var path := "user://a_guests_start.nml"
+	assert_int(_t.main.save_manager.save_game(path)).is_equal(OK)
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	DirAccess.remove_absolute(path)
+	for u: Dictionary in saved["game_units"]:
+		if u["unit_id"] == _unit(called).unit_id:
+			return u["model_positions"]
+	return []
+
+
 ## The shot is over and only the step after it is left: the unit stays where it shot from, and its End offers the step again.
 func test_a_unit_that_has_shot_keeps_its_place_and_its_step() -> void:
 	await _table()

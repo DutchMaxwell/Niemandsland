@@ -55,8 +55,31 @@ static func player_left(main: Node, peer: int) -> void:
 	main._on_player_left(peer)
 
 
+## The network manager's own handler: the connection to `peer` is gone.
+static func peer_lost(net: Node, peer: int) -> void:
+	net._on_peer_disconnected(peer)
+
+
 static func link_lost(main: Node) -> void:
 	main._on_relay_connection_lost()
+
+
+## A key at the table's own handler, for a suite in which a window lies over the table and keeps the keys to itself.
+static func press_key(main: Node, code: Key) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	key.pressed = true
+	main._unhandled_key_input(key)
+
+
+## The button Disconnect.
+static func leave_the_room(main: Node) -> void:
+	main._on_disconnect_pressed()
+
+
+## The host is back in its room; the relay has not named anybody yet.
+static func link_is_back(main: Node) -> void:
+	main._on_host_rejoined()
 
 
 static func host_paused(main: Node) -> void:
@@ -75,6 +98,11 @@ static func join(main: Node, state: Dictionary) -> void:
 ## The host's side of a join: the full state goes to `peer` over the table's network manager.
 static func send_state(main: Node, peer: int) -> void:
 	main._sync_state_to_peer(peer)
+
+
+## The host has loaded another game: every guest is sent its table.
+static func send_loaded(main: Node) -> void:
+	main._sync_loaded_state_to_clients()
 
 
 ## A guest's report at the host: the full table of `attempt` stands there.
