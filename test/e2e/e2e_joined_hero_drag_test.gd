@@ -293,6 +293,17 @@ func test_one_grab_of_all_stops_at_the_tightest(own: Array, seat: String, test_p
 	await _end_closes()
 
 
+## Placed after a melee, the Hero's ring says what his unit's says: the move's own inches.
+func test_after_a_melee_both_rings_say_the_moves_inches() -> void:
+	await _table("H", {"epoch": BY_MEMBER, "own": FAST_HERO})
+	CoreActivation.pick_post_melee(_t.main, _guard, [3.0])   # waits for the drag; not awaited
+	await _t.runner.simulate_frames(3)
+	assert_str(_ring(_seer)).contains("Advance 3\"")
+	assert_str(_ring(_seer)).is_equal(_ring(_guard))
+	CoreActivation.replace_pick["out"].append("done")
+	await _t.runner.simulate_frames(5)
+
+
 ## Before joined movement by member the squad's distance holds for every model, as it did.
 func test_the_version_before_keeps_the_squads_distance() -> void:
 	await _table("H", {"epoch": BY_MEMBER - 1, "own": FAST_HERO})
