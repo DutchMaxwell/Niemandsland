@@ -137,3 +137,23 @@ func test_an_infiltrator_human_arrival_names_its_six_inch_edge_band_from_its_epo
 	var text := _log_text()
 	assert_str(text).contains("Rangers 220's closest base")
 	assert_str(text).contains("Infiltrate arrivals must land within 6\" of a table edge")
+
+
+func test_nearest_file_controls_both_edge_bands_after_a_turn() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	for band in [1.0, 6.0]:
+		for yaw in [0.0, PI / 2]:
+			var depth := 0.0125 if yaw == 0.0 else 0.025
+			var z: float = (24.0 - band) * INCH - depth
+			var near := [0.0, z, Vector2(0.025, 0.0125).length(), false, 0.025, 0.0125, yaw, true]
+			var far := near.duplicate()
+			far[1] -= 2.0 * depth
+			var ask := {"epoch": AMBUSH_EPOCH if band == 1.0 else INFILTRATE_EPOCH,
+				"board_w_in": 72.0, "board_d_in": 48.0, "band_in": band, "bases": [far, near]}
+			var flush: Dictionary = core.arrival_edge_breach(JSON.stringify(ask, "", false, true))
+			assert_that(flush).is_equal({})
+			near[1] -= 0.05 * INCH
+			ask.bases.reverse()
+			var miss: Dictionary = core.arrival_edge_breach(JSON.stringify(ask, "", false, true))
+			assert_float(miss.get("gap_in", -1.0)).is_equal_approx(band + 0.05, 0.00001)
+			assert_float(miss.get("band_in", -1.0)).is_equal(band)
