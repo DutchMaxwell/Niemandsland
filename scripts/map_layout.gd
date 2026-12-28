@@ -3291,13 +3291,6 @@ func _find_objective_near_position(inch_pos: Vector2) -> int:
 	return -1
 
 
-## The table centre in inches shared by the objective grid, its overlay and each stored history step.
-func _objectives_center() -> Vector2:
-	var valid_range := _get_valid_cell_range()
-	return Vector2((valid_range.position.x + valid_range.size.x / 2.0) * GRID_SIZE_INCHES,
-		(valid_range.position.y + valid_range.size.y / 2.0) * GRID_SIZE_INCHES)
-
-
 ## Get objectives for 3D overlay rendering
 func get_objectives_for_overlay() -> Array[Vector3]:
 	var result: Array[Vector3] = []
@@ -3327,7 +3320,9 @@ func get_objectives_for_overlay() -> Array[Vector3]:
 ## The editor owns the objective list — the window close, the save and the multiplayer sync all read it —
 ## so a mission's markers have to live here too, not only on the overlay (audit S6-U1).
 func set_objectives_from_table_inches(table_inches: Array, owners: Array = []) -> void:
-	var center := _objectives_center()
+	var valid_range = _get_valid_cell_range()
+	var center := Vector2((valid_range.position.x + valid_range.size.x / 2.0) * GRID_SIZE_INCHES,
+		(valid_range.position.y + valid_range.size.y / 2.0) * GRID_SIZE_INCHES)
 	var unrotate := -deg_to_rad(grid_rotation_degrees)
 	var converted: Array[Vector2] = []
 	for p in table_inches:
@@ -3337,10 +3332,8 @@ func set_objectives_from_table_inches(table_inches: Array, owners: Array = []) -
 		for steps: Array in [_undo_stack, _redo_stack]:
 			for step: Dictionary in steps:
 				step.erase("objectives")
-				step.erase("objective_center")
 		for step: Dictionary in [_stroke_snapshot, _rotation_gesture_snapshot]:
 			step.erase("objectives")
-			step.erase("objective_center")
 	mission_objectives.assign(converted)
 	_update_objectives_status()
 
