@@ -110,6 +110,11 @@ func hold() -> void:
 	_late = []
 
 
+## The waiting table expired. None of its later dice belong to the current game.
+func discard_hold() -> void:
+	_late = null
+
+
 ## The table stands: its finished roll-off or the dice so far first, then what came in since `hold`.
 func take(res: Variant, dice: Array) -> void:
 	var late: Array = _late if _late is Array else []
