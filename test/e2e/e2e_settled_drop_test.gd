@@ -294,3 +294,179 @@ func test_click_after_shooting_keeps_the_hit_and_run_step() -> void:
 	assert_int(_unit.unit_properties.get("hit_and_run_round", -1)).is_equal(round_no)
 	assert_float(_x()).is_equal_approx(START - 1.0, 0.001)
 	CoreActivation.close_session(_table.main, _unit.unit_id)
+
+
+func _deploy_pair() -> void:
+	_table = await SkirmishTable.boot(self, "O")
+	_table.net.human_slots = [1, 2]
+	_table.main.object_manager._network_manager = _table.net
+	_table.main.object_manager.host_free_move = false
+	_table.main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
+	_unit = _table.unit("gf", 1, "Scout", 2, 3, START, 0.0)
+
+
+func _shortcut(code: Key, shift := false, pressed := true) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	key.ctrl_pressed = not shift
+	key.shift_pressed = shift
+	key.pressed = pressed
+	_table.main.call("_unhandled_key_input", key)
+
+
+# Route the outgoing calls through the usual receive door on a second set of pieces.
+func _replay_moves(remote: ObjectManager, receiver: Node) -> void:
+	var local: ObjectManager = _table.main.object_manager
+	local.name = "Local"
+	remote.name = "ObjectManager"
+	for frame in _table.net.wire:
+		if frame.t == "rpc" and frame.p.m in ["move_object_networked", "move_objects_batch_networked"]:
+			receiver.callv(frame.p.m, frame.p.a)
+	_table.net.wire.clear()
+	remote.name = "Remote"
+	local.name = "ObjectManager"
+
+
+func test_unlock_during_drag_keeps_first_base_fixed_on_both_tables_and_undo() -> void:
+	await _deploy_pair()
+	var om: Node3D = _table.main.object_manager
+	var fixed: Node3D = _unit.models[0].node
+	var moving: Node3D = _unit.models[1].node
+	var start := fixed.global_position
+	var pickup := start + Vector3.RIGHT * 0.06
+	fixed.reparent(om)
+	moving.reparent(om)
+	moving.global_position = pickup
+	var receiver: Node = auto_free(preload("res://scripts/network_manager.gd").new())
+	add_child(receiver)
+	var remote := ObjectManager.new()
+	remote.name = "Remote"
+	_table.main.add_child(remote)
+	var other_fixed := remote.spawn_miniature(start, false, fixed.get_meta("network_id"))
+	var other_moving := remote.spawn_miniature(pickup, false, moving.get_meta("network_id"))
+	om.set_object_locked(fixed, true)
+	om._deselect_all()
+	om._add_to_selection(fixed)
+	om._add_to_selection(moving)
+	var camera := _table.main.get_viewport().get_camera_3d() as Camera3D
+	om._start_dragging(camera.unproject_position(pickup))
+	assert_bool(fixed.has_meta("drag_lift")).is_false()
+	assert_bool(moving.has_meta("drag_lift")).is_true()
+	receiver.sync_object_lock(fixed.get_meta("network_id"), false)
+	assert_bool(om.is_object_locked(fixed)).is_false()
+	moving.global_position.x = start.x + 0.029
+	var preview: Dictionary = om.preview_drop_landing()
+	assert_array(preview.keys()).is_equal([moving])
+	assert_float(preview[moving].x - start.x).is_equal_approx(0.032, 0.0001)
+	om._stop_dragging()
+	await get_tree().create_timer(0.3).timeout
+	_replay_moves(remote, receiver)
+	assert_vector(fixed.global_position).is_equal(start)
+	assert_vector(other_fixed.global_position).is_equal(start)
+	assert_vector(moving.global_position).is_equal(preview[moving])
+	assert_vector(other_moving.global_position).is_equal(moving.global_position)
+	_shortcut(KEY_Z)
+	_replay_moves(remote, receiver)
+	for pawn in [fixed, other_fixed]:
+		assert_vector(pawn.global_position).is_equal(start)
+	for pawn in [moving, other_moving]:
+		assert_vector(pawn.global_position).is_equal(pickup)
+
+
+func test_turn_and_broadcast_only_the_owners_models(
+	shift: bool, test_parameters := [[false], [true]]
+) -> void:
+	await _deploy_pair()
+	_foe = _table.unit("gf", 2, "Foe", 1, 3, 5.0, 0.0)
+	var own: Node3D = _unit.models[0].node
+	var foreign: Node3D = _foe.models[0].node
+	var om: Node3D = _table.main.object_manager
+	own.rotation.y = 0.44
+	foreign.rotation.y = 0.44
+	om._deselect_all()
+	om._add_to_selection(foreign)
+	om._add_to_selection(own)
+	_table.net.wire.clear()
+	_shortcut(KEY_R, shift)
+	if shift:
+		_table.main.call("_process", 0.2)
+	_shortcut(KEY_R, shift, false)
+	assert_float(foreign.rotation.y).is_equal_approx(0.44, 0.0001)
+	assert_float(absf(own.rotation.y - 0.44)).is_greater(0.01)
+	var sent := false
+	for frame in _table.net.wire:
+		if frame.t == "rpc" and frame.p.m == "rotate_object_networked":
+			sent = true
+			assert_array(frame.p.a).is_equal([own.get_meta("network_id"), own.rotation.y])
+		if frame.t == "rpc" and frame.p.m == "rotate_objects_batch_networked":
+			sent = true
+			assert_array(frame.p.a[0]).is_equal([own.get_meta("network_id"), own.rotation.y])
+		if frame.t == "rpc" and frame.p.m == "move_objects_batch_networked":
+			assert_int(frame.p.a[0].size()).is_equal(4)
+			assert_int(frame.p.a[0][0]).is_equal(own.get_meta("network_id"))
+	assert_bool(sent).is_true()
+	_shortcut(KEY_Z)
+	assert_float(own.rotation.y).is_equal_approx(0.44, 0.0001)
+	assert_float(foreign.rotation.y).is_equal_approx(0.44, 0.0001)
+
+
+func _check_no_turn_sent() -> void:
+	for frame in _table.net.wire:
+		if frame.t == "rpc":
+			assert_bool(frame.p.m in [
+				"move_objects_batch_networked", "rotate_objects_batch_networked", "rotate_object_networked"
+			]).is_false()
+
+
+func test_held_turn_stops_after_lock_and_box_reselection() -> void:
+	await _deploy_pair()
+	var om: Node3D = _table.main.object_manager
+	var pawn: Node3D = _unit.models[0].node
+	pawn.reparent(om)
+	pawn.add_to_group("selectable")
+	pawn.rotation.y = 0.44
+	om.select_objects([pawn])
+	var turn := InputEventAction.new()
+	turn.action = "rotate_object"
+	turn.pressed = true
+	om.call("_unhandled_input", turn)
+	assert_array(om.rotation_objects()).is_equal([pawn])
+	var lock := InputEventKey.new()
+	lock.keycode = KEY_L
+	lock.pressed = true
+	_table.main.call("_unhandled_key_input", lock)
+	assert_bool(om.is_object_locked(pawn)).is_true()
+	assert_array(om.get_selected_objects()).is_empty()
+	var camera := om.get_viewport().get_camera_3d()
+	var pos := camera.unproject_position(pawn.global_position)
+	om._start_box_selection(pos - Vector2(8, 8), false)
+	om._update_box_selection(pos + Vector2(8, 8))
+	om._finish_box_selection(false)
+	assert_array(om.get_selected_objects()).is_equal([pawn])
+	_table.net.wire.clear()
+	var cursor := camera.unproject_position(pawn.global_position + Vector3.RIGHT * 0.1)
+	preload("res://test/e2e/e2e_boot.gd").motion_canvas(om.get_viewport(), cursor)
+	om.call("_process", 0.2)
+	turn.pressed = false
+	om.call("_unhandled_input", turn)
+	assert_float(pawn.rotation.y).is_equal_approx(0.44, 0.0001)
+	_check_no_turn_sent()
+
+
+func test_guest_group_turn_stops_when_host_revokes_free_move() -> void:
+	await _deploy_pair()
+	_table.net.my_slot = 2
+	_table.net.is_host = false
+	var pawn: Node3D = _unit.models[0].node
+	_table.main.call("_apply_free_move", true)
+	_table.main.object_manager.select_objects([pawn])
+	_shortcut(KEY_R, true)
+	_table.main.call("_process", 0.2)
+	var allowed := pawn.rotation.y
+	assert_float(absf(allowed)).is_greater(0.01)
+	_table.main.call("_apply_free_move", false)
+	_table.net.wire.clear()
+	_table.main.call("_process", 0.2)
+	_shortcut(KEY_R, true, false)
+	assert_float(pawn.rotation.y).is_equal_approx(allowed, 0.0001)
+	_check_no_turn_sent()
