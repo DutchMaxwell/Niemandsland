@@ -225,22 +225,28 @@ fn the_held_one_steps_past_the_corner_of_a_wood() {
 }
 
 /// A straggler of a squad with Strider walks back to the others while the Hero on foot stands in a wood. He holds them to six inches as soon
-/// as he has to walk in it himself, not by standing there.
+/// as he has to walk in it himself, not by standing there. A unit without a Hero is counted as ever: who stands in the wood holds it.
 #[test]
 fn a_hero_who_stands_in_a_wood_does_not_hold_the_regroup() {
     // x from -6" to 0", z from -3" to 3": under the Hero alone, and under the model beside him, whom it does not hold
     let wood = board(vec![], [13.0, 14.0].iter().flat_map(|&x| [[x, 14.0, f64::from(FOREST)], [x, 15.0, f64::from(FOREST)]]).collect());
-    for (at, holds) in [(-2.1, false), (-3.9, true)] {
-        for epoch in [NEW - 1, NEW] {
-            let mut st = unit(STRIDER, NONE, epoch).0;
+    for (joined, at, holds) in [(true, -2.1, [false, false]), (true, -3.9, [false, true]), (false, -2.1, [true, true])] {
+        for (epoch, holds) in [NEW - 1, NEW].into_iter().zip(holds) {
+            let mut st = unit(if joined { STRIDER } else { NONE }, NONE, epoch).0;
             st.positions[0] = vec![[0.0, 0.0, 0.0], [0.0, 0.0, 2.1 * IN2M], [11.0 * IN2M, 0.0, 0.0]];
-            st.positions[1] = vec![[at * IN2M, 0.0, 0.0]];
-            (st.alive[0], st.wounds[0]) = (3, vec![1; 3]);
-            Rc::make_mut(&mut st.radii)[0] = vec![IN2M; 3];
+            let last = vec![[at * IN2M, 0.0, 0.0]];
+            if joined { st.positions[1] = last } else {
+                st.positions[0].extend(last);
+                (st.attached, st.attached_to, st.alive[1]) = (Rc::new(vec![vec![]; 4]), Rc::new(vec![None; 4]), 0);
+                st.positions[1].clear();
+            }
+            let n = st.positions[0].len();
+            (st.alive[0], st.wounds[0]) = (n as i64, vec![1; n]);
+            Rc::make_mut(&mut st.radii)[0] = vec![IN2M; n];
             let stay = geom::centre(&st.positions[..2].concat());
             let land = MoveRules { rules_epoch: epoch }.plain_move(&st, &wood, 0, stay, 12.0, true, true, crate::mv::FAST_PLANNER_GUARD).expect("a move");
             let pulled = 11.0 - f64::from(land.end[2][0]) / IN2M;
-            assert_eq!(pulled < 6.1, holds && epoch == NEW, "Hero at {at}, epoch {epoch}: {pulled}");
+            assert_eq!(pulled < 6.1, holds, "joined {joined}, last model at {at}, epoch {epoch}: {pulled}");
         }
     }
 }
