@@ -91,7 +91,7 @@ fn carried(state: &State, charger: usize, from: Pose, most_m: f64, legal: &dyn F
 }
 
 /// Whether one base of `charger` can go straight to one base of the target within the reach: no other unit and no ground
-/// it may not cross between them.
+/// it may not cross between them (`passage`).
 fn one_model_has_a_way(state: &State, charger: usize, whole: &[usize], reach_m: f64, ground: &Ground) -> bool {
     let others: Vec<Shapes> = (0..state.units())
         .filter(|v| *v != charger && !state.attached[charger].contains(v) && !whole.contains(v) && state.alive[*v] > 0).map(|v| shapes(state, v)).collect();
@@ -110,7 +110,7 @@ fn one_model_has_a_way(state: &State, charger: usize, whole: &[usize], reach_m: 
             let (s, k) = yaw.sin_cos();
             let swept = Obb { c: [p[0] + s * way_m / 2.0, p[2] + k * way_m / 2.0], he: [he[0], he[1] + way_m / 2.0], yaw, kind: crate::terrain::NONE, slabs: Vec::new() };
             let long = way_m > DIFFICULT_MOVE_CAP_IN * IN2M + EPS_M;
-            way_m <= reach_m + EPS_M && others.iter().all(|m| rects_ahead_m(std::slice::from_ref(&base), m) + OVERLAP_M >= way_m)
+            way_m <= reach_m + EPS_M && (super::passage::passes_units(state, member) || others.iter().all(|m| rects_ahead_m(std::slice::from_ref(&base), m) + OVERLAP_M >= way_m))
                 && (ground.sweeps)(&[swept], member, long)
         }))
     })

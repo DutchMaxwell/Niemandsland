@@ -201,16 +201,17 @@ pub(crate) fn take_toll(statics: &[UnitStatic], next: &mut State, u: usize, n: i
     (caused - w, Some(before))
 }
 
-/// The Dangerous Terrain test a charged block owes for its own closing (`hit.target`): `before` is the board it closed up
-/// from, `next` has it where it ends. AoF: Regiments Advanced Rules v3.6.1, Charge Moves.
+/// A charged block's own closing (`hit.target`): what it passes on it, and the Dangerous Terrain test it owes for it. `before` is the
+/// board it closed up from, `next` has it where it ends. AoF: Regiments Advanced Rules v3.6.1, Charge Moves.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn closing_toll(statics: &[UnitStatic], before: &State, next: &mut State, ti: usize, hit: &crate::mv::block::ChargeHit,
     cover: Cover, seams: Seams, tray: &mut crate::dice::Tray, shot: &mut ShootResult) {
     let (Cover::Board(t), Some(to), Some(b)) = (cover, hit.target, crate::regiment::block(before, ti)) else { return };
+    let mut slide = crate::mv::block::closing_landing(before, t, ti, &b, [crate::regiment_move::Pose::from(&b), hit.via, to], 0.0, seams.rules_epoch);
+    sim::say_move_lines(std::mem::take(&mut slide.notes.lines), before.player[ti], tray, shot);
     if seams.no_dangerous {
         return;
     }
-    let slide = crate::mv::block::closing_landing(before, t, ti, &b, [crate::regiment_move::Pose::from(&b), hit.via, to], 0.0, seams.rules_epoch);
     let n = dangerous_dice(statics, before, next, ti, seams, Some(&slide), cover, shot, false);
     if n > 0 {
         let (ignored, _) = take_toll(statics, next, ti, n, cover, seams, tray, shot);
