@@ -368,6 +368,8 @@ func _serialize_game_state() -> Dictionary:
 		"table_turn": table_turn_getter.call() if table_turn_getter.is_valid() else [],   # optional key, as rule_state
 		"roll_off": roll_off_getter.call() if roll_off_getter.is_valid() else {},   # optional too
 		"token_library": lib,
+		# Seat -> list total, for the points advice after CONTINUE. Optional key, as rule_state: without it, unknown.
+		"list_points": army_manager.all_list_points() if army_manager else {},
 		# NML-949: match-level rule bookkeeping (once-per-game / per-round counters that are
 		# not per-unit). Carried on the MP full-state push too, since that reuses this serializer.
 		"rule_state": army_manager.rule_state.duplicate(true) if army_manager else {},
@@ -1255,6 +1257,11 @@ func _deserialize_game_state(state_data: Dictionary) -> void:
 	var mission_id := SoloController.mission_state_from_dict(sm if sm is Dictionary else {})
 	if solo_mission_id_setter.is_valid():
 		solo_mission_id_setter.call(mission_id)
+	if army_manager != null:
+		army_manager.saved_list_points.clear()
+		var totals: Variant = state_data.get("list_points", {})
+		for seat in (totals if totals is Dictionary else {}):
+			army_manager.saved_list_points[int(seat)] = int(totals[seat])
 	# current_player is not restored: there is no turn-order system yet.
 	# Restore the custom-token library before markers re-render so colors/effects resolve.
 	if radial_menu_controller and radial_menu_controller.token_library:

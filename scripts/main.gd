@@ -864,6 +864,7 @@ func _ready() -> void:
 	autosave.name = "AutosaveController"
 	add_child(autosave)
 	autosave.setup(save_manager, opr_army_manager, object_manager, network_manager)
+	autosave.hold = _map_pick_open
 	_autosave_controller = autosave
 	autosave.autosaved.connect(func(path: String) -> void:
 		if opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
@@ -4742,10 +4743,9 @@ func _solo_human_gate_violation(gu: GameUnit) -> String:
 		solo_controller.bases_of_slot(solo_controller.human_slot, gu), markers)
 
 
-## Points of a slot's imported army; 0 without one.
+## List total of a seat's army; 0 when unknown.
 func _solo_army_points(slot: int) -> int:
-	var army = opr_army_manager.armies.get(slot) if opr_army_manager != null else null
-	return int(army.points) if army != null else 0
+	return opr_army_manager.list_points(slot) if opr_army_manager != null else 0
 
 
 ## O-CITE: the current game's own system slug, for the game-scoped citation lines. The human army
@@ -16780,6 +16780,9 @@ func _on_load_game() -> void:
 
 ## Save file selected
 func _on_save_file_selected(path: String) -> void:
+	if _map_pick_open():
+		_solo_show_toast("Finish the current deployment step first.")
+		return
 	var error = save_manager.save_game(path)
 	if error != OK:
 		push_error("Failed to save game: %d" % error)
@@ -18125,6 +18128,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 		opr_army_manager.retire_army(player_id)
 	opr_army_manager.merge_player_spells({player_id: spells.filter(func(s: Variant) -> bool: return s is Dictionary)})   # after the retire, which drops the seat's old list
 	opr_army_manager.armies[player_id] = null
+	opr_army_manager.saved_list_points.erase(player_id)   # a fresh list: the loaded file's total is not its own
 	opr_army_manager._create_army_tray(player_id, buf.army_name, OPRArmyManager.army_color(player_id, Color.GRAY))
 	_remote_army_names[player_id] = buf.army_name
 	_refresh_solo_panel()

@@ -35,6 +35,9 @@ var _lesson_paused: bool = false
 ## Test seam: a suite about the autosave itself names its own folder and writes its slots there. Without it a
 ## test table writes nothing; with it the player's folder is never the target.
 var test_slot_dir := ""
+## True while a choice of the mission set-up is open on the table: a save would keep it half made.
+var hold: Callable = Callable()
+var _held := ""   # the reason of the autosave that waits for that choice
 
 
 func setup(save_manager: Node, army_manager: Node, object_manager: Node, network_manager: Node) -> void:
@@ -110,6 +113,14 @@ static func next_slot_path(dir_path: String) -> String:
 	return dir_path.path_join("%s%d.nml" % [SLOT_PREFIX, pick_slot(times)])
 
 
+## The held autosave runs once, as soon as the choice is made.
+func _process(_delta: float) -> void:
+	if not _held.is_empty() and not bool(hold.call()):
+		var reason := _held
+		_held = ""
+		_try_autosave(reason)
+
+
 func _on_timer_tick() -> void:
 	_try_autosave("periodic")
 
@@ -124,6 +135,9 @@ func _try_autosave(reason: String) -> void:
 		return
 	var since: int = -1 if _last_autosave_msec < 0 else (Time.get_ticks_msec() - _last_autosave_msec)
 	if not should_autosave(_in_mp_session(), _is_host(), _restore_in_flight(), _has_content(), since, _lesson_paused):
+		return
+	if hold.is_valid() and bool(hold.call()):
+		_held = reason
 		return
 	var path := next_slot_path(SaveManager.get_default_save_dir() if test_slot_dir.is_empty() else test_slot_dir)
 	var _prof_as_t0 := PhaseTimer.start()   # NML-1072: disk write cost of an autosave
