@@ -1581,7 +1581,7 @@ func _solo_run_redeployment(opener: int = 0) -> void:
 		return
 	# The roll-off winner is a FACT: the both-AI launcher hands it as `opener`, the guided deployment keeps it in its FSM.
 	# The rules core names the side that places the first Re-Deployment unit from it (`NmlCore.redeploy_first_side`).
-	var winner: int = opener if opener == 1 or opener == 2 \
+	var winner: int = side_for_slot(opener) if opener > 0 \
 		else (side_for_slot(solo_controller.ai_slot) if bool(_solo_deploy_fsm.get("winner_is_ai", true)) else side_for_slot(solo_controller.human_slot))
 	var first := int((ClassDB.instantiate("NmlCore") as Object).call("redeploy_first_side", winner))
 	for r in solo_controller.redeployment_pass(first):
@@ -4523,6 +4523,7 @@ func _ensure_solo_controller(geometry := false) -> void:
 		# controller outlives its seat (#1719) and a hotseat table's geometry controller has ai_slot on a human.
 		solo_controller.is_ai_seat = func(slot: int) -> bool:
 			return solo_ai_slots.has(slot)
+		solo_controller.side_for_slot_fn = side_for_slot
 	_solo_apply_difficulty()
 
 
@@ -19775,10 +19776,13 @@ func _deployment_gate_refuses_start() -> bool:
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL, "Start refused — %s." % "; ".join(stuck), false)
 			return true
-		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
-			var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
+		var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
+		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online): every unit is judged here, and Vanguard settles at the gate
 			_table_warn_deployment(own)
 			_vanguard.settle(own)
+		else:   # guided against the computer: the others were named at their ✓; only held units wait for this gate
+			_table_warn_deployment(own.filter(func(u: Variant) -> bool:
+				return u is GameUnit and SoloController.unit_in_reserve(u as GameUnit)))
 		_set_aside_offtable_ambush(true)   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
 		# the books' Re-Deployment is answered before the game starts (the engine's tables): two humans at one screen or online,
 		# against the computer once every unit of both sides stands (the books: after all other units are deployed)
@@ -20056,7 +20060,7 @@ func _table_warn_deployment(units: Array) -> void:
 	for u in units:
 		var gu := u as GameUnit
 		if gu == null or gu.get_alive_count() <= 0 or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
-				or SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, _table_rect()):
+				or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, _table_rect()):
 			continue
 		var why := _vanguard.verdict(gu, table_deploy_break(gu))
 		if not why.is_empty():
