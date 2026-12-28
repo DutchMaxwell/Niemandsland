@@ -7968,7 +7968,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 		var base_rows: Array = _deploy_base_rows(ms)
 		var facts: Dictionary = core.call("redeploy_unit_facts", BattleSim._unit_profile(unit), AiActRecorder.rules_epoch)
 		var c := unit_centre(unit)
-		var row := {"key": unit.get_name(), "models": base_rows, "side": side, "pos": [c.x, c.z],
+		var row := {"key": unit.unit_id, "models": base_rows, "side": side, "pos": [c.x, c.z],
 			"scout": bool(facts["scout"]), "ignores_terrain": bool(facts["ignores_terrain"]),
 			"regiment": _is_regiment(unit), "skirmish": bool(facts["skirmish"]),
 			"facing_rad": _deploy_facing_rad(unit, (ms[0] as ModelInstance).node), "block": _deploy_block_of(unit),
@@ -7979,7 +7979,7 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 			var z: Rect2 = _deploy_zone_of[unit]   # the unit's recorded zone; a Scout's is its band
 			row["zone"] = [z.position.x, z.position.y, z.size.x, z.size.y]
 		rows.append(row)
-		by_key[unit.get_name()] = unit
+		by_key[unit.unit_id] = unit
 	var marks: Array = []
 	for o in _deploy_objectives:
 		marks.append([(o as Vector2).x, (o as Vector2).y])
@@ -7993,7 +7993,9 @@ func redeployment_pass(first_side: int = 1, limit: int = -1, done: Dictionary = 
 		return out
 	for e in res["events"]:
 		var ev := e as Dictionary
-		record_decision({"kind": "deploy", "unit": str(ev["unit"]), "rule": str(ev["rule"]), "candidates": [],
+		var ev_unit := by_key.get(str(ev["unit"])) as GameUnit
+		record_decision({"kind": "deploy", "unit": ev_unit.get_name() if ev_unit != null else str(ev["unit"]),
+			"rule": str(ev["rule"]), "candidates": [],
 			"chosen": str(ev["chosen"]), "why": str(ev["why"]), "data": {}})
 	for r in res["re_placed"]:
 		var rp := r as Dictionary

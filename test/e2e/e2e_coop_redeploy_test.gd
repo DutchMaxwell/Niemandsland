@@ -198,3 +198,32 @@ func test_non_coop_keeps_two_seat_behavior_and_ignores_seat_3(timeout := 120000)
 	Setup.run_start_redeployment(_main)
 	assert_int(_count("Re-Deployment: Charlie is removed and deployed again")).is_equal(1)
 	assert_int(_count("Re-Deployment: Stray is removed and deployed again")).is_equal(0)
+
+
+## Name collision: computer on seat 3 and partner on seat 2 share the exact same displayed name
+## and size, with the partner imported last. Computer Re-Deployment must move its own seat 3 unit
+## by unit_id, leave the partner's unit untouched, and keep the displayed name in log/decision text.
+func test_coop_ai_redeploy_matches_by_unit_id_not_name_when_partner_shares_name(timeout := 120000) -> void:
+	_start_coop()
+	Setup.objective_at(_main, Vector2(0.0, 0.0))
+	Setup.roll_off(_main, {"winner_is_ai": true, "phase": "done"})
+	_unit(1, "HostGuard", Vector3(-0.6, 0, -0.3))
+	var ai_unit := _unit(3, "Vanguard", Vector3(0.8, 0, 0.4), ["Re-Deployment"])
+	var partner_unit := _unit(2, "Vanguard", Vector3(-0.6, 0, 0.3))   # same name & size, imported last
+	var zone := Rect2(0.20, -0.5, 0.7, 1.0)
+	Setup.record_zone(_main, ai_unit, zone)
+	var before_ai: Vector3 = _main.solo_controller.unit_centre(ai_unit)
+	var before_partner: Vector3 = _main.solo_controller.unit_centre(partner_unit)
+	Setup.run_start_redeployment(_main)
+	var after_ai: Vector3 = _main.solo_controller.unit_centre(ai_unit)
+	var after_partner: Vector3 = _main.solo_controller.unit_centre(partner_unit)
+	assert_float(after_ai.length()).override_failure_message(
+		"seat 3 AI unit must move nearer the objective even when partner shares its name").is_less(before_ai.length() - 0.05)
+	assert_float(after_partner.distance_to(before_partner)).override_failure_message(
+		"partner's same-named unit imported last must not be moved by seat 3 AI Re-Deployment").is_less(0.001)
+	assert_int(_count("Re-Deployment: Vanguard is removed and deployed again")).is_equal(1)
+	var evs: Array = _main.solo_controller.decision_log.filter(
+		func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "deploy")
+	assert_int(evs.size()).is_equal(1)
+	assert_str(str(evs[0].get("unit", ""))).override_failure_message(
+		"decision log must carry displayed unit name, not raw unit_id").is_equal("Vanguard")
