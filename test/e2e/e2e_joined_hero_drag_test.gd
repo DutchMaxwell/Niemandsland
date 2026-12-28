@@ -277,9 +277,10 @@ func test_a_second_pick_up_has_the_rest(own: Array, seat: String, test_parameter
 	assert_str(_ring(_guard)).contains("Advance 4\"")
 	_t.main._undo()
 	assert_str(_ring(_seer)).contains("Advance 6\"")
+	# a move taken back cannot be made again (its proof is gone), so the rest stays
 	_t.main._redo()
 	await _t.runner.simulate_frames(5)
-	assert_str(_ring(_seer)).contains("Advance 5\"")
+	assert_str(_ring(_seer)).contains("Advance 6\"")
 	await _drag("hero", 9.0)
 	assert_float(_x(_seer) - HERO_X).override_failure_message("%.2f\"\n%s" % [_x(_seer) - HERO_X, _said()]).is_between(7.7, 8.05)
 
