@@ -20,16 +20,17 @@ effect.
 
 ## Terms
 
-- **hit group** (new glossary term): the remaining hits of one Parry event that share every property
-  that changes their save outcome or their follow-up. A group is described by its remaining count,
-  its sources' names and the effects a player sees, and it is the unit of an answer.
+- **hit group** (new glossary term): the remaining hits of one Parry event that come from the same
+  strike row with the same unmuted-six flag. A group is described by its remaining count, its
+  sources' names and the effects a player sees, and it is the unit of an answer.
 - **parry pick** (new glossary term): the defending unit owner's choice of how many hits each hit group
-  loses when a Parry roll cancels some but not all hits and the legal answers do not leave equivalent
-  results.
-- **recommendation**: the allocation produced by the existing expected-loss order. It is shown as the
-  suggested answer and is the answer used by the computer and by any fallback.
-- **pending pick**: the question, hit groups, blocked-hit total and current answer stored for an
-  activation that is waiting for its owner, saved and resumed without drawing new dice.
+  loses when a Parry roll cancels some but not all hits and more than one group is left.
+- **recommendation**: the exact ranked hits the existing expected-loss order takes, kept with their
+  indices, and expressed as a count per group. It is shown as the suggested answer and is the answer
+  used by the computer and by any fallback.
+- **pending pick**: the question id, hit groups, blocked-hit total, recommendation, Parry roll faces
+  and current answer stored for an activation that is waiting for its owner, saved and resumed without
+  drawing new dice.
 - Existing glossary terms used as defined: rules core, table, door, activation, battle log, rules
   epoch, owner request, unit owner, side on turn, living spec, capability, snapshot pin, digest.
 
@@ -37,56 +38,51 @@ effect.
 
 ### D1. What makes two hits the same
 
-Two remaining hits belong to the same hit group when every property below is equal. This list is read
-from the save and aftermath code in `dice.rs`, not inferred from the rule name.
+Grouping follows the unit in which the strike already takes hits away, not a recalculated save. The
+melee strike builds one row per striking group and weapon profile (`pending`); during the Parry roll
+its candidate list holds one entry per remaining hit with the expected-loss value, the row index and
+whether the hit is an unmuted six. A remaining hit therefore belongs to `(row, six flag)`: the row it
+came from and whether it is an unmuted six.
 
-- The save threshold the hit faces, after Shielded, Guarded, defense modifiers and the hit's Pierce
-  effect, and the effective AP after attacker AP modifiers and the defender's Fortified and Fortified
-  Growth cuts. AP differences that survive those cuts separate groups.
-- Whether the hit is an unmodified six that receives an on-6 AP bonus (on-6 AP, Rending, Destructive
-  or a granted Rending effect). A Rending hit that rolled a six is a different group from a Rending hit
-  that did not.
-- Deadly(X), including the per-model landing and its overkill rule.
-- Regeneration bypass (Rending, Unstoppable, a granted Rending or Unstoppable effect, Disintegrate and
-  the defender's skip rules). A hit that ignores Regeneration is a different group from one that does
-  not.
-- Bane, including whether its condition is met and whether it widens the successful-save re-roll window.
-- Shred, including whether it is active, its extra-wound amount and any widened failed-save window or
-  alias condition.
-- Scourge, which counts unmodified failed save ones toward morale as phantom wounds.
-- Sergeant, whose share of hits is resolved in its own batch with its own AP.
-- Bloodthirsty Fighter, whose blocked save ones create extra attacks with the same weapon and open a
-  second Parry event.
-- Takedown, which resolves against one chosen model with that model's Defense and loses overkill.
+The six flag splits a row only when a six does more there: the profile has an on-6 AP bonus, or a
+granted or printed Rending or Destructive effect gives one. When in doubt the hit is split into its
+own group.
 
-Source weapon names and owning units are shown on the card and named in the battle log; they describe
-provenance and do not by themselves split a group when the effects above are equal. Hits in one group
-are never individually selectable: the answer is the number cancelled from the group. The original
-order of hits inside a group is preserved, so removal never reorders the remaining hits or changes the
-draw order of later sub-batches.
+Two rows become one group only when their striker and their printed profile are equal in every field
+except the weapon name. There is no calculated equality: groups never compare an effective save, an
+active grant or a widened condition. A question that a rare case did not need is harmless; a hidden
+difference between merged hits is not.
+
+Weapon names and owning units are shown on the card and named in the battle log; they describe
+provenance and do not split hits whose striker and printed profile are otherwise equal. Hits in one
+group are never individually selectable: the answer is the number cancelled from the group. The
+original order of hits inside a group is preserved, so removal never reorders the remaining hits or
+changes the draw order of later sub-batches.
 
 ### D2. When a pick is asked
 
 A Parry event asks the defending owner only when both are true:
 
 1. some, but not all, hits are cancelled by the Parry roll; and
-2. at least two legal allocations leave remaining hits with different effects.
+2. more than one hit group is left.
 
-Two different hit groups with one successful Parry die therefore ask: cancelling one group leaves the
-other, and the two possible remainders differ. The pick is silent when zero hits are cancelled, when
-all hits are cancelled, when every remaining hit has the same effect (the answer cannot change the
-outcome), or when Parry does not roll for that attack. In particular a Regiments block charged outside
-its front rolls no Parry dice and is not asked.
+A single group is never asked: there is nothing to choose when every answer leaves the same group of
+hits, whatever unknown differences that group may contain. With several groups, a partial cancellation
+asks even if a rare case would have left the same result either way. The pick is silent when zero hits
+are cancelled, when all hits are cancelled, when only one group is left, or when Parry does not roll
+for that attack. In particular a Regiments block charged outside its front rolls no Parry dice and is
+not asked.
 
 The pick occurs immediately after the Parry dice are rolled and before any save or Protection step
 that the cancelled hits would feed:
 
 - the main melee strike, after every hit pool is rolled and before any save batch;
 - the Bloodthirsty Fighter follow-up strike, as its own Parry event, after its extra hit roll and
-  before its save batch;
+  before its save batch. The follow-up has one row and saves all its hits together; it asks no
+  question unless a real difference between its hits is found, and none is known;
 - Impact, after both Impact hit pools and the Parry dice are rolled and before either pool's saves.
-  The heavy and plain Impact pools are different groups when their AP differs; a pool that is empty
-  does not create an option.
+  The heavy and plain Impact pools are the two groups; a pool that is empty does not create an
+  option.
 
 The pick itself draws no die and adds no save roll; the chosen cancellation then feeds the existing
 save batches in their existing order.
@@ -103,9 +99,11 @@ taken without a card.
 An empty seat, a timeout, a closed card or a lost connection keeps the recommendation and is logged as
 the automatic answer. A reconnect during an unresolved pick reuses the same question id and resolves
 the pick once; a duplicate or replayed answer returns the already recorded answer and never lands the
-cancellations twice. A resumed activation revalidates the stored question against the current hit
-groups and Parry roll. An answer with the wrong number of group counts, a count above a group's
-remaining hits, a wrong total or a stale roll is rejected as a whole before any save.
+cancellations twice. An answer counts only for its own event: before it is accepted, the stored
+question id with its number, the ordered groups with their counts and the faces of the Parry roll are
+all compared with the current event (task 1.2). An answer with the wrong number of group counts, a
+count above a group's remaining hits, a wrong total, a different group order or a stale roll is
+rejected as a whole before any save.
 
 ### D4. Question id and answer shape
 
@@ -122,12 +120,13 @@ events, and several Bloodthirsty Fighter profiles, weapons or joined heroes crea
 follows the existing `wound_alloc:` and `blast_split:` convention.
 
 The core sends no list of every legal answer. It sends the hit groups, their remaining counts, the
-total number of blocked hits and the recommendation. The table returns one answer string with one
-cancelled count per displayed group, in displayed group order, separated by commas (for example
-`2,0` for two groups). An empty answer or `auto` means the recommendation stands. The core validates
-an answer by rule, as it validates `wound_alloc`: the string has one count per displayed group, no
-count exceeds that group's remaining hits and the counts sum to the blocked-hit total. There is no
-per-die option.
+total number of blocked hits and the recommendation. Each group's display facts (its weapon names,
+printed AP, Deadly and its on-six marker) come from the group's row and are for display only. The
+table returns one answer string with one cancelled count per displayed group, in displayed group
+order, separated by commas (for example `2,0` for two groups). An empty answer or `auto` means the
+recommendation stands. The core validates an answer by rule, as it validates `wound_alloc`: the string
+has one count per displayed group, no count exceeds that group's remaining hits and the counts sum to
+the blocked-hit total. There is no per-die option.
 
 Every new id shape and every new answer token has its row and scenario in
 `test/one_core/choice_coverage_test.gd`. The new kind is enabled by default with the other shipped
@@ -137,10 +136,17 @@ member). The coverage suite must fail when a new phase or answer shape is added 
 
 ### D5. Recommendation and the computer
 
-The recommendation keeps today's expected-loss order. For a melee strike it ranks individual remaining
-hits by `combat::hit_ev`, keeping the current order for ties, and takes the first cancellations. For
-Impact it keeps the heavy pool first, then the plain pool. Grouping does not reorder hits inside a
-group, and the allocation offered as the recommendation is the one those hits produce after
+The recommendation is the very list of hits today's sort takes, kept with their indices. For a melee
+strike that is the candidate list: one entry per remaining hit with its `combat::hit_ev` value, its
+row index and its six flag, sorted by value in stable order; the recommendation is the first blocked
+entries. Its per-group counts are those entries' groups. For Impact the heavy pool always comes first,
+then the plain pool, never the generic sort; the groups are heavy and plain and the recommendation
+cancels heavy first.
+
+The automatic answer, an empty answer and the suggested counts cancel exactly the ranked indices of
+the recommendation, so a recorded game below the new epoch and the computer's play stay unchanged.
+Any other answer cancels the first hits of each group in today's order. Grouping does not reorder hits
+inside a group, and the allocation offered as the recommendation is the one those hits produce after
 grouping.
 
 The computer and the native policy use the recommendation and never open a question. A human
@@ -178,13 +184,14 @@ line is added, and the existing Parry roll line keeps its meaning. The known iss
 
 ### D7. Resume, state and bindings
 
-The pending pick belongs to the activation state: question id with its event ordinal, phase, group
-description, blocked-hit total, recommendation and the chosen answer. It is stored only from epoch
-245, serialized with `#[serde(default)]` and omitted when absent, so older saves parse unchanged and
-older epochs never read it. The same facts are returned through the Godot activation call and the
-Python step call. A good answer is applied once with no extra dice; a resumed pick validates the
-answer against the current groups and roll before any save batch, rejects an overdraw, and uses the
-recommendation when no valid answer is available.
+The pending pick belongs to the activation state: question id with its event ordinal and phase,
+ordered group description and counts, blocked-hit total, recommendation, Parry roll faces and the
+chosen answer. It is stored only from epoch 245, serialized with `#[serde(default)]` and omitted when
+absent, so older saves parse unchanged and older epochs never read it. The same facts are returned
+through the Godot activation call and the Python step call. Before an answer is accepted the stored
+id, ordered groups and roll faces are compared with the current event; a good answer is applied once
+with no extra dice, a resumed pick rejects an overdraw or a stale answer before any save batch and
+uses the recommendation when no valid answer is available.
 
 ### D8. Epoch
 
@@ -197,9 +204,9 @@ absent and the old automatic cancellation runs unchanged.
 ## Module structure
 
 - `core/nml-core/src/parry_choice.rs` (new, pure module, narrow interface): builds hit groups from the
-  resolution facts of each remaining hit, determines whether a pick is needed, builds the event's
-  ordinal question id, validates chosen counts by rule and produces the recommended allocation. It
-  calls no dice and no UI. Both the melee strike and Impact cancellation sites call it, so one
+  strike rows and six flags, determines whether a pick is needed, builds the event's ordinal question
+  id, validates chosen counts by rule and keeps the ranked candidate indices as the recommendation.
+  It calls no dice and no UI. Both the melee strike and Impact cancellation sites call it, so one
   definition of "same hit" serves every system.
 - `core/nml-core/src/pending/parry_pick.rs` (new): the epoch-245 constant, following the pending-epoch
   convention.
@@ -221,9 +228,12 @@ absent and the old automatic cancellation runs unchanged.
 ## Risks
 
 1. Wrong equivalence merges or splits hits, changing which allocation the defender is offered.
-   Mitigation: the grouping module reads the same facts as the save path, and red-first cases cover
-   Rending on a six, AP, Deadly, Regeneration bypass, Bane, Shred, Scourge, Sergeant, Bloodthirsty and
-   Takedown. Merge risk: two-way door; blast radius medium (Parry units in melee and Impact).
+   Mitigation: rows come from the strike's own `pending` rows and six flag, two rows merge only when
+   striker and printed profile agree in every field except the name, and when in doubt a six split is
+   kept. Red-first cases cover a Rending six, AP, Deadly, Regeneration bypass, Bane, Shred, Scourge,
+   Sergeant, Bloodthirsty, Takedown, the Thrust and Growth examples, Impact with equal values and
+   equal profiles of two strikers. Merge risk: two-way door; blast radius medium (Parry units in melee
+   and Impact).
 2. The cancel allocation changes sub-batch order and therefore the dice stream. Mitigation: preserve
    order inside groups, keep every roll count and order below 245 byte-exact, and prove no extra draws
    after a valid answer. Merge risk: one-way door for recorded outcomes at 245 and above if the epoch

@@ -2,37 +2,37 @@
 
 <!-- Sources: GF / AoF Core Rules v3.6.1 Parry(X); GF / AoF: Skirmish core rules Parry(X); GF / AoF: Regiments army book v3.6.1 Parry (front charge only, epoch 212). Only rule names, numbers and our own encoding here, never rule text. Every new option is gated by pending rules epoch 245. -->
 
-### Requirement: Parry groups hits by what each remaining hit does
-The rules core SHALL group remaining Parry hits by the properties that change their outcome at the
-save. Hits SHALL share a group only when their effective save threshold and AP, on-6 AP bonus, Deadly,
-Regeneration bypass, Bane, Shred, Scourge, Sergeant, Bloodthirsty and Takedown effects match. Hits in a
-group SHALL keep their original order. Weapon and unit names SHALL NOT split hits with equal effects.
-An answer SHALL name a count per group, not individual dice.
+### Requirement: Parry groups hits by strike row and six flag
+The rules core SHALL group remaining Parry hits by the strike row they came from (striker and printed
+profile equal in every field except the weapon name) and by whether each hit is an unmuted six. A six
+SHALL split a row only when a six does more there, including a granted Rending effect; when in doubt
+it SHALL be split. Groups SHALL NOT be formed by a recalculated save. Hits in a group SHALL keep
+their order; an answer SHALL name a count per group.
 
 #### Scenario: A Rending hit on a six
 - **WHEN** a Rending weapon has one hit from an unmodified six and one hit from a lower face against the same defender
 - **THEN** the six-hit and the other hit are separate groups because the six-hit receives the on-6 AP bonus
 
-#### Scenario: Same effect, different weapon names
-- **WHEN** two weapons with the same effective AP, Deadly and other save effects each contribute hits to one Parry event
+#### Scenario: Equal printed profiles
+- **WHEN** two rows have the same striker and equal printed profiles in every field except the weapon name
 - **THEN** their hits form one group and the answer cancels a number of hits from that group, never individual dice
 
-#### Scenario: AP and Deadly differences
-- **WHEN** a defender faces a plain hit, an AP(1) hit and a Deadly(2) hit in the same Parry event
-- **THEN** the plain hit, the AP(1) hit and the Deadly(2) hit are separate groups
+#### Scenario: Different rows stay separate
+- **WHEN** a strike has hits from different rows, for example different printed profiles or different strikers
+- **THEN** their hits are separate groups, even when a calculated save outcome would look equal
 
-### Requirement: A Parry pick is asked only when it can change the outcome
-The rules core SHALL ask for a Parry pick only when the Parry roll cancels some but not all hits and at
-least two legal allocations leave hits with different effects. It SHALL ask no question and write no
-pick line when no hit is cancelled, when all hits are cancelled, when all remaining hits have the same
-effect, or when Parry does not roll for the attack.
+### Requirement: A Parry pick is asked only when the roll cancels some hits
+The rules core SHALL ask for a Parry pick only when the Parry roll cancels some but not all hits and
+more than one hit group is left. It SHALL ask no question and write no pick line when no hit is
+cancelled, when all hits are cancelled, when only one group is left, or when Parry does not roll for
+the attack.
 
-#### Scenario: Two different hits with one cancellation
-- **WHEN** a defender faces two hits with different effects and the Parry roll cancels exactly one hit
+#### Scenario: Two different groups with one cancellation
+- **WHEN** a defender faces hits from two different groups and the Parry roll cancels exactly one hit
 - **THEN** the defender is asked which group loses a hit
 
-#### Scenario: Identical hits
-- **WHEN** a defender faces only hits with the same effect and the Parry roll cancels some of them
+#### Scenario: One group
+- **WHEN** a defender faces hits from only one group and the Parry roll cancels some of them
 - **THEN** no question is asked and the recommendation applies silently
 
 #### Scenario: Everything cancelled
@@ -78,12 +78,15 @@ stale or overdraw answers SHALL be rejected before any save.
 - **WHEN** an interrupted activation is resumed with a different Parry roll than the stored question
 - **THEN** the stored answer is revalidated against the current groups and roll, and a stale answer is refused before saves
 
+#### Scenario: Reordered groups with the same shape
+- **WHEN** an interrupted pick is resumed with the same group count and blocked total but the groups in a different order or with different Parry roll faces
+- **THEN** the stored answer is refused before any save
+
 ### Requirement: The pick comes after the Parry dice and before saves
 The pick SHALL occur immediately after the Parry dice are rolled and before any save or Protection step
 for the affected hits. It SHALL apply at the main melee strike, at the Bloodthirsty Fighter follow-up
-strike and at the Impact pools. For Impact, the heavy and plain pools SHALL be separate groups when
-their AP differs, and the pick SHALL happen after both hit pools and the Parry dice are rolled and
-before either pool's saves.
+strike and at the Impact pools. For Impact, the heavy and plain pools SHALL be the two groups, and the
+pick SHALL happen after both hit pools and the Parry dice are rolled and before either pool's saves.
 
 #### Scenario: A melee strike asks before its save batch
 - **WHEN** a melee strike with differing hit groups rolls Parry and cancels only some hits
@@ -98,11 +101,15 @@ before either pool's saves.
 - **THEN** the defender chooses the allocation across both pools before either pool's saves
 
 ### Requirement: The recommendation stays the expected-loss order
-The recommendation SHALL be the allocation produced by the existing expected-loss order: hits ranked by
-expected damage for a strike, and the heavy Impact pool before the plain pool. Choosing the
-recommendation SHALL produce the same cancellations as the previous automatic order. The computer SHALL
-always take the recommendation without opening a question. Cancelling the card, a timeout, an empty
-seat or a lost connection SHALL keep the recommendation.
+The recommendation SHALL be the exact ranked hits of the existing expected-loss order: hits ranked by
+expected damage for a strike, and the heavy Impact pool before the plain pool. Automatic, empty and
+suggested answers SHALL cancel exactly those hits; any other answer SHALL cancel the first hits of
+each group in the existing order. The computer SHALL take the recommendation without a question, and
+a closed card, timeout, empty seat or lost connection SHALL keep it.
+
+#### Scenario: Impact with equal expected values
+- **WHEN** the heavy and plain Impact pools have the same expected loss and Parry cancels some hits
+- **THEN** the recommendation still cancels the heavy pool first
 
 #### Scenario: Computer defender
 - **WHEN** the defending unit is AI-owned and faces a Parry pick
@@ -172,11 +179,11 @@ when no pick is needed.
 - **THEN** one battle-log line names Parry, the defending unit, the groups and the chosen counts
 
 ### Requirement: An interrupted pick resumes without extra dice
-From rules epoch 245, a pending pick SHALL be stored in the activation state with its question, group
-facts, blocked-hit total, recommendation and chosen answer. Older saves SHALL parse unchanged with
-serde defaults. A resumed pick SHALL apply a valid answer without extra dice and reject an invalid
-one before saves. The Godot activation call and Python step call SHALL return the same groups,
-counts, blocked total and recommendation.
+From epoch 245 a pending pick SHALL be stored in the activation state with its question id with its
+number, ordered group facts and counts, blocked-hit total, recommendation, Parry roll faces and
+chosen answer. Older saves SHALL parse unchanged with serde defaults. An answer SHALL be accepted
+only after the stored id, ordered groups and roll faces match the current event; a valid answer
+SHALL draw no extra dice.
 
 #### Scenario: Save and resume during the pick
 - **WHEN** the game is saved while a Parry pick is open and loaded again

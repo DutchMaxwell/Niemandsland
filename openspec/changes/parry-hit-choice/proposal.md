@@ -15,13 +15,12 @@ in `docs/KNOWN_ISSUES.md` describes this gap: the defender cannot choose which h
 
 ## What Changes
 
-- A Parry event groups the remaining hits by what each hit actually does at the save. Hits with the same
-  resolution-relevant effect form one group; the defender's answer is a count per group, never a choice
-  between single dice.
-- A choice is asked only when it can change the outcome: the Parry roll cancels some, but not all, hits
-  and at least two legal cancellations leave hits with different effects. When every hit is the same,
-  when all hits are cancelled, when no hit is cancelled, or when Parry does not roll, there is no
-  question and no additional pick line.
+- A Parry event groups the remaining hits by the strike row they came from (striker and printed
+  profile equal in every field except the weapon name) and whether they are an unmuted six. The
+  defender's answer is a count per group, never a choice between single dice.
+- A choice is asked only when the Parry roll cancels some, but not all, hits and more than one group
+  is left. When only one group is left, when all hits are cancelled, when no hit is cancelled, or when
+  Parry does not roll, there is no question and no additional pick line.
 - The owner of the defending unit answers, including a guest or a player whose turn it is not. The
   answer is asked through the existing owner-request path; a lost connection, a closed card, a timeout
   or an empty seat keeps the recommendation, and a reconnect resolves the same pick once.
