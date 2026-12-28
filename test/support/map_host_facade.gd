@@ -79,7 +79,8 @@ static func set_pick(main: Node, kind: String) -> void:
 			main._on_map_layout_pressed()
 			main.map_layout_editor.begin_vip_pick()
 		"relic":
-			main._solo_relic_drop_active = {"index": 0, "centre": Vector3.ZERO, "radius": 0.02, "reach": 1.0, "placer": "P1"}
+			main._solo_relic_drop_active = {"index": 0, "centre": Vector3.ZERO, "radius": 0.02, "reach": 1.0, "placer": "P1",
+				"name": "Courier", "reason": "Shaken"}   # a queued entry names what closing the prompt logs
 			main._on_map_layout_pressed()
 			main.map_layout_editor.begin_relic_drop(Vector3.ZERO, 0.02, 1.0)
 		"secret":

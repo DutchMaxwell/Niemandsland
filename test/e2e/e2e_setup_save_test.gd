@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const MapHost := preload("res://test/support/map_host_facade.gd")
 const SoloHarness := preload("res://test/support/solo_harness.gd")
+const SaveFacade := preload("res://test/support/save_facade.gd")
 const PRACTICE_ARMY := "res://assets/tutorial/tutorial_army_p1.json"
 ## The `listPoints` of that list.
 const PRACTICE_POINTS := 875
@@ -51,17 +52,17 @@ func _import_army() -> void:
 
 func test_the_list_total_comes_back_with_the_file(timeout := 90000) -> void:
 	await _import_army()
-	assert_int(_main._solo_army_points(1)).is_equal(PRACTICE_POINTS)
+	assert_int(SaveFacade.list_points(_main, 1)).is_equal(PRACTICE_POINTS)
 	assert_int(_main.save_manager.save_game(FILE)).is_equal(OK)
 	_main.object_manager.clear_all_objects()
 	await Boot.settle(get_tree(), 4)
-	assert_int(_main._solo_army_points(1)).override_failure_message("a cleared table has no list").is_equal(0)
-	await _main._on_load_file_selected(FILE)
-	assert_int(_main._solo_army_points(1)).is_equal(PRACTICE_POINTS)
+	assert_int(SaveFacade.list_points(_main, 1)).override_failure_message("a cleared table has no list").is_equal(0)
+	await SoloHarness.load_file(_main, FILE)
+	assert_int(SaveFacade.list_points(_main, 1)).is_equal(PRACTICE_POINTS)
 	# and it survives the next save of the loaded game
 	assert_int(_main.save_manager.save_game(FILE)).is_equal(OK)
-	await _main._on_load_file_selected(FILE)
-	assert_int(_main._solo_army_points(1)).is_equal(PRACTICE_POINTS)
+	await SoloHarness.load_file(_main, FILE)
+	assert_int(SaveFacade.list_points(_main, 1)).is_equal(PRACTICE_POINTS)
 
 
 func test_a_file_without_list_totals_says_nothing(timeout := 90000) -> void:
@@ -70,16 +71,14 @@ func test_a_file_without_list_totals_says_nothing(timeout := 90000) -> void:
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(FILE))
 	(saved["game_state"] as Dictionary).erase("list_points")
 	FileAccess.open(FILE, FileAccess.WRITE).store_string(JSON.stringify(saved))
-	await _main._on_load_file_selected(FILE)
-	assert_int(_main._solo_army_points(1)).is_equal(0)
+	await SoloHarness.load_file(_main, FILE)
+	assert_int(SaveFacade.list_points(_main, 1)).is_equal(0)
 
 
 func test_an_autosave_waits_for_the_open_choice(kind: String, test_parameters := [["vip"], ["relic"], ["secret"], ["defender"]]) -> void:
 	await _import_army()
 	SoloHarness.autosave(_main).test_slot_dir = DIR
 	MapHost.set_pick(_main, kind)
-	if kind == "relic":
-		_main._solo_relic_drop_active.merge({"name": "Courier", "reason": "Shaken"})   # what its close logs
 	_main.opr_army_manager.round_advanced.emit(2)
 	await Boot.settle(get_tree(), 4)
 	assert_array(Array(DirAccess.get_files_at(DIR))).is_empty()
@@ -94,9 +93,9 @@ func test_an_autosave_waits_for_the_open_choice(kind: String, test_parameters :=
 func test_a_manual_save_is_refused_while_a_choice_is_open() -> void:
 	await _import_army()
 	MapHost.set_pick(_main, "secret")
-	_main._on_save_file_selected(FILE)
+	SaveFacade.save_file(_main, FILE)
 	assert_bool(FileAccess.file_exists(FILE)).is_false()
 	assert_str(MapHost.toast(_main)).is_equal("Finish the current deployment step first.")
 	MapHost.clear_picks(_main)
-	_main._on_save_file_selected(FILE)
+	SaveFacade.save_file(_main, FILE)
 	assert_bool(FileAccess.file_exists(FILE)).is_true()
