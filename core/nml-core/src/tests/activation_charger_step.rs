@@ -263,24 +263,6 @@ fn who_stays_is_named() {
     }
 }
 
-/// With a Retreating Strike ready the one line of a stay says that there is none, and by whom: again only who could have gone. Nothing is spent.
-#[test]
-fn who_stays_has_no_strike() {
-    for (rules, who) in [(["Hit & Run", ""], vec![0]), (["", "Hit & Run"], vec![1]), (["Hit & Run", "Hit & Run"], vec![0, 1])] {
-        for epoch in [NEW, NEW - 1] {
-            if epoch < NEW && rules[0] != rules[1] { continue; } // below 249 a unit with one bearer has no step
-            let mut game = joined_charger(rules);
-            game.0.command_epoch = epoch;
-            game.1[1].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
-            let (state, lines) = done(charge_at(epoch, true, 6, &game, &[(ID, "stay")]));
-            let names = |all: &[usize]| all.iter().map(|&u| game.1[u].name.clone()).collect::<Vec<_>>().join(" / ");
-            let said: Vec<_> = lines.iter().filter(|l| l.text.contains("stays put")).map(|l| l.text.clone()).collect();
-            assert_eq!(said, [format!("Retreating Strike: {} stays put \u{2014} no strike", if epoch < NEW { names(&[0]) } else { names(&who) })], "{rules:?} at {epoch}");
-            for u in [0, 1] { assert!(state.hit_and_run_round[u] != state.round && state.retreating_strike_round[u] != state.round, "{rules:?} at {epoch}"); }
-        }
-    }
-}
-
 /// The computer's charged unit goes as far as its slower member may, and says so.
 #[test]
 fn the_computers_defender_names_the_inches_it_goes() {
@@ -299,19 +281,41 @@ fn the_computers_defender_names_the_inches_it_goes() {
     assert_eq!([2, 3].map(|u| state.hit_and_run_round[u] == state.round), [true, true]);
 }
 
+/// The Hero brings the strike, the charged enemy falls, so the strike is still ready when the step is asked; `answer` is the step's.
+fn strike_ready(rules: [&str; 2], epoch: u32, answer: String) -> (State, Vec<crate::logline::LogLine>, Vec<UnitStatic>) {
+    let mut game = joined_charger(rules);
+    game.1[1].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
+    (game.0.command_epoch, game.1[2].ctx.defense) = (epoch, 6);
+    (game.0.wounds[2], game.0.wounds[3]) = (vec![1], vec![30]);
+    game.0.positions[3] = vec![[5.0 * IN2M, 0.0, -5.9 * IN2M]]; // 3.4" from the Hero, 4.9" from the squad
+    let tape = vec![Begin, Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true, no_defender_step: true, teleport: None },
+        Choice { id: "post_melee:a".into(), option: "0:0.127,0,0;1:0.127,0,-0.0381".into() }, Choice { id: ID.into(), option: answer }];
+    let (state, lines) = done(drive_charge_at(Seams { rules_epoch: epoch, ..melee_seams() }, &game.1, &game.0, &flat_board(), tape, hit_fail_pass));
+    (state, lines, game.1)
+}
+
 /// Retreating Strike measures from the unit, so from the Hero too when he alone has stepped into its reach.
 #[test]
 fn the_strike_reaches_from_the_member_who_stepped() {
-    let mut game = joined_charger(["", "Hit & Run"]);
-    game.1[1].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
-    (game.0.command_epoch, game.1[2].ctx.defense) = (NEW, 6);
-    (game.0.wounds[2], game.0.wounds[3]) = (vec![1], vec![30]);
-    game.0.positions[3] = vec![[5.0 * IN2M, 0.0, -5.9 * IN2M]]; // 3.4" from the Hero, 4.9" from the squad
     let run = |inches: f64| {
-        let tape = vec![Begin, Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true, no_defender_step: true, teleport: None },
-            Choice { id: "post_melee:a".into(), option: "0:0.127,0,0;1:0.127,0,-0.0381".into() }, Choice { id: ID.into(), option: format!("1:0.127,0,{}", -0.0381 - inches * IN2M) }];
-        let (state, _) = done(drive_charge_at(Seams { rules_epoch: NEW, ..melee_seams() }, &game.1, &game.0, &flat_board(), tape, hit_fail_pass));
+        let (state, ..) = strike_ready(["", "Hit & Run"], NEW, format!("1:0.127,0,{}", -0.0381 - inches * IN2M));
         (state.hit_and_run_round[1] == state.round, 30 - state.wounds[3][0])
     };
     assert_eq!((run(0.2), run(0.45)), ((true, 0), (true, 2)));
+}
+
+/// With the strike ready the one line of a stay says that there is none, and by whom: again only who could have gone. Nothing is spent.
+#[test]
+fn who_stays_has_no_strike() {
+    for (rules, who) in [(["Hit & Run", ""], vec![0]), (["", "Hit & Run"], vec![1]), (["Hit & Run", "Hit & Run"], vec![0, 1])] {
+        for epoch in [NEW, NEW - 1] {
+            if epoch < NEW && rules[0] != rules[1] { continue; } // below 249 a unit with one bearer has no step
+            let (state, lines, stats) = strike_ready(rules, epoch, "stay".into());
+            let named: Vec<usize> = if epoch < NEW { vec![0] } else { who.clone() };
+            let names = named.iter().map(|&u| stats[u].name.clone()).collect::<Vec<_>>().join(" / ");
+            let said: Vec<_> = lines.iter().filter(|l| l.text.contains("stays put")).map(|l| l.text.clone()).collect();
+            assert_eq!(said, [format!("Retreating Strike: {names} stays put \u{2014} no strike")], "{rules:?} at {epoch}");
+            for u in [0, 1] { assert!(state.hit_and_run_round[u] != state.round && state.retreating_strike_round[u] != state.round, "{rules:?} at {epoch}"); }
+        }
+    }
 }
