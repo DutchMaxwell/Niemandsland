@@ -2192,7 +2192,8 @@ pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &
 
 /// The close-in of a charge from `origin` within `band`, each mover having `gone` so far (`lined`: all of the band counts from there, else
 /// what is left of it). No way leads into Difficult ground then for a model it slows. From 241, where such a model misses the enemy with that
-/// ground in reach and nobody has gone more than 6", once more with everybody held to 6", which opens it: taken when more models touch.
+/// ground in reach and nobody has gone more than 6", once more with everybody held to 6", which opens it: taken when more models touch, or as
+/// many and one ends closer while nobody ends further off.
 #[allow(clippy::too_many_arguments)]
 fn close_in_or_held(self, state: &mut State, t: &Terrain, (si, ti): (usize, usize), (origin, gone, lined): (&[[f64; 3]], &[f64], bool),
     band: &ChargeBand, hero_attach: bool, toll: Toll) -> usize {
@@ -2207,16 +2208,20 @@ fn close_in_or_held(self, state: &mut State, t: &Terrain, (si, ti): (usize, usiz
     }
     let mut held = state.clone();
     let n = run(state, band);
-    let gap = |s: &State, m: Mover, e: Mover| geom::pair_gap_m(pos_of(s, m), radius_of(s, m), s.shape_at(m.unit, m.model),
-        pos_of(s, e), radius_of(s, e), s.shape_at(e.unit, e.model)) / IN2M;
-    let touches = |s: &State, m: &Mover| to.iter().any(|e| gap(s, *m, *e) <= crate::sim::BASE_CONTACT_EPSILON_IN);
-    let missing: Vec<V3> = from.iter().zip(origin).filter(|(m, _)| !ignores_difficult(state, self.mover_rules(state, si, m), self.rules_epoch) && !touches(state, m))
-        .map(|(_, p)| geom::to_f32(*p)).collect();
+    // how far each charger ends from the enemy, `reach` where he touches
+    let reach = crate::sim::BASE_CONTACT_EPSILON_IN;
+    let gaps = |s: &State| -> Vec<f64> { from.iter().map(|m| to.iter().map(|e| geom::pair_gap_m(pos_of(s, *m), radius_of(s, *m), s.shape_at(m.unit, m.model),
+        pos_of(s, *e), radius_of(s, *e), s.shape_at(e.unit, e.model)) / IN2M).fold(f64::INFINITY, f64::min).max(reach)).collect() };
+    let first = gaps(state);
+    let missing: Vec<V3> = from.iter().zip(origin).zip(&first).filter(|((m, _), gap)| **gap > reach && !ignores_difficult(state, self.mover_rules(state, si, m), self.rules_epoch))
+        .map(|((_, p), _)| geom::to_f32(*p)).collect();
     let foes: Vec<V3> = to.iter().map(|m| pos_of(state, *m)).collect();
     let bases = [&from, &to].map(|u| u.iter().map(|m| radius_of(state, *m)).fold(0.0, f64::max));
     if missing.is_empty() || !t.within_reach(&missing, &foes, cap * IN2M, bases, terrain::is_difficult) { return n; }
-    let (k, touching) = (run(&mut held, &band.within(cap)), |s: &State| from.iter().filter(|m| touches(s, m)).count());
-    if touching(&held) <= touching(state) { return n; }
+    let (k, second) = (run(&mut held, &band.within(cap)), gaps(&held));
+    let touching = |gaps: &[f64]| gaps.iter().filter(|gap| **gap <= reach).count();
+    let closer = first.iter().zip(&second).all(|(a, b)| *b <= a + STANDS_IN) && first.iter().zip(&second).any(|(a, b)| *b < a - STANDS_IN);
+    if touching(&second) < touching(&first) || touching(&second) == touching(&first) && !closer { return n; }
     *state = held;
     k
 }

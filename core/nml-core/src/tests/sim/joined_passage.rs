@@ -115,19 +115,19 @@ fn landed(rules: (&[&str], &[&str]), hero: bool, ends: &[[f64; 2]], arcs: &[f64]
 }
 
 /// The gap of every charger to the enemy after the close-in of that charge: as the unit on the table takes it, and as a planned landing does.
-/// `step_in`: the last inches of the first charger were his step into contact, which no trail shows.
+/// `step_in`: the last inches of the first charger were his step into contact, which no trail shows. An arc below zero came from the far side.
 fn both_ways((start, end): &(State, State), (arcs, step_in): (&[f64], f64), band: &ChargeBand, t: &Terrain, epoch: u32) -> [Vec<f64>; 2] {
     let on = crate::mv::step::MoveRules { rules_epoch: epoch };
     let foe = start.positions[2][0];
     let gaps = |ps: Vec<[f64; 3]>| ps.iter().map(|p| (p[0] - foe[0]).hypot(p[2] - foe[2]) / IN2M - 1.0).collect::<Vec<f64>>();
-    let (mut table, mut before, mut trails) = (end.clone(), end.clone(), arcs.to_vec());
+    let (mut table, mut before, mut trails) = (end.clone(), end.clone(), arcs.iter().map(|a| a.abs()).collect::<Vec<_>>());
     before.positions[0][0][0] -= step_in * IN2M;
     trails[0] -= step_in;
     on.pay_snap(&mut trails, &before, end, 0);
     on.charge_close_in_state(&mut table, start, t, 0, 2, &trails, band, true, Toll::Free);
     let movers: Vec<Mover> = (0..2).flat_map(|unit| (0..start.positions[unit].len()).map(move |model| Mover { unit, model })).collect();
     let flat = |st: &State| st.positions[..2].concat().iter().map(|p| geom::to_f32(*p)).collect::<Vec<_>>();
-    let mut land = Landing { sidestep_spent: false, shorten_covered: true, end: flat(end), budget_in: band.far_in, arc_in: arcs.iter().copied().fold(0.0, f64::max),
+    let mut land = Landing { sidestep_spent: false, shorten_covered: true, end: flat(end), budget_in: band.far_in, arc_in: arcs.iter().map(|a| a.abs()).fold(0.0, f64::max),
         climb_in: 0.0, dangerous: vec![false; movers.len()], movers, call: None, charge_cut: false, pose: None, hit: None,
         trails: flat(start).iter().zip(flat(&before)).map(|(a, b)| vec![t.to_inch(*a), t.to_inch(b)]).collect(),
         notes: crate::mv::step::MoveNotes { own: band.own.clone(), ..Default::default() } };
@@ -196,6 +196,40 @@ fn a_short_way_into_the_wood_is_open_while_nobody_has_gone_further_than_six() {
                     assert_eq!(gaps[1] <= 0.05, touches, "squad {squad:?}, second (Hero: {hero}) {own:?}, companion {companion}, epoch {epoch}: {gaps:?}");
                 }
             }
+        }
+    }
+}
+
+/// Where contact is out of reach within six inches, the closer legal place is taken all the same: a quarter inch from the enemy inside the
+/// wood, not half an inch before it. Once the companion has gone seven the second charger stays out.
+#[test]
+fn a_place_closer_to_the_enemy_in_the_wood_is_taken_too() {
+    let wood = board(vec![], (16..19).flat_map(|x| (15..18).map(move |z| [f64::from(x), f64::from(z), f64::from(crate::terrain::FOREST)])).collect());
+    for (squad, own, hero) in [(&["Strider"][..], &[][..], true), (&[], &["Strider"], true), (&[], &[], true), (&[], &[], false)] {
+        for epoch in [HELD - 1, HELD, NEW - 1, NEW] {
+            for companion in [5.9, 7.0] {
+                let arcs = [companion, 5.7];
+                let his = if hero && epoch >= NEW { own } else { squad };
+                let ends = if his.contains(&"Strider") { 0.0 } else if epoch >= HELD && companion <= 6.0 { 0.25 } else { 0.5 };
+                let charge = landed((squad, own), hero, &[[3.9, -0.55], [2.4, 0.45]], &arcs, [3.9, 0.45], epoch);
+                for gaps in both_ways(&charge, (&arcs, 0.0), &12.0.into(), &wood, epoch) {
+                    assert!((gaps[1] - ends).abs() < 0.06, "squad {squad:?}, second (Hero: {hero}) {own:?}, companion {companion}, epoch {epoch}: {gaps:?}, not {ends}");
+                }
+            }
+        }
+    }
+}
+
+/// The wood is not opened for one charger when another would end further off for it: the Strider from the far side needs 6.3 inches to touch,
+/// the Hero 5.9 through the wood. With 5.9 for both, both touch.
+#[test]
+fn nobody_falls_back_so_that_another_enters_the_wood() {
+    let wood = board(vec![], (16..19).flat_map(|x| (15..18).map(move |z| [f64::from(x), f64::from(z), f64::from(crate::terrain::FOREST)])).collect());
+    for (far_side, ends) in [(-5.9, [0.0, 0.5]), (-5.5, [0.0, 0.0])] {
+        let arcs = [5.0, far_side, 5.4];
+        let charge = landed((&["Strider"], &[]), true, &[[3.9, -0.55], [5.3, 0.45], [2.4, 0.45]], &arcs, [3.9, 0.45], NEW);
+        for gaps in both_ways(&charge, (&arcs, 0.0), &12.0.into(), &wood, NEW) {
+            assert!((gaps[1] - ends[0]).abs() < 0.06 && (gaps[2] - ends[1]).abs() < 0.06, "from the far side {far_side}: {gaps:?}, not {ends:?}");
         }
     }
 }
