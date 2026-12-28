@@ -676,12 +676,15 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
         }
     }
     let answer = answer?;
-    let wall = answer.side.and_then(|arc| side_rect(state, target, arc));
+    let lone = block(state, target).is_none();
+    let wall = answer.side.and_then(|arc| side_rect(state, target, arc))
+        .or_else(|| lone.then(|| model_side(state, target, answer.charger)).flatten());
+    let models = if lone { 1 } else { answer.models };
     let stretches = std::cell::RefCell::new(Vec::new());
-    let found = closing_ways(state, charger, target, answer.side, name, band, ground, Some(placed), Some((answer.models, 0)), &|there, long| {
-        if answer.target.is_none() && answer.models > 0 {
+    let found = closing_ways(state, charger, target, answer.side, name, band, ground, Some(placed), Some((models, 0)), &|there, long| {
+        if answer.target.is_none() && models > 0 {
             return close_up(there, charger, Arc::Front, wall.as_ref()?, target, long, ground, &mut stretches.borrow_mut(), Some(placed), false)
-                .filter(|c| c.models >= answer.models);
+                .filter(|c| c.models >= models);
         }
         // the charger stops where it came into contact; the target turns, or nobody closes up
         let stop = Pose::from(&block(there, charger)?);
@@ -694,11 +697,18 @@ pub fn charge_placed(state: &State, charger: usize, target: usize, name: &str, b
         close_up(there, target, answer.side?, &side_rect(there, charger, Arc::Front)?, charger, false, ground, &mut Vec::new(), None, true)
             .filter(|c| c.models >= answer.models)
     })?;
-    let (approach, c) = found.1.ok_or_else(|| too_few(state, charger, target, placed, answer.models, name))?;
+    let (approach, c) = found.1.ok_or_else(|| too_few(state, charger, target, placed, models, name))?;
     Ok(match answer.target {
         Some(_) => ChargeEnd { side: answer.side, charger: approach.path.to, target: Some(c.pose), via: c.via, models: c.models, held: answer.held, approach },
-        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: c.models, held: answer.held, approach },
+        None => ChargeEnd { side: answer.side, charger: c.pose, target: None, via: c.via, models: if lone { answer.models } else { c.models }, held: answer.held, approach },
     })
+}
+
+/// The one model of a unit that is no block, as the side a player's drop may close on (RG-15c: such a charge counts as a
+/// front charge): its base, squared to the searched end.
+fn model_side(state: &State, u: usize, end: Pose) -> Option<Obb> {
+    let (p, (w, d)) = (*state.positions.get(u)?.first()?, crate::regiment::base_m(state, u));
+    Some(rect(p, [w / 2.0, d / 2.0], end.facing_rad + std::f64::consts::PI))
 }
 
 /// The end a player placed, judged by itself: an approach that aims at it (or any other of the search's), the closing turn
