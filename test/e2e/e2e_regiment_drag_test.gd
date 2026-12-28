@@ -184,8 +184,11 @@ func _drag(
 
 
 func _remaining(tray: RegimentTray, text: String) -> void:
-	assert_bool(tray.path_preview.has("left_rad")).is_true()
-	assert_str("%d°" % roundi(rad_to_deg(tray.path_preview.get("left_rad", -1.0)))).is_equal(text)
+	var label := tray.find_child("TurnRemaining", true, false) as Label3D
+	assert_object(label).is_not_null()
+	if label != null:
+		assert_bool(label.is_visible_in_tree()).is_true()
+		assert_str(label.text).is_equal(text)
 
 
 func _same(tray: RegimentTray, pose: Transform3D) -> void:

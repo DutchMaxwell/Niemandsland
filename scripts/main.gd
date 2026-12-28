@@ -8012,8 +8012,8 @@ func _owner_requests_instance() -> OwnerRequests:
 ## wording, default `purpose`), "label" (the caller's own tray label for a LOCAL roll, default
 ## `_roller_label`) and, for a save batch, "striker"/"weapon"/"defense"/"ap" (the prompt).
 func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, purpose: String,
-		ask: Dictionary = {}) -> Array:
-	if _solo_is_ai_unit(unit) or _solo_i_own_unit(unit):
+		ask: Dictionary = {}, seat := 0) -> Array:
+	if seat == 0 and (_solo_is_ai_unit(unit) or _solo_i_own_unit(unit)):
 		var label := str(ask.get("label", ""))
 		return await _solo_tray_roll(count, target, label if not label.is_empty() else _roller_label(unit),
 			roll_kind, purpose)
@@ -8031,11 +8031,13 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 	var what := str(ask.get("what", purpose))
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — %s" % [owner_name, what], true)
-	if owner_peer == 0:
+	if owner_peer == 0 and seat == 0:
 		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
 	var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": roll_kind,
-		"count": count, "target": target, "purpose": purpose, "ask": ask})
+		"count": count, "target": target, "purpose": purpose, "ask": ask}, seat)
 	if table != _table_generation: return []   # also an answer or a leave just before the table went
+	if reply.is_empty():
+		return CoreActivation.AttackRecord.not_thrown(self, unit, count, roll_kind)
 	if not bool(reply.get("done", false)):
 		return await _owner_roll_fallback(unit, count, target, roll_kind, purpose, ask)
 	if battle_log != null:
@@ -8044,7 +8046,9 @@ func _owner_roll(unit: GameUnit, count: int, target: int, roll_kind: String, pur
 
 ## The seam's wire half: `request_roll` to `owner_peer`, then a bounded wait for its `roll_result`.
 ## Returns the reply ({"faces", "done"}); "done" false = no answer within the timeout.
-func _owner_request(owner_peer: int, rq: Dictionary) -> Dictionary:
+func _owner_request(owner_peer: int, rq: Dictionary, seat := 0) -> Dictionary:
+	if seat != 0:
+		return await CoreActivation.AttackRecord.ask(self, seat, rq)
 	return await _owner_requests_instance().request(owner_peer, rq)
 
 ## #1867: end pending owner requests at once when their owner is gone — a departed peer (its id)
@@ -8088,8 +8092,10 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## `request_roll` with `ask.choice` and answers `roll_result` with its option id. No answer (vacant seat or
 ## the timeout) leaves the core's automatic pick (or `"keep"` for feats and once-per-game tag cards) and
 ## says so in ONE battle-log line. The caller validates the returned option against the core's options.
-func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}) -> String:
-	if _solo_is_ai_unit(unit) or _solo_i_own_unit(unit):
+## `seat` is given for what an attacker may do in an attack that goes on after a lost connection (`AttackRecord.ask`): it comes
+## before anything else, for while the host's own link is down every unit counts as its own.
+func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}, seat := 0) -> String:
+	if seat == 0 and (_solo_is_ai_unit(unit) or _solo_i_own_unit(unit)):
 		return await _solo_choice_local(unit, id, options, wounds, ctx)
 	var table := _table_generation
 	var owner_peer := _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
@@ -8099,11 +8105,11 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 			await get_tree().create_timer(0.1).timeout
 			owner_peer = _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
 	if table != _table_generation: return ""
-	if owner_peer != 0:
+	if owner_peer != 0 or seat != 0:
 		if id.begins_with("interference:") and battle_log != null:   # CC-14a: the table says whom it waits for
 			battle_log.log_event(BattleLog.Category.COMBAT, "Waiting for %s — interference against %s" % [_solo_owner_name(unit), purpose], true)
 		var reply: Dictionary = await _owner_request(owner_peer, {"unit": unit.unit_id, "who": unit.get_name(), "kind": "choice",
-			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}})
+			"count": 0, "target": 0, "purpose": purpose, "ask": {"choice": {"id": id, "options": options, "wounds": wounds, "ctx": ctx}}}, seat)
 		if table != _table_generation: return ""
 		if bool(reply.get("done", false)) and id.begins_with("blast_split:") and (reply.get("faces", []) as Array).is_empty():
 			return ""
@@ -15658,6 +15664,8 @@ func _on_net_join_confirmed() -> void:
 func _on_disconnect_pressed() -> void:
 	_joining_new_table = false
 	_end_rules_proposal_with_the_connection()
+	_solo_release_owner_waiters()   # nobody answers any more, and what a guest has left open is settled at this table
+	CoreActivation.settle_all(self)
 	network_manager.disconnect_game()
 	_update_network_ui(false, false)
 	_reconnect_failure_shown = false
