@@ -1198,3 +1198,6 @@ fn charged_harassing_step_after_killing_the_charger_with_or_without_a_ready_stri
         assert!((state.positions[2][0][0] - base[0] - IN2M).abs() < 1e-6);
     }
 }
+
+#[path = "activation_bounding_on_hold.rs"]
+mod bounding_on_hold;
