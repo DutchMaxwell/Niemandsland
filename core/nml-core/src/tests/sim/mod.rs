@@ -105,7 +105,7 @@
             charge_no_difficult: vec![false; 4],
             charge_probe_r: vec![0.0; 4],
             buffs: vec![Vec::new(); 4],
-            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
+            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: Vec::new(), step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
             dash_round: vec![-1; 4],
@@ -1776,6 +1776,7 @@ mod band_parts;
 mod hero_drop;
 mod joined_allowance;
 mod charge_count;
+mod charge_counts_the_hero;
 mod charge_seeks_contact;
 mod joined_charge;
 mod placed_charge_step;
@@ -1955,6 +1956,7 @@ mod ledger_lines;
 mod ledger_lines2;
 mod melee_landing_gaps;
 mod joined_retaliate;
+mod joined_placement;
 mod joined_start_rolls;
 mod retreating_strike;
 mod closest_base_reach;

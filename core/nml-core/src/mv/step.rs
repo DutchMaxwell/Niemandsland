@@ -791,6 +791,13 @@ pub(crate) fn walls_and_ledges_of(t: &Terrain, flying: bool, rules_epoch: u32) -
     (walls, ledges)
 }
 
+/// Each mover's own arc in inches, with its unit, off the landing's trails (table inches), its climbs in it as `arc_in` counts them.
+pub(crate) fn arcs_by_mover(land: &Landing, t: &Terrain, flies: impl Fn(usize) -> bool, rules_epoch: u32) -> Vec<(usize, f64)> {
+    let ledges = walls_and_ledges_of(t, false, rules_epoch).1;
+    let climbed = |u, leg: &[V2]| if flies(u) { 0.0 } else { leg.windows(2).map(|w| ledge_cost(w[0], w[1], &ledges)).sum() };
+    land.movers.iter().zip(&land.trails).map(|(m, leg)| (m.unit, g2::polyline_length(leg) + climbed(m.unit, leg))).collect()
+}
+
 /// `world_ledges_of` — the climbs in the table's world frame (metres), for the trims, the gate slack and the core's
 /// move check. Empty below `EPOCH_74_CLIMB_COST` and for a Flying unit, so every flat trim stays byte-identical.
 pub(crate) fn world_ledges_of(t: &Terrain, flying: bool, rules_epoch: u32) -> Vec<Ledge> {
@@ -2934,7 +2941,7 @@ pub(crate) mod tests {
             charge_no_difficult: vec![false; n],
             charge_probe_r: vec![0.0; n],
             buffs: (0..n).map(|_| Vec::new()).collect(),
-            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
+            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: Vec::new(), step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; n],
             hit_and_run_round: vec![-1; n],
             dash_round: vec![-1; n],

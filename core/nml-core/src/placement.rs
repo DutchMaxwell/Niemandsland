@@ -1,0 +1,53 @@
+//! Who a placement before the attack moves (army books v3.6.1: Teleport, Ethereal). A squad takes its joined Heroes along; from
+//! `PENDING_EPOCH_JOINED_EXTRA_MOVES`, where the members move by their own rules (GF / AoF Core Rules v3.6.1 p. 2, Hero), only the members
+//! that have the rule are placed, each inside the reach of its own, and whoever does not have it stays where he is.
+use crate::acts::{rule_on, EPOCH_66_DISTANCE_TRUTH};
+use crate::io::Seams;
+use crate::model_allowance::members;
+use crate::mv::step::MoveRules;
+use crate::sim::{standing_member, HOLD, REPOSITION, RUSH};
+use crate::start_rolls::asks_each;
+use crate::state::State;
+use crate::terrain::Terrain;
+use crate::unit::{teleport_cap_in, UnitStatic};
+
+/// The members of `si`'s unit that place themselves in an activation of `kind`, with their reach in inches; one entry, the member the unit
+/// acts by, where it is placed as a whole. Teleport names the moves it belongs to, so a unit that holds has none.
+pub(crate) fn bearers(statics: &[UnitStatic], state: &State, si: usize, kind: i64, seams: Seams) -> Vec<(usize, f64)> {
+    let each = asks_each(state, si, seams.rules_epoch);
+    let own = if each { members(state, si, seams.rules_epoch) } else { standing_member(state, si, seams).into_iter().collect() };
+    let named = rule_on(seams.rules_epoch, EPOCH_66_DISTANCE_TRUTH);
+    own.into_iter().filter(|&u| !each || !state.positions[u].is_empty()).filter_map(|u| {
+        let spec = statics[state.roster.profile[u]].teleport.as_ref()?;
+        let held = named && spec.name == "Teleport" && kind == HOLD || each && kind == REPOSITION && !spec.standalone_reposition;
+        (!held).then(|| (u, teleport_cap_in(&spec.name, named && kind == RUSH)))
+    }).collect()
+}
+
+/// The units whose models a placement of those `bearers` moves.
+pub(crate) fn moved_with(state: &State, si: usize, bearers: &[(usize, f64)], hero_attach: bool, rules_epoch: u32) -> Vec<usize> {
+    if asks_each(state, si, rules_epoch) { return bearers.iter().map(|b| b.0).collect(); }
+    std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| hero_attach)).collect()
+}
+
+/// Why the `movers` of `si`'s unit may not be set down `d` further; `None` = they may. Beside those who stay: on nobody's base, and the
+/// unit together at the end.
+pub(crate) fn barred(state: &State, si: usize, movers: &[usize], d: [f32; 2], board: Option<&Terrain>, rules_epoch: u32) -> Option<&'static str> {
+    let stay: Vec<usize> = members(state, si, rules_epoch).into_iter().filter(|u| !movers.contains(u)).collect();
+    if stay.is_empty() || !asks_each(state, si, rules_epoch) { return None; }
+    let mut end = state.clone();
+    for &u in movers { shift(&mut end, u, d); }
+    let bases = |of: &[usize]| -> Vec<([f64; 3], f64)> {
+        let radius = |u: usize, m: usize| end.radii[u].get(m).copied().unwrap_or(crate::sim::DEFAULT_BASE_RADIUS_M);
+        of.iter().flat_map(|&u| end.positions[u].iter().enumerate().map(move |(m, p)| (*p, radius(u, m)))).collect()
+    };
+    let (placed, fixed) = (bases(movers), bases(&stay));
+    let together = placed.iter().all(|(a, r)| fixed.iter().all(|(b, s)| (a[0] - b[0]).hypot(a[2] - b[2]) + 1e-6 >= r + s))
+        && board.is_none_or(|t| MoveRules { rules_epoch }.unit_coherent_now(&end, t, si, true));
+    (!together).then_some("the unit would not stand together there")
+}
+
+/// Every model of `u` moves by `d` (world XZ metres).
+pub(crate) fn shift(state: &mut State, u: usize, d: [f32; 2]) {
+    for p in state.positions[u].iter_mut() { *p = [p[0] + f64::from(d[0]), p[1], p[2] + f64::from(d[1])]; }
+}
