@@ -503,6 +503,9 @@ pub fn hit_and_run_of(statics: &[UnitStatic], state: &State, unit: &str, terrain
     d.set("ok", true);
     d.set("moved", a.moved);
     d.set("mixed", a.mixed);
+    if let Some(pose) = &a.pose {
+        d.set("pose", &crate::movecall::pose_dict(state, si, pose));
+    }
     if let Some(why) = a.refusal {
         d.set("refusal", why);
     }
