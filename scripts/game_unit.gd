@@ -517,6 +517,9 @@ func to_dict() -> Dictionary:
 	# loadout (issue #73). Both the per-army broadcast and the join snapshot funnel through here.
 	if source_type == "opr" and source_data is OPRApiClient.OPRUnit:
 		data["source_data"] = (source_data as OPRApiClient.OPRUnit).to_dict()
+		if unit_properties.get("game_system", "") == "aofr":
+			# Preserve the block's identity in the board digest after sync or load.
+			data["source_data"]["selection_id"] = source_data.selection_id
 
 	for model in models:
 		data.models.append(model.to_dict())
@@ -542,6 +545,8 @@ static func from_dict(data: Dictionary) -> GameUnit:
 	if unit.source_data is OPRApiClient.OPRUnit:
 		var profile := unit.source_data as OPRApiClient.OPRUnit
 		var props: Dictionary = unit.unit_properties
+		if props.get("game_system", "") == "aofr":
+			profile.selection_id = str(data["source_data"].get("selection_id", ""))
 		profile.name = str(props.get("name", profile.name))
 		profile.custom_name = str(props.get("custom_name", profile.custom_name))
 		profile.size = int(props.get("size", profile.size))

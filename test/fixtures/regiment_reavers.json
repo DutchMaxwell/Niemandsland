@@ -1,0 +1,183 @@
+{
+  "gameSystem": "aofr",
+  "forceOrg": true,
+  "pointsLimit": 1000,
+  "id": "reavers",
+  "name": "Reaver Cavalry",
+  "modelCount": 5,
+  "listPoints": 100,
+  "activationCount": 1,
+  "units": [
+    {
+      "id": "KcVqHug",
+      "selectionId": "KcVqHug-5",
+      "name": "Reaver Cavalry",
+      "customName": "",
+      "size": 5,
+      "cost": 100,
+      "quality": 4,
+      "defense": 5,
+      "bases": {
+        "round": "60x35",
+        "square": "50x25"
+      },
+      "rules": [
+        {
+          "name": "Highborn",
+          "label": "Highborn"
+        }
+      ],
+      "items": [
+        {
+          "type": "ArmyBookItem",
+          "name": "Reaver Steed",
+          "count": 5,
+          "content": [
+            {
+              "type": "ArmyBookRule",
+              "name": "Fast"
+            }
+          ],
+          "label": "Reaver Steed"
+        }
+      ],
+      "weapons": [
+        {
+          "name": "Bow",
+          "type": "ArmyBookWeapon",
+          "range": 24,
+          "attacks": 1,
+          "count": 5,
+          "specialRules": [],
+          "label": "Bow"
+        },
+        {
+          "name": "Hand Weapon",
+          "type": "ArmyBookWeapon",
+          "range": 0,
+          "attacks": 1,
+          "count": 5,
+          "specialRules": [],
+          "label": "Hand Weapon"
+        }
+      ],
+      "loadout": [
+        {
+          "name": "Bow",
+          "type": "ArmyBookWeapon",
+          "range": 24,
+          "attacks": 1,
+          "count": 5,
+          "specialRules": [],
+          "label": "Bow"
+        },
+        {
+          "name": "Hand Weapon",
+          "type": "ArmyBookWeapon",
+          "range": 0,
+          "attacks": 1,
+          "count": 5,
+          "specialRules": [],
+          "label": "Hand Weapon"
+        },
+        {
+          "type": "ArmyBookItem",
+          "name": "Reaver Steed",
+          "count": 5,
+          "content": [
+            {
+              "type": "ArmyBookRule",
+              "name": "Fast"
+            }
+          ],
+          "label": "Reaver Steed"
+        }
+      ],
+      "upgrades": [
+        "D1",
+        "G1"
+      ],
+      "combined": false,
+      "joinToUnit": null,
+      "armyId": "bPAtRGFrpFfyAjLW",
+      "role_tags": [
+        "melee",
+        "ranged"
+      ],
+      "selectedUpgrades": [
+        {
+          "upgrade": {
+            "uid": "1E77oC9",
+            "label": "Upgrade up to three models with one each",
+            "variant": "upgrade",
+            "model": true,
+            "affects": {
+              "type": "up to",
+              "value": 3
+            },
+            "select": {
+              "type": "exactly",
+              "value": 1
+            },
+            "targets": [],
+            "isCommandGroup": true
+          },
+          "option": {
+            "uid": "YZOGgHu",
+            "label": "Musician",
+            "gains": [
+              {
+                "type": "ArmyBookRule",
+                "name": "Musician",
+                "count": 1
+              }
+            ],
+            "costs": [
+              {
+                "unitId": "KcVqHug",
+                "cost": 5
+              }
+            ]
+          }
+        },
+        {
+          "upgrade": {
+            "uid": "1E77oC9",
+            "label": "Upgrade up to three models with one each",
+            "variant": "upgrade",
+            "model": true,
+            "affects": {
+              "type": "up to",
+              "value": 3
+            },
+            "select": {
+              "type": "exactly",
+              "value": 1
+            },
+            "targets": [],
+            "isCommandGroup": true
+          },
+          "option": {
+            "uid": "Dh18pb-",
+            "label": "Sergeant",
+            "gains": [
+              {
+                "type": "ArmyBookRule",
+                "name": "Sergeant",
+                "count": 1
+              }
+            ],
+            "costs": [
+              {
+                "unitId": "KcVqHug",
+                "cost": 5
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "specialRules": [],
+  "forceOrgErrors": []
+}
