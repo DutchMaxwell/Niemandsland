@@ -326,6 +326,7 @@ var _rules_proposer_peer := 0                # who asked, while this table is co
 var _rules_proposal_serial := 0              # counts accepted proposals: a waiter of an older one must not ask
 var _rules_proposal_timer: Timer = null      # one 30 s timer, used by whichever side is waiting
 var _rules_start_asked := false              # the host's start question was shown once in this room
+var _pending_joins: Array[int] = []   # the relay can reuse a peer ID while its snapshot still waits
 var _states_arrived := 0   # the full states the host has sent this guest
 ## #1873: the host's agreed-level restore arrived while a full-state sync was still rebuilding; the
 ## sync's tail must not clamp the room back to Manual after it.
@@ -15840,11 +15841,18 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	# A rejoin keeps an agreed Automatic room and the host re-sends it; only a NEW player never agreed.
 	if not network_manager.is_rejoin(peer_id) or not _solo_engine_automatic():
 		_clamp_rules_online("the online room")   # plan 1.4: before the push, so the guest never receives Automatic
-	if save_manager.building_army():
-		await save_manager.restore_settled()
-		if not network_manager.is_peer_validated(peer_id):
-			return
-	_sync_state_to_peer(peer_id)
+	await _send_join_state(peer_id)
+
+
+## A recovery request and a rejoin share the same snapshot and the agreement that follows it.
+func _send_join_state(peer_id: int) -> void:
+	if peer_id in _pending_joins:
+		return
+	_pending_joins.append(peer_id)
+	var sent := await _sync_state_to_peer(peer_id)
+	_pending_joins.erase(peer_id)
+	if not sent:
+		return
 	# The peer is registered and validated — hand it the full name roster so it
 	# immediately knows everyone already at the table (including the host).
 	network_manager.push_roster_to_peer(peer_id)
@@ -15869,7 +15877,8 @@ func _on_peer_version_validated(peer_id: int) -> void:
 	# Replay the current pinned rulers so the late-joiner sees existing measurements
 	# (session-only state, not part of the .nml save).
 	network_manager.sync_rulers_to_peer(peer_id)
-	if network_manager.is_rejoin(peer_id) and _solo_engine_automatic():
+	# Validation already switched a newcomer to Manual. Recovery alone keeps the agreement.
+	if _solo_engine_automatic():
 		network_manager.send_command("restore_rules_automation", {}, peer_id)
 		for slot: int in _ambush_turn_waiters:   # its open arrival question went with the table this push replaced
 			if not _ambush_turn_waiters[slot] and _solo_peer_for_slot(slot) == peer_id:
@@ -17247,9 +17256,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	if type == "sync_game_state" and payload is Dictionary:
 		_rpc_sync_game_state(payload.get("state", {}))
 	elif type == "request_game_state":
-		await save_manager.restore_settled()   # never half a table
 		if network_manager.is_host and network_manager.is_peer_validated(_from_peer):   # it has passed the version handshake
-			_sync_state_to_peer(_from_peer)
+			await _send_join_state(_from_peer)
 	elif type == "table_stands" and payload is Dictionary:
 		var attempt := int(payload.get("attempt", 0))
 		if network_manager.table_number.stands(_from_peer, attempt):
@@ -17479,7 +17487,11 @@ func _adopt_saved_coop_table(coop: Variant) -> void:
 
 
 ## Sync full game state to a specific peer
-func _sync_state_to_peer(peer_id: int) -> void:
+func _sync_state_to_peer(peer_id: int) -> bool:
+	if save_manager.is_restore_in_flight():
+		await save_manager.restore_settled()
+		if not network_manager.is_host or not network_manager.is_peer_validated(peer_id):
+			return false
 	network_manager.armies_here.erase(network_manager.slot_for_peer(peer_id))   # its player gets this very table
 	var state = save_manager.serialize_game_state()  # includes army_names (for tray rebuild)
 	# #1875: a REMOTE army has no object here, so only its header name is known. Merge it into the
@@ -17506,7 +17518,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	var obj_count = state.get("objects", []).size()
 	var unit_count = state.get("game_units", []).size()
 	print("[StateSync] Sending state to peer %d: %d objects, %d game_units" % [peer_id, obj_count, unit_count])
-	network_manager.send_command("sync_game_state", {"state": state}, peer_id)
+	return network_manager.send_command("sync_game_state", {"state": state}, peer_id)
 
 
 ## Sync loaded state to all connected clients
