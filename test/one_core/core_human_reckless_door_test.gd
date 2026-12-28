@@ -59,6 +59,7 @@ func _pair(player: int, rules: Array = ["Reckless Piercing", "Caster"]) -> Array
 func _free(units: Array) -> void:
 	CoreActivation.reset_all(_main)
 	for u in units:
+		_main.move_trails.ledger.close_moves((u as GameUnit).unit_id)  # The next pair reuses these IDs in round one.
 		_main.opr_army_manager.game_units.erase((u as GameUnit).unit_id)
 		for m in (u as GameUnit).models:
 			if (m as ModelInstance).node != null and is_instance_valid((m as ModelInstance).node):

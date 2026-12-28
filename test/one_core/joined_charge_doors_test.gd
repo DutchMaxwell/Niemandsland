@@ -162,7 +162,7 @@ func test_the_question_is_about_the_board_as_it_stands(squad: Array, book: Strin
 		assert_bool(why.is_empty()).override_failure_message("%s, %s: %s" % [squad, step, why]).is_equal(step[1])
 
 
-## The same with the player's own hand: he picks the unit up, asks, picks it up again in the same activation and asks again.
+## Charge range follows each drop, but moving by hand has already spent the automatic move.
 func test_a_second_pick_up_is_asked_from_where_it_ended() -> void:
 	AiActRecorder.rules_epoch = EPOCH
 	_table([], [], false, 17.0, 1)
@@ -172,8 +172,10 @@ func test_a_second_pick_up_is_asked_from_where_it_ended() -> void:
 		var from := CoreActivation.melee_gap_in(_squad, _foe)
 		await hand.walk(_squad, step[0], 0.0, CoreActivation.CAP_CHARGE, _squad.models + _hero.models)
 		assert_float(from - CoreActivation.melee_gap_in(_squad, _foe)).is_equal_approx(step[0], 0.1)
-		var why := str(_sc.player_intent(_squad, AiDecision.Action.CHARGE, _foe).get("refused", ""))
+		var why := _sc.charge_illegal_why(_squad, _foe, 12.0)
 		assert_bool(why.is_empty()).override_failure_message("%s: %s" % [step, why]).is_equal(step[1])
+		var intent := _sc.player_intent(_squad, AiDecision.Action.CHARGE, _foe)
+		assert_str(str(intent.get("refused", ""))).is_equal("already moved this activation")
 
 
 ## Versatile Reach on the Hero alone: his two inches reach the enemy, the squad keeps its own twelve.

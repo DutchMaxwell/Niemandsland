@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 ## A rule one model's item gives: the state entry says which living model carries it and how many models had it when the
 ## game began, and the core keeps both. A made-up list, read by the real offline import.
 
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const LIST := {"id": "carried", "name": "carried", "gameSystem": "gf", "units": [{"id": "u1", "selectionId": "u1", "name": "Riders",
 	"size": 3, "cost": 0, "quality": 4, "defense": 4, "rules": [{"name": "Fast", "label": "Fast"}], "items": [], "loadout": [
 	{"name": "Blade", "type": "ArmyBookWeapon", "count": 3, "range": 0, "attacks": 1, "specialRules": [], "label": "Blade (A1)"},
@@ -33,6 +34,7 @@ func _spawn() -> GameUnit:
 	await get_tree().create_timer(OPRArmyManager.TRAY_DROP_DURATION + 0.3).timeout
 	for u: GameUnit in am.get_all_game_units():
 		if u.models.size() == 3:
+			E2EBoot.place_unit_at(u, Vector3.ZERO)
 			return u
 	return null
 

@@ -1326,6 +1326,7 @@ pub(crate) fn state_of(
     let mut attached_keys: Vec<Vec<String>> = Vec::with_capacity(n);
     let mut host_keys: Vec<String> = Vec::with_capacity(n);
     for (ui, (_, u)) in plain.units.0.into_iter().enumerate() {
+        let caster_group = crate::caster_group::unit_eligible(&st, ui, rules_epoch);
         attached_keys.push(u.attached);
         // Read before the move below — the growth-round derivation further
         // down needs "is this unit currently attached", the same string.
@@ -1341,14 +1342,22 @@ pub(crate) fn state_of(
         st.dormant.push(u.dormant);
         st.dormant_models.push(u.dormant_models);
         st.dormant_wounds.push(u.dormant_wounds);
-        st.casts.push(u.casts);
+        st.casts.push(if caster_group { u.casts.min(crate::caster_tokens::CASTER_POINTS_CAP) } else { u.casts });
         st.lends.push(u.lends);
         st.morale_bonus.push(u.morale_bonus);
         st.ambush_arrived_round.push(u.ambush_arrived_round);
         st.earliest_arrival_round.push(u.earliest_arrival_round);
         st.wound_frac.push(u.wound_frac);
         st.positions.push(u.positions);
-        st.wounds.push(u.wounds);
+        let alive = u.alive.max(0) as usize;
+        let mut wounds = u.wounds;
+        if wounds.is_empty() && alive > 0 && caster_group {
+            let wm = &st.profiles.list[st.roster.profile[ui]].wounds_max;
+            let d = wm.len().saturating_sub(alive);
+            wounds = wm.get(d..).map(|s| s.to_vec()).unwrap_or_default();
+            if wounds.len() < alive { wounds.resize(alive, 1); }
+        }
+        st.wounds.push(wounds);
         Rc::make_mut(&mut st.radii).push(u.radii);
         Rc::make_mut(&mut st.base_turns).push(u.base_turns);
         let auras = u.kits.iter().map(|k| [k.auras.clone(), k.carries.clone()].concat()).collect();
@@ -1413,9 +1422,11 @@ pub(crate) fn state_of(
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear(); // no regiment pose: the state every record before them builds
     }
+    let cast_log = st.cast_events.len();
     for i in 0..n {
         crate::caster_group::sync(&mut st, i, rules_epoch);
     }
+    st.cast_events.truncate(cast_log);
     st.attached = Rc::new(
         attached_keys
             .iter()
