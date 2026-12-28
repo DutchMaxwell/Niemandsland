@@ -66,24 +66,6 @@ fn growth_example_keeps_the_ranked_cancelled_indices() {
     assert_eq!(event.mask(&[1, 0, 0]), vec![true, false, false], "another answer takes the first hit of its group");
 }
 
-/// Impact with equal expected values still suggests the heavy pool first; its two pools are the groups.
-#[test]
-fn impact_equal_values_keeps_heavy_first() {
-    let event = Event::impact(3, 3, 1, 1);
-    assert_eq!(event.groups.len(), 2);
-    assert!(event.ask);
-    assert_eq!(event.groups[0].sources, vec!["Heavy Impact".to_string()]);
-    assert_eq!((event.groups[0].ap, event.groups[0].count), (1, 3));
-    assert_eq!(event.groups[1].sources, vec!["Impact".to_string()]);
-    assert_eq!(event.recommendation, vec![1, 0]);
-    assert_eq!(event.mask(&event.recommendation), vec![true, false, false, false, false, false]);
-    assert_eq!(event.mask(&[0, 1]), vec![false, false, false, true, false, false]);
-    assert!(!Event::impact(0, 3, 1, 1).ask, "one pool left is silent");
-    assert!(!Event::impact(3, 0, 1, 1).ask, "one pool left is silent");
-    assert!(!Event::impact(2, 2, 1, 0).ask, "no cancellation is silent");
-    assert!(!Event::impact(2, 2, 1, 4).ask, "all cancelled is silent");
-}
-
 /// Equal printed profiles of two different strikers stay apart; equal profiles of one striker merge despite names.
 #[test]
 fn equal_profiles_of_two_strikers_stay_apart() {
@@ -212,13 +194,12 @@ fn core_sends_groups_counts_blocked_total_and_recommendation_without_an_answer_l
     assert!(event.ask);
 }
 
-/// Two events of the same pair get distinct ordinal ids in all three phases.
+/// Two events of the same pair get distinct ordinal ids in both phases.
 #[test]
 fn question_ids_carry_phase_and_ordinal() {
     assert_eq!(question_id("a", "b", Phase::Strike, 1), "parry_pick:a:b:melee:strike#1");
     assert_eq!(question_id("a", "b", Phase::Strike, 2), "parry_pick:a:b:melee:strike#2");
     assert_eq!(question_id("a", "b", Phase::Followup, 1), "parry_pick:a:b:melee:followup#1");
-    assert_eq!(question_id("a", "b", Phase::Impact, 2), "parry_pick:a:b:melee:impact#2");
     assert_ne!(question_id("a", "b", Phase::Strike, 1), question_id("a", "b", Phase::Strike, 2));
 }
 

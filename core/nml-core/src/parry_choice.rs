@@ -1,15 +1,15 @@
-//! Pending (all systems): the defending owner's Parry choice (`PENDING_EPOCH_PARRY_PICK`, GF / AoF Core Rules
-//! v3.6.1, Parry). Groups remaining hits by strike row and unmuted-six flag, asks only for a partial
-//! cancellation with more than one group, validates counts by rule and keeps the ranked expected-loss hits
-//! as the recommendation.
+//! Pending (all systems): the defending owner's Parry choice (`PENDING_EPOCH_PARRY_PICK`, AoF, AoFS and AoFR
+//! core rules, Parry). Groups remaining hits by strike row and unmuted-six flag, asks only for a partial
+//! cancellation when the event has more than one group before the cancellation, validates counts by rule and
+//! keeps the ranked expected-loss hits as the recommendation.
 use crate::unit::{Ctx, ShootProfile};
 
 /// The Parry event phase in the question id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Phase { Strike, Followup, Impact }
+pub enum Phase { Strike, Followup }
 impl Phase {
     pub fn as_str(self) -> &'static str {
-        match self { Phase::Strike => "strike", Phase::Followup => "followup", Phase::Impact => "impact" }
+        match self { Phase::Strike => "strike", Phase::Followup => "followup" }
     }
 }
 /// The out-of-battle question id for one Parry event; `ordinal` is 1-based within its pair and phase.
@@ -80,31 +80,6 @@ impl Event {
         let ranked: Vec<usize> = order.into_iter().take(blocked as usize).collect();
         let mut recommendation = vec![0i64; groups.len()];
         for &i in &ranked { recommendation[group_of[i]] += 1; }
-        let ask = blocked > 0 && blocked < total && groups.len() > 1;
-        Event { groups, blocked, total, recommendation, ask, ranked }
-    }
-
-    /// Impact: the heavy and plain pools are groups in heavy-first order; heavy is always suggested first.
-    pub fn impact(heavy: i64, plain: i64, heavy_ap: i64, blocked: i64) -> Event {
-        let (heavy, plain) = (heavy.max(0), plain.max(0));
-        let total = heavy + plain;
-        let blocked = blocked.clamp(0, total);
-        let mut groups: Vec<Group> = Vec::new();
-        let mut recommendation: Vec<i64> = Vec::new();
-        let mut ranked: Vec<usize> = Vec::new();
-        let mut left = blocked;
-        for (sources, ap, count) in [("Heavy Impact", heavy_ap, heavy), ("Impact", 0, plain)] {
-            if count <= 0 { continue; }
-            let base = groups.iter().map(|g| g.count as usize).sum::<usize>();
-            let take = left.min(count);
-            left -= take;
-            ranked.extend(base..base + take as usize);
-            recommendation.push(take);
-            groups.push(Group {
-                sources: vec![sources.into()], ap, deadly: 0, on6: false, count,
-                hits: (base..base + count as usize).collect(),
-            });
-        }
         let ask = blocked > 0 && blocked < total && groups.len() > 1;
         Event { groups, blocked, total, recommendation, ask, ranked }
     }
