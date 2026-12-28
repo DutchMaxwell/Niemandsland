@@ -77,7 +77,7 @@ const CHARGE_CAP_BISECT: usize = 12;
 /// `SeparationResolver.RESOLVE_EPSILON_INCHES` — the per-model snap leaves a mover behind below this overlap.
 const SNAP_OVERLAP_TOL_IN: f64 = 0.01;
 /// Inches below which a model has not moved.
-const STANDS_IN: f64 = 0.01;
+pub(crate) const STANDS_IN: f64 = 0.01;
 /// Rules 3.6: a ruin is Unstable for a model whose OWN move is longer than
 /// this (an Advance of 6" never triggers it).
 pub(super) const UNSTABLE_MOVE_IN: f64 = 6.0;
@@ -803,6 +803,11 @@ pub(crate) fn world_ledges_of(t: &Terrain, flying: bool, rules_epoch: u32) -> Ve
     }).collect()
 }
 
+/// The ledges the models of one move pay for, for those on foot [0] and for those who fly [1]; `flies` = the answer of each model.
+pub(crate) fn ledges_by_flight(t: &Terrain, flies: &[bool], rules_epoch: u32) -> [Vec<Ledge>; 2] {
+    [false, true].map(|f| if flies.contains(&f) { world_ledges_of(t, f, rules_epoch) } else { Vec::new() })
+}
+
 /// A world trail's (XZ metres) walked inches: ground plus every climb its legs pay (GF p.11), and the climb alone.
 pub(crate) fn trail_walk_in(trail: &[[f64; 2]], ledges_w: &[Ledge]) -> (f64, f64) {
     let climb = |w: &[[f64; 2]]| ledge_cost([w[0][0] as f32, w[0][1] as f32], [w[1][0] as f32, w[1][1] as f32], ledges_w);
@@ -943,12 +948,17 @@ pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Ve
 /// `placed_landing` for models that walk several separate legs (per mover, each leg its own path): the pivot of a regiment
 /// block between two legs is walked by nobody, so every leg is read on its own and their lengths add up.
 pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<Vec<[f64; 2]>>], budget_in: f64, hero_attach: bool, rules_epoch: u32) -> Landing {
-    let flying = acting_rules(state, si, rules_epoch).iter().any(|r| r == "Flying");
-    let (ledges_w, over) = (world_ledges_of(t, flying, rules_epoch), crate::sim::over_dangerous(state, si, rules_epoch));
+    let over = crate::sim::over_dangerous(state, si, rules_epoch);
     let movers: Vec<Mover> = movers_of(state, si).into_iter().filter(|m| hero_attach || m.unit == si).collect();
+    // Who flies climbs nothing: asked of each member where the check of the move asks each, in a unit whose members move by their own rules
+    // and in a block.
+    let each = crate::model_allowance::by_member(state, si, rules_epoch)
+        || (rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN) && crate::regiment::block(state, si).is_some());
+    let flies: Vec<bool> = movers.iter().map(|m| acting_rules(state, if each { m.unit } else { si }, rules_epoch).iter().any(|r| r == "Flying")).collect();
+    let ledges_w = ledges_by_flight(t, &flies, rules_epoch);
     // `movers` is host first, then each joined hero (`movers_of`), the order a chain placement sends its trails in.
     let legs_of = |i: usize| legs.get(i).map_or(&[][..], |l| l.as_slice());
-    let walks: Vec<(f64, f64)> = (0..movers.len()).map(|i| legs_of(i).iter().map(|leg| trail_walk_in_epoch(leg, &ledges_w, rules_epoch))
+    let walks: Vec<(f64, f64)> = (0..movers.len()).map(|i| legs_of(i).iter().map(|leg| trail_walk_in_epoch(leg, &ledges_w[usize::from(flies[i])], rules_epoch))
         .fold((0.0, 0.0), |a, w| (a.0 + w.0, a.1 + w.1))).collect();
     let inch: Vec<Vec<Vec<V2>>> = (0..movers.len()).map(|i| legs_of(i).iter()
         .map(|leg| leg.iter().map(|p| t.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect()).collect()).collect();

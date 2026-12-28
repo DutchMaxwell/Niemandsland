@@ -144,7 +144,7 @@ pub enum ActStep {
     /// `owner` is the roster key of the unit whose side answers. `lines` and `landings` are only those before
     /// the choice point (cumulative, like `NeedRoll`). `wounds` = how many an allocation the core opened itself places, else 0.
     /// Answer with `Input::Choice { id, option }`; `auto` = no answer to a question the core opened itself: its own pick stands.
-    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, deadly: Vec<i64>, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question> },
     /// Input `index` breaks an order rule; `reason` is the sentence the player sees.
     Refused { index: usize, reason: String },
     /// The activation was cancelled before its first die; the state is untouched
@@ -402,7 +402,7 @@ fn placed_kind(state: &State, si: usize, declared: i64, t: &[Input], seams: Seam
     // A Hero's trail can end back at its start. Compare the same models as step_recorded.
     let whole = placed.and_then(|(p, _)| with_heroes(state, si, p.len(), seams.rules_epoch));
     let joined = whole.as_ref().unwrap_or(state);
-    let way = rolled_hold::way(if placed.is_some_and(|p| p.1.is_some()) { state } else { joined }, si, declared, t, seams, terrain); // a block keeps its formation
+    let way = rolled_hold::way(state, si, declared, t, seams, terrain);
     let kind = match way {
         Way::Stepped(_) => HOLD,
         Way::Over => declared,
@@ -984,20 +984,31 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 }
 
 /// GF p.11: Difficult terrain caps the WHOLE unit once any model's path crosses it (or the unit carries the Difficult
-/// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres.
-pub(crate) fn difficult_caps(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
-    let rules = &state.profile(si).special_rules;
-    !rules.iter().any(|r| r == "Flying" || r == "Strider") && meets_difficult(state, si, terrain, paths, rules_epoch)
+/// debuff); Flying and Strider ignore it (read as `mv::step` reads them). `paths` = per model, world XZ metres; `who` = the member each
+/// one belongs to (`model_allowance::owners`), empty where `si` answers for all.
+pub(crate) fn difficult_caps(state: &State, si: usize, who: &[usize], terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
+    let held = |u: usize| !has(state, u, "Flying") && !has(state, u, "Strider");
+    let of = |i: usize| who.get(i).map_or_else(|| held(si), |&u| held(u) && walks(&paths[i]));
+    (if who.is_empty() { held(si) } else { who.iter().any(|&u| held(u)) }) && meets_difficult(state, si, terrain, paths, rules_epoch, of)
 }
 
-/// Would these paths be held to the cap with neither Flying nor Strider?
-fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
+/// A joined model that only stands in the wood has moved through nothing.
+fn walks(path: &[[f64; 2]]) -> bool {
+    path.windows(2).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum::<f64>() / INCHES_TO_METERS > crate::mv::step::STANDS_IN
+}
+
+fn has(state: &State, u: usize, rule: &str) -> bool {
+    state.profile(u).special_rules.iter().any(|r| r == rule)
+}
+
+/// Would the paths of the models `of` be held to the cap with neither Flying nor Strider?
+fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32, of: impl Fn(usize) -> bool) -> bool {
     let crosses = |t: &Vec<[f64; 2]>, r: &f64| {
         let leg: Vec<[f32; 2]> = t.iter().map(|p| terrain.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect();
         leg_crosses(&leg, *r, terrain, is_difficult, rules_epoch)
     };
     // A bare `Terrain::default` has scale 0: an endless leg to sample, and no ground on it (as `enters_solid`).
-    paths.iter().zip(&state.radii[si]).any(|(t, r)| terrain.in2m() > 0.0 && crosses(t, r))
+    paths.iter().zip(&state.radii[si]).enumerate().any(|(i, (t, r))| of(i) && terrain.in2m() > 0.0 && crosses(t, r))
         || crate::mods::granted_terrain_debuff(state, si, crate::mods::DIFFICULT_TERRAIN_GRANT, crate::acts::EPOCH_27_TERRAIN_DEBUFF)
 }
 
@@ -1005,13 +1016,14 @@ fn meets_difficult(state: &State, si: usize, terrain: &Terrain, paths: &[Vec<[f6
 /// refusals, so the table's drag band shrinks exactly where the drop check would cap it (a display question only).
 pub fn drop_difficult(state: &State, si: usize, terrain: &Terrain, drop: &Drop, seams: Seams) -> bool {
     let si = standing_member(state, si, seams).unwrap_or(si);
+    let who = model_allowance::owners(state, si, drop.placed.len(), seams.rules_epoch);
     let whole = with_heroes(state, si, drop.placed.len(), seams.rules_epoch);
     let state = whole.as_ref().unwrap_or(state);
     if aircraft_passage(state.aircraft[si], seams.rules_epoch) { return false; }
     let paths: Vec<Vec<[f64; 2]>> = state.positions[si].iter().zip(&drop.placed).enumerate()
         .map(|(i, (a, b))| walked_path([a[0], a[2]], [b[0], b[2]], drop.trails.get(i).filter(|t| t.len() >= 2)))
         .collect();
-    difficult_caps(state, si, terrain, &paths, seams.rules_epoch)
+    difficult_caps(state, si, &who, terrain, &paths, seams.rules_epoch)
 }
 
 /// GF Core Rules v3.6.1 p.2, Aircraft. Earlier recordings retain the ground checks on a placed flight.
@@ -1099,9 +1111,12 @@ fn exited_refusal(name: &str) -> String {
 
 /// The check of the placement an activation STEP carries: a move the move door landed may run `DOOR_BAND_SLACK_IN` past
 /// its band (the door's own trim and gate), so the step accepts exactly that - a landed move is never refused here. A
-/// player's drag reached the step through `check_move` first and is held to its tighter bound there.
+/// player's drag reached the step through `check_move` first and is held to its tighter bound there. Where the members move by their own
+/// rules, it measures the joined Heroes as that check does.
 pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
-    check_move_within(statics, state, state, si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
+    let each = drop.pose.is_none() && model_allowance::by_member(state, si, seams.rules_epoch);
+    let whole = each.then(|| with_heroes(state, si, drop.placed.len(), seams.rules_epoch)).flatten();
+    check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1194,7 +1209,17 @@ fn versatile_line(state: &State, si: usize, name: &str, inches: f64) -> LogLine 
 /// of the unit was allowed, `unpicked` the same without Versatile Reach. `passing`, set by the caller: the walk goes on from where it
 /// ends (a block turns there), so a Flying model does not come to rest.
 #[derive(Default)]
-pub(crate) struct Walk { pub used_in: Vec<f64>, pub difficult: bool, pub strode: bool, pub bands: Vec<(usize, f64)>, pub unpicked: Vec<(usize, f64)>, pub passing: bool }
+pub(crate) struct Walk {
+    pub used_in: Vec<f64>,
+    pub difficult: bool,
+    /// The members that only Strider keeps out of the cap.
+    pub strode: Vec<usize>,
+    /// Asked: the member each model belongs to (`model_allowance::owners`), empty where the unit's own rules hold for all.
+    pub who: Vec<usize>,
+    pub bands: Vec<(usize, f64)>,
+    pub unpicked: Vec<(usize, f64)>,
+    pub passing: bool,
+}
 
 /// Rules-must-log: from 199 Strider names itself when the furthest model walked past the cap it was spared.
 pub(crate) fn strider_line(state: &State, si: usize, name: &str, seams: Seams, strode: bool, x: f64, slack_in: f64) -> Option<LogLine> {
@@ -1217,8 +1242,10 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     let aircraft = aircraft_passage(state.aircraft[si], seams.rules_epoch);
     let mut flight_error = (aircraft && drop.mode != ADVANCE).then_some(AIRCRAFT_ADVANCE_ONLY);
     // The climbs the AI's move pays (GF p.11), in the trail's world frame.
-    let flying = state.profile(si).special_rules.iter().any(|r| r == "Flying");
-    let ledges = crate::mv::step::world_ledges_of(terrain, flying || aircraft, seams.rules_epoch);
+    let who = std::mem::take(&mut walk.who);
+    let flies: Vec<bool> = (0..start.len()).map(|i| has(state, who.get(i).copied().unwrap_or(si), "Flying")).collect();
+    let above: Vec<bool> = flies.iter().map(|f| *f || aircraft).collect();
+    let ledges_of = crate::mv::step::ledges_by_flight(terrain, &above, seams.rules_epoch);
     let (mut x, mut dropped, mut flown) = (0.0f64, 0.0f64, 0.0f64);
     let mut jump_lines: Vec<LogLine> = Vec::new();
     // Each model's path: its trail, else (R3: no chord bypass) the straight segment [start, end] once it moved past the
@@ -1226,6 +1253,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     let mut paths: Vec<Vec<[f64; 2]>> = Vec::with_capacity(start.len());
     for (i, (a, b)) in start.iter().zip(&drop.placed).enumerate() {
         let (a, b) = ([a[0], a[2]], [b[0], b[2]]);
+        let (flying, ledges) = (flies[i], &ledges_of[usize::from(above[i])]);
         let trail = drop.trails.get(i).filter(|t| t.len() >= 2);
         if trail.is_some_and(|t| inch(t[0], a) > 0.01 || inch(t[t.len() - 1], b) > hop_in.unwrap_or(0.0) + 0.01) {
             return Err("trail does not match the placed model".to_string());
@@ -1278,13 +1306,15 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
             floor_y.map_or(0.0, |y| terrain.slab_drops(&path, y).into_iter()
                 .filter(|d| d.dy_in > crate::mv::cost::CLIMB_FREE_IN + 1e-6 && d.dy_in <= crate::mv::cost::LEDGE_CLIMB_MAX_IN + 1e-3).map(|d| d.dy_in).sum())
         } else { 0.0 };
-        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, &ledges, seams.rules_epoch).0 });
+        walk.used_in.push((drop_in - slab_priced).max(0.0) + if path.is_empty() { inch(a, b) } else { crate::mv::step::trail_walk_in_epoch(&path, ledges, seams.rules_epoch).0 });
         x = x.max(walk.used_in[walk.used_in.len() - 1]);
         paths.push(path);
     }
-    walk.difficult = !aircraft && difficult_caps(state, si, terrain, &paths, seams.rules_epoch);
-    let strider = !flying && state.profile(si).special_rules.iter().any(|r| r == "Strider");
-    walk.strode = !aircraft && strider && meets_difficult(state, si, terrain, &paths, seams.rules_epoch);
+    walk.difficult = !aircraft && difficult_caps(state, si, &who, terrain, &paths, seams.rules_epoch);
+    let mut members = if who.is_empty() { vec![si] } else { who.clone() };
+    members.dedup();
+    walk.strode = members.into_iter().filter(|&u| !aircraft && !has(state, u, "Flying") && has(state, u, "Strider")
+        && meets_difficult(state, si, terrain, &paths, seams.rules_epoch, |i| who.get(i).is_none_or(|&m| m == u && walks(&paths[i])))).collect();
     Ok(Walked { x, dropped, flown, lines: jump_lines, flight_error })
 }
 
@@ -1312,6 +1342,7 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let hopped = state.teleport_used[si] || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
     let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
+    walk.who = model_allowance::owners(state, si, start.len(), seams.rules_epoch);
     let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(moved, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,
         Err(reason) => return Check::Refused { reason },
@@ -1334,6 +1365,8 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let judged: Vec<_> = walked.into_iter().map(|(who, model, x)| (x, limit(who, model))).collect();
     walk.bands = judged.iter().map(|(_, l)| (l.0, l.4)).collect();
     walk.unpicked = judged.iter().map(|(_, l)| (l.0, if l.3 { l.4 } else { l.4 - l.2 })).collect();
+    let strode: Vec<LogLine> = judged.iter().filter(|(_, l)| walk.strode.contains(&l.0)).filter_map(|(x, l)|
+        strider_line(state, si, &statics[state.roster.profile[l.0]].name, seams, l.4 > DIFFICULT_MOVE_CAP_IN, *x, slack_in)).collect();
     let (x, (who, a, vr_in, capped, y)) = judged.into_iter()
         .max_by(|p, q| (p.0 - p.1.4).total_cmp(&(q.0 - q.1.4))).expect("at least the unit itself");
     let name = &statics[state.roster.profile[who]].name;
@@ -1343,7 +1376,6 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let flying_line = (flown > 0.01).then(|| LogLine { rule: "flying", category: Category::Movement, side: state.player[si],
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
     let vr_line = ((drop.target.is_none() || drop.named) && vr_in > 0.0 && x > y - vr_in + slack_in).then(|| versatile_line(state, si, name, vr_in));
-    let strode = strider_line(state, si, name, seams, walk.strode && y > DIFFICULT_MOVE_CAP_IN, x, slack_in);
     let drop_line = drop_line.into_iter().chain(flying_line).chain(vr_line).chain(strode);
     if x <= y + slack_in {
         return Check::Ok { lines: drop_line.chain(jump_lines).collect() };
@@ -1951,11 +1983,11 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
         } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) || id.starts_with(TAG_TARGET) || id.starts_with(MIND_CONTROL)
-            || id.starts_with(VERSATILE_DEFENSE)
+            || id.starts_with(VERSATILE_DEFENSE) || (rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_PARRY_PICK) && id.starts_with("parry_pick:"))
             || (rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS) && id.starts_with("feat:"))
             || (recovering && *id == shaken::pivot_id(unit)) {
             free.retain(|w| w.1 != *id);
-            free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
+            free.push((i, id.clone(), (id.starts_with("parry_pick:") || !option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
             blast.retain(|w| w.1 != *id);
             blast.push((i, id.clone(), (!option.is_empty()).then(|| option.split(',').map(String::from).collect())));
@@ -2028,7 +2060,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             return ActStep::Refused { index: i, reason: format!("the open choice is {want}, not {id}") };
         }
         if option.is_empty() {
-            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new() };
+            return ActStep::NeedChoice { id: want, options, owner, wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new(), parry: None };
         }
         let model = if let Some(hero) = option.strip_prefix("hero:").filter(|_| listed).and_then(|k| state.roster.index.get(k)) {
             TakedownModel::Hero(*hero)
@@ -2080,6 +2112,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let reason = AIRCRAFT_ADVANCE_ONLY;
         if enforce { return ActStep::Refused { index: at_intent, reason: reason.into() }; }
         moved.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
+    }
+    // A Hold goes no further than the inches rolled for it; past them the unit had to declare the move.
+    if let (Way::Over, HOLD, Some(index), Some(si)) = (way, declared, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
+        let reason = format!("{name}: a Hold moves no further than the inches rolled for it");
+        if enforce { return ActStep::Refused { index, reason }; }
+        moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], text: reason, detail: None });
     }
     // a player's charge snaps with the inches it rolled, as a recorded act carries them
     let traced = (kind == CHARGE && paid_bounding_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: paid_bounding_in as i64 }]);
@@ -2235,7 +2273,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
     let free_choices = reached_free.take();
     enum Pending {
         Refuse(usize, String),
-        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing> },
+        Ask { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing>, parry: Option<crate::parry_choice::Question> },
     }
     let mut events: Vec<(usize, usize, Pending)> = Vec::new();
     for c in &int_choices {
@@ -2249,6 +2287,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                 owner: owner.clone(),
                 lines: c.lines.clone(),
                 landings: c.landings.clone(),
+                parry: None,
             }));
         }
     }
@@ -2266,6 +2305,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                 owner: owner.clone(),
                 lines: c.lines.clone(),
                 landings: c.landings.clone(),
+                parry: None,
             }));
         }
     }
@@ -2282,7 +2322,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else {
             ["strike", "hold"]
         }.map(String::from).to_vec();
-        events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options, owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone() }));
+        events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options, owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: None }));
     }
     // Step 29d: a free answer (`push_to:`) has no option list; a spot the core refuses is refused at its input with the reason.
     for c in &free_choices {
@@ -2291,7 +2331,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if let Some(why) = &c.bad {
             events.push((*at, c.order, Pending::Refuse(index, why.clone())));
         } else if c.answer.is_none() {
-            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone() }));
+            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: c.hints.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: c.parry.clone() }));
         }
     }
     for c in &blast_choices {
@@ -2301,7 +2341,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             let got = c.answer.as_ref().map(|a| a.join(",")).unwrap_or_default();
             events.push((*at, c.order, Pending::Refuse(index, format!("{got} is not an option of {} (options: {})", c.id, options.join(" | ")))));
         } else if c.answer.is_none() {
-            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: options.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone() }));
+            events.push((*at, c.order, Pending::Ask { id: c.id.clone(), options: options.clone(), owner: owner.clone(), lines: c.lines.clone(), landings: c.landings.clone(), parry: None }));
         }
     }
     events.sort_by_key(|(at, order, _)| (*at, *order));
@@ -2315,9 +2355,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         }
         return match ev {
             Pending::Refuse(index, reason) => ActStep::Refused { index, reason },
-            Pending::Ask { id, options, owner, lines, landings } => {
+            Pending::Ask { id, options, owner, lines, landings, parry } => {
                 let (wounds, deadly) = wound_choices.iter().find(|c| c.id == id).map_or((0, Vec::new()), |c| (c.wounds, c.deadly.clone()));
-                ActStep::NeedChoice { id, options, owner, wounds, deadly, lines: [moved, lines].concat(), landings }
+                ActStep::NeedChoice { id, options, owner, wounds, deadly, lines: [moved, lines].concat(), landings, parry }
             }
         };
     }
@@ -2342,6 +2382,10 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         if let Some(c) = free_choices.iter().find(|c| c.id.starts_with("feat:") && c.reached.is_none() && c.answer.is_some()) {
             let index = free.iter().find(|w| w.1 == c.id).map_or(0, |w| w.0);
             return ActStep::Refused { index, reason: format!("no Feat choice is open for {}", c.id) };
+        }
+        if let Some(c) = free_choices.iter().find(|c| c.id.starts_with("parry_pick:") && c.reached.is_none() && c.answer.is_some()) {
+            let index = free.iter().find(|w| w.1 == c.id).map_or(0, |w| w.0);
+            return ActStep::Refused { index, reason: format!("no Parry choice is open in this activation (got {})", c.id) };
         }
         if let Some(c) = wound_choices.iter().find(|c| c.reached.is_none() && c.answer.is_some()) {
             return ActStep::Refused { index: at_wound(&c.id), reason: format!("no wound allocation is open in this activation (got {})", c.id) };
@@ -2407,7 +2451,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
     if let [_, _, Input::Choice { id, option }] = t {
         if *id == die {
             return if option.is_empty() && crate::sim::reckless_die_asked(statics, state, si, seams) {
-                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new() }
+                ActStep::NeedChoice { id: die, options: vec!["roll".into(), "skip".into()], owner: state.roster.keys[si].clone(), wounds: 0, deadly: Vec::new(), lines: Vec::new(), landings: Vec::new(), parry: None }
             } else {
                 ActStep::Done { state: state.clone(), lines: Vec::new(), landings: Vec::new(), unported: Vec::new(), revived: Vec::new(), reanimation_skip: None, volley_fired: false, speed_move: None }
             };
@@ -2460,7 +2504,7 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         Step::Done((next, shot, reanimation_skip), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
-                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, deadly: Vec::new(), lines, landings },
+                ActStep::NeedChoice { id, options: hints, owner, wounds: 0, deadly: Vec::new(), lines, landings, parry: None },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
             _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived, reanimation_skip, volley_fired: false, speed_move: None },
