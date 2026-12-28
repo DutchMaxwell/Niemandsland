@@ -105,7 +105,9 @@ func _turn(count: int, direction: float) -> void:
 			camera.reset_physics_interpolation()
 			await Boot.settle(get_tree(), 2)
 			assert_float(manager.get_cursor_table_position().distance_to(target)).is_less(0.000005)
+			manager.begin_rotation_capture()
 			manager.step_regiment_cursor_rotation(0.016)
+			manager.commit_rotation_capture()
 			camera.global_position = saved
 			spec.trace = [tray.core_pose()]
 			assert_float(rad_to_deg(tray.global_rotation.y)).is_equal_approx(direction * 90, 0.01)
