@@ -82,7 +82,7 @@ fn follow(state: &State, u: usize, us: &UnitStatic, terrain: &Terrain, half_m: [
     let mut out = Preview { accepted: vec![], pose: from, target_pose: None, spent_in: 0., left_in: initial, spent_rad: 0., left_rad: turn, reason: None };
     let mut previous = None;
     let prefix = |mv: &BlockMove, prior: Option<BlockPath>| {
-        if prior.is_some_and(|p| !extends(p, mv.path)) { return Err(format!("{}: cannot change an earlier leg or pivot twice", us.name)); }
+        if prior.is_some_and(|p| !extends(p, mv.path)) { return Err(format!("{}: cannot change an earlier leg or pivot twice. Undo the last move first.", us.name)); }
         Ok(())
     };
     let accept = |out: &mut Preview, mv: &BlockMove, searched: bool| -> Result<(), String> {
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(go(&[end]).reason, None);
         assert_eq!(go(&[first]).reason, None);
         let back = go(&[first, end]);
-        assert!(back.reason.is_some(), "the second pivot was lost");
+        assert!(back.reason.as_deref().unwrap().ends_with("Undo the last move first."));
         assert_eq!(back.accepted, vec![first]);
         assert_eq!(back.left_rad, 0.);
     }

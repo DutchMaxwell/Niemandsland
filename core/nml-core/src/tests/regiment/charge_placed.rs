@@ -138,7 +138,7 @@ fn a_pose_within_the_tolerance_stands_exactly_on_the_end() {
 fn a_drop_short_of_every_end_is_refused_with_its_reason() {
     let st = duel(10, 5, [0.0, 6.0], 180.0);
     assert_eq!(refused(charge(&st, Some(([0.0, FRONT_Z + 0.5 * IN2M], 180.0)))),
-        "Block: a charge ends in contact, as many models as the block can bring there");
+        "Block: a charge ends in contact. 0 of 5 models in contact. Move 0.5\" closer.");
 }
 
 /// Flush on the front but with fewer models than the block can bring there: not as good, refused.
@@ -146,7 +146,7 @@ fn a_drop_short_of_every_end_is_refused_with_its_reason() {
 fn a_drop_with_fewer_models_in_contact_is_refused() {
     let st = duel(10, 5, [0.0, 6.0], 180.0);
     assert_eq!(refused(charge(&st, Some(([3.0 * BASE_M, FRONT_Z], 180.0)))),
-        "Block: a charge ends in contact, as many models as the block can bring there");
+        "Block: a charge ends in contact. 2 of 5 models in contact. Slide along the edge to reach more models.");
 }
 
 /// The computer's charge and a player's drop on the same end leave the same table.
@@ -171,7 +171,7 @@ fn a_drop_beside_the_last_place_with_every_model_takes_it() {
     let (after, _) = done(charge(&st, Some(([edge + 0.04 * IN2M, FRONT_Z], 180.0))));
     stands(&after, 0, [edge, FRONT_Z], 180.0);
     assert_eq!(refused(charge(&st, Some(([edge + 0.11 * IN2M, FRONT_Z], 180.0)))),
-        "Block: a charge ends in contact, as many models as the block can bring there");
+        "Block: a charge ends in contact. 2 of 3 models in contact. Slide along the edge to reach more models.");
 }
 
 /// RG-16c: two thin walls, each with a gap a hair wider than one base, that only a way on one slope passes. The search
@@ -216,7 +216,7 @@ fn charge_after_a_pickup_must_match_the_unrestricted_contact() {
     // The sampled pivot fixes a way with three models in contact. A free approach brings five.
     let pickup = Pose { centre: [5. * IN2M, 0., 7. * IN2M], facing_rad: 199.9391084_f64.to_radians() };
     let hit = preview(&st, 0, &statics, &terrain, [0.9144, 0.6096], Mode::Charge, 0., &[pickup], Some(1), seams).unwrap();
-    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact, as many models as the block can bring there"));
+    assert_eq!(hit.reason.as_deref(), Some("Block: a charge ends in contact. 3 of 5 models in contact. Slide along the edge to reach more models."));
     assert_eq!(hit.accepted, [pickup]);
     assert_eq!(hit.pose, pickup);
     assert!(hit.target_pose.is_none());

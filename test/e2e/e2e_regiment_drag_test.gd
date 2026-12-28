@@ -106,7 +106,8 @@ func _drag(
 	turn := false,
 	selection: Array = [],
 	preview_in := -1.0,
-	hold_turn := false
+	hold_turn := false,
+	detour := false
 ) -> void:
 	var camera: Camera3D = _main.get_viewport().get_camera_3d()
 	var pick: Node3D = UnitUtils.get_game_unit(tray).models[0].node
@@ -137,6 +138,11 @@ func _drag(
 	assert_array(manager.get_selected_objects()).is_equal(
 		[tray] if selection.is_empty() else selection
 	)
+	if detour:
+		var via := camera.unproject_position(pick.global_position + Vector3.RIGHT * 3.0 * INCH_M)
+		Boot.motion_canvas(viewport, via, via - at)
+		await Boot.settle(get_tree(), 2)
+		at = via
 	Boot.motion_canvas(viewport, to, to - at)
 	if turn:
 		manager.step_regiment_cursor_rotation(0.1)
@@ -793,6 +799,26 @@ func test_drop_advance_keeps_separation_and_restores_the_last_good_place() -> vo
 	await _drag(tray, tray.facing_dir() * (3.5 * INCH_M))
 	_same(tray, legal)
 	_walked(tray, start, 2.0)
+
+
+func test_charge_logs_the_walk_without_the_mouse_detour() -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222)
+	var tray := blocks[0]
+	var start := tray.global_position
+	await _drag(tray, tray.facing_dir() * (4.0 * INCH_M), false, [], -1.0, false, true)
+	_walked(tray, start, 4.0)
+	_preview(tray, 1, 4.0)
+	assert_bool(_logged('moves 4"')).is_true()
+	assert_bool(_logged('moves 8"')).is_false()
+
+
+func test_charge_sideways_says_how_to_turn() -> void:
+	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE, 222)
+	var tray := blocks[0]
+	var start := tray.global_transform
+	await _drag(tray, tray.facing_dir().rotated(Vector3.UP, PI / 6) * (4.0 * INCH_M))
+	_same(tray, start)
+	assert_bool(_logged("Charge moves ahead only. Turn with R first")).is_true()
 
 
 func test_drop_charge_reaches_the_chosen_front() -> void:

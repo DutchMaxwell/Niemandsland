@@ -14818,6 +14818,8 @@ func _on_battle_log_dropped(moves: Array) -> void:
 		# back to the straight from→to only for a mover with no recorded path. The climb
 		# (GF p.11) travels with whichever move set the max, so the two stay paired.
 		var mv_in: float = float(mv.get("arc_in", mv.get("inches", 0.0)))
+		if node is RegimentTray and node.path_preview.get("ok", false):
+			mv_in = float(node.path_preview.spent_in)
 		if mv_in >= float(e["max_in"]):
 			e["max_in"] = mv_in
 			e["climb_in"] = float(mv.get("climb_in", 0.0))
