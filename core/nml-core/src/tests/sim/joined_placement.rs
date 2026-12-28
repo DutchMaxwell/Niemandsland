@@ -1,0 +1,173 @@
+//! Teleport and Ethereal in a joined unit (army books v3.6.1; GF / AoF Core Rules v3.6.1 p. 2, Hero): only the members that have the rule are
+//! placed, each inside its own reach, on nobody's base and with the unit together at the end. One epoch below the squad took its Hero along.
+use super::joined_allowance::seams;
+use super::joined_charge::facing;
+use super::lent_moves::open_ground;
+use super::*;
+use crate::activation::{check_move, delta_of, step_activation, ActStep, Check, Drop, Input};
+use crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES as NEW;
+use crate::unit::{teleport_rule_name, TeleportSpec};
+
+/// The squad's two models stand at 0 and -2.1 inches, the Hero at 2.1; `[squad, Hero]` with their placement rule, "" = none.
+fn unit(rules: [&str; 2], epoch: u32) -> (State, Vec<UnitStatic>) {
+    let (st, mut statics) = facing(&[], &[], 0, 30.0, epoch);
+    for (u, rule) in rules.into_iter().enumerate() {
+        statics[u].teleport = (!rule.is_empty()).then(|| TeleportSpec { name: rule.into(), standalone_reposition: rule != "Teleport" });
+    }
+    statics.iter_mut().for_each(|s| s.rules_epoch = epoch);
+    (st, statics)
+}
+
+/// The rule for the squad (0) or the Hero (1) alone.
+fn of(bearer: usize, rule: &'static str) -> [&'static str; 2] { if bearer == 0 { [rule, ""] } else { ["", rule] } }
+
+fn centre(st: &State, u: usize) -> [f64; 2] { let c = geom::centre(&st.positions[u]); [f64::from(c[0]) / IN2M, f64::from(c[2]) / IN2M] }
+
+/// One activation of `kind` in which the player sets the members `who` (none named = everybody who may) down `d` inches on, measured from `from`.
+fn set_down((st, statics): &(State, Vec<UnitStatic>), kind: i64, from: usize, d: [f64; 2], who: &[&str], epoch: u32) -> (State, Vec<String>) {
+    let c = centre(st, from);
+    let space = Input::TeleportSpace { from: [(c[0] * IN2M) as f32, 0.0, (c[1] * IN2M) as f32], table: Default::default(), who: who.iter().map(|k| k.to_string()).collect() };
+    let to = Some([(c[0] + d[0]) * IN2M, (c[1] + d[1]) * IN2M]);
+    let intent = Input::Intent { kind, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: to };
+    match step_activation(statics, st, "a", &open_ground(), seams(epoch), &[Input::Begin, space, intent], true) {
+        ActStep::Done { state, lines, .. } => (state, lines.into_iter().filter(|l| l.rule == "teleport").map(|l| l.text).collect()),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// How far the squad and the Hero went.
+fn went(st: &State, after: &State) -> [f64; 2] {
+    [0, 1].map(|u| { let (a, b) = (centre(st, u), centre(after, u)); ((b[0] - a[0]).hypot(b[1] - a[1]) * 100.0).round() / 100.0 })
+}
+
+/// Whom the table is told to mark as placed.
+fn marked(st: &State, after: &State) -> Vec<String> { delta_of(st, after).into_iter().filter(|d| d.teleport_used).map(|d| d.key).collect() }
+
+/// Beside those who stay, `aside` inches off: the Hero comes `back` inches towards the squad, the squad towards him.
+fn beside(bearer: usize, aside: f64, back: f64) -> [f64; 2] { [aside, if bearer == 0 { back } else { -back }] }
+
+#[test]
+fn only_the_bearer_is_set_down() {
+    for (rule, system, faction) in [("Teleport", "gf", "daemons_of_change"), ("Ethereal", "aof", "ghostly_undead")] {
+        let mut reg = crate::rules::Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let mut printed = four_unit_line().profiles.list[0].clone();
+        (printed.game_system, printed.faction_folder, printed.special_rules) = (system.into(), faction.into(), vec![rule.into()]);
+        assert_eq!(teleport_rule_name(&mut reg, &printed, NEW), rule, "{faction} prints it");
+        for bearer in [0, 1] {
+            let (key, d) = (["a", "ah"][bearer], beside(bearer, 2.4, 0.5));
+            let on = unit(of(bearer, rule), NEW);
+            let (after, lines) = set_down(&on, ADVANCE, bearer, d, &[], NEW);
+            let mut far = [0.0; 2];
+            far[bearer] = 2.45;
+            assert_eq!((went(&on.0, &after), marked(&on.0, &after)), (far, vec![key.to_string()]), "{rule} of {key}: {lines:?}");
+            assert!(lines.len() == 1 && lines[0].starts_with(&format!("{key}: {rule} repositions within")), "{lines:?}");
+            // one epoch below the squad's rule took everybody along, and the Hero's own gave nothing
+            let old = unit(of(bearer, rule), NEW - 1);
+            let (after, _) = set_down(&old, ADVANCE, bearer, d, &[], NEW - 1);
+            assert_eq!((went(&old.0, &after), marked(&old.0, &after)), if bearer == 0 { ([2.45; 2], vec!["a".to_string()]) } else { ([0.0; 2], vec![]) });
+        }
+        let on = unit([rule; 2], NEW);
+        let (after, lines) = set_down(&on, ADVANCE, 0, [2.9, 0.0], &[], NEW);
+        assert_eq!((went(&on.0, &after), marked(&on.0, &after), lines.len()), ([2.9; 2], vec!["a".to_string(), "ah".to_string()], 2), "both: {lines:?}");
+    }
+}
+
+/// Teleport reaches three inches with an Advance and six with a Rush, Ethereal always six, also on a Hold; Teleport gives nothing on a Hold.
+#[test]
+fn each_bearer_has_the_reach_of_its_rule() {
+    for bearer in [0, 1] {
+        // round the others to their far side, and a little further
+        let far = |aside: f64| set_down_far(bearer, aside);
+        for (rule, kind, d, lands) in [("Teleport", ADVANCE, beside(bearer, 2.4, 0.5), true), ("Teleport", ADVANCE, far(2.4), false), ("Teleport", RUSH, far(2.4), true),
+            ("Teleport", HOLD, beside(bearer, 2.4, 0.5), false), ("Ethereal", HOLD, far(2.4), true), ("Ethereal", ADVANCE, far(2.4), true)] {
+            let on = unit(of(bearer, rule), NEW);
+            let (after, lines) = set_down(&on, kind, bearer, d, &[], NEW);
+            assert_eq!(went(&on.0, &after)[bearer] > 0.0, lands, "{rule} of {bearer}, action {kind}, {d:?}: {lines:?}");
+            assert_eq!(went(&on.0, &after)[1 - bearer], 0.0, "the other stays");
+        }
+        // who was placed on a Hold has not moved
+        let on = unit(of(bearer, "Ethereal"), NEW);
+        let (placed, _) = set_down(&on, HOLD, bearer, far(2.4), &[], NEW);
+        assert_eq!(placed.moved_round, on.0.moved_round, "a placement is no move");
+        // together they go as far as the shorter reach
+        let on = unit(if bearer == 0 { ["Teleport", "Ethereal"] } else { ["Ethereal", "Teleport"] }, NEW);
+        assert_eq!([2.9, 3.1].map(|x| went(&on.0, &set_down(&on, ADVANCE, 0, [x, 0.0], &[], NEW).0)), [[2.9; 2], [0.0; 2]]);
+    }
+}
+
+/// 5.3 inches: past the others and beside the one at their far end.
+fn set_down_far(bearer: usize, aside: f64) -> [f64; 2] { beside(bearer, aside, 4.7) }
+
+#[test]
+fn nobody_lands_on_the_others_or_leaves_them() {
+    for bearer in [0, 1] {
+        for (d, why) in [(beside(bearer, 0.5, 1.0), "a base"), (beside(bearer, 5.0, 0.0), "too far off")] {
+            let on = unit(of(bearer, "Ethereal"), NEW);
+            let (after, lines) = set_down(&on, ADVANCE, bearer, d, &[], NEW);
+            assert_eq!((went(&on.0, &after), marked(&on.0, &after)), ([0.0; 2], vec![]), "{why}");
+            assert!(lines.len() == 1 && lines[0].ends_with("keeps its position - the unit would not stand together there"), "{why}: {lines:?}");
+        }
+    }
+}
+
+/// The player names those who go; one who does not have the rule is not placed by being named.
+#[test]
+fn the_player_names_who_goes() {
+    for (rules, who, goes) in [(["Ethereal"; 2], vec!["ah"], [false, true]), (["Ethereal"; 2], vec!["a"], [true, false]), (["Ethereal"; 2], vec!["a", "ah"], [true; 2]),
+        (["Ethereal", ""], vec!["ah"], [false; 2]), (["", "Ethereal"], vec!["ah"], [false, true])] {
+        let on = unit(rules, NEW);
+        let from = usize::from(!goes[0]);
+        let d = if goes == [true; 2] { [2.4, 0.5] } else { beside(from, 2.4, 0.5) };
+        let (after, lines) = set_down(&on, ADVANCE, from, d, &who, NEW);
+        assert_eq!(went(&on.0, &after).map(|x| x > 0.0), goes, "{rules:?}, named {who:?}: {lines:?}");
+    }
+}
+
+/// The mark of the last activation is gone at the start of the next one, the Hero's too.
+#[test]
+fn a_new_activation_opens_the_placement_again() {
+    let (mut st, statics) = unit(["Ethereal"; 2], NEW);
+    (st.teleport_used[0], st.teleport_used[1]) = (true, true);
+    let intent = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
+    let ActStep::Done { state, .. } = step_activation(&statics, &st, "a", &open_ground(), seams(NEW), &[Input::Begin, intent], true) else { panic!("done") };
+    assert_eq!((state.teleport_used[0], state.teleport_used[1]), (false, false));
+}
+
+/// A drop after a placement: the trail of the one who was placed ends where his walk ended, up to his reach before him; nobody else's may.
+#[test]
+fn only_the_placed_member_stands_off_his_trail() {
+    for (epoch, placed, off, ok) in [(NEW, 1, 1, true), (NEW, 1, 0, false), (NEW, 0, 0, true), (NEW, 0, 1, false), (NEW - 1, 0, 1, true), (NEW - 1, 0, 0, true)] {
+        let (mut st, statics) = unit(["Ethereal"; 2], epoch);
+        st.teleport_used[placed] = true;
+        let (mut at, mut trails) = (Vec::new(), Vec::new());
+        for u in [0, 1] {
+            for p in &st.positions[u] {
+                let hop = if u == off { 1.0 } else { 0.0 };
+                at.push([p[0] + (4.0 + hop) * IN2M, p[1], p[2]]);
+                trails.push(vec![[p[0], p[2]], [p[0] + 4.0 * IN2M, p[2]]]);
+            }
+        }
+        let answer = check_move(&statics, &st, 0, seams(epoch), &open_ground(), &Drop { mode: ADVANCE, placed: at, trails, ..Default::default() }, true);
+        assert_eq!(matches!(answer, Check::Ok { .. }), ok, "at {epoch}, {placed} was placed, {off} stands off: {answer:?}");
+    }
+}
+
+/// The computer is offered the placement of a Hero who alone has the rule, beside his squad, and takes it.
+#[test]
+fn the_computer_places_the_hero_alone() {
+    for (epoch, rules, offered) in [(NEW, ["", "Ethereal"], true), (NEW - 1, ["", "Ethereal"], false), (NEW, ["", "Teleport"], false), (NEW, ["", ""], false)] {
+        let (mut st, statics) = unit(rules, epoch);
+        // the marker lies ten inches off, past the squad: six inches on he stands beside its last model
+        st.objectives = vec![crate::state::Objective { pos: [4.55 * IN2M, 0.0, -6.8 * IN2M], owner: 0 }];
+        let menu = crate::menu::candidates(&st, &open_ground(), &statics, 0);
+        let placing: Vec<_> = menu.iter().filter(|c| c.kind == REPOSITION).collect();
+        assert_eq!(placing.len(), usize::from(offered), "{rules:?} at {epoch}");
+        if !offered { continue; }
+        let mut action = buff_action(None);
+        action.kind = REPOSITION;
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &open_ground(), seams(epoch), &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+        let far = went(&st, &after);
+        assert!(far[0] == 0.0 && far[1] > 5.9, "{far:?} {:?}", shot.log);
+        assert!(crate::mv::step::MoveRules { rules_epoch: epoch }.unit_coherent_now(&after, &open_ground(), 0, true));
+    }
+}

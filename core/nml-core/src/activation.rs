@@ -39,7 +39,7 @@ pub enum Input {
     /// `teleport` = optional Teleport / Ethereal landing centroid `[x, z]` (world metres) decided by the AI planner.
     Intent { kind: i64, shoot: Option<String>, split: Option<Vec<SplitShot>>, charge: Option<String>, no_step: bool, no_defender_step: bool, teleport: Option<[f64; 2]> },
     /// The original footprint, exclusions and origin for a live proposal. Absent for recorded centroids.
-    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance },
+    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance, who: Vec<String> },
     /// One thrown face group, in the order the core asked for them.
     Faces(Vec<u8>),
     /// The unit's model positions after a drag (`at`) and each model's walked path this
@@ -1218,6 +1218,8 @@ pub(crate) struct Walk {
     pub strode: Vec<usize>,
     /// Asked: the member each model belongs to (`model_allowance::owners`), empty where the unit's own rules hold for all.
     pub who: Vec<usize>,
+    /// Asked: how far each model was placed on beyond its trail, in inches at most; empty where `hop_in` holds for all.
+    pub hops: Vec<f64>,
     pub bands: Vec<(usize, f64)>,
     pub unpicked: Vec<(usize, f64)>,
     pub passing: bool,
@@ -1257,7 +1259,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
         let (a, b) = ([a[0], a[2]], [b[0], b[2]]);
         let (flying, ledges) = (flies[i], &ledges_of[usize::from(above[i])]);
         let trail = drop.trails.get(i).filter(|t| t.len() >= 2);
-        if trail.is_some_and(|t| inch(t[0], a) > 0.01 || inch(t[t.len() - 1], b) > hop_in.unwrap_or(0.0) + 0.01) {
+        if trail.is_some_and(|t| inch(t[0], a) > 0.01 || inch(t[t.len() - 1], b) > walk.hops.get(i).copied().or(hop_in).unwrap_or(0.0) + 0.01) {
             return Err("trail does not match the placed model".to_string());
         }
         let path = walked_path(a, b, trail);
@@ -1345,6 +1347,11 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, drop.mode == RUSH));
     walk.who = model_allowance::owners(state, si, start.len(), seams.rules_epoch);
+    if crate::start_rolls::asks_each(state, si, seams.rules_epoch) {
+        let own = crate::placement::bearers(statics, state, si, drop.mode, seams);
+        let hop = |u: &usize| own.iter().find(|b| b.0 == *u && state.teleport_used[*u]).map_or(0.0, |b| b.1);
+        walk.hops = walk.who.iter().map(hop).collect();
+    }
     let Walked { x, dropped, flown, lines: mut jump_lines, flight_error } = match walk_models(moved, si, name, hop_in, seams, terrain, drop, walk) {
         Ok(walked) => walked,
         Err(reason) => return Check::Refused { reason },
@@ -2154,9 +2161,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = placed_state(state, si, p, seams);
                 // Only live placement brings landing geometry. Check contact after the same validated jump as combat.
-                if let (false, Some(Input::TeleportSpace { from, table })) = (paid_beats, t.get(at_intent - 1)) {
+                if let (false, Some(Input::TeleportSpace { from, table, who })) = (paid_beats, t.get(at_intent - 1)) {
                     let mut tray = Tray::supplied(Vec::new());
-                    tray.teleport_space(*from, table);
+                    tray.teleport_space(*from, table, who);
                     crate::sim::teleport_beat(statics, &mut trial, si, &action, seams, Some(&mut (&mut tray, &mut crate::dice::ShootResult::default())), Cover::Board(terrain));
                 }
                 let target = crate::sim::charge_target_unit(&trial, tid, seams);
@@ -2220,8 +2227,8 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     tray.place_pose(pose);
                 }
             }
-            if let Some(Input::TeleportSpace { from, table }) = t.get(at_intent - 1) {
-                tray.teleport_space(*from, table);
+            if let Some(Input::TeleportSpace { from, table, who }) = t.get(at_intent - 1) {
+                tray.teleport_space(*from, table, who);
             }
             tray.pay(paid_start, paid_beats, paid_surprise, paid_pre_melee);
             tray.stop_after_casts(casts_alone);
@@ -2854,7 +2861,8 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
         let stamps_changed = stamps_of(before, u) != stamps_of(after, u);
         let pools_changed = pools_of(before, u) != pools_of(after, u);
         let beat_buffs_left = beat_buffs_left_of(after, u);
-        let teleport_used = after.beat_teleported == Some(u);
+        // the beat marks each member it placed, in a unit placed as a whole the unit itself
+        let teleport_used = after.beat_teleported == Some(after.attached_to[u].unwrap_or(u)) && after.teleport_used[u];
         let offered: Vec<_> = after.step_offered.iter().filter(|o| o.0 == u && o.2).map(|(_, r, _)| (r.name.to_string(), r.scope.to_string())).collect();
         if b != a || before.regiment.get(u) != after.regiment.get(u) || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
             || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u] || before.lends[u] != after.lends[u]
