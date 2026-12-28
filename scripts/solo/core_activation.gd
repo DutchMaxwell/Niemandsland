@@ -579,10 +579,17 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	if core != null:   # EPOCH_130_SPEED_FEAT_FAMILY: a person's seat gets no endgame Speed Feat auto-spend on the step doors
 		core.set_human_seats(human_seats(main))
 	var stamp := Callable()
+	var start := {}
 	if at_start != null:
+		var block := _ai_block(sc, at_start) if ai else {}
+		start = _start_spots(main, at_start, ai) if block.is_empty() else block.starts
 		stamp = func(plain: Dictionary) -> void:
-			_put_on(plain, at_start, _start_spots(main, at_start, ai))
-	var h := _capture_standing_on(sc, _start_spots(main, at_start, ai) if has_instinctive(at_start) else {}, stamp, viewer)
+			_put_on(plain, at_start, start)
+			if not block.is_empty() and plain.units.has(at_start.unit_id):
+				var row: Dictionary = plain.units[at_start.unit_id]
+				row.facing = block.before.facing
+				row.anchor = BattleSim._plain_vec3(block.before.anchor)
+	var h := _capture_standing_on(sc, start if has_instinctive(at_start) else {}, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
 		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
 	return h
@@ -2516,6 +2523,13 @@ static func _capture_standing_on(sc: SoloController, start: Dictionary, stamp :=
 	return h
 
 
+## Only the acting regiment can replay this move. The paid trails can start after a free turn.
+static func _ai_block(sc, unit: GameUnit) -> Dictionary:
+	if sc is SoloController and sc.last_move_block.get("unit") == unit:
+		return sc.last_move_block
+	return {}
+
+
 ## {model: where its last move started}.
 static func _path_starts(sc: SoloController) -> Dictionary:
 	var start := {}
@@ -2902,7 +2916,11 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	# core's move check has to know them
 	if float(report.get("bounding_in", 0.0)) > 0.0:
 		paid_entry["bounding_in"] = float(report["bounding_in"])
-	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}]
+	var placed := {"t": "placed", "positions": at, "trails": trails}
+	var block := _ai_block(main.solo_controller, unit)
+	if not block.is_empty():
+		placed["pose"] = block.pose
+	var tape := [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [placed]
 	if intent.has("teleport") and report.has("teleport_space"):
 		tape.append(report["teleport_space"])
 	tape.append(intent)
@@ -3832,9 +3850,20 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance, bool(answer["lethal"]))
 	main.opr_army_manager.apply_regiment_wounds(reg, int(answer["final_taken"]), _regiment_picks(gu, by_slot, core_w), true, said, true)
 	main._core_said_losses = false
+	var lost := 0
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
 			done["%s:r%d" % [key, i]] = alive[i]
+			lost += 1
+	# A Dangerous step may only announce wounds. The pool parks no individual
+	# models, so the usual model death signal cannot report these casualties.
+	if lost > 0 and not bool(entry.get("loss_line", false)):
+		var left := SoloController.combined_alive(gu)
+		var line := "%s destroyed" % gu.get_name()
+		if left > 0:
+			line = "%s loses %s (%d/%d)" % [gu.get_name(), "a model" if lost == 1 else "%d models" % lost,
+				left, SoloController.combined_total(gu)]
+		main._log_rule_event(BattleLog.Category.COMBAT, line, main._solo_is_ai_unit(gu))
 
 
 ## The core's picks on a regiment (a Takedown's model, AoF:R 3.5.1 p.16): walking the models back to front, the pool's own
@@ -3978,10 +4007,11 @@ static func _break_key(e: Dictionary) -> String:
 
 static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Array, illegal: Array = []) -> void:
 	var at: Array = d.get("positions", [])
-	if at.is_empty():
+	var pose: Dictionary = d.get("pose", {})
+	if at.is_empty() and pose.is_empty():
 		return
 	var alive: Array = _models_by_slot(start_models, gu).filter(func(m: ModelInstance) -> bool: return m.is_alive)
-	if alive.size() != at.size():
+	if not at.is_empty() and alive.size() != at.size():
 		push_error("CoreActivation.land_delta: %s moved %d models in the core, the table holds %d" % [gu.get_name(), at.size(), alive.size()])
 		return
 	var models: Array = []
@@ -4000,13 +4030,24 @@ static func _land_positions(main, gu: GameUnit, d: Dictionary, start_models: Arr
 		models.append(m)
 		to.append(p)
 	if models.is_empty():
-		return
+		# A pivot can change the front without moving a base. Skip poses already landed per step.
+		if pose.is_empty() or main.solo_controller._preview_depth > 0:
+			return
+		var reg: Regiment = main.opr_army_manager.regiments.get(gu.unit_id)
+		if reg == null or not is_instance_valid(reg.tray):
+			return
+		var held := (reg.tray as RegimentTray).core_pose()
+		if is_zero_approx(angle_difference(held.facing, pose.facing)) and held.anchor.is_equal_approx(pose.anchor):
+			return
 	var why := PackedStringArray()
 	for e in illegal:
 		if str(e.get("unit", "")) == str(d["unit"]) and not why.has(str(e.get("kind", ""))):
 			why.append(str(e.get("kind", "")))
 	if why.is_empty() or _charge_landing:
-		main.solo_controller._apply_model_positions(models, to)
+		if models.is_empty():
+			RegimentTray.stand_at_core_pose(alive, pose, main.solo_controller.network_manager)
+			return
+		main.solo_controller._apply_model_positions(models, to, [], pose)
 		if why.is_empty() and _beat_actor != null and gu != _beat_actor \
 				and not _beat_actor.get_attached_heroes().has(gu) \
 				and int(gu.unit_properties.get("player_id", -1)) == int(_beat_actor.unit_properties.get("player_id", -2)):
@@ -6385,6 +6426,13 @@ static func land_move(sc: SoloController, unit: GameUnit, r: Dictionary, band_in
 		ends.append(r["units"][id[0]][int(id[1])])
 	sc.last_flow_order = []
 	sc.last_move_paths = []
+	if r.has("pose") and sc._preview_depth == 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_BLOCK_MOVE:
+		var reg := _regiment_of(unit)
+		if reg != null:
+			var starts := {}
+			for model: ModelInstance in models:
+				starts[model] = model.node.global_position
+			sc.last_move_block = {"unit": unit, "starts": starts, "before": (reg.tray as RegimentTray).core_pose(), "pose": r.pose}
 	sc.last_core_snap_in = 0.0
 	sc.last_charge_close_in = int(r.get("close_in", 0))
 	var n: Dictionary = r["notes"]
@@ -8036,7 +8084,10 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 		for i in range(printed, (r.get("lines", []) as Array).size()):
 			var line: Dictionary = r["lines"][i]
 			var text := str(line["text"]).replace("{cite}", cite)
-			if str(line.get("rule", "")) in ["dangerous", "dangerous_wounds", "morale", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
+			# The core's chain casualty report uses the shoot log category even for terrain.
+			var pooled_loss: bool = is_dangerous and str(line.get("rule", "")) == "shoot" \
+				and main.opr_army_manager.regiments.has(unit.unit_id)
+			if pooled_loss or str(line.get("rule", "")) in ["dangerous", "dangerous_wounds", "morale", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
 				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, (r.get("lines", []) as Array).size())
