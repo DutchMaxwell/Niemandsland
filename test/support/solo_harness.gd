@@ -300,7 +300,7 @@ static func tutorial_finished(main: Node, completed := true) -> void:
 
 ## A file picked in the in-game Load dialog, as its `file_selected` signal runs it.
 static func load_file(main: Node, path: String) -> void:
-	await main._on_load_file_selected(path)
+	await preload("res://test/support/host_seat_facade.gd").load_file(main, path)
 
 
 static func finish_load(main: Node, object_count := 0) -> void:

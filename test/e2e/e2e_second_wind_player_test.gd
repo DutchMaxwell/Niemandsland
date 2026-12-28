@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ## the battle log, the round end. Constructed: the units (an army import needs the network).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const AutosaveRecorder := preload("res://test/support/autosave_recorder.gd")
 
 const P1_LINE := Vector3(-0.30, 0.0, 0.20)
 const P2_LINE := Vector3(0.30, 0.0, -0.20)
@@ -146,6 +147,25 @@ func test_two_players_at_one_table_are_asked_before_the_round_closes(timeout := 
 	assert_bool(carrier.is_activated).override_failure_message("the carrier is still spent").is_false()
 	assert_int(_main.opr_army_manager.current_round).override_failure_message("the round closed").is_equal(1)
 	assert_int(RoundHarness.hotseat_side_on_turn(_main)).override_failure_message("the turn did not go to the carrier's side").is_equal(1)
+
+
+## The last End is made and Second Wind is still offered: an autosave that is due now is written once that is answered.
+func test_an_autosave_waits_for_the_answer(timeout := 120000) -> void:
+	_table([])
+	var carrier := _carrier(1, "Missionary", P1_LINE)
+	_unit(2, "Grenzer", P2_LINE).is_activated = true
+	var saves := AutosaveRecorder.attach(_main, func() -> bool: return carrier.is_activated)
+	_main.hotseat_record_activation(1)
+	var card: PromptCard = await _wait_for_card()
+	assert_object(card).override_failure_message("fixture: nobody is asked:\n" + _log_text()).is_not_null()
+	if card == null:
+		return
+	saves.tick()
+	await _runner.simulate_frames(5)
+	assert_array(saves.written).override_failure_message("written under the open question").is_empty()
+	_press_unit(card, "Missionary")
+	await _runner.simulate_frames(10)
+	assert_array(saves.written).override_failure_message("not once, or before the second activation was given").is_equal([false])
 
 
 ## The ids on the ring the player gets when they select `unit` and open it.

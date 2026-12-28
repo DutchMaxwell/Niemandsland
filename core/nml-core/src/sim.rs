@@ -15054,6 +15054,14 @@ fn speed_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain
     crate::model_allowance::members(state, e, rules_epoch).into_iter().map(of).max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0))).unwrap_or(of(e))
 }
 
+/// Inventory T06: how far enemy `e` goes before it shoots. From `PENDING_EPOCH_CHARGE_COUNT` with the inches its own ground gives it, in one
+/// piece as far as the slowest member may.
+fn reply_advance_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, e: usize) -> f64 {
+    let epoch = statics.get(state.roster.profile[e]).map_or(0, |s| s.rules_epoch);
+    if !rule_on(epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT) { return live_bands_of(statics, state, e).0; }
+    crate::model_allowance::members(state, e, epoch).into_iter().map(|m| landing_in(statics, state, board, m, (ADVANCE, None), epoch)).fold(f64::INFINITY, f64::min)
+}
+
 /// E[max(0, w - X)] for X ~ Poisson(lambda): the wounds a unit of `w` keeps standing against an
 /// expected `lambda` unsaved wounds, as a probability tail instead of `max(0, w - lambda)`.
 fn expected_remaining(w: f64, lambda: f64) -> f64 {
@@ -15081,7 +15089,7 @@ pub fn reply_threat_with(statics: &[UnitStatic], state: &State, player: i64, v2:
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ReplyOpts<'a> {
     pub v2: bool,
-    /// The ground the enemies stand on, for a joined unit whose members move by their own rules (`gate::own_charge_in`).
+    /// The ground the enemies stand on, for the inches it gives them (`gate::own_charge_in`, `reply_advance_in`).
     pub board: Option<&'a Terrain>,
     /// Inventory C01: the enemy's volley distance is the base-edge gap (`range_gap_in`).
     pub range_edge: bool,
@@ -15208,7 +15216,7 @@ fn reply_threat_core_with(
             } else {
                 (d, REPLY_CHARGE_IN)
             };
-            let adv_in = if o.by_speed { live_bands_of(statics, state, e).0 } else { REPLY_ADVANCE_IN };
+            let adv_in = if o.by_speed { reply_advance_in(statics, state, o.board, e) } else { REPLY_ADVANCE_IN };
             let chargeable = !(o.by_speed && state.aircraft[m]);
             if v2 && movable && chargeable && charge_gap <= charge_reach {
                 ev = ev.max(melee_threat_at_epoch(statics, state, e, m, rules_epoch));
@@ -16051,8 +16059,13 @@ pub fn live_bands_of(statics: &[UnitStatic], state: &State, i: usize) -> (f64, f
 /// The inches one member of a joined unit has for a charge at `ti`, as the charge itself counts them (`band_parts`: mark on the target, Versatile
 /// Reach, Speed Feat, Grounded Speed on `board`). Only the inches a Bounding unit rolls are not known before the charge.
 pub(crate) fn landing_charge_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, u: usize, ti: usize, rules_epoch: u32) -> f64 {
+    landing_in(statics, state, board, u, (CHARGE, Some(ti)), rules_epoch)
+}
+
+/// The same for any move `(kind, charged unit)`.
+fn landing_in(statics: &[UnitStatic], state: &State, board: Option<&Terrain>, u: usize, (kind, ci): (i64, Option<usize>), rules_epoch: u32) -> f64 {
     let seams = Seams { rules_epoch, hero_attach: true, movement: true, ..Seams::default() };
-    let inches = band_parts(statics, state, state, u, CHARGE, Some(ti), 0.0, board.map_or(Cover::Recorded(None), Cover::Board), seams, false).total();
+    let inches = band_parts(statics, state, state, u, kind, ci, 0.0, board.map_or(Cover::Recorded(None), Cover::Board), seams, false).total();
     if terrain_debuff_folds(statics, state, u).0 { inches.min(crate::gate::DIFFICULT_MOVE_CAP_IN) } else { inches }
 }
 
@@ -17943,7 +17956,34 @@ fn resolve_with(
     }
     // E1 (`EPOCH_76_MOVE_FIXES`): the move that ran spends the Great Musician +1" (the band above already rode it).
     // Below 76 the row stays and rides every later move, the frozen replay reading.
-    // A Hold that stepped its rolled inches spends no move row.
+    // The computer's own move is judged as a player's: every model inside the roll of its own member makes it a Hold with that step.
+    // A planned way holds each model's arc; a move without one is measured by the drop's judge, as a player's is.
+    let own_move = moved && dice.as_ref().is_none_or(|d| d.0.placed().is_none());
+    let bare = Terrain::default();
+    let ground = || match cover { Cover::Board(t) if t.is_valid() => t, _ => &bare };
+    let judged = || {
+        let heroes = if seams.hero_attach { &next.attached[si][..] } else { &[] };
+        let placed = std::iter::once(si).chain(heroes.iter().copied()).flat_map(|u| next.positions[u].iter().copied()).collect();
+        let drop = crate::activation::Drop { mode: kind, placed, ..Default::default() };
+        crate::activation::rolled_hold::walked_each(state, si, &drop, seams, ground())
+    };
+    let walked = (own_move && crate::activation::rolled_hold::anybody(state, si, kind, &start_in, seams.rules_epoch)).then(|| match landing.as_ref() {
+        // one roll for the whole unit (or a landing without trails): the planned way's furthest arc answers it
+        Some(l) if l.trails.is_empty() || !crate::start_rolls::asks_each(state, si, seams.rules_epoch) => Some(vec![(si, l.arc_in)]),
+        Some(l) => Some(crate::mv::step::arcs_by_mover(l, ground(), |u| crate::regiment_move::passage::flies(state, u), seams.rules_epoch)),
+        None => judged(),
+    }).flatten().filter(|walked: &Vec<(usize, f64)>| crate::activation::rolled_hold::all_inside(state, si, kind, walked, &start_in, seams.rules_epoch));
+    let kind = if let Some(walked) = walked {
+        if let Some((tray, _)) = dice.as_mut() {
+            let (who, far) = walked.iter().copied().fold((si, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+            let us = &statics[state.roster.profile[who]];
+            let line = format!("{}: {} moves {far:.1}\" and still holds", crate::start_rolls::rule_of(us), us.name);
+            say_rule(tray, "bounding", next.player[si], || line);
+        }
+        HOLD
+    } else {
+        kind
+    };
     if moved && !(kind == HOLD && rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD)) && rule_on(seams.rules_epoch, EPOCH_76_MOVE_FIXES) {
         let at = standing_member(&next, si, seams).unwrap_or(si); // the member whose rows the band above read
         spend_move_rows(statics, &mut next, at, kind, seams.rules_epoch, dice.as_mut().map(|(t, _)| &mut **t));
@@ -19227,6 +19267,9 @@ fn resolve_with(
                     }
                 }
                 if seams.movement && !seams.plain_only {
+                    // the log names how far this charge might go; below the epoch always the printed twelve
+                    let far_in = by_hand.as_ref().map(|c| c.band.far_in).or(charge_arcs.as_ref().map(|a| a.1.far_in))
+                        .filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_CHARGE_COUNT)).unwrap_or(12.0);
                     if !rule_on(seams.rules_epoch, EPOCH_77_CHARGE_CAP) || (charge_arcs.is_none() && by_hand.is_none()) {
                         said_snap.0 = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
                             .snap_charge_state(&mut next, si, ti, charge_remaining_in, seams.hero_attach).unwrap_or(0.0);
@@ -19234,7 +19277,7 @@ fn resolve_with(
                     if let (true, Some((tray, _))) = (said_snap.0 > 0.05, dice.as_mut()) {
                         say_melee(tray, next.player[si], format!("{sname} charges into base contact (+{:.1}\") — {CITE}", said_snap.0));
                         if said_snap.1 > 0 {
-                            say_melee(tray, next.player[si], format!("{sname}: {} model{} stay at their band (Charge: up to 12\"; Unit Coherency as close as possible)",
+                            say_melee(tray, next.player[si], format!("{sname}: {} model{} stay at their band (Charge: up to {far_in:.0}\"; Unit Coherency as close as possible)",
                                 said_snap.1, if said_snap.1 == 1 { "" } else { "s" }));
                         }
                     }
@@ -19244,7 +19287,7 @@ fn resolve_with(
                         let n = closed_left.unwrap_or_else(|| mr.charge_close_in_state(&mut next, state, t, si, ti, arcs, band, seams.hero_attach, toll))
                             .max(landing.as_ref().map_or(0, |l| l.notes.closed_in));
                         if n > 0 {
-                            let line = format!("{sname}: {n} model{} close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)",
+                            let line = format!("{sname}: {n} model{} close in to base contact, or as close as possible (Charge: up to {far_in:.0}\"; Unit Coherency)",
                                 if n == 1 { "" } else { "s" });
                             trace_rule("charge", "Charge", &line);
                             if let Some((tray, shot)) = dice.as_mut() {
