@@ -284,3 +284,6 @@ fn a_block_turn_only_is_reported_with_and_without_hero() {
     let pose_solo = BlockPose { anchor: to.to_world([0.0, to.half_extents[1]]), facing_rad: to.facing_rad };
     assert!(block_only_turned(&st_solo, 0, ADVANCE, &at_solo, Some(pose_solo), BLOCK), "single block 45 deg turn is Hold");
 }
+
+#[path = "activation_block_placed.rs"]
+mod placed;
