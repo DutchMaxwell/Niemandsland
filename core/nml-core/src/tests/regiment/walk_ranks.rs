@@ -255,3 +255,15 @@ fn a_number_is_cut_to_the_full_block() {
 fn a_number_is_never_below_the_ranks_that_stand() {
     assert_eq!(read_with(10, 9, None, 1), 2);
 }
+
+/// A cast reads the block's start from the table again, so a straight row noted before it may be a wobble off the new
+/// start. That is no turn, and the walk is not read at that row's depth.
+#[test]
+fn a_row_a_wobble_off_the_start_names_no_depth() {
+    let mut st = six(None);
+    st.regiment[0].as_mut().expect("a block").facing_rad = 0.001;
+    let row = |facing_rad: f64| BlockPose { anchor: [0.0, 0.0, FRONT_Z], facing_rad, ranks: Some(2) };
+    let read = |facing_rad: f64| crate::regiment::turned_with(&st, 0, &[row(facing_rad)]).and_then(|p| p.ranks);
+    assert_eq!(read(0.0), None, "a corner moves less than 0.01\"");
+    assert_eq!(read(35f64.to_radians()), Some(2), "a turn still names its depth");
+}
