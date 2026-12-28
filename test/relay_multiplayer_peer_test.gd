@@ -237,3 +237,83 @@ func test_timed_out_reconnect_whose_handler_leaves_never_touches_the_closed_sock
 	assert_array(reasons).is_equal(["timed out"])
 	assert_object(peer._ws).is_null()
 	assert_that(peer.get_connection_status()).is_equal(MultiplayerPeer.CONNECTION_DISCONNECTED)
+
+
+func _hears(peer: RelayMultiplayerPeer, type: String, id := 0) -> void:
+	peer._process_control_message(JSON.stringify({"type": type, "peer_id": id, "code": "ABC123"}))
+
+
+## A guest comes into the room. The relay names who is there before it acks the heartbeat behind the join: a host who is not
+## named is away, and their return is told like every other one, so that this guest announces itself again. `here`: the usual
+## join, where nothing of this happens.
+func test_a_guest_who_came_in_without_the_host_hears_of_their_return(here: bool, test_parameters := [[false], [true]]) -> void:
+	var peer := RelayMultiplayerPeer.new()
+	peer._pending_code = "ABC123"
+	var heard: Array = []
+	peer.host_paused.connect(func() -> void: heard.append("paused"))
+	peer.host_rejoined.connect(func() -> void: heard.append("back"))
+	_hears(peer, "room_joined", 2)
+	_hears(peer, "peer_connected", 3)
+	if here:
+		_hears(peer, "peer_connected", 1)
+	_hears(peer, "heartbeat_ack")
+	_hears(peer, "heartbeat_ack")
+	assert_array(heard).is_equal([] if here else ["paused"])
+	if not here:
+		_hears(peer, "peer_connected", 1)
+		assert_array(heard).is_equal(["paused", "back"])
+
+
+## The host comes back into the room that has been kept: a guest who is not named has left meanwhile, and that counts as
+## leaving now. In a room that had to be opened again everybody has their own way back first, as long as a lost link has.
+func test_a_host_who_is_back_misses_who_has_left(opened_again: bool, test_parameters := [[false], [true]]) -> void:
+	var peer := RelayMultiplayerPeer.new()
+	_hears(peer, "room_created", 1)
+	_hears(peer, "peer_connected", 2)
+	_hears(peer, "peer_connected", 3)
+	_hears(peer, "heartbeat_ack")
+	var left: Array = []
+	peer.peer_left.connect(func(id: int) -> void: left.append(id))
+	peer._is_reconnecting = true
+	_hears(peer, "room_created" if opened_again else "room_rejoined_host", 1)
+	_hears(peer, "peer_connected", 3)
+	_hears(peer, "heartbeat_ack")
+	assert_array(left).is_equal([] if opened_again else [2])
+	if opened_again:   # no answer of the relay is waited for
+		var opened := peer._unnamed_until_ms - int(RelayMultiplayerPeer.RECONNECT_TIMEOUT * 1000.0)
+		peer._miss_late(opened + 24900)
+		assert_array(left).is_empty()
+		peer._miss_late(opened + 25000)
+	assert_array(left).is_equal([2])
+	assert_bool(peer.is_known_peer(2)).is_false()
+	assert_bool(peer.is_known_peer(3)).is_true()
+	_hears(peer, "heartbeat_ack")
+	assert_array(left).is_equal([2])
+
+
+## The host's link breaks again before the time to come back is over (`opened_again`), or before the relay has answered in a room
+## that was kept. The first time a player who has not come is gone with the link, and is not expected anew. The second time
+## nobody knows yet who is there.
+func test_a_host_who_is_cut_off_again_expects_nobody_anew(opened_again: bool, test_parameters := [[true], [false]]) -> void:
+	var peer := RelayMultiplayerPeer.new()
+	_hears(peer, "room_created", 1)
+	_hears(peer, "peer_connected", 2)
+	_hears(peer, "peer_connected", 3)
+	var heard: Array = []
+	peer.peer_left.connect(func(id: int) -> void: heard.append(id))
+	peer.relay_connection_lost.connect(func() -> void: heard.append("cut"))
+	peer._on_connection_lost()
+	peer._is_reconnecting = true
+	_hears(peer, "room_created" if opened_again else "room_rejoined_host", 1)
+	_hears(peer, "peer_connected", 3)
+	peer._on_connection_lost()
+	assert_array(heard).is_equal(["cut", 2, "cut"] if opened_again else ["cut", "cut"])
+	peer._is_reconnecting = true
+	_hears(peer, "room_created", 1)
+	assert_array(peer._unnamed).is_equal([3] if opened_again else [2, 3])
+	if opened_again:
+		_hears(peer, "peer_connected", 3)
+		peer._miss_late(peer._unnamed_until_ms)
+		assert_array(heard).override_failure_message("gone twice").is_equal(["cut", 2, "cut"])
+		_hears(peer, "peer_connected", 2)   # late, like everybody who comes into a room
+		assert_bool(peer.is_known_peer(2)).is_true()
