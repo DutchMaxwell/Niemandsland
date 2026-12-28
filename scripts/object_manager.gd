@@ -1562,10 +1562,22 @@ func _destroy_box_select_rect() -> void:
 ## The currently-selected objects this player may MOVE: own (or unowned) live objects.
 ## In multiplayer another player's models can be selected (to inspect / ring) but not dragged, with one exception:
 ## `for_drag` also takes the enemy models that are a handle of this machine's push / Mind Control pick.
+func _guest_online() -> bool:
+	return _network_manager != null and _network_manager.is_multiplayer_active() and not _network_manager.is_host
+
+func _terrain_blocked(obj: Node3D) -> bool:
+	return obj != null and _guest_online() and UnitUtils.is_terrain(obj)
+
+func _refuse_terrain_selection() -> bool:
+	var hit := _selected_objects.any(func(o): return _terrain_blocked(o))
+	if hit: _network_manager.refuse_terrain_guest_edit()
+	return hit
+
 func _movable_selection(for_drag := false) -> Array[Node3D]:
 	var out: Array[Node3D] = []
 	for obj in _selected_objects:
-		if is_instance_valid(obj) and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
+		if is_instance_valid(obj) and not _terrain_blocked(obj) \
+				and (_foreign_owner_slot(obj) <= 0 or (for_drag and CoreActivation.push_handle(_drag_unit_of(obj)))):
 			out.append(obj)
 	return out
 
@@ -1579,6 +1591,7 @@ func _start_dragging(screen_pos: Vector2) -> void:
 
 	# Only OWN (or unowned) objects are draggable; another player's models stay selected
 	# (for inspection / rings) but never move.
+	_refuse_terrain_selection()
 	var movable := _movable_selection(true)
 	movable = _drag_gate(movable, true)   # one-core P3 step 30: nothing is lifted for a unit whose activation is not open
 	if movable.is_empty():
@@ -1693,7 +1706,7 @@ func _stop_dragging() -> void:
 
 		# Smoothly lower objects back down and re-enable physics for rigid bodies
 		for obj in _selected_objects:
-			if is_instance_valid(obj):
+			if is_instance_valid(obj) and not _terrain_blocked(obj):
 				obj.remove_meta("drag_lift")
 				# For static bodies, snap to table surface (y=0)
 				# For rigid bodies, lower by lift height and let physics handle it
@@ -2629,6 +2642,7 @@ func step_regiment_cursor_rotation(delta: float) -> void:
 
 
 func snap_selected_rotation() -> bool:
+	_refuse_terrain_selection()
 	var movable := _movable_selection()
 	if movable.is_empty() or (not _is_dragging and _drag_gate(movable).size() != movable.size()):
 		return false
@@ -2687,7 +2701,7 @@ func _rotate_regiments_to_cursor(delta: float) -> void:
 		_rotation_broadcast_timer = 0.0
 		var batch: Array = []
 		for obj in _selected_objects:
-			if is_instance_valid(obj) and obj.has_meta("network_id"):
+			if is_instance_valid(obj) and not _terrain_blocked(obj) and obj.has_meta("network_id"):
 				batch.append(obj.get_meta("network_id"))
 				batch.append(obj.rotation.y)
 		if batch.size() > 0 and _network_manager.is_multiplayer_active():
@@ -2713,7 +2727,7 @@ func _rotate_loose_to_cursor(delta: float) -> void:
 	var first_delta_deg := 0.0
 	var found_first := false
 	for obj in _selected_objects:
-		if obj is RegimentTray or not is_instance_valid(obj):
+		if obj is RegimentTray or not is_instance_valid(obj) or _terrain_blocked(obj):
 			continue
 		var to_cursor := Vector2(cursor.x - obj.global_position.x, cursor.z - obj.global_position.z)
 		if to_cursor.length_squared() < 0.0000001:
@@ -2735,7 +2749,7 @@ func _rotate_loose_to_cursor(delta: float) -> void:
 		_rotation_broadcast_timer = 0.0
 		var batch: Array = []
 		for obj in _selected_objects:
-			if obj is RegimentTray or not is_instance_valid(obj) or not obj.has_meta("network_id"):
+			if obj is RegimentTray or not is_instance_valid(obj) or _terrain_blocked(obj) or not obj.has_meta("network_id"):
 				continue
 			batch.append(obj.get_meta("network_id"))
 			batch.append(obj.rotation.y)
@@ -2745,13 +2759,14 @@ func _rotate_loose_to_cursor(delta: float) -> void:
 
 ## Snapshots rotation.y of the current selection at the start of a rotate gesture.
 func begin_rotation_capture() -> void:
+	_refuse_terrain_selection()
 	_rotation_capture.clear()
 	_rotation_capture_pos.clear()
 	_group_turn_refused = false
 	# Only while a block turns: a group turn of loose models records its own drop, which this gesture never takes back.
 	_turn_drop_id = Time.get_ticks_usec() if _selected_objects.any(func(o): return o is RegimentTray) else -1
 	for obj in _selected_objects:
-		if is_instance_valid(obj):
+		if is_instance_valid(obj) and not _terrain_blocked(obj):
 			_rotation_capture[obj] = obj.rotation.y
 			_rotation_capture_pos[obj] = obj.global_position
 	# Reset the cumulative-rotation counter; the label itself is shown only while a
@@ -3935,6 +3950,9 @@ func spawn_miniature(pos: Vector3, broadcast: bool = true, network_id: int = -1)
 ## Spawn terrain piece at the given position
 ## If broadcast is true and multiplayer is active, syncs to other clients
 func spawn_terrain(pos: Vector3, broadcast: bool = true, network_id: int = -1) -> StaticBody3D:
+	if broadcast and _guest_online():
+		_network_manager.refuse_terrain_guest_edit()
+		return null
 	_object_counter += 1
 
 	# Generate network ID if not provided
@@ -4112,6 +4130,9 @@ func _get_hazards_library() -> HazardsLibrary:
 ## selectable object, so the existing drag/rotate/undo/multiplayer paths move it. Syncs to
 ## peers when `broadcast` and multiplayer is active.
 func spawn_sandbox_terrain(prop_id: String, kind: int, pos: Vector3, broadcast: bool = true, network_id: int = -1) -> Node3D:
+	if broadcast and _guest_online():
+		_network_manager.refuse_terrain_guest_edit()
+		return null
 	# A kind this build does not know (a newer save or peer, a corrupt record) builds nothing: as a ruin it
 	# would silently get a ruin's cover and area sight. The shelf, save load and MP spawn all handle null.
 	if kind != SandboxPropKind.RUIN and kind != SandboxPropKind.FOREST and kind != SandboxPropKind.HAZARD_CLUSTER \
@@ -4978,6 +4999,9 @@ func clear_all_objects(broadcast: bool = true) -> void:
 		_network_manager.broadcast_clear()
 
 	for child in get_children():
+		if child is SandboxPlacementGhost:
+			child.cancel()
+			continue
 		child.queue_free()
 
 	_selected_objects.clear()
@@ -5421,6 +5445,7 @@ func _apply_row_arrangement(objects: Array[Node3D], num_rows: int, unit_key: Str
 
 ## Arrange selected objects in N rows, centred on the unit's current centre (keys 1-9)
 func arrange_selected_in_rows(num_rows: int) -> void:
+	_refuse_terrain_selection()
 	var objects: Array[Node3D] = _movable_selection()  # own-only in MP; all live in single-player
 	if objects.size() < 2:
 		return
@@ -5458,6 +5483,7 @@ func adjust_row_spacing(step_delta: int) -> bool:
 
 ## Arrange selected objects in an arrow/wedge, centred on the unit's current centre (Shift+A)
 func arrange_selected_arrow() -> void:
+	_refuse_terrain_selection()
 	var objects: Array[Node3D] = _movable_selection()  # own-only in MP; all live in single-player
 	if objects.size() < 2:
 		return
@@ -5671,9 +5697,13 @@ func copy_to_clipboard() -> void:
 		return
 
 	_clipboard.clear()
+	var blocked := false
 	for obj in _selected_objects:
-		if is_instance_valid(obj):
+		if is_instance_valid(obj) and not _terrain_blocked(obj):
 			_clipboard.append(obj)
+		elif _terrain_blocked(obj):
+			blocked = true
+	if blocked: _network_manager.refuse_terrain_guest_edit()
 
 
 ## Paste objects from clipboard at cursor position (Ctrl+V)
@@ -5683,28 +5713,21 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 		return
 	_pasted_nodes_scratch = []
 
+	var allowed: Array[Node3D] = _clipboard.filter(func(o): return is_instance_valid(o) and not _terrain_blocked(o))
+	if _clipboard.any(func(o): return _terrain_blocked(o)): _network_manager.refuse_terrain_guest_edit()
+	if allowed.is_empty(): return
+
 	# Calculate center of clipboard objects
 	var clipboard_center = Vector3.ZERO
-	var valid_count = 0
-	for obj in _clipboard:
-		if is_instance_valid(obj):
-			clipboard_center += obj.global_position
-			valid_count += 1
-
-	if valid_count == 0:
-		_clipboard.clear()
-		return
-
-	clipboard_center /= valid_count
+	for obj in allowed:
+		clipboard_center += obj.global_position
+	clipboard_center /= allowed.size()
 
 	# Paste at cursor position, maintaining relative positions
 	var pasted_count = 0
 	_deselect_all()  # Deselect current selection
 
-	for obj in _clipboard:
-		if not is_instance_valid(obj):
-			continue
-
+	for obj in allowed:
 		var copy: Node3D = null
 		var army_source := _is_army_node(obj) or obj.has_meta("prop_models")
 
@@ -5966,6 +5989,7 @@ func _set_object_dimmed(obj: Node3D, dimmed: bool) -> void:
 ## Rotate selected objects as a group around the first object (Shift+R)
 ## Called continuously while Shift+R is held, so no print statements
 func rotate_selected_group(angle_degrees: float) -> void:
+	_refuse_terrain_selection()
 	# Only OWN (or unowned) objects rotate; another player's selected models stay put.
 	var movable := _movable_selection()
 	if movable.size() >= 2 or (movable.size() == 1 and movable[0] is RegimentTray):

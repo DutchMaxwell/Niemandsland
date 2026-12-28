@@ -134,10 +134,13 @@ func _on_item_selected(index: int) -> void:
 		_ghost.arm(entry)
 
 
-func _emit_closed() -> void:
-	if _ghost != null:
-		_ghost.cancel()
+func close() -> void:
+	if _ghost != null: _ghost.cancel()
 	hide()
+
+
+func _emit_closed() -> void:
+	close()
 	closed.emit()
 
 

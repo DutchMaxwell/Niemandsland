@@ -590,6 +590,26 @@ func _get_sender() -> int:
 ## cannot claim it.
 const HOST_PEER_ID: int = 1
 
+func terrain_guest_blocked(obj: Node3D) -> bool:
+	return is_multiplayer_active() and not is_host and UnitUtils.is_terrain(obj)
+
+func refuse_terrain_guest_edit() -> void:
+	var main := get_node_or_null("/root/Main")
+	if main != null: main.call("guest_terrain_edit_refused")
+
+func _refuse_terrain_frame(id: int) -> bool:
+	var sender := _get_sender()
+	if not is_multiplayer_active() or sender == HOST_PEER_ID: return false
+	if is_host:
+		var om := get_node_or_null("/root/Main/ObjectManager")
+		var node: Node3D = om.pieces_by_number().get(id) if om != null else null
+		var args: Array = [id, false]
+		if node != null:
+			var p := node.global_position
+			args = [id, true, p.x, p.y, p.z, node.rotation.y, not bool(node.get_meta("deleted", false))]
+		_remote_call("terrain_state_networked", args, sender)
+	return true
+
 ## Command-channel allow-list: the ONLY handler names a "rpc" frame may invoke, split by who may
 ## send them. The @rpc annotations are never enforced on this channel (nothing calls .rpc()), so
 ## this table is the one statement of authority. Host-only = the former @rpc("authority")
@@ -608,6 +628,7 @@ const HOST_ONLY_HANDLERS: PackedStringArray = [
 	"_rpc_ready_withdrawn",
 	"_rpc_ready_taken_back",
 	"clear_objects_networked",
+	"terrain_state_networked",
 ]
 const ANY_PEER_HANDLERS: PackedStringArray = [
 	"_rpc_announce_version",
@@ -1052,6 +1073,8 @@ func _rpc_remap_peer(old_peer: int, new_peer: int, slot: int) -> void:
 ## RPC: Spawn object on remote clients only (local already spawned)
 @rpc("any_peer", "call_remote", "reliable")
 func spawn_object_networked(object_type: String, pos_x: float, pos_y: float, pos_z: float, object_id: int) -> void:
+	if object_type == "terrain" and _refuse_terrain_frame(object_id):
+		return
 	var pos = Vector3(pos_x, pos_y, pos_z)
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
@@ -1125,6 +1148,8 @@ func broadcast_spawn(object_type: String, pos: Vector3, object_id: int) -> void:
 ## on every peer; move/rotate then reuse the generic network-id paths.
 @rpc("any_peer", "call_remote", "reliable")
 func spawn_sandbox_terrain_networked(prop_id: String, kind: int, pos_x: float, pos_y: float, pos_z: float, object_id: int) -> void:
+	if _refuse_terrain_frame(object_id):
+		return
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
 		object_manager.spawn_sandbox_terrain(prop_id, kind, Vector3(pos_x, pos_y, pos_z), false, object_id)
@@ -1347,6 +1372,9 @@ func move_objects_batch_networked(batch: Array) -> void:
 	while i + 3 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
+		if (node == null or UnitUtils.is_terrain(node)) and _refuse_terrain_frame(obj_id):
+			i += 4
+			continue
 		if node:
 			node.global_position = Vector3(float(batch[i + 1]), float(batch[i + 2]), float(batch[i + 3]))
 		i += 4
@@ -1702,6 +1730,9 @@ func rotate_objects_batch_networked(batch: Array) -> void:
 	while i + 1 < batch.size():
 		var obj_id := int(batch[i])
 		var node: Node3D = id_to_node.get(obj_id)
+		if (node == null or UnitUtils.is_terrain(node)) and _refuse_terrain_frame(obj_id):
+			i += 2
+			continue
 		if node:
 			node.rotation.y = float(batch[i + 1])
 		i += 2
@@ -2473,6 +2504,9 @@ func reset_ready_state() -> void:
 ## the same network_id, keeping later move/delete syncs aligned.
 @rpc("any_peer", "call_remote", "reliable")
 func spawn_object_data_networked(obj_data: Dictionary) -> void:
+	if str(obj_data.get("type", "")) in ["terrain", "sandbox_terrain"] \
+			and _refuse_terrain_frame(int(obj_data.get("network_id", -1))):
+		return
 	var main = get_node_or_null("/root/Main")
 	if main == null or main.save_manager == null:
 		return
@@ -2496,10 +2530,30 @@ func sync_object_visibility(object_id: int, is_visible: bool) -> void:
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager == null:
 		return
+	var found := false
 	for child in object_manager.get_children():
 		if child.has_meta("network_id") and int(child.get_meta("network_id")) == object_id:
+			found = true
+			if UnitUtils.is_terrain(child) and _refuse_terrain_frame(object_id):
+				return
 			DeletedState.apply(child, not is_visible)
 			break
+	if not found:
+		_refuse_terrain_frame(object_id)
+
+
+## Host -> sender: the authoritative state of one terrain piece after a refused guest edit; `exists` false means gone.
+@rpc("authority", "call_remote", "reliable")
+func terrain_state_networked(id: int, exists: bool, x := 0.0, y := 0.0, z := 0.0, rot := 0.0, vis := true) -> void:
+	if is_host: return
+	var om := get_node_or_null("/root/Main/ObjectManager")
+	var node: Node3D = om.find_by_network_id(id) if om != null else null
+	if not exists:
+		if node != null and UnitUtils.is_terrain(node): node.queue_free()
+	elif node != null and UnitUtils.is_terrain(node):
+		node.global_position = Vector3(x, y, z)
+		node.rotation.y = rot
+		DeletedState.apply(node, not vis)
 
 
 ## Broadcast a generic object's visibility change to all peers.

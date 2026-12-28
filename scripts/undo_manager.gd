@@ -76,6 +76,7 @@ func undo() -> String:
 	if _undo_stack.is_empty():
 		return ""
 	var action: UndoableAction = _undo_stack.pop_back()
+	if _terrain_refused(action): return ""
 	action.undo()
 	if action.redoable:
 		_redo_stack.append(action)
@@ -93,6 +94,7 @@ func undo_for(peer_id: int) -> String:
 	for i in range(_undo_stack.size() - 1, -1, -1):
 		if _undo_stack[i].peer_id == peer_id:
 			var action: UndoableAction = _undo_stack[i]
+			if _terrain_refused(action): return ""
 			if action is MoveTakebackAction:
 				var d: int = (action as MoveTakebackAction)._drop_id
 				if drop >= 0 and d != drop:
@@ -115,6 +117,7 @@ func undo_for(peer_id: int) -> String:
 func redo() -> String:
 	if _redo_stack.is_empty():
 		return ""
+	if _terrain_refused(_redo_stack.back()): return ""
 	return _replay(_redo_stack.pop_back())
 
 
@@ -134,6 +137,7 @@ func redo_for(peer_id: int) -> String:
 	for i in range(_redo_stack.size() - 1, -1, -1):
 		if _redo_stack[i].peer_id == peer_id:
 			var action: UndoableAction = _redo_stack[i]
+			if _terrain_refused(action): return ""
 			_redo_stack.remove_at(i)
 			return _replay(action)
 	return ""
@@ -180,6 +184,11 @@ func clear() -> void:
 
 # === Private helpers ===
 
+func _terrain_refused(a: UndoableAction) -> bool:
+	var main := get_node_or_null("/root/Main"); var net: Node = main.get("network_manager") if main != null else null
+	if net == null or not net.is_multiplayer_active() or net.is_host or not a.terrain_nodes().any(func(n): return is_instance_valid(n) and UnitUtils.is_terrain(n)): return false
+	net.refuse_terrain_guest_edit(); return true
+
 func _emit_changed() -> void:
 	history_changed.emit(can_undo(), can_redo())
 
@@ -214,6 +223,9 @@ class UndoableAction:
 	func gone() -> bool:
 		return false
 
+	func terrain_nodes() -> Array:
+		return []
+
 	func _is_gone(node: Variant) -> bool:
 		return not is_instance_valid(node) or (node is Node and (node as Node).is_queued_for_deletion())
 
@@ -239,6 +251,7 @@ class MoveAction extends UndoableAction:
 	func redo() -> void:
 		_apply(_to)
 	func gone() -> bool: return _objects.all(_is_gone)
+	func terrain_nodes() -> Array: return _objects
 
 	func _apply(positions: Array[Vector3]) -> void:
 		for i in _objects.size():
@@ -379,6 +392,7 @@ class RotateAction extends UndoableAction:
 			CoreActivation.redo_turn(unit, _turns[unit])
 		_turns.clear()
 
+	func terrain_nodes() -> Array: return _objects
 	func gone() -> bool:
 		return _objects.all(_is_gone) or _turns.keys().any(
 			func(u: GameUnit) -> bool: return not CoreActivation.can_redo_turn(u, _turns[u]))
@@ -493,6 +507,7 @@ class DeleteAction extends UndoableAction:
 		_net = network_manager
 		peer_id = owner_peer_id
 		description = "Delete %d object(s)" % (models.size() + nodes.size())
+	func terrain_nodes() -> Array: return _nodes
 	func gone() -> bool:
 		for node in _nodes:
 			if not _is_gone(node):
