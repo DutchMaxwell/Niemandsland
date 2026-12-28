@@ -77,7 +77,7 @@ const CHARGE_CAP_BISECT: usize = 12;
 /// `SeparationResolver.RESOLVE_EPSILON_INCHES` — the per-model snap leaves a mover behind below this overlap.
 const SNAP_OVERLAP_TOL_IN: f64 = 0.01;
 /// Inches below which a model has not moved.
-const STANDS_IN: f64 = 0.01;
+pub(crate) const STANDS_IN: f64 = 0.01;
 /// Rules 3.6: a ruin is Unstable for a model whose OWN move is longer than
 /// this (an Advance of 6" never triggers it).
 pub(super) const UNSTABLE_MOVE_IN: f64 = 6.0;
@@ -803,6 +803,11 @@ pub(crate) fn world_ledges_of(t: &Terrain, flying: bool, rules_epoch: u32) -> Ve
     }).collect()
 }
 
+/// The ledges the models of one move pay for, for those on foot [0] and for those who fly [1]; `flies` = the answer of each model.
+pub(crate) fn ledges_by_flight(t: &Terrain, flies: &[bool], rules_epoch: u32) -> [Vec<Ledge>; 2] {
+    [false, true].map(|f| if flies.contains(&f) { world_ledges_of(t, f, rules_epoch) } else { Vec::new() })
+}
+
 /// A world trail's (XZ metres) walked inches: ground plus every climb its legs pay (GF p.11), and the climb alone.
 pub(crate) fn trail_walk_in(trail: &[[f64; 2]], ledges_w: &[Ledge]) -> (f64, f64) {
     let climb = |w: &[[f64; 2]]| ledge_cost([w[0][0] as f32, w[0][1] as f32], [w[1][0] as f32, w[1][1] as f32], ledges_w);
@@ -943,12 +948,17 @@ pub(crate) fn placed_landing(state: &State, si: usize, t: &Terrain, trails: &[Ve
 /// `placed_landing` for models that walk several separate legs (per mover, each leg its own path): the pivot of a regiment
 /// block between two legs is walked by nobody, so every leg is read on its own and their lengths add up.
 pub(crate) fn walked_landing(state: &State, si: usize, t: &Terrain, legs: &[Vec<Vec<[f64; 2]>>], budget_in: f64, hero_attach: bool, rules_epoch: u32) -> Landing {
-    let flying = acting_rules(state, si, rules_epoch).iter().any(|r| r == "Flying");
-    let (ledges_w, over) = (world_ledges_of(t, flying, rules_epoch), crate::sim::over_dangerous(state, si, rules_epoch));
+    let over = crate::sim::over_dangerous(state, si, rules_epoch);
     let movers: Vec<Mover> = movers_of(state, si).into_iter().filter(|m| hero_attach || m.unit == si).collect();
+    // Who flies climbs nothing: asked of each member where the check of the move asks each, in a unit whose members move by their own rules
+    // and in a block.
+    let each = crate::model_allowance::by_member(state, si, rules_epoch)
+        || (rule_on(rules_epoch, crate::acts::PENDING_EPOCH_AOFR_CHARGE_ALIGN) && crate::regiment::block(state, si).is_some());
+    let flies: Vec<bool> = movers.iter().map(|m| acting_rules(state, if each { m.unit } else { si }, rules_epoch).iter().any(|r| r == "Flying")).collect();
+    let ledges_w = ledges_by_flight(t, &flies, rules_epoch);
     // `movers` is host first, then each joined hero (`movers_of`), the order a chain placement sends its trails in.
     let legs_of = |i: usize| legs.get(i).map_or(&[][..], |l| l.as_slice());
-    let walks: Vec<(f64, f64)> = (0..movers.len()).map(|i| legs_of(i).iter().map(|leg| trail_walk_in_epoch(leg, &ledges_w, rules_epoch))
+    let walks: Vec<(f64, f64)> = (0..movers.len()).map(|i| legs_of(i).iter().map(|leg| trail_walk_in_epoch(leg, &ledges_w[usize::from(flies[i])], rules_epoch))
         .fold((0.0, 0.0), |a, w| (a.0 + w.0, a.1 + w.1))).collect();
     let inch: Vec<Vec<Vec<V2>>> = (0..movers.len()).map(|i| legs_of(i).iter()
         .map(|leg| leg.iter().map(|p| t.to_inch([p[0] as f32, 0.0, p[1] as f32])).collect()).collect()).collect();
@@ -1100,7 +1110,8 @@ fn build_call(&self, delta_world: V3, reach_in: f64, avoid_diff: bool, avoid_dan
             difficult_debuff: diff_debuff,
             // rules 3.6: ruin ground is Unstable, but a Flying unit flies over it — no ruin price.
             unstable_danger: rule_on(self.rules_epoch, EPOCH_73_V36) && !self.flying && !self.open[1],
-            difficult_cap_in: if self.ignores_difficult {
+            // where it holds only some of the members, `any_slowed` reads whose way it is
+            difficult_cap_in: if self.ignores_difficult || self.some_stride() {
                 None
             } else {
                 Some(DIFFICULT_MOVE_CAP_IN)
@@ -1237,9 +1248,15 @@ fn himself(&self, i: usize, rules: &[&str]) -> bool {
         && self.movers.get(i).is_some_and(|m| acting_rules(self.state, m.unit, self.rules_epoch).iter().any(|r| rules.contains(&r.as_str())))
 }
 
-/// Does mover `i` on the way `leg` enter Difficult Terrain that holds him?
+/// Does Difficult Terrain hold only some of the members, each moving by his own rules?
+fn some_stride(&self) -> bool {
+    !self.ignores_difficult && (0..self.movers.len()).any(|i| self.himself(i, &["Flying", "Strider"]))
+}
+
+/// Does mover `i` on the way `leg` enter Difficult Terrain that holds him? A joined member who only stands in it has moved through nothing.
 fn slows(&self, i: usize, leg: &[V2], r: f64) -> bool {
     !self.ignores_difficult && leg_crosses(leg, r, self.t, terrain::is_difficult, self.rules_epoch) && !self.himself(i, &["Flying", "Strider"])
+        && !(g2::polyline_length(leg) <= STANDS_IN && crate::model_allowance::by_member(self.state, self.si, self.rules_epoch))
 }
 
 fn any_slowed(&self, trails: &[Vec<V2>], radii_m: &[f64]) -> bool {
@@ -1437,11 +1454,15 @@ fn crosses_dangerous(&self, i: usize, leg: &[V2], r: f64) -> bool {
 /// The table runs ONE body here for a charge and for a plain move; everything
 /// the two disagree about was already decided when `Move` was built, so the
 /// two entries below must not each carry their own copy of this ordering.
-fn execute(&self, band_in: f64, avoid_diff: bool, radii_m: &[f64]) -> Landing {
+fn execute(&self, band_in: f64, mut avoid_diff: bool, radii_m: &[f64]) -> Landing {
     let t = self.t;
     let mut reach = band_in;
     let mut capped = false;
-    let (mut planned, mut trails, mut call) = self.plan_once(reach, avoid_diff, self.avoid_dang);
+    // ground that holds only some of the members is like open ground as long as none of those sets foot in it
+    let through = self.some_stride().then(|| Move { open: [true, self.open[1]], ..self.clone() }.plan_once(reach, false, self.avoid_dang))
+        .filter(|(_, trails, _)| !self.any_slowed(trails, radii_m) && !self.difficult_debuff());
+    avoid_diff &= through.is_none();
+    let (mut planned, mut trails, mut call) = through.unwrap_or_else(|| self.plan_once(reach, avoid_diff, self.avoid_dang));
     // :4816-4820 — the ROUTE entered difficult terrain, so p.11 caps the whole
     // move at 6" and it is re-planned THROUGH (dangerous is still avoided).
     if !self.ignores_difficult
@@ -2590,8 +2611,7 @@ fn charge_by(self, state: &State, t: &Terrain, si: usize, ci: usize, band: &Char
         let bases = [&movers, &tgt].map(|u| u.iter().map(|m| radius_of(state, *m)).fold(0.0, f64::max));
         !t.within_reach(&pos, &to, (cap + crate::sim::BASE_CONTACT_EPSILON_IN) * IN2M, bases, class)
     };
-    let through = if crate::model_allowance::one_ignores_difficult(state, si, self.rules_epoch) { band.far_in } else { DIFFICULT_MOVE_CAP_IN };
-    if open[0] && far(through, terrain::is_difficult)
+    if open[0] && far(if ignores_difficult { band.far_in } else { DIFFICULT_MOVE_CAP_IN }, terrain::is_difficult)
         || open[1] && far(band.far_in, |k| terrain::is_dangerous(k) || terrain::is_unstable(k)) { return None; }
     let (avoid_diff, avoid_dang) = (avoid_diff && !open[0], avoid_dang && !open[1]);
     let ch = Move {

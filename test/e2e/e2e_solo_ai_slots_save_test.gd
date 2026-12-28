@@ -119,6 +119,7 @@ func test_round_autosave_resumes_one_reserve_roll_and_the_pending_human_choice(t
 	units[0].unit_properties["ambush_reserve"] = true
 	controller.mission_reserve_set([units[1]])
 	var fielded_id := units[2].unit_id
+	E2EBoot.place_unit_at(units[2], Vector3.ZERO)
 	# The AI places first. Its restored list must be ready before the human prompt can suspend the round.
 	var ai := units[3]
 	ai.unit_properties["player_id"] = 2

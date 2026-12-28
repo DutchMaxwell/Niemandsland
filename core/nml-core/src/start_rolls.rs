@@ -35,6 +35,9 @@ impl StartInches {
     }
 
     pub fn is_none(&self) -> bool { self.unit == 0.0 && self.own.is_empty() }
+
+    /// The largest roll of them.
+    pub(crate) fn most(&self) -> f64 { self.own.iter().map(|(_, inches)| *inches).fold(self.unit, f64::max) }
 }
 
 /// Does each member of `si`'s unit roll for himself?

@@ -5,7 +5,7 @@ use super::joined_charge::facing;
 use super::*;
 use crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES as NEW;
 use crate::rng::GodotRng;
-use crate::start_rolls::roll_each;
+use crate::start_rolls::{roll_each, StartInches};
 use crate::unit::{bounding_place_pick_at, PlaceSpec};
 
 /// The rule as its own army book has it.
@@ -129,6 +129,22 @@ fn the_group_goes_as_far_as_its_slower_member() {
 }
 
 /// Below the epoch the squad's roll is everybody's and the Hero's rule rolls nothing; a unit without a Hero, or with a fallen one, is the same on both sides.
+/// A step on a Hold: each member inside his own roll, so nobody lends the other an inch. Who rolled nothing has to stand.
+#[test]
+fn each_member_holds_inside_his_own_roll() {
+    use crate::activation::{stepped_on_hold, Input};
+    const HOLDS: u32 = crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD;
+    let (st, _) = unit("gf", "robot_legions", &[], &[], 1, 30.0, HOLDS);
+    for (squad, hero, squad_in, hero_in, holds) in [(1.0, 3.0, 1.0, 3.0, true), (1.0, 3.0, 3.0, 1.0, false), (3.0, 1.0, 3.0, 1.0, true), (3.0, 1.0, 1.0, 3.0, false),
+        (2.0, 0.0, 2.0, 0.0, true), (2.0, 0.0, 2.0, 1.0, false), (0.0, 2.0, 0.0, 2.0, true), (0.0, 2.0, 1.0, 2.0, false)] {
+        let own = [(0, squad), (1, hero)].into_iter().filter(|(_, roll)| *roll > 0.0).map(|(u, roll)| (st.key(u).to_string(), roll)).collect();
+        let at = [(0, squad_in), (1, hero_in)].into_iter().flat_map(|(u, inches)| st.positions[u].iter().map(move |p| [p[0], p[1], p[2] - inches * IN2M])).collect();
+        let t = [Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: StartInches { unit: 0.0, own } },
+            Input::Placed { at, trails: vec![], pose: None, free: false }];
+        assert_eq!(stepped_on_hold(&st, 0, HOLD, &t, seams(HOLDS), &Terrain::default()), holds, "rolled {squad} and {hero}, went {squad_in} and {hero_in}");
+    }
+}
+
 #[test]
 fn below_the_epoch_and_without_a_hero_nothing_changes() {
     for seed in 0..6 {

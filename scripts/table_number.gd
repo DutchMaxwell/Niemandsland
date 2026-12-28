@@ -84,6 +84,12 @@ func sent_to(peers: Array) -> int:
 	return _attempts
 
 
+## The host's own link is lost, it cannot hear a report any more: no wait for a table that is still being built runs out. The
+## one that is sent on the host's return has its own time.
+func host_lost() -> void:
+	sent_to(_building.keys().filter(func(peer: int) -> bool: return not given_up(peer)))
+
+
 ## Whether `peer` still builds the newest full table it was sent.
 func builds(peer: int) -> bool:
 	return _building.has(peer)

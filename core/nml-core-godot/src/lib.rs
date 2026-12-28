@@ -633,8 +633,13 @@ impl NmlCore {
             Ok(t) => t,
             Err(at) => return actcall::not_ok(&format!("input {at} is not understood")),
         };
-        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams.rules_epoch);
-        vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") }
+        let flat = nml_core::terrain::Terrain::default();
+        let board = self.header.as_ref().map(|hd| &hd.terrain).filter(|t| t.is_valid()).unwrap_or(&flat);
+        let stepped = nml_core::activation::stepped_on_hold(state, si, declared, &t, seams, board);
+        let why = nml_core::activation::rush_shot_refusal_at(&slot.statics, state, si, declared, &t, seams, board);
+        let mut out = vdict! { "ok" => true, "reason" => why.as_deref().unwrap_or("") };
+        if stepped { out.set("stepped", true); }
+        out
     }
 
     #[func]
@@ -3092,9 +3097,10 @@ impl NmlCore {
         nml_core::rules::unit_rating(&crate::plain::table_member(&view).p.special_rules, &rule_name.to_string())
     }
 
-    /// A unit's spell tokens (`caster_tokens`): `value` its income per round and starting tokens, `group` whether it is a
-    /// Caster Group, `refill` its tokens after the round-start refill from `current` with the income `per_round` it holds.
-    /// `view` is `AiEv.rules_view` (its `special_rules`, `alive` and `game_system`), read as its system's book at `rules_epoch`.
+    /// A unit's spell tokens (`caster_tokens`): `value` its Caster rating, `income` its income per round and starting
+    /// tokens, `group` whether it is a Caster Group, `refill` its tokens after the round-start refill from `current`
+    /// with the income `per_round` it holds. `view` is `AiEv.rules_view` (its `special_rules`, `alive` and
+    /// `game_system`), read as its system's book at `rules_epoch`.
     #[func]
     fn caster_tokens(&self, view: VarDictionary, current: i64, per_round: i64, rules_epoch: i64) -> VarDictionary {
         let member = crate::plain::table_member(&view);
@@ -3105,6 +3111,7 @@ impl NmlCore {
         let group = nml_core::caster_tokens::is_group(rules);
         vdict! {
             "value" => nml_core::caster_tokens::value(rules, alive, system, epoch),
+            "income" => nml_core::caster_tokens::income(rules, alive, system, epoch),
             "group" => group,
             "refill" => nml_core::caster_tokens::refill(current, per_round, group, alive, system, epoch),
             "lends" => nml_core::caster_tokens::lends_value(rules),

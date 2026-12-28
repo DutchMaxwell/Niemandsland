@@ -120,7 +120,7 @@ func test_deployment_drag_is_free(timeout := 120000) -> void:
 	_level(RulesAutomation.Level.AUTOMATIC)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.DEPLOYMENT
 	var from := Vector3(0.5, 0.0, 0.5)
-	var to := Vector3(0.9, 0.0, 0.9)
+	var to := Vector3(0.8, 0.0, 0.4)
 	var node := await _drag(p2, from, to)   # deployment stays free in Automatic
 	assert_float(node.global_position.x) \
 		.override_failure_message("step 2.T2b — an Automatic deployment drag was turn-guarded") \
