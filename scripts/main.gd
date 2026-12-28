@@ -10076,7 +10076,8 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	var movers := solo_controller._moving_models(unit) if end_rush else []
 	var before := solo_controller._positions_of(movers)
 	var report: Dictionary = solo_controller.execute_intent(intent, ActIntent.blank_report(unit))
-	var close_in_line: String = CoreActivation.charge_close_in_line(unit.get_name(), int(report.get("close_in", 0)))
+	var close_in_line: String = CoreActivation.charge_close_in_line(
+		unit.get_name(), int(report.get("close_in", 0)), solo_controller.last_move_budget_in)
 	if object_manager != null and verb in [AiDecision.Action.ADVANCE, AiDecision.Action.RUSH] and CoreActivation.session_open(unit.unit_id):
 		# The Auto verb is the unit's declared movement, so the rules core checks the Auto move and its shot at it.
 		object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE if verb == AiDecision.Action.ADVANCE else ObjectManager.MovementCap.RUSH)
