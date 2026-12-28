@@ -15633,13 +15633,13 @@ pub fn resolve_stochastic_tray_on_board(
 /// `bounding_d3` trace — every corpus recorded before this, and every
 /// self-play game (no table die to record), so the caller's `band_in` stays
 /// byte-identical.
-fn bounding_bonus_in(action: &Action) -> f64 {
-    action
-        .traced
-        .as_ref()
-        .and_then(|rolls| rolls.iter().find(|t| t.tag == "bounding_d3"))
-        .map(|t| t.plus as f64 + t.faces.iter().sum::<i64>() as f64)
-        .unwrap_or(0.0)
+fn bounding_bonus_in(action: &Action) -> crate::start_rolls::StartInches {
+    let rolls = || action.traced.iter().flatten().filter(|t| t.tag == "bounding_d3");
+    let inches = |t: &crate::io::TracedRoll| t.plus as f64 + t.faces.iter().sum::<i64>() as f64;
+    crate::start_rolls::StartInches {
+        unit: rolls().find(|t| t.unit.is_none()).map_or(0.0, inches),
+        own: rolls().filter_map(|t| Some((t.unit.clone()?, inches(t)))).collect(),
+    }
 }
 
 /// EPOCH_26_PLACE_D3 — the D3" activation placement's hop, the FRESH-sim arm
@@ -17410,11 +17410,18 @@ fn resolve_with(
     // every corpus replays the plain reading, byte-exact. From EPOCH_73_V36
     // Every Bounding-primitive carrier spends the roll as a move instead (UX-17, UX-18).
     let mut move_d3_in = 0.0;
-    let hop_log = if rule_on(seams.rules_epoch, crate::acts::EPOCH_26_PLACE_D3)
-        && bounding_bonus_in(action) == 0.0
+    let mut own_d3 = None;
+    let hop_log: Vec<String> = if rule_on(seams.rules_epoch, crate::acts::EPOCH_26_PLACE_D3)
+        && bounding_bonus_in(action).is_none()
         && matches!(kind, ADVANCE | RUSH | CHARGE)
     {
-        statics[pi_r].bounding_place.as_ref().and_then(|spec| {
+        if crate::start_rolls::asks_each(&next, si, seams.rules_epoch) {
+            // A start the table paid is rolled there: no inches in the act means that nobody rolled any, or that the player let them be.
+            let fresh = rng.as_deref_mut().filter(|_| !dice.as_ref().is_some_and(|(tray, _)| tray.paid_start()));
+            let (inches, lines) = fresh.map(|r| crate::start_rolls::roll_each(statics, &next, si, seams.rules_epoch, r)).unwrap_or_default();
+            own_d3 = Some(inches);
+            lines
+        } else { statics[pi_r].bounding_place.as_ref().and_then(|spec| {
             if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
                 bounding_move_in(spec, rng.as_deref_mut()).map(|(inches, line)| {
                     move_d3_in = inches;
@@ -17423,16 +17430,18 @@ fn resolve_with(
             } else {
                 place_d3_hop(&mut next, si, cover, spec, rng.as_deref_mut())
             }
-        })
+        }).into_iter().collect() }
     } else {
-        None
+        Vec::new()
     };
 
     // --- move (battle_sim.gd:575-596) ---
     // `SoloController.sim_move_bands(su["unit"])` is a pure read of the unit's
     // rules (bands + the Musician bonus, solo_controller.gd:4966-4982), flattened
     // into the profile table at capture; RUSH and CHARGE share the rush band.
-    let bounding_in = bounding_bonus_in(action) + move_d3_in;
+    let recorded_d3 = own_d3.is_none() && move_d3_in == 0.0;
+    let start_in = own_d3.unwrap_or_else(|| if recorded_d3 { bounding_bonus_in(action) } else { move_d3_in.into() });
+    let start_of = |s: &State, u: usize| start_in.of(s, si, u, seams.rules_epoch);
     // Versatile Reach — the witness policy evaluated at the resolve seam, the
     // same seam Bounding rides (`sim::versatile_reach_charge_in`). CLASS FIX
     // (external review 03.09. item 3 / F9, `acts::rule_on`): a pre-epoch
@@ -17458,13 +17467,13 @@ fn resolve_with(
     // (see `solo_move_grant_delta_in`): the same live read the census loop
     // below only logs below the gate.
     let slowest = crate::model_allowance::slowest(&next, si, seams.rules_epoch,
-        |u| band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, false).total());
-    let parts = band_parts(statics, state, &next, slowest, kind, ci, bounding_in, cover, seams, true);
+        |u| band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, false).total());
+    let parts = band_parts(statics, state, &next, slowest, kind, ci, start_of(&next, slowest), cover, seams, true);
     // In a charge each member goes its own distance: what lengthened the way of a faster one is named too, and the squad spends its feat
     // although the Hero is the slower one (his own is not in his parts).
     let faster = if kind == CHARGE { crate::model_allowance::members(&next, si, seams.rules_epoch) } else { Vec::new() };
     let mut ways = vec![(slowest, parts)];
-    ways.extend(faster.into_iter().filter(|&u| u != slowest).map(|u| (u, band_parts(statics, state, &next, u, kind, ci, bounding_in, cover, seams, true))));
+    ways.extend(faster.into_iter().filter(|&u| u != slowest).map(|u| (u, band_parts(statics, state, &next, u, kind, ci, start_of(&next, u), cover, seams, true))));
     let named = |inches: fn(&BandParts) -> f64| crate::model_allowance::each_once(&ways, inches);
     let called = |u: usize| &statics[state.roster.profile[u]].name;
     let feat_in = named(|p| p.feat).first().map_or(0.0, |way| way.1);
@@ -17528,18 +17537,21 @@ fn resolve_with(
     // not draw itself, named here (dice.rs's `ShootResult.log` precedent) the
     // one time it changes the band. A fresh EPOCH_73_V36 move logs its own
     // line (the hop line below).
-    if bounding_in != 0.0 && move_d3_in == 0.0 {
-        if let Some((_, shot)) = dice.as_mut() {
+    let each = crate::start_rolls::asks_each(&next, si, seams.rules_epoch);
+    for u in crate::model_allowance::members(&next, si, seams.rules_epoch).into_iter().filter(|&u| recorded_d3 && (each || u == si)) {
+        let inches = start_of(&next, u);
+        if let Some((_, shot)) = dice.as_mut().filter(|_| inches != 0.0) {
             shot.log.push(format!(
-                "Bounding: {} — +{bounding_in:.0}\" every move band this activation",
-                statics[pi_s].name
+                "{}: {} — +{inches:.0}\" every move band this activation",
+                if each { crate::start_rolls::rule_of(&statics[state.roster.profile[u]]) } else { "Bounding" },
+                called(u)
             ));
         }
     }
     // EPOCH_26_PLACE_D3 — rules-must-log: ONE trace line per hop, naming the
     // rule and the rolled distance (`place_d3_hop` above), or per EPOCH_73_V36
     // rolled move (`bounding_move_in`).
-    if let Some(line) = hop_log {
+    for line in hop_log {
         // Rules 3.6 (row W1.TRACE) — the Bounding hop names itself once
         // (arm `bounding`), recorded band leg excluded by construction.
         if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
@@ -17810,7 +17822,7 @@ fn resolve_with(
         // legs walked, the side reached and the target's own turn.
         let block_land = match (cover, ci, dice.as_ref().and_then(|d| d.0.placed_pose())) {
             (Cover::Board(t), Some(ti), Some(pose)) if kind == CHARGE && crate::activation::judged_as_block_charge(&next, si, seams, t) => {
-                let band = crate::activation::block_charge_band_in(statics, &next, si, bounding_in, seams, t);
+                let band = crate::activation::block_charge_band_in(statics, &next, si, start_of(&next, si), seams, t);
                 crate::mv::block::placed_charge(&next, t, si, ti, &pose, band, seams.rules_epoch).and_then(Result::ok)
             }
             _ => None,
@@ -17826,7 +17838,7 @@ fn resolve_with(
         };
         // A Charge put there by hand pays its last step, unless the players had the movement limit off: then it is free.
         if let (Cover::Board(t), Some(ti), CHARGE, false) = (cover, ci, kind, dice.as_ref().is_some_and(|d| d.0.placed_free())) {
-            let drop = crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), bounding_in,
+            let drop = crate::activation::Drop { mode: kind, placed: p.clone(), trails: trails.clone().unwrap_or_default(), bounding_in: start_in.clone(),
                 target: Some(ti), named: true, ..Default::default() };
             by_hand = crate::activation::PlacedCharge::of(statics, &next, si, seams, t, &drop);
         }

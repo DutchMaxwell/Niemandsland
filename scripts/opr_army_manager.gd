@@ -1920,7 +1920,8 @@ func _create_unit_model(unit: OPRApiClient.OPRUnit, player_color: Color, name_su
 					CtexLoader.apply_materials_to_mesh(glb_instance, ctex_paths["materials"])
 				else:
 					CtexLoader.apply_to_mesh(glb_instance, str(ctex_paths.get("albedo", "")),
-						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false)
+						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false,
+						str(ctex_paths.get("gloss", "")))
 				_brighten_ctex_materials(glb_instance)
 			else:
 				_brighten_trellis_materials(glb_instance)
@@ -2105,7 +2106,8 @@ func create_model_from_properties(props: Dictionary, model_tough: int = 0, glb_n
 					CtexLoader.apply_materials_to_mesh(glb_instance, ctex_paths["materials"])
 				else:
 					CtexLoader.apply_to_mesh(glb_instance, str(ctex_paths.get("albedo", "")),
-						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false)
+						str(ctex_paths.get("normal", "")), str(ctex_paths.get("orm", "")), false,
+						str(ctex_paths.get("gloss", "")))
 				_brighten_ctex_materials(glb_instance)
 			else:
 				_brighten_trellis_materials(glb_instance)
