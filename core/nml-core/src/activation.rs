@@ -2748,21 +2748,30 @@ pub fn growth_by_rule<'a>(
     }).collect()
 }
 
+/// Whether a block move only turned about its start centre (a Hold, AoF: Regiments v3.6.1): reuses `block_turn::turned`.
+pub fn block_only_turned(state: &State, u: usize, declared: i64, placed: &[[f64; 3]], pose: Option<BlockPose>, rules_epoch: u32) -> bool {
+    block_turn::turned(state, u, declared, placed, pose, rules_epoch).is_some()
+}
+
 /// Every unit whose alive, shaken, positions or moved_round changed. `removed`
 /// holds the positions of `before` that no longer appear in `after`, by exact
 /// f64 equality: removal shifts slots but never edits a survivor.
 pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
-    unit_deltas(before, after, None)
+    unit_deltas(before, after, None, None)
 }
 
 /// A placed cast measures from the drop, then restores the start for the later intent (see `step_recorded`).
 /// Its unchanged movement stamps still describe that start. Only report actual changes until the move resolves.
+/// A charge always lands the charger's end positions and pose (and its joined Heroes'), even when a 1" step-back
+/// returns it to its route-start coordinates while `moved_round` was already stamped by the pre-charge glide.
 pub fn step_delta(before: &State, after: &State, unit: &str, t: &[Input]) -> Vec<UnitDelta> {
+    let host = before.roster.index.get(unit).map(|&i| before.attached_to[i].unwrap_or(i));
     let pending = match t {
-        [Input::Begin, Input::Placed { .. }, Input::Casts, ..] | [Input::Begin, Input::Exited, Input::Placed { .. }, Input::Casts, ..] => before.roster.index.get(unit).map(|&i| before.attached_to[i].unwrap_or(i)),
+        [Input::Begin, Input::Placed { .. }, Input::Casts, ..] | [Input::Begin, Input::Exited, Input::Placed { .. }, Input::Casts, ..] => host,
         _ => None,
     };
-    unit_deltas(before, after, pending)
+    let charger = t.iter().any(|x| matches!(x, Input::Intent { charge: Some(_), .. })).then_some(host).flatten();
+    unit_deltas(before, after, pending, charger)
 }
 
 /// Whether `si` moved before its cast (`made` = the inputs up to it): it left its transport, or a placement (its models, then its
@@ -2793,7 +2802,7 @@ pub fn waiting_speed_spell(statics: &[UnitStatic], before: &State, after: &State
     after.cast_buffs.iter().any(|b| b.0 == si && *b.1.name == *spell).then(|| spell.to_string())
 }
 
-fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<UnitDelta> {
+fn unit_deltas(before: &State, after: &State, pending: Option<usize>, charger: Option<usize>) -> Vec<UnitDelta> {
     let mut out = Vec::new();
     for (u, key) in before.roster.keys.iter().enumerate() {
         let (b, a) = (&before.positions[u], &after.positions[u]);
@@ -2806,7 +2815,8 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
             }
         }
         // `a` is not `b` minus some entries: a survivor was edited, i.e. a model moved.
-        let moved = j < a.len() || before.moved_round.get(u) != after.moved_round.get(u);
+        let charged = charger.is_some_and(|host| u == host || before.attached[host].contains(&u));
+        let moved = j < a.len() || before.moved_round.get(u) != after.moved_round.get(u) || charged;
         let unknown = moved && a.len() < b.len();
         if j < a.len() || unknown {
             removed.clear();
@@ -2851,7 +2861,7 @@ fn unit_deltas(before: &State, after: &State, pending: Option<usize>) -> Vec<Uni
                 moved,
                 unknown,
                 positions: if moved { a.clone() } else { Vec::new() },
-                pose: after.regiment.get(u).copied().flatten().filter(|_| before.regiment.get(u) != after.regiment.get(u) && after.alive[u] > 0),
+                pose: after.regiment.get(u).copied().flatten().filter(|_| (before.regiment.get(u) != after.regiment.get(u) || charged) && after.alive[u] > 0),
                 fatigued: after.fatigued[u],
                 casts: after.casts[u],
                 lends: after.lends[u],

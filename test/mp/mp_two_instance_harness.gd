@@ -807,6 +807,9 @@ func _setup_regiment() -> bool:
 		_failure = "setup_regiment: no regiment at frontage 5 (%s)" % (str(reg.frontage) if reg != null else "none")
 		return false
 	reg.tray.set_meta("network_id", REG_TRAY_NET)   # both peers mint their own; the fixture pins one id
+	if _args.has("regiment"):
+		_unit(HOST_LOS_UNIT).unit_properties.merge({"game_system": "aofr", "faction_folder": "vampiric_undead",
+			"special_rules": ["Hero"]}, true)
 	_reg_old_pose = _regiment_pose_snapshot(reg)
 	return true
 
@@ -853,6 +856,11 @@ func _regiment_corrupt(which: String) -> bool:
 			gu.unit_properties["frontage"] = reg.frontage
 		"alive":
 			gu.models.back().is_alive = false
+		"heroes":
+			var hero := _unit(HOST_LOS_UNIT)
+			gu.unit_properties["attached_heroes"] = [hero]
+			hero.unit_properties["attached_to"] = gu
+			reg.tray.reform_from_unit(gu)   # on the guest's tray, so that a repair has to take them off it
 		_:
 			return false
 	return true

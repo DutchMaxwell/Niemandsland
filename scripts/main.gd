@@ -871,6 +871,7 @@ func _ready() -> void:
 	autosave.name = "AutosaveController"
 	add_child(autosave)
 	autosave.setup(save_manager, opr_army_manager, object_manager, network_manager)
+	autosave.hold = _map_pick_open
 	_autosave_controller = autosave
 	autosave.autosaved.connect(func(path: String) -> void:
 		if opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
@@ -960,6 +961,7 @@ func _ready() -> void:
 	terrain_overlay.name = "TerrainOverlay"
 	terrain_overlay.visible = true  # Ensure it's visible
 	table.add_child(terrain_overlay)
+	map_layout_editor.objective_owners_provider = func() -> Array: return terrain_overlay.get_objective_owners()
 
 	# Give object_manager reference to terrain_overlay for terrain hints
 	object_manager.terrain_overlay = terrain_overlay
@@ -4817,10 +4819,9 @@ func _solo_human_gate_violation(gu: GameUnit) -> String:
 		solo_controller.bases_of_slot(solo_controller.human_slot, gu), markers)
 
 
-## Points of a slot's imported army; 0 without one.
+## List total of a seat's army; 0 when unknown.
 func _solo_army_points(slot: int) -> int:
-	var army = opr_army_manager.armies.get(slot) if opr_army_manager != null else null
-	return int(army.points) if army != null else 0
+	return opr_army_manager.list_points(slot) if opr_army_manager != null else 0
 
 
 ## O-CITE: the current game's own system slug, for the game-scoped citation lines. The human army
@@ -13608,11 +13609,9 @@ func _clear_map_objectives() -> void:
 		return
 	# Only the player who set them has them in the editor, the markers stand on every screen.
 	var n := maxi(map_layout_editor.mission_objectives.size(), terrain_overlay.get_objectives().size())
+	map_layout_editor.clear_objectives_and_history()
 	if n == 0:
 		return
-	map_layout_editor.mission_objectives.clear()
-	map_layout_editor._update_objectives_status()
-	map_layout_editor.grid_container.queue_redraw()
 	terrain_overlay.update_objectives([])
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
@@ -16900,10 +16899,10 @@ func _on_remote_table_settings_changed(settings: Dictionary) -> void:
 					world_objs.append(Vector3(obj[0], obj[1], obj[2]))
 					owners.append(int(obj[3]) if obj.size() >= 4 else 0)
 					table_inches.append(Vector2(obj[0], obj[2]) / 0.0254)
-			terrain_overlay.update_objectives(world_objs, owners)
 			if map_layout_editor != null:
-				map_layout_editor.set_objectives_from_table_inches(table_inches)
+				map_layout_editor.set_objectives_from_table_inches(table_inches, owners)
 				map_layout_editor.grid_container.queue_redraw()
+			terrain_overlay.update_objectives(world_objs, owners)
 
 	if settings.has("terrain_layout"):
 		var layout = settings["terrain_layout"]
@@ -17033,6 +17032,9 @@ func _on_load_game() -> void:
 
 ## Save file selected
 func _on_save_file_selected(path: String) -> void:
+	if _map_pick_open():
+		_solo_show_toast("Finish the current deployment step first.")
+		return
 	var error = save_manager.save_game(path)
 	if error != OK:
 		push_error("Failed to save game: %d" % error)
@@ -17138,6 +17140,7 @@ func _on_load_replacing_table(table_gone := true) -> void:
 	_table_generation += 1   # a turn or a waiting request that wakes later stops
 	_solo_round_flow = 0   # its round end or start counts for nothing on the next table
 	if table_gone:   # not after the host's rejoin: there the same table stands and the other one still waits for this one
+		_solo_drop_open_choices()
 		# A replacement can arrive without a separate cancellation. Never answer for the old table.
 		for key: String in _solo_owner_open.keys():
 			_cancel_remote_question(key)
@@ -17145,6 +17148,23 @@ func _on_load_replacing_table(table_gone := true) -> void:
 		_cancel_rules_proposal()   # nor switch it to Automatic,
 		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
 		if is_instance_valid(_result_panel): _result_panel.free()   # the old table's result
+
+
+## The replaced table's mission choices go without their answers, and with them the relic clock and the autosave that
+## waited for them: a late default must not land on the next table, nor a save of it be written for the old one.
+func _solo_drop_open_choices() -> void:
+	_solo_vip_pick = {}
+	_solo_secret_pick = {}
+	_solo_relic_drop_active = {}
+	_solo_relic_drop_queue.clear()
+	_solo_defender_markers_pick = {}
+	_solo_relic_drop_gen += 1   # the running clock answers nothing
+	if _autosave_controller != null:
+		_autosave_controller.forget_held()
+	if map_layout_editor != null and map_layout_editor.drop_pick():
+		$UI/HUD.visible = true
+		object_manager.selection_enabled = true
+		map_layout_editor.reset_zoom()
 
 
 ## Load completed callback
@@ -17451,6 +17471,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		CoreActivation.on_mismatch(self, payload, _from_peer)   # one-core P3 step 52 (O13 (b))
 	elif type == "correct_unit_activated" and payload is Dictionary:
 		CoreActivation.on_correct_activated(self, payload, _from_peer)   # step 52: a correction, never a new activation
+	elif type == "correct_joins" and payload is Dictionary:
+		CoreActivation.on_correct_joins(self, payload, _from_peer)
 	elif type == "vfx_cue" and payload is Dictionary:
 		_vfx_draw(payload, _from_peer)
 	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_DIE \
@@ -18408,6 +18430,7 @@ func _on_remote_army_complete(player_id: int, rule_descriptions: Dictionary, spe
 		opr_army_manager.retire_army(player_id)
 	opr_army_manager.merge_player_spells({player_id: spells.filter(func(s: Variant) -> bool: return s is Dictionary)})   # after the retire, which drops the seat's old list
 	opr_army_manager.armies[player_id] = null
+	opr_army_manager.saved_list_points.erase(player_id)   # a fresh list: the loaded file's total is not its own
 	opr_army_manager._create_army_tray(player_id, buf.army_name, OPRArmyManager.army_color(player_id, Color.GRAY))
 	_remote_army_names[player_id] = buf.army_name
 	_refresh_solo_panel()
@@ -19116,8 +19139,8 @@ func _apply_objective_edit(payload: Dictionary) -> void:
 	var table_inches: Array[Vector2] = []
 	for obj in world:
 		table_inches.append(Vector2(obj.x, obj.z) / 0.0254)
+	map_layout_editor.set_objectives_from_table_inches(table_inches, owners)
 	terrain_overlay.update_objectives(world, owners)
-	map_layout_editor.set_objectives_from_table_inches(table_inches)
 	map_layout_editor.grid_container.queue_redraw()
 	_broadcast_objectives_list()
 
@@ -19129,7 +19152,11 @@ func _on_objectives_changed(objectives: Array) -> void:
 	var world_objectives: Array[Vector3] = []
 	if map_layout_editor and map_layout_editor.has_method("get_objectives_for_overlay"):
 		world_objectives = map_layout_editor.get_objectives_for_overlay()
-	terrain_overlay.update_objectives_keeping_owners(world_objectives)
+	var restored: Variant = map_layout_editor.take_restored_objective_owners() if map_layout_editor != null and map_layout_editor.has_method("take_restored_objective_owners") else null
+	if restored is Array:
+		terrain_overlay.update_objectives(world_objectives, restored)
+	else:
+		terrain_overlay.update_objectives_keeping_owners(world_objectives)
 	if _is_guest_of_room():
 		_send_objective_edit(old_world, world_objectives)
 		return
