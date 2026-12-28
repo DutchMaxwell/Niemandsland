@@ -911,6 +911,8 @@ func _card_action(kind: String) -> void:
 		radial_menu_controller = get_tree().root.get_node_or_null("Main/RadialMenuController")
 		if radial_menu_controller == null:
 			push_warning("[UnitDock] no radial controller — card action '%s' dropped" % kind)
+	if radial_menu_controller != null and radial_menu_controller.copy_refuses.call():
+		return
 	match kind:
 		"revive":
 			if radial_menu_controller != null:

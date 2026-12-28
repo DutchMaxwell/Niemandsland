@@ -21,7 +21,7 @@ func after_test() -> void:
 
 
 ## `hero`: a Hero joins the block and he alone is Shaken, which makes the whole unit Shaken.
-func _table(epoch := 214, shaken := true, start_deg := 0.0, hero := false) -> void:
+func _table(epoch := 214, shaken := true, start_deg := 0.0, hero := false, fallen := false) -> void:
 	_t = await SkirmishTable.boot(self, "H")
 	_t.need_epoch(epoch)
 	_block = _t.unit("aofr", 1, "Brutes", 10, 1, 0.0, 0.0)
@@ -39,6 +39,8 @@ func _table(epoch := 214, shaken := true, start_deg := 0.0, hero := false) -> vo
 		EquipmentDistributor.attach_hero_to_unit(captain, _block)
 		captain.is_shaken = true
 	_tray = _t.main.opr_army_manager.form_regiment(_block).tray as RegimentTray
+	if fallen:
+		_t.main.opr_army_manager.apply_regiment_wounds(_tray.get_meta("regiment"), _block.models.size())
 	_tray.rotate_y(deg_to_rad(start_deg))
 	_block.is_shaken = shaken
 	await _t.runner.simulate_frames(4)
@@ -272,6 +274,24 @@ func test_end_closes_the_turn_takeback() -> void:
 	await _assert_recovered("Shaken: Brutes turns 40 degrees and stays idle")
 	_t.main.undo_manager.undo()
 	assert_float(_turned()).is_equal_approx(40.0, 0.05)
+
+
+func test_only_the_shaken_hero_survives() -> void:
+	await _table(214, false, 0.0, true, true)
+	var hero: GameUnit = _block.get_attached_heroes()[0]
+	assert_int(_block.get_alive_count()).is_zero()
+	assert_int(hero.get_alive_count()).is_equal(1)
+	assert_bool(hero.is_shaken).is_true()
+	assert_bool(_t.main.opr_army_manager.regiments.has(_block.unit_id)).is_true()
+	assert_bool(CoreActivation.preview_block(_t.main, _tray).is_empty()).is_true()
+	SoloHarness.instant(_t.main, false)
+	_t.end.call_deferred(_block)
+	await _t.runner.simulate_frames(8)
+	assert_bool(_block.is_activated).override_failure_message(_said()).is_true()
+	assert_bool(hero.is_shaken).override_failure_message(_said()).is_false()
+	for child in _t.main.get_children():
+		if child is PromptCard:
+			assert_bool(child.visible).is_false()
 
 
 func test_a_shaken_hero_alone_makes_the_block_pivot(enforce: bool, test_parameters := [[true], [false]]) -> void:
