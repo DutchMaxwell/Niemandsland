@@ -2,7 +2,7 @@
 //! `PENDING_EPOCH_JOINED_EXTRA_MOVES`, where the members move by their own rules (GF / AoF Core Rules v3.6.1 p. 2, Hero), only the members
 //! that have the rule are placed, each inside the reach of its own, and whoever does not have it stays where he is.
 use crate::acts::{rule_on, EPOCH_66_DISTANCE_TRUTH};
-use crate::io::{Seams, TracedRoll};
+use crate::io::Seams;
 use crate::model_allowance::members;
 use crate::mv::step::MoveRules;
 use crate::sim::{standing_member, HOLD, REPOSITION, RUSH};
@@ -29,11 +29,6 @@ pub(crate) fn moved_with(state: &State, si: usize, bearers: &[(usize, f64)], her
     if asks_each(state, si, rules_epoch) { return bearers.iter().map(|b| b.0).collect(); }
     std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| hero_attach)).collect()
 }
-
-/// The tag of a member who goes, in the list a recorded act carries for its members (`Action::traced`): what the player named, and from
-/// `PENDING_EPOCH_JOINED_EXTRA_MOVES` whoever was set down, so that a replay moves the same ones. Without it everybody goes who may.
-pub(crate) const CHOSEN: &str = "placed";
-pub(crate) fn chosen(key: &str) -> TracedRoll { TracedRoll { tag: CHOSEN.into(), faces: Vec::new(), plus: 0, unit: Some(key.into()) } }
 
 /// Why the `movers` of `si`'s unit may not be set down `d` further; `None` = they may. Beside those who stay: on nobody's base, and the
 /// unit together at the end.

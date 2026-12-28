@@ -39,7 +39,7 @@ pub enum Input {
     /// `teleport` = optional Teleport / Ethereal landing centroid `[x, z]` (world metres) decided by the AI planner.
     Intent { kind: i64, shoot: Option<String>, split: Option<Vec<SplitShot>>, charge: Option<String>, no_step: bool, no_defender_step: bool, teleport: Option<[f64; 2]> },
     /// The original footprint, exclusions and origin for a live proposal. Absent for recorded centroids.
-    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance, who: Vec<String> },
+    TeleportSpace { from: crate::geom::V3, table: crate::sim::TeleportClearance },
     /// One thrown face group, in the order the core asked for them.
     Faces(Vec<u8>),
     /// The unit's model positions after a drag (`at`) and each model's walked path this
@@ -1348,8 +1348,8 @@ fn check_models(statics: &[UnitStatic], state: &State, moved: &State, si: usize,
     // where it stands - a placement, not a walk. The table pays it before the core call (`teleport_used`), so a trail ends
     // where the walk ended and the hop on to the placed model is held to the reach, never to the move allowance.
     // The table notes it on the unit, also where the Hero alone is left; where each has a mark of his own, his is from before the squad fell.
-    let own = state.teleport_used[si] && !(state.attached_to[si].is_some() && crate::start_rolls::each_for_himself(state, si, seams.rules_epoch));
-    let hopped = own || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
+    let mine = state.teleport_used[si] && !(state.attached_to[si].is_some() && crate::start_rolls::each_for_himself(state, si, seams.rules_epoch));
+    let hopped = mine || state.attached_to[si].is_some_and(|h| state.teleport_used[h]);
     let acts = drop.acts.unwrap_or(drop.mode);
     let hop_in = statics[state.roster.profile[si]].teleport.as_ref().filter(|_| hopped)
         .map(|s| crate::unit::teleport_cap_in(&s.name, acts == RUSH));
@@ -2138,14 +2138,13 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], text: reason, detail: None });
     }
     // a player's charge snaps with the inches it rolled, as a recorded act carries them
-    let mut traced = if kind == CHARGE { paid_bounding_in.traced() } else { Vec::new() };
-    if let Some(Input::TeleportSpace { who, .. }) = t.get(at_intent - 1) { traced.extend(who.iter().map(|k| crate::placement::chosen(k))); }
-    let traced = Some(traced).filter(|list| !list.is_empty());
+    let traced = (kind == CHARGE).then(|| paid_bounding_in.traced()).filter(|rolls| !rolls.is_empty());
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced, teleport };
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (check_path, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         // A Hold with a rolled step has no mode of its own for the walk: it is checked as the Advance it could have been.
         let mode = if stepped.is_some() && declared == HOLD { ADVANCE } else { declared };
-        let drop = Drop { mode, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false, acts: rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES).then_some(kind),
+        let drop = Drop { mode, placed: p.clone(), trails: trails.clone(), pose, bounding_in: paid_bounding_in, exited: false,
+            acts: rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_JOINED_EXTRA_MOVES).then_some(kind),
             target: action.charge.as_deref().filter(|_| kind == CHARGE).and_then(|k| state.roster.index.get(k)).map(|&i| crate::sim::charge_target_unit(state, i, seams)), named: false };
         match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
@@ -2173,7 +2172,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             if let Some(tid) = action.charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = placed_state(state, si, p, seams);
                 // Only live placement brings landing geometry. Check contact after the same validated jump as combat.
-                if let (false, Some(Input::TeleportSpace { from, table, .. })) = (paid_beats, t.get(at_intent - 1)) {
+                if let (false, Some(Input::TeleportSpace { from, table })) = (paid_beats, t.get(at_intent - 1)) {
                     let mut tray = Tray::supplied(Vec::new());
                     tray.teleport_space(*from, table);
                     crate::sim::teleport_beat(statics, &mut trial, si, &action, seams, Some(&mut (&mut tray, &mut crate::dice::ShootResult::default())), Cover::Board(terrain));
@@ -2239,7 +2238,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
                     tray.place_pose(pose);
                 }
             }
-            if let Some(Input::TeleportSpace { from, table, .. }) = t.get(at_intent - 1) {
+            if let Some(Input::TeleportSpace { from, table }) = t.get(at_intent - 1) {
                 tray.teleport_space(*from, table);
             }
             tray.pay(paid_start, paid_beats, paid_surprise, paid_pre_melee);

@@ -4642,8 +4642,6 @@ fn mind_control_pick(
 }
 
 
-const NOT_HIS: &str = "not everybody named for it may use it now";
-
 /// #816 PR 2 — the Teleport/Ethereal beat; REPLAY byte-exact, LIVE 3 probes.
 /// Gated on `EPOCH_8_PLANNER_MENU` (#831's epoch-8 move): the epoch-7 corpus
 /// was recorded without the Reposition act, so below 8 the beat is a no-op.
@@ -4657,23 +4655,13 @@ pub(crate) fn teleport_beat(
     };
     if !rule_on(seams.rules_epoch, EPOCH_8_PLANNER_MENU) { return false; }
     let each = crate::start_rolls::asks_each(next, si, seams.rules_epoch);
-    let mut bearers = crate::placement::bearers(statics, next, si, action.kind, seams);
-    // the player may have named those who go; the others stay
-    let named: Vec<&str> = action.traced.iter().flatten().filter(|t| each && t.tag == crate::placement::CHOSEN).filter_map(|t| t.unit.as_deref()).collect();
-    let stranger = named.iter().any(|k| bearers.iter().all(|b| next.key(b.0) != *k));
-    if !named.is_empty() && !stranger { bearers.retain(|b| named.contains(&next.key(b.0))); }
+    let bearers = crate::placement::bearers(statics, next, si, action.kind, seams);
     // Named before the placement uses up a lent rule: after it nobody has it any more.
     let who: Vec<(usize, &str, &str)> = bearers.iter().filter_map(|b| {
         let s = &statics[next.roster.profile[b.0]];
         Some((b.0, s.name.as_str(), s.teleport.as_ref()?.name.as_str()))
     }).collect();
-    let Some(&(at, name, rule)) = who.first() else {
-        if let (true, Some(tray)) = (stranger, tray) {
-            tray.say(|| LogLine { rule: "teleport", category: Category::General, side: next.player[si], detail: None,
-                text: format!("{}: nobody is set down - {NOT_HIS}", statics[next.roster.profile[si]].name) });
-        }
-        return false;
-    };
+    let Some(&(at, name, rule)) = who.first() else { return false; };
     let from = geom::centre(&next.positions[at]);
     let cap_in = bearers.iter().map(|b| b.1).fold(f64::INFINITY, f64::min);
     // A recorded centroid has no live mask. Only new proposals bring the original
@@ -4705,8 +4693,7 @@ pub(crate) fn teleport_beat(
     let chain = crate::placement::moved_with(next, si, &bearers, seams.hero_attach, seams.rules_epoch);
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
     let board = match cover { Cover::Board(t) => Some(t), _ => None };
-    let barred = if stranger { Some(NOT_HIS) }
-        else if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
+    let barred = if board.is_some_and(|t| lands_in_house(t, next, &chain, [dx, dz])) { Some("a building is impassable") }
         else { crate::placement::barred(next, si, &chain, [dx, dz], board, seams.rules_epoch) };
     if let Some(why) = barred {
         let line = format!("{name}: {rule} keeps its position - {why}");

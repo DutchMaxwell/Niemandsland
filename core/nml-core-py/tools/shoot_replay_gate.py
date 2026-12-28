@@ -384,12 +384,6 @@ def teleport_to(start: dict, later: dict | None):
     return tuple(float(c) for c in to["to"].strip("()").split(",")) if to.get("used") and to.get("to") != was.get("to") else None
 
 
-def placed_units(plain: dict, action: dict) -> list:
-    """Whom the reposition of this act set down: the members the record names (`traced`, tag `placed`), else the unit with its Heroes."""
-    named = [t["unit"] for t in action.get("traced") or [] if t.get("tag") == "placed"]
-    return named or [action["unit"], *(plain["units"][action["unit"]].get("attached") or [])]
-
-
 def shift(plain: dict, keys: list, dx: float, dz: float) -> dict:
     """`plain` with every model of the named units moved by (dx, dz); the height stays."""
     units = dict(plain["units"], **{k: dict(plain["units"][k], positions=[[p[0] + dx, p[1], p[2] + dz] for p in plain["units"][k]["positions"]]) for k in keys})
@@ -767,16 +761,15 @@ def run(ref: Path, repo: str, mode: str, limit: int, verbose: int, report_only: 
             landed = None
             if land and action["kind"] == 1:   # AI-G4 F-LAND (A1): the shooter chain stands where the table's executed Advance ended
                 later = lines[pos + 1]["state"]["units"] if pos + 1 < len(lines) else {}
-                went = placed_units(plain, action)
-                tele = teleport_to(plain["units"][went[0]], later.get(went[0]))   # an Ethereal reposition after the Advance
+                tele = teleport_to(plain["units"][action["unit"]], later.get(action["unit"]))   # an Ethereal reposition after the Advance
                 if any(r.get("leg") == "dangerous" for r in rolls_cut) and not tele:
                     tally["land_skip"] += 1   # the table's own dangerous test is among the rolls to match: the core's route rolls it
                 else:
                     landed = land_at_table(plain, action, head["profiles"].get(action["unit"], {}).get("name"), moves.get(k), later)
                     tally["land_none"] += landed is None
                     if landed is not None and tele:   # the reposition follows the test and no volley does: the test is cut, its dice burned
-                        here = centroid(landed["units"], went[0])
-                        landed = shift(landed, went, tele[0] - here[0], tele[1] - here[2])
+                        here = centroid(landed["units"], action["unit"])
+                        landed = shift(landed, [action["unit"], *(plain["units"][action["unit"]].get("attached") or [])], tele[0] - here[0], tele[1] - here[2])
                         n = next((i for i, r in enumerate(rolls_cut) if r.get("leg") != "dangerous"), len(rolls_cut))
                         pre_burn, rolls_cut, dang_off = pre_burn + sum(max(1, int(r["count"])) for r in rolls_cut[:n]), rolls_cut[n:], True
             if landed is not None:
