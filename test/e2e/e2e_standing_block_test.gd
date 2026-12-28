@@ -92,6 +92,52 @@ func _check_snapshots() -> void:
 	assert_object(_tray.preview.picker).is_same(picker)
 
 
+func test_late_shaken_correction_during_a_guest_preview() -> void:
+	_t.net.my_slot = 2
+	_t.net.is_host = false
+	for unit in [_block, _hero]:
+		unit.unit_properties["player_id"] = 2
+	CoreActivation.announce(_t.main, _block)
+	var checks := _t.net.wire.filter(func(f): return f.t == "activation_check")
+	assert_int(checks.size()).is_equal(1)
+	if checks.size() != 1:
+		return
+	var announced: Dictionary = checks[0].p
+	assert_array(announced.units).contains_exactly_in_any_order([_block.unit_id, _hero.unit_id])
+	var other := announced.duplicate(true)
+	for row in other.rows:
+		if row[0] == _block.unit_id:
+			row[2] = not _block.is_shaken
+	other.digest = JSON.stringify(other.rows).sha256_text()
+	_tray.preview = {"stood": _stood, "picker": self}
+	_tray.global_position.x += 0.0508
+	_tray.global_rotation.y += 1.0
+	var shown := _tray.global_transform
+	_t.net.wire.clear()
+	CoreActivation.on_mismatch(_t.main, other, 3)
+	var sent := _t.net.wire.map(func(f): return f.p.m if f.t == "rpc" else f.t)
+	assert_array(sent).contains_exactly(["sync_unit_marker", "sync_log_event", "activation_check"])
+	for frame in _t.net.wire:
+		if frame.t == "activation_check":
+			assert_int(frame.to).is_equal(3)
+			assert_int(frame.p.retry).is_equal(1)
+			assert_array(frame.p.rows).contains_exactly(announced.rows)
+			assert_str(frame.p.digest).is_equal(announced.digest)
+	assert_bool(_tray.global_transform.is_equal_approx(shown)).is_true()
+	assert_object(_tray.preview.picker).is_same(self)
+	_t.net.wire.clear()
+	CoreActivation.on_check(_t.main, other, 3)
+	assert_int(_t.net.wire.size()).is_equal(1)
+	for frame in _t.net.wire:
+		assert_str(frame.t).is_equal("activation_mismatch")
+		assert_array(frame.p.rows).contains_exactly(announced.rows)
+		assert_str(frame.p.ours).is_equal(announced.digest)
+	assert_bool(_tray.global_transform.is_equal_approx(shown)).is_true()
+	assert_object(_tray.preview.picker).is_same(self)
+	_tray.global_transform = _stood
+	_tray.preview.clear()
+
+
 func test_standing_block_during_a_preview() -> void:
 	_tray.preview = {"stood": _stood, "picker": self}
 	_tray.global_position.x += 0.0508
