@@ -124,6 +124,14 @@ func test_only_manual_lock_survives_two_loads_and_a_join() -> void:
 		state = guest.serialize_game_state()
 
 
+# Each mesh has its own vertical offset to keep the trunk on the pad.
+func _scatter(group: TerrainGroupBase) -> Array:
+	var layout := []
+	for member in group.member_states():
+		layout.append([member.position[0], member.position[2], member.rotation_y])
+	return layout
+
+
 func test_copies_keep_the_scatter_with_fresh_ids_even_after_two_loads() -> void:
 	var host := _table()
 	var om: ObjectManager = host.object_manager
@@ -138,7 +146,7 @@ func test_copies_keep_the_scatter_with_fresh_ids_even_after_two_loads() -> void:
 	for kind in [ObjectManager.SandboxPropKind.FOREST, ObjectManager.SandboxPropKind.HAZARD_CLUSTER]:
 		var prop := "forest_small" if kind == ObjectManager.SandboxPropKind.FOREST else "minefield"
 		var group := om.spawn_sandbox_terrain(prop, kind, Vector3.ZERO, false) as TerrainGroupBase
-		var original := group.member_states()
+		var original := _scatter(group)
 		assert_array(original).is_not_empty()
 		om.select_objects([group])
 		om.copy_to_clipboard()
@@ -149,13 +157,13 @@ func test_copies_keep_the_scatter_with_fresh_ids_even_after_two_loads() -> void:
 		var copy := om.get_selected_objects()[0] as TerrainGroupBase
 		var id := int(copy.get_meta("network_id"))
 		assert_int(id).is_not_equal(int(group.get_meta("network_id")))
-		assert_array(copy.member_states()).is_equal(original)
+		assert_array(_scatter(copy)).is_equal(original)
 		room.save_manager = guest
 		await receiver.spawn_object_data_networked(wire.sent.back())
 		var received := guest.object_manager.find_by_network_id(id) as TerrainGroupBase
-		assert_array(received.member_states()).is_equal(original)
+		assert_array(_scatter(received)).is_equal(original)
 		copy.retheme("desert_")
-		assert_array(copy.member_states()).is_equal(original)
+		assert_array(_scatter(copy)).is_equal(original)
 		expected[id] = original
 		expected[int(group.get_meta("network_id"))] = original
 		var deletion := UndoManager.DeleteAction.new([], [], [], [copy], null)
@@ -174,7 +182,7 @@ func test_copies_keep_the_scatter_with_fresh_ids_even_after_two_loads() -> void:
 		await get_tree().process_frame
 		for id in expected:
 			var cluster := guest.object_manager.find_by_network_id(id) as TerrainGroupBase
-			assert_array(cluster.member_states()).is_equal(expected[id])
+			assert_array(_scatter(cluster)).is_equal(expected[id])
 		state = guest.serialize_game_state()
 
 
