@@ -55,6 +55,7 @@ func _charge(inches: float) -> void:
 
 
 ## The click on `target` with the worst dice for him: all `attacks` hit, no save holds, his morale fails. The activation is spent all the same.
+## A Hero who steps up alone brings one of his squad's two models within reach, so two strike; where all step up, three.
 func _worst_fight(by: GameUnit, target: GameUnit, attacks: int) -> void:
 	for s in range(1, 100000):
 		var rng := RandomNumberGenerator.new()
@@ -167,7 +168,7 @@ func test_a_fast_hero_pays_his_own_step() -> void:
 	await _t.walk(squad, 12.0, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
 	await _t.walk(squad, 12.8, 0.0, CoreActivation.CAP_CHARGE, _unit.get_alive_models())
 	assert_float(_x(_unit)).override_failure_message("the Hero's drag: " + _said()).is_equal_approx(12.8, 0.05)
-	await _worst_fight(squad, _foe, 3)
+	await _worst_fight(squad, _foe, 2)
 
 
 ## A Fast Hero in front of his slower unit, both drawn as far as they go, the enemy 0.8 inches before the Hero. With the movement limit on
@@ -180,7 +181,7 @@ func test_the_switched_off_limit_frees_the_last_step(limit: bool, alone: float, 
 	await _t.walk(squad, 12.0, 0.0, CoreActivation.CAP_CHARGE, squad.get_alive_models())
 	await _t.walk(squad, 12.8, 0.0, CoreActivation.CAP_CHARGE, _unit.get_alive_models())
 	var ahead := _x(_unit) - _x(squad)
-	await _worst_fight(squad, _foe, 3)
+	await _worst_fight(squad, _foe, 2 if limit else 3)
 	var stepped := _x(_unit) - _x(squad) - ahead
 	assert_float(stepped).override_failure_message("%.2f: %s" % [stepped, _said()]).is_equal_approx(alone, 0.05)
 
