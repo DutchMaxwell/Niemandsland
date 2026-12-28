@@ -54,6 +54,36 @@ fn a_landing_keeps_its_inch_for_the_player_and_the_core() {
     }
 }
 
+/// In a charge the placement may end against the charged unit, its joined Hero counted with it. Against nobody else, and not without a charge.
+#[test]
+fn only_a_charge_lands_against_its_target() {
+    for joined in [true, false] {
+        let ((mut st, statics), who) = one_model(joined, NEW);
+        let (from, reach) = (st.positions[who][0], st.radii[who][0] + st.radii[2][0]);
+        let end = [from[0] + 2.4 * IN2M, 0.0, from[2] + if joined { -0.5 } else { 0.5 } * IN2M];
+        stands(&mut st, [end[0] + reach + 0.1 * IN2M, 0.0, end[2]], false);
+        (st.positions[3], st.alive[3], st.wounds[3], st.player[3]) = (vec![[end[0] + reach + 6.0 * IN2M, 0.0, end[2]]], 1, vec![1], st.player[2]);
+        Rc::make_mut(&mut st.radii)[3] = vec![IN2M];
+        let own = if joined { vec![1] } else { vec![] };
+        let alone = st.clone();
+        (st.attached, st.attached_to) = (Rc::new(vec![own, vec![], vec![3], vec![]]), Rc::new(vec![None, joined.then_some(0), None, Some(2)]));
+        let lands = |st: &State, kind: i64, target: Option<usize>| {
+            let (mut next, mut act) = (st.clone(), buff_action(None));
+            (act.kind, act.charge, act.teleport) = (kind, target.map(|t| st.roster.keys[t].clone()), Some([end[0], end[2]]));
+            let (mut tray, mut shot) = (Tray::seeded(1), ShootResult::default());
+            teleport_beat(&statics, &mut next, 0, &act, seams(NEW), Some(&mut (&mut tray, &mut shot)), Cover::Board(&open_ground()));
+            let near = shot.log.iter().any(|l| l.ends_with(NEAR));
+            assert_eq!(near, next.positions[who] == st.positions[who], "{:?}", shot.log);
+            !near
+        };
+        let got = [(CHARGE, Some(2)), (CHARGE, Some(3)), (CHARGE, None), (REPOSITION, Some(2))].map(|(kind, target)| lands(&st, kind, target));
+        assert_eq!(got, [true, true, false, false], "joined {joined}: the unit, its Hero, nobody, no charge");
+        let mut third = alone; // a third unit half an inch beside the landing
+        third.positions[3] = vec![[end[0], 0.0, end[2] + reach + 0.5 * IN2M]];
+        assert!(!lands(&third, CHARGE, Some(2)), "joined {joined}: another unit");
+    }
+}
+
 /// A friend or an enemy half an inch beside the spot the computer would take, too far from the objective to hold it: neither its menu nor the
 /// act itself lands there, and a recorded or proposed landing is refused with the reason. One epoch below it took the spot.
 #[test]
