@@ -4977,7 +4977,7 @@ const BLOCK_CHARGE_ALIGN := 205
 
 ## The Start handle fixes the board and the allowance. Only accepted releases are
 ## part of the trace. Mouse motion replaces the last proposal, never a previous leg.
-static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, target_id := "") -> Dictionary:
+static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, target_id := "", board := 0) -> Dictionary:
 	var gu := UnitUtils.get_game_unit(tray)
 	if gu == null or not session_open(gu.unit_id) or last_move_open(gu):
 		return {}
@@ -4996,7 +4996,7 @@ static func _block_path(main, tray: RegimentTray, mode: int, sample := {}, targe
 		"bounding_in": rolled_inches(gu), "trace": trace if sample.is_empty() else trace + [sample], "half_m": sc._table_half_extents()}
 	if not target_id.is_empty():
 		spec["target"] = target_id
-	var reply: Dictionary = sc._core_node_ready().block_path(int(s["handle"]), spec)
+	var reply: Dictionary = sc._core_node_ready().block_path(board if board != 0 else int(s["handle"]), spec)
 	# At pickup the declared walk is still available, even though a stationary turn is a Hold.
 	if sample.is_empty() and mode != declared and reply.has("left_in"):
 		spec.mode = "advance" if declared == AiDecision.Action.ADVANCE else "rush"
@@ -5152,21 +5152,34 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 
 ## Compare the search board with the same core view of the table. Before the
 ## first drop we need the attacker's actual places, not its stamped start.
-static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, landing := false) -> Dictionary:
+static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, walk: Dictionary, landing := false) -> Dictionary:
 	var last: Variant = _drop_snapshot(s, -1).row
 	if not landing and last != null and _block_drop_pose(main, gu) != last.pose: return _table_changed(gu)
 	var group := [target.unit_id] if landing or last != null else [target.unit_id, gu.unit_id]
 	var core: Object = main.solo_controller._core_node_ready()
-	var fresh := capture(main, false, null if gu.unit_id in group else gu)
-	var now: Dictionary = core.plain_of(fresh).get("units", {}) if fresh != 0 else {}
-	if fresh != 0: core.release(fresh)
 	var old: Dictionary = core.plain_of(int(s.handle)).units
+	# Replay the paid trace from its origin even when the tray is already gliding.
+	var fresh := capture_sc(main.solo_controller, func(plain: Dictionary) -> void:
+		if gu.unit_id in group: return
+		for id in [gu.unit_id] + old[gu.unit_id].attached:
+			for field in ["positions", "anchor", "facing"]:
+				if plain.units.has(id) and old[id].has(field): plain.units[id][field] = old[id][field]
+	)
+	if fresh == 0: return _table_changed(gu, false)
+	var now: Dictionary = core.plain_of(fresh).units
+	var current := {} if walk.is_empty() else _block_path(main, s.block_tray, AiDecision.Action.CHARGE, {}, target.unit_id, fresh)
+	core.release(fresh)
 	# Follow the links only after both boards agree on them. A Hero can be the
 	# only survivor of an empty host, or have left a host without moving.
 	for id in group:
 		var a: Dictionary = old.get(id, {})
 		var b: Dictionary = now.get(id, {})
-		if a.is_empty() or b.is_empty() or a.alive != b.alive or a.radii != b.radii or a.attached != b.attached or a.attached_to != b.attached_to:
+		if a.is_empty() or b.is_empty() or a.attached != b.attached or a.attached_to != b.attached_to:
+			return _table_changed(gu, false)
+		# The army list can still supply the Hero link after Remove has retired the tray.
+		if a.has("frontage") and not main.opr_army_manager.regiments.has(id):
+			return _table_changed(gu, false)
+		if a.alive != b.alive or a.radii != b.radii:
 			return {"ok": false, "reason": "The table has changed. Undo that change or press End."}
 		for link in a.attached + [a.attached_to]:
 			if link != "" and link not in group: group.append(link)
@@ -5177,12 +5190,15 @@ static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, 
 		if prev.size() != curr.size(): return _table_changed(gu)
 		for i in prev.size():
 			if BattleSim._vec3_of(prev[i]).distance_to(BattleSim._vec3_of(curr[i])) > 0.001: return _table_changed(gu)
+	# A different approach or alignment is not the walk that was offered.
+	for field in ["ok", "reason", "accepted", "pose", "target_pose"]:
+		if walk.get(field) != current.get(field): return _table_changed(gu, false)
 	return {}
 
 
-static func _table_changed(gu: GameUnit) -> Dictionary:
+static func _table_changed(gu: GameUnit, moved := true) -> Dictionary:
 	var end := " or cancel this activation and start again." if can_cancel(gu.unit_id) else "."
-	return {"ok": false, "reason": "The table has changed. Put the unit back" + end}
+	return {"ok": false, "reason": "The table has changed. " + ("Put the unit back" if moved else "Press End") + end}
 
 
 ## A click asks about the remaining walk. Keep the guide on the last accepted drop.
@@ -5192,10 +5208,10 @@ static func charge_walk(main, gu: GameUnit, target: GameUnit) -> Dictionary:
 	if AiActRecorder.rules_epoch < BLOCK_CHARGE_ALIGN or not is_instance_valid(tray) \
 			or whole_unit_shaken(gu) or declared_mode(main, gu) != AiDecision.Action.CHARGE:
 		return {}
-	var change := _charge_change(main, gu, target, s)
-	if not change.is_empty(): return change
-	if not main.object_manager._strict_movement_enforced() and melee_verdict(gu, target).ok: return {}
-	return _block_path(main, tray, AiDecision.Action.CHARGE, {}, target.unit_id)
+	var loose: bool = not main.object_manager._strict_movement_enforced() and melee_verdict(gu, target).ok
+	var walk := {} if loose else _block_path(main, tray, AiDecision.Action.CHARGE, {}, target.unit_id)
+	var change := _charge_change(main, gu, target, s, walk)
+	return walk if change.is_empty() else change
 
 
 static func _return_walk(main, gu: GameUnit, s: Dictionary, before: Dictionary) -> void:
@@ -5226,7 +5242,7 @@ static func _walk_charge(main, gu: GameUnit, target: GameUnit, s: Dictionary, pi
 			tray.global_position = before.at.origin.lerp(at, fraction)
 			tray.global_rotation.y = lerp_angle(before.at.basis.get_euler().y, yaw, fraction)
 		RegimentTray.walking_charge = null
-		var change := _charge_change(main, gu, target, s, true) if is_same(_sessions.get(gu.unit_id), s) else {"reason": ""}
+		var change := _charge_change(main, gu, target, s, walk, true) if is_same(_sessions.get(gu.unit_id), s) else {"reason": ""}
 		if not change.is_empty():
 			tray.global_transform = before.at
 			return change
