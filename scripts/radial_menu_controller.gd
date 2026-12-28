@@ -25,6 +25,7 @@ var undo_manager: UndoManager = null
 ## Reference to the OPR army manager
 var army_manager: OPRArmyManager = null
 var match_finished: Callable = func() -> bool: return false
+var copy_refuses: Callable = func() -> bool: return false   # set by main: this table is only to look at, the player is told so
 
 ## Reference to OPR stats tooltip
 var stats_tooltip: Node = null
@@ -213,7 +214,7 @@ func _show_selected_trays(objects: Array[Node3D]) -> void:
 
 ## Opens the radial menu for the current selection at the given position.
 func open_menu(screen_position: Vector2, selected_objects: Array) -> void:
-	if not radial_menu or match_finished.call():
+	if not radial_menu or copy_refuses.call() or match_finished.call():
 		return
 
 	_current_selection = selected_objects
@@ -458,6 +459,12 @@ func drop_computer_units(objs: Array, refusal: String) -> Array:
 func close_menu() -> void:
 	if radial_menu and radial_menu.is_open():
 		radial_menu.close()
+
+
+func close_dialogs() -> void:
+	for dialog: Control in [wounds_dialog, casts_dialog, marker_dialog]:
+		if dialog != null and dialog.visible:
+			dialog.close()
 
 
 ## Checks if the menu is currently open.
