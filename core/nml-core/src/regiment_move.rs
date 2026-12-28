@@ -861,7 +861,7 @@ fn ends_near(state: &State, u: usize, v: usize, ends: &[Obb]) -> Option<String> 
 /// (`check`, `regiment_terrain::block_terrain`). The unit it has `charged` may be touched, never stood upon. `None` for a unit without a block.
 pub(crate) fn set_down(state: &State, end: &State, u: usize, charged: Option<usize>, board: Option<&crate::terrain::Terrain>, rules_epoch: u32) -> Option<String> {
     block(state, u)?;
-    let (ends, unit) = (standing_rects(end, u), |v: usize| state.attached_to[v].unwrap_or(v));
+    let (ends, unit) = (crate::regiment::joined(&standing_rects(end, u)), |v: usize| state.attached_to[v].unwrap_or(v));
     let foe = charged.map(unit);
     if let Some(why) = others(state, u).into_iter().find_map(|v| ends_on(state, v, &ends).or_else(|| ends_near(state, u, v, &ends).filter(|_| foe != Some(unit(v))))) {
         return Some(why);
