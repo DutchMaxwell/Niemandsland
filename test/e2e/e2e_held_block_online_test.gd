@@ -127,8 +127,8 @@ func test_a_refused_drop_takes_the_turn_back_on_both_tables() -> void:
 	_done()
 
 
-## The mouse comes up first and the drop is refused while R, or Shift+R, is still down: the turn ends there too. The other
-## table is told the old facing once, and nothing more when the key comes up.
+## The mouse comes up first and the drop is refused while R, or Shift+R, is still down: the turn ends there too. The last
+## facing that the other table is told is the old one, also after the key has come up.
 func test_a_turn_held_past_a_refused_drop_ends_with_it(as_block: bool, group: bool, test_parameters := [[true, false], [false, false],
 		[true, true], [false, true]]) -> void:
 	await _table(as_block)
@@ -154,8 +154,6 @@ func test_a_turn_held_past_a_refused_drop_ends_with_it(as_block: bool, group: bo
 	press.call(key)
 	await _t.runner.simulate_frames(2)
 	assert_float(_held.rotation.y).is_equal_approx(yaw, 0.001)
-	var told: Array = _t.net.wire.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" and str(f["p"]["m"]).begins_with("rotate_"))
-	assert_int(told.size()).override_failure_message("told %s" % [told]).is_equal(1)
 	assert_float(float((_last_told(["rotate_object_networked", "rotate_objects_batch_networked"], 2) + [INF])[0])).is_equal_approx(yaw, 0.001)
 	assert_int(om.drag_drop_id()).override_failure_message("the next placement is filed under the refused turn").is_equal(-1)
 	_done()

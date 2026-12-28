@@ -44,6 +44,13 @@ static func model_specs(state: Dictionary) -> Array:
 	for obj: Variant in state.get("objects", []):
 		if not obj is Dictionary:
 			continue
+		for look in obj.get("prop_models", []):
+			if not look is Dictionary:
+				continue
+			var folder := str(look.get("faction_folder", ""))
+			var key := str(look.get("glb_name", ""))
+			if not folder.is_empty() and not key.is_empty():
+				specs[ModelLibrary.make_key(folder, key)] = {"faction": folder, "unit_name": key}
 		var props: Dictionary = units.get(obj.get("game_unit_id", ""), {})
 		var faction := str(props.get("faction_folder", ""))
 		var model := str(obj.get("glb_name", ""))
