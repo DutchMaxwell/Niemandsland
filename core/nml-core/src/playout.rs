@@ -331,12 +331,13 @@ pub(crate) fn rush_dominated(
     if dist_in <= advance_in + 1e-6 {
         return true;
     }
-    if crate::sim::ignores_difficult(state, unit, rules_epoch) || !terrain.is_valid() {
+    if !terrain.is_valid() {
         return false;
     }
-    let probe_r = state.charge_probe_r[unit];
-    let capped = terrain::base_in_terrain(centre, terrain::standing_radius(probe_r, rules_epoch), terrain, terrain::is_difficult)
-        || gate::crosses_difficult(centre, geom::to_f32(dest), probe_r, terrain, rules_epoch);
+    let capped = crate::model_allowance::held_ways(state, unit, centre, geom::to_f32(dest), rules_epoch).into_iter().any(|([from, to], probe_r)| {
+        terrain::base_in_terrain(from, terrain::standing_radius(probe_r, rules_epoch), terrain, terrain::is_difficult)
+            || gate::crosses_difficult(from, to, probe_r, terrain, rules_epoch)
+    });
     capped && dist_in.min(gate::DIFFICULT_MOVE_CAP_IN) <= advance_in + 1e-6
 }
 
