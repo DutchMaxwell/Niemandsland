@@ -69,7 +69,7 @@ fn the_forest_caps_the_joined_hero_and_shows_in_the_drag_band() {
 fn a_hero_drawn_alone_is_a_move_and_nobody_moving_is_a_hold() {
     let shot = |unit: f64, hero: f64| {
         let (st, statics) = joined("gf");
-        let t = [Input::Begin, Input::Placed { at: placed(&st, unit, hero), trails: vec![], pose: None },
+        let t = [Input::Begin, Input::Placed { at: placed(&st, unit, hero), trails: vec![], pose: None, free: false },
             Input::Intent { kind: RUSH, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
         match step_activation(&statics, &st, "a", &Terrain::default(), seams(EPOCH_199_MARK_GRANTS), &t, true) {
             ActStep::Refused { reason, .. } => reason.contains("rushed this activation"),
@@ -114,7 +114,7 @@ fn a_hero_in_the_versatile_ring_adds_nothing_to_the_charge() {
 /// A full placement as sent by the computer. Only the Hero may have moved, by hero_in inches.
 fn shot_inputs(st: &State, kind: i64, hero_in: f64) -> Vec<Input> {
     let at = placed(st, 0.0, hero_in);
-    vec![Input::Begin, Input::Placed { trails: vec![vec![]; at.len()], at, pose: None },
+    vec![Input::Begin, Input::Placed { trails: vec![vec![]; at.len()], at, pose: None, free: false },
         Input::Intent { kind, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }]
 }
 
@@ -127,7 +127,7 @@ fn the_shot_check_accepts_a_stationary_joined_unit_after_declaring_rush() {
             let at = placed(&st, 0.0, dx);
             let z = st.positions[1][0][2];
             let trails = vec![vec![], vec![], vec![[0., z], [IN2M, z], [dx * IN2M, z]]];
-            let t = [Input::Begin, Input::Placed { at, trails, pose: None }];
+            let t = [Input::Begin, Input::Placed { at, trails, pose: None, free: false }];
             crate::activation::rush_shot_refusal_at(&statics, &st, 0, RUSH, &t, epoch).is_some()
         };
         assert!(blocked(EPOCH_198_GRANT_SCOPE, 0.0), "{system}: old replay");
