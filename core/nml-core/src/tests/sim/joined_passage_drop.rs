@@ -89,6 +89,18 @@ fn the_wood_holds_the_drop_for_the_one_it_slows() {
     }
 }
 
+/// A Hero who only stands in a wood holds nobody. Half an inch of his own in it holds the whole unit, unless he has Strider himself.
+#[test]
+fn a_hero_who_stays_in_the_wood_holds_nobody() {
+    let wood = board(vec![], [14.0, 15.0].map(|x| [x, 15.0, f64::from(FOREST)]).to_vec());
+    for (squad, hero, inches, below, now) in [(NONE, NONE, 0.0, false, false), (NONE, NONE, 0.5, true, true), (STRIDER, NONE, 0.0, false, false),
+        (STRIDER, NONE, 0.5, false, true), (NONE, STRIDER, 0.5, true, false)] {
+        for (epoch, held) in [(NEW - 1, below), (NEW, now)] {
+            assert_eq!(dropped(squad, hero, epoch, &wood, 9.0, inches).1, held, "squad {squad:?}, Hero {hero:?} walks {inches}, epoch {epoch}");
+        }
+    }
+}
+
 /// The log names the member that Strider kept out of the cap, and how far that one went.
 #[test]
 fn strider_names_the_one_who_walked_through_the_wood() {

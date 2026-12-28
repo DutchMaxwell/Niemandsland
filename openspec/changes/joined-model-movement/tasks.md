@@ -34,6 +34,9 @@ plain close-in correction in 1.4. Cover each printed name in the [design](design
   3 inches straight ahead and a friendly unit centred halfway across the only affordable route.
   Use 1-inch diameter bases. Require contact, repeat with Traversal, refuse a walker and forbid
   landing on the friend in every case. Preserve the old result below this boundary.
+  The charge diagnostics of the Python module (`charge_illegal_matrix` and `charge_move` in
+  `core/nml-core-py/src/lib.rs`) still hand over the squad's gap and distance at 248. No game reads
+  them. Bring them to the members' own before a tool relies on them at that boundary.
 - [ ] 1.5 Feed route checks into the table's trim and computer destinations. Depends on 1.3 and 1.4,
   in sequence. Compare the legal path up to a blocker, the drop and the computer's accepted route from
   identical proposals. Include a rejected final pose, a stationary neighbour and replay at 247 and 248.
