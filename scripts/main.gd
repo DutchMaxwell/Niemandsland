@@ -13460,11 +13460,9 @@ func _clear_map_objectives() -> void:
 		return
 	# Only the player who set them has them in the editor, the markers stand on every screen.
 	var n := maxi(map_layout_editor.mission_objectives.size(), terrain_overlay.get_objectives().size())
+	map_layout_editor.clear_objectives_and_history()
 	if n == 0:
 		return
-	map_layout_editor.mission_objectives.clear()
-	map_layout_editor._update_objectives_status()
-	map_layout_editor.grid_container.queue_redraw()
 	terrain_overlay.update_objectives([])
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,

@@ -1163,26 +1163,18 @@ func _snapshot() -> Dictionary:
 		"loaded_map": loaded_map,
 		"next_id": _next_piece_id,
 		"objectives": mission_objectives.duplicate(),
-		"table_size": table_size_feet,
 		"rotation": grid_rotation_degrees,
-		"deployment_type": deployment_type,
+		"objective_center": _objectives_center(),
 	}
 
 
 func _apply_snapshot(snap: Dictionary) -> void:
-	table_size_feet = snap.get("table_size", table_size_feet)
+	if snap.has("table"):
+		table_size_feet = snap["table"]
+		if _table_notice:
+			_table_notice.visible = false
 	grid_rotation_degrees = float(snap.get("rotation", grid_rotation_degrees))
 	_sync_rotation_control()
-	if _table_notice:
-		_table_notice.visible = false
-	if snap.has("deployment_type"):
-		deployment_type = int(snap["deployment_type"])
-		if deployment_type_option:
-			deployment_type_option.select(deployment_type)
-		show_deployment_zones = deployment_type > 0
-		if deployment_check:
-			deployment_check.set_pressed_no_signal(show_deployment_zones)
-		_update_custom_zone_ui_visibility()
 	placed_pieces.assign((snap["pieces"] as Array).duplicate(true))
 	free_cells = (snap["free_cells"] as Dictionary).duplicate(true)
 	free_walls.assign((snap["free_walls"] as Array).duplicate(true))
@@ -1194,8 +1186,6 @@ func _apply_snapshot(snap: Dictionary) -> void:
 		mission_objectives.assign(snap["objectives"])
 		_update_objectives_status()
 		objectives_changed.emit(mission_objectives)
-	if snap.has("deployment_type"):
-		deployment_type_changed.emit(deployment_type)
 	_rebuild_derived()
 	_update_modular_status()
 
@@ -1215,6 +1205,8 @@ func _apply_zone_snapshot(snap: Dictionary) -> void:
 	_custom_zone_stale_p2 = snap["zone_stale"][1]
 	if _custom_zone_confirm_btn:
 		_custom_zone_confirm_btn.disabled = not custom_zone_editing or _custom_zone_current_count() < 3
+	if deployment_type == DeploymentType.CUSTOM:
+		deployment_type_changed.emit(DeploymentType.CUSTOM)
 
 
 func _record_undo(snap: Dictionary) -> void:
@@ -1497,6 +1489,20 @@ func _on_objectives_clear() -> void:
 	objectives_changed.emit(mission_objectives)
 
 
+## Clear Table removes the markers and retires this editor's history, so no later Undo/Redo brings one back.
+func clear_objectives_and_history() -> void:
+	mission_objectives.clear()
+	_undo_stack.clear()
+	_redo_stack.clear()
+	_stroke_snapshot = {}
+	_rotation_gesture_snapshot = {}
+	_rotation_gesture_active = false
+	_update_undo_redo_buttons()
+	_update_objectives_status()
+	if grid_container:
+		grid_container.queue_redraw()
+
+
 ## Update the objectives status label and check 9" rule
 func _update_objectives_status() -> void:
 	if not _objectives_status_label:
@@ -1623,13 +1629,14 @@ func _on_load_file_selected(path: String) -> void:
 func set_table_size(size_feet: Vector2) -> void:
 	# Check if table size actually changed
 	var size_changed = table_size_feet != size_feet
+	var old_size := table_size_feet
 
 	# CRITICAL: If table size changed and we have terrain/objective data, clear it
 	# Grid cell coordinates are ABSOLUTE and become invalid when grid dimensions change
 	if size_changed:
 		var had_map := not (placed_pieces.is_empty() and free_cells.is_empty() and free_walls.is_empty() and mission_objectives.is_empty())
 		if had_map:
-			_remember_map_before_table_change()
+			_remember_map_before_table_change(old_size)
 		table_size_feet = size_feet
 		if not placed_pieces.is_empty() or not free_cells.is_empty() or not free_walls.is_empty():
 			push_warning("Table size changed - clearing terrain data (grid coordinates are now invalid)")
@@ -1652,8 +1659,10 @@ func set_table_size(size_feet: Vector2) -> void:
 
 ## The map a table-size change is about to wipe becomes one undo step (with its table size, restored by the
 ## snapshot), and a one-line notice says what was cleared.
-func _remember_map_before_table_change() -> void:
-	_record_undo(_snapshot())
+func _remember_map_before_table_change(old_size: Vector2) -> void:
+	var replaced := _snapshot()
+	replaced["table"] = old_size
+	_record_undo(replaced)
 	var pieces := placed_pieces.size()
 	var objs := mission_objectives.size()
 	_show_table_notice("Table size changed - cleared %d piece%s, %d objective%s. Ctrl+Z brings the map back." % [
@@ -2786,6 +2795,7 @@ func load_layout(file_path: String) -> bool:
 
 	# The map being replaced becomes one undo step (with the table it sat on)
 	var replaced := _snapshot()
+	replaced["table"] = table_size_feet
 	_rotation_gesture_snapshot = {}
 
 	# Load table size
@@ -3271,6 +3281,13 @@ func _find_objective_near_position(inch_pos: Vector2) -> int:
 	return -1
 
 
+## The table centre in inches shared by the objective grid, its overlay and each stored history step.
+func _objectives_center() -> Vector2:
+	var valid_range := _get_valid_cell_range()
+	return Vector2((valid_range.position.x + valid_range.size.x / 2.0) * GRID_SIZE_INCHES,
+		(valid_range.position.y + valid_range.size.y / 2.0) * GRID_SIZE_INCHES)
+
+
 ## Get objectives for 3D overlay rendering
 func get_objectives_for_overlay() -> Array[Vector3]:
 	var result: Array[Vector3] = []
@@ -3300,23 +3317,27 @@ func get_objectives_for_overlay() -> Array[Vector3]:
 ## The editor owns the objective list — the window close, the save and the multiplayer sync all read it —
 ## so a mission's markers have to live here too, not only on the overlay (audit S6-U1).
 func set_objectives_from_table_inches(table_inches: Array) -> void:
-	var valid_range = _get_valid_cell_range()
-	var center := Vector2((valid_range.position.x + valid_range.size.x / 2.0) * GRID_SIZE_INCHES,
-		(valid_range.position.y + valid_range.size.y / 2.0) * GRID_SIZE_INCHES)
-	var unrotate := -deg_to_rad(grid_rotation_degrees)
+	var center := _objectives_center()
+	var rotate := deg_to_rad(grid_rotation_degrees)
+	var unrotate := -rotate
 	var before: Array[Vector2] = []
-	before.assign(mission_objectives)
-	var converted: Array[Vector2] = []
+	for pos in mission_objectives:
+		before.append((pos - center).rotated(rotate))
+	var after: Array[Vector2] = []
 	for p in table_inches:
-		converted.append((p as Vector2).rotated(unrotate) + center)
+		after.append(p as Vector2)
+	var converted: Array[Vector2] = []
+	for p in after:
+		converted.append(p.rotated(unrotate) + center)
 	mission_objectives.assign(converted)
-	_reconcile_objective_history(before, converted)
+	_reconcile_objective_history(before, after)
 	_update_objectives_status()
 
 
 ## A wholesale list from outside (mission set-up, relic map, a guest's remote edit) is not a step of this
-## editor's history: apply the same add/remove delta to every stored snapshot so Undo/Redo neither drops a
-## remote marker nor brings a removed one back.
+## editor's history: apply the same add/remove delta in table inches to every stored snapshot, in that
+## snapshot's own grid (its rotation and centre), so Undo/Redo neither drops a remote marker nor brings a
+## removed one back.
 func _reconcile_objective_history(before: Array[Vector2], after: Array[Vector2]) -> void:
 	var removed: Array[Vector2] = []
 	for old_pos in before:
@@ -3345,9 +3366,17 @@ func _objective_list_has(list: Array, point: Vector2) -> bool:
 	return false
 
 
-func _reconcile_snapshot_objectives(snap: Dictionary, removed: Array[Vector2], added: Array[Vector2]) -> void:
+func _reconcile_snapshot_objectives(snap: Dictionary, removed_table: Array[Vector2], added_table: Array[Vector2]) -> void:
 	if not snap.has("objectives"):
 		return
+	var center: Vector2 = snap.get("objective_center", _objectives_center())
+	var unrotate := -deg_to_rad(float(snap.get("rotation", grid_rotation_degrees)))
+	var removed: Array[Vector2] = []
+	for pos in removed_table:
+		removed.append(pos.rotated(unrotate) + center)
+	var added: Array[Vector2] = []
+	for pos in added_table:
+		added.append(pos.rotated(unrotate) + center)
 	var kept: Array[Vector2] = []
 	for pos: Vector2 in snap["objectives"]:
 		if not _objective_list_has(removed, pos):

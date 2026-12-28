@@ -265,6 +265,28 @@ func test_redo_does_not_bring_back_a_remote_marker_a_guest_removed() -> void:
 	assert_int(_ed.mission_objectives.size()).override_failure_message("Redo brought back the removed guest marker").is_equal(0)
 
 
+func test_a_remote_marker_reaches_an_open_paint_stroke_and_an_open_turn() -> void:
+	_ed._begin_stroke()
+	_ed.free_cells[Vector2i(1, 1)] = 1
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0)])
+	_ed._end_stroke()
+	assert_int(_ed._undo_stack.size()).is_equal(1)
+	_ed.undo()
+	assert_int(_ed.free_cells.size()).is_equal(0)
+	assert_int(_ed.mission_objectives.size()).is_equal(1)
+	_ed.rotation_slider.drag_started.emit()
+	_ed.rotation_slider.value = 30.0
+	_ed.set_objectives_from_table_inches([Vector2(12.0, 0.0), Vector2(0.0, 12.0)])
+	_ed.rotation_slider.drag_ended.emit(true)
+	assert_int(_ed._undo_stack.size()).is_equal(1)
+	_ed.undo()
+	assert_float(_ed.grid_rotation_degrees).is_equal(0.0)
+	assert_int(_ed.mission_objectives.size()).is_equal(2)
+	var world: Array = _ed.get_objectives_for_overlay()
+	assert_float((world[0] as Vector3).distance_to(Vector3(12.0 * 0.0254, 0.0, 0.0))).is_less_equal(0.001)
+	assert_float((world[1] as Vector3).distance_to(Vector3(0.0, 0.0, 12.0 * 0.0254))).is_less_equal(0.001)
+
+
 func test_redo_while_the_slider_is_held_adds_no_stale_step_on_release() -> void:
 	_ed.place_prefab("ruine_9x9", Vector2i(3, 3), 0, false, false)
 	_ed.undo()
