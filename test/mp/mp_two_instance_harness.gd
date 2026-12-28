@@ -532,6 +532,11 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ok = _require_role("guest", action)   # step 54: the guest announces its activation again
 		if ok:
 			CoreActivation.announce(_main, _unit("mp2_oc_g1"))
+	elif action == "move_untold":   # on this table alone, nothing goes out
+		(_unit(str(payload["unit"])).models[0] as ModelInstance).node.global_position.z += float(payload["dz_in"]) * IN2M
+	elif action == "end_again":   # the check that follows the End of an activation this table ran
+		CoreActivation._note_resolved(_main, _unit(str(payload["unit"])))
+		CoreActivation.announce(_main, _unit(str(payload["unit"])))
 	elif action == "leave_to_menu":
 		ok = await _leave_to_menu()
 	elif action == "setup_regiment":

@@ -50,7 +50,7 @@ fn reaches(st: &State, units: &[UnitStatic], rule: &str, epoch: u32, board: Opti
                 needs_los: b.needs_los,
                 ..Default::default()
             };
-            best_spell_target(units, st, 1, &spell, &[true; 4], &[(0, 0)], (seams, board)).is_some()
+            best_spell_target(units, st, 1, 1, &spell, &[true; 4], &[(0, 0)], (seams, board)).is_some()
         }
         "Mend" => mend_reach_in(st, &[0], &st.positions[0], (1, 0), epoch) <= b.range_in,
         "Spell Conduit" => !cast_origins(units, st, 1, seams).is_empty(),

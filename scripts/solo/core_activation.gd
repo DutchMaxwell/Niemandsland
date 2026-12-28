@@ -1419,7 +1419,7 @@ static func pick_push_replace(main, gu: GameUnit, hints: Array) -> String:
 
 ## Player drag for a post-melee consolidation (up to 3") or 1" pull-back (`post_melee:<unit>`): reuses `replace_pick`
 ## so the unit's drags pass turn and activation locks. Escape declines a voluntary step or takes the automatic goal.
-static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
+static func pick_post_melee(main, gu: GameUnit, hints: Array, retry := {}) -> String:
 	if gu == null: return ""
 	var band := float(hints[0]) if not hints.is_empty() else 3.0
 	var pullback := hints.size() > 1 and str(hints[1]) == "pullback"
@@ -1430,6 +1430,8 @@ static func pick_post_melee(main, gu: GameUnit, hints: Array) -> String:
 	var block := hints.size() >= 3 and str(hints[2]) == "block"   # answered "pose:..." or "auto", never ""
 	var trays: Array = RegimentTray.trays_of(alive) if block else []
 	var tray: RegimentTray = trays[0] if not trays.is_empty() else null
+	if tray != null and AiActRecorder.rules_epoch >= 213:
+		return await load("res://scripts/hud/block_choice.gd").new(gu, tray).pick(main, retry)
 	var stood: Transform3D = tray.global_transform if tray != null else Transform3D.IDENTITY
 	replace_pick = {"unit": gu, "band": band, "out": []}
 	var msg := ("Consolidation: drag %s back to 1\" from the enemy. Enter to confirm, Esc for auto." % gu.get_name()) if pullback else ("Consolidation: drag %s up to %.0f\" (Enter to confirm, Esc for auto)" % [gu.get_name(), band])
@@ -1621,7 +1623,7 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 		return option in ["use", "keep"] and options.has(option)
 	if kind == "post_melee" and id.ends_with(":target"):
 		return option == "auto" or options.has(option)
-	if kind in ["push_to", "push_replace", "post_melee", "mind_control"]:
+	if kind in ["push_to", "push_replace", "shaken_pivot", "post_melee", "mind_control"]:
 		return true   # a free answer (a spot or spots); the core referees it and refuses with the reason
 	if kind == "reanimation":
 		if option == "auto":
@@ -1706,6 +1708,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var max_us := 0
 	var r: Dictionary = {}
 	var requested := pending_choices(main, unit, transcript, h)
+	# At End the core substitutes a recorded hand turn for this question, including after a partial undo.
+	if AiActRecorder.rules_epoch >= 214 and not ai and _ending.has(unit.unit_id) and started_shaken(unit) \
+			and not main._solo_is_ai_unit(unit) and core.recovers_as_block(h, unit.unit_id):
+		requested.append("shaken_pivot:%s" % unit.unit_id)
+	var retry := {}
 	var probes: Array = resume.get("probes", requested).duplicate()   # an attack that goes on asks only what is still open
 	var move_kind := int(landed.get("move_kind", -1))
 	var is_charge := move_kind == AiDecision.Action.CHARGE
@@ -1796,7 +1803,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		if str(r["step"]) == "refused" and int(r["index"]) < transcript.size():
 			var bad: Dictionary = transcript[int(r["index"])]
 			var bad_kind := str(bad.get("id", "")).get_slice(":", 0)
-			if str(bad.get("t", "")) == "choice" and bad_kind in ["push_to", "push_replace", "post_melee", "wound_alloc", "mind_control"]:
+			if str(bad.get("t", "")) == "choice" and bad_kind in ["push_to", "push_replace", "shaken_pivot", "post_melee", "wound_alloc", "mind_control"]:
 				var why := str(r["reason"])
 				if bad_kind == "wound_alloc":   # the core's sentence is unit ids and slot numbers: say it by name
 					why = _alloc_refusal(main, str(bad["id"]))
@@ -1807,6 +1814,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 					_pullback_band_in = 0.0
 				main._log_rule_event(BattleLog.Category.COMBAT if bad_kind == "wound_alloc" else BattleLog.Category.MOVEMENT,
 					why, ai)
+				if bad_kind == "shaken_pivot" or (bad_kind == "post_melee" and str(bad.option).begins_with("pose:")):
+					retry[bad.id] = {"retry": {"option": bad.option, "reason": why}}
 				main._show_toast(why)
 				transcript.remove_at(int(r["index"]))
 				probes.append(str(bad["id"]))
@@ -1821,6 +1830,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if interference and not cx.is_empty():
 				await _cast_throw(main, cx)   # CC-14a: the table shows the cast (markers, seal, "Cast" card) BEFORE the foe is asked
 			var words: Dictionary = core.pick_card(h, id, options)   # the core writes a pick's card: title, sentence, buttons
+			words.merge(retry.get(id, {}))
+			retry.erase(id)
 			var option: String = await ask_who_tests(main, owner, id, options) if id.begins_with("hero_morale:") \
 				else await main._owner_choice(owner, id, options, str(words.get("name", choice_purpose(id, transcript))), wounds,
 					_interference_context(main, cx) if interference else words.merged(_versatile_context(main, unit, transcript, id)).merged({"deadly": r.get("deadly", [])}),
@@ -7929,6 +7940,7 @@ static func reset_all(main) -> void:
 	skip_push_pick()   # answered, not cleared: its own end takes the rings off the table
 	last_target = null
 	_fixes_due.clear()
+	_put_right.clear()
 	_ended_round = -1   # step 52c
 	_ended_rows.clear()
 	if main != null and is_instance_valid(main.solo_controller):
@@ -8211,6 +8223,8 @@ static var last_target: GameUnit = null
 static var last_volley_fired := false
 ## Step 50: unit_id -> the round in which THIS table ran and announced that unit's activation (step 52 reads it).
 static var _announced: Dictionary = {}
+## The units of those activations whose repair stands in this table's log.
+static var _put_right: Dictionary = {}
 
 
 ## Step 50 (N6 b): after an activation of a core unit, or of a plain AI unit this table runs (step 42), in a room: one
@@ -8227,6 +8241,7 @@ static func announce(main, actor: GameUnit, target: GameUnit = null, extra: Arra
 	var touched := touched_units(main, actor, target, extra)
 	var ids: Array = touched.map(func(gu: GameUnit) -> String: return gu.unit_id)
 	_announced[actor.unit_id] = round_no
+	_put_right.erase(actor.unit_id)
 	nm.send_command("activation_check", {"unit": actor.unit_id, "units": ids, "round": round_no, "digest": digest(touched),
 		"rows": rows(touched), "joins": joins(main), "retry": 0}, 0)
 
@@ -8330,14 +8345,13 @@ static func wins(_main, unit_id: String, round_no: int) -> bool:
 ## batch of the living models more than 1 mm off, a regiment's width when its frontage differs and its tray pose when
 ## the yaw or frontage differs (or a member moved), the Shaken marker when it differs, and the activation flag as a
 ## correction (never the activation fact, which the room's turn gate would take for a new activation), the joins first - then the
-## O15 (5) line and ONE re-check (retry 1) to the reporter. A table that does not win does nothing: it waits for the push.
+## O15 (5) line and ONE re-check (retry 1), all to the reporter alone. A table that does not win does nothing: it waits for the push.
 static func on_mismatch(main, payload: Dictionary, from_peer: int) -> void:
 	var actor: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(payload.get("unit", "")))
 	if not applies(main) or actor == null or int(payload.get("retry", 0)) != 0 \
 			or not wins(main, actor.unit_id, int(payload.get("round", -1))):
 		return
-	var other_joins := str(payload.get("other_joins")) == "true"   # a table that sees the Heroes as we do is not to be moved
-	main.network_manager.to_one(from_peer if other_joins else 0,
+	main.network_manager.to_one(from_peer,   # a table that agrees is not to be moved, and may have gone on
 		main.save_manager.with_standing_block.bind(_correct_activation.bind(main, actor, payload, from_peer)))
 
 
@@ -8392,8 +8406,12 @@ static func _correct_activation(main, actor: GameUnit, payload: Dictionary, from
 	var slot: int = int(actor.unit_properties.get("player_id", 1))
 	var peer: int = main._solo_peer_for_slot(slot)
 	var who: String = main._peer_display_name(peer) if peer != 0 and nm.player_names.has(peer) else main._solo_player_label(slot)
-	main._log_rule_event(BattleLog.Category.GENERAL,
-		"%s: the tables disagreed after its activation - the state of %s was applied." % [actor.get_name(), who])
+	var line := "%s: the tables disagreed after its activation - the state of %s was applied." % [actor.get_name(), who]
+	if _put_right.has(actor.unit_id):
+		nm.broadcast_log_event(BattleLog.Category.GENERAL, line)   # a second table asks: here it stands already
+	else:
+		_put_right[actor.unit_id] = true
+		main._log_rule_event(BattleLog.Category.GENERAL, line)
 	nm.send_command("activation_check", {"unit": actor.unit_id, "units": units.map(func(gu: GameUnit) -> String:
 		return gu.unit_id), "round": int(main.opr_army_manager.current_round), "digest": digest(units),
 		"rows": rows(units), "joins": joins(main), "retry": 1}, from_peer)
