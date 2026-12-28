@@ -14144,6 +14144,7 @@ func _change_to_main_menu(scene := "res://scenes/startup_menu.tscn") -> void:
 ## Bugs 9+10: every way off an online table ends the session first: tell the others ("session_ended"),
 ## close the relay peer, clear the MultiplayerAPI peer, reset NetworkManager. The next scene is offline.
 func _end_online_session(notify: bool = true) -> void:
+	_is_reconnecting = false
 	if notify and network_manager != null and network_manager.is_multiplayer_active():
 		network_manager.send_command("session_ended", {}, 0)
 	if internet_lobby:
@@ -15830,7 +15831,7 @@ func _on_disconnect_pressed() -> void:
 	_end_rules_proposal_with_the_connection()
 	_solo_release_owner_waiters()   # nobody answers any more, and what a guest has left open is settled at this table
 	CoreActivation.settle_all(self)
-	network_manager.disconnect_game()
+	_end_online_session(false)
 	_update_network_ui(false, false)
 	_reconnect_failure_shown = false
 	GameMenu.set_status(network_status_label, "Offline", HouseStyle.TONE_MUTED)
@@ -15854,7 +15855,11 @@ func _on_network_failed() -> void:
 	GameMenu.set_status(network_status_label, "Connection failed!", HouseStyle.TONE_DANGER)
 
 
-func _on_network_disconnected() -> void:
+## Only a final departure releases the guest. A broken relay link still has a host to finish these steps.
+func _release_host_waits() -> void:
+	CoreActivation.AttackRecord.at_host = 0
+	for key: String in _solo_owner_open.keys():
+		_cancel_remote_question(key)
 	_close_reanimation_choice()
 	if not _ambush_hosting and _hotseat_side_on_turn() == 0: _apply_turn_token(1)
 	if _ambush_placing != 0 and not _ambush_hosting:
@@ -15864,6 +15869,10 @@ func _on_network_disconnected() -> void:
 		_ambush_turn_waiters.erase(_ambush_placing)
 	SecondWindPrompt.close(self)
 	_end_rules_proposal_with_the_connection()
+
+
+func _on_network_disconnected() -> void:
+	_release_host_waits()
 	_update_network_ui(false, false)
 	GameMenu.set_status(network_status_label, "Server disconnected", HouseStyle.TONE_DANGER)
 
@@ -16022,7 +16031,7 @@ func _clean_refusal_version(text: String) -> String:
 ## session and tell the player to match versions before trying again.
 func _on_version_rejected(host_version: String, my_version: String) -> void:
 	push_warning("[Network] Version mismatch — host=%s, us=%s. Disconnecting." % [host_version, my_version])
-	network_manager.disconnect_game()
+	_end_online_session(false)
 	_update_network_ui(false, false)
 	var text := "Version mismatch: host %s, you %s — update to match" % [host_version, my_version]
 	GameMenu.set_status(network_status_label, text, HouseStyle.TONE_DANGER)
@@ -16287,7 +16296,7 @@ func _on_internet_failed(reason: String) -> void:
 
 
 func _on_internet_disconnected() -> void:
-	_end_rules_proposal_with_the_connection()
+	_release_host_waits()
 	_update_network_ui(false, false)
 	if not _reconnect_failure_shown:
 		GameMenu.set_status(network_status_label, "Offline", HouseStyle.TONE_MUTED)
@@ -17584,7 +17593,7 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	CoreActivation.wait_for_table(self, peer_id, state["attempt"])
 	state["ambush_placing"] = _ambush_placing
 	state["open_start"] = CoreActivation.told_start(network_manager.slot_for_peer(peer_id))
-	state["open_attack"] = CoreActivation.AttackRecord.open_attack(self, network_manager.slot_for_peer(peer_id))
+	CoreActivation.AttackRecord.put_open_attack(self, network_manager.slot_for_peer(peer_id), state)
 	state["redeploy"] = _redeploy_setup.snapshot()
 	if _roll_off != null and opr_army_manager.is_deployment_phase():   # a late or rejoining guest sees the dice and the winner, not the button
 		state["roll_off"] = _roll_off.result
