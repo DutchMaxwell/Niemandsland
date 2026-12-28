@@ -298,8 +298,10 @@ func test_after_a_melee_both_rings_say_the_moves_inches() -> void:
 	await _table("H", {"epoch": BY_MEMBER, "own": FAST_HERO})
 	CoreActivation.pick_post_melee(_t.main, _guard, [3.0])   # waits for the drag; not awaited
 	await _t.runner.simulate_frames(3)
-	assert_str(_ring(_seer)).contains("Advance 3\"")
-	assert_str(_ring(_seer)).is_equal(_ring(_guard))
+	var heros := _ring(_seer)
+	assert_str(heros).contains("Advance 3\"")
+	await _t.runner.simulate_frames(2)   # the ring just cleared still has its labels in this frame
+	assert_str(_ring(_guard)).is_equal(heros)
 	CoreActivation.replace_pick["out"].append("done")
 	await _t.runner.simulate_frames(5)
 
