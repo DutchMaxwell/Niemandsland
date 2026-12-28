@@ -1841,10 +1841,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
 			if answer_fits(id, options, option):
 				if interference and int(option) > 0:
-					var gone: Array = []
-					if not payers_hold(main, r.get("payers", []), int(option), gone):
-						var who := owner.get_name() if owner != null and (gone.is_empty() or str(gone[0]) == owner.unit_id) else str(gone[0])
-						main._log_rule_event(BattleLog.Category.COMBAT, "%s no longer has the spell tokens: nobody interferes." % who, true)
+					var gone := payer_gone(main, r.get("payers", []), int(option))
+					if gone != "":
+						main._log_rule_event(BattleLog.Category.COMBAT, "%s no longer has the spell tokens: nobody interferes." % gone, true)
 						option = "0"
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if id.begins_with("feat:") and option == "use":
@@ -1852,7 +1851,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 					for member in [owner] + owner.get_attached_heroes():
 						(landed.get_or_add("feat:" + member.unit_id, {}) as Dictionary)[rule] = true
 				if interference and int(option) > 0:
-					_land_interference(main, cx, r.get("payers", []), id, int(option))
+					_land_interference(main, cx, r.get("payers", []), int(option))
 			elif (id not in requested or id.begins_with("wound_alloc:dangerous:")) and AiActRecorder.rules_epoch >= 199 \
 					and id.get_slice(":", 0) in ["wound_alloc", "blast_split", "versatile_defense", "hero_morale"]:
 				# The core reopens its own questions on every replay, including the shot after a move.
@@ -2141,34 +2140,24 @@ static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	return ctx
 
 
-## True when the first payers of `payers` up to `n` still exist on the table and hold their share.
-## Accepts core rows (`[[key, cap], ...]`) or table rows (`[{"unit": GameUnit, "tokens": cap}, ...]`).
-static func payers_hold(main, payers: Array, n: int, missing: Array = []) -> bool:
-	var left := n
-	for pay in payers:
-		if left <= 0:
-			break
-		var key := str(((pay as Dictionary)["unit"] as GameUnit).unit_id) if pay is Dictionary else str((pay as Array)[0])
-		var take := mini(int((pay as Dictionary)["tokens"]) if pay is Dictionary else int((pay as Array)[1]), left)
-		if take <= 0:
-			continue
-		var gu = main.opr_army_manager.get_game_unit_by_id(key)
-		if not (gu is GameUnit) or (gu as GameUnit).casts_current < take:
-			var fallback := ((pay as Dictionary)["unit"] as GameUnit).get_name() if pay is Dictionary else key.trim_suffix("+")
-			missing.append((gu as GameUnit).get_name() if gu is GameUnit else fallback)
-			return false
-		left -= take
-	return left <= 0
+## The first of `payers` (the core's rows: [unit key, most it gives]) who cannot give its part of `n` tokens any more, by name; "The caster" once
+## its unit has left the table. "" = everybody can.
+static func payer_gone(main, payers: Array, n: int) -> String:
+	for pay: Array in payers:
+		var take := mini(int(pay[1]), n)
+		var gu: GameUnit = main.opr_army_manager.get_game_unit_by_id(str(pay[0]))
+		if take > 0 and (gu == null or gu.casts_current < take):
+			return "The caster" if gu == null else gu.get_name()
+		n -= take
+	return "" if n == 0 else "The caster"
 
 
-## CC-14a: a foe's interference answer `n` for choice `id`: the tokens leave the pool's units the way the core takes them and the table
+## CC-14a: a foe's interference answer `n`: the tokens leave the pool's units the way the core takes them and the table
 ## did (in the pool's list order, nearest first = the planner's `_draw_aura_tokens`), every machine hears of it, and the seal dims.
 ## Done at the answer, so the core's end counts (`land_delta`'s casts check) agree with the table's.
-static func _land_interference(main, cx: Dictionary, payers: Array, _id: String, n: int) -> void:
+static func _land_interference(main, cx: Dictionary, payers: Array, n: int) -> void:
 	var left := n
 	for pay in payers:
-		if left <= 0:
-			break
 		var gu = main.opr_army_manager.get_game_unit_by_id(str((pay as Array)[0]))
 		var take := mini(int((pay as Array)[1]), left)
 		if gu is GameUnit and take > 0:

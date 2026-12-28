@@ -280,7 +280,7 @@ func test_removed_first_payer_while_card_open_falls_back_to_zero_and_keeps_both(
 	var text := str(res["text"])
 	assert_bool((res["out"] as Dictionary).has("r")).override_failure_message("did not finish:\n%s" % text).is_true()
 	assert_bool(bool((res["out"] as Dictionary).get("r", false))).override_failure_message("core rejected:\n%s" % text).is_true()
-	assert_str(text).contains("Caster A no longer has the spell tokens: nobody interferes.")
+	assert_str(text).contains("The caster no longer has the spell tokens: nobody interferes.")
 	assert_str(text).contains("casting attempt (4+)")
 	assert_int((res["b"] as GameUnit).casts_current).override_failure_message("second payer must keep its token:\n%s" % text).is_equal(1)
 	assert_array(_fake.cast_updates).override_failure_message("no cast debit should be broadcast:\n%s" % text).is_empty()
@@ -297,3 +297,10 @@ func test_spent_first_payer_while_card_open_falls_back_to_zero_and_keeps_both(ti
 	assert_int((res["a"] as GameUnit).casts_current).is_equal(0)
 	assert_int((res["b"] as GameUnit).casts_current).override_failure_message("second payer must keep its token:\n%s" % text).is_equal(1)
 	assert_array(_fake.cast_updates).override_failure_message("no cast debit should be broadcast:\n%s" % text).is_empty()
+
+
+func test_payer_gone_short_list_returns_reason_without_error() -> void:
+	var caster_a := _make(1, "Caster A", 8.0, 0.0, ["Caster(1)"], "aof", "dwarves", 1)
+	assert_str(CoreActivation.payer_gone(_main, [[caster_a.unit_id, 1]], 1)).is_empty()
+	assert_str(CoreActivation.payer_gone(_main, [[caster_a.unit_id, 1]], 2)).is_equal("The caster")
+	assert_str(CoreActivation.payer_gone(_main, [], 1)).is_equal("The caster")

@@ -254,7 +254,7 @@ func test_an_answered_interference(other: bool, left: Array, test_parameters := 
 func test_the_answer_spends_the_pool_its_key_names() -> void:
 	await _table("gf", "H", 3, 2)
 	var payers := [[_idol.unit_id + "+", 1], [_idol.unit_id, 3]]
-	CoreActivation._land_interference(_t.main, {}, payers, "interference:0:m:2", 2)
+	CoreActivation._land_interference(_t.main, {}, payers, 2)
 	assert_array(_pools()).is_equal([2, 0])
 
 

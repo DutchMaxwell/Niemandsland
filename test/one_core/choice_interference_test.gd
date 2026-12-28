@@ -382,17 +382,17 @@ func test_the_spend_leaves_the_pool_nearest_first() -> void:
 	a.casts_current = 2
 	b.casts_current = 5
 	var payers := [[a.unit_id, 2], [b.unit_id, 5]]
-	CoreActivation._land_interference(_main, {}, payers, "interference:0:m:1", 3)
+	CoreActivation._land_interference(_main, {}, payers, 3)
 	assert_array([a.casts_current, b.casts_current]).is_equal([0, 4])
-	CoreActivation._land_interference(_main, {}, payers, "interference:0:m:1", 0)
+	CoreActivation._land_interference(_main, {}, payers, 0)
 	assert_array([a.casts_current, b.casts_current]).override_failure_message("0 spent something").is_equal([0, 4])
 	var c := ParityTable._make_unit(_main, HELPER.merged({"name": "Third", "x_in": -8.0}, true), STAFF)
 	c.casts_current = 3
 	var payers2 := [[c.unit_id, 3]]
 	var seq: int = _main._vfx_seq
-	CoreActivation._land_interference(_main, {"cur": {"seal": 7}}, payers2, "interference:0:m:1", 0)
+	CoreActivation._land_interference(_main, {"cur": {"seal": 7}}, payers2, 0)
 	assert_int(_main._vfx_seq).override_failure_message("a zero spend dimmed the seal").is_equal(seq)
-	CoreActivation._land_interference(_main, {"cur": {"seal": 7}}, payers2, "interference:0:m:1", 1)
+	CoreActivation._land_interference(_main, {"cur": {"seal": 7}}, payers2, 1)
 	assert_int(_main._vfx_seq).override_failure_message("a spend did not dim the seal").is_equal(seq + 1)
 	assert_int(c.casts_current).is_equal(2)
 	var casts_frames := _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "rpc" and str((f["p"] as Dictionary).get("m", "")) == "sync_unit_casts")
