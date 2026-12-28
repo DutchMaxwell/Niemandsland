@@ -91,3 +91,14 @@ def test_shifting_the_chain_moves_x_and_z_and_keeps_the_height():
     moved = srg.shift({"units": dict(start)}, [key], 0.25, -0.5)["units"][key]["positions"]
     assert all(abs(a[0] + 0.25 - b[0]) < 1e-12 and abs(a[2] - 0.5 - b[2]) < 1e-12 and a[1] == b[1]
                for a, b in zip(start[key]["positions"], moved))
+
+
+def test_the_members_the_record_names_are_set_down_and_nobody_else():
+    """Where squad and joined Hero are placed each by his own rule, the act's `traced` list names who went. Without it the unit goes whole."""
+    plain = {"units": {"a": {"positions": [[0.0, 0.0, 0.0]], "attached": ["ah"]}, "ah": {"positions": [[0.1, 0.0, 0.0]]}}}
+    act = {"unit": "a", "kind": 1}
+    roll = {"tag": "bounding_d3", "plus": 2, "unit": "a"}
+    for traced, went in [(None, ["a", "ah"]), ([roll], ["a", "ah"]), ([roll, {"tag": "placed", "unit": "ah"}], ["ah"])]:
+        assert srg.placed_units(plain, dict(act, traced=traced)) == went
+        moved = srg.shift(plain, srg.placed_units(plain, dict(act, traced=traced)), 0.05, 0.0)["units"]
+        assert [k for k in ("a", "ah") if moved[k] != plain["units"][k]] == went
