@@ -508,8 +508,12 @@ nothing.
 - **THEN** both Heroes are with their own units again on both screens
 
 #### Scenario: A third table agrees
-- **WHEN** a Hero is with another unit at one of three tables, and the third table has moved a block since
-- **THEN** only the table that differs is put right, and the block at the third one stays where it is
+- **WHEN** one of three tables holds something else after an End, and the third table has moved a unit since
+- **THEN** only the table that differs is put right, and the unit at the third one stays where it is
+
+#### Scenario: Two tables differ
+- **WHEN** two of three tables hold something else after the same End
+- **THEN** each is put right, and the battle log of every table says once that the tables disagreed
 
 #### Scenario: A unit is deleted before the last check of a round arrives
 - **WHEN** a round has ended, a player deletes the unit a Hero was with, and then the check of the last activation comes

@@ -624,7 +624,7 @@ func _remote_call(method: String, args: Array, target_peer: int = 0) -> void:
 
 var _only_to := 0
 
-## Everything `sends` tells the room goes to the table of `peer` alone, or to all with 0.
+## Everything `sends` tells the room goes to the table of `peer` alone.
 func to_one(peer: int, sends: Callable) -> void:
 	_only_to = peer
 	sends.call()
