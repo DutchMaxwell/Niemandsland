@@ -1142,6 +1142,60 @@ func test_fight_refuses_a_second_turn_and_keeps_the_first() -> void:
 	assert_array(_placements_for(guards)).is_equal(drops)
 
 
+func test_charge_past_a_changed_block(
+	scenario: String,
+	# gdlint: ignore=unused-argument
+	test_parameters := [["beside"], ["gone"], ["arrived"], ["crossing"]]
+) -> void:
+	var blocks := await _on_table(13.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, 0.0, false, scenario)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	var flank := UnitUtils.get_game_unit(blocks[2])
+	await _drag(tray, tray.facing_dir() * (1.0 * INCH_M))
+	var before := tray.global_transform
+	var drops := _placements_for(guards).duplicate(true)
+	assert_array(drops).has_size(1)
+	var charges := CoreActivation.human_charges
+	var enter := func() -> void:
+		assert_float(tray.global_position.distance_to(before.origin)).is_greater(0.001)
+		SoloHarness.fast(_main)
+		SoloHarness.instant(_main)
+		flank.unit_properties.erase("ambush_reserve")
+	if scenario == "gone":
+		blocks[2].global_position.x += 8.0 * INCH_M
+	elif scenario == "arrived":
+		flank.unit_properties.erase("ambush_reserve")
+	elif scenario == "crossing":
+		SoloHarness.fast(_main, false)
+		SoloHarness.instant(_main, false)
+		get_tree().create_timer(0.25).timeout.connect(enter)
+	else:
+		_armies.regiment_revive_casualty(blocks[2])
+		assert_int(flank.get_alive_count()).is_equal(6)
+	var real: Node = _main.network_manager
+	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
+	net.is_host = true
+	net.army_manager = _armies
+	_main.network_manager = net
+	if scenario == "crossing":
+		assert_bool(await CoreActivation.human_charge(_main, guards, enemy)).is_true()
+	else:
+		_main.solo_begin_targeting(guards, true)
+		assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
+	_main.network_manager = real
+	if scenario == "beside":
+		assert_int(CoreActivation.human_charges).is_equal(charges + 1)
+	else:
+		assert_bool(_logged("The table has changed.")).is_true()
+		assert_int(CoreActivation.human_charges).is_equal(charges)
+		_same(tray, before)
+		assert_bool(CoreActivation.session_open(guards.unit_id)).is_true()
+		if CoreActivation.session_open(guards.unit_id):
+			assert_array(_placements_for(guards)).is_equal(drops)
+		assert_array(net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_regiment_pose")).is_empty()
+
+
 func test_drop_charge_reaches_the_chosen_front() -> void:
 	var blocks := await _on_table(10.0, ObjectManager.MovementCap.CHARGE)
 	var tray := blocks[0]
@@ -1745,57 +1799,3 @@ func test_a_deployment_tray_drag_prints_no_engine_error(timeout := 120000) -> vo
 	assert_bool(tray.get_children().any(func(c: Node) -> bool: return not c.has_meta("model_instance"))) \
 		.override_failure_message("the tray has no child that is no figure").is_true()
 	await assert_error(func() -> void: await _drag(tray, -tray.global_position)).is_success()
-
-
-func test_charge_past_a_changed_block(
-	scenario: String,
-	# gdlint: ignore=unused-argument
-	test_parameters := [["beside"], ["gone"], ["arrived"], ["crossing"]]
-) -> void:
-	var blocks := await _on_table(13.0, ObjectManager.MovementCap.CHARGE, 222, false, false, false, -1, 0.0, false, scenario)
-	var tray := blocks[0]
-	var guards := UnitUtils.get_game_unit(tray)
-	var enemy := UnitUtils.get_game_unit(blocks[1])
-	var flank := UnitUtils.get_game_unit(blocks[2])
-	await _drag(tray, tray.facing_dir() * (1.0 * INCH_M))
-	var before := tray.global_transform
-	var drops := _placements_for(guards).duplicate(true)
-	assert_array(drops).has_size(1)
-	var charges := CoreActivation.human_charges
-	var enter := func() -> void:
-		assert_float(tray.global_position.distance_to(before.origin)).is_greater(0.001)
-		SoloHarness.fast(_main)
-		SoloHarness.instant(_main)
-		flank.unit_properties.erase("ambush_reserve")
-	if scenario == "gone":
-		blocks[2].global_position.x += 8.0 * INCH_M
-	elif scenario == "arrived":
-		flank.unit_properties.erase("ambush_reserve")
-	elif scenario == "crossing":
-		SoloHarness.fast(_main, false)
-		SoloHarness.instant(_main, false)
-		get_tree().create_timer(0.25).timeout.connect(enter)
-	else:
-		_armies.regiment_revive_casualty(blocks[2])
-		assert_int(flank.get_alive_count()).is_equal(6)
-	var real: Node = _main.network_manager
-	var net: SkirmishTable.WireNet = auto_free(SkirmishTable.WireNet.new())
-	net.is_host = true
-	net.army_manager = _armies
-	_main.network_manager = net
-	if scenario == "crossing":
-		assert_bool(await CoreActivation.human_charge(_main, guards, enemy)).is_true()
-	else:
-		_main.solo_begin_targeting(guards, true)
-		assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
-	_main.network_manager = real
-	if scenario == "beside":
-		assert_int(CoreActivation.human_charges).is_equal(charges + 1)
-	else:
-		assert_bool(_logged("The table has changed.")).is_true()
-		assert_int(CoreActivation.human_charges).is_equal(charges)
-		_same(tray, before)
-		assert_bool(CoreActivation.session_open(guards.unit_id)).is_true()
-		if CoreActivation.session_open(guards.unit_id):
-			assert_array(_placements_for(guards)).is_equal(drops)
-		assert_array(net.wire.filter(func(f: Dictionary) -> bool: return f.t == "rpc" and f.p.m == "sync_regiment_pose")).is_empty()
