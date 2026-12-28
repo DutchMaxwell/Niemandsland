@@ -16211,6 +16211,7 @@ func _on_relay_connection_lost() -> void:
 	if save_manager:
 		save_manager.reset_restore_lock()  # a drop can strand an in-flight restore; don't deadlock the re-sync
 	network_manager.drop_held_frames()
+	network_manager.table_number.host_lost()   # at a guest nobody builds
 	# Clear our own busy flag so a drop mid-load doesn't leave us marked busy to a late joiner
 	# after we rejoin (the re-sync sets it true→false anyway; this is belt-and-braces, offline-safe).
 	network_manager.broadcast_peer_busy(false)
@@ -16297,6 +16298,7 @@ func _on_host_rejoined() -> void:
 		if multiplayer.is_server():
 			# We reclaimed peer id 1: restore our own slot-1 identity binding (RC8).
 			network_manager.seed_host_identity()
+			CoreActivation.host_is_back(self)
 		else:
 			# Guest: re-announce token+version so the (possibly stale) rehosted host
 			# rebuilds its token->slot for us and re-issues a remap only if our peer_id
