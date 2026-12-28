@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 ## Real: main scene, list import, NmlCore, CoreActivation.drive, _owner_choice, PromptCard, SaveManager, UndoManager.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const OwnerResend := preload("res://test/support/owner_resend_harness.gd")
 const INCH := 0.0254
 const SAVE_PATH := "user://e2e_tag_keep_save_test.json"
 
@@ -313,7 +314,7 @@ func test_online_host_keep_guest_close_and_guest_disconnect() -> void:
 					await get_tree().process_frame
 				var guest_ans: String = gcard_done[0]
 				assert_str(guest_ans).is_equal("keep")
-				_t.main._on_network_command("roll_result", {"req": p["req"], "faces": [guest_ans]}, 42)
+				_t.main._on_network_command("roll_result", OwnerResend.answer_frame(_t.main, int(p["req"]), [guest_ans]), 42)
 		await get_tree().process_frame
 	assert_bool(replied).is_true()
 	assert_str(str(done[0].get("step", ""))).is_equal("done")

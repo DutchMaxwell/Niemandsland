@@ -102,13 +102,13 @@ fn coordinate_receiver(
         if best.is_some_and(|(_, v)| state.alive[i] <= v) {
             continue; // cheaper than the gap, so it goes first
         }
-        let gap = geom::edge_gap_shaped_in(
+        let gap = geom::edge_gap_by_model_in(
             &state.positions[bearer],
             &state.radii[bearer],
-            state.base_shape(bearer),
+            |k| state.shape_at(bearer, k),
             &state.positions[i],
             &state.radii[i],
-            state.base_shape(i),
+            |k| state.shape_at(i, k),
             DEFAULT_BASE_RADIUS_M,
         );
         if gap <= reach {
@@ -298,6 +298,7 @@ pub(crate) fn round_start_refresh(statics: &[UnitStatic], state: &mut State, i: 
     let (own, lent) = if !us.is_caster && crate::sim::own_tokens(statics, state, i) { (0, us.casts_per_round) } else { (us.casts_per_round, us.lends_per_round) };
     state.casts[i] = crate::caster_tokens::refill(state.casts[i], own, us.caster_group, state.alive[i], us.system, us.rules_epoch);
     state.lends[i] = crate::caster_tokens::refill(state.lends[i], lent, false, state.alive[i], us.system, us.rules_epoch);
+    crate::caster_group::sync(state, i, us.rules_epoch);
     if state.shaken[i]
         && ((!us.battleborn_recovery_rolls && us.battleborn_active)
             || (!us.steadfast_recovery_rolls
@@ -860,6 +861,18 @@ mod family_tests;
 mod tests {
     use crate::rng::GodotRng;
     use crate::unit::UnitStatic;
+
+    #[test]
+    fn turned_oval_coordinate_reaches_the_nearest_rim() {
+        use std::f64::consts::FRAC_PI_4;
+        let statics = [UnitStatic { coordinate_range_in: 1.0, ..Default::default() }];
+        let seams = crate::Seams { rules_epoch: crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE, ..Default::default() };
+        for (angle, receiver) in [(FRAC_PI_4, Some(1)), (-FRAC_PI_4, None)] {
+            let mut st = crate::mv::turned_oval_test::pair(0.120, [angle; 2], false);
+            st.player[1] = st.player[0];
+            assert_eq!(super::coordinate_receiver(&statics, &st, 0, seams), receiver);
+        }
+    }
 
     /// Battleborn family (rules-wave3-battleborn) — the round-start recovery
     /// leg end to end: a Shaken unit stamped `battleborn_recover_target` 4

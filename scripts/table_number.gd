@@ -10,6 +10,7 @@ var _room := ""   # empty outside a room, and at a guest until the host's first 
 var _count := 0
 var _attempts := 0               # the full tables this host has sent
 var _building: Dictionary = {}   # peer id -> the attempt it has not reported as standing
+var _given_up: Dictionary = {}   # peer id -> the attempt this host waits for no longer
 var _newest := ["", 0, 0]        # at a guest: room, count and attempt of the newest table or clear that came in
 
 
@@ -86,6 +87,23 @@ func sent_to(peers: Array) -> int:
 ## Whether `peer` still builds the newest full table it was sent.
 func builds(peer: int) -> bool:
 	return _building.has(peer)
+
+
+## The wait for the table of `attempt` is over: until `peer` reports it, nothing that player still ends counts. False when it
+## stands already or a newer one is on its way.
+func give_up(peer: int, attempt: int) -> bool:
+	if _building.get(peer) == attempt:
+		_given_up[peer] = attempt
+	return given_up(peer)
+
+
+func given_up(peer: int) -> bool:
+	return builds(peer) and _building[peer] == _given_up.get(peer)
+
+
+## The link of `peer` is lost: a late report of it says nothing about the table it comes back to.
+func lost(peer: int) -> void:
+	_building.erase(peer)
 
 
 ## A guest reports that the table of `attempt` stands. False for an attempt that a newer one has overtaken.

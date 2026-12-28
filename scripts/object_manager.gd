@@ -79,12 +79,14 @@ var _pasted_nodes_scratch: Array = []  # collects the copies of ONE paste for ob
 var _is_rotating: bool = false
 var _rotation_broadcast_timer: float = 0.0
 var _move_broadcast_timer: float = 0.0
+var _held_unsent := false   # the held pieces moved since the last preview went out
 const ROTATION_BROADCAST_INTERVAL: float = 0.066  # ~15 Hz
 const MOVE_BROADCAST_INTERVAL: float = 0.05  # ~20 Hz
 
 # Undo capture: rotation.y per object snapshotted at the start of a rotate
 # gesture; committed as one RotateAction when the gesture ends.
 var _rotation_capture: Dictionary = {}
+var _turned_around: Array[Node3D] = []   # the pieces a group turn has moved, also when they end where they began
 var _rotation_capture_pos: Dictionary = {}   # one-core P3 step 65a: position per object at the gesture start
 var _group_turn_refused := false   # one-core P3 step 65: a refused group turn says why once per gesture
 # Minimum change before a gesture is recorded as undoable (avoids no-op entries).
@@ -106,6 +108,7 @@ var _drag_start_positions: Dictionary = {}  # Object -> start position mapping
 # #162: pre-drag yaw per object — auto-face rewrites rotation.y on drop; the take-back
 # must restore the ORIGINAL facing.
 var _drag_start_rotations: Dictionary = {}
+var _drag_turn: UndoManager.RotateAction
 var _release_positions := {}
 var _drop_separated := false
 var _hover_hint_obj: Node3D = null  # last emitted hover_changed target (dedupe)
@@ -391,6 +394,8 @@ func _process(delta: float) -> void:
 			_rotate_loose_to_cursor(delta)
 	else:
 		_rotation_broadcast_timer = 0.0
+	if _is_dragging:
+		_send_held(delta)
 
 
 ## Game-state gate — NOT a UI gate. Mouse OCCLUSION is the engine's job now (see _unhandled_input);
@@ -882,6 +887,10 @@ func set_movement_cap(mode: int) -> void:
 	_movement_cap = mode
 	if _is_dragging:
 		_resolve_drag_caps()
+	else:
+		for obj in _selected_objects:
+			if is_instance_valid(obj) and obj is RegimentTray:
+				CoreActivation.preview_block(get_parent(), obj)
 
 
 ## A formation translates together, so its least remaining distance governs. Only the models
@@ -1533,6 +1542,9 @@ func _movable_selection(for_drag := false) -> Array[Node3D]:
 func _start_dragging(screen_pos: Vector2) -> void:
 	if _selected_objects.is_empty():
 		return
+	if turn_is_held():   # it ends with the pick-up, told and undoable; what R turns from here on belongs to the drag
+		commit_rotation_capture()
+		begin_rotation_capture()
 
 	# Only OWN (or unowned) objects are draggable; another player's models stay selected
 	# (for inspection / rings) but never move.
@@ -1599,12 +1611,21 @@ func _start_dragging(screen_pos: Vector2) -> void:
 	drag_preview.emit(_drag_anchor_object)
 
 
+func _end_grab_turn() -> void:
+	if _turn_drop_id >= 0:
+		_is_rotating = false
+		if get_parent() != null and "_is_group_rotating" in get_parent():
+			get_parent()._is_group_rotating = false
+		commit_rotation_capture()
+
+
 func _stop_dragging() -> void:
 	# The drop ends the origin preview whatever else happens below (ghost is drag-scoped).
 	if pickup_ghosts != null:
 		pickup_ghosts.end()
 	clear_landing_preview()
 	if _is_dragging and not _selected_objects.is_empty():
+		_end_grab_turn()
 		# Check the same landing that undo and the network see. A refused drop
 		# restores the entire selection without a tutorial event or trail.
 		var moved := _drag_moved_at_all()
@@ -1621,6 +1642,11 @@ func _stop_dragging() -> void:
 		if _snapback_off_turn_drag():
 			_reset_drag_state()
 			return
+		# Publish one turn first so a translation comes off first.
+		if _drag_turn != null:
+			_drag_turn.drop_id = _drag_drop_id
+			undo_manager.push(_drag_turn)
+			rotation_committed.emit(_drag_turn._objects)
 		# The gates saw the centre we keep, with the facing chosen during the grab.
 		if click:
 			_restore_drag_start(false)
@@ -1777,8 +1803,17 @@ func _activation_unit_of(node: Node3D) -> GameUnit:
 func _snapback_off_turn_drag() -> bool:
 	if not _selection_refused(_drag_start_positions.keys(), _drag_moved_at_all()):
 		return false
+	_is_rotating = false   # the turn still held with R ends with the drag, and is not told again when the key comes up
+	for held in [_rotation_capture, _rotation_capture_pos, _turned_around]:
+		held.clear()
+	commit_rotation_capture()   # nothing of it is left to tell or to undo
 	_restore_drag_start(true)
 	return true
+
+
+## A turn is held, and no refused drop has ended it.
+func turn_is_held() -> bool:
+	return not _rotation_capture.is_empty()
 
 
 ## A selection may include scenery, whole blocks and several loose models of one
@@ -1824,6 +1859,22 @@ func _drop_refused(main: Node, obj: Node3D, unit: GameUnit, check_only: bool) ->
 		if main.call("attacked_unit_drag_refused", _activation_unit_of(obj), _drag_distance_in(), check_only):
 			return true
 	return main.has_method("deploy_drop_refused") and main.call("deploy_drop_refused", unit)
+
+
+## The held pieces for the other tables, throttled to ~20 Hz because of the relay's rate limit. Asked every frame, not with
+## the mouse: the last place goes out too when the mouse rests.
+func _send_held(delta: float) -> void:
+	_move_broadcast_timer += delta
+	if not _held_unsent or _move_broadcast_timer < MOVE_BROADCAST_INTERVAL or not _is_networked():
+		return
+	_move_broadcast_timer = 0.0
+	_held_unsent = false
+	var batch: Array = []
+	for obj in _drag_start_positions:
+		if is_instance_valid(obj) and obj.has_meta("network_id"):
+			batch.append_array([int(obj.get_meta("network_id")), obj.global_position.x, obj.global_position.y, obj.global_position.z])
+	if not batch.is_empty():
+		_network_manager.broadcast_move_batch(batch)
 
 
 func _restore_drag_start(restore_facing: bool) -> void:
@@ -1918,6 +1969,7 @@ func _reset_drag_state() -> void:
 	_coherency_update_timer = 0.0
 	_drag_start_positions.clear()
 	_drag_start_rotations.clear()
+	_drag_turn = null
 	_drag_anchor_position = Vector3.ZERO
 	_drag_anchor_object = null
 	_drag_path_points = PackedVector2Array()
@@ -2327,26 +2379,8 @@ func _cancel_drag() -> void:
 	if not _is_dragging:
 		return
 
-	# Restore all objects to their original positions
-	var restore_batch: Array = []
-	for obj in _selected_objects:
-		if is_instance_valid(obj) and _drag_start_positions.has(obj):
-			obj.global_position = _drag_start_positions[obj]
-			if obj.has_meta("network_id"):
-				restore_batch.append(int(obj.get_meta("network_id")))
-				restore_batch.append(obj.global_position.x)
-				restore_batch.append(obj.global_position.y)
-				restore_batch.append(obj.global_position.z)
-			if obj.has_meta("drag_lift"):   # set down: the height reading must not take the lift off again
-				obj.remove_meta("drag_lift")
-			# Re-enable physics for rigid bodies
-			if obj is RigidBody3D:
-				obj.freeze = false
-
-	# The drag was streamed to the peers (~20 Hz, lifted): tell them the objects are back where they started,
-	# otherwise the other table keeps the last streamed position (the drop branch is skipped after a cancel).
-	if not restore_batch.is_empty() and _network_manager and _network_manager.is_multiplayer_active():
-		_network_manager.broadcast_move_batch(restore_batch)
+	_end_grab_turn()
+	_restore_drag_start(_drag_start_positions.keys().any(func(obj): return is_instance_valid(obj) and obj is RegimentTray))
 
 	# Cancelled = no move executed: the live ribbons vanish, nothing is committed.
 	if move_trails != null:
@@ -2355,16 +2389,7 @@ func _cancel_drag() -> void:
 		pickup_ghosts.end()
 	clear_landing_preview()
 
-	_is_dragging = false
-	_move_broadcast_timer = 0.0
-	_coherency_update_timer = 0.0
-	_drag_start_positions.clear()
-	_drag_start_rotations.clear()
-	_drag_anchor_position = Vector3.ZERO
-	_drag_anchor_object = null
-	_drag_path_points = PackedVector2Array()
-	_strict_cap_meters = 0.0
-	_destroy_drag_line()
+	_reset_drag_state()
 
 
 # ===== Path painting helpers (move trails) =====
@@ -2545,6 +2570,20 @@ func step_regiment_cursor_rotation(delta: float) -> void:
 	_rotate_regiments_to_cursor(delta)
 
 
+func snap_selected_rotation() -> bool:
+	var movable := _movable_selection()
+	if movable.is_empty() or (not _is_dragging and _drag_gate(movable).size() != movable.size()):
+		return false
+	begin_rotation_capture()
+	var before := _turn_snapshot(movable)
+	for obj in movable:
+		if not _is_dragging or _drag_start_positions.has(obj):
+			obj.rotation.y = RegimentTray.nearest_quarter_turn(obj.rotation.y)
+	var refused := _turn_refused(before)
+	commit_rotation_capture()
+	return not refused
+
+
 ## Rotate the selected regiment tray(s) to face the cursor (mouse-driven rotation).
 ## The tray's facing (+Z) turns toward the cursor's table position; the cumulative
 ## degrees rotated (vs the gesture's start) is shown in the rotation label. AoF:R
@@ -2689,6 +2728,12 @@ func commit_rotation_capture() -> void:
 	var from := _rotation_capture_pos
 	_rotation_capture_pos = {}
 	var turned_blocks: Array[GameUnit] = []
+	var grabbed := _is_dragging and drop_id >= 0
+	if grabbed:
+		# R and a later snap share one landing. A return to pickup yaw cancels the turn.
+		_drag_turn = null
+		for obj in _rotation_capture:
+			_rotation_capture[obj] = _drag_start_rotations.get(obj, _rotation_capture[obj])
 	for obj in from:
 		if not is_instance_valid(obj) or not obj is RegimentTray:
 			continue
@@ -2708,8 +2753,10 @@ func commit_rotation_capture() -> void:
 			turned_blocks.append(unit)
 		elif not displaced:
 			CoreActivation.forget_drop(unit, drop_id)
-	_formation_drop(from.keys(), from.values())
+	if not grabbed:
+		_formation_drop(from.keys(), from.values())
 	_turn_drop_id = -1
+	_send_turned()
 	if undo_manager == null or _rotation_capture.is_empty():
 		_rotation_capture.clear()
 		return
@@ -2732,8 +2779,24 @@ func commit_rotation_capture() -> void:
 		var turn := UndoManager.RotateAction.new(objects, from_rot, to_rot, _network_manager, rot_peer)
 		turn.drop_id = drop_id
 		turn.blocks.assign(turned_blocks)
+		if grabbed:
+			_drag_turn = turn
+			return
 		undo_manager.push(turn)
 		rotation_committed.emit(objects)
+
+
+## The end of a turn for the other tables, the angle of every piece and the place of those a group turn has moved: the
+## preview goes out every 66 or 100 ms, so the last one is not in it.
+func _send_turned() -> void:
+	var batch: Array = []
+	for obj: Variant in _rotation_capture:
+		if is_instance_valid(obj) and obj.has_meta("network_id"):
+			batch.append_array([int(obj.get_meta("network_id")), obj.rotation.y])
+	_broadcast_arrange_positions(_turned_around)
+	_turned_around.clear()
+	if not batch.is_empty() and _is_networked():
+		_network_manager.broadcast_rotation_batch(batch)
 
 
 ## Create (if needed) and show the rotation label with `degrees` (cumulative this
@@ -3133,26 +3196,7 @@ func _update_drag(screen_pos: Vector2) -> void:
 				if obj is RegimentTray:
 					CoreActivation.preview_block(get_parent(), obj, true)
 
-		# Broadcast positions throttled to ~20 Hz to avoid relay rate limit
-		_move_broadcast_timer += get_process_delta_time()
-		if _move_broadcast_timer >= MOVE_BROADCAST_INTERVAL and _network_manager and _network_manager.is_multiplayer_active():
-			_move_broadcast_timer = 0.0
-			if _drag_start_positions.size() <= 1:
-				# Single object: use regular move broadcast
-				for obj in _drag_start_positions:
-					if is_instance_valid(obj) and obj.has_meta("network_id"):
-						_network_manager.broadcast_move(obj.get_meta("network_id"), obj.global_position)
-			else:
-				# Multiple objects: batch into a single RPC to avoid relay rate limit
-				var batch: Array = []
-				for obj in _drag_start_positions:
-					if is_instance_valid(obj) and obj.has_meta("network_id"):
-						batch.append(int(obj.get_meta("network_id")))
-						batch.append(obj.global_position.x)
-						batch.append(obj.global_position.y)
-						batch.append(obj.global_position.z)
-				if not batch.is_empty():
-					_network_manager.broadcast_move_batch(batch)
+		_held_unsent = true
 
 		# (The net path was already built + capped above; `head` is the anchor's painted tip.)
 		var current_anchor_pos = anchor.global_position
@@ -4932,11 +4976,25 @@ func sort_table(broadcast: bool = true) -> void:
 		push_warning("Sort Table: No units to reset")
 		return
 
-	# Reset status/wounds/markers/visibility, then animate models back to their
-	# import positions so the movement can be followed on the table.
-	for game_unit in all_units:
-		if game_unit and game_unit.has_method("reset_to_import_state"):
-			game_unit.reset_to_import_state()
+	# Reset status/wounds/markers/visibility, then animate the regiment blocks and the loose
+	# models back to where the import put them, so the movement can be followed on the table.
+	var resettable: Array = all_units.filter(func(u) -> bool: return u != null and u.has_method("reset_to_import_state"))
+	for game_unit in resettable:
+		game_unit.reset_to_import_state()
+		for model: ModelInstance in game_unit.models:
+			# a parked casualty comes back through the one door: its colour, its casualty slot and its stored spot
+			if is_instance_valid(model.node) and model.node.has_meta("revive_transform"):
+				army_manager.set_loose_model_dead(model.node, int(game_unit.unit_properties.get("player_id", 1)), false)
+	var in_blocks := {}
+	for regiment: Regiment in army_manager.regiments.values():
+		var host := regiment.game_unit as GameUnit
+		if host == null or host.models.is_empty() or not is_instance_valid(regiment.tray):
+			continue
+		for member: GameUnit in [host] + host.get_attached_heroes():
+			in_blocks[member.unit_id] = true
+		_sort_block_home(army_manager, regiment)
+	for game_unit in resettable:
+		if not in_blocks.has(game_unit.unit_id):
 			_animate_unit_to_import(game_unit)
 
 	# Clear selection
@@ -4957,6 +5015,32 @@ func sort_table(broadcast: bool = true) -> void:
 	# echo loop). Each peer re-runs the same reset to its synced import_positions.
 	if broadcast and _network_manager and _network_manager.is_multiplayer_active():
 		_network_manager.broadcast_sort_table()
+
+
+## A regiment goes home as one block (AoF: Regiments): its ranks closed again, a joined Hero back in its place, and the
+## tray where it formed at import - the middle of the unit's import spots - facing as it did then.
+func _sort_block_home(army_manager, regiment: Regiment) -> void:
+	var models: Array = (regiment.game_unit as GameUnit).models
+	var home := Vector3.ZERO
+	for model in models:
+		home += model.import_position
+	home /= float(models.size())
+	home.y = SORT_ANIM_RESTING_Y
+	var tray := regiment.tray as RegimentTray
+	# The window promises the state of the import: the width it was formed with, not the one B left.
+	var width: int = army_manager.import_frontage(models.size())
+	tray.frontage = width
+	regiment.frontage = width
+	(regiment.game_unit as GameUnit).unit_properties["frontage"] = width
+	# Re-form at home: a Hero's spot can be a row in world metres, not one that turns with the tray.
+	var was := tray.global_transform
+	tray.rotation.y = 0.0
+	tray.global_position = home
+	army_manager.apply_regiment_wounds(regiment, 0, null, false)   # each table sorts for itself
+	tray.global_transform = was
+	var move := create_tween().bind_node(tray).set_parallel(true).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	move.tween_property(tray, "global_position", home, SORT_ANIM_DURATION)
+	move.tween_property(tray, "rotation:y", tray.rotation.y - wrapf(tray.rotation.y, -PI, PI), SORT_ANIM_DURATION)
 
 
 ## Animates every model of a unit from its current spot back to its import
@@ -5563,23 +5647,24 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 			continue
 
 		var copy: Node3D = null
-		var army_source := _is_army_node(obj)
+		var army_source := _is_army_node(obj) or obj.has_meta("prop_models")
 
 		# Check if it's a TTS import (has mesh URL meta)
 		if obj.has_meta("tts_mesh_url"):
 			copy = _duplicate_tts_object(obj)
 		else:
-			# Generic duplication for other objects. Assign a FRESH unique
-			# network_id (duplicate() inherits the source's, which would collide
-			# in multiplayer); +50000 keeps pasted copies clear of the per-type
-			# id offsets (miniature 0, terrain 10000, custom 20000, tts 30000,
-			# generated terrain 40000).
-			copy = obj.duplicate()
-			if army_source:
-				_strip_army_identity(copy)
+			# Reserve a separate range above the army slots even after many pastes.
+			copy = _copy_army_prop(obj) if army_source else obj.duplicate()
+			if copy == null:
+				continue
+			var offset_id := 1_000_000_000
+			if _network_manager and _network_manager.is_multiplayer_active():
+				offset_id += _network_manager.get_my_player_slot() * OPRArmyManager.OPR_NET_ID_SLOT_STRIDE
 			_object_counter += 1
+			while find_by_network_id(_object_counter + offset_id) != null:
+				_object_counter += 1
 			copy.name = obj.name.split("_")[0] + "_%d" % _object_counter
-			copy.set_meta("network_id", _object_counter + 50000)
+			copy.set_meta("network_id", _object_counter + offset_id)
 
 		if copy:
 			add_child(copy)
@@ -5589,8 +5674,7 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 			copy.global_position.y = obj.global_position.y  # Keep original height
 			# Select the pasted object
 			_add_to_selection(copy)
-			if not army_source:
-				_broadcast_pasted_copy(copy)
+			_broadcast_pasted_copy(copy)
 			_pasted_nodes_scratch.append(copy)
 			pasted_count += 1
 
@@ -5603,7 +5687,7 @@ func paste_from_clipboard(cursor_pos: Vector3) -> void:
 ## Meta keys and groups that tie a node to one army unit. Node.duplicate() copies metas BY REFERENCE, so a
 ## copy that keeps them resolves to the ORIGINAL's GameUnit / ModelInstance / Regiment / tray and Delete on
 ## the copy parks or deletes the original (S8-U4).
-const _ARMY_IDENTITY_METAS: Array[String] = ["game_unit", "model_instance", "model_index", "opr_unit", "regiment", RegimentTray.MEMBER_META]
+const _ARMY_IDENTITY_METAS: Array[String] = ["game_unit", "model_instance", "model_index", "opr_unit", "regiment", "opr_player_id", "network_id", RegimentTray.MEMBER_META]
 const _ARMY_IDENTITY_GROUPS: Array[String] = ["opr_unit", "unit"]
 
 
@@ -5627,11 +5711,86 @@ static func _strip_army_identity(root: Node) -> void:
 				n.remove_from_group(group_name)
 
 
-## Mirror a pasted/duplicated object to remote peers by serializing it and
-## letting SaveManager._deserialize_object reconstruct it with the same
-## network_id. Copies of OPR army nodes are never sent (paste_from_clipboard skips
-## them: they are re-imported, not pasted, and depend on per-load game-unit state
-## that peers do not have live).
+## Keep only the inputs used to draw the model and its base, never its army record.
+static func _prop_appearance(src: Node3D) -> Dictionary:
+	var unit := UnitUtils.get_game_unit(src)
+	var model := UnitUtils.get_model_instance(src)
+	var props := unit.unit_properties if unit else {}
+	var look := {"glb_name": src.get_meta("glb_name", props.get("name", ""))}
+	if src.has_meta("stand_in_height"):
+		look["stand_in_height"] = src.get_meta("stand_in_height")
+	if model and model.properties.has("item_base"):
+		props = OPRArmyManager.model_base_props(props, model)
+	elif model:
+		look["tough"] = int(model.properties.get("tough", 0))
+	for key in ["name", "faction_folder", "mount_name", "player_id", "base_width_mm", "base_depth_mm",
+			"base_size_round", "base_is_oval", "base_is_square", "base_from_tough", "base_stock_tough",
+			"size", "game_system", "special_rules"]:
+		if props.has(key):
+			look[key] = props[key]
+	return look
+
+
+func _copy_army_prop(src: Node3D) -> Node3D:
+	var models: Array = src.get_meta("prop_models", [])
+	if src is RegimentTray:
+		for member in src.get_children():
+			if member is Node3D and member.has_meta(RegimentTray.MEMBER_META):
+				var look := _prop_appearance(member)
+				var pos: Vector3 = member.position
+				var angles: Vector3 = member.rotation_degrees
+				look["offset"] = [pos.x, pos.y, pos.z]
+				look["angles"] = [angles.x, angles.y, angles.z]
+				models.append(look)
+	elif models.is_empty():
+		models.append(_prop_appearance(src))
+	if models.is_empty():
+		return null
+	var main = get_node_or_null("/root/Main")
+	var army: OPRArmyManager = main.save_manager.army_manager if main and main.save_manager else null
+	var root := detached_prop(models, army)
+	root.rotation = src.rotation
+	return root
+
+
+## Register one body immediately so moves and deletes during a download still find it.
+func detached_prop(models: Array, army: OPRArmyManager) -> StaticBody3D:
+	var root := StaticBody3D.new()
+	root.collision_layer = OPRArmyManager.MINIATURE_COLLISION_LAYER
+	root.add_to_group("selectable")
+	root.add_to_group("miniature")
+	root.set_meta("prop_models", models.duplicate(true))
+	_fill_prop(root, models, army)
+	return root
+
+
+func _fill_prop(root: StaticBody3D, models: Array, army: OPRArmyManager) -> void:
+	if army and army.model_library:
+		await army.model_library.ensure_models(ScenarioLoader.model_specs({"objects": [{"prop_models": models}]}))
+		if not is_instance_valid(root) or root.is_queued_for_deletion() or not is_instance_valid(army):
+			return
+	var builder := army if army else OPRArmyManager.new()
+	for look: Dictionary in models:
+		var figure := builder.create_model_from_properties(look, int(look.get("tough", 0)), str(look.get("glb_name", "")))
+		_strip_army_identity(figure)
+		figure.remove_from_group("selectable")
+		figure.remove_from_group("miniature")
+		if look.has("offset"):
+			figure.position = Vector3(look.offset[0], look.offset[1], look.offset[2])
+			figure.rotation_degrees = Vector3(look.angles[0], look.angles[1], look.angles[2])
+		root.add_child(figure)
+		for shape in figure.get_children():
+			if shape is CollisionShape3D:
+				var local: Transform3D = figure.transform * shape.transform
+				shape.reparent(root, false)
+				shape.transform = local
+	if not army:
+		builder.free()
+	if root.get_meta("locked", false):
+		_set_object_dimmed(root, true)
+
+
+## Send the same record as a late join, with a fresh ID for this copy.
 func _broadcast_pasted_copy(copy: Node3D) -> void:
 	if not _network_manager or not _network_manager.is_multiplayer_active():
 		return
@@ -5793,6 +5952,8 @@ func rotate_selected_group(angle_degrees: float) -> void:
 
 			# Apply new position (keep individual model rotation unchanged)
 			obj.global_position = pivot_pos + new_offset
+			if not _turned_around.has(obj):
+				_turned_around.append(obj)
 	_turn_refused(before)
 
 
@@ -5807,6 +5968,10 @@ func _turn_snapshot(movable: Array[Node3D]) -> Dictionary:
 
 
 func _turn_refused(before: Dictionary) -> bool:
+	if _is_dragging:
+		for obj in _drag_start_positions:
+			if is_instance_valid(obj) and obj is RegimentTray:
+				CoreActivation.preview_block(get_parent(), obj, true)
 	if before.is_empty() or not _selection_refused(before.keys(), true, before):
 		return false
 	for piece in before:
