@@ -48,19 +48,31 @@ effect, or when Parry does not roll for the attack.
 - **THEN** no question is asked and no pick line is written
 
 ### Requirement: The defender's owner answers with counts
-The owner of the defending unit SHALL answer the Parry pick. A guest, an online defender or a player
-whose turn it is not SHALL be asked on the defending owner's machine; an AI defender SHALL use the
-recommendation without a card. Legal answers SHALL be the complete allocations within each group's
-remaining hits that sum to the successful rolls. Invalid, stale or overdraw answers SHALL be rejected
-before any save.
+The owner of the defending unit SHALL answer the Parry pick. A guest, online defender or player whose
+turn it is not SHALL be asked on the defending owner's machine; an AI defender SHALL use the
+recommendation without a card.
 
 #### Scenario: A non-acting guest chooses another group
 - **WHEN** the defending unit belongs to a guest who is not the active player and the guest chooses an allocation different from the recommendation
 - **THEN** the guest is asked and the chosen cancellations are applied once
 
+### Requirement: The core sends groups and validates counts by rule
+The core SHALL send the hit groups, remaining counts, blocked-hit total and recommendation, and SHALL
+NOT send a list of every legal answer. It SHALL validate the answer by rule: one count per displayed
+group, no count above that group's remaining hits and a total equal to the blocked hits. Invalid,
+stale or overdraw answers SHALL be rejected before any save.
+
 #### Scenario: An overdraw is rejected
 - **WHEN** an answer cancels more hits from a group than that group has left
 - **THEN** the answer is refused as a whole and no save die is drawn for the attack
+
+#### Scenario: A wrong number of group counts is rejected
+- **WHEN** an answer omits a displayed group or has a count for a group that was not shown
+- **THEN** the answer is refused as a whole and no save die is drawn for the attack
+
+#### Scenario: No list of legal answers is sent
+- **WHEN** four hit groups face five blocked hits
+- **THEN** the core sends the groups, their counts, the blocked total and the recommendation, not every legal count string
 
 #### Scenario: A resumed pick has a different roll
 - **WHEN** an interrupted activation is resumed with a different Parry roll than the stored question
@@ -105,15 +117,19 @@ seat or a lost connection SHALL keep the recommendation.
 - **THEN** the recommendation stands
 
 ### Requirement: The question id and answer are stable and covered
-The core SHALL build the id `parry_pick:<attacker>:<defender>:melee:<phase>` with `<phase>` in
-`strike`, `followup`, `impact`. Each option SHALL list cancelled counts per displayed group separated
-by commas; empty or `auto` selects the recommendation. New id shapes and answer tokens SHALL have rows
-and scenarios in `test/one_core/choice_coverage_test.gd`. The kind SHALL be default-on with its own
-purpose sentence.
+The core SHALL build the id `parry_pick:<attacker>:<defender>:melee:<phase>#<n>` with `<phase>` in
+`strike`, `followup`, `impact` and `<n>` the 1-based ordinal of that Parry event for the pair and
+phase in the activation. An answer SHALL give one cancelled count per displayed group; empty or
+`auto` selects the recommendation. The kind SHALL be default-on with its own purpose sentence and a
+coverage row and scenario for every new id shape and answer token.
 
 #### Scenario: A strike pick id and answer
 - **WHEN** a strike pick is offered to the defender
-- **THEN** the id is `parry_pick:<attacker>:<defender>:melee:strike` and the table answers with one of the offered count strings
+- **THEN** the id is `parry_pick:<attacker>:<defender>:melee:strike#1` and the table answers with a count for each displayed group
+
+#### Scenario: Two events of the same pair in one activation
+- **WHEN** the same attacker and defender meet two strike events (Counter and strike-back) or two follow-up events in one activation
+- **THEN** the events get distinct `#1` and `#2` ids and never share one question id
 
 #### Scenario: Coverage of a new phase or answer token
 - **WHEN** a new phase or answer token is added to the core without a row in the choice coverage suite
@@ -132,31 +148,39 @@ question and SHALL resolve the cancellations once. Duplicate answers SHALL retur
 - **WHEN** the same answer is delivered twice after a reconnect
 - **THEN** the second delivery changes no hit and writes no second pick line
 
-### Requirement: The card shows the groups and the log names the result
-Before any save or Protection step, the card SHALL show each remaining hit group by source name, its
-remaining count, its visible effects, what each offered answer cancels and leaves, and which answer is
-the recommendation. When a pick is made, the battle log SHALL get one line naming Parry, the defending
-unit, the source names of the cancelled and remaining groups and the chosen counts. No pick line SHALL
-be written when no pick is needed.
+### Requirement: The card asks hit by hit
+Before any save or Protection step, the card SHALL ask hit by hit: show the heading "Parry blocks
+<n> hits of <attacker>. Choose hit <i> of <n>", one button per hit group with hits left naming its
+source, remaining count and effects, and an action to block the suggested remainder. Closing the
+card SHALL keep the recommendation.
 
 #### Scenario: A card with two hit groups
 - **WHEN** a human defender faces a partial Parry cancellation with a plain group and a Deadly group
-- **THEN** the card names both groups, their counts and effects, and shows the offered allocations and the recommendation before any save
+- **THEN** the card asks for the first blocked hit, offers one button per group with its count and effects, and offers the suggested remainder before any save
+
+#### Scenario: Blocking the suggested remainder
+- **WHEN** the defender has chosen some hits and then chooses to block the suggested ones
+- **THEN** the remaining blocked hits follow the core recommendation and the card returns the final counts
+
+### Requirement: The battle log names the pick result
+When a pick is made, the battle log SHALL get one line naming Parry, the defending unit, the source
+names of the cancelled and remaining groups and the chosen counts. No pick line SHALL be written
+when no pick is needed.
 
 #### Scenario: The pick result in the log
 - **WHEN** the defender chooses a cancellation allocation
 - **THEN** one battle-log line names Parry, the defending unit, the groups and the chosen counts
 
 ### Requirement: An interrupted pick resumes without extra dice
-From rules epoch 245, a pending pick SHALL be stored in the activation state with its id, phase, group
-facts, legal options, recommendation and chosen answer. It SHALL be omitted from older saves with serde
-defaults. A resumed pick SHALL use the stored question and roll, SHALL apply a valid answer without
-drawing extra dice, and SHALL reject an invalid one before saves. The Godot activation call and the
-Python step call SHALL return the same counts, legal alternatives and recommendation.
+From rules epoch 245, a pending pick SHALL be stored in the activation state with its question, group
+facts, blocked-hit total, recommendation and chosen answer. Older saves SHALL parse unchanged with
+serde defaults. A resumed pick SHALL apply a valid answer without extra dice and reject an invalid
+one before saves. The Godot activation call and Python step call SHALL return the same groups,
+counts, blocked total and recommendation.
 
 #### Scenario: Save and resume during the pick
 - **WHEN** the game is saved while a Parry pick is open and loaded again
-- **THEN** the same question with the same legal options is restored and answering it draws no new dice
+- **THEN** the same question with the same groups, blocked total and recommendation is restored and answering it draws no new dice
 
 #### Scenario: A good answer draws nothing extra
 - **WHEN** the defender answers with a legal allocation

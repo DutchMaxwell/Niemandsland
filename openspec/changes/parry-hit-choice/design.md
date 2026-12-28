@@ -28,7 +28,7 @@ effect.
   results.
 - **recommendation**: the allocation produced by the existing expected-loss order. It is shown as the
   suggested answer and is the answer used by the computer and by any fallback.
-- **pending pick**: the question, hit groups, legal count allocations and current answer stored for an
+- **pending pick**: the question, hit groups, blocked-hit total and current answer stored for an
   activation that is waiting for its owner, saved and resumed without drawing new dice.
 - Existing glossary terms used as defined: rules core, table, door, activation, battle log, rules
   epoch, owner request, unit owner, side on turn, living spec, capability, snapshot pin, digest.
@@ -104,30 +104,36 @@ An empty seat, a timeout, a closed card or a lost connection keeps the recommend
 the automatic answer. A reconnect during an unresolved pick reuses the same question id and resolves
 the pick once; a duplicate or replayed answer returns the already recorded answer and never lands the
 cancellations twice. A resumed activation revalidates the stored question against the current hit
-groups and Parry roll. An unknown allocation, a count above a group's remaining hits, a wrong total or
-a stale roll is rejected as a whole before any save.
+groups and Parry roll. An answer with the wrong number of group counts, a count above a group's
+remaining hits, a wrong total or a stale roll is rejected as a whole before any save.
 
 ### D4. Question id and answer shape
 
 The core builds the choice id as:
 
-`parry_pick:<attacker>:<defender>:melee:<phase>`
+`parry_pick:<attacker>:<defender>:melee:<phase>#<n>`
 
-where `<attacker>` and `<defender>` are the unit keys used by the existing melee wound choices and
-`<phase>` is `strike`, `followup` or `impact`. The prefix follows the existing `wound_alloc:` and
-`blast_split:` convention. The hit groups, their counts and effects travel in the choice context.
+where `<attacker>` and `<defender>` are the unit keys used by the existing melee wound choices,
+`<phase>` is `strike`, `followup` or `impact`, and `<n>` is the 1-based ordinal of the Parry event
+for that attacker, defender and phase within the activation. The same pair can meet more than one
+Parry event in an activation: a Counter strike and a non-Counter strike-back are two `strike`
+events, and several Bloodthirsty Fighter profiles, weapons or joined heroes create several
+`followup` events. Every event therefore has its own id, for example `...:followup#2`. The prefix
+follows the existing `wound_alloc:` and `blast_split:` convention.
 
-Each legal answer is one option string listing the number cancelled from each displayed group, in the
-displayed group order, separated by commas (for example `2` for one group or `2,1` for two). The core
-offers every legal allocation whose counts sum to the successful Parry rolls and stay within each
-group's remaining hits. The table returns exactly one offered option; an empty answer or `auto` means
-the recommendation stands. There is no per-die option.
+The core sends no list of every legal answer. It sends the hit groups, their remaining counts, the
+total number of blocked hits and the recommendation. The table returns one answer string with one
+cancelled count per displayed group, in displayed group order, separated by commas (for example
+`2,0` for two groups). An empty answer or `auto` means the recommendation stands. The core validates
+an answer by rule, as it validates `wound_alloc`: the string has one count per displayed group, no
+count exceeds that group's remaining hits and the counts sum to the blocked-hit total. There is no
+per-die option.
 
 Every new id shape and every new answer token has its row and scenario in
 `test/one_core/choice_coverage_test.gd`. The new kind is enabled by default with the other shipped
 choices, has its own purpose sentence, is probed by the door for every human seat, and uses the
-existing owner-answer validation (or an explicit strict check when the option is not a plain list
-member). The coverage suite must fail when a new phase or option shape is added without a row.
+existing owner-answer validation (or an explicit strict check when the answer is not a plain list
+member). The coverage suite must fail when a new phase or answer shape is added without a row.
 
 ### D5. Recommendation and the computer
 
@@ -138,25 +144,33 @@ group, and the allocation offered as the recommendation is the one those hits pr
 grouping.
 
 The computer and the native policy use the recommendation and never open a question. A human
-defender sees the recommendation marked as suggested; choosing another offered allocation applies it.
+defender sees the recommendation marked as suggested; choosing another valid allocation applies it.
 The recommendation itself is not part of this change: if the estimate changes later, the suggestion
 and the computer follow the same existing order.
 
 ### D6. Table card and battle-log line
 
-The table's choice handling uses the existing `PromptCard` with the same button-per-option shape as
-the Blast split pick (or the existing count stepper where more compact). It shows, before any save or
-Protection step:
+The table's choice handling uses one existing `PromptCard` and asks hit by hit. It shows, before any
+save or Protection step:
 
-- each remaining hit group by its source weapon name, its remaining count and its visible effects;
-- for each offered answer, what it cancels and what remains;
-- which answer is the recommendation; and
+- the heading "Parry blocks N hits of <attacker>. Choose hit i of N";
+- one button per hit group with hits left, naming its source, its remaining count and its visible
+  effects (for example "Great Weapon, AP(2): 3 hits"), where choosing a button blocks one hit of
+  that group;
+- a "Block the suggested ones" action that fills every remaining hit from the core's recommendation;
+  and
 - a cancel path that keeps the recommendation.
 
 The card does not decide which groups exist or what an effect is; those facts come from the core
-choice context. The table only names them and returns an offered option. Reusing an existing card
-keeps the new adapter surface small; the census count of the new adapter function is measured before
-the table task opens.
+choice context. The table keeps only the partial local choices and returns one count string when the
+last blocked hit is chosen. Because the core sends no list of legal answers, the card never shows
+answer lists and the core validates the returned counts by rule. Closing the card at any step keeps
+the recommendation.
+
+The hit-by-hit card measures 56 adapter lines for one in-place `PromptCard` function (44 if the card
+is reopened for each hit). It asks one hit at a time instead of listing dozens of legal answers,
+which keeps the card and its payload small. The card family has one line left, so the maintainer
+must approve the count before the table task opens; P1 and P2 do not depend on that approval.
 
 When a pick is made, the common battle log gets one line naming Parry, the defending unit, the source
 names of the cancelled and remaining groups and the chosen counts. When no pick is needed, no pick
@@ -165,13 +179,13 @@ line is added, and the existing Parry roll line keeps its meaning. The known iss
 
 ### D7. Resume, state and bindings
 
-The pending pick belongs to the activation state: question id, phase, group description, legal
-options, recommendation and the chosen answer. It is stored only from epoch 245, serialized with
-`#[serde(default)]` and omitted when absent, so older saves parse unchanged and older epochs never read
-it. The same facts are returned through the Godot activation call and the Python step call. A good
-answer is applied once with no extra dice; a resumed pick validates the answer against the current
-groups and roll before any save batch, rejects an overdraw, and uses the recommendation when no valid
-answer is available.
+The pending pick belongs to the activation state: question id with its event ordinal, phase, group
+description, blocked-hit total, recommendation and the chosen answer. It is stored only from epoch
+245, serialized with `#[serde(default)]` and omitted when absent, so older saves parse unchanged and
+older epochs never read it. The same facts are returned through the Godot activation call and the
+Python step call. A good answer is applied once with no extra dice; a resumed pick validates the
+answer against the current groups and roll before any save batch, rejects an overdraw, and uses the
+recommendation when no valid answer is available.
 
 ### D8. Epoch
 
@@ -184,9 +198,10 @@ absent and the old automatic cancellation runs unchanged.
 ## Module structure
 
 - `core/nml-core/src/parry_choice.rs` (new, pure module, narrow interface): builds hit groups from the
-  resolution facts of each remaining hit, determines whether a pick is needed, and produces legal
-  count allocations and the recommended allocation. It calls no dice and no UI. Both the melee strike
-  and Impact cancellation sites call it, so one definition of "same hit" serves every system.
+  resolution facts of each remaining hit, determines whether a pick is needed, builds the event's
+  ordinal question id, validates chosen counts by rule and produces the recommended allocation. It
+  calls no dice and no UI. Both the melee strike and Impact cancellation sites call it, so one
+  definition of "same hit" serves every system.
 - `core/nml-core/src/pending/parry_pick.rs` (new): the epoch-245 constant, following the pending-epoch
   convention.
 - `core/nml-core/src/dice.rs` and `core/nml-core/src/combat.rs`: keep only the call sites and the
@@ -221,9 +236,10 @@ absent and the old automatic cancellation runs unchanged.
 4. Remote owner, reconnect and two resolvers can ask twice or land the pick twice. Mitigation: reuse
    the owner-request journal/replay, reuse the same question id, return the recorded answer on a
    duplicate and resolve once.
-5. The question-card adapter budget is tight. Mitigation: reuse the existing `PromptCard`/split-pick
-   pattern instead of a new card subsystem; the table task records the measured adapter-line cost
-   before it opens. Merge risk: two-way door; blast radius small (one card).
+5. The question-card adapter budget is tight. Mitigation: reuse one existing `PromptCard` in place
+   instead of a new card subsystem; the hit-by-hit function measures 56 adapter lines and the table
+   task waits for the maintainer because only one line is left in the card family. Merge risk:
+   two-way door; blast radius small (one card).
 
 ## Rulebook readings
 
@@ -236,5 +252,5 @@ dice and the legality of the options, while the owner chooses among legal alloca
 
 ## Open decisions
 
-None for the specification. The adapter-line budget for the table card is measured before that task
-opens and may need the maintainer's approval; it changes no requirement in this change.
+None for the specification. The table card measures 56 adapter lines against one line left in the
+card family, so the table task waits for the maintainer's approval; P1 and P2 do not.

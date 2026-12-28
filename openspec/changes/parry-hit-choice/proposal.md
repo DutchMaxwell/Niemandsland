@@ -29,19 +29,22 @@ in `docs/KNOWN_ISSUES.md` describes this gap: the defender cannot choose which h
   main strike, the Bloodthirsty Fighter follow-up strike and the Impact pools.
 - The recommendation stays the existing expected-loss order and is what the computer chooses. When the
   defender is the computer, no card is shown.
-- The rules core returns the hit groups, remaining counts, legal count allocations and the
-  recommendation through the Godot and Python entry points, revalidates an answer on resume and rejects
-  an overdraw or an unknown allocation before any save.
-- The table shows the remaining hit groups by source name, their effects, the cancellations each
-  answer chooses and the recommendation before saves; the battle log names the rule, the groups and
-  the result.
+- The rules core returns the hit groups, remaining counts, blocked-hit total and the recommendation
+  through the Godot and Python entry points. It sends no list of every legal answer and validates a
+  chosen count string by rule (one count per group, no overdraw, the blocked total), revalidating on
+  resume and rejecting an invalid answer before any save. Each Parry event in an activation has its
+  own ordinal question id, so a Counter strike and a strike-back or two follow-ups never share one.
+- The table asks hit by hit on one card: "Parry blocks N hits of <attacker>. Choose hit i of N", one
+  button per hit group, and "Block the suggested ones" for the remainder; closing keeps the
+  recommendation. The battle log names the rule, the groups and the result.
 - All new behaviour is gated by pending rules epoch 245. Recordings and saves below 245 keep the same
   dice draws and the same battle-log lines.
 
 Out of scope: changing how many Parry dice a unit rolls or who may roll them; the Regiments front-charge
 restriction (already epoch 212); changing how hits or saves are rolled; changing the expected-loss
-recommendation itself; choosing individual dice within a group; other owner choices; and changing the
-computer's policy beyond keeping the current recommendation.
+recommendation itself; choosing individual dice inside a group; sending the complete list of legal
+answers to the table; other owner choices; and changing the computer's policy beyond keeping the
+current recommendation.
 
 ## Capabilities
 
@@ -56,6 +59,6 @@ computer's policy beyond keeping the current recommendation.
 
 The rules core gains a small hit-grouping module and a pending epoch file, with call sites at the strike,
 follow-up and Impact cancellation paths. The core state and Python/Godot bindings carry the pending pick
-and its answer for resume and revalidation. The table gains an owner card wired to the existing
+and its answer for resume and revalidation. The table gains a hit-by-hit owner card wired to the existing
 owner-request path, and the known issue line is removed when the table piece lands. Recorded games below
 epoch 245 replay byte-identically, including their dice stream and battle-log lines.
