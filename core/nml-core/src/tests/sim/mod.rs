@@ -104,7 +104,7 @@
             charge_no_difficult: vec![false; 4],
             charge_probe_r: vec![0.0; 4],
             buffs: vec![Vec::new(); 4],
-            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: None, step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
+            cast_buffs: Vec::new(), beat_buffs: Vec::new(), beat_teleported: Vec::new(), step_offered: Vec::new(), lent_late: Vec::new(), casualty_f32: false,
             vs_mark_round: vec![-1; 4],
             hit_and_run_round: vec![-1; 4],
             fired_round: vec![-1; 4],
@@ -1954,6 +1954,8 @@ mod ledger_lines;
 mod ledger_lines2;
 mod melee_landing_gaps;
 mod joined_retaliate;
+mod joined_placement;
+mod placement_spacing;
 mod joined_start_rolls;
 mod joined_step_after;
 mod retreating_strike;
