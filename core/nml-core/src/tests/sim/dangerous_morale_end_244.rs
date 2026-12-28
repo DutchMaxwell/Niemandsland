@@ -28,7 +28,7 @@ fn play(epoch: u32, no_step: bool, ones: usize) -> (ActStep, Vec<(String, usize)
         .collect();
     let mut tape = vec![
         Input::Begin,
-        Input::Placed { at, trails, pose: None },
+        Input::Placed { at, trails, pose: None, free: false },
         Input::Intent {
             kind: ADVANCE,
             shoot: None,
