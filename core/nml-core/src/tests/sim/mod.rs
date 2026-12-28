@@ -2189,3 +2189,23 @@ mod ap_rules_notes_199;
 mod save_hit_regen_notes_199;
 
 mod base_turns_stay;
+
+    #[test]
+    fn turned_oval_reach_keeps_the_living_index_of_a_singleton_slice() {
+        use crate::acts::PENDING_EPOCH_TURNED_OVAL_BASE as TURN;
+        use std::{f64::consts::FRAC_PI_4, rc::Rc};
+        let seams = Seams { sighting: true, rules_epoch: TURN, ..Default::default() };
+        for (angle, diameter, strikes) in [(FRAC_PI_4, 0.105, 1), (-FRAC_PI_4, 0.070, 0)] {
+            let mut st = crate::mv::turned_oval_test::pair(0.165, [angle; 2], false);
+            st.positions[0].insert(0, [-0.4, 0.0, 0.0]);
+            st.alive[0] = 2;
+            Rc::make_mut(&mut st.base_turns)[0].insert(0, -angle);
+            let r = st.radii[0][0];
+            Rc::make_mut(&mut st.radii)[0].insert(0, r);
+            let expected = (0.165 - diameter) / IN2M;
+            assert!((model_gaps_in(&st, 0, &[1])[1] - expected).abs() < 1e-5);
+            assert!((volley_distance_in(&st, 0, 1, seams) - expected).abs() < 1e-5);
+            assert!((mend_reach_in(&st, &[1], &st.positions[1], (0, 1), TURN) - expected).abs() < 1e-5);
+            assert_eq!(striking_models_edge(&st, 0, 1, TURN), strikes);
+        }
+    }
