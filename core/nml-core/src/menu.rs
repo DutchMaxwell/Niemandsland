@@ -1350,13 +1350,11 @@ pub fn candidates_tuned(
     // tail-growth precedent). Gated on `EPOCH_8_PLANNER_MENU` by construction
     // (#831's epoch-8 move): the spec read `teleport_of` is epoch-8-gated, so
     // below 8 no bearer carries a spec and the menu is byte-exact unchanged.
-    let at = crate::sim::standing_member(state, unit, crate::io::Seams { rules_epoch, hero_attach: true, ..Default::default() });
-    let spec = at.and_then(|at| Some((at, statics[state.roster.profile[at]].teleport.as_ref().filter(|s| s.standalone_reposition)?)));
-    if let Some((at, spec)) = spec {
-        if let Some(to) = teleport_probe(
-            state, (unit, at), crate::unit::teleport_cap_in(&spec.name, false), Some(terrain),
-            true, None, // the menu has no seams: a joined hero's landing is checked too (L-RF1 F7, never offers a refused one)
-        ) {
+    let seams = crate::io::Seams { rules_epoch, hero_attach: true, ..Default::default() }; // a joined hero's landing is checked too (L-RF1 F7)
+    let bearers = crate::placement::bearers(statics, state, unit, REPOSITION, seams);
+    let offered = |&(at, cap_in): &(usize, f64)| statics[state.roster.profile[at]].teleport.as_ref().is_some_and(|s| s.standalone_reposition).then_some((at, cap_in));
+    if let Some((at, cap_in)) = bearers.first().and_then(offered) {
+        if let Some(to) = teleport_probe(state, (unit, &bearers), cap_in, Some(terrain), seams, None) {
             let mut c = Candidate::new(key, REPOSITION);
             c.dest = Some([to[0], state.positions[at][0][1], to[1]]);
             out.push(c);
