@@ -7332,12 +7332,12 @@ func begin_activation(unit: GameUnit) -> bool:
 	if host == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
 		return false
 	if host.unit_properties.get("activation_started_round") == opr_army_manager.current_round: return false
+	return await CoreActivation.followed_up(_run_start_rules.bind(host))
+
+
+func _run_start_rules(host: GameUnit) -> bool:
 	var mark: Array = CoreActivation.begin_start_mark(self, host)
 	if mark.is_empty(): return false
-	return await CoreActivation.followed_up(_run_start_rules.bind(host, mark))
-
-
-func _run_start_rules(host: GameUnit, mark: Array) -> bool:
 	var spawned: bool = await _solo_try_spawn(host)
 	if not CoreActivation.start_mark_live(self, host, mark):
 		CoreActivation.finish_start_mark(self, host, mark)
