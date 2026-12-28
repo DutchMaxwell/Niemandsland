@@ -3,7 +3,7 @@
 use super::joined_allowance::{joined, seams};
 use super::joined_passage::{board, ruled};
 use super::*;
-use crate::activation::{check_move, drop_difficult, stepped_on_hold, Check, Drop, Input};
+use crate::activation::{check_landed_move, check_move, drop_difficult, stepped_on_hold, Check, Drop, Input};
 use crate::acts::PENDING_EPOCH_JOINED_MOVEMENT as NEW;
 use crate::dangerous::{step_dangerous, DangerousArgs, DangerousStep};
 use crate::terrain::{CellParams, PlainTerrain, Terrain, TierGrid, CONTAINER, DANGEROUS, FOREST};
@@ -43,8 +43,14 @@ fn unit(squad: &[&str], hero: &[&str], epoch: u32) -> (State, Vec<UnitStatic>) {
 fn dropped(squad: &[&str], hero: &[&str], epoch: u32, t: &Terrain, squad_in: f64, hero_in: f64) -> (Check, bool) {
     let (st, statics) = unit(squad, hero, epoch);
     let placed = [(0, squad_in), (1, hero_in)].into_iter().flat_map(|(u, inches)| st.positions[u].iter().map(move |p| [p[0] + inches * IN2M, p[1], p[2]])).collect();
-    let drop = Drop { mode: RUSH, placed, ..Default::default() };
-    (check_move(&statics, &st, 0, seams(epoch), t, &drop, true), drop_difficult(&st, 0, t, &drop, seams(epoch)))
+    answers(&st, &statics, epoch, t, &Drop { mode: RUSH, placed, ..Default::default() })
+}
+
+/// What the check of the drop says, and whether the ruler shows the six inches. From the new epoch the check of the step says the same.
+fn answers(st: &State, statics: &[UnitStatic], epoch: u32, t: &Terrain, drop: &Drop) -> (Check, bool) {
+    let drawn = check_move(statics, st, 0, seams(epoch), t, drop, true);
+    if epoch >= NEW { assert_eq!(check_landed_move(statics, st, 0, seams(epoch), t, drop, true), drawn, "both checks"); }
+    (drawn, drop_difficult(st, 0, t, drop, seams(epoch)))
 }
 
 fn refusal(check: Check) -> String {
@@ -99,6 +105,26 @@ fn a_hero_who_stays_in_the_wood_holds_nobody() {
             assert_eq!(dropped(squad, hero, epoch, &wood, 9.0, inches).1, held, "squad {squad:?}, Hero {hero:?} walks {inches}, epoch {epoch}");
         }
     }
+    // the same when his way is sent as a point he never left
+    let (st, statics) = unit(STRIDER, NONE, NEW);
+    let ways: Vec<[[f64; 2]; 2]> = st.positions[..2].concat().iter().zip([9.0, 9.0, 0.0]).map(|(p, d)| [[p[0], p[2]], [p[0] + d * IN2M, p[2]]]).collect();
+    let drop = Drop { mode: RUSH, placed: ways.iter().map(|w| [w[1][0], 0.0, w[1][1]]).collect(), trails: ways.iter().map(|w| w.to_vec()).collect(), ..Default::default() };
+    let (check, held) = answers(&st, &statics, NEW, &wood, &drop);
+    assert_eq!((refusal(check), held), (String::new(), false));
+}
+
+/// Below the new epoch the check of the step measured the squad alone: a Hero on foot whom his flying squad brought through a house, and one
+/// whom the first check had refused, both went through. Recorded games keep that answer.
+#[test]
+fn the_check_of_the_step_measures_the_hero_too() {
+    for (squad, hero, now) in [(FLYING, NONE, false), (NONE, FLYING, true), (NONE, NONE, false)] {
+        for (epoch, passes) in [(NEW - 1, true), (NEW, now)] {
+            let (st, statics) = unit(squad, hero, epoch);
+            let placed = st.positions[..2].concat().iter().map(|p| [p[0] + 9.0 * IN2M, p[1], p[2]]).collect();
+            let check = check_landed_move(&statics, &st, 0, seams(epoch), &house(true), &Drop { mode: RUSH, placed, ..Default::default() }, true);
+            assert_eq!(refusal(check).is_empty(), passes, "squad {squad:?}, Hero {hero:?}, epoch {epoch}");
+        }
+    }
 }
 
 /// The log names the member that Strider kept out of the cap, and how far that one went.
@@ -141,12 +167,25 @@ fn a_flyer_pays_for_no_climb() {
 fn a_step_on_a_hold_counts_the_climb_of_the_one_who_climbs() {
     let epoch = crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD;
     for (squad, hero, holds) in [(FLYING, NONE, false), (NONE, FLYING, true), (FLYING, FLYING, true), (NONE, NONE, false)] {
-        let (st, _) = unit(squad, hero, epoch);
-        let at = st.positions[..2].concat().iter().map(|p| [p[0] + 9.0 * IN2M, p[1], p[2]]).collect();
-        let t = [Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 10.0 },
-            Input::Placed { at, trails: vec![], pose: None, free: false }];
-        assert_eq!(stepped_on_hold(&st, 0, HOLD, &t, seams(epoch), &container()), holds, "squad {squad:?}, Hero {hero:?}");
+        assert_eq!(still_holds(&unit(squad, hero, epoch).0, 10.0, 9.0, &container()), holds, "squad {squad:?}, Hero {hero:?}");
     }
+}
+
+/// Does the unit still hold after everybody of it went `inches` straight on, with `roll` inches rolled?
+fn still_holds(st: &State, roll: f64, inches: f64, ground: &Terrain) -> bool {
+    let at = st.positions[..2].concat().iter().map(|p| [p[0] + inches * IN2M, p[1], p[2]]).collect();
+    let t = [Input::Paid { start: true, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: roll },
+        Input::Placed { at, trails: vec![], pose: None, free: false }];
+    stepped_on_hold(st, 0, HOLD, &t, seams(crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD), ground)
+}
+
+/// A joined Hero who is the last of his unit is asked under the squad's name and holds on the same roll.
+#[test]
+fn the_last_hero_of_a_unit_holds_on_his_step() {
+    let (mut st, _) = unit(NONE, NONE, crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD);
+    (st.positions[0], st.wounds[0], st.alive[0]) = (vec![], vec![], 0);
+    Rc::make_mut(&mut st.radii)[0].clear();
+    assert_eq!([1.0, 2.0, 3.0].map(|inches| still_holds(&st, 2.0, inches, &board(vec![], vec![]))), [true, true, false]);
 }
 
 /// The Dangerous Terrain test of a move by hand, answered with `faces`: the squad goes nine inches straight on, the Hero by way of `via`.

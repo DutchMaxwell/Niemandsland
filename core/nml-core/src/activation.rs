@@ -988,8 +988,13 @@ fn walked_path(a: [f64; 2], b: [f64; 2], trail: Option<&Vec<[f64; 2]>>) -> Vec<[
 /// one belongs to (`model_allowance::owners`), empty where `si` answers for all.
 pub(crate) fn difficult_caps(state: &State, si: usize, who: &[usize], terrain: &Terrain, paths: &[Vec<[f64; 2]>], rules_epoch: u32) -> bool {
     let held = |u: usize| !has(state, u, "Flying") && !has(state, u, "Strider");
-    let of = |i: usize| held(who.get(i).copied().unwrap_or(si));
+    let of = |i: usize| who.get(i).map_or_else(|| held(si), |&u| held(u) && walks(&paths[i]));
     (if who.is_empty() { held(si) } else { who.iter().any(|&u| held(u)) }) && meets_difficult(state, si, terrain, paths, rules_epoch, of)
+}
+
+/// A joined model that only stands in the wood has moved through nothing.
+fn walks(path: &[[f64; 2]]) -> bool {
+    path.windows(2).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum::<f64>() / INCHES_TO_METERS > crate::mv::step::STANDS_IN
 }
 
 fn has(state: &State, u: usize, rule: &str) -> bool {
@@ -1106,9 +1111,12 @@ fn exited_refusal(name: &str) -> String {
 
 /// The check of the placement an activation STEP carries: a move the move door landed may run `DOOR_BAND_SLACK_IN` past
 /// its band (the door's own trim and gate), so the step accepts exactly that - a landed move is never refused here. A
-/// player's drag reached the step through `check_move` first and is held to its tighter bound there.
+/// player's drag reached the step through `check_move` first and is held to its tighter bound there. Where the members move by their own
+/// rules, it measures the joined Heroes as that check does.
 pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
-    check_move_within(statics, state, state, si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
+    let each = drop.pose.is_none() && model_allowance::by_member(state, si, seams.rules_epoch);
+    let whole = each.then(|| with_heroes(state, si, drop.placed.len(), seams.rules_epoch)).flatten();
+    check_move_within(statics, state, whole.as_ref().unwrap_or(state), si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1234,7 +1242,8 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     // The climbs the AI's move pays (GF p.11), in the trail's world frame.
     let who = std::mem::take(&mut walk.who);
     let flies: Vec<bool> = (0..start.len()).map(|i| has(state, who.get(i).copied().unwrap_or(si), "Flying")).collect();
-    let ledges_of = [false, true].map(|f| if flies.contains(&f) { crate::mv::step::world_ledges_of(terrain, f || aircraft, seams.rules_epoch) } else { Vec::new() });
+    let above: Vec<bool> = flies.iter().map(|f| *f || aircraft).collect();
+    let ledges_of = crate::mv::step::ledges_by_flight(terrain, &above, seams.rules_epoch);
     let (mut x, mut dropped, mut flown) = (0.0f64, 0.0f64, 0.0f64);
     let mut jump_lines: Vec<LogLine> = Vec::new();
     // Each model's path: its trail, else (R3: no chord bypass) the straight segment [start, end] once it moved past the
@@ -1242,7 +1251,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     let mut paths: Vec<Vec<[f64; 2]>> = Vec::with_capacity(start.len());
     for (i, (a, b)) in start.iter().zip(&drop.placed).enumerate() {
         let (a, b) = ([a[0], a[2]], [b[0], b[2]]);
-        let (flying, ledges) = (flies[i], &ledges_of[usize::from(flies[i])]);
+        let (flying, ledges) = (flies[i], &ledges_of[usize::from(above[i])]);
         let trail = drop.trails.get(i).filter(|t| t.len() >= 2);
         if trail.is_some_and(|t| inch(t[0], a) > 0.01 || inch(t[t.len() - 1], b) > hop_in.unwrap_or(0.0) + 0.01) {
             return Err("trail does not match the placed model".to_string());
@@ -1303,7 +1312,7 @@ pub(crate) fn walk_models(state: &State, si: usize, name: &str, hop_in: Option<f
     let mut members = if who.is_empty() { vec![si] } else { who.clone() };
     members.dedup();
     walk.strode = members.into_iter().filter(|&u| !aircraft && !has(state, u, "Flying") && has(state, u, "Strider")
-        && meets_difficult(state, si, terrain, &paths, seams.rules_epoch, |i| who.get(i).is_none_or(|&m| m == u))).collect();
+        && meets_difficult(state, si, terrain, &paths, seams.rules_epoch, |i| who.get(i).is_none_or(|&m| m == u && walks(&paths[i])))).collect();
     Ok(Walked { x, dropped, flown, lines: jump_lines, flight_error })
 }
 
@@ -2099,6 +2108,12 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         let reason = AIRCRAFT_ADVANCE_ONLY;
         if enforce { return ActStep::Refused { index: at_intent, reason: reason.into() }; }
         moved.push(LogLine { rule: "aircraft", category: Category::Movement, side: state.player[si], text: reason.into(), detail: None });
+    }
+    // A Hold goes no further than the inches rolled for it; past them the unit had to declare the move.
+    if let (Way::Over, HOLD, Some(index), Some(si)) = (way, declared, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
+        let reason = format!("{name}: a Hold moves no further than the inches rolled for it");
+        if enforce { return ActStep::Refused { index, reason }; }
+        moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], text: reason, detail: None });
     }
     // a player's charge snaps with the inches it rolled, as a recorded act carries them
     let traced = (kind == CHARGE && paid_bounding_in > 0.0).then(|| vec![crate::io::TracedRoll { tag: "bounding_d3".into(), faces: Vec::new(), plus: paid_bounding_in as i64 }]);
