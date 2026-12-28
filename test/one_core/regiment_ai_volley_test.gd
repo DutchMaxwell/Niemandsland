@@ -57,7 +57,9 @@ func _deploy(side: int, centre: Vector3) -> Regiment:
 	return block
 
 
-func test_a_free_pivot_keeps_the_volley(recapture: bool, test_parameters := [[false], [true]]) -> void:
+func test_a_free_pivot_keeps_the_volley(recapture: bool, rush: bool,
+		# gdlint: ignore=unused-argument
+		test_parameters := [[false, false], [true, false], [false, true]]) -> void:
 	var main := _t.main
 	var reg := await _deploy(2, Vector3(0, 0, -0.15))
 	var unit: GameUnit = reg.game_unit
@@ -74,7 +76,8 @@ func test_a_free_pivot_keeps_the_volley(recapture: bool, test_parameters := [[fa
 	var h := CoreActivation.capture(main, true)
 	var before: Dictionary = core.plain_of(h).units[unit.unit_id]
 	var goal := tray.global_position + direction * WALK * INCH
-	var r := CoreActivation.ask_move(sc, h, unit, CoreActivation.CAP_ADVANCE, goal, null, 9.0)
+	var cap := CoreActivation.CAP_RUSH if rush else CoreActivation.CAP_ADVANCE
+	var r := CoreActivation.ask_move(sc, h, unit, cap, goal, null, 9.0)
 	assert_bool(r.has("pose")).override_failure_message(str(r)).is_true()
 	if not r.has("pose"):
 		core.release(h)
@@ -82,6 +85,26 @@ func test_a_free_pivot_keeps_the_volley(recapture: bool, test_parameters := [[fa
 	assert_float(angle_difference(before.facing, r.pose.facing)).is_equal_approx(deg_to_rad(30), 0.0001)
 	assert_float(float(r.arc_in)).is_equal_approx(WALK, 0.001)
 	CoreActivation.land_move(sc, unit, r, 9.0, goal)
+	# The landing also has to speak when there is no volley.
+	var original: Node = main.network_manager
+	var net := SkirmishTable.WireNet.new()
+	net.is_host = true
+	main.network_manager = net
+	var check_turn := func() -> void:
+		var sent := net.wire.filter(func(f):
+			return f.t == "rpc" and f.p.m == "sync_log_event" and str(f.p.a[1]).begins_with("Pivot:")
+		)
+		assert_int(_t.count("Pivot:")).is_equal(1)
+		assert_array(sent).has_size(1)
+		if sent.size() == 1:
+			assert_array(_t.lines).contains([sent[0].p.a[1]])
+	CoreActivation.log_move_notes(main)
+	check_turn.call()
+	if rush:
+		main.network_manager = original
+		net.free()
+		core.release(h)
+		return
 	unit.unit_properties["moved_round"] = 1   # the AI stamps the move before asking to shoot
 	if recapture:
 		core.release(h)
@@ -112,3 +135,6 @@ func test_a_free_pivot_keeps_the_volley(recapture: bool, test_parameters := [[fa
 	core.release(h)
 	assert_bool(took).is_true()
 	assert_bool(sc.decision_log.any(func(row: Dictionary) -> bool: return row.get("roll_kind") == "attack")).is_true()
+	check_turn.call()
+	main.network_manager = original
+	net.free()

@@ -1759,6 +1759,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)))
 			if not cx.is_empty() and str(line.get("rule", "")) == "cast":
 				log_text = _append_cast_spell_text(main, cx, log_text)
+			# The step before a volley checks the same placement again, adding the action to the limit.
+			if ai and log_text.begins_with("Pivot:") and not _ai_block(main.solo_controller, unit).is_empty():
+				var turn := log_text.get_slice(" degrees (", 0) + " degrees ("
+				if main.solo_controller.board_clamp_notes.any(func(note): return str(note).begins_with(turn)):
+					continue
 			if not str(line["text"]) in _sessions.get(unit.unit_id, {}).get("said_drop", []):
 				main._log_rule_event(int(line["category"]), log_text, ai, str(line["detail"]))
 		printed = maxi(printed, lines.size())
@@ -2534,6 +2539,15 @@ static func _capture_standing_on(sc: SoloController, start: Dictionary, stamp :=
 	for m: ModelInstance in back:
 		m.node.global_position = back[m]
 	return h
+
+
+## A Rush may have no later step. Share the pivot when the computer lands.
+static func log_move_notes(main) -> void:
+	for note in main.solo_controller.board_clamp_notes:
+		if str(note).begins_with("Pivot:"):
+			main._log_rule_event(BattleLog.Category.MOVEMENT, str(note), true)
+		else:
+			main.battle_log.log_event(BattleLog.Category.GENERAL, str(note), true)
 
 
 ## Only the acting regiment can replay this move. The paid trails can start after a free turn.
@@ -7297,6 +7311,16 @@ static func _moved_model(start_models: Array, gu: GameUnit, to: Array) -> ModelI
 	return null
 
 
+## Reopening a finished block starts a new trail at the finished pose. Keep its earlier
+## drops out of both the movement check and the reset. A rejoin still uses the round's drops.
+static func _activation_entries(main, gu: GameUnit, unit_id: String) -> Array:
+	var s: Dictionary = _sessions.get(gu.unit_id, {})
+	var ledger: MoveLedger = main.move_trails.ledger
+	if s.has("block_tray") and _resolved_before(main, gu):
+		return ledger.entries.slice(int(s["ledger_mark"])).filter(func(e: Dictionary): return e["unit"] == unit_id)
+	return ledger.entries_for_unit(unit_id)
+
+
 ## One-core P3 step 32 (the snap-back answer): `gu` back where its open activation started. Every model that is still
 ## alive goes to its starting position and facing. Restore each tray before its members. The first take-back
 ## sends loose models individually. Each drop clears its chalk and ledger entries on both tables,
@@ -7333,7 +7357,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 	var units: Array = [gu] + gu.get_attached_heroes()   # a joined hero's models record their drops under its own key
 	var drops: Array = []   # [unit, drop id] of this round
 	for u in units:
-		for e in main.move_trails.ledger.entries_for_unit(u.unit_id):
+		for e in _activation_entries(main, gu, u.unit_id):
 			var d := [u, int(e.get("drop_id", -1))]
 			if int(e.get("round", -1)) == round_no and not drops.has(d):
 				drops.append(d)
@@ -7592,7 +7616,7 @@ static func _restart(main, s: Dictionary) -> void:
 ## entry of this round in the unit's ledger.
 static func has_moved(main, gu: GameUnit, rows: Array = []) -> bool:
 	var round_no: int = main.opr_army_manager.current_round
-	for e in main.move_trails.ledger.entries_for_unit(gu.unit_id):
+	for e in _activation_entries(main, gu, gu.unit_id):
 		if int(e.get("round", -1)) == round_no:
 			return true
 	for row in (start_rows(gu) if rows.is_empty() else rows):
