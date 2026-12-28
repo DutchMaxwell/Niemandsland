@@ -121,14 +121,12 @@ func test_blend_fades_the_moon_in_the_sky_shader() -> void:
 	assert_float(float(sky.get_shader_parameter("moon_strength"))).is_equal(0.5)
 
 
-## Look review 4: the skirmish systems (Firefight gff, AoF Skirmish aofs) start at Night when the player has not picked a mood himself - and the look is the
-## Night LIGHTING preset the maintainer approved (look1125d), even on the ruin town, which re-applies its own dusk one frame after every atmosphere change.
-## Every other system keeps the standard Sunset; a mood the player picked is saved and wins over every system default, also after a restart.
-func test_skirmish_systems_default_to_the_night_look_unless_the_player_picked_a_mood() -> void:
-	assert_str(AtmosphereScript.default_preset_for("gff", "")).is_equal("Night")
-	assert_str(AtmosphereScript.default_preset_for("aofs", "")).is_equal("Night")
-	for big: String in ["gf", "aof", "aofr", ""]:
-		assert_str(AtmosphereScript.default_preset_for(big, "")).override_failure_message("%s changed its default" % big).is_equal(AtmosphereScript.DEFAULT_PRESET)
+## Every game system, including the skirmish systems (Firefight gff, AoF Skirmish aofs), starts in the standard Sunset
+## mood unless the player picked one himself. A saved pick wins over every system default, also after a restart.
+## The ruin town re-applies its own dusk one frame after every atmosphere change, exactly as in Grimdark Future and Age of Fantasy.
+func test_every_system_defaults_to_sunset_unless_the_player_picked_a_mood() -> void:
+	for system: String in ["gff", "aofs", "gf", "aof", "aofr", ""]:
+		assert_str(AtmosphereScript.default_preset_for(system, "")).override_failure_message("%s changed its default" % system).is_equal(AtmosphereScript.DEFAULT_PRESET)
 	assert_str(AtmosphereScript.default_preset_for("gff", "Rain")).is_equal("Rain")
 	var path := "user://atmosphere_default_test.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -148,10 +146,14 @@ func test_skirmish_systems_default_to_the_night_look_unless_the_player_picked_a_
 	# a stand-in for the ruin town: one frame after every atmosphere change it re-applies its own dusk (BoardgenGreybox._dusk_again)
 	atmosphere.atmosphere_changed.connect(func(_n: String) -> void: (func() -> void: lighting.set_sun_energy(99.0)).call_deferred())
 	atmosphere.apply_default_for_system("gff")
+	assert_str(atmosphere.get_current_atmosphere()).is_equal("Sunset")
+	assert_float(light.light_energy).override_failure_message("the skirmish default is not the standard Sunset look").is_equal_approx(float(LightingScript.PRESETS[AtmosphereScript.PRESETS["Sunset"]["lighting"]]["sun_energy"]), 0.001)
 	await await_idle_frame()
-	assert_str(atmosphere.get_current_atmosphere()).is_equal("Night")
-	assert_str(str(lighting.current_preset.get("name", ""))).override_failure_message("the skirmish default is not the Night lighting look").is_equal(str(LightingScript.PRESETS["Night"]["name"]))
-	assert_float(light.light_energy).override_failure_message("the town's dusk replaced the Night look").is_equal_approx(float(LightingScript.PRESETS["Night"]["sun_energy"]), 0.001)
+	assert_float(light.light_energy).override_failure_message("the town's dusk did not replace the default look").is_equal_approx(99.0, 0.001)
+	atmosphere.apply_default_for_system("aofs")
+	assert_str(atmosphere.get_current_atmosphere()).is_equal("Sunset")
+	assert_float(light.light_energy).override_failure_message("aofs is not the standard Sunset look").is_equal_approx(float(LightingScript.PRESETS[AtmosphereScript.PRESETS["Sunset"]["lighting"]]["sun_energy"]), 0.001)
+	await await_idle_frame()
 	atmosphere.apply_default_for_system("gf")
 	await await_idle_frame()
 	assert_str(atmosphere.get_current_atmosphere()).is_equal("Sunset")

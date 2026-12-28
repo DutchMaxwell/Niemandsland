@@ -1002,7 +1002,7 @@ func _ready() -> void:
 	# table-dependent fire/war-sound layers.)
 	atmosphere_controller.apply_saved_lighting()
 	lighting_panel.set_atmosphere_controller(atmosphere_controller)
-	if opr_army_manager != null:   # a skirmish system starts at Night unless the player picked a mood himself (look review 4)
+	if opr_army_manager != null:   # a system change applies the standard mood unless the player picked one himself (look review 4)
 		opr_army_manager.table_system_changed.connect(atmosphere_controller.apply_default_for_system)
 
 	# Table biomes: dress the game table with the accepted reference biome look. Display only; it
