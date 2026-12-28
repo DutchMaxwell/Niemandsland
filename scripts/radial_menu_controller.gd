@@ -204,10 +204,10 @@ func _show_selected_trays(objects: Array[Node3D]) -> void:
 		if tray and not trays.has(tray):
 			trays.append(tray)
 			if not _selected_trays.has(tray):
-				tray.set_turn_selected(true)
+				tray.turn_selected = true
 	for tray in _selected_trays:
 		if is_instance_valid(tray) and not trays.has(tray):
-			tray.set_turn_selected(false)
+			tray.turn_selected = false
 	_selected_trays = trays
 
 

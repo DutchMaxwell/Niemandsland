@@ -23,8 +23,16 @@ var frontage: int = 5
 var path_preview: Dictionary = {}:
 	set(value):
 		path_preview = value
-		if _turn_selected and _facing_viz:
+		if turn_selected and _facing_viz:
 			_facing_viz.show_turn(value)
+
+## F can still toggle the sectors independently of the active turn readout.
+var turn_selected := false:
+	set(selected):
+		turn_selected = selected
+		set_arc_visible(selected)
+		if _facing_viz:
+			_facing_viz.show_turn(path_preview if selected else {})
 
 ## Starting size for the core and for the earlier, fixed-depth slot grid.
 var start_models: int = 0
@@ -33,7 +41,6 @@ var start_models: int = 0
 
 ## Display-only facing aids (arrow + toggleable arc quadrants); rebuilt on layout.
 var _facing_viz: RegimentFacingVisualizer = null
-var _turn_selected := false
 var _half_extents := Vector2.ZERO  # tray-local half width and half depth, metres
 var _start_models := 0
 var _half_depth_m := 0.0  # Occupied ranks, measured by the core together with their seats.
@@ -203,14 +210,6 @@ static func nearest_quarter_turn(rotation_y: float) -> float:
 func set_arc_visible(p_visible: bool) -> void:
 	if _facing_viz:
 		_facing_viz.set_arc_visible(p_visible)
-
-
-## F can still toggle the sectors independently of the active turn readout.
-func set_turn_selected(selected: bool) -> void:
-	_turn_selected = selected
-	set_arc_visible(selected)
-	if _facing_viz:
-		_facing_viz.show_turn(path_preview if selected else {})
 
 
 ## Whether the arcs are currently shown on this block.
