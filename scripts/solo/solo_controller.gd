@@ -289,6 +289,7 @@ var network_manager: Node = null
 var movement_range: MovementRangeController = null
 var human_slot: int = 1
 var ai_slot: int = 2
+var side_units_of: Callable = Callable()
 ## Lesson seam (D3, default OFF): when true, every AI activation is a HOLD — the unit is marked
 ## activated but does not move or shoot. Arena and selfplay never set it, so their numbers are
 ## unchanged; only a tutorial step sets it (main._start_lesson, ai_mode == "hold").
@@ -8207,7 +8208,7 @@ func beacon_points(slot: int) -> Array:
 func arrival_projection_of(slot: int) -> Dictionary:
 	if army_manager == null:
 		return {"enemies": [], "enemy_units": [], "beacons": []}
-	var units: Array = army_manager.get_game_units_for_player(slot)
+	var units: Array = side_units_of.call(slot) if side_units_of.is_valid() else army_manager.get_game_units_for_player(slot)
 	var packed: Array = []
 	for gu: GameUnit in units:
 		var models: Array = []
