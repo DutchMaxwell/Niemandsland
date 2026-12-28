@@ -29,7 +29,7 @@ use nml_core::{
 /// writes, minus the two this port does not model (see `DROPPED`). Bit `i` of a
 /// capture mask says "the plain form carried key `i`", so `plain_of` writes back
 /// exactly the key set that came in — `state_to_plain` is `if su.has(k)` too.
-pub const UNIT_KEYS: [&str; 29] = [
+pub const UNIT_KEYS: [&str; 30] = [
     "alive",
     "wounds",
     "radii",
@@ -70,6 +70,8 @@ pub const UNIT_KEYS: [&str; 29] = [
     "lends",
     // M5: per-model base turn in radians (Godot's `rotation.y`); appended, no bit moves.
     "base_turns",
+    // Co-op C6: real owner seat when `player` holds a projected side; appended, no bit moves.
+    "owner",
 ];
 
 /// A unit's capture mask: bit `i` = `UNIT_KEYS[i]` is in the plain form. `kits` below epoch 75 stays out, so
@@ -586,6 +588,7 @@ pub fn build_state(
         vp_memo: plain.get("vp_memo").map(|v| Rc::new(crate::mvcall::flat(&v))),
         cast_events: Vec::new(),
         player: Vec::with_capacity(n),
+        owner: Vec::with_capacity(n),
         alive: Vec::with_capacity(n),
         activated: Vec::with_capacity(n),
         shaken: Vec::with_capacity(n),
@@ -692,6 +695,7 @@ pub fn build_state(
             }
         }
         st.player.push(dint(&u, "player", 0));
+        st.owner.push(dint(&u, "owner", *st.player.last().unwrap()));
         st.alive.push(dint(&u, "alive", 0));
         st.activated.push(dflag(&u, "activated"));
         st.shaken.push(dflag(&u, "shaken"));
@@ -844,6 +848,7 @@ pub fn build_state(
         }
         st.second_wind_round = dint(&sw, "round", st.second_wind_round);
     }
+    if st.owner == st.player { st.owner.clear(); }
     if st.regiment.iter().all(Option::is_none) {
         st.regiment.clear();
     }
@@ -996,6 +1001,7 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
         if has("player") {
             u.set("player", st.player[i]);
         }
+        if has("owner") { u.set("owner", st.owner_of(i)); }
         if has("morale_bonus") {
             u.set("morale_bonus", st.morale_bonus[i]);
         }
@@ -1611,5 +1617,6 @@ mod cmd_bearer_tests {
         assert_eq!(UNIT_KEYS[22], "cmd_musician", "KIT-BEARER-NAME: appended after cmd_bearer, no bit moves");
         assert_eq!((UNIT_KEYS[7], UNIT_KEYS[26], UNIT_KEYS[27]), ("casts", "start_models", "lends"), "the second pool is appended");
         assert_eq!(unit_mask(|k| k == "cmd_musician", 0), 1u32 << 22);
+        assert_eq!((UNIT_KEYS[29], unit_mask(|k| k == "owner", 0), unit_mask(|k| k != "owner", 0) & (1u32 << 29)), ("owner", 1u32 << 29, 0));
     }
 }

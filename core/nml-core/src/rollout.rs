@@ -633,6 +633,7 @@ pub fn mint_template_slot(
         w
     };
     st.player.push(st.player[carrier]);
+    if !st.owner.is_empty() { st.owner.push(st.owner_of(carrier)); }
     st.alive.push(0);
     st.activated.push(false);
     st.shaken.push(false);

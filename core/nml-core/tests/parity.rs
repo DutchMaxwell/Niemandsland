@@ -77,6 +77,7 @@ fn states_match(got: &State, want: &State) -> bool {
         return false;
     }
     if got.player != want.player
+        || got.owner != want.owner
         || got.alive != want.alive
         || got.activated != want.activated
         || got.shaken != want.shaken
