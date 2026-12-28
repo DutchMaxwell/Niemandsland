@@ -98,14 +98,17 @@ fn told(log: &[String], who: &str) -> Option<f64> {
 }
 
 /// A charge of more than twelve inches: the bearer of Bounding makes it when his roll is long enough, and nobody else goes further than his twelve.
+/// For the last of the four inches he comes from behind: beside the others he would end more than an inch ahead of them.
 #[test]
 fn the_roll_lengthens_the_charge_of_its_bearer_alone() {
     let (mut made, mut missed) = (0, 0);
     for bearer in [0, 1] {
         let (squad, hero): (&[&str], &[&str]) = if bearer == 0 { (&["Bounding"], &[]) } else { (&[], &["Bounding"]) };
         for seed in 0..12 {
-            for gap in [13.5, 14.5, 15.5] {
-                let (far, fought, log, _) = went(&unit("aof", "high_elves", squad, hero, bearer, gap, NEW), CHARGE, seed, NEW);
+            for (gap, behind) in [(13.5, 0.0), (14.5, 0.0), (15.5, 2.1)] {
+                let mut on = unit("aof", "high_elves", squad, hero, bearer, gap, NEW);
+                on.0.positions[1 - bearer].iter_mut().for_each(|p| p[0] += behind * IN2M);
+                let (far, fought, log, _) = went(&on, CHARGE, seed, NEW);
                 let inches = told(&log, ["a", "ah"][bearer]).expect("the roll names its bearer");
                 assert_eq!(told(&log, ["ah", "a"][bearer]), None, "{log:?}");
                 assert_eq!(fought, gap <= 12.0 + inches + 0.01, "bearer {bearer}, {gap} inches, rolled {inches}: {far:?}");
