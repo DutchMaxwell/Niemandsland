@@ -192,14 +192,16 @@ fn only_the_placed_member_stands_off_his_trail() {
 /// Set down together they went as far as the shorter reach, so no trail may end further off.
 #[test]
 fn a_joint_placement_ends_inside_the_shorter_reach() {
-    for (rules, hop, ok) in [(["Teleport", "Ethereal"], 2.9, true), (["Teleport", "Ethereal"], 5.0, false), (["Ethereal", "Teleport"], 5.0, false), (["Ethereal"; 2], 5.0, true)] {
+    let both = |x: f64| [x; 2];
+    for (rules, hop, ok) in [(["Teleport", "Ethereal"], both(2.9), true), (["Teleport", "Ethereal"], both(5.0), false), (["Ethereal", "Teleport"], both(5.0), false),
+        (["Ethereal"; 2], both(5.0), true), (["Teleport", "Ethereal"], [2.9, 5.0], false), (["Ethereal", "Teleport"], [5.0, 2.9], false)] {
         let (mut st, statics) = unit(rules, NEW);
         (st.teleport_used[0], st.teleport_used[1]) = (true, true);
         let from: Vec<[f64; 3]> = [0, 1].iter().flat_map(|&u| st.positions[u].clone()).collect();
-        let placed = from.iter().map(|p| [p[0] + (4.0 + hop) * IN2M, p[1], p[2]]).collect();
+        let placed = [0, 1].iter().flat_map(|&u: &usize| st.positions[u].iter().map(move |p| [p[0] + (4.0 + hop[u]) * IN2M, p[1], p[2]])).collect();
         let trails = from.iter().map(|p| vec![[p[0], p[2]], [p[0] + 4.0 * IN2M, p[2]]]).collect();
         let answer = check_move(&statics, &st, 0, seams(NEW), &open_ground(), &Drop { mode: ADVANCE, placed, trails, ..Default::default() }, true);
-        assert_eq!(matches!(answer, Check::Ok { .. }), ok, "{rules:?}, {hop} inches: {answer:?}");
+        assert_eq!(matches!(answer, Check::Ok { .. }), ok, "{rules:?}, {hop:?} inches: {answer:?}");
     }
 }
 
@@ -266,5 +268,9 @@ fn the_computer_places_the_hero_alone() {
         let far = went(&st, &after);
         assert!(far[0] == 0.0 && far[1] > 5.9, "{far:?} {:?}", shot.log);
         assert!(crate::mv::step::MoveRules { rules_epoch: epoch }.unit_coherent_now(&after, &open_ground(), 0, true));
+        // the marker lies off to the side: the place towards it would leave the squad, so the computer does not pick it
+        st.objectives[0].pos = [9.0 * IN2M, 0.0, -2.0 * IN2M];
+        let (after, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &open_ground(), seams(epoch), &mut crate::rng::GodotRng::new(0), &mut Tray::seeded(9)).unwrap();
+        assert_eq!((went(&st, &after), shot.log.iter().filter(|l| l.contains("keeps its position")).count()), ([0.0; 2], 0), "{:?}", shot.log);
     }
 }
