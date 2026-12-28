@@ -14,7 +14,8 @@ const TERRAIN_SECTIONS := {
 }
 
 
-static func encode(placed_pieces: Array, free_cells: Dictionary, free_walls: Array) -> Dictionary:
+static func encode(placed_pieces: Array, free_cells: Dictionary, free_walls: Array,
+		loaded_map: Dictionary = {}) -> Dictionary:
 	var pieces: Array = []
 	for piece: Dictionary in placed_pieces:
 		var origin: Vector2i = piece.get("origin", Vector2i.ZERO)
@@ -26,9 +27,6 @@ static func encode(placed_pieces: Array, free_cells: Dictionary, free_walls: Arr
 			"flip": bool(piece.get("flip", false)),
 			"seed": int(piece.get("seed", 0)),
 		})
-	var cells: Dictionary = {}
-	for cell: Vector2i in free_cells:
-		cells["%d,%d" % [cell.x, cell.y]] = int(free_cells[cell])
 	var walls: Array = []
 	for wall: Dictionary in free_walls:
 		var edge: Vector2i = wall.get("edge_cell", Vector2i.ZERO)
@@ -42,7 +40,8 @@ static func encode(placed_pieces: Array, free_cells: Dictionary, free_walls: Arr
 			"role": str(wall.get("role", "full")),
 			"taper_dir": int(wall.get("taper_dir", -1)),
 		})
-	return {"placed_pieces": pieces, "free_cells": cells, "free_walls": walls}
+	return {"version": "1.6", "placed_pieces": pieces, "free_cells": _cells_json(free_cells),
+		"free_walls": walls, "loaded_map": _loaded_map_json(loaded_map)}
 
 
 ## Strictly decodes a source model; {} when the version is unknown, a section is missing, an entry is malformed
@@ -77,7 +76,11 @@ static func decode(data: Variant) -> Dictionary:
 	var cells: Variant = _cells(src[cells_key])
 	if cells == null:
 		return {}
-	return {"pieces": pieces, "next_id": pieces.size() + 1, "free_cells": cells, "free_walls": walls}
+	var loaded: Variant = _loaded_map(src.get("loaded_map", {}))
+	if loaded == null:
+		return {}
+	return {"pieces": pieces, "next_id": pieces.size() + 1, "free_cells": cells, "free_walls": walls,
+		"loaded_map": loaded}
 
 
 static func _piece(raw: Variant, id: int) -> Variant:
@@ -136,6 +139,63 @@ static func _cells(raw: Variant) -> Variant:
 			return null
 		out[Vector2i(parts[0].to_int(), parts[1].to_int())] = int(value)
 	return out
+
+
+static func _cells_json(cells: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for cell: Vector2i in cells:
+		out["%d,%d" % [cell.x, cell.y]] = int(cells[cell])
+	return out
+
+
+static func _loaded_map_json(loaded_map: Dictionary) -> Dictionary:
+	if loaded_map.is_empty():
+		return {}
+	var cells: Variant = loaded_map.get("cells", {})
+	if not cells is Dictionary:
+		return {}
+	var objects: Array = []
+	for item: Variant in loaded_map.get("objects", []):
+		if not item is Dictionary:
+			continue
+		var o: Dictionary = item
+		var cell: Vector2i = o.get("cell", Vector2i.ZERO)
+		var offset: Vector2 = o.get("offset", Vector2(0.5, 0.5))
+		objects.append({"object_key": str(o.get("object_key", "")),
+			"cell_x": cell.x, "cell_y": cell.y,
+			"offset_x": offset.x, "offset_y": offset.y,
+			"object_type": str(o.get("object_type", "tree")),
+			"angle_deg": float(o.get("angle_deg", 0.0))})
+	return {"cells": _cells_json(cells), "objects": objects}
+
+
+static func _loaded_map(raw: Variant) -> Variant:
+	if not raw is Dictionary:
+		return null
+	var m: Dictionary = raw
+	if m.is_empty():
+		return {}
+	var cells: Variant = _cells(m.get("cells"))
+	var raw_objects: Variant = m.get("objects")
+	if cells == null or not raw_objects is Array:
+		return null
+	var objects: Array = []
+	for item: Variant in raw_objects:
+		if not item is Dictionary:
+			return null
+		var o: Dictionary = item
+		if not o.get("object_key", "") is String or not o.get("object_type", "tree") is String:
+			return null
+		if not _is_num(o.get("cell_x"), true) or not _is_num(o.get("cell_y"), true) \
+				or not _is_num(o.get("offset_x"), false) or not _is_num(o.get("offset_y"), false) \
+				or not _is_num(o.get("angle_deg", 0.0), false):
+			return null
+		objects.append({"object_key": str(o.get("object_key", "")),
+			"cell": Vector2i(int(o["cell_x"]), int(o["cell_y"])),
+			"offset": Vector2(float(o["offset_x"]), float(o["offset_y"])),
+			"object_type": str(o.get("object_type", "tree")),
+			"angle_deg": float(o.get("angle_deg", 0.0))})
+	return {"cells": cells, "objects": objects}
 
 
 static func _is_num(value: Variant, integral: bool) -> bool:

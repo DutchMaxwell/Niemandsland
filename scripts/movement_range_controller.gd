@@ -276,13 +276,13 @@ func _build_indicator(model_node: Node3D) -> void:
 	var spent := float(main.object_manager.spent_move_inches(model_node, unit)) if main != null and main.get("object_manager") != null else 0.0
 	var root := Node3D.new()
 	root.name = ROOT_NODE_NAME
+	add_child(root)
+	root.global_position = main.object_manager.movement_origin(model_node) if main != null and main.get("object_manager") != null else model_node.global_position
 	var separate_charge := int(bands["charge"]) != int(bands["rush"])
 	if separate_charge:
 		_add_band(root, props, maxf(0.0, float(bands["charge"]) - spent), RUSH_ALPHA, "Charge", model_node)
 	_add_band(root, props, maxf(0.0, float(bands["rush"]) - spent), RUSH_ALPHA, "Rush" if separate_charge else "Rush/Charge", model_node)
 	_add_band(root, props, maxf(0.0, float(bands["advance"]) - spent), ADVANCE_ALPHA, "Advance", model_node)
-	add_child(root)
-	root.global_position = model_node.global_position
 	_active[model_node] = root
 	var on_exit := _on_model_gone.bind(model_node)
 	if not model_node.tree_exiting.is_connected(on_exit):
@@ -294,7 +294,7 @@ func _add_band(root: Node3D, props: Dictionary, dist_inches: float, alpha: float
 	var outer := base_r + maxf(0.0, dist_inches) * INCHES_TO_METERS
 	var ov: Object = _terrain_sampler().get_object()
 	var u := _game_unit_of(model_node) if model_node != null else null
-	var radii: PackedFloat64Array = ov.sight().range_radii(Vector2(model_node.global_position.x, model_node.global_position.z), dist_inches * INCHES_TO_METERS, RING_SEGMENTS, u != null and (u.has_special_rule("Flying") or u.has_special_rule("Aircraft")), u != null and RulesRegistry.is_skirmish(u)) if model_node != null and dist_inches > 0.0 and ov != null and ov.has_method("sight") and ClassDB.class_exists("NmlSight") else PackedFloat64Array()
+	var radii: PackedFloat64Array = ov.sight().range_radii(Vector2(root.global_position.x, root.global_position.z), dist_inches * INCHES_TO_METERS, RING_SEGMENTS, u != null and (u.has_special_rule("Flying") or u.has_special_rule("Aircraft")), u != null and RulesRegistry.is_skirmish(u)) if model_node != null and dist_inches > 0.0 and ov != null and ov.has_method("sight") and ClassDB.class_exists("NmlSight") else PackedFloat64Array()
 	var ring := MeshInstance3D.new()
 	ring.name = "%sRing" % tag.replace("/", "")
 	ring.mesh = make_flat_ring_mesh(maxf(0.001, outer - RING_BAND_M), outer, RING_SEGMENTS, radii, base_r)
@@ -307,9 +307,16 @@ func _add_band(root: Node3D, props: Dictionary, dist_inches: float, alpha: float
 	ring.material_override = mat
 	ring.position = Vector3(0, RING_Y, 0)
 	root.add_child(ring)
-	var label := Label3D.new()
+	var label := range_label()
 	label.name = "%sLabel" % tag.replace("/", "")
 	label.text = ("%s %d\"" % [tag, int(roundf(dist_inches))]) if absf(dist_inches - roundf(dist_inches)) < 0.05 else ("%s %.1f\"" % [tag, dist_inches])
+	label.position = Vector3(0, RING_Y + 0.02, base_r + float(radii[radii.size() / 4]) if radii.size() >= 4 else outer)
+	root.add_child(label)
+
+
+## Shared world-space text for movement distances and regiment turns.
+static func range_label() -> Label3D:
+	var label := Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.pixel_size = LABEL_PIXEL_SIZE
@@ -317,8 +324,7 @@ func _add_band(root: Node3D, props: Dictionary, dist_inches: float, alpha: float
 	label.modulate = Color.WHITE
 	label.outline_modulate = Color.BLACK
 	label.outline_size = LABEL_OUTLINE
-	label.position = Vector3(0, RING_Y + 0.02, base_r + float(radii[radii.size() / 4]) if radii.size() >= 4 else outer)
-	root.add_child(label)
+	return label
 
 
 ## A shown model left the tree (e.g. table clear): drop its now-orphaned world-anchored indicator.

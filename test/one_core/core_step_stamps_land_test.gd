@@ -148,12 +148,8 @@ func test_the_tables_second_wind_clears_the_fatigue() -> void:
 
 
 ## The glide of an Advance of `inches`: does it stamp the round? (`_solo_animate_move` asks per published path.)
-func _glide_moves(inches: float, hero := false) -> bool:
+func _glide_moves(inches: float) -> bool:
 	var mover := _unit(2, "Mover", 0.0, "battle_brothers", [], RIFLE)
-	if hero:
-		var lord := _unit(2, "Lord", -1.5, "battle_brothers", ["Hero"], BLADE)
-		lord.unit_properties["attached_to"] = mover
-		mover.unit_properties["attached_heroes"] = [lord]
 	mover.unit_properties["moved_round"] = 1
 	var m: ModelInstance = mover.models[0]
 	var from: Vector3 = m.node.global_position
@@ -169,9 +165,29 @@ func test_a_shuffle_within_the_cores_floor_is_no_move() -> void:
 	assert_bool(await _glide_moves(3.0)).is_true()
 
 
-## With a joined hero the core counts any step (the placement no longer matches the host alone), and the glide's stamp with it.
-func test_a_shuffle_with_a_joined_hero_is_a_move_as_in_the_core() -> void:
-	assert_bool(await _glide_moves(0.057, true)).is_true()
+## A Rush that the core reads as Hold still allows shooting. Ask it with both placements, then glide the moving model.
+func test_joined_glide_matches_the_core(epoch: int, host_in: float, hero_in: float, moves: bool,
+		test_parameters := [[198, 0.057, 0.0, true], [199, 0.057, 0.0, false], [199, 0.0, 0.2, true]]) -> void:
+	AiActRecorder.rules_epoch = epoch
+	var mover := _unit(2, "Mover", 0.0, "battle_brothers", [], RIFLE)
+	var lord := _unit(2, "Lord", -1.5, "battle_brothers", ["Hero"], BLADE)
+	mover.unit_properties["game_system"] = "gf"
+	lord.unit_properties["game_system"] = "gf"
+	lord.unit_properties["attached_to"] = mover
+	mover.unit_properties["attached_heroes"] = [lord]
+	var host: ModelInstance = mover.models[0]
+	var hero: ModelInstance = lord.models[0]
+	var ends := [host.node.global_position + Vector3.BACK * host_in * INCH, hero.node.global_position + Vector3.BACK * hero_in * INCH]
+	var h := CoreActivation.capture(_main)
+	var core: Object = _main.solo_controller._core_node_ready()
+	var verdict: Dictionary = core.rush_shot_refusal(h, mover.unit_id, AiDecision.Action.RUSH, [{"t": "placed", "positions": ends}])
+	core.release(h)
+	assert_bool(verdict.get("ok", false)).override_failure_message(str(verdict)).is_true()
+	assert_str(verdict.reason).is_equal("Mover rushed this activation - it cannot shoot." if moves else "")
+	var m := host if hero_in == 0.0 else hero
+	var to: Vector3 = ends[0 if hero_in == 0.0 else 1]
+	await SoloHarness.glide(_main, [{"model": m, "path": [m.node.global_position, to], "end": to, "radius_m": 0.016}])
+	assert_bool(_stamp(m.unit, "moved_round") == 2).is_equal(not str(verdict.reason).is_empty())
 
 
 ## A unit takes a wound, places itself at the end of its activation (Ethereal, Dash), and one more roll follows: that

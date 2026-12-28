@@ -38,8 +38,9 @@ static func destroy_unit(main: Node, gu: GameUnit) -> void:
 
 
 ## The host's set-aside of off-table Ambush units (online: both sides, the flag synced to the guest).
-static func set_aside_offtable_ambush(main: Node) -> void:
-	main._set_aside_offtable_ambush()
+## `release`: a start caller (Ready/Start gate, host's post-entry pass), never an automation switch.
+static func set_aside_offtable_ambush(main: Node, release := false) -> void:
+	main._set_aside_offtable_ambush(release)
 
 
 ## The host's round-start Ambush handshake for an online room, `opener` first.
@@ -190,3 +191,10 @@ static func computer_busy(main: Node) -> bool:
 ## The units of `slot` the arrival step offers.
 static func held_of(main: Node, slot: int) -> Array:
 	return main._arrival_held_of(slot)
+
+
+## The held units of `slot` the core arrival step at `round_number` offers that seat (mode hotseat/online).
+static func ready_in_round(main: Node, round_number: int, slot: int, mode: String) -> Array:
+	var held: Array = main._arrival_held_of(slot)
+	var step: Dictionary = main._arrival_ask(round_number, slot, 0, {slot: held}, {}, 0, null, mode)
+	return main._arrival_ready_units(step, held)
