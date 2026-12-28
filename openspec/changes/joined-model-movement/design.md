@@ -167,6 +167,9 @@ own 6-inch limit, would change every unit and is not part of this change.
 Use the separate activation timing change for Hold. At that boundary each roll precedes every action, including
 Hold, unless the unit is Shaken. A Shaken unit stays idle. The roll is made once at the start, as for a plain unit, and a player may use none of it.
 Reopening a preview or returning to the same committed decision cannot give a second throw for the same name.
+A roll the table has made and paid is final: the rules core resolves the activation with it and throws no dice of its
+own, also when the player uses none of it. The table hands the inches over for each member under its unit key. One
+number is the roll of the squad alone.
 
 **Vanguard, Drakesworn and Fanatic.** After deployment, offer the second placement to eligible bases once.
 Measure each from its own

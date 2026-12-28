@@ -132,7 +132,6 @@ fn the_group_goes_as_far_as_its_slower_member() {
     }
 }
 
-/// Below the epoch the squad's roll is everybody's and the Hero's rule rolls nothing; a unit without a Hero, or with a fallen one, is the same on both sides.
 /// A step on a Hold: each member inside his own roll, so nobody lends the other an inch. Who rolled nothing has to stand.
 #[test]
 fn each_member_holds_inside_his_own_roll() {
@@ -149,6 +148,85 @@ fn each_member_holds_inside_his_own_roll() {
     }
 }
 
+/// The inches of the members under their keys, a zero left out.
+fn keyed(st: &State, own: [f64; 2]) -> StartInches {
+    StartInches { unit: 0.0, own: (0..2).filter(|&u| own[u] > 0.0).map(|u| (st.key(u).to_string(), own[u])).collect() }
+}
+
+/// The start the table paid is not rolled again: without inches in the act (nobody has the rule, or the player let them be) no member gets any.
+#[test]
+fn a_paid_start_is_not_rolled_again() {
+    for kind in [ADVANCE, RUSH, CHARGE] {
+        let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 11.0, NEW);
+        let mut action = buff_action(None);
+        action.kind = kind;
+        if kind == CHARGE { action.charge = Some("b".into()) } else { action.dest = Some([25.0 * IN2M, 0.0, 0.0]) }
+        for (start, rolls) in [(false, 2), (true, 0)] {
+            let mut tray = Tray::supplied_with(vec![], true);
+            tray.pay(start, true, true, [0, 0]);
+            let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(NEW), &mut GodotRng::new(3), &mut tray).unwrap();
+            assert_eq!(shot.log.iter().filter(|l| l.contains("every move band")).count(), rolls, "kind {kind}, paid {start}: {:?}", shot.log);
+        }
+    }
+}
+
+/// Rolls handed over by unit key count where the members roll for themselves, and only there: elsewhere the one number is everybody's. A Hero
+/// whose squad falls after the roll keeps his inches.
+#[test]
+fn a_key_counts_only_where_the_members_roll_for_themselves() {
+    let of = |st: &State, inches: &StartInches, epoch: u32| [0, 1].map(|u| inches.of(st, 0, u, epoch));
+    let both = |st: &State| StartInches { unit: 2.0, ..keyed(st, [0.0, 3.0]) };
+    let (mut st, _) = unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, NEW);
+    assert_eq!((of(&st, &both(&st), NEW), of(&st, &both(&st), NEW - 1)), ([0.0, 3.0], [2.0, 2.0]), "the epoch");
+    assert_eq!((of(&st, &2.0.into(), NEW), of(&st, &2.0.into(), NEW - 1)), ([2.0, 0.0], [2.0, 2.0]), "one number");
+    st.positions[0].clear();
+    (st.alive[0], st.wounds[0]) = (0, vec![]);
+    assert_eq!(of(&st, &keyed(&st, [1.0, 3.0]), NEW), [3.0, 3.0], "the squad has fallen, its Hero acts under its index");
+    let (mut st, _) = unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, NEW);
+    let mut list = st.profiles.list.clone();
+    list.iter_mut().for_each(|p| p.game_system = crate::regiment::REGIMENTS.into());
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    assert_eq!(of(&st, &both(&st), NEW), [2.0, 2.0], "a block has one distance");
+}
+
+/// The lines about a roll made before the act name the rule of the member that rolled it: a replayed roll, and a step on a Hold.
+#[test]
+fn a_recorded_roll_and_a_step_name_the_rule_of_their_bearer() {
+    use crate::activation::{step_activation, ActStep, Input};
+    const HOLDS: u32 = crate::acts::PENDING_EPOCH_BOUNDING_ON_HOLD;
+    for (squad, hero) in [("Nimble", "Wolfborn"), ("Wolfborn", "Nimble")] {
+        let (st, statics) = unit("gf", "wolf_brothers", &[squad], &[hero], 1, 30.0, HOLDS);
+        let mut action = buff_action(None);
+        (action.kind, action.dest, action.traced) = (ADVANCE, Some([25.0 * IN2M, 0.0, 0.0]), Some(keyed(&st, [1.0, 2.0]).traced()));
+        let (_, shot) = resolve_stochastic_tray_on_board(&statics, &st, &action, &super::lent_moves::open_ground(), seams(NEW), &mut GodotRng::new(3), &mut Tray::seeded(9)).unwrap();
+        let said: Vec<&String> = shot.log.iter().filter(|l| l.contains("every move band")).collect();
+        assert_eq!(said, [&format!("{squad}: a — +1\" every move band this activation"), &format!("{hero}: ah — +2\" every move band this activation")]);
+        for (own, line) in [([1.0, 2.0], format!("{hero}: ah moves 2.0\" and still holds")), ([2.0, 1.0], format!("{squad}: a moves 2.0\" and still holds"))] {
+            let at = [0, 1].into_iter().flat_map(|u| st.positions[u].iter().map(move |p| [p[0], p[1], p[2] - own[u] * IN2M])).collect();
+            let t = [Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: keyed(&st, own) },
+                Input::Placed { at, trails: vec![], pose: None, free: false },
+                Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: true, no_defender_step: false, teleport: None }];
+            let ActStep::Done { lines, .. } = step_activation(&statics, &st, "a", &super::lent_moves::open_ground(), seams(HOLDS), &t, true) else { panic!("{squad} and {hero}: not done") };
+            let said: Vec<&String> = lines.iter().map(|l| &l.text).filter(|l| l.contains("still holds")).collect();
+            assert_eq!(said, [&line], "rolled {own:?}");
+        }
+    }
+}
+
+/// How far a player may draw a charge: as far as the member who goes furthest, and one epoch below as far as the one roll takes everybody.
+#[test]
+fn a_charge_is_drawn_as_far_as_its_furthest_member_goes() {
+    let board = super::lent_moves::open_ground();
+    let most = |st: &State, statics: &[UnitStatic], inches: StartInches, epoch: u32| crate::activation::charge_most(statics, st, 0, inches, seams(epoch), &board);
+    for own in [[2.0, 0.0], [0.0, 2.0], [1.0, 2.0], [2.0, 1.0]] {
+        let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &["Wolfborn"], 1, 30.0, NEW);
+        assert_eq!(most(&st, &statics, keyed(&st, own), NEW), 14.0, "{own:?}");
+    }
+    let (st, statics) = unit("gf", "wolf_brothers", &["Nimble"], &[], 1, 30.0, NEW - 1);
+    assert_eq!((most(&st, &statics, 2.0.into(), NEW - 1), most(&st, &statics, 0.0.into(), NEW - 1)), (14.0, 12.0));
+}
+
+/// Below the epoch the squad's roll is everybody's and the Hero's rule rolls nothing; a unit without a Hero, or with a fallen one, is the same on both sides.
 #[test]
 fn below_the_epoch_and_without_a_hero_nothing_changes() {
     for seed in 0..6 {

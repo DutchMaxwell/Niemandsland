@@ -53,6 +53,10 @@ plain close-in correction in 1.4. Cover each printed name in the [design](design
   names, enhancements, Bounding priority, longest reach otherwise, a fixed neighbour, unused inches and
   retry without rerolling. Compare 248 and 249. Check Hold and Shaken separately at 250
   (`PENDING_EPOCH_BOUNDING_ON_HOLD`).
+  Before epoch 249 is switched on, the table rolls for every member of a joined unit that has such a rule
+  (`_roll_start_inches` in `scripts/solo/core_activation.gd` rolls one number for the unit) and hands each
+  member's inches to the move preview, the drag limit, the drop check and the activation. Until then a Hero
+  with the rule goes without his inches. Prove it with the rule on the Hero alone.
 - [ ] 2.2 Restrict deployment and the Vanguard, Drakesworn and Fanatic previews to eligible bases.
   Depends on 2.1, parallel with 2.3. Drag a mixed unit before play. Prove the fixed neighbour, the 9-inch range, enemy clearance on and
   just beyond the boundary, and refusal of a broken chain. Check the computer's setup too.

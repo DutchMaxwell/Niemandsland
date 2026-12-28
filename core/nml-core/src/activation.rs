@@ -406,7 +406,7 @@ fn placed_kind(state: &State, si: usize, declared: i64, t: &[Input], seams: Seam
     let joined = whole.as_ref().unwrap_or(state);
     let way = rolled_hold::way(state, si, declared, t, seams, terrain);
     let kind = match way {
-        Way::Stepped(_) => HOLD,
+        Way::Stepped(..) => HOLD,
         Way::Over => declared,
         Way::Unmeasured => effective_kind(declared, &joined.positions[si], placed.map(|p| p.0)),
     };
@@ -416,7 +416,7 @@ fn placed_kind(state: &State, si: usize, declared: i64, t: &[Input], seams: Seam
 /// Is the open placement of `t` a step inside the inches rolled at the start, so the unit still holds? The table asks it
 /// too: its sight and aim answers follow the Hold.
 pub fn stepped_on_hold(state: &State, si: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> bool {
-    matches!(placed_kind(state, si, declared, t, seams, terrain).1, Way::Stepped(_))
+    matches!(placed_kind(state, si, declared, t, seams, terrain).1, Way::Stepped(..))
 }
 
 pub fn rush_shot_refusal_at(statics: &[UnitStatic], state: &State, si: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> Option<String> {
@@ -712,9 +712,12 @@ fn shrouded(statics: &[UnitStatic], state: &State, e: usize, full: f64, seams: S
 }
 
 /// The longest charge unit `si` has against any living enemy (`NmlCore.charge_most`, the player's drag cap on Charge).
-pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in: f64, seams: Seams, terrain: &Terrain) -> f64 {
+/// Where the members go each their own distance it is the one of the member that goes furthest; the drop judges each by his own.
+pub fn charge_most(statics: &[UnitStatic], state: &State, si: usize, bounding_in: impl Into<StartInches>, seams: Seams, terrain: &Terrain) -> f64 {
+    let (rolled, each) = (bounding_in.into(), model_allowance::members(state, si, seams.rules_epoch));
+    let most = |e: usize| each.iter().map(|&u| charge_band_at(statics, state, u, e, rolled.of(state, si, u, seams.rules_epoch), seams, terrain).0).fold(0.0, f64::max);
     (0..state.units()).filter(|&e| state.player[e] != state.player[si] && state.alive[e] > 0 && !state.positions[e].is_empty())
-        .map(|e| shrouded(statics, state, e, charge_band_at(statics, state, si, e, bounding_in, seams, terrain).0, seams)).fold(0.0, f64::max)
+        .map(|e| shrouded(statics, state, e, most(e), seams)).fold(0.0, f64::max)
 }
 
 /// The band a placed CHARGE is held to: the best one against an enemy it touches (the declared `target` alone when the step
@@ -1886,7 +1889,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         Some(i) if teleport.is_none() && placed.is_some() && !t.contains(&Input::Exited) => placed_kind(state, i, declared, t, seams, terrain),
         _ => (if teleport.is_some() { declared } else { effective_kind(stood, start, placed.as_ref().map(|(p, _)| p.as_slice())) }, Way::Unmeasured),
     };
-    let stepped = match way { Way::Stepped(inches) => Some(inches), _ => None };
+    let stepped = match way { Way::Stepped(who, inches) => Some((who, inches)), _ => None };
     // After its own exit the unit has made an Advance: it may shoot, never as a Hold, and it cannot charge.
     let exited = t.contains(&Input::Exited) && rule_on(seams.rules_epoch, crate::acts::EPOCH_199_MARK_GRANTS);
     if exited && declared == CHARGE && enforce {
@@ -2140,8 +2143,9 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
         }
-        if let Some(inches) = stepped {
-            let rule = statics[state.roster.profile[si]].bounding_place.as_ref().map_or("Bounding", |s| s.name.as_str());
+        if let Some((who, inches)) = stepped {
+            let us = &statics[state.roster.profile[who]];
+            let (rule, name) = (crate::start_rolls::rule_of(us), &us.name);
             moved.push(LogLine { rule: "bounding", category: Category::Movement, side: state.player[si], detail: None,
                 text: format!("{rule}: {name} moves {inches:.1}\" and still holds") });
         }

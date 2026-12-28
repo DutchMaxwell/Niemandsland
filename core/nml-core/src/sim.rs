@@ -17325,7 +17325,9 @@ fn resolve_with(
         && matches!(kind, ADVANCE | RUSH | CHARGE)
     {
         if crate::start_rolls::asks_each(&next, si, seams.rules_epoch) {
-            let (inches, lines) = rng.as_deref_mut().map(|r| crate::start_rolls::roll_each(statics, &next, si, seams.rules_epoch, r)).unwrap_or_default();
+            // A start the table paid is rolled there: no inches in the act means that nobody rolled any, or that the player let them be.
+            let fresh = rng.as_deref_mut().filter(|_| !dice.as_ref().is_some_and(|(tray, _)| tray.paid_start()));
+            let (inches, lines) = fresh.map(|r| crate::start_rolls::roll_each(statics, &next, si, seams.rules_epoch, r)).unwrap_or_default();
             own_d3 = Some(inches);
             lines
         } else { statics[pi_r].bounding_place.as_ref().and_then(|spec| {
@@ -17449,7 +17451,8 @@ fn resolve_with(
         let inches = start_of(&next, u);
         if let Some((_, shot)) = dice.as_mut().filter(|_| inches != 0.0) {
             shot.log.push(format!(
-                "Bounding: {} — +{inches:.0}\" every move band this activation",
+                "{}: {} — +{inches:.0}\" every move band this activation",
+                if each { crate::start_rolls::rule_of(&statics[state.roster.profile[u]]) } else { "Bounding" },
                 called(u)
             ));
         }
