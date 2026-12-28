@@ -888,6 +888,16 @@ impl NmlCore {
         slot.cap.state.roster.index.get(&unit.to_string()).map_or(0.0, |&si| nml_core::activation::charge_most(&slot.statics, &slot.cap.state, si, actcall::start_inches(bounding_in.clone()), seams, terrain))
     }
 
+    /// What `unit` itself gets of the rolled inches `rolled` of its unit's activation on handle `h` (`StartInches::of`, the drop
+    /// check's own question, so ring, drag and drop cannot say different numbers). 0.0 = unknown handle or unit.
+    #[func]
+    fn rolled_of(&mut self, h: i64, unit: GString, rolled: Variant) -> f64 {
+        let Some(i) = self.index(h) else { return 0.0 };
+        let epoch = self.seams_for_step().rules_epoch;
+        let state = &self.slab[i].as_ref().unwrap().cap.state;
+        state.roster.index.get(&unit.to_string()).map_or(0.0, |&u| actcall::start_inches(rolled.clone()).of(state, state.attached_to[u].unwrap_or(u), u, epoch))
+    }
+
     /// The start rolls of the joined unit `unit` on handle `h` (`actcall::start_rolls_of`); `{}` for an unknown handle too.
     #[func]
     fn roll_start_inches(&mut self, h: i64, unit: GString, state: i64, rules_epoch: i64) -> VarDictionary {

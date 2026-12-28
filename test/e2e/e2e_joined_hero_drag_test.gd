@@ -106,6 +106,8 @@ func _x(gu: GameUnit) -> float:
 func _held(who: String) -> Array:
 	if who == "by_unit":
 		return _guard.get_alive_models() + _seer.models
+	if who == "squad":
+		return _guard.get_alive_models()
 	return _seer.models + (_guard.get_alive_models() if who == "by_hero" else [] as Array[ModelInstance])
 
 
@@ -345,3 +347,49 @@ func test_the_version_before_rolls_nothing_for_the_hero() -> void:
 	assert_str(_ring(_guard)).contains("Advance 6\"")
 	var went := await _drag("hero", 12.0)
 	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7, 6.05)
+
+
+## One question, one owner (`NmlCore.rolled_of`): ring and drag say what the drop check says, also for who is left.
+@warning_ignore("unused_parameter")
+func test_the_roll_stays_with_its_bearer_when_the_squad_falls(own: Array, test_parameters := [[ROLLING_HERO], [[[], ["Wolfborn"]]]]) -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": own})
+	var more := _heros_roll()
+	await _t.main.core_activation_cancel(_guard)
+	for m: ModelInstance in _guard.models:
+		m.is_alive = false
+		m.node.visible = false
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	assert_str(_ring(_seer)).contains("Advance %d\"" % (6 + more))
+	var went := await _drag("hero", 12.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(5.7 + more, 6.05 + more)
+
+
+func test_a_hero_alone_before_the_roll_reads_a_low_roll_on_his_ring() -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO, "alone": true, "start": false})
+	var die := RandomNumberGenerator.new()
+	die.seed = 1
+	while die.randi_range(1, 3) != 1:
+		die.seed = die.seed + 1
+	_t.main.solo_controller._rng.seed = die.seed
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	assert_str(_ring(_seer)).contains("Advance 7\"")
+	var went := await _drag("hero", 12.0)
+	assert_float(went).override_failure_message("%.2f\"\n%s" % [went, _said()]).is_between(6.7, 7.05)
+
+
+## A save from before the version holds one number: it is the squad's, the Hero gets nothing of it.
+func test_a_number_kept_from_before_the_version_is_the_squads() -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": [[], ["Wolfborn"]], "start": false})
+	_guard.unit_properties["bounding_roll"] = {"round": _t.main.opr_army_manager.current_round, "in": 2.0, "rule": "Wolfborn"}
+	assert_bool(await _t.start(_guard)).override_failure_message(_said()).is_true()
+	assert_str(_ring(_guard)).contains("Advance 8\"")
+	assert_str(_ring(_seer)).contains("Advance 6\"")
+	assert_float(await _drag("hero", 12.0)).override_failure_message(_said()).is_between(5.7, 6.05)
+
+
+func test_the_log_credits_the_bearer_alone() -> void:
+	await _table("H", {"epoch": OWN_ROLLS, "faction": "wolf_brothers", "own": ROLLING_HERO})
+	await _drag("squad", 3.0)
+	assert_str(_said()).not_contains("move bands widened by Wolfborn")
+	await _drag("hero", 3.0)
+	assert_str(_said()).contains("move bands widened by Wolfborn")

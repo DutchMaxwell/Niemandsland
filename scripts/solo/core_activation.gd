@@ -568,6 +568,10 @@ static func on_move_path(main, gu: GameUnit) -> bool:
 	return is_core_unit(main, gu)
 
 
+## The core that holds the sessions' handles.
+static var _board_core: Object = null
+
+
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
 ## the landing compares against later (`land_late_once_records`); with `at_start`, the last way walked is then that unit's own. The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
@@ -577,6 +581,7 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	if sc == null:
 		return 0
 	var core: Object = sc._core_node_ready()
+	_board_core = core
 	if core != null:   # EPOCH_130_SPEED_FEAT_FAMILY: a person's seat gets no endgame Speed Feat auto-spend on the step doors
 		core.set_human_seats(human_seats(main))
 	var stamp := Callable()
@@ -4682,16 +4687,14 @@ static func _roll_start_inches(main, gu: GameUnit, s: Dictionary) -> void:
 	(s["transcript"][1] as Dictionary)["bounding_in"] = kept["in"]
 
 
-## The inches `gu`'s open activation rolled at its start (`_roll_start_inches`), 0.0 without a roll or an open activation.
-## `ring`: what the player's range rings show, so before the start the best possible roll. Where the members of a joined unit
-## roll for themselves, `gu`'s own.
+## The inches `gu` itself gets of what its unit's open activation rolled at its start (`_roll_start_inches`), 0.0 without a roll
+## or an open activation. The core's answer (`NmlCore.rolled_of`): the table never reads the roll itself.
+## `ring`: what the player's range rings show, so before the start the best possible roll.
 static func rolled_inches(gu: GameUnit, ring := false) -> float:
-	var all: Variant = start_inches(acting(gu))
-	if all is Dictionary:
-		return float(all.get(gu.unit_id, 0.0))
-	if gu == null or not _sessions.has(gu.unit_id):
+	var host := acting(gu)
+	if gu == null or not _sessions.has(host.unit_id):
 		return bounding_worst_reach_in(gu) if ring else 0.0
-	return float(all)
+	return float(_board_core.rolled_of(int(_sessions[host.unit_id]["handle"]), gu.unit_id, start_inches(host)))
 
 
 ## What the core is handed for `gu`'s open activation: one number, or `{unit id: inches}` of each bearer in a joined unit.
@@ -4727,14 +4730,13 @@ static func bands(main, gu: GameUnit, member: GameUnit = null) -> Dictionary:
 	var h := int(_sessions[host.unit_id]["handle"])
 	var a: Dictionary = core.move_allowance(h, part.unit_id) if core != null else {}
 	if not bool(a.get("by_member", false)):
-		if gu != host or a.is_empty():
+		if (gu != host and not host.get_alive_models().is_empty()) or a.is_empty():   # a fallen squad's Hero moves by the core too
 			return {}
 		part = host
 		a = core.move_allowance(h, part.unit_id)
-	var all: Variant = start_inches(host)
-	var more := float(all.get(part.unit_id, 0.0)) if all is Dictionary else float(all)
+	var more := rolled_inches(part)
 	return {"advance": a["advance"] + more, "rush": a["rush"] + more,
-		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, all))}
+		"charge": maxf(a["charge"] + more, core.charge_most(h, part.unit_id, start_inches(host)))}
 
 
 ## Ticket 12 (DRAG-BAND-DIFFICULT): does the core's drop check hold `gu`'s move to the 6" Difficult cap, for the walked

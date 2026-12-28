@@ -5672,11 +5672,12 @@ static func bounding_rule_names(unit: GameUnit) -> Array:
 	var out: Array = []
 	if unit == null:
 		return out
-	if CoreActivation.session_open(unit.unit_id):
-		if not CoreActivation.rolled_any(unit):
+	if CoreActivation.session_open(CoreActivation.acting(unit).unit_id):
+		if CoreActivation.rolled_inches(unit) <= 0.0:
 			return out
-		var rolled := str((unit.unit_properties.get("bounding_roll", {}) as Dictionary).get("rule", ""))
-		if not rolled.is_empty():   # a roll kept by an older save has no name
+		var kept: Dictionary = unit.unit_properties.get("bounding_roll", {})
+		var rolled := "" if kept.get("in") is Dictionary else str(kept.get("rule", ""))
+		if not rolled.is_empty():   # a roll kept by an older save has no name; members' rolls are each their own rules
 			return [rolled]
 	var by := CoreActivation.rules_holder(unit)
 	if RulesRegistry.unit_rule_active(by, "Bounding"):

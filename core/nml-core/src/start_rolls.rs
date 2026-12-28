@@ -57,11 +57,11 @@ fn rolled_as(spec: &PlaceSpec) -> &str {
 }
 
 /// One roll for each rule name of the living members, the squad's first. Where one bearer has the Enhanced form it takes two dice: he
-/// adds both, the others the first. The lines name each bearer, his own rule and his inches.
+/// adds both, the others the first. One line for each roll names its bearers and their inches.
 pub fn roll_each(statics: &[UnitStatic], state: &State, si: usize, rules_epoch: u32, rng: &mut GodotRng) -> (StartInches, Vec<String>) {
     let stat = |u: usize| &statics[state.roster.profile[u]];
     let bearers: Vec<(usize, &PlaceSpec)> = members(state, si, rules_epoch).into_iter().filter_map(|u| Some((u, stat(u).bounding_place.as_ref()?))).collect();
-    let (mut rolled, mut out, mut lines): (Vec<(&str, Vec<i64>)>, _, _) = (Vec::new(), StartInches::default(), Vec::new());
+    let (mut rolled, mut out, mut told): (Vec<(&str, Vec<i64>)>, _, Vec<(&str, Vec<String>)>) = (Vec::new(), StartInches::default(), Vec::new());
     for &(u, spec) in &bearers {
         let name = rolled_as(spec);
         if !rolled.iter().any(|(n, _)| *n == name) {
@@ -71,7 +71,12 @@ pub fn roll_each(statics: &[UnitStatic], state: &State, si: usize, rules_epoch: 
         let faces = rolled.iter().find(|(n, _)| *n == name).map_or(&[][..], |(_, faces)| faces);
         let inches = faces.iter().take(spec.dice.max(1) as usize).sum::<i64>() as f64 + spec.plus;
         out.own.push((state.key(u).to_string(), inches));
-        lines.push(format!("{}: {} +{inches:.0}\" on every move band this activation", spec.name, stat(u).name));
+        let own = if spec.name == name { String::new() } else { format!(" ({})", spec.name) };
+        let who = format!("{}{own} +{inches:.0}\"", stat(u).name);
+        match told.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, all)) => all.push(who),
+            None => told.push((name, vec![who])),
+        }
     }
-    (out, lines)
+    (out, told.into_iter().map(|(name, who)| format!("{name}: {} on every move band this activation", who.join(", "))).collect())
 }
