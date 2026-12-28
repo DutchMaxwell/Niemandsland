@@ -793,7 +793,12 @@ impl Drop {
 
 /// A regiment block's pose on the table: its front edge's centre (world metres) and the tray's Godot yaw.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct BlockPose { pub anchor: [f64; 3], pub facing_rad: f64 }
+pub struct BlockPose {
+    pub anchor: [f64; 3],
+    pub facing_rad: f64,
+    /// The ranks the block was judged with when this walk was accepted; `None` = as deep as its living models stand.
+    pub ranks: Option<u8>,
+}
 
 /// `check_move`'s answer: accepted (with the overrun line when not enforced) or refused.
 #[derive(Debug, Clone, PartialEq)]
@@ -1084,6 +1089,8 @@ pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams
 #[allow(clippy::too_many_arguments)]
 fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     let si = standing_member(state, si, seams).unwrap_or(si); // a joined Hero alone is the unit: its models, its rules
+    let held = crate::regiment::walked(state, si, drop.pose);
+    let state = held.as_ref();
     if let Some(pose) = drop.pose.filter(|_| rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_AOFR_BLOCK_MOVE)) {
         if let Some(b) = crate::regiment::block(state, si) {
             return check_block_move(statics, state, si, seams, terrain, drop, (&b, pose, drop.mode), enforce, slack_in);

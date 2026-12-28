@@ -112,3 +112,25 @@ def test_a_recorded_regiment_block_move_replays_its_new_pose():
     assert new_plain["positions"] != old_plain["positions"]
     round_trip = core.state_of(nxt.plain()).plain()["units"]["block"]
     assert [round_trip.get(k) for k in KEYS] == [new_plain.get(k) for k in KEYS]
+
+
+def test_a_placed_pose_names_the_ranks_its_walk_was_judged_with():
+    """AoF: Regiments: a quarter turn and 6" ahead, then the rear rank dies to the walk's Dangerous test."""
+    core, plain = _block_plain(201)
+    cell, ahead = 0.032, 6 * 0.0254
+    block = plain["units"]["block"]
+    front = block["positions"][:5]
+    block.update(alive=5, wounds=[1] * 5, radii=[0.016] * 5, positions=front)
+    state = core.state_of(plain)
+    # walked two ranks deep: from the centre (0, 0) to (ahead, 0), turned to face +x
+    at = [[ahead + z, 0.0, -x] for x, _, z in front]
+    pose = {"anchor": [ahead + cell, 0.0, 0.0], "facing": 1.5707963267948966}
+
+    def step(extra):
+        transcript = [{"t": "begin"}, {"t": "paid", "start": True, "dangerous": True},
+                      {"t": "placed", "positions": at, "trails": [], "pose": dict(pose, **extra)},
+                      {"t": "intent", "kind": nml_core.ADVANCE}]
+        return core.step_activation(state, "block", transcript, True)
+
+    assert step({})["step"] == "refused"
+    assert step({"ranks": 2})["step"] == "done"

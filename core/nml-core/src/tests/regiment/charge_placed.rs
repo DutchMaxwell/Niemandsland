@@ -19,7 +19,7 @@ use crate::IN2M;
 const FRONT_Z: f64 = 2.0 * BASE_M;
 
 /// A target of ten, five wide, at the centre facing +z, and a charger of `m` models `files` wide at `at` inches facing `deg`.
-fn duel(m: usize, files: u8, at: [f64; 2], deg: f64) -> State {
+pub(super) fn duel(m: usize, files: u8, at: [f64; 2], deg: f64) -> State {
     let mut st = facing_off(10, m, files, at, deg);
     let keys = st.roster.keys.clone();
     st.roster = std::rc::Rc::new(crate::state::Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0; 4] });
@@ -58,7 +58,7 @@ fn charge_rolled(st: &State, terrain: &Terrain, to: Option<([f64; 2], f64)>, rol
         let yaw: f64 = deg.to_radians();
         let at = check(st, 0, "Block", Pose { centre: [x, 0.0, z], facing_rad: yaw }, Mode::Charge, 40.0).map_or_else(|_| placed(st, [x, z], deg), |mv| mv.placed);
         let half = crate::regiment::block(st, 0).expect("a block").half_extents[1];
-        let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw };
+        let pose = BlockPose { anchor: [x + yaw.sin() * half, 0.0, z + yaw.cos() * half], facing_rad: yaw, ranks: None };
         inputs.push(Input::Placed { at, trails: vec![], pose: Some(pose) });
     }
     inputs.push(Input::Intent { kind: CHARGE, shoot: None, charge: Some(target), split: None, no_step: true, no_defender_step: true, teleport: None });

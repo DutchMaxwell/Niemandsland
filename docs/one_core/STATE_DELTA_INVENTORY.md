@@ -81,6 +81,7 @@ same commit as the struct change.
 | `bearers` | battle_sim.gd `_model_kit` (`auras` and `carries` of a `kits` entry) | no | no | no (capture input) |
 | `carried_rules` | battle_sim.gd `capture` (`AuraPicks.carried_entry`) | no | no | no (capture input) |
 | `regiment` | battle_sim.gd:407 (AoF: Regiments tray yaw, front-edge anchor, frontage, starting models) | no | no | no (capture input; no activation writer yet) |
+| `walk_ranks` | not captured (set from a placed pose while the walk is judged) | no | no | no (cleared when the walk has landed) |
 | `mods` | battle_sim.gd:2119 | no | no | no (capture input) |
 | `mods_base` | battle_sim.gd:2122 | no | no | no (capture input) |
 | `attached` | battle_sim.gd:2100 | no | no | no (structural input) |
