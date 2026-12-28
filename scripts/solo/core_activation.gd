@@ -5093,7 +5093,9 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 	var said: bool = named and s.get("overrun", false)
 	s.erase("pick_line")
 	var before: Array = s.get("said_drop", [])   # a line a drop said is not said again, by a further drag or by the step
-	s["said_drop"] = lines.map(func(l: Dictionary) -> String: return str(l["text"]))
+	# the naming says the overrun alone: what it keeps quiet (how the charge ends) is left for the step to say
+	s["said_drop"] = lines.filter(func(l: Dictionary) -> bool: return not named or str(l["rule"]) == "move_overrun" or str(l["text"]) in before) \
+		.map(func(l: Dictionary) -> String: return str(l["text"]))
 	for line in lines:
 		var rule := str(line["rule"])
 		if rule == "move_overrun": s["overrun"] = true
@@ -5112,6 +5114,13 @@ static func charge_target_refusal(main, gu: GameUnit, target: GameUnit) -> Strin
 		"positions": PackedVector3Array(drops[-1]["positions"]), "target": target.unit_id}, true))
 	if bool(r.get("ok", false)): _say_drop(main, s, r["lines"], true)
 	return str(r.get("reason", ""))
+
+
+## AoF: Regiments v3.6.1, Charge Moves: a block with no way into contact may still declare its charge and ends short, so a
+## player's block that has placed its drop may name a target beyond the engage distance; `charge_target_refusal` answers.
+static func may_name_short(gu: GameUnit) -> bool:
+	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_AOFR_CHARGE_ALIGN and _regiment_of(gu) != null \
+		and (_sessions.get(gu.unit_id, {}).get("transcript", []) as Array).any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed")
 
 
 ## Step 66 (MOVE_GAPS 5): per alive model of `gu` (get_alive_models() order) the path it walked this activation, as the
