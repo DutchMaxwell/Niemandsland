@@ -866,6 +866,8 @@ func _ready() -> void:
 	opr_army_manager.armies_cleared.connect(_solo_drop_ai_queues)
 	opr_army_manager.armies_cleared.connect(_solo_drop_mission_state.bind("the table was cleared"))   # …nor its mission
 	opr_army_manager.armies_cleared.connect(func() -> void: _solo_game_finished = false; _copy_only = false)   # …nor its result (a guest's clear too)
+	# A round played on by hand ends the old result, at both tables and before the round autosave (connected below).
+	opr_army_manager.round_advanced.connect(func(_round: int) -> void: _solo_game_finished = false)
 	opr_army_manager.armies_cleared.connect(_refresh_cited_hints)
 
 	# Set army_manager reference on SaveManager for GameUnit serialization
@@ -1045,6 +1047,7 @@ func _ready() -> void:
 	save_manager.coop_table_setter = _adopt_saved_coop_table
 	save_manager.solo_mission_id_getter = func() -> String: return _solo_mission_id
 	save_manager.roll_off_getter = roll_off_result
+	save_manager.match_over_getter = func() -> String: return _match_words if _solo_game_finished else ""
 	save_manager.table_turn_getter = func() -> Array:
 		return [] if not solo_ai_slots.is_empty() else (_hotseat_turn if _hotseat_turn != null else TwoHumanTurn.new()).to_save()
 	save_manager.solo_mission_id_setter = func(mission_id: String) -> void: _solo_mission_id = mission_id
@@ -3480,6 +3483,7 @@ func _on_left_as_guest() -> void:
 	var start: Dictionary = save_manager.activation_start
 	var unit: String = save_manager.activation_unit
 	object_manager.end_held_input()
+	if not _solo_game_finished: _match_words = ""   # the copy carries no result of an earlier battle
 	_copy_only = true
 	_stop_play()
 	radial_menu_controller.close_dialogs()
@@ -17292,6 +17296,7 @@ func _on_load_replacing_table(table_gone := true) -> void:
 		_board_vote.forget()   # and a late yes must lay no board over the new one,
 		_cancel_rules_proposal()   # nor switch it to Automatic,
 		get_tree().call_group(&"table_question", "queue_free")   # neither from here nor from the card the other table opened
+		if is_instance_valid(_result_panel): _result_panel.free()   # the old table's result
 
 
 ## The replaced table's mission choices go without their answers, and with them the relic clock and the autosave that
@@ -17358,6 +17363,10 @@ func _on_load_completed(object_count: int) -> void:
 	var playing := solo_ai_slots.size() == 1 and opr_army_manager.game_phase == OPRArmyManager.GamePhase.PLAYING
 	_solo_rebind_ai_reserves_after_load(reply != null or playing)
 	_refresh_solo_panel()   # step 17: a fresh-process load leaves armies[] empty; the trays carry the seats
+	if not save_manager.match_over.is_empty():   # the file of a finished battle: over again, after the seats and their controller stand
+		if not solo_ai_slots.is_empty():
+			_ensure_solo_controller()   # a new one would clear the result
+		_finish_match_once(save_manager.match_over)
 
 	# An unmarked save can already be past "keep waiting". Consume the checkpoint before
 	# any sync or await so a second load notification cannot roll the same reserves again.
@@ -17574,7 +17583,7 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 			and (payload as Dictionary).get("slots") is Array \
 			and _from_peer == 1 and not _turn_is_host():
 		var p := payload as Dictionary
-		_rpc_sync_ai_slots(p["slots"], p.get("coop"), bool(p.get("drop_mission", false)))
+		_rpc_sync_ai_slots(p["slots"], p.get("coop"), bool(p.get("drop_mission", false)), bool(p.get("over", true)))
 	elif type == "ask_ai_seat" and payload is Dictionary:
 		var p := payload as Dictionary
 		if _from_peer > 1 and _is_host_online():
@@ -17767,7 +17776,7 @@ func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
 	if not _is_host_online():
 		return
 	_reset_ready_on_seat_change()
-	var payload := {"slots": ai_slots_sync_payload(solo_ai_slots), "coop": solo_coop_table}
+	var payload := {"slots": ai_slots_sync_payload(solo_ai_slots), "coop": solo_coop_table, "over": _solo_game_finished}
 	if drop_mission:
 		payload["drop_mission"] = true
 	network_manager.send_command("sync_ai_slots", payload, 0)
@@ -17775,8 +17784,11 @@ func _solo_broadcast_ai_slots(drop_mission: bool = false) -> void:
 
 ## Receive path (command channel, below @rpc — see _rpc_sync_game_state for the convention).
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, drop_mission: bool = false) -> void:
+func _rpc_sync_ai_slots(slots: Array, coop: Variant = null, drop_mission: bool = false, over := true) -> void:
 	apply_ai_slots_sync(solo_ai_slots, slots)
+	if not over and _solo_game_finished:   # the host's table goes on; a result still comes with its own message
+		_solo_game_finished = false
+		_update_round_button()
 	if coop is bool:
 		solo_coop_table = bool(coop) and not solo_ai_slots.is_empty()
 	elif solo_ai_slots.is_empty():
@@ -17847,6 +17859,8 @@ func _sync_loaded_state_to_clients(round_starts := false) -> void:
 	state["roll_off"] = roll_off_result()
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)   # as at a join: the file names its own computer seats
 	state["coop_table"] = solo_coop_table
+	if _solo_game_finished:   # as at a join
+		state["match_over"] = _match_words
 	network_manager.send_command("sync_game_state", {"state": state}, 0)
 	if _online_turn_room():
 		network_manager.send_command("restore_rules_automation", {}, 0)   # as at a rejoin
@@ -18082,7 +18096,7 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	if arrival == _states_arrived:   # a newer state waits or builds: written before this way back, so that one ends with it
 		CoreActivation.restart_cut(self)
 		network_manager.send_command("table_stands", {"attempt": state.get("attempt", 0)}, 1)
-	if state.has("match_over"):   # the match ended while this guest was away
+	if not str(state.get("match_over", "")).is_empty():   # the match ended while this guest was away, or with the file the host loaded
 		_finish_match_once(str(state["match_over"]))
 
 
