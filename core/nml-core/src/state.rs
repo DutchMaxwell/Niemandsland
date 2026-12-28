@@ -729,9 +729,9 @@ pub struct State {
     /// activation; `delta_of` reads unspent entries into `beat_buffs_left` (deriving duration from `once` / `game`).
     /// Cleared at activation start and not serialised (same shape as `cast_buffs`).
     pub beat_buffs: Vec<(usize, crate::mods::LiveMod, bool)>,
-    /// Unit index whose Teleport / Ethereal reposition executed in this activation (`sim::teleport_beat`).
-    /// Cleared to `None` at activation start and not serialised (`plain_of` ignores it, same lifecycle as `beat_buffs`).
-    pub beat_teleported: Option<usize>,
+    /// Whose Teleport / Ethereal reposition executed in this activation (`sim::teleport_beat`): each member it placed, or the unit placed
+    /// as a whole. Cleared at activation start and not serialised (`plain_of` ignores it, same lifecycle as `beat_buffs`).
+    pub beat_teleported: Vec<usize>,
     /// The lent rules (unit, record, offered by this activation) for the move after a volley that the core leaves to its player
     /// (`lent::offer`): the drag is judged by the unit's rules, so they stay as long as a printed rule allows it. The offer ends
     /// with that drag (the table's), when the unit starts again (`lent::end_offers`) and with the round. Not serialised.

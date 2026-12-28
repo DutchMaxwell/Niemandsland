@@ -614,7 +614,8 @@ func _on_import() -> void:
 	hide()
 	_reset_dialog()
 	if import_to_table.is_valid():
-		await import_to_table.call(army, player_id, ai_controlled)
+		if not await import_to_table.call(army, player_id, ai_controlled):
+			return
 		if army_manager.armies.get(player_id) != army:
 			return
 	RecentArmyLists.remember(entry, recent_path)

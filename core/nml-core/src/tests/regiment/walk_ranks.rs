@@ -69,7 +69,7 @@ fn walk(hero: Option<f64>, legs: &[(f64, f64)], lost: usize, made: f64, ranks: O
     let pose = BlockPose { anchor, facing_rad: facing, ranks };
     let statics = vec![crate::unit::UnitStatic { name: "Block".into(), ..Default::default() }; 4];
     let seams = crate::plan::table_step_seams(crate::io::Seams { rules_epoch: MOVE, tray_exact: true, hero_attach: true, ..Default::default() });
-    let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
+    let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() };
     let inputs = [Input::Begin, paid, Input::Placed { at, trails: vec![], pose: Some(pose), free: false },
         Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     step_activation(&statics, &st, "a", &crate::mv::step::tests::board(vec![]), seams, &inputs, true)
@@ -160,7 +160,7 @@ fn drop_and_charge(st: State, b: crate::regiment::Block, end: crate::regiment::B
     // from this epoch the block also steps back as one after the melee
     let epoch = crate::acts::PENDING_EPOCH_AOFR_RIGID_SEPARATION;
     let seams = crate::plan::table_step_seams(crate::io::Seams { rules_epoch: epoch, tray_exact: true, hero_attach: true, ..Default::default() });
-    let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 };
+    let paid = Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() };
     let target = Some(st.roster.keys[1].clone());
     let mut inputs = vec![Input::Begin, paid, Input::Placed { at, trails: vec![], pose: Some(pose), free: false },
         Input::Intent { kind: crate::sim::CHARGE, shoot: None, charge: target, split: None, no_step: true, no_defender_step: true, teleport: None }];

@@ -282,7 +282,7 @@ use super::*;
         let drive = |paid_beats: bool, answer: &str| {
             let mut t = vec![Input::Begin];
             if paid_beats {
-                t.push(Input::Paid { start: false, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0 });
+                t.push(Input::Paid { start: false, dangerous: false, beats: true, surprise: false, pre_melee: [0, 0], wounds_start: None, bounding_in: 0.0.into() });
             }
             t.push(Input::Choice { id: "reckless_piercing:a".into(), option: answer.into() });
             t.push(Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None });
