@@ -206,9 +206,12 @@ func _logged(part: String) -> bool:
 	return false
 
 
+func _transcript_for(guards: GameUnit) -> Array:
+	return CoreActivation._sessions[guards.unit_id]["transcript"]
+
+
 func _placements_for(guards: GameUnit) -> Array:
-	var tape: Array = CoreActivation._sessions[guards.unit_id]["transcript"]
-	return tape.filter(func(e: Dictionary) -> bool: return e.t == "placed")
+	return _transcript_for(guards).filter(func(e: Dictionary) -> bool: return e.t == "placed")
 
 
 func test_close_after_the_regiment_tray_was_freed() -> void:
@@ -878,6 +881,27 @@ func test_charge_sideways_says_how_to_turn() -> void:
 	assert_bool(_logged("Charge moves ahead only. Turn with R first")).is_true()
 
 
+func test_first_charge_refuses_a_displaced_start() -> void:
+	var blocks := await _on_table(8.0, ObjectManager.MovementCap.CHARGE, 222)
+	var tray := blocks[0]
+	var guards := UnitUtils.get_game_unit(tray)
+	var enemy := UnitUtils.get_game_unit(blocks[1])
+	var tape := _transcript_for(guards).duplicate(true)
+	var charges := CoreActivation.human_charges
+	assert_array(_placements_for(guards)).is_empty()
+	assert_str(SoloHarness.target_check(_main, guards, enemy, true)).is_empty()
+	var moved := tray.global_transform.translated(-tray.facing_dir() * (2.0 * INCH_M))
+	_main.network_manager.sync_regiment_pose(guards.unit_id, moved.origin, tray.rotation.y, tray.member_offsets())
+	_main.solo_begin_targeting(guards, true)
+	assert_bool(await SoloHarness.click_target(_main, enemy)).is_true()
+	assert_bool(_logged("The table has changed. Put the unit back")).is_true()
+	_same(tray, moved)
+	assert_int(CoreActivation.human_charges).is_equal(charges)
+	assert_bool(CoreActivation.session_open(guards.unit_id)).is_true()
+	if CoreActivation.session_open(guards.unit_id):
+		assert_array(_transcript_for(guards)).is_equal(tape)
+
+
 func _during_walk(action: String, blocks: Array[RegimentTray], before: Transform3D) -> void:
 	var tray := blocks[0]
 	var guards := UnitUtils.get_game_unit(tray)
@@ -899,6 +923,8 @@ func _during_walk(action: String, blocks: Array[RegimentTray], before: Transform
 			)
 		"removed":
 			_main.radial_menu_controller.delete_objects([blocks[1]])
+		"above":
+			blocks[1].global_position.y += 5.0 * INCH_M
 		"target":
 			blocks[1].global_position += tray.facing_dir() * INCH_M
 		"closed":
@@ -917,6 +943,7 @@ func _interrupt_walk(action: String, restart := false) -> void:
 		assert_str(_main.undo_manager.undo_for(peer)).starts_with("Rotate")
 		assert_bool(_main.undo_manager.can_redo_for(peer)).is_true()
 	var original := blocks[1].global_transform
+	var tape := _transcript_for(guards).duplicate(true)
 	var before := tray.global_transform
 	var charges := CoreActivation.human_charges
 	SoloHarness.instant(_main, false)
@@ -930,6 +957,13 @@ func _interrupt_walk(action: String, restart := false) -> void:
 		if action == "pose":
 			before.origin.x += INCH_M
 		_same(tray, before)
+		if action == "above":
+			assert_bool(_logged("The table has changed. Press End")).is_true()
+			_same(blocks[1], original.translated(Vector3.UP * (5.0 * INCH_M)))
+			assert_bool(CoreActivation.session_open(guards.unit_id)).is_true()
+			if CoreActivation.session_open(guards.unit_id):
+				assert_array(_transcript_for(guards)).is_equal(tape)
+			return
 		if action == "closed":
 			assert_bool(_logged("The table has changed.")).is_false()
 			return
@@ -997,6 +1031,10 @@ func test_glide_yields_to_an_incoming_pose() -> void:
 
 func test_glide_returns_when_the_enemy_is_removed() -> void:
 	await _interrupt_walk("removed")
+
+
+func test_glide_returns_when_the_enemy_rises() -> void:
+	await _interrupt_walk("above")
 
 
 func test_glide_returns_when_the_enemy_moves() -> void:

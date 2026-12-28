@@ -5155,6 +5155,10 @@ static func _say_drop(main, s: Dictionary, lines: Array, named := false) -> void
 static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, walk: Dictionary, landing := false) -> Dictionary:
 	var last: Variant = _drop_snapshot(s, -1).row
 	if not landing and last != null and _block_drop_pose(main, gu) != last.pose: return _table_changed(gu)
+	if not landing and last == null and not s.start_trays.any(func(row: Array) -> bool:
+		return row[0] == s.block_tray and row[1].is_equal_approx(s.block_tray.global_position) \
+			and is_zero_approx(angle_difference(row[2], s.block_tray.rotation.y))
+	): return _table_changed(gu)
 	var core: Object = main.solo_controller._core_node_ready()
 	var fresh := capture_sc(main.solo_controller, func(plain: Dictionary) -> void:
 		if not landing and last == null: return
@@ -5169,6 +5173,7 @@ static func _charge_change(main, gu: GameUnit, target: GameUnit, s: Dictionary, 
 	# A different approach or alignment is not the walk that was offered.
 	for field in ["ok", "reason", "accepted", "pose", "target_pose"]:
 		if walk.get(field) != current.get(field): return _table_changed(gu, false)
+	if landing and melee_verdict(gu, target).reason == "above": return _table_changed(gu, false)
 	return {}
 
 
