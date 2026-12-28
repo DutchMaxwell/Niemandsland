@@ -20,11 +20,12 @@ impl From<f64> for StartInches {
 
 impl StartInches {
     /// The inches of the member `u` of the unit `si`. One number is the roll of `si` itself: where the members roll for themselves nobody
-    /// else has a part in it.
+    /// else has a part in it. Where they do not, by the epoch or by the game, a key says nothing; a Hero whose squad falls after the roll keeps his.
     pub fn of(&self, state: &State, si: usize, u: usize, rules_epoch: u32) -> f64 {
-        let own = |(k, inches): &(String, f64)| (k == state.key(u)).then_some(*inches);
-        let none = !self.own.is_empty() || (u != si && asks_each(state, si, rules_epoch));
-        self.own.iter().find_map(own).unwrap_or(if none { 0.0 } else { self.unit }).max(0.0)
+        let keyed = !self.own.is_empty() && rule_on(rules_epoch, PENDING_EPOCH_JOINED_EXTRA_MOVES) && matches!(state.profile(si).game_system.as_str(), "gf" | "aof");
+        let who = state.key(crate::sim::rules_member(state, u, rules_epoch));
+        let own = self.own.iter().find(|(k, _)| keyed && k == who).map(|(_, inches)| *inches);
+        own.unwrap_or(if keyed || (u != si && asks_each(state, si, rules_epoch)) { 0.0 } else { self.unit }).max(0.0)
     }
 
     /// The same inches as the rolls of a recorded act.
@@ -35,15 +36,15 @@ impl StartInches {
     }
 
     pub fn is_none(&self) -> bool { self.unit == 0.0 && self.own.is_empty() }
-
-    /// The largest roll of them.
-    pub(crate) fn most(&self) -> f64 { self.own.iter().map(|(_, inches)| *inches).fold(self.unit, f64::max) }
 }
 
 /// Does each member of `si`'s unit roll for himself?
 pub(crate) fn asks_each(state: &State, si: usize, rules_epoch: u32) -> bool {
     rule_on(rules_epoch, PENDING_EPOCH_JOINED_EXTRA_MOVES) && by_member(state, si, rules_epoch)
 }
+
+/// The name under which a unit rolls its inches, for the lines that name the roll later.
+pub(crate) fn rule_of(us: &UnitStatic) -> &str { us.bounding_place.as_ref().map_or("Bounding", |s| s.name.as_str()) }
 
 /// The rule a name of the family is rolled for: an Enhanced form lengthens the roll of the rule it enhances.
 fn rolled_as(spec: &PlaceSpec) -> &str {

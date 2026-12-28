@@ -36,8 +36,8 @@ pub(crate) fn walked_each(state: &State, u: usize, drop: &Drop, seams: Seams, te
 pub(super) enum Way {
     /// Nothing walked, or no roll to read it against: the two ends speak (`effective_kind`).
     Unmeasured,
-    /// Inside the roll: the unit keeps its Hold and has moved.
-    Stepped(f64),
+    /// Inside the roll: the unit keeps its Hold and has moved; the member that went furthest, and how far.
+    Stepped(usize, f64),
     /// Past the roll: the declared move, also when it ends where it started.
     Over,
 }
@@ -45,11 +45,12 @@ pub(super) enum Way {
 pub(super) fn way(state: &State, u: usize, declared: i64, t: &[Input], seams: Seams, terrain: &Terrain) -> Way {
     let rolled = t.iter().find_map(|x| match x { Input::Paid { bounding_in, .. } => Some(bounding_in.clone()), _ => None }).unwrap_or_default();
     let placed = t.iter().rev().find_map(|x| match x { Input::Placed { at, trails, pose, .. } => Some((at, trails, *pose)), _ => None });
-    let Some((placed, trails, pose)) = placed.filter(|_| within_roll(declared, 0.0, rolled.most(), seams.rules_epoch)) else { return Way::Unmeasured };
+    let inside = |&(who, inches): &(usize, f64)| within_roll(declared, inches, rolled.of(state, u, who, seams.rules_epoch), seams.rules_epoch);
+    let anybody = crate::model_allowance::members(state, u, seams.rules_epoch).into_iter().any(|m| inside(&(m, 0.0)));
+    let Some((placed, trails, pose)) = placed.filter(|_| anybody) else { return Way::Unmeasured };
     let drop = Drop { mode: declared, placed: placed.clone(), trails: trails.clone(), pose, ..Default::default() };
     let Some(walked) = walked_each(state, u, &drop, seams, terrain) else { return Way::Over };
-    let most = walked.iter().map(|w| w.1).fold(0.0, f64::max);
+    let (far, most) = walked.iter().copied().fold((u, 0.0), |a, b| if b.1 > a.1 { b } else { a });
     // each model inside the roll of its own member; who rolled nothing has stood
-    let inside = |&(who, inches): &(usize, f64)| inches <= DROP_FLOOR_IN || within_roll(declared, inches, rolled.of(state, u, who, seams.rules_epoch), seams.rules_epoch);
-    if most <= DROP_FLOOR_IN { Way::Unmeasured } else if walked.iter().all(inside) { Way::Stepped(most) } else { Way::Over }
+    if most <= DROP_FLOOR_IN { Way::Unmeasured } else if walked.iter().all(|w| w.1 <= DROP_FLOOR_IN || inside(w)) { Way::Stepped(far, most) } else { Way::Over }
 }
