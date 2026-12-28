@@ -19493,9 +19493,9 @@ func _deployment_gate_refuses_start() -> bool:
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.GENERAL, "Start refused — %s." % "; ".join(stuck), false)
 			return true
-		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
-			var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
-			_table_warn_deployment(own)
+		var own: Array = opr_army_manager.get_game_units_for_player(slot) if slot >= 0 else opr_army_manager.get_all_game_units()
+		_table_warn_deployment(own)
+		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online) also settles Vanguard at the gate
 			_vanguard.settle(own)
 		_set_aside_offtable_ambush(true)   # before Re-Deployment: a set-aside unit is no candidate (3.6.1)
 		# the books' Re-Deployment is answered before the game starts (the engine's tables): two humans at one screen or online,
@@ -19774,7 +19774,7 @@ func _table_warn_deployment(units: Array) -> void:
 	for u in units:
 		var gu := u as GameUnit
 		if gu == null or gu.get_alive_count() <= 0 or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
-				or SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, _table_rect()):
+				or bool(gu.unit_properties.get("mission_reserve", false)) or _unit_is_off_table(gu, _table_rect()):
 			continue
 		var why := _vanguard.verdict(gu, table_deploy_break(gu))
 		if not why.is_empty():
