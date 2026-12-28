@@ -257,7 +257,7 @@ func test_changing_ai_seat_during_deployment_resets_stale_ready_votes() -> void:
 
 	_make(hmain, 1, "Host Squad", 0.0)
 	_make(gmain, 2, "Guest Squad", 0.0)
-	var p3_u := _make(hmain, 3, "P3 Unit", 0.0)
+	var p3_u := _make(hmain, 3, "P3 Unit", 8.0)
 
 	# Both peers have already imported armies (host #3, guest #7) and host has an in-flight stream #4.
 	hnet._my_army = 3
