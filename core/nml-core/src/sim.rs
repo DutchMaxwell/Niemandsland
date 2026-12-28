@@ -307,6 +307,18 @@ pub(crate) fn morale_root(state: &State, i: usize, seams: Seams) -> usize {
     }
 }
 
+/// The name a morale line shows for unit `i`: below `PENDING_EPOCH_LONE_HERO_MORALE_NAME` the unit's host
+/// (`morale_root`), from there the member that still stands (GF and AoF Core Rules v3.6.1 p. 2, Hero).
+fn morale_line_name<'a>(statics: &'a [UnitStatic], state: &State, i: usize, seams: Seams) -> &'a str {
+    let root = morale_root(state, i, seams);
+    let named = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_LONE_HERO_MORALE_NAME) {
+        standing_member(state, root, seams).unwrap_or(root)
+    } else {
+        root
+    };
+    &statics[state.roster.profile[named]].name
+}
+
 /// G4R4 C-GRANTED-RANGE (`EPOCH_73_V36`, empty `reach_grants` below it) + CC-8b (`LiveMod.range_in`): the shooting reach
 /// bonus a LIVE grant ("Lust Boon" hands out Enhanced Lustbound, +8") or range spell ("Battle Rune" +6") adds on member
 /// `mi`, with the rule/spell name. A `range_in` spell stacks on top of the Royal Legion bonus (table: `spell_in + alias_in`).
@@ -4364,7 +4376,7 @@ fn control_morale_passed(
     );
     spend_lent_morale(statics, next, ti, !next.shaken[ti], &ctx, &rolled);
     let self_wounds = shot.absorb(rolled);
-    let shown = &statics[next.roster.profile[morale_root(next, ti, seams)]].name;
+    let shown = morale_line_name(statics, next, ti, seams);
     if source.on_target {
         tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: next.player[ti], detail: None,
             text: if outcome == Morale::Passed { format!("{shown} passes morale") } else { format!("{shown} fails morale — Shaken") } });
@@ -7366,6 +7378,7 @@ pub(crate) fn shooting_morale_trigger(
 pub(crate) fn shooting_morale_line(
     state: &State, statics: &[UnitStatic], seams: Seams, us: &UnitStatic, ti: usize, alive_before: i64, wounds_before: i64,
 ) -> Option<String> {
+    let shown = morale_line_name(statics, state, ti, seams);
     let root = morale_root(state, ti, seams);
     let (ti, us) = if root == ti { (ti, us) } else { (root, &statics[state.roster.profile[root]]) };
     let now = morale_wounds_left(state, ti, seams);
@@ -7380,11 +7393,11 @@ pub(crate) fn shooting_morale_line(
     if total == 1 {
         let start = us.wounds_max.first().copied().unwrap_or(0);
         return (alive > 0 && at_or_below_half(now, start))
-            .then(|| format!("{} is at half its tough value or less ({now}/{start}) — morale test ({CITE})", us.name));
+            .then(|| format!("{shown} is at half its tough value or less ({now}/{start}) — morale test ({CITE})"));
     }
     (rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES) && alive > 0 && at_or_below_half(alive, total)
         && !should_test_shooting_morale(alive_before, alive, total))
-        .then(|| format!("{} takes wounds at half strength or less ({alive}/{total} models) — morale test ({CITE})", us.name))
+        .then(|| format!("{shown} takes wounds at half strength or less ({alive}/{total} models) — morale test ({CITE})"))
 }
 
 /// The Scourge note `scourge_morale_trigger` pushed to the recorded log, on the tray (`say_scourge` uses the same words as the table).
@@ -7404,7 +7417,7 @@ fn scourge_morale_trigger(
     let real = shooting_morale_trigger(state, statics, seams, us, ti, alive_before, wounds_before);
     if real && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && morale_alive(state, ti, seams) == alive_before {
         // Rules-must-log (G4R3 F-MORALE-CHAIN): no model fell, so the unit's wounds called the test (A2).
-        let unit = &statics[state.roster.profile[morale_root(state, ti, seams)]].name;
+        let unit = morale_line_name(statics, state, ti, seams);
         log.push(format!("Morale: {unit} takes wounds at half strength or less — morale test"));
     }
     if phantom <= 0 || state.alive[ti] <= 0 || !rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
@@ -12055,7 +12068,7 @@ fn live_morale_ctx(
     let rolls = !shaken;
     // A lone hero's test is its host's in the table's log: the lines name the host, whose joined heroes lend the Quality.
     let root = morale_root(state, i, seams);
-    let shown = &statics[state.roster.profile[root]].name;
+    let shown = morale_line_name(statics, state, i, seams);
     if use_hero && rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) && seams.hero_attach {
         ctx.quality = morale_quality(statics, state, i, seams);
     }
@@ -12071,7 +12084,15 @@ fn live_morale_ctx(
         lender = None;
     }
     if let (true, Some((h, quality))) = (rolls, lender) {
-        say_rule(tray, "morale", state.player[i], || format!("Hero {} tests on behalf of {shown} (Q{quality}+)", statics[state.roster.profile[h]].name));
+        let hero = &statics[state.roster.profile[h]].name;
+        let text = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_LONE_HERO_MORALE_NAME)
+            && standing_member(state, root, seams) == Some(h)
+        {
+            format!("Hero {hero} takes the morale test (Q{quality}+)")
+        } else {
+            format!("Hero {hero} tests on behalf of {shown} (Q{quality}+)")
+        };
+        say_rule(tray, "morale", state.player[i], || text);
     }
     if rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) {
         ctx.fearless = morale_fearless(statics, state, i, seams);
@@ -12125,7 +12146,7 @@ fn drop_banner_for_cause(
 ) -> i64 {
     if !rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) || shaken { return 0; }
     let us = &statics[state.roster.profile[i]];
-    let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name; // a lone hero's test is its host's
+    let shown = morale_line_name(statics, state, i, seams); // a lone hero's test is its host's
     let banner = ((state.morale_bonus[i] - us.ctx.morale_rating).max(0) - banner_gone(statics, state, i, seams)).max(0);
     // Army books 3.6.1 (EPOCH_110_EDITION_361): the Valiant family's +1 holds on any Morale Test while the unit has not
     // activated and moved this round (no shot / charge gap, no cause qualifier). Its share is decided here; the rest of the
@@ -12289,7 +12310,7 @@ fn command_banner(
     }
     let banner = |u: usize| command_rule(state, u, "Banner", seams.rules_epoch);
     let bearer_dead = |u: usize| bearer_dead(state, u);
-    let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
+    let shown = morale_line_name(statics, state, i, seams);
     if cause.is_some() {
         return 0; // a test no shooting or melee caused gets no Banner at all (`drop_banner_for_cause` took it out)
     }
@@ -12341,7 +12362,7 @@ fn say_morale_bonus(
         return;
     }
     let us = &statics[state.roster.profile[i]];
-    let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
+    let shown = morale_line_name(statics, state, i, seams);
     if unit_shaken(state, i, seams) {
         return; // a Shaken unit rolls no die and the table writes no bonus line (its "already Shaken" line is the caller's)
     }
@@ -12468,7 +12489,7 @@ pub(crate) fn tray_morale_step(
     }
     let us = &statics[state.roster.profile[i]];
     // The table's test is about the unit that was aimed at: a lone hero's lines and die labels name its host.
-    let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
+    let shown = morale_line_name(statics, state, i, seams);
     let shaken = if standalone && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && state.alive[i] <= 0 && seams.hero_attach {
         state.attached[i].iter().find(|&&h| state.alive[h] > 0).map_or(state.shaken[i], |&h| state.shaken[h])
     } else { unit_shaken(state, i, seams) };
