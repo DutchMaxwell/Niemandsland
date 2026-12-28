@@ -12,7 +12,7 @@ use crate::{state::State, terrain::Obb, IN2M};
 /// fallen) has no side to stand square on: the block keeps its own facing or turns at it, whichever comes closer. `None`:
 /// not such a charge (no model has a way, or the block cannot turn onto such a facing); `Err`: the block can come closer.
 pub(super) fn short_end(state: &State, charger: usize, target: usize, name: &str, band: Band, ground: &Ground, placed: Pose) -> Option<Result<ChargeEnd, String>> {
-    let reach_m = match band { Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) => n * IN2M, Band::Immobile => return None };
+    let reach_m = match band { Band::Normal(n) | Band::Cumbersome(n) | Band::Quick(n) | Band::Stepping(n) => n * IN2M, Band::Immobile => return None };
     let whole: Vec<usize> = std::iter::once(target).chain(state.attached[target].iter().copied()).collect();
     if !one_model_has_a_way(state, charger, &whole, reach_m, ground) {
         return None;

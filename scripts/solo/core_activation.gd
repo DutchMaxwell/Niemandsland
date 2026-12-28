@@ -6643,12 +6643,12 @@ static func ask_move(sc: SoloController, h: int, unit: GameUnit, kind: int, goal
 
 
 ## The door's charge close-in sentence (GF / AoF 3.6 Charge Moves), worded as the melee's close-in line: for a charge
-## that closes in and ends before the melee. Empty when `closed` <= 0.
-static func charge_close_in_line(who: String, closed: int) -> String:
+## that closes in and ends before the melee; `band_in`: how far the charge might go. Empty when `closed` <= 0.
+static func charge_close_in_line(who: String, closed: int, band_in: float) -> String:
 	if closed <= 0:
 		return ""
-	return "%s: %d model%s close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)" % [
-		who, closed, "" if closed == 1 else "s"]
+	return "%s: %d model%s close in to base contact, or as close as possible (Charge: up to %.0f\"; Unit Coherency)" % [
+		who, closed, "" if closed == 1 else "s", band_in]
 
 
 ## Lands the core's legal answer `r` for `unit` (see `unit_move`); `record` false writes no `move` decision (the caller's
