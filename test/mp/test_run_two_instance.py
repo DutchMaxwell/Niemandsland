@@ -76,6 +76,10 @@ class RegimentLandingTest(unittest.TestCase):
                         counts[method] = counts.get(method, 0) + (2 if fault == "duplicate" else 1)
                 if fault != case:
                     guest.update(copy.deepcopy(host))
+                if fault == "rounding" and case == "wrapped":
+                    # The same facing can move a member across a rounding boundary.
+                    guest["digest"] = "rounded apart"
+                    guest["members"][0][0] += 0.0001
                 core["checks_ok"] += 1
                 if repair and fault == "late_notice":
                     # The guest's retry has landed before the host's periodic
@@ -103,6 +107,9 @@ class RegimentLandingTest(unittest.TestCase):
 
     def test_delayed_snapshots_match(self):
         self.landing()
+
+    def test_silent_full_turn_with_submillimetre_rounding(self):
+        self.landing("rounding")
 
     def test_notice_snapshot_can_follow_guest_retry(self):
         self.landing("late_notice")

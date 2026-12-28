@@ -1927,10 +1927,12 @@ class Run:
             def same_digest(s: dict) -> bool:
                 return self._unit(s, "host", unit)["digest"] == self._unit(s, "guest", unit)["digest"]
 
-            if (bool(planted_diff) != repair or same_digest(planted) == repair or difference(result)
-                    or not same_digest(result) or delta != expected or noisy or missing
+            # checks_ok also accepts rows_match across a millimetre rounding
+            # boundary. Compare the actual trays independently of that check.
+            if (bool(planted_diff) != repair or difference(result)
+                    or delta != expected or noisy or missing
                     or any(count != 1 for count in updates.values())):
-                raise HarnessFailure(f"{unit} {case} End: planted {planted_diff}, same digest={same_digest(planted)}, "
+                raise HarnessFailure(f"{unit} {case} End: planted {planted_diff}, same digest before={same_digest(planted)} after={same_digest(result)}, "
                                      f"notices/checks/matches {delta}, expected {expected}, updates {updates}\n  {tables(result)}")
             print(f"[mp2] PASS {unit} {case} End: notices/checks/matches {delta}, updates {updates}")
 
