@@ -1155,7 +1155,7 @@ fn check_move_within(statics: &[UnitStatic], state: &State, moved: &State, si: u
 /// A Charge the player put on the table by hand, from `PENDING_EPOCH_PLACED_CHARGE_STEP`: where each model stands, the inches it walked
 /// there and what each member of the unit may go, with Versatile Reach and without (`unpicked`). The step from there into base contact
 /// belongs to the same charge.
-pub(crate) struct PlacedCharge { ends: Vec<[f64; 3]>, used_in: Vec<f64>, difficult: bool, band: ChargeBand, unpicked: ChargeBand }
+pub(crate) struct PlacedCharge { ends: Vec<[f64; 3]>, used_in: Vec<f64>, difficult: bool, pub(crate) band: ChargeBand, unpicked: ChargeBand }
 
 impl PlacedCharge {
     /// `drop` as such a charge at its target. `None` below the epoch, and for a block, whose own end is judged.
