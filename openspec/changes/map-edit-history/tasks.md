@@ -1,7 +1,7 @@
 # Tasks
 
-This change is docs first: its validation proof is `openspec validate --all --strict`, and the tagged Y342 suite
-stays untouched. The four code pull requests below implement the change; each names this change and its task
+This change is docs first: its validation proof is `openspec validate --all --strict`, and the loaded-map suite
+(`test/e2e/e2e_loaded_map_edit_test.gd`) stays untouched. The four code pull requests below implement the change; each names this change and its task
 number and does not tick this list. The last task ticks all, runs the archive and folds the requirement into the
 living spec.
 
