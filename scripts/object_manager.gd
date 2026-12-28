@@ -1957,7 +1957,7 @@ func _send_held(delta: float) -> void:
 func _restore_drag_start(restore_facing: bool) -> void:
 	var restore_batch: Array = []
 	var turned_back: Array = []
-	for obj in _selected_objects:
+	for obj in _drag_start_positions:
 		if not is_instance_valid(obj) or not _drag_start_positions.has(obj):
 			continue
 		obj.global_position = _drag_start_positions[obj]
@@ -2042,6 +2042,7 @@ func _drag_moved_at_all() -> bool:
 func _reset_drag_state() -> void:
 	_release_positions.clear()
 	_is_dragging = false
+	_held_unsent = false
 	_move_broadcast_timer = 0.0
 	_coherency_update_timer = 0.0
 	_drag_start_positions.clear()

@@ -743,6 +743,11 @@ func _army_is_coming(from_peer: int) -> bool:
 	return _table_is_owed or armies_on_their_way.values().has(from_peer)
 
 
+## A guest whose role has just landed and which does not know a table number yet is owed the host's first table.
+func await_first_table() -> void:
+	_set_table_is_owed(not is_host and not table_number.known())
+
+
 ## An army did not come through at this guest, so it plays on another table than the host: it asks for the whole table. Until
 ## that is here, what the others send waits for it and goes with it, the start of the battle included, and input is blocked as
 ## while another player loads.
@@ -1125,8 +1130,10 @@ func broadcast_spawn(object_type: String, pos: Vector3, object_id: int) -> void:
 ## RPC: Spawn a free-placed sandbox terrain piece on remote clients (local already spawned).
 ## The object_id doubles as the cluster scatter seed, so forests/minefields build identically
 ## on every peer; move/rotate then reuse the generic network-id paths.
-@rpc("any_peer", "call_remote", "reliable")
+@rpc("authority", "call_remote", "reliable")
 func spawn_sandbox_terrain_networked(prop_id: String, kind: int, pos_x: float, pos_y: float, pos_z: float, object_id: int) -> void:
+	if _get_sender() > HOST_PEER_ID:
+		return
 	var object_manager = get_node_or_null("/root/Main/ObjectManager")
 	if object_manager:
 		object_manager.spawn_sandbox_terrain(prop_id, kind, Vector3(pos_x, pos_y, pos_z), false, object_id)

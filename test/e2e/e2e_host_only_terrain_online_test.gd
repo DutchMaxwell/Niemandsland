@@ -6,17 +6,21 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const TerrainHost := preload("res://test/support/terrain_host_facade.gd")
+const MapHost := preload("res://test/support/map_host_facade.gd")
 const HOST := 1
 const GUEST := 2
 const LINE := "Only the host edits the map."
 const RUIN := "ruin_small_1f"
 const RUIN_KIND := ObjectManager.SandboxPropKind.RUIN
 const ROOM := ["terrain room", 1]
+const LOAD_SAVE := "user://e2e_host_only_terrain_online_test.nml"
 
 var _t: SkirmishTable
 
 
 func after_test() -> void:
+	if FileAccess.file_exists(LOAD_SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(LOAD_SAVE))
 	if _t != null:
 		_done()
 
@@ -33,6 +37,8 @@ func _boot(seat := "O") -> void:
 	_t = await SkirmishTable.boot(self, seat)
 	if _t.net != null:
 		_t.main.add_child(_t.net)
+		if not _t.net.session_busy_changed.is_connected(_t.main._on_session_busy_changed):
+			_t.net.session_busy_changed.connect(_t.main._on_session_busy_changed)
 	TerrainHost.install(_t.main, _t.net if _t.net != null else _t.real_net())
 
 
@@ -124,6 +130,18 @@ func _frame_args(frame: Dictionary) -> Array:
 	return (frame.get("p", {}) as Dictionary).get("a", [])
 
 
+func _frame_ids(method: String, args: Array) -> Array:
+	var ids: Array = []
+	if method in ["move_objects_batch_networked", "rotate_objects_batch_networked"]:
+		var batch: Array = args[0] if not args.is_empty() and args[0] is Array else []
+		var step := 4 if method == "move_objects_batch_networked" else 2
+		for i in range(0, batch.size(), step):
+			ids.append(int(batch[i]))
+	elif method in ["move_object_networked", "rotate_object_networked"] and not args.is_empty():
+		ids.append(int(args[0]))
+	return ids
+
+
 func _frames_mentioning(net_id: int) -> Array:
 	return _t.net.wire.filter(func(f: Dictionary) -> bool:
 		if str(f.get("t", "")) != "rpc":
@@ -132,12 +150,47 @@ func _frames_mentioning(net_id: int) -> Array:
 		if method not in ["move_objects_batch_networked", "rotate_objects_batch_networked",
 				"move_object_networked", "rotate_object_networked"]:
 			return false
-		for a in _frame_args(f):
-			var vals: Array = a if a is Array else [a]
-			for v in vals:
-				if int(v) == net_id:
-					return true
-		return false)
+		return int(net_id) in _frame_ids(method, _frame_args(f)))
+
+
+func _host_state() -> Dictionary:
+	var state: Dictionary = _t.main.save_manager.serialize_game_state()
+	state["_host_version"] = _t.net.get_game_version()
+	state["table_number"] = ROOM
+	state["attempt"] = 1
+	state["turn_state"] = 2
+	return state
+
+
+func _join_as_guest(by_dialog := false) -> void:
+	_t.main._join_a_new_table()
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.active = true
+	_t.net.human_slots = [2]
+	_t.net.peer_to_slot = {1: 1, 2: 2}
+	_t.net.slot_to_peer = {1: 1, 2: 2}
+	_t.net.connected_peers.assign([2])
+	if by_dialog:
+		MapHost.joined_by_dialog(_t.main)
+	else:
+		TerrainHost.apply_room_role(_t.main, false)
+
+
+func _deliver_first_table(state: Dictionary, old_piece: Node = null, unit_id := "") -> GameUnit:
+	var before: int = _t.main._states_arrived
+	var old_id := old_piece.get_instance_id() if old_piece != null else 0
+	_t.net._on_raw_command(HOST, MPCommand.encode("sync_game_state", 1, {"state": state}, []))
+	for _i in 600:
+		await get_tree().process_frame
+		var piece: Node3D = _t.main.object_manager.find_by_network_id(555)
+		var joined: GameUnit = _t.main.opr_army_manager.get_game_unit_by_id(unit_id) if not unit_id.is_empty() else null
+		if _t.main._states_arrived > before and piece != null and (old_id == 0 or piece.get_instance_id() != old_id) \
+				and _t.main._full_table_build == -1 and not _t.main.save_manager.is_restore_in_flight() \
+				and not _t.net.is_any_remote_peer_busy() and (unit_id.is_empty() or joined != null):
+			break
+	await _t.runner.simulate_frames(2)
+	return _t.main.opr_army_manager.get_game_unit_by_id(unit_id) if not unit_id.is_empty() else null
 
 
 func _key(keycode: Key, ctrl := false, shift := false) -> void:
@@ -224,6 +277,7 @@ func test_a_guest_turns_to_the_cursor_snaps_drags_and_names_no_terrain_number(tr
 
 	# Shift+R: a regiment selection follows the cursor and no frame carries the hill.
 	var om: ObjectManager = _t.main.object_manager
+	var tray_id := int(tray.get_meta("network_id"))
 	var aim := Vector3(0.4, 0.0, 0.25)
 	Boot.motion_canvas(_t.main.get_viewport(), camera.unproject_position(aim))
 	var press := InputEventKey.new()
@@ -233,6 +287,10 @@ func test_a_guest_turns_to_the_cursor_snaps_drags_and_names_no_terrain_number(tr
 	press.pressed = true
 	_t.main._unhandled_key_input(press)
 	await get_tree().create_timer(0.22).timeout
+	assert_array(_frames_mentioning(tray_id)).override_failure_message(
+		"the held turn sent no tray row before the key went up").is_not_empty()
+	assert_array(_frames_mentioning(555)).override_failure_message(
+		"a held turn sent the terrain number before the key went up").is_empty()
 	press.pressed = false
 	_t.main._unhandled_key_input(press)
 	await get_tree().process_frame
@@ -360,6 +418,65 @@ func test_raw_guest_terrain_frames_change_nothing_and_get_no_answer() -> void:
 	assert_bool(piece.visible).override_failure_message("a guest hid the host terrain").is_true()
 	assert_int(_count_terrain()).override_failure_message("a guest spawned terrain on the host").is_equal(1)
 	assert_array(_t.net.wire).override_failure_message("the host answered a guest terrain frame").is_empty()
+	_done()
+
+
+func test_a_guest_spawn_is_refused_on_both_receive_paths_and_a_host_spawn_stands() -> void:
+	await _boot()
+	_as_host(true)
+	_t.net.wire.clear()
+	_raw(GUEST, "spawn_sandbox_terrain_networked", [RUIN, RUIN_KIND, 4.0, 0.0, 4.0, 745])
+	assert_object(_t.main.object_manager.find_by_network_id(745)).override_failure_message(
+		"a guest spawned terrain through the command door").is_null()
+	_t.net._command_sender = GUEST
+	_t.net.spawn_sandbox_terrain_networked(RUIN, RUIN_KIND, 4.0, 0.0, 4.0, 746)
+	_t.net._command_sender = 0
+	assert_object(_t.main.object_manager.find_by_network_id(746)).override_failure_message(
+		"a guest spawned terrain through the handler itself").is_null()
+
+	_raw(HOST, "spawn_sandbox_terrain_networked", [RUIN, RUIN_KIND, 0.2, 0.0, 0.3, 747])
+	await get_tree().process_frame
+	assert_object(_t.main.object_manager.find_by_network_id(747)).override_failure_message(
+		"the host's spawn through the command door did not stand").is_not_null()
+	_t.net._command_sender = HOST
+	_t.net.spawn_sandbox_terrain_networked(RUIN, RUIN_KIND, 0.4, 0.0, 0.5, 748)
+	_t.net._command_sender = 0
+	assert_object(_t.main.object_manager.find_by_network_id(748)).override_failure_message(
+		"the host's spawn through the handler itself did not stand").is_not_null()
+	assert_int(_count_terrain()).is_equal(2)
+	_done()
+
+
+func test_a_guest_batch_moves_a_real_tray_and_leaves_a_ruin_in_either_row_order(tray_row_first: bool,
+		test_parameters := [[true], [false]]) -> void:
+	await _boot()
+	_as_host(true)
+	var made := _form_tray(2, true, true)
+	var tray: RegimentTray = made[1]
+	var hill: Node3D = made[2]
+	var tray_id := int(tray.get_meta("network_id"))
+	tray.global_position = Vector3(-0.4, 0.0, -0.3)
+	hill.global_position = Vector3(0.4, 0.0, 0.3)
+	hill.rotation.y = 0.2
+	_t.net.wire.clear()
+	var tray_move := [tray_id, 0.9, 0.0, 0.8]
+	var ruin_move := [555, 9.0, 0.0, 9.0]
+	var tray_turn := [tray_id, 1.1]
+	var ruin_turn := [555, 1.3]
+	_raw(GUEST, "move_objects_batch_networked", [
+		(tray_move + ruin_move) if tray_row_first else (ruin_move + tray_move)])
+	_raw(GUEST, "rotate_objects_batch_networked", [
+		(tray_turn + ruin_turn) if tray_row_first else (ruin_turn + tray_turn)])
+	await get_tree().process_frame
+	assert_vector(tray.global_position).override_failure_message(
+		"the guest's batch left the real tray in place").is_equal_approx(Vector3(0.9, 0.0, 0.8), Vector3.ONE * 0.0001)
+	assert_float(tray.rotation.y).override_failure_message(
+		"the guest's rotate batch left the real tray at its old yaw").is_equal_approx(1.1, 0.0001)
+	assert_vector(hill.global_position).override_failure_message(
+		"the guest's batch moved the ruin").is_equal_approx(Vector3(0.4, 0.0, 0.3), Vector3.ONE * 0.0001)
+	assert_float(hill.rotation.y).override_failure_message(
+		"the guest's rotate batch turned the ruin").is_equal_approx(0.2, 0.0001)
+	assert_array(_t.net.wire).override_failure_message("the host answered a guest batch").is_empty()
 	_done()
 
 
@@ -534,4 +651,288 @@ func test_a_full_table_join_clears_offline_terrain_history() -> void:
 	await _key(KEY_Z, true)
 	assert_float(joined.rotation.y).override_failure_message("Ctrl+Z moved the host's joined piece").is_equal_approx(0.6, 0.0001)
 	assert_str(TerrainHost.toast(_t.main)).override_failure_message("Ctrl+Z spoke after the join").is_empty()
+	_done()
+
+
+func test_a_joining_guest_gates_old_gestures_until_the_host_table_arrives() -> void:
+	await _boot()
+	_as_host(false)
+	var made := _form_tray(2, true, true)
+	var old_block: GameUnit = made[0]
+	var unit_id: String = old_block.unit_id
+	for i in old_block.models.size():
+		var member: Node3D = (old_block.models[i] as ModelInstance).node
+		member.add_to_group("selectable")
+		member.add_to_group("opr_unit")
+		member.set_meta("game_unit", old_block)
+		member.set_meta("model_index", i)
+	var hill: Node3D = made[2]
+	var om: ObjectManager = _t.main.object_manager
+	hill.global_position = Vector3(0.1, 0.0, 0.2)
+	hill.rotation.y = 0.6
+	var state := _host_state()
+	hill.global_position = Vector3(0.25, 0.0, 0.15)
+	hill.rotation.y = 0.3
+	var start := hill.global_position
+
+	om.select_objects([hill])
+	om.copy_to_clipboard()
+	_t.main.radial_menu_controller.open_menu(Vector2(400.0, 300.0), [hill])
+	assert_bool(_t.main.is_radial_menu_open()).override_failure_message("fixture: no radial menu opened").is_true()
+	var btn := TerrainHost.terrain_button(_t.main)
+	btn.button_pressed = true
+	await get_tree().process_frame
+	assert_bool(TerrainHost.arm_ghost(_t.main)).override_failure_message("fixture: no shelf preview armed").is_true()
+	var camera := _top_camera(hill.global_position, 0.8)
+	om._start_dragging(camera.unproject_position(start))
+	assert_bool(om._is_dragging).override_failure_message("fixture: no drag was held").is_true()
+	om._update_drag(camera.unproject_position(start + Vector3(0.15, 0.0, 0.10)))
+	assert_float(hill.global_position.distance_to(start)).override_failure_message(
+		"fixture: the held drag did not move the ruin").is_greater(0.02)
+	await _key(KEY_L)
+	assert_bool(hill.get_meta("locked", false)).override_failure_message("fixture: L did not lock the ruin").is_true()
+	assert_array(om.get_selected_objects()).override_failure_message("fixture: L kept the selection").is_empty()
+	assert_bool(om._is_dragging).override_failure_message("fixture: L ended the drag").is_true()
+	_t.net.wire.clear()
+
+	_join_as_guest(false)
+	assert_bool(_t.net.is_any_remote_peer_busy()).override_failure_message("the guest role did not arm the gate").is_true()
+	assert_object(_t.main._peer_busy_banner).override_failure_message("the guest role showed no busy banner").is_not_null()
+	assert_bool(om._is_dragging).override_failure_message("the guest role kept the held drag").is_false()
+	assert_bool(om.turn_is_held()).override_failure_message("the guest role kept a held turn").is_false()
+	assert_vector(hill.global_position).override_failure_message(
+		"the gate did not put the deselected dragged ruin back").is_equal_approx(start, Vector3.ONE * 0.0001)
+	assert_bool(hill.has_meta("drag_lift")).override_failure_message("the gate left the ruin lifted").is_false()
+	assert_float(hill.rotation.y).override_failure_message("the guest role changed the ruin's facing").is_equal_approx(0.3, 0.0001)
+	assert_bool(_t.main.is_radial_menu_open()).override_failure_message(
+		"the guest role left the radial menu open").is_false()
+	assert_bool(TerrainHost.shelf(_t.main).visible).override_failure_message(
+		"the guest role left the shelf open").is_false()
+	assert_bool(TerrainHost.ghost_armed(_t.main)).override_failure_message(
+		"the guest role left the shelf preview armed").is_false()
+	assert_bool(TerrainHost.terrain_mode(_t.main)).override_failure_message(
+		"the guest role kept terrain mode on").is_false()
+	var before := _count_terrain()
+	_t.net.wire.clear()
+
+	await _key(KEY_V, true)
+	await _key(KEY_D, true)
+	await _key(KEY_L)
+	await _key(KEY_DELETE)
+	var press := InputEventKey.new()
+	press.keycode = KEY_R
+	press.physical_keycode = KEY_R
+	press.shift_pressed = true
+	press.pressed = true
+	_t.main._unhandled_key_input(press)
+	await get_tree().create_timer(0.15).timeout
+	press.pressed = false
+	_t.main._unhandled_key_input(press)
+	await get_tree().process_frame
+	var mouse_up := InputEventMouseButton.new()
+	mouse_up.button_index = MOUSE_BUTTON_LEFT
+	mouse_up.pressed = false
+	mouse_up.position = Vector2(100.0, 100.0)
+	_t.main.get_viewport().push_input(mouse_up)
+	await get_tree().process_frame
+	assert_int(_count_terrain()).override_failure_message("an old edit key built or removed a ruin").is_equal(before)
+	assert_bool(hill.get_meta("locked", false)).override_failure_message("L unlocked the old ruin past the gate").is_true()
+	assert_bool(hill.visible).override_failure_message("Delete hid the old ruin").is_true()
+	assert_float(hill.rotation.y).override_failure_message("Shift+R turned the old ruin").is_equal_approx(0.3, 0.0001)
+	assert_bool(_t.main.undo_manager.can_undo()).override_failure_message(
+		"an old edit key made undo history").is_false()
+	var old_frames := _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return str((f.get("p", {}) as Dictionary).get("m", "")) not in [
+			"sync_cursor_position", "sync_camera_direction", "sync_camera_position"])
+	assert_array(old_frames).override_failure_message("an old edit key sent a frame: %s" % [old_frames]).is_empty()
+
+	var joined: GameUnit = await _deliver_first_table(state, hill, unit_id)
+	assert_object(joined).override_failure_message("the first table brought no unit to drag").is_not_null()
+	assert_array(_t.net._held_frames).override_failure_message(
+		"the first table was held by _army_is_coming").is_empty()
+	assert_bool(_t.net.is_any_remote_peer_busy()).override_failure_message(
+		"the first table did not open the gate").is_false()
+	assert_object(_t.main._peer_busy_banner).override_failure_message(
+		"the first table left the busy banner").is_null()
+	var joined_hill: Node3D = _t.main.object_manager.find_by_network_id(555)
+	assert_object(joined_hill).override_failure_message("the first table brought no ruin").is_not_null()
+	assert_float(joined_hill.rotation.y).override_failure_message(
+		"the first table did not replace the old ruin").is_equal_approx(0.6, 0.0001)
+	await _t.main.radial_menu_controller.card_start_activation(joined)
+	assert_bool(joined.is_activated).override_failure_message(
+		"fixture: the joined unit did not activate").is_true()
+	var joined_tray: RegimentTray = (_t.main.opr_army_manager.regiments[unit_id] as Regiment).tray
+	assert_object(joined_tray).override_failure_message("the first table brought no tray to drag").is_not_null()
+	om._deselect_all()
+	om.select_objects([joined_tray])
+	joined_tray.global_position = Vector3(-0.2, 0.0, 0.0)
+	var after_camera := _top_camera(joined_tray.global_position, 1.2)
+	var unit_start := joined_tray.global_position
+	_t.net.wire.clear()
+	om._start_dragging(after_camera.unproject_position(unit_start))
+	assert_bool(om._is_dragging).override_failure_message("the next unit drag did not start").is_true()
+	await get_tree().create_timer(0.2).timeout
+	var tray_id := int(joined_tray.get_meta("network_id"))
+	assert_array(_frames_mentioning(tray_id)).override_failure_message(
+		"a fresh pickup resting sent a move of its own").is_empty()
+	om._update_drag(after_camera.unproject_position(unit_start + Vector3(0.12, 0.0, 0.10)))
+	om._stop_dragging()
+	await get_tree().process_frame
+	assert_float(joined_tray.global_position.distance_to(unit_start)).override_failure_message(
+		"the next unit drag did not move the tray").is_greater(0.05)
+	_done()
+
+
+func test_a_held_turn_at_the_guest_role_reaches_no_host_table_or_log() -> void:
+	await _boot()
+	_as_host(false)
+	var hill := _terrain(Vector3(0.1, 0.0, 0.2), 555)
+	var host_position := hill.global_position
+	var host_yaw := 0.3
+	hill.rotation.y = host_yaw
+	var om: ObjectManager = _t.main.object_manager
+	om.select_objects([hill])
+	om.begin_rotation_capture()
+	om._is_rotating = true
+	hill.rotation.y = 0.9
+	assert_bool(om.turn_is_held()).override_failure_message("fixture: no turn was held").is_true()
+	_t.net.wire.clear()
+
+	_join_as_guest(false)
+	assert_bool(om.turn_is_held()).override_failure_message("end_held_input did not commit the held turn").is_false()
+	assert_bool(om._is_rotating).override_failure_message("the guest role kept the turn active").is_false()
+	var gesture: Array = _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return str(f.get("t", "")) == "rpc" and str((f.get("p", {}) as Dictionary).get("m", "")) \
+				in ["move_objects_batch_networked", "rotate_objects_batch_networked"])
+	assert_array(gesture).override_failure_message("the committed turn sent no frame to check").is_not_empty()
+	assert_bool(gesture.all(func(f: Dictionary) -> bool: return (f.get("n", []) as Array).is_empty())).override_failure_message(
+		"a held turn named a table before the first one arrived").is_true()
+
+	_t.net._clear_all_busy_peers()
+	_t.net.is_host = true
+	_t.net.my_slot = 1
+	_t.net.active = true
+	_t.net.table_number.take_over(ROOM)
+	hill.global_position = host_position
+	hill.rotation.y = host_yaw
+	_t.lines.clear()
+	for frame: Dictionary in gesture:
+		_t.net._on_raw_command(GUEST, MPCommand.encode(str(frame["t"]), 1, frame["p"], frame["n"]))
+	assert_float(hill.rotation.y).override_failure_message(
+		"a held turn without a table number turned the host's ruin").is_equal_approx(host_yaw, 0.0001)
+	assert_vector(hill.global_position).override_failure_message(
+		"a held turn without a table number moved the host's ruin").is_equal_approx(host_position, Vector3.ONE * 0.0001)
+	assert_array(_t.lines).override_failure_message(
+		"a held turn without a table number reached the host's battle log").is_empty()
+	_done()
+
+
+func test_the_first_table_gate_opens_when_the_session_ends(path: String,
+		test_parameters := [["host_left"], ["version_refused"], ["session_over"]]) -> void:
+	await _boot()
+	_as_host(false)
+	_join_as_guest(false)
+	assert_bool(_t.net.is_any_remote_peer_busy()).override_failure_message("fixture: the gate was not armed").is_true()
+	match path:
+		"host_left":
+			_t.net._on_server_disconnected()
+		"version_refused":
+			_t.main._on_version_rejected("other", "mine")
+		"session_over":
+			_t.main._on_disconnect_pressed()
+	await get_tree().process_frame
+	assert_bool(_t.net.is_any_remote_peer_busy()).override_failure_message(
+		"%s kept the first-table gate shut" % path).is_false()
+	assert_object(_t.main._peer_busy_banner).override_failure_message(
+		"%s left the busy banner" % path).is_null()
+	_done()
+
+
+func test_link_down_guest_load_is_refused_at_the_button_and_file() -> void:
+	await _boot()
+	_as_host(false)
+	var piece := _terrain(Vector3(0.1, 0.0, 0.2), 555)
+	assert_int(_t.main.save_manager.save_game(LOAD_SAVE)).is_equal(OK)
+	_as_guest(false)
+	_t.main.load_game_dialog.hide()
+	_t.main._solo_hide_toast()
+	_t.main._on_load_game()
+	await get_tree().process_frame
+	assert_bool(_t.main.load_game_dialog.visible).override_failure_message(
+		"the link-down guest opened the load dialog").is_false()
+	assert_str(TerrainHost.toast(_t.main)).override_failure_message("the link-down guest heard no refusal").is_equal(
+		"Only the host can load a saved game")
+	var failures: Array = []
+	var completed: Array = []
+	_t.main.save_manager.load_failed.connect(func(msg: String) -> void: failures.append(msg))
+	_t.main.save_manager.load_completed.connect(func(n: int) -> void: completed.append(n))
+	var err: Variant = await _t.main.save_manager.load_game(LOAD_SAVE)
+	assert_int(err).override_failure_message("the link-down guest's file load was not refused").is_equal(ERR_UNAUTHORIZED)
+	assert_array(failures).override_failure_message("no load_failed message was emitted").is_not_empty()
+	assert_array(completed).override_failure_message("a refused load reported completion").is_empty()
+	assert_int(_count_terrain()).override_failure_message("the refused load changed the table").is_equal(1)
+	assert_bool(is_instance_valid(piece) and not piece.is_queued_for_deletion()).override_failure_message(
+		"the refused load freed the ruin").is_true()
+	_done()
+
+
+func test_a_load_chosen_after_the_role_changed_with_the_dialog_open_is_refused() -> void:
+	await _boot()
+	_as_host(false)
+	var piece := _terrain(Vector3(0.1, 0.0, 0.2), 555)
+	assert_int(_t.main.save_manager.save_game(LOAD_SAVE)).is_equal(OK)
+	_t.main._on_load_game()
+	await get_tree().process_frame
+	assert_bool(_t.main.load_game_dialog.visible).override_failure_message("fixture: the load dialog did not open").is_true()
+	_t.net.is_host = false
+	_t.net.my_slot = 2
+	_t.net.active = false
+	_t.net.human_slots = [2]
+	TerrainHost.apply_room_role(_t.main, false)
+	var failures: Array = []
+	var completed: Array = []
+	_t.main.save_manager.load_failed.connect(func(msg: String) -> void: failures.append(msg))
+	_t.main.save_manager.load_completed.connect(func(n: int) -> void: completed.append(n))
+	_t.main.load_game_dialog.file_selected.emit(LOAD_SAVE)
+	for _i in 30:
+		if not failures.is_empty():
+			break
+		await get_tree().process_frame
+	assert_array(failures).override_failure_message("the pending dialog load was not refused").is_not_empty()
+	assert_array(completed).override_failure_message("the pending dialog load replaced the table").is_empty()
+	assert_int(_count_terrain()).override_failure_message("the pending dialog load changed the table").is_equal(1)
+	assert_bool(is_instance_valid(piece) and not piece.is_queued_for_deletion()).override_failure_message(
+		"the pending dialog load freed the ruin").is_true()
+	_t.main.load_game_dialog.hide()
+	_done()
+
+
+func test_a_load_that_crosses_into_the_guest_role_while_it_waits_is_refused() -> void:
+	await _boot()
+	_as_host(false)
+	var piece := _terrain(Vector3(0.1, 0.0, 0.2), 555)
+	assert_int(_t.main.save_manager.save_game(LOAD_SAVE)).is_equal(OK)
+	var failures: Array = []
+	var completed: Array = []
+	var leaving: Array = []
+	var real_hook: Callable = _t.main.save_manager.before_table_replaced
+	_t.main.save_manager.before_table_replaced = func() -> void:
+		leaving.append(true)
+		await real_hook.call()
+	_t.main.save_manager.load_failed.connect(func(msg: String) -> void: failures.append(msg))
+	_t.main.save_manager.load_completed.connect(func(n: int) -> void: completed.append(n))
+	var prepare := func(_state: Dictionary) -> void:
+		_t.net.is_host = false
+		_t.net.my_slot = 2
+		_t.net.active = false
+		_t.net.human_slots = [2]
+		TerrainHost.apply_room_role(_t.main, false)
+	var err: Variant = await _t.main.save_manager.load_game(LOAD_SAVE, prepare)
+	assert_int(err).override_failure_message("a load crossing into the guest role was not refused").is_equal(ERR_UNAUTHORIZED)
+	assert_array(leaving).override_failure_message("the unauthorized load entered the leaving hook").is_empty()
+	assert_array(failures).override_failure_message("the crossing load emitted no load_failed").is_not_empty()
+	assert_array(completed).override_failure_message("the crossing load reported completion").is_empty()
+	assert_int(_count_terrain()).override_failure_message("the crossing load changed the table").is_equal(1)
+	assert_bool(is_instance_valid(piece) and not piece.is_queued_for_deletion()).override_failure_message(
+		"the crossing load freed the ruin").is_true()
 	_done()

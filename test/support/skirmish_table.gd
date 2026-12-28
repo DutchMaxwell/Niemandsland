@@ -52,12 +52,14 @@ class WireNet extends "res://scripts/network_manager.gd":
 			_rules: Dictionary) -> void:   # the real one waits on the tree's timer between its frames
 		pass
 	func disconnect_game() -> void:   # the real one needs the tree's multiplayer API; the room is gone all the same
+		drop_held_frames()
 		active = false
 		is_host = false
 		connected_peers.clear()
 		peer_to_slot.clear()
 		slot_to_peer.clear()
 		table_number.leave_room()
+		_clear_all_busy_peers()
 
 	## What `_process` does with the messages held during a rebuild. This net stands outside the tree, nobody calls it there.
 	func hand_out_held() -> void:
